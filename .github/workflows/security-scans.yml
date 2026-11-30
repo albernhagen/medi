@@ -1,0 +1,57 @@
+name: Security scans
+
+# Deterministic per-PR scans (ADR-0025, ADR-0030). TruffleHog lives in secret-scan.yml and
+# actionlint in ci.yml. Project baseline caller (ADR-0038): job names are required checks.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1" # weekly CodeQL run on main catches new queries against old code
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  codeql:
+    name: codeql (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write # upload results to code scanning
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: albernhagen/andy-intelligence/platform/actions/codeql@c873f32cd21eb7fadc1727925558e3db1f09f474 # v1.2.0
+        with:
+          language: ${{ matrix.language }}
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: albernhagen/andy-intelligence/platform/actions/dependency-review@c873f32cd21eb7fadc1727925558e3db1f09f474 # v1.2.0
+
+  terraform-misconfig:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: albernhagen/andy-intelligence/platform/actions/terraform-misconfig@c873f32cd21eb7fadc1727925558e3db1f09f474 # v1.2.0
