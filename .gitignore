@@ -34,3 +34,20 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Project baseline (andy-intelligence)
+node_modules/
+dist/
+coverage/
+.env.*
+!.env.example
+*.log
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+*plan.txt
+.claude/settings.local.json
+.DS_Store
