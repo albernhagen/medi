@@ -24,25 +24,25 @@ Goals, in priority order:
 
 From the brief. Changing one needs an ADR (start: [ADR-0001](adr/0001-architecture-from-the-brief.md)).
 
-| Expectation | Value |
-| --- | --- |
-| Stack | Next.js web portal plus a daily email job, Claude AI summaries. Auth with Firebase |
-| Cloud | GCP, with every resource managed in Terraform. |
-| Environments | A single prod GCP project for now, the same setup as andy-intelligence. |
-| Constraints | GCP budget of about $10 a month for the prod project, set in Terraform. Claude spend capped at about $5 a month, covering summaries for about 10 users, each with several areas. Email must stay on a free tier (no paid Workspace). While Medi is invite-only it stays on the free, non-commercial Open-Meteo tier: up to 10,000 calls a day, attribution required. Avalanche data must keep the center's intent and follow its publish and expiry times (avalanche.org API). NWS requires a User-Agent header. Treat the repo as public. |
-| Quality bar | Andy wants the experience and presentation to be best in class, clean and usable. |
-| Design | Clean, usable and best in class. Inspiration: Dribbble mountain and snow weather app shots, the Overmorrow app (Material 3, minimal) and Andy's v0 'Medi snow app' prototype. Forecast ideas come from Apple Weather, OpenSnow, NWS, SpotWX and NOHRSC. A design milestone will research these links in depth and customize design.md. |
+| Expectation  | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Stack        | Next.js web portal plus a daily email job, Claude AI summaries. Auth with Firebase                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Cloud        | GCP, with every resource managed in Terraform.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Environments | A single prod GCP project for now, the same setup as andy-intelligence.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Constraints  | GCP budget of about $10 a month for the prod project, set in Terraform. Claude spend capped at about $5 a month, covering summaries for about 10 users, each with several areas. Email must stay on a free tier (no paid Workspace). While Medi is invite-only it stays on the free, non-commercial Open-Meteo tier: up to 10,000 calls a day, attribution required. Avalanche data must keep the center's intent and follow its publish and expiry times (avalanche.org API). NWS requires a User-Agent header. Treat the repo as public. |
+| Quality bar  | Andy wants the experience and presentation to be best in class, clean and usable.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Design       | Clean, usable and best in class. Inspiration: Dribbble mountain and snow weather app shots, the Overmorrow app (Material 3, minimal) and Andy's v0 'Medi snow app' prototype. Forecast ideas come from Apple Weather, OpenSnow, NWS, SpotWX and NOHRSC. A design milestone will research these links in depth and customize design.md.                                                                                                                                                                                                     |
 
 ## Layers
 
 Dependencies point inward: an outer layer may use an inner one, never the reverse.
 
-| Layer | Holds | May depend on |
-| --- | --- | --- |
-| Domain | Business rules and entities; pure where it can be | Nothing outside the domain |
-| Ports | Interfaces for the I/O the domain needs (storage, external APIs, clock) | Domain |
-| Adapters | Implementations of the ports (database, HTTP clients, cloud SDKs) | Ports, domain |
-| Entry points | HTTP handlers, CLI, jobs, UI: parse input, call the domain, render output | All of the above |
+| Layer        | Holds                                                                     | May depend on              |
+| ------------ | ------------------------------------------------------------------------- | -------------------------- |
+| Domain       | Business rules and entities; pure where it can be                         | Nothing outside the domain |
+| Ports        | Interfaces for the I/O the domain needs (storage, external APIs, clock)   | Domain                     |
+| Adapters     | Implementations of the ports (database, HTTP clients, cloud SDKs)         | Ports, domain              |
+| Entry points | HTTP handlers, CLI, jobs, UI: parse input, call the domain, render output | All of the above           |
 
 ## Components
 
