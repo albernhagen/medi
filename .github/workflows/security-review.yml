@@ -38,7 +38,7 @@ jobs:
 
       - name: Prepare
         id: prep
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-prepare@c873f32cd21eb7fadc1727925558e3db1f09f474 # v1.2.0
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-prepare@1a422444410d9d9b0e7263c3fe5f0c350b732020 # main
         with:
           label: security-accepted
           marker: "<!-- security-review -->"
@@ -49,7 +49,7 @@ jobs:
             docs/security/
             docs/security/risks/
           has-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
-          resync-bot: andy-intelligence-control[bot] # ADR-0111 re-sync App; ADR-0140
+          resync-bot: andy-intelligence-control[bot] # merge queue update-branch (ADR-0150); ADR-0140
           agent-bot: andy-intelligence-control[bot] # agent PRs (agent/*) get a real review; ADR-0141
           github-token: ${{ github.token }}
 
@@ -58,7 +58,7 @@ jobs:
         if: steps.prep.outputs.mode == 'review'
         continue-on-error: true # agent failure → Finish posts "not reviewed" and fails the check (ADR-0140)
         timeout-minutes: 15
-        uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
@@ -78,7 +78,7 @@ jobs:
             --json-schema '${{ steps.prep.outputs.schema }}'
 
       - name: Finish
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-finish@c873f32cd21eb7fadc1727925558e3db1f09f474 # v1.2.0
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-finish@1a422444410d9d9b0e7263c3fe5f0c350b732020 # main
         with:
           role: security
           marker: "<!-- security-review -->"
@@ -112,7 +112,7 @@ jobs:
       - name: Record findings
         # Best effort; also lets the PR that adds this action pass while its base lacks it.
         continue-on-error: true
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-record@c873f32cd21eb7fadc1727925558e3db1f09f474 # v1.2.0
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-record@1a422444410d9d9b0e7263c3fe5f0c350b732020 # main
         with:
           role: security
           findings: ${{ needs.security-review.outputs.findings }}
