@@ -33,19 +33,27 @@ type ReverseGeocodeProvider interface {
 	Lookup(latitude, longitude float64) (*openstreetmap.LookupAPIResponse, error)
 }
 
+// TimeZoneProvider defines the interface for offline time zone lookup.
+// timezone.Service satisfies it.
+type TimeZoneProvider interface {
+	GetTimezone(latitude, longitude float64) (string, error)
+}
+
 // locationService implements the Service interface
 type locationService struct {
 	elevationProvider ElevationProvider
 	locationProvider  ReverseGeocodeProvider
+	timeZoneProvider  TimeZoneProvider
 	logger            *slog.Logger
 }
 
 // NewLocationService creates a new location service with real provider clients
-func NewLocationService(logger *slog.Logger) Service {
+func NewLocationService(logger *slog.Logger, timeZoneProvider TimeZoneProvider) Service {
 	return NewLocationServiceWithProviders(
 		logger,
 		usgs.NewClient(logger),
 		openstreetmap.NewClient(logger),
+		timeZoneProvider,
 	)
 }
 
@@ -55,11 +63,13 @@ func NewLocationServiceWithProviders(
 	logger *slog.Logger,
 	elevationProvider ElevationProvider,
 	locationProvider ReverseGeocodeProvider,
+	timeZoneProvider TimeZoneProvider,
 ) Service {
 	return &locationService{
 		logger:            logger.With("component", "location-service"),
 		elevationProvider: elevationProvider,
 		locationProvider:  locationProvider,
+		timeZoneProvider:  timeZoneProvider,
 	}
 }
 
@@ -151,10 +161,21 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 		return nil, err
 	}
 
+	timeZone, err := s.timeZoneProvider.GetTimezone(latitude, longitude)
+	if err != nil {
+		s.logger.Error("time zone lookup error",
+			"latitude", latitude,
+			"longitude", longitude,
+			"error", err,
+		)
+		return nil, fmt.Errorf("failed to get time zone: %w", err)
+	}
+
 	forecastPoint := &types.ForecastPoint{
 		Coordinates: types.NewCoords(latitude, longitude),
 		Elevation:   elevation,
 		Location:    locationInfo,
+		TimeZone:    timeZone,
 	}
 
 	s.logger.Debug("successfully retrieved forecast point",
