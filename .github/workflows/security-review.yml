@@ -38,7 +38,7 @@ jobs:
 
       - name: Prepare
         id: prep
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-prepare@1a422444410d9d9b0e7263c3fe5f0c350b732020 # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-prepare@83e2e459a7f49e91254acbac1bde026b47111c7a # main
         with:
           label: security-accepted
           marker: "<!-- security-review -->"
@@ -50,7 +50,7 @@ jobs:
             docs/security/risks/
           has-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           resync-bot: andy-intelligence-control[bot] # merge queue update-branch (ADR-0150); ADR-0140
-          agent-bot: andy-intelligence-control[bot] # agent PRs (agent/*) get a real review; ADR-0141
+          agent-bot: andy-intelligence-control[bot] # PRs the App opens (agent/, baseline/, …) get a real review; ADR-0141, ADR-0206
           github-token: ${{ github.token }}
 
       - name: Security-review agent
@@ -62,7 +62,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
-          allowed_bots: ${{ steps.prep.outputs.allowed-bots }} # the agent App on agent/* only (ADR-0141)
+          allowed_bots: ${{ steps.prep.outputs.allowed-bots }} # the App on its own branch prefixes only (ADR-0206)
           settings: '{"disableAllHooks": true}'
           prompt: |
             You are the security reviewer for pull request ${{ github.event.pull_request.number }} in ${{ github.repository }}.
@@ -78,7 +78,7 @@ jobs:
             --json-schema '${{ steps.prep.outputs.schema }}'
 
       - name: Finish
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-finish@1a422444410d9d9b0e7263c3fe5f0c350b732020 # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-finish@83e2e459a7f49e91254acbac1bde026b47111c7a # main
         with:
           role: security
           marker: "<!-- security-review -->"
@@ -112,7 +112,7 @@ jobs:
       - name: Record findings
         # Best effort; also lets the PR that adds this action pass while its base lacks it.
         continue-on-error: true
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-record@1a422444410d9d9b0e7263c3fe5f0c350b732020 # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-record@83e2e459a7f49e91254acbac1bde026b47111c7a # main
         with:
           role: security
           findings: ${{ needs.security-review.outputs.findings }}
