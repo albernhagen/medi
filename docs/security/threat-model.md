@@ -19,13 +19,14 @@ Severity: `critical` (exploitable now, big blast radius) · `high` (exploitable 
 
 ## Trust boundaries and entry points
 
-| Entry point                      | Who can reach it                  | Authn/authz                                              | Note                                             |
-| -------------------------------- | --------------------------------- | -------------------------------------------------------- | ------------------------------------------------ |
-| GitHub Actions on `pull_request` | Anyone who can push a branch here | Workflows run the PR's own caller files                  | Fork PRs get no secrets                          |
-| Review agents                    | PR diff (untrusted)               | Read/Glob/Grep only; procedures from the pinned baseline | Prompt injection in the diff is itself a finding |
-| Web portal (planned, ADR-0001)   | Internet                          | Firebase / Google sign-in, invite-only allowlist         | Every route except sign-in requires a session    |
-| Third-party data (planned)       | Open-Meteo, NWS, avalanche.org    | Outbound only; responses are untrusted input             | Validate and bound responses before use          |
-| AI summary (planned)             | Forecast text fed to Claude       | Server-side only; no tools for the model                 | Forecast text is untrusted (prompt injection)    |
+| Entry point                      | Who can reach it                                    | Authn/authz                                              | Note                                             |
+| -------------------------------- | --------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------ |
+| GitHub Actions on `pull_request` | Anyone who can push a branch here                   | Workflows run the PR's own caller files                  | Fork PRs get no secrets                          |
+| Review agents                    | PR diff (untrusted)                                 | Read/Glob/Grep only; procedures from the pinned baseline | Prompt injection in the diff is itself a finding |
+| Web portal (planned, ADR-0001)   | Internet                                            | Firebase / Google sign-in, invite-only allowlist         | Every route except sign-in requires a session    |
+| Go API (`apps/api`, ADR-0006)    | Not deployed yet (local only)                       | None yet: must sit behind the portal's session check     | Routes need auth before any public deploy        |
+| Third-party data (planned)       | Open-Meteo, NWS, avalanche.org, USGS, OpenStreetMap | Outbound only; responses are untrusted input             | Validate and bound responses before use          |
+| AI summary (planned)             | Forecast text fed to Claude                         | Server-side only; no tools for the model                 | Forecast text is untrusted (prompt injection)    |
 
 ## Credentials and identities
 
