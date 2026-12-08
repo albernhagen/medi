@@ -53,6 +53,8 @@ flowchart LR
   user[User] --> app[medi]
 ```
 
+Applications live under `apps/` ([ADR-0006](adr/0006-go-api-and-apps-layout.md)). `apps/api` is the Go API that aggregates weather, avalanche and location providers.
+
 ## Open questions
 
 - How long should the email wait for a late avalanche forecast before sending without it? To be tuned by testing.

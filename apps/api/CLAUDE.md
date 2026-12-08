@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+Defer to the repository root `AGENTS.md` for the rules every agent follows (branches, PRs, docs, checks, architecture). This file only adds Go API specifics; if they conflict, the root `AGENTS.md` wins.
+
 ## Build & Run Commands
 
 ```bash
