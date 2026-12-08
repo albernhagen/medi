@@ -32,6 +32,15 @@ func (m *mockLocationProvider) Lookup(latitude, longitude float64) (*openstreetm
 	return m.response, m.err
 }
 
+type fakeTimeZoneProvider struct {
+	zone string
+	err  error
+}
+
+func (f *fakeTimeZoneProvider) GetTimezone(latitude, longitude float64) (string, error) {
+	return f.zone, f.err
+}
+
 func TestLocationService_GetForecastPoint_AspenSnapshot(t *testing.T) {
 	// Load USGS elevation snapshot
 	elevData, err := os.ReadFile("testdata/usgs_elevation_response.json")
@@ -60,6 +69,7 @@ func TestLocationService_GetForecastPoint_AspenSnapshot(t *testing.T) {
 	service := &locationService{
 		elevationProvider: elevProvider,
 		locationProvider:  locProvider,
+		timeZoneProvider:  &fakeTimeZoneProvider{zone: "America/Denver"},
 		logger:            logger,
 	}
 
@@ -74,6 +84,10 @@ func TestLocationService_GetForecastPoint_AspenSnapshot(t *testing.T) {
 	}
 	if fp.Coordinates.Longitude != -107.65840 {
 		t.Errorf("Longitude = %v, want -107.65840", fp.Coordinates.Longitude)
+	}
+
+	if fp.TimeZone != "America/Denver" {
+		t.Errorf("TimeZone = %q, want America/Denver", fp.TimeZone)
 	}
 
 	// Validate elevation is reasonable for Aspen area (~10,000+ ft)
@@ -112,6 +126,7 @@ func TestLocationService_GetForecastPoint(t *testing.T) {
 		elevationErr      error
 		locationResponse  *openstreetmap.LookupAPIResponse
 		locationErr       error
+		timeZoneErr       error
 		wantErr           bool
 		errContains       string
 		validate          func(*testing.T, *types.ForecastPoint)
@@ -160,6 +175,16 @@ func TestLocationService_GetForecastPoint(t *testing.T) {
 					t.Errorf("Location.State = %v, want %v", fp.Location.State, "Colorado")
 				}
 			},
+		},
+		{
+			name:              "time zone not found",
+			lat:               39.11539,
+			lon:               -107.65840,
+			elevationResponse: &usgs.ElevationPointAPIResponse{Value: 2743.5},
+			locationResponse:  &openstreetmap.LookupAPIResponse{DisplayName: "Test Location"},
+			timeZoneErr:       errors.New("no zone"),
+			wantErr:           true,
+			errContains:       "failed to get time zone",
 		},
 		{
 			name:              "elevation provider error",
@@ -219,6 +244,7 @@ func TestLocationService_GetForecastPoint(t *testing.T) {
 			service := &locationService{
 				elevationProvider: elevProvider,
 				locationProvider:  locProvider,
+				timeZoneProvider:  &fakeTimeZoneProvider{zone: "America/Denver", err: tt.timeZoneErr},
 				logger:            logger,
 			}
 

@@ -33,6 +33,9 @@ definitions:
         $ref: '#/definitions/types.Elevation'
       location:
         $ref: '#/definitions/types.LocationInfo'
+      timeZone:
+        example: America/Denver
+        type: string
     type: object
   types.LocationInfo:
     properties:

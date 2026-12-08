@@ -150,6 +150,10 @@ const docTemplate = `{
                 },
                 "location": {
                     "$ref": "#/definitions/types.LocationInfo"
+                },
+                "timeZone": {
+                    "type": "string",
+                    "example": "America/Denver"
                 }
             }
         },

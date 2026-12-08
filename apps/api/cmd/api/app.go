@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"medi/internal/config"
 	"medi/internal/location"
+	"medi/internal/timezone"
 	"medi/internal/weather"
 
 	"github.com/gin-gonic/gin"
@@ -37,10 +38,16 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	// Initialize offline time zone lookup
+	tzSvc, err := timezone.NewService()
+	if err != nil {
+		return nil, err
+	}
+
 	app := &App{
 		router:          router,
 		logger:          logger,
-		locationService: location.NewLocationService(logger),
+		locationService: location.NewLocationService(logger, tzSvc),
 		cfg:             cfg,
 		weatherService:  weatherSvc,
 	}
