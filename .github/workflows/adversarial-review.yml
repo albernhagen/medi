@@ -38,7 +38,7 @@ jobs:
 
       - name: Prepare
         id: prep
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-prepare@1a422444410d9d9b0e7263c3fe5f0c350b732020 # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-prepare@df726b66dc69d91f328cfad254f3ff3930079051 # main
         with:
           label: review-accepted
           marker: "<!-- adversarial-review -->"
@@ -47,7 +47,7 @@ jobs:
           incremental: "true"
           has-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           resync-bot: andy-intelligence-control[bot] # merge queue update-branch (ADR-0150); ADR-0140
-          agent-bot: andy-intelligence-control[bot] # agent PRs (agent/*) get a real review; ADR-0141
+          agent-bot: andy-intelligence-control[bot] # PRs the App opens (agent/, baseline/, …) get a real review; ADR-0141, ADR-0206
           github-token: ${{ github.token }}
 
       - name: Adversarial-review agent
@@ -59,7 +59,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
-          allowed_bots: ${{ steps.prep.outputs.allowed-bots }} # the agent App on agent/* only (ADR-0141)
+          allowed_bots: ${{ steps.prep.outputs.allowed-bots }} # the App on its own branch prefixes only (ADR-0206)
           settings: '{"disableAllHooks": true}'
           prompt: |
             You are the adversarial reviewer for pull request ${{ github.event.pull_request.number }} in ${{ github.repository }}.
@@ -75,7 +75,7 @@ jobs:
             --json-schema '${{ steps.prep.outputs.schema }}'
 
       - name: Finish
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-finish@1a422444410d9d9b0e7263c3fe5f0c350b732020 # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-finish@df726b66dc69d91f328cfad254f3ff3930079051 # main
         with:
           role: adversarial
           marker: "<!-- adversarial-review -->"
@@ -109,7 +109,7 @@ jobs:
       - name: Record findings
         # Best effort; also lets the PR that adds this action pass while its base lacks it.
         continue-on-error: true
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-record@1a422444410d9d9b0e7263c3fe5f0c350b732020 # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-record@df726b66dc69d91f328cfad254f3ff3930079051 # main
         with:
           role: adversarial
           findings: ${{ needs.adversarial-review.outputs.findings }}
