@@ -8,7 +8,9 @@
 // - layer boundaries (layers/boundaries): `layers` lists, per file glob, the imports those files
 //   may not use; every layer a file matches applies, so overlapping layers add up;
 // - import cycles (import-x/no-cycle, resolved through tsconfig paths and workspace packages);
-// - file size: max-lines for source files, a higher one for tests.
+// - file size: max-lines for source files, a higher one for tests;
+// - one domain language (glossary/terms): `glossary` bans synonyms of the project's glossary terms
+//   in user-facing strings (string literals, template text, JSX text) of the files it lists.
 import { posix, relative, sep } from "node:path";
 import js from "@eslint/js";
 import { createTypeScriptImportResolver } from "eslint-import-resolver-typescript";
@@ -81,6 +83,86 @@ export const layerBoundaries = {
   },
 };
 
+// Strings that name code, not copy: imports, TS literal types, object keys, and JSX attributes
+// that never reach a reader (class names, ids, routes, test ids).
+const CODE_ATTRIBUTE =
+  /^(class(Name)?|id|key|href|to|src|type|name|role|htmlFor|data-.*|aria-(controls|describedby|labelledby))$/;
+const isCodeString = (node) => {
+  const p = node.parent;
+  if (!p) return false;
+  // One lowercase word and nothing else ("baseline" as a query key or stored entity): an id.
+  if (node.type === "Literal" && /^[a-z][a-z0-9_-]*$/.test(String(node.value))) return true;
+  if (p.type === "ImportDeclaration" || p.type === "ExportNamedDeclaration") return true;
+  if (p.type === "ExportAllDeclaration" || p.type === "ImportExpression") return true;
+  if (p.type === "TSLiteralType" || p.type === "TSExternalModuleReference") return true;
+  if (p.type === "Property" && p.key === node && !p.computed) return true;
+  if (p.type === "JSXAttribute") return CODE_ATTRIBUTE.test(String(p.name.name));
+  // Compared with a value (`id === "baseline"`, `case "baseline":`): an id, never shown.
+  if (p.type === "BinaryExpression" && /^[!=]==?$/.test(p.operator)) return true;
+  if (p.type === "SwitchCase" && p.test === node) return true;
+  // Log lines are read by whoever runs the app, in its logs: code, not copy.
+  let arg = node;
+  while (
+    ["TemplateLiteral", "ConditionalExpression", "LogicalExpression"].includes(arg.parent?.type)
+  ) {
+    arg = arg.parent;
+  }
+  const call = arg.parent;
+  if (call?.type === "CallExpression" && call.arguments.includes(arg)) {
+    const c = call.callee;
+    if (c.type === "Identifier" && c.name === "log") return true;
+    if (
+      c.type === "MemberExpression" &&
+      c.object.type === "Identifier" &&
+      c.object.name === "console"
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * glossary/terms: reports a banned synonym of a glossary term in a user-facing string. Options:
+ * `{ terms: [{ banned, use }] }`; `banned` is a regex source matched case-insensitively as whole
+ * words ("stor(y|ies)"), `use` the glossary term the message suggests. A word joined to a path,
+ * id or class name by `-`, `/`, `.`, `#` or `_` ("baseline-config", "platform/baseline/"), or a
+ * string that is one lowercase word, is part of a name, not copy. Comments, identifiers, `code spans`, compared values and log lines are code,
+ * never copy, so they are not checked.
+ */
+export const glossaryTerms = {
+  meta: {
+    type: "suggestion",
+    docs: { description: "Use the glossary's term, not a synonym, in user-facing strings" },
+    schema: false,
+    messages: {
+      synonym: "'{{word}}' is not a glossary term: say '{{use}}' (the project glossary).",
+    },
+  },
+  create(context) {
+    const [{ terms = [] } = {}] = context.options;
+    const patterns = terms.map((t) => ({
+      re: new RegExp(`(?<![\\w./#-])(${t.banned})(?![\\w/-]|\\.\\w)`, "i"),
+      use: t.use,
+    }));
+    if (patterns.length === 0) return {};
+    const check = (node, text) => {
+      if (typeof text !== "string" || isCodeString(node)) return;
+      // A `code span` names a field or command, not a concept.
+      const copy = text.replace(/`[^`]*`/g, "");
+      for (const { re, use } of patterns) {
+        const m = re.exec(copy);
+        if (m) context.report({ node, messageId: "synonym", data: { word: m[0], use } });
+      }
+    };
+    return {
+      Literal: (node) => check(node, node.value),
+      TemplateElement: (node) => check(node, node.value.cooked),
+      JSXText: (node) => check(node, node.value),
+    };
+  },
+};
+
 /**
  * @param {object} options
  * @param {string} options.rootDir The repo root (`import.meta.dirname` in eslint.config.js).
@@ -91,8 +173,18 @@ export const layerBoundaries = {
  *   Layer boundaries: files matching `files` (minus `ignores`) may not import a module matching any
  *   `forbid` glob. A file in several layers gets every one's restrictions.
  * @param {{ source?: number, test?: number }} [options.maxLines] Default 600 and 1000.
+ * @param {{ files: string[], ignores?: string[], terms: { banned: string, use: string }[] }} [options.glossary]
+ *   One domain language: in `files` (minus `ignores` and tests), a user-facing string may not use a
+ *   `banned` word; the message names the glossary term to `use` instead.
  */
-export function strictPreset({ rootDir, ignores = [], untyped = [], layers = [], maxLines = {} }) {
+export function strictPreset({
+  rootDir,
+  ignores = [],
+  untyped = [],
+  layers = [],
+  maxLines = {},
+  glossary = null,
+}) {
   const { source = 600, test = 1000 } = maxLines;
   return tseslint.config(
     { ignores: ["**/dist/**", "**/node_modules/**", "**/coverage/**", ...ignores] },
@@ -157,5 +249,15 @@ export function strictPreset({ rootDir, ignores = [], untyped = [], layers = [],
       plugins: { layers: { rules: { boundaries: layerBoundaries } } },
       rules: { "layers/boundaries": ["error", { rootDir, layers }] },
     },
+    ...(glossary
+      ? [
+          {
+            files: glossary.files,
+            ignores: [...(glossary.ignores ?? []), ...TEST_FILES],
+            plugins: { glossary: { rules: { terms: glossaryTerms } } },
+            rules: { "glossary/terms": ["error", { terms: glossary.terms }] },
+          },
+        ]
+      : []),
   );
 }
