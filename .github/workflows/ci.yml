@@ -17,55 +17,12 @@ jobs:
   # group, instead of a job per part. Writes the coverage table and the PR's changed-line coverage
   # to the job summary (AI-407).
   check:
-    needs: [check-go]
-    # Run even when check-go fails, then fail here: GitHub counts a skipped required check as passing.
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: check-go passed
-        if: ${{ needs.check-go.result != 'success' }}
-        env:
-          RESULT: ${{ needs.check-go.result }}
-        run: |
-          echo "::error::check-go result: $RESULT"
-          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The PR's merge commit and its base parent, for changed-line coverage.
           fetch-depth: 2
-      - uses: albernhagen/andy-intelligence/platform/actions/ci-check@d80ab10e6c86fd00da26c8d6bda2eb6c2124db86 # main
-
-  # MEDI-14: the Go API in apps/api. `check` needs this job, so a Go failure fails the required check.
-  # Plain `go test` skips integration tests (they sit behind the `integration` build tag).
-  check-go:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: apps/api
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: apps/api/go.mod
-          cache-dependency-path: apps/api/go.sum
-      - name: gofmt
-        run: |
-          unformatted="$(gofmt -l .)"
-          if [ -n "$unformatted" ]; then
-            echo "::error::gofmt needed on:"
-            echo "$unformatted"
-            exit 1
-          fi
-      - name: go vet
-        run: go vet ./...
-      - name: go test
-        run: go test ./...
-      - name: go build
-        run: go build ./...
+      - uses: albernhagen/andy-intelligence/platform/actions/ci-check@32f93035098b3c16be608deeb22887045b0632da # main
