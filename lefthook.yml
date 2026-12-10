@@ -22,6 +22,15 @@ pre-commit:
         else
           echo "actionlint not installed (brew install actionlint); skipped, CI still checks"
         fi
+    gofmt:
+      glob: "apps/api/**/*.go"
+      run: |
+        unformatted="$(gofmt -l {staged_files})"
+        if [ -n "$unformatted" ]; then echo "gofmt needed on:"; echo "$unformatted"; exit 1; fi
+    go-vet:
+      glob: "apps/api/**/*.go"
+      root: "apps/api/"
+      run: go vet ./...
 
 # Pre-push runs only the tests the branch can affect, so parallel worktrees pushing at once don't
 # starve each other (ADR-0113). vitest --changed follows imports from every file that differs from
@@ -46,3 +55,8 @@ pre-push:
         else
           pnpm test --maxWorkers=25%
         fi
+    go-test:
+      # Unit tests only: integration tests sit behind the `integration` build tag.
+      root: "apps/api/"
+      glob: "apps/api/**/*.go"
+      run: go test ./...
