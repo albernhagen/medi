@@ -22,12 +22,15 @@ The control plane moves tickets and merges PRs:
 
 ## Docs ship with the change
 
-| If you changed…                              | Update                          |
-| -------------------------------------------- | ------------------------------- |
-| Commands, env vars, layout                   | `README.md`                     |
-| A decision                                   | A new ADR                       |
-| Any step a person runs by hand               | A runbook                       |
-| Trust boundary, entry point, credential, IAM | `docs/security/threat-model.md` |
+| If you changed…                              | Update                                                                              |
+| -------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Commands, env vars, layout                   | `README.md`                                                                         |
+| A decision                                   | A new ADR                                                                           |
+| Any step a person runs by hand               | A runbook                                                                           |
+| Trust boundary, entry point, credential, IAM | `docs/security/threat-model.md`; a new feature's: its own `docs/security/<area>.md` |
+| A feature or how to use it                   | Its own file, `docs/features/<name>.md`                                             |
+
+No shared lists: a new entry (feature, ADR, security area) is a new file, never a line appended to a list other PRs also edit, so parallel PRs don't conflict. `README.md` describes the project, not each feature.
 
 ## Engineering
 
