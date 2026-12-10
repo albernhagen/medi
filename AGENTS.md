@@ -11,6 +11,14 @@ Rules for every agent working in this repo. `CLAUDE.md` may symlink here. This r
 5. A ticket that changes a UI follows `design.md`, the project's design file. If the ticket contradicts it, don't guess: in an interactive session, ask; an unattended build records the conflict as a deviation and carries on.
 6. Load only what the task needs: this file, then the docs and code the change touches. Use subagents for broad searches. Keep this file short (CI checks every `AGENTS.md`/`CLAUDE.md` is ≤ 200 lines).
 
+## Ticket flow
+
+The control plane moves tickets and merges PRs:
+
+- Link each PR to its ticket: the key in the branch (`<KEY>/<short-name>`) or the ticket link first.
+- Build only the ticket you were given; the control plane builds Ready ones, fixes a red `main` and retries failed tasks.
+- Keep unfinished PRs draft: under all-clean, a clean PR merges on its own.
+
 ## Docs ship with the change
 
 | If you changed…                              | Update                          |
