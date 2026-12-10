@@ -18,9 +18,18 @@ jobs:
   # to the job summary (AI-407).
   check:
     needs: [check-go]
+    # Run even when check-go fails, then fail here: GitHub counts a skipped required check as passing.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: check-go passed
+        if: ${{ needs.check-go.result != 'success' }}
+        env:
+          RESULT: ${{ needs.check-go.result }}
+        run: |
+          echo "::error::check-go result: $RESULT"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
