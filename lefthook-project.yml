@@ -1,0 +1,23 @@
+# Project-only git hooks (AI-772, ADR-0283): the platform lefthook.yml pulls this file in with
+# `extends`, and platform files updates never write it. Step names must not reuse a platform one.
+
+pre-commit:
+  commands:
+    # MEDI-14: the Go API in apps/api.
+    gofmt:
+      glob: "apps/api/**/*.go"
+      run: |
+        unformatted="$(gofmt -l {staged_files})"
+        if [ -n "$unformatted" ]; then echo "gofmt needed on:"; echo "$unformatted"; exit 1; fi
+    go-vet:
+      glob: "apps/api/**/*.go"
+      root: "apps/api/"
+      run: go vet ./...
+
+pre-push:
+  commands:
+    go-test:
+      # Unit tests only: integration tests sit behind the `integration` build tag.
+      root: "apps/api/"
+      glob: "apps/api/**/*.go"
+      run: go test ./...
