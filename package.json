@@ -8,8 +8,8 @@
   },
   "scripts": {
     "prepare": "test -e .git || exit 0; lefthook install",
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "pnpm -r --if-present run build",
+    "typecheck": "tsc -p tsconfig.json && pnpm -r --if-present run typecheck",
     "test": "vitest run",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write ."
