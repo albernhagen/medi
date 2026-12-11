@@ -55,3 +55,7 @@ Written by Andy Intelligence from its baseline; edit outside the markers (a late
 - **Conflicts:** if the code and the overview or an ADR disagree, don't silently fix either. In an interactive session, ask; an unattended build records the conflict as a deviation and carries on.
 
 <!-- andy:architecture:end -->
+
+## Review lesson: contract-drift
+
+PR reviews flagged `contract-drift` findings on 3 recent PRs (albernhagen/medi#32, albernhagen/medi#26, albernhagen/medi#19). Change the schema or port first, then every adapter and fake, and run the shared contract suite.
