@@ -55,3 +55,7 @@ Written by Andy Intelligence from its baseline; edit outside the markers (a late
 - **Conflicts:** if the code and the overview or an ADR disagree, don't silently fix either. In an interactive session, ask; an unattended build records the conflict as a deviation and carries on.
 
 <!-- andy:architecture:end -->
+
+## Review lesson: unsafe-workflow
+
+PR reviews flagged `unsafe-workflow` findings on 3 recent PRs (albernhagen/medi#25, albernhagen/medi#24, albernhagen/medi#20). Workflows: least permissions, SHA-pinned actions, no pull_request_target, and no untrusted text in run steps.
