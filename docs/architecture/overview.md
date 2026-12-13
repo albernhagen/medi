@@ -53,7 +53,7 @@ flowchart LR
   user[User] --> app[medi]
 ```
 
-Applications live under `apps/` ([ADR-0006](adr/0006-go-api-and-apps-layout.md)). `apps/api` is the Go API that aggregates weather, avalanche and location providers.
+Applications live under `apps/` ([ADR-0006](adr/0006-go-api-and-apps-layout.md)). `apps/api` is the Go API that aggregates weather, avalanche and location providers. `apps/web` is the Next.js web portal (App Router); for now it serves a placeholder home page.
 
 ## Open questions
 

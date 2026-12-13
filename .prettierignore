@@ -23,3 +23,5 @@ pnpm-lock.yaml
 
 # Go API has its own tooling (gofmt, swag); testdata/swagger are generated fixtures.
 /apps/api
+.next
+next-env.d.ts
