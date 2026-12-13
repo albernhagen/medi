@@ -10,6 +10,7 @@ import (
 func (app *App) registerRoutes() {
 	// Health check endpoint
 	app.router.GET("/ping", app.handlePing)
+	app.router.GET("/health", app.handleHealth)
 
 	// Location endpoints
 	app.router.GET("/location/forecast-point", app.handleGetForecastPoint)

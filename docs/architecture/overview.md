@@ -55,6 +55,8 @@ flowchart LR
 
 Applications live under `apps/` ([ADR-0006](adr/0006-go-api-and-apps-layout.md)). `apps/api` is the Go API that aggregates weather, avalanche and location providers. `apps/web` is the Next.js web portal (App Router); for now it serves a placeholder home page.
 
+Each app builds into its own container image (`apps/<name>/Dockerfile`), and `compose.yaml` at the repo root runs `api` and `web` together locally, with `web` waiting for the API's `GET /health` to pass ([ADR-0018](adr/0018-container-images.md)).
+
 ## Open questions
 
 - How long should the email wait for a late avalanche forecast before sending without it? To be tuned by testing.

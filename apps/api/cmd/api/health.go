@@ -23,3 +23,19 @@ func (app *App) handlePing(c *gin.Context) {
 		Message: "pong",
 	})
 }
+
+// HealthResponse represents the response for the health endpoint
+type HealthResponse struct {
+	Status string `json:"status" example:"ok"` // Always "ok" while the server is serving
+}
+
+// handleHealth godoc
+// @Summary Liveness check
+// @Description Returns 200 while the server is up. Container healthchecks call it.
+// @Tags health
+// @Produce json
+// @Success 200 {object} HealthResponse
+// @Router /health [get]
+func (app *App) handleHealth(c *gin.Context) {
+	c.JSON(http.StatusOK, HealthResponse{Status: "ok"})
+}

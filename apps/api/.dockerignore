@@ -1,0 +1,14 @@
+# Build context for apps/api/Dockerfile. Keep host build output, tests and editor files out.
+bin/
+cmd/api/api
+**/*_test.go
+**/testdata/
+coverage.*
+*.out
+.run/
+.idea/
+.vscode/
+Dockerfile
+.dockerignore
+**/.env
+**/.env.*
