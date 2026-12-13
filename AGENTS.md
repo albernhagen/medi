@@ -55,3 +55,7 @@ Written by Andy Intelligence from its baseline; edit outside the markers (a late
 - **Conflicts:** if the code and the overview or an ADR disagree, don't silently fix either. In an interactive session, ask; an unattended build records the conflict as a deviation and carries on.
 
 <!-- andy:architecture:end -->
+
+## Review lesson: missing-test
+
+PR reviews flagged `missing-test` findings on 3 recent PRs (albernhagen/medi#92, albernhagen/medi#86, albernhagen/medi#78). Every changed branch of domain logic gets a test, the error path included, before the PR opens.
