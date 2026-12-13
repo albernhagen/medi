@@ -55,3 +55,7 @@ Written by Andy Intelligence from its baseline; edit outside the markers (a late
 - **Conflicts:** if the code and the overview or an ADR disagree, don't silently fix either. In an interactive session, ask; an unattended build records the conflict as a deviation and carries on.
 
 <!-- andy:architecture:end -->
+
+## Review lesson: missing-docs
+
+PR reviews flagged `missing-docs` findings on 3 recent PRs (albernhagen/medi#124, albernhagen/medi#121, albernhagen/medi#118). Update the docs the change touches (README, feature file, runbook, architecture topic) in the same PR.
