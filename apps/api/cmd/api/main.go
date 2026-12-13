@@ -3,9 +3,12 @@ package main
 //go:generate go run github.com/swaggo/swag/cmd/swag@latest init -g docs.go -o ../../docs --parseDependency
 
 import (
+	"fmt"
 	"log"
 	"log/slog"
 	"medi/internal/config"
+	"net/http"
+	"os"
 
 	_ "medi/docs" // Import generated docs
 )
@@ -15,6 +18,16 @@ func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
+	}
+
+	// `api healthcheck` probes the running server and exits; it never starts one.
+	if len(os.Args) > 1 && os.Args[1] == healthcheckCommand {
+		client := &http.Client{Timeout: healthcheckTimeout}
+		if err := checkHealth(client, healthURL(cfg.Server.Port)); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	// Initialize logger
