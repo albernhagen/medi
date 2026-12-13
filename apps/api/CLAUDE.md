@@ -8,7 +8,9 @@ Defer to the repository root `AGENTS.md` for the rules every agent follows (bran
 
 ```bash
 make build              # Build API binary to bin/api
-make test               # Run all unit tests (excludes integration tests)
+make test               # Run all unit tests (excludes integration tests, no network)
+make lint               # gofmt, go vet (also with -tags integration) and staticcheck
+make staticcheck        # staticcheck ./... (pinned version, fetched with go run)
 make test-coverage      # Run tests with HTML coverage report
 make tools              # Install swag for Swagger generation
 
@@ -49,6 +51,7 @@ This is a Go backend API that aggregates weather, avalanche, and location data f
 
 - **No external test libraries** — all tests use only the standard `testing` package.
 - **Unit tests** call unexported mapping functions directly (e.g. `mapForecastResponse`, `mapForecastAPIResponseToForecast`) rather than going through the service interface.
+- **No real clock in unit tests**: `mapForecastAPIResponseToForecast` takes `now`; the weather service reads it from an injectable `now func() time.Time`. Tests pass a fixed time inside the snapshot.
 - **Mock providers** are defined inline in test files as simple structs implementing the provider interfaces.
 - **Snapshot-based tests** load JSON from `testdata/` directories via `os.ReadFile`, unmarshal to provider response types, and feed them through domain mapping functions.
 - **Integration tests** use `//go:build integration` build tag and make real HTTP calls. They are excluded from `make test` / `go test ./...`.

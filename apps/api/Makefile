@@ -1,4 +1,7 @@
-.PHONY: build test clean tools
+.PHONY: build test lint staticcheck clean tools
+
+# staticcheck version; keep in step with the CI Go job.
+STATICCHECK_VERSION ?= 2025.1.1
 
 # Build the API binary
 build:
@@ -8,6 +11,16 @@ build:
 # Run all tests
 test:
 	@go test ./...
+
+# gofmt, go vet (with and without the integration tag) and staticcheck
+lint: staticcheck
+	@test -z "$$(gofmt -l .)" || (echo "gofmt needed on:"; gofmt -l .; exit 1)
+	@go vet ./...
+	@go vet -tags integration ./...
+
+# Static analysis (downloads staticcheck through the Go module proxy on first run)
+staticcheck:
+	@go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
 
 # Run tests with coverage
 test-coverage:

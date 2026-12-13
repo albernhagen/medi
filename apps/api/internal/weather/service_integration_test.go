@@ -8,6 +8,7 @@ import (
 	"medi/internal/types"
 	"net/http"
 	"testing"
+	"time"
 )
 
 func TestMapForecastAPIResponseToForecast_Integration(t *testing.T) {
@@ -43,7 +44,7 @@ func TestMapForecastAPIResponseToForecast_Integration(t *testing.T) {
 	}
 
 	// Map to our forecast structure
-	forecast, err := mapForecastAPIResponseToForecast(forecastPoint, ModelGfsSeamless, &apiResponse)
+	forecast, err := mapForecastAPIResponseToForecast(forecastPoint, ModelGfsSeamless, &apiResponse, time.Now())
 	if err != nil {
 		t.Fatalf("Failed to map forecast: %v", err)
 	}

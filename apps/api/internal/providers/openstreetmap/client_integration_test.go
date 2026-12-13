@@ -4,6 +4,7 @@ package openstreetmap
 
 import (
 	"encoding/json"
+	"log/slog"
 	"testing"
 )
 
@@ -12,7 +13,7 @@ func TestClient_GetElevation_Integration(t *testing.T) {
 	lat := 39.11539
 	lon := -107.65840
 
-	client := NewClient()
+	client := NewClient(slog.New(slog.DiscardHandler))
 
 	t.Logf("Making API call to OpenStreetMap Nominatim API...")
 	t.Logf("Coordinates: lat=%f, lon=%f", lat, lon)
