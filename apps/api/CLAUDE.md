@@ -10,6 +10,8 @@ Defer to the repository root `AGENTS.md` for the rules every agent follows (bran
 make build              # Build API binary to bin/api
 make test               # Run all unit tests (excludes integration tests)
 make test-coverage      # Run tests with HTML coverage report
+make lint               # gofmt check, go vet (with and without the integration tag), staticcheck
+make staticcheck        # staticcheck only, pinned version (needs proxy.golang.org on first run)
 make tools              # Install swag for Swagger generation
 
 # Run a single test
@@ -51,7 +53,8 @@ This is a Go backend API that aggregates weather, avalanche, and location data f
 - **Unit tests** call unexported mapping functions directly (e.g. `mapForecastResponse`, `mapForecastAPIResponseToForecast`) rather than going through the service interface.
 - **Mock providers** are defined inline in test files as simple structs implementing the provider interfaces.
 - **Snapshot-based tests** load JSON from `testdata/` directories via `os.ReadFile`, unmarshal to provider response types, and feed them through domain mapping functions.
-- **Integration tests** use `//go:build integration` build tag and make real HTTP calls. They are excluded from `make test` / `go test ./...`.
+- **Integration tests** use `//go:build integration` build tag and make real HTTP calls. They are excluded from `make test` / `go test ./...`, which needs no network. `cmd/snapshot` (refreshes `testdata/` from the live APIs) is integration-only for the same reason.
+- **No real clock in mapping code**: `mapForecastAPIResponseToForecast` takes `now`; the weather service gets it from its `now` field (defaults to `time.Now`). Tests pass a fixed time so "current conditions" give the same result every day.
 - **Testdata request files** (`*_request.json`) document the HTTP request details (URL, method, query params) alongside response snapshots for reference.
 
 ## Configuration
