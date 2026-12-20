@@ -270,7 +270,7 @@ func TestMapForecastAPIResponseToForecast(t *testing.T) {
 		},
 	}
 
-	forecast, err := mapForecastAPIResponseToForecast(forecastPoint, ModelGfsSeamless, &apiResponse)
+	forecast, err := mapForecastAPIResponseToForecast(forecastPoint, ModelGfsSeamless, &apiResponse, snapshotNow)
 
 	if err != nil {
 		t.Fatalf("mapForecastAPIResponseToForecast returned error: %v", err)
@@ -410,7 +410,7 @@ func TestMapForecastAPIResponseToForecast_AspenSnapshot(t *testing.T) {
 
 	for _, model := range models {
 		t.Run(model, func(t *testing.T) {
-			forecast, err := mapForecastAPIResponseToForecast(forecastPoint, model, &apiResponse)
+			forecast, err := mapForecastAPIResponseToForecast(forecastPoint, model, &apiResponse, snapshotNow)
 			if err != nil {
 				t.Fatalf("mapForecastAPIResponseToForecast(%s) error: %v", model, err)
 			}
@@ -433,7 +433,7 @@ func TestMapForecastAPIResponseToForecast_AspenSnapshot(t *testing.T) {
 	}
 
 	// Detailed validation with GFS model
-	forecast, err := mapForecastAPIResponseToForecast(forecastPoint, ModelGfsSeamless, &apiResponse)
+	forecast, err := mapForecastAPIResponseToForecast(forecastPoint, ModelGfsSeamless, &apiResponse, snapshotNow)
 	if err != nil {
 		t.Fatalf("mapForecastAPIResponseToForecast error: %v", err)
 	}
@@ -705,7 +705,7 @@ func TestMapForecastAPIResponseToForecast_InvalidTimezone(t *testing.T) {
 
 	forecastPoint := types.ForecastPoint{}
 
-	_, err := mapForecastAPIResponseToForecast(forecastPoint, ModelGfsSeamless, apiResponse)
+	_, err := mapForecastAPIResponseToForecast(forecastPoint, ModelGfsSeamless, apiResponse, snapshotNow)
 
 	if err == nil {
 		t.Fatal("Expected error for invalid timezone, got nil")
