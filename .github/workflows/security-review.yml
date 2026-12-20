@@ -12,8 +12,13 @@ on:
 
 permissions: {}
 
+# AI-891: a label event this review ignores (Dependabot's own labels at open) gets a group of its
+# own, so it can't cancel the real run and leave the required check cancelled.
 concurrency:
-  group: security-review-${{ github.event.pull_request.number }}
+  group: >-
+    security-review-${{ github.event.pull_request.number }}-${{
+    (github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
+    github.event.label.name != 'security-accepted' && github.run_id || 'review' }}
   cancel-in-progress: true
 
 jobs:
@@ -38,7 +43,7 @@ jobs:
 
       - name: Prepare
         id: prep
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-prepare@d80ab10e6c86fd00da26c8d6bda2eb6c2124db86 # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-prepare@621350bb5f65d4ab7a5747a74c2bad035115e5f8 # main
         with:
           label: security-accepted
           marker: "<!-- security-review -->"
@@ -78,7 +83,7 @@ jobs:
             --json-schema '${{ steps.prep.outputs.schema }}'
 
       - name: Finish
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-finish@d80ab10e6c86fd00da26c8d6bda2eb6c2124db86 # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-finish@621350bb5f65d4ab7a5747a74c2bad035115e5f8 # main
         with:
           role: security
           marker: "<!-- security-review -->"
@@ -112,7 +117,7 @@ jobs:
       - name: Record findings
         # Best effort; also lets the PR that adds this action pass while its base lacks it.
         continue-on-error: true
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-record@d80ab10e6c86fd00da26c8d6bda2eb6c2124db86 # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-record@621350bb5f65d4ab7a5747a74c2bad035115e5f8 # main
         with:
           role: security
           findings: ${{ needs.security-review.outputs.findings }}
