@@ -59,3 +59,7 @@ Written by Andy Intelligence from its baseline; edit outside the markers (a late
 ## Review lesson: contract-drift
 
 PR reviews flagged `contract-drift` findings on 3 recent PRs (albernhagen/medi#32, albernhagen/medi#26, albernhagen/medi#19). Change the schema or port first, then every adapter and fake, and update their tests in the same PR.
+
+## Review lesson: contract-drift
+
+PR reviews flagged `contract-drift` findings on 3 recent PRs (albernhagen/medi#175, albernhagen/medi#160, albernhagen/medi#155). Change the schema or port first, then every adapter and fake, and run the shared contract suite.
