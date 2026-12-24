@@ -79,7 +79,8 @@ services:
         - "Promise.all([fetch('http://127.0.0.1:4400/emulators').then((r) => r.json()), fetch('http://127.0.0.1:4000/')]).then(([e, u]) => process.exit(e.auth && e.firestore && e.ui && u.ok ? 0 : 1), () => process.exit(1))"
       interval: 10s
       timeout: 5s
-      # The Firestore emulator is a JVM; give it time to start.
+      # The Firestore emulator is a JVM, and a new container first downloads the emulator UI (the
+      # image leaves it out); give both time.
       start_period: 90s
       start_interval: 3s
       retries: 5

@@ -15,6 +15,7 @@
 
 - Point Firebase SDKs at the emulators with `FIREBASE_AUTH_EMULATOR_HOST=localhost:9099` and `FIRESTORE_EMULATOR_HOST=localhost:8081`, and the project ID `demo-medi`. From another compose service, use `firebase-emulators` as the host name; for SMTP, `mailpit:1025`.
 - Emulator data lives in the container only. `docker compose down` or a restart clears it.
+- A new emulator container downloads the emulator UI before it starts, so the first start after `docker compose down` needs network. Offline, the container exits with `Failed to make request to https://storage.googleapis.com/...`.
 - Mailpit keeps the newest 500 messages.
 
 ## How it works
