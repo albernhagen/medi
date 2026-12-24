@@ -1,10 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LATITUDE_MESSAGE, UNAVAILABLE_MESSAGE, type LookupState } from "../lib/location-lookup";
 import RootLayout, { metadata } from "./layout";
 import { INITIAL_STATE, LocationFormView } from "./location-form";
 import { IDLE_MESSAGE, INVALID_MESSAGE, LOADING_MESSAGE } from "./lookup-result";
 import Home from "./page";
+
+// next/font only works inside the Next.js compiler; outside it the loader is an empty module.
+vi.mock("next/font/local", () => ({ default: () => ({ variable: "font-barlow" }) }));
 
 function render(state: LookupState, pending = false) {
   return renderToStaticMarkup(
@@ -105,7 +108,9 @@ describe("RootLayout", () => {
       </RootLayout>,
     );
     // React adds an empty <head> when it renders a full document.
-    expect(html).toMatch(/^<html lang="en">(<head><\/head>)?<body><p>child<\/p><\/body><\/html>$/);
+    expect(html).toMatch(
+      /^<html lang="en" class="font-barlow">(<head><\/head>)?<body><p>child<\/p><\/body><\/html>$/,
+    );
     expect(metadata.title).toBe("Medi");
   });
 });
