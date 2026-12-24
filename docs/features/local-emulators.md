@@ -22,4 +22,4 @@
 
 - `firebase.json` (repo root) sets the emulator ports. `.firebaserc` sets the default project to `demo-medi`. Compose mounts both read-only into the `firebase-emulators` container and runs `firebase emulators:start --only=auth,firestore --project=demo-medi`.
 - The emulator healthcheck passes once the emulator hub (port 4400) reports Auth, Firestore and the UI running and the UI page loads. Mailpit's healthcheck runs `/mailpit readyz`.
-- The `compose-smoke` CI job runs `docker compose up --wait`, which fails if any service is not healthy within the timeout.
+- The `compose-smoke` CI job runs `docker compose up --wait`, which fails if any service is not healthy within the timeout. It then requests the emulator UI and Mailpit from the host.
