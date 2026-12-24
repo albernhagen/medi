@@ -1,22 +1,91 @@
 # medi-snow
 
+Medi is a personal weather and avalanche forecasting tool: a Go API and a Next.js web portal, with Firebase and email emulators for local work. The product brief is in [docs/product/brief.md](docs/product/brief.md) and the design in [docs/architecture/overview.md](docs/architecture/overview.md).
+
 ## Layout
 
-- `apps/api`: Go API (`cd apps/api && go build ./... && go test ./...`; `make lint` runs gofmt, go vet and staticcheck). See `apps/api/CLAUDE.md`.
-- `apps/web`: Next.js web portal (App Router, TypeScript strict). `pnpm --filter web dev` serves it at http://localhost:3000. Its server reads `MEDI_API_URL`, the Go API's base URL (for example `MEDI_API_URL=http://localhost:8080 pnpm --filter web dev`); without it, lookups show an error.
+- `apps/api`: Go API. See `apps/api/CLAUDE.md`.
+- `apps/web`: Next.js web portal (App Router, TypeScript strict).
+- `compose.yaml`: the local stack (api, web, Firebase emulators, Mailpit).
+- `docs/runbooks/local-dev.md`: start, stop, reset and troubleshooting.
 
-## Run the local stack in containers
+## Prerequisites
 
-`docker compose up --build` builds `apps/api/Dockerfile` and `apps/web/Dockerfile` (definitions in `compose.yaml`) and starts:
+| Tool                           | Needed for                    | Version                    |
+| ------------------------------ | ----------------------------- | -------------------------- |
+| Docker with the Compose plugin | The container stack           | Any recent (Compose v2)    |
+| Node.js                        | Web, root checks              | 22 or newer (`engines`)    |
+| pnpm                           | Web, root checks              | 10.28.0 (`packageManager`) |
+| Go                             | API without Docker, API tests | 1.25.3 (`apps/api/go.mod`) |
 
-- `api` at http://localhost:8080. `GET /health` returns 200; the compose healthcheck runs `/app/api healthcheck`, which calls it. The API needs `MEDI_APP_USERAGENT` (a contact URL, sent to every provider) and exits at startup without it; compose sets it ([docs/features/provider-user-agent.md](docs/features/provider-user-agent.md)). To run `./bin/api` by hand, export it first.
-- `web` at http://localhost:3000, started once `api` reports healthy. Compose sets `MEDI_API_URL=http://api:8080`, so the web server reaches the API over the compose network.
+Run `pnpm install` once from the repo root. It also installs the git hooks.
 
-- `firebase-emulators`: Firebase Auth and Firestore emulators with the `demo-medi` project ID, which needs no credentials. Emulator UI at http://localhost:4000, Auth on 9099, Firestore on 8081. Ports and project come from `firebase.json` and `.firebaserc`.
-- `mailpit`: catches outgoing email. SMTP on 1025, inbox UI at http://localhost:8025.
+## Run the whole stack in containers
 
-The last two are local tools only ([docs/features/local-emulators.md](docs/features/local-emulators.md)). Every port binds to 127.0.0.1 only. The base images and the emulator and Mailpit images are pinned by digest: [docs/runbooks/container-base-image-digests.md](docs/runbooks/container-base-image-digests.md) shows how to update them.
+```sh
+docker compose up --build
+```
 
-## Checks
+The first run builds two images and pulls two pinned ones. The emulators take up to about 90 seconds to turn healthy. Open http://localhost:3000 and look up a latitude and longitude.
 
-The root `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` cover every package in the pnpm workspace (`pnpm-workspace.yaml`), so they check `apps/web` too.
+| Service              | URL or port           | What it is                                                                                   |
+| -------------------- | --------------------- | -------------------------------------------------------------------------------------------- |
+| `web`                | http://localhost:3000 | Next.js portal; starts once `api` is healthy                                                 |
+| `api`                | http://localhost:8080 | Go API; `GET /health` returns 200, `GET /ping`, `GET /location/forecast-point`, `/swagger/*` |
+| `firebase-emulators` | http://localhost:4000 | Emulator UI (hub 4400, logs 4500)                                                            |
+|                      | localhost:9099        | Auth emulator                                                                                |
+|                      | localhost:8081        | Firestore emulator (9150 is its websocket for the UI)                                        |
+| `mailpit`            | http://localhost:8025 | Inbox UI for caught email                                                                    |
+|                      | localhost:1025        | SMTP; nothing leaves the machine                                                             |
+
+Every port binds to 127.0.0.1 only. The emulators use the project ID `demo-medi`, which needs no credentials ([docs/features/local-emulators.md](docs/features/local-emulators.md)). Stop with `docker compose down`. For reset and failures see [docs/runbooks/local-dev.md](docs/runbooks/local-dev.md). Image digests: [docs/runbooks/container-base-image-digests.md](docs/runbooks/container-base-image-digests.md).
+
+## Run the API and web without Docker
+
+API (needs Go):
+
+```sh
+cd apps/api
+make build
+export MEDI_APP_USERAGENT="medi-local (+https://example.org/contact)"
+./bin/api            # listens on :8080
+```
+
+Web (needs the API running, in a second terminal):
+
+```sh
+MEDI_API_URL=http://localhost:8080 pnpm --filter web dev   # http://localhost:3000
+```
+
+The emulators and Mailpit only run through Compose: `docker compose up firebase-emulators mailpit`.
+
+## Run the tests and checks
+
+From the repo root, covering every pnpm workspace package:
+
+```sh
+pnpm lint && pnpm typecheck && pnpm test && pnpm build
+```
+
+API tests:
+
+```sh
+cd apps/api
+make test                                  # unit tests, no network
+make lint                                  # gofmt, go vet, staticcheck
+go test -tags integration ./internal/...   # calls real provider APIs; run by hand
+```
+
+## Environment variables
+
+All local settings start with `MEDI_`.
+
+| Variable                | Read by | Required         | Default / compose value              | Meaning                                                                                                                                                                                      |
+| ----------------------- | ------- | ---------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MEDI_APP_USERAGENT`    | api     | yes              | none; compose sets a project URL     | User-Agent sent to every provider: a contact URL, never a personal email. The API exits at startup without it ([docs/features/provider-user-agent.md](docs/features/provider-user-agent.md)) |
+| `MEDI_SERVER_PORT`      | api     | no               | `8080`                               | Port the API listens on                                                                                                                                                                      |
+| `MEDI_SERVER_GINMODE`   | api     | no               | `release`                            | Gin mode (`release`, `debug`, `test`)                                                                                                                                                        |
+| `MEDI_LOG_LEVEL`        | api     | no               | `info`                               | `debug`, `info`, `warn` or `error`                                                                                                                                                           |
+| `MEDI_LOG_FORMAT`       | api     | no               | `text` (compose: `json`)             | `text` or `json`                                                                                                                                                                             |
+| `MEDI_APP_FORECASTDAYS` | api     | no               | `16`                                 | Days of forecast requested                                                                                                                                                                   |
+| `MEDI_API_URL`          | web     | yes, for lookups | none; compose sets `http://api:8080` | Base URL of the API, read by the Next.js server only. Without it the lookup shows an error                                                                                                   |
