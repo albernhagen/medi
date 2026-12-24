@@ -46,14 +46,21 @@ Dependencies point inward: an outer layer may use an inner one, never the revers
 
 ## Components
 
-Not drawn yet. As the first components land, replace this with a C4 context and container diagram:
+The local stack has four components plus the outside providers. Only `web` and `api` are product code; the emulators and Mailpit are local tools.
 
 ```mermaid
 flowchart LR
-  user[User browser] --> web[apps/web: Next.js server]
-  web -->|MEDI_API_URL| api[apps/api: Go API]
-  api --> providers[USGS, OpenStreetMap, Open-Meteo, NWS, avalanche.org]
+  user[User browser] -->|:3000| web[web: Next.js server]
+  web -->|MEDI_API_URL, :8080| api[api: Go API]
+  api -->|HTTPS, User-Agent| providers[USGS, OpenStreetMap, Open-Meteo, NWS, avalanche.org]
+  user -.->|:4000 UI| emu[firebase-emulators: Auth 9099, Firestore 8081]
+  user -.->|:8025 inbox| mail[mailpit: SMTP 1025]
+  web -.->|planned: sign-in, data| emu
+  api -.->|planned: data| emu
+  api -.->|planned: email| mail
 ```
+
+Solid lines exist today. Dotted lines are the developer's own access to the tools, or planned wiring: nothing in `web` or `api` calls the emulators or Mailpit yet.
 
 Applications live under `apps/` ([ADR-0006](adr/0006-go-api-and-apps-layout.md)). `apps/api` is the Go API that aggregates weather, avalanche and location providers. `apps/web` is the Next.js web portal (App Router). Its home page looks up a latitude and longitude: the browser posts the form to the Next.js server, which calls the API's `GET /location/forecast-point` at `MEDI_API_URL` and renders the place name, elevation and time zone. The browser never calls the API ([ADR-0032](adr/0032-web-calls-api-from-the-server.md), [feature](../features/location-lookup.md)).
 

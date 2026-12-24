@@ -1,0 +1,48 @@
+# Runbook: local development stack
+
+For the commands, URLs and variables see the [README](../../README.md). This page covers the manual steps and what to do when they fail.
+
+## Start
+
+1. `pnpm install` (once, and after a lockfile change).
+2. `docker compose up --build`. Add `-d` to run in the background.
+3. Check: `docker compose ps` shows `api`, `web`, `firebase-emulators` and `mailpit` as healthy. The emulators can take about 90 seconds on a new container.
+4. Open http://localhost:3000, enter a latitude and longitude (for example 39.6, -105.9) and check that a place name appears.
+
+Start part of the stack: `docker compose up api web` or `docker compose up firebase-emulators mailpit`.
+
+## Stop
+
+- `docker compose down` stops and removes the containers.
+- Ctrl-C stops a foreground `up`; run `down` after it to remove the containers.
+
+## Reset
+
+Nothing is stored on a volume. Emulator data and caught email live inside the containers, so a reset is a restart:
+
+```sh
+docker compose down
+docker compose up --build
+```
+
+To clear only emulator data or the mail inbox without restarting: use the Clear buttons in the emulator UI (http://localhost:4000) or Mailpit (http://localhost:8025).
+
+To rebuild images from scratch: `docker compose build --no-cache`. To free disk: `docker compose down --rmi local`.
+
+## Common failures
+
+| Symptom                                                        | Cause and fix                                                                                                                                                                                           |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `port is already allocated` or `address already in use`        | Another process holds 3000, 8080, 8081, 1025, 8025, 4000, 4400, 4500, 9099 or 9150. Find it with `lsof -i :<port>` and stop it, or stop a local `./bin/api` or `pnpm dev`.                              |
+| `api` exits at once; logs say `MEDI_APP_USERAGENT is required` | Running the binary by hand without the variable. Export it (README). Compose sets it already.                                                                                                           |
+| `web` never starts                                             | It waits for `api` to be healthy. Run `docker compose logs api`.                                                                                                                                        |
+| Lookup page shows an error                                     | `MEDI_API_URL` is unset or wrong (running web by hand), or the API is down. Check `curl http://localhost:8080/health`. USGS or OpenStreetMap may also be down or rate-limiting; the API logs say which. |
+| `firebase-emulators` stays `starting`                          | The first start downloads the emulator UI and starts a JVM. Wait up to 90 seconds; read `docker compose logs firebase-emulators`. No network at first start also fails.                                 |
+| Image pull fails or digest mismatch                            | Check the network and Docker login. Do not edit a digest to make it pass; see [container-base-image-digests.md](container-base-image-digests.md).                                                       |
+| Port 8080 conflict with Firestore                              | Firestore is on 8081 by design; the API owns 8080.                                                                                                                                                      |
+| Hooks fail on commit                                           | Run `pnpm lint && pnpm typecheck && pnpm test && pnpm build` and fix what it names. Do not use `--no-verify`.                                                                                           |
+| `pnpm` version error                                           | Run `corepack enable`; the repo pins pnpm in `package.json`.                                                                                                                                            |
+
+## Security notes
+
+The API and emulators have no authentication. Compose binds them to 127.0.0.1; keep it that way and never publish these ports on a shared network ([docs/security/threat-model.md](../security/threat-model.md)).
