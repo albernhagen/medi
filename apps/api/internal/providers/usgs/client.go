@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"medi/internal/providers/httpclient"
 	"net/http"
 	"net/url"
 )
@@ -21,9 +22,10 @@ type Client struct {
 	logger     *slog.Logger
 }
 
-func NewClient(logger *slog.Logger) *Client {
+// NewClient creates a client that sends userAgent on every request.
+func NewClient(logger *slog.Logger, userAgent string) *Client {
 	return &Client{
-		httpClient: &http.Client{},
+		httpClient: httpclient.New(userAgent),
 		baseURL:    baseElevationURL,
 		logger:     logger.With("component", "usgs-client"),
 	}

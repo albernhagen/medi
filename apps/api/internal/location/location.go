@@ -48,11 +48,11 @@ type locationService struct {
 }
 
 // NewLocationService creates a new location service with real provider clients
-func NewLocationService(logger *slog.Logger, timeZoneProvider TimeZoneProvider) Service {
+func NewLocationService(logger *slog.Logger, userAgent string, timeZoneProvider TimeZoneProvider) Service {
 	return NewLocationServiceWithProviders(
 		logger,
-		usgs.NewClient(logger),
-		openstreetmap.NewClient(logger),
+		usgs.NewClient(logger, userAgent),
+		openstreetmap.NewClient(logger, userAgent),
 		timeZoneProvider,
 	)
 }

@@ -28,8 +28,8 @@ type avalancheService struct {
 }
 
 // NewAvalancheService creates a new avalanche service with a real NAC client.
-func NewAvalancheService(logger *slog.Logger) Service {
-	client := nac.NewClient(logger)
+func NewAvalancheService(logger *slog.Logger, userAgent string) Service {
+	client := nac.NewClient(logger, userAgent)
 	return NewAvalancheServiceWithProviders(logger, client, client)
 }
 
