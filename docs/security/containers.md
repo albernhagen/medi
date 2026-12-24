@@ -14,8 +14,9 @@ Covers `apps/api/Dockerfile`, `apps/web/Dockerfile`, `compose.yaml` and the API'
 
 - Both images run as non-root users (API uid 65532, web uid 1000). The API runtime is distroless: no shell or package manager.
 - Base images are pinned by digest, so a moved tag can't change what gets built.
-- Compose drops all Linux capabilities and sets `no-new-privileges` for both services; the API's root filesystem is read-only.
+- Compose drops all Linux capabilities and sets `no-new-privileges` for both services. Both root filesystems are read-only; the web container's only writable path is a 64 MB tmpfs for Next.js's cache.
 - The web runtime files are owned by root, so the app user can't rewrite them.
+- The `compose-smoke` CI job builds both images and runs the stack on every PR, so a bad digest or a broken healthcheck fails the PR.
 - `.dockerignore` files keep `.env*`, host `node_modules`, build output and test data out of the build context.
 
 ## Open risks

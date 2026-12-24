@@ -27,5 +27,10 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    # The healthcheck comes from the image (apps/web/Dockerfile).
+    read_only: true
+    tmpfs:
+      # Next.js writes its runtime cache here; uid 1000 is the image's `node` user.
+      - /app/apps/web/.next/cache:uid=1000,gid=1000,mode=0700,size=64m
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

@@ -18,7 +18,8 @@ The API (`apps/api`) and the web portal (`apps/web`) ran only from source. The f
 - Every base image is pinned by digest. Updating one is a reviewed PR ([runbook](../../runbooks/container-base-image-digests.md)).
 - Both images run as non-root users: uid 65532 (`nonroot`) for the API, `node` (uid 1000) for the web portal.
 - The API exposes `GET /health`, returning 200 while it serves. Because the distroless image has no shell or curl, the binary has a `healthcheck` argument (`/app/api healthcheck`) that calls that route on 127.0.0.1 and exits 0 or 1.
-- `compose.yaml` at the repo root starts `api` (port 8080) and `web` (port 3000); `web` waits for `api` to be healthy. Ports bind to 127.0.0.1.
+- `compose.yaml` at the repo root starts `api` (port 8080) and `web` (port 3000); `web` waits for `api` to be healthy. Both have a healthcheck and a read-only root filesystem. Ports bind to 127.0.0.1.
+- The `compose-smoke` CI job builds both images, starts the stack and requests both apps.
 
 ## Consequences
 

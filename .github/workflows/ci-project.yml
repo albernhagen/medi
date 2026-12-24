@@ -42,3 +42,29 @@ jobs:
         run: go test ./...
       - name: go build
         run: go build ./...
+
+  # MEDI-16: builds both container images and runs the compose stack, so a broken Dockerfile, base
+  # image digest, healthcheck or read-only filesystem fails here and not on someone's machine.
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the images
+        run: docker compose build
+      - name: Start the stack and wait until both services are healthy
+        run: docker compose up --wait --wait-timeout 120
+      - name: Request the API and the web app
+        run: |
+          curl -fsS --max-time 10 http://localhost:8080/health
+          curl -fsS --max-time 10 -o /dev/null http://localhost:3000
+      - name: Show container state and logs
+        if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color
+      - name: Stop the stack
+        if: always()
+        run: docker compose down --volumes
