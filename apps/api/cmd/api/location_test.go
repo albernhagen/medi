@@ -68,3 +68,27 @@ func TestHandleGetForecastPoint_TimeZoneErrorIsGeneric500(t *testing.T) {
 		t.Errorf("error = %q, want generic message", body["error"])
 	}
 }
+
+func TestHandleGetForecastPoint_AcceptsZeroCoordinates(t *testing.T) {
+	app := newTestApp(&stubLocationService{fp: &types.ForecastPoint{}})
+
+	w := httptest.NewRecorder()
+	app.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/location/forecast-point?latitude=0&longitude=0", nil))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body)
+	}
+}
+
+func TestHandleGetForecastPoint_RejectsMissingCoordinates(t *testing.T) {
+	app := newTestApp(&stubLocationService{fp: &types.ForecastPoint{}})
+
+	for _, query := range []string{"", "?latitude=39.1", "?longitude=-107.6"} {
+		w := httptest.NewRecorder()
+		app.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/location/forecast-point"+query, nil))
+
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("query %q: status = %d, want 400", query, w.Code)
+		}
+	}
+}

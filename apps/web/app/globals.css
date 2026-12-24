@@ -1,0 +1,174 @@
+/* Design tokens (design.md: named colours, light and dark themes, 4 px spacing grid). */
+:root {
+  color-scheme: light dark;
+  --color-bg: #ffffff;
+  --color-surface: #f3f5f7;
+  --color-text: #15191e;
+  --color-muted: #4a5561;
+  --color-border: #8a96a3;
+  --color-accent: #1d5fbf;
+  --color-on-accent: #ffffff;
+  --color-error: #b3261e;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius: 8px;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.375rem;
+  --text-xl: 2rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #111418;
+    --color-surface: #1c2127;
+    --color-text: #e8ecf0;
+    --color-muted: #a9b4bf;
+    --color-border: #6b7783;
+    --color-accent: #8ab4f8;
+    --color-on-accent: #0b1a33;
+    --color-error: #f2b8b5;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-4);
+}
+
+h1 {
+  font-size: var(--text-xl);
+  font-weight: 600;
+  margin: 0 0 var(--space-2);
+}
+
+h2 {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  margin: 0;
+}
+
+p {
+  margin: 0;
+}
+
+.muted {
+  color: var(--color-muted);
+}
+
+.error {
+  color: var(--color-error);
+}
+
+.lookup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin: var(--space-6) 0;
+}
+
+.field {
+  display: flex;
+  flex: 1 1 10rem;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.field .error {
+  font-size: var(--text-sm);
+}
+
+label {
+  font-weight: 600;
+}
+
+input,
+button {
+  font: inherit;
+  min-height: 44px;
+  border-radius: var(--radius);
+}
+
+input {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+
+button {
+  padding: var(--space-2) var(--space-6);
+  border: none;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Keep the button aligned with the inputs when a field shows an error under it. */
+.lookup .field ~ button {
+  margin-top: calc(var(--text-md) * 1.5 + var(--space-1));
+}
+
+button:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.result {
+  padding: var(--space-6);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.result dl {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-4) 0 0;
+}
+
+.result dt {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.result dd {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

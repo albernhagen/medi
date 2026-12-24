@@ -1,13 +1,99 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { LATITUDE_MESSAGE, UNAVAILABLE_MESSAGE, type LookupState } from "../lib/location-lookup";
 import RootLayout, { metadata } from "./layout";
+import { INITIAL_STATE, LocationFormView } from "./location-form";
+import { IDLE_MESSAGE, INVALID_MESSAGE, LOADING_MESSAGE } from "./lookup-result";
 import Home from "./page";
 
+function render(state: LookupState, pending = false) {
+  return renderToStaticMarkup(
+    <LocationFormView state={state} formAction={() => {}} pending={pending} />,
+  );
+}
+
 describe("Home", () => {
-  it("GivenThePlaceholder_WhenRendered_ThenShowsHeadingAndComingSoonLine", () => {
+  it("GivenFirstVisit_WhenRendered_ThenShowsHeadingFormAndEmptyState", () => {
     const html = renderToStaticMarkup(<Home />);
     expect(html).toContain("<h1>Medi</h1>");
-    expect(html).toContain("The mountain forecast portal is coming soon.");
+    expect(html).toContain('<label for="latitude">Latitude</label>');
+    expect(html).toContain('<label for="longitude">Longitude</label>');
+    expect(html).toContain(IDLE_MESSAGE);
+  });
+});
+
+describe("LocationFormView", () => {
+  it("GivenALookupInFlight_WhenRendered_ThenShowsLoadingAndDisablesTheButton", () => {
+    const html = render(INITIAL_STATE, true);
+    expect(html).toContain(LOADING_MESSAGE);
+    expect(html).toMatch(/<button type="submit" disabled="">Look up<\/button>/);
+  });
+
+  it("GivenAFoundPoint_WhenRendered_ThenShowsNameElevationAndTimeZone", () => {
+    const html = render({
+      status: "found",
+      input: { latitude: "39.11539", longitude: "-107.6584" },
+      point: {
+        coordinates: { latitude: 39.11539, longitude: -107.6584 },
+        elevation: { feet: 10412.5, meters: 3173.73 },
+        location: {
+          name: "Marble",
+          county: "Gunnison County",
+          state: "Colorado",
+          country: "United States",
+          countryCode: "us",
+        },
+        timeZone: "America/Denver",
+      },
+    });
+    expect(html).toContain("<h2>Marble</h2>");
+    expect(html).toContain("Gunnison County, Colorado, United States");
+    expect(html).toContain("10,413 ft (3,174 m)");
+    expect(html).toContain("<dd>America/Denver</dd>");
+    expect(html).toContain('value="39.11539"');
+  });
+
+  it("GivenAPointWithNoName_WhenRendered_ThenSaysUnnamedPlace", () => {
+    const html = render({
+      status: "found",
+      input: { latitude: "0", longitude: "0" },
+      point: {
+        coordinates: { latitude: 0, longitude: 0 },
+        elevation: { feet: 0, meters: 0 },
+        location: { name: "", county: "", state: "", country: "", countryCode: "" },
+        timeZone: "",
+      },
+    });
+    expect(html).toContain("<h2>Unnamed place</h2>");
+    expect(html).toContain("<dd>Unknown</dd>");
+  });
+
+  it("GivenInvalidInput_WhenRendered_ThenShowsTheFieldMessageAndMarksTheField", () => {
+    const html = render({
+      status: "invalid",
+      input: { latitude: "abc", longitude: "10" },
+      errors: { latitude: LATITUDE_MESSAGE },
+    });
+    expect(html).toContain(`<p id="latitude-error" class="error">${LATITUDE_MESSAGE}</p>`);
+    expect(html).toContain('aria-invalid="true" aria-describedby="latitude-error"');
+    expect(html).not.toContain("longitude-error");
+    expect(html).toContain(INVALID_MESSAGE);
+    expect(html).toContain('value="abc"');
+  });
+
+  it("GivenAnApiError_WhenRendered_ThenShowsTheMessageAsAnAlert", () => {
+    const html = render({
+      status: "error",
+      input: { latitude: "1", longitude: "2" },
+      message: UNAVAILABLE_MESSAGE,
+    });
+    expect(html).toContain(
+      renderToStaticMarkup(
+        <p className="error" role="alert">
+          {UNAVAILABLE_MESSAGE}
+        </p>,
+      ),
+    );
   });
 });
 
