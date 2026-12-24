@@ -409,7 +409,7 @@ body:has(.forecast) {
   stroke-dasharray: 4 4;
 }
 
-.chart .axis,
+.forecast .axis,
 .chart .end-label {
   fill: var(--quiet);
 }
@@ -535,6 +535,15 @@ body:has(.forecast) {
   text-align: center;
   gap: 4px;
   min-width: 0;
+}
+
+/* Keeps the temperatures level when a day's range wraps onto two lines. */
+.snow-days-grid li > :last-child {
+  margin-top: auto;
+}
+
+.snow-days .model-key {
+  margin-top: 8px;
 }
 
 .snow-day-name {

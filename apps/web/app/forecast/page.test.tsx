@@ -7,7 +7,7 @@ import ForecastPage, { metadata } from "./page";
 import { AI_PLACEHOLDER, buildForecastView, formatTime, SAMPLE } from "./sample";
 
 const html = renderToStaticMarkup(<ForecastPage />);
-const text = html.replace(/<[^>]*>/g, "");
+const text = html.split(/<[^>]*>/).join("");
 
 describe("ForecastPage", () => {
   it("GivenTheSample_WhenRendered_ThenShowsEverySectionInPhoneOrder", () => {
@@ -110,6 +110,51 @@ describe("forecast parts", () => {
     };
     const out = renderToStaticMarkup(<HourlyCharts hourly={empty} />);
     expect(out).toContain("NBM no data");
+  });
+
+  it("GivenNoModelHasAnyValue_WhenChartsRender_ThenSaysNoDataAndDrawsNoBrokenShapes", () => {
+    const { hourly } = buildForecastView(SAMPLE);
+    const blank = <T,>(values: T[]) => values.map(() => null);
+    const out = renderToStaticMarkup(
+      <HourlyCharts
+        hourly={{
+          times: hourly.times,
+          models: hourly.models.map((m) => ({
+            ...m,
+            snowTotal: blank(m.snowTotal),
+            hours: m.hours.map((h) => ({ ...h, temperature: null })),
+          })),
+          snowTotal: blank(hourly.snowTotal),
+          temperature: blank(hourly.temperature),
+          snowWater: blank(hourly.snowWater),
+          rainWater: blank(hourly.rainWater),
+          wind: blank(hourly.wind),
+          gust: blank(hourly.gust),
+          direction: blank(hourly.direction),
+        }}
+      />,
+    );
+    expect(out.match(/No data from any model\./g)).toHaveLength(2);
+    expect(out).not.toMatch(/NaN|Infinity/);
+  });
+
+  it("GivenADayNoModelCovers_WhenRendered_ThenSaysNoDataNotNoSnow", () => {
+    const day: SnowDay = {
+      date: "2026-02-23",
+      dayName: "Monday",
+      snow: null,
+      byModel: [],
+      highF: null,
+      lowF: null,
+    };
+    const out = renderToStaticMarkup(<SnowByDay days={[day]} />);
+    expect(out).toContain("No data");
+    expect(out).not.toContain("No snow");
+  });
+
+  it("GivenTheHiddenTable_WhenRendered_ThenAWrapperHidesItSoItCannotWidenThePage", () => {
+    expect(html).toContain('<div class="visually-hidden"><table>');
+    expect(html).not.toMatch(/<table[^>]*visually-hidden/);
   });
 
   it("GivenAnIsoTime_WhenFormatted_ThenReadsInColoradoTime", () => {

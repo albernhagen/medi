@@ -16,6 +16,7 @@
 
 - Open-Meteo pads a model past the end of its run with zeros. NAM reads 0 for temperature, wind and direction from hour 78. Those hours count as missing, never as zero: the model leaves the range shading, its snow total stops, and it has no total for a day with any missing hour.
 - GraphCast and AIFS send no gusts (null). The gust line is the middle of the models that do.
+- A day no model covers says "No data", not "No snow". A model chart with no values at all says "No data from any model."
 - A value that is missing is left out of the low, middle and high. A line with a missing hour has a gap.
 
 ## Architecture

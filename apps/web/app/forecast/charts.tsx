@@ -27,7 +27,7 @@ import {
 /** Width before the browser measures: the 360 px phone less its 16 px side padding. */
 export const PHONE_COLUMN_WIDTH = 328;
 const LABEL_LINE = 16;
-const AXIS_WIDTH = 40;
+const AXIS_WIDTH = 48;
 const END_LABEL_WIDTH = 88;
 
 function useColumnWidth() {
@@ -69,7 +69,7 @@ export function SnowByDay({ days }: { days: SnowDay[] }) {
             </p>
             {isNoSnow(day.snow) ? (
               <>
-                <p className="note quiet">No snow</p>
+                <p className="note quiet">{day.snow === null ? "No data" : "No snow"}</p>
                 <div className="snow-day-bar" />
               </>
             ) : (
@@ -117,31 +117,34 @@ export function SnowByDay({ days }: { days: SnowDay[] }) {
         ))}
       </ol>
       <ModelKey />
-      <table className="visually-hidden">
-        <caption>Snow by day, in inches, low, middle and high across models</caption>
-        <thead>
-          <tr>
-            <th scope="col">Day</th>
-            <th scope="col">Low</th>
-            <th scope="col">Middle</th>
-            <th scope="col">High</th>
-            <th scope="col">High and low °F</th>
-          </tr>
-        </thead>
-        <tbody>
-          {days.map((day) => (
-            <tr key={day.date}>
-              <th scope="row">{day.dayName}</th>
-              <td>{day.snow ? inches(day.snow.low) : "No data"}</td>
-              <td>{day.snow ? inches(day.snow.middle) : "No data"}</td>
-              <td>{day.snow ? inches(day.snow.high) : "No data"}</td>
-              <td>
-                {formatTemp(day.highF)} and {formatTemp(day.lowF)}
-              </td>
+      {/* A table grows to fit its cells even at 1 px, so the wrapper does the hiding. */}
+      <div className="visually-hidden">
+        <table>
+          <caption>Snow by day, in inches, low, middle and high across models</caption>
+          <thead>
+            <tr>
+              <th scope="col">Day</th>
+              <th scope="col">Low</th>
+              <th scope="col">Middle</th>
+              <th scope="col">High</th>
+              <th scope="col">High and low °F</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {days.map((day) => (
+              <tr key={day.date}>
+                <th scope="row">{day.dayName}</th>
+                <td>{day.snow ? inches(day.snow.low) : "No data"}</td>
+                <td>{day.snow ? inches(day.snow.middle) : "No data"}</td>
+                <td>{day.snow ? inches(day.snow.high) : "No data"}</td>
+                <td>
+                  {formatTemp(day.highF)} and {formatTemp(day.lowF)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }
@@ -311,6 +314,7 @@ function ModelPanel({
   const top = 8;
   const bottom = height - 8;
   const present = spreads.filter((s): s is Spread => s !== null);
+  if (present.length === 0) return <p className="note quiet">No data from any model.</p>;
   const lows = present.map((s) => s.low);
   const highs = present.map((s) => s.high);
   const min = freezingLine ? Math.min(32, ...lows) : Math.min(0, ...lows);
