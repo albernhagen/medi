@@ -88,7 +88,11 @@ describe("LocationFormView", () => {
       message: UNAVAILABLE_MESSAGE,
     });
     expect(html).toContain(
-      `<p class="error" role="alert">${UNAVAILABLE_MESSAGE.replace("'", "&#x27;")}</p>`,
+      renderToStaticMarkup(
+        <p className="error" role="alert">
+          {UNAVAILABLE_MESSAGE}
+        </p>,
+      ),
     );
   });
 });

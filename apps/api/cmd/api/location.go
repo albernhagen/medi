@@ -11,9 +11,11 @@ import (
 )
 
 // GetForecastPointInput defines the query parameters for the forecast point endpoint
+// The fields are pointers so that `required` rejects a missing value but accepts 0 (the equator
+// and the Greenwich meridian).
 type GetForecastPointInput struct {
-	Latitude  float64 `form:"latitude" binding:"required"`  // Latitude in decimal degrees
-	Longitude float64 `form:"longitude" binding:"required"` // Longitude in decimal degrees
+	Latitude  *float64 `form:"latitude" binding:"required"`  // Latitude in decimal degrees
+	Longitude *float64 `form:"longitude" binding:"required"` // Longitude in decimal degrees
 }
 
 // handleGetForecastPoint godoc
@@ -38,7 +40,7 @@ func (app *App) handleGetForecastPoint(c *gin.Context) {
 	}
 
 	// Delegate to business layer
-	forecastPoint, err := app.locationService.GetForecastPoint(input.Latitude, input.Longitude)
+	forecastPoint, err := app.locationService.GetForecastPoint(*input.Latitude, *input.Longitude)
 	if err != nil {
 		// Check if it's a validation error from business layer
 		if errors.Is(err, location.ErrInvalidLatitude) || errors.Is(err, location.ErrInvalidLongitude) {
@@ -48,8 +50,8 @@ func (app *App) handleGetForecastPoint(c *gin.Context) {
 
 		// Other errors are internal server errors
 		app.logger.Error("failed to get forecast point",
-			"latitude", input.Latitude,
-			"longitude", input.Longitude,
+			"latitude", *input.Latitude,
+			"longitude", *input.Longitude,
 			"error", err,
 		)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get forecast point"})

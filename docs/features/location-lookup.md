@@ -25,7 +25,3 @@ The home page takes a latitude and longitude and shows the place name, elevation
 | `MEDI_API_URL` | Next.js server   | `http://api:8080` (compose), `http://localhost:8080` (`pnpm --filter web dev`) |
 
 Without it, every lookup shows the "couldn't reach the forecast service" message and the server logs `MEDI_API_URL is not set`.
-
-## Known limit
-
-The Go API treats a latitude or longitude of exactly `0` as missing (its `binding:"required"` check rejects zero values) and answers 400, so the page shows "The forecast service couldn't use these coordinates". The fix belongs in the API.
