@@ -39,6 +39,7 @@ No shared lists: a new entry (feature, ADR, security area) is a new file, never 
 - `pnpm lint && pnpm typecheck && pnpm test && pnpm build` must pass before opening a PR. Git hooks (lefthook, installed by `pnpm install`) run them; don't bypass them with `--no-verify`.
 - Pin third-party GitHub Actions to commit SHAs. Never use `pull_request_target`. Give workflows the fewest permissions that work.
 - Anything that can scale or spend (instances, queues, jobs, API calls) needs an explicit cap.
+- Change a schema or port first, then every adapter and fake, then run the shared contract suite.
 
 ## Reviews
 
