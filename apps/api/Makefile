@@ -1,4 +1,7 @@
-.PHONY: build test clean tools
+.PHONY: build test test-coverage lint staticcheck clean tools
+
+# staticcheck version, pinned so local runs and CI agree.
+STATICCHECK_VERSION := 2025.1.1
 
 # Build the API binary
 build:
@@ -13,6 +16,17 @@ test:
 test-coverage:
 	@go test ./... -coverprofile=coverage.out
 	@go tool cover -html=coverage.out
+
+# Run staticcheck (downloads the pinned version on first run)
+staticcheck:
+	@go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
+
+# Run every static check CI runs: gofmt, go vet (also on integration-tagged files) and staticcheck
+lint:
+	@test -z "$$(gofmt -l .)" || (echo "gofmt needed on:"; gofmt -l .; exit 1)
+	@go vet ./...
+	@go vet -tags integration ./...
+	@$(MAKE) --no-print-directory staticcheck
 
 # Clean build artifacts
 clean:

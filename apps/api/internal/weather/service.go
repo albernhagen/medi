@@ -31,6 +31,8 @@ type weatherService struct {
 	timezoneService            timezone.Service
 	cfg                        *config.Config
 	logger                     *slog.Logger
+	// now returns the current time. Tests replace it so "current conditions" do not depend on the real clock.
+	now func() time.Time
 }
 
 func NewWeatherService(config *config.Config, logger *slog.Logger) (Service, error) {
@@ -54,6 +56,7 @@ func NewWeatherServiceWithProvider(
 		timezoneService:            timezoneService,
 		cfg:                        cfg,
 		logger:                     logger.With("component", "weather-service"),
+		now:                        time.Now,
 	}
 }
 
@@ -94,7 +97,7 @@ func (s *weatherService) GetForecast(forecastPoint types.ForecastPoint) (*Foreca
 		return nil, fmt.Errorf("failed to get forecast: %w", err)
 	}
 
-	return mapForecastAPIResponseToForecast(forecastPoint, primaryModel, apiResponse)
+	return mapForecastAPIResponseToForecast(forecastPoint, primaryModel, apiResponse, s.now())
 }
 
 func (s *weatherService) GetForecastDiscussion(forecastPoint types.ForecastPoint) (string, error) {
@@ -126,11 +129,13 @@ func (s *weatherService) GetForecastDiscussion(forecastPoint types.ForecastPoint
 	return afdResp.ProductText, nil
 }
 
-func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primaryModel string, apiResponse *openmeteo.ForecastAPIResponse) (*Forecast, error) {
+// mapForecastAPIResponseToForecast maps an Open-Meteo response to the domain forecast.
+// now picks the hour used for current conditions: the latest hourly entry at or before it.
+func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primaryModel string, apiResponse *openmeteo.ForecastAPIResponse, now time.Time) (*Forecast, error) {
 
 	// TODO validate response data
 	forecast := &Forecast{
-		Timestamp:     time.Now().UTC(),
+		Timestamp:     now.UTC(),
 		ForecastPoint: forecastPoint,
 		Timezone:      apiResponse.Timezone,
 		PrimaryModel:  primaryModel,
@@ -143,7 +148,7 @@ func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primary
 	if err != nil {
 		return nil, fmt.Errorf("failed to load timezone location %s: %w", apiResponse.Timezone, err)
 	}
-	currentTime := time.Now().In(location)
+	currentTime := now.In(location)
 
 	// We want the index in the array of the most recent timestamp that is earlier than now
 	nowIndex := 0

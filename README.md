@@ -2,7 +2,7 @@
 
 ## Layout
 
-- `apps/api`: Go API (`cd apps/api && go build ./... && go test ./...`). See `apps/api/CLAUDE.md`.
+- `apps/api`: Go API (`cd apps/api && go build ./... && go test ./...`; `make lint` runs gofmt, go vet and staticcheck). See `apps/api/CLAUDE.md`.
 - `apps/web`: Next.js web portal (App Router, TypeScript strict). `pnpm --filter web dev` serves it at http://localhost:3000.
 
 ## Run both apps in containers

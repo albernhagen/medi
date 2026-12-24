@@ -4,6 +4,8 @@ package usgs
 
 import (
 	"encoding/json"
+	"log/slog"
+	"os"
 	"testing"
 )
 
@@ -12,7 +14,7 @@ func TestElevationClient_GetElevation_Integration(t *testing.T) {
 	lat := 39.11539
 	lon := -107.65840
 
-	client := NewClient()
+	client := NewClient(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
 	t.Logf("Making API call to OpenMeteo Elevation API...")
 	t.Logf("Coordinates: lat=%f, lon=%f", lat, lon)
