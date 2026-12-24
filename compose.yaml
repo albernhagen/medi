@@ -1,6 +1,7 @@
-# Local stack: the Go API and the Next.js web portal. `docker compose up --build` builds both
-# images and starts web once api reports healthy. Ports bind to 127.0.0.1 only: the API has no
-# auth yet (docs/security/containers.md).
+# Local stack: the Go API, the Next.js web portal, the Firebase Auth and Firestore emulators and
+# Mailpit. `docker compose up --build` builds the two app images, pulls the two pinned third-party
+# images and starts web once api reports healthy. Ports bind to 127.0.0.1 only: the API and the
+# emulators have no auth (docs/security/containers.md, docs/security/local-emulators.md).
 services:
   api:
     build:
@@ -44,5 +45,66 @@ services:
     tmpfs:
       # Next.js writes its runtime cache here; uid 1000 is the image's `node` user.
       - /app/apps/web/.next/cache:uid=1000,gid=1000,mode=0700,size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Firebase Auth and Firestore emulators from a community image (ADR-0034). The `demo-` project
+  # ID keeps the Firebase CLI away from any real GCP project and needs no login.
+  firebase-emulators:
+    image: andreysenov/firebase-tools:16.0.1-node-24-slim@sha256:629c26334b4cb0ba2a1deec34e15f2870634960c1a73aa52ab7ee0504d4495f3
+    entrypoint: ["firebase"]
+    command:
+      - emulators:start
+      - --only=auth,firestore
+      - --project=demo-medi
+      - --config=/srv/firebase/firebase.json
+    # The CLI and the emulators write their logs to the working directory; /tmp is writable.
+    working_dir: /tmp
+    volumes:
+      - ./firebase.json:/srv/firebase/firebase.json:ro
+      - ./.firebaserc:/srv/firebase/.firebaserc:ro
+    ports:
+      - "127.0.0.1:4000:4000" # Emulator UI
+      - "127.0.0.1:4400:4400" # Emulator hub
+      - "127.0.0.1:4500:4500" # Emulator logs, read by the UI
+      - "127.0.0.1:9099:9099" # Auth
+      - "127.0.0.1:8081:8081" # Firestore (8080 is the API)
+      - "127.0.0.1:9150:9150" # Firestore websocket, read by the UI
+    healthcheck:
+      # Healthy once the hub lists Auth, Firestore and the UI as running and the UI page loads.
+      test:
+        - CMD
+        - node
+        - -e
+        - "Promise.all([fetch('http://127.0.0.1:4400/emulators').then((r) => r.json()), fetch('http://127.0.0.1:4000/')]).then(([e, u]) => process.exit(e.auth && e.firestore && e.ui && u.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      # The Firestore emulator is a JVM; give it time to start.
+      start_period: 90s
+      start_interval: 3s
+      retries: 5
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Catches every email sent locally: SMTP on 1025, web UI on 8025. Nothing leaves the machine.
+  mailpit:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - "127.0.0.1:1025:1025" # SMTP
+      - "127.0.0.1:8025:8025" # Web UI
+    environment:
+      # Keep at most 500 messages; older ones are deleted.
+      MP_MAX_MESSAGES: "500"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      start_interval: 2s
+      retries: 5
+    read_only: true
+    tmpfs:
+      # Mailpit keeps its message database in a temp file.
+      - /tmp:size=64m
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
