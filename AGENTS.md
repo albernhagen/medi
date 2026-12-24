@@ -19,6 +19,8 @@ The control plane moves tickets and merges PRs:
 - Link each PR to its ticket: the key in the branch (`<KEY>/<short-name>`) or the ticket link first.
 - Build only the ticket you were given; the control plane builds Ready ones, fixes a red `main` and retries failed tasks.
 - Keep unfinished PRs draft: under all-clean, a clean PR merges on its own.
+- Finished without a PR? Comment findings and follow-ups; move to Done, not Ready for review.
+- One in, one out: a ticket adding a screen, navigation link, setting, data store or API endpoint names what it replaces, or why nothing can go.
 
 ## Docs ship with the change
 
@@ -40,7 +42,7 @@ No shared lists: a new entry (feature, ADR, security area) is a new file, never 
 
 ## Reviews
 
-Every PR gets a security review and an adversarial review by agents. Fix high/critical security findings and adversarial `blocker`s, or ask the owner to add `security-accepted` / `review-accepted` with a reason (removed on every push). Answer every finding: fixed (commit) or why not.
+Before the first push, review your diff (`docs/pre-push-review.md`). Every PR gets a security review and an adversarial review by agents. Fix high/critical security findings and adversarial `blocker`s, or ask the owner to add `security-accepted` / `review-accepted` with a reason (removed on every push). Answer every finding: fixed (commit) or why not.
 
 <!-- andy:architecture:start -->
 
