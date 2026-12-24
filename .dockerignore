@@ -1,0 +1,20 @@
+# Build context for apps/web/Dockerfile is the repo root. Send only what the web build needs:
+# the workspace manifests and apps/web. Everything else is excluded.
+**
+
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!tsconfig.strict.json
+!apps/web/**
+
+# Local build output and installs from the host would override the image's own.
+**/node_modules
+apps/web/.next
+apps/web/next-env.d.ts
+apps/web/*.tsbuildinfo
+apps/web/**/*.test.tsx
+apps/web/**/*.test.ts
+**/.env
+**/.env.*

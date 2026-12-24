@@ -1,0 +1,36 @@
+# Local stack: the Go API and the Next.js web portal. `docker compose up --build` builds both
+# images and starts web once api reports healthy. Ports bind to 127.0.0.1 only: the API has no
+# auth yet (docs/security/containers.md).
+services:
+  api:
+    build:
+      context: apps/api
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      # Distroless image: no shell or curl, so the API binary probes GET /health itself.
+      test: ["CMD", "/app/api", "healthcheck"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    # The healthcheck comes from the image (apps/web/Dockerfile).
+    read_only: true
+    tmpfs:
+      # Next.js writes its runtime cache here; uid 1000 is the image's `node` user.
+      - /app/apps/web/.next/cache:uid=1000,gid=1000,mode=0700,size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
