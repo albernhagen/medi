@@ -11,7 +11,7 @@
     "build": "pnpm -r --if-present run build",
     "typecheck": "tsc -p tsconfig.json && pnpm -r --if-present run typecheck",
     "test": "vitest run",
-    "lint": "eslint . && prettier --check .",
+    "lint": "node scripts/eslint-split.mjs && prettier --check .",
     "format": "prettier --write ."
   },
   "devDependencies": {
