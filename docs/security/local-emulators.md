@@ -14,6 +14,7 @@ Covers the `firebase-emulators` and `mailpit` services in `compose.yaml`, `fireb
 ## Mitigations in place
 
 - The emulators run with the `demo-medi` project ID. The Firebase CLI needs no login for a `demo-` project and the emulators never reach a real GCP project, so no credential is mounted or needed.
+- The emulator UI is not in the image: the Firebase CLI downloads it from `storage.googleapis.com` when a new container starts. The CLI version is fixed by the image digest, and it checks the download's size, MD5 and SHA-256 before using it, so a changed file is refused.
 - Every port binds to 127.0.0.1 on the host.
 - Both images are pinned by tag and digest, so a re-pushed tag can't change what runs.
 - Both containers drop all Linux capabilities and set `no-new-privileges`. Mailpit's root filesystem is read-only. `firebase.json` and `.firebaserc` are mounted read-only.

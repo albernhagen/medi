@@ -54,12 +54,14 @@ jobs:
           persist-credentials: false
       - name: Build the images
         run: docker compose build
-      - name: Start the stack and wait until both services are healthy
+      - name: Start the stack and wait until every service is healthy
         run: docker compose up --wait --wait-timeout 120
-      - name: Request the API and the web app
+      - name: Request the API, the web app, the emulator UI and Mailpit
         run: |
           curl -fsS --max-time 10 http://localhost:8080/health
           curl -fsS --max-time 10 -o /dev/null http://localhost:3000
+          curl -fsS --max-time 10 -o /dev/null http://localhost:4000
+          curl -fsS --max-time 10 -o /dev/null http://localhost:8025
       - name: Show container state and logs
         if: failure()
         run: |
