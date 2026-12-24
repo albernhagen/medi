@@ -50,10 +50,12 @@ Not drawn yet. As the first components land, replace this with a C4 context and 
 
 ```mermaid
 flowchart LR
-  user[User] --> app[medi]
+  user[User browser] --> web[apps/web: Next.js server]
+  web -->|MEDI_API_URL| api[apps/api: Go API]
+  api --> providers[USGS, OpenStreetMap, Open-Meteo, NWS, avalanche.org]
 ```
 
-Applications live under `apps/` ([ADR-0006](adr/0006-go-api-and-apps-layout.md)). `apps/api` is the Go API that aggregates weather, avalanche and location providers. `apps/web` is the Next.js web portal (App Router); for now it serves a placeholder home page.
+Applications live under `apps/` ([ADR-0006](adr/0006-go-api-and-apps-layout.md)). `apps/api` is the Go API that aggregates weather, avalanche and location providers. `apps/web` is the Next.js web portal (App Router). Its home page looks up a latitude and longitude: the browser posts the form to the Next.js server, which calls the API's `GET /location/forecast-point` at `MEDI_API_URL` and renders the place name, elevation and time zone. The browser never calls the API ([ADR-0032](adr/0032-web-calls-api-from-the-server.md), [feature](../features/location-lookup.md)).
 
 Each app builds into its own container image (`apps/<name>/Dockerfile`), and `compose.yaml` at the repo root runs `api` and `web` together locally, with `web` waiting for the API's `GET /health` to pass ([ADR-0018](adr/0018-container-images.md)).
 

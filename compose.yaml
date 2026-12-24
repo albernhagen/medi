@@ -24,6 +24,10 @@ services:
       dockerfile: apps/web/Dockerfile
     ports:
       - "127.0.0.1:3000:3000"
+    environment:
+      # The Next.js server calls the API at this address on the compose network; the browser
+      # never does (docs/features/location-lookup.md).
+      MEDI_API_URL: http://api:8080
     depends_on:
       api:
         condition: service_healthy
