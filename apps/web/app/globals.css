@@ -16,7 +16,8 @@
   --space-6: 24px;
   --space-8: 32px;
   --radius: 8px;
-  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-body:
+    var(--font-barlow, system-ui), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --text-sm: 0.875rem;
   --text-md: 1rem;
   --text-lg: 1.375rem;
@@ -171,4 +172,527 @@ button:disabled {
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* --- Forecast screen (MEDI-54). Values from design.md: Layout, Type, Colour and Charts. --- */
+
+:root {
+  --ground: #f7f9fa;
+  --raised: #ffffff;
+  --ink: #12222c;
+  --quiet: #4a5d68;
+  --rule: #d3dde2;
+  --range: #dfe8ec;
+  --link: #0b6377;
+  --model-nbm: #12222c;
+  --model-ecmwf: #2a63c9;
+  --model-gem: #22a58f;
+  --model-gfs: #b8327f;
+  --model-other: #8597a1;
+  --snow-bar: #7fa9bc;
+  --danger-1: #55b64f;
+  --danger-2: #f4e500;
+  --danger-3: #ff9933;
+  --danger-4: #e32321;
+  --danger-5: #231f20;
+  --danger-dark-text: #12222c;
+  --danger-light-text: #ffffff;
+  --danger-5-outline: transparent;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #101b22;
+    --raised: #15222a;
+    --ink: #e9f0f3;
+    --quiet: #a3b4bd;
+    --rule: #2b3c46;
+    --range: #22343e;
+    --link: #7ccbe0;
+    --model-nbm: #e9f0f3;
+    --model-ecmwf: #4a86e8;
+    --model-gem: #2fb59c;
+    --model-gfs: #c4418f;
+    --model-other: #6f838e;
+    --snow-bar: #5b8ca2;
+    --danger-5-outline: #a3b4bd;
+  }
+}
+
+body:has(.forecast) {
+  background: var(--ground);
+  color: var(--ink);
+}
+
+.forecast {
+  max-width: none;
+  margin: 0 auto;
+  padding: 24px 16px 40px;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.forecast h1 {
+  font-size: 44px;
+  line-height: 48px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.forecast h2,
+.forecast .summary {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.forecast h3 {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.forecast .note,
+.forecast .axis,
+.forecast .end-label {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.forecast .quiet {
+  color: var(--quiet);
+}
+
+.forecast .tabular,
+.forecast svg text {
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast a {
+  color: var(--link);
+}
+
+.forecast :focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+.forecast ul,
+.forecast ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.forecast-head {
+  display: grid;
+  gap: 8px;
+}
+
+.forecast-columns,
+.forecast-main,
+.forecast-side {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+/* Phone order (design.md): danger, snow by day, hourly charts, problems, discussion. The two
+   columns dissolve into one list until both fit at their full widths. */
+.forecast-main,
+.forecast-side {
+  display: contents;
+}
+
+.forecast .danger {
+  order: 1;
+}
+.forecast .snow {
+  order: 2;
+}
+.forecast .hourly-section {
+  order: 3;
+}
+.forecast .problems {
+  order: 4;
+}
+.forecast .discussion {
+  order: 5;
+}
+
+.forecast > * + * {
+  margin-top: 28px;
+}
+
+/* Flat sections on the ground colour, each above a 1 px rule. No cards or shadows. */
+.forecast section,
+.forecast-foot {
+  border-top: 1px solid var(--rule);
+  padding-top: 28px;
+}
+
+.forecast section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+@media (min-width: 600px) {
+  .forecast {
+    max-width: 776px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .forecast {
+    max-width: 1280px;
+    padding: 40px;
+  }
+
+  .forecast-columns {
+    display: grid;
+    /* The main column gives up a few pixels when a scrollbar takes them at exactly 1280 px. */
+    grid-template-columns: minmax(0, 744px) 400px;
+    justify-content: center;
+    column-gap: 56px;
+    align-items: start;
+  }
+
+  .forecast-main,
+  .forecast-side {
+    display: flex;
+  }
+}
+
+/* Charts */
+
+.chart {
+  margin: 0;
+  min-width: 0;
+}
+
+.chart svg {
+  display: block;
+  overflow: visible;
+}
+
+.chart .grid {
+  stroke: var(--rule);
+  stroke-width: 1;
+}
+
+.chart .range {
+  fill: var(--range);
+}
+
+.chart .middle {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.chart .line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.chart .line.model-nbm {
+  stroke-width: 3;
+}
+
+.chart .freezing {
+  stroke: var(--quiet);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+
+.forecast .axis,
+.chart .end-label {
+  fill: var(--quiet);
+}
+
+.chart .connector {
+  stroke: var(--quiet);
+  stroke-width: 1;
+}
+
+.chart .snow-bar {
+  fill: var(--snow-bar);
+}
+
+.chart .hatch {
+  stroke: var(--quiet);
+  stroke-width: 1;
+}
+
+.chart .line.wind {
+  stroke: var(--ink);
+}
+
+.chart .line.gust {
+  stroke: var(--model-other);
+}
+
+.chart .arrow {
+  fill: var(--ink);
+}
+
+.model-nbm {
+  stroke: var(--model-nbm);
+  fill: var(--model-nbm);
+  background: var(--model-nbm);
+}
+.model-ecmwf {
+  stroke: var(--model-ecmwf);
+  fill: var(--model-ecmwf);
+  background: var(--model-ecmwf);
+}
+.model-gem {
+  stroke: var(--model-gem);
+  fill: var(--model-gem);
+  background: var(--model-gem);
+}
+.model-gfs {
+  stroke: var(--model-gfs);
+  fill: var(--model-gfs);
+  background: var(--model-gfs);
+}
+.model-other {
+  stroke: var(--model-other);
+  fill: var(--model-other);
+  background: var(--model-other);
+}
+
+.chart path.line {
+  fill: none;
+}
+
+.chart .end-label.label-nbm,
+.chart .end-label.label-ecmwf,
+.chart .end-label.label-gem,
+.chart .end-label.label-gfs {
+  fill: var(--ink);
+}
+
+.chart .dot {
+  stroke: var(--ground);
+  stroke-width: 1;
+}
+
+.model-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.model-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+}
+
+.snow-swatch {
+  background: var(--snow-bar);
+  border-radius: 0;
+}
+
+.rain-swatch {
+  border-radius: 0;
+  border: 1px solid var(--quiet);
+  background: repeating-linear-gradient(45deg, var(--quiet) 0 1px, transparent 1px 4px);
+}
+
+.hourly {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.panel figcaption {
+  margin-bottom: 4px;
+}
+
+.snow-days-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+  gap: 4px;
+}
+
+.snow-days-grid li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Keeps the temperatures level when a day's range wraps onto two lines. */
+.snow-days-grid li > :last-child {
+  margin-top: auto;
+}
+
+.snow-days .model-key {
+  margin-top: 8px;
+}
+
+.snow-day-name {
+  font-weight: 600;
+}
+
+.snow-day-name .short {
+  display: none;
+}
+
+@media (max-width: 599px) {
+  .snow-day-name .long {
+    display: none;
+  }
+  .snow-day-name .short {
+    display: inline;
+  }
+}
+
+.snow-day-bar {
+  height: 120px;
+}
+
+/* Avalanche */
+
+.danger-block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.danger-rows {
+  display: grid;
+  gap: 8px;
+}
+
+.danger-chip {
+  font-weight: 600;
+  padding: 0 6px;
+  border-radius: 4px;
+}
+
+.band {
+  stroke: var(--ground);
+  stroke-width: 2;
+}
+
+.danger-1,
+.danger-2,
+.danger-3 {
+  color: var(--danger-dark-text);
+}
+.danger-4,
+.danger-5 {
+  color: var(--danger-light-text);
+}
+.danger-1 {
+  background: var(--danger-1);
+  fill: var(--danger-1);
+}
+.danger-2 {
+  background: var(--danger-2);
+  fill: var(--danger-2);
+}
+.danger-3 {
+  background: var(--danger-3);
+  fill: var(--danger-3);
+}
+.danger-4 {
+  background: var(--danger-4);
+  fill: var(--danger-4);
+}
+.danger-5 {
+  background: var(--danger-5);
+  fill: var(--danger-5);
+  outline: 1px solid var(--danger-5-outline);
+}
+.band.danger-5 {
+  stroke: var(--danger-5-outline);
+  stroke-width: 1;
+}
+.danger-none {
+  color: var(--quiet);
+  fill: none;
+}
+.band.danger-none {
+  stroke: var(--rule);
+}
+
+.quote {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--rule);
+}
+
+.problem-list {
+  display: grid;
+  gap: 20px;
+}
+
+.problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.problem > div {
+  flex: 1 1 160px;
+}
+
+.rose-on {
+  fill: var(--ink);
+  stroke: var(--ground);
+  stroke-width: 1;
+}
+
+.rose-off {
+  fill: none;
+  stroke: var(--rule);
+  stroke-width: 1;
+}
+
+.key-messages {
+  display: grid;
+  gap: 12px;
+}
+
+.key-messages li {
+  padding-left: 12px;
+  border-left: 2px solid var(--rule);
+}
+
+.sources ul {
+  display: grid;
+  gap: 8px;
+}
+
+.forecast-foot {
+  display: grid;
+  gap: 4px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

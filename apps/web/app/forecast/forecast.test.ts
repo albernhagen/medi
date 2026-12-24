@@ -1,0 +1,255 @@
+import { describe, expect, it } from "vitest";
+import {
+  dangerLabel,
+  dayName,
+  isCurrent,
+  isNoSnow,
+  keyMessages,
+  lastHourWithData,
+  likelihoodWords,
+  meanDirection,
+  median,
+  metersToFeet,
+  plainText,
+  sizeWords,
+  spread,
+  summarize,
+  toDangerRows,
+  toHourly,
+  toProblems,
+  toSnowDays,
+  type AvalancheSample,
+  type OpenMeteoSample,
+  type SnowDay,
+} from "./forecast";
+import { SAMPLE } from "./sample";
+
+const hourly = toHourly(SAMPLE.weather);
+const model = (name: string) => hourly.models.find((m) => m.name === name)!;
+
+describe("missing model data", () => {
+  it("GivenTrailingAllZeroHours_WhenFindingTheLastHour_ThenStopsBeforeThePadding", () => {
+    expect(lastHourWithData([30, 31, 0, 0], [5, 0, 0, 0], [200, 210, 0, 0])).toBe(1);
+    expect(lastHourWithData([0, 0], [0, 0], [0, 0])).toBe(-1);
+    expect(lastHourWithData([null, 0], [null, 0], [null, 0])).toBe(-1);
+  });
+
+  it("GivenTheGrandMesaSample_WhenParsed_ThenNamIsMissingFromHour78NotZero", () => {
+    const nam = model("NAM");
+    expect(nam.hours[77]!.temperature).toBe(46);
+    for (const hour of nam.hours.slice(78)) {
+      expect(hour).toEqual({
+        temperature: null,
+        snowfall: null,
+        snowWater: null,
+        rainWater: null,
+        wind: null,
+        gust: null,
+        direction: null,
+      });
+    }
+    expect(nam.snowTotal[77]).not.toBeNull();
+    expect(nam.snowTotal[78]).toBeNull();
+    expect(model("NBM").hours.at(-1)!.temperature).not.toBeNull();
+  });
+
+  it("GivenNamMissing_WhenTakingTheSpread_ThenItsZerosDoNotPullTheLowDown", () => {
+    const at = 90;
+    const present = hourly.models
+      .filter((m) => m.name !== "NAM")
+      .map((m) => m.hours[at]!.temperature!);
+    expect(hourly.temperature[at]).toEqual(spread(present));
+    expect(hourly.temperature[at]!.low).toBeGreaterThan(20);
+  });
+
+  it("GivenGraphCastAndAifsWithoutGusts_WhenParsed_ThenTheirGustsAreNullAndLeftOutOfTheMiddle", () => {
+    expect(model("GraphCast").hours[10]!.gust).toBeNull();
+    expect(model("AIFS").hours[10]!.gust).toBeNull();
+    const withGusts = hourly.models
+      .map((m) => m.hours[10]!.gust)
+      .filter((g): g is number => g !== null);
+    expect(withGusts).toHaveLength(5);
+    expect(hourly.gust[10]).toBe(median(withGusts));
+  });
+
+  it("GivenAModelWithNoKeys_WhenParsed_ThenEveryValueIsMissing", () => {
+    const sample: OpenMeteoSample = {
+      timezone: "America/Denver",
+      elevation: 0,
+      hourly: { time: ["2026-02-19T00:00"] },
+    };
+    const parsed = toHourly(sample);
+    expect(parsed.models[0]!.hours[0]!.temperature).toBeNull();
+    expect(parsed.temperature[0]).toBeNull();
+    expect(parsed.direction[0]).toBeNull();
+  });
+
+  it("GivenPrecipitationWithRainAndShowers_WhenParsed_ThenSplitsSnowAndRainWater", () => {
+    const sample: OpenMeteoSample = {
+      timezone: "America/Denver",
+      elevation: 0,
+      hourly: {
+        time: ["2026-02-19T00:00"],
+        temperature_2m_ncep_nbm_conus: [31],
+        wind_speed_10m_ncep_nbm_conus: [5],
+        wind_direction_10m_ncep_nbm_conus: [200],
+        precipitation_ncep_nbm_conus: [0.3],
+        rain_ncep_nbm_conus: [0.1],
+        showers_ncep_nbm_conus: [0.05],
+      },
+    };
+    const nbm = toHourly(sample).models[0]!.hours[0]!;
+    expect(nbm.rainWater).toBeCloseTo(0.15);
+    expect(nbm.snowWater).toBeCloseTo(0.15);
+  });
+});
+
+describe("spread and averages", () => {
+  it("GivenOddAndEvenCounts_WhenTakingTheMedian_ThenReturnsTheMiddle", () => {
+    expect(median([3, 1, 2])).toBe(2);
+    expect(median([4, 1, 2, 3])).toBe(2.5);
+  });
+
+  it("GivenNulls_WhenTakingTheSpread_ThenIgnoresThem", () => {
+    expect(spread([null, 2, 6, null, 4])).toEqual({ low: 2, middle: 4, high: 6 });
+    expect(spread([null, null])).toBeNull();
+  });
+
+  it("GivenDirectionsAcrossNorth_WhenAveraged_ThenStaysNorth", () => {
+    expect(meanDirection([350, 10])).toBeCloseTo(0);
+    expect(meanDirection([180, null, 270])).toBeCloseTo(225);
+    expect(meanDirection([])).toBeNull();
+    expect(meanDirection([0, 180])).toBeNull();
+  });
+
+  it("GivenTheSampleElevation_WhenConverted_ThenReads2744Feet", () => {
+    expect(Math.round(metersToFeet(SAMPLE.weather.elevation))).toBe(2744);
+  });
+});
+
+describe("snow by day", () => {
+  const days = toSnowDays(hourly);
+
+  it("GivenFiveDaysOfHours_WhenGrouped_ThenNamesEachLocalDay", () => {
+    expect(days.map((d) => d.dayName)).toEqual([
+      "Thursday",
+      "Friday",
+      "Saturday",
+      "Sunday",
+      "Monday",
+    ]);
+    expect(dayName("2026-02-20")).toBe("Friday");
+  });
+
+  it("GivenNamStopsPartWayThroughSunday_WhenTotalling_ThenNamSitsOutThatDay", () => {
+    const nam = (d: SnowDay) => d.byModel.find((b) => b.model.name === "NAM")!.total;
+    expect(nam(days[2]!)).not.toBeNull();
+    expect(nam(days[3]!)).toBeNull();
+    expect(nam(days[4]!)).toBeNull();
+  });
+
+  it("GivenFridaysTotals_WhenSpread_ThenLowMiddleAndHighComeFromTheModels", () => {
+    const friday = days[1]!;
+    const totals = friday.byModel.map((b) => b.total).filter((t): t is number => t !== null);
+    expect(friday.snow).toEqual(spread(totals));
+    expect(friday.highF).toBeGreaterThan(friday.lowF!);
+  });
+
+  it("GivenADayRoundingToZero_WhenChecked_ThenItIsNoSnow", () => {
+    expect(isNoSnow(null)).toBe(true);
+    expect(isNoSnow({ low: 0, middle: 0.01, high: 0.04 })).toBe(true);
+    expect(isNoSnow({ low: 0, middle: 0.1, high: 0.3 })).toBe(false);
+  });
+});
+
+describe("summarize", () => {
+  const day = (name: string, low: number, middle: number, high: number): SnowDay => ({
+    date: "2026-02-20",
+    dayName: name,
+    snow: { low, middle, high },
+    byModel: [],
+    highF: 30,
+    lowF: 10,
+  });
+
+  it("GivenAWideSpread_WhenSummarized_ThenSaysModelsDisagree", () => {
+    expect(summarize([day("Thursday", 0, 0.2, 0.5), day("Friday", 0.7, 3.1, 7.9)])).toBe(
+      "Friday brings the most snow, but models disagree on how much: 0.7 to 7.9 inches, with 3.1 in the middle.",
+    );
+  });
+
+  it("GivenANarrowSpread_WhenSummarized_ThenSaysModelsRoughlyAgree", () => {
+    expect(summarize([day("Friday", 3, 3.5, 3.8)])).toBe(
+      "Friday brings the most snow, and models roughly agree: 3.0 to 3.8 inches, with 3.5 in the middle.",
+    );
+  });
+
+  it("GivenNoSnow_WhenSummarized_ThenSaysSo", () => {
+    expect(summarize([day("Friday", 0, 0, 0)])).toBe("No model shows snow in the next few days.");
+  });
+});
+
+describe("avalanche", () => {
+  const avalanche = SAMPLE.avalanche;
+
+  it("GivenTodaysDanger_WhenMapped_ThenListsTopBandFirstWithNumberAndWord", () => {
+    expect(toDangerRows(avalanche).map((r) => `${r.label}, ${r.bandName}`)).toEqual([
+      "4 High, Above treeline",
+      "4 High, Near treeline",
+      "3 Considerable, Below treeline",
+    ]);
+  });
+
+  it("GivenNoRating_WhenMapped_ThenSaysNoRatingWithoutALevel", () => {
+    const sample: AvalancheSample = {
+      ...avalanche,
+      danger: [{ lower: -1, middle: 0, upper: 5, valid_day: "current" }],
+    };
+    const rows = toDangerRows(sample);
+    expect(rows.map((r) => r.level)).toEqual([5, null, null]);
+    expect(rows.map((r) => r.label)).toEqual(["5 Extreme", "No rating", "No rating"]);
+    expect(toDangerRows({ ...avalanche, danger: [] })[0]!.label).toBe("No rating");
+    expect(dangerLabel(2)).toBe("2 Moderate");
+    expect(dangerLabel(1)).toBe("1 Low");
+  });
+
+  it("GivenPublishAndExpiry_WhenCheckingATime_ThenOnlyBetweenThemIsCurrent", () => {
+    expect(isCurrent(avalanche, new Date(SAMPLE.asOf))).toBe(true);
+    expect(isCurrent(avalanche, new Date("2026-02-20T23:30:00Z"))).toBe(false);
+    expect(isCurrent(avalanche, new Date("2026-02-19T23:00:00Z"))).toBe(false);
+  });
+
+  it("GivenTheSampleProblems_WhenMapped_ThenUsesTheCentersWords", () => {
+    const [persistent, wind] = toProblems(avalanche);
+    expect(persistent!.name).toBe("Persistent Slab");
+    expect(persistent!.likelihood).toBe("Very likely");
+    expect(persistent!.size).toBe("Size 1 to 2");
+    expect(persistent!.locations.has("north upper")).toBe(true);
+    expect(persistent!.locationText).toBe(
+      "north, northeast, east, northwest above treeline; north, northeast, east, northwest near treeline; north, northeast, east, northwest below treeline",
+    );
+    expect(wind!.name).toBe("Wind Slab");
+    expect(wind!.locationText).not.toContain("below treeline");
+  });
+
+  it("GivenOddSizesAndLikelihoods_WhenWorded_ThenStaysReadable", () => {
+    expect(likelihoodWords("possible")).toBe("Possible");
+    expect(sizeWords(["2.5"])).toBe("Size 2.5");
+    expect(sizeWords([])).toBe("Size not given");
+  });
+
+  it("GivenHtml_WhenMadePlain_ThenDropsTagsAndDecodesEntities", () => {
+    expect(plainText("<p>Snow &amp; wind.&nbsp;<b>Stay</b> out.</p>")).toBe(
+      "Snow & wind. Stay out.",
+    );
+  });
+});
+
+describe("keyMessages", () => {
+  it("GivenTheAfdBlock_WhenParsed_ThenReturnsEachBulletOnOneLine", () => {
+    const messages = keyMessages(SAMPLE.discussion.keyMessages);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toMatch(/^The next round of snow starts near midnight tonight and lingers/);
+    expect(messages[1]).toContain("10-20 degrees above normal by Monday.");
+  });
+});
