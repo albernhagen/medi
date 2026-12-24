@@ -43,6 +43,7 @@ Sources: Overmorrow for the flat sections; SpotWX for stacking charts on one tim
 - Snow by day shows the low, middle and high total across models, not one number (OpenSnow). The middle is the median.
 - The spread between models is a band in range shading; the middle is a line in ink (SpotWX, OpenSnow).
 - The freezing level is a line in quiet text on the temperature or elevation chart (SpotWX). Gridlines use the rule colour.
+- Colours, line widths and drawing rules for every chart are in [Charts](#charts).
 
 ## Type
 
@@ -100,6 +101,64 @@ The five levels of the North American Public Avalanche Danger Scale. The colours
 - Danger colours are used only for danger ratings. Never use them for anything else, such as errors, temperatures or snow amounts.
 - A danger colour always appears with the level number and the word, such as "3 Considerable". Colour is never the only cue.
 - "No rating" (the API's level -1) shows the words "No rating" in quiet text with no danger colour (Medi's choice).
+
+## Charts
+
+Sources: OpenSnow for model comparison and the low, middle and high totals; SpotWX for stacked hourly panels on one time axis. Values are from the approved mock unless marked **New**. New items are not in the mock and need Andy's review.
+
+Model comparison is the heart of the forecast, so every chart follows these rules.
+
+### Model colours
+
+| Model             | Light     | Dark      | Line |
+| ----------------- | --------- | --------- | ---- |
+| NBM               | `#12222C` | `#E9F0F3` | 3 px |
+| ECMWF             | `#2A63C9` | `#4A86E8` | 2 px |
+| GEM               | `#22A58F` | `#2FB59C` | 2 px |
+| GFS               | `#B8327F` | `#C4418F` | 2 px |
+| Every other model | `#8597A1` | `#6F838E` | 2 px |
+
+- NBM is drawn in ink, the same as the ink token.
+- All other models share one grey and one legend entry, "Other models".
+- A model keeps its colour on every chart. Never give a model a green, yellow, orange or red that could be read as a danger rating, and never reuse a danger colour here.
+- Show at most four named lines on a chart, at 360 px width as well. Every other model appears only in the range shading.
+- Colour is never the only cue: each named line is labelled with its model name (see Hourly charts), and the legend lists the same names.
+- Contrast against the ground, measured with the WCAG formula: ECMWF 5.3:1 and 4.9:1; GFS 5.2:1 and 3.7:1; GEM 2.9:1 and 6.8:1; grey 2.9:1 and 4.4:1 (light and dark). GEM and grey in light are under the 3:1 that WCAG asks of graphics. The direct labels carry the meaning there; check these two values before the first chart ships.
+
+### Range and middle
+
+- Range shading (the token) runs from the lowest to the highest model. Draw it behind every line.
+- An unnamed line in ink is the middle (median) of all models. A note under the chart heading says so, in the note size: "Shading runs from the lowest to the highest model. The unnamed line is the middle of all models."
+- **New, ensemble percentiles:** when a chart shows ensemble members, draw two nested bands instead of one. The outer band, 10th to 90th percentile, uses range shading. The inner band, 25th to 75th percentile, uses the rule colour, so it needs no new colour. The median stays the unnamed ink line. The note reads: "Light band: 10th to 90th percentile of ensemble members. Darker band: 25th to 75th." Band edges have no outline. Ensemble bands and model min to max shading never share one chart.
+
+### Snow by day
+
+- One column per day. Above it: the day name, then the range in inches, such as "0.7 to 7.9 in". Below it: high and low temperature in °F.
+- In the column, a rounded range bar (full-radius ends) in range shading runs from the lowest to the highest model.
+- Each named model is a dot on the bar, 10 px wide, at a fixed horizontal position within the column, in the same order for every day (NBM, ECMWF, GEM, GFS). The dot's height gives the value. Other models are not dotted.
+- A day with no snow says "No snow" in quiet text and draws no bar or dots.
+
+### Hourly charts
+
+- Stacked panels share one time axis, top to bottom: snow total by model, temperature, hourly snowfall water, wind and gusts. The time labels sit under the last panel only.
+- One scale per panel. Never put two scales on one panel.
+- **Snow total:** one line per named model, plus the range shading and the middle line. At the right end of each line, a label with the model name and its value, such as "ECMWF 6.2 in". Labels that would overlap are moved apart vertically, with a short 1 px connector from the line end to the label.
+- **Temperature:** the lines follow Model colours. A dashed 1 px line at 32°F in quiet text, labelled "32°F".
+- **Hourly snowfall water:** bars, in inches of water.
+  - Snow bars are `#7FA9BC` (light) and `#5B8CA2` (dark), solid fill.
+  - **New, rain:** rain bars use the quiet text token (`#4A5D68` light, `#A3B4BD` dark) with a diagonal hatch: 1 px lines at 45 degrees, 4 px apart, on no fill. Snow is solid and rain is hatched, so the two read apart without hue. Mixed hours stack with snow at the bottom. A key under the panel names both: "Snow" and "Rain".
+  - Snow bar contrast against the ground is 2.4:1 (light) and 4.8:1 (dark). The bars are large shapes with an axis and a key, but check the light value before the first chart ships.
+  - Danger colours are never used for precipitation.
+- **Wind and gusts:** wind is an ink line, 2 px. Gusts are a grey line (the "Other models" grey), 2 px. The area between them is range shading. Small arrows above the panel, one every 3 hours, point the way the wind blows toward, 12 px wide, in ink. The panel's text summary gives the direction as a compass word.
+- Units are inches, °F and mph. Write the unit once on the axis or label, not on every tick.
+- Gridlines are 1 px solid rules in the rule colour. No dashed gridlines (the 32°F line is the only dashed line).
+
+### Small screens and credit
+
+- Chart labels are never smaller than 13 px, including at 360 px width. Nothing scrolls sideways: charts take the column width. If labels do not fit, show fewer of them, never smaller ones.
+- At 360 px, the same four-line limit holds. Show fewer time labels rather than smaller ones.
+- Attribution: "Weather data by Open-Meteo.com", linked to Open-Meteo, with "CC BY 4.0" linked to the licence, sits once in the page footer. It is not repeated on each chart.
+- Every chart has a text summary or table (see Accessibility).
 
 ## Components
 
