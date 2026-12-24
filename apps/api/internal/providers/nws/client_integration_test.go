@@ -19,7 +19,7 @@ func TestClient_GetPoint_Integration(t *testing.T) {
 		Level: slog.LevelDebug,
 	}))
 
-	client := NewClient(logger)
+	client := NewClient(logger, "medi-integration-test")
 
 	t.Logf("Making API call to NWS Points API...")
 	t.Logf("Coordinates: lat=%f, lon=%f", lat, lon)
@@ -101,7 +101,7 @@ func TestClient_GetAFD_Integration(t *testing.T) {
 		Level: slog.LevelDebug,
 	}))
 
-	client := NewClient(logger)
+	client := NewClient(logger, "medi-integration-test")
 
 	t.Logf("Making API call to NWS AFD API...")
 	t.Logf("Location ID: %s", locationId)

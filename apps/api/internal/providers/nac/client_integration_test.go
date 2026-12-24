@@ -14,7 +14,7 @@ func TestClient_GetMapLayer_Integration(t *testing.T) {
 		Level: slog.LevelDebug,
 	}))
 
-	client := NewClient(logger)
+	client := NewClient(logger, "medi-integration-test")
 
 	t.Log("Making API call to NAC map-layer endpoint...")
 
@@ -60,7 +60,7 @@ func TestClient_GetForecast_Integration(t *testing.T) {
 		Level: slog.LevelDebug,
 	}))
 
-	client := NewClient(logger)
+	client := NewClient(logger, "medi-integration-test")
 
 	t.Logf("Making API call to NAC forecast endpoint...")
 	t.Logf("Center ID: %s, Zone ID: %d", centerId, zoneId)
@@ -116,7 +116,7 @@ func TestClient_FindZoneByCoordinates_Integration(t *testing.T) {
 		Level: slog.LevelDebug,
 	}))
 
-	client := NewClient(logger)
+	client := NewClient(logger, "medi-integration-test")
 
 	t.Log("Fetching NAC map layer...")
 	mapLayer, err := client.GetMapLayer()

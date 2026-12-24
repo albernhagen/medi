@@ -14,7 +14,7 @@ func TestClient_GetElevation_Integration(t *testing.T) {
 	lat := 39.11539
 	lon := -107.65840
 
-	client := NewClient(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	client := NewClient(slog.New(slog.NewTextHandler(os.Stderr, nil)), "medi-integration-test")
 
 	t.Logf("Making API call to OpenStreetMap Nominatim API...")
 	t.Logf("Coordinates: lat=%f, lon=%f", lat, lon)

@@ -17,7 +17,7 @@ func TestAvalancheService_GetForecast_Integration(t *testing.T) {
 		Level: slog.LevelDebug,
 	}))
 
-	svc := NewAvalancheService(logger)
+	svc := NewAvalancheService(logger, "medi-integration-test")
 
 	t.Logf("Fetching avalanche forecast for coordinates: lat=%f, lon=%f", lat, lon)
 

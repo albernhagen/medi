@@ -91,7 +91,7 @@ func TestCaptureSnapshots(t *testing.T) {
 
 	// --- OpenMeteo forecast ---
 	t.Run("openmeteo_forecast", func(t *testing.T) {
-		client := openmeteo.NewClient(logger)
+		client := openmeteo.NewClient(logger, "medi-integration-test")
 		resp, err := client.GetForecast(aspenLat, aspenLon, 2743.5*0.3048, 16, "America/Denver")
 		if err != nil {
 			t.Fatalf("openmeteo GetForecast: %v", err)
@@ -129,7 +129,7 @@ func TestCaptureSnapshots(t *testing.T) {
 
 	// --- USGS elevation ---
 	t.Run("usgs_elevation", func(t *testing.T) {
-		client := usgs.NewClient(logger)
+		client := usgs.NewClient(logger, "medi-integration-test")
 		resp, err := client.GetElevationPoint(aspenLat, aspenLon)
 		if err != nil {
 			t.Fatalf("usgs GetElevationPoint: %v", err)
@@ -139,7 +139,7 @@ func TestCaptureSnapshots(t *testing.T) {
 
 	// --- OpenStreetMap reverse geocode ---
 	t.Run("openstreetmap_lookup", func(t *testing.T) {
-		client := openstreetmap.NewClient(logger)
+		client := openstreetmap.NewClient(logger, "medi-integration-test")
 		resp, err := client.Lookup(aspenLat, aspenLon)
 		if err != nil {
 			t.Fatalf("openstreetmap Lookup: %v", err)
@@ -150,7 +150,7 @@ func TestCaptureSnapshots(t *testing.T) {
 	// --- NWS point ---
 	var cwa string
 	t.Run("nws_point", func(t *testing.T) {
-		client := nws.NewClient(logger)
+		client := nws.NewClient(logger, "medi-integration-test")
 		resp, err := client.GetPoint(aspenLat, aspenLon)
 		if err != nil {
 			t.Fatalf("nws GetPoint: %v", err)
@@ -165,7 +165,7 @@ func TestCaptureSnapshots(t *testing.T) {
 		if cwa == "" {
 			t.Skip("no CWA found in previous step")
 		}
-		client := nws.NewClient(logger)
+		client := nws.NewClient(logger, "medi-integration-test")
 		resp, err := client.GetAreaForecastDiscussion(cwa)
 		if err != nil {
 			t.Fatalf("nws GetAreaForecastDiscussion: %v", err)

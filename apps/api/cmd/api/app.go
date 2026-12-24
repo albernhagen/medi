@@ -47,7 +47,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	app := &App{
 		router:          router,
 		logger:          logger,
-		locationService: location.NewLocationService(logger, tzSvc),
+		locationService: location.NewLocationService(logger, cfg.App.UserAgent, tzSvc),
 		cfg:             cfg,
 		weatherService:  weatherSvc,
 	}

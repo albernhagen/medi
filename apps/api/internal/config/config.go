@@ -31,7 +31,8 @@ type LogConfig struct {
 
 // AppConfig holds application-specific configuration
 type AppConfig struct {
-	ForecastDays int // Number of days to forecast
+	ForecastDays int    // Number of days to forecast
+	UserAgent    string // User-Agent sent to every provider (a contact URL, never a personal email)
 }
 
 // Load reads configuration from file and environment variables
@@ -49,9 +50,11 @@ func Load() (*Config, error) {
 	viper.SetDefault("log.level", "info")
 	viper.SetDefault("log.format", "text")
 	viper.SetDefault("app.forecastDays", 16)
+	viper.SetDefault("app.useragent", "") // known key, so MEDI_APP_USERAGENT is read
 
 	// Read from environment variables
 	viper.SetEnvPrefix("MEDI")
+	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	viper.AutomaticEnv()
 
 	// Read config file
@@ -69,7 +72,19 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
 	}
 
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+
 	return &cfg, nil
+}
+
+// Validate rejects configuration the API cannot run with.
+func (c *Config) Validate() error {
+	if strings.TrimSpace(c.App.UserAgent) == "" {
+		return errors.New("MEDI_APP_USERAGENT is required: set it to a contact URL, for example https://example.org/contact (NWS and OpenStreetMap require a User-Agent)")
+	}
+	return nil
 }
 
 // GetServerAddr returns the server address in the format ":port"

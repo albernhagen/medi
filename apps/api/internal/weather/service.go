@@ -40,7 +40,7 @@ func NewWeatherService(config *config.Config, logger *slog.Logger) (Service, err
 	if err != nil {
 		return nil, fmt.Errorf("failed to create timezone service: %w", err)
 	}
-	return NewWeatherServiceWithProvider(openmeteo.NewClient(logger), nws.NewClient(logger), tzSvc, config, logger), nil
+	return NewWeatherServiceWithProvider(openmeteo.NewClient(logger, config.App.UserAgent), nws.NewClient(logger, config.App.UserAgent), tzSvc, config, logger), nil
 }
 
 func NewWeatherServiceWithProvider(

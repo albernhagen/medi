@@ -22,7 +22,7 @@ func TestForecastClient_GetForecast_Integration(t *testing.T) {
 		Level: slog.LevelDebug,
 	}))
 
-	client := NewClient(logger)
+	client := NewClient(logger, "medi-integration-test")
 
 	t.Logf("Making API call to OpenMeteo Forecast API...")
 	t.Logf("Coordinates: lat=%f, lon=%f, elevation=%f meters", lat, lon, elevation)
