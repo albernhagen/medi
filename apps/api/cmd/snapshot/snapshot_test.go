@@ -53,9 +53,6 @@ func saveJSON(t *testing.T, path string, v any) {
 // round-trip issues (e.g., for types with custom UnmarshalJSON).
 func saveRawJSON(t *testing.T, path string, url string) []byte {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
-	}
 	resp, err := http.Get(url)
 	if err != nil {
 		t.Fatalf("GET %s: %v", url, err)
@@ -69,7 +66,16 @@ func saveRawJSON(t *testing.T, path string, url string) []byte {
 	if err != nil {
 		t.Fatalf("read body: %v", err)
 	}
-	// Re-indent for readability
+	return writeRawJSON(t, path, data)
+}
+
+// writeRawJSON re-indents a raw JSON body for readability and writes it to path. Values, including nulls,
+// are kept as the API sent them.
+func writeRawJSON(t *testing.T, path string, data []byte) []byte {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+	}
 	var raw json.RawMessage
 	if err := json.Unmarshal(data, &raw); err == nil {
 		if indented, err := json.MarshalIndent(raw, "", "  "); err == nil {
@@ -89,14 +95,14 @@ func TestCaptureSnapshots(t *testing.T) {
 	}))
 	root := repoRoot()
 
-	// --- OpenMeteo forecast ---
+	// --- OpenMeteo forecast (save raw: decoding turns a null into 0 for some fields and would hide missing values) ---
 	t.Run("openmeteo_forecast", func(t *testing.T) {
 		client := openmeteo.NewClient(logger, "medi-integration-test")
-		resp, err := client.GetForecast(aspenLat, aspenLon, 2743.5*0.3048, 16, "America/Denver")
+		body, err := client.GetForecastRaw(aspenLat, aspenLon, 2743.5*0.3048, 16, "America/Denver")
 		if err != nil {
-			t.Fatalf("openmeteo GetForecast: %v", err)
+			t.Fatalf("openmeteo GetForecastRaw: %v", err)
 		}
-		saveJSON(t, filepath.Join(root, "internal/weather/testdata/openmeteo_forecast_response.json"), resp)
+		writeRawJSON(t, filepath.Join(root, "internal/weather/testdata/openmeteo_forecast_response.json"), body)
 	})
 
 	// --- NAC map layer (save raw to preserve geometry coordinates) ---

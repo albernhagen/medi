@@ -1,0 +1,17 @@
+# Missing weather model values
+
+Medi compares 7 weather models for a point. When a model has no value for an hour or a day, the API leaves that model out for that time instead of reporting 0. Decision: [ADR-0044](../architecture/adr/0044-missing-model-values-are-left-out.md).
+
+## Product
+
+- A model past its forecast length, outside its area, or without a variable shows nothing for those hours, never 0°F, 0 mph or 0 in.
+- A real 0 from Open-Meteo (0°F, no snow) is still shown as 0.
+- If a model has no values at all for a point (for example a US-only model in Canada), the other models still come back and the request does not fail.
+- Daily highs, lows and totals use only the hours a model has. A day with no hours for a model has no high, low or total for it.
+
+## How it works
+
+- `internal/providers/openmeteo/models.go` decodes every value column as a slice of pointers. A JSON `null` becomes `nil`; a column Open-Meteo did not send stays a nil slice.
+- `internal/weather/columns.go` lists each model's columns once. `valueAt` returns false for a null, an absent column or an index past a short column's end, and the mapping in `service.go` only sets a model's key when it returns true.
+- `cmd/snapshot` saves the raw Open-Meteo body through `openmeteo.Client.GetForecastRaw`, so `internal/weather/testdata/openmeteo_forecast_response.json` keeps the nulls once it is refreshed.
+- Tests: `internal/weather/service_missing_values_test.go` (null, real 0, absent model, short column, daily values, no hours) and `internal/providers/openmeteo/models_test.go` (decoding).
