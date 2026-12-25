@@ -162,6 +162,17 @@ export function snowTable(days: SnowDay[]): TableRow[] {
   }));
 }
 
+/** Whether a finger has moved far enough, and more across than down, to be moving the stake. */
+export function isSideways(dx: number, dy: number): boolean {
+  return Math.abs(dx) >= 6 && Math.abs(dx) > Math.abs(dy);
+}
+
+/** Labelled snow gridlines above 0: every 5 in, or wider steps for a bigger storm. */
+export function snowTicks(top: number): number[] {
+  const step = top < 20 ? 5 : top < 50 ? 10 : 20;
+  return Array.from({ length: Math.floor(top / step) }, (_, k) => (k + 1) * step);
+}
+
 /** Top of the snow scale: 10 in, or more for a bigger storm, in whole inches. */
 export function snowTop(highs: number[]): number {
   const high = Math.max(0, ...highs);

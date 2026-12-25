@@ -14,7 +14,7 @@ describe("ForecastPage", () => {
     const headings = [...html.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
     expect(headings).toEqual([
       "Avalanche danger",
-      "Hourly, by model",
+      "Snow, hour by hour",
       "From the avalanche center",
       "Avalanche problems",
       "Forecast discussion",
@@ -34,7 +34,7 @@ describe("ForecastPage", () => {
       expect(text).toContain(reading);
     }
     expect(text).toContain("All models 2.1–8.5, middle 3.5");
-    for (const reading of ["NBM 32°", "ECMWF 35°", "GEM 33°", "GFS 29°"]) {
+    for (const reading of ["NBM 32°F", "ECMWF 35°F", "GEM 33°F", "GFS 29°F"]) {
       expect(text).toContain(reading);
     }
     expect(text).toContain("6 mph");
@@ -44,6 +44,9 @@ describe("ForecastPage", () => {
   it("GivenTheSample_WhenRendered_ThenShowsDangerQuoteAndSources", () => {
     expect(text).toContain("4 High, Above treeline");
     expect(text).toContain("3 Considerable, Below treeline");
+    expect(text).toContain(
+      "Colorado Avalanche Information Center. Expires Fri, Feb 20, 4:30 PM MST.",
+    );
     expect(text).toContain("The Avalanche Warning has been extended through Friday.");
     expect(html).toContain('href="https://avalanche.state.co.us/"');
     expect(html).toContain(
@@ -67,7 +70,7 @@ describe("ForecastPage", () => {
     const rows: Record<string, string[]> = Object.fromEntries(
       [...html.matchAll(/<tr><th scope="row">([^<]+)<\/th>(.*?)<\/tr>/g)].map((m) => [
         m[1]!,
-        [...m[2]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => c[1]!.replace(/<[^>]*>/g, "")),
+        [...m[2]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => c[1]!.split(/<[^>]*>/).join("")),
       ]),
     );
     const friday = Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, v[1]]));
@@ -116,7 +119,7 @@ describe("snow field", () => {
     const out = renderToStaticMarkup(
       <SnowField hourly={view.hourly} days={view.days} start={47} />,
     );
-    const snow = out.slice(out.indexOf("Snow total, in"), out.indexOf("Temperature, °F"));
+    const snow = out.slice(out.indexOf(">Snow total<"), out.indexOf(">Temperature<"));
     const order = [
       'class="range"',
       'class="solid"',

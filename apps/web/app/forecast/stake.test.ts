@@ -5,9 +5,11 @@ import {
   dayRangeText,
   hourAt,
   hourLabel,
+  isSideways,
   readingsAt,
   sliderBox,
   snowTable,
+  snowTicks,
   snowTop,
   startHour,
   thumbCentre,
@@ -156,5 +158,19 @@ describe("snow by day and by model", () => {
     expect(snowTop([])).toBe(10);
     expect(snowTop([13.2])).toBe(14);
     expect(snowTop([22])).toBe(22);
+  });
+});
+
+describe("touch and ticks", () => {
+  it("GivenAFinger_WhenItMovesDownOrBarely_ThenItDoesNotDragTheStake", () => {
+    expect(isSideways(3, 0)).toBe(false);
+    expect(isSideways(8, 40)).toBe(false);
+    expect(isSideways(-12, 4)).toBe(true);
+  });
+
+  it("GivenASnowScale_WhenPickingTicks_ThenStepsWidenForBiggerStorms", () => {
+    expect(snowTicks(10)).toEqual([5, 10]);
+    expect(snowTicks(24)).toEqual([10, 20]);
+    expect(snowTicks(60)).toEqual([20, 40, 60]);
   });
 });

@@ -15,14 +15,23 @@ import {
   type Ref,
 } from "react";
 import { bandPath, linearScale, linePath, markStep, niceDomain } from "./chart-geometry";
-import type { HourlyForecast, ModelSeries, SnowDay, Spread, Value } from "./forecast";
+import {
+  isNoSnow,
+  type HourlyForecast,
+  type ModelSeries,
+  type SnowDay,
+  type Spread,
+  type Value,
+} from "./forecast";
 import {
   NAMED_KEYS,
   dayRangeText,
   degrees,
   hourAt,
+  isSideways,
   readingsAt,
   sliderBox,
+  snowTicks,
   snowTop,
   xAt,
   type ModelReading,
@@ -84,7 +93,7 @@ function Svg({ frame, height, children }: { frame: Frame; height: number; childr
   );
 }
 
-/** Gridlines at the ticks, tick values at the left, and a line at each midnight. */
+/** Gridlines at the ticks and a line at each midnight. */
 function Grid({
   frame,
   y,
@@ -101,14 +110,41 @@ function Grid({
   return (
     <g>
       {ticks.map((t) => (
-        <g key={t}>
-          <line className="grid" x1={0} x2={frame.width} y1={y(t)} y2={y(t)} />
-          <text className="tick" x={4} y={y(t) - 4}>
-            {t}
-          </text>
-        </g>
+        <line key={t} className="grid" x1={0} x2={frame.width} y1={y(t)} y2={y(t)} />
       ))}
       <Midnights frame={frame} top={top} bottom={bottom} />
+    </g>
+  );
+}
+
+/** Tick values above their gridlines, drawn over the data. The unit is on the top one only. */
+function TickLabels({
+  frame,
+  y,
+  ticks,
+  unit,
+  side = "right",
+}: {
+  frame: Frame;
+  y: (v: number) => number;
+  ticks: number[];
+  unit: string;
+  side?: "left" | "right";
+}) {
+  return (
+    <g>
+      {ticks.map((t, i) => (
+        <text
+          key={t}
+          className="tick"
+          x={side === "left" ? 4 : frame.width}
+          y={y(t) - 5}
+          textAnchor={side === "left" ? "start" : "end"}
+        >
+          {t}
+          {i === ticks.length - 1 ? unit : ""}
+        </text>
+      ))}
     </g>
   );
 }
@@ -200,7 +236,7 @@ function SnowChart({
   const highs = hourly.snowTotal.flatMap((s) => (s ? [s.high] : []));
   const domainTop = snowTop(highs);
   const y = linearScale([0, domainTop], [bottom, top]);
-  const ticks = Array.from({ length: domainTop / 2 + 1 }, (_, k) => k * 2);
+  const ticks = snowTicks(domainTop);
   const xs = frame.times.map((_, i) => frame.x(i));
   const lows = lowsOf(hourly.snowTotal);
   const lines = named(hourly.models).map((model) => ({ model, values: model.snowTotal }));
@@ -223,7 +259,7 @@ function SnowChart({
         )}
       />
       {bottom - solidTop >= 24 ? (
-        <text className="solid-label" x={frame.x(lastLow)} y={bottom - 8} textAnchor="end">
+        <text className="solid-label" x={frame.x(lastLow) - 10} y={bottom - 12} textAnchor="end">
           {phone ? "Every model has this" : "Every model has at least this much"}
         </text>
       ) : null}
@@ -232,6 +268,8 @@ function SnowChart({
         d={linePath(hourly.snowTotal.map((s, i) => [xs[i]!, s ? y(s.middle) : null]))}
       />
       <ModelLines frame={frame} y={y} lines={lines} />
+      <TickLabels frame={frame} y={y} ticks={ticks} unit=" in" />
+      <StakeLine frame={frame} top={phone ? 0 : -16} bottom={top} />
       <g className="pole">
         {Array.from({ length: domainTop }, (_, k) => (
           <rect
@@ -256,8 +294,13 @@ function TemperatureChart({ frame, hourly }: { frame: Frame; hourly: HourlyForec
   const present = hourly.temperature.filter((s): s is Spread => s !== null);
   const min = Math.min(32, ...present.map((s) => s.low));
   const max = Math.max(32, ...present.map((s) => s.high));
-  const { domain, ticks } = niceDomain(min, max, 3);
-  const y = linearScale(domain, [bottom, top]);
+  // Whole tens, so the lines fill the row. Ticks stay clear of the freezing line's own label.
+  const low = Math.floor(min / 10) * 10;
+  const high = Math.ceil(max / 10) * 10;
+  const y = linearScale([low, high], [bottom, top]);
+  const ticks = Array.from({ length: (high - low) / 10 }, (_, k) => low + (k + 1) * 10).filter(
+    (t) => t % 20 === 0 && Math.abs(t - 32) >= 12,
+  );
   const xs = frame.times.map((_, i) => frame.x(i));
   const lines = named(hourly.models).map((model) => ({
     model,
@@ -275,10 +318,11 @@ function TemperatureChart({ frame, hourly }: { frame: Frame; hourly: HourlyForec
         )}
       />
       <line className="freezing" x1={0} x2={frame.width} y1={y(32)} y2={y(32)} />
-      <text className="tick" x={frame.width - 4} y={y(32) - 4} textAnchor="end">
+      <ModelLines frame={frame} y={y} lines={lines} />
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit="°F" side="left" />
+      <text className="tick freezing-label" x={frame.width} y={y(32) + 16} textAnchor="end">
         Freezing, 32°F
       </text>
-      <ModelLines frame={frame} y={y} lines={lines} />
       <StakeLine frame={frame} top={0} bottom={height} />
       <Dots frame={frame} y={y} lines={lines} />
     </Svg>
@@ -336,6 +380,7 @@ function WaterChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast })
           </g>
         );
       })}
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit=" in" />
       <StakeLine frame={frame} top={0} bottom={height} />
     </Svg>
   );
@@ -349,7 +394,7 @@ function WindChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast }) 
   const top = arrowRow + 16;
   const bottom = height - 1;
   const values = [...hourly.wind, ...hourly.gust].filter((v): v is number => v !== null);
-  const { domain, ticks } = niceDomain(0, Math.max(1, ...values), 2);
+  const { domain, ticks } = niceDomain(0, Math.max(1, ...values), 3);
   const y = linearScale(domain, [bottom, top]);
   const xs = frame.times.map((_, i) => frame.x(i));
   // One arrow every 3 hours, or every 6, 9... when 3 hours is narrower than an arrow.
@@ -374,6 +419,7 @@ function WindChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast }) 
           </g>
         ),
       )}
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit=" mph" />
       <StakeLine frame={frame} top={0} bottom={height} />
     </Svg>
   );
@@ -452,7 +498,9 @@ function DayRanges({ days, hours, times }: { days: SnowDay[]; hours: number; tim
                 {day.dayName.slice(0, 3)}
               </span>
             </span>
-            <span className="day-range">{dayRangeText(day)}</span>
+            <span className={day.snow && !isNoSnow(day.snow) ? "day-range" : "day-range day-none"}>
+              {dayRangeText(day)}
+            </span>
             <span className="day-temps">
               <span aria-hidden="true">
                 {day.highF === null ? "—" : `${degrees(day.highF)}°`} /{" "}
@@ -498,7 +546,7 @@ export function SnowField({
 }) {
   const { ref, width, phone } = usePlotSize();
   const [hour, setHour] = useState(start);
-  const pressed = useRef(false);
+  const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
   const sliderId = useId();
   const hours = hourly.times.length;
   const frame: Frame = {
@@ -514,20 +562,33 @@ export function SnowField({
     const rect = e.currentTarget.getBoundingClientRect();
     setHour(hourAt(e.clientX - rect.left, rect.width, hours));
   };
-  const release = () => {
-    pressed.current = false;
-  };
+  // A finger that lands on a chart may only want to scroll the page, so touch moves the stake once
+  // it goes sideways, or on a tap. The browser cancels the pointer when it takes over a scroll.
   const plot = {
     onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
-      pressed.current = true;
+      const mouse = e.pointerType === "mouse";
+      press.current = { x: e.clientX, y: e.clientY, dragging: mouse };
+      if (!mouse) return;
       e.currentTarget.setPointerCapture?.(e.pointerId);
       moveTo(e);
     },
     onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
-      if (e.pointerType === "mouse" || pressed.current) moveTo(e);
+      const start = press.current;
+      if (start && !start.dragging && isSideways(e.clientX - start.x, e.clientY - start.y)) {
+        start.dragging = true;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      }
+      if (e.pointerType === "mouse" || start?.dragging) moveTo(e);
     },
-    onPointerUp: release,
-    onPointerCancel: release,
+    onPointerUp: (e: PointerEvent<HTMLDivElement>) => {
+      const start = press.current;
+      press.current = null;
+      const tap = start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6;
+      if (tap && !start.dragging) moveTo(e);
+    },
+    onPointerCancel: () => {
+      press.current = null;
+    },
   };
 
   return (
@@ -537,7 +598,7 @@ export function SnowField({
         reading={
           <>
             <h3 className="row-heading">Snow by day</h3>
-            <p className="field-quiet">Lowest to highest model, in. High and low °F.</p>
+            <p className="field-quiet">Lowest to highest model, inches. High and low °F.</p>
           </>
         }
       >
@@ -576,10 +637,11 @@ export function SnowField({
         plot={plot}
         reading={
           <>
-            <h3 className="row-heading">Snow total, in</h3>
-            <ModelReadings models={read.snow.models} />
+            <h3 className="row-heading">Snow total</h3>
+            <ModelReadings models={read.snow.models} unit=" in" />
             <p className="field-quiet">
-              All models <Shown text={read.snow.range} />, middle <Shown text={read.snow.middle} />
+              All models <Shown text={read.snow.range} />, middle <Shown text={read.snow.middle} />{" "}
+              (dotted)
             </p>
           </>
         }
@@ -591,10 +653,10 @@ export function SnowField({
         plot={plot}
         reading={
           <>
-            <h3 className="row-heading">Temperature, °F</h3>
-            <ModelReadings models={read.temperature.models} unit="°" />
+            <h3 className="row-heading">Temperature</h3>
+            <ModelReadings models={read.temperature.models} unit="°F" />
             <p className="field-quiet">
-              All models <Shown text={read.temperature.range} unit="°" />
+              All models <Shown text={read.temperature.range} unit="°F" />
             </p>
           </>
         }
@@ -606,9 +668,9 @@ export function SnowField({
         plot={plot}
         reading={
           <>
-            <h3 className="row-heading">Water per hour, in</h3>
+            <h3 className="row-heading">Water per hour</h3>
             <p className="large-reading">
-              <Shown text={read.water} />
+              <Shown text={read.water} unit=" in" />
             </p>
             <ul className="water-key field-quiet" aria-label="Key">
               <li>
@@ -630,7 +692,7 @@ export function SnowField({
         plot={plot}
         reading={
           <>
-            <h3 className="row-heading">Wind, mph</h3>
+            <h3 className="row-heading">Wind and gusts</h3>
             <p className="large-reading">
               <Shown text={read.wind.speed} unit=" mph" />
             </p>

@@ -40,7 +40,12 @@ export default function ForecastPage() {
         <section className="danger" aria-labelledby="danger-heading">
           <h2 id="danger-heading">Avalanche danger</h2>
           {avalanche.current ? (
-            <DangerBlock rows={avalanche.danger} />
+            <>
+              <DangerBlock rows={avalanche.danger} />
+              <p className="note quiet">
+                {avalanche.center.name}. Expires {avalanche.expires}.
+              </p>
+            </>
           ) : (
             <p>This avalanche forecast has expired, so no danger rating is shown.</p>
           )}
@@ -49,7 +54,8 @@ export default function ForecastPage() {
 
       <section className="snow-field" aria-labelledby="field-heading">
         <div className="forecast-wrap">
-          <h2 id="field-heading">Hourly, by model</h2>
+          <h2 id="field-heading">Snow, hour by hour</h2>
+          <p className="field-quiet">Drag the snow stake to read each model at that hour.</p>
           <ul className="model-key" aria-label="Models">
             {(["nbm", "ecmwf", "gem", "gfs"] as const).map((key) => (
               <li key={key}>
