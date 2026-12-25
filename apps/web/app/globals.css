@@ -592,7 +592,7 @@ button:disabled {
   box-sizing: border-box;
   width: var(--thumb);
   height: 36px;
-  margin-top: -var(--space-4);
+  margin-top: calc(-1 * var(--space-4));
   border: 2px solid var(--stake-navy);
   border-radius: var(--radius);
   background: var(--on-field);

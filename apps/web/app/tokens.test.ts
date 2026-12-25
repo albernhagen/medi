@@ -37,4 +37,13 @@ describe("design tokens", () => {
       expect(dark).toContain(`--${name}:`);
     }
   });
+
+  it("only uses variables that exist, and never negates one with a bare minus", () => {
+    // A browser drops the whole declaration for either mistake, without an error.
+    const defined = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+    defined.add("--thumb"); // Set by charts.tsx on the slider.
+    const used = [...css.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]);
+    expect(used.filter((name) => !defined.has(name))).toEqual([]);
+    expect(css).not.toMatch(/-var\(/);
+  });
 });
