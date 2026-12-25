@@ -47,12 +47,19 @@ type Source struct {
 	url    string
 	now    func() time.Time
 
-	mu      sync.Mutex
-	keys    map[string]*rsa.PublicKey
-	expires time.Time
-
+	mu         sync.Mutex // guards the fields below; never held during a fetch
+	keys       map[string]*rsa.PublicKey
+	expires    time.Time
 	lastErr    error
 	retryAfter time.Time
+	refresh    *refresh // the fetch in progress, if any
+}
+
+// refresh is one fetch that every waiting caller shares. keys and err are set before done closes.
+type refresh struct {
+	done chan struct{}
+	keys map[string]*rsa.PublicKey
+	err  error
 }
 
 // New returns a Source. A nil client gets one with Timeout; an empty url means CertsURL; a nil
@@ -71,28 +78,60 @@ func New(client *http.Client, url string, now func() time.Time) *Source {
 }
 
 // PublicKey returns the key with this ID. It returns auth.ErrKeysUnavailable when the keys could
-// not be fetched, and another error when the ID is not one of them.
+// not be fetched or ctx ended first, and another error when the ID is not one of them.
 func (s *Source) PublicKey(ctx context.Context, keyID string) (*rsa.PublicKey, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.keys == nil || !s.now().Before(s.expires) {
-		if s.now().Before(s.retryAfter) {
-			return nil, fmt.Errorf("%w: %v", auth.ErrKeysUnavailable, s.lastErr)
-		}
-		// The keys are for every caller, so one that gives up must not fail the fetch for the rest.
-		// The client's timeout still bounds it.
-		keys, ttl, err := s.fetch(context.WithoutCancel(ctx))
-		if err != nil {
-			s.lastErr, s.retryAfter = err, s.now().Add(failureTTL)
-			return nil, fmt.Errorf("%w: %v", auth.ErrKeysUnavailable, err)
-		}
-		s.keys, s.expires = keys, s.now().Add(ttl)
+	keys, err := s.current(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", auth.ErrKeysUnavailable, err)
 	}
-	key, ok := s.keys[keyID]
+	key, ok := keys[keyID]
 	if !ok {
 		return nil, errors.New("googlekeys: unknown key ID")
 	}
 	return key, nil
+}
+
+// current returns the cached keys, or waits for one shared fetch, for at most as long as ctx lasts.
+func (s *Source) current(ctx context.Context) (map[string]*rsa.PublicKey, error) {
+	s.mu.Lock()
+	if s.keys != nil && s.now().Before(s.expires) {
+		defer s.mu.Unlock()
+		return s.keys, nil
+	}
+	if s.now().Before(s.retryAfter) {
+		defer s.mu.Unlock()
+		return nil, s.lastErr
+	}
+	r := s.refresh
+	if r == nil {
+		r = &refresh{done: make(chan struct{})}
+		s.refresh = r
+		// The keys are for every caller, so one that gives up must not end the fetch for the rest.
+		// The client's timeout still bounds it.
+		go s.runRefresh(context.WithoutCancel(ctx), r)
+	}
+	s.mu.Unlock()
+
+	select {
+	case <-r.done:
+		return r.keys, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s *Source) runRefresh(ctx context.Context, r *refresh) {
+	keys, ttl, err := s.fetch(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil {
+		s.lastErr, s.retryAfter = err, s.now().Add(failureTTL)
+	} else {
+		s.keys, s.expires = keys, s.now().Add(ttl)
+	}
+	r.keys, r.err = keys, err
+	s.refresh = nil
+	close(r.done)
 }
 
 func (s *Source) fetch(ctx context.Context) (map[string]*rsa.PublicKey, time.Duration, error) {

@@ -121,6 +121,44 @@ func TestPublicKey_GivenAnOutage_ThenAsksGoogleOncePerTenSeconds(t *testing.T) {
 	}
 }
 
+func TestPublicKey_GivenASlowFetch_ThenCallersShareItAndMayGiveUp(t *testing.T) {
+	var calls atomic.Int32
+	release := make(chan struct{})
+	started := make(chan struct{})
+	srv := server(t, &calls, func(w http.ResponseWriter) {
+		close(started) // a second fetch would panic here
+		<-release
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	src := New(srv.Client(), srv.URL, nil)
+
+	first := make(chan error, 1)
+	go func() {
+		_, err := src.PublicKey(context.Background(), "k")
+		first <- err
+	}()
+	<-started
+
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := src.PublicKey(gone, "k"); !errors.Is(err, auth.ErrKeysUnavailable) {
+		t.Errorf("caller that gave up: err = %v, want ErrKeysUnavailable", err)
+	}
+	select {
+	case err := <-first:
+		t.Fatalf("the shared fetch ended early: %v", err)
+	default:
+	}
+
+	close(release)
+	if err := <-first; !errors.Is(err, auth.ErrKeysUnavailable) {
+		t.Errorf("first caller: err = %v, want ErrKeysUnavailable", err)
+	}
+	if calls.Load() != 1 {
+		t.Errorf("calls = %d, want 1 shared fetch", calls.Load())
+	}
+}
+
 func TestCacheTTL_GivenHeaders_ThenBoundedMaxAge(t *testing.T) {
 	for header, want := range map[string]time.Duration{
 		"":                     defaultTTL,
