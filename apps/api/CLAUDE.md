@@ -44,7 +44,7 @@ This is a Go backend API that aggregates weather, avalanche, and location data f
 - **Provider interfaces are defined by consumers**: e.g. `weather.ForecastProvider` lives in `internal/weather/`, not in `internal/providers/openmeteo/`. This is standard Go interface segregation.
 - **`nac.Client` satisfies two interfaces**: Both `avalanche.MapLayerProvider` and `avalanche.ForecastProvider`, so `NewAvalancheService` passes the same client twice.
 - **`nac.MapLayerGeometry` has custom UnmarshalJSON**: It handles both GeoJSON Polygon and MultiPolygon types. The coordinates are stored in unexported fields, so serializing a `MapLayerResponse` back to JSON loses geometry data. Use raw HTTP response capture when saving fixtures.
-- **Weather service uses 7 parallel weather models**: `ModelValues[T]` is a `map[string]T` keyed by model name constants. A model with no value for a time (Open-Meteo `null`, an absent or short column) has no key; it is never 0 (ADR-0044). `columns.go` lists each model's columns.
+- **Weather service uses 7 parallel weather models**: `ModelValues[T]` is a `map[string]T` keyed by model name constants. Some models lack certain fields (commented out in `service.go`).
 - **Timezone lookup uses tzf library**: `timezone.NewService()` is a singleton that loads ~50MB of timezone polygon data via `sync.Once`.
 
 ### Testing Patterns
