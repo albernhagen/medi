@@ -1,0 +1,110 @@
+import { describe, expect, it, vi } from "vitest";
+import { sampleForecast } from "../app/forecast/sample";
+import { createMediApiClient, toApiForecast } from "./medi-api-client";
+
+const coords = { latitude: 39.11539, longitude: -107.6584 };
+
+/** The sample as the API sends it: every field the API has, a few the page doesn't use. */
+function apiBody() {
+  const f = sampleForecast();
+  return {
+    ...f,
+    units: { temperature: "°F" },
+    hourly: {
+      times: f.hourly.times,
+      models: f.hourly.models.map((m) => ({ ...m, cloudCover: m.temperature.map(() => 50) })),
+    },
+  };
+}
+
+function client(respond: () => Promise<Response>) {
+  const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() => respond());
+  const log = vi.fn<(message: string) => void>();
+  return { fetch, log, api: createMediApiClient({ baseUrl: "http://api:8080", fetch, log }) };
+}
+
+const json = (body: unknown, status = 200) =>
+  Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+describe("getWeatherForecast", () => {
+  it("GivenTheApiAnswers_WhenGettingTheForecast_ThenCallsTheEndpointAndKeepsTheUsedFields", async () => {
+    const { fetch, api } = client(() => json(apiBody()));
+    const result = await api.getWeatherForecast(coords);
+    expect(result).toEqual({ ok: true, forecast: sampleForecast() });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("http://api:8080/weather/forecast?latitude=39.11539&longitude=-107.6584");
+    expect(init?.cache).toBe("no-store");
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("GivenEachFailure_WhenTheApiAnswers_ThenNamesItsOwnReason", async () => {
+    const cases: [Response, string][] = [
+      [new Response(JSON.stringify({ code: "not_covered" }), { status: 404 }), "not_covered"],
+      [new Response(JSON.stringify({ code: "daily_limit" }), { status: 503 }), "daily_limit"],
+      [new Response(JSON.stringify({ error: "x" }), { status: 502 }), "unavailable"],
+      [new Response(JSON.stringify({ error: "x" }), { status: 400 }), "unavailable"],
+      [new Response("not found", { status: 404 }), "unavailable"],
+      [new Response(JSON.stringify({ code: "daily_limit" }), { status: 500 }), "unavailable"],
+      [new Response("<html>", { status: 200 }), "unavailable"],
+    ];
+    for (const [response, failure] of cases) {
+      const { api } = client(() => Promise.resolve(response));
+      expect(await api.getWeatherForecast(coords)).toEqual({ ok: false, failure });
+    }
+  });
+
+  it("GivenNoBaseUrlOrANetworkError_WhenCalled_ThenIsUnavailableAndLogs", async () => {
+    const fetch = vi.fn(() => Promise.reject(new TypeError("boom")));
+    const log = vi.fn();
+    const none = createMediApiClient({ baseUrl: " ", fetch, log });
+    expect(await none.getWeatherForecast(coords)).toEqual({ ok: false, failure: "unavailable" });
+    const bad = createMediApiClient({ baseUrl: "not a url", fetch, log });
+    expect(await bad.getWeatherForecast(coords)).toEqual({ ok: false, failure: "unavailable" });
+    const down = createMediApiClient({ baseUrl: "http://api:8080", fetch, log });
+    expect(await down.getWeatherForecast(coords)).toEqual({ ok: false, failure: "unavailable" });
+    expect(log).toHaveBeenCalledWith("weather forecast request failed: TypeError");
+  });
+});
+
+// The tests break the body on purpose, so its fields are loosely typed here.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Loose = Record<string, any>;
+
+describe("toApiForecast", () => {
+  const body = () => structuredClone(apiBody()) as Loose;
+
+  it("GivenAWrongTypeAnywhere_WhenChecked_ThenTheWholeAnswerIsRejected", () => {
+    const broken: ((b: Loose) => void)[] = [
+      (b) => (b.point.latitude = "39"),
+      (b) => (b.point.timeZone = 7),
+      (b) => (b.models[0].name = null),
+      (b) => (b.hourly.times[0] = 3),
+      (b) => (b.hourly.times[0] = "yesterday"),
+      (b) => (b.hourly.models[0].snowfall[3] = "1"),
+      (b) => (b.hourly.models[0].temperature = b.hourly.models[0].temperature.slice(1)),
+      (b) => delete b.hourly.models[0].windGust,
+      (b) => (b.daily.models[0].partial[0] = "yes"),
+      (b) => (b.daily.dates[0] = "2026-2-19"),
+      (b) => (b.daily.models[0].snowfall = []),
+      (b) => (b.source.url = "javascript:alert(1)"),
+      (b) => (b.source.licenceUrl = "http://creativecommons.org/"),
+      (b) => (b.models = {}),
+    ];
+    for (const breakIt of broken) {
+      const b = body();
+      breakIt(b);
+      expect(toApiForecast(b)).toBeUndefined();
+    }
+    expect(toApiForecast(null)).toBeUndefined();
+    expect(toApiForecast([])).toBeUndefined();
+  });
+
+  it("GivenNullValuesAndNoFetchTime_WhenChecked_ThenKeepsThemAsGaps", () => {
+    const b = body();
+    b.hourly.models[0].snowfall[0] = null;
+    delete b.fetchedAt;
+    const parsed = toApiForecast(b)!;
+    expect(parsed.hourly.models[0]!.snowfall[0]).toBeNull();
+    expect(parsed.fetchedAt).toBeNull();
+  });
+});

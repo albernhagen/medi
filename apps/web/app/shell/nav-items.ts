@@ -1,8 +1,8 @@
-// The four navigation items (design.md, Components, Navigation). Only the lookup page and the
-// forecast mock exist, so the items are anchors to the area sections on the forecast page, and
-// Areas goes to the lookup page, where a point is chosen today. New pages replace these links later.
+// The navigation items that lead somewhere today. design.md (Components, Navigation) has four:
+// Avalanche and Discussion join when the live page gets those sections, so no item opens a page
+// without what it names. Areas goes to the home page, where a point is chosen.
 
-export type NavKey = "forecast" | "avalanche" | "discussion" | "areas";
+export type NavKey = "forecast" | "areas";
 
 export interface NavItem {
   key: NavKey;
@@ -12,8 +12,6 @@ export interface NavItem {
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { key: "forecast", label: "Forecast", href: "/forecast" },
-  { key: "avalanche", label: "Avalanche", href: "/forecast#danger-heading" },
-  { key: "discussion", label: "Discussion", href: "/forecast#discussion-heading" },
   { key: "areas", label: "Areas", href: "/" },
 ];
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toHourly, toSnowDays, type SnowDay } from "./forecast";
-import { SAMPLE } from "./sample";
+import { sampleForecast } from "./sample";
 import {
   dayRangeText,
   hourAt,
@@ -20,8 +20,9 @@ import {
   dotOrder,
 } from "./stake";
 
-const hourly = toHourly(SAMPLE.weather);
-const days = toSnowDays(hourly);
+const forecast = sampleForecast();
+const hourly = toHourly(forecast);
+const days = toSnowDays(forecast, hourly);
 const start = startHour(hourly.times, days);
 
 const day = (snow: SnowDay["snow"]): SnowDay => ({
@@ -35,7 +36,7 @@ const day = (snow: SnowDay["snow"]): SnowDay => ({
 
 describe("stake start", () => {
   it("GivenTheSample_WhenPickingTheStartHour_ThenItIsFriday11Pm", () => {
-    expect(hourly.times[start]).toBe("2026-02-20T23:00");
+    expect(hourly.times[start]).toBe("2026-02-20T23:00:00-07:00");
     expect(hourLabel(hourly.times[start]!)).toBe("Friday 11 PM");
   });
 

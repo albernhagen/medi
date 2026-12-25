@@ -4,20 +4,25 @@ import { usePathname } from "next/navigation";
 
 export interface ShellArea {
   name: string;
-  /** ISO time the forecast stands for, and the same time in words. */
-  asOf: string;
-  asOfText: string;
+  /** ISO time the forecast data was fetched, and the same time in words; null when unknown. */
+  asOf: string | null;
+  asOfText: string | null;
 }
 
-/** The area's name and the time its forecast stands for. */
+/** The area's name and the time its forecast data was fetched. */
 export function AreaHeaderView({ area }: { area: ShellArea }) {
   return (
     <p className="shell-area">
-      <span className="shell-area-name">{area.name}</span>{" "}
-      <span className="shell-area-time">
-        <span className="shell-area-lead">Forecast as of </span>
-        <time dateTime={area.asOf}>{area.asOfText}</time>
-      </span>
+      <span className="shell-area-name">{area.name}</span>
+      {area.asOf && area.asOfText ? (
+        <>
+          {" "}
+          <span className="shell-area-time">
+            <span className="shell-area-lead">Forecast as of </span>
+            <time dateTime={area.asOf}>{area.asOfText}</time>
+          </span>
+        </>
+      ) : null}
     </p>
   );
 }

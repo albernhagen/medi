@@ -1,0 +1,55 @@
+# Live forecast page
+
+`/forecast?latitude=…&longitude=…` shows today's forecast for that point from every weather model, rendered on the Next.js server from the API's `GET /weather/forecast` (MEDI-88). It replaces the mock screen built on Grand Mesa sample data (MEDI-54, MEDI-80, MEDI-83); the sample now lives on only as a test fixture.
+
+## Product
+
+- Type a latitude and longitude on the home page and press **Show forecast**. The form is a plain GET form, so the point stays in the address and the page works without JavaScript. Try `39.11539, -107.65840` (Grand Mesa).
+- `/forecast` without a point shows the same form, not a forecast. A value that is not a plain decimal, or is out of range, gets a message under its field and the API is not called.
+- Sections, in the `design.md` order: the place name, its county, state and country, and the one-sentence summary; the snow field; the snow by model table; and a footer with the source, the point's coordinates, elevation and time zone, and the Open-Meteo credit ("Weather data by Open-Meteo.com", with "CC BY 4.0" linked to the licence).
+- The area header in the top bar names the point and when its data was fetched: "Mesa Lakes, Forecast as of Thu, Feb 19, 1:00 PM MST". When the data is more than an hour old (the API serves cached data for up to 6 hours while Open-Meteo fails or the daily limit is reached), a line under the summary says when it was fetched.
+- Every time is in the point's own time zone: the hour labels come from the API's local times, and the fetch time is written in the point's zone, never Colorado's.
+- The avalanche sections, the AI summary placeholder and the NWS discussion are left off: no sample danger rating ever sits beside live weather. The avalanche components (`avalanche.tsx`) stay, with their tests, for M4; the discussion component (`discussion.tsx`) stays for the ticket that loads live discussions.
+
+### Models
+
+- The model key, the shading note ("Shading: lowest to highest of NBM, GEM and NAM") and the source line list only the models that came back, never a fixed seven.
+- NBM, ECMWF, GEM and GFS keep their colours, lines, dots and readings. Every other model only counts towards the range shading and the middle line, as `design.md` says, so it has no line or key entry.
+
+### How many days
+
+- **Snow field: 5 days.** `design.md` sets one time axis over five days. At 360 px that is about 65 px a day, which keeps the day ranges ("0.7–7.9") and the midnight lines readable. More days would crowd the labels, and `design.md` asks for fewer labels, never smaller ones.
+- **Snow by model table: 7 days above 700 px, 5 at 700 px and narrower.** A week of cells and the "GraphCast" row heading fit the table's column on desktop. On a 360 px phone the content is 328 px wide, which fits five days; the sixth and seventh columns are hidden there, so nothing scrolls sideways. The API returns 16 days, which fit at no width the table gets.
+
+### Missing data
+
+- A missing value is a gap in a line or shading and a dash in a reading or table cell, which screen readers hear as "no data". The API marks missing hours as `null` (MEDI-73), so the page no longer guesses at Open-Meteo's zero padding.
+- When the API marks a model's day `partial`, the table shows a dash for that day, not the partial sum, and the model sits out that day's range.
+- A day no model covers says "No data", not "No snow". GraphCast and AIFS send no gusts; the gust line is the middle of the models that do.
+
+### When there is no forecast
+
+Each case has its own message, from the shared states (`components/states.tsx`), with the form under it to try another point:
+
+| Case                                          | Message                                                                                                     |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Point outside the US and Canada (API 404)     | "Medi's weather forecast doesn't cover this point. It covers the US and Canada only."                       |
+| Daily Open-Meteo call limit reached (API 503) | "The weather forecast didn't load. Medi has used all of today's weather data calls. Try again tomorrow, …"  |
+| API down, slow, misconfigured or unreadable   | "The weather forecast didn't load. Medi couldn't reach the forecast service. Try again in a few minutes, …" |
+| API answered but no model has data            | "No forecast data. No weather model has data for this point right now."                                     |
+
+While the server waits for the API, `loading.tsx` shows the loading shapes.
+
+## Architecture
+
+- `app/forecast/page.tsx` (entry point) reads the point from the query string and calls `loadForecast` (`load.ts`), which reads `MEDI_API_URL` and asks the API from the Next.js server. The browser never calls the API ([ADR-0032](../architecture/adr/0032-web-calls-api-from-the-server.md)).
+- The root layout can't read the query string, so the area header comes from a parallel route slot, `app/@area` ([ADR-0051](../architecture/adr/0051-live-forecast-point-in-the-address.md)). `@area/forecast/page.tsx` reads the same point and calls the same `loadForecast`, which React's `cache` shares within a request, so one page view makes one API call. `@area/page.tsx` and `@area/default.tsx` render nothing elsewhere.
+- `lib/medi-api-client.ts` (adapter) calls `GET /weather/forecast` with a 20-second timeout and checks every field it keeps (`toApiForecast`): types, series as long as their times or dates, local time and date formats, and https-only source links. Anything else makes the whole answer "unavailable". 404 `not_covered` and 503 `daily_limit` map to their own failures.
+- `forecast.ts` (domain, no React): the API's shape (`ApiForecast`) and the port (`WeatherForecastSource`), `lookUpForecast` (form, failure or forecast), the per-model series, spreads, snow by day from the API's daily totals and `partial` flags, the summary sentence, the model wording and the data age rule. The avalanche and NWS discussion rules stay here for later tickets.
+- `view.ts` builds what the page shows: the 5-day field, the 7-day table, the named models, and times in the point's zone (an unknown zone falls back to UTC).
+- `forecast-screen.tsx` renders each state; `stake.ts`, `chart-geometry.ts` and `charts.tsx` are unchanged in what they draw ([ADR-0041](../architecture/adr/0041-forecast-charts-in-plain-svg-with-a-snow-stake.md)).
+- Tests: `forecast.test.ts`, `stake.test.ts` and `view.test.ts` (domain), `page.test.tsx` (the screen in each state, partial days, fewer models, another time zone, the credit, the phone table rule), `lib/weather-forecast-client.test.ts` (the adapter). `sample.ts` turns the committed sample into the API's shape so the rules are tested on real numbers.
+
+### The test fixture
+
+`app/forecast/sample-forecast.json` holds the first 120 hours (19 to 23 February 2026) of eight hourly fields for seven models from `apps/api/internal/weather/testdata/openmeteo_forecast_response.json`, the CAIC forecast from `apps/api/internal/avalanche/testdata/nac_forecast_response.json` and the whole `productText` of `nws_afd_response.json`. `sampleForecast()` in `sample.ts` turns the hours into the API's shape: Mountain Time offsets, NAM's zero padding after its run marked `null`, and daily totals with `partial` set the way the API sets them.
