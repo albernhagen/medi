@@ -1,6 +1,7 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
-// GET /weather/town-forecast and GET /avalanche/forecast, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
-// fetch is passed in so unit tests run without a network.
+// GET /weather/town-forecast and GET /avalanche/forecast, called from the Next.js server only. The
+// base URL and the session's token come from the caller (app/forecast/load.ts reads MEDI_API_URL and
+// the medi_session cookie); fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
   ApiDiscussion,
@@ -70,8 +71,22 @@ export const AVALANCHE_MAX_DAYS = 3;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
+/**
+ * Thrown when the API answers 401: the session's token is missing, expired or no longer accepted.
+ * It is the one failure the client throws instead of returning, so it reaches the page, which sends
+ * the visitor to sign in again instead of showing a load failure (app/forecast/load.ts).
+ */
+export class SignedOutError extends Error {
+  constructor() {
+    super("the API answered 401: sign in again");
+    this.name = "SignedOutError";
+  }
+}
+
 export type MediApiClientOptions = {
   baseUrl: string | undefined;
+  /** The Firebase ID token from the session cookie, sent as a Bearer token on every call. */
+  token: string | undefined;
   fetch: Fetch;
   timeoutMs?: number;
   discussionTimeoutMs?: number;
@@ -104,6 +119,8 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     log = () => {},
   } = options;
   const baseUrl = options.baseUrl?.trim();
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (options.token) headers.authorization = `Bearer ${options.token}`;
 
   /** GET `path` for the point. `name` starts each log line, such as "weather forecast". */
   async function get(
@@ -129,7 +146,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     let response: Response;
     try {
       response = await fetch(url.toString(), {
-        headers: { accept: "application/json" },
+        headers,
         cache: "no-store",
         signal: AbortSignal.timeout(wait),
       });
@@ -137,6 +154,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       log(`${name} request failed: ${error instanceof Error ? error.name : "unknown"}`);
       return { kind: "none" };
     }
+    if (response.status === 401) throw new SignedOutError();
     if (!response.ok) {
       return { kind: "error", status: response.status, code: await errorCode(response) };
     }

@@ -32,6 +32,37 @@ func bearerToken(header string) (string, bool) {
 	return token, token != ""
 }
 
+// requireUser is the sign-in check in front of every route but GET /health and GET /ping
+// (ADR-0062). It lets a request through only with a valid Firebase ID token for an invited email,
+// and puts that user in the request context (auth.UserFrom). Otherwise it answers 401
+// unauthenticated, 403 not_invited or 503 keys_unavailable and stops the request.
+func (app *App) requireUser() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// Answers depend on who asks, so no cache may keep one.
+		c.Header("Cache-Control", "no-store")
+		token, ok := bearerToken(c.GetHeader("Authorization"))
+		if !ok {
+			c.Header("WWW-Authenticate", "Bearer")
+			c.AbortWithStatusJSON(http.StatusUnauthorized, ErrorResponse{Error: "sign in first", Code: "unauthenticated"})
+			return
+		}
+		user, err := app.meService.Me(c.Request.Context(), token)
+		switch {
+		case err == nil:
+			c.Request = c.Request.WithContext(auth.WithUser(c.Request.Context(), user))
+			c.Next()
+		case errors.Is(err, auth.ErrNotInvited):
+			c.AbortWithStatusJSON(http.StatusForbidden, ErrorResponse{Error: "this email is not invited", Code: "not_invited"})
+		case errors.Is(err, auth.ErrKeysUnavailable):
+			app.logger.Error("could not fetch Firebase signing keys", "error", err)
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, ErrorResponse{Error: "sign-in can't be checked right now", Code: "keys_unavailable"})
+		default:
+			c.Header("WWW-Authenticate", `Bearer error="invalid_token"`)
+			c.AbortWithStatusJSON(http.StatusUnauthorized, ErrorResponse{Error: "sign in first", Code: "unauthenticated"})
+		}
+	}
+}
+
 // handleGetMe godoc
 // @Summary      Who is signed in
 // @Description  Verifies the Firebase ID token (signature, issuer, audience, expiry and a verified email) and checks the email against the invite list.
@@ -44,24 +75,11 @@ func bearerToken(header string) (string, bool) {
 // @Failure      503            {object}  ErrorResponse  "Google's signing keys could not be fetched"
 // @Router       /me [get]
 func (app *App) handleGetMe(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	token, ok := bearerToken(c.GetHeader("Authorization"))
+	user, ok := auth.UserFrom(c.Request.Context())
 	if !ok {
-		c.Header("WWW-Authenticate", "Bearer")
+		// Only reachable if the route lost its sign-in check.
 		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "sign in first", Code: "unauthenticated"})
 		return
 	}
-	user, err := app.meService.Me(c.Request.Context(), token)
-	switch {
-	case err == nil:
-		c.JSON(http.StatusOK, MeResponse{UID: user.UID, Email: user.Email})
-	case errors.Is(err, auth.ErrNotInvited):
-		c.JSON(http.StatusForbidden, ErrorResponse{Error: "this email is not invited", Code: "not_invited"})
-	case errors.Is(err, auth.ErrKeysUnavailable):
-		app.logger.Error("could not fetch Firebase signing keys", "error", err)
-		c.JSON(http.StatusServiceUnavailable, ErrorResponse{Error: "sign-in can't be checked right now", Code: "keys_unavailable"})
-	default:
-		c.Header("WWW-Authenticate", `Bearer error="invalid_token"`)
-		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "sign in first", Code: "unauthenticated"})
-	}
+	c.JSON(http.StatusOK, MeResponse{UID: user.UID, Email: user.Email})
 }

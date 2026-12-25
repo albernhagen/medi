@@ -12,7 +12,11 @@ import { ForecastScreen } from "./forecast-screen";
 import ForecastPage, { metadata } from "./page";
 import { SAMPLE, sampleForecast, sampleTownForecastBody } from "./sample";
 import { readingsAt } from "./stake";
+import { testSession } from "./session-mock";
 import { buildForecastView, formatTime } from "./view";
+
+// The page reads the session cookie; this stands in for Next.js's cookie store.
+vi.mock("next/headers", () => import("./session-mock"));
 
 const forecast = sampleForecast();
 /** Within the hour after the sample's fetch time, so the page doesn't call the data old. */
@@ -51,6 +55,62 @@ describe("ForecastPage and its area header slot", () => {
     const { page, area } = await render(api);
     expect(page).toContain("didn&#x27;t load");
     expect(area).toBeNull();
+  });
+
+  const back =
+    "/sign-in?next=" + encodeURIComponent("/forecast?latitude=39.11539&longitude=-107.65840");
+  const redirectTo = (error: unknown) =>
+    String((error as { digest?: unknown } | null)?.digest ?? "").split(";")[2];
+
+  it("GivenNoSession_WhenThePageOpens_ThenSendsTheVisitorToSignInAndBackWithoutCallingTheApi", async () => {
+    testSession.token = undefined;
+    const fetch = vi.fn(() => Promise.resolve(new Response("{}")));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const searchParams = Promise.resolve(input);
+      const error = await ForecastPage({ searchParams }).catch((e: unknown) => e);
+      expect(redirectTo(error)).toBe(back);
+      expect(redirectTo(await ForecastArea({ searchParams }).catch((e: unknown) => e))).toBe(back);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      testSession.token = "id-token";
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("GivenASession_WhenThePageCallsTheApi_ThenSendsTheTokenAsBearer", async () => {
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
+      Promise.resolve(new Response(JSON.stringify(sampleForecast()))),
+    );
+    vi.stubEnv("MEDI_API_URL", "http://api:8080");
+    vi.stubGlobal("fetch", fetch);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await ForecastPage({ searchParams: Promise.resolve(input) });
+      const headers = fetch.mock.calls[0]![1]?.headers as Record<string, string>;
+      expect(headers.authorization).toBe("Bearer id-token");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("GivenTheSessionExpired_WhenTheForecastAnswers401_ThenSendsTheVisitorToSignInAgain", async () => {
+    vi.stubEnv("MEDI_API_URL", "http://api:8080");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(new Response("{}", { status: 401 }))),
+    );
+    try {
+      const error = await ForecastPage({ searchParams: Promise.resolve(input) }).catch(
+        (e: unknown) => e,
+      );
+      expect(redirectTo(error)).toBe(back);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("GivenTheApiAnswers_WhenBothRender_ThenBothNameThePoint", async () => {
@@ -102,6 +162,28 @@ describe("ForecastPage with the live discussion", () => {
   };
   const headings = (page: string) =>
     [...page.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
+
+  it("GivenTheSessionExpiresMidPage_WhenAStreamedPartAnswers401_ThenAsksToSignInInsteadOfAFailure", async () => {
+    const redirects: string[] = [];
+    const finish = async (node: ReactNode) => {
+      const { prelude } = await prerender(node, {
+        onError: (error) => {
+          redirects.push(String((error as { digest?: unknown }).digest ?? "").split(";")[2] ?? "");
+        },
+      });
+      return new Response(prelude).text();
+    };
+    const expired = () => Promise.resolve(new Response("{}", { status: 401 }));
+    const { page } = await render(usForecast, expired, finish);
+    const back =
+      "/sign-in?next=" + encodeURIComponent("/forecast?latitude=39.11539&longitude=-107.65840");
+    expect(redirects).toContain(back);
+    expect(redirects.every((to) => to === back)).toBe(true);
+    expect(plain(page)).not.toContain("The NWS forecast discussion didn&#x27;t load");
+    expect(plain(page)).not.toContain(
+      "Medi couldn&#x27;t get it from the National Weather Service",
+    );
+  });
 
   it("GivenAUsPoint_WhenThePageOpens_ThenShowsTheWholeDiscussionWithItsOfficeTimeAndLink", async () => {
     const { page, urls } = await render(usForecast, () => reply(discussion()));

@@ -28,7 +28,8 @@ type App struct {
 	avalancheService   avalanche.Service
 	// townForecastService serves GET /weather/town-forecast from Environment Canada.
 	townForecastService weather.TownForecastService
-	// meService serves GET /me: a verified Firebase ID token for the invited email (ADR-0059).
+	// meService checks the Firebase ID token for an invited email (ADR-0059) in the sign-in
+	// middleware in front of every route but the health checks (ADR-0062).
 	meService MeService
 	cfg       *config.Config
 }
@@ -49,7 +50,7 @@ func newMeService(cfg *config.Config, logger *slog.Logger, now func() time.Time)
 	}
 	invited := auth.NewAllowlist(cfg.Auth.AllowedEmail)
 	if invited.Len() == 0 {
-		logger.Warn("MEDI_AUTH_ALLOWEDEMAIL is empty: GET /me lets nobody in")
+		logger.Warn("MEDI_AUTH_ALLOWEDEMAIL is empty: the API lets nobody in")
 	}
 	return auth.NewService(verifier, invited), nil
 }

@@ -251,3 +251,17 @@ func (s *Service) Me(ctx context.Context, token string) (User, error) {
 	}
 	return user, nil
 }
+
+type userKey struct{}
+
+// WithUser returns a copy of ctx that carries the signed-in user, for the handlers after the
+// sign-in check.
+func WithUser(ctx context.Context, user User) context.Context {
+	return context.WithValue(ctx, userKey{}, user)
+}
+
+// UserFrom returns the user the sign-in check put in ctx, and false when there is none.
+func UserFrom(ctx context.Context) (User, bool) {
+	user, ok := ctx.Value(userKey{}).(User)
+	return user, ok
+}

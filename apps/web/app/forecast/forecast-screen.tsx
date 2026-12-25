@@ -1,4 +1,5 @@
 // The live forecast screen and its other states (MEDI-88). Rendered on the server by page.tsx.
+import { unstable_rethrow } from "next/navigation";
 import type { ReactNode } from "react";
 import { EmptyState, ErrorState, NotCoveredState } from "../../components/states";
 import { PointForm } from "../point-form";
@@ -97,6 +98,16 @@ function Ask({
   );
 }
 
+/** Whether the error is Next.js's own signal, such as a redirect, rather than a failure. */
+function isNextSignal(error: unknown): boolean {
+  try {
+    unstable_rethrow(error);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /** The probability view for the field, or why it isn't there. */
 export function probabilityPanel(
   result: ProbabilityResult | null,
@@ -138,10 +149,13 @@ function FieldSlot({
     ),
   };
   if (!probabilities) return <SnowField {...field} />;
-  // A rejected promise would reach the browser as an error, so it becomes a failed panel here.
+  // A rejected promise would reach the browser as an error, so it becomes a failed panel here. The
+  // sign-in redirect after a 401 keeps the panel loading instead: the page's SignInOnExpiry part
+  // sends the visitor to sign in, so no load failure shows.
   const panel = probabilities.then(
     (result) => probabilityPanel(result, view.hourly.times),
-    () => probabilityPanel(null, view.hourly.times),
+    (error: unknown): ProbabilityPanel =>
+      isNextSignal(error) ? { status: "loading" } : probabilityPanel(null, view.hourly.times),
   );
   // The key starts a new field for a new point, so it never shows the last point's bands.
   return <StreamedSnowField key={view.coordinates} {...field} panel={panel} />;

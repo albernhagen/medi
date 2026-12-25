@@ -7,7 +7,11 @@ const coords = { latitude: 39.11539, longitude: -107.6584 };
 function client(respond: () => Promise<Response>) {
   const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() => respond());
   const log = vi.fn<(message: string) => void>();
-  return { fetch, log, api: createMediApiClient({ baseUrl: "http://api:8080", fetch, log }) };
+  return {
+    fetch,
+    log,
+    api: createMediApiClient({ baseUrl: "http://api:8080", token: "id-token", fetch, log }),
+  };
 }
 
 const json = (body: unknown, status = 200) =>

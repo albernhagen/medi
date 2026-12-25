@@ -1,6 +1,6 @@
 # Sign-in
 
-A friend signs in at `/sign-in` and is let in only if their email is invited (MEDI-93, [ADR-0059](../architecture/adr/0059-sign-in-session-and-get-me.md)). For now this works only against the local Firebase Auth emulator, and nothing else in Medi needs sign-in yet (MEDI-95).
+A friend signs in at `/sign-in` and is let in only if their email is invited (MEDI-93, [ADR-0059](../architecture/adr/0059-sign-in-session-and-get-me.md)). For now this works only against the local Firebase Auth emulator, and every API route but the health checks, plus the `/forecast` page, now need it too ([api-sign-in-required.md](api-sign-in-required.md), MEDI-95).
 
 ## Product
 

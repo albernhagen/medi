@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest";
 import { signInFlow, signOutResult, type SignInDeps } from "./flow";
 import {
   afterSignIn,
+  emulatorHost,
+  isLocalServer,
   MAX_SESSION_SECONDS,
+  returnPath,
+  signInHref,
   sessionCookieOptions,
   sessionSeconds,
   signInStatus,
@@ -79,6 +83,67 @@ describe("signInFlow", () => {
 
   it("GivenSignOut_ThenClearsTheSessionAndSaysSignedOut", () => {
     expect(signOutResult()).toEqual({ session: null, location: "/sign-in?status=signed-out" });
+  });
+});
+
+describe("return path after sign-in", () => {
+  const forecast = "/forecast?latitude=39.1&longitude=-107.6";
+
+  it("GivenAForecastPathOnThisSite_WhenSigningIn_ThenGoesBackToIt", async () => {
+    expect(returnPath(forecast)).toBe(forecast);
+    expect(signInHref(forecast)).toBe(`/sign-in?next=${encodeURIComponent(forecast)}`);
+    const result = await signInFlow(
+      "friend@example.com",
+      deps({ kind: "signed-in", email: "friend@example.com" }),
+      forecast,
+    );
+    expect(result.location).toBe(forecast);
+    const failed = await signInFlow("x", deps({ kind: "signed-out" }), forecast);
+    expect(failed.location).toBe(
+      `/sign-in?status=invalid-email&next=${encodeURIComponent(forecast)}`,
+    );
+  });
+
+  it("GivenAnyOtherReturnPath_WhenSigningIn_ThenIgnoresIt", async () => {
+    for (const bad of [
+      "https://evil.example/forecast?x=1",
+      "//evil.example/forecast?x=1",
+      "/\\evil.example/forecast?",
+      "/forecast",
+      "/forecastx?a=1",
+      "/sign-in?next=/forecast?",
+      "/forecast?\nSet-Cookie:x",
+      "javascript:alert(1)",
+      "/forecast?" + "a".repeat(600),
+      42,
+      null,
+    ]) {
+      expect(returnPath(bad)).toBeNull();
+    }
+    expect(signInHref("https://evil.example/")).toBe("/sign-in");
+    const result = await signInFlow(
+      "friend@example.com",
+      deps({ kind: "signed-in", email: "friend@example.com" }),
+      "https://evil.example/forecast?x=1",
+    );
+    expect(result.location).toBe("/sign-in");
+  });
+
+  it("GivenTheServerIsNotLocal_ThenTheCookieIsSecureAndTheEmulatorIsNeverUsed", () => {
+    const host = { FIREBASE_AUTH_EMULATOR_HOST: "firebase-emulators:9099" };
+    expect(isLocalServer({ MEDI_APP_ENVIRONMENT: "local" })).toBe(true);
+    expect(emulatorHost({ ...host, MEDI_APP_ENVIRONMENT: "local" })).toBe(
+      "firebase-emulators:9099",
+    );
+    for (const env of [
+      { ...host },
+      { ...host, MEDI_APP_ENVIRONMENT: "prod" },
+      { ...host, MEDI_APP_ENVIRONMENT: "local", K_SERVICE: "medi-web" },
+    ]) {
+      expect(isLocalServer(env)).toBe(false);
+      expect(emulatorHost(env)).toBeUndefined();
+      expect(sessionCookieOptions(60, isLocalServer(env)).secure).toBe(true);
+    }
   });
 });
 
@@ -166,6 +231,22 @@ describe("SignInView", () => {
     expect(html).toContain('aria-invalid="true" aria-describedby="email-hint email-error"');
     expect(html.split("Enter an email address").length - 1).toBe(1);
     expect(html).toContain('<p id="email-error" class="error">');
+  });
+
+  it("GivenAReturnPath_WhenRendered_ThenTheFormCarriesIt", () => {
+    const html = renderToStaticMarkup(
+      <SignInView
+        me={{ kind: "signed-out" }}
+        status={null}
+        emulator
+        signIn="/in"
+        signOut="/out"
+        next="/forecast?latitude=1&amp;longitude=2"
+      />,
+    );
+    expect(html).toContain(
+      '<input type="hidden" name="next" value="/forecast?latitude=1&amp;longitude=2"/>',
+    );
   });
 
   it("GivenNoEmulator_WhenRendered_ThenSaysSignInIsNotSetUp", () => {

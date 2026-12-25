@@ -6,6 +6,7 @@ import {
 } from "../app/forecast/sample";
 import {
   createMediApiClient,
+  SignedOutError,
   toApiDiscussion,
   toApiForecast,
   toApiProbabilities,
@@ -30,7 +31,11 @@ function apiBody() {
 function client(respond: () => Promise<Response>) {
   const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() => respond());
   const log = vi.fn<(message: string) => void>();
-  return { fetch, log, api: createMediApiClient({ baseUrl: "http://api:8080", fetch, log }) };
+  return {
+    fetch,
+    log,
+    api: createMediApiClient({ baseUrl: "http://api:8080", token: "id-token", fetch, log }),
+  };
 }
 
 const json = (body: unknown, status = 200) =>
@@ -45,6 +50,38 @@ describe("getWeatherForecast", () => {
     expect(url).toBe("http://api:8080/weather/forecast?latitude=39.11539&longitude=-107.6584");
     expect(init?.cache).toBe("no-store");
     expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("GivenASession_WhenCallingAnyEndpoint_ThenSendsTheTokenAsBearer", async () => {
+    const { fetch, api } = client(() => json({}));
+    await api.getWeatherForecast(coords);
+    await api.getWeatherProbabilities(coords);
+    await api.getForecastDiscussion(coords);
+    await api.getTownForecast(coords);
+    await api.getAvalancheForecast(coords);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    for (const [, init] of fetch.mock.calls) {
+      expect(init?.headers).toEqual({
+        accept: "application/json",
+        authorization: "Bearer id-token",
+      });
+    }
+    const signedOut = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() => json({}));
+    await createMediApiClient({
+      baseUrl: "http://api:8080",
+      token: undefined,
+      fetch: signedOut,
+    }).getWeatherForecast(coords);
+    expect(signedOut.mock.calls[0]![1]?.headers).toEqual({ accept: "application/json" });
+  });
+
+  it("GivenTheApiAnswers401_WhenCallingAnyEndpoint_ThenThrowsSignedOut", async () => {
+    const { api } = client(() => json({ code: "unauthenticated" }, 401));
+    await expect(api.getWeatherForecast(coords)).rejects.toBeInstanceOf(SignedOutError);
+    await expect(api.getWeatherProbabilities(coords)).rejects.toBeInstanceOf(SignedOutError);
+    await expect(api.getForecastDiscussion(coords)).rejects.toBeInstanceOf(SignedOutError);
+    await expect(api.getTownForecast(coords)).rejects.toBeInstanceOf(SignedOutError);
+    await expect(api.getAvalancheForecast(coords)).rejects.toBeInstanceOf(SignedOutError);
   });
 
   it("GivenEachFailure_WhenTheApiAnswers_ThenNamesItsOwnReason", async () => {
@@ -66,11 +103,11 @@ describe("getWeatherForecast", () => {
   it("GivenNoBaseUrlOrANetworkError_WhenCalled_ThenIsUnavailableAndLogs", async () => {
     const fetch = vi.fn(() => Promise.reject(new TypeError("boom")));
     const log = vi.fn();
-    const none = createMediApiClient({ baseUrl: " ", fetch, log });
+    const none = createMediApiClient({ baseUrl: " ", token: "id-token", fetch, log });
     expect(await none.getWeatherForecast(coords)).toEqual({ ok: false, failure: "unavailable" });
-    const bad = createMediApiClient({ baseUrl: "not a url", fetch, log });
+    const bad = createMediApiClient({ baseUrl: "not a url", token: "id-token", fetch, log });
     expect(await bad.getWeatherForecast(coords)).toEqual({ ok: false, failure: "unavailable" });
-    const down = createMediApiClient({ baseUrl: "http://api:8080", fetch, log });
+    const down = createMediApiClient({ baseUrl: "http://api:8080", token: "id-token", fetch, log });
     expect(await down.getWeatherForecast(coords)).toEqual({ ok: false, failure: "unavailable" });
     expect(log).toHaveBeenCalledWith("weather forecast request failed: TypeError");
   });

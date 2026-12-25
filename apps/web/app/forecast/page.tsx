@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { AvalancheDetailsSlot, AvalancheSlot } from "./avalanche";
 import { asksAvalanche } from "./avalanche-forecast";
 import { DiscussionSlot } from "./discussion";
@@ -10,6 +11,7 @@ import {
   loadProbabilities,
   loadTownForecast,
   pointInput,
+  SignInOnExpiry,
   type SearchParams,
 } from "./load";
 import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
@@ -35,6 +37,8 @@ export const metadata: Metadata = {
 // - The ensemble probabilities, only with a forecast to draw them on, because that call costs about
 //   42 of the day's Open-Meteo calls. The snow field shows the models view at once, and its
 //   Probability choice turns on when they arrive (MEDI-91).
+// Every call carries the session's token (ADR-0062). With no session, loadForecast sends the visitor
+// to sign in before anything renders; a 401 on a streamed part does the same from that part.
 export default async function ForecastPage({
   searchParams,
 }: {
@@ -65,7 +69,14 @@ export default async function ForecastPage({
           <TownForecastSlot result={town} zone={zone} announce={canadian} />
         </>
       }
-      sources={<TownSourceSlot result={town} />}
+      sources={
+        <>
+          <TownSourceSlot result={town} />
+          <Suspense fallback={null}>
+            <SignInOnExpiry pending={probabilities} />
+          </Suspense>
+        </>
+      }
     />
   );
 }

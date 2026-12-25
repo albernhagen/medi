@@ -63,6 +63,60 @@ export function sessionSeconds(token: string, nowSeconds: number): number {
   return Math.max(0, Math.min(MAX_SESSION_SECONDS, Math.floor(exp - nowSeconds)));
 }
 
+/**
+ * Whether the web server runs on a developer machine, by the API's rule (config.IsLocal):
+ * MEDI_APP_ENVIRONMENT is "local" and Cloud Run's K_SERVICE is not set. Anywhere else the session
+ * cookie is always Secure and the Auth emulator is never used, whatever
+ * FIREBASE_AUTH_EMULATOR_HOST says.
+ */
+export function isLocalServer(env: Record<string, string | undefined>): boolean {
+  return env.MEDI_APP_ENVIRONMENT === "local" && !env.K_SERVICE;
+}
+
+/** The emulator's host:port, only on a developer machine; otherwise undefined. */
+export function emulatorHost(env: Record<string, string | undefined>): string | undefined {
+  const host = env.FIREBASE_AUTH_EMULATOR_HOST?.trim();
+  return host && isLocalServer(env) ? host : undefined;
+}
+
+/** The longest return path kept: a forecast address is well under this. */
+export const MAX_RETURN_PATH_LENGTH = 512;
+
+/**
+ * The page to go back to after sign-in, or null. Only a forecast address on this site is kept: a
+ * path that starts with `/forecast?`, with no other host, scheme, backslash or control character,
+ * so the sign-in page can never send the browser to another address.
+ */
+export function returnPath(value: unknown): string | null {
+  const text = Array.isArray(value) ? (value as unknown[])[0] : value;
+  if (typeof text !== "string" || text.length > MAX_RETURN_PATH_LENGTH) return null;
+  if (!text.startsWith("/forecast?") || text.includes("\\")) return null;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return null;
+  }
+  const base = "https://medi.invalid";
+  let url: URL;
+  try {
+    url = new URL(text, base);
+  } catch {
+    return null;
+  }
+  if (url.origin !== base || url.pathname !== "/forecast") return null;
+  return `${url.pathname}${url.search}`;
+}
+
+/** The forecast address for a typed point, the return path after sign-in. */
+export function forecastPath(latitude: string, longitude: string): string {
+  return `/forecast?${new URLSearchParams({ latitude, longitude }).toString()}`;
+}
+
+/** The sign-in page, with the page to come back to when that is a forecast address. */
+export function signInHref(back: string | null): string {
+  const kept = returnPath(back);
+  return kept ? `/sign-in?next=${encodeURIComponent(kept)}` : "/sign-in";
+}
+
 /** Cookie settings: HttpOnly, same-site, whole site, and Secure unless the stack is local. */
 export function sessionCookieOptions(maxAge: number, local: boolean) {
   return {

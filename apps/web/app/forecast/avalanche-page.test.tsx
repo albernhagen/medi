@@ -7,6 +7,9 @@ import { NavView } from "../shell/nav";
 import ForecastPage from "./page";
 import { sampleAvalancheBody, sampleForecast } from "./sample";
 
+// The page reads the session cookie; this stands in for Next.js's cookie store.
+vi.mock("next/headers", () => import("./session-mock"));
+
 const input = { latitude: "39.11539", longitude: "-107.65840" };
 const reply = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
