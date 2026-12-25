@@ -28,6 +28,7 @@ type GetForecastPointInput struct {
 // @Param longitude query number true "Longitude in decimal degrees" minimum(-180) maximum(180) example(-107.65840)
 // @Success 200 {object} types.ForecastPoint
 // @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /location/forecast-point [get]
 func (app *App) handleGetForecastPoint(c *gin.Context) {
@@ -45,6 +46,12 @@ func (app *App) handleGetForecastPoint(c *gin.Context) {
 		// Check if it's a validation error from business layer
 		if errors.Is(err, location.ErrInvalidLatitude) || errors.Is(err, location.ErrInvalidLongitude) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+
+		// A point outside the US and Canada is not a failure: 404 with a code a client can match.
+		if errors.Is(err, location.ErrNotCovered) {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error(), "code": "not_covered"})
 			return
 		}
 

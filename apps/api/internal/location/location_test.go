@@ -129,6 +129,7 @@ func TestLocationService_GetForecastPoint(t *testing.T) {
 		timeZoneErr       error
 		wantErr           bool
 		errContains       string
+		wantErrIs         error
 		validate          func(*testing.T, *types.ForecastPoint)
 	}{
 		{
@@ -181,7 +182,7 @@ func TestLocationService_GetForecastPoint(t *testing.T) {
 			lat:               39.11539,
 			lon:               -107.65840,
 			elevationResponse: &usgs.ElevationPointAPIResponse{Value: 2743.5},
-			locationResponse:  &openstreetmap.LookupAPIResponse{DisplayName: "Test Location"},
+			locationResponse:  lookupIn("Test Location", "us"),
 			timeZoneErr:       errors.New("no zone"),
 			wantErr:           true,
 			errContains:       "failed to get time zone",
@@ -192,11 +193,9 @@ func TestLocationService_GetForecastPoint(t *testing.T) {
 			lon:               -107.65840,
 			elevationResponse: nil,
 			elevationErr:      errors.New("elevation API error"),
-			locationResponse: &openstreetmap.LookupAPIResponse{
-				DisplayName: "Test Location",
-			},
-			wantErr:     true,
-			errContains: "failed to get elevation",
+			locationResponse:  lookupIn("Test Location", "us"),
+			wantErr:           true,
+			errContains:       "failed to get elevation",
 		},
 		{
 			name: "location provider error",
@@ -215,11 +214,40 @@ func TestLocationService_GetForecastPoint(t *testing.T) {
 			lat:               39.11539,
 			lon:               -107.65840,
 			elevationResponse: nil,
-			locationResponse: &openstreetmap.LookupAPIResponse{
-				DisplayName: "Test Location",
+			locationResponse:  lookupIn("Test Location", "us"),
+			wantErr:           true,
+			errContains:       "elevation response is nil",
+		},
+		{
+			name:              "outside the US and Canada",
+			lat:               45.9237,
+			lon:               6.8694,
+			elevationResponse: nil,
+			elevationErr:      errors.New("500 Call failed"),
+			locationResponse:  lookupIn("Chamonix", "fr"),
+			wantErr:           true,
+			wantErrIs:         ErrNotCovered,
+		},
+		{
+			name:              "Canada returns elevation, name and time zone",
+			lat:               51.3014,
+			lon:               -117.5200,
+			elevationResponse: &usgs.ElevationPointAPIResponse{Value: 4360},
+			locationResponse:  lookupIn("Rogers Pass", "ca"),
+			validate: func(t *testing.T, fp *types.ForecastPoint) {
+				if fp.Elevation.Feet != 4360 || fp.Location.Name != "Rogers Pass" || fp.TimeZone != "America/Denver" {
+					t.Errorf("unexpected point: %+v", fp)
+				}
 			},
-			wantErr:     true,
-			errContains: "elevation response is nil",
+		},
+		{
+			name:             "elevation failure in Canada stays a failure",
+			lat:              51.3014,
+			lon:              -117.5200,
+			elevationErr:     errors.New("elevation API error"),
+			locationResponse: lookupIn("Rogers Pass", "ca"),
+			wantErr:          true,
+			errContains:      "failed to get elevation",
 		},
 	}
 
@@ -257,6 +285,12 @@ func TestLocationService_GetForecastPoint(t *testing.T) {
 					t.Errorf("GetForecastPoint() expected error but got none")
 					return
 				}
+				if tt.wantErrIs != nil && !errors.Is(err, tt.wantErrIs) {
+					t.Errorf("GetForecastPoint() error = %v, want %v", err, tt.wantErrIs)
+				}
+				if tt.wantErrIs == nil && errors.Is(err, ErrNotCovered) {
+					t.Errorf("GetForecastPoint() error = %v, must not be ErrNotCovered", err)
+				}
 				if tt.errContains != "" {
 					if !strings.Contains(err.Error(), tt.errContains) {
 						t.Errorf("GetForecastPoint() error = %v, want error containing %v", err, tt.errContains)
@@ -277,4 +311,11 @@ func TestLocationService_GetForecastPoint(t *testing.T) {
 			}
 		})
 	}
+}
+
+// lookupIn builds an OpenStreetMap response with a name and country code.
+func lookupIn(name, countryCode string) *openstreetmap.LookupAPIResponse {
+	resp := &openstreetmap.LookupAPIResponse{Name: name, DisplayName: name}
+	resp.Address.CountryCode = countryCode
+	return resp
 }

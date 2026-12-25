@@ -7,6 +7,7 @@ import (
 	"medi/internal/providers/openstreetmap"
 	"medi/internal/providers/usgs"
 	"medi/internal/types"
+	"strings"
 	"sync"
 )
 
@@ -15,6 +16,9 @@ var (
 	ErrInvalidLatitude = errors.New("latitude must be between -90 and 90")
 	// ErrInvalidLongitude indicates longitude is out of valid range
 	ErrInvalidLongitude = errors.New("longitude must be between -180 and 180")
+	// ErrNotCovered indicates the point is outside the countries Medi covers (the US and Canada).
+	// It is not a provider failure: callers answer it differently from a 500.
+	ErrNotCovered = errors.New("point is outside the US and Canada, the only places Medi covers")
 )
 
 // Service provides location and elevation data for weather forecasting
@@ -121,6 +125,17 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 
 	// Wait for both calls to complete
 	wg.Wait()
+
+	// Coverage comes first. USGS fails without a clean "no data" answer outside North America, so
+	// an elevation error alone can't mean "not covered"; the country code from OpenStreetMap does.
+	if locationErr == nil && locationResp != nil && !isCovered(locationResp.Address.CountryCode) {
+		s.logger.Info("point not covered",
+			"latitude", latitude,
+			"longitude", longitude,
+			"country_code", locationResp.Address.CountryCode,
+		)
+		return nil, ErrNotCovered
+	}
 
 	// Check for errors
 	if elevationErr != nil && locationErr != nil {
@@ -229,4 +244,9 @@ func validateCoordinates(latitude, longitude float64) error {
 	}
 
 	return nil
+}
+
+// isCovered reports whether an ISO 3166-1 country code is one Medi covers.
+func isCovered(countryCode string) bool {
+	return strings.EqualFold(countryCode, "us") || strings.EqualFold(countryCode, "ca")
 }
