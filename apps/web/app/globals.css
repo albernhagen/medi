@@ -1271,3 +1271,101 @@ button:disabled {
     padding: 0 2px;
   }
 }
+
+/* --- Shared states (MEDI-58): loading, empty, error and not covered. Colours are tokens only;
+   the error and not-covered states differ by wording and a rule, never by red. --- */
+
+.state-wrap {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: var(--space-10) var(--space-8);
+}
+
+.state-message {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 44rem;
+  margin: var(--space-10) auto;
+  padding: var(--space-6);
+  border: 1px solid var(--rule);
+  border-left-width: 4px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.state-error {
+  border-left-color: var(--ink);
+}
+
+.state-info {
+  border-left-color: var(--link);
+}
+
+.skeleton {
+  display: block;
+  border-radius: var(--radius);
+  background: var(--rule);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.skeleton-page,
+.skeleton-head,
+.skeleton-cards,
+.skeleton-field {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.skeleton-page {
+  gap: var(--space-10);
+}
+
+.skeleton-title {
+  width: 60%;
+  height: 48px;
+}
+
+.skeleton-line {
+  width: 90%;
+  height: 24px;
+}
+
+.skeleton-short {
+  width: 50%;
+  height: 20px;
+}
+
+.skeleton-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.skeleton-card {
+  height: 140px;
+}
+
+.skeleton-chart {
+  height: 120px;
+}
+
+@media (max-width: 700px) {
+  .state-wrap {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+
+  .state-message {
+    margin: var(--space-6) var(--space-4);
+  }
+
+  .skeleton-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

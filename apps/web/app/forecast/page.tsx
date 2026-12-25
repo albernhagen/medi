@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { DangerBlock, ProblemRose } from "./avalanche";
 import { SnowField } from "./charts";
 import { AI_PLACEHOLDER, buildForecastView, SAMPLE } from "./sample";
 import { snowTable, startHour } from "./stake";
+import { StatePreview } from "./state-preview";
 
 export const metadata: Metadata = {
   title: "Grand Mesa forecast (sample) | Medi",
@@ -25,11 +27,28 @@ function Cell({ text }: { text: string | null }) {
 
 export default function ForecastPage() {
   const view = buildForecastView(SAMPLE);
-  const { avalanche, discussion } = view;
   const elevation = view.forecastElevationFeet.toLocaleString("en-US");
   const table = snowTable(view.days);
+  const content = forecast(view, table, elevation);
   return (
     <main className="forecast">
+      {/* The page is built once, so the preview reads the query on the client. Until it has, the
+          static HTML is the full forecast. */}
+      <Suspense fallback={content}>
+        <StatePreview>{content}</StatePreview>
+      </Suspense>
+    </main>
+  );
+}
+
+function forecast(
+  view: ReturnType<typeof buildForecastView>,
+  table: ReturnType<typeof snowTable>,
+  elevation: string,
+) {
+  const { avalanche, discussion } = view;
+  return (
+    <>
       <div className="forecast-wrap forecast-top">
         <header className="forecast-head">
           <h1>{view.point.name}</h1>
@@ -238,6 +257,6 @@ export default function ForecastPage() {
           </p>
         </div>
       </footer>
-    </main>
+    </>
   );
 }
