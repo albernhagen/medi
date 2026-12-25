@@ -134,7 +134,7 @@ func (s *weatherService) GetForecastDiscussion(forecastPoint types.ForecastPoint
 //
 // A model with no value for a time (null, an absent column or a column shorter than the time list) is left
 // out of that time's ModelValues, never reported as 0. Daily highs, lows and totals use only the hours
-// present; a day with none has no value for that model.
+// present; a day with none has no value for that model, and a day with only some is marked in PartialDay.
 func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primaryModel string, apiResponse *openmeteo.ForecastAPIResponse, now time.Time) (*Forecast, error) {
 	forecast := &Forecast{
 		Timestamp:     now.UTC(),
@@ -266,12 +266,7 @@ func mapHourlyForecast(columns []modelColumns, j int, start time.Time) HourlyFor
 		putAt(hf.Snowfall, m, h.snowfall, j, types.NewPrecipitationFromInches)
 		putAt(hf.SnowDepth, m, h.snowDepth, j, types.NewSnowDepthFromFeet)
 
-		// Liquid precipitation is rain plus showers, so it needs both.
-		rain, rainOK := hf.Rainfall[m]
-		showers, showersOK := hf.Showers[m]
-		if rainOK && showersOK {
-			hf.LiquidPrecipitation[m] = types.NewPrecipitationFromInches(rain.Inches + showers.Inches)
-		}
+		putLiquid(hf.LiquidPrecipitation, m, h, hf.Rainfall, hf.Showers)
 	}
 	return hf
 }
@@ -297,6 +292,7 @@ func mapDailyForecast(columns []modelColumns, i int, hours []int) DailyForecast 
 		MinWindSpeed:                 ModelValues[types.WindSpeed]{},
 		MaxWindGusts:                 ModelValues[types.WindSpeed]{},
 		MinWindGusts:                 ModelValues[types.WindSpeed]{},
+		PartialDay:                   ModelValues[bool]{},
 	}
 	for _, c := range columns {
 		m, d, h := c.model, c.daily, c.hourly
@@ -319,13 +315,28 @@ func mapDailyForecast(columns []modelColumns, i int, hours []int) DailyForecast 
 		putAggregate(df.TotalShowers, m, h.showers, hours, sum, types.NewPrecipitationFromInches)
 		putAggregate(df.TotalSnowfall, m, h.snowfall, hours, sum, types.NewPrecipitationFromInches)
 
-		rain, rainOK := df.TotalRainfall[m]
-		showers, showersOK := df.TotalShowers[m]
-		if rainOK && showersOK {
-			df.TotalLiquidPrecipitation[m] = types.NewPrecipitationFromInches(rain.Inches + showers.Inches)
+		putLiquid(df.TotalLiquidPrecipitation, m, h, df.TotalRainfall, df.TotalShowers)
+
+		if isPartialDay(h, hours) {
+			df.PartialDay[m] = true
 		}
 	}
 	return df
+}
+
+// putLiquid sets the model's liquid precipitation, rain plus showers. A model that never sends one of the two
+// (NAM may send no showers) uses the other alone. When it sends both but one is missing here, the sum would be
+// too low, so the model is left out.
+func putLiquid(values ModelValues[types.Precipitation], model string, h hourlyColumns, rainfall, showers ModelValues[types.Precipitation]) {
+	rain, rainOK := rainfall[model]
+	shower, showerOK := showers[model]
+	if !rainOK && !showerOK {
+		return
+	}
+	if (!rainOK && hasAnyValue(h.rain)) || (!showerOK && hasAnyValue(h.showers)) {
+		return
+	}
+	values[model] = types.NewPrecipitationFromInches(rain.Inches + shower.Inches)
 }
 
 // putWind sets the model's wind when it has both speed and direction. Missing gusts are -1, as before.

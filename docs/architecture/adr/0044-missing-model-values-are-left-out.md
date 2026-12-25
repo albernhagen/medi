@@ -15,12 +15,14 @@ The API asks Open-Meteo for 7 weather models at once. A model sends `null` for a
 - Every hourly and daily value column in `openmeteo.ForecastAPIResponse` is a slice of pointers (`[]*float64`, `[]*int`, `[]*string`). `nil` means Open-Meteo sent no value.
 - The weather domain keeps the existing `ModelValues[T]` map. A model with no value for a time has no key in that time's map. A missing value is never stored as 0 or -1.
 - An absent column, or one shorter than the time list, counts as missing at every index it doesn't cover.
-- Daily highs, lows and totals use only the hours a model has. A day with no hours for a model has no value for it.
-- Values built from two columns (liquid precipitation = rain + showers, wind = speed + direction) need both. Missing gusts stay -1 in `types.Wind`, as before this change.
+- Daily highs, lows and totals use only the hours a model has. A day with no hours for a model has no value for it. A day with only some hours is marked in `DailyForecast.PartialDay`, because a total over part of a day is too low to show as the day's.
+- Wind needs both speed and direction. Missing gusts stay -1 in `types.Wind`, as before this change; the forecast route turns that into a missing value.
+- Liquid precipitation is rain plus showers. A model that never sends one of the two uses the other alone. A model that sends both but lacks one for a time has no value for that time.
 - The snapshot tool saves the raw Open-Meteo body, so fixtures keep the nulls.
 
 ## Consequences
 
 - Code that reads `ModelValues` must check presence (`GetForModel`, `HasModel` or the map's `ok`), not assume all 7 models are there. When `ModelValues` is serialized to JSON for the web app, a missing model is an absent key.
 - Fields that were commented out as "No data" in the mapping are now mapped for every model; they drop out on their own when Open-Meteo sends nulls.
-- The committed fixture was saved from the decoded struct before this change, so its NAM columns hold zeros after hour 78 instead of nulls. It needs a refresh from the live API.
+- The committed fixture was saved from the decoded struct before this change, so it held zeros where GEM, NBM and NAM had run out. Those zeros are now nulls, worked out from the last hour each model had a temperature or wind. A refresh from the live API should replace it.
+- Anything that shows a daily total must check `PartialDay` first.

@@ -310,4 +310,27 @@ func putAggregate[T any](values ModelValues[T], model string, column []*float64,
 	values[model] = convert(aggregate(present))
 }
 
+// hasAnyValue reports whether the model sends this column at all.
+func hasAnyValue[T any](column []*T) bool {
+	for _, v := range column {
+		if v != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// isPartialDay reports whether a model has values for only some of the day's hours in any column that feeds a
+// daily high, low or total. A total over part of a day is too low, so callers must not show it as a full day's.
+func isPartialDay(h hourlyColumns, hours []int) bool {
+	for _, column := range [][]*float64{
+		h.freezingLevelHeight, h.temperature, h.windSpeed, h.windGusts, h.precipitation, h.rain, h.showers, h.snowfall,
+	} {
+		if n := len(presentAt(column, hours)); n > 0 && n < len(hours) {
+			return true
+		}
+	}
+	return false
+}
+
 func identity[T any](v T) T { return v }
