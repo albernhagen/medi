@@ -1,0 +1,90 @@
+// Sign-in rules for the web server (ADR-0059): the session cookie, what the page shows and the
+// emulator's test account. No Next.js or network code here, so the rules are unit tested.
+
+/** The HttpOnly cookie that holds the Firebase ID token. The browser's scripts never read it. */
+export const SESSION_COOKIE = "medi_session";
+
+/** Firebase ID tokens last an hour; the cookie never outlives its token or this cap. */
+export const MAX_SESSION_SECONDS = 60 * 60;
+
+/** The longest email a person can type (RFC 5321). */
+export const MAX_EMAIL_LENGTH = 254;
+
+/** What GET /me said about the session's token. */
+export type MeAnswer =
+  | { kind: "signed-in"; email: string }
+  | { kind: "not-invited" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+/** A one-time note in the address after a sign-in or sign-out, such as `?status=not-invited`. */
+export type SignInStatus = "not-invited" | "signed-out" | "failed" | "invalid-email";
+
+const STATUSES: readonly SignInStatus[] = ["not-invited", "signed-out", "failed", "invalid-email"];
+
+/** The status from the query string, or null for anything else. */
+export function signInStatus(value: string | string[] | undefined): SignInStatus | null {
+  const text = Array.isArray(value) ? value[0] : value;
+  return STATUSES.find((s) => s === text) ?? null;
+}
+
+/** The plain sentence each status shows (design.md, Tone). */
+export const STATUS_MESSAGES: Record<SignInStatus, string> = {
+  "not-invited":
+    "This email isn't invited to Medi yet, so you've been signed out. Ask the person who invited you to add it.",
+  "signed-out": "You're signed out.",
+  failed: "Sign-in didn't work. Try again in a few minutes.",
+  "invalid-email": "Enter an email address, such as friend@example.com.",
+};
+
+/** The typed email, trimmed and lower-cased, or null when it isn't one. */
+export function testAccountEmail(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const email = value.trim().toLowerCase();
+  if (email.length === 0 || email.length > MAX_EMAIL_LENGTH) return null;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+}
+
+/**
+ * How long the session cookie may last: until the token's `exp`, at most MAX_SESSION_SECONDS, or 0
+ * when the token can't be read or has expired. The API checks the token itself; this only keeps
+ * the browser from holding an expired one.
+ */
+export function sessionSeconds(token: string, nowSeconds: number): number {
+  const payload = token.split(".")[1];
+  if (!payload) return 0;
+  let exp: unknown;
+  try {
+    exp = (JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { exp?: unknown }).exp;
+  } catch {
+    return 0;
+  }
+  if (typeof exp !== "number" || !Number.isFinite(exp)) return 0;
+  return Math.max(0, Math.min(MAX_SESSION_SECONDS, Math.floor(exp - nowSeconds)));
+}
+
+/** Cookie settings: HttpOnly, same-site, whole site, and Secure unless the stack is local. */
+export function sessionCookieOptions(maxAge: number, local: boolean) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: !local,
+    path: "/",
+    maxAge,
+  };
+}
+
+/** Where the sign-in action sends the browser after GET /me answered. */
+export function afterSignIn(answer: MeAnswer): {
+  keepSession: boolean;
+  status: SignInStatus | null;
+} {
+  switch (answer.kind) {
+    case "signed-in":
+      return { keepSession: true, status: null };
+    case "not-invited":
+      return { keepSession: false, status: "not-invited" };
+    default:
+      return { keepSession: false, status: "failed" };
+  }
+}

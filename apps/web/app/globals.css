@@ -1589,6 +1589,22 @@ button:disabled {
   max-width: 70ch;
 }
 
+/* The sign-in page (MEDI-93): its messages sit in the page column, and a long email wraps instead
+   of making a 360 px screen scroll sideways. */
+.sign-in .state-message {
+  padding: var(--space-6) 0 0;
+}
+
+.sign-in p,
+.sign-in .field {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.sign-in .field .muted {
+  font-size: var(--text-sm);
+}
+
 /* Skeletons take the sizes of what they stand for, so the page does not jump when it loads. */
 .skeleton {
   display: block;

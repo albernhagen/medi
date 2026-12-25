@@ -2,6 +2,8 @@ package main
 
 import (
 	"log/slog"
+	"medi/internal/auth"
+	"medi/internal/auth/googlekeys"
 	"medi/internal/avalanche"
 	"medi/internal/config"
 	"medi/internal/location"
@@ -26,7 +28,30 @@ type App struct {
 	avalancheService   avalanche.Service
 	// townForecastService serves GET /weather/town-forecast from Environment Canada.
 	townForecastService weather.TownForecastService
-	cfg                 *config.Config
+	// meService serves GET /me: a verified Firebase ID token for the invited email (ADR-0059).
+	meService MeService
+	cfg       *config.Config
+}
+
+// newMeService checks signed tokens against Google's keys, or, only when config allowed the Auth
+// emulator (local, demo- project), the emulator's unsigned tokens.
+func newMeService(cfg *config.Config, logger *slog.Logger, now func() time.Time) (*auth.Service, error) {
+	opts := auth.VerifierOptions{ProjectID: cfg.Auth.ProjectID, Now: now}
+	if cfg.Auth.EmulatorHost != "" {
+		logger.Warn("accepting unsigned Firebase Auth emulator tokens: local use only", "project", cfg.Auth.ProjectID)
+		opts.AllowUnsigned = true
+	} else {
+		opts.Keys = googlekeys.New(nil, "", nil)
+	}
+	verifier, err := auth.NewVerifier(opts)
+	if err != nil {
+		return nil, err
+	}
+	invited := auth.NewAllowlist(cfg.Auth.AllowedEmail)
+	if invited.Len() == 0 {
+		logger.Warn("MEDI_AUTH_ALLOWEDEMAIL is empty: GET /me lets nobody in")
+	}
+	return auth.NewService(verifier, invited), nil
 }
 
 // NewApp creates a new application with injected dependencies
@@ -61,7 +86,13 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	meSvc, err := newMeService(cfg, logger, time.Now)
+	if err != nil {
+		return nil, err
+	}
+
 	app := &App{
+		meService:           meSvc,
 		router:              router,
 		logger:              logger,
 		locationService:     location.NewLocationService(logger, cfg.App.UserAgent, tzSvc),
