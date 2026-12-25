@@ -12,9 +12,9 @@ A source can answer three ways: data, not covered here, or failed. The API's `lo
 
 Elevation and place name don't change, so the `location` service remembers them in memory (`internal/ttlcache`), one cache for elevation and one for the place, so a failure of one keeps the other's answer.
 
-- Key: latitude and longitude rounded to 5 decimals (about 1 m). The providers get the same rounded values. The returned coordinates are the ones the caller sent.
-- An answer is kept 30 days, a failure 1 minute. Each cache holds at most 5,000 points; when full, the entry that expires soonest is dropped.
+- Key: latitude and longitude rounded to 5 decimals (about 1 m). The providers get the same rounded values. The returned coordinates are the ones the caller sent, and the offline time zone lookup uses those too, on purpose: it is exact and costs no call.
+- An answer is kept 30 days, a failure 1 minute. Each cache holds at most 5,000 points; when full, the entry that expires soonest is dropped. That scans the whole cache once per new point, which is short at this size but isn't a defence against a client that asks for endless new points: the API has no rate limit yet (R3 in the threat model).
 - Callers that ask for one new point together share one USGS call and one OpenStreetMap call.
 - A lookup runs to the end and is stored even if the caller has given up, so a reload after a timeout is fast.
-- A point outside the US and Canada is remembered as not covered for 30 days, even though USGS fails there, so a repeat calls nobody.
+- A point outside the US and Canada is remembered as not covered for 30 days, even though USGS fails there, so a repeat calls nobody. A place answer with no country code (open sea, or an incomplete answer) is also "not covered", but only for 1 minute.
 - Restarting the API clears the caches. The clock is the service's `now` field, so tests fix the time.

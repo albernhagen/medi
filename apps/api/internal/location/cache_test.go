@@ -149,6 +149,29 @@ func TestCache_NotCoveredRepeatsWithoutACallEvenAfterAMinute(t *testing.T) {
 	}
 }
 
+func TestCache_PlaceWithoutACountryIsAskedAgainAfterAMinute(t *testing.T) {
+	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	elev, place := &countingElevation{err: errors.New("usgs down")}, &countingPlace{country: ""}
+	svc := newCachedService(elev, place, &now)
+
+	for i := 0; i < 2; i++ {
+		if _, err := svc.GetForecastPoint(39.1911, -106.8175); !errors.Is(err, ErrNotCovered) {
+			t.Fatalf("call %d: err = %v, want ErrNotCovered", i, err)
+		}
+	}
+	if elev.calls.Load() != 1 || place.calls.Load() != 1 {
+		t.Errorf("within a minute: calls = %d, %d; want 1 each", elev.calls.Load(), place.calls.Load())
+	}
+
+	// Both sources recover: neither may still hold the bad answer.
+	now = now.Add(time.Minute + time.Second)
+	elev.setErr(nil)
+	place.country = "us"
+	if _, err := svc.GetForecastPoint(39.1911, -106.8175); err != nil {
+		t.Fatalf("after recovery: %v", err)
+	}
+}
+
 func TestCache_FullCacheDropsAnOldEntry(t *testing.T) {
 	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
 	elev, place := &countingElevation{}, &countingPlace{country: "us"}

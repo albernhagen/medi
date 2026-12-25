@@ -136,7 +136,7 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 			func() (*openstreetmap.LookupAPIResponse, error) {
 				return s.locationProvider.Lookup(roundedLat, roundedLon)
 			},
-			answerTTL[*openstreetmap.LookupAPIResponse])
+			placeTTL)
 		if locationErr != nil {
 			locationErr = fmt.Errorf("failed to get location: %w", locationErr)
 		}
@@ -150,9 +150,10 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 				resp, err := s.elevationProvider.GetElevationPoint(roundedLat, roundedLon)
 				if err != nil {
 					// USGS fails outside North America. If the place says the point is not
-					// covered, remember that, so a repeat asks nobody.
+					// covered, remember that, so a repeat asks nobody. A place without a country
+					// (open sea, or an incomplete answer) isn't proof, so it is only a failure here.
 					<-locationDone
-					if locationErr == nil && locationResp != nil && !isCovered(locationResp.Address.CountryCode) {
+					if locationErr == nil && hasCountry(locationResp) && !isCovered(locationResp.Address.CountryCode) {
 						return nil, ErrNotCovered
 					}
 				}
@@ -290,6 +291,20 @@ func answerTTL[V any](_ V, err error) time.Duration {
 		return FailureTTL
 	}
 	return AnswerTTL
+}
+
+// placeTTL is answerTTL, except that a place without a country code is asked for again after a
+// minute: it can be an incomplete answer, and keeping it would hide a covered point for 30 days.
+func placeTTL(v *openstreetmap.LookupAPIResponse, err error) time.Duration {
+	if err == nil && !hasCountry(v) {
+		return FailureTTL
+	}
+	return answerTTL(v, err)
+}
+
+// hasCountry reports whether a place answer names a country.
+func hasCountry(v *openstreetmap.LookupAPIResponse) bool {
+	return v != nil && v.Address.CountryCode != ""
 }
 
 // roundCoordinate rounds to 5 decimals. Adding 0 turns -0 into 0, so keys match.
