@@ -77,9 +77,9 @@ function countryUnknown(state: ForecastState): boolean {
 /**
  * The town forecast and alerts for a Canadian point. The point is the typed one, as for the other
  * calls. When the forecast can't say which country the point is in, a warning must not go missing
- * with it: the route is asked unless NWS covers the point (`nws`), and the API itself turns away a
- * point outside Canada with no outbound call. Only an answer is used then, since a failure doesn't
- * show that the point is Canadian. Any other point makes no call.
+ * with it: the route is asked once NWS says it doesn't cover the point (`nws`), which it never says
+ * of a US point. Only an answer is used then, since a failure doesn't show that the point is
+ * Canadian. Any other point makes no call, so a US point never calls the route.
  */
 export async function lookUpTownForecast(
   state: ForecastState,
@@ -87,11 +87,16 @@ export async function lookUpTownForecast(
   source: TownForecastSource,
 ): Promise<TownForecastResult | null> {
   const canadian = isCanadian(state);
-  if (!canadian && !(countryUnknown(state) && !(await nws)?.ok)) return null;
+  if (!canadian && !(countryUnknown(state) && outsideNws(await nws))) return null;
   const parsed = parseCoordinates(state.input);
   if (!parsed.ok) return null;
   const result = await source.getTownForecast(parsed.coordinates);
   return canadian || result.ok ? result : null;
+}
+
+/** Whether NWS answered that it doesn't cover the point. A failed or missing answer isn't that. */
+function outsideNws(nws: DiscussionResult | null): boolean {
+  return nws !== null && !nws.ok && nws.failure === "not_covered";
 }
 
 export type TownShown = { kind: "town"; town: ApiTown } | { kind: "none" } | { kind: "failed" };

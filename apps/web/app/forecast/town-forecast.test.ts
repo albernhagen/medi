@@ -48,14 +48,17 @@ describe("lookUpTownForecast", () => {
     ["a forecast past the daily limit", { status: "failed", input, failure: "daily_limit" }],
   ];
   it.each(unknown)(
-    "GivenAnUnknownCountry_When%sIsShown_ThenAsksUnlessNwsCoversThePoint",
+    "GivenAnUnknownCountry_When%sIsShown_ThenAsksOnlyWhenNwsDoesntCoverThePoint",
     async (_name, state) => {
       const getTownForecast = vi.fn(() => Promise.resolve(answered()));
       expect(await lookUpTownForecast(state, noNws, { getTownForecast })).toEqual(answered());
 
+      // An NWS failure doesn't show that the point is outside the US.
       getTownForecast.mockClear();
-      const covered = Promise.resolve({ ok: true } as DiscussionResult);
-      expect(await lookUpTownForecast(state, covered, { getTownForecast })).toBeNull();
+      for (const nws of [{ ok: true }, { ok: false, failure: "unavailable" }, null]) {
+        const answer = Promise.resolve(nws as DiscussionResult | null);
+        expect(await lookUpTownForecast(state, answer, { getTownForecast })).toBeNull();
+      }
       expect(getTownForecast).not.toHaveBeenCalled();
     },
   );

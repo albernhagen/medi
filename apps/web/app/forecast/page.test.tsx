@@ -231,6 +231,13 @@ describe("ForecastPage for a Canadian point", () => {
   const reply = (body: unknown, status = 200) =>
     Promise.resolve(new Response(JSON.stringify(body), { status }));
   const town = () => reply(sampleTownForecastBody());
+  const SAMPLE_DISCUSSION = {
+    officeId: "GJT",
+    productName: "Area Forecast Discussion",
+    issuedAt: "2026-02-19T20:25:00Z",
+    text: SAMPLE.discussion.productText,
+    url: "https://forecast.weather.gov/product.php?site=GJT&issuedby=GJT&product=AFD",
+  };
 
   /** Waits for every streamed part, as the browser gets it once the stream ends. */
   const streamed = async (node: ReactNode) => {
@@ -243,11 +250,12 @@ describe("ForecastPage for a Canadian point", () => {
     forecast: unknown = canada,
     finish: (node: ReactNode) => Promise<string> | string = streamed,
     status = 200,
+    nws = () => reply({ code: "not_covered" }, 404),
   ) => {
     vi.stubEnv("MEDI_API_URL", "http://api:8080");
     const fetch = vi.fn((url: string) => {
       if (url.includes("/weather/town-forecast")) return eccc();
-      if (url.includes("/weather/discussion")) return reply({ code: "not_covered" }, 404);
+      if (url.includes("/weather/discussion")) return nws();
       return reply(forecast, status);
     });
     vi.stubGlobal("fetch", fetch);
@@ -398,6 +406,20 @@ describe("ForecastPage for a Canadian point", () => {
     expect(text).toContain("Revelstoke, 32 miles from the point");
     expect(text).toContain("Data Source: Environment and Climate Change Canada");
   });
+
+  it.each([
+    ["answers", () => reply(SAMPLE_DISCUSSION)],
+    ["fails", () => reply({ code: "source_failed" }, 502)],
+    ["times out", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
+  ])(
+    "GivenAUsPointWhoseForecastFails_WhenNws%s_ThenTheRouteIsNeverCalledAndNothingSaysCanada",
+    async (_name, nws) => {
+      const { text, urls } = await render(town, { code: "daily_limit" }, undefined, 503, nws);
+      expect(urls.filter((url) => url.includes("/weather/town-forecast"))).toEqual([]);
+      expect(text).toContain("Medi has used all of today&#x27;s weather data calls");
+      expect(text).not.toMatch(/Town forecast|Weather alerts|Environment Canada/);
+    },
+  );
 
   it("GivenAUsPoint_WhenThePageOpens_ThenNeverCallsTheRouteOrShowsTheSection", async () => {
     const { page, urls } = await render(town, usPoint);

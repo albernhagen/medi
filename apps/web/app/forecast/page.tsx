@@ -24,8 +24,8 @@ export const metadata: Metadata = {
 // into its own part of the page, so a slow or failed one never holds up or hides the forecast:
 // - The NWS discussion, for every point but a Canadian one, which NWS doesn't cover.
 // - Environment Canada's town forecast and alerts, for a Canadian point (MEDI-120). When the
-//   forecast can't say which country the point is in, a warning must still show, so a point NWS has
-//   no discussion for is asked about too.
+//   forecast can't say which country the point is in, a warning must still show, so a point NWS says
+//   it doesn't cover is asked about too. A US point never calls the route.
 // - The ensemble probabilities, only with a forecast to draw them on, because that call costs about
 //   42 of the day's Open-Meteo calls. The snow field shows the models view at once, and its
 //   Probability choice turns on when they arrive (MEDI-91).
