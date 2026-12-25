@@ -3,6 +3,7 @@ package weather
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"medi/internal/config"
@@ -204,29 +205,139 @@ func TestMapForecastAPIResponseToForecast_BeforeFirstHourUsesFirstEntry(t *testi
 	}
 }
 
-func TestWeatherService_GetForecastDiscussion(t *testing.T) {
+// countingDiscussionProvider counts calls so the cache tests can tell a cached answer from a fetch.
+type countingDiscussionProvider struct {
+	fakeDiscussionProvider
+	pointCalls, afdCalls int
+}
+
+func (f *countingDiscussionProvider) GetPoint(latitude, longitude float64) (*nws.PointAPIResponse, error) {
+	f.pointCalls++
+	return f.fakeDiscussionProvider.GetPoint(latitude, longitude)
+}
+
+func (f *countingDiscussionProvider) GetAreaForecastDiscussion(id string) (*nws.AFDAPIResponse, error) {
+	f.afdCalls++
+	return f.fakeDiscussionProvider.GetAreaForecastDiscussion(id)
+}
+
+const afdText = "\n000\nFXUS65 KGJT 191200\nAFDGJT\n\n.DISCUSSION...\n  Snow  likely.\n\nTEMP  LOW\n 12    -3\n"
+
+func gjtProvider() *countingDiscussionProvider {
 	point := &nws.PointAPIResponse{}
 	point.Properties.Cwa = "GJT"
-	dp := &fakeDiscussionProvider{point: point, afd: &nws.AFDAPIResponse{ProductText: "Snow likely."}}
+	return &countingDiscussionProvider{fakeDiscussionProvider: fakeDiscussionProvider{
+		point: point,
+		afd: &nws.AFDAPIResponse{
+			ProductName:  "Area Forecast Discussion",
+			IssuanceTime: time.Date(2026, 2, 19, 12, 0, 0, 0, time.UTC),
+			ProductText:  afdText,
+		},
+	}}
+}
+
+func TestWeatherService_GetForecastDiscussion(t *testing.T) {
+	dp := gjtProvider()
 	svc := newTestService(&fakeForecastProvider{}, dp, fakeTimezoneService{tz: "America/Denver"})
 
-	text, err := svc.GetForecastDiscussion(aspen)
+	d, err := svc.GetForecastDiscussion(39.11539, -107.6584)
 	if err != nil {
 		t.Fatalf("GetForecastDiscussion error: %v", err)
 	}
-	if text != "Snow likely." {
-		t.Errorf("text = %q, want %q", text, "Snow likely.")
+	if d.Text != afdText {
+		t.Errorf("text = %q, want it unchanged: %q", d.Text, afdText)
+	}
+	if d.OfficeID != "GJT" || d.ProductName != "Area Forecast Discussion" {
+		t.Errorf("office/product = %q/%q", d.OfficeID, d.ProductName)
+	}
+	if !d.IssuedAt.Equal(time.Date(2026, 2, 19, 12, 0, 0, 0, time.UTC)) {
+		t.Errorf("IssuedAt = %v", d.IssuedAt)
+	}
+	if want := "https://forecast.weather.gov/product.php?site=GJT&issuedby=GJT&product=AFD"; d.URL != want {
+		t.Errorf("URL = %q, want %q", d.URL, want)
 	}
 	if dp.gotLocationID != "GJT" {
 		t.Errorf("AFD location id = %q, want GJT", dp.gotLocationID)
 	}
 }
 
+func TestWeatherService_GetForecastDiscussion_CachesTextForFifteenMinutes(t *testing.T) {
+	dp := gjtProvider()
+	svc := newTestService(&fakeForecastProvider{}, dp, fakeTimezoneService{tz: "America/Denver"})
+	now := snapshotNow
+	svc.now = func() time.Time { return now }
+
+	if _, err := svc.GetForecastDiscussion(39.11539, -107.6584); err != nil {
+		t.Fatal(err)
+	}
+	// A different point in the same office: the text is fetched once, the office looked up twice.
+	now = now.Add(14 * time.Minute)
+	if _, err := svc.GetForecastDiscussion(39.5, -107.7); err != nil {
+		t.Fatal(err)
+	}
+	if dp.afdCalls != 1 || dp.pointCalls != 2 {
+		t.Errorf("afd calls = %d, point calls = %d; want 1 and 2", dp.afdCalls, dp.pointCalls)
+	}
+
+	// The same point again within a day: the office comes from the cache. The text is 15 minutes old.
+	now = now.Add(2 * time.Minute)
+	if _, err := svc.GetForecastDiscussion(39.11539, -107.6584); err != nil {
+		t.Fatal(err)
+	}
+	if dp.afdCalls != 2 || dp.pointCalls != 2 {
+		t.Errorf("afd calls = %d, point calls = %d; want 2 and 2", dp.afdCalls, dp.pointCalls)
+	}
+
+	// A day later the office is looked up again.
+	now = now.Add(25 * time.Hour)
+	if _, err := svc.GetForecastDiscussion(39.11539, -107.6584); err != nil {
+		t.Fatal(err)
+	}
+	if dp.pointCalls != 3 {
+		t.Errorf("point calls = %d, want 3", dp.pointCalls)
+	}
+}
+
+func TestTTLCache_IsBounded(t *testing.T) {
+	c := newTTLCache[int](time.Hour, 2, func() time.Time { return snapshotNow })
+	c.put("a", 1)
+	c.put("b", 2)
+	c.put("c", 3)
+	if _, ok := c.get("a"); ok {
+		t.Error("oldest entry was kept past the bound")
+	}
+	if _, ok := c.get("c"); !ok {
+		t.Error("newest entry is missing")
+	}
+	if len(c.entries) != 2 {
+		t.Errorf("entries = %d, want 2", len(c.entries))
+	}
+}
+
+func TestWeatherService_GetForecastDiscussion_NotCovered(t *testing.T) {
+	tests := []struct {
+		name string
+		dp   *fakeDiscussionProvider
+	}{
+		{"point 404", &fakeDiscussionProvider{pointErr: fmt.Errorf("wrapped: %w", nws.ErrNotFound)}},
+		{"discussion 404", &fakeDiscussionProvider{point: gjtProvider().point, afdErr: nws.ErrNotFound}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newTestService(&fakeForecastProvider{}, tt.dp, fakeTimezoneService{})
+			_, err := svc.GetForecastDiscussion(51.18, -115.57)
+			if !errors.Is(err, ErrNotCovered) {
+				t.Errorf("error = %v, want ErrNotCovered", err)
+			}
+		})
+	}
+}
+
 func TestWeatherService_GetForecastDiscussion_Errors(t *testing.T) {
 	pointErr := errors.New("point failed")
 	afdErr := errors.New("afd failed")
-	point := &nws.PointAPIResponse{}
-	point.Properties.Cwa = "GJT"
+	badPoint := &nws.PointAPIResponse{}
+	badPoint.Properties.Cwa = "../x"
 
 	tests := []struct {
 		name    string
@@ -234,16 +345,35 @@ func TestWeatherService_GetForecastDiscussion_Errors(t *testing.T) {
 		wantErr error
 	}{
 		{"point lookup fails", &fakeDiscussionProvider{pointErr: pointErr}, pointErr},
-		{"discussion fetch fails", &fakeDiscussionProvider{point: point, afdErr: afdErr}, afdErr},
+		{"discussion fetch fails", &fakeDiscussionProvider{point: gjtProvider().point, afdErr: afdErr}, afdErr},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := newTestService(&fakeForecastProvider{}, tt.dp, fakeTimezoneService{tz: "America/Denver"})
-			_, err := svc.GetForecastDiscussion(aspen)
+			svc := newTestService(&fakeForecastProvider{}, tt.dp, fakeTimezoneService{})
+			_, err := svc.GetForecastDiscussion(39.1, -107.6)
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("error = %v, want it to wrap %v", err, tt.wantErr)
 			}
+			if errors.Is(err, ErrNotCovered) {
+				t.Error("a failure was reported as not covered")
+			}
 		})
+	}
+
+	t.Run("unusable office id", func(t *testing.T) {
+		svc := newTestService(&fakeForecastProvider{}, &fakeDiscussionProvider{point: badPoint}, fakeTimezoneService{})
+		if _, err := svc.GetForecastDiscussion(39.1, -107.6); err == nil || errors.Is(err, ErrNotCovered) {
+			t.Errorf("error = %v, want a failure", err)
+		}
+	})
+}
+
+func TestWeatherService_GetForecastDiscussion_RejectsOutOfRange(t *testing.T) {
+	svc := newTestService(&fakeForecastProvider{}, &fakeDiscussionProvider{}, fakeTimezoneService{})
+	if _, err := svc.GetForecastDiscussion(91, 0); !errors.Is(err, ErrInvalidLatitude) {
+		t.Errorf("latitude error = %v", err)
+	}
+	if _, err := svc.GetForecastDiscussion(0, 181); !errors.Is(err, ErrInvalidLongitude) {
+		t.Errorf("longitude error = %v", err)
 	}
 }

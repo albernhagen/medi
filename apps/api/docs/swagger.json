@@ -192,6 +192,75 @@
                     }
                 }
             }
+        },
+        "/weather/discussion": {
+            "get": {
+                "description": "Returns the latest National Weather Service Area Forecast Discussion for the office that covers a US point: office id, product name, issue time, the whole text unchanged, and a link to the original. 404 with code not_covered means NWS does not cover the point (Canada, other countries); 502 with code source_failed means NWS failed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "weather"
+                ],
+                "summary": "Get the NWS forecast discussion for a point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 39.11539,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.6584,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.ForecastDiscussionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -396,6 +465,34 @@
                 },
                 "url": {
                     "type": "string"
+                }
+            }
+        },
+        "main.ForecastDiscussionResponse": {
+            "type": "object",
+            "properties": {
+                "issuedAt": {
+                    "description": "IssuedAt is when the office issued the text.",
+                    "type": "string"
+                },
+                "officeId": {
+                    "description": "OfficeID is the NWS forecast office that wrote the discussion.",
+                    "type": "string",
+                    "example": "GJT"
+                },
+                "productName": {
+                    "description": "ProductName is NWS's name for the product.",
+                    "type": "string",
+                    "example": "Area Forecast Discussion"
+                },
+                "text": {
+                    "description": "Text is the whole product exactly as NWS sent it, with its line breaks and spacing.",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL links to the original on forecast.weather.gov.",
+                    "type": "string",
+                    "example": "https://forecast.weather.gov/product.php?site=GJT\u0026issuedby=GJT\u0026product=AFD"
                 }
             }
         },

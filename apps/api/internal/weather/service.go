@@ -24,6 +24,9 @@ type ForecastDiscussionProvider interface {
 
 type Service interface {
 	GetForecast(point types.ForecastPoint) (*Forecast, error)
+	// GetForecastDiscussion returns the NWS forecast discussion for a point. ErrNotCovered means NWS has
+	// none for the point; ErrInvalidLatitude and ErrInvalidLongitude mean the coordinates are out of range.
+	GetForecastDiscussion(latitude, longitude float64) (*ForecastDiscussion, error)
 }
 
 type weatherService struct {
@@ -34,6 +37,9 @@ type weatherService struct {
 	logger                     *slog.Logger
 	// now returns the current time. Tests replace it so "current conditions" do not depend on the real clock.
 	now func() time.Time
+	// offices maps a point to its NWS forecast office; discussions maps an office to its latest text.
+	offices     *ttlCache[string]
+	discussions *ttlCache[*ForecastDiscussion]
 }
 
 func NewWeatherService(config *config.Config, logger *slog.Logger) (Service, error) {
@@ -59,7 +65,7 @@ func NewWeatherServiceWithProvider(
 	cfg *config.Config,
 	logger *slog.Logger,
 ) Service {
-	return &weatherService{
+	s := &weatherService{
 		forecastProvider:           forecastProvider,
 		forecastDiscussionProvider: forecastDiscussionProvider,
 		timezoneService:            timezoneService,
@@ -67,6 +73,11 @@ func NewWeatherServiceWithProvider(
 		logger:                     logger.With("component", "weather-service"),
 		now:                        time.Now,
 	}
+	// The caches read s.now at call time, so a test that replaces it moves them too.
+	clock := func() time.Time { return s.now() }
+	s.offices = newTTLCache[string](OfficeCacheTTL, MaxCachedOffices, clock)
+	s.discussions = newTTLCache[*ForecastDiscussion](DiscussionCacheTTL, MaxCachedDiscussions, clock)
+	return s
 }
 
 func (s *weatherService) GetForecast(forecastPoint types.ForecastPoint) (*Forecast, error) {
@@ -113,35 +124,6 @@ func (s *weatherService) GetForecast(forecastPoint types.ForecastPoint) (*Foreca
 	}
 
 	return mapForecastAPIResponseToForecast(forecastPoint, primaryModel, apiResponse, s.now())
-}
-
-func (s *weatherService) GetForecastDiscussion(forecastPoint types.ForecastPoint) (string, error) {
-	// Get point data from NWS
-	pointResp, err := s.forecastDiscussionProvider.GetPoint(
-		forecastPoint.Coordinates.Latitude,
-		forecastPoint.Coordinates.Longitude,
-	)
-	if err != nil {
-		s.logger.Error("failed to get NWS point data",
-			"latitude", forecastPoint.Coordinates.Latitude,
-			"longitude", forecastPoint.Coordinates.Longitude,
-			"error", err,
-		)
-		return "", fmt.Errorf("failed to get NWS point data: %w", err)
-	}
-
-	// Get area forecast discussion using location ID
-	locationId := pointResp.Properties.Cwa
-	afdResp, err := s.forecastDiscussionProvider.GetAreaForecastDiscussion(locationId)
-	if err != nil {
-		s.logger.Error("failed to get NWS area forecast discussion",
-			"location_id", locationId,
-			"error", err,
-		)
-		return "", fmt.Errorf("failed to get NWS area forecast discussion: %w", err)
-	}
-
-	return afdResp.ProductText, nil
 }
 
 // mapForecastAPIResponseToForecast maps an Open-Meteo response to the domain forecast.
