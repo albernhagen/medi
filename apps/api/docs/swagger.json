@@ -393,6 +393,66 @@
                     }
                 }
             }
+        },
+        "/weather/town-forecast": {
+            "get": {
+                "description": "For a point in Canada: the nearest Environment Canada town forecast (town name, position, distance from the point, issue time, every period's text word for word in metric units, link to the original), the Environment Canada alerts whose area holds the point and have not ended or expired, a link to Avalanche Canada's Mountain Weather Forecast, and the credit and licence. The town forecast and the alerts each have a status (ok, none, failed), so one failing does not hide the other; failed alerts have no items. 404 with code not_covered outside Canada; 502 with code source_failed when both parts failed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "weather"
+                ],
+                "summary": "Get the Environment Canada town forecast and alerts for a Canadian point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 51.3,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -117.52,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.TownForecastResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -600,6 +660,19 @@
                 }
             }
         },
+        "main.EnvironmentCanadaSource": {
+            "type": "object",
+            "properties": {
+                "credit": {
+                    "type": "string",
+                    "example": "Data Source: Environment and Climate Change Canada"
+                },
+                "licenceUrl": {
+                    "type": "string",
+                    "example": "https://eccc-msc.github.io/open-data/licence/readme_en"
+                }
+            }
+        },
         "main.ErrorResponse": {
             "type": "object",
             "properties": {
@@ -648,6 +721,19 @@
                     "description": "Always \"ok\" while the server is serving",
                     "type": "string",
                     "example": "ok"
+                }
+            }
+        },
+        "main.MountainWeatherForecast": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "example": "Avalanche Canada Mountain Weather Forecast"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://www.avalanche.ca/weather/forecast"
                 }
             }
         },
@@ -837,6 +923,164 @@
                 "windSpeed": {
                     "type": "string",
                     "example": "mph"
+                }
+            }
+        },
+        "main.TownAlert": {
+            "type": "object",
+            "properties": {
+                "areas": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "eventEndsAt": {
+                    "type": "string"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "snowfall warning"
+                },
+                "publishedAt": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "example": "issued"
+                },
+                "text": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "warning"
+                }
+            }
+        },
+        "main.TownAlertsPart": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.TownAlert"
+                    }
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "failed"
+                    ],
+                    "example": "ok"
+                }
+            }
+        },
+        "main.TownForecastPart": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "none",
+                        "failed"
+                    ],
+                    "example": "ok"
+                },
+                "town": {
+                    "$ref": "#/definitions/main.TownForecastTown"
+                }
+            }
+        },
+        "main.TownForecastPeriod": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "example": "Friday"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Today"
+                },
+                "text": {
+                    "type": "string",
+                    "example": "Periods of snow. Amount 2 to 4 cm."
+                }
+            }
+        },
+        "main.TownForecastResponse": {
+            "type": "object",
+            "properties": {
+                "alerts": {
+                    "$ref": "#/definitions/main.TownAlertsPart"
+                },
+                "mountainWeatherForecast": {
+                    "$ref": "#/definitions/main.MountainWeatherForecast"
+                },
+                "note": {
+                    "description": "Note says what the town forecast is and is not.",
+                    "type": "string",
+                    "example": "Town forecasts are valley forecasts for the named town, not the forecast for the point."
+                },
+                "source": {
+                    "$ref": "#/definitions/main.EnvironmentCanadaSource"
+                },
+                "townForecast": {
+                    "$ref": "#/definitions/main.TownForecastPart"
+                }
+            }
+        },
+        "main.TownForecastTown": {
+            "type": "object",
+            "properties": {
+                "distanceKm": {
+                    "type": "number",
+                    "example": 52.3
+                },
+                "id": {
+                    "type": "string",
+                    "example": "bc-65"
+                },
+                "issuedAt": {
+                    "type": "string"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 51
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -118.2
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Revelstoke"
+                },
+                "periods": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.TownForecastPeriod"
+                    }
+                },
+                "region": {
+                    "type": "string",
+                    "example": "West Columbia"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://weather.gc.ca/en/location/index.html?coords=51.0,-118.2"
                 }
             }
         },

@@ -1,0 +1,137 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "id": "bc-65",
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-118.2, 51.0] },
+      "properties": {
+        "lastUpdated": "2026-12-25T18:02:11Z",
+        "identifier": "bc-65",
+        "name": { "en": "Revelstoke", "fr": "Revelstoke" },
+        "region": { "en": "West Columbia" },
+        "url": { "en": "https://weather.gc.ca/en/location/index.html?coords=51.0,-118.2" },
+        "forecastGroup": {
+          "timestamp": { "en": "2026-12-25T18:00:00Z" },
+          "forecasts": [
+            {
+              "period": { "textForecastName": { "en": "Today" }, "value": { "en": "Friday" } },
+              "textSummary": {
+                "en": "Periods of snow. Amount 2 to 4 cm. Wind becoming southeast 20 km/h this afternoon. High minus 1. Wind chill minus 8 this afternoon."
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bc-34",
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-116.97, 51.3, 787.0] },
+      "properties": {
+        "lastUpdated": "2026-12-25T18:02:40Z",
+        "identifier": "bc-34",
+        "name": { "en": "Golden", "fr": "Golden" },
+        "region": { "en": "East Columbia" },
+        "url": { "en": "https://weather.gc.ca/en/location/index.html?coords=51.3,-116.97" },
+        "forecastGroup": {
+          "timestamp": { "en": "2026-12-25T18:00:00Z" },
+          "forecasts": [
+            {
+              "period": { "textForecastName": { "en": "Today" }, "value": { "en": "Friday" } },
+              "textSummary": { "en": "Cloudy. 30 percent chance of flurries. High minus 4." }
+            },
+            {
+              "period": { "textForecastName": { "en": "Tonight" }, "value": { "en": "Friday night" } },
+              "textSummary": { "en": "Snow at times heavy. Amount 10 to 15 cm. Low minus 9." }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bc-88",
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-116.5, 51.4] },
+      "properties": {
+        "lastUpdated": "2026-12-25T18:03:05Z",
+        "identifier": "bc-88",
+        "name": { "en": "Yoho National Park", "fr": "Parc national Yoho" },
+        "region": { "en": "Yoho and Kootenay Parks" },
+        "url": { "en": "https://weather.gc.ca/en/location/index.html?coords=51.4,-116.5" },
+        "forecastGroup": {
+          "timestamp": { "en": "2026-12-25T18:00:00Z" },
+          "forecasts": [
+            {
+              "period": { "textForecastName": { "en": "Today" }, "value": { "en": "Friday" } },
+              "textSummary": { "en": "Light snow. Amount 2 cm. High minus 6." }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "yt-3",
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-134.71, 60.17] },
+      "properties": {
+        "lastUpdated": "2026-12-25T18:01:00Z",
+        "identifier": "yt-3",
+        "name": { "en": "Carcross", "fr": "Carcross" },
+        "region": { "en": "Southern Lakes" },
+        "url": { "en": "https://weather.gc.ca/en/location/index.html?coords=60.17,-134.71" },
+        "forecastGroup": {
+          "timestamp": { "en": "2026-12-25T17:00:00Z" },
+          "forecasts": [
+            {
+              "period": { "textForecastName": { "en": "Today" }, "value": { "en": "Friday" } },
+              "textSummary": { "en": "Cloudy. High minus 15." }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bc-9",
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-133.69, 59.58] },
+      "properties": {
+        "lastUpdated": "2026-12-25T18:01:00Z",
+        "identifier": "bc-9",
+        "name": { "en": "Atlin", "fr": "Atlin" },
+        "region": { "en": "Atlin" },
+        "url": { "en": "https://weather.gc.ca/en/location/index.html?coords=59.58,-133.69" },
+        "forecastGroup": {
+          "timestamp": { "en": "2026-12-25T17:00:00Z" },
+          "forecasts": [
+            {
+              "period": { "textForecastName": { "en": "Today" }, "value": { "en": "Friday" } },
+              "textSummary": { "en": "Clear. High minus 18." }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "yt-12",
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-132.72, 60.17] },
+      "properties": {
+        "lastUpdated": "2026-12-25T18:01:00Z",
+        "identifier": "yt-12",
+        "name": { "en": "Teslin", "fr": "Teslin" },
+        "region": { "en": "Teslin" },
+        "url": { "en": "https://weather.gc.ca/en/location/index.html?coords=60.17,-132.72" },
+        "forecastGroup": {
+          "timestamp": { "en": "2026-12-25T17:00:00Z" },
+          "forecasts": [
+            {
+              "period": { "textForecastName": { "en": "Today" }, "value": { "en": "Friday" } },
+              "textSummary": { "en": "Clear. High minus 20." }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
