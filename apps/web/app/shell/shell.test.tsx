@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { AppShell, shellArea } from "./app-shell";
+import { AreaHeaderView, showsArea } from "./area-header";
 import { NavView } from "./nav";
 import { currentNavItem, NAV_ITEMS } from "./nav-items";
 import { ThemeSwitchView } from "./theme-switch";
@@ -25,7 +26,12 @@ describe("AppShell", () => {
       asOfText: "Thu, Feb 19, 5:00 PM MST",
     });
     const html = renderToStaticMarkup(
-      <AppShell area={area} nav={<NavView current={null} />} themeSwitch={null}>
+      <AppShell
+        area={area}
+        areaHeader={<AreaHeaderView area={area} />}
+        nav={<NavView current={null} />}
+        themeSwitch={null}
+      >
         <main>Page</main>
       </AppShell>,
     );
@@ -33,6 +39,17 @@ describe("AppShell", () => {
     expect(text).toContain("Grand Mesa Forecast as of Thu, Feb 19, 5:00 PM MST");
     expect(html).toContain('<time dateTime="2026-02-20T00:00:00Z">');
     expect(html).toContain('<div id="content" class="shell-content"><main>Page</main></div>');
+  });
+
+  it("GivenAPath_WhenMatched_ThenOnlyTheForecastPageShowsTheArea", () => {
+    expect(showsArea("/forecast")).toBe(true);
+    expect(showsArea("/forecast/")).toBe(true);
+    for (const path of ["/", null, "/other"]) expect(showsArea(path)).toBe(false);
+  });
+
+  it("GivenNoAreaHeader_WhenNarrow_ThenTheMediNameTakesItsPlace", () => {
+    expect(css).toContain(".shell-bar-inner:has(.shell-area) .shell-brand {");
+    expect(css).not.toMatch(/\n {2}\.shell-brand \{\s*display: none/);
   });
 
   it("GivenThePagePath_WhenNavigationRenders_ThenItShowsTheFourItemsAndMarksTheCurrentOne", () => {

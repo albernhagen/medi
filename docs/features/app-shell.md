@@ -4,10 +4,10 @@ Every page renders inside the app shell (MEDI-57): a top bar with the area heade
 
 ## Product
 
-- **Area header:** the selected area's name and the time the forecast stands for, such as "Grand Mesa, Forecast as of Thu, Feb 19, 5:00 PM MST". Until areas can be chosen, it shows the sample's point, on every page.
+- **Area header:** the selected area's name and the time the forecast stands for, such as "Grand Mesa, Forecast as of Thu, Feb 19, 5:00 PM MST". It shows only on `/forecast`, which is about that area; other pages show the "Medi" name alone, so the header never contradicts the place someone looked up. Until areas can be chosen, it is the sample's point.
 - **Navigation:** Forecast, Avalanche, Discussion and Areas (design.md, Navigation). Only the lookup page and the forecast mock exist, so Forecast opens `/forecast`, Avalanche and Discussion jump to those sections on it, and Areas opens the lookup page, where a point is chosen today. The item for the page in view is marked: Forecast on `/forecast`, Areas on `/`.
-- **Desktop (above 700 px):** a 64 px top bar on the ground colour. The current item has a 2 px ink underline. The theme switch is at the top right. From 701 to 1000 px the "Medi" name is dropped so the bar fits on one line.
-- **Phone (700 px and narrower):** the top bar keeps the area header and the theme switch. The navigation is a bar fixed to the bottom of the screen on the raised colour, with a 1 px rule on top, each item an icon above its label. The page has room at the bottom so the bar never covers its end. Nothing scrolls sideways at 360 px.
+- **Desktop (above 700 px):** a 64 px top bar on the ground colour. The current item has a 2 px ink underline. The theme switch is at the top right. On `/forecast` at 1000 px and narrower the "Medi" name is dropped so the bar fits on one line.
+- **Phone (700 px and narrower):** the top bar keeps the area header and the theme switch, and leaves out the words "Forecast as of" so the time fits on one line (screen readers still hear them). The navigation is a bar fixed to the bottom of the screen on the raised colour, with a 1 px rule on top, each item an icon above its label. The page has room at the bottom so the bar never covers its end. Nothing scrolls sideways at 360 px.
 - **Theme:** the app follows the system light or dark setting. Pressing Light or Dark overrides it and is kept in the browser, so it lasts across reloads. The pressed button shows the theme in use. There is no way back to "follow the system" other than clearing the site's storage; design.md lists only the two choices.
 - A "Skip to content" link appears on the first Tab press.
 
@@ -17,7 +17,7 @@ To check it, run `pnpm --filter web dev`, open `http://localhost:3000/forecast` 
 
 - `layout.tsx` renders `AppShell` around every page and puts a short script in `<head>`. The script reads the stored choice (`medi-theme` in localStorage) and sets `data-theme` on `<html>` before the page paints, so a stored choice never flashes the other theme. `<html>` has `suppressHydrationWarning` because the script changes that attribute before React loads.
 - `globals.css` applies the dark tokens under `prefers-color-scheme: dark` unless `data-theme="light"`, and under `data-theme="dark"` always ([design tokens](design-tokens.md)).
-- `ThemeSwitch` and `Nav` are client components: the switch reads and writes localStorage, and the navigation reads the current path. `AppShell` and the area header render on the server.
+- `ThemeSwitch`, `Nav` and `AreaHeader` are client components: the switch reads and writes localStorage, and the navigation reads the current path. `AreaHeader` reads the path too, to show only on `/forecast`. `AppShell` renders on the server.
 - Storage can be blocked (private mode, blocked site data). Then the switch still changes the theme for the open page, and the system setting applies after a reload.
 - The choice is a two-word value stored only in this browser. Nothing is sent to the server, and the head script only accepts "light" or "dark".
 - Tests: `lib/theme.test.ts` (resolving the theme, and the head script on a reload), `app/shell/shell.test.tsx` (area header, navigation, current item, section anchors, phone layout rules), `app/tokens.test.ts` (the two dark blocks match).

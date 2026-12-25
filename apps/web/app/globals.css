@@ -384,13 +384,14 @@ button:disabled {
   color: var(--on-link);
 }
 
-/* Tablets: the top bar keeps its items on one line by dropping the brand and closing up. */
+/* Tablets: the top bar keeps its items on one line by dropping the brand, when the area header
+   is there to name the page, and closing up. */
 @media (max-width: 1000px) {
   .shell-bar-inner {
     gap: var(--space-4);
   }
 
-  .shell-brand {
+  .shell-bar-inner:has(.shell-area) .shell-brand {
     display: none;
   }
 
@@ -412,6 +413,19 @@ button:disabled {
 
   .shell-area {
     flex: 1 1 auto;
+  }
+
+  /* Kept for screen readers; without it the time fits one line at 360 px. */
+  .shell-area-lead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .theme-switch {
+    margin-left: auto;
   }
 
   .shell-nav {

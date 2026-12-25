@@ -1,14 +1,8 @@
 import type { ReactNode } from "react";
 import { formatTime, SAMPLE, type ForecastSample } from "../forecast/sample";
+import { AreaHeader, type ShellArea } from "./area-header";
 import { Nav } from "./nav";
 import { ThemeSwitch } from "./theme-switch";
-
-export interface ShellArea {
-  name: string;
-  /** ISO time the forecast stands for, and the same time in words. */
-  asOf: string;
-  asOfText: string;
-}
 
 /** The selected area. Until areas can be chosen, it is the sample's point (design review only). */
 export function shellArea(sample: ForecastSample = SAMPLE): ShellArea {
@@ -16,16 +10,19 @@ export function shellArea(sample: ForecastSample = SAMPLE): ShellArea {
 }
 
 /**
- * The frame around every page: a top bar with the area header, navigation and theme switch.
+ * The frame around every page: a top bar with the area header (on pages about the area), navigation
+ * and theme switch.
  * On phones the navigation moves to a bar at the bottom of the screen (design.md, Navigation).
  */
 export function AppShell({
   area,
+  areaHeader = <AreaHeader area={area} />,
   nav = <Nav />,
   themeSwitch = <ThemeSwitch />,
   children,
 }: {
   area: ShellArea;
+  areaHeader?: ReactNode;
   nav?: ReactNode;
   themeSwitch?: ReactNode;
   children: ReactNode;
@@ -40,12 +37,7 @@ export function AppShell({
           <a className="shell-brand" href="/">
             Medi
           </a>
-          <p className="shell-area">
-            <span className="shell-area-name">{area.name}</span>{" "}
-            <span className="shell-area-time">
-              Forecast as of <time dateTime={area.asOf}>{area.asOfText}</time>
-            </span>
-          </p>
+          {areaHeader}
           {nav}
           {themeSwitch}
         </div>
