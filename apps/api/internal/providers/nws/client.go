@@ -2,6 +2,7 @@ package nws
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,7 +17,13 @@ import (
 // - https://api.weather.gov/products/types/AFD/locations/GJT/latest
 const (
 	baseURL = "https://api.weather.gov"
+	// maxBodyBytes caps a response we decode. A discussion is a few KB.
+	maxBodyBytes = 2 << 20
 )
+
+// ErrNotFound means NWS answered 404: it has no data for the request, such as a point it does not cover.
+// It is not a failure of NWS.
+var ErrNotFound = errors.New("NWS has no data for this request")
 
 type Client struct {
 	httpClient *http.Client
@@ -62,8 +69,11 @@ func (c *Client) GetPoint(latitude, longitude float64) (*PointAPIResponse, error
 		_ = Body.Close()
 	}(resp.Body)
 
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrNotFound
+	}
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		c.logger.Error("NWS API returned error",
 			"status_code", resp.StatusCode,
 			"latitude", latitude,
@@ -75,7 +85,7 @@ func (c *Client) GetPoint(latitude, longitude float64) (*PointAPIResponse, error
 
 	// Parse the JSON response
 	var apiResp PointAPIResponse
-	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBodyBytes)).Decode(&apiResp); err != nil {
 		c.logger.Error("failed to decode NWS response",
 			"latitude", latitude,
 			"longitude", longitude,
@@ -119,8 +129,11 @@ func (c *Client) GetAreaForecastDiscussion(locationId string) (*AFDAPIResponse, 
 		_ = Body.Close()
 	}(resp.Body)
 
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrNotFound
+	}
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		c.logger.Error("NWS AFD API returned error",
 			"status_code", resp.StatusCode,
 			"location_id", locationId,
@@ -131,7 +144,7 @@ func (c *Client) GetAreaForecastDiscussion(locationId string) (*AFDAPIResponse, 
 
 	// Parse the JSON response
 	var apiResp AFDAPIResponse
-	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBodyBytes)).Decode(&apiResp); err != nil {
 		c.logger.Error("failed to decode NWS AFD response",
 			"location_id", locationId,
 			"error", err,

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"medi/internal/providers/nac"
+	"medi/internal/ttlcache"
 	"time"
 )
 
@@ -57,8 +58,8 @@ type avalancheService struct {
 	logger           *slog.Logger
 	// now returns the current time. Tests replace it so expiry does not depend on the real clock.
 	now           func() time.Time
-	mapLayerCache *ttlCache[*nac.MapLayerResponse]
-	forecastCache *ttlCache[*nac.ForecastResponse]
+	mapLayerCache *ttlcache.Cache[*nac.MapLayerResponse]
+	forecastCache *ttlcache.Cache[*nac.ForecastResponse]
 }
 
 // NewAvalancheService creates a new avalanche service with a real NAC client.
@@ -88,8 +89,8 @@ func newAvalancheService(
 		forecastProvider: forecastProvider,
 		logger:           logger.With("component", "avalanche-service"),
 		now:              now,
-		mapLayerCache:    newTTLCache[*nac.MapLayerResponse](1),
-		forecastCache:    newTTLCache[*nac.ForecastResponse](maxCachedForecasts),
+		mapLayerCache:    ttlcache.New[*nac.MapLayerResponse](1),
+		forecastCache:    ttlcache.New[*nac.ForecastResponse](maxCachedForecasts),
 	}
 }
 
@@ -187,7 +188,7 @@ func productKind(resp *nac.ForecastResponse) (ProductKind, bool) {
 
 // getMapLayer returns the zone map, cached for mapLayerTTL, or a failure for retryTTL.
 func (s *avalancheService) getMapLayer() (*nac.MapLayerResponse, error) {
-	return s.mapLayerCache.load("map-layer", s.now(),
+	return s.mapLayerCache.Load("map-layer", s.now(),
 		func() (*nac.MapLayerResponse, error) {
 			mapLayer, err := s.mapLayerProvider.GetMapLayer()
 			if err == nil && mapLayer == nil {
@@ -208,7 +209,7 @@ func (s *avalancheService) getMapLayer() (*nac.MapLayerResponse, error) {
 // or has no expiry time are kept for retryTTL.
 func (s *avalancheService) getZoneForecast(centerId string, zoneId int) (*nac.ForecastResponse, error) {
 	now := s.now()
-	return s.forecastCache.load(fmt.Sprintf("%s/%d", centerId, zoneId), now,
+	return s.forecastCache.Load(fmt.Sprintf("%s/%d", centerId, zoneId), now,
 		func() (*nac.ForecastResponse, error) {
 			return s.forecastProvider.GetForecast(centerId, zoneId)
 		},
