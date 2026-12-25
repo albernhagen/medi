@@ -6,16 +6,27 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/viper"
 )
 
 // Config holds all configuration for the application
 type Config struct {
-	Server ServerConfig
-	Log    LogConfig
-	App    AppConfig
+	Server    ServerConfig
+	Log       LogConfig
+	App       AppConfig
+	OpenMeteo OpenMeteoConfig
 }
+
+// OpenMeteoConfig bounds Medi's use of the Open-Meteo free tier (ADR-0048).
+type OpenMeteoConfig struct {
+	DailyCap float64       // Weighted calls allowed per UTC day; the free tier allows 10,000
+	CacheTTL time.Duration // How long a point's answer is reused
+}
+
+// openMeteoFreeDailyLimit is the free tier's weighted calls per day.
+const openMeteoFreeDailyLimit = 10000
 
 // ServerConfig holds server-specific configuration
 type ServerConfig struct {
@@ -51,6 +62,8 @@ func Load() (*Config, error) {
 	viper.SetDefault("log.format", "text")
 	viper.SetDefault("app.forecastDays", 16)
 	viper.SetDefault("app.useragent", "") // known key, so MEDI_APP_USERAGENT is read
+	viper.SetDefault("openmeteo.dailycap", 8000)
+	viper.SetDefault("openmeteo.cachettl", "1h")
 
 	// Read from environment variables
 	viper.SetEnvPrefix("MEDI")
@@ -83,6 +96,12 @@ func Load() (*Config, error) {
 func (c *Config) Validate() error {
 	if strings.TrimSpace(c.App.UserAgent) == "" {
 		return errors.New("MEDI_APP_USERAGENT is required: set it to a contact URL, for example https://example.org/contact (NWS and OpenStreetMap require a User-Agent)")
+	}
+	if c.OpenMeteo.DailyCap <= 0 || c.OpenMeteo.DailyCap > openMeteoFreeDailyLimit {
+		return fmt.Errorf("MEDI_OPENMETEO_DAILYCAP must be above 0 and at most %d, the free tier's daily limit; got %v", openMeteoFreeDailyLimit, c.OpenMeteo.DailyCap)
+	}
+	if c.OpenMeteo.CacheTTL <= 0 {
+		return fmt.Errorf("MEDI_OPENMETEO_CACHETTL must be a positive duration such as 1h; got %v", c.OpenMeteo.CacheTTL)
 	}
 	return nil
 }

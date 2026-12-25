@@ -1,18 +1,23 @@
 package openmeteo
 
+import "time"
+
 // ForecastAPIResponse is the Open-Meteo forecast response.
 //
 // Every hourly and daily value column is a slice of pointers. Open-Meteo sends null when a model has no
 // value for a time (outside its area or past its forecast length); a nil element keeps that apart from a
 // real 0. A column can also be absent (nil slice) or shorter than the time list.
 type ForecastAPIResponse struct {
-	Latitude             float64 `json:"latitude"`
-	Longitude            float64 `json:"longitude"`
-	GenerationtimeMs     float64 `json:"generationtime_ms"`
-	UtcOffsetSeconds     int     `json:"utc_offset_seconds"`
-	Timezone             string  `json:"timezone"`
-	TimezoneAbbreviation string  `json:"timezone_abbreviation"`
-	Elevation            float64 `json:"elevation"`
+	// FetchedAt is when Medi got this answer from Open-Meteo. It is not part of Open-Meteo's JSON; the
+	// caching client sets it, so an answer served from the cache keeps its own time.
+	FetchedAt            time.Time `json:"-"`
+	Latitude             float64   `json:"latitude"`
+	Longitude            float64   `json:"longitude"`
+	GenerationtimeMs     float64   `json:"generationtime_ms"`
+	UtcOffsetSeconds     int       `json:"utc_offset_seconds"`
+	Timezone             string    `json:"timezone"`
+	TimezoneAbbreviation string    `json:"timezone_abbreviation"`
+	Elevation            float64   `json:"elevation"`
 	HourlyUnits          struct {
 		Time                                       string `json:"time"`
 		FreezingLevelHeightGemSeamless             string `json:"freezing_level_height_gem_seamless"`

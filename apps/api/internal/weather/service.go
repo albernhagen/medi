@@ -1,6 +1,7 @@
 package weather
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"medi/internal/config"
@@ -40,7 +41,15 @@ func NewWeatherService(config *config.Config, logger *slog.Logger) (Service, err
 	if err != nil {
 		return nil, fmt.Errorf("failed to create timezone service: %w", err)
 	}
-	return NewWeatherServiceWithProvider(openmeteo.NewClient(logger, config.App.UserAgent), nws.NewClient(logger, config.App.UserAgent), tzSvc, config, logger), nil
+	// Nothing calls Open-Meteo except through the caching client and its daily budget (ADR-0048).
+	budget := openmeteo.NewDailyBudget(config.OpenMeteo.DailyCap, time.Now, logger)
+	forecastProvider := openmeteo.NewCachingClient(
+		openmeteo.NewClient(logger, config.App.UserAgent),
+		budget,
+		openmeteo.CacheOptions{TTL: config.OpenMeteo.CacheTTL},
+		logger,
+	)
+	return NewWeatherServiceWithProvider(forecastProvider, nws.NewClient(logger, config.App.UserAgent), tzSvc, config, logger), nil
 }
 
 func NewWeatherServiceWithProvider(
@@ -92,6 +101,12 @@ func (s *weatherService) GetForecast(forecastPoint types.ForecastPoint) (*Foreca
 		forecastDays,
 		tz,
 	)
+	if errors.Is(err, openmeteo.ErrDailyLimit) {
+		// Not a failure: the daily call cap is used up and no recent answer was cached. Callers check
+		// errors.Is(err, openmeteo.ErrDailyLimit).
+		s.logger.Warn("open-meteo daily limit reached", "error", err)
+		return nil, fmt.Errorf("failed to get forecast: %w", err)
+	}
 	if err != nil {
 		s.logger.Error("failed to get forecast from provider", "error", err)
 		return nil, fmt.Errorf("failed to get forecast: %w", err)
@@ -138,6 +153,7 @@ func (s *weatherService) GetForecastDiscussion(forecastPoint types.ForecastPoint
 func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primaryModel string, apiResponse *openmeteo.ForecastAPIResponse, now time.Time) (*Forecast, error) {
 	forecast := &Forecast{
 		Timestamp:     now.UTC(),
+		FetchedAt:     apiResponse.FetchedAt,
 		ForecastPoint: forecastPoint,
 		Timezone:      apiResponse.Timezone,
 		PrimaryModel:  primaryModel,
