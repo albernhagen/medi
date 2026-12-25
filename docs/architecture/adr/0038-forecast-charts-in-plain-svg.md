@@ -1,6 +1,6 @@
 ---
 title: Forecast charts drawn in plain SVG, no chart library
-status: proposed
+status: superseded by ADR-0041
 date: 2026-12-24
 ---
 

@@ -1,8 +1,8 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DangerBlock } from "./avalanche";
-import { HourlyCharts, SnowByDay } from "./charts";
-import type { SnowDay } from "./forecast";
+import { SnowField } from "./charts";
 import ForecastPage, { metadata } from "./page";
 import { AI_PLACEHOLDER, buildForecastView, formatTime, SAMPLE } from "./sample";
 
@@ -10,14 +10,15 @@ const html = renderToStaticMarkup(<ForecastPage />);
 const text = html.split(/<[^>]*>/).join("");
 
 describe("ForecastPage", () => {
-  it("GivenTheSample_WhenRendered_ThenShowsEverySectionInPhoneOrder", () => {
+  it("GivenTheSample_WhenRendered_ThenShowsEverySectionInDesignOrder", () => {
     const headings = [...html.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
     expect(headings).toEqual([
-      "Snow by day",
-      "Hourly, by model",
       "Avalanche danger",
+      "Snow, hour by hour",
+      "From the avalanche center",
       "Avalanche problems",
       "Forecast discussion",
+      "Snow by model",
       "Sources",
     ]);
     expect(html).toContain("<h1>Grand Mesa</h1>");
@@ -25,12 +26,27 @@ describe("ForecastPage", () => {
     expect(metadata.title).toContain("sample");
   });
 
-  it("GivenTheSample_WhenRendered_ThenShowsTheChartsAndDangerFromIt", () => {
-    for (const title of ["Snow total", "Temperature", "Hourly snowfall water", "Wind and gusts"]) {
-      expect(html).toContain(`<h3>${title}</h3>`);
+  it("GivenTheFirstRender_WhenNoScriptHasRun_ThenTheStakeShowsFriday11PmReadings", () => {
+    expect(html).toMatch(/<input[^>]*type="range"[^>]*aria-valuetext="Friday 11 PM"/);
+    expect(html).toMatch(/<input[^>]*value="47"/);
+    expect(html).toMatch(/<label class="row-heading" for="[^"]+">Snow stake hour<\/label>/);
+    for (const reading of ["NBM 8.5", "ECMWF 4.6", "GEM 3.5", "GFS 3.1"]) {
+      expect(text).toContain(reading);
     }
+    expect(text).toContain("All models 2.1–8.5, middle 3.5");
+    for (const reading of ["NBM 32°F", "ECMWF 35°F", "GEM 33°F", "GFS 29°F"]) {
+      expect(text).toContain(reading);
+    }
+    expect(text).toContain("6 mph");
+    expect(text).toContain("From the northwest, gusts 11");
+  });
+
+  it("GivenTheSample_WhenRendered_ThenShowsDangerQuoteAndSources", () => {
     expect(text).toContain("4 High, Above treeline");
     expect(text).toContain("3 Considerable, Below treeline");
+    expect(text).toContain(
+      "Colorado Avalanche Information Center. Expires Fri, Feb 20, 4:30 PM MST.",
+    );
     expect(text).toContain("The Avalanche Warning has been extended through Friday.");
     expect(html).toContain('href="https://avalanche.state.co.us/"');
     expect(html).toContain(
@@ -45,10 +61,30 @@ describe("ForecastPage", () => {
     expect(text).toContain("Very likely. Size 1 to 2.");
     expect(text).toContain("The next round of snow starts near midnight tonight");
     expect(text).toContain(AI_PLACEHOLDER);
-    expect(AI_PLACEHOLDER).toContain("placeholder");
     expect(text).toContain("Sample data");
     expect(text).toContain("Forecast elevation: 2,744 ft");
     expect(text).toContain("CC BY 4.0");
+  });
+
+  it("GivenTheSnowByModelTable_WhenRendered_ThenFridayMatchesTheDomainRoundedOnce", () => {
+    const rows: Record<string, string[]> = Object.fromEntries(
+      [...html.matchAll(/<tr><th scope="row">([^<]+)<\/th>(.*?)<\/tr>/g)].map((m) => [
+        m[1]!,
+        [...m[2]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => c[1]!.split(/<[^>]*>/).join("")),
+      ]),
+    );
+    const friday = Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, v[1]]));
+    expect(friday).toEqual({
+      NBM: "7.9",
+      ECMWF: "4.2",
+      GEM: "3.3",
+      GFS: "3.1",
+      GraphCast: "0.7",
+      AIFS: "2.3",
+      NAM: "3.1",
+    });
+    // NAM's run ends early Sunday: a dash that reads "no data", never 0.
+    expect(rows.NAM!.slice(3)).toEqual(["—no data", "—no data"]);
   });
 
   it("GivenTheSample_WhenRendered_ThenLoadsNothingFromAnotherSite", () => {
@@ -58,65 +94,55 @@ describe("ForecastPage", () => {
     expect(html).not.toMatch(/url\(https?:/);
   });
 
-  it("GivenNamMissingAfterHour78_WhenRendered_ThenNoLineOrLabelShowsItAsZero", () => {
+  it("GivenNamMissingAfterItsRun_WhenRendered_ThenNothingShowsItAsZero", () => {
     expect(text).not.toMatch(/NAM 0/);
-    // Named models are the only labelled lines; NAM sits in the shading only.
-    expect(text).toMatch(/NBM \d+\.\d in/);
+    expect(text).not.toMatch(/NaN|Infinity|undefined/);
   });
 
-  it("GivenAPhoneWidth_WhenRendered_ThenChartsFitTheColumnAndKeepLabelsAt13px", () => {
+  it("GivenThePhoneServerRender_WhenRendered_ThenChartsFitTheColumnAndSetNoFontSizes", () => {
     const widths = [...html.matchAll(/<svg width="(\d+)"/g)].map((m) => Number(m[1]));
-    expect(Math.max(...widths)).toBeLessThanOrEqual(328);
+    expect(Math.max(...widths.filter((w) => w !== 150))).toBeLessThanOrEqual(328);
     expect(html).not.toMatch(/font-size/);
+  });
+
+  it("GivenTheDrawings_WhenRendered_ThenScreenReadersSkipThem", () => {
+    const svgs = [...html.matchAll(/<svg[^>]*>/g)].map((m) => m[0]);
+    expect(svgs.length).toBeGreaterThan(5);
+    for (const svg of svgs) expect(svg).toContain('aria-hidden="true"');
   });
 });
 
-describe("forecast parts", () => {
-  it("GivenADayWithNoSnow_WhenRendered_ThenSaysNoSnowAndDrawsNoBar", () => {
-    const day: SnowDay = {
-      date: "2026-02-21",
-      dayName: "Saturday",
-      snow: { low: 0, middle: 0, high: 0 },
-      byModel: [],
-      highF: null,
-      lowF: 12,
-    };
-    const out = renderToStaticMarkup(<SnowByDay days={[day]} />);
-    expect(out).toContain("No snow");
-    expect(out).not.toContain("<rect");
-    expect(out).toContain("High no data");
-    expect(out).toContain("Low 12°F");
-  });
+describe("snow field", () => {
+  const view = buildForecastView(SAMPLE);
 
-  it("GivenNoRating_WhenRendered_ThenShowsTheWordsWithoutADangerColour", () => {
+  it("GivenTheSnowChart_WhenDrawn_ThenLayersGoRangeSolidMiddleModelsNbmLastThenStake", () => {
     const out = renderToStaticMarkup(
-      <DangerBlock
-        rows={[{ band: "upper", bandName: "Above treeline", level: null, label: "No rating" }]}
-      />,
+      <SnowField hourly={view.hourly} days={view.days} start={47} />,
     );
-    expect(out).toContain("danger-none");
-    expect(out).toContain("No rating");
-    expect(out).not.toMatch(/danger-[1-5]/);
+    const snow = out.slice(out.indexOf(">Snow total<"), out.indexOf(">Temperature<"));
+    const order = [
+      'class="range"',
+      'class="solid"',
+      'class="middle"',
+      'class="line model-gfs"',
+      'class="line model-gem"',
+      'class="line model-ecmwf"',
+      'class="line model-nbm"',
+      'class="pole"',
+      'class="dot model-nbm"',
+    ].map((mark) => snow.indexOf(mark));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(snow).toContain("Every model has this");
   });
 
-  it("GivenModelsWithNoData_WhenChartsRender_ThenSaysNoDataInsteadOfZero", () => {
-    const view = buildForecastView(SAMPLE);
-    const empty = {
-      ...view.hourly,
-      models: view.hourly.models.map((m) => ({
-        ...m,
-        snowTotal: m.snowTotal.map(() => null),
-      })),
-    };
-    const out = renderToStaticMarkup(<HourlyCharts hourly={empty} />);
-    expect(out).toContain("NBM no data");
-  });
-
-  it("GivenNoModelHasAnyValue_WhenChartsRender_ThenSaysNoDataAndDrawsNoBrokenShapes", () => {
-    const { hourly } = buildForecastView(SAMPLE);
+  it("GivenNoModelHasAnyValue_WhenDrawn_ThenShowsDashesAndNoBrokenShapes", () => {
+    const { hourly } = view;
     const blank = <T,>(values: T[]) => values.map(() => null);
     const out = renderToStaticMarkup(
-      <HourlyCharts
+      <SnowField
+        days={view.days}
+        start={0}
         hourly={{
           times: hourly.times,
           models: hourly.models.map((m) => ({
@@ -134,30 +160,41 @@ describe("forecast parts", () => {
         }}
       />,
     );
-    expect(out.match(/No data from any model\./g)).toHaveLength(2);
     expect(out).not.toMatch(/NaN|Infinity/);
+    expect(out).toContain("gusts not given");
+    expect(out).toContain("Direction not given");
+    expect(out.match(/no data/g)!.length).toBeGreaterThanOrEqual(8);
+    expect(out).not.toContain('class="dot');
   });
+});
 
-  it("GivenADayNoModelCovers_WhenRendered_ThenSaysNoDataNotNoSnow", () => {
-    const day: SnowDay = {
-      date: "2026-02-23",
-      dayName: "Monday",
-      snow: null,
-      byModel: [],
-      highF: null,
-      lowF: null,
-    };
-    const out = renderToStaticMarkup(<SnowByDay days={[day]} />);
-    expect(out).toContain("No data");
-    expect(out).not.toContain("No snow");
-  });
-
-  it("GivenTheHiddenTable_WhenRendered_ThenAWrapperHidesItSoItCannotWidenThePage", () => {
-    expect(html).toContain('<div class="visually-hidden"><table>');
-    expect(html).not.toMatch(/<table[^>]*visually-hidden/);
+describe("forecast parts", () => {
+  it("GivenNoRating_WhenRendered_ThenShowsTheWordsWithoutADangerColour", () => {
+    const out = renderToStaticMarkup(
+      <DangerBlock
+        rows={[{ band: "upper", bandName: "Above treeline", level: null, label: "No rating" }]}
+      />,
+    );
+    expect(out).toContain("danger-none");
+    expect(out).toContain("No rating");
+    expect(out).not.toMatch(/danger-[1-5]/);
   });
 
   it("GivenAnIsoTime_WhenFormatted_ThenReadsInColoradoTime", () => {
     expect(formatTime("2026-02-19T23:30:00+00:00")).toBe("Thu, Feb 19, 4:30 PM MST");
+  });
+});
+
+describe("fonts", () => {
+  it("GivenTheAppFonts_WhenListed_ThenOnlySofiaSansShipsAndNoBarlow", () => {
+    const fonts = readdirSync(new URL("../fonts", import.meta.url));
+    expect(fonts.sort()).toEqual([
+      "OFL.txt",
+      "sofia-sans-latin-wght-normal.woff2",
+      "sofia-sans-semi-condensed-latin-wght-normal.woff2",
+    ]);
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    expect(css).not.toMatch(/barlow/i);
+    expect(css).not.toMatch(/url\(https?:|@import/);
   });
 });

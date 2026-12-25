@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { DangerBlock, ProblemRose } from "./avalanche";
-import { HourlyCharts, SnowByDay } from "./charts";
+import { SnowField } from "./charts";
 import { AI_PLACEHOLDER, buildForecastView, SAMPLE } from "./sample";
+import { snowTable, startHour } from "./stake";
 
 export const metadata: Metadata = {
   title: "Grand Mesa forecast (sample) | Medi",
@@ -11,55 +12,86 @@ export const metadata: Metadata = {
 // The sample never changes, so the page is built once at build time.
 export const dynamic = "force-static";
 
+/** A dash for a missing value, heard as "no data", so it never reads as 0. */
+function Cell({ text }: { text: string | null }) {
+  if (text !== null) return <>{text}</>;
+  return (
+    <>
+      <span aria-hidden="true">—</span>
+      <span className="visually-hidden">no data</span>
+    </>
+  );
+}
+
 export default function ForecastPage() {
   const view = buildForecastView(SAMPLE);
   const { avalanche, discussion } = view;
   const elevation = view.forecastElevationFeet.toLocaleString("en-US");
+  const table = snowTable(view.days);
   return (
     <main className="forecast">
-      <header className="forecast-head">
-        <h1>{view.point.name}</h1>
-        <p className="summary">{view.summary}</p>
-        <p className="note quiet ai-placeholder">{AI_PLACEHOLDER}</p>
-      </header>
+      <div className="forecast-wrap forecast-top">
+        <header className="forecast-head">
+          <h1>{view.point.name}</h1>
+          <p className="summary">{view.summary}</p>
+          <p className="quiet ai-placeholder">{AI_PLACEHOLDER}</p>
+        </header>
 
-      <div className="forecast-columns">
-        <div className="forecast-main">
-          <section className="snow" aria-labelledby="snow-heading">
-            <h2 id="snow-heading">Snow by day</h2>
-            <p className="note quiet">
-              Bar: lowest to highest model. Dots: NBM, ECMWF, GEM and GFS, left to right.
-            </p>
-            <SnowByDay days={view.days} />
-          </section>
+        <section className="danger" aria-labelledby="danger-heading">
+          <h2 id="danger-heading">Avalanche danger</h2>
+          {avalanche.current ? (
+            <>
+              <DangerBlock rows={avalanche.danger} />
+              <p className="note quiet">
+                {avalanche.center.name}. Expires {avalanche.expires}.
+              </p>
+            </>
+          ) : (
+            <p>This avalanche forecast has expired, so no danger rating is shown.</p>
+          )}
+        </section>
+      </div>
 
-          <section className="hourly-section" aria-labelledby="hourly-heading">
-            <h2 id="hourly-heading">Hourly, by model</h2>
-            <HourlyCharts hourly={view.hourly} />
-          </section>
+      <section className="snow-field" aria-labelledby="field-heading">
+        <div className="forecast-wrap">
+          <h2 id="field-heading">Snow, hour by hour</h2>
+          <p className="field-quiet">Drag the snow stake to read each model at that hour.</p>
+          <ul className="model-key" aria-label="Models">
+            {(["nbm", "ecmwf", "gem", "gfs"] as const).map((key) => (
+              <li key={key}>
+                <span className={`swatch model-${key}`} aria-hidden="true" />
+                {key.toUpperCase()}
+              </li>
+            ))}
+            <li className="field-quiet">
+              Shading: lowest to highest of all seven models. Dotted line: their middle.
+            </li>
+          </ul>
+          <SnowField
+            hourly={view.hourly}
+            days={view.days}
+            start={startHour(view.hourly.times, view.days)}
+          />
         </div>
+      </section>
 
-        <div className="forecast-side">
-          <section className="danger" aria-labelledby="danger-heading">
-            <h2 id="danger-heading">Avalanche danger</h2>
-            {avalanche.current ? (
-              <>
-                <DangerBlock rows={avalanche.danger} />
-                <blockquote className="quote">
-                  <p>{avalanche.bottomLine}</p>
-                </blockquote>
-                <p className="note quiet">
-                  {avalanche.center.name}, {avalanche.zone}. Issued {avalanche.published}, expires{" "}
-                  {avalanche.expires}.{" "}
-                  <a href={avalanche.center.url} rel="noreferrer">
-                    Read the full forecast
-                  </a>
-                </p>
-              </>
-            ) : (
-              <p>This avalanche forecast has expired, so no danger rating is shown.</p>
-            )}
-          </section>
+      <div className="forecast-wrap forecast-lower">
+        <div className="forecast-left">
+          {avalanche.current ? (
+            <section className="center-quote" aria-labelledby="quote-heading">
+              <h2 id="quote-heading">From the avalanche center</h2>
+              <blockquote className="quote">
+                <p>“{avalanche.bottomLine}”</p>
+              </blockquote>
+              <p className="note quiet">
+                {avalanche.center.name}, {avalanche.zone}. Issued {avalanche.published}, expires{" "}
+                {avalanche.expires}.{" "}
+                <a href={avalanche.center.url} rel="noreferrer">
+                  Read the full forecast
+                </a>
+              </p>
+            </section>
+          ) : null}
 
           <section className="problems" aria-labelledby="problems-heading">
             <h2 id="problems-heading">Avalanche problems</h2>
@@ -78,7 +110,9 @@ export default function ForecastPage() {
               ))}
             </ol>
           </section>
+        </div>
 
+        <div className="forecast-right">
           <section className="discussion" aria-labelledby="discussion-heading">
             <h2 id="discussion-heading">Forecast discussion</h2>
             <p className="note quiet">Key messages, word for word.</p>
@@ -95,51 +129,82 @@ export default function ForecastPage() {
               </a>
             </p>
           </section>
+
+          <section className="by-model" aria-labelledby="by-model-heading">
+            <h2 id="by-model-heading">Snow by model</h2>
+            <table className="snow-table">
+              <caption className="note quiet">
+                Each model&apos;s snow by day, in inches. A dash means the model&apos;s run ended
+                before the day did.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Model</th>
+                  {view.days.map((day) => (
+                    <th key={day.date} scope="col">
+                      <abbr title={day.dayName}>{day.dayName.slice(0, 3)}</abbr>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {table.map((row) => (
+                  <tr key={row.name}>
+                    <th scope="row">{row.name}</th>
+                    {row.cells.map((cell, i) => (
+                      <td key={view.days[i]!.date}>
+                        <Cell text={cell} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
         </div>
       </div>
 
-      <section className="sources" aria-labelledby="sources-heading">
-        <h2 id="sources-heading">Sources</h2>
-        <ul>
-          <li>
+      <footer className="forecast-foot">
+        <div className="forecast-wrap">
+          <h2 id="sources-heading">Sources</h2>
+          <ul className="sources" aria-labelledby="sources-heading">
+            <li>
+              <a href="https://open-meteo.com/" rel="noreferrer">
+                Open-Meteo
+              </a>
+              : NBM, ECMWF, GEM, GFS, GraphCast, AIFS and NAM hourly forecasts.
+            </li>
+            <li>
+              <a href={avalanche.center.url} rel="noreferrer">
+                {avalanche.center.name}
+              </a>
+              : avalanche forecast for {avalanche.zone}, through avalanche.org.
+            </li>
+            <li>
+              <a href={discussion.url} rel="noreferrer">
+                National Weather Service {discussion.office}
+              </a>
+              : {discussion.productName}.
+            </li>
+          </ul>
+          <p className="foot-quiet">
+            <strong>Sample data</strong> from Grand Mesa on 19 February 2026, at{" "}
+            {view.point.latitude}, {view.point.longitude}. Forecast elevation: {elevation} ft. The
+            point is at about {view.point.elevationFeet.toLocaleString("en-US")} ft, so these
+            temperatures read too warm.
+          </p>
+          <p>
+            Weather data by{" "}
             <a href="https://open-meteo.com/" rel="noreferrer">
-              Open-Meteo
+              Open-Meteo.com
             </a>
-            : NBM, ECMWF, GEM, GFS, GraphCast, AIFS and NAM hourly forecasts.
-          </li>
-          <li>
-            <a href={avalanche.center.url} rel="noreferrer">
-              {avalanche.center.name}
+            ,{" "}
+            <a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">
+              CC BY 4.0
             </a>
-            : avalanche forecast for {avalanche.zone}, through avalanche.org.
-          </li>
-          <li>
-            <a href={discussion.url} rel="noreferrer">
-              National Weather Service {discussion.office}
-            </a>
-            : {discussion.productName}.
-          </li>
-        </ul>
-      </section>
-
-      <footer className="forecast-foot note quiet">
-        <p>
-          <strong>Sample data</strong> from Grand Mesa on 19 February 2026, at {view.point.latitude}
-          , {view.point.longitude}. Forecast elevation: {elevation} ft. The point is at about{" "}
-          {view.point.elevationFeet.toLocaleString("en-US")} ft, so these temperatures read too
-          warm.
-        </p>
-        <p>
-          Weather data by{" "}
-          <a href="https://open-meteo.com/" rel="noreferrer">
-            Open-Meteo.com
-          </a>
-          ,{" "}
-          <a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">
-            CC BY 4.0
-          </a>
-          .
-        </p>
+            .
+          </p>
+        </div>
       </footer>
     </main>
   );

@@ -1,4 +1,4 @@
-// Pure drawing helpers for the forecast charts: scales, SVG paths and label placement.
+// Pure drawing helpers for the forecast charts: scales, SVG paths and mark spacing.
 // No React, so the rules design.md sets for charts are unit tested here.
 
 export type Point = [x: number, y: number | null];
@@ -79,32 +79,6 @@ export function bandPath(xs: number[], lows: (number | null)[], highs: (number |
   });
   flush();
   return path;
-}
-
-/**
- * Moves end-of-line labels apart so none overlap (design.md: labels that would overlap are moved
- * apart vertically). Keeps the order of `ys`, keeps each label at least `gap` from the next and
- * inside `min`..`max`. Returns the new positions in the input order.
- */
-export function spreadLabels(ys: number[], gap: number, min: number, max: number): number[] {
-  const order = ys.map((y, i) => ({ y, i })).sort((a, b) => a.y - b.y || a.i - b.i);
-  const placed = order.map((o) => Math.min(Math.max(o.y, min), max));
-  for (let k = 1; k < placed.length; k++) {
-    placed[k] = Math.max(placed[k]!, placed[k - 1]! + gap);
-  }
-  // Pushed past the bottom: slide the stack back up, still keeping the gap.
-  const overflow = placed.length ? placed[placed.length - 1]! - max : 0;
-  if (overflow > 0) {
-    for (let k = placed.length - 1; k >= 0; k--) {
-      const limit = k === placed.length - 1 ? max : placed[k + 1]! - gap;
-      placed[k] = Math.min(placed[k]!, limit);
-    }
-  }
-  const result = new Array<number>(ys.length);
-  order.forEach((o, k) => {
-    result[o.i] = placed[k]!;
-  });
-  return result;
 }
 
 /** How many hours apart to put marks so each gets at least `minPixels`, in steps of `base` hours. */

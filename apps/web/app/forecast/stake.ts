@@ -1,0 +1,180 @@
+// Pure rules for the snow field and its snow stake (MEDI-80, design.md: The snow field). No React,
+// so the hour picking, the x scale, the slider alignment and the readings are unit tested here.
+// Values are rounded once, here at display, never before.
+
+import { compassWord } from "./chart-geometry";
+import {
+  dayName,
+  inches,
+  isNoSnow,
+  type HourlyForecast,
+  type ModelKey,
+  type SnowDay,
+  type Value,
+} from "./forecast";
+
+/** The four named models, in the order the readings list them. */
+export const NAMED_KEYS = ["nbm", "ecmwf", "gem", "gfs"] as const;
+
+/**
+ * The hour the stake starts at: the last hour of the day with the most snow (the largest middle
+ * across models). Hour 0 when no day has snow.
+ */
+export function startHour(times: string[], days: SnowDay[]): number {
+  const withSnow = days.filter((d) => !isNoSnow(d.snow));
+  if (withSnow.length === 0) return 0;
+  const best = withSnow.reduce((a, b) => (b.snow!.middle > a.snow!.middle ? b : a));
+  const last = times.findLastIndex((t) => t.startsWith(best.date));
+  return Math.max(0, last);
+}
+
+/** "2026-02-20T23:00" reads "Friday 11 PM". */
+export function hourLabel(time: string): string {
+  const hour = Number(time.slice(11, 13));
+  const twelve = hour % 12 === 0 ? 12 : hour % 12;
+  return `${dayName(time.slice(0, 10))} ${twelve} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+/** The one x scale every row shares: hour divided by the number of hours, times the width. */
+export function xAt(hour: number, width: number, hours: number): number {
+  return hours > 0 ? (hour / hours) * width : 0;
+}
+
+/** The hour nearest to `x` pixels from the left of a chart, kept inside the forecast. */
+export function hourAt(x: number, width: number, hours: number): number {
+  if (!(width > 0) || hours <= 0) return 0;
+  return Math.min(hours - 1, Math.max(0, Math.round((x / width) * hours)));
+}
+
+/**
+ * Where to put a range input so its thumb centre sits on the stake at every hour. A thumb travels
+ * inside the track, so its centre runs from thumb/2 to width - thumb/2. Shifting the input left by
+ * half a thumb and widening it by one thumb lines the centre up with `xAt` from the first hour to
+ * the last.
+ */
+export function sliderBox(
+  width: number,
+  hours: number,
+  thumb: number,
+): { left: number; width: number } {
+  const span = hours > 1 ? (width * (hours - 1)) / hours : 0;
+  return { left: -thumb / 2, width: thumb + span };
+}
+
+/** The thumb centre for `hour`, in chart pixels, as a browser draws it in `sliderBox`. */
+export function thumbCentre(hour: number, width: number, hours: number, thumb: number): number {
+  const box = sliderBox(width, hours, thumb);
+  const fraction = hours > 1 ? hour / (hours - 1) : 0;
+  return box.left + thumb / 2 + fraction * (box.width - thumb);
+}
+
+export interface ModelReading {
+  key: ModelKey;
+  name: string;
+  /** Rounded text, or null for a dash: the model has no value at this hour. */
+  text: string | null;
+}
+
+export interface Readings {
+  label: string;
+  snow: { models: ModelReading[]; range: string | null; middle: string | null };
+  temperature: { models: ModelReading[]; range: string | null };
+  /** "0.02 snow, 0.01 rain", or null when no model has a value. */
+  water: string | null;
+  wind: { speed: string | null; direction: string | null; gust: string };
+}
+
+export function degrees(value: number): string {
+  return String(Math.round(value));
+}
+
+/** Water per hour in inches: both parts when it is mixed, "0.00" when it is dry. */
+export function waterText(snow: Value, rain: Value): string | null {
+  if (snow === null && rain === null) return null;
+  const parts: string[] = [];
+  const s = snow === null ? null : snow.toFixed(2);
+  const r = rain === null ? null : rain.toFixed(2);
+  if (s !== null && Number(s) > 0) parts.push(`${s} snow`);
+  if (r !== null && Number(r) > 0) parts.push(`${r} rain`);
+  return parts.length > 0 ? parts.join(", ") : "0.00";
+}
+
+/** Everything the reading columns show for one hour. */
+export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
+  const named = NAMED_KEYS.map((key) => hourly.models.find((m) => m.key === key)).filter(
+    (m) => m !== undefined,
+  );
+  const snowSpread = hourly.snowTotal[hour] ?? null;
+  const tempSpread = hourly.temperature[hour] ?? null;
+  const wind = hourly.wind[hour] ?? null;
+  const gust = hourly.gust[hour] ?? null;
+  const direction = hourly.direction[hour] ?? null;
+  return {
+    label: hourLabel(hourly.times[hour] ?? ""),
+    snow: {
+      models: named.map((m) => {
+        const v = m.snowTotal[hour] ?? null;
+        return { key: m.key, name: m.name, text: v === null ? null : inches(v) };
+      }),
+      range: snowSpread ? `${inches(snowSpread.low)}–${inches(snowSpread.high)}` : null,
+      middle: snowSpread ? inches(snowSpread.middle) : null,
+    },
+    temperature: {
+      models: named.map((m) => {
+        const v = m.hours[hour]?.temperature ?? null;
+        return { key: m.key, name: m.name, text: v === null ? null : degrees(v) };
+      }),
+      range: tempSpread ? `${degrees(tempSpread.low)}–${degrees(tempSpread.high)}` : null,
+    },
+    water: waterText(hourly.snowWater[hour] ?? null, hourly.rainWater[hour] ?? null),
+    wind: {
+      speed: wind === null ? null : degrees(wind),
+      direction: direction === null ? null : compassWord(direction),
+      gust: gust === null ? "gusts not given" : `gusts ${degrees(gust)}`,
+    },
+  };
+}
+
+/** A day's snow from the lowest to the highest model, such as "0.7–7.9". */
+export function dayRangeText(day: SnowDay): string {
+  if (day.snow === null) return "No data";
+  if (isNoSnow(day.snow)) return "No snow";
+  return `${inches(day.snow.low)}–${inches(day.snow.high)}`;
+}
+
+export interface TableRow {
+  key: ModelKey;
+  name: string;
+  /** One cell per day: rounded inches, or null for a dash. */
+  cells: (string | null)[];
+}
+
+/** The snow by model table: every model by day, each total rounded once. */
+export function snowTable(days: SnowDay[]): TableRow[] {
+  const first = days[0]?.byModel ?? [];
+  return first.map(({ model }) => ({
+    key: model.key,
+    name: model.name,
+    cells: days.map((d) => {
+      const total = d.byModel.find((b) => b.model.id === model.id)?.total ?? null;
+      return total === null ? null : inches(total);
+    }),
+  }));
+}
+
+/** Whether a finger has moved far enough, and more across than down, to be moving the stake. */
+export function isSideways(dx: number, dy: number): boolean {
+  return Math.abs(dx) >= 6 && Math.abs(dx) > Math.abs(dy);
+}
+
+/** Labelled snow gridlines above 0: every 5 in, or wider steps for a bigger storm. */
+export function snowTicks(top: number): number[] {
+  const step = top < 20 ? 5 : top < 50 ? 10 : 20;
+  return Array.from({ length: Math.floor(top / step) }, (_, k) => (k + 1) * step);
+}
+
+/** Top of the snow scale: 10 in, or more for a bigger storm, in whole inches. */
+export function snowTop(highs: number[]): number {
+  const high = Math.max(0, ...highs);
+  return high <= 10 ? 10 : Math.ceil(high / 2) * 2;
+}
