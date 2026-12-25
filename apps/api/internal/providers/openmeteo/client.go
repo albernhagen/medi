@@ -16,6 +16,8 @@ import (
 // Sample request: https://api.open-meteo.com/v1/forecast?latitude=39.11&longitude=-107.65&daily=snowfall_water_equivalent_sum,weather_code,sunrise,sunset,wind_direction_10m_dominant&hourly=freezing_level_height,is_day,temperature_2m,weather_code,apparent_temperature,precipitation_probability,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,rain,showers,snowfall,snow_depth&models=gem_seamless,ecmwf_ifs,gfs_seamless,ncep_nbm_conus,gfs_graphcast025,ecmwf_aifs025_single,ncep_nam_conus&timezone=GMT&forecast_days=16&timeformat=iso8601&wind_speed_unit=mph&temperature_unit=fahrenheit&precipitation_unit=inch
 const (
 	baseForecastURL = "https://api.open-meteo.com/v1/forecast"
+	// maxResponseBytes caps the body read. A 16-day, 7-model response is about 1 MB.
+	maxResponseBytes = 32 << 20
 )
 
 type Client struct {
@@ -35,6 +37,22 @@ func NewClient(logger *slog.Logger, userAgent string) *Client {
 
 // GetForecast fetches the weather forecast for the given latitude, longitude, and elevation in meters
 func (c *Client) GetForecast(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*ForecastAPIResponse, error) {
+	body, err := c.GetForecastRaw(latitude, longitude, elevationMeters, forecastDays, timezone)
+	if err != nil {
+		return nil, err
+	}
+
+	var apiResp ForecastAPIResponse
+	if err := json.Unmarshal(body, &apiResp); err != nil {
+		return nil, fmt.Errorf("failed to decode response: %w", err)
+	}
+
+	return &apiResp, nil
+}
+
+// GetForecastRaw fetches the same forecast as GetForecast and returns the response body unchanged, so a
+// fixture keeps Open-Meteo's nulls. It reads at most maxResponseBytes.
+func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
 	u, err := url.Parse(c.baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse base URL: %w", err)
@@ -117,10 +135,13 @@ func (c *Client) GetForecast(latitude, longitude, elevationMeters float64, forec
 		return nil, fmt.Errorf("fetch returned status %d: %s", resp.StatusCode, string(body))
 	}
 
-	var apiResp ForecastAPIResponse
-	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response: %w", err)
+	}
+	if len(body) > maxResponseBytes {
+		return nil, fmt.Errorf("response is larger than %d bytes", maxResponseBytes)
 	}
 
-	return &apiResp, nil
+	return body, nil
 }
