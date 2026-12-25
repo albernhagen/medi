@@ -8,6 +8,7 @@ import (
 	"medi/internal/providers/nac"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -367,33 +368,118 @@ func TestGetForecast_CachesForecastFor15MinutesNotPastExpiry(t *testing.T) {
 	}
 }
 
-func TestGetForecast_FailuresAreNotCached(t *testing.T) {
+func TestGetForecast_KeepsAFailureForAMinute(t *testing.T) {
+	fc := loadForecastSnapshot(t)
+	clock := &fakeClock{t: fc.PublishedTime}
 	ml := &countingMapLayer{err: errors.New("down")}
-	svc := newTestService(ml, &countingForecast{}, &fakeClock{})
-	_, _ = svc.GetForecast(aspenLat, aspenLon)
-	_, _ = svc.GetForecast(aspenLat, aspenLon)
-	if ml.calls != 2 {
-		t.Errorf("map layer fetched %d times, want 2 (a failure is not cached)", ml.calls)
+	svc := newTestService(ml, &countingForecast{resp: fc}, clock)
+	for range 2 {
+		if _, err := svc.GetForecast(aspenLat, aspenLon); !errors.Is(err, ErrSourceFailed) {
+			t.Fatalf("error = %v, want ErrSourceFailed", err)
+		}
+	}
+	if ml.calls != 1 {
+		t.Errorf("map layer fetched %d times within a minute of a failure, want 1", ml.calls)
+	}
+	ml.err, ml.resp = nil, loadMapLayerSnapshot(t)
+	clock.t = clock.t.Add(retryTTL)
+	if _, err := svc.GetForecast(aspenLat, aspenLon); err != nil {
+		t.Errorf("a minute after the failure: %v", err)
+	}
+}
+
+func TestGetForecast_KeepsAnAnswerWithNoCurrentForecastForAMinute(t *testing.T) {
+	expired := loadForecastSnapshot(t)
+	noExpiry := loadForecastSnapshot(t)
+	noExpiry.ExpiresTime = time.Time{}
+	for name, resp := range map[string]*nac.ForecastResponse{"nil": nil, "empty": {}, "expired": expired, "no expiry": noExpiry} {
+		clock := &fakeClock{t: expired.ExpiresTime.Add(time.Hour)}
+		fp := &countingForecast{resp: resp}
+		svc := newTestService(&countingMapLayer{resp: loadMapLayerSnapshot(t)}, fp, clock)
+		for _, step := range []time.Duration{0, retryTTL - time.Second, time.Second} {
+			clock.t = clock.t.Add(step)
+			_, _ = svc.GetForecast(aspenLat, aspenLon)
+		}
+		if fp.calls != 2 {
+			t.Errorf("%s: fetched %d times, want 2: once, then again after a minute", name, fp.calls)
+		}
+	}
+}
+
+func TestGetForecast_OneFetchForRequestsThatArriveTogether(t *testing.T) {
+	fc := loadForecastSnapshot(t)
+	ml := &blockingMapLayer{resp: loadMapLayerSnapshot(t), release: make(chan struct{})}
+	svc := newTestService(ml, &countingForecast{resp: fc}, &fakeClock{t: fc.PublishedTime})
+
+	const n = 10
+	errs := make(chan error, n)
+	for range n {
+		go func() {
+			_, err := svc.GetForecast(aspenLat, aspenLon)
+			errs <- err
+		}()
+	}
+	for ml.calls.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	// Give the others a moment to join. One that comes later finds the answer in the cache.
+	time.Sleep(20 * time.Millisecond)
+	close(ml.release)
+	for range n {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if got := ml.calls.Load(); got != 1 {
+		t.Errorf("map layer fetched %d times, want 1", got)
+	}
+}
+
+// blockingMapLayer holds each fetch until release is closed.
+type blockingMapLayer struct {
+	resp    *nac.MapLayerResponse
+	release chan struct{}
+	calls   atomic.Int32
+}
+
+func (m *blockingMapLayer) GetMapLayer() (*nac.MapLayerResponse, error) {
+	m.calls.Add(1)
+	<-m.release
+	return m.resp, nil
+}
+
+func TestGetForecast_DropsLinksThatAreNotHTTP(t *testing.T) {
+	fc := loadForecastSnapshot(t)
+	fc.AvalancheCenter.Url = "javascript:alert(1)"
+	for i := range fc.ForecastZone {
+		fc.ForecastZone[i].Url = "data:text/html,hi"
+	}
+	ml := loadMapLayerSnapshot(t)
+	nac.FindZone(aspenLat, aspenLon, ml).Properties.Link = " JavaScript:alert(1)"
+	svc := newTestService(&countingMapLayer{resp: ml}, &countingForecast{resp: fc}, &fakeClock{t: fc.PublishedTime})
+	got, err := svc.GetForecast(aspenLat, aspenLon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Center.URL != "" || got.Zone.URL != "" || got.ForecastURL != "" {
+		t.Errorf("center=%q zone=%q forecast=%q, want all empty", got.Center.URL, got.Zone.URL, got.ForecastURL)
 	}
 }
 
 func TestTTLCache_IsBounded(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	c := newTTLCache[int](2)
-	c.set("a", 1, now.Add(time.Minute), now)
-	c.set("b", 2, now.Add(2*time.Minute), now)
-	c.set("c", 3, now.Add(3*time.Minute), now)
+	for i, key := range []string{"a", "b", "c"} {
+		c.put(key, cacheEntry[int]{value: i, expiresAt: now.Add(time.Duration(i+1) * time.Minute)}, now)
+	}
 	if len(c.entries) != 2 {
 		t.Fatalf("entries = %d, want 2", len(c.entries))
 	}
-	if _, ok := c.get("a", now); ok {
+	if _, ok := c.entries["a"]; ok {
 		t.Error("the entry expiring soonest should have been evicted")
 	}
-	if v, ok := c.get("c", now); !ok || v != 3 {
-		t.Errorf("get(c) = %v, %v", v, ok)
-	}
-	c.set("d", 4, now, now) // already expired: not stored
-	if _, ok := c.get("d", now); ok {
+	c.put("d", cacheEntry[int]{expiresAt: now}, now) // already expired: not stored
+	if _, ok := c.entries["d"]; ok {
 		t.Error("an expired value was stored")
 	}
 }

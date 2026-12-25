@@ -16,12 +16,12 @@ func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse, 
 		Zone: ForecastZone{
 			Id:   zone.Id,
 			Name: zone.Properties.Name,
-			URL:  zone.Properties.Link,
+			URL:  httpURL(zone.Properties.Link),
 		},
 		Center: AvalancheCenter{
 			Id:    resp.AvalancheCenter.Id,
 			Name:  resp.AvalancheCenter.Name,
-			URL:   resp.AvalancheCenter.Url,
+			URL:   httpURL(resp.AvalancheCenter.Url),
 			City:  resp.AvalancheCenter.City,
 			State: resp.AvalancheCenter.State,
 		},
@@ -30,7 +30,7 @@ func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse, 
 		Author:           resp.Author,
 		BottomLine:       SanitizeHTML(resp.BottomLine),
 		HazardDiscussion: SanitizeHTML(resp.HazardDiscussion),
-		ForecastURL:      zone.Properties.Link,
+		ForecastURL:      httpURL(zone.Properties.Link),
 		Expired:          resp.ExpiresTime.IsZero() || !now.Before(resp.ExpiresTime),
 	}
 
@@ -39,8 +39,8 @@ func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse, 
 		for _, fz := range resp.ForecastZone {
 			if fz.Id == zone.Id {
 				forecast.Zone.State = fz.State
-				if fz.Url != "" {
-					forecast.Zone.URL = fz.Url
+				if u := httpURL(fz.Url); u != "" {
+					forecast.Zone.URL = u
 				}
 				break
 			}
@@ -57,6 +57,7 @@ func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse, 
 	// Map avalanche problems
 	forecast.Problems = mapAvalancheProblems(resp)
 
+	// Judged on the cleaned text: when cleaning leaves no words, there is nothing here to show either.
 	forecast.LinkOnly = forecast.BottomLine == "" && forecast.HazardDiscussion == "" &&
 		len(forecast.Problems) == 0 && !anyRated(resp)
 	if forecast.LinkOnly && !forecast.Expired {
@@ -101,7 +102,7 @@ func mapAvalancheProblems(resp *nac.ForecastResponse) []AvalancheProblem {
 			Discussion: SanitizeHTML(p.Discussion),
 			Location:   p.Location,
 			Size:       parseSize(p.Size),
-			MediaURL:   extractMediaURL(p.Media.Url),
+			MediaURL:   httpURL(extractMediaURL(p.Media.Url)),
 		}
 		problems = append(problems, problem)
 	}

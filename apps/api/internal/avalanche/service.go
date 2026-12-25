@@ -44,6 +44,9 @@ const (
 	mapLayerTTL = time.Hour
 	// forecastTTL is how long a forecast is cached, never past its expiry time.
 	forecastTTL = 15 * time.Minute
+	// retryTTL is how long a failure, or an answer with no current forecast, is kept before asking
+	// avalanche.org again.
+	retryTTL = time.Minute
 	// maxCachedForecasts caps the forecast cache. avalanche.org has about 100 US zones.
 	maxCachedForecasts = 256
 )
@@ -182,42 +185,37 @@ func productKind(resp *nac.ForecastResponse) (ProductKind, bool) {
 	}
 }
 
-// getMapLayer returns the zone map, cached for mapLayerTTL.
+// getMapLayer returns the zone map, cached for mapLayerTTL, or a failure for retryTTL.
 func (s *avalancheService) getMapLayer() (*nac.MapLayerResponse, error) {
-	const key = "map-layer"
-	now := s.now()
-	if cached, ok := s.mapLayerCache.get(key, now); ok {
-		return cached, nil
-	}
-	mapLayer, err := s.mapLayerProvider.GetMapLayer()
-	if err != nil {
-		return nil, err
-	}
-	if mapLayer == nil {
-		return nil, errors.New("empty map layer")
-	}
-	s.mapLayerCache.set(key, mapLayer, now.Add(mapLayerTTL), now)
-	return mapLayer, nil
+	return s.mapLayerCache.load("map-layer", s.now(),
+		func() (*nac.MapLayerResponse, error) {
+			mapLayer, err := s.mapLayerProvider.GetMapLayer()
+			if err == nil && mapLayer == nil {
+				err = errors.New("empty map layer")
+			}
+			return mapLayer, err
+		},
+		func(_ *nac.MapLayerResponse, err error) time.Duration {
+			if err != nil {
+				return retryTTL
+			}
+			return mapLayerTTL
+		})
 }
 
-// getZoneForecast returns a zone's forecast, cached for forecastTTL but never
-// past the forecast's own expiry time. Empty answers are not cached.
+// getZoneForecast returns a zone's forecast, cached for forecastTTL but never past the
+// forecast's own expiry time. A failure, an empty answer, and a forecast that has expired
+// or has no expiry time are kept for retryTTL.
 func (s *avalancheService) getZoneForecast(centerId string, zoneId int) (*nac.ForecastResponse, error) {
-	key := fmt.Sprintf("%s/%d", centerId, zoneId)
 	now := s.now()
-	if cached, ok := s.forecastCache.get(key, now); ok {
-		return cached, nil
-	}
-	resp, err := s.forecastProvider.GetForecast(centerId, zoneId)
-	if err != nil {
-		return nil, err
-	}
-	if resp != nil && resp.Id != 0 && !resp.ExpiresTime.IsZero() {
-		until := now.Add(forecastTTL)
-		if resp.ExpiresTime.Before(until) {
-			until = resp.ExpiresTime
-		}
-		s.forecastCache.set(key, resp, until, now)
-	}
-	return resp, nil
+	return s.forecastCache.load(fmt.Sprintf("%s/%d", centerId, zoneId), now,
+		func() (*nac.ForecastResponse, error) {
+			return s.forecastProvider.GetForecast(centerId, zoneId)
+		},
+		func(resp *nac.ForecastResponse, err error) time.Duration {
+			if err != nil || resp == nil || resp.Id == 0 || !now.Before(resp.ExpiresTime) {
+				return retryTTL
+			}
+			return min(forecastTTL, resp.ExpiresTime.Sub(now))
+		})
 }

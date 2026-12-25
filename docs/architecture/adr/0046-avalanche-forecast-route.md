@@ -20,7 +20,7 @@ MEDI-101 opens the existing avalanche service to clients through `GET /avalanche
   - Five centers' product was a `summary`: text with no ratings. It is returned as `kind: summary`, not as "no forecast".
   - Utah sends an id, times and a link, with no ratings or text. It is returned with `linkOnly: true` and the zone's one rating from avalanche.org's map, so it can't read as "no danger".
   - The Adirondacks published a current forecast while still marked off-season. The mark counts only when nothing current is published.
-- The service caches in memory: the zone map for 1 hour, a forecast for 15 minutes but never past its expiry, at most 256 forecasts. The nac client gets a 15-second timeout and body caps.
+- The service caches in memory: the zone map for 1 hour, a forecast for 15 minutes but never past its expiry, at most 256 forecasts. A failure, or an answer with no current forecast, is kept for 1 minute, and requests that arrive together share one fetch. The nac client gets a 15-second timeout and body caps.
 - The handler has its own camelCase response types, so the domain model can change without changing the API.
 
 ## Consequences
