@@ -46,7 +46,15 @@ export function FailureMessage({ failure }: { failure: ForecastFailure }) {
 }
 
 /** The page frame for everything that isn't a forecast: a heading, the message and the form. */
-function Ask({ state, children }: { state: ForecastState; children?: ReactNode }) {
+function Ask({
+  state,
+  children,
+  discussion,
+}: {
+  state: ForecastState;
+  children?: ReactNode;
+  discussion?: ReactNode;
+}) {
   const errors = state.status === "form" ? state.errors : {};
   return (
     <main className="forecast">
@@ -62,11 +70,12 @@ function Ask({ state, children }: { state: ForecastState; children?: ReactNode }
       <div className="forecast-wrap forecast-ask">
         <PointForm input={state.input} errors={errors} />
       </div>
+      {discussion}
     </main>
   );
 }
 
-export function LiveForecast({ view }: { view: ForecastView }) {
+export function LiveForecast({ view, discussion }: { view: ForecastView; discussion?: ReactNode }) {
   const table = snowTable(view.tableDays);
   return (
     <main className="forecast">
@@ -146,6 +155,8 @@ export function LiveForecast({ view }: { view: ForecastView }) {
         </section>
       </div>
 
+      {discussion}
+
       <footer className="forecast-foot">
         <div className="forecast-wrap">
           <h2 id="sources-heading">Sources</h2>
@@ -178,14 +189,25 @@ export function LiveForecast({ view }: { view: ForecastView }) {
   );
 }
 
-/** What /forecast shows for one state. Split from the page so tests render it without the API. */
-export function ForecastScreen({ state, now }: { state: ForecastState; now: Date }) {
+/**
+ * What /forecast shows for one state. Split from the page so tests render it without the API.
+ * `discussion` is the NWS discussion section, which the page streams in on its own.
+ */
+export function ForecastScreen({
+  state,
+  now,
+  discussion = null,
+}: {
+  state: ForecastState;
+  now: Date;
+  discussion?: ReactNode;
+}) {
   switch (state.status) {
     case "form":
       return <Ask state={state} />;
     case "failed":
       return (
-        <Ask state={state}>
+        <Ask state={state} discussion={discussion}>
           <FailureMessage failure={state.failure} />
         </Ask>
       );
@@ -193,7 +215,7 @@ export function ForecastScreen({ state, now }: { state: ForecastState; now: Date
       const view = buildForecastView(state.forecast, now);
       if (!view.hasData) {
         return (
-          <Ask state={state}>
+          <Ask state={state} discussion={discussion}>
             <EmptyState heading="No forecast data">
               No weather model has data for this point right now. Try again later, or try another
               point.
@@ -201,7 +223,7 @@ export function ForecastScreen({ state, now }: { state: ForecastState; now: Date
           </Ask>
         );
       }
-      return <LiveForecast view={view} />;
+      return <LiveForecast view={view} discussion={discussion} />;
     }
   }
 }

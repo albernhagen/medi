@@ -1,9 +1,13 @@
-// Adapter: the Go API's GET /weather/forecast, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// Adapter: the Go API's GET /weather/forecast and GET /weather/discussion, called from the
+// Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
+  ApiDiscussion,
   ApiForecast,
   ApiHourlyModel,
+  DiscussionResult,
+  ForecastDiscussionSource,
   ForecastResult,
   Value,
   WeatherForecastSource,
@@ -13,6 +17,11 @@ import type { Coordinates } from "./coordinates";
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
 // API looks the point up, then asks Open-Meteo for seven models.
 export const FORECAST_TIMEOUT_MS = 20_000;
+// The discussion's own cap: the API asks NWS for the point's office, then for its latest text.
+export const DISCUSSION_TIMEOUT_MS = 15_000;
+// NWS discussions are a few tens of kB; the API reads at most 2 MB from NWS. Anything longer is
+// not a discussion.
+export const DISCUSSION_MAX_CHARS = 200_000;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -20,73 +29,145 @@ export type MediApiClientOptions = {
   baseUrl: string | undefined;
   fetch: Fetch;
   timeoutMs?: number;
+  discussionTimeoutMs?: number;
   log?: (message: string) => void;
 };
 
-export type MediApiClient = WeatherForecastSource;
+export type MediApiClient = WeatherForecastSource & ForecastDiscussionSource;
+
+/** What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing. */
+type Answer =
+  | { kind: "body"; body: unknown }
+  | { kind: "error"; status: number; code: string | undefined }
+  | { kind: "none" };
 
 export function createMediApiClient(options: MediApiClientOptions): MediApiClient {
-  const { fetch, timeoutMs = FORECAST_TIMEOUT_MS, log = () => {} } = options;
+  const {
+    fetch,
+    timeoutMs = FORECAST_TIMEOUT_MS,
+    discussionTimeoutMs = DISCUSSION_TIMEOUT_MS,
+    log = () => {},
+  } = options;
   const baseUrl = options.baseUrl?.trim();
+
+  /** GET `path` for the point. `name` starts each log line, such as "weather forecast". */
+  async function get(
+    path: string,
+    coordinates: Coordinates,
+    name: string,
+    wait: number,
+  ): Promise<Answer> {
+    if (!baseUrl) {
+      log("MEDI_API_URL is not set; cannot call the API");
+      return { kind: "none" };
+    }
+    let url: URL;
+    try {
+      url = new URL(path, baseUrl);
+    } catch {
+      log("MEDI_API_URL is not a valid URL");
+      return { kind: "none" };
+    }
+    url.searchParams.set("latitude", String(coordinates.latitude));
+    url.searchParams.set("longitude", String(coordinates.longitude));
+
+    let response: Response;
+    try {
+      response = await fetch(url.toString(), {
+        headers: { accept: "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(wait),
+      });
+    } catch (error) {
+      log(`${name} request failed: ${error instanceof Error ? error.name : "unknown"}`);
+      return { kind: "none" };
+    }
+    if (!response.ok) {
+      return { kind: "error", status: response.status, code: await errorCode(response) };
+    }
+    try {
+      return { kind: "body", body: await response.json() };
+    } catch {
+      log(`${name} returned a body that is not JSON`);
+      return { kind: "none" };
+    }
+  }
 
   return {
     async getWeatherForecast(coordinates: Coordinates): Promise<ForecastResult> {
       const unavailable = { ok: false, failure: "unavailable" } as const;
-      if (!baseUrl) {
-        log("MEDI_API_URL is not set; cannot call the API");
-        return unavailable;
-      }
-      let url: URL;
-      try {
-        url = new URL("/weather/forecast", baseUrl);
-      } catch {
-        log("MEDI_API_URL is not a valid URL");
-        return unavailable;
-      }
-      url.searchParams.set("latitude", String(coordinates.latitude));
-      url.searchParams.set("longitude", String(coordinates.longitude));
-
-      let response: Response;
-      try {
-        response = await fetch(url.toString(), {
-          headers: { accept: "application/json" },
-          cache: "no-store",
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-      } catch (error) {
-        log(`weather forecast request failed: ${error instanceof Error ? error.name : "unknown"}`);
-        return unavailable;
-      }
+      const name = "weather forecast";
+      const answer = await get("/weather/forecast", coordinates, name, timeoutMs);
+      if (answer.kind === "none") return unavailable;
 
       // 404 {"code":"not_covered"}: outside the US and Canada. 503 {"code":"daily_limit"}: the
       // API's daily Open-Meteo cap is reached. Any other failure, 400 included, is "unavailable":
       // the page checks the coordinates before it calls.
-      if (!response.ok) {
-        const code = await errorCode(response);
-        if (response.status === 404 && code === "not_covered") {
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_covered") {
           return { ok: false, failure: "not_covered" };
         }
-        if (response.status === 503 && code === "daily_limit") {
+        if (answer.status === 503 && answer.code === "daily_limit") {
           return { ok: false, failure: "daily_limit" };
         }
-        log(`weather forecast returned HTTP ${response.status}`);
+        log(`${name} returned HTTP ${answer.status}`);
         return unavailable;
       }
 
-      let body: unknown;
-      try {
-        body = await response.json();
-      } catch {
-        log("weather forecast returned a body that is not JSON");
-        return unavailable;
-      }
-      const forecast = toApiForecast(body);
+      const forecast = toApiForecast(answer.body);
       if (!forecast) {
-        log("weather forecast returned an unexpected shape");
+        log(`${name} returned an unexpected shape`);
         return unavailable;
       }
       return { ok: true, forecast };
     },
+
+    async getForecastDiscussion(coordinates: Coordinates): Promise<DiscussionResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "forecast discussion";
+      const answer = await get("/weather/discussion", coordinates, name, discussionTimeoutMs);
+      if (answer.kind === "none") return unavailable;
+
+      // 404 {"code":"not_covered"}: NWS doesn't cover the point. 502 {"code":"source_failed"}
+      // and any other failure: "unavailable".
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_covered") {
+          return { ok: false, failure: "not_covered" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return unavailable;
+      }
+
+      const discussion = toApiDiscussion(answer.body);
+      if (!discussion) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, discussion };
+    },
+  };
+}
+
+/**
+ * The API's discussion JSON is untrusted input: every field the page shows must be a string of
+ * the right shape, the link https on forecast.weather.gov, and the text no longer than a discussion is. Anything else
+ * makes the whole answer unreadable.
+ */
+export function toApiDiscussion(body: unknown): ApiDiscussion | undefined {
+  if (!isRecord(body)) return undefined;
+  const { officeId, productName, issuedAt, text: productText, url } = body;
+  if (typeof officeId !== "string" || !/^[A-Z]{3,4}$/.test(officeId)) return undefined;
+  if (typeof issuedAt !== "string" || !Number.isFinite(Date.parse(issuedAt))) return undefined;
+  if (typeof productText !== "string" || productText.trim() === "") return undefined;
+  if (productText.length > DISCUSSION_MAX_CHARS) return undefined;
+  const link = httpsUrl(url);
+  if (!link || new URL(link).hostname !== "forecast.weather.gov") return undefined;
+  return {
+    officeId,
+    productName: text(productName) || "Area Forecast Discussion",
+    issuedAt,
+    text: productText,
+    url: link,
   };
 }
 

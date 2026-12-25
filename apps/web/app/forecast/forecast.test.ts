@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   dangerLabel,
   dayName,
   discussionSections,
+  discussionShown,
+  lookUpDiscussion,
+  type DiscussionSection,
   isCurrent,
   isNoSnow,
   likelihoodWords,
@@ -374,6 +377,14 @@ describe("avalanche", () => {
   });
 });
 
+const texts = (section: DiscussionSection) => section.blocks.map((b) => b.text);
+const kinds = (section: DiscussionSection) => section.blocks.map((b) => b.kind);
+/** Everything the page shows of the sections' text, in order. */
+const shownText = (sections: DiscussionSection[]) =>
+  sections.flatMap((s) => [s.issued ?? "", ...texts(s)]).join("");
+/** Only the letters, digits and signs, so a test checks words, not spacing or wrapping. */
+const letters = (text: string) => text.replace(/^\s*- /gm, "").replace(/\s+/g, "");
+
 describe("discussionSections", () => {
   const sections = discussionSections(SAMPLE.discussion.productText);
   const part = (title: string) => sections.find((s) => s.title === title)!;
@@ -392,33 +403,44 @@ describe("discussionSections", () => {
   });
 
   it("GivenTheAfd_WhenParsed_ThenNoWordIsLostOrChanged", () => {
-    const letters = (text: string) => text.replace(/^\s*- /gm, "").replace(/\s+/g, "");
     const source = SAMPLE.discussion.productText;
     const body = source
       .slice(source.indexOf(".KEY MESSAGES"))
       .replace(/^\..*\.\.\.$/gm, "")
       .replace(/^(&&|\$\$)$/gm, "");
-    const shown = sections.flatMap((s) => [s.issued ?? "", ...s.paragraphs]).join("");
-    expect(letters(shown)).toBe(letters(body));
+    expect(letters(shownText(sections))).toBe(letters(body));
   });
 
   it("GivenHardWrappedLines_WhenParsed_ThenJoinsThemIntoParagraphs", () => {
-    expect(part("Key messages").paragraphs).toHaveLength(2);
-    expect(part("Short term").paragraphs).toHaveLength(2);
-    expect(part("Short term").paragraphs[1]).toContain("and south-facing slopes of the San Juans");
-    expect(part("Long term").paragraphs[0]).toContain("with lows in the single digits");
+    expect(kinds(part("Key messages"))).toEqual(["paragraph", "paragraph"]);
+    expect(kinds(part("Short term"))).toEqual(["paragraph", "paragraph"]);
+    expect(texts(part("Short term"))[1]).toContain("and south-facing slopes of the San Juans");
+    expect(texts(part("Long term"))[0]).toContain("with lows in the single digits");
   });
 
-  it("GivenTheAdvisoryList_WhenParsed_ThenEachEntryIsItsOwnLine", () => {
-    const lines = part("Watches, warnings, advisories").paragraphs;
-    expect(lines).toHaveLength(5);
-    expect(lines[1]).toBe("Winter Weather Advisory from 5 AM to 11 PM MST Friday for COZ004.");
-    expect(lines[3]).toMatch(/^UT\.\.\.Winter Weather Advisory/);
+  it("GivenTheAdvisoryList_WhenParsed_ThenKeepsItsLineBreaksAndIndents", () => {
+    const blocks = part("Watches, warnings, advisories").blocks;
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.kind).toBe("lines");
+    const lines = blocks[0]!.text.split("\n");
+    expect(lines).toHaveLength(10);
+    expect(lines[0]).toBe("CO...Winter Weather Advisory from 2 AM to 11 PM MST Friday for");
+    expect(lines[1]).toBe("     COZ003-009-012-013.");
+    expect(lines[6]).toMatch(/^UT\.\.\.Winter Weather Advisory/);
+  });
+
+  it("GivenTheAfd_WhenParsed_ThenHasNoTable", () => {
+    expect(sections.flatMap(kinds)).not.toContain("table");
   });
 
   it("GivenTextOnTheHeadingLine_WhenParsed_ThenKeepsIt", () => {
     expect(discussionSections(".UPDATE...Snow has started.\nMore soon.\n&&")).toEqual([
-      { title: "Update", period: null, issued: null, paragraphs: ["Snow has started. More soon."] },
+      {
+        title: "Update",
+        period: null,
+        issued: null,
+        blocks: [{ kind: "paragraph", text: "Snow has started. More soon." }],
+      },
     ]);
   });
 });
@@ -448,14 +470,14 @@ describe("other offices' discussions", () => {
         title: "Key messages",
         period: null,
         issued: "Issued 917 PM MST Thu Dec 24 2026",
-        paragraphs: ["Snow."],
+        blocks: [{ kind: "paragraph", text: "Snow." }],
       },
     ]);
   });
 
   it("GivenAHeadingWithNoTextOrARepeatedHeading_WhenParsed_ThenKeepsBoth", () => {
     const sections = parse(".PREV DISCUSSION [159 PM]...", "", ".UPDATE...One.", ".UPDATE...Two.");
-    expect(sections.map((s) => [s.title, s.paragraphs])).toEqual([
+    expect(sections.map((s) => [s.title, texts(s)])).toEqual([
       ["Prev discussion [159 PM]", []],
       ["Update", ["One."]],
       ["Update", ["Two."]],
@@ -466,12 +488,214 @@ describe("other offices' discussions", () => {
     const header = ["Area Forecast Discussion", "National Weather Service Boulder CO"];
     const sections = parse(...header, "455 AM MST Fri Dec 25 2026", "", "Snow at", "455 AM today.");
     expect(sections).toEqual([
-      { title: "Discussion", period: null, issued: null, paragraphs: ["Snow at 455 AM today."] },
+      {
+        title: "Discussion",
+        period: null,
+        issued: null,
+        blocks: [{ kind: "paragraph", text: "Snow at 455 AM today." }],
+      },
     ]);
     expect(parse("Corrected.", "", ".AVIATION...VFR.").map((s) => s.title)).toEqual([
       "Discussion",
       "Aviation",
     ]);
+  });
+});
+
+// Real samples from live discussions on 2026-12-25 (MEDI-90). Lines end in a space as NWS sent them.
+const HEAD = ["000", "FXUS66 KPDT 251130", "AFDPDT", ""];
+const PENDLETON_TABLE = [
+  ".Preliminary Point Temps/PoPs...",
+  "PDT  47  32  50  35 /  10   0  60  30 ",
+  "YKM  32  24  37  25 /  10   0 100  20 ",
+  "HRI  47  31  49  34 /   0   0  50  20 ",
+  "DLS  43  33  43  34 /  30  20  80  60 ",
+  "",
+  "&&",
+  "",
+  ".PDT WATCHES/WARNINGS/ADVISORIES...",
+  "WA...High Wind Watch from 10 PM PST this evening through Saturday ",
+  "     afternoon for WAZ029.",
+  "     Winter Weather Advisory until 4 PM PST this afternoon for ",
+  "     WAZ030-522.",
+  "OR...High Wind Watch from 10 PM PST this evening through Saturday ",
+  "     afternoon for ORZ049-507-508.",
+  "",
+  "&&",
+  "",
+  "$$",
+  "",
+  "DISCUSSION...82",
+  "AVIATION...21/86",
+];
+const GREAT_FALLS = [
+  ".PRELIMINARY POINT TEMPS/POPS...",
+  "GTF  41  25  38  31 /   0   0   0   0 ",
+  "WYS  25  10  27  19 /  70  40   0  90 ",
+  "",
+  "&&",
+  "",
+  ".TFX WATCHES/WARNINGS/ADVISORIES...",
+  "Winter Weather Advisory from 5 PM this afternoon to 5 AM MST ",
+  "Saturday for East Glacier Park Region-Northern High Plains.",
+  "",
+  "High Wind Watch from Saturday evening through Sunday afternoon ",
+  "for Northern High Plains-Southern High Plains.",
+];
+const BOSTON = [
+  ".CLIMATE...",
+  "December 25th: Maximum High and Maximum Low Temperatures",
+  "",
+  "BOS: 65F (1889) | 49F (2015) ",
+  "ORH: 61F (2020) | 47F (2015) ",
+  "PVD: 64F (2015) | 50F (2015) ",
+];
+const PENDLETON_PARAGRAPH = [
+  ".AVIATION...",
+  "2000ft, blowing from the southeast at 45-55 kts. LLWS is also ",
+  "possible for RDM/BDN, though confidence is currently not high enough ",
+  "to include in the forecast.",
+];
+
+describe("tables and lists in live discussions", () => {
+  const parse = (lines: string[]) => discussionSections([...HEAD, ...lines].join("\n"));
+  /** The sample without its product header, headings, "&&" and "$$": what the page must show. */
+  const words = (lines: string[]) =>
+    letters(lines.filter((l) => !/^(\..*\.\.\.|&&|\$\$)\s*$/.test(l)).join("\n"));
+
+  it.each([
+    ["Pendleton's table and warnings", PENDLETON_TABLE],
+    ["Great Falls' table and warnings", GREAT_FALLS],
+    ["Boston's climate table", BOSTON],
+    ["Pendleton's paragraph with numbers", PENDLETON_PARAGRAPH],
+  ])("Given %s_WhenParsed_ThenNoWordIsLostOrChanged", (_name, lines) => {
+    expect(letters(shownText(parse(lines)))).toBe(words(lines));
+  });
+
+  it("GivenPendletonsPointTemps_WhenParsed_ThenKeepsEachRowAndItsColumnSpacing", () => {
+    const [temps] = parse(PENDLETON_TABLE);
+    expect(temps!.title).toBe("Preliminary Point Temps, PoPs");
+    expect(temps!.blocks).toEqual([
+      {
+        kind: "table",
+        text: [
+          "PDT  47  32  50  35 /  10   0  60  30",
+          "YKM  32  24  37  25 /  10   0 100  20",
+          "HRI  47  31  49  34 /   0   0  50  20",
+          "DLS  43  33  43  34 /  30  20  80  60",
+        ].join("\n"),
+      },
+    ]);
+  });
+
+  it("GivenPendletonsWarnings_WhenParsed_ThenKeepsTheStatePrefixesLineBreaksAndIndents", () => {
+    const warnings = parse(PENDLETON_TABLE)[1]!;
+    expect(warnings.title).toBe("Watches, warnings, advisories");
+    expect(warnings.blocks).toEqual([
+      {
+        kind: "lines",
+        text: PENDLETON_TABLE.slice(9, 15)
+          .map((l) => l.trimEnd())
+          .join("\n"),
+      },
+    ]);
+    expect(warnings.blocks[0]!.text).toContain("\n     afternoon for WAZ029.\n");
+  });
+
+  it("GivenPendletonsForecasterLines_WhenParsed_ThenEachIsItsOwnLine", () => {
+    expect(texts(parse(PENDLETON_TABLE).at(-1)!)).toEqual(["DISCUSSION...82", "AVIATION...21/86"]);
+  });
+
+  it("GivenGreatFallsWarningsWithNoIndent_WhenParsed_ThenTheyStayOrdinaryParagraphs", () => {
+    const [temps, warnings] = parse(GREAT_FALLS);
+    expect(kinds(temps!)).toEqual(["table"]);
+    expect(warnings!.blocks).toEqual([
+      {
+        kind: "paragraph",
+        text: "Winter Weather Advisory from 5 PM this afternoon to 5 AM MST Saturday for East Glacier Park Region-Northern High Plains.",
+      },
+      {
+        kind: "paragraph",
+        text: "High Wind Watch from Saturday evening through Sunday afternoon for Northern High Plains-Southern High Plains.",
+      },
+    ]);
+  });
+
+  it("GivenBostonsBarTable_WhenParsed_ThenTheTitleIsAParagraphAndTheRowsATable", () => {
+    expect(parse(BOSTON)[0]!.blocks).toEqual([
+      { kind: "paragraph", text: "December 25th: Maximum High and Maximum Low Temperatures" },
+      {
+        kind: "table",
+        text: "BOS: 65F (1889) | 49F (2015)\nORH: 61F (2020) | 47F (2015)\nPVD: 64F (2015) | 50F (2015)",
+      },
+    ]);
+  });
+
+  it("GivenAParagraphWithNumbers_WhenParsed_ThenItStaysOneParagraph", () => {
+    expect(kinds(parse(PENDLETON_PARAGRAPH)[0]!)).toEqual(["paragraph"]);
+  });
+
+  it("GivenTwoSpacesBetweenSentences_WhenParsed_ThenItIsNotATable", () => {
+    const sections = parse([".UPDATE...", "Snow.  Wind.  Cold tonight.", "More snow.  Then sun."]);
+    expect(sections[0]!.blocks).toEqual([
+      { kind: "paragraph", text: "Snow. Wind. Cold tonight. More snow. Then sun." },
+    ]);
+  });
+
+  it("GivenATitleLineDirectlyAboveTheRows_WhenParsed_ThenTheTitleStaysInTheTable", () => {
+    const sections = parse([".TEMPS...", "Point temps", "PDT  47  32", "YKM  32  24"]);
+    expect(sections[0]!.blocks).toEqual([
+      { kind: "table", text: "Point temps\nPDT  47  32\nYKM  32  24" },
+    ]);
+  });
+});
+
+describe("lookUpDiscussion and discussionShown", () => {
+  const discussion = {
+    officeId: "GJT",
+    productName: "Area Forecast Discussion",
+    issuedAt: "2026-02-19T20:25:00Z",
+    text: SAMPLE.discussion.productText,
+    url: "https://forecast.weather.gov/product.php?site=GJT&issuedby=GJT&product=AFD",
+  };
+  const ok = { ok: true, discussion } as const;
+  const down = { ok: false, failure: "unavailable" } as const;
+  const notCovered = { ok: false, failure: "not_covered" } as const;
+  const input = { latitude: "39.11539", longitude: "-107.65840" };
+  const us = { status: "ready", input, forecast: sampleForecast() } as const;
+  const canada = {
+    ...us,
+    forecast: { ...us.forecast, point: { ...us.forecast.point, countryCode: "ca" } },
+  };
+  const failed = { status: "failed", input, failure: "unavailable" } as const;
+
+  it("GivenAPointThatDoesntParse_WhenLookedUp_ThenTheApiIsNotCalled", async () => {
+    const source = { getForecastDiscussion: vi.fn(() => Promise.resolve(ok)) };
+    expect(await lookUpDiscussion({ latitude: "", longitude: "" }, source)).toBeNull();
+    expect(await lookUpDiscussion({ latitude: "abc", longitude: "1" }, source)).toBeNull();
+    expect(source.getForecastDiscussion).not.toHaveBeenCalled();
+    expect(await lookUpDiscussion(input, source)).toBe(ok);
+    expect(source.getForecastDiscussion).toHaveBeenCalledWith({
+      latitude: 39.11539,
+      longitude: -107.6584,
+    });
+  });
+
+  it("GivenAUsForecast_WhenTheDiscussionFails_ThenTheSectionSaysSo", () => {
+    expect(discussionShown(us, ok)).toBe("text");
+    expect(discussionShown(us, down)).toBe("failure");
+  });
+
+  it("GivenAPointOutsideTheUs_WhenNwsDoesntCoverIt_ThenThereIsNoSection", () => {
+    expect(discussionShown(canada, notCovered)).toBe("none");
+    expect(discussionShown(canada, down)).toBe("none");
+    expect(discussionShown(us, notCovered)).toBe("none");
+    expect(discussionShown({ status: "form", input, errors: {} }, null)).toBe("none");
+  });
+
+  it("GivenNoForecast_WhenTheDiscussionCameBack_ThenItStillShows", () => {
+    expect(discussionShown(failed, ok)).toBe("text");
+    expect(discussionShown(failed, down)).toBe("none");
   });
 });
 

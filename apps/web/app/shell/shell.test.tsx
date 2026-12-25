@@ -7,7 +7,7 @@ import { sampleForecast } from "../forecast/sample";
 import { AppShell, shellArea } from "./app-shell";
 import { AreaHeaderView, showsArea } from "./area-header";
 import { NavView } from "./nav";
-import { currentNavItem, NAV_ITEMS } from "./nav-items";
+import { currentNavItem, NAV_ITEMS, navItems } from "./nav-items";
 import { ThemeSwitchView } from "./theme-switch";
 
 const plainText = (node: ReactElement) =>
@@ -85,6 +85,17 @@ describe("AppShell", () => {
     expect(html).toContain('<nav class="shell-nav" aria-label="Main">');
     expect(html).toContain('<a href="/forecast" aria-current="page">');
     expect([...html.matchAll(/aria-current/g)]).toHaveLength(1);
+    expect(html).not.toContain("Discussion");
+  });
+
+  it("GivenThePageHasTheDiscussion_WhenNavigationRenders_ThenADiscussionItemOpensIt", () => {
+    expect(navItems(true).map((i) => i.label)).toEqual(["Forecast", "Discussion", "Areas"]);
+    expect(navItems(false)).toBe(NAV_ITEMS);
+    const html = renderToStaticMarkup(
+      <NavView current={currentNavItem("/forecast")} hasDiscussion />,
+    );
+    expect(html).toContain('<a href="#discussion">');
+    expect(plainText(<NavView current="forecast" hasDiscussion />)).toBe("ForecastDiscussionAreas");
   });
 
   it("GivenAPath_WhenMatched_ThenOnlyTheForecastAndLookupPagesHaveACurrentItem", () => {
@@ -95,8 +106,10 @@ describe("AppShell", () => {
   });
 
   it("GivenThePageSectionAnchors_WhenTheForecastRenders_ThenEachTargetExists", () => {
-    const page = readFileSync(join(__dirname, "..", "forecast", "forecast-screen.tsx"), "utf8");
-    for (const item of NAV_ITEMS) {
+    const page = ["forecast-screen.tsx", "discussion.tsx"]
+      .map((file) => readFileSync(join(__dirname, "..", "forecast", file), "utf8"))
+      .join("\n");
+    for (const item of navItems(true)) {
       const hash = item.href.split("#")[1];
       if (hash) expect(page).toContain(`id="${hash}"`);
     }
