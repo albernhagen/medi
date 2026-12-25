@@ -9,6 +9,7 @@ Medi stays inside Open-Meteo's free tier of 10,000 calls a day. Looking at the s
 - Each call counts as its weighted cost, not as 1: Medi's 16-day, 7-model request counts as 35.
 - Once the day's weighted calls would pass the cap, Medi makes no more calls until midnight UTC. The same happens after Open-Meteo answers that its daily limit is used up.
 - While capped, a point fetched in the last 6 hours still gets that answer, with the time it was fetched. A point with no such answer gets a "daily limit reached" error, not a general failure.
+- After a failed call, that point waits 1 minute before Medi calls again. After Open-Meteo's minute or hour limit, every point waits: 1 minute, or until the next hour starts. A point fetched in the last 6 hours still gets that answer.
 - The count lives in memory: it starts at zero when the API restarts.
 
 ## Settings
@@ -24,4 +25,4 @@ Medi stays inside Open-Meteo's free tier of 10,000 calls a day. Looking at the s
 - `internal/providers/openmeteo/budget.go`: `DailyBudget` counts weighted calls per UTC day and is meant to be shared with the ensemble client. `RequestCost` holds the cost formula. Each counted call logs `weighted_calls_today` at info level.
 - `internal/providers/openmeteo/client.go` turns Open-Meteo's daily-limit 429 into `ErrUpstreamDailyLimit`.
 - Callers check `errors.Is(err, openmeteo.ErrDailyLimit)`; `weather.Forecast.FetchedAt` says how old the data is.
-- Tests: `cache_test.go` (reuse within the hour, one call for simultaneous requests, the cap, older answers, the 429, the size bound) and `budget_test.go` (cost formula, cap, midnight UTC reset with a fake clock, the 429 from the client).
+- Tests: `cache_failure_test.go` (the waits after a failure), `cache_test.go` (reuse within the hour, one call for simultaneous requests, the cap, older answers, the 429, the size bound) and `budget_test.go` (cost formula, cap, midnight UTC reset with a fake clock, the 429 from the client).

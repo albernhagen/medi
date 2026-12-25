@@ -47,7 +47,7 @@ func (w ModelValues[T]) HasModel(model string) bool {
 type Forecast struct {
 	Timestamp time.Time
 	// FetchedAt is when the model data came from Open-Meteo. It can be up to 6 hours old when the daily
-	// call limit is reached (ADR-0048); zero when the provider did not say.
+	// call limit is reached or Open-Meteo fails (ADR-0048); zero when the provider did not say.
 	FetchedAt         time.Time
 	ForecastPoint     types.ForecastPoint
 	Timezone          string

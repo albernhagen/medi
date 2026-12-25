@@ -23,10 +23,22 @@ const (
 	maxErrorBodyBytes = 4 << 10
 	// dailyLimitMessage is the reason Open-Meteo sends with a 429 once the day's calls are used up.
 	dailyLimitMessage = "Daily API request limit exceeded"
+	// hourlyLimitMessage is the reason it sends once the hour's calls are used up.
+	hourlyLimitMessage = "Hourly API request limit exceeded"
 )
 
 // ErrUpstreamDailyLimit means Open-Meteo answered 429 because the day's calls are used up.
 var ErrUpstreamDailyLimit = errors.New("open-meteo refused the call: daily API request limit exceeded")
+
+// RateLimitError means Open-Meteo answered 429 for a limit shorter than a day.
+type RateLimitError struct {
+	Hourly bool // the hour's calls are used up; false means the minute's, or a reason it didn't name
+	Body   string
+}
+
+func (e *RateLimitError) Error() string {
+	return fmt.Sprintf("fetch returned status %d: %s", http.StatusTooManyRequests, e.Body)
+}
 
 // hourlyVars, dailyVars and modelVars are the request every GetForecast sends. RequestCost counts them.
 var hourlyVars = []string{
@@ -147,8 +159,11 @@ func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, fo
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
-		if resp.StatusCode == http.StatusTooManyRequests && strings.Contains(string(body), dailyLimitMessage) {
-			return nil, fmt.Errorf("%w: %s", ErrUpstreamDailyLimit, string(body))
+		if resp.StatusCode == http.StatusTooManyRequests {
+			if strings.Contains(string(body), dailyLimitMessage) {
+				return nil, fmt.Errorf("%w: %s", ErrUpstreamDailyLimit, string(body))
+			}
+			return nil, &RateLimitError{Hourly: strings.Contains(string(body), hourlyLimitMessage), Body: string(body)}
 		}
 		return nil, fmt.Errorf("fetch returned status %d: %s", resp.StatusCode, string(body))
 	}
