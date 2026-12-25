@@ -2,7 +2,7 @@
 
 How Medi's screens look and behave. Agents follow it on every ticket that changes a UI; when a ticket contradicts it, an interactive session asks and an unattended build records the conflict as a deviation. The project owner edits this file: the andy-intelligence baseline writes it once and never overwrites it.
 
-Andy approved this look on 2026-12-24 from a design mock. The values below are that mock's values. Where this file says "Medi's choice", the mock did not set a value and the rule was picked to match the rest.
+Andy chose this look on 2026-12-25, after comparing two versions of the forecast screen. It replaces the look approved on 2026-12-24. The values below come from the version Andy chose. Where this file says "Medi's choice", that version did not set a value and the rule was picked to match the rest.
 
 ## Where the ideas come from
 
@@ -21,65 +21,95 @@ The author of this file did not open Apple Weather, NOHRSC or the Dribbble shots
 Sources: Overmorrow for the flat sections; SpotWX for stacking charts on one time axis.
 
 - Sections sit on the ground colour, separated by a 1 px rule. No cards, shadows or gradients.
-- Spacing is on a 4 px grid (Medi's choice; every value below fits it).
+- Spacing is on a 4 px grid by default. The measured widths and heights in this file are the exceptions and are used as written.
 - Works from a 360 px phone screen up, with no horizontal scrolling.
+- Content is at most 1240 px wide, including 32 px side padding (16 px on phones), and is centred above that.
 
-**Phone, from 360 px**
+**Order, on every width**
 
-- One column, 16 px side padding, 28 px between sections.
-- Order: area name, one-sentence summary, avalanche danger, snow by day, hourly charts, avalanche problems, forecast discussion, sources.
+1. Area name, one-sentence summary and avalanche danger.
+2. The snow field (see [The snow field](#the-snow-field)).
+3. Avalanche center quote and avalanche problems.
+4. Forecast discussion.
+5. Snow by model table.
+6. Footer: sources, sample note and the Open-Meteo credit.
 
-**Desktop, at 1280 px**
+**Above 1000 px**
 
-- 40 px side padding. A main column of 744 px and a side column of 400 px, with a 56 px gap.
-- Area name and summary run across the top, over both columns.
-- Main column: snow by day, then the hourly charts.
-- Side column: avalanche danger, avalanche problems, forecast discussion.
-- Between phone and desktop widths, use the phone order in one column until both columns fit at their full widths (Medi's choice). Above 1280 px, keep the columns at their widths and centre them.
+- The top is two columns: the area name and summary, then a 420 px danger block, with a 64 px gap.
+- The snow field runs the full width.
+- Below the field, two columns at 7 to 5 with a 72 px gap: quote and problems on the left, discussion and the snow by model table on the right.
 
-**Charts**
+**1000 px and narrower**
 
-- Hourly charts share one time axis and stack in one column, so an hour lines up across every chart (SpotWX).
-- Snow by day shows the low, middle and high total across models, not one number (OpenSnow). The middle is the median.
-- The spread between models is a band in range shading; the middle is a line in ink (SpotWX, OpenSnow).
-- The freezing level is a line in quiet text on the temperature or elevation chart (SpotWX). Gridlines use the rule colour.
-- Colours, line widths and drawing rules for every chart are in [Charts](#charts).
+- One column, in the order above.
+
+**Snow field rows**
+
+- Each row is a reading column and the chart. The reading column is 216 px wide, and 176 px from 701 to 1000 px.
+- At 700 px and narrower, the reading sits above its chart, with the four model readings side by side.
 
 ## Type
 
 Source: Overmorrow's single typeface and few sizes.
 
-- One family: Barlow (Google Fonts, SIL Open Font License), self-hosted through `next/font` so pages make no requests to other sites.
-- Two weights: 400 (regular) and 600 (semibold).
-- Four sizes, as size / line height in px:
+- One family: Sofia Sans (SIL Open Font License), a variable font, self-hosted so pages make no requests to other sites.
+- Sofia Sans Semi Condensed only for the day snow ranges, so "0.7–7.9" fits a 360 px screen.
+- Tabular figures everywhere, so numbers line up.
+- Nothing is smaller than 14 px.
 
-| Use                                           | Size / line height | Weight |
-| --------------------------------------------- | ------------------ | ------ |
-| Area name                                     | 44 / 48            | 600    |
-| Section headings and the one-sentence summary | 22 / 28            | 600    |
-| Body                                          | 16 / 24            | 400    |
-| Notes, axis labels and captions               | 13 / 20            | 400    |
+Sizes as desktop / phone (phone is 700 px and narrower). One number means the same size on both.
 
-- Use 600 at body or note size for emphasis, such as a danger word (Medi's choice). Don't add sizes or weights.
-- Numbers in tables and charts use tabular figures so columns line up (Medi's choice).
+| Use                    | Size (px) | Weight | Notes                                 |
+| ---------------------- | --------- | ------ | ------------------------------------- |
+| Area name              | 56 / 44   | 800    | Line height 1, letter spacing -0.02em |
+| Summary sentence       | 26 / 21   | 600    | Line height 1.25                      |
+| Section heading        | 28 / 24   | 750    |                                       |
+| Row heading            | 18        | 700    |                                       |
+| Avalanche center quote | 20 / 18   | 400    |                                       |
+| Body                   | 16        | 400    |                                       |
+| Notes and axis labels  | 14        | 400    |                                       |
+| Day range              | 28 / 16   | 800    | Sofia Sans Semi Condensed             |
+| Reading at the stake   | 17        | 700    |                                       |
+| Large single reading   | 26 / 22   | 750    |                                       |
 
 ## Colour
 
-Source: Overmorrow for the neutral base with one accent; the avalanche danger scale and the avalanche.org API for the danger colours.
+Source: Overmorrow for the few colours with one accent; the avalanche danger scale and the avalanche.org API for the danger colours.
 
 Colours are named tokens (CSS variables), never hard-coded per component. Each token has a light and a dark value.
 
+**On the ground**
+
+| Token                              | Light     | Dark      |
+| ---------------------------------- | --------- | --------- |
+| Ground (page background)           | `#FFFFFF` | `#0A1434` |
+| Ink (main text)                    | `#0D1B45` | `#EEF3FF` |
+| Quiet text                         | `#4A5680` | `#B3C0E6` |
+| Rule                               | `#CFD8EE` | `#2A3970` |
+| Link, focus and rose fill          | `#1747B5` | `#9CC9FF` |
+| Raised (phone navigation bar), New | `#FFFFFF` | `#101D45` |
+
+- **New (Medi's choice):** the raised colour for the phone navigation bar, with a 1 px rule on top so it reads apart from the ground in light, where both are white.
+
+**The snow field and the footer**
+
 | Token                            | Light     | Dark      |
 | -------------------------------- | --------- | --------- |
-| Ground (page background)         | `#F7F9FA` | `#101B22` |
-| Raised (phone navigation bar)    | `#FFFFFF` | `#15222A` |
-| Ink (main text)                  | `#12222C` | `#E9F0F3` |
-| Quiet text                       | `#4A5D68` | `#A3B4BD` |
-| Rule and gridline                | `#D3DDE2` | `#2B3C46` |
-| Range shading (spread in charts) | `#DFE8EC` | `#22343E` |
-| Link and focus                   | `#0B6377` | `#7CCBE0` |
+| Snow field (the full-width band) | `#1747B5` | `#173F9F` |
+| Footer                           | `#0D1B45` | `#060D24` |
 
-Contrast, measured with the WCAG formula: ink on ground is 15.4:1 (light) and 15.2:1 (dark); quiet text on ground is 6.5:1 and 8.2:1; link on ground is 6.5:1 and 9.6:1; quiet text on range shading is 5.5:1 and 6.0:1.
+- Footer text is white, footer quiet text `#C3CFEF`, footer links `#B9D6FF`, in both themes.
+- On the field, in both themes: text white, quiet text `#D5E1FF`, gridlines white at 20%, range shading white at 12%, focus ring white.
+
+**Measured contrast** (WCAG formula, light and dark):
+
+- Ink on ground: 16.7 and 16.3 to 1.
+- Quiet text on ground: 7.2 and 10.0 to 1.
+- Link on ground: 8.1 and 10.5 to 1.
+- White on the field: 8.1 and 9.3 to 1.
+- Quiet text on the field: 6.2 and 7.1 to 1; over range shading 4.6 and 5.2 to 1.
+- Footer quiet text on the light footer: 10.7 to 1.
 
 There are no separate success or warning colours. Errors use ink text with a plain sentence (see States), so that red and orange stay with danger ratings (Medi's choice).
 
@@ -89,76 +119,79 @@ The five levels of the North American Public Avalanche Danger Scale. The colours
 
 | Level | Word         | Colour    | Text on it      |
 | ----- | ------------ | --------- | --------------- |
-| 1     | Low          | `#55B64F` | Ink `#12222C`   |
-| 2     | Moderate     | `#F4E500` | Ink `#12222C`   |
-| 3     | Considerable | `#FF9933` | Ink `#12222C`   |
+| 1     | Low          | `#55B64F` | Ink `#0D1B45`   |
+| 2     | Moderate     | `#F4E500` | Ink `#0D1B45`   |
+| 3     | Considerable | `#FF9933` | Ink `#0D1B45`   |
 | 4     | High         | `#E32321` | White `#FFFFFF` |
 | 5     | Extreme      | `#231F20` | White `#FFFFFF` |
 
 - Levels 1 to 4 are the colours the avalanche.org map-layer API returns in Medi's sample (`apps/api/internal/avalanche/testdata/nac_map_layer_response.json`). Extreme is not in the sample; check it against the danger scale before the first screen ships.
-- Text on each colour meets 4.5:1: 6.3, 12.4, 7.6, 4.6 and 16.3 to 1 for levels 1 to 5.
-- On dark, Extreme is almost the ground colour (1.1:1), so it gets a 1 px outline in dark quiet text `#A3B4BD` (Medi's choice of outline colour; 7.6:1 against the swatch).
+- Text on each colour meets 4.5:1: 6.5, 12.7, 7.8, 4.6 and 16.3 to 1 for levels 1 to 5.
+- On dark, Extreme is almost the ground colour (1.1:1), so it gets a 1 px outline in dark quiet text `#B3C0E6` (Medi's choice of outline colour; 9.0:1 against the swatch).
 - Danger colours are used only for danger ratings. Never use them for anything else, such as errors, temperatures or snow amounts.
 - A danger colour always appears with the level number and the word, such as "3 Considerable". Colour is never the only cue.
 - "No rating" (the API's level -1) shows the words "No rating" in quiet text with no danger colour (Medi's choice).
 
-## Charts
+## The snow field
 
-Sources: OpenSnow for model comparison and the low, middle and high totals; SpotWX for stacked hourly panels on one time axis. Values are from the approved mock unless marked **New**. New items are not in the mock and need Andy's review.
+Sources: OpenSnow for model comparison and the low, middle and high totals; SpotWX for stacked hourly rows on one time axis.
 
-Model comparison is the heart of the forecast, so every chart follows these rules.
+Model comparison is the heart of the forecast. The snow field is a full-width band in the snow field colour that holds every model chart. Snow is drawn as white snow on it.
 
 ### Model colours
 
-| Model             | Light     | Dark      | Line |
-| ----------------- | --------- | --------- | ---- |
-| NBM               | `#12222C` | `#E9F0F3` | 3 px |
-| ECMWF             | `#2A63C9` | `#4A86E8` | 2 px |
-| GEM               | `#22A58F` | `#2FB59C` | 2 px |
-| GFS               | `#B8327F` | `#C4418F` | 2 px |
-| Every other model | `#8597A1` | `#6F838E` | 2 px |
+The same in both themes, on the field.
 
-- NBM is drawn in ink, the same as the ink token.
-- All other models share one grey and one legend entry, "Other models".
-- A model keeps its colour on every chart. Never give a model a green, yellow, orange or red that could be read as a danger rating, and never reuse a danger colour here.
-- Show at most four named lines on a chart, at 360 px width as well. Every other model appears only in the range shading.
-- Colour is never the only cue: each named line is labelled with its model name (see Hourly charts), and the legend lists the same names.
-- Contrast against the ground, measured with the WCAG formula: ECMWF 5.3:1 and 4.9:1; GFS 5.2:1 and 3.7:1; GEM 2.9:1 and 6.8:1; grey 2.9:1 and 4.4:1 (light and dark). GEM and grey in light are under the 3:1 that WCAG asks of graphics. The direct labels carry the meaning there; check these two values before the first chart ships.
+| Model | Colour    | Line |
+| ----- | --------- | ---- |
+| NBM   | `#FFFFFF` | 3 px |
+| ECMWF | `#6FBCFF` | 2 px |
+| GEM   | `#7DF5C0` | 2 px |
+| GFS   | `#FF74BD` | 2 px |
 
-### Range and middle
+- Four named models. Every other model only counts towards the range shading and has no line, colour or legend entry.
+- Model lines are only drawn on the field, never on the ground colour.
+- A model keeps its colour on every chart. Never reuse a danger colour here.
+- Colour is never the only cue: each model's value is written as text in the reading column beside its chart.
+- Contrast on the field (light and dark): ECMWF 4.0 and 4.6 to 1, GEM 6.0 and 7.0 to 1, GFS 3.3 and 3.8 to 1.
+- **Known limit:** over range shading, GFS drops to 2.5 and 2.8 to 1, under the 3:1 WCAG asks of graphics. That is why its value is always also written as text beside the chart.
 
-- Range shading (the token) runs from the lowest to the highest model. Draw it behind every line.
-- An unnamed line in ink is the middle (median) of all models. A note under the chart heading says so, in the note size: "Shading runs from the lowest to the highest model. The unnamed line is the middle of all models."
-- **New, ensemble percentiles:** when a chart shows ensemble members, draw two nested bands instead of one. The outer band, 10th to 90th percentile, uses range shading. The inner band, 25th to 75th percentile, uses the rule colour, so it needs no new colour. The median stays the unnamed ink line. The note reads: "Light band: 10th to 90th percentile of ensemble members. Darker band: 25th to 75th." Band edges have no outline. Ensemble bands and model min to max shading never share one chart.
+### Rows
 
-### Snow by day
-
-- One column per day. Above it: the day name, then the range in inches, such as "0.7 to 7.9 in". Below it: high and low temperature in °F.
-- In the column, a rounded range bar (full-radius ends) in range shading runs from the lowest to the highest model.
-- Each named model is a dot on the bar, 10 px wide, at a fixed horizontal position within the column, in the same order for every day (NBM, ECMWF, GEM, GFS). The dot's height gives the value. Other models are not dotted.
-- A day with no snow says "No snow" in quiet text and draws no bar or dots.
-
-### Hourly charts
-
-- Stacked panels share one time axis, top to bottom: snow total by model, temperature, hourly snowfall water, wind and gusts. The time labels sit under the last panel only.
-- One scale per panel. Never put two scales on one panel.
-- **Snow total:** one line per named model, plus the range shading and the middle line. At the right end of each line, a label with the model name and its value, such as "ECMWF 6.2 in". Labels that would overlap are moved apart vertically, with a short 1 px connector from the line end to the label.
-- **Temperature:** the lines follow Model colours. A dashed 1 px line at 32°F in quiet text, labelled "32°F".
-- **Hourly snowfall water:** bars, in inches of water.
-  - Snow bars are `#7FA9BC` (light) and `#5B8CA2` (dark), solid fill.
-  - **New, rain:** rain bars use the quiet text token (`#4A5D68` light, `#A3B4BD` dark) with a diagonal hatch: 1 px lines at 45 degrees, 4 px apart, on no fill. Snow is solid and rain is hatched, so the two read apart without hue. Mixed hours stack with snow at the bottom. A key under the panel names both: "Snow" and "Rain".
-  - Snow bar contrast against the ground is 2.4:1 (light) and 4.8:1 (dark). The bars are large shapes with an axis and a key, but check the light value before the first chart ships.
-  - Danger colours are never used for precipitation.
-- **Wind and gusts:** wind is an ink line, 2 px. Gusts are a grey line (the "Other models" grey), 2 px. The area between them is range shading. Small arrows above the panel, one every 3 hours, point the way the wind blows toward, 12 px wide, in ink. The panel's text summary gives the direction as a compass word.
+- Rows share one time axis, midnight to midnight over five days, with a line at each midnight. Top to bottom: day ranges, the stake slider, snow total, temperature, water per hour, wind and gusts. Day names sit under the last row.
+- One scale per row. Never put two scales on one row.
 - Units are inches, °F and mph. Write the unit once on the axis or label, not on every tick.
-- Gridlines are 1 px solid rules in the rule colour. No dashed gridlines (the 32°F line is the only dashed line).
+- Gridlines are white at 20%.
+- **Day ranges:** for each day, the day name, the lowest to the highest model in inches ("0.7–7.9"), and the high and low temperature. "No snow" or "No data" when that is the case.
+- **Snow total, 300 px tall (230 px on phones):**
+  - Solid white from zero up to the lowest model, labelled "Every model has at least this much" ("Every model has this" on phones).
+  - Range shading from the lowest to the highest model.
+  - A dotted line for the middle (median) of all models.
+  - The four model lines on top.
+  - The scale starts at 0 to 10 in and grows for bigger storms.
+- **Temperature, 128 px tall:** the same model lines and range shading, and a dashed white line labelled "Freezing, 32°F".
+- **Water per hour, 84 px tall:** white bars for snow, with rain stacked on top as 45 degree white hatching. A key names both: "Snow" and "Rain".
+- **Wind and gusts, 136 px tall:** wind is a 3 px white line, gusts a 1.5 px white line, with range shading between them. Arrows above the row point the way the wind blows.
+
+### Snow stake
+
+- A pole on the snow total chart, marked every inch in navy and white. It continues as a 2 px white line through the other rows.
+- A dot in each model's colour, with a navy outline, marks that model's value on the stake.
+- The stake moves with a labelled slider, by dragging on the charts, by hovering with a mouse, and with the keyboard. The slider thumb lines up with the stake.
+- The readings beside each chart always show the hour under the stake.
+- It starts at the hour the snow is mostly done: 11 PM Friday in the sample. **New (Medi's choice):** the general rule is the last hour of the day with the most snow.
+- For screen readers, the slider announces the day and hour, and the readings are text, so the drawings are hidden from screen readers.
+
+### Ensemble percentiles
+
+**Waiting for Andy (MEDI-69).** A proposal, not yet approved: when a chart shows ensemble members, draw two nested bands instead of one. The outer band runs from the 10th to the 90th percentile, the inner band from the 25th to the 75th. The median stays the middle line. Band edges have no outline. Ensemble bands and the lowest-to-highest model shading never share one chart. The band colours are to be chosen when this is built; the inner band can no longer use the rule colour, because the bands sit on the field.
 
 ### Small screens and credit
 
-- Chart labels are never smaller than 13 px, including at 360 px width. Nothing scrolls sideways: charts take the column width. If labels do not fit, show fewer of them, never smaller ones.
-- At 360 px, the same four-line limit holds. Show fewer time labels rather than smaller ones.
+- Nothing scrolls sideways: charts take the column width. If labels do not fit, show fewer of them, never smaller ones.
+- At 360 px, the same four named models show.
 - Attribution: "Weather data by Open-Meteo.com", linked to Open-Meteo, with "CC BY 4.0" linked to the licence, sits once in the page footer. It is not repeated on each chart.
-- Every chart has a text summary or table (see Accessibility).
+- Charts are plain SVG. Every chart has its values in text (see Accessibility).
 
 ## Components
 
@@ -169,25 +202,34 @@ Reuse the existing components before adding one; a new one joins the shared set.
 **Navigation**
 
 - Four items: Forecast, Avalanche, Discussion, Areas.
-- Desktop: a 64 px top bar. The current item has a 2 px ink underline.
-- Phone: a bottom bar on the raised colour, each item an icon above its label.
+- Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline.
+- Phone: a bottom bar on the raised colour with a 1 px rule on top, each item an icon above its label.
 - The theme switch (light, dark) sits at the top right on both.
 
 **Controls**
 
 - At least 44 px tall, with a 6 px corner radius and a 1 px border in the rule colour.
-- Focus: a 2 px ring in the link and focus colour, 2 px outside the control (Medi's choice).
+- Focus: a 2 px ring in the link and focus colour (white on the field), 2 px outside the control (Medi's choice).
 
 **Danger block**
 
-- A mountain outline cut into three elevation bands, each band filled with its danger colour.
-- Beside it, three rows, one per band, top band first: number, word and band name, such as "3 Considerable, Above treeline".
+- Sits at the top, beside the summary.
+- A 150 by 126 px mountain (124 px wide on phones), cut into three elevation bands, each filled with its danger colour.
+- Beside it, three rows, one per band, top band first. Each row shows the level number and word, such as "4 High", in weight 800, with the band name under it. The text is in ink on the ground, not on a coloured chip.
 - The center's own band names are used as published.
+
+**Avalanche center quote**
+
+- Stands in quotation marks, at the quote size. No coloured bar at the side.
 
 **Avalanche problem**
 
-- An aspect and elevation rose: eight compass directions around three rings, with above treeline at the centre and below treeline on the outside. Affected parts are filled in ink; the rest are outlined in the rule colour (Medi's choice of fill).
+- An aspect and elevation rose: eight compass directions around three rings, with above treeline at the centre and below treeline on the outside. Affected parts are filled in the link colour; the rest are outlined in the rule colour.
 - Beside it: the problem name, likelihood and size, in the center's words.
+
+**Snow by model table**
+
+- Every model by day, in inches. A dash when the model's run ended before the day did.
 
 **Sources**
 
