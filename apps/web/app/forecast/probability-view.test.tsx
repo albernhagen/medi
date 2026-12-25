@@ -152,10 +152,16 @@ describe("probability view", () => {
     expect(plain(first)).toContain("Loading the probabilities.");
     expect(first).toContain('class="line model-nbm"');
 
-    const failed = await streamed(screen(Promise.resolve({ ok: false, failure: "unavailable" })));
-    expect(plain(failed)).toContain("Medi couldn&#x27;t load the probabilities.");
-    expect(failed).toContain('class="line model-nbm"');
-    expect(failed).toContain("<h1>Grand Mesa</h1>");
+    // Once the answer is in, the stream still holds one field and not a second one that would
+    // replace it and reset the stake. The browser hands that field the answer.
+    for (const answer of [
+      Promise.resolve({ ok: false, failure: "unavailable" } as const),
+      Promise.reject(new Error("lost")),
+    ]) {
+      const page = await streamed(screen(answer));
+      expect(page.split('class="view-switch"')).toHaveLength(2);
+      expect(page).toContain("<h1>Grand Mesa</h1>");
+    }
   });
 
   it("GivenA360PxScreen_WhenProbabilityShows_ThenChartsFitAndTheTableStaysInsideTheColumn", () => {

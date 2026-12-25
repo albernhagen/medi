@@ -187,6 +187,14 @@ describe("ForecastPage with the live discussion", () => {
     expect(plain(page)).toContain("Issued Thu, Feb 19, 8:25 PM UTC.");
   });
 
+  it("GivenTheForecastFails_WhenThePageOpens_ThenItNeverAsksForTheCostlyProbabilities", async () => {
+    const { urls } = await render(
+      () => reply({ code: "daily_limit" }, 503),
+      () => reply(discussion()),
+    );
+    expect(urls.filter((url) => url.includes("/weather/probabilities"))).toEqual([]);
+  });
+
   it("GivenASlowDiscussion_WhenThePageFirstRenders_ThenTheForecastShowsWithALoadingLine", async () => {
     const { page } = await render(
       usForecast,

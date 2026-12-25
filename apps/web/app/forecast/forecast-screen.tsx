@@ -1,8 +1,9 @@
 // The live forecast screen and its other states (MEDI-88). Rendered on the server by page.tsx.
-import { Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { EmptyState, ErrorState, NotCoveredState } from "../../components/states";
 import { PointForm } from "../point-form";
 import { SnowField, type ProbabilityPanel } from "./charts";
+import { StreamedSnowField } from "./streamed-snow-field";
 import type { ForecastFailure, ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
 import { snowTable, startHour } from "./stake";
@@ -89,42 +90,9 @@ export function probabilityPanel(
     : { status: "failed", message: probabilityFailureText("out_of_step") };
 }
 
-function Field({ view, panel }: { view: ForecastView; panel?: ProbabilityPanel | undefined }) {
-  return (
-    <SnowField
-      hourly={view.hourly}
-      days={view.fieldDays}
-      start={startHour(view.hourly.times, view.fieldDays)}
-      probabilities={panel}
-      modelKey={
-        <ul className="model-key" aria-label="Models">
-          {view.named.map((model) => (
-            <li key={model.id}>
-              <span className={`swatch model-${model.key}`} aria-hidden="true" />
-              {model.name}
-            </li>
-          ))}
-          <li className="field-quiet">{view.shading}</li>
-        </ul>
-      }
-    />
-  );
-}
-
-async function LiveField({
-  view,
-  probabilities,
-}: {
-  view: ForecastView;
-  probabilities: Promise<ProbabilityResult | null>;
-}) {
-  const panel = probabilityPanel(await probabilities, view.hourly.times);
-  return <Field view={view} panel={panel} />;
-}
-
 /**
- * The snow field. With probabilities on the way, the models view shows at once and the field is
- * drawn again, with its Probability choice, when they arrive. Without them there is no choice.
+ * The snow field. With probabilities on the way, the models view shows at once and the same field
+ * gains its Probability choice when they arrive. Without them there is no choice.
  */
 function FieldSlot({
   view,
@@ -133,12 +101,30 @@ function FieldSlot({
   view: ForecastView;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
 }) {
-  if (!probabilities) return <Field view={view} />;
-  return (
-    <Suspense fallback={<Field view={view} panel={{ status: "loading" }} />}>
-      <LiveField view={view} probabilities={probabilities} />
-    </Suspense>
+  const field = {
+    hourly: view.hourly,
+    days: view.fieldDays,
+    start: startHour(view.hourly.times, view.fieldDays),
+    modelKey: (
+      <ul className="model-key" aria-label="Models">
+        {view.named.map((model) => (
+          <li key={model.id}>
+            <span className={`swatch model-${model.key}`} aria-hidden="true" />
+            {model.name}
+          </li>
+        ))}
+        <li className="field-quiet">{view.shading}</li>
+      </ul>
+    ),
+  };
+  if (!probabilities) return <SnowField {...field} />;
+  // A rejected promise would reach the browser as an error, so it becomes a failed panel here.
+  const panel = probabilities.then(
+    (result) => probabilityPanel(result, view.hourly.times),
+    () => probabilityPanel(null, view.hourly.times),
   );
+  // The key starts a new field for a new point, so it never shows the last point's bands.
+  return <StreamedSnowField key={view.coordinates} {...field} panel={panel} />;
 }
 
 export function LiveForecast({
@@ -264,7 +250,7 @@ export function ForecastScreen({
   state: ForecastState;
   now: Date;
   discussion?: ReactNode;
-  probabilities?: Promise<ProbabilityResult | null>;
+  probabilities?: Promise<ProbabilityResult | null> | undefined;
 }) {
   switch (state.status) {
     case "form":
