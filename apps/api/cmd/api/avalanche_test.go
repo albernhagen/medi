@@ -115,6 +115,22 @@ func TestHandleGetAvalancheForecast_ExpiredHasNoDanger(t *testing.T) {
 	}
 }
 
+func TestHandleGetAvalancheForecast_LinkOnly(t *testing.T) {
+	f := sampleForecast()
+	f.Kind, f.LinkOnly, f.OverallDanger, f.DangerRatings = avalanche.KindForecast, true, avalanche.DangerModerate, nil
+	_, body := getAvalanche(t, newAvalancheTestApp(&stubAvalancheService{forecast: f}), "?latitude=39.1&longitude=-107.6")
+	overall, _ := body["overallDanger"].(map[string]any)
+	if body["linkOnly"] != true || body["kind"] != "forecast" || overall["rating"] != "moderate" {
+		t.Errorf("linkOnly=%v kind=%v overallDanger=%v, want true, forecast and moderate", body["linkOnly"], body["kind"], overall)
+	}
+
+	f.Expired = true
+	_, body = getAvalanche(t, newAvalancheTestApp(&stubAvalancheService{forecast: f}), "?latitude=39.1&longitude=-107.6")
+	if body["overallDanger"] != nil {
+		t.Errorf("expired overallDanger = %v, want null", body["overallDanger"])
+	}
+}
+
 func TestHandleGetAvalancheForecast_Answers(t *testing.T) {
 	tests := []struct {
 		err      error

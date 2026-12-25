@@ -22,9 +22,10 @@ var allowedTags = map[string]bool{
 var voidTags = map[string]bool{"br": true, "hr": true}
 
 // droppedWithContent are tags whose content is code or markup, not forecast words.
-// The tag and everything inside it is removed.
+// The tag and everything inside it is removed. <embed> is not here: it never closes, so it is removed
+// like any other tag that isn't allowed, or the words after it would be lost.
 var droppedWithContent = map[string]bool{
-	"script": true, "style": true, "iframe": true, "object": true, "embed": true,
+	"script": true, "style": true, "iframe": true, "object": true,
 	"noscript": true, "template": true, "svg": true, "math": true, "head": true, "title": true,
 }
 

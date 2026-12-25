@@ -129,10 +129,6 @@ func (s *avalancheService) GetForecast(latitude, longitude float64) (*AvalancheF
 		"center_id", zone.Properties.CenterId,
 	)
 
-	if zone.Properties.OffSeason {
-		return nil, ErrOffSeason
-	}
-
 	forecastResp, err := s.getZoneForecast(zone.Properties.CenterId, zone.Id)
 	if err != nil {
 		s.logger.Error("failed to get forecast",
@@ -143,14 +139,22 @@ func (s *avalancheService) GetForecast(latitude, longitude float64) (*AvalancheF
 		return nil, fmt.Errorf("%w: failed to get forecast: %w", ErrSourceFailed, err)
 	}
 
-	// An empty answer, or a product that is not a forecast (such as an
-	// off-season summary), means there is no forecast to show.
-	if forecastResp == nil || forecastResp.Id == 0 ||
-		(forecastResp.ProductType != "" && forecastResp.ProductType != "forecast") {
-		return nil, ErrNoForecast
+	noForecast := ErrNoForecast
+	if zone.Properties.OffSeason {
+		noForecast = ErrOffSeason
+	}
+	kind, ok := productKind(forecastResp)
+	if !ok {
+		return nil, noForecast
 	}
 
 	forecast := mapForecastResponse(zone, forecastResp, s.now())
+	forecast.Kind = kind
+	// Some centers publish while their zone is still marked off-season, so the mark only wins once
+	// the last product has expired.
+	if zone.Properties.OffSeason && forecast.Expired {
+		return nil, ErrOffSeason
+	}
 
 	s.logger.Debug("successfully mapped avalanche forecast",
 		"zone_name", forecast.Zone.Name,
@@ -161,6 +165,21 @@ func (s *avalancheService) GetForecast(latitude, longitude float64) (*AvalancheF
 	)
 
 	return forecast, nil
+}
+
+// productKind returns what a center published, and false when that is nothing Medi can show.
+func productKind(resp *nac.ForecastResponse) (ProductKind, bool) {
+	if resp == nil || resp.Id == 0 {
+		return "", false
+	}
+	switch resp.ProductType {
+	case "", string(KindForecast):
+		return KindForecast, true
+	case string(KindSummary):
+		return KindSummary, true
+	default:
+		return "", false
+	}
 }
 
 // getMapLayer returns the zone map, cached for mapLayerTTL.
@@ -182,7 +201,7 @@ func (s *avalancheService) getMapLayer() (*nac.MapLayerResponse, error) {
 }
 
 // getZoneForecast returns a zone's forecast, cached for forecastTTL but never
-// past the forecast's own expiry time. Empty and non-forecast answers are not cached.
+// past the forecast's own expiry time. Empty answers are not cached.
 func (s *avalancheService) getZoneForecast(centerId string, zoneId int) (*nac.ForecastResponse, error) {
 	key := fmt.Sprintf("%s/%d", centerId, zoneId)
 	now := s.now()

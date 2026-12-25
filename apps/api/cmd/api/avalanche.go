@@ -29,7 +29,13 @@ type AvalancheForecastResponse struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 	// Expired is true once ExpiresAt has passed, or when there is no expiry time. An expired forecast has an empty danger list.
 	Expired bool `json:"expired"`
-	// Danger is the danger by elevation band, today and tomorrow. Empty when expired.
+	// Kind is "forecast", or "summary" when the center published text without danger ratings.
+	Kind string `json:"kind" example:"forecast"`
+	// LinkOnly is true when the center publishes its forecast only on its own site, as Utah does. The danger, problems and text are then empty: send people to forecastUrl.
+	LinkOnly bool `json:"linkOnly"`
+	// OverallDanger is the zone's single rating on avalanche.org's map. Given only when linkOnly is true and the forecast has not expired, else null.
+	OverallDanger *AvalancheDangerBandResponse `json:"overallDanger"`
+	// Danger is the danger by elevation band, today and tomorrow. Empty when expired, for a summary, and when linkOnly is true.
 	Danger   []AvalancheDangerDayResponse `json:"danger"`
 	Problems []AvalancheProblemResponse   `json:"problems"`
 	// BottomLine is the summary, as HTML with only basic formatting tags and http(s) links.
@@ -155,11 +161,17 @@ func toAvalancheForecastResponse(f *avalanche.AvalancheForecast) AvalancheForeca
 		IssuedAt:    f.PublishedTime,
 		ExpiresAt:   f.ExpiresTime,
 		Expired:     f.Expired,
+		Kind:        string(f.Kind),
+		LinkOnly:    f.LinkOnly,
 		Danger:      []AvalancheDangerDayResponse{},
 		Problems:    make([]AvalancheProblemResponse, 0, len(f.Problems)),
 		BottomLine:  f.BottomLine,
 		Discussion:  f.HazardDiscussion,
 		ForecastURL: f.ForecastURL,
+	}
+	if f.LinkOnly && !f.Expired {
+		overall := toDangerBand(f.OverallDanger)
+		resp.OverallDanger = &overall
 	}
 	if !f.Expired {
 		for _, d := range f.DangerRatings {

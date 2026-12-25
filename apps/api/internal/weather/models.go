@@ -88,6 +88,10 @@ type DailyForecast struct {
 	MinWindSpeed                 ModelValues[types.WindSpeed]
 	MaxWindGusts                 ModelValues[types.WindSpeed]
 	MinWindGusts                 ModelValues[types.WindSpeed]
+
+	// PartialDay is true for a model whose values stop or have gaps partway through the day. Its highs, lows and
+	// totals cover only the hours it has, so a total is too low to show as the day's.
+	PartialDay ModelValues[bool]
 }
 
 // TODO openmeteo precip note: Some variables like precipitation are calculated from the preceding hour as an average or sum.

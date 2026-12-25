@@ -190,25 +190,36 @@ func TestGetForecast_NoZoneIsNotAFailure(t *testing.T) {
 func TestGetForecast_OffSeasonZone(t *testing.T) {
 	ml := loadMapLayerSnapshot(t)
 	nac.FindZone(aspenLat, aspenLon, ml).Properties.OffSeason = true
-	fp := &countingForecast{}
-	svc := newTestService(&countingMapLayer{resp: ml}, fp, &fakeClock{})
+	fc := loadForecastSnapshot(t)
 
-	_, err := svc.GetForecast(aspenLat, aspenLon)
-	if !errors.Is(err, ErrOffSeason) || !errors.Is(err, ErrNoForecast) {
-		t.Fatalf("error = %v, want ErrOffSeason (an ErrNoForecast)", err)
+	for name, tc := range map[string]struct {
+		resp *nac.ForecastResponse
+		now  time.Time
+	}{
+		"nothing published":     {nil, fc.PublishedTime},
+		"last forecast expired": {fc, fc.ExpiresTime},
+	} {
+		svc := newTestService(&countingMapLayer{resp: ml}, &countingForecast{resp: tc.resp}, &fakeClock{t: tc.now})
+		_, err := svc.GetForecast(aspenLat, aspenLon)
+		if !errors.Is(err, ErrOffSeason) || !errors.Is(err, ErrNoForecast) {
+			t.Errorf("%s: error = %v, want ErrOffSeason (an ErrNoForecast)", name, err)
+		}
 	}
-	if fp.calls != 0 {
-		t.Errorf("forecast fetched %d times, want 0", fp.calls)
+
+	// The Adirondacks published a current forecast on 2026-12-25 while still marked off-season.
+	svc := newTestService(&countingMapLayer{resp: ml}, &countingForecast{resp: fc}, &fakeClock{t: fc.PublishedTime})
+	if got, err := svc.GetForecast(aspenLat, aspenLon); err != nil || got.BottomLine == "" {
+		t.Errorf("current forecast in an off-season zone: got %v, %v; want the forecast", got, err)
 	}
 }
 
 func TestGetForecast_NoForecastProduct(t *testing.T) {
-	summary := loadForecastSnapshot(t)
-	summary.ProductType = "summary"
+	other := loadForecastSnapshot(t)
+	other.ProductType = "watch"
 	for name, resp := range map[string]*nac.ForecastResponse{
-		"nil":     nil,
-		"empty":   {},
-		"summary": summary,
+		"nil":           nil,
+		"empty":         {},
+		"other product": other,
 	} {
 		t.Run(name, func(t *testing.T) {
 			svc := newTestService(&countingMapLayer{resp: loadMapLayerSnapshot(t)}, &countingForecast{resp: resp}, &fakeClock{})
@@ -217,6 +228,48 @@ func TestGetForecast_NoForecastProduct(t *testing.T) {
 				t.Fatalf("error = %v, want ErrNoForecast only", err)
 			}
 		})
+	}
+}
+
+func TestGetForecast_SummaryKeepsItsText(t *testing.T) {
+	// Mount Washington's early-season answer: text, and no danger ratings.
+	summary := loadForecastSnapshot(t)
+	summary.ProductType = "summary"
+	summary.Danger = nil
+	svc := newTestService(&countingMapLayer{resp: loadMapLayerSnapshot(t)}, &countingForecast{resp: summary}, &fakeClock{t: summary.PublishedTime})
+
+	got, err := svc.GetForecast(aspenLat, aspenLon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Kind != KindSummary || got.BottomLine == "" || len(got.DangerRatings) != 0 || got.LinkOnly {
+		t.Errorf("kind=%q bottomLine=%q ratings=%d linkOnly=%v; want a summary with text and no ratings",
+			got.Kind, got.BottomLine, len(got.DangerRatings), got.LinkOnly)
+	}
+}
+
+func TestGetForecast_LinkOnlyForecast(t *testing.T) {
+	// Utah's answer: an id, times and a link, with every content field empty.
+	fc := loadForecastSnapshot(t)
+	fc.BottomLine, fc.HazardDiscussion, fc.Danger, fc.ForecastAvalancheProblems = "", "", nil, nil
+	ml := loadMapLayerSnapshot(t)
+	nac.FindZone(aspenLat, aspenLon, ml).Properties.DangerLevel = 2
+
+	for name, tc := range map[string]struct {
+		now  time.Time
+		want DangerLevel
+	}{
+		"current": {fc.PublishedTime, DangerModerate},
+		"expired": {fc.ExpiresTime, DangerNone},
+	} {
+		svc := newTestService(&countingMapLayer{resp: ml}, &countingForecast{resp: fc}, &fakeClock{t: tc.now})
+		got, err := svc.GetForecast(aspenLat, aspenLon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.LinkOnly || got.OverallDanger != tc.want || got.ForecastURL == "" {
+			t.Errorf("%s: linkOnly=%v overall=%v url=%q, want true, %v and a link", name, got.LinkOnly, got.OverallDanger, got.ForecastURL, tc.want)
+		}
 	}
 }
 

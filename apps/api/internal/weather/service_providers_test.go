@@ -156,7 +156,7 @@ func TestMapForecastAPIResponseToForecast_CurrentConditionsUseLatestHourAtOrBefo
 	if got := resp.Hourly.Time[wantIndex]; got != "2026-02-19T13:00" {
 		t.Fatalf("testdata hour %d = %q, want 2026-02-19T13:00", wantIndex, got)
 	}
-	want := resp.Hourly.Temperature2MGfsSeamless[wantIndex]
+	want := *resp.Hourly.Temperature2MGfsSeamless[wantIndex]
 	got := forecast.CurrentConditions.Temperature[ModelGfsSeamless].Fahrenheit
 	if got != want {
 		t.Errorf("current GFS temperature = %v, want %v (hour %d)", got, want, wantIndex)
@@ -172,7 +172,7 @@ func TestMapForecastAPIResponseToForecast_BeforeFirstHourUsesFirstEntry(t *testi
 		t.Fatalf("map error: %v", err)
 	}
 
-	want := resp.Hourly.Temperature2MGfsSeamless[0]
+	want := *resp.Hourly.Temperature2MGfsSeamless[0]
 	got := forecast.CurrentConditions.Temperature[ModelGfsSeamless].Fahrenheit
 	if got != want {
 		t.Errorf("current GFS temperature = %v, want first entry %v", got, want)

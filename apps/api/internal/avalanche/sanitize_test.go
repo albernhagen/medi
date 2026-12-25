@@ -24,6 +24,7 @@ func TestSanitizeHTML(t *testing.T) {
 		{"https link kept", `<a href="https://avalanche.state.co.us/forecasts" target="_blank">CAIC</a>`, `<a href="https://avalanche.state.co.us/forecasts" rel="noopener noreferrer nofollow">CAIC</a>`},
 		{"unknown tags dropped, words kept", `<div class="x"><span style="color:red">Moderate</span> above treeline</div>`, "Moderate above treeline"},
 		{"iframe removed", `<p>a</p><iframe src="https://evil.example">b</iframe><p>c</p>`, "<p>a</p><p>c</p>"},
+		{"embed never closes, words after it kept", `<p>a</p><embed src="https://evil.example"><p>c</p>`, "<p>a</p><p>c</p>"},
 		{"entities and special characters kept as words", "<p>Size 1&ndash;2 &amp; &lt;D2&gt; &#8220;quoted&#8221;</p>", "<p>Size 1–2 &amp; &lt;D2&gt; “quoted”</p>"},
 		{"unclosed tags closed", "<p><strong>High", "<p><strong>High</strong></p>"},
 		{"stray close ignored", "Low</strong> danger", "Low danger"},

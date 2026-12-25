@@ -57,10 +57,26 @@ func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse, 
 	// Map avalanche problems
 	forecast.Problems = mapAvalancheProblems(resp)
 
+	forecast.LinkOnly = forecast.BottomLine == "" && forecast.HazardDiscussion == "" &&
+		len(forecast.Problems) == 0 && !anyRated(resp)
+	if forecast.LinkOnly && !forecast.Expired {
+		forecast.OverallDanger = normalizeDangerLevel(zone.Properties.DangerLevel)
+	}
+
 	return forecast
 }
 
 // mapDangerRatings converts NAC danger entries to domain DangerRating values.
+// anyRated reports whether the forecast rates any band on any day.
+func anyRated(resp *nac.ForecastResponse) bool {
+	for _, r := range mapDangerRatings(resp) {
+		if r.Lower.Rated() || r.Middle.Rated() || r.Upper.Rated() {
+			return true
+		}
+	}
+	return false
+}
+
 func mapDangerRatings(resp *nac.ForecastResponse) []DangerRating {
 	ratings := make([]DangerRating, 0, len(resp.Danger))
 	for _, d := range resp.Danger {

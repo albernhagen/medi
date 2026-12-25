@@ -71,8 +71,10 @@
   --text-hero: 3.5rem;
 }
 
+/* Dark follows the system setting unless the theme switch stored "light". The second block is the
+   same values for a stored "dark"; tokens.test.ts checks the two stay equal. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --ground: #0a1434;
     --ink: #eef3ff;
     --quiet: #b3c0e6;
@@ -84,6 +86,24 @@
     --footer: #060d24;
     --danger-5-outline: #b3c0e6;
   }
+}
+
+:root[data-theme="dark"] {
+  --ground: #0a1434;
+  --ink: #eef3ff;
+  --quiet: #b3c0e6;
+  --rule: #2a3970;
+  --link: #9cc9ff;
+  --on-link: #0a1434;
+  --raised: #101d45;
+  --field: #173f9f;
+  --footer: #060d24;
+  --danger-5-outline: #b3c0e6;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
 * {
@@ -239,6 +259,214 @@ button:disabled {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* --- App shell (MEDI-57): top bar with the area header, navigation and theme switch
+   (design.md, Components, Navigation). Desktop first; phones (700 px and narrower) move the
+   navigation to a bar at the bottom of the screen. --- */
+
+.skip-link {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-4);
+  z-index: 20;
+  padding: var(--space-2) var(--space-3);
+  background: var(--ground);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+.shell-bar {
+  background: var(--ground);
+  border-bottom: 1px solid var(--rule);
+}
+
+.shell-bar-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  max-width: 1240px;
+  min-height: 64px;
+  margin: 0 auto;
+  padding: 0 var(--space-8);
+}
+
+.shell-brand {
+  color: var(--ink);
+  font-size: var(--text-label);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.shell-area {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.shell-area-name {
+  font-weight: 700;
+}
+
+.shell-area-time {
+  color: var(--quiet);
+  font-size: var(--text-sm);
+}
+
+.shell-nav {
+  align-self: stretch;
+  margin-left: auto;
+}
+
+.shell-nav ul {
+  display: flex;
+  gap: var(--space-6);
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shell-nav a {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  border-top: 2px solid transparent;
+  border-bottom: 2px solid transparent;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.shell-nav a[aria-current="page"] {
+  border-bottom-color: var(--ink);
+}
+
+.nav-icon {
+  display: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.theme-switch {
+  display: flex;
+  flex: none;
+}
+
+.theme-switch button {
+  padding: 0 var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.theme-switch button:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.theme-switch button:last-child {
+  border-left: none;
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.theme-switch button[aria-pressed="true"] {
+  border-color: var(--link);
+  background: var(--link);
+  color: var(--on-link);
+}
+
+/* Tablets: the top bar keeps its items on one line by dropping the brand, when the area header
+   is there to name the page, and closing up. */
+@media (max-width: 1000px) {
+  .shell-bar-inner {
+    gap: var(--space-4);
+  }
+
+  .shell-bar-inner:has(.shell-area) .shell-brand {
+    display: none;
+  }
+
+  .shell-nav ul {
+    gap: var(--space-4);
+  }
+}
+
+@media (max-width: 700px) {
+  /* Room for the bottom navigation bar, so it never covers the end of the page. */
+  body {
+    padding-bottom: calc(65px + env(safe-area-inset-bottom));
+  }
+
+  .shell-bar-inner {
+    gap: var(--space-3);
+    padding: 0 var(--space-4);
+  }
+
+  .shell-area {
+    flex: 1 1 auto;
+  }
+
+  /* Kept for screen readers; without it the time fits one line at 360 px. */
+  .shell-area-lead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .theme-switch {
+    margin-left: auto;
+  }
+
+  .shell-nav {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 10;
+    margin: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--rule);
+    background: var(--raised);
+  }
+
+  .shell-nav ul {
+    gap: 0;
+  }
+
+  .shell-nav li {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .shell-nav a {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: 64px;
+    border-bottom: none;
+    font-size: var(--text-sm);
+  }
+
+  .shell-nav a[aria-current="page"] {
+    border-top-color: var(--link);
+    color: var(--link);
+    font-weight: 700;
+  }
+
+  .nav-icon {
+    display: block;
+  }
 }
 
 /* --- Forecast screen (MEDI-80). Sizes from design.md: Layout, Type and The snow field. Desktop

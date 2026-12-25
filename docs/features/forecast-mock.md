@@ -4,7 +4,7 @@
 
 ## Product
 
-- Open `http://localhost:3000/forecast` (`pnpm --filter web dev`). No link leads there; the home page still shows the latitude and longitude lookup.
+- Open `http://localhost:3000/forecast` (`pnpm --filter web dev`), or use Forecast in the navigation. The page renders inside the app shell ([app shell](app-shell.md)); the home page still shows the latitude and longitude lookup.
 - Sections, in the `design.md` order: area name, the one-sentence summary and avalanche danger; the snow field; the avalanche center quote and avalanche problems; the snow by model table; the full NWS discussion; and a footer with sources, the sample note and the Open-Meteo credit.
 - The one-sentence summary is worked out from the models. Under it, an AI summary placeholder says it is a placeholder.
 - The snow field is a full-width cobalt band, with white snow on it. Its rows share one time axis over five days: day ranges (lowest to highest model, and high and low temperature), the snow stake slider, snow total, temperature, water per hour and wind with gusts, then the day names.
@@ -17,7 +17,7 @@
 - Move the stake with the labelled slider (arrow keys step one hour), by hovering the charts with a mouse, or by pressing and dragging on them with a mouse or finger. On touch, vertical swipes still scroll the page.
 - The stake starts at the last hour of the day with the most snow: Friday 11 PM in the sample. The first render, before any JavaScript runs, already shows that hour's readings.
 - Above 1000 px the top and the section below the field are two columns. At 700 px and narrower, each reading sits above its chart, with the four model readings side by side.
-- The dark palette follows the system theme.
+- The dark palette follows the system theme, unless the theme switch in the shell overrides it.
 - Every value is rounded once, when it is shown. The snow by model table gives every model by day.
 
 ### How missing data shows

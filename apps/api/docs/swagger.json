@@ -264,7 +264,7 @@
                     "$ref": "#/definitions/main.AvalancheCenterResponse"
                 },
                 "danger": {
-                    "description": "Danger is the danger by elevation band, today and tomorrow. Empty when expired.",
+                    "description": "Danger is the danger by elevation band, today and tomorrow. Empty when expired, for a summary, and when linkOnly is true.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.AvalancheDangerDayResponse"
@@ -289,6 +289,23 @@
                 "issuedAt": {
                     "description": "IssuedAt is when the center published the forecast.",
                     "type": "string"
+                },
+                "kind": {
+                    "description": "Kind is \"forecast\", or \"summary\" when the center published text without danger ratings.",
+                    "type": "string",
+                    "example": "forecast"
+                },
+                "linkOnly": {
+                    "description": "LinkOnly is true when the center publishes its forecast only on its own site, as Utah does. The danger, problems and text are then empty: send people to forecastUrl.",
+                    "type": "boolean"
+                },
+                "overallDanger": {
+                    "description": "OverallDanger is the zone's single rating on avalanche.org's map. Given only when linkOnly is true and the forecast has not expired, else null.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheDangerBandResponse"
+                        }
+                    ]
                 },
                 "problems": {
                     "type": "array",

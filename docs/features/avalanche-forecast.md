@@ -8,6 +8,8 @@
 - A 200 answer has camelCase fields: `zone` (id, name, state, url), `center` (id, name, url, city, state), `author`, `issuedAt`, `expiresAt`, `expired`, `danger`, `problems`, `bottomLine`, `discussion` (the whole hazard discussion) and `forecastUrl` (the original forecast on the center's site).
 - `danger` has one entry per day (`today`, `tomorrow`), each with `lower`, `middle` and `upper` bands. A band is `{"level": 1-5, "rating": "low" ... "extreme"}`, or `{"level": null, "rating": "noRating"}` when the center gave no rating. No rating is never level 0.
 - Each problem has `name`, `rank` (1 is the primary problem), `likelihood` (`unlikely` to `almostCertain`, or null), `size` (`min` and `max` destructive size, or null), `locations` (each an `aspect` such as `northeast` and an `elevation` band such as `upper`) and `discussion`.
+- `kind` is `forecast`, or `summary` when the center published text without danger ratings, as Mount Washington does early in the season. A summary keeps its whole text and has an empty `danger` list.
+- `linkOnly` is true when avalanche.org has only the times and the link, because the center keeps its forecast on its own site. All of Utah is like this (seen 2026-12-25). `danger`, `problems` and the text are then empty, and `overallDanger` gives the zone's single rating from avalanche.org's map until the forecast expires. Show the link, never "no danger". Otherwise `overallDanger` is null.
 - `expired` is worked out on the server: true once `expiresAt` has passed, or when the center gave no expiry time. An expired forecast keeps its text and problems but `danger` is an empty list, so no rating reads as current.
 - Text fields (`bottomLine`, `discussion`, each problem's `discussion`) are HTML with only basic formatting tags (`p`, `br`, `strong`, `em`, lists, headings, tables, `blockquote`) and links with an `http` or `https` address. Scripts and styles are removed with their content; event handlers, other attributes and other tags are removed and their words kept. No word or rating is changed: avalanche.org's terms forbid changing a forecast's intent.
 
@@ -15,13 +17,13 @@
 
 A client can tell three cases apart:
 
-| Case                                                           | Status | Body                                                                         |
-| -------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------- |
-| A forecast                                                     | 200    | The forecast above                                                           |
-| No zone covers the point                                       | 404    | `{"error": "...", "code": "no_zone"}`                                        |
-| The zone's center is off-season                                | 404    | `{"error": "...", "code": "off_season"}`                                     |
-| The zone has no forecast now (empty or a non-forecast product) | 404    | `{"error": "...", "code": "no_forecast"}`                                    |
-| avalanche.org failed, timed out or sent too much               | 502    | `{"error": "the avalanche forecast source failed", "code": "source_failed"}` |
+| Case                                                                         | Status | Body                                                                         |
+| ---------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------- |
+| A forecast or a summary                                                      | 200    | The forecast above                                                           |
+| No zone covers the point                                                     | 404    | `{"error": "...", "code": "no_zone"}`                                        |
+| The center is off-season and has published nothing current                   | 404    | `{"error": "...", "code": "off_season"}`                                     |
+| The zone has no forecast now (nothing published, or another kind of product) | 404    | `{"error": "...", "code": "no_forecast"}`                                    |
+| avalanche.org failed, timed out or sent too much                             | 502    | `{"error": "the avalanche forecast source failed", "code": "source_failed"}` |
 
 This follows the three-way result from MEDI-72 (data, not covered here, failed; see [location lookup](location-lookup.md)).
 
