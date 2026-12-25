@@ -99,6 +99,8 @@ export function buildForecastView(forecast: ApiForecast, now: Date) {
     region,
     coordinates,
     elevationFeet: Math.round(point.elevation).toLocaleString("en-US"),
+    /** The elevation is Open-Meteo's 90 m model, not USGS: the page says "about" and why. */
+    elevationApproximate: point.elevationSource === "open-meteo",
     timeZone: zone,
     hasData: models.length > 0 && hourly.times.length > 0,
     summary: summarize(fieldDays),

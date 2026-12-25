@@ -232,13 +232,8 @@ func (c *pointCache[T]) recordFailure(key cacheKey, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
-	until := now.Add(FailurePause)
-	var limited *RateLimitError
-	if errors.As(err, &limited) {
-		if limited.Hourly {
-			until = now.Truncate(time.Hour).Add(time.Hour)
-		}
-		c.paused = pause{until: until, err: err}
+	if p, ok := rateLimitPause(now, err); ok {
+		c.paused = p
 		return
 	}
 	// Dropping the ended pauses here keeps the map to the points that failed in the last minute.
@@ -247,7 +242,21 @@ func (c *pointCache[T]) recordFailure(key cacheKey, err error) {
 			delete(c.failures, k)
 		}
 	}
-	c.failures[key] = pause{until: until, err: err}
+	c.failures[key] = pause{until: now.Add(FailurePause), err: err}
+}
+
+// rateLimitPause returns how long a minute or hour 429 stops calls: FailurePause, or until the next hour
+// starts. ok is false for any other error.
+func rateLimitPause(now time.Time, err error) (p pause, ok bool) {
+	var limited *RateLimitError
+	if !errors.As(err, &limited) {
+		return pause{}, false
+	}
+	until := now.Add(FailurePause)
+	if limited.Hourly {
+		until = now.Truncate(time.Hour).Add(time.Hour)
+	}
+	return pause{until: until, err: err}, true
 }
 
 // fallback serves the point's last answer when it is under StaleTTL old, else returns cause.

@@ -67,7 +67,7 @@ func TestLocationService_GetForecastPoint_AspenSnapshot(t *testing.T) {
 	locProvider := &mockLocationProvider{response: &locResp}
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	service := NewLocationServiceWithProviders(logger, elevProvider, locProvider,
+	service := NewLocationServiceWithProviders(logger, elevProvider, nil, locProvider,
 		&fakeTimeZoneProvider{zone: "America/Denver"})
 
 	fp, err := service.GetForecastPoint(39.11539, -107.65840)
@@ -266,7 +266,7 @@ func TestLocationService_GetForecastPoint(t *testing.T) {
 			}))
 
 			// Create service with mocks
-			service := NewLocationServiceWithProviders(logger, elevProvider, locProvider,
+			service := NewLocationServiceWithProviders(logger, elevProvider, nil, locProvider,
 				&fakeTimeZoneProvider{zone: "America/Denver", err: tt.timeZoneErr})
 
 			// Call GetForecastPoint

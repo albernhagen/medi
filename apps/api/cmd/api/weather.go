@@ -36,15 +36,18 @@ type WeatherForecastResponse struct {
 
 // WeatherForecastPoint is the point the forecast is for.
 type WeatherForecastPoint struct {
-	Latitude    float64 `json:"latitude" example:"39.11539"`
-	Longitude   float64 `json:"longitude" example:"-107.6584"`
-	Elevation   float64 `json:"elevation" example:"10318"`
-	Name        string  `json:"name" example:"Mesa Lakes"`
-	County      string  `json:"county" example:"Mesa County"`
-	State       string  `json:"state" example:"Colorado"`
-	Country     string  `json:"country" example:"United States"`
-	CountryCode string  `json:"countryCode" example:"us"`
-	TimeZone    string  `json:"timeZone" example:"America/Denver"`
+	Latitude  float64 `json:"latitude" example:"39.11539"`
+	Longitude float64 `json:"longitude" example:"-107.6584"`
+	Elevation float64 `json:"elevation" example:"10318"`
+	// ElevationSource is usgs, or open-meteo when USGS failed and the elevation is Open-Meteo's 90 m model:
+	// approximate, and on steep ground it can be hundreds of feet off.
+	ElevationSource string `json:"elevationSource" example:"usgs" enums:"usgs,open-meteo"`
+	Name            string `json:"name" example:"Mesa Lakes"`
+	County          string `json:"county" example:"Mesa County"`
+	State           string `json:"state" example:"Colorado"`
+	Country         string `json:"country" example:"United States"`
+	CountryCode     string `json:"countryCode" example:"us"`
+	TimeZone        string `json:"timeZone" example:"America/Denver"`
 }
 
 // WeatherModel is one model that has data in this forecast.
@@ -262,15 +265,16 @@ func newWeatherForecastResponse(f *weather.Forecast) WeatherForecastResponse {
 // newWeatherForecastPoint describes the point; timezone fills in a point with no time zone of its own.
 func newWeatherForecastPoint(fp types.ForecastPoint, timezone string) WeatherForecastPoint {
 	p := WeatherForecastPoint{
-		Latitude:    fp.Coordinates.Latitude,
-		Longitude:   fp.Coordinates.Longitude,
-		Elevation:   fp.Elevation.Feet,
-		Name:        fp.Location.Name,
-		County:      fp.Location.County,
-		State:       fp.Location.State,
-		Country:     fp.Location.Country,
-		CountryCode: fp.Location.CountryCode,
-		TimeZone:    fp.TimeZone,
+		Latitude:        fp.Coordinates.Latitude,
+		Longitude:       fp.Coordinates.Longitude,
+		Elevation:       fp.Elevation.Feet,
+		ElevationSource: string(fp.ElevationSource),
+		Name:            fp.Location.Name,
+		County:          fp.Location.County,
+		State:           fp.Location.State,
+		Country:         fp.Location.Country,
+		CountryCode:     fp.Location.CountryCode,
+		TimeZone:        fp.TimeZone,
 	}
 	if p.TimeZone == "" {
 		p.TimeZone = timezone

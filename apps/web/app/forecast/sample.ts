@@ -128,6 +128,7 @@ export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
       latitude: sample.point.latitude,
       longitude: sample.point.longitude,
       elevation: sample.point.elevationFeet,
+      elevationSource: "usgs",
       name: sample.point.name,
       county: "Mesa County",
       state: "Colorado",

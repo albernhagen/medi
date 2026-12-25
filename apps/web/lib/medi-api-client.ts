@@ -750,6 +750,9 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
   if (latitude === undefined || longitude === undefined || elevation === undefined)
     return undefined;
   if (typeof point.timeZone !== "string") return undefined;
+  // An API from before MEDI-132 sends no source; its elevation always came from USGS.
+  const elevationSource = point.elevationSource ?? "usgs";
+  if (elevationSource !== "usgs" && elevationSource !== "open-meteo") return undefined;
 
   const times = strings(hourly.times);
   const dates = strings(daily.dates);
@@ -784,6 +787,7 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
       latitude,
       longitude,
       elevation,
+      elevationSource,
       name: text(point.name),
       county: text(point.county),
       state: text(point.state),

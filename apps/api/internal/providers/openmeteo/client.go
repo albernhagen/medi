@@ -88,19 +88,26 @@ func ForecastRequestCost(forecastDays int) float64 {
 }
 
 type Client struct {
-	httpClient  *http.Client
-	baseURL     string
-	ensembleURL string
-	logger      *slog.Logger
+	httpClient   *http.Client
+	baseURL      string
+	ensembleURL  string
+	elevationURL string
+	// elevationHTTPClient gives up after ElevationTimeout.
+	elevationHTTPClient *http.Client
+	logger              *slog.Logger
 }
 
 // NewClient creates a client that sends userAgent on every request.
 func NewClient(logger *slog.Logger, userAgent string) *Client {
+	elevationHTTPClient := httpclient.New(userAgent)
+	elevationHTTPClient.Timeout = ElevationTimeout
 	return &Client{
-		httpClient:  httpclient.New(userAgent),
-		baseURL:     baseForecastURL,
-		ensembleURL: baseEnsembleURL,
-		logger:      logger.With("component", "openmeteo-client"),
+		elevationHTTPClient: elevationHTTPClient,
+		httpClient:          httpclient.New(userAgent),
+		baseURL:             baseForecastURL,
+		ensembleURL:         baseEnsembleURL,
+		elevationURL:        baseElevationURL,
+		logger:              logger.With("component", "openmeteo-client"),
 	}
 }
 
@@ -156,7 +163,12 @@ func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, fo
 // fetch GETs fullURL and returns the body of a 200, or the error for any other answer: a daily-limit 429
 // wraps ErrUpstreamDailyLimit, another 429 is a *RateLimitError. It reads at most maxResponseBytes.
 func (c *Client) fetch(fullUrl string) ([]byte, error) {
-	resp, err := c.httpClient.Get(fullUrl)
+	return fetchWith(c.httpClient, fullUrl)
+}
+
+// fetchWith is fetch through a client with its own timeout.
+func fetchWith(httpClient *http.Client, fullUrl string) ([]byte, error) {
+	resp, err := httpClient.Get(fullUrl)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch: %w", err)
 	}

@@ -8,12 +8,16 @@ import (
 	"medi/internal/providers/httpclient"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 // API Docs: https://epqs.nationalmap.gov/v1/docs
 // Sample request: https://epqs.nationalmap.gov/v1/json?x=-107.65840&y=39.0639&units=Feet
 const (
 	baseElevationURL = "https://epqs.nationalmap.gov/v1/json"
+	// Timeout bounds one USGS request, well under the web page's 20 s, so the location service has time
+	// to ask Open-Meteo's elevation model instead (MEDI-132).
+	Timeout = 8 * time.Second
 )
 
 type Client struct {
@@ -24,8 +28,10 @@ type Client struct {
 
 // NewClient creates a client that sends userAgent on every request.
 func NewClient(logger *slog.Logger, userAgent string) *Client {
+	httpClient := httpclient.New(userAgent)
+	httpClient.Timeout = Timeout
 	return &Client{
-		httpClient: httpclient.New(userAgent),
+		httpClient: httpClient,
 		baseURL:    baseElevationURL,
 		logger:     logger.With("component", "usgs-client"),
 	}

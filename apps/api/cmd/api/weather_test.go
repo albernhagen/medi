@@ -64,10 +64,30 @@ func (denverTimezone) GetTimezone(latitude, longitude float64) (string, error) {
 
 func testPoint() *types.ForecastPoint {
 	return &types.ForecastPoint{
-		Coordinates: types.NewCoords(39.11539, -107.65840),
-		Elevation:   types.NewElevationFromFeet(10318),
-		Location:    types.LocationInfo{Name: "Mesa Lakes", State: "Colorado", Country: "United States", CountryCode: "us"},
-		TimeZone:    "America/Denver",
+		Coordinates:     types.NewCoords(39.11539, -107.65840),
+		Elevation:       types.NewElevationFromFeet(10318),
+		ElevationSource: types.ElevationSourceUSGS,
+		Location:        types.LocationInfo{Name: "Mesa Lakes", State: "Colorado", Country: "United States", CountryCode: "us"},
+		TimeZone:        "America/Denver",
+	}
+}
+
+func TestHandleGetWeatherForecast_GivenFallbackElevation_WhenCalled_ThenNamesItsSource(t *testing.T) {
+	point := testPoint()
+	point.Elevation = types.NewElevationFromMeters(3145)
+	point.ElevationSource = types.ElevationSourceOpenMeteo
+	// The weather service copies the point it is given into the forecast.
+	forecast := oneDayForecast(func(*weather.DailyForecast) {})
+	forecast.ForecastPoint = *point
+	app := newWeatherTestApp(&stubLocationService{fp: point}, &stubWeatherService{forecast: forecast})
+
+	w, body := getForecast(t, app, forecastURL)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body)
+	}
+	if body.Point.ElevationSource != "open-meteo" {
+		t.Errorf("elevationSource = %q, want open-meteo", body.Point.ElevationSource)
 	}
 }
 
@@ -156,7 +176,8 @@ func TestHandleGetWeatherForecast_GivenSnapshot_WhenCalled_ThenEveryModelWithDat
 	if got, want := provider.gotElevationM, testPoint().Elevation.Meters; got != want {
 		t.Errorf("forecast elevation = %v m, want the point's %v m", got, want)
 	}
-	if body.Point.Latitude != 39.11539 || body.Point.Elevation != 10318 || body.Point.TimeZone != "America/Denver" {
+	if body.Point.Latitude != 39.11539 || body.Point.Elevation != 10318 || body.Point.TimeZone != "America/Denver" ||
+		body.Point.ElevationSource != "usgs" {
 		t.Errorf("point = %+v", body.Point)
 	}
 	if body.Units.Temperature != "°F" || body.Units.Precipitation != "in" || body.Units.WindSpeed != "mph" ||
@@ -305,7 +326,7 @@ func TestHandleGetWeatherForecast_GivenPrimaryModelMissing_WhenCalled_ThenOthers
 
 func TestHandleGetWeatherForecast_GivenBadCoordinates_WhenCalled_ThenReturns400(t *testing.T) {
 	// The real location service, so its range check runs. Its providers are never reached.
-	loc := location.NewLocationServiceWithProviders(slog.New(slog.DiscardHandler), nil, nil, denverTimezone{})
+	loc := location.NewLocationServiceWithProviders(slog.New(slog.DiscardHandler), nil, nil, nil, denverTimezone{})
 	svc := &stubWeatherService{forecast: oneDayForecast(func(*weather.DailyForecast) {})}
 	app := newWeatherTestApp(loc, svc)
 

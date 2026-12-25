@@ -95,7 +95,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		meService:           meSvc,
 		router:              router,
 		logger:              logger,
-		locationService:     location.NewLocationService(logger, cfg.App.UserAgent, tzSvc),
+		locationService:     location.NewLocationService(logger, cfg.App.UserAgent, tzSvc, budget),
 		cfg:                 cfg,
 		weatherService:      weatherSvc,
 		probabilityService:  weather.NewProbabilityService(cfg, logger, budget),

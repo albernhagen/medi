@@ -534,6 +534,15 @@ definitions:
       elevation:
         example: 10318
         type: number
+      elevationSource:
+        description: |-
+          ElevationSource is usgs, or open-meteo when USGS failed and the elevation is Open-Meteo's 90 m model:
+          approximate, and on steep ground it can be hundreds of feet off.
+        enum:
+        - usgs
+        - open-meteo
+        example: usgs
+        type: string
       latitude:
         example: 39.11539
         type: number
@@ -778,6 +787,12 @@ definitions:
         $ref: '#/definitions/types.Coords'
       elevation:
         $ref: '#/definitions/types.Elevation'
+      elevationSource:
+        enum:
+        - usgs
+        - open-meteo
+        example: usgs
+        type: string
       location:
         $ref: '#/definitions/types.LocationInfo'
       timeZone:

@@ -562,6 +562,22 @@ describe("ForecastPage", () => {
     expect(out).not.toMatch(/MST|America\/Denver/);
   });
 
+  it("GivenAUsgsElevation_WhenRendered_ThenShowsItPlainWithNoNote", () => {
+    expect(text).toContain("at 10,536 ft.");
+    expect(text).not.toContain("about 10,536 ft");
+    expect(text).not.toContain("90 m");
+  });
+
+  it("GivenAFallbackElevation_WhenRendered_ThenShowsItAsApproximateAndNamesItsSource", () => {
+    const fallback = plain(
+      ready({ ...forecast, point: { ...forecast.point, elevationSource: "open-meteo" } }),
+    );
+    expect(fallback).toContain("at about 10,536 ft.");
+    expect(fallback).toContain(
+      "The elevation is from Open-Meteo&#x27;s 90 m elevation model, because USGS didn&#x27;t answer. On steep ground it can be hundreds of feet off.",
+    );
+  });
+
   it("GivenFreshData_WhenRendered_ThenSaysNothingAboutItsAge", () => {
     expect(text).not.toContain("more than an hour ago");
   });
