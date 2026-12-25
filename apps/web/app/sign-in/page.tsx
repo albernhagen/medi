@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { getMe } from "../../lib/auth-client";
 import { signIn, signOut } from "./actions";
-import { SESSION_COOKIE, signInStatus, type MeAnswer } from "./session";
+import { emulatorHost, returnPath, SESSION_COOKIE, signInStatus, type MeAnswer } from "./session";
 import { SignInView } from "./sign-in-view";
 
 export const metadata: Metadata = { title: "Sign in · Medi" };
@@ -27,7 +27,8 @@ export default async function SignInPage({
     <SignInView
       me={me}
       status={me.kind === "signed-in" ? null : signInStatus(params.status)}
-      emulator={Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST?.trim())}
+      emulator={Boolean(emulatorHost(process.env))}
+      next={returnPath(params.next)}
       signIn={signIn}
       signOut={signOut}
     />

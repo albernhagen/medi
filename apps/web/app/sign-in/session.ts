@@ -88,3 +88,57 @@ export function afterSignIn(answer: MeAnswer): {
       return { keepSession: false, status: "failed" };
   }
 }
+
+/**
+ * Whether the web server runs on a developer machine, by the API's rule (config.IsLocal):
+ * MEDI_APP_ENVIRONMENT is "local" and Cloud Run's K_SERVICE is not set. Anywhere else the session
+ * cookie is always Secure and the Auth emulator is never used, even with
+ * FIREBASE_AUTH_EMULATOR_HOST set.
+ */
+export function isLocalServer(env: Record<string, string | undefined>): boolean {
+  return env.MEDI_APP_ENVIRONMENT?.trim() === "local" && !env.K_SERVICE?.trim();
+}
+
+/** The Auth emulator's host:port, only on a local server; undefined everywhere else. */
+export function emulatorHost(env: Record<string, string | undefined>): string | undefined {
+  if (!isLocalServer(env)) return undefined;
+  return env.FIREBASE_AUTH_EMULATOR_HOST?.trim() || undefined;
+}
+
+/** The longest return path kept; a forecast address is well under 200 characters. */
+export const MAX_RETURN_PATH_LENGTH = 512;
+
+/**
+ * The page to go back to after sign-in, or null. Only a forecast address on this site passes: it
+ * must start with `/forecast?`, so it can't name another host (`//evil`, `https:`), and it may not
+ * hold a backslash, a space or a control character, which some browsers read as a host.
+ */
+export function returnPath(value: unknown): string | null {
+  const text = Array.isArray(value) ? (value as unknown[])[0] : value;
+  if (typeof text !== "string" || text.length > MAX_RETURN_PATH_LENGTH) return null;
+  if (!text.startsWith("/forecast?")) return null;
+  // eslint-disable-next-line no-control-regex
+  if (/[\\\s\u0000-\u001f\u007f]/.test(text)) return null;
+  try {
+    const url = new URL(text, "http://medi.invalid");
+    if (url.origin !== "http://medi.invalid" || url.pathname !== "/forecast") return null;
+  } catch {
+    return null;
+  }
+  return text;
+}
+
+/** The forecast address for a typed point, used as the return path. */
+export function forecastPath(point: { latitude: string; longitude: string }): string {
+  return `/forecast?${new URLSearchParams({ latitude: point.latitude, longitude: point.longitude })}`;
+}
+
+/** The sign-in page, with the page to come back to when it is a valid return path. */
+export function signInPath(next: string | null, status: SignInStatus | null = null): string {
+  const query = new URLSearchParams();
+  if (status) query.set("status", status);
+  const back = returnPath(next);
+  if (back) query.set("next", back);
+  const text = query.toString();
+  return text ? `/sign-in?${text}` : "/sign-in";
+}

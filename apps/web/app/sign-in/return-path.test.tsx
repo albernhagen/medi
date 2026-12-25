@@ -1,0 +1,138 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { signInFlow, type SignInDeps } from "./flow";
+import {
+  emulatorHost,
+  forecastPath,
+  isLocalServer,
+  returnPath,
+  signInPath,
+  type MeAnswer,
+} from "./session";
+import { SignInView } from "./sign-in-view";
+
+const BACK = "/forecast?latitude=39.1&longitude=-107.6";
+
+function token(exp: number) {
+  const part = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  return `${part({ alg: "none" })}.${part({ exp })}.`;
+}
+
+const deps = (me: MeAnswer): SignInDeps => ({
+  emulatorHost: "localhost:9099",
+  signInOnEmulator: async () => token(1_000 + 3600),
+  getMe: async () => me,
+  nowSeconds: 1_000,
+});
+
+describe("return path after sign-in", () => {
+  it("GivenAForecastAddressOnThisSite_WhenChecked_ThenItIsKept", () => {
+    expect(returnPath(BACK)).toBe(BACK);
+    expect(returnPath([BACK, "/x"])).toBe(BACK);
+    expect(forecastPath({ latitude: "39.1", longitude: "-107.6" })).toBe(BACK);
+  });
+
+  it.each([
+    "https://evil.example/forecast?x=1",
+    "//evil.example/forecast?x=1",
+    "/\\evil.example/forecast?x=1",
+    "/forecast",
+    "/forecastx?a=1",
+    "/sign-in?next=/forecast?a=1",
+    "/forecast?a=1\\@evil",
+    "/forecast?a=1 b",
+    "/forecast?a=\n1",
+    `/forecast?${"a".repeat(600)}`,
+    "",
+    undefined,
+    42,
+  ])("GivenAnythingElse_WhenChecked_ThenItIsIgnored (%s)", (value) => {
+    expect(returnPath(value)).toBeNull();
+    expect(signInPath(typeof value === "string" ? value : null)).toBe("/sign-in");
+  });
+
+  it("GivenAReturnPath_WhenBuildingTheSignInAddress_ThenItCarriesItEncoded", () => {
+    expect(signInPath(BACK)).toBe(`/sign-in?next=${encodeURIComponent(BACK)}`);
+    expect(signInPath(BACK, "failed")).toBe(
+      `/sign-in?status=failed&next=${encodeURIComponent(BACK)}`,
+    );
+  });
+
+  it("GivenAReturnPath_WhenSignInSucceeds_ThenGoesBackToTheForecast", async () => {
+    const result = await signInFlow(
+      "friend@example.com",
+      deps({ kind: "signed-in", email: "friend@example.com" }),
+      BACK,
+    );
+    expect(result.location).toBe(BACK);
+    expect(result.session).not.toBeNull();
+  });
+
+  it("GivenAnOutsideReturnPath_WhenSignInSucceeds_ThenStaysOnSignIn", async () => {
+    const result = await signInFlow(
+      "friend@example.com",
+      deps({ kind: "signed-in", email: "friend@example.com" }),
+      "https://evil.example/",
+    );
+    expect(result.location).toBe("/sign-in");
+  });
+
+  it("GivenAReturnPath_WhenSignInFails_ThenKeepsItForTheNextTry", async () => {
+    const result = await signInFlow("stranger@example.com", deps({ kind: "not-invited" }), BACK);
+    expect(result).toEqual({
+      session: null,
+      location: `/sign-in?status=not-invited&next=${encodeURIComponent(BACK)}`,
+    });
+  });
+
+  it("GivenAReturnPath_WhenTheFormRenders_ThenItIsAHiddenField", () => {
+    const html = renderToStaticMarkup(
+      <SignInView
+        me={{ kind: "signed-out" }}
+        status={null}
+        emulator
+        signIn="/x"
+        signOut="/y"
+        next={BACK}
+      />,
+    );
+    expect(html).toContain(
+      '<input type="hidden" name="next" value="/forecast?latitude=39.1&amp;longitude=-107.6"/>',
+    );
+    expect(html).toContain("Sign in to see this forecast.");
+  });
+
+  it("GivenASignedInVisitorWithAReturnPath_WhenTheViewRenders_ThenLinksBack", () => {
+    const html = renderToStaticMarkup(
+      <SignInView
+        me={{ kind: "signed-in", email: "friend@example.com" }}
+        status={null}
+        emulator
+        signIn="/x"
+        signOut="/y"
+        next={BACK}
+      />,
+    );
+    expect(html).toContain("Back to the forecast");
+  });
+});
+
+describe("local server rule (the API's config.IsLocal)", () => {
+  it.each([
+    [{ MEDI_APP_ENVIRONMENT: "local" }, true],
+    [{ MEDI_APP_ENVIRONMENT: "local", K_SERVICE: "medi-web" }, false],
+    [{ MEDI_APP_ENVIRONMENT: "production" }, false],
+    [{}, false],
+  ])("GivenTheEnvironment_WhenChecked_ThenLocalOnlyByTheApisRule (%j)", (env, local) => {
+    expect(isLocalServer(env)).toBe(local);
+  });
+
+  it("GivenTheEmulatorHostOutsideLocal_WhenSigningIn_ThenTheEmulatorIsNeverUsed", () => {
+    const host = { FIREBASE_AUTH_EMULATOR_HOST: "localhost:9099" };
+    expect(emulatorHost({ ...host, MEDI_APP_ENVIRONMENT: "local" })).toBe("localhost:9099");
+    expect(emulatorHost(host)).toBeUndefined();
+    expect(
+      emulatorHost({ ...host, MEDI_APP_ENVIRONMENT: "local", K_SERVICE: "medi-web" }),
+    ).toBeUndefined();
+  });
+});

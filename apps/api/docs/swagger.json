@@ -175,7 +175,7 @@
         },
         "/me": {
             "get": {
-                "description": "Verifies the Firebase ID token (signature, issuer, audience, expiry and a verified email) and checks the email against the invite list.",
+                "description": "Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list. Every route but /health and /ping makes the same check and gives the same 401, 403 and 503 answers.",
                 "produces": [
                     "application/json"
                 ],

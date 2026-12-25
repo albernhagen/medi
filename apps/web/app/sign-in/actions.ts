@@ -6,14 +6,15 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getMe, signInOnEmulator } from "../../lib/auth-client";
 import { signInFlow, signOutResult, type SignInResult } from "./flow";
-import { SESSION_COOKIE, sessionCookieOptions } from "./session";
+import { emulatorHost, isLocalServer, SESSION_COOKIE, sessionCookieOptions } from "./session";
 
 const log = (message: string) => console.error(`[sign-in] ${message}`);
 
 async function apply(result: SignInResult): Promise<never> {
   const jar = await cookies();
   if (result.session) {
-    const local = Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST?.trim());
+    // Secure everywhere but a local server, whatever FIREBASE_AUTH_EMULATOR_HOST says.
+    const local = isLocalServer(process.env);
     jar.set(
       SESSION_COOKIE,
       result.session.token,
@@ -26,18 +27,26 @@ async function apply(result: SignInResult): Promise<never> {
 }
 
 export async function signIn(formData: FormData): Promise<void> {
-  const result = await signInFlow(formData.get("email"), {
-    emulatorHost: process.env.FIREBASE_AUTH_EMULATOR_HOST,
-    signInOnEmulator: (email, emulatorHost) =>
-      signInOnEmulator(email, { emulatorHost, fetch: (url, init) => fetch(url, init), log }),
-    getMe: (token) =>
-      getMe(token, {
-        baseUrl: process.env.MEDI_API_URL,
-        fetch: (url, init) => fetch(url, init),
-        log,
-      }),
-    nowSeconds: Date.now() / 1000,
-  });
+  const result = await signInFlow(
+    formData.get("email"),
+    {
+      emulatorHost: emulatorHost(process.env),
+      signInOnEmulator: (email, host) =>
+        signInOnEmulator(email, {
+          emulatorHost: host,
+          fetch: (url, init) => fetch(url, init),
+          log,
+        }),
+      getMe: (token) =>
+        getMe(token, {
+          baseUrl: process.env.MEDI_API_URL,
+          fetch: (url, init) => fetch(url, init),
+          log,
+        }),
+      nowSeconds: Date.now() / 1000,
+    },
+    formData.get("next"),
+  );
   await apply(result);
 }
 

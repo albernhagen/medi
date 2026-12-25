@@ -10,6 +10,7 @@ import {
   loadProbabilities,
   loadTownForecast,
   pointInput,
+  requireSession,
   type SearchParams,
 } from "./load";
 import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
@@ -22,7 +23,7 @@ export const metadata: Metadata = {
 };
 
 // The point comes from the address (/forecast?latitude=..&longitude=..), so every request renders
-// on the server from the API's answer. The browser never calls the API (ADR-0032). The forecast is
+// on the server from the API's answer. A signed-out visitor goes to /sign-in first (ADR-0062). The browser never calls the API (ADR-0032). The forecast is
 // awaited first, because it says which of the other calls the point needs; each of those streams
 // into its own part of the page, so a slow or failed one never holds up or hides the forecast:
 // - The NWS discussion, for every point but a Canadian one, which NWS doesn't cover.
@@ -41,13 +42,15 @@ export default async function ForecastPage({
   searchParams: Promise<SearchParams>;
 }) {
   const input = pointInput(await searchParams);
+  // Signed out: go to sign-in, and back to this point after (ADR-0062).
+  await requireSession(input);
   const state = await loadForecast(input.latitude, input.longitude);
   const canadian = isCanadian(state);
   const discussion = canadian
     ? Promise.resolve(null)
     : loadDiscussion(input.latitude, input.longitude);
-  const town = loadTownForecast(state, discussion);
-  const avalanche = asksAvalanche(state) ? loadAvalanche(state) : null;
+  const town = loadTownForecast(input, state, discussion);
+  const avalanche = asksAvalanche(state) ? loadAvalanche(input, state) : null;
   const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
     state.status === "ready" ? loadProbabilities(input.latitude, input.longitude) : undefined;

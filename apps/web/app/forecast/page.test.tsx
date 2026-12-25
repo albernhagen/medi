@@ -9,10 +9,21 @@ import { ModelCard, SnowField, StakeCard } from "./charts";
 import { Discussion } from "./discussion";
 import { discussionSections, type ApiForecast, type ForecastState } from "./forecast";
 import { ForecastScreen } from "./forecast-screen";
+import { loadAvalanche, loadDiscussion, loadProbabilities, loadTownForecast } from "./load";
 import ForecastPage, { metadata } from "./page";
 import { SAMPLE, sampleForecast, sampleTownForecastBody } from "./sample";
 import { readingsAt } from "./stake";
 import { buildForecastView, formatTime } from "./view";
+
+// The page reads the session cookie through next/headers, which needs a Next.js request. Tests set
+// the cookie's token here; null is a signed-out visitor.
+const session = vi.hoisted(() => ({ token: "token-1" as string | null }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) =>
+      name === "medi_session" && session.token ? { name, value: session.token } : undefined,
+  }),
+}));
 
 const forecast = sampleForecast();
 /** Within the hour after the sample's fetch time, so the page doesn't call the data old. */
@@ -841,4 +852,110 @@ describe("fonts", () => {
     expect(css).not.toMatch(/barlow/i);
     expect(css).not.toMatch(/url\(https?:|@import/);
   });
+});
+
+describe("ForecastPage and sign-in (ADR-0062)", () => {
+  const back = "/sign-in?next=%2Fforecast%3Flatitude%3D39.11539%26longitude%3D-107.65840";
+  /** Where a Next.js redirect() error sends the browser. */
+  const redirectTarget = (error: unknown) =>
+    String((error as { digest?: unknown }).digest ?? "").split(";")[2];
+  const reply = (body: unknown, status = 200) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+  const withApi = async <T,>(
+    respond: (url: string) => Promise<Response>,
+    run: () => Promise<T>,
+    token: string | null = "token-1",
+  ) => {
+    vi.stubEnv("MEDI_API_URL", "http://api:8080");
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>((url) =>
+      respond(url),
+    );
+    vi.stubGlobal("fetch", fetch);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    session.token = token;
+    try {
+      return { result: await run().catch((error: unknown) => error), fetch };
+    } finally {
+      session.token = "token-1";
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  };
+
+  it("GivenASignedOutVisitor_WhenTheForecastOpens_ThenGoesToSignInWithThePointAndCallsNoApi", async () => {
+    const { result, fetch } = await withApi(
+      () => reply(sampleForecast()),
+      () => ForecastPage({ searchParams: Promise.resolve(input) }),
+      null,
+    );
+    expect(redirectTarget(result)).toBe(back);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("GivenASignedOutVisitor_WhenTheAreaHeaderRenders_ThenGoesToSignInToo", async () => {
+    const { result } = await withApi(
+      () => reply(sampleForecast()),
+      () => ForecastArea({ searchParams: Promise.resolve(input) }),
+      null,
+    );
+    expect(redirectTarget(result)).toBe(back);
+  });
+
+  it("GivenTheSessionExpired_WhenTheApiAnswers401_ThenGoesToSignInInsteadOfSayingItDidntLoad", async () => {
+    const { result } = await withApi(
+      () => reply({ code: "unauthenticated" }, 401),
+      () => ForecastPage({ searchParams: Promise.resolve(input) }),
+    );
+    expect(redirectTarget(result)).toBe(back);
+  });
+
+  it("GivenASignedInVisitor_WhenThePageOpens_ThenEveryApiCallSendsTheSessionToken", async () => {
+    const { fetch } = await withApi(
+      (url) => (url.includes("/weather/forecast") ? reply(sampleForecast()) : reply({}, 502)),
+      async () => {
+        const { prelude } = await prerender(
+          await ForecastPage({ searchParams: Promise.resolve(input) }),
+        );
+        return new Response(prelude).text();
+      },
+    );
+    const urls = fetch.mock.calls.map(([url]) => new URL(url).pathname);
+    expect(urls).toEqual(
+      expect.arrayContaining([
+        "/weather/forecast",
+        "/weather/discussion",
+        "/weather/probabilities",
+        "/avalanche/forecast",
+      ]),
+    );
+    for (const [, init] of fetch.mock.calls) {
+      expect((init?.headers as Record<string, string>).authorization).toBe("Bearer token-1");
+    }
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["discussion", () => loadDiscussion(input.latitude, input.longitude)],
+    ["probabilities", () => loadProbabilities(input.latitude, input.longitude)],
+    [
+      "avalanche",
+      () => loadAvalanche(input, { status: "ready", input, forecast: sampleForecast() }),
+    ],
+    [
+      "town forecast",
+      () =>
+        loadTownForecast(
+          input,
+          { status: "failed", input, failure: "unavailable" },
+          Promise.resolve({ ok: false, failure: "not_covered" }),
+        ),
+    ],
+  ])(
+    "GivenAStreamedPart_WhenTheApiAnswers401_ThenItGoesToSignInInsteadOfFailing (%s)",
+    async (_name, load) => {
+      const { result } = await withApi(() => reply({ code: "unauthenticated" }, 401), load);
+      expect(redirectTarget(result)).toBe(back);
+    },
+  );
 });

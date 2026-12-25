@@ -6,34 +6,41 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-// registerRoutes sets up all API endpoints
+// registerRoutes sets up all API endpoints. Only the health checks, and Swagger on a developer
+// machine, answer without a sign-in. Every other route goes on the `signedIn` group, behind the
+// one sign-in check (ADR-0062); TestRoutes_GivenNoToken_ThenEveryRouteButTheOpenOnesAnswers401
+// fails if a route is added outside it.
 func (app *App) registerRoutes() {
-	// Health check endpoint
+	// Health check endpoints: Cloud Run and compose call these without a token.
 	app.router.GET("/ping", app.handlePing)
 	app.router.GET("/health", app.handleHealth)
 
+	// Swagger documentation, only when the API runs on a developer machine.
+	if app.cfg != nil && app.cfg.IsLocal() {
+		app.router.GET("/swagger/*any", func(c *gin.Context) {
+			path := c.Param("any")
+			if path == "/" {
+				c.Redirect(301, "/swagger/index.html")
+				return
+			}
+			ginSwagger.WrapHandler(swaggerFiles.Handler)(c)
+		})
+	}
+
+	signedIn := app.router.Group("/", app.requireSignIn)
+
 	// Sign-in: who the caller is (ADR-0059)
-	app.router.GET("/me", app.handleGetMe)
+	signedIn.GET("/me", app.handleGetMe)
 
 	// Location endpoints
-	app.router.GET("/location/forecast-point", app.handleGetForecastPoint)
+	signedIn.GET("/location/forecast-point", app.handleGetForecastPoint)
 
 	// Weather endpoints
-	app.router.GET("/weather/forecast", app.handleGetWeatherForecast)
-	app.router.GET("/weather/probabilities", app.handleGetWeatherProbabilities)
-	app.router.GET("/weather/discussion", app.handleGetForecastDiscussion)
-	app.router.GET("/weather/town-forecast", app.handleGetTownForecast)
+	signedIn.GET("/weather/forecast", app.handleGetWeatherForecast)
+	signedIn.GET("/weather/probabilities", app.handleGetWeatherProbabilities)
+	signedIn.GET("/weather/discussion", app.handleGetForecastDiscussion)
+	signedIn.GET("/weather/town-forecast", app.handleGetTownForecast)
 
 	// Avalanche endpoints
-	app.router.GET("/avalanche/forecast", app.handleGetAvalancheForecast)
-
-	// Swagger documentation
-	app.router.GET("/swagger/*any", func(c *gin.Context) {
-		path := c.Param("any")
-		if path == "/" {
-			c.Redirect(301, "/swagger/index.html")
-			return
-		}
-		ginSwagger.WrapHandler(swaggerFiles.Handler)(c)
-	})
+	signedIn.GET("/avalanche/forecast", app.handleGetAvalancheForecast)
 }
