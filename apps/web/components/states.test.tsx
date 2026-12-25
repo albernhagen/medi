@@ -26,7 +26,7 @@ describe("shared states", () => {
   it("GivenEmpty_WhenRendered_ThenExplainsHowToAddAnAreaWithoutPromisingASave", () => {
     const html = renderToStaticMarkup(<EmptyState />);
     expect(text(html)).toContain("To add one, look it up by latitude and longitude");
-    expect(text(html)).toContain("can't save areas yet".replace("'", "&#x27;"));
+    expect(text(html)).toContain("can&#x27;t save areas yet");
     expect(html).toContain('href="/"');
   });
 
