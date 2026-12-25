@@ -109,6 +109,19 @@ describe("toApiForecast", () => {
     expect(toApiForecast([])).toBeUndefined();
   });
 
+  it("GivenEachElevationSource_WhenChecked_ThenKeepsItAndCallsAMissingOneUsgs", () => {
+    const b = body();
+    b.point.elevationSource = "open-meteo";
+    expect(toApiForecast(b)!.point.elevationSource).toBe("open-meteo");
+    b.point.elevationSource = "usgs";
+    expect(toApiForecast(b)!.point.elevationSource).toBe("usgs");
+    // An API from before MEDI-132 sends no source: its elevation always came from USGS.
+    delete b.point.elevationSource;
+    expect(toApiForecast(b)!.point.elevationSource).toBe("usgs");
+    b.point.elevationSource = "guess";
+    expect(toApiForecast(b)).toBeUndefined();
+  });
+
   it("GivenNullValuesAndNoFetchTime_WhenChecked_ThenKeepsThemAsGaps", () => {
     const b = body();
     b.hourly.models[0].snowfall[0] = null;

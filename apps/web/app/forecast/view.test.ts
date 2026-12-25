@@ -65,6 +65,15 @@ describe("buildForecastView", () => {
     expect(view.region).toBe("");
   });
 
+  it("GivenEachElevationSource_WhenBuilt_ThenOnlyTheFallbackIsApproximate", () => {
+    const f = sampleForecast();
+    expect(buildForecastView(f, new Date(0)).elevationApproximate).toBe(false);
+    const fallback = { ...f, point: { ...f.point, elevationSource: "open-meteo" as const } };
+    const view = buildForecastView(fallback, new Date(0));
+    expect(view.elevationApproximate).toBe(true);
+    expect(view.elevationFeet).toBe("10,536");
+  });
+
   it("GivenAnUnknownZone_WhenChecked_ThenFallsBackToUtc", () => {
     expect(knownZone("America/Vancouver")).toBe("America/Vancouver");
     expect(knownZone("Mars/Olympus")).toBe("UTC");
