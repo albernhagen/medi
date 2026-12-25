@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
+import { AvalancheDetailsSlot, AvalancheSlot } from "./avalanche";
+import { asksAvalanche } from "./avalanche-forecast";
 import { DiscussionSlot } from "./discussion";
 import { ForecastScreen } from "./forecast-screen";
 import {
+  loadAvalanche,
   loadDiscussion,
   loadForecast,
   loadProbabilities,
@@ -26,6 +29,9 @@ export const metadata: Metadata = {
 // - Environment Canada's town forecast and alerts, for a Canadian point (MEDI-120). When the
 //   forecast can't say which country the point is in, a warning must still show, so a point NWS says
 //   it doesn't cover is asked about too. A US point never calls the route.
+// - The avalanche forecast from avalanche.org, for every point but a Canadian one (MEDI-102). It
+//   is asked for even when the weather forecast failed, so it still shows at the daily limit. The
+//   danger section sits beside the summary; the center's words beside the snow by model table.
 // - The ensemble probabilities, only with a forecast to draw them on, because that call costs about
 //   42 of the day's Open-Meteo calls. The snow field shows the models view at once, and its
 //   Probability choice turns on when they arrive (MEDI-91).
@@ -41,6 +47,7 @@ export default async function ForecastPage({
     ? Promise.resolve(null)
     : loadDiscussion(input.latitude, input.longitude);
   const town = loadTownForecast(state, discussion);
+  const avalanche = asksAvalanche(state) ? loadAvalanche(state) : null;
   const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
     state.status === "ready" ? loadProbabilities(input.latitude, input.longitude) : undefined;
@@ -50,6 +57,8 @@ export default async function ForecastPage({
       now={new Date()}
       probabilities={probabilities}
       alerts={<AlertsSlot result={town} zone={zone} announce={canadian} />}
+      avalanche={avalanche ? <AvalancheSlot result={avalanche} zone={zone} /> : null}
+      avalancheText={avalanche ? <AvalancheDetailsSlot result={avalanche} zone={zone} /> : null}
       discussion={
         <>
           {canadian ? null : <DiscussionSlot state={state} discussion={discussion} />}

@@ -3,16 +3,30 @@
 // `sampleForecast()` turns its Open-Meteo hours into the shape GET /weather/forecast returns, so the
 // page's rules are tested on the API's shape with real numbers.
 
-import type {
-  ApiDailyModel,
-  ApiForecast,
-  ApiHourlyModel,
-  AvalancheSample,
-  Value,
-} from "./forecast";
+import type { ApiDailyModel, ApiForecast, ApiHourlyModel, Value } from "./forecast";
 import { toHourly } from "./forecast";
 import type { ApiProbabilities, ApiProbabilityModel, ApiSpread } from "./probabilities";
 import sampleJson from "./sample-forecast.json";
+
+/** avalanche.org's forecast for Grand Mesa, trimmed: the source of `sampleAvalancheBody()`. */
+export interface AvalancheSample {
+  published_time: string;
+  expires_time: string;
+  bottom_line: string;
+  avalanche_center: { id: string; name: string; url: string };
+  zone: string;
+  author: string | null;
+  hazard_discussion: string | null;
+  danger: { lower: number; middle: number; upper: number; valid_day: string }[];
+  forecast_avalanche_problems: {
+    rank: number;
+    name: string;
+    likelihood: string;
+    location: string[];
+    size: string[];
+    discussion: string | null;
+  }[];
+}
 
 interface OpenMeteoSample {
   timezone: string;
@@ -238,5 +252,58 @@ export function sampleTownForecastBody() {
       credit: "Data Source: Environment and Climate Change Canada",
       licenceUrl: "https://eccc-msc.github.io/open-data/licence/readme_en",
     },
+  };
+}
+
+const RATING_WORDS = ["low", "moderate", "considerable", "high", "extreme"];
+
+/**
+ * GET /avalanche/forecast as the API sends it for Grand Mesa (MEDI-101), built from the sample's
+ * avalanche.org forecast: the shape of docs/features/avalanche-forecast.md. Current at the
+ * sample's time, so `expired` is false.
+ */
+export function sampleAvalancheBody(sample: AvalancheSample = SAMPLE.avalanche) {
+  const band = (level: number) =>
+    level >= 1 && level <= 5
+      ? { level, rating: RATING_WORDS[level - 1]! }
+      : { level: null, rating: "noRating" };
+  return {
+    zone: {
+      id: 2620,
+      name: sample.zone,
+      state: "CO",
+      url: "https://avalanche.state.co.us/",
+    },
+    center: { ...sample.avalanche_center, city: "Boulder", state: "CO" },
+    author: sample.author ?? "",
+    issuedAt: sample.published_time,
+    expiresAt: sample.expires_time,
+    expired: false,
+    kind: "forecast",
+    linkOnly: false,
+    overallDanger: null,
+    danger: sample.danger.map((d) => ({
+      day: d.valid_day === "current" ? "today" : d.valid_day,
+      lower: band(d.lower),
+      middle: band(d.middle),
+      upper: band(d.upper),
+    })),
+    problems: sample.forecast_avalanche_problems.map((p) => {
+      const sizes = p.size.map(Number);
+      return {
+        name: p.name,
+        rank: p.rank,
+        likelihood: p.likelihood,
+        size: sizes.length ? { min: Math.min(...sizes), max: Math.max(...sizes) } : null,
+        locations: p.location.map((loc) => {
+          const [aspect, elevation] = loc.split(" ");
+          return { aspect, elevation };
+        }),
+        discussion: p.discussion ?? "",
+      };
+    }),
+    bottomLine: sample.bottom_line,
+    discussion: sample.hazard_discussion ?? "",
+    forecastUrl: "https://avalanche.state.co.us/?lat=39.11539&lng=-107.6584",
   };
 }

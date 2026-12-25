@@ -98,6 +98,19 @@ describe("AppShell", () => {
     expect(plainText(<NavView current="forecast" hasDiscussion />)).toBe("ForecastDiscussionAreas");
   });
 
+  it("GivenThePageHasTheAvalancheSection_WhenNavigationRenders_ThenAnAvalancheItemOpensIt", () => {
+    expect(navItems(false, true).map((i) => i.label)).toEqual(["Forecast", "Avalanche", "Areas"]);
+    expect(navItems(true, true).map((i) => i.label)).toEqual([
+      "Forecast",
+      "Avalanche",
+      "Discussion",
+      "Areas",
+    ]);
+    const html = renderToStaticMarkup(<NavView current="forecast" hasAvalanche />);
+    expect(html).toContain('<a href="#avalanche">');
+    expect(html).not.toContain("Discussion");
+  });
+
   it("GivenAPath_WhenMatched_ThenOnlyTheForecastAndLookupPagesHaveACurrentItem", () => {
     expect(currentNavItem("/forecast/")).toBe("forecast");
     expect(currentNavItem("/")).toBe("areas");
@@ -106,10 +119,10 @@ describe("AppShell", () => {
   });
 
   it("GivenThePageSectionAnchors_WhenTheForecastRenders_ThenEachTargetExists", () => {
-    const page = ["forecast-screen.tsx", "discussion.tsx"]
+    const page = ["forecast-screen.tsx", "discussion.tsx", "avalanche.tsx"]
       .map((file) => readFileSync(join(__dirname, "..", "forecast", file), "utf8"))
       .join("\n");
-    for (const item of navItems(true)) {
+    for (const item of navItems(true, true)) {
       const hash = item.href.split("#")[1];
       if (hash) expect(page).toContain(`id="${hash}"`);
     }

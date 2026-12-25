@@ -585,7 +585,8 @@ button:disabled {
     column-gap: 64px;
   }
 
-  /* The live page has no danger block yet, so the head takes the whole row. */
+  /* A page with no avalanche section (a Canadian point) has no danger block, so the head takes
+     the whole row. */
   .forecast-top > :only-child {
     grid-column: 1 / -1;
   }
@@ -602,6 +603,18 @@ button:disabled {
     border-top: 1px solid var(--rule);
     padding-top: var(--space-8);
   }
+
+  .forecast-left:empty + .forecast-right {
+    border-top: 0;
+    padding-top: 0;
+  }
+}
+
+/* The avalanche column is empty when the answer has nothing for it, such as no zone: the table
+   then takes its place. */
+.forecast-left:empty,
+.forecast-lower:has(> .forecast-left:only-child:empty) {
+  display: none;
 }
 
 /* The snow field: a full-width band, white snow on it. */
@@ -1201,9 +1214,90 @@ button:disabled {
 }
 
 .quote {
+  display: grid;
+  gap: var(--space-3);
   margin: 0;
   font-size: var(--text-quote);
   line-height: 1.45;
+}
+
+.quote > :first-child::before {
+  content: "\201C";
+}
+
+.quote > :last-child::after {
+  content: "\201D";
+}
+
+/* A single rating, such as a Utah zone's: a small swatch beside its number and word. */
+.danger-single {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* The avalanche center's own text, built from its HTML (MEDI-102). Lists keep their markers, a
+   long word or link breaks rather than push the page sideways at 360 px, and a wide table scrolls
+   inside its own box. */
+.center-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.center-text p,
+.center-text h4,
+.center-text blockquote {
+  margin: 0;
+}
+
+.center-text h4 {
+  font-size: var(--text-label);
+  font-weight: 700;
+}
+
+.forecast .center-text ul,
+.forecast .center-text ol {
+  display: grid;
+  gap: var(--space-1);
+  padding-left: 1.5em;
+}
+
+.forecast .center-text ul {
+  list-style: disc;
+}
+
+.forecast .center-text ol {
+  list-style: decimal;
+}
+
+.center-text blockquote {
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--rule);
+}
+
+.center-table {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.center-table table {
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+
+.center-table th,
+.center-table td {
+  padding: 6px var(--space-2);
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.avalanche-text {
+  align-content: start;
 }
 
 .problem-list {
@@ -1214,6 +1308,7 @@ button:disabled {
 
 .problem {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   align-content: start;
 }
@@ -1419,6 +1514,11 @@ button:disabled {
   }
 
   .forecast .discussion-part {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* One problem a row, so its rose and the center's notes on it fit a 360 px screen. */
+  .problem-list {
     grid-template-columns: minmax(0, 1fr);
   }
 

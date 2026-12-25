@@ -11,6 +11,7 @@ import {
   type DiscussionResult,
   type ForecastState,
 } from "./forecast";
+import { lookUpAvalanche, type AvalancheResult } from "./avalanche-forecast";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
 
@@ -59,6 +60,17 @@ export function loadTownForecast(
   nws: Promise<DiscussionResult | null>,
 ): Promise<TownForecastResult | null> {
   return lookUpTownForecast(state, nws, api()).catch((): TownForecastResult => ({
+    ok: false,
+    failure: "unavailable",
+  }));
+}
+
+/**
+ * The avalanche forecast for a US point, asked for apart from the weather so neither hides the
+ * other (no call for a Canadian point). It never rejects: two parts of the page wait on it.
+ */
+export function loadAvalanche(state: ForecastState): Promise<AvalancheResult | null> {
+  return lookUpAvalanche(state, api()).catch((): AvalancheResult => ({
     ok: false,
     failure: "unavailable",
   }));
