@@ -88,17 +88,19 @@ func ForecastRequestCost(forecastDays int) float64 {
 }
 
 type Client struct {
-	httpClient *http.Client
-	baseURL    string
-	logger     *slog.Logger
+	httpClient  *http.Client
+	baseURL     string
+	ensembleURL string
+	logger      *slog.Logger
 }
 
 // NewClient creates a client that sends userAgent on every request.
 func NewClient(logger *slog.Logger, userAgent string) *Client {
 	return &Client{
-		httpClient: httpclient.New(userAgent),
-		baseURL:    baseForecastURL,
-		logger:     logger.With("component", "openmeteo-client"),
+		httpClient:  httpclient.New(userAgent),
+		baseURL:     baseForecastURL,
+		ensembleURL: baseEnsembleURL,
+		logger:      logger.With("component", "openmeteo-client"),
 	}
 }
 
@@ -148,7 +150,12 @@ func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, fo
 
 	fullUrl := u.String()
 	c.logger.Debug("fetching forecast", "url", fullUrl)
+	return c.fetch(fullUrl)
+}
 
+// fetch GETs fullURL and returns the body of a 200, or the error for any other answer: a daily-limit 429
+// wraps ErrUpstreamDailyLimit, another 429 is a *RateLimitError. It reads at most maxResponseBytes.
+func (c *Client) fetch(fullUrl string) ([]byte, error) {
 	resp, err := c.httpClient.Get(fullUrl)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch: %w", err)

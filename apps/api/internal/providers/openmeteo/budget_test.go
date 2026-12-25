@@ -174,3 +174,54 @@ func TestClientReportsTheDailyLimit429(t *testing.T) {
 		})
 	}
 }
+
+func TestDailyBudgetShareLeavesTheRestToOtherCallers(t *testing.T) {
+	clock := newFakeClock(time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC))
+	total := NewDailyBudget(100, clock.Now, discardLogger())
+	share := total.Share(50, "ensemble")
+
+	if err := share.Spend(42); err != nil {
+		t.Fatalf("first share call: %v", err)
+	}
+	if err := share.Spend(42); !errors.Is(err, ErrDailyLimit) {
+		t.Fatalf("past the share: got %v, want ErrDailyLimit", err)
+	}
+	if got := total.Used(); got != 42 {
+		t.Errorf("total used %v, want 42: a share's calls count toward the total, refused ones don't", got)
+	}
+	if err := total.Spend(50); err != nil {
+		t.Errorf("the forecast's part must stay free: %v", err)
+	}
+	if err := share.Spend(8); err != nil {
+		t.Errorf("share has 8 left and so does the total: %v", err)
+	}
+}
+
+func TestDailyBudgetShareStopsWhenTheTotalIsUsedUp(t *testing.T) {
+	clock := newFakeClock(time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC))
+	total := NewDailyBudget(100, clock.Now, discardLogger())
+	share := total.Share(50, "ensemble")
+	if err := total.Spend(90); err != nil {
+		t.Fatal(err)
+	}
+	if err := share.Spend(42); !errors.Is(err, ErrDailyLimit) {
+		t.Fatalf("got %v, want ErrDailyLimit", err)
+	}
+	if got := share.Used(); got != 0 {
+		t.Errorf("share used %v, want 0 for a call that was not made", got)
+	}
+}
+
+func TestDailyBudgetShareRefusalStopsEveryCaller(t *testing.T) {
+	clock := newFakeClock(time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC))
+	total := NewDailyBudget(100, clock.Now, discardLogger())
+	share := total.Share(50, "ensemble")
+	_ = share.Refused()
+	var limit *DailyLimitError
+	if err := total.Spend(1); !errors.As(err, &limit) || !limit.Refused {
+		t.Errorf("total after the share was refused: got %v, want a refused DailyLimitError", err)
+	}
+	if err := share.Spend(1); !errors.As(err, &limit) || !limit.Refused {
+		t.Errorf("share after it was refused: got %v, want a refused DailyLimitError", err)
+	}
+}

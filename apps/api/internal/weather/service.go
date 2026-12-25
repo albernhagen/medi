@@ -43,13 +43,14 @@ type weatherService struct {
 	discussions *ttlcache.Cache[*ForecastDiscussion]
 }
 
-func NewWeatherService(config *config.Config, logger *slog.Logger) (Service, error) {
+// NewWeatherService builds the forecast service. budget is the daily call budget shared with every other
+// Open-Meteo caller, such as the probability service.
+func NewWeatherService(config *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget) (Service, error) {
 	tzSvc, err := timezone.NewService()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create timezone service: %w", err)
 	}
 	// Nothing calls Open-Meteo except through the caching client and its daily budget (ADR-0048).
-	budget := openmeteo.NewDailyBudget(config.OpenMeteo.DailyCap, time.Now, logger)
 	forecastProvider := openmeteo.NewCachingClient(
 		openmeteo.NewClient(logger, config.App.UserAgent),
 		budget,
