@@ -7,9 +7,21 @@ import (
 	"math"
 	"medi/internal/providers/openstreetmap"
 	"medi/internal/providers/usgs"
+	"medi/internal/ttlcache"
 	"medi/internal/types"
 	"strings"
-	"sync"
+	"time"
+)
+
+const (
+	// AnswerTTL is how long an elevation or place answer is kept. Neither changes.
+	AnswerTTL = 30 * 24 * time.Hour
+	// FailureTTL is how long a failed lookup is kept before the provider is asked again.
+	FailureTTL = time.Minute
+	// MaxCachedPoints caps each cache (elevations, places).
+	MaxCachedPoints = 5000
+	// coordinateScale rounds coordinates to 5 decimals, about 1 m.
+	coordinateScale = 1e5
 )
 
 var (
@@ -50,6 +62,10 @@ type locationService struct {
 	locationProvider  ReverseGeocodeProvider
 	timeZoneProvider  TimeZoneProvider
 	logger            *slog.Logger
+	now               func() time.Time
+	// Separate caches, so one provider failing doesn't throw away the other's answer.
+	elevations *ttlcache.Cache[*usgs.ElevationPointAPIResponse]
+	places     *ttlcache.Cache[*openstreetmap.LookupAPIResponse]
 }
 
 // NewLocationService creates a new location service with real provider clients
@@ -71,6 +87,9 @@ func NewLocationServiceWithProviders(
 	timeZoneProvider TimeZoneProvider,
 ) Service {
 	return &locationService{
+		now:               time.Now,
+		elevations:        ttlcache.New[*usgs.ElevationPointAPIResponse](MaxCachedPoints),
+		places:            ttlcache.New[*openstreetmap.LookupAPIResponse](MaxCachedPoints),
 		logger:            logger.With("component", "location-service"),
 		elevationProvider: elevationProvider,
 		locationProvider:  locationProvider,
@@ -95,37 +114,64 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 		"longitude", longitude,
 	)
 
+	// Providers get the rounded point, so the answer always fits the cache key.
+	roundedLat, roundedLon := roundCoordinate(latitude), roundCoordinate(longitude)
+	key := fmt.Sprintf("%.5f,%.5f", roundedLat, roundedLon)
+	now := s.now()
+
 	var (
-		wg            sync.WaitGroup
 		elevationResp *usgs.ElevationPointAPIResponse
 		locationResp  *openstreetmap.LookupAPIResponse
 		elevationErr  error
 		locationErr   error
 	)
+	locationDone := make(chan struct{})
+	elevationDone := make(chan struct{})
 
-	// Launch both API calls in parallel
-	wg.Add(2)
-
-	// Get elevation data
+	// Get place data. Load runs the fetch to the end in this goroutine, so it is stored
+	// even if the caller has given up.
 	go func() {
-		defer wg.Done()
-		elevationResp, elevationErr = s.elevationProvider.GetElevationPoint(latitude, longitude)
-		if elevationErr != nil {
-			elevationErr = fmt.Errorf("failed to get elevation: %w", elevationErr)
-		}
-	}()
-
-	// Get location data
-	go func() {
-		defer wg.Done()
-		locationResp, locationErr = s.locationProvider.Lookup(latitude, longitude)
+		defer close(locationDone)
+		locationResp, locationErr = s.places.Load(key, now,
+			func() (*openstreetmap.LookupAPIResponse, error) {
+				return s.locationProvider.Lookup(roundedLat, roundedLon)
+			},
+			placeTTL)
 		if locationErr != nil {
 			locationErr = fmt.Errorf("failed to get location: %w", locationErr)
 		}
 	}()
 
-	// Wait for both calls to complete
-	wg.Wait()
+	// Get elevation data
+	go func() {
+		defer close(elevationDone)
+		elevationResp, elevationErr = s.elevations.Load(key, now,
+			func() (*usgs.ElevationPointAPIResponse, error) {
+				resp, err := s.elevationProvider.GetElevationPoint(roundedLat, roundedLon)
+				if err != nil {
+					// USGS fails outside North America. If the place says the point is not
+					// covered, remember that, so a repeat asks nobody. A place without a country
+					// (open sea, or an incomplete answer) isn't proof, so it is only a failure here.
+					<-locationDone
+					if locationErr == nil && hasCountry(locationResp) && !isCovered(locationResp.Address.CountryCode) {
+						return nil, ErrNotCovered
+					}
+				}
+				return resp, err
+			},
+			func(v *usgs.ElevationPointAPIResponse, err error) time.Duration {
+				if errors.Is(err, ErrNotCovered) {
+					return AnswerTTL
+				}
+				return answerTTL(v, err)
+			})
+		if elevationErr != nil && !errors.Is(elevationErr, ErrNotCovered) {
+			elevationErr = fmt.Errorf("failed to get elevation: %w", elevationErr)
+		}
+	}()
+
+	<-locationDone
+	<-elevationDone
 
 	// Coverage comes first. USGS fails without a clean "no data" answer outside North America, so
 	// an elevation error alone can't mean "not covered"; the country code from OpenStreetMap does.
@@ -135,6 +181,11 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 			"longitude", longitude,
 			"country_code", locationResp.Address.CountryCode,
 		)
+		return nil, ErrNotCovered
+	}
+
+	// A remembered "not covered" from the elevation cache counts even if the place failed this time.
+	if errors.Is(elevationErr, ErrNotCovered) {
 		return nil, ErrNotCovered
 	}
 
@@ -232,6 +283,33 @@ func (s *locationService) translateLocationInfo(resp *openstreetmap.LookupAPIRes
 		Country:     resp.Address.Country,
 		CountryCode: resp.Address.CountryCode,
 	}, nil
+}
+
+// answerTTL keeps an answer for 30 days and a failure for a minute.
+func answerTTL[V any](_ V, err error) time.Duration {
+	if err != nil {
+		return FailureTTL
+	}
+	return AnswerTTL
+}
+
+// placeTTL is answerTTL, except that a place without a country code is asked for again after a
+// minute: it can be an incomplete answer, and keeping it would hide a covered point for 30 days.
+func placeTTL(v *openstreetmap.LookupAPIResponse, err error) time.Duration {
+	if err == nil && !hasCountry(v) {
+		return FailureTTL
+	}
+	return answerTTL(v, err)
+}
+
+// hasCountry reports whether a place answer names a country.
+func hasCountry(v *openstreetmap.LookupAPIResponse) bool {
+	return v != nil && v.Address.CountryCode != ""
+}
+
+// roundCoordinate rounds to 5 decimals. Adding 0 turns -0 into 0, so keys match.
+func roundCoordinate(v float64) float64 {
+	return math.Round(v*coordinateScale)/coordinateScale + 0
 }
 
 // validateCoordinates checks if latitude and longitude are within valid ranges
