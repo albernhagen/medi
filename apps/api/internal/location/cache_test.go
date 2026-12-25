@@ -48,7 +48,7 @@ func (c *countingPlace) Lookup(lat, lon float64) (*openstreetmap.LookupAPIRespon
 }
 
 func newCachedService(elev ElevationProvider, place ReverseGeocodeProvider, now *time.Time) *locationService {
-	svc := NewLocationServiceWithProviders(slog.New(slog.NewTextHandler(io.Discard, nil)), elev, place, &fakeTimeZoneProvider{zone: "America/Denver"}).(*locationService)
+	svc := NewLocationServiceWithProviders(slog.New(slog.NewTextHandler(io.Discard, nil)), elev, nil, place, &fakeTimeZoneProvider{zone: "America/Denver"}).(*locationService)
 	svc.now = func() time.Time { return *now }
 	return svc
 }

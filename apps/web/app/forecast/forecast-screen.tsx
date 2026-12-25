@@ -257,9 +257,15 @@ export function LiveForecast({
             {sources}
           </ul>
           <p className="foot-quiet">
-            Forecast for {view.coordinates}, at {view.elevationFeet} ft. Times are in{" "}
-            {view.timeZone}.
+            Forecast for {view.coordinates}, at {view.elevationApproximate ? "about " : ""}
+            {view.elevationFeet} ft. Times are in {view.timeZone}.
           </p>
+          {view.elevationApproximate ? (
+            <p className="foot-quiet">
+              The elevation is from Open-Meteo&apos;s 90 m elevation model, because USGS didn&apos;t
+              answer. On steep ground it can be hundreds of feet off.
+            </p>
+          ) : null}
           <p>
             Weather data by{" "}
             <a href={view.source.url} rel="noreferrer">

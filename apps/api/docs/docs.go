@@ -1242,6 +1242,15 @@ const docTemplate = `{
                     "type": "number",
                     "example": 10318
                 },
+                "elevationSource": {
+                    "description": "ElevationSource is usgs, or open-meteo when USGS failed and the elevation is Open-Meteo's 90 m model:\napproximate, and on steep ground it can be hundreds of feet off.",
+                    "type": "string",
+                    "enum": [
+                        "usgs",
+                        "open-meteo"
+                    ],
+                    "example": "usgs"
+                },
                 "latitude": {
                     "type": "number",
                     "example": 39.11539
@@ -1584,6 +1593,14 @@ const docTemplate = `{
                 },
                 "elevation": {
                     "$ref": "#/definitions/types.Elevation"
+                },
+                "elevationSource": {
+                    "type": "string",
+                    "enum": [
+                        "usgs",
+                        "open-meteo"
+                    ],
+                    "example": "usgs"
                 },
                 "location": {
                     "$ref": "#/definitions/types.LocationInfo"

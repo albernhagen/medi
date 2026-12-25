@@ -88,19 +88,21 @@ func ForecastRequestCost(forecastDays int) float64 {
 }
 
 type Client struct {
-	httpClient  *http.Client
-	baseURL     string
-	ensembleURL string
-	logger      *slog.Logger
+	httpClient   *http.Client
+	baseURL      string
+	ensembleURL  string
+	elevationURL string
+	logger       *slog.Logger
 }
 
 // NewClient creates a client that sends userAgent on every request.
 func NewClient(logger *slog.Logger, userAgent string) *Client {
 	return &Client{
-		httpClient:  httpclient.New(userAgent),
-		baseURL:     baseForecastURL,
-		ensembleURL: baseEnsembleURL,
-		logger:      logger.With("component", "openmeteo-client"),
+		httpClient:   httpclient.New(userAgent),
+		baseURL:      baseForecastURL,
+		ensembleURL:  baseEnsembleURL,
+		elevationURL: baseElevationURL,
+		logger:       logger.With("component", "openmeteo-client"),
 	}
 }
 

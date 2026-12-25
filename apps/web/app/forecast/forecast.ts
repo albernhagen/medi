@@ -55,6 +55,11 @@ export interface ApiForecast {
     longitude: number;
     /** Feet. */
     elevation: number;
+    /**
+     * Where the elevation came from: USGS, or Open-Meteo's 90 m elevation model when USGS failed. The
+     * fallback is approximate: on steep ground it can be hundreds of feet off.
+     */
+    elevationSource: "usgs" | "open-meteo";
     name: string;
     county: string;
     state: string;

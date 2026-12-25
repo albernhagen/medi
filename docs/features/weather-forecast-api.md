@@ -4,7 +4,7 @@
 
 ## Product
 
-- The API looks up the point first (elevation, place name, time zone), then asks for the forecast at that elevation.
+- The API looks up the point first (elevation, place name, time zone), then asks for the forecast at that elevation. `point.elevationSource` is `usgs`, or `open-meteo` when USGS failed and the elevation is Open-Meteo's approximate 90 m model ([elevation fallback](elevation-fallback.md)).
 - Values are in US units for every point, Canadian ones too: °F, inches, feet (snow depth, freezing level, elevation) and mph. `units` names the unit of each kind of value.
 - `models` lists the models with data, each with a short name (NBM, ECMWF, GEM, GFS, GraphCast, AIFS, NAM) and whether it is the primary model. A model with no value at all is left out; the others stay, even when the primary model is the one missing.
 - `hourly.times` are the start of each hour in the point's time zone, with the UTC offset (`2026-02-19T00:00:00-07:00`). For each model and hour: temperature, apparent temperature, precipitation, rain, showers, snowfall, snow depth, wind speed, gust and direction, cloud cover, freezing level, precipitation probability and weather code (WMO).
