@@ -124,11 +124,11 @@ The five levels of the North American Public Avalanche Danger Scale. The colours
 | 2     | Moderate     | `#F4E500` | Ink `#0D1B45`   |
 | 3     | Considerable | `#FF9933` | Ink `#0D1B45`   |
 | 4     | High         | `#E32321` | White `#FFFFFF` |
-| 5     | Extreme      | `#231F20` | White `#FFFFFF` |
+| 5     | Extreme      | `#000000` | White `#FFFFFF` |
 
-- Levels 1 to 4 are the colours the avalanche.org map-layer API returns in Medi's sample (`apps/api/internal/avalanche/testdata/nac_map_layer_response.json`). Extreme is not in the sample; check it against the danger scale before the first screen ships.
-- Text on each colour meets 4.5:1: 6.5, 12.7, 7.8, 4.6 and 16.3 to 1 for levels 1 to 5.
-- On dark, Extreme is almost the ground colour (1.1:1), so it gets a 1 px outline in dark quiet text `#B3C0E6` (Medi's choice of outline colour; 9.0:1 against the swatch).
+- These are the colours the avalanche.org map-layer API returns. Levels 1 to 4 are in Medi's sample (`apps/api/internal/avalanche/testdata/nac_map_layer_response.json`); Extreme was read from the API for 2021-01-27 and 2021-02-17.
+- Text on each colour meets 4.5:1: 6.5, 12.7, 7.8, 4.6 and 21.0 to 1 for levels 1 to 5.
+- On dark, Extreme is almost the ground colour (1.2:1), so it gets a 1 px outline in dark quiet text `#B3C0E6` (Medi's choice of outline colour; 11.6:1 against the swatch).
 - Danger colours are used only for danger ratings. Never use them for anything else, such as errors, temperatures or snow amounts.
 - A danger colour always appears with the level number and the word, such as "3 Considerable". Colour is never the only cue.
 - "No rating" (the API's level -1) shows the words "No rating" in quiet text with no danger colour (Medi's choice).

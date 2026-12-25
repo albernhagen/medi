@@ -18,7 +18,26 @@ type AvalancheForecast struct {
 	DangerRatings    []DangerRating
 	Problems         []AvalancheProblem
 	ForecastURL      string // link to center's web page
+	// Expired is true when the forecast's expiry time has passed (or is missing).
+	// An expired forecast carries no danger ratings.
+	Expired bool
+	// Kind says what the center published: a forecast, or a summary with text and no danger ratings.
+	Kind ProductKind
+	// LinkOnly is true when avalanche.org has the center's times and link but none of its content, as
+	// with Utah. An empty forecast must not read as "no danger".
+	LinkOnly bool
+	// OverallDanger is the zone's single rating from avalanche.org's map. Set only for a link-only
+	// forecast that has not expired; DangerNone otherwise.
+	OverallDanger DangerLevel
 }
+
+// ProductKind is the type of product a center published for a zone.
+type ProductKind string
+
+const (
+	KindForecast ProductKind = "forecast"
+	KindSummary  ProductKind = "summary"
+)
 
 // ForecastZone identifies the geographic forecast zone.
 type ForecastZone struct {
@@ -37,8 +56,9 @@ type AvalancheCenter struct {
 	State string
 }
 
-// DangerLevel is a normalized integer enum (0-5) matching the North American
-// Avalanche Danger Scale.
+// DangerLevel is a normalized integer enum matching the North American
+// Avalanche Danger Scale: 1 (Low) to 5 (Extreme). DangerNone means the center
+// gave no rating; it is not a level on the scale. Use Rated to tell them apart.
 type DangerLevel int
 
 const (
@@ -57,6 +77,21 @@ var dangerLevelNames = map[DangerLevel]string{
 	DangerConsiderable: "Considerable",
 	DangerHigh:         "High",
 	DangerExtreme:      "Extreme",
+}
+
+// Rated reports whether d is a level on the danger scale (1 to 5).
+func (d DangerLevel) Rated() bool {
+	return d >= DangerLow && d <= DangerExtreme
+}
+
+// normalizeDangerLevel maps a raw avalanche.org value to a DangerLevel. Anything
+// outside 1 to 5 (null, 0, -1 for "no rating") becomes DangerNone.
+func normalizeDangerLevel(v int) DangerLevel {
+	d := DangerLevel(v)
+	if !d.Rated() {
+		return DangerNone
+	}
+	return d
 }
 
 func (d DangerLevel) String() string {

@@ -28,7 +28,7 @@ type WeatherForecastResponse struct {
 	Hourly WeatherHourly        `json:"hourly"`
 	Daily  WeatherDaily         `json:"daily"`
 	// FetchedAt is when the data came from Open-Meteo, in UTC. It can be up to 6 hours old while the daily
-	// call limit is reached. Left out when unknown.
+	// call limit is reached or Open-Meteo fails. Left out when unknown.
 	FetchedAt *time.Time    `json:"fetchedAt,omitempty" example:"2026-02-19T20:00:00Z"`
 	Source    WeatherSource `json:"source"`
 }

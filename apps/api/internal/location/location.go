@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"medi/internal/providers/openstreetmap"
 	"medi/internal/providers/usgs"
 	"medi/internal/types"
@@ -235,11 +236,11 @@ func (s *locationService) translateLocationInfo(resp *openstreetmap.LookupAPIRes
 
 // validateCoordinates checks if latitude and longitude are within valid ranges
 func validateCoordinates(latitude, longitude float64) error {
-	if latitude < -90 || latitude > 90 {
+	if math.IsNaN(latitude) || latitude < -90 || latitude > 90 {
 		return fmt.Errorf("%w: got %.6f", ErrInvalidLatitude, latitude)
 	}
 
-	if longitude < -180 || longitude > 180 {
+	if math.IsNaN(longitude) || longitude < -180 || longitude > 180 {
 		return fmt.Errorf("%w: got %.6f", ErrInvalidLongitude, longitude)
 	}
 

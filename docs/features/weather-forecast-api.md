@@ -10,7 +10,7 @@
 - `hourly.times` are the start of each hour in the point's time zone, with the UTC offset (`2026-02-19T00:00:00-07:00`). For each model and hour: temperature, apparent temperature, precipitation, rain, showers, snowfall, snow depth, wind speed, gust and direction, cloud cover, freezing level, precipitation probability and weather code (WMO).
 - `daily.dates` are local dates. For each model and day: high, low, snowfall, precipitation, maximum wind and maximum gust, and `partial`, true when the model has values for only some of the day's hours (its totals are too low to show as the day's).
 - A missing value is `null`, never 0. A model that doesn't report gusts (GraphCast, AIFS) has `null` gusts.
-- `fetchedAt` says when the data came from Open-Meteo; it can be up to 6 hours old while the daily call limit is reached. `source` holds the credit line Open-Meteo's licence asks for: name, link and licence (CC BY 4.0).
+- `fetchedAt` says when the data came from Open-Meteo; it can be up to 6 hours old while the daily call limit is reached or Open-Meteo fails. `source` holds the credit line Open-Meteo's licence asks for: name, link and licence (CC BY 4.0).
 
 ## Errors
 

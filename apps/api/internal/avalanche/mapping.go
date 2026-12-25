@@ -4,30 +4,34 @@ import (
 	"encoding/json"
 	"medi/internal/providers/nac"
 	"strconv"
+	"time"
 )
 
 // mapForecastResponse translates a NAC ForecastResponse into a provider-agnostic
-// AvalancheForecast domain model.
-func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse) *AvalancheForecast {
+// AvalancheForecast domain model. now decides whether the forecast has expired:
+// an expired forecast, or one with no expiry time, keeps its text but no danger
+// ratings. HTML text fields are passed through SanitizeHTML.
+func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse, now time.Time) *AvalancheForecast {
 	forecast := &AvalancheForecast{
 		Zone: ForecastZone{
 			Id:   zone.Id,
 			Name: zone.Properties.Name,
-			URL:  zone.Properties.Link,
+			URL:  httpURL(zone.Properties.Link),
 		},
 		Center: AvalancheCenter{
 			Id:    resp.AvalancheCenter.Id,
 			Name:  resp.AvalancheCenter.Name,
-			URL:   resp.AvalancheCenter.Url,
+			URL:   httpURL(resp.AvalancheCenter.Url),
 			City:  resp.AvalancheCenter.City,
 			State: resp.AvalancheCenter.State,
 		},
 		PublishedTime:    resp.PublishedTime,
 		ExpiresTime:      resp.ExpiresTime,
 		Author:           resp.Author,
-		BottomLine:       resp.BottomLine,
-		HazardDiscussion: resp.HazardDiscussion,
-		ForecastURL:      zone.Properties.Link,
+		BottomLine:       SanitizeHTML(resp.BottomLine),
+		HazardDiscussion: SanitizeHTML(resp.HazardDiscussion),
+		ForecastURL:      httpURL(zone.Properties.Link),
+		Expired:          resp.ExpiresTime.IsZero() || !now.Before(resp.ExpiresTime),
 	}
 
 	// Map the forecast zone state from the response if available
@@ -35,32 +39,53 @@ func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse) 
 		for _, fz := range resp.ForecastZone {
 			if fz.Id == zone.Id {
 				forecast.Zone.State = fz.State
-				if fz.Url != "" {
-					forecast.Zone.URL = fz.Url
+				if u := httpURL(fz.Url); u != "" {
+					forecast.Zone.URL = u
 				}
 				break
 			}
 		}
 	}
 
-	// Map danger ratings
-	forecast.DangerRatings = mapDangerRatings(resp)
+	// Map danger ratings. An expired forecast's ratings are no longer current.
+	if forecast.Expired {
+		forecast.DangerRatings = []DangerRating{}
+	} else {
+		forecast.DangerRatings = mapDangerRatings(resp)
+	}
 
 	// Map avalanche problems
 	forecast.Problems = mapAvalancheProblems(resp)
+
+	// Judged on the cleaned text: when cleaning leaves no words, there is nothing here to show either.
+	forecast.LinkOnly = forecast.BottomLine == "" && forecast.HazardDiscussion == "" &&
+		len(forecast.Problems) == 0 && !anyRated(resp)
+	if forecast.LinkOnly && !forecast.Expired {
+		forecast.OverallDanger = normalizeDangerLevel(zone.Properties.DangerLevel)
+	}
 
 	return forecast
 }
 
 // mapDangerRatings converts NAC danger entries to domain DangerRating values.
+// anyRated reports whether the forecast rates any band on any day.
+func anyRated(resp *nac.ForecastResponse) bool {
+	for _, r := range mapDangerRatings(resp) {
+		if r.Lower.Rated() || r.Middle.Rated() || r.Upper.Rated() {
+			return true
+		}
+	}
+	return false
+}
+
 func mapDangerRatings(resp *nac.ForecastResponse) []DangerRating {
 	ratings := make([]DangerRating, 0, len(resp.Danger))
 	for _, d := range resp.Danger {
 		ratings = append(ratings, DangerRating{
 			ValidDay: d.ValidDay,
-			Lower:    DangerLevel(d.Lower),
-			Middle:   DangerLevel(d.Middle),
-			Upper:    DangerLevel(d.Upper),
+			Lower:    normalizeDangerLevel(d.Lower),
+			Middle:   normalizeDangerLevel(d.Middle),
+			Upper:    normalizeDangerLevel(d.Upper),
 		})
 	}
 	return ratings
@@ -74,10 +99,10 @@ func mapAvalancheProblems(resp *nac.ForecastResponse) []AvalancheProblem {
 			Name:       p.Name,
 			Rank:       p.Rank,
 			Likelihood: ParseLikelihood(p.Likelihood),
-			Discussion: p.Discussion,
+			Discussion: SanitizeHTML(p.Discussion),
 			Location:   p.Location,
 			Size:       parseSize(p.Size),
-			MediaURL:   extractMediaURL(p.Media.Url),
+			MediaURL:   httpURL(extractMediaURL(p.Media.Url)),
 		}
 		problems = append(problems, problem)
 	}
