@@ -24,7 +24,9 @@ type App struct {
 	// probabilityService serves GET /weather/probabilities from the Open-Meteo ensemble.
 	probabilityService weather.ProbabilityService
 	avalancheService   avalanche.Service
-	cfg                *config.Config
+	// townForecastService serves GET /weather/town-forecast from Environment Canada.
+	townForecastService weather.TownForecastService
+	cfg                 *config.Config
 }
 
 // NewApp creates a new application with injected dependencies
@@ -48,6 +50,11 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	townSvc, err := weather.NewTownForecastService(cfg, logger)
+	if err != nil {
+		return nil, err
+	}
+
 	// Initialize offline time zone lookup
 	tzSvc, err := timezone.NewService()
 	if err != nil {
@@ -55,13 +62,14 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	}
 
 	app := &App{
-		router:             router,
-		logger:             logger,
-		locationService:    location.NewLocationService(logger, cfg.App.UserAgent, tzSvc),
-		cfg:                cfg,
-		weatherService:     weatherSvc,
-		probabilityService: weather.NewProbabilityService(cfg, logger, budget),
-		avalancheService:   avalanche.NewAvalancheService(logger, cfg.App.UserAgent),
+		router:              router,
+		logger:              logger,
+		locationService:     location.NewLocationService(logger, cfg.App.UserAgent, tzSvc),
+		cfg:                 cfg,
+		weatherService:      weatherSvc,
+		probabilityService:  weather.NewProbabilityService(cfg, logger, budget),
+		avalancheService:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent),
+		townForecastService: townSvc,
 	}
 
 	// Register routes

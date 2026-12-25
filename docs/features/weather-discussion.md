@@ -19,7 +19,7 @@
 | NWS does not cover the point (Canada, elsewhere): NWS answers 404 | 404    | `{"error": "...", "code": "not_covered"}`                                     |
 | NWS failed, timed out or sent something unusable                  | 502    | `{"error": "the forecast discussion source failed", "code": "source_failed"}` |
 
-`not_covered` is the same code `GET /location/forecast-point` uses for a point outside the US and Canada (MEDI-72), so a client handles both alike. A Canadian point is covered by Medi but not by this source.
+`not_covered` is the same code `GET /location/forecast-point` uses for a point outside the US and Canada (MEDI-72), so a client handles both alike. A Canadian point is covered by Medi but not by this source: [`GET /weather/town-forecast`](town-forecast.md) answers for it instead.
 
 ## Architecture
 

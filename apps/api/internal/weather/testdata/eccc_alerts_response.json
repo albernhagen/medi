@@ -1,0 +1,206 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "id": "alert-e-1",
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-118.5, 50.8, 0],
+            [-116.5, 50.8, 0],
+            [-116.5, 51.8, 0],
+            [-118.5, 51.8, 0],
+            [-118.5, 50.8, 0]
+          ]
+        ]
+      },
+      "properties": {
+        "alert_type": "statement",
+        "alert_name_en": "special weather statement",
+        "alert_text_en": "A Pacific frontal system will bring snow to the passes.\n\nTravel may be hazardous.",
+        "publication_datetime": "2026-12-25T15:00:00Z",
+        "expiration_datetime": "2026-12-26T15:00:00Z",
+        "event_end_datetime": "2026-12-26T12:00:00Z",
+        "feature_name_en": "Glacier National Park - Rogers Pass",
+        "status_en": "continued"
+      }
+    },
+    {
+      "id": "alert-a-1",
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-118.0, 51.0],
+            [-117.0, 51.0],
+            [-117.0, 51.6],
+            [-118.0, 51.6],
+            [-118.0, 51.0]
+          ]
+        ]
+      },
+      "properties": {
+        "alert_type": "warning",
+        "alert_name_en": "snowfall warning",
+        "alert_text_en": "Heavy snowfall is expected. Total snowfall: 25 to 35 cm.",
+        "publication_datetime": "2026-12-25T16:00:00Z",
+        "expiration_datetime": "2026-12-26T18:00:00Z",
+        "event_end_datetime": "2026-12-26T16:00:00Z",
+        "feature_name_en": "Glacier National Park - Rogers Pass",
+        "status_en": "issued"
+      }
+    },
+    {
+      "id": "alert-a-2",
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [-117.8, 51.1],
+              [-117.2, 51.1],
+              [-117.2, 51.5],
+              [-117.8, 51.5],
+              [-117.8, 51.1]
+            ]
+          ],
+          [
+            [
+              [-120.0, 52.0],
+              [-119.0, 52.0],
+              [-119.0, 53.0],
+              [-120.0, 52.0]
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "alert_type": "warning",
+        "alert_name_en": "snowfall warning",
+        "alert_text_en": "Heavy snowfall is expected. Total snowfall: 25 to 35 cm.",
+        "publication_datetime": "2026-12-25T16:00:00Z",
+        "expiration_datetime": "2026-12-26T18:00:00Z",
+        "event_end_datetime": "2026-12-26T16:00:00Z",
+        "feature_name_en": "Columbia - Shuswap",
+        "status_en": "issued"
+      }
+    },
+    {
+      "id": "alert-a-3",
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-117.2, 49.5],
+            [-116.5, 49.5],
+            [-116.5, 50.0],
+            [-117.2, 50.0],
+            [-117.2, 49.5]
+          ]
+        ]
+      },
+      "properties": {
+        "alert_type": "warning",
+        "alert_name_en": "snowfall warning",
+        "alert_text_en": "Heavy snowfall is expected. Total snowfall: 25 to 35 cm.",
+        "publication_datetime": "2026-12-25T16:00:00Z",
+        "expiration_datetime": "2026-12-26T18:00:00Z",
+        "event_end_datetime": "2026-12-26T16:00:00Z",
+        "feature_name_en": "Kootenay Lake",
+        "status_en": "issued"
+      }
+    },
+    {
+      "id": "alert-b-1",
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-118.0, 51.0],
+            [-117.0, 51.0],
+            [-117.0, 51.6],
+            [-118.0, 51.6],
+            [-118.0, 51.0]
+          ]
+        ]
+      },
+      "properties": {
+        "alert_type": "warning",
+        "alert_name_en": "extreme cold warning",
+        "alert_text_en": "",
+        "publication_datetime": "2026-12-25T14:00:00Z",
+        "expiration_datetime": "2026-12-27T14:00:00Z",
+        "event_end_datetime": "",
+        "feature_name_en": "Glacier National Park - Rogers Pass",
+        "status_en": "ended"
+      }
+    },
+    {
+      "id": "alert-c-1",
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-118.0, 51.0],
+            [-117.0, 51.0],
+            [-117.0, 51.6],
+            [-118.0, 51.6],
+            [-118.0, 51.0]
+          ]
+        ]
+      },
+      "properties": {
+        "alert_type": "warning",
+        "alert_name_en": "wind warning",
+        "alert_text_en": "Strong winds that may cause damage are expected.",
+        "publication_datetime": "2026-12-24T12:00:00Z",
+        "expiration_datetime": "2026-12-25T12:00:00Z",
+        "event_end_datetime": "2026-12-25T10:00:00Z",
+        "feature_name_en": "Glacier National Park - Rogers Pass",
+        "status_en": "issued"
+      }
+    },
+    {
+      "id": "alert-d-1",
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [-119.0, 50.5],
+              [-116.0, 50.5],
+              [-116.0, 52.0],
+              [-119.0, 52.0],
+              [-119.0, 50.5]
+            ],
+            [
+              [-117.7, 51.2],
+              [-117.3, 51.2],
+              [-117.3, 51.4],
+              [-117.7, 51.4],
+              [-117.7, 51.2]
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "alert_type": "advisory",
+        "alert_name_en": "fog advisory",
+        "alert_text_en": "Near-zero visibility in fog is expected in the valleys.",
+        "publication_datetime": "2026-12-25T15:30:00Z",
+        "expiration_datetime": "2026-12-26T06:00:00Z",
+        "event_end_datetime": "2026-12-26T03:00:00Z",
+        "feature_name_en": "Valleys around Rogers Pass",
+        "status_en": "issued"
+      }
+    }
+  ]
+}
