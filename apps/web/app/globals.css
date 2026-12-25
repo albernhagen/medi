@@ -31,7 +31,7 @@
   --danger-2: #f4e500;
   --danger-3: #ff9933;
   --danger-4: #e32321;
-  --danger-5: #231f20;
+  --danger-5: #000000;
   --danger-5-outline: transparent;
 
   --font-body: var(--font-sofia, system-ui), system-ui, -apple-system, "Segoe UI", sans-serif;
