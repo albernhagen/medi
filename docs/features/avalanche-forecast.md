@@ -1,0 +1,34 @@
+# Avalanche forecast for a point
+
+`GET /avalanche/forecast?latitude=&longitude=` returns the US avalanche forecast for the zone that covers a point, from the avalanche.org API (MEDI-101). Canada comes next on the same route (MEDI-76).
+
+## Product
+
+- Latitude and longitude are checked as in `GET /location/forecast-point`: both required, -90 to 90 and -180 to 180. A missing, non-numeric or out-of-range value gets a 400.
+- A 200 answer has camelCase fields: `zone` (id, name, state, url), `center` (id, name, url, city, state), `author`, `issuedAt`, `expiresAt`, `expired`, `danger`, `problems`, `bottomLine`, `discussion` (the whole hazard discussion) and `forecastUrl` (the original forecast on the center's site).
+- `danger` has one entry per day (`today`, `tomorrow`), each with `lower`, `middle` and `upper` bands. A band is `{"level": 1-5, "rating": "low" ... "extreme"}`, or `{"level": null, "rating": "noRating"}` when the center gave no rating. No rating is never level 0.
+- Each problem has `name`, `rank` (1 is the primary problem), `likelihood` (`unlikely` to `almostCertain`, or null), `size` (`min` and `max` destructive size, or null), `locations` (each an `aspect` such as `northeast` and an `elevation` band such as `upper`) and `discussion`.
+- `expired` is worked out on the server: true once `expiresAt` has passed, or when the center gave no expiry time. An expired forecast keeps its text and problems but `danger` is an empty list, so no rating reads as current.
+- Text fields (`bottomLine`, `discussion`, each problem's `discussion`) are HTML with only basic formatting tags (`p`, `br`, `strong`, `em`, lists, headings, tables, `blockquote`) and links with an `http` or `https` address. Scripts and styles are removed with their content; event handlers, other attributes and other tags are removed and their words kept. No word or rating is changed: avalanche.org's terms forbid changing a forecast's intent.
+
+## Answers
+
+A client can tell three cases apart:
+
+| Case                                                           | Status | Body                                                                         |
+| -------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------- |
+| A forecast                                                     | 200    | The forecast above                                                           |
+| No zone covers the point                                       | 404    | `{"error": "...", "code": "no_zone"}`                                        |
+| The zone's center is off-season                                | 404    | `{"error": "...", "code": "off_season"}`                                     |
+| The zone has no forecast now (empty or a non-forecast product) | 404    | `{"error": "...", "code": "no_forecast"}`                                    |
+| avalanche.org failed, timed out or sent too much               | 502    | `{"error": "the avalanche forecast source failed", "code": "source_failed"}` |
+
+This follows the three-way result from MEDI-72 (data, not covered here, failed; see [location lookup](location-lookup.md)).
+
+## Architecture
+
+- `apps/api/cmd/api/avalanche.go` is the entry point: it parses the query, calls `avalanche.Service.GetForecast` and maps the domain forecast to its own response types.
+- `apps/api/internal/avalanche` (domain) checks the coordinates, finds the zone in the zone map, fetches its forecast, decides expiry against an injected clock (`now`), cleans the HTML (`sanitize.go`) and maps no rating (avalanche.org's `-1`, `0` or null) to `DangerNone`, which `Rated()` reports as unrated.
+- Caching (`cache.go`), in memory per API process: the zone map for 1 hour (one entry); each zone's forecast for 15 minutes but never past its own expiry time, at most 256 forecasts. Failures, empty answers and off-season results are not cached.
+- `apps/api/internal/providers/nac` (adapter) calls avalanche.org with a 15-second timeout, caps the zone map at 16 MB and a forecast at 2 MB, and reads at most 512 bytes of an error body.
+- Decision: [ADR-0046](../architecture/adr/0046-avalanche-forecast-route.md). Security: [avalanche forecast](../security/avalanche-forecast.md).

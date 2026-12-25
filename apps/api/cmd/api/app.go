@@ -2,6 +2,7 @@ package main
 
 import (
 	"log/slog"
+	"medi/internal/avalanche"
 	"medi/internal/config"
 	"medi/internal/location"
 	"medi/internal/timezone"
@@ -14,11 +15,12 @@ import (
 
 // App encapsulates application dependencies
 type App struct {
-	router          *gin.Engine
-	logger          *slog.Logger
-	locationService location.Service
-	weatherService  weather.Service
-	cfg             *config.Config
+	router           *gin.Engine
+	logger           *slog.Logger
+	locationService  location.Service
+	weatherService   weather.Service
+	avalancheService avalanche.Service
+	cfg              *config.Config
 }
 
 // NewApp creates a new application with injected dependencies
@@ -45,11 +47,12 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	}
 
 	app := &App{
-		router:          router,
-		logger:          logger,
-		locationService: location.NewLocationService(logger, cfg.App.UserAgent, tzSvc),
-		cfg:             cfg,
-		weatherService:  weatherSvc,
+		router:           router,
+		logger:           logger,
+		locationService:  location.NewLocationService(logger, cfg.App.UserAgent, tzSvc),
+		cfg:              cfg,
+		weatherService:   weatherSvc,
+		avalancheService: avalanche.NewAvalancheService(logger, cfg.App.UserAgent),
 	}
 
 	// Register routes

@@ -18,6 +18,9 @@ type AvalancheForecast struct {
 	DangerRatings    []DangerRating
 	Problems         []AvalancheProblem
 	ForecastURL      string // link to center's web page
+	// Expired is true when the forecast's expiry time has passed (or is missing).
+	// An expired forecast carries no danger ratings.
+	Expired bool
 }
 
 // ForecastZone identifies the geographic forecast zone.
@@ -37,8 +40,9 @@ type AvalancheCenter struct {
 	State string
 }
 
-// DangerLevel is a normalized integer enum (0-5) matching the North American
-// Avalanche Danger Scale.
+// DangerLevel is a normalized integer enum matching the North American
+// Avalanche Danger Scale: 1 (Low) to 5 (Extreme). DangerNone means the center
+// gave no rating; it is not a level on the scale. Use Rated to tell them apart.
 type DangerLevel int
 
 const (
@@ -57,6 +61,21 @@ var dangerLevelNames = map[DangerLevel]string{
 	DangerConsiderable: "Considerable",
 	DangerHigh:         "High",
 	DangerExtreme:      "Extreme",
+}
+
+// Rated reports whether d is a level on the danger scale (1 to 5).
+func (d DangerLevel) Rated() bool {
+	return d >= DangerLow && d <= DangerExtreme
+}
+
+// normalizeDangerLevel maps a raw avalanche.org value to a DangerLevel. Anything
+// outside 1 to 5 (null, 0, -1 for "no rating") becomes DangerNone.
+func normalizeDangerLevel(v int) DangerLevel {
+	d := DangerLevel(v)
+	if !d.Rated() {
+		return DangerNone
+	}
+	return d
 }
 
 func (d DangerLevel) String() string {

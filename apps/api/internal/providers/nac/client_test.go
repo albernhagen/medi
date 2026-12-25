@@ -25,3 +25,25 @@ func TestClientSendsUserAgent(t *testing.T) {
 		t.Errorf("User-Agent = %q", got)
 	}
 }
+
+func TestClientRejectsOversizedForecast(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"author":"`))
+		_, _ = w.Write(make([]byte, maxForecastBytes))
+		_, _ = w.Write([]byte(`"}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient(slog.New(slog.NewTextHandler(io.Discard, nil)), "medi-test")
+	c.baseURL = srv.URL
+	if _, err := c.GetForecast("CAIC", 1); err == nil {
+		t.Fatal("expected an error for a forecast body over the cap")
+	}
+}
+
+func TestClientHasTimeout(t *testing.T) {
+	c := NewClient(slog.New(slog.NewTextHandler(io.Discard, nil)), "medi-test")
+	if c.httpClient.Timeout != requestTimeout {
+		t.Errorf("Timeout = %v, want %v", c.httpClient.Timeout, requestTimeout)
+	}
+}
