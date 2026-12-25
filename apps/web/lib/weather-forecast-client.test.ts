@@ -1,10 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { sampleForecast, sampleProbabilities } from "../app/forecast/sample";
+import {
+  sampleForecast,
+  sampleProbabilities,
+  sampleTownForecastBody,
+} from "../app/forecast/sample";
 import {
   createMediApiClient,
   toApiDiscussion,
   toApiForecast,
   toApiProbabilities,
+  toApiTownForecast,
 } from "./medi-api-client";
 
 const coords = { latitude: 39.11539, longitude: -107.6584 };
@@ -282,5 +287,135 @@ describe("toApiProbabilities", () => {
     const parsed = toApiProbabilities(b)!;
     expect(parsed.combined.hourly.wind[0]).toBeNull();
     expect(parsed.combined.daily[0]!.snow[0]!.chance).toBeNull();
+  });
+});
+
+describe("getTownForecast", () => {
+  const canada = { latitude: 51.3, longitude: -117.52 };
+
+  it("GivenTheApiAnswers_WhenGettingTheTownForecast_ThenCallsTheRouteAndKeepsTheShownFields", async () => {
+    const body = sampleTownForecastBody();
+    const { fetch, api } = client(() => json(body));
+    expect(await api.getTownForecast(canada)).toEqual({
+      ok: true,
+      townForecast: {
+        town: {
+          status: "ok",
+          town: {
+            name: "Revelstoke",
+            region: "West Columbia",
+            distanceKm: 51.5,
+            issuedAt: "2026-02-19T22:00:00Z",
+            url: "https://weather.gc.ca/en/location/index.html?coords=51.000,-118.200",
+            periods: body.townForecast.town.periods,
+          },
+        },
+        alerts: {
+          status: "ok",
+          items: [
+            {
+              type: "warning",
+              name: "snowfall warning",
+              text: body.alerts.items[0]!.text,
+              areas: ["Glacier National Park - Rogers Pass"],
+              publishedAt: "2026-02-19T21:30:00Z",
+              expiresAt: "2026-02-20T21:30:00Z",
+            },
+          ],
+        },
+        mountainWeatherForecast: {
+          name: "Avalanche Canada Mountain Weather Forecast",
+          url: "https://www.avalanche.ca/weather/forecast",
+        },
+      },
+    });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("http://api:8080/weather/town-forecast?latitude=51.3&longitude=-117.52");
+    expect(init?.cache).toBe("no-store");
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("GivenEachFailure_WhenTheApiAnswers_ThenNamesItsOwnReason", async () => {
+    const cases: [Response, string][] = [
+      [new Response(JSON.stringify({ code: "not_covered" }), { status: 404 }), "not_covered"],
+      [new Response(JSON.stringify({ code: "source_failed" }), { status: 502 }), "unavailable"],
+      [new Response(JSON.stringify({ error: "x" }), { status: 400 }), "unavailable"],
+      [new Response("<html>", { status: 200 }), "unavailable"],
+      [new Response(JSON.stringify([]), { status: 200 }), "unavailable"],
+    ];
+    for (const [response, failure] of cases) {
+      const { api } = client(() => Promise.resolve(response));
+      expect(await api.getTownForecast(canada)).toEqual({ ok: false, failure });
+    }
+  });
+
+  it("GivenATimeout_WhenCalled_ThenIsUnavailableAndLogs", async () => {
+    const { api, log } = client(() =>
+      Promise.reject(new DOMException("timed out", "TimeoutError")),
+    );
+    expect(await api.getTownForecast(canada)).toEqual({ ok: false, failure: "unavailable" });
+    expect(log).toHaveBeenCalledWith("town forecast request failed: TimeoutError");
+  });
+});
+
+describe("toApiTownForecast", () => {
+  const body = () => structuredClone(sampleTownForecastBody()) as Loose;
+
+  it("GivenAWrongTownField_WhenChecked_ThenOnlyTheTownPartFailsAndTheAlertsStay", () => {
+    const broken: ((b: Loose) => void)[] = [
+      (b) => (b.townForecast.town.url = "https://evil.example/weather.gc.ca"),
+      (b) => (b.townForecast.town.url = "javascript:alert(1)"),
+      (b) => (b.townForecast.town.issuedAt = "soon"),
+      (b) => (b.townForecast.town.distanceKm = -1),
+      (b) => (b.townForecast.town.name = ""),
+      (b) => (b.townForecast.town.periods = []),
+      (b) => (b.townForecast.town.periods[0].text = 3),
+      (b) => (b.townForecast.town.periods[0].text = "x".repeat(50_001)),
+      (b) => (b.townForecast.status = "maybe"),
+      (b) => delete b.townForecast.town,
+    ];
+    for (const breakIt of broken) {
+      const b = body();
+      breakIt(b);
+      const parsed = toApiTownForecast(b)!;
+      expect(parsed.town).toEqual({ status: "failed" });
+      expect(parsed.alerts.status).toBe("ok");
+    }
+  });
+
+  it("GivenAWrongAlertField_WhenChecked_ThenTheAlertsAreUnknownNeverNone", () => {
+    const broken: ((b: Loose) => void)[] = [
+      (b) => (b.alerts.items[0].name = ""),
+      (b) => (b.alerts.items[0].text = null),
+      (b) => (b.alerts.items[0].expiresAt = "later"),
+      (b) => (b.alerts.items[0].areas = "everywhere"),
+      (b) => (b.alerts.items = Array.from({ length: 51 }, () => b.alerts.items[0])),
+      (b) => (b.alerts = { status: "failed", error: "unknown" }),
+      (b) => delete b.alerts.items,
+      (b) => delete b.alerts,
+    ];
+    for (const breakIt of broken) {
+      const b = body();
+      breakIt(b);
+      const parsed = toApiTownForecast(b)!;
+      expect(parsed.alerts).toEqual({ status: "failed" });
+      expect(parsed.town.status).toBe("ok");
+    }
+  });
+
+  it("GivenNoTownAndAnAlertWithNoExpiry_WhenChecked_ThenKeepsBoth", () => {
+    const b = body();
+    b.townForecast = { status: "none" };
+    b.alerts.items[0].expiresAt = null;
+    const parsed = toApiTownForecast(b)!;
+    expect(parsed.town).toEqual({ status: "none" });
+    expect(parsed.alerts).toMatchObject({ status: "ok", items: [{ expiresAt: null }] });
+  });
+
+  it("GivenAMountainWeatherLinkOffAvalancheCanada_WhenChecked_ThenItIsDropped", () => {
+    const b = body();
+    b.mountainWeatherForecast.url = "https://avalanche.ca.example.com/weather";
+    expect(toApiTownForecast(b)!.mountainWeatherForecast).toBeNull();
+    expect(toApiTownForecast(null)).toBeUndefined();
   });
 });

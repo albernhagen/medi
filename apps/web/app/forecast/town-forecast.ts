@@ -1,0 +1,119 @@
+// Domain for the Canadian part of the forecast page (MEDI-120): the API's GET /weather/town-forecast
+// answer (docs/features/town-forecast.md), when to ask for it and what the page shows from it.
+// Pure functions only: no React, no fetch, no clock.
+
+import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
+import type { ForecastState } from "./forecast";
+
+export const ECCC_CREDIT = "Data Source: Environment and Climate Change Canada";
+export const ECCC_LICENCE_URL = "https://eccc-msc.github.io/open-data/licence/readme_en";
+/** Where to look when Medi couldn't check for alerts or get the town forecast. */
+export const ECCC_HOME_URL = "https://weather.gc.ca";
+
+export interface ApiTownPeriod {
+  /** "Today", "Tonight". */
+  name: string;
+  /** "Friday", "Friday night". */
+  label: string;
+  /** Environment Canada's words, unchanged, in its metric units. */
+  text: string;
+}
+
+export interface ApiTown {
+  name: string;
+  region: string;
+  distanceKm: number;
+  /** ISO. */
+  issuedAt: string;
+  /** The town's page on weather.gc.ca (https only). */
+  url: string;
+  periods: ApiTownPeriod[];
+}
+
+export interface ApiAlert {
+  /** "warning", "watch", "advisory" or "statement". */
+  type: string;
+  /** "snowfall warning", unchanged. */
+  name: string;
+  /** The full text, unchanged, line breaks kept. */
+  text: string;
+  areas: string[];
+  /** ISO, or null when Environment Canada didn't give one. */
+  publishedAt: string | null;
+  expiresAt: string | null;
+}
+
+export interface ApiTownForecast {
+  /** "failed" also covers a town part the page couldn't read. */
+  town: { status: "ok"; town: ApiTown } | { status: "none" } | { status: "failed" };
+  /** "failed" never has items: a failed lookup says nothing about whether there are alerts. */
+  alerts: { status: "ok"; items: ApiAlert[] } | { status: "failed" };
+  /** Avalanche Canada's Mountain Weather Forecast, or null when the link was missing or odd. */
+  mountainWeatherForecast: { name: string; url: string } | null;
+}
+
+// "not_covered": the API doesn't count the point as Canadian. "unavailable": anything else.
+export type TownForecastFailure = "not_covered" | "unavailable";
+
+export type TownForecastResult =
+  { ok: true; townForecast: ApiTownForecast } | { ok: false; failure: TownForecastFailure };
+
+/** Port: where the town forecast for a point comes from. lib/medi-api-client.ts is the adapter. */
+export interface TownForecastSource {
+  getTownForecast(coordinates: Coordinates): Promise<TownForecastResult>;
+}
+
+/** Whether the forecast says the point is in Canada. Only then is the town forecast asked for. */
+export function isCanadian(state: ForecastState): boolean {
+  return state.status === "ready" && state.forecast.point.countryCode.toUpperCase() === "CA";
+}
+
+/**
+ * The town forecast for a Canadian point, or null with no call for any other point or state: a US
+ * point never calls the route. The point is the typed one, as for the other calls.
+ */
+export async function lookUpTownForecast(
+  state: ForecastState,
+  source: TownForecastSource,
+): Promise<TownForecastResult | null> {
+  if (!isCanadian(state)) return null;
+  const parsed = parseCoordinates(state.input);
+  return parsed.ok ? source.getTownForecast(parsed.coordinates) : null;
+}
+
+export type TownShown = { kind: "town"; town: ApiTown } | { kind: "none" } | { kind: "failed" };
+
+/** What the town forecast section shows. A failed call is a failed town forecast. */
+export function townShown(result: TownForecastResult): TownShown | null {
+  if (!result.ok) return result.failure === "not_covered" ? null : { kind: "failed" };
+  const { town } = result.townForecast;
+  if (town.status === "ok") return { kind: "town", town: town.town };
+  return { kind: town.status };
+}
+
+export type AlertsShown = { kind: "alerts"; items: ApiAlert[] } | { kind: "failed" } | null;
+
+/**
+ * What the alerts part shows: the alerts, that they couldn't be checked, or nothing. Nothing means
+ * Environment Canada answered with no alert for the point, or doesn't cover it: never a failure.
+ */
+export function alertsShown(result: TownForecastResult): AlertsShown {
+  if (!result.ok) return result.failure === "not_covered" ? null : { kind: "failed" };
+  const { alerts } = result.townForecast;
+  if (alerts.status === "failed") return { kind: "failed" };
+  return alerts.items.length > 0 ? { kind: "alerts", items: alerts.items } : null;
+}
+
+const KM_PER_MILE = 1.609344;
+
+/** "32 miles", "1 mile", "under 1 mile". */
+export function milesText(km: number): string {
+  const miles = Math.round(km / KM_PER_MILE);
+  if (miles < 1) return "under 1 mile";
+  return miles === 1 ? "1 mile" : `${miles.toLocaleString("en-US")} miles`;
+}
+
+/** "Warning", from the API's "warning". The type is Medi's label, not quoted text. */
+export function alertTypeLabel(type: string): string {
+  return type ? type[0]!.toUpperCase() + type.slice(1) : "Alert";
+}

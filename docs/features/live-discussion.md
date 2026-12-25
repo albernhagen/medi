@@ -16,13 +16,13 @@ One in, one out: the section replaces the mock's sample discussion; no screen, s
 
 ### When there is no discussion
 
-| Case                                                | What the page shows                                                                                                               |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Forecast shown, NWS slow                            | The section's heading and "Loading the forecast discussion from the National Weather Service." until it comes, at most 15 seconds |
-| Forecast shown, NWS failed, timed out or unreadable | "The NWS forecast discussion didn't load", in that section only, with a link to the point's NWS page                              |
-| Point outside the US (Canada: MEDI-120 adds text)   | No section and no Discussion item                                                                                                 |
-| Forecast failed, discussion came back               | The forecast's error, the form, then the discussion. With no forecast the point's zone is unknown, so the issue time is in UTC    |
-| Forecast failed, discussion failed too              | Only the forecast's error: the page can't tell a US point from another                                                            |
+| Case                                                | What the page shows                                                                                                                                                                         |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Forecast shown, NWS slow                            | The section's heading and "Loading the forecast discussion from the National Weather Service." until it comes, at most 15 seconds                                                           |
+| Forecast shown, NWS failed, timed out or unreadable | "The NWS forecast discussion didn't load", in that section only, with a link to the point's NWS page                                                                                        |
+| Point outside the US                                | No NWS section. A Canadian point shows Environment Canada's [town forecast](town-forecast-page.md) in its place, opened by the Discussion item; elsewhere no section and no Discussion item |
+| Forecast failed, discussion came back               | The forecast's error, the form, then the discussion. With no forecast the point's zone is unknown, so the issue time is in UTC                                                              |
+| Forecast failed, discussion failed too              | Only the forecast's error: the page can't tell a US point from another                                                                                                                      |
 
 ## Architecture
 

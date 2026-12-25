@@ -20,6 +20,15 @@ Covers `GET /weather/town-forecast` in the Go API (MEDI-75): `apps/api/cmd/api/t
 - Forecast and alert text is returned unchanged, as the licence asks. It is untrusted plain text: a client must show it as text, never as HTML.
 - Licence: the response carries the credit line and licence link, and claims no official status.
 
+## On the web page (MEDI-120)
+
+The Next.js server calls the route and renders the answer into `/forecast` (`apps/web/lib/medi-api-client.ts`, `apps/web/app/forecast/town.tsx`). The browser never calls the API.
+
+- The call is made only for a point the forecast says is in Canada, once per page view, with a 15-second timeout. A US point never calls it.
+- The answer is checked before use, part by part: the town's link must be https on `weather.gc.ca`, the Mountain Weather Forecast's https on `www.avalanche.ca`; at most 40 periods and 50 alerts, each text at most 50,000 characters. An odd town part shows as "didn't load"; an odd alert list shows as "couldn't check", never as no alerts.
+- Forecast and alert text is rendered only as React text children, never as HTML, so markup in it is escaped. No `dangerouslySetInnerHTML`.
+- The credit line and licence link are fixed in the web code, not taken from the answer, so the API can't change what the page claims about the source.
+
 ## Open risks
 
 | ID          | Risk                                                                                                                                                                                                                                                                                                      | Severity                 | Status | Owner | Mitigation / next step                                                                         |

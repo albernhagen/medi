@@ -12,6 +12,7 @@ import {
   type ForecastState,
 } from "./forecast";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
+import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
 
 export type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -47,3 +48,15 @@ export const loadProbabilities = cache(
   (latitude: string, longitude: string): Promise<ProbabilityResult | null> =>
     lookUpProbabilities({ latitude, longitude }, api()),
 );
+
+/**
+ * Environment Canada's town forecast and alerts, for a Canadian point only (no call otherwise). It
+ * never rejects: three parts of the page wait on it, and a rejection would reach the browser as an
+ * error.
+ */
+export function loadTownForecast(state: ForecastState): Promise<TownForecastResult | null> {
+  return lookUpTownForecast(state, api()).catch((): TownForecastResult => ({
+    ok: false,
+    failure: "unavailable",
+  }));
+}
