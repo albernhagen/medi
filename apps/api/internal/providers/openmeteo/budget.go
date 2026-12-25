@@ -54,7 +54,7 @@ func RequestCost(variables, models, days int) float64 {
 }
 
 // DailyBudget counts weighted Open-Meteo calls per UTC day and refuses a call that would pass the cap.
-// One budget is shared by every client that calls Open-Meteo (forecast now, ensembles later), because
+// One budget is shared by every client that calls Open-Meteo (the forecast and the ensemble), because
 // they all draw on the same free-tier limit. The count lives in memory and starts at zero when the
 // process starts (ADR-0048).
 type DailyBudget struct {

@@ -258,6 +258,72 @@
                     }
                 }
             }
+        },
+        "/weather/probabilities": {
+            "get": {
+                "description": "Looks up the point, then the GFS, ECMWF and GEM ensembles for 7 days. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals, wind and gust, and per local day the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Every number carries the member count behind it. Each call can spend Open-Meteo calls, up to the shared daily cap.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "weather"
+                ],
+                "summary": "Get ensemble percentiles and chances of snow, precipitation and wind for a point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 39.11539,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.6584,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.WeatherProbabilitiesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "latitude or longitude missing or out of range",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "the point is outside the US and Canada (code not_covered)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "a provider failed, or no ensemble had data",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the Open-Meteo daily call limit is reached (code daily_limit); Retry-After says when calls start again",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -495,6 +561,185 @@
                     "description": "Response message",
                     "type": "string",
                     "example": "pong"
+                }
+            }
+        },
+        "main.ProbabilityChance": {
+            "type": "object",
+            "properties": {
+                "atLeast": {
+                    "type": "number",
+                    "example": 6
+                },
+                "chance": {
+                    "type": "number",
+                    "example": 35.3
+                },
+                "members": {
+                    "type": "integer",
+                    "example": 51
+                }
+            }
+        },
+        "main.ProbabilityDates": {
+            "type": "object",
+            "properties": {
+                "dates": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "2026-12-25"
+                    ]
+                }
+            }
+        },
+        "main.ProbabilityDay": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string",
+                    "example": "2026-12-25"
+                },
+                "gust": {
+                    "description": "Gust is the chance the day's highest gust is at least 30 and 50 mph.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilityChance"
+                    }
+                },
+                "snow": {
+                    "description": "Snow is the chance the day's snowfall is at least 1, 6 and 12 inches.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilityChance"
+                    }
+                }
+            }
+        },
+        "main.ProbabilityHourly": {
+            "type": "object",
+            "properties": {
+                "gust": {
+                    "description": "Gust is the highest gust in the hour.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
+                "precipitationTotal": {
+                    "description": "PrecipitationTotal is the precipitation, as water, from the first hour to the end of this one.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
+                "snowTotal": {
+                    "description": "SnowTotal is the snowfall from the first hour to the end of this one.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
+                "wind": {
+                    "description": "Wind is the hour's wind speed.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                }
+            }
+        },
+        "main.ProbabilityModel": {
+            "type": "object",
+            "properties": {
+                "daily": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilityDay"
+                    }
+                },
+                "hourly": {
+                    "$ref": "#/definitions/main.ProbabilityHourly"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "EcmwfEnsemble"
+                },
+                "members": {
+                    "description": "Members is how many members, control run included, had any value.",
+                    "type": "integer",
+                    "example": 51
+                },
+                "name": {
+                    "type": "string",
+                    "example": "ECMWF ensemble"
+                }
+            }
+        },
+        "main.ProbabilitySpread": {
+            "type": "object",
+            "properties": {
+                "members": {
+                    "type": "integer",
+                    "example": 51
+                },
+                "p10": {
+                    "type": "number",
+                    "example": 0.4
+                },
+                "p25": {
+                    "type": "number",
+                    "example": 1.1
+                },
+                "p50": {
+                    "type": "number",
+                    "example": 2.3
+                },
+                "p75": {
+                    "type": "number",
+                    "example": 4
+                },
+                "p90": {
+                    "type": "number",
+                    "example": 6.2
+                }
+            }
+        },
+        "main.ProbabilityTimes": {
+            "type": "object",
+            "properties": {
+                "times": {
+                    "description": "Times are the start of each hour, local to the point, with their UTC offset (RFC 3339).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "2026-12-25T00:00:00-07:00"
+                    ]
+                }
+            }
+        },
+        "main.ProbabilityUnits": {
+            "type": "object",
+            "properties": {
+                "chance": {
+                    "type": "string",
+                    "example": "%"
+                },
+                "precipitation": {
+                    "type": "string",
+                    "example": "in"
+                },
+                "snowfall": {
+                    "type": "string",
+                    "example": "in"
+                },
+                "windSpeed": {
+                    "type": "string",
+                    "example": "mph"
                 }
             }
         },
@@ -771,6 +1016,60 @@
                 "primary": {
                     "type": "boolean",
                     "example": false
+                }
+            }
+        },
+        "main.WeatherProbabilitiesResponse": {
+            "type": "object",
+            "properties": {
+                "combined": {
+                    "description": "Combined is every model's members together, each model weighted equally.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.ProbabilityModel"
+                        }
+                    ]
+                },
+                "daily": {
+                    "$ref": "#/definitions/main.ProbabilityDates"
+                },
+                "fetchedAt": {
+                    "description": "FetchedAt is when the data came from Open-Meteo, in UTC. Left out when unknown.",
+                    "type": "string",
+                    "example": "2026-12-25T17:00:00Z"
+                },
+                "hourly": {
+                    "$ref": "#/definitions/main.ProbabilityTimes"
+                },
+                "models": {
+                    "description": "Models has each ensemble with any value. A model with no data is left out; the others stay.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilityModel"
+                    }
+                },
+                "percentiles": {
+                    "description": "Percentiles names the percentiles in every spread, in order: p10, p25, p50, p75 and p90.",
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    },
+                    "example": [
+                        10,
+                        25,
+                        50,
+                        75,
+                        90
+                    ]
+                },
+                "point": {
+                    "$ref": "#/definitions/main.WeatherForecastPoint"
+                },
+                "source": {
+                    "$ref": "#/definitions/main.WeatherSource"
+                },
+                "units": {
+                    "$ref": "#/definitions/main.ProbabilityUnits"
                 }
             }
         },

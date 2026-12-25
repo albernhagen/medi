@@ -179,6 +179,136 @@ definitions:
         example: pong
         type: string
     type: object
+  main.ProbabilityChance:
+    properties:
+      atLeast:
+        example: 6
+        type: number
+      chance:
+        example: 35.3
+        type: number
+      members:
+        example: 51
+        type: integer
+    type: object
+  main.ProbabilityDates:
+    properties:
+      dates:
+        example:
+        - "2026-12-25"
+        items:
+          type: string
+        type: array
+    type: object
+  main.ProbabilityDay:
+    properties:
+      date:
+        example: "2026-12-25"
+        type: string
+      gust:
+        description: Gust is the chance the day's highest gust is at least 30 and
+          50 mph.
+        items:
+          $ref: '#/definitions/main.ProbabilityChance'
+        type: array
+      snow:
+        description: Snow is the chance the day's snowfall is at least 1, 6 and 12
+          inches.
+        items:
+          $ref: '#/definitions/main.ProbabilityChance'
+        type: array
+    type: object
+  main.ProbabilityHourly:
+    properties:
+      gust:
+        description: Gust is the highest gust in the hour.
+        items:
+          $ref: '#/definitions/main.ProbabilitySpread'
+        type: array
+      precipitationTotal:
+        description: PrecipitationTotal is the precipitation, as water, from the first
+          hour to the end of this one.
+        items:
+          $ref: '#/definitions/main.ProbabilitySpread'
+        type: array
+      snowTotal:
+        description: SnowTotal is the snowfall from the first hour to the end of this
+          one.
+        items:
+          $ref: '#/definitions/main.ProbabilitySpread'
+        type: array
+      wind:
+        description: Wind is the hour's wind speed.
+        items:
+          $ref: '#/definitions/main.ProbabilitySpread'
+        type: array
+    type: object
+  main.ProbabilityModel:
+    properties:
+      daily:
+        items:
+          $ref: '#/definitions/main.ProbabilityDay'
+        type: array
+      hourly:
+        $ref: '#/definitions/main.ProbabilityHourly'
+      id:
+        example: EcmwfEnsemble
+        type: string
+      members:
+        description: Members is how many members, control run included, had any value.
+        example: 51
+        type: integer
+      name:
+        example: ECMWF ensemble
+        type: string
+    type: object
+  main.ProbabilitySpread:
+    properties:
+      members:
+        example: 51
+        type: integer
+      p10:
+        example: 0.4
+        type: number
+      p25:
+        example: 1.1
+        type: number
+      p50:
+        example: 2.3
+        type: number
+      p75:
+        example: 4
+        type: number
+      p90:
+        example: 6.2
+        type: number
+    type: object
+  main.ProbabilityTimes:
+    properties:
+      times:
+        description: Times are the start of each hour, local to the point, with their
+          UTC offset (RFC 3339).
+        example:
+        - "2026-12-25T00:00:00-07:00"
+        items:
+          type: string
+        type: array
+    type: object
+  main.ProbabilityUnits:
+    properties:
+      chance:
+        example: '%'
+        type: string
+      precipitation:
+        example: in
+        type: string
+      snowfall:
+        example: in
+        type: string
+      windSpeed:
+        example: mph
+        type: string
+    type: object
   main.WeatherDaily:
     properties:
       dates:
@@ -371,6 +501,47 @@ definitions:
       primary:
         example: false
         type: boolean
+    type: object
+  main.WeatherProbabilitiesResponse:
+    properties:
+      combined:
+        allOf:
+        - $ref: '#/definitions/main.ProbabilityModel'
+        description: Combined is every model's members together, each model weighted
+          equally.
+      daily:
+        $ref: '#/definitions/main.ProbabilityDates'
+      fetchedAt:
+        description: FetchedAt is when the data came from Open-Meteo, in UTC. Left
+          out when unknown.
+        example: "2026-12-25T17:00:00Z"
+        type: string
+      hourly:
+        $ref: '#/definitions/main.ProbabilityTimes'
+      models:
+        description: Models has each ensemble with any value. A model with no data
+          is left out; the others stay.
+        items:
+          $ref: '#/definitions/main.ProbabilityModel'
+        type: array
+      percentiles:
+        description: 'Percentiles names the percentiles in every spread, in order:
+          p10, p25, p50, p75 and p90.'
+        example:
+        - 10
+        - 25
+        - 50
+        - 75
+        - 90
+        items:
+          type: number
+        type: array
+      point:
+        $ref: '#/definitions/main.WeatherForecastPoint'
+      source:
+        $ref: '#/definitions/main.WeatherSource'
+      units:
+        $ref: '#/definitions/main.ProbabilityUnits'
     type: object
   main.WeatherSource:
     properties:
@@ -658,6 +829,60 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: Get every model's hourly and daily forecast for a point
+      tags:
+      - weather
+  /weather/probabilities:
+    get:
+      description: 'Looks up the point, then the GFS, ECMWF and GEM ensembles for
+        7 days. Per model and for all models together (each model weighted equally):
+        the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow
+        and precipitation totals, wind and gust, and per local day the chance of at
+        least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Every
+        number carries the member count behind it. Each call can spend Open-Meteo
+        calls, up to the shared daily cap.'
+      parameters:
+      - description: Latitude in decimal degrees
+        example: 39.11539
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.6584
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.WeatherProbabilitiesResponse'
+        "400":
+          description: latitude or longitude missing or out of range
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: the point is outside the US and Canada (code not_covered)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "502":
+          description: a provider failed, or no ensemble had data
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the Open-Meteo daily call limit is reached (code daily_limit);
+            Retry-After says when calls start again
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get ensemble percentiles and chances of snow, precipitation and wind
+        for a point
       tags:
       - weather
 swagger: "2.0"
