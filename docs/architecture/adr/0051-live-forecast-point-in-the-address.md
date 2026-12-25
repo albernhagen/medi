@@ -19,6 +19,6 @@ MEDI-88 replaces the mock `/forecast` page with a live one for a point the user 
 ## Consequences
 
 - A forecast link can be shared or bookmarked, and the page works without JavaScript.
-- Navigation items that link to `/forecast` lose the point until areas can be saved (M5). The Avalanche and Discussion items point at `/forecast` until their sections return.
+- Navigation items that link to `/forecast` lose the point until areas can be saved (M5). The Avalanche and Discussion items are left out until their sections return, so no item opens a page without what it names.
 - Rejected: a client component in the header reading the query string. It would know the coordinates but not the place name or fetch time without a second call from the browser, which ADR-0032 rules out.
 - Rejected: moving the area header out of the shell into the page. It would break the shell layout in `design.md` and the app shell feature.

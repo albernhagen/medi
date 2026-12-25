@@ -3,6 +3,7 @@ package openmeteo
 import (
 	"container/list"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"strings"
@@ -44,17 +45,26 @@ type CacheOptions struct {
 //
 // Answers are shared between callers: treat them as read-only.
 type CachingClient struct {
-	next       ForecastFetcher
+	*pointCache[ForecastAPIResponse]
+	next ForecastFetcher
+}
+
+// pointCache holds the cache, the one-call-per-point rule, the failure pauses and the budget check that
+// CachingClient and EnsembleCachingClient share. T is the decoded answer; stamp returns a pointer to its
+// FetchedAt field.
+type pointCache[T any] struct {
 	budget     *DailyBudget
 	ttl        time.Duration
 	maxEntries int
 	now        func() time.Time
 	logger     *slog.Logger
+	stamp      func(*T) *time.Time
+	what       string // names the answer in errors, such as "forecast"
 
 	mu       sync.Mutex
-	entries  map[cacheKey]*list.Element // values are *cacheEntry
+	entries  map[cacheKey]*list.Element // values are *cacheEntry[T]
 	order    *list.List                 // most recently used at the front
-	inflight map[cacheKey]*inflightCall
+	inflight map[cacheKey]*inflightCall[T]
 	failures map[cacheKey]pause // points whose last call failed
 	paused   pause              // set for every point by a minute or hour 429
 }
@@ -73,19 +83,39 @@ type cacheKey struct {
 	models       string
 }
 
-type cacheEntry struct {
-	key  cacheKey
-	resp *ForecastAPIResponse
+// newCacheKey rounds the point the way every cached request is sent.
+func newCacheKey(latitude, longitude, elevationMeters float64, days int, timezone string, models []string) cacheKey {
+	return cacheKey{
+		latE2:    int64(math.Round(latitude * 100)),
+		lonE2:    int64(math.Round(longitude * 100)),
+		elevM:    int64(math.Round(elevationMeters)),
+		days:     days,
+		timezone: timezone,
+		models:   strings.Join(models, ","),
+	}
 }
 
-type inflightCall struct {
+type cacheEntry[T any] struct {
+	key  cacheKey
+	resp *T
+}
+
+type inflightCall[T any] struct {
 	done chan struct{}
-	resp *ForecastAPIResponse
+	resp *T
 	err  error
 }
 
 // NewCachingClient wraps next. budget is shared with every other Open-Meteo caller.
 func NewCachingClient(next ForecastFetcher, budget *DailyBudget, opts CacheOptions, logger *slog.Logger) *CachingClient {
+	return &CachingClient{
+		pointCache: newPointCache(budget, opts, logger.With("component", "openmeteo-cache"), "forecast",
+			func(r *ForecastAPIResponse) *time.Time { return &r.FetchedAt }),
+		next: next,
+	}
+}
+
+func newPointCache[T any](budget *DailyBudget, opts CacheOptions, logger *slog.Logger, what string, stamp func(*T) *time.Time) *pointCache[T] {
 	if opts.TTL <= 0 {
 		opts.TTL = DefaultCacheTTL
 	}
@@ -95,16 +125,17 @@ func NewCachingClient(next ForecastFetcher, budget *DailyBudget, opts CacheOptio
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &CachingClient{
-		next:       next,
+	return &pointCache[T]{
 		budget:     budget,
 		ttl:        opts.TTL,
 		maxEntries: opts.MaxEntries,
 		now:        opts.Now,
-		logger:     logger.With("component", "openmeteo-cache"),
+		logger:     logger,
+		stamp:      stamp,
+		what:       what,
 		entries:    map[cacheKey]*list.Element{},
 		order:      list.New(),
-		inflight:   map[cacheKey]*inflightCall{},
+		inflight:   map[cacheKey]*inflightCall[T]{},
 		failures:   map[cacheKey]pause{},
 	}
 }
@@ -113,69 +144,68 @@ func NewCachingClient(next ForecastFetcher, budget *DailyBudget, opts CacheOptio
 // coordinates sent to Open-Meteo are the rounded ones in the cache key, so every request that shares an
 // answer asked for the same thing. The answer's FetchedAt says when it came from Open-Meteo.
 func (c *CachingClient) GetForecast(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*ForecastAPIResponse, error) {
-	key := cacheKey{
-		latE2:    int64(math.Round(latitude * 100)),
-		lonE2:    int64(math.Round(longitude * 100)),
-		elevM:    int64(math.Round(elevationMeters)),
-		days:     forecastDays,
-		timezone: timezone,
-		models:   strings.Join(modelVars, ","),
-	}
+	key := newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone, modelVars)
+	return c.get(key, ForecastRequestCost(key.days), func() (*ForecastAPIResponse, error) {
+		return c.next.GetForecast(float64(key.latE2)/100, float64(key.lonE2)/100, float64(key.elevM), key.days, key.timezone)
+	})
+}
 
+// get returns key's fresh answer, or waits for a call already under way, or spends cost and calls.
+func (c *pointCache[T]) get(key cacheKey, cost float64, call func() (*T, error)) (*T, error) {
 	c.mu.Lock()
-	if e := c.lookup(key); e != nil && c.now().Sub(e.resp.FetchedAt) < c.ttl {
+	if e := c.lookup(key); e != nil && c.now().Sub(*c.stamp(e.resp)) < c.ttl {
 		c.mu.Unlock()
 		return e.resp, nil
 	}
-	if call, ok := c.inflight[key]; ok {
+	if waiting, ok := c.inflight[key]; ok {
 		c.mu.Unlock()
-		<-call.done
-		return call.resp, call.err
+		<-waiting.done
+		return waiting.resp, waiting.err
 	}
 	// The error stays set if the call panics, so waiters never get a nil answer with no error.
-	call := &inflightCall{done: make(chan struct{}), err: errors.New("open-meteo call did not finish")}
-	c.inflight[key] = call
+	running := &inflightCall[T]{done: make(chan struct{}), err: errors.New("open-meteo call did not finish")}
+	c.inflight[key] = running
 	c.mu.Unlock()
 
 	defer func() {
 		c.mu.Lock()
 		delete(c.inflight, key)
 		c.mu.Unlock()
-		close(call.done)
+		close(running.done)
 	}()
-	call.resp, call.err = c.fetch(key)
-	return call.resp, call.err
+	running.resp, running.err = c.fetch(key, cost, call)
+	return running.resp, running.err
 }
 
-func (c *CachingClient) fetch(key cacheKey) (*ForecastAPIResponse, error) {
+func (c *pointCache[T]) fetch(key cacheKey, cost float64, call func() (*T, error)) (*T, error) {
 	if err := c.pausedFor(key); err != nil {
 		return c.fallback(key, err)
 	}
-	if err := c.budget.Spend(ForecastRequestCost(key.days)); err != nil {
+	if err := c.budget.Spend(cost); err != nil {
 		return c.fallback(key, err)
 	}
-	resp, err := c.next.GetForecast(float64(key.latE2)/100, float64(key.lonE2)/100, float64(key.elevM), key.days, key.timezone)
+	resp, err := call()
 	if errors.Is(err, ErrUpstreamDailyLimit) {
 		return c.fallback(key, c.budget.Refused())
 	}
 	if err == nil && resp == nil {
-		err = errors.New("open-meteo returned no forecast")
+		err = fmt.Errorf("open-meteo returned no %s", c.what)
 	}
 	if err != nil {
 		c.recordFailure(key, err)
 		return c.fallback(key, err)
 	}
-	resp.FetchedAt = c.now().UTC()
+	*c.stamp(resp) = c.now().UTC()
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.failures, key)
 	if el, ok := c.entries[key]; ok {
-		el.Value.(*cacheEntry).resp = resp
+		el.Value.(*cacheEntry[T]).resp = resp
 		c.order.MoveToFront(el)
 		return resp, nil
 	}
-	c.entries[key] = c.order.PushFront(&cacheEntry{key: key, resp: resp})
+	c.entries[key] = c.order.PushFront(&cacheEntry[T]{key: key, resp: resp})
 	for c.order.Len() > c.maxEntries {
 		c.remove(c.order.Back())
 	}
@@ -183,7 +213,7 @@ func (c *CachingClient) fetch(key cacheKey) (*ForecastAPIResponse, error) {
 }
 
 // pausedFor returns the last failure while it still stops calls for key, else nil.
-func (c *CachingClient) pausedFor(key cacheKey) error {
+func (c *pointCache[T]) pausedFor(key cacheKey) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
@@ -198,7 +228,7 @@ func (c *CachingClient) pausedFor(key cacheKey) error {
 
 // recordFailure stops new calls for FailurePause: for every point after a 429, which is about Medi's
 // address and not the point, else for this point. An hour 429 stops them until the next hour starts.
-func (c *CachingClient) recordFailure(key cacheKey, err error) {
+func (c *pointCache[T]) recordFailure(key cacheKey, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
@@ -221,12 +251,12 @@ func (c *CachingClient) recordFailure(key cacheKey, err error) {
 }
 
 // fallback serves the point's last answer when it is under StaleTTL old, else returns cause.
-func (c *CachingClient) fallback(key cacheKey, cause error) (*ForecastAPIResponse, error) {
+func (c *pointCache[T]) fallback(key cacheKey, cause error) (*T, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if e := c.lookup(key); e != nil {
 		c.logger.Warn("no new open-meteo answer; serving an older one",
-			"fetched_at", e.resp.FetchedAt, "error", cause)
+			"fetched_at", *c.stamp(e.resp), "answer", c.what, "error", cause)
 		return e.resp, nil
 	}
 	return nil, cause
@@ -234,13 +264,13 @@ func (c *CachingClient) fallback(key cacheKey, cause error) (*ForecastAPIRespons
 
 // lookup returns the entry for key if it is under StaleTTL old, dropping it if it is older. The caller
 // holds mu.
-func (c *CachingClient) lookup(key cacheKey) *cacheEntry {
+func (c *pointCache[T]) lookup(key cacheKey) *cacheEntry[T] {
 	el, ok := c.entries[key]
 	if !ok {
 		return nil
 	}
-	e := el.Value.(*cacheEntry)
-	if c.now().Sub(e.resp.FetchedAt) >= StaleTTL {
+	e := el.Value.(*cacheEntry[T])
+	if c.now().Sub(*c.stamp(e.resp)) >= StaleTTL {
 		c.remove(el)
 		return nil
 	}
@@ -248,7 +278,7 @@ func (c *CachingClient) lookup(key cacheKey) *cacheEntry {
 	return e
 }
 
-func (c *CachingClient) remove(el *list.Element) {
+func (c *pointCache[T]) remove(el *list.Element) {
 	c.order.Remove(el)
-	delete(c.entries, el.Value.(*cacheEntry).key)
+	delete(c.entries, el.Value.(*cacheEntry[T]).key)
 }

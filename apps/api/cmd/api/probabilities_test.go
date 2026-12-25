@@ -1,0 +1,166 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"medi/docs"
+	"medi/internal/location"
+	"medi/internal/providers/openmeteo"
+	"medi/internal/weather"
+
+	"github.com/gin-gonic/gin"
+)
+
+const probabilitiesURL = "/weather/probabilities?latitude=39.11539&longitude=-107.65840"
+
+// ensembleSnapshot answers with the ensemble fixture in internal/weather/testdata, or err when set.
+type ensembleSnapshot struct {
+	t   *testing.T
+	err error
+}
+
+func (p *ensembleSnapshot) GetEnsemble(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*openmeteo.EnsembleAPIResponse, error) {
+	if p.err != nil {
+		return nil, p.err
+	}
+	raw, err := os.ReadFile("../../internal/weather/testdata/openmeteo_ensemble_response.json")
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	var resp openmeteo.EnsembleAPIResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		p.t.Fatal(err)
+	}
+	resp.FetchedAt = time.Date(2026, 12, 25, 17, 0, 0, 0, time.UTC)
+	return &resp, nil
+}
+
+func newProbabilitiesTestApp(loc location.Service, provider weather.EnsembleProvider) *App {
+	gin.SetMode(gin.TestMode)
+	logger := slog.New(slog.DiscardHandler)
+	app := &App{
+		router:             gin.New(),
+		logger:             logger,
+		locationService:    loc,
+		probabilityService: weather.NewProbabilityServiceWithProvider(provider, logger),
+	}
+	app.router.GET("/weather/probabilities", app.handleGetWeatherProbabilities)
+	return app
+}
+
+func getProbabilities(t *testing.T, app *App) (*httptest.ResponseRecorder, WeatherProbabilitiesResponse) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	app.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, probabilitiesURL, nil))
+	var body WeatherProbabilitiesResponse
+	if w.Code == http.StatusOK {
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return w, body
+}
+
+func TestHandleGetWeatherProbabilities_GivenCoveredPoint_WhenCalled_ThenReturnsPercentilesAndDayChancesWithMemberCounts(t *testing.T) {
+	app := newProbabilitiesTestApp(&stubLocationService{fp: testPoint()}, &ensembleSnapshot{t: t})
+
+	w, body := getProbabilities(t, app)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+	if len(body.Models) != 3 || body.Combined.ID != "All" || body.Combined.Members != 103 {
+		t.Fatalf("models = %d, combined = %s with %d members; want 3 models and All with 103", len(body.Models), body.Combined.ID, body.Combined.Members)
+	}
+	if fmt.Sprint(body.Percentiles) != "[10 25 50 75 90]" {
+		t.Errorf("percentiles = %v", body.Percentiles)
+	}
+	n := len(body.Hourly.Times)
+	if n != 51 || !strings.HasSuffix(body.Hourly.Times[0], "-07:00") {
+		t.Fatalf("times = %d starting %q, want 51 local hours", n, body.Hourly.Times[0])
+	}
+	h := body.Combined.Hourly
+	for name, s := range map[string][]*ProbabilitySpread{"snowTotal": h.SnowTotal, "precipitationTotal": h.PrecipitationTotal, "wind": h.Wind, "gust": h.Gust} {
+		if len(s) != n || s[n-1] == nil || s[n-1].Members == 0 || s[n-1].P10 > s[n-1].P90 {
+			t.Errorf("%s last hour = %+v, want percentiles with a member count", name, s[n-1])
+		}
+	}
+	day := body.Combined.Daily[0]
+	if day.Date != "2026-12-25" || len(day.Snow) != 3 || len(day.Gust) != 2 {
+		t.Fatalf("day = %+v, want 3 snow and 2 gust chances on 2026-12-25", day)
+	}
+	for i, want := range []float64{1, 6, 12} {
+		if day.Snow[i].AtLeast != want || day.Snow[i].Chance == nil || day.Snow[i].Members != 103 {
+			t.Errorf("snow chance %d = %+v, want at least %v from 103 members", i, day.Snow[i], want)
+		}
+	}
+	for i, want := range []float64{30, 50} {
+		if day.Gust[i].AtLeast != want || day.Gust[i].Chance == nil || day.Gust[i].Members != 82 {
+			t.Errorf("gust chance %d = %+v, want at least %v from 82 members", i, day.Gust[i], want)
+		}
+	}
+	// The third day is only 3 hours long in the fixture: no chance.
+	if third := body.Combined.Daily[2].Snow[0]; third.Chance != nil || third.Members != 0 {
+		t.Errorf("part day chance = %+v, want null", third)
+	}
+	// GEM has no gusts: null, never 0.
+	for _, m := range body.Models {
+		if m.ID == "GemEnsemble" && m.Hourly.Gust[0] != nil {
+			t.Errorf("GEM gust = %+v, want null", m.Hourly.Gust[0])
+		}
+	}
+	if body.Units.Snowfall != "in" || body.Units.WindSpeed != "mph" || body.Units.Chance != "%" || body.Source.Name != "Open-Meteo" {
+		t.Errorf("units %+v or source %+v wrong", body.Units, body.Source)
+	}
+	if body.FetchedAt == nil {
+		t.Error("fetchedAt missing")
+	}
+}
+
+func TestHandleGetWeatherProbabilities_GivenDailyLimit_WhenCalled_ThenReturns503WithCode(t *testing.T) {
+	limit := &openmeteo.DailyLimitError{ResetAt: time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)}
+	app := newProbabilitiesTestApp(&stubLocationService{fp: testPoint()}, &ensembleSnapshot{t: t, err: limit})
+
+	w, _ := getProbabilities(t, app)
+
+	assertError(t, w, http.StatusServiceUnavailable, "daily_limit")
+	if got := w.Header().Get("Retry-After"); got != "Sat, 26 Dec 2026 00:00:00 GMT" {
+		t.Errorf("Retry-After = %q, want the reset time", got)
+	}
+}
+
+func TestHandleGetWeatherProbabilities_GivenProviderFailure_WhenCalled_ThenReturns502WithoutProviderText(t *testing.T) {
+	app := newProbabilitiesTestApp(&stubLocationService{fp: testPoint()}, &ensembleSnapshot{t: t, err: errors.New("open-meteo said: secret detail")})
+
+	w, _ := getProbabilities(t, app)
+
+	if w.Code != http.StatusBadGateway || strings.Contains(w.Body.String(), "secret") {
+		t.Errorf("status = %d body = %s, want 502 without provider text", w.Code, w.Body)
+	}
+}
+
+func TestHandleGetWeatherProbabilities_GivenPointOutsideCoverage_WhenCalled_ThenReturnsNotCovered(t *testing.T) {
+	app := newProbabilitiesTestApp(&stubLocationService{err: fmt.Errorf("wrapped: %w", location.ErrNotCovered)}, &ensembleSnapshot{t: t})
+
+	w, _ := getProbabilities(t, app)
+
+	assertError(t, w, http.StatusNotFound, "not_covered")
+}
+
+func TestSwagger_ListsWeatherProbabilitiesWithItsResponseShape(t *testing.T) {
+	doc := docs.SwaggerInfo.ReadDoc()
+	for _, want := range []string{`"/weather/probabilities"`, `"main.WeatherProbabilitiesResponse"`, `"main.ProbabilitySpread"`, `"snowTotal"`, `"atLeast"`} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("swagger has no %s", want)
+		}
+	}
+}

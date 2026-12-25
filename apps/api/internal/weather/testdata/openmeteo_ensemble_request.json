@@ -1,0 +1,19 @@
+{
+  "method": "GET",
+  "url": "https://ensemble-api.open-meteo.com/v1/ensemble",
+  "query_parameters": {
+    "latitude": "39.120000",
+    "longitude": "-107.660000",
+    "elevation": "3145.000000",
+    "hourly": "snowfall,precipitation,wind_speed_10m,wind_gusts_10m",
+    "models": "gfs025,ecmwf_ifs025,gem_global",
+    "timezone": "America/Denver",
+    "forecast_days": "7",
+    "timeformat": "iso8601",
+    "wind_speed_unit": "mph",
+    "precipitation_unit": "inch"
+  },
+  "headers": {},
+  "body": null,
+  "notes": "Open-Meteo ensemble (GFS 31, ECMWF 51 and GEM 21 columns with the control) near Mesa Lakes, CO. No authentication. The response file keeps the first 51 hours: 2 full local days and 3 hours of the third, so the third day is not fully covered. It is a real answer from 2026-12-25; GEM sent its gusts as all null. TestCaptureSnapshots/openmeteo_ensemble refreshes it."
+}

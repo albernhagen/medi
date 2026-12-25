@@ -8,6 +8,7 @@ import (
 
 	"medi/internal/location"
 	"medi/internal/providers/openmeteo"
+	"medi/internal/types"
 	"medi/internal/weather"
 
 	"github.com/gin-gonic/gin"
@@ -171,32 +172,15 @@ func (app *App) handleGetWeatherForecast(c *gin.Context) {
 		return
 	}
 
-	point, err := app.locationService.GetForecastPoint(*input.Latitude, *input.Longitude)
-	if err != nil {
-		switch {
-		case errors.Is(err, location.ErrInvalidLatitude) || errors.Is(err, location.ErrInvalidLongitude):
-			c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
-		case errors.Is(err, location.ErrNotCovered):
-			c.JSON(http.StatusNotFound, ErrorResponse{Error: err.Error(), Code: errorCodeNotCovered})
-		default:
-			app.logger.Error("failed to look up forecast point for weather forecast",
-				"latitude", *input.Latitude, "longitude", *input.Longitude, "error", err)
-			c.JSON(http.StatusBadGateway, ErrorResponse{Error: "failed to look up the point"})
-		}
+	point, ok := app.forecastPointFor(c, input)
+	if !ok {
 		return
 	}
 
 	forecast, err := app.weatherService.GetForecast(*point)
 	if err != nil {
 		if errors.Is(err, openmeteo.ErrDailyLimit) {
-			var limit *openmeteo.DailyLimitError
-			if errors.As(err, &limit) && !limit.ResetAt.IsZero() {
-				c.Header("Retry-After", limit.ResetAt.UTC().Format(http.TimeFormat))
-			}
-			c.JSON(http.StatusServiceUnavailable, ErrorResponse{
-				Error: "the daily limit of weather data calls is reached; try again later",
-				Code:  errorCodeDailyLimit,
-			})
+			writeDailyLimit(c, err)
 			return
 		}
 		app.logger.Error("failed to get weather forecast",
@@ -208,35 +192,50 @@ func (app *App) handleGetWeatherForecast(c *gin.Context) {
 	c.JSON(http.StatusOK, newWeatherForecastResponse(forecast))
 }
 
+// forecastPointFor looks up the point for a weather route. When it fails it writes the error response and
+// returns false: 400 for bad coordinates, 404 not_covered outside coverage, else 502.
+func (app *App) forecastPointFor(c *gin.Context, input GetForecastPointInput) (*types.ForecastPoint, bool) {
+	point, err := app.locationService.GetForecastPoint(*input.Latitude, *input.Longitude)
+	if err != nil {
+		switch {
+		case errors.Is(err, location.ErrInvalidLatitude) || errors.Is(err, location.ErrInvalidLongitude):
+			c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
+		case errors.Is(err, location.ErrNotCovered):
+			c.JSON(http.StatusNotFound, ErrorResponse{Error: err.Error(), Code: errorCodeNotCovered})
+		default:
+			app.logger.Error("failed to look up forecast point for weather route",
+				"path", c.FullPath(), "latitude", *input.Latitude, "longitude", *input.Longitude, "error", err)
+			c.JSON(http.StatusBadGateway, ErrorResponse{Error: "failed to look up the point"})
+		}
+		return nil, false
+	}
+	return point, true
+}
+
+// writeDailyLimit answers 503 daily_limit, with Retry-After when the reset time is known.
+func writeDailyLimit(c *gin.Context, err error) {
+	var limit *openmeteo.DailyLimitError
+	if errors.As(err, &limit) && !limit.ResetAt.IsZero() {
+		c.Header("Retry-After", limit.ResetAt.UTC().Format(http.TimeFormat))
+	}
+	c.JSON(http.StatusServiceUnavailable, ErrorResponse{
+		Error: "the daily limit of weather data calls is reached; try again later",
+		Code:  errorCodeDailyLimit,
+	})
+}
+
 // newWeatherForecastResponse turns the domain forecast into the response. A model with no value at all is
 // left out; the others stay, whichever model is primary.
 func newWeatherForecastResponse(f *weather.Forecast) WeatherForecastResponse {
-	fp := f.ForecastPoint
 	resp := WeatherForecastResponse{
-		Point: WeatherForecastPoint{
-			Latitude:    fp.Coordinates.Latitude,
-			Longitude:   fp.Coordinates.Longitude,
-			Elevation:   fp.Elevation.Feet,
-			Name:        fp.Location.Name,
-			County:      fp.Location.County,
-			State:       fp.Location.State,
-			Country:     fp.Location.Country,
-			CountryCode: fp.Location.CountryCode,
-			TimeZone:    fp.TimeZone,
-		},
+		Point:  newWeatherForecastPoint(f.ForecastPoint, f.Timezone),
 		Models: []WeatherModel{},
 		Units:  weatherUnits,
 		Hourly: WeatherHourly{Times: []string{}, Models: []WeatherHourlyModel{}},
 		Daily:  WeatherDaily{Dates: []string{}, Models: []WeatherDailyModel{}},
 		Source: openMeteoSource,
 	}
-	if resp.Point.TimeZone == "" {
-		resp.Point.TimeZone = f.Timezone
-	}
-	if !f.FetchedAt.IsZero() {
-		fetched := f.FetchedAt.UTC()
-		resp.FetchedAt = &fetched
-	}
+	resp.FetchedAt = fetchedAt(f.FetchedAt)
 
 	var hours []weather.HourlyForecast
 	for _, day := range f.DailyForecasts {
@@ -258,6 +257,34 @@ func newWeatherForecastResponse(f *weather.Forecast) WeatherForecastResponse {
 		resp.Daily.Models = append(resp.Daily.Models, daily)
 	}
 	return resp
+}
+
+// newWeatherForecastPoint describes the point; timezone fills in a point with no time zone of its own.
+func newWeatherForecastPoint(fp types.ForecastPoint, timezone string) WeatherForecastPoint {
+	p := WeatherForecastPoint{
+		Latitude:    fp.Coordinates.Latitude,
+		Longitude:   fp.Coordinates.Longitude,
+		Elevation:   fp.Elevation.Feet,
+		Name:        fp.Location.Name,
+		County:      fp.Location.County,
+		State:       fp.Location.State,
+		Country:     fp.Location.Country,
+		CountryCode: fp.Location.CountryCode,
+		TimeZone:    fp.TimeZone,
+	}
+	if p.TimeZone == "" {
+		p.TimeZone = timezone
+	}
+	return p
+}
+
+// fetchedAt is t in UTC, or nil when it is unknown.
+func fetchedAt(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	utc := t.UTC()
+	return &utc
 }
 
 // hourlyModel builds one model's hourly arrays and reports whether it has any value.
