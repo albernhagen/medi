@@ -3,8 +3,9 @@
 // docs/features/forecast-mock.md). It is bundled with the page: nothing is fetched.
 
 import {
-  keyMessages,
+  discussionSections,
   metersToFeet,
+  plainParagraphs,
   plainText,
   isCurrent,
   summarize,
@@ -12,6 +13,7 @@ import {
   toHourly,
   toProblems,
   toSnowDays,
+  tomorrowText,
   type AvalancheSample,
   type OpenMeteoSample,
 } from "./forecast";
@@ -27,7 +29,8 @@ export interface ForecastSample {
     issuingOffice: string;
     issuanceTime: string;
     productName: string;
-    keyMessages: string;
+    /** The whole discussion, exactly as the office sent it. */
+    productText: string;
   };
 }
 
@@ -68,14 +71,17 @@ export function buildForecastView(sample: ForecastSample) {
       published: formatTime(sample.avalanche.published_time),
       expires: formatTime(sample.avalanche.expires_time),
       bottomLine: plainText(sample.avalanche.bottom_line),
+      author: sample.avalanche.author,
+      discussion: plainParagraphs(sample.avalanche.hazard_discussion),
       danger: toDangerRows(sample.avalanche),
+      tomorrow: tomorrowText(sample.avalanche),
       problems: toProblems(sample.avalanche),
     },
     discussion: {
       office,
       productName: sample.discussion.productName,
       issued: formatTime(sample.discussion.issuanceTime),
-      keyMessages: keyMessages(sample.discussion.keyMessages),
+      sections: discussionSections(sample.discussion.productText),
       url: `https://forecast.weather.gov/product.php?site=${office}&issuedby=${office}&product=AFD`,
     },
   };

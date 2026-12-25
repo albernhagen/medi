@@ -288,13 +288,25 @@ export interface AvalancheSample {
   bottom_line: string;
   avalanche_center: { id: string; name: string; url: string };
   zone: string;
-  danger: { lower: number; middle: number; upper: number; valid_day: string }[];
+  /** The forecaster, or null when the center does not name one. */
+  author: string | null;
+  /** The center's longer write-up as HTML. Some centers, such as CAIC, send null. */
+  hazard_discussion: string | null;
+  /** A band is null when the center does not rate it. */
+  danger: {
+    lower: number | null;
+    middle: number | null;
+    upper: number | null;
+    valid_day: string;
+  }[];
   forecast_avalanche_problems: {
     rank: number;
     name: string;
     likelihood: string;
     location: string[];
     size: string[];
+    /** The center's own notes on this problem as HTML, or null. */
+    discussion: string | null;
   }[];
 }
 
@@ -309,9 +321,12 @@ export function dangerLabel(level: number): string {
   return word ? `${level} ${word}` : "No rating";
 }
 
-/** Today's danger, top band first. */
-export function toDangerRows(sample: AvalancheSample): DangerRow[] {
-  const today = sample.danger.find((d) => d.valid_day === "current");
+/** One day's danger, top band first. */
+export function toDangerRows(
+  sample: AvalancheSample,
+  day: "current" | "tomorrow" = "current",
+): DangerRow[] {
+  const today = sample.danger.find((d) => d.valid_day === day);
   return (["upper", "middle", "lower"] as const).map((band) => {
     const raw = today?.[band] ?? -1;
     const level = DANGER_WORDS[raw] ? raw : null;
@@ -346,6 +361,8 @@ export interface AvalancheProblem {
   size: string;
   /** "north upper" style keys, as the API sends them. */
   locations: Set<string>;
+  /** The center's own notes, or empty when it sent none. */
+  notes: string[];
   /** Plain list for screen readers, such as "north, northeast above treeline". */
   locationText: string;
 }
@@ -380,29 +397,175 @@ export function toProblems(sample: AvalancheSample): AvalancheProblem[] {
         name: p.name,
         likelihood: likelihoodWords(p.likelihood),
         size: sizeWords(p.size),
+        notes: plainParagraphs(p.discussion),
         locations,
         locationText: parts.join("; "),
       };
     });
 }
 
-/** The center's bottom line as plain text: tags dropped, so nothing from the API renders as HTML. */
+const ENTITIES: Record<string, string> = {
+  nbsp: " ",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  ndash: "–",
+  mdash: "—",
+  hellip: "…",
+  deg: "°",
+};
+
+/** The center's HTML as plain text: tags dropped, so nothing from the API renders as HTML. */
 export function plainText(html: string): string {
   return html
     .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
+    .replace(/&(?:#(\d{1,6})|([a-z]+));/gi, (whole, code?: string, name?: string) =>
+      code ? String.fromCodePoint(Number(code)) : (ENTITIES[name!.toLowerCase()] ?? whole),
+    )
     .replace(/\s+/g, " ")
     .trim();
 }
 
+/** The center's HTML as plain paragraphs, one for each block or line break. */
+export function plainParagraphs(html: string | null): string[] {
+  return (html ?? "")
+    .split(/<\/(?:p|li|div|h\d)>|<br\s*\/?>/i)
+    .map(plainText)
+    .filter((p) => p.length > 0);
+}
+
+/** Tomorrow's danger in one line, top band first: "4 High above treeline, 3 Considerable near and below treeline". */
+export function tomorrowText(sample: AvalancheSample): string | null {
+  const rows = toDangerRows(sample, "tomorrow");
+  if (rows.every((row) => row.level === null)) return null;
+  const groups: { label: string; bands: string[] }[] = [];
+  for (const row of rows) {
+    const band = row.bandName.replace(" treeline", "").toLowerCase();
+    const last = groups.at(-1);
+    if (last?.label === row.label) last.bands.push(band);
+    else groups.push({ label: row.label, bands: [band] });
+  }
+  return groups
+    .map(({ label, bands }) => {
+      const tail = bands.at(-1)!;
+      const where = bands.length > 1 ? `${bands.slice(0, -1).join(", ")} and ${tail}` : tail;
+      return `${label} ${where} treeline`;
+    })
+    .join(", ");
+}
+
 // --- NWS discussion ---
 
-/** The bullets under ".KEY MESSAGES...", each joined onto one line. */
-export function keyMessages(block: string): string[] {
-  const body = block.replace(/^\.KEY MESSAGES\.\.\./, "");
-  return body
-    .split(/\n\s*-\s+/)
-    .map((m) => m.replace(/\s+/g, " ").trim())
-    .filter((m) => m.length > 0);
+export interface DiscussionSection {
+  /** "Short term". */
+  title: string;
+  /** The period the heading gives, such as "through Friday night", or null. */
+  period: string | null;
+  /** "Issued at 125 PM MST Thu Feb 19 2026", as the office wrote it, or null. */
+  issued: string | null;
+  /** The text word for word, with the office's hard line wraps joined. */
+  paragraphs: string[];
+}
+
+const PROPER = /\b(mon|tues|wednes|thurs|fri|satur|sun)day\b/g;
+
+/**
+ * "THROUGH FRIDAY NIGHT" reads "through Friday night". Words with digits, words the office already
+ * wrote in lower case, TAFS, AM and PM stay as sent.
+ */
+function lowerHeading(words: string): string {
+  return words
+    .split(" ")
+    .map((w) => (/[\da-z]|^TAFS?$|^[AP]M\b/.test(w) ? w : w.toLowerCase()))
+    .join(" ")
+    .replace(PROPER, (day) => day.charAt(0).toUpperCase() + day.slice(1));
+}
+
+/** The lines above the first heading that only identify the product. The page shows them itself. */
+const PRODUCT_HEADER =
+  /^(\d{3}|[A-Z]{4}\d{2} [A-Z]{4} \d{6}.*|AFD[A-Z0-9]{3}|Area Forecast Discussion.*|National Weather Service .*|\d{3,4} [AP]M .*)?\s*$/;
+
+/** Joins hard-wrapped lines. A word split at its own hyphen, "south-" then "facing", closes up. */
+function joinLines(lines: string[]): string {
+  return lines
+    .map((line) => line.trim())
+    .reduce((text, line) => (/[a-z]-$/i.test(text) ? text + line : `${text} ${line}`), "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function toParagraphs(lines: string[]): string[] {
+  const out: string[] = [];
+  let open: string[] = [];
+  const close = () => {
+    const text = joinLines(open);
+    if (text) out.push(text);
+    open = [];
+  };
+  for (const line of lines) {
+    // A blank line, a bullet, or a new state or zone entry in the list of advisories.
+    const starts = /^\s*- /.test(line) || /^[A-Z]{2}\.\.\./.test(line);
+    const entry = /^ {5}\S/.test(line) && /\.\s*$/.test(open.at(-1) ?? "");
+    if (line.trim() === "" || starts || entry) close();
+    open.push(line.replace(/^\s*- /, ""));
+  }
+  close();
+  return out;
+}
+
+/** Splits ".SHORT TERM /THROUGH FRIDAY NIGHT/..." or ".DISCUSSION, Issued 917 PM..." into its parts. */
+function parseHeading(heading: string) {
+  const [, rest = heading, issued = null] = /^(.*?),?\s+(Issued .*)$/i.exec(heading) ?? [];
+  const [, name = rest, period = null] = /^(.*?)\s+\/(.*)\/$/.exec(rest) ?? [];
+  const title = lowerHeading(name.replace(/^[A-Z]{3} (?=WATCHES)/i, "")).replaceAll("/", ", ");
+  return {
+    title: title.charAt(0).toUpperCase() + title.slice(1),
+    period: period === null ? null : lowerHeading(period),
+    issued,
+  };
+}
+
+/** Every section of an Area Forecast Discussion, in order, with any text above the first heading. */
+export function discussionSections(productText: string): DiscussionSection[] {
+  const all = productText.split(/\r?\n/);
+  const end = all.findIndex((line) => line.trim() === "$$");
+  const body = end < 0 ? all : all.slice(0, end);
+  const names = end < 0 ? [] : all.slice(end).filter((l) => !/^\s*(\$\$)?\s*$/.test(l));
+
+  const intro: string[] = [];
+  const sections: { heading: string; lines: string[] }[] = [];
+  for (const line of body) {
+    const heading = /^\.([A-Za-z].*?)\.\.\.(.*)$/.exec(line);
+    if (heading) sections.push({ heading: heading[1]!, lines: [heading[2]!] });
+    else if (line.trim() === "&&") continue;
+    else if (sections.length > 0) sections.at(-1)!.lines.push(line);
+    else if (!PRODUCT_HEADER.test(line) || intro.length > 0) intro.push(line);
+  }
+
+  const parsed = sections.map(({ heading, lines }) => {
+    const parts = parseHeading(heading);
+    const at = lines.findIndex((l) => l.trim() !== "");
+    const first = at >= 0 && /^Issued at /i.test(lines[at]!.trim()) ? lines[at]!.trim() : null;
+    return {
+      ...parts,
+      issued: parts.issued ?? first,
+      paragraphs: toParagraphs(first && !parts.issued ? lines.slice(at + 1) : lines),
+    };
+  });
+  const plain = (title: string, paragraphs: string[]) =>
+    paragraphs.length > 0 ? [{ title, period: null, issued: null, paragraphs }] : [];
+  return [
+    ...plain("Discussion", toParagraphs(intro)),
+    ...parsed,
+    ...plain(
+      "Forecasters",
+      names.map((n) => n.trim()),
+    ),
+  ];
 }

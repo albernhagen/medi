@@ -42,6 +42,11 @@ export default function ForecastPage() {
           {avalanche.current ? (
             <>
               <DangerBlock rows={avalanche.danger} />
+              {avalanche.tomorrow ? (
+                <p>
+                  <strong>Tomorrow:</strong> {avalanche.tomorrow}.
+                </p>
+              ) : null}
               <p className="note quiet">
                 {avalanche.center.name}. Expires {avalanche.expires}.
               </p>
@@ -83,13 +88,29 @@ export default function ForecastPage() {
               <blockquote className="quote">
                 <p>“{avalanche.bottomLine}”</p>
               </blockquote>
+              {avalanche.discussion.length > 0 ? (
+                <div className="full-text">
+                  {avalanche.discussion.map((paragraph, i) => (
+                    <p key={i}>{paragraph}</p>
+                  ))}
+                </div>
+              ) : null}
               <p className="note quiet">
+                {avalanche.author ? `${avalanche.author}, ` : ""}
                 {avalanche.center.name}, {avalanche.zone}. Issued {avalanche.published}, expires{" "}
                 {avalanche.expires}.{" "}
                 <a href={avalanche.center.url} rel="noreferrer">
-                  Read the full forecast
+                  Original forecast
                 </a>
               </p>
+              {avalanche.discussion.length > 0 ? null : (
+                <p>
+                  <a href={avalanche.center.url} rel="noreferrer">
+                    Read any longer discussion on the center&apos;s site
+                  </a>
+                  . None came with this forecast.
+                </p>
+              )}
             </section>
           ) : null}
 
@@ -105,6 +126,9 @@ export default function ForecastPage() {
                       {problem.likelihood}. {problem.size}.
                     </p>
                     <p className="note quiet">Where: {problem.locationText}.</p>
+                    {problem.notes.map((note, i) => (
+                      <p key={i}>{note}</p>
+                    ))}
                   </div>
                 </li>
               ))}
@@ -113,23 +137,6 @@ export default function ForecastPage() {
         </div>
 
         <div className="forecast-right">
-          <section className="discussion" aria-labelledby="discussion-heading">
-            <h2 id="discussion-heading">Forecast discussion</h2>
-            <p className="note quiet">Key messages, word for word.</p>
-            <ul className="key-messages">
-              {discussion.keyMessages.map((message) => (
-                <li key={message}>{message}</li>
-              ))}
-            </ul>
-            <p className="note quiet">
-              National Weather Service {discussion.office}, {discussion.productName}. Issued{" "}
-              {discussion.issued}.{" "}
-              <a href={discussion.url} rel="noreferrer">
-                Read the full discussion
-              </a>
-            </p>
-          </section>
-
           <section className="by-model" aria-labelledby="by-model-heading">
             <h2 id="by-model-heading">Snow by model</h2>
             <table className="snow-table">
@@ -163,6 +170,31 @@ export default function ForecastPage() {
           </section>
         </div>
       </div>
+
+      <section className="forecast-wrap discussion" aria-labelledby="discussion-heading">
+        <h2 id="discussion-heading">Forecast discussion</h2>
+        <p className="note quiet">
+          The full text, word for word, from National Weather Service {discussion.office}. Issued{" "}
+          {discussion.issued}.{" "}
+          <a href={discussion.url} rel="noreferrer">
+            Original discussion
+          </a>
+        </p>
+        {discussion.sections.map((section, i) => (
+          <div key={i} className="discussion-part">
+            <div>
+              <h3>{section.title}</h3>
+              {section.period ? <p className="note quiet">{section.period}</p> : null}
+              {section.issued ? <p className="note quiet">{section.issued}</p> : null}
+            </div>
+            <div className="full-text">
+              {section.paragraphs.map((paragraph, k) => (
+                <p key={k}>{paragraph}</p>
+              ))}
+            </div>
+          </div>
+        ))}
+      </section>
 
       <footer className="forecast-foot">
         <div className="forecast-wrap">

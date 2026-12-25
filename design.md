@@ -30,15 +30,16 @@ Sources: Overmorrow for the flat sections; SpotWX for stacking charts on one tim
 1. Area name, one-sentence summary and avalanche danger.
 2. The snow field (see [The snow field](#the-snow-field)).
 3. Avalanche center quote and avalanche problems.
-4. Forecast discussion.
-5. Snow by model table.
+4. Snow by model table.
+5. Forecast discussion, in full.
 6. Footer: sources, sample note and the Open-Meteo credit.
 
 **Above 1000 px**
 
 - The top is two columns: the area name and summary, then a 420 px danger block, with a 64 px gap.
 - The snow field runs the full width.
-- Below the field, two columns at 7 to 5 with a 72 px gap: quote and problems on the left, discussion and the snow by model table on the right.
+- Below the field, two columns at 7 to 5 with a 72 px gap: quote and problems on the left, the snow by model table on the right.
+- The forecast discussion runs under both: each section's heading in a 216 px column, its text beside it, at most 70 characters a line.
 
 **1000 px and narrower**
 
@@ -178,6 +179,7 @@ The same in both themes, on the field.
 - A pole on the snow total chart, marked every inch in navy and white. It continues as a 2 px white line through the other rows.
 - A dot in each model's colour, with a navy outline, marks that model's value on the stake.
 - The stake moves with a labelled slider, by dragging on the charts, by hovering with a mouse, and with the keyboard. The slider thumb lines up with the stake.
+- **Stake card:** above 700 px, each chart shows its values in a small card 14 px from the stake: the hour, then each model's colour, name and value, highest first. Navy `#0D1B45` with white 14 px text and a 6 px radius. It flips to the left of the stake near the right edge, and always stays inside its chart. Phones have no card, because the readings sit right above each chart.
 - The readings beside each chart always show the hour under the stake.
 - It starts at the hour the snow is mostly done: 11 PM Friday in the sample. **New (Medi's choice):** the general rule is the last hour of the day with the most snow.
 - For screen readers, the slider announces the day and hour, and the readings are text, so the drawings are hidden from screen readers.
@@ -217,10 +219,16 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - A 150 by 126 px mountain (124 px wide on phones), cut into three elevation bands, each filled with its danger colour.
 - Beside it, three rows, one per band, top band first. Each row shows the level number and word, such as "4 High", in weight 800, with the band name under it. The text is in ink on the ground, not on a coloured chip.
 - The center's own band names are used as published.
+- One line under it gives tomorrow's rating, in words.
 
 **Avalanche center quote**
 
 - Stands in quotation marks, at the quote size. No coloured bar at the side.
+- When the center sends a longer discussion, it follows in full at body size. Notes on a problem sit under that problem.
+
+**Forecast discussion**
+
+- Every section the office wrote, in order and word for word, under its own heading with its period and issue time. Never cut it or hide it behind a link or a button.
 
 **Avalanche problem**
 
@@ -233,7 +241,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 
 **Sources**
 
-- Each quoted block ends with the source's name, when it was issued or when it expires, and a link to the original page.
+- Each quoted block shows the source's name, when it was issued or when it expires, and a link to the original page. The link is for checking the text, not for finishing it: the full text is on the page.
 
 ## States
 

@@ -2,9 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DangerBlock } from "./avalanche";
-import { SnowField } from "./charts";
+import { ModelCard, SnowField, StakeCard } from "./charts";
 import ForecastPage, { metadata } from "./page";
 import { AI_PLACEHOLDER, buildForecastView, formatTime, SAMPLE } from "./sample";
+import { readingsAt } from "./stake";
 
 const html = renderToStaticMarkup(<ForecastPage />);
 const text = html.split(/<[^>]*>/).join("");
@@ -17,8 +18,8 @@ describe("ForecastPage", () => {
       "Snow, hour by hour",
       "From the avalanche center",
       "Avalanche problems",
-      "Forecast discussion",
       "Snow by model",
+      "Forecast discussion",
       "Sources",
     ]);
     expect(html).toContain("<h1>Grand Mesa</h1>");
@@ -60,6 +61,10 @@ describe("ForecastPage", () => {
     expect(html).toContain("<h3>Wind Slab</h3>");
     expect(text).toContain("Very likely. Size 1 to 2.");
     expect(text).toContain("The next round of snow starts near midnight tonight");
+    expect(text).toContain("Weaker flow has set up across the region");
+    expect(text).toContain("a glimmer of hope remains for more precip.");
+    expect(text).toContain("Tomorrow: 3 Considerable above, near and below treeline.");
+    expect(text).toContain("Ben Pritchett, Colorado Avalanche Information Center, Grand Mesa.");
     expect(text).toContain(AI_PLACEHOLDER);
     expect(text).toContain("Sample data");
     expect(text).toContain("Forecast elevation: 2,744 ft");
@@ -134,6 +139,58 @@ describe("snow field", () => {
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(snow).toContain("Every model has this");
+  });
+
+  it("GivenTheStakeCard_WhenDrawn_ThenNamesEachModelHighestFirstAndSkipsScreenReaders", () => {
+    const models = readingsAt(view.hourly, 47).temperature.models;
+    const draw = (hour: number) =>
+      renderToStaticMarkup(
+        <StakeCard frame={{ width: 1000, x: (h) => h * 10, hour }} label="Friday 11 PM">
+          <ModelCard models={models} unit="°F" />
+        </StakeCard>,
+      );
+    const out = draw(47);
+    expect(out.split(/<[^>]*>/).join("")).toBe("Friday 11 PMECMWF35°FGEM33°FNBM32°FGFS29°F");
+    expect(out).toMatch(/^<div class="stake-card" aria-hidden="true"/);
+    expect(out).toContain("left:484px");
+    expect(draw(95)).toContain("right:64px");
+  });
+
+  it("GivenEachWidth_WhenDrawn_ThenEveryChartHasOneCardAndPhonesHaveNone", () => {
+    const cards = (hour: number, startAsPhone: boolean) =>
+      renderToStaticMarkup(
+        <SnowField
+          hourly={view.hourly}
+          days={view.days}
+          start={hour}
+          startAsPhone={startAsPhone}
+        />,
+      )
+        .split('<div class="stake-card"')
+        .slice(1)
+        .map((part) =>
+          part
+            .slice(part.indexOf(">") + 1, part.indexOf("</div>"))
+            .split(/<[^>]*>/)
+            .filter(Boolean),
+        );
+    expect(cards(35, true)).toEqual([]);
+    const [snow, temperature, water, wind, ...rest] = cards(35, false);
+    expect(rest).toEqual([]);
+    expect(snow).toEqual([
+      "Friday 11 AM",
+      "NBM",
+      "5.8 in",
+      "ECMWF",
+      "3.2 in",
+      "GFS",
+      "2.2 in",
+      "GEM",
+      "1.7 in",
+    ]);
+    expect(temperature).toHaveLength(9);
+    expect(water).toEqual(["Friday 11 AM", "0.02 in snow", "0.01 in rain"]);
+    expect(wind).toEqual(["Friday 11 AM", "Wind 7 mph", "Gusts 24"]);
   });
 
   it("GivenNoModelHasAnyValue_WhenDrawn_ThenShowsDashesAndNoBrokenShapes", () => {
