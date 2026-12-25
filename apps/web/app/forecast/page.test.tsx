@@ -105,9 +105,12 @@ describe("ForecastPage with the live discussion", () => {
 
   it("GivenAUsPoint_WhenThePageOpens_ThenShowsTheWholeDiscussionWithItsOfficeTimeAndLink", async () => {
     const { page, urls } = await render(usForecast, () => reply(discussion()));
-    expect(urls).toHaveLength(2);
+    expect(urls).toHaveLength(3);
     expect(urls).toContain(
       "http://api:8080/weather/discussion?latitude=39.11539&longitude=-107.6584",
+    );
+    expect(urls).toContain(
+      "http://api:8080/weather/probabilities?latitude=39.11539&longitude=-107.6584",
     );
     // The section's place, held by its loading frame, sits between the table and the sources.
     // The streamed text follows the page and replaces it in the browser.
@@ -182,6 +185,14 @@ describe("ForecastPage with the live discussion", () => {
     expect(page).toContain('<section id="discussion"');
     // With no forecast, the point's zone is unknown, so the time says UTC.
     expect(plain(page)).toContain("Issued Thu, Feb 19, 8:25 PM UTC.");
+  });
+
+  it("GivenTheForecastFails_WhenThePageOpens_ThenItNeverAsksForTheCostlyProbabilities", async () => {
+    const { urls } = await render(
+      () => reply({ code: "daily_limit" }, 503),
+      () => reply(discussion()),
+    );
+    expect(urls.filter((url) => url.includes("/weather/probabilities"))).toEqual([]);
   });
 
   it("GivenASlowDiscussion_WhenThePageFirstRenders_ThenTheForecastShowsWithALoadingLine", async () => {

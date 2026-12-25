@@ -11,6 +11,7 @@ import {
   type DiscussionResult,
   type ForecastState,
 } from "./forecast";
+import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 
 export type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -39,4 +40,10 @@ export const loadForecast = cache((latitude: string, longitude: string): Promise
 export const loadDiscussion = cache(
   (latitude: string, longitude: string): Promise<DiscussionResult | null> =>
     lookUpDiscussion({ latitude, longitude }, api()),
+);
+
+/** The ensemble probabilities, asked for apart from the forecast so neither waits on the other. */
+export const loadProbabilities = cache(
+  (latitude: string, longitude: string): Promise<ProbabilityResult | null> =>
+    lookUpProbabilities({ latitude, longitude }, api()),
 );
