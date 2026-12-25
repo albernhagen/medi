@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { LATITUDE_MESSAGE, UNAVAILABLE_MESSAGE, type LookupState } from "../lib/location-lookup";
+import { THEME_SCRIPT } from "../lib/theme";
 import RootLayout, { metadata } from "./layout";
 import { INITIAL_STATE, LocationFormView } from "./location-form";
 import { IDLE_MESSAGE, INVALID_MESSAGE, LOADING_MESSAGE } from "./lookup-result";
@@ -105,15 +106,19 @@ describe("LocationFormView", () => {
 });
 
 describe("RootLayout", () => {
-  it("GivenAChild_WhenRendered_ThenPutsItInsideAnEnglishHtmlBody", () => {
+  it("GivenAChild_WhenRendered_ThenPutsItInsideTheShellInAnEnglishHtmlBody", () => {
     const html = renderToStaticMarkup(
       <RootLayout>
         <p>child</p>
       </RootLayout>,
     );
-    // React adds an empty <head> when it renders a full document.
+    expect(html).toMatch(/^<html lang="en" class="font-sofia font-semi"><head><script>/);
+    expect(html).toContain(`<script>${THEME_SCRIPT}</script></head>`);
+    expect(html).toMatch(/<body><a class="skip-link"[^]*<header class="shell-bar">/);
+    expect(html).toContain('<nav class="shell-nav" aria-label="Main">');
+    expect(html).toContain('<div class="theme-switch" role="group" aria-label="Theme">');
     expect(html).toMatch(
-      /^<html lang="en" class="font-sofia font-semi">(<head><\/head>)?<body><p>child<\/p><\/body><\/html>$/,
+      /<div id="content" class="shell-content"><p>child<\/p><\/div><\/body><\/html>$/,
     );
     expect(metadata.title).toBe("Medi");
   });
