@@ -24,9 +24,12 @@ import {
   type Value,
 } from "./forecast";
 import {
+  CARD_WIDTH,
   NAMED_KEYS,
+  cardBox,
   dayRangeText,
   degrees,
+  dotOrder,
   hourAt,
   isSideways,
   readingsAt,
@@ -459,6 +462,42 @@ function ModelReadings({ models, unit = "" }: { models: ModelReading[]; unit?: s
   );
 }
 
+/**
+ * The values under the stake, beside it. Phones have no room for it over the data: there, the same
+ * readings sit right above each chart. Hidden from screen readers, which get those readings too.
+ */
+export function StakeCard({
+  frame,
+  label,
+  children,
+}: {
+  frame: Pick<Frame, "width" | "x" | "hour">;
+  label: string;
+  children: ReactNode;
+}) {
+  const place = cardBox(frame.x(frame.hour), frame.width);
+  return (
+    <div className="stake-card" aria-hidden="true" style={{ ...place, maxWidth: CARD_WIDTH }}>
+      <p>{label}</p>
+      {children}
+    </div>
+  );
+}
+
+export function ModelCard({ models, unit }: { models: ModelReading[]; unit: string }) {
+  return (
+    <ul>
+      {dotOrder(models).map((m) => (
+        <li key={m.key}>
+          <span className={`swatch model-${m.key}`} />
+          <span className="model-name">{m.name}</span>
+          <strong>{m.text === null ? "—" : `${m.text}${unit}`}</strong>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 type PlotHandlers = Partial<
   Record<
     "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel",
@@ -591,6 +630,13 @@ export function SnowField({
     },
   };
 
+  const card = (values: ReactNode) =>
+    phone ? null : (
+      <StakeCard frame={frame} label={read.label}>
+        {values}
+      </StakeCard>
+    );
+
   return (
     <div className="field-board">
       <Row
@@ -647,6 +693,7 @@ export function SnowField({
         }
       >
         <SnowChart frame={frame} hourly={hourly} phone={phone} />
+        {card(<ModelCard models={read.snow.models} unit=" in" />)}
       </Row>
 
       <Row
@@ -662,6 +709,7 @@ export function SnowField({
         }
       >
         <TemperatureChart frame={frame} hourly={hourly} />
+        {card(<ModelCard models={read.temperature.models} unit="°F" />)}
       </Row>
 
       <Row
@@ -670,7 +718,7 @@ export function SnowField({
           <>
             <h3 className="row-heading">Water per hour</h3>
             <p className="large-reading">
-              <Shown text={read.water} unit=" in" />
+              <Shown text={read.water} />
             </p>
             <ul className="water-key field-quiet" aria-label="Key">
               <li>
@@ -686,6 +734,7 @@ export function SnowField({
         }
       >
         <WaterChart frame={frame} hourly={hourly} />
+        {card((read.water ?? "—").split(", ").map((part) => <strong key={part}>{part}</strong>))}
       </Row>
 
       <Row
@@ -704,6 +753,12 @@ export function SnowField({
         }
       >
         <WindChart frame={frame} hourly={hourly} />
+        {card(
+          <>
+            <strong>{read.wind.speed === null ? "—" : `Wind ${read.wind.speed} mph`}</strong>
+            <p>{read.wind.gust.replace(/^g/, "G")}</p>
+          </>,
+        )}
       </Row>
 
       <Row className="row-day-names" plot={plot} reading={null}>

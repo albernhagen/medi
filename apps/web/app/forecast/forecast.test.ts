@@ -2,14 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   dangerLabel,
   dayName,
+  discussionSections,
   isCurrent,
   isNoSnow,
-  keyMessages,
   lastHourWithData,
   likelihoodWords,
   meanDirection,
   median,
   metersToFeet,
+  plainParagraphs,
   plainText,
   sizeWords,
   spread,
@@ -18,6 +19,7 @@ import {
   toHourly,
   toProblems,
   toSnowDays,
+  tomorrowText,
   type AvalancheSample,
   type OpenMeteoSample,
   type SnowDay,
@@ -245,11 +247,83 @@ describe("avalanche", () => {
   });
 });
 
-describe("keyMessages", () => {
-  it("GivenTheAfdBlock_WhenParsed_ThenReturnsEachBulletOnOneLine", () => {
-    const messages = keyMessages(SAMPLE.discussion.keyMessages);
-    expect(messages).toHaveLength(2);
-    expect(messages[0]).toMatch(/^The next round of snow starts near midnight tonight and lingers/);
-    expect(messages[1]).toContain("10-20 degrees above normal by Monday.");
+describe("discussionSections", () => {
+  const sections = discussionSections(SAMPLE.discussion.productText);
+  const part = (title: string) => sections.find((s) => s.title === title)!;
+
+  it("GivenTheAfd_WhenParsed_ThenReturnsEverySectionInOrderWithItsPeriodAndTime", () => {
+    expect(sections.map((s) => [s.title, s.period])).toEqual([
+      ["Key messages", null],
+      ["Short term", "through Friday night"],
+      ["Long term", "Saturday through Thursday"],
+      ["Aviation", "00Z TAFS through 00Z Saturday"],
+      ["Watches, warnings, advisories", null],
+      ["Forecasters", null],
+    ]);
+    expect(part("Short term").issued).toBe("Issued at 125 PM MST Thu Feb 19 2026");
+    expect(part("Key messages").issued).toBeNull();
+  });
+
+  it("GivenTheAfd_WhenParsed_ThenNoWordIsLostOrChanged", () => {
+    const letters = (text: string) => text.replace(/^\s*- /gm, "").replace(/\s+/g, "");
+    const source = SAMPLE.discussion.productText;
+    const body = source
+      .slice(source.indexOf(".KEY MESSAGES"))
+      .replace(/^\..*\.\.\.$/gm, "")
+      .replace(/^(&&|\$\$)$/gm, "");
+    const shown = sections.flatMap((s) => [s.issued ?? "", ...s.paragraphs]).join("");
+    expect(letters(shown)).toBe(letters(body));
+  });
+
+  it("GivenHardWrappedLines_WhenParsed_ThenJoinsThemIntoParagraphs", () => {
+    expect(part("Key messages").paragraphs).toHaveLength(2);
+    expect(part("Short term").paragraphs).toHaveLength(2);
+    expect(part("Short term").paragraphs[1]).toContain("and south-facing slopes of the San Juans");
+    expect(part("Long term").paragraphs[0]).toContain("with lows in the single digits");
+  });
+
+  it("GivenTheAdvisoryList_WhenParsed_ThenEachEntryIsItsOwnLine", () => {
+    const lines = part("Watches, warnings, advisories").paragraphs;
+    expect(lines).toHaveLength(5);
+    expect(lines[1]).toBe("Winter Weather Advisory from 5 AM to 11 PM MST Friday for COZ004.");
+    expect(lines[3]).toMatch(/^UT\.\.\.Winter Weather Advisory/);
+  });
+
+  it("GivenTextOnTheHeadingLine_WhenParsed_ThenKeepsIt", () => {
+    expect(discussionSections(".UPDATE...Snow has started.\nMore soon.\n&&")).toEqual([
+      { title: "Update", period: null, issued: null, paragraphs: ["Snow has started. More soon."] },
+    ]);
+  });
+});
+
+describe("the center's full text", () => {
+  it("GivenHtmlWithEntities_WhenParsed_ThenReturnsPlainParagraphs", () => {
+    expect(
+      plainParagraphs("<p>Above 9000&rsquo;.&nbsp;Don&#39;t go.</p><p>Second<br/>third</p><p></p>"),
+    ).toEqual(["Above 9000’. Don't go.", "Second", "third"]);
+    expect(plainParagraphs(null)).toEqual([]);
+  });
+
+  it("GivenProblemNotes_WhenParsed_ThenTheProblemCarriesThem", () => {
+    const [first] = SAMPLE.avalanche.forecast_avalanche_problems;
+    const problems = toProblems({
+      ...SAMPLE.avalanche,
+      forecast_avalanche_problems: [{ ...first!, discussion: "<p>Weak snow.</p>" }],
+    });
+    expect(problems[0]!.notes).toEqual(["Weak snow."]);
+    expect(toProblems(SAMPLE.avalanche)[0]!.notes).toEqual([]);
+  });
+
+  it("GivenTomorrowsDanger_WhenWritten_ThenGroupsBandsWithTheSameRating", () => {
+    const day = (upper: number | null, middle: number | null, lower: number | null) =>
+      tomorrowText({
+        ...SAMPLE.avalanche,
+        danger: [{ upper, middle, lower, valid_day: "tomorrow" }],
+      });
+    expect(tomorrowText(SAMPLE.avalanche)).toBe("3 Considerable above, near and below treeline");
+    expect(day(4, 3, 3)).toBe("4 High above treeline, 3 Considerable near and below treeline");
+    expect(day(null, 1, 1)).toBe("No rating above treeline, 1 Low near and below treeline");
+    expect(day(-1, null, 0)).toBeNull();
+    expect(tomorrowText({ ...SAMPLE.avalanche, danger: [] })).toBeNull();
   });
 });

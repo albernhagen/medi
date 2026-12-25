@@ -727,6 +727,36 @@ button:disabled {
   fill: var(--on-field);
 }
 
+/* The values at the stake, beside it. It never takes the pointer from the chart under it. */
+.stake-card {
+  position: absolute;
+  top: var(--space-1);
+  z-index: 1;
+  display: grid;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: var(--stake-navy);
+  color: var(--on-field);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.stake-card li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.stake-card strong {
+  font-weight: 700;
+}
+
+.stake-card li strong {
+  margin-left: auto;
+}
+
 /* Avalanche */
 
 .danger-block {
@@ -823,9 +853,27 @@ button:disabled {
   stroke-width: 1;
 }
 
-.key-messages {
+/* Full source text, at a line length that is easy to read. */
+.full-text {
   display: grid;
   gap: var(--space-3);
+  max-width: 70ch;
+}
+
+.forecast .discussion {
+  padding-bottom: var(--space-14);
+}
+
+.forecast .discussion-part {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  gap: var(--space-2) var(--space-6);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--rule);
+}
+
+.discussion-part .note::first-letter {
+  text-transform: uppercase;
 }
 
 .snow-table {
@@ -938,6 +986,10 @@ button:disabled {
   .field-row {
     grid-template-columns: minmax(0, 1fr);
     row-gap: var(--space-2);
+  }
+
+  .forecast .discussion-part {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .row-day-names .reading {

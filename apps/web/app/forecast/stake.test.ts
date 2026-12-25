@@ -15,6 +15,9 @@ import {
   thumbCentre,
   waterText,
   xAt,
+  CARD_WIDTH,
+  cardBox,
+  dotOrder,
 } from "./stake";
 
 const hourly = toHourly(SAMPLE.weather);
@@ -94,7 +97,7 @@ describe("readings at the stake", () => {
       GEM: "33",
       GFS: "29",
     });
-    expect(read.water).toBe("0.00");
+    expect(read.water).toBe("0.00 in");
     expect(read.wind).toEqual({ speed: "6", direction: "northwest", gust: "gusts 11" });
   });
 
@@ -120,10 +123,10 @@ describe("readings at the stake", () => {
   });
 
   it("GivenMixedWater_WhenWritten_ThenGivesBothParts", () => {
-    expect(waterText(0.02, 0.01)).toBe("0.02 snow, 0.01 rain");
-    expect(waterText(0.02, 0)).toBe("0.02 snow");
-    expect(waterText(null, 0.013)).toBe("0.01 rain");
-    expect(waterText(0.004, 0)).toBe("0.00");
+    expect(waterText(0.02, 0.01)).toBe("0.02 in snow, 0.01 in rain");
+    expect(waterText(0.02, 0)).toBe("0.02 in snow");
+    expect(waterText(null, 0.013)).toBe("0.01 in rain");
+    expect(waterText(0.004, 0)).toBe("0.00 in");
     expect(waterText(null, null)).toBeNull();
   });
 });
@@ -172,5 +175,29 @@ describe("touch and ticks", () => {
     expect(snowTicks(10)).toEqual([5, 10]);
     expect(snowTicks(24)).toEqual([10, 20]);
     expect(snowTicks(60)).toEqual([20, 40, 60]);
+  });
+});
+
+describe("stake card", () => {
+  it("GivenReadings_WhenOrdered_ThenHighestFirstAndMissingLast", () => {
+    const reading = (name: string, value: number | null) => ({
+      key: "nbm" as const,
+      name,
+      value,
+      text: value === null ? null : String(value),
+    });
+    const models = [reading("a", null), reading("b", 1), reading("c", 3), reading("d", null)];
+    expect(dotOrder(models).map((m) => m.name)).toEqual(["c", "b", "a", "d"]);
+  });
+
+  it("GivenAnyHour_WhenPlaced_ThenTheCardStaysInsideTheChart", () => {
+    for (const width of [437, 1000]) {
+      for (let x = 0; x <= width; x += 1) {
+        const box = cardBox(x, width);
+        const left = "left" in box ? box.left : width - box.right - CARD_WIDTH;
+        expect(left).toBeGreaterThanOrEqual(0);
+        expect(left + CARD_WIDTH).toBeLessThanOrEqual(width);
+      }
+    }
   });
 });

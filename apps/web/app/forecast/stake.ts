@@ -71,6 +71,7 @@ export function thumbCentre(hour: number, width: number, hours: number, thumb: n
 export interface ModelReading {
   key: ModelKey;
   name: string;
+  value: Value;
   /** Rounded text, or null for a dash: the model has no value at this hour. */
   text: string | null;
 }
@@ -79,7 +80,7 @@ export interface Readings {
   label: string;
   snow: { models: ModelReading[]; range: string | null; middle: string | null };
   temperature: { models: ModelReading[]; range: string | null };
-  /** "0.02 snow, 0.01 rain", or null when no model has a value. */
+  /** "0.02 in snow, 0.01 in rain", or null when no model has a value. */
   water: string | null;
   wind: { speed: string | null; direction: string | null; gust: string };
 }
@@ -88,15 +89,15 @@ export function degrees(value: number): string {
   return String(Math.round(value));
 }
 
-/** Water per hour in inches: both parts when it is mixed, "0.00" when it is dry. */
+/** Water per hour in inches: both parts when it is mixed, "0.00 in" when it is dry. */
 export function waterText(snow: Value, rain: Value): string | null {
   if (snow === null && rain === null) return null;
   const parts: string[] = [];
   const s = snow === null ? null : snow.toFixed(2);
   const r = rain === null ? null : rain.toFixed(2);
-  if (s !== null && Number(s) > 0) parts.push(`${s} snow`);
-  if (r !== null && Number(r) > 0) parts.push(`${r} rain`);
-  return parts.length > 0 ? parts.join(", ") : "0.00";
+  if (s !== null && Number(s) > 0) parts.push(`${s} in snow`);
+  if (r !== null && Number(r) > 0) parts.push(`${r} in rain`);
+  return parts.length > 0 ? parts.join(", ") : "0.00 in";
 }
 
 /** Everything the reading columns show for one hour. */
@@ -114,7 +115,7 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
     snow: {
       models: named.map((m) => {
         const v = m.snowTotal[hour] ?? null;
-        return { key: m.key, name: m.name, text: v === null ? null : inches(v) };
+        return { key: m.key, name: m.name, value: v, text: v === null ? null : inches(v) };
       }),
       range: snowSpread ? `${inches(snowSpread.low)}–${inches(snowSpread.high)}` : null,
       middle: snowSpread ? inches(snowSpread.middle) : null,
@@ -122,7 +123,7 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
     temperature: {
       models: named.map((m) => {
         const v = m.hours[hour]?.temperature ?? null;
-        return { key: m.key, name: m.name, text: v === null ? null : degrees(v) };
+        return { key: m.key, name: m.name, value: v, text: v === null ? null : degrees(v) };
       }),
       range: tempSpread ? `${degrees(tempSpread.low)}–${degrees(tempSpread.high)}` : null,
     },
@@ -133,6 +134,22 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
       gust: gust === null ? "gusts not given" : `gusts ${degrees(gust)}`,
     },
   };
+}
+
+/** Readings highest first, the order their dots sit on the stake. Models with no value go last. */
+export function dotOrder(models: ModelReading[]): ModelReading[] {
+  return [...models].sort((a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity) || 0);
+}
+
+/** Space between the stake and its card, and the widest a card gets, in px. */
+export const CARD_GAP = 14;
+export const CARD_WIDTH = 190;
+
+/** Where the card goes: right of the stake, or left of it when the right side has no room. */
+export function cardBox(x: number, width: number): { left: number } | { right: number } {
+  return x + CARD_GAP + CARD_WIDTH <= width
+    ? { left: x + CARD_GAP }
+    : { right: width - x + CARD_GAP };
 }
 
 /** A day's snow from the lowest to the highest model, such as "0.7–7.9". */
