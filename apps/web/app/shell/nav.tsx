@@ -2,13 +2,21 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { currentNavItem, DISCUSSION_ITEM, navItems, type NavKey } from "./nav-items";
+import {
+  AVALANCHE_ITEM,
+  currentNavItem,
+  DISCUSSION_ITEM,
+  navItems,
+  type NavKey,
+} from "./nav-items";
 
 /** Line icons drawn in the text colour; the label beside each one carries the meaning. */
 function NavIcon({ name }: { name: NavKey }) {
   const paths: Record<NavKey, string> = {
     // A snowflake.
     forecast: "M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5",
+    // A mountain.
+    avalanche: "M2 20 9.5 6l4 7.5 2.5-4L22 20ZM7.6 9.6l1.9 1.9 1.9-1.9",
     // Lines of text.
     discussion: "M5 6h14M5 10h14M5 14h14M5 18h9",
     // A map pin.
@@ -25,14 +33,16 @@ function NavIcon({ name }: { name: NavKey }) {
 export function NavView({
   current,
   hasDiscussion = false,
+  hasAvalanche = false,
 }: {
   current: NavKey | null;
   hasDiscussion?: boolean;
+  hasAvalanche?: boolean;
 }) {
   return (
     <nav className="shell-nav" aria-label="Main">
       <ul>
-        {navItems(hasDiscussion).map((item) => (
+        {navItems(hasDiscussion, hasAvalanche).map((item) => (
           <li key={item.key}>
             <a href={item.href} aria-current={item.key === current ? "page" : undefined}>
               <NavIcon name={item.key} />
@@ -46,8 +56,8 @@ export function NavView({
 }
 
 /**
- * Whether the page in view has an element with this id. The discussion section streams in after
- * the rest of the page, so this keeps watching the page as it changes.
+ * Whether the page in view has an element with this id. The discussion and avalanche sections
+ * stream in after the rest of the page, so this keeps watching the page as it changes.
  */
 function useHasElement(id: string, pathname: string | null): boolean {
   const [has, setHas] = useState(false);
@@ -64,5 +74,12 @@ function useHasElement(id: string, pathname: string | null): boolean {
 export function Nav() {
   const pathname = usePathname();
   const hasDiscussion = useHasElement(DISCUSSION_ITEM.href.slice(1), pathname);
-  return <NavView current={currentNavItem(pathname)} hasDiscussion={hasDiscussion} />;
+  const hasAvalanche = useHasElement(AVALANCHE_ITEM.href.slice(1), pathname);
+  return (
+    <NavView
+      current={currentNavItem(pathname)}
+      hasDiscussion={hasDiscussion}
+      hasAvalanche={hasAvalanche}
+    />
+  );
 }

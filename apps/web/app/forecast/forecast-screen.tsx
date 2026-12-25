@@ -52,12 +52,16 @@ function Ask({
   state,
   children,
   alerts,
+  avalanche,
+  avalancheText,
   discussion,
   sources,
 }: {
   state: ForecastState;
   children?: ReactNode;
   alerts?: ReactNode;
+  avalanche?: ReactNode;
+  avalancheText?: ReactNode;
   discussion?: ReactNode;
   sources?: ReactNode;
 }) {
@@ -71,9 +75,15 @@ function Ask({
             <p>Enter a latitude and longitude to see every weather model&apos;s forecast.</p>
           )}
         </header>
+        {avalanche}
       </div>
       {alerts}
       {children}
+      {avalancheText ? (
+        <div className="forecast-wrap forecast-lower">
+          <div className="forecast-left">{avalancheText}</div>
+        </div>
+      ) : null}
       <div className="forecast-wrap forecast-ask">
         <PointForm input={state.input} errors={errors} />
       </div>
@@ -140,17 +150,60 @@ function FieldSlot({
 export function LiveForecast({
   view,
   alerts,
+  avalanche,
+  avalancheText,
   discussion,
   sources,
   probabilities,
 }: {
   view: ForecastView;
   alerts?: ReactNode;
+  avalanche?: ReactNode;
+  avalancheText?: ReactNode;
   discussion?: ReactNode;
   sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
 }) {
   const table = snowTable(view.tableDays);
+  const byModel = (
+    <section className="by-model" aria-labelledby="by-model-heading">
+      <h2 id="by-model-heading">Snow by model</h2>
+      <table className="snow-table">
+        <caption className="note quiet">
+          Each model&apos;s snow by day, in inches. A dash means the model has no full day of data.
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Model</th>
+            {view.tableDays.map((day, i) => (
+              <th
+                key={day.date}
+                scope="col"
+                className={i >= PHONE_TABLE_DAYS ? "day-late" : undefined}
+              >
+                <abbr title={day.dayName}>{day.dayName.slice(0, 3)}</abbr>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.map((row) => (
+            <tr key={row.name}>
+              <th scope="row">{row.name}</th>
+              {row.cells.map((cell, i) => (
+                <td
+                  key={view.tableDays[i]!.date}
+                  className={i >= PHONE_TABLE_DAYS ? "day-late" : undefined}
+                >
+                  <Cell text={cell} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
   return (
     <main className="forecast">
       <div className="forecast-wrap forecast-top">
@@ -165,6 +218,7 @@ export function LiveForecast({
             </p>
           ) : null}
         </header>
+        {avalanche}
       </div>
 
       {alerts}
@@ -178,44 +232,14 @@ export function LiveForecast({
       </section>
 
       <div className="forecast-wrap forecast-lower">
-        <section className="by-model" aria-labelledby="by-model-heading">
-          <h2 id="by-model-heading">Snow by model</h2>
-          <table className="snow-table">
-            <caption className="note quiet">
-              Each model&apos;s snow by day, in inches. A dash means the model has no full day of
-              data.
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Model</th>
-                {view.tableDays.map((day, i) => (
-                  <th
-                    key={day.date}
-                    scope="col"
-                    className={i >= PHONE_TABLE_DAYS ? "day-late" : undefined}
-                  >
-                    <abbr title={day.dayName}>{day.dayName.slice(0, 3)}</abbr>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {table.map((row) => (
-                <tr key={row.name}>
-                  <th scope="row">{row.name}</th>
-                  {row.cells.map((cell, i) => (
-                    <td
-                      key={view.tableDays[i]!.date}
-                      className={i >= PHONE_TABLE_DAYS ? "day-late" : undefined}
-                    >
-                      <Cell text={cell} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+        {avalancheText ? (
+          <>
+            <div className="forecast-left">{avalancheText}</div>
+            <div className="forecast-right">{byModel}</div>
+          </>
+        ) : (
+          byModel
+        )}
       </div>
 
       {discussion}
@@ -257,13 +281,17 @@ export function LiveForecast({
  * What /forecast shows for one state. Split from the page so tests render it without the API.
  * `discussion` is the NWS discussion section, or a Canadian point's town forecast, which the page
  * streams in on its own. `alerts` (above the snow field) and `sources` (a line in Sources) are the
- * Canadian page's other streamed parts. `probabilities` is the ensemble answer the snow field
+ * Canadian page's other streamed parts. `avalanche` (the danger section beside the summary) and
+ * `avalancheText` (the center's words beside the table) are a US page's avalanche forecast, from
+ * one call of their own. `probabilities` is the ensemble answer the snow field
  * waits for on its own.
  */
 export function ForecastScreen({
   state,
   now,
   alerts = null,
+  avalanche = null,
+  avalancheText = null,
   discussion = null,
   sources = null,
   probabilities,
@@ -271,16 +299,19 @@ export function ForecastScreen({
   state: ForecastState;
   now: Date;
   alerts?: ReactNode;
+  avalanche?: ReactNode;
+  avalancheText?: ReactNode;
   discussion?: ReactNode;
   sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
 }) {
+  const streamed = { alerts, avalanche, avalancheText, discussion, sources };
   switch (state.status) {
     case "form":
       return <Ask state={state} />;
     case "failed":
       return (
-        <Ask state={state} alerts={alerts} discussion={discussion} sources={sources}>
+        <Ask state={state} {...streamed}>
           <FailureMessage failure={state.failure} />
         </Ask>
       );
@@ -288,7 +319,7 @@ export function ForecastScreen({
       const view = buildForecastView(state.forecast, now);
       if (!view.hasData) {
         return (
-          <Ask state={state} alerts={alerts} discussion={discussion} sources={sources}>
+          <Ask state={state} {...streamed}>
             <EmptyState heading="No forecast data">
               No weather model has data for this point right now. Try again later, or try another
               point.
@@ -296,15 +327,7 @@ export function ForecastScreen({
           </Ask>
         );
       }
-      return (
-        <LiveForecast
-          view={view}
-          alerts={alerts}
-          discussion={discussion}
-          sources={sources}
-          probabilities={probabilities}
-        />
-      );
+      return <LiveForecast view={view} {...streamed} probabilities={probabilities} />;
     }
   }
 }

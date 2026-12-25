@@ -1,5 +1,5 @@
-// Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities
-// and GET /weather/town-forecast, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
+// GET /weather/town-forecast and GET /avalanche/forecast, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -28,6 +28,15 @@ import type {
   TownForecastResult,
   TownForecastSource,
 } from "../app/forecast/town-forecast";
+import {
+  RATINGS,
+  type ApiAvalancheForecast,
+  type ApiAvalancheProblem,
+  type ApiDangerBand,
+  type ApiDangerDay,
+  type AvalancheForecastSource,
+  type AvalancheResult,
+} from "../app/forecast/avalanche-forecast";
 import type { Coordinates } from "./coordinates";
 
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
@@ -50,6 +59,14 @@ export const TOWN_FORECAST_TIMEOUT_MS = 15_000;
 export const TOWN_MAX_PERIODS = 40;
 export const TOWN_MAX_ALERTS = 50;
 export const TOWN_TEXT_MAX_CHARS = 50_000;
+// The avalanche forecast's own cap: the API looks the zone up on avalanche.org, then gets its
+// forecast, each with a 15-second timeout of its own; most answers come from its cache.
+export const AVALANCHE_TIMEOUT_MS = 15_000;
+// The API reads at most 2 MB of a forecast from avalanche.org; one text field longer than this is
+// not a forecast. A forecast has a few problems and two days.
+export const AVALANCHE_TEXT_MAX_CHARS = 200_000;
+export const AVALANCHE_MAX_PROBLEMS = 10;
+export const AVALANCHE_MAX_DAYS = 3;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -60,13 +77,15 @@ export type MediApiClientOptions = {
   discussionTimeoutMs?: number;
   probabilitiesTimeoutMs?: number;
   townForecastTimeoutMs?: number;
+  avalancheTimeoutMs?: number;
   log?: (message: string) => void;
 };
 
 export type MediApiClient = WeatherForecastSource &
   ForecastDiscussionSource &
   WeatherProbabilitySource &
-  TownForecastSource;
+  TownForecastSource &
+  AvalancheForecastSource;
 
 /** What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing. */
 type Answer =
@@ -81,6 +100,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     discussionTimeoutMs = DISCUSSION_TIMEOUT_MS,
     probabilitiesTimeoutMs = PROBABILITIES_TIMEOUT_MS,
     townForecastTimeoutMs = TOWN_FORECAST_TIMEOUT_MS,
+    avalancheTimeoutMs = AVALANCHE_TIMEOUT_MS,
     log = () => {},
   } = options;
   const baseUrl = options.baseUrl?.trim();
@@ -231,6 +251,181 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       }
       return { ok: true, townForecast };
     },
+
+    async getAvalancheForecast(coordinates: Coordinates): Promise<AvalancheResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "avalanche forecast";
+      const answer = await get("/avalanche/forecast", coordinates, name, avalancheTimeoutMs);
+      if (answer.kind === "none") return unavailable;
+
+      // 404 {"code":"no_zone" | "off_season" | "no_forecast"}: nothing to show for the point. 502
+      // {"code":"source_failed"} and any other failure: "unavailable".
+      if (answer.kind === "error") {
+        const code = answer.code;
+        if (
+          answer.status === 404 &&
+          (code === "no_zone" || code === "off_season" || code === "no_forecast")
+        ) {
+          return { ok: false, failure: code };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return unavailable;
+      }
+
+      const forecast = toApiAvalancheForecast(answer.body);
+      if (!forecast) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, forecast };
+    },
+  };
+}
+
+/** A string no longer than the avalanche text cap, or undefined. */
+function avalancheText(value: unknown): string | undefined {
+  return typeof value === "string" && value.length <= AVALANCHE_TEXT_MAX_CHARS ? value : undefined;
+}
+
+/** An http or https link, or undefined. Some centers' own pages are still http. */
+function webUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "https:" || protocol === "http:" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A rated band, or one with no rating. The level and its word must agree, so the page never shows
+ * a number the center didn't give.
+ */
+function dangerBandOf(value: unknown): ApiDangerBand | undefined {
+  if (!isRecord(value)) return undefined;
+  const { level, rating } = value;
+  if (level === null) return rating === "noRating" ? { level: null } : undefined;
+  if (typeof level !== "number" || !Number.isInteger(level) || level < 1 || level > 5) {
+    return undefined;
+  }
+  return rating === RATINGS[level - 1] ? { level } : undefined;
+}
+
+function dangerDayOf(value: unknown): ApiDangerDay | undefined {
+  if (!isRecord(value) || (value.day !== "today" && value.day !== "tomorrow")) return undefined;
+  const lower = dangerBandOf(value.lower);
+  const middle = dangerBandOf(value.middle);
+  const upper = dangerBandOf(value.upper);
+  if (!lower || !middle || !upper) return undefined;
+  return { day: value.day, lower, middle, upper };
+}
+
+function problemOf(value: unknown): ApiAvalancheProblem | undefined {
+  if (!isRecord(value) || !Array.isArray(value.locations) || value.locations.length > 64) {
+    return undefined;
+  }
+  const name = avalancheText(value.name);
+  const rank = finite(value.rank);
+  const discussion = avalancheText(value.discussion ?? "");
+  if (!name || name.length > 200 || rank === undefined || discussion === undefined) {
+    return undefined;
+  }
+  const likelihood = value.likelihood ?? null;
+  const { size } = value;
+  if (
+    likelihood !== null &&
+    (typeof likelihood !== "string" || !/^[A-Za-z]{1,40}$/.test(likelihood))
+  ) {
+    return undefined;
+  }
+  let range: ApiAvalancheProblem["size"] = null;
+  if (size !== null && size !== undefined) {
+    const min = isRecord(size) ? finite(size.min) : undefined;
+    const max = isRecord(size) ? finite(size.max) : undefined;
+    if (min === undefined || max === undefined) return undefined;
+    range = { min, max };
+  }
+  const locations: string[] = [];
+  for (const loc of value.locations) {
+    if (!isRecord(loc) || typeof loc.aspect !== "string" || typeof loc.elevation !== "string") {
+      return undefined;
+    }
+    locations.push(`${loc.aspect} ${loc.elevation}`);
+  }
+  return { name, rank, likelihood, size: range, locations, discussion };
+}
+
+/**
+ * The API's avalanche forecast JSON is untrusted input. Every danger band must be a level of 1 to
+ * 5 with its own word, or no rating; one odd band, day or problem makes the whole answer unreadable,
+ * so a rating is never dropped or guessed. Texts stay HTML here: the page parses them with its own
+ * short list of tags (app/forecast/center-html.ts). Links must be http or https. The API sends Go's
+ * zero time for a missing expiry; it is read as none.
+ */
+export function toApiAvalancheForecast(body: unknown): ApiAvalancheForecast | undefined {
+  if (!isRecord(body) || !isRecord(body.zone) || !isRecord(body.center)) return undefined;
+  const { zone, center, issuedAt, expiresAt, expired, kind, linkOnly } = body;
+  const centerName = avalancheText(center.name);
+  const centerId = typeof center.id === "string" && center.id.length <= 20 ? center.id : undefined;
+  if (!centerName || centerName.length > 200 || centerId === undefined) return undefined;
+  const zoneName = avalancheText(zone.name);
+  if (zoneName === undefined || zoneName.length > 200) return undefined;
+  if (typeof issuedAt !== "string" || !Number.isFinite(Date.parse(issuedAt))) return undefined;
+  let expires: string | null = null;
+  if (typeof expiresAt === "string" && Number.isFinite(Date.parse(expiresAt))) {
+    expires = Date.parse(expiresAt) > Date.parse("1971-01-01T00:00:00Z") ? expiresAt : null;
+  } else if (expiresAt !== null && expiresAt !== undefined) {
+    return undefined;
+  }
+  if (typeof expired !== "boolean" || typeof linkOnly !== "boolean") return undefined;
+  if (kind !== "forecast" && kind !== "summary") return undefined;
+  const forecastUrl = webUrl(body.forecastUrl);
+  if (!forecastUrl) return undefined;
+  const author = avalancheText(body.author ?? "");
+  const bottomLine = avalancheText(body.bottomLine ?? "");
+  const discussion = avalancheText(body.discussion ?? "");
+  if (author === undefined || author.length > 200) return undefined;
+  if (bottomLine === undefined || discussion === undefined) return undefined;
+
+  let overallDanger: ApiDangerBand | null = null;
+  if (body.overallDanger !== null && body.overallDanger !== undefined) {
+    const band = dangerBandOf(body.overallDanger);
+    if (!band) return undefined;
+    overallDanger = band;
+  }
+  const rawDanger = body.danger ?? [];
+  const rawProblems = body.problems ?? [];
+  if (!Array.isArray(rawDanger) || rawDanger.length > AVALANCHE_MAX_DAYS) return undefined;
+  if (!Array.isArray(rawProblems) || rawProblems.length > AVALANCHE_MAX_PROBLEMS) return undefined;
+  const danger: ApiDangerDay[] = [];
+  for (const d of rawDanger) {
+    const day = dangerDayOf(d);
+    if (!day) return undefined;
+    danger.push(day);
+  }
+  const problems: ApiAvalancheProblem[] = [];
+  for (const p of rawProblems) {
+    const problem = problemOf(p);
+    if (!problem) return undefined;
+    problems.push(problem);
+  }
+  return {
+    zone: { name: zoneName, url: webUrl(zone.url) ?? null },
+    center: { id: centerId, name: centerName, url: webUrl(center.url) ?? null },
+    author,
+    issuedAt,
+    expiresAt: expires,
+    // With no expiry time a forecast never counts as current, whatever the answer says.
+    expired: expired || expires === null,
+    kind,
+    linkOnly,
+    overallDanger,
+    danger,
+    problems,
+    bottomLine,
+    discussion,
+    forecastUrl,
   };
 }
 

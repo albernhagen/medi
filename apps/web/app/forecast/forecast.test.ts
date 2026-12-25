@@ -1,27 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  dangerLabel,
   dayName,
   discussionSections,
   discussionShown,
   lookUpDiscussion,
   type DiscussionSection,
-  isCurrent,
   isNoSnow,
-  likelihoodWords,
   meanDirection,
   median,
-  plainParagraphs,
-  plainText,
-  sizeWords,
   spread,
   summarize,
-  toDangerRows,
   toHourly,
-  toProblems,
   toSnowDays,
-  tomorrowText,
-  type AvalancheSample,
   firstHours,
   hoursOn,
   isStale,
@@ -318,62 +308,6 @@ describe("lookUpForecast", () => {
       source({ ok: false, failure: "daily_limit" }),
     );
     expect(failed).toMatchObject({ status: "failed", failure: "daily_limit" });
-  });
-});
-
-describe("avalanche", () => {
-  const avalanche = SAMPLE.avalanche;
-
-  it("GivenTodaysDanger_WhenMapped_ThenListsTopBandFirstWithNumberAndWord", () => {
-    expect(toDangerRows(avalanche).map((r) => `${r.label}, ${r.bandName}`)).toEqual([
-      "4 High, Above treeline",
-      "4 High, Near treeline",
-      "3 Considerable, Below treeline",
-    ]);
-  });
-
-  it("GivenNoRating_WhenMapped_ThenSaysNoRatingWithoutALevel", () => {
-    const sample: AvalancheSample = {
-      ...avalanche,
-      danger: [{ lower: -1, middle: 0, upper: 5, valid_day: "current" }],
-    };
-    const rows = toDangerRows(sample);
-    expect(rows.map((r) => r.level)).toEqual([5, null, null]);
-    expect(rows.map((r) => r.label)).toEqual(["5 Extreme", "No rating", "No rating"]);
-    expect(toDangerRows({ ...avalanche, danger: [] })[0]!.label).toBe("No rating");
-    expect(dangerLabel(2)).toBe("2 Moderate");
-    expect(dangerLabel(1)).toBe("1 Low");
-  });
-
-  it("GivenPublishAndExpiry_WhenCheckingATime_ThenOnlyBetweenThemIsCurrent", () => {
-    expect(isCurrent(avalanche, new Date(SAMPLE.asOf))).toBe(true);
-    expect(isCurrent(avalanche, new Date("2026-02-20T23:30:00Z"))).toBe(false);
-    expect(isCurrent(avalanche, new Date("2026-02-19T23:00:00Z"))).toBe(false);
-  });
-
-  it("GivenTheSampleProblems_WhenMapped_ThenUsesTheCentersWords", () => {
-    const [persistent, wind] = toProblems(avalanche);
-    expect(persistent!.name).toBe("Persistent Slab");
-    expect(persistent!.likelihood).toBe("Very likely");
-    expect(persistent!.size).toBe("Size 1 to 2");
-    expect(persistent!.locations.has("north upper")).toBe(true);
-    expect(persistent!.locationText).toBe(
-      "north, northeast, east, northwest above treeline; north, northeast, east, northwest near treeline; north, northeast, east, northwest below treeline",
-    );
-    expect(wind!.name).toBe("Wind Slab");
-    expect(wind!.locationText).not.toContain("below treeline");
-  });
-
-  it("GivenOddSizesAndLikelihoods_WhenWorded_ThenStaysReadable", () => {
-    expect(likelihoodWords("possible")).toBe("Possible");
-    expect(sizeWords(["2.5"])).toBe("Size 2.5");
-    expect(sizeWords([])).toBe("Size not given");
-  });
-
-  it("GivenHtml_WhenMadePlain_ThenDropsTagsAndDecodesEntities", () => {
-    expect(plainText("<p>Snow &amp; wind.&nbsp;<b>Stay</b> out.</p>")).toBe(
-      "Snow & wind. Stay out.",
-    );
   });
 });
 
@@ -696,37 +630,5 @@ describe("lookUpDiscussion and discussionShown", () => {
   it("GivenNoForecast_WhenTheDiscussionCameBack_ThenItStillShows", () => {
     expect(discussionShown(failed, ok)).toBe("text");
     expect(discussionShown(failed, down)).toBe("none");
-  });
-});
-
-describe("the center's full text", () => {
-  it("GivenHtmlWithEntities_WhenParsed_ThenReturnsPlainParagraphs", () => {
-    expect(
-      plainParagraphs("<p>Above 9000&rsquo;.&nbsp;Don&#39;t go.</p><p>Second<br/>third</p><p></p>"),
-    ).toEqual(["Above 9000’. Don't go.", "Second", "third"]);
-    expect(plainParagraphs(null)).toEqual([]);
-  });
-
-  it("GivenProblemNotes_WhenParsed_ThenTheProblemCarriesThem", () => {
-    const [first] = SAMPLE.avalanche.forecast_avalanche_problems;
-    const problems = toProblems({
-      ...SAMPLE.avalanche,
-      forecast_avalanche_problems: [{ ...first!, discussion: "<p>Weak snow.</p>" }],
-    });
-    expect(problems[0]!.notes).toEqual(["Weak snow."]);
-    expect(toProblems(SAMPLE.avalanche)[0]!.notes).toEqual([]);
-  });
-
-  it("GivenTomorrowsDanger_WhenWritten_ThenGroupsBandsWithTheSameRating", () => {
-    const day = (upper: number | null, middle: number | null, lower: number | null) =>
-      tomorrowText({
-        ...SAMPLE.avalanche,
-        danger: [{ upper, middle, lower, valid_day: "tomorrow" }],
-      });
-    expect(tomorrowText(SAMPLE.avalanche)).toBe("3 Considerable above, near and below treeline");
-    expect(day(4, 3, 3)).toBe("4 High above treeline, 3 Considerable near and below treeline");
-    expect(day(null, 1, 1)).toBe("No rating above treeline, 1 Low near and below treeline");
-    expect(day(-1, null, 0)).toBeNull();
-    expect(tomorrowText({ ...SAMPLE.avalanche, danger: [] })).toBeNull();
   });
 });
