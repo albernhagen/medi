@@ -15,5 +15,5 @@
   },
   "headers": {},
   "body": null,
-  "notes": "Open-Meteo ensemble (GFS 31, ECMWF 51 and GEM 21 columns with the control) near Mesa Lakes, CO. No authentication. The response file keeps the first 51 hours: 2 full local days and 3 hours of the third, so the third day is not fully covered. MEDI-89 built it in the key shape Open-Meteo sends because the build sandbox could not reach the ensemble host; the values are made up and GEM's gusts are all null, as Open-Meteo sent on 2026-12-25. TestCaptureSnapshots/openmeteo_ensemble replaces it with a trimmed real answer."
+  "notes": "Open-Meteo ensemble (GFS 31, ECMWF 51 and GEM 21 columns with the control) near Mesa Lakes, CO. No authentication. The response file keeps the first 51 hours: 2 full local days and 3 hours of the third, so the third day is not fully covered. It is a real answer from 2026-12-25; GEM sent its gusts as all null. TestCaptureSnapshots/openmeteo_ensemble refreshes it."
 }
