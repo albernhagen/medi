@@ -101,10 +101,15 @@ export default function ForecastPage() {
                 <a href={avalanche.center.url} rel="noreferrer">
                   Original forecast
                 </a>
-                {avalanche.discussion.length > 0
-                  ? null
-                  : ". This is all the text the center shares with other apps."}
               </p>
+              {avalanche.discussion.length > 0 ? null : (
+                <p>
+                  <a href={avalanche.center.url} rel="noreferrer">
+                    Read the full discussion on the center&apos;s site
+                  </a>
+                  . The center does not share it with other apps.
+                </p>
+              )}
             </section>
           ) : null}
 
