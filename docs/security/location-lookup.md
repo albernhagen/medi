@@ -1,6 +1,6 @@
 # Security: location lookup on the home page
 
-Covers the home page's latitude and longitude form (MEDI-17, [ADR-0032](../architecture/adr/0032-web-calls-api-from-the-server.md)): `apps/web/app/actions.ts`, `apps/web/lib/location-lookup.ts` and `apps/web/lib/medi-api-client.ts`.
+Since MEDI-88 the home page form is a GET form to the live forecast; its risks are in [live-forecast.md](live-forecast.md), and the server action below is gone. This page covers the lookup as MEDI-17 built it ( [ADR-0032](../architecture/adr/0032-web-calls-api-from-the-server.md)): `apps/web/app/actions.ts`, `apps/web/lib/location-lookup.ts` and `apps/web/lib/medi-api-client.ts`.
 
 ## Entry points
 

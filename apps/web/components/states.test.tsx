@@ -1,14 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-  NotCoveredState,
-  parsePreviewState,
-  PREVIEW_STATES,
-} from "./states";
-import { Preview } from "../app/forecast/state-preview";
+import { EmptyState, ErrorState, LoadingState, NotCoveredState } from "./states";
 
 const text = (html: string) => html.split(/<[^>]*>/).join("");
 
@@ -49,22 +41,16 @@ describe("shared states", () => {
     expect(html).not.toMatch(/role="alert"|<h2/);
   });
 
-  it("GivenAQueryValue_WhenParsed_ThenOnlyTheFourNamesCount", () => {
-    expect(parsePreviewState("not-covered")).toBe("not-covered");
-    expect(parsePreviewState("loading")).toBe("loading");
-    expect(parsePreviewState("bogus")).toBeNull();
-    expect(parsePreviewState(null)).toBeNull();
+  it("GivenAReason_WhenTheErrorRenders_ThenItReplacesTheTryAgainSentence", () => {
+    const html = renderToStaticMarkup(
+      <ErrorState source="The forecast" url="https://x.test/" reason="Try again tomorrow" />,
+    );
+    expect(text(html)).toContain("Try again tomorrow, or read the original at its source.");
+    expect(text(html)).not.toContain("few minutes");
   });
 
-  it("GivenEachPreview_WhenRendered_ThenShowsItsState", () => {
-    expect(renderToStaticMarkup(<Preview state="error" />)).toContain("forecast.weather.gov");
-    expect(text(renderToStaticMarkup(<Preview state="not-covered" />))).toContain(
-      "cover this point",
-    );
-    for (const state of PREVIEW_STATES) {
-      expect(text(renderToStaticMarkup(<Preview state={state} />))).toContain(
-        `Preview of the ${state} state, for design review.`,
-      );
-    }
+  it("GivenAHeadingAndText_WhenTheEmptyStateRenders_ThenShowsThemInsteadOfTheAreasMessage", () => {
+    const html = renderToStaticMarkup(<EmptyState heading="No data">Nothing here.</EmptyState>);
+    expect(text(html)).toBe("No dataNothing here.");
   });
 });

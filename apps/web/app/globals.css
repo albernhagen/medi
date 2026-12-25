@@ -512,7 +512,6 @@ button:disabled {
 }
 
 .forecast .note,
-.forecast .ai-placeholder,
 .forecast .field-quiet,
 .forecast caption {
   font-size: var(--text-sm);
@@ -578,6 +577,11 @@ button:disabled {
   .forecast-top {
     grid-template-columns: minmax(0, 1fr) 420px;
     column-gap: 64px;
+  }
+
+  /* The live page has no danger block yet, so the head takes the whole row. */
+  .forecast-top > :only-child {
+    grid-column: 1 / -1;
   }
 
   .forecast-lower {
@@ -1287,14 +1291,6 @@ button:disabled {
   max-width: 70ch;
 }
 
-.state-note {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: var(--space-4) var(--space-8) 0;
-  color: var(--quiet);
-  font-size: var(--text-sm);
-}
-
 /* Skeletons take the sizes of what they stand for, so the page does not jump when it loads. */
 .skeleton {
   display: block;
@@ -1364,11 +1360,20 @@ button:disabled {
   height: 136px;
 }
 
+/* The form under a state message on /forecast. */
+.forecast-ask {
+  padding-bottom: var(--space-14);
+}
+
 @media (max-width: 700px) {
-  .state-message,
-  .state-note {
+  .state-message {
     padding-left: var(--space-4);
     padding-right: var(--space-4);
+  }
+
+  /* Five days of the snow by model table fit 328 px; the rest of the week shows from 701 px. */
+  .snow-table .day-late {
+    display: none;
   }
 
   .skeleton-snow {

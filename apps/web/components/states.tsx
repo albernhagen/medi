@@ -1,12 +1,5 @@
 /** The four screen states, each with one fixed look (docs/features/loading-empty-error-states.md). */
-
-export const PREVIEW_STATES = ["loading", "empty", "error", "not-covered"] as const;
-export type PreviewState = (typeof PREVIEW_STATES)[number];
-
-/** The state a `?state=` value names, or null when it names none. */
-export function parsePreviewState(value: string | null | undefined): PreviewState | null {
-  return PREVIEW_STATES.find((state) => state === value) ?? null;
-}
+import type { ReactNode } from "react";
 
 /** Plain shapes where the forecast puts its name, summary, danger block and snow field rows. */
 export function LoadingState() {
@@ -37,26 +30,45 @@ export function LoadingState() {
   );
 }
 
-export function EmptyState() {
+/** Nothing to show yet. Without props it is the "no areas" message; a page can name its own. */
+export function EmptyState({
+  heading = "No areas yet",
+  children = (
+    <>
+      An area is a place you want a forecast for. To add one, look it up by latitude and longitude
+      on the <a href="/">home page</a>. Medi can&apos;t save areas yet, so you look it up each time.
+    </>
+  ),
+}: {
+  heading?: string;
+  children?: ReactNode;
+}) {
   return (
     <section className="state-message">
-      <h2>No areas yet</h2>
-      <p>
-        An area is a place you want a forecast for. To add one, look it up by latitude and longitude
-        on the <a href="/">home page</a>. Medi can&apos;t save areas yet, so you look it up each
-        time.
-      </p>
+      <h2>{heading}</h2>
+      <p>{children}</p>
     </section>
   );
 }
 
-/** `source` starts the sentences, such as "The NWS forecast discussion". */
-export function ErrorState({ source, url }: { source: string; url: string }) {
+/**
+ * `source` starts the sentences, such as "The NWS forecast discussion". `reason` replaces "Try
+ * again in a few minutes" when the page knows why it failed and when to try again.
+ */
+export function ErrorState({
+  source,
+  url,
+  reason = "Try again in a few minutes",
+}: {
+  source: string;
+  url: string;
+  reason?: string;
+}) {
   return (
     <section className="state-message" role="alert">
       <h2>{source} didn&apos;t load</h2>
       <p>
-        Try again in a few minutes, or{" "}
+        {reason}, or{" "}
         <a href={url} rel="noreferrer">
           read the original at its source
         </a>

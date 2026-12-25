@@ -1,12 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { sampleForecast } from "../forecast/sample";
 import { AppShell, shellArea } from "./app-shell";
 import { AreaHeaderView, showsArea } from "./area-header";
 import { NavView } from "./nav";
 import { currentNavItem, NAV_ITEMS } from "./nav-items";
 import { ThemeSwitchView } from "./theme-switch";
+
+const plainText = (node: ReactElement) =>
+  renderToStaticMarkup(node)
+    .split(/<[^>]*>/)
+    .join("");
 
 const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
 
@@ -17,9 +24,9 @@ function shellMedia(px: number): string {
 }
 
 describe("AppShell", () => {
-  const area = shellArea();
+  const area = shellArea(sampleForecast());
 
-  it("GivenTheSample_WhenRendered_ThenTheAreaHeaderShowsTheNameAndForecastTime", () => {
+  it("GivenALiveForecast_WhenRendered_ThenTheAreaHeaderShowsThePointAndFetchTime", () => {
     expect(area).toEqual({
       name: "Grand Mesa",
       asOf: "2026-02-20T00:00:00Z",
@@ -27,7 +34,6 @@ describe("AppShell", () => {
     });
     const html = renderToStaticMarkup(
       <AppShell
-        area={area}
         areaHeader={<AreaHeaderView area={area} />}
         nav={<NavView current={null} />}
         themeSwitch={null}
@@ -39,6 +45,27 @@ describe("AppShell", () => {
     expect(text).toContain("Grand Mesa Forecast as of Thu, Feb 19, 5:00 PM MST");
     expect(html).toContain('<time dateTime="2026-02-20T00:00:00Z">');
     expect(html).toContain('<div id="content" class="shell-content"><main>Page</main></div>');
+  });
+
+  it("GivenAPointOutsideMountainTimeOrNoFetchTime_WhenBuilt_ThenUsesItsZoneOrShowsOnlyTheName", () => {
+    const f = sampleForecast();
+    const toronto = { ...f, point: { ...f.point, name: "", timeZone: "America/Toronto" } };
+    expect(shellArea(toronto)).toEqual({
+      name: "39.11539, -107.6584",
+      asOf: "2026-02-20T00:00:00Z",
+      asOfText: "Thu, Feb 19, 7:00 PM EST",
+    });
+    const unknown = shellArea({ ...f, fetchedAt: null });
+    expect(plainText(<AreaHeaderView area={unknown} />)).toBe("Grand Mesa");
+  });
+
+  it("GivenNoAreaSlot_WhenTheShellRenders_ThenThereIsNoAreaHeader", () => {
+    const html = renderToStaticMarkup(
+      <AppShell nav={null} themeSwitch={null}>
+        <main>Page</main>
+      </AppShell>,
+    );
+    expect(html).not.toContain("shell-area");
   });
 
   it("GivenAPath_WhenMatched_ThenOnlyTheForecastPageShowsTheArea", () => {
@@ -57,8 +84,9 @@ describe("AppShell", () => {
     const html = renderToStaticMarkup(<NavView current={currentNavItem("/forecast")} />);
     expect(html).toContain('<nav class="shell-nav" aria-label="Main">');
     expect(html).toContain('<a href="/forecast" aria-current="page">');
-    expect(html).toContain('<a href="/forecast#danger-heading">');
-    expect(html).toContain('<a href="/forecast#discussion-heading">');
+    // Avalanche and Discussion have no section on the live page yet, so no anchor to a missing one.
+    expect(html).not.toContain("#danger-heading");
+    expect(html).not.toContain("#discussion-heading");
     expect([...html.matchAll(/aria-current/g)]).toHaveLength(1);
   });
 
@@ -70,7 +98,7 @@ describe("AppShell", () => {
   });
 
   it("GivenThePageSectionAnchors_WhenTheForecastRenders_ThenEachTargetExists", () => {
-    const page = readFileSync(join(__dirname, "..", "forecast", "page.tsx"), "utf8");
+    const page = readFileSync(join(__dirname, "..", "forecast", "forecast-screen.tsx"), "utf8");
     for (const item of NAV_ITEMS) {
       const hash = item.href.split("#")[1];
       if (hash) expect(page).toContain(`id="${hash}"`);

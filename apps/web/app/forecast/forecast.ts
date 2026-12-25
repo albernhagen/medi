@@ -1,29 +1,118 @@
-// Domain for the mock forecast screen (MEDI-54): turns the trimmed Grand Mesa sample into what the
-// page draws. Pure functions only: no React, no fetch, no clock. The page passes the time to judge
-// expiry against, so tests and the sample stay fixed.
+// Domain for the forecast screen: turns the API's GET /weather/forecast answer into what the page
+// draws (MEDI-88; first built on a sample by MEDI-54). Pure functions only: no React, no fetch, no
+// clock. The page passes the time to judge age and expiry against, so tests stay fixed.
+
+import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/location-lookup";
 
 export type ModelKey = "nbm" | "ecmwf" | "gem" | "gfs" | "other";
 
 export interface ModelInfo {
-  /** Open-Meteo's model id, the suffix on each hourly key. */
+  /** The API's model id, such as "NcepNbmConus". */
   id: string;
   name: string;
-  /** Colour group from design.md: the four named models, or the shared grey. */
+  /** Colour group from design.md: the four named models, or "other" (range shading only). */
   key: ModelKey;
 }
 
-/** Order matters: named models first, in the order design.md draws them (NBM, ECMWF, GEM, GFS). */
-export const MODELS: readonly ModelInfo[] = [
-  { id: "ncep_nbm_conus", name: "NBM", key: "nbm" },
-  { id: "ecmwf_ifs", name: "ECMWF", key: "ecmwf" },
-  { id: "gem_seamless", name: "GEM", key: "gem" },
-  { id: "gfs_seamless", name: "GFS", key: "gfs" },
-  { id: "gfs_graphcast025", name: "GraphCast", key: "other" },
-  { id: "ecmwf_aifs025_single", name: "AIFS", key: "other" },
-  { id: "ncep_nam_conus", name: "NAM", key: "other" },
-];
+/** The four models design.md names and colours, by the API's model id. Every other model is "other". */
+const NAMED_MODELS: Record<string, ModelKey> = {
+  NcepNbmConus: "nbm",
+  EcmwIfs: "ecmwf",
+  GemSeamless: "gem",
+  GfsSeamless: "gfs",
+};
+
+export function modelKey(id: string): ModelKey {
+  return NAMED_MODELS[id] ?? "other";
+}
 
 export type Value = number | null;
+
+// --- The API's answer (GET /weather/forecast), only the fields the page uses ---
+
+export interface ApiHourlyModel {
+  model: string;
+  temperature: Value[];
+  precipitation: Value[];
+  rain: Value[];
+  showers: Value[];
+  snowfall: Value[];
+  windSpeed: Value[];
+  windGust: Value[];
+  windDirection: Value[];
+}
+
+export interface ApiDailyModel {
+  model: string;
+  /** True when the model has values for only some of the day's hours: its total is too low. */
+  partial: boolean[];
+  high: Value[];
+  low: Value[];
+  snowfall: Value[];
+}
+
+export interface ApiForecast {
+  point: {
+    latitude: number;
+    longitude: number;
+    /** Feet. */
+    elevation: number;
+    name: string;
+    county: string;
+    state: string;
+    country: string;
+    countryCode: string;
+    /** IANA time zone, such as "America/Denver". */
+    timeZone: string;
+  };
+  /** The models with data, in the order design.md draws them. */
+  models: { id: string; name: string; primary: boolean }[];
+  /** Times are local to the point with their offset, such as "2026-02-19T00:00:00-07:00". */
+  hourly: { times: string[]; models: ApiHourlyModel[] };
+  /** Dates are local to the point, such as "2026-02-19". */
+  daily: { dates: string[]; models: ApiDailyModel[] };
+  /** When the data came from Open-Meteo (ISO, UTC), or null when the API didn't say. */
+  fetchedAt: string | null;
+  source: { name: string; url: string; licence: string; licenceUrl: string };
+}
+
+// Why the forecast didn't come back. "not_covered": outside the US and Canada, nothing is broken.
+// "daily_limit": the API has used its Open-Meteo calls for the day. "unavailable": anything else.
+export type ForecastFailure = "not_covered" | "daily_limit" | "unavailable";
+
+export type ForecastResult =
+  { ok: true; forecast: ApiForecast } | { ok: false; failure: ForecastFailure };
+
+/** Port: where the forecast for a point comes from. lib/medi-api-client.ts is the adapter. */
+export interface WeatherForecastSource {
+  getWeatherForecast(coordinates: Coordinates): Promise<ForecastResult>;
+}
+
+export type ForecastState =
+  | { status: "form"; input: LookupInput; errors: { latitude?: string; longitude?: string } }
+  | { status: "failed"; input: LookupInput; failure: ForecastFailure }
+  | { status: "ready"; input: LookupInput; forecast: ApiForecast };
+
+/**
+ * What /forecast shows for the typed point: the form when there is no point or it doesn't parse
+ * (the API is not called), else the forecast or why it didn't come back.
+ */
+export async function lookUpForecast(
+  input: LookupInput,
+  source: WeatherForecastSource,
+): Promise<ForecastState> {
+  if (input.latitude.trim() === "" && input.longitude.trim() === "") {
+    return { status: "form", input, errors: {} };
+  }
+  const parsed = parseCoordinates(input);
+  if (!parsed.ok) return { status: "form", input, errors: parsed.errors };
+  const result = await source.getWeatherForecast(parsed.coordinates);
+  return result.ok
+    ? { status: "ready", input, forecast: result.forecast }
+    : { status: "failed", input, failure: result.failure };
+}
+
+// --- What the page draws ---
 
 /** One model's values for one hour. `null` means missing, never zero. */
 export interface ModelHour {
@@ -49,7 +138,7 @@ export interface Spread {
 }
 
 export interface HourlyForecast {
-  /** Local times as Open-Meteo sends them, such as "2026-02-19T00:00". */
+  /** Local times as the API sends them, such as "2026-02-19T00:00:00-07:00". */
   times: string[];
   models: ModelSeries[];
   snowTotal: (Spread | null)[];
@@ -68,83 +157,40 @@ export interface SnowDay {
   dayName: string;
   /** Null when no model has a full day of data. */
   snow: Spread | null;
-  /** Each model's total for the day; null when any hour of the day is missing. */
+  /** Each model's total for the day; null when the API marks the day partial or has no total. */
   byModel: { model: ModelInfo; total: Value }[];
   highF: Value;
   lowF: Value;
 }
 
-export interface OpenMeteoSample {
-  timezone: string;
-  elevation: number;
-  hourly: Record<string, (number | null)[] | string[]>;
+function at(values: Value[] | undefined, i: number): Value {
+  const v = values?.[i];
+  return typeof v === "number" ? v : null;
 }
 
-const METERS_PER_FOOT = 0.3048;
-
-export function metersToFeet(meters: number): number {
-  return meters / METERS_PER_FOOT;
+/** The models that came back, each with its colour group. */
+export function modelInfos(forecast: ApiForecast): ModelInfo[] {
+  return forecast.models.map((m) => ({ id: m.id, name: m.name, key: modelKey(m.id) }));
 }
 
-function series(hourly: OpenMeteoSample["hourly"], name: string, model: string, length: number) {
-  const values = hourly[`${name}_${model}`] as Value[] | undefined;
-  return Array.from({ length }, (_, i) => {
-    const v = values?.[i];
-    return typeof v === "number" ? v : null;
-  });
-}
-
-/**
- * Open-Meteo pads a model past the end of its run with zeros (NAM after about hour 78 in the
- * sample): temperature, wind speed and wind direction all read exactly 0. Those hours are
- * missing. Returns the index of the last hour with real data, or -1 when there is none.
- */
-export function lastHourWithData(temperature: Value[], wind: Value[], direction: Value[]): number {
-  for (let i = temperature.length - 1; i >= 0; i--) {
-    const values = [temperature[i], wind[i], direction[i]];
-    if (values.some((v) => v !== null && v !== 0)) return i;
-  }
-  return -1;
-}
-
-export function toModelSeries(sample: OpenMeteoSample): ModelSeries[] {
-  const length = sample.hourly.time?.length ?? 0;
-  return MODELS.map((model) => {
-    const get = (name: string) => series(sample.hourly, name, model.id, length);
-    const temperature = get("temperature_2m");
-    const wind = get("wind_speed_10m");
-    const direction = get("wind_direction_10m");
-    const precipitation = get("precipitation");
-    const rain = get("rain");
-    const showers = get("showers");
-    const snowfall = get("snowfall");
-    const gust = get("wind_gusts_10m");
-    const last = lastHourWithData(temperature, wind, direction);
-    const hours = temperature.map((_, i): ModelHour => {
-      if (i > last) {
-        return {
-          temperature: null,
-          snowfall: null,
-          snowWater: null,
-          rainWater: null,
-          wind: null,
-          gust: null,
-          direction: null,
-        };
-      }
-      const p = precipitation[i] ?? null;
-      const r = rain[i] ?? null;
-      // Showers are rain too. A model that doesn't report showers (GraphCast) adds nothing.
-      const rainWater = p === null || r === null ? null : r + (showers[i] ?? 0);
+export function toModelSeries(forecast: ApiForecast): ModelSeries[] {
+  const length = forecast.hourly.times.length;
+  return modelInfos(forecast).map((model) => {
+    const data = forecast.hourly.models.find((m) => m.model === model.id);
+    const hours = Array.from({ length }, (_, i): ModelHour => {
+      const p = at(data?.precipitation, i);
+      const r = at(data?.rain, i);
+      // Showers are rain too. A model that doesn't report showers adds nothing.
+      const rainWater = p === null || r === null ? null : r + (at(data?.showers, i) ?? 0);
       const snowWater = p === null || rainWater === null ? null : Math.max(0, p - rainWater);
       return {
-        temperature: temperature[i] ?? null,
-        snowfall: snowfall[i] ?? null,
+        temperature: at(data?.temperature, i),
+        snowfall: at(data?.snowfall, i),
         snowWater,
         rainWater,
-        wind: wind[i] ?? null,
-        gust: gust[i] ?? null,
-        direction: direction[i] ?? null,
+        wind: at(data?.windSpeed, i),
+        gust: at(data?.windGust, i),
+        direction: at(data?.windDirection, i),
       };
     });
     let running: Value = 0;
@@ -183,22 +229,48 @@ export function meanDirection(degrees: Value[]): Value {
   return ((((Math.atan2(x, y) * 180) / Math.PI) % 360) + 360) % 360;
 }
 
-export function toHourly(sample: OpenMeteoSample): HourlyForecast {
-  const models = toModelSeries(sample);
-  const times = sample.hourly.time as string[];
-  const at = (i: number, pick: (h: ModelHour) => Value) => models.map((m) => pick(m.hours[i]!));
+export function toHourly(forecast: ApiForecast): HourlyForecast {
+  const models = toModelSeries(forecast);
+  const times = forecast.hourly.times;
+  const each = (i: number, pick: (h: ModelHour) => Value) => models.map((m) => pick(m.hours[i]!));
   const middle = (values: Value[]) => spread(values)?.middle ?? null;
   return {
     times,
     models,
     snowTotal: times.map((_, i) => spread(models.map((m) => m.snowTotal[i]!))),
-    temperature: times.map((_, i) => spread(at(i, (h) => h.temperature))),
-    snowWater: times.map((_, i) => middle(at(i, (h) => h.snowWater))),
-    rainWater: times.map((_, i) => middle(at(i, (h) => h.rainWater))),
-    wind: times.map((_, i) => middle(at(i, (h) => h.wind))),
-    gust: times.map((_, i) => middle(at(i, (h) => h.gust))),
-    direction: times.map((_, i) => meanDirection(at(i, (h) => h.direction))),
+    temperature: times.map((_, i) => spread(each(i, (h) => h.temperature))),
+    snowWater: times.map((_, i) => middle(each(i, (h) => h.snowWater))),
+    rainWater: times.map((_, i) => middle(each(i, (h) => h.rainWater))),
+    wind: times.map((_, i) => middle(each(i, (h) => h.wind))),
+    gust: times.map((_, i) => middle(each(i, (h) => h.gust))),
+    direction: times.map((_, i) => meanDirection(each(i, (h) => h.direction))),
   };
+}
+
+/** The first `hours` hours of a forecast, every series cut to match. */
+export function firstHours(hourly: HourlyForecast, hours: number): HourlyForecast {
+  return {
+    times: hourly.times.slice(0, hours),
+    models: hourly.models.map((m) => ({
+      ...m,
+      hours: m.hours.slice(0, hours),
+      snowTotal: m.snowTotal.slice(0, hours),
+    })),
+    snowTotal: hourly.snowTotal.slice(0, hours),
+    temperature: hourly.temperature.slice(0, hours),
+    snowWater: hourly.snowWater.slice(0, hours),
+    rainWater: hourly.rainWater.slice(0, hours),
+    wind: hourly.wind.slice(0, hours),
+    gust: hourly.gust.slice(0, hours),
+    direction: hourly.direction.slice(0, hours),
+  };
+}
+
+/** How many of the first hours fall on the given dates: the hours up to the first one past them. */
+export function hoursOn(times: string[], dates: string[]): number {
+  const wanted = new Set(dates);
+  const past = times.findIndex((t) => !wanted.has(t.slice(0, 10)));
+  return past < 0 ? times.length : past;
 }
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -208,23 +280,21 @@ export function dayName(date: string): string {
   return DAY_NAMES[new Date(`${date}T00:00:00Z`).getUTCDay()]!;
 }
 
-export function toSnowDays(hourly: HourlyForecast): SnowDay[] {
-  const days = new Map<string, number[]>();
-  hourly.times.forEach((time, i) => {
-    const date = time.slice(0, 10);
-    days.set(date, [...(days.get(date) ?? []), i]);
-  });
-  return [...days].map(([date, indexes]) => {
-    const byModel = hourly.models.map((m) => {
-      const values = indexes.map((i) => m.hours[i]!.snowfall);
-      // A day with a missing hour has no honest total, so the model sits this day out.
-      const total = values.includes(null)
-        ? null
-        : values.reduce<number>((sum, v) => sum + (v as number), 0);
-      return { model: { id: m.id, name: m.name, key: m.key }, total };
+/**
+ * One entry per date the API returned. Each model's total is the API's daily snowfall, or null
+ * (a dash) when the API marks the day partial for that model: a partial sum is too low to show.
+ * The high and low are the highest and lowest middle temperature of the day's hours.
+ */
+export function toSnowDays(forecast: ApiForecast, hourly: HourlyForecast): SnowDay[] {
+  const models = modelInfos(forecast);
+  return forecast.daily.dates.map((date, d) => {
+    const byModel = models.map((model) => {
+      const data = forecast.daily.models.find((m) => m.model === model.id);
+      const total = data === undefined || data.partial[d] === true ? null : at(data.snowfall, d);
+      return { model, total };
     });
-    const middles = indexes
-      .map((i) => hourly.temperature[i]?.middle)
+    const middles = hourly.times
+      .map((t, i) => (t.startsWith(date) ? hourly.temperature[i]?.middle : undefined))
       .filter((v): v is number => v !== undefined);
     return {
       date,
@@ -260,6 +330,29 @@ export function summarize(days: SnowDay[]): string {
   return disagree
     ? `${best.dayName} brings the most snow, but models disagree on how much: ${amounts}.`
     : `${best.dayName} brings the most snow, and models roughly agree: ${amounts}.`;
+}
+
+/** "NBM", "NBM and GFS", "NBM, GEM and GFS". */
+export function listWords(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** The key's note on the shading, built from the models that came back, never a fixed count. */
+export function shadingText(names: string[]): string {
+  if (names.length === 0) return "";
+  if (names.length === 1) return `Shading and dotted line: ${names[0]} only.`;
+  return `Shading: lowest to highest of ${listWords(names)}. Dotted line: their middle.`;
+}
+
+/**
+ * Whether the data is old enough to say when it was fetched: over an hour before `now`. Unknown
+ * age (no fetch time) is not called old, because there is nothing honest to show.
+ */
+export function isStale(fetchedAt: string | null, now: Date): boolean {
+  if (fetchedAt === null) return false;
+  const fetched = Date.parse(fetchedAt);
+  return Number.isFinite(fetched) && now.getTime() - fetched > 60 * 60 * 1000;
 }
 
 // --- Avalanche ---

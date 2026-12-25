@@ -1,6 +1,6 @@
 # Location lookup
 
-The home page takes a latitude and longitude and shows the place name, elevation and time zone for that point (MEDI-17).
+The home page took a latitude and longitude and showed the place name, elevation and time zone for that point (MEDI-17). Since MEDI-88 the home page form leads to the [live forecast](live-forecast.md) instead, which shows the place, elevation and time zone with the forecast. The lookup's domain (`lib/location-lookup.ts`) and its API call (`getForecastPoint`) stay; the form checks input with the same rules. The sections below describe the lookup as it was built.
 
 ## Product
 

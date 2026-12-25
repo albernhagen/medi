@@ -5,11 +5,9 @@ import {
   discussionSections,
   isCurrent,
   isNoSnow,
-  lastHourWithData,
   likelihoodWords,
   meanDirection,
   median,
-  metersToFeet,
   plainParagraphs,
   plainText,
   sizeWords,
@@ -21,21 +19,50 @@ import {
   toSnowDays,
   tomorrowText,
   type AvalancheSample,
-  type OpenMeteoSample,
+  firstHours,
+  hoursOn,
+  isStale,
+  listWords,
+  lookUpForecast,
+  modelKey,
+  shadingText,
+  type ApiForecast,
+  type ForecastResult,
   type SnowDay,
 } from "./forecast";
-import { SAMPLE } from "./sample";
+import { SAMPLE, sampleForecast } from "./sample";
 
-const hourly = toHourly(SAMPLE.weather);
+const forecast = sampleForecast();
+const hourly = toHourly(forecast);
 const model = (name: string) => hourly.models.find((m) => m.name === name)!;
 
-describe("missing model data", () => {
-  it("GivenTrailingAllZeroHours_WhenFindingTheLastHour_ThenStopsBeforeThePadding", () => {
-    expect(lastHourWithData([30, 31, 0, 0], [5, 0, 0, 0], [200, 210, 0, 0])).toBe(1);
-    expect(lastHourWithData([0, 0], [0, 0], [0, 0])).toBe(-1);
-    expect(lastHourWithData([null, 0], [null, 0], [null, 0])).toBe(-1);
-  });
+/** A one-hour, one-model forecast in the API's shape, with only the given hourly values. */
+function oneHour(values: Partial<Record<string, (number | null)[]>>): ApiForecast {
+  const series = (name: string) => values[name] ?? [null];
+  return {
+    ...forecast,
+    models: [{ id: "NcepNbmConus", name: "NBM", primary: true }],
+    hourly: {
+      times: ["2026-02-19T00:00:00-07:00"],
+      models: [
+        {
+          model: "NcepNbmConus",
+          temperature: series("temperature"),
+          precipitation: series("precipitation"),
+          rain: series("rain"),
+          showers: series("showers"),
+          snowfall: series("snowfall"),
+          windSpeed: series("windSpeed"),
+          windGust: series("windGust"),
+          windDirection: series("windDirection"),
+        },
+      ],
+    },
+    daily: { dates: ["2026-02-19"], models: [] },
+  };
+}
 
+describe("missing model data", () => {
   it("GivenTheGrandMesaSample_WhenParsed_ThenNamIsMissingFromHour78NotZero", () => {
     const nam = model("NAM");
     expect(nam.hours[77]!.temperature).toBe(46);
@@ -74,35 +101,35 @@ describe("missing model data", () => {
     expect(hourly.gust[10]).toBe(median(withGusts));
   });
 
-  it("GivenAModelWithNoKeys_WhenParsed_ThenEveryValueIsMissing", () => {
-    const sample: OpenMeteoSample = {
-      timezone: "America/Denver",
-      elevation: 0,
-      hourly: { time: ["2026-02-19T00:00"] },
-    };
-    const parsed = toHourly(sample);
+  it("GivenAModelListedWithNoHourlyData_WhenParsed_ThenEveryValueIsMissing", () => {
+    const parsed = toHourly({
+      ...oneHour({}),
+      hourly: { times: ["2026-02-19T00:00:00-07:00"], models: [] },
+    });
     expect(parsed.models[0]!.hours[0]!.temperature).toBeNull();
     expect(parsed.temperature[0]).toBeNull();
     expect(parsed.direction[0]).toBeNull();
   });
 
   it("GivenPrecipitationWithRainAndShowers_WhenParsed_ThenSplitsSnowAndRainWater", () => {
-    const sample: OpenMeteoSample = {
-      timezone: "America/Denver",
-      elevation: 0,
-      hourly: {
-        time: ["2026-02-19T00:00"],
-        temperature_2m_ncep_nbm_conus: [31],
-        wind_speed_10m_ncep_nbm_conus: [5],
-        wind_direction_10m_ncep_nbm_conus: [200],
-        precipitation_ncep_nbm_conus: [0.3],
-        rain_ncep_nbm_conus: [0.1],
-        showers_ncep_nbm_conus: [0.05],
-      },
-    };
-    const nbm = toHourly(sample).models[0]!.hours[0]!;
+    const nbm = toHourly(
+      oneHour({ precipitation: [0.3], rain: [0.1], showers: [0.05], temperature: [31] }),
+    ).models[0]!.hours[0]!;
     expect(nbm.rainWater).toBeCloseTo(0.15);
     expect(nbm.snowWater).toBeCloseTo(0.15);
+  });
+
+  it("GivenTheApiModelIds_WhenGrouped_ThenOnlyTheFourNamedModelsGetColours", () => {
+    expect(hourly.models.map((m) => m.key)).toEqual([
+      "nbm",
+      "ecmwf",
+      "gem",
+      "gfs",
+      "other",
+      "other",
+      "other",
+    ]);
+    expect(modelKey("SomeNewModel")).toBe("other");
   });
 });
 
@@ -123,14 +150,10 @@ describe("spread and averages", () => {
     expect(meanDirection([])).toBeNull();
     expect(meanDirection([0, 180])).toBeNull();
   });
-
-  it("GivenTheSampleElevation_WhenConverted_ThenReads2744Feet", () => {
-    expect(Math.round(metersToFeet(SAMPLE.weather.elevation))).toBe(2744);
-  });
 });
 
 describe("snow by day", () => {
-  const days = toSnowDays(hourly);
+  const days = toSnowDays(forecast, hourly);
 
   it("GivenFiveDaysOfHours_WhenGrouped_ThenNamesEachLocalDay", () => {
     expect(days.map((d) => d.dayName)).toEqual([
@@ -155,6 +178,43 @@ describe("snow by day", () => {
     const totals = friday.byModel.map((b) => b.total).filter((t): t is number => t !== null);
     expect(friday.snow).toEqual(spread(totals));
     expect(friday.highF).toBeGreaterThan(friday.lowF!);
+  });
+
+  it("GivenADayMarkedPartial_WhenTotalling_ThenTheModelHasNoTotalNotThePartialSum", () => {
+    const partial: ApiForecast = {
+      ...forecast,
+      daily: {
+        dates: forecast.daily.dates,
+        models: forecast.daily.models.map((m) =>
+          m.model === "NcepNbmConus"
+            ? { ...m, partial: m.partial.map((_, i) => i === 1), snowfall: m.snowfall }
+            : m,
+        ),
+      },
+    };
+    const friday = toSnowDays(partial, hourly)[1]!;
+    const nbm = friday.byModel.find((b) => b.model.name === "NBM")!;
+    expect(forecast.daily.models[0]!.snowfall[1]).toBeGreaterThan(0);
+    expect(nbm.total).toBeNull();
+    expect(friday.snow!.high).toBeLessThan(days[1]!.snow!.high);
+  });
+
+  it("GivenOnlyTheModelsThatCameBack_WhenTotalling_ThenTheTableHasNoOtherRows", () => {
+    const fewer: ApiForecast = { ...forecast, models: forecast.models.slice(0, 2) };
+    expect(toSnowDays(fewer, toHourly(fewer))[0]!.byModel.map((b) => b.model.name)).toEqual([
+      "NBM",
+      "ECMWF",
+    ]);
+  });
+
+  it("GivenFiveOfSixteenDays_WhenCuttingTheHours_ThenStopsAtTheFirstHourPastThem", () => {
+    const times = ["2026-02-19T22:00", "2026-02-19T23:00", "2026-02-20T00:00", "2026-02-20T01:00"];
+    expect(hoursOn(times, ["2026-02-19"])).toBe(2);
+    expect(hoursOn(times, ["2026-02-19", "2026-02-20"])).toBe(4);
+    const cut = firstHours(hourly, 3);
+    expect(cut.times).toHaveLength(3);
+    expect(cut.models.every((m) => m.hours.length === 3 && m.snowTotal.length === 3)).toBe(true);
+    expect(cut.direction).toHaveLength(3);
   });
 
   it("GivenADayRoundingToZero_WhenChecked_ThenItIsNoSnow", () => {
@@ -188,6 +248,73 @@ describe("summarize", () => {
 
   it("GivenNoSnow_WhenSummarized_ThenSaysSo", () => {
     expect(summarize([day("Friday", 0, 0, 0)])).toBe("No model shows snow in the next few days.");
+  });
+});
+
+describe("model wording", () => {
+  it("GivenTheModelsThatCameBack_WhenListed_ThenNamesOnlyThose", () => {
+    expect(listWords(["NBM"])).toBe("NBM");
+    expect(listWords(["NBM", "GFS", "NAM"])).toBe("NBM, GFS and NAM");
+    expect(shadingText(["NBM", "GEM", "NAM"])).toBe(
+      "Shading: lowest to highest of NBM, GEM and NAM. Dotted line: their middle.",
+    );
+    expect(shadingText(["GFS"])).toBe("Shading and dotted line: GFS only.");
+    expect(shadingText([])).toBe("");
+  });
+});
+
+describe("data age", () => {
+  const now = new Date("2026-02-19T20:00:00Z");
+
+  it("GivenDataFetchedOverAnHourAgo_WhenChecked_ThenItIsStale", () => {
+    expect(isStale("2026-02-19T18:59:00Z", now)).toBe(true);
+    expect(isStale("2026-02-19T19:30:00Z", now)).toBe(false);
+    expect(isStale(null, now)).toBe(false);
+    expect(isStale("not a time", now)).toBe(false);
+  });
+});
+
+describe("lookUpForecast", () => {
+  const ok: ForecastResult = { ok: true, forecast };
+  const source = (result: ForecastResult) => {
+    const calls: unknown[] = [];
+    return {
+      calls,
+      getWeatherForecast: async (c: unknown) => {
+        calls.push(c);
+        return result;
+      },
+    };
+  };
+
+  it("GivenNoPoint_WhenLookedUp_ThenShowsTheFormWithoutErrorsOrACall", async () => {
+    const s = source(ok);
+    expect(await lookUpForecast({ latitude: "", longitude: " " }, s)).toEqual({
+      status: "form",
+      input: { latitude: "", longitude: " " },
+      errors: {},
+    });
+    expect(s.calls).toEqual([]);
+  });
+
+  it("GivenABadLatitude_WhenLookedUp_ThenShowsTheFormWithItsError", async () => {
+    const s = source(ok);
+    const state = await lookUpForecast({ latitude: "91", longitude: "-107" }, s);
+    expect(state.status).toBe("form");
+    expect(state.status === "form" && state.errors.latitude).toContain("-90 to 90");
+    expect(s.calls).toEqual([]);
+  });
+
+  it("GivenAPoint_WhenLookedUp_ThenAsksTheSourceAndPassesItsAnswerOn", async () => {
+    const s = source(ok);
+    const state = await lookUpForecast({ latitude: "39.11539", longitude: "-107.65840" }, s);
+    expect(s.calls).toEqual([{ latitude: 39.11539, longitude: -107.6584 }]);
+    expect(state.status).toBe("ready");
+    const failed = await lookUpForecast(
+      { latitude: "1", longitude: "2" },
+      source({ ok: false, failure: "daily_limit" }),
+    );
+    expect(failed).toMatchObject({ status: "failed", failure: "daily_limit" });
   });
 });
 

@@ -1,0 +1,207 @@
+// The live forecast screen and its other states (MEDI-88). Rendered on the server by page.tsx.
+import type { ReactNode } from "react";
+import { EmptyState, ErrorState, NotCoveredState } from "../../components/states";
+import { PointForm } from "../point-form";
+import { SnowField } from "./charts";
+import type { ForecastFailure, ForecastState } from "./forecast";
+import { snowTable, startHour } from "./stake";
+import { buildForecastView, PHONE_TABLE_DAYS, type ForecastView } from "./view";
+
+const OPEN_METEO_URL = "https://open-meteo.com/";
+const FORECAST_SOURCE = "The weather forecast";
+
+/** A dash for a missing value, heard as "no data", so it never reads as 0. */
+function Cell({ text }: { text: string | null }) {
+  if (text !== null) return <>{text}</>;
+  return (
+    <>
+      <span aria-hidden="true">—</span>
+      <span className="visually-hidden">no data</span>
+    </>
+  );
+}
+
+/** A separate message for each reason the forecast didn't come back. */
+export function FailureMessage({ failure }: { failure: ForecastFailure }) {
+  switch (failure) {
+    case "not_covered":
+      return <NotCoveredState source="Medi's weather forecast" covers="the US and Canada" />;
+    case "daily_limit":
+      return (
+        <ErrorState
+          source={FORECAST_SOURCE}
+          url={OPEN_METEO_URL}
+          reason="Medi has used all of today's weather data calls. Try again tomorrow"
+        />
+      );
+    case "unavailable":
+      return (
+        <ErrorState
+          source={FORECAST_SOURCE}
+          url={OPEN_METEO_URL}
+          reason="Medi couldn't reach the forecast service. Try again in a few minutes"
+        />
+      );
+  }
+}
+
+/** The page frame for everything that isn't a forecast: a heading, the message and the form. */
+function Ask({ state, children }: { state: ForecastState; children?: ReactNode }) {
+  const errors = state.status === "form" ? state.errors : {};
+  return (
+    <main className="forecast">
+      <div className="forecast-wrap forecast-top">
+        <header className="forecast-head">
+          <h1>Forecast</h1>
+          {children ? null : (
+            <p>Enter a latitude and longitude to see every weather model&apos;s forecast.</p>
+          )}
+        </header>
+      </div>
+      {children}
+      <div className="forecast-wrap forecast-ask">
+        <PointForm input={state.input} errors={errors} />
+      </div>
+    </main>
+  );
+}
+
+export function LiveForecast({ view }: { view: ForecastView }) {
+  const table = snowTable(view.tableDays);
+  return (
+    <main className="forecast">
+      <div className="forecast-wrap forecast-top">
+        <header className="forecast-head">
+          <h1>{view.name}</h1>
+          {view.region ? <p className="quiet">{view.region}</p> : null}
+          <p className="summary">{view.summary}</p>
+          {view.stale && view.fetched ? (
+            <p className="note quiet">
+              This data was fetched from Open-Meteo {view.fetched.text}, more than an hour ago. Medi
+              couldn&apos;t get newer data.
+            </p>
+          ) : null}
+        </header>
+      </div>
+
+      <section className="snow-field" aria-labelledby="field-heading">
+        <div className="forecast-wrap">
+          <h2 id="field-heading">Snow, hour by hour</h2>
+          <p className="field-quiet">Drag the snow stake to read each model at that hour.</p>
+          <ul className="model-key" aria-label="Models">
+            {view.named.map((model) => (
+              <li key={model.id}>
+                <span className={`swatch model-${model.key}`} aria-hidden="true" />
+                {model.name}
+              </li>
+            ))}
+            <li className="field-quiet">{view.shading}</li>
+          </ul>
+          <SnowField
+            hourly={view.hourly}
+            days={view.fieldDays}
+            start={startHour(view.hourly.times, view.fieldDays)}
+          />
+        </div>
+      </section>
+
+      <div className="forecast-wrap forecast-lower">
+        <section className="by-model" aria-labelledby="by-model-heading">
+          <h2 id="by-model-heading">Snow by model</h2>
+          <table className="snow-table">
+            <caption className="note quiet">
+              Each model&apos;s snow by day, in inches. A dash means the model has no full day of
+              data.
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Model</th>
+                {view.tableDays.map((day, i) => (
+                  <th
+                    key={day.date}
+                    scope="col"
+                    className={i >= PHONE_TABLE_DAYS ? "day-late" : undefined}
+                  >
+                    <abbr title={day.dayName}>{day.dayName.slice(0, 3)}</abbr>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {table.map((row) => (
+                <tr key={row.name}>
+                  <th scope="row">{row.name}</th>
+                  {row.cells.map((cell, i) => (
+                    <td
+                      key={view.tableDays[i]!.date}
+                      className={i >= PHONE_TABLE_DAYS ? "day-late" : undefined}
+                    >
+                      <Cell text={cell} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      </div>
+
+      <footer className="forecast-foot">
+        <div className="forecast-wrap">
+          <h2 id="sources-heading">Sources</h2>
+          <ul className="sources" aria-labelledby="sources-heading">
+            <li>
+              <a href={view.source.url} rel="noreferrer">
+                {view.source.name}
+              </a>
+              : {view.modelList} hourly forecasts.
+            </li>
+          </ul>
+          <p className="foot-quiet">
+            Forecast for {view.coordinates}, at {view.elevationFeet} ft. Times are in{" "}
+            {view.timeZone}.
+          </p>
+          <p>
+            Weather data by{" "}
+            <a href={view.source.url} rel="noreferrer">
+              Open-Meteo.com
+            </a>
+            ,{" "}
+            <a href={view.source.licenceUrl} rel="noreferrer">
+              {view.source.licence}
+            </a>
+            .
+          </p>
+        </div>
+      </footer>
+    </main>
+  );
+}
+
+/** What /forecast shows for one state. Split from the page so tests render it without the API. */
+export function ForecastScreen({ state, now }: { state: ForecastState; now: Date }) {
+  switch (state.status) {
+    case "form":
+      return <Ask state={state} />;
+    case "failed":
+      return (
+        <Ask state={state}>
+          <FailureMessage failure={state.failure} />
+        </Ask>
+      );
+    case "ready": {
+      const view = buildForecastView(state.forecast, now);
+      if (!view.hasData) {
+        return (
+          <Ask state={state}>
+            <EmptyState heading="No forecast data">
+              No weather model has data for this point right now. Try again later, or try another
+              point.
+            </EmptyState>
+          </Ask>
+        );
+      }
+      return <LiveForecast view={view} />;
+    }
+  }
+}
