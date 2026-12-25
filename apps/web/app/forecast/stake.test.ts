@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { toHourly, toSnowDays, type SnowDay } from "./forecast";
+import { SAMPLE } from "./sample";
+import {
+  dayRangeText,
+  hourAt,
+  hourLabel,
+  readingsAt,
+  sliderBox,
+  snowTable,
+  snowTop,
+  startHour,
+  thumbCentre,
+  waterText,
+  xAt,
+} from "./stake";
+
+const hourly = toHourly(SAMPLE.weather);
+const days = toSnowDays(hourly);
+const start = startHour(hourly.times, days);
+
+const day = (snow: SnowDay["snow"]): SnowDay => ({
+  date: "2026-02-21",
+  dayName: "Saturday",
+  snow,
+  byModel: [],
+  highF: null,
+  lowF: null,
+});
+
+describe("stake start", () => {
+  it("GivenTheSample_WhenPickingTheStartHour_ThenItIsFriday11Pm", () => {
+    expect(hourly.times[start]).toBe("2026-02-20T23:00");
+    expect(hourLabel(hourly.times[start]!)).toBe("Friday 11 PM");
+  });
+
+  it("GivenNoDayWithSnow_WhenPickingTheStartHour_ThenItIsTheFirstHour", () => {
+    expect(startHour(hourly.times, [day({ low: 0, middle: 0, high: 0 })])).toBe(0);
+    expect(startHour(hourly.times, [])).toBe(0);
+  });
+
+  it("GivenMidnightAndNoon_WhenLabelled_ThenReads12AmAnd12Pm", () => {
+    expect(hourLabel("2026-02-19T00:00")).toBe("Thursday 12 AM");
+    expect(hourLabel("2026-02-19T12:00")).toBe("Thursday 12 PM");
+    expect(hourLabel("2026-02-19T09:00")).toBe("Thursday 9 AM");
+  });
+});
+
+describe("one x scale", () => {
+  it("GivenAWidth_WhenPlacingHours_ThenUsesHourOverHoursTimesWidth", () => {
+    expect(xAt(0, 600, 120)).toBe(0);
+    expect(xAt(24, 600, 120)).toBe(120);
+    expect(xAt(119, 600, 120)).toBe(595);
+    expect(xAt(3, 600, 0)).toBe(0);
+  });
+
+  it("GivenAPointerX_WhenFindingTheHour_ThenPicksTheNearestHourInsideTheForecast", () => {
+    expect(hourAt(0, 600, 120)).toBe(0);
+    expect(hourAt(122, 600, 120)).toBe(24);
+    expect(hourAt(-40, 600, 120)).toBe(0);
+    expect(hourAt(900, 600, 120)).toBe(119);
+    expect(hourAt(10, 0, 120)).toBe(0);
+  });
+
+  it("GivenEveryHour_WhenTheSliderIsPlaced_ThenTheThumbCentreSitsOnTheStake", () => {
+    for (const width of [328, 504, 936]) {
+      for (const hour of [0, 1, 47, 118, 119]) {
+        expect(thumbCentre(hour, width, 120, 24)).toBeCloseTo(xAt(hour, width, 120), 6);
+      }
+    }
+    expect(sliderBox(600, 120, 24)).toEqual({ left: -12, width: 24 + 595 });
+    expect(sliderBox(600, 1, 24)).toEqual({ left: -12, width: 24 });
+  });
+});
+
+describe("readings at the stake", () => {
+  const read = readingsAt(hourly, start);
+  const values = (models: { name: string; text: string | null }[]) =>
+    Object.fromEntries(models.map((m) => [m.name, m.text]));
+
+  it("GivenFriday11Pm_WhenRead_ThenSnowTotalsMatchTheModels", () => {
+    expect(read.label).toBe("Friday 11 PM");
+    expect(values(read.snow.models)).toEqual({ NBM: "8.5", ECMWF: "4.6", GEM: "3.5", GFS: "3.1" });
+    expect(read.snow.range).toBe("2.1–8.5");
+    expect(read.snow.middle).toBe("3.5");
+  });
+
+  it("GivenFriday11Pm_WhenRead_ThenTemperatureWaterAndWindMatchTheModels", () => {
+    expect(values(read.temperature.models)).toEqual({
+      NBM: "32",
+      ECMWF: "35",
+      GEM: "33",
+      GFS: "29",
+    });
+    expect(read.water).toBe("0.00");
+    expect(read.wind).toEqual({ speed: "6", direction: "northwest", gust: "gusts 11" });
+  });
+
+  it("GivenNamAfterItsRunEnds_WhenRead_ThenNamedModelsWithValuesStayAndMissingOnesAreNull", () => {
+    const last = hourly.times.length - 1;
+    const end = readingsAt(hourly, last);
+    expect(end.snow.models.every((m) => m.text !== null)).toBe(true);
+    const blank = {
+      ...hourly,
+      models: hourly.models.map((m) => ({ ...m, snowTotal: m.snowTotal.map(() => null) })),
+      gust: hourly.gust.map(() => null),
+      wind: hourly.wind.map(() => null),
+      direction: hourly.direction.map(() => null),
+      snowWater: hourly.snowWater.map(() => null),
+      rainWater: hourly.rainWater.map(() => null),
+      snowTotal: hourly.snowTotal.map(() => null),
+    };
+    const missing = readingsAt(blank, start);
+    expect(missing.snow.models.map((m) => m.text)).toEqual([null, null, null, null]);
+    expect(missing.snow.range).toBeNull();
+    expect(missing.water).toBeNull();
+    expect(missing.wind).toEqual({ speed: null, direction: null, gust: "gusts not given" });
+  });
+
+  it("GivenMixedWater_WhenWritten_ThenGivesBothParts", () => {
+    expect(waterText(0.02, 0.01)).toBe("0.02 snow, 0.01 rain");
+    expect(waterText(0.02, 0)).toBe("0.02 snow");
+    expect(waterText(null, 0.013)).toBe("0.01 rain");
+    expect(waterText(0.004, 0)).toBe("0.00");
+    expect(waterText(null, null)).toBeNull();
+  });
+});
+
+describe("snow by day and by model", () => {
+  it("GivenFriday_WhenTabled_ThenEachModelIsRoundedOnceFromTheDomainTotal", () => {
+    const table = snowTable(days);
+    const friday = Object.fromEntries(table.map((r) => [r.name, r.cells[1]]));
+    expect(friday).toEqual({
+      NBM: "7.9",
+      ECMWF: "4.2",
+      GEM: "3.3",
+      GFS: "3.1",
+      GraphCast: "0.7",
+      AIFS: "2.3",
+      NAM: "3.1",
+    });
+    // NAM's run ends early Sunday: a dash, never 0.
+    const nam = table.find((r) => r.name === "NAM")!;
+    expect(nam.cells.slice(3)).toEqual([null, null]);
+    expect(snowTable([])).toEqual([]);
+  });
+
+  it("GivenADay_WhenItsRangeIsWritten_ThenSaysTheRangeNoSnowOrNoData", () => {
+    expect(dayRangeText(days[1]!)).toBe("0.7–7.9");
+    expect(dayRangeText(day({ low: 0, middle: 0, high: 0.04 }))).toBe("No snow");
+    expect(dayRangeText(day(null))).toBe("No data");
+  });
+
+  it("GivenABigStorm_WhenScalingSnow_ThenTheTopGrowsPast10Inches", () => {
+    expect(snowTop([8.5])).toBe(10);
+    expect(snowTop([])).toBe(10);
+    expect(snowTop([13.2])).toBe(14);
+    expect(snowTop([22])).toBe(22);
+  });
+});

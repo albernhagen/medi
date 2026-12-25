@@ -1,32 +1,44 @@
 # Mock forecast screen
 
-`/forecast` shows a full forecast for Grand Mesa, Colorado, built from committed sample data (MEDI-54). It exists so Andy can review the approved look from `design.md` in the running app before real data is wired in. The real forecast screen in a later milestone replaces it.
+`/forecast` shows a full forecast for Grand Mesa, Colorado, built from committed sample data (MEDI-54, rebuilt in the new look by MEDI-80). It exists so Andy can review the look in `design.md` in the running app before real data is wired in. The real forecast screen in a later milestone replaces it.
 
 ## Product
 
 - Open `http://localhost:3000/forecast` (`pnpm --filter web dev`). No link leads there; the home page still shows the latitude and longitude lookup.
-- Sections, in the phone order from `design.md`: area name and a one-sentence summary, avalanche danger, snow by day, hourly charts (snow total, temperature, hourly snowfall water, wind and gusts), avalanche problems, the NWS key messages, sources, and a footer.
+- Sections, in the `design.md` order: area name, the one-sentence summary and avalanche danger; the snow field; the avalanche center quote and avalanche problems; the NWS key messages; the snow by model table; and a footer with sources, the sample note and the Open-Meteo credit.
 - The one-sentence summary is worked out from the models. Under it, an AI summary placeholder says it is a placeholder.
-- The footer says "Sample data" and gives the forecast elevation, 2,744 ft. The sample was requested at that elevation, but the point is at about 10,536 ft, so its temperatures read too warm.
-- At 1280 px and wider, snow and hourly charts sit in a 744 px main column and the avalanche sections in a 400 px side column. Narrower screens get one column.
+- The snow field is a full-width cobalt band, with white snow on it. Its rows share one time axis over five days: day ranges (lowest to highest model, and high and low temperature), the snow stake slider, snow total, temperature, water per hour and wind with gusts, then the day names.
+- The snow total chart draws, in this order: range shading from the lowest to the highest model, solid snow under the lowest model, a dotted line for the middle of all seven models, the GFS, GEM, ECMWF and NBM lines, then the stake and a dot per model. Its scale is 0 to 10 in, and grows when a model goes higher.
+- The snow stake reads every named model at one hour. The readings beside each chart show that hour: snow total, temperature, water per hour ("0.02 snow, 0.01 rain" when it is mixed) and wind with gusts ("gusts not given" when no model has them).
+- Move the stake with the labelled slider (arrow keys step one hour), by hovering the charts with a mouse, or by pressing and dragging on them with a mouse or finger. On touch, vertical swipes still scroll the page.
+- The stake starts at the last hour of the day with the most snow: Friday 11 PM in the sample. The first render, before any JavaScript runs, already shows that hour's readings.
+- Above 1000 px the top and the section below the field are two columns. At 700 px and narrower, each reading sits above its chart, with the four model readings side by side.
 - The dark palette follows the system theme.
-- Check it at 360 px wide and on desktop.
+- Every value is rounded once, when it is shown. The snow by model table gives every model by day.
 
 ### How missing data shows
 
-- Open-Meteo pads a model past the end of its run with zeros. NAM reads 0 for temperature, wind and direction from hour 78. Those hours count as missing, never as zero: the model leaves the range shading, its snow total stops, and it has no total for a day with any missing hour.
+- Open-Meteo pads a model past the end of its run with zeros. NAM reads 0 for temperature, wind and direction from hour 78, early Sunday. Those hours count as missing, never as zero: the model leaves the range shading, its snow total stops, and it has no total for a day with any missing hour.
+- A model with no value at the stake's hour shows a dash, which screen readers hear as "no data". The snow by model table shows a dash for a day the model's run did not cover.
 - GraphCast and AIFS send no gusts (null). The gust line is the middle of the models that do.
-- A day no model covers says "No data", not "No snow". A model chart with no values at all says "No data from any model."
-- A value that is missing is left out of the low, middle and high. A line with a missing hour has a gap.
+- A day no model covers says "No data", not "No snow".
+- A line or shading with a missing hour has a gap.
+
+### Screen readers
+
+- The slider has a label, "Snow stake hour", and announces the day and hour, such as "Friday 11 PM".
+- Every reading is text, and the snow by model table is a real table. The drawings are hidden from screen readers.
 
 ## Architecture
 
 - `apps/web/app/forecast/sample-forecast.json`: the sample. It holds the first 120 hours (19 to 23 February 2026) of eight hourly fields for seven models from `apps/api/internal/weather/testdata/openmeteo_forecast_response.json`, the CAIC forecast from `apps/api/internal/avalanche/testdata/nac_forecast_response.json` (danger, problems, bottom line, times) and the key messages block of `nws_afd_response.json`. It also records the point (name, coordinates, 10,536 ft) and `asOf`, the moment the sample stands for.
 - `forecast.ts` (domain, no React): missing-data rules, spread (low, median, high), snow by day, the summary sentence, danger rows, problems and key messages.
-- `chart-geometry.ts`: scales, SVG paths and label placement.
+- `stake.ts` (no React): the stake's start hour, the shared x scale, pointer position to hour, the slider placement that keeps its thumb on the stake, the readings at an hour, the day ranges and the snow by model table. Rounding happens here, once.
+- `chart-geometry.ts`: scales, SVG paths and arrow spacing.
 - `sample.ts` turns the sample into what the page shows. Avalanche expiry is judged against `asOf`, not today, so the sample's danger colours show.
-- `page.tsx` (server, static), `avalanche.tsx` (danger block and rose) and `charts.tsx` (client: measures the column and draws the charts in SVG). No chart library: see [ADR-0038](../architecture/adr/0038-forecast-charts-in-plain-svg.md).
-- Barlow 400 and 600 are served by the app from `apps/web/app/fonts` through `next/font/local`, for every page. The page makes no requests to other sites; the source links are plain links.
+- `page.tsx` (server, static), `avalanche.tsx` (danger block and rose) and `charts.tsx` (client: measures the chart column, draws the rows in SVG and moves the stake). No chart library: see [ADR-0041](../architecture/adr/0041-forecast-charts-in-plain-svg-with-a-snow-stake.md).
+- Colours are CSS variables in `apps/web/app/globals.css`, with light and dark values. The home page lookup uses the same tokens and font.
+- Sofia Sans and Sofia Sans Semi Condensed (variable, from `@fontsource-variable/*@5.3.1`, copied in, not installed) are served by the app from `apps/web/app/fonts` through `next/font/local`, for every page. The page makes no requests to other sites; the source links are plain links.
 
 ### Refreshing the sample
 

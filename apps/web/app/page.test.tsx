@@ -7,7 +7,11 @@ import { IDLE_MESSAGE, INVALID_MESSAGE, LOADING_MESSAGE } from "./lookup-result"
 import Home from "./page";
 
 // next/font only works inside the Next.js compiler; outside it the loader is an empty module.
-vi.mock("next/font/local", () => ({ default: () => ({ variable: "font-barlow" }) }));
+vi.mock("next/font/local", () => ({
+  default: (options: { src: string }) => ({
+    variable: options.src.includes("semi-condensed") ? "font-semi" : "font-sofia",
+  }),
+}));
 
 function render(state: LookupState, pending = false) {
   return renderToStaticMarkup(
@@ -109,7 +113,7 @@ describe("RootLayout", () => {
     );
     // React adds an empty <head> when it renders a full document.
     expect(html).toMatch(
-      /^<html lang="en" class="font-barlow">(<head><\/head>)?<body><p>child<\/p><\/body><\/html>$/,
+      /^<html lang="en" class="font-sofia font-semi">(<head><\/head>)?<body><p>child<\/p><\/body><\/html>$/,
     );
     expect(metadata.title).toBe("Medi");
   });

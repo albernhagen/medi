@@ -1,5 +1,6 @@
 // Avalanche danger block and problem rose (design.md, Components). Server components: plain SVG
-// with the meaning in text beside it, so the drawings are hidden from screen readers.
+// with the meaning in text beside it, so the drawings are hidden from screen readers. The level
+// text sits in ink on the ground; only the mountain bands carry danger colours.
 
 import { ASPECTS, type AvalancheProblem, type Band, type DangerRow } from "./forecast";
 
@@ -9,11 +10,22 @@ function dangerClass(row: DangerRow): string {
 
 /** A mountain cut into three elevation bands, top band first, each in its danger colour. */
 export function DangerBlock({ rows }: { rows: DangerRow[] }) {
-  // Band edges on a 96 px tall triangle with a 120 px base.
-  const bands = ["M60,4L84,36L36,36Z", "M36,36L84,36L108,68L12,68Z", "M12,68L108,68L124,92L-4,92Z"];
+  // Band edges on a 150 by 126 px mountain, cut into three equal heights. CSS narrows it to 124 px
+  // on phones; it carries no text, so scaling it is safe.
+  const bands = [
+    "M75,2L100,42L50,42Z",
+    "M50,42L100,42L125,83L25,83Z",
+    "M25,83L125,83L150,124L0,124Z",
+  ];
   return (
     <div className="danger-block">
-      <svg width="128" height="96" viewBox="-4 0 128 96" aria-hidden="true">
+      <svg
+        className="danger-mountain"
+        width="150"
+        height="126"
+        viewBox="0 0 150 126"
+        aria-hidden="true"
+      >
         {rows.map((row, i) => (
           <path key={row.band} className={`band ${dangerClass(row)}`} d={bands[i]} />
         ))}
@@ -21,8 +33,11 @@ export function DangerBlock({ rows }: { rows: DangerRow[] }) {
       <ul className="danger-rows">
         {rows.map((row) => (
           <li key={row.band}>
-            <span className={`danger-chip ${dangerClass(row)}`}>{row.label}</span>
-            <span>, {row.bandName}</span>
+            <span className={row.level === null ? "danger-level quiet" : "danger-level"}>
+              {row.label}
+            </span>
+            <span className="visually-hidden">, </span>
+            <span className="danger-band quiet">{row.bandName}</span>
           </li>
         ))}
       </ul>
