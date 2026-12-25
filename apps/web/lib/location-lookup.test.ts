@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   LATITUDE_MESSAGE,
   LONGITUDE_MESSAGE,
+  NOT_COVERED_MESSAGE,
   REJECTED_MESSAGE,
   UNAVAILABLE_MESSAGE,
   lookUpLocation,
@@ -85,6 +86,7 @@ describe("lookUpLocation", () => {
 
   it.each([
     ["rejected", REJECTED_MESSAGE],
+    ["not_covered", NOT_COVERED_MESSAGE],
     ["unavailable", UNAVAILABLE_MESSAGE],
   ] as const)(
     "GivenSourceFails_%s_WhenLookedUp_ThenReturnsErrorMessage",
@@ -94,4 +96,11 @@ describe("lookUpLocation", () => {
       expect(state).toEqual({ status: "error", input, message });
     },
   );
+});
+
+describe("messages", () => {
+  it("GivenNotCovered_WhenShown_ThenSaysUsAndCanadaOnlyAndNotUnreachable", () => {
+    expect(NOT_COVERED_MESSAGE).toContain("US and Canada");
+    expect(NOT_COVERED_MESSAGE).not.toMatch(/reach/i);
+  });
 });

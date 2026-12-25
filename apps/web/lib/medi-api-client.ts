@@ -54,6 +54,11 @@ export function createMediApiClient(options: MediApiClientOptions): ForecastPoin
       }
 
       if (response.status === 400) return { ok: false, failure: "rejected" };
+      // The API answers 404 with {"code":"not_covered"} for a point outside the US and Canada.
+      // Any other 404 (a wrong base URL, say) is a real failure.
+      if (response.status === 404 && (await isNotCovered(response))) {
+        return { ok: false, failure: "not_covered" };
+      }
       if (!response.ok) {
         log(`forecast-point returned HTTP ${response.status}`);
         return { ok: false, failure: "unavailable" };
@@ -75,6 +80,15 @@ export function createMediApiClient(options: MediApiClientOptions): ForecastPoin
       return { ok: true, point };
     },
   };
+}
+
+async function isNotCovered(response: Response): Promise<boolean> {
+  try {
+    const body: unknown = await response.json();
+    return isRecord(body) && body.code === "not_covered";
+  } catch {
+    return false;
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

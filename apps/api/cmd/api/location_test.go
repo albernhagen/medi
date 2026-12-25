@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"medi/internal/location"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -90,5 +92,23 @@ func TestHandleGetForecastPoint_RejectsMissingCoordinates(t *testing.T) {
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("query %q: status = %d, want 400", query, w.Code)
 		}
+	}
+}
+
+func TestHandleGetForecastPoint_NotCoveredIs404WithCode(t *testing.T) {
+	app := newTestApp(&stubLocationService{err: fmt.Errorf("wrapped: %w", location.ErrNotCovered)})
+
+	w := httptest.NewRecorder()
+	app.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/location/forecast-point?latitude=45.9&longitude=6.9", nil))
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", w.Code)
+	}
+	var body map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["code"] != "not_covered" {
+		t.Errorf("code = %q, want not_covered", body["code"])
 	}
 }

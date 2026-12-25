@@ -73,6 +73,26 @@ describe("createMediApiClient", () => {
     expect(await client.getForecastPoint(coords)).toEqual({ ok: false, failure: "rejected" });
   });
 
+  it("GivenTheApiReturns404WithNotCoveredCode_WhenCalled_ThenReportsNotCovered", async () => {
+    const log = vi.fn();
+    const client = createMediApiClient({
+      baseUrl: "http://api:8080",
+      fetch: fakeFetch(() => json({ error: "outside", code: "not_covered" }, 404)),
+      log,
+    });
+    expect(await client.getForecastPoint(coords)).toEqual({ ok: false, failure: "not_covered" });
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a 404 with no code", () => json({ error: "x" }, 404)],
+    ["a 404 that is not JSON", () => Promise.resolve(new Response("nope", { status: 404 }))],
+    ["a 500 that carries the not_covered code", () => json({ code: "not_covered" }, 500)],
+  ])("GivenTheApiReturns %s_WhenCalled_ThenReportsUnavailable", async (_name, respond) => {
+    const client = createMediApiClient({ baseUrl: "http://api:8080", fetch: fakeFetch(respond) });
+    expect(await client.getForecastPoint(coords)).toEqual({ ok: false, failure: "unavailable" });
+  });
+
   it.each([
     ["HTTP 500", () => json({ error: "failed" }, 500)],
     ["a network error", () => Promise.reject(new TypeError("fetch failed"))],

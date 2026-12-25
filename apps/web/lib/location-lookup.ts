@@ -11,9 +11,10 @@ export type ForecastPoint = {
   timeZone: string;
 };
 
-// Why a source failed. "rejected": the API refused the coordinates (HTTP 400).
+// Why a source did not return data. "rejected": the API refused the coordinates (HTTP 400).
+// "not_covered": the point is outside the US and Canada; nothing is broken.
 // "unavailable": anything else (not configured, unreachable, timed out, 5xx, unreadable body).
-export type ForecastPointFailure = "rejected" | "unavailable";
+export type ForecastPointFailure = "rejected" | "not_covered" | "unavailable";
 
 export type ForecastPointResult =
   { ok: true; point: ForecastPoint } | { ok: false; failure: ForecastPointFailure };
@@ -38,7 +39,15 @@ export const LATITUDE_MESSAGE = "Enter a latitude from -90 to 90, for example 39
 export const LONGITUDE_MESSAGE = "Enter a longitude from -180 to 180, for example -107.658.";
 export const REJECTED_MESSAGE =
   "The forecast service couldn't use these coordinates. Check them and try again.";
+export const NOT_COVERED_MESSAGE =
+  "Medi covers only the US and Canada. This point is outside both.";
 export const UNAVAILABLE_MESSAGE = "We couldn't reach the forecast service. Try again in a minute.";
+
+const FAILURE_MESSAGES: Record<ForecastPointFailure, string> = {
+  rejected: REJECTED_MESSAGE,
+  not_covered: NOT_COVERED_MESSAGE,
+  unavailable: UNAVAILABLE_MESSAGE,
+};
 
 // Plain decimal degrees only: "39.1", "-107", ".5". Rejects "", "1e3", "0x10" and "Infinity",
 // which Number() would otherwise accept.
@@ -80,9 +89,5 @@ export async function lookUpLocation(
 
   const result = await source.getForecastPoint(parsed.coordinates);
   if (result.ok) return { status: "found", input, point: result.point };
-  return {
-    status: "error",
-    input,
-    message: result.failure === "rejected" ? REJECTED_MESSAGE : UNAVAILABLE_MESSAGE,
-  };
+  return { status: "error", input, message: FAILURE_MESSAGES[result.failure] };
 }
