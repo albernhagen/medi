@@ -156,6 +156,15 @@ definitions:
       url:
         type: string
     type: object
+  main.EnvironmentCanadaSource:
+    properties:
+      credit:
+        example: 'Data Source: Environment and Climate Change Canada'
+        type: string
+      licenceUrl:
+        example: https://eccc-msc.github.io/open-data/licence/readme_en
+        type: string
+    type: object
   main.ErrorResponse:
     properties:
       code:
@@ -192,6 +201,15 @@ definitions:
       status:
         description: Always "ok" while the server is serving
         example: ok
+        type: string
+    type: object
+  main.MountainWeatherForecast:
+    properties:
+      name:
+        example: Avalanche Canada Mountain Weather Forecast
+        type: string
+      url:
+        example: https://www.avalanche.ca/weather/forecast
         type: string
     type: object
   main.PingResponse:
@@ -329,6 +347,117 @@ definitions:
         type: string
       windSpeed:
         example: mph
+        type: string
+    type: object
+  main.TownAlert:
+    properties:
+      areas:
+        items:
+          type: string
+        type: array
+      eventEndsAt:
+        type: string
+      expiresAt:
+        type: string
+      name:
+        example: snowfall warning
+        type: string
+      publishedAt:
+        type: string
+      status:
+        example: issued
+        type: string
+      text:
+        type: string
+      type:
+        example: warning
+        type: string
+    type: object
+  main.TownAlertsPart:
+    properties:
+      error:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/main.TownAlert'
+        type: array
+      status:
+        enum:
+        - ok
+        - failed
+        example: ok
+        type: string
+    type: object
+  main.TownForecastPart:
+    properties:
+      error:
+        type: string
+      status:
+        enum:
+        - ok
+        - none
+        - failed
+        example: ok
+        type: string
+      town:
+        $ref: '#/definitions/main.TownForecastTown'
+    type: object
+  main.TownForecastPeriod:
+    properties:
+      label:
+        example: Friday
+        type: string
+      name:
+        example: Today
+        type: string
+      text:
+        example: Periods of snow. Amount 2 to 4 cm.
+        type: string
+    type: object
+  main.TownForecastResponse:
+    properties:
+      alerts:
+        $ref: '#/definitions/main.TownAlertsPart'
+      mountainWeatherForecast:
+        $ref: '#/definitions/main.MountainWeatherForecast'
+      note:
+        description: Note says what the town forecast is and is not.
+        example: Town forecasts are valley forecasts for the named town, not the forecast
+          for the point.
+        type: string
+      source:
+        $ref: '#/definitions/main.EnvironmentCanadaSource'
+      townForecast:
+        $ref: '#/definitions/main.TownForecastPart'
+    type: object
+  main.TownForecastTown:
+    properties:
+      distanceKm:
+        example: 52.3
+        type: number
+      id:
+        example: bc-65
+        type: string
+      issuedAt:
+        type: string
+      latitude:
+        example: 51
+        type: number
+      longitude:
+        example: -118.2
+        type: number
+      name:
+        example: Revelstoke
+        type: string
+      periods:
+        items:
+          $ref: '#/definitions/main.TownForecastPeriod'
+        type: array
+      region:
+        example: West Columbia
+        type: string
+      url:
+        example: https://weather.gc.ca/en/location/index.html?coords=51.0,-118.2
         type: string
     type: object
   main.WeatherDaily:
@@ -957,6 +1086,57 @@ paths:
             $ref: '#/definitions/main.ErrorResponse'
       summary: Get ensemble percentiles and chances of snow, precipitation and wind
         for a point
+      tags:
+      - weather
+  /weather/town-forecast:
+    get:
+      description: 'For a point in Canada: the nearest Environment Canada town forecast
+        (town name, position, distance from the point, issue time, every period''s
+        text word for word in metric units, link to the original), the Environment
+        Canada alerts whose area holds the point and have not ended or expired, a
+        link to Avalanche Canada''s Mountain Weather Forecast, and the credit and
+        licence. The town forecast and the alerts each have a status (ok, none, failed),
+        so one failing does not hide the other; failed alerts have no items. 404 with
+        code not_covered outside Canada; 502 with code source_failed when both parts
+        failed.'
+      parameters:
+      - description: Latitude in decimal degrees
+        example: 51.3
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -117.52
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.TownForecastResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get the Environment Canada town forecast and alerts for a Canadian
+        point
       tags:
       - weather
 swagger: "2.0"

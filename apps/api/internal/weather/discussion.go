@@ -3,7 +3,6 @@ package weather
 import (
 	"errors"
 	"fmt"
-	"math"
 	"net/url"
 	"regexp"
 	"time"
@@ -60,11 +59,8 @@ func discussionURL(office string) string {
 // GetForecastDiscussion returns the forecast discussion for the point's NWS office. It returns
 // ErrNotCovered when NWS has no office for the point (a 404), and any other error is a failure.
 func (s *weatherService) GetForecastDiscussion(latitude, longitude float64) (*ForecastDiscussion, error) {
-	if math.IsNaN(latitude) || latitude < -90 || latitude > 90 {
-		return nil, fmt.Errorf("%w: got %.6f", ErrInvalidLatitude, latitude)
-	}
-	if math.IsNaN(longitude) || longitude < -180 || longitude > 180 {
-		return nil, fmt.Errorf("%w: got %.6f", ErrInvalidLongitude, longitude)
+	if err := validateCoordinates(latitude, longitude); err != nil {
+		return nil, err
 	}
 
 	office, err := s.officeFor(latitude, longitude)
