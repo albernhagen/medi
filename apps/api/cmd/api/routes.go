@@ -15,11 +15,12 @@ func (app *App) registerRoutes() {
 	// Location endpoints
 	app.router.GET("/location/forecast-point", app.handleGetForecastPoint)
 
+	// Weather endpoints
+	app.router.GET("/weather/forecast", app.handleGetWeatherForecast)
+	app.router.GET("/weather/discussion", app.handleGetForecastDiscussion)
+
 	// Avalanche endpoints
 	app.router.GET("/avalanche/forecast", app.handleGetAvalancheForecast)
-
-	// Weather endpoints
-	app.router.GET("/weather/discussion", app.handleGetForecastDiscussion)
 
 	// Swagger documentation
 	app.router.GET("/swagger/*any", func(c *gin.Context) {

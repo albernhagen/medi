@@ -1,12 +1,11 @@
 package weather
 
 import (
-	"container/list"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"regexp"
-	"sync"
 	"time"
 
 	"medi/internal/providers/nws"
@@ -17,6 +16,8 @@ const (
 	OfficeCacheTTL = 24 * time.Hour
 	// DiscussionCacheTTL is how long an office's discussion text is reused. Offices write one a few times a day.
 	DiscussionCacheTTL = 15 * time.Minute
+	// retryTTL is how long a failure, or an office with no text, is kept before NWS is asked again.
+	retryTTL = time.Minute
 	// MaxCachedOffices bounds the point-to-office cache (one entry per point, to 4 decimals).
 	MaxCachedOffices = 1000
 	// MaxCachedDiscussions bounds the text cache. NWS has about 120 offices; a text is a few KB.
@@ -59,10 +60,10 @@ func discussionURL(office string) string {
 // GetForecastDiscussion returns the forecast discussion for the point's NWS office. It returns
 // ErrNotCovered when NWS has no office for the point (a 404), and any other error is a failure.
 func (s *weatherService) GetForecastDiscussion(latitude, longitude float64) (*ForecastDiscussion, error) {
-	if latitude < -90 || latitude > 90 {
+	if math.IsNaN(latitude) || latitude < -90 || latitude > 90 {
 		return nil, fmt.Errorf("%w: got %.6f", ErrInvalidLatitude, latitude)
 	}
-	if longitude < -180 || longitude > 180 {
+	if math.IsNaN(longitude) || longitude < -180 || longitude > 180 {
 		return nil, fmt.Errorf("%w: got %.6f", ErrInvalidLongitude, longitude)
 	}
 
@@ -71,10 +72,17 @@ func (s *weatherService) GetForecastDiscussion(latitude, longitude float64) (*Fo
 		return nil, err
 	}
 
-	if cached, ok := s.discussions.get(office); ok {
-		return cached, nil
-	}
+	return s.discussions.Load(office, s.now(),
+		func() (*ForecastDiscussion, error) { return s.fetchDiscussion(office) },
+		func(_ *ForecastDiscussion, err error) time.Duration {
+			if err != nil {
+				return retryTTL
+			}
+			return DiscussionCacheTTL
+		})
+}
 
+func (s *weatherService) fetchDiscussion(office string) (*ForecastDiscussion, error) {
 	afdResp, err := s.forecastDiscussionProvider.GetAreaForecastDiscussion(office)
 	if errors.Is(err, nws.ErrNotFound) {
 		return nil, ErrNotCovered
@@ -83,29 +91,34 @@ func (s *weatherService) GetForecastDiscussion(latitude, longitude float64) (*Fo
 		s.logger.Error("failed to get NWS area forecast discussion", "office", office, "error", err)
 		return nil, fmt.Errorf("failed to get NWS area forecast discussion: %w", err)
 	}
-	if afdResp == nil {
+	if afdResp == nil || afdResp.ProductText == "" {
 		return nil, fmt.Errorf("NWS area forecast discussion for %s was empty", office)
 	}
-
-	discussion := &ForecastDiscussion{
+	return &ForecastDiscussion{
 		OfficeID:    office,
 		ProductName: afdResp.ProductName,
 		IssuedAt:    afdResp.IssuanceTime,
 		Text:        afdResp.ProductText,
 		URL:         discussionURL(office),
-	}
-	s.discussions.put(office, discussion)
-	return discussion, nil
+	}, nil
 }
 
-// officeFor returns the forecast office id for a point, from the cache when it has one.
+// officeFor returns the forecast office id for a point, from the cache when it has one. "Not covered" is kept
+// as long as an office is.
 func (s *weatherService) officeFor(latitude, longitude float64) (string, error) {
 	// NWS rounds points to 4 decimals (about 11 m), so the cache key does too.
 	key := fmt.Sprintf("%.4f,%.4f", latitude, longitude)
-	if office, ok := s.offices.get(key); ok {
-		return office, nil
-	}
+	return s.offices.Load(key, s.now(),
+		func() (string, error) { return s.fetchOffice(latitude, longitude) },
+		func(_ string, err error) time.Duration {
+			if err != nil && !errors.Is(err, ErrNotCovered) {
+				return retryTTL
+			}
+			return OfficeCacheTTL
+		})
+}
 
+func (s *weatherService) fetchOffice(latitude, longitude float64) (string, error) {
 	pointResp, err := s.forecastDiscussionProvider.GetPoint(latitude, longitude)
 	if errors.Is(err, nws.ErrNotFound) {
 		return "", ErrNotCovered
@@ -118,64 +131,5 @@ func (s *weatherService) officeFor(latitude, longitude float64) (string, error) 
 		return "", errors.New("NWS point data has no usable forecast office")
 	}
 
-	office := pointResp.Properties.Cwa
-	s.offices.put(key, office)
-	return office, nil
-}
-
-// ttlCache holds values for a fixed time and drops the least recently used past maxEntries.
-type ttlCache[V any] struct {
-	ttl        time.Duration
-	maxEntries int
-	now        func() time.Time
-
-	mu      sync.Mutex
-	entries map[string]*list.Element // values are *ttlEntry[V]
-	order   *list.List               // most recently used at the front
-}
-
-type ttlEntry[V any] struct {
-	key     string
-	value   V
-	expires time.Time
-}
-
-func newTTLCache[V any](ttl time.Duration, maxEntries int, now func() time.Time) *ttlCache[V] {
-	return &ttlCache[V]{ttl: ttl, maxEntries: maxEntries, now: now, entries: map[string]*list.Element{}, order: list.New()}
-}
-
-func (c *ttlCache[V]) get(key string) (V, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	var zero V
-	el, ok := c.entries[key]
-	if !ok {
-		return zero, false
-	}
-	e := el.Value.(*ttlEntry[V])
-	if !c.now().Before(e.expires) {
-		c.order.Remove(el)
-		delete(c.entries, key)
-		return zero, false
-	}
-	c.order.MoveToFront(el)
-	return e.value, true
-}
-
-func (c *ttlCache[V]) put(key string, value V) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	expires := c.now().Add(c.ttl)
-	if el, ok := c.entries[key]; ok {
-		e := el.Value.(*ttlEntry[V])
-		e.value, e.expires = value, expires
-		c.order.MoveToFront(el)
-		return
-	}
-	c.entries[key] = c.order.PushFront(&ttlEntry[V]{key: key, value: value, expires: expires})
-	for c.order.Len() > c.maxEntries {
-		oldest := c.order.Back()
-		c.order.Remove(oldest)
-		delete(c.entries, oldest.Value.(*ttlEntry[V]).key)
-	}
+	return pointResp.Properties.Cwa, nil
 }

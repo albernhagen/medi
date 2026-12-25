@@ -23,8 +23,8 @@
 
 ## Architecture
 
-- `apps/api/cmd/api/weather.go` is the entry point: it parses the query, calls `weather.Service.GetForecastDiscussion` and maps the result and errors.
+- `apps/api/cmd/api/discussion.go` is the entry point: it parses the query, calls `weather.Service.GetForecastDiscussion` and maps the result and errors.
 - `apps/api/internal/weather/discussion.go` (domain) validates the coordinates, finds the office (`cwa` from NWS's point answer), fetches its latest text, builds the link, and turns NWS's 404 (`nws.ErrNotFound`) into `weather.ErrNotCovered`. The office id must be 3 or 4 letters before it goes into a URL.
-- Caching, in memory per API process, each bounded: point to office for 24 hours (1000 points, key rounded to 4 decimals as NWS does); office to text for 15 minutes (200 offices). Failures and 404s are not cached. Two points in the same office share one text fetch.
+- Caching, in memory per API process, each bounded: point to office for 24 hours (1000 points, key rounded to 4 decimals as NWS does); office to text for 15 minutes (200 offices). "Not covered" is kept as long as an office is; a failure is kept for 1 minute. Two points in the same office share one text fetch, and requests that arrive together share one lookup (`internal/ttlcache`).
 - `apps/api/internal/providers/nws` (adapter) now returns `ErrNotFound` on a 404, reads at most 2 MB of a response and 512 bytes of an error body.
-- No new component or data store, so the architecture overview does not change.
+- Security: [weather discussion](../security/weather-discussion.md).

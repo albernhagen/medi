@@ -267,6 +267,72 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/weather/forecast": {
+            "get": {
+                "description": "Looks up the point (elevation, place, time zone), then the forecast at that elevation from each weather model. Values are in US units, named in ` + "`" + `units` + "`" + `; a missing value is null, never 0. Each call can spend Open-Meteo calls, up to the daily cap.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "weather"
+                ],
+                "summary": "Get every model's hourly and daily forecast for a point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 39.11539,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.6584,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.WeatherForecastResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "latitude or longitude missing or out of range",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "the point is outside the US and Canada (code not_covered)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "a provider failed",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the Open-Meteo daily call limit is reached (code daily_limit); Retry-After says when calls start again",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -474,6 +540,19 @@ const docTemplate = `{
                 }
             }
         },
+        "main.ErrorResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "example": "daily_limit"
+                },
+                "error": {
+                    "type": "string",
+                    "example": "failed to get forecast"
+                }
+            }
+        },
         "main.ForecastDiscussionResponse": {
             "type": "object",
             "properties": {
@@ -519,6 +598,352 @@ const docTemplate = `{
                     "description": "Response message",
                     "type": "string",
                     "example": "pong"
+                }
+            }
+        },
+        "main.WeatherDaily": {
+            "type": "object",
+            "properties": {
+                "dates": {
+                    "description": "Dates are local to the point.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "2026-02-19"
+                    ]
+                },
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.WeatherDailyModel"
+                    }
+                }
+            }
+        },
+        "main.WeatherDailyModel": {
+            "type": "object",
+            "properties": {
+                "high": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "low": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "maxWindGust": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "maxWindSpeed": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "model": {
+                    "type": "string",
+                    "example": "NcepNbmConus"
+                },
+                "partial": {
+                    "description": "Partial is true when the model has values for only some of the day's hours: its totals are too low\nto show as the day's.",
+                    "type": "array",
+                    "items": {
+                        "type": "boolean"
+                    }
+                },
+                "precipitation": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "snowfall": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                }
+            }
+        },
+        "main.WeatherForecastPoint": {
+            "type": "object",
+            "properties": {
+                "country": {
+                    "type": "string",
+                    "example": "United States"
+                },
+                "countryCode": {
+                    "type": "string",
+                    "example": "us"
+                },
+                "county": {
+                    "type": "string",
+                    "example": "Mesa County"
+                },
+                "elevation": {
+                    "type": "number",
+                    "example": 10318
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 39.11539
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.6584
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Mesa Lakes"
+                },
+                "state": {
+                    "type": "string",
+                    "example": "Colorado"
+                },
+                "timeZone": {
+                    "type": "string",
+                    "example": "America/Denver"
+                }
+            }
+        },
+        "main.WeatherForecastResponse": {
+            "type": "object",
+            "properties": {
+                "daily": {
+                    "$ref": "#/definitions/main.WeatherDaily"
+                },
+                "fetchedAt": {
+                    "description": "FetchedAt is when the data came from Open-Meteo, in UTC. It can be up to 6 hours old while the daily\ncall limit is reached or Open-Meteo fails. Left out when unknown.",
+                    "type": "string",
+                    "example": "2026-02-19T20:00:00Z"
+                },
+                "hourly": {
+                    "$ref": "#/definitions/main.WeatherHourly"
+                },
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.WeatherModel"
+                    }
+                },
+                "point": {
+                    "$ref": "#/definitions/main.WeatherForecastPoint"
+                },
+                "source": {
+                    "$ref": "#/definitions/main.WeatherSource"
+                },
+                "units": {
+                    "$ref": "#/definitions/main.WeatherUnits"
+                }
+            }
+        },
+        "main.WeatherHourly": {
+            "type": "object",
+            "properties": {
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.WeatherHourlyModel"
+                    }
+                },
+                "times": {
+                    "description": "Times are the start of each hour, local to the point, with their UTC offset (RFC 3339).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "2026-02-19T00:00:00-07:00"
+                    ]
+                }
+            }
+        },
+        "main.WeatherHourlyModel": {
+            "type": "object",
+            "properties": {
+                "apparentTemperature": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "cloudCover": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "freezingLevel": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "model": {
+                    "type": "string",
+                    "example": "NcepNbmConus"
+                },
+                "precipitation": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "precipitationProbability": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "rain": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "showers": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "snowDepth": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "snowfall": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "temperature": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "weatherCode": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "windDirection": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "windGust": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "windSpeed": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                }
+            }
+        },
+        "main.WeatherModel": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "example": "NcepNbmConus"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "NBM"
+                },
+                "primary": {
+                    "type": "boolean",
+                    "example": false
+                }
+            }
+        },
+        "main.WeatherSource": {
+            "type": "object",
+            "properties": {
+                "licence": {
+                    "type": "string",
+                    "example": "CC BY 4.0"
+                },
+                "licenceUrl": {
+                    "type": "string",
+                    "example": "https://creativecommons.org/licenses/by/4.0/"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Open-Meteo"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://open-meteo.com/"
+                }
+            }
+        },
+        "main.WeatherUnits": {
+            "type": "object",
+            "properties": {
+                "cloudCover": {
+                    "type": "string",
+                    "example": "%"
+                },
+                "elevation": {
+                    "type": "string",
+                    "example": "ft"
+                },
+                "freezingLevel": {
+                    "type": "string",
+                    "example": "ft"
+                },
+                "precipitation": {
+                    "type": "string",
+                    "example": "in"
+                },
+                "precipitationProbability": {
+                    "type": "string",
+                    "example": "%"
+                },
+                "snowDepth": {
+                    "type": "string",
+                    "example": "ft"
+                },
+                "snowfall": {
+                    "type": "string",
+                    "example": "in"
+                },
+                "temperature": {
+                    "type": "string",
+                    "example": "°F"
+                },
+                "weatherCode": {
+                    "type": "string",
+                    "example": "wmo code"
+                },
+                "windDirection": {
+                    "type": "string",
+                    "example": "°"
+                },
+                "windSpeed": {
+                    "type": "string",
+                    "example": "mph"
                 }
             }
         },

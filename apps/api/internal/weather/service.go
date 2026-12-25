@@ -8,6 +8,7 @@ import (
 	"medi/internal/providers/nws"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/timezone"
+	"medi/internal/ttlcache"
 	"medi/internal/types"
 	"time"
 )
@@ -38,8 +39,8 @@ type weatherService struct {
 	// now returns the current time. Tests replace it so "current conditions" do not depend on the real clock.
 	now func() time.Time
 	// offices maps a point to its NWS forecast office; discussions maps an office to its latest text.
-	offices     *ttlCache[string]
-	discussions *ttlCache[*ForecastDiscussion]
+	offices     *ttlcache.Cache[string]
+	discussions *ttlcache.Cache[*ForecastDiscussion]
 }
 
 func NewWeatherService(config *config.Config, logger *slog.Logger) (Service, error) {
@@ -65,19 +66,16 @@ func NewWeatherServiceWithProvider(
 	cfg *config.Config,
 	logger *slog.Logger,
 ) Service {
-	s := &weatherService{
+	return &weatherService{
 		forecastProvider:           forecastProvider,
 		forecastDiscussionProvider: forecastDiscussionProvider,
 		timezoneService:            timezoneService,
 		cfg:                        cfg,
 		logger:                     logger.With("component", "weather-service"),
 		now:                        time.Now,
+		offices:                    ttlcache.New[string](MaxCachedOffices),
+		discussions:                ttlcache.New[*ForecastDiscussion](MaxCachedDiscussions),
 	}
-	// The caches read s.now at call time, so a test that replaces it moves them too.
-	clock := func() time.Time { return s.now() }
-	s.offices = newTTLCache[string](OfficeCacheTTL, MaxCachedOffices, clock)
-	s.discussions = newTTLCache[*ForecastDiscussion](DiscussionCacheTTL, MaxCachedDiscussions, clock)
-	return s
 }
 
 func (s *weatherService) GetForecast(forecastPoint types.ForecastPoint) (*Forecast, error) {

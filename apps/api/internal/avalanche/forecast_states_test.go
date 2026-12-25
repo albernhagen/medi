@@ -465,21 +465,3 @@ func TestGetForecast_DropsLinksThatAreNotHTTP(t *testing.T) {
 		t.Errorf("center=%q zone=%q forecast=%q, want all empty", got.Center.URL, got.Zone.URL, got.ForecastURL)
 	}
 }
-
-func TestTTLCache_IsBounded(t *testing.T) {
-	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	c := newTTLCache[int](2)
-	for i, key := range []string{"a", "b", "c"} {
-		c.put(key, cacheEntry[int]{value: i, expiresAt: now.Add(time.Duration(i+1) * time.Minute)}, now)
-	}
-	if len(c.entries) != 2 {
-		t.Fatalf("entries = %d, want 2", len(c.entries))
-	}
-	if _, ok := c.entries["a"]; ok {
-		t.Error("the entry expiring soonest should have been evicted")
-	}
-	c.put("d", cacheEntry[int]{expiresAt: now}, now) // already expired: not stored
-	if _, ok := c.entries["d"]; ok {
-		t.Error("an expired value was stored")
-	}
-}

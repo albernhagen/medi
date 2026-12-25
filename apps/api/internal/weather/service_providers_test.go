@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"medi/internal/config"
 	"medi/internal/providers/nws"
 	"medi/internal/providers/openmeteo"
@@ -298,19 +299,28 @@ func TestWeatherService_GetForecastDiscussion_CachesTextForFifteenMinutes(t *tes
 	}
 }
 
-func TestTTLCache_IsBounded(t *testing.T) {
-	c := newTTLCache[int](time.Hour, 2, func() time.Time { return snapshotNow })
-	c.put("a", 1)
-	c.put("b", 2)
-	c.put("c", 3)
-	if _, ok := c.get("a"); ok {
-		t.Error("oldest entry was kept past the bound")
-	}
-	if _, ok := c.get("c"); !ok {
-		t.Error("newest entry is missing")
-	}
-	if len(c.entries) != 2 {
-		t.Errorf("entries = %d, want 2", len(c.entries))
+func TestWeatherService_GetForecastDiscussion_KeepsFailuresAMinuteAndNotCoveredADay(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		keep time.Duration
+	}{
+		"failure":     {errors.New("down"), time.Minute},
+		"not covered": {nws.ErrNotFound, 24 * time.Hour},
+	} {
+		dp := gjtProvider()
+		dp.pointErr = tc.err
+		svc := newTestService(&fakeForecastProvider{}, dp, fakeTimezoneService{})
+		now := snapshotNow
+		svc.now = func() time.Time { return now }
+		for _, step := range []time.Duration{0, tc.keep - time.Second, time.Second} {
+			now = now.Add(step)
+			if _, err := svc.GetForecastDiscussion(39.1, -107.6); err == nil {
+				t.Errorf("%s: no error", name)
+			}
+		}
+		if dp.pointCalls != 2 {
+			t.Errorf("%s: NWS asked %d times, want 2: once, then again after %v", name, dp.pointCalls, tc.keep)
+		}
 	}
 }
 
@@ -375,5 +385,11 @@ func TestWeatherService_GetForecastDiscussion_RejectsOutOfRange(t *testing.T) {
 	}
 	if _, err := svc.GetForecastDiscussion(0, 181); !errors.Is(err, ErrInvalidLongitude) {
 		t.Errorf("longitude error = %v", err)
+	}
+	if _, err := svc.GetForecastDiscussion(math.NaN(), 0); !errors.Is(err, ErrInvalidLatitude) {
+		t.Errorf("NaN latitude error = %v", err)
+	}
+	if _, err := svc.GetForecastDiscussion(0, math.NaN()); !errors.Is(err, ErrInvalidLongitude) {
+		t.Errorf("NaN longitude error = %v", err)
 	}
 }
