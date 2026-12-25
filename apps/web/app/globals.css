@@ -1248,6 +1248,32 @@ button:disabled {
   white-space: pre-wrap;
 }
 
+/* Environment Canada's words as sent: line breaks kept, and a long word or link breaks rather
+   than push the page sideways at 360 px. */
+.quoted-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Weather alerts sit above the snow field in ink on the ground: never a danger colour
+   (design.md, Colour). */
+.forecast .alerts {
+  padding-bottom: var(--space-10);
+}
+
+.alert-list {
+  display: grid;
+  gap: var(--space-6);
+  max-width: 70ch;
+}
+
+.forecast .alert {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--rule);
+}
+
 /* A table in the discussion keeps its rows and column spacing, in the page's own font with
    tabular figures (design.md, Type). Its own box scrolls sideways when a row is wider than the
    screen, so the page never does; it takes keyboard focus for that. */
@@ -1331,6 +1357,11 @@ button:disabled {
 .sources {
   display: grid;
   gap: var(--space-2);
+}
+
+/* The credit under quoted text on a page with no forecast, and so no footer. */
+.forecast-credit {
+  padding-bottom: var(--space-10);
 }
 
 /* 701 to 1000 px: a narrower reading column. */

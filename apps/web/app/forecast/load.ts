@@ -12,6 +12,7 @@ import {
   type ForecastState,
 } from "./forecast";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
+import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
 
 export type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -36,7 +37,7 @@ export const loadForecast = cache((latitude: string, longitude: string): Promise
   lookUpForecast({ latitude, longitude }, api()),
 );
 
-/** The NWS discussion, asked for apart from the forecast so neither waits on the other. */
+/** The NWS discussion. The page streams it in, so it never holds up the forecast. */
 export const loadDiscussion = cache(
   (latitude: string, longitude: string): Promise<DiscussionResult | null> =>
     lookUpDiscussion({ latitude, longitude }, api()),
@@ -47,3 +48,18 @@ export const loadProbabilities = cache(
   (latitude: string, longitude: string): Promise<ProbabilityResult | null> =>
     lookUpProbabilities({ latitude, longitude }, api()),
 );
+
+/**
+ * Environment Canada's town forecast and alerts, for a point that is or may be Canadian (no call
+ * otherwise). It never rejects: three parts of the page wait on it, and a rejection would reach the
+ * browser as an error.
+ */
+export function loadTownForecast(
+  state: ForecastState,
+  nws: Promise<DiscussionResult | null>,
+): Promise<TownForecastResult | null> {
+  return lookUpTownForecast(state, nws, api()).catch((): TownForecastResult => ({
+    ok: false,
+    failure: "unavailable",
+  }));
+}

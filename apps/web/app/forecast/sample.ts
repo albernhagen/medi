@@ -185,3 +185,58 @@ export function sampleProbabilities(forecast: ApiForecast = sampleForecast()): A
     combined: model("All", "All models", 82),
   };
 }
+
+/**
+ * GET /weather/town-forecast as the API sends it for a point near Rogers Pass (MEDI-120): every
+ * field the API has, in the shape of docs/features/town-forecast.md. The words are Environment
+ * Canada's style, with a line break in the alert.
+ */
+export function sampleTownForecastBody() {
+  return {
+    note: "Town forecasts are valley forecasts for the named town, not the forecast for the point.",
+    townForecast: {
+      status: "ok",
+      town: {
+        id: "bc-65",
+        name: "Revelstoke",
+        region: "West Columbia",
+        latitude: 51.0,
+        longitude: -118.2,
+        distanceKm: 51.5,
+        issuedAt: "2026-02-19T22:00:00Z",
+        url: "https://weather.gc.ca/en/location/index.html?coords=51.000,-118.200",
+        periods: [
+          {
+            name: "Tonight",
+            label: "Thursday night",
+            text: "Snow. Amount 10 to 15 cm. Low minus 6.",
+          },
+          { name: "Friday", label: "Friday", text: "Snow at times heavy. High minus 2." },
+        ],
+      },
+    },
+    alerts: {
+      status: "ok",
+      items: [
+        {
+          type: "warning",
+          name: "snowfall warning",
+          text: "Heavy snowfall is expected.\n\nTotal snowfall: 30 to 40 cm.\n\n<b>Not HTML</b>",
+          status: "issued",
+          areas: ["Glacier National Park - Rogers Pass"],
+          publishedAt: "2026-02-19T21:30:00Z",
+          expiresAt: "2026-02-20T21:30:00Z",
+          eventEndsAt: null,
+        },
+      ],
+    },
+    mountainWeatherForecast: {
+      name: "Avalanche Canada Mountain Weather Forecast",
+      url: "https://www.avalanche.ca/weather/forecast",
+    },
+    source: {
+      credit: "Data Source: Environment and Climate Change Canada",
+      licenceUrl: "https://eccc-msc.github.io/open-data/licence/readme_en",
+    },
+  };
+}

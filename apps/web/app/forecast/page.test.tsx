@@ -10,7 +10,7 @@ import { Discussion } from "./discussion";
 import { discussionSections, type ApiForecast, type ForecastState } from "./forecast";
 import { ForecastScreen } from "./forecast-screen";
 import ForecastPage, { metadata } from "./page";
-import { SAMPLE, sampleForecast } from "./sample";
+import { SAMPLE, sampleForecast, sampleTownForecastBody } from "./sample";
 import { readingsAt } from "./stake";
 import { buildForecastView, formatTime } from "./view";
 
@@ -163,16 +163,19 @@ describe("ForecastPage with the live discussion", () => {
     );
   });
 
-  it("GivenACanadianPoint_WhenNwsDoesntCoverIt_ThenThereIsNoDiscussionSection", async () => {
+  it("GivenACanadianPoint_WhenNwsDoesntCoverIt_ThenThereIsNoNwsDiscussionSection", async () => {
     const f = sampleForecast();
     const canada = { ...f, point: { ...f.point, countryCode: "ca" } };
     for (const nws of [
       () => reply({ code: "not_covered" }, 404),
       () => reply({ code: "source_failed" }, 502),
     ]) {
+      // The mock answers the town forecast route with the forecast body too, which isn't a town
+      // forecast, so that section says it failed. MEDI-120's own tests cover it.
       const { page } = await render(() => reply(canada), nws);
       expect(page).toContain("<h1>Grand Mesa</h1>");
-      expect(page).not.toMatch(/discussion/i);
+      expect(page).not.toMatch(/Forecast discussion|National Weather Service/);
+      expect(page).toContain("Town forecast");
     }
   });
 
@@ -212,6 +215,231 @@ describe("ForecastPage with the live discussion", () => {
     );
     expect(css).toMatch(/\.full-text \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
     expect(css).toMatch(/\.discussion-lines \{\s*white-space: pre-wrap;/);
+    expect(css).toMatch(
+      /\.forecast \.discussion-part \{\s*grid-template-columns: minmax\(0, 1fr\);/,
+    );
+  });
+});
+
+describe("ForecastPage for a Canadian point", () => {
+  const f = sampleForecast();
+  const canada = {
+    ...f,
+    point: { ...f.point, country: "Canada", countryCode: "CA", timeZone: "America/Vancouver" },
+  };
+  const usPoint = sampleForecast();
+  const reply = (body: unknown, status = 200) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status }));
+  const town = () => reply(sampleTownForecastBody());
+  const SAMPLE_DISCUSSION = {
+    officeId: "GJT",
+    productName: "Area Forecast Discussion",
+    issuedAt: "2026-02-19T20:25:00Z",
+    text: SAMPLE.discussion.productText,
+    url: "https://forecast.weather.gov/product.php?site=GJT&issuedby=GJT&product=AFD",
+  };
+
+  /** Waits for every streamed part, as the browser gets it once the stream ends. */
+  const streamed = async (node: ReactNode) => {
+    const { prelude } = await prerender(node);
+    return new Response(prelude).text();
+  };
+
+  const render = async (
+    eccc: () => Promise<Response>,
+    forecast: unknown = canada,
+    finish: (node: ReactNode) => Promise<string> | string = streamed,
+    status = 200,
+    nws = () => reply({ code: "not_covered" }, 404),
+  ) => {
+    vi.stubEnv("MEDI_API_URL", "http://api:8080");
+    const fetch = vi.fn((url: string) => {
+      if (url.includes("/weather/town-forecast")) return eccc();
+      if (url.includes("/weather/discussion")) return nws();
+      return reply(forecast, status);
+    });
+    vi.stubGlobal("fetch", fetch);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const page = await finish(await ForecastPage({ searchParams: Promise.resolve(input) }));
+      return { page, text: plain(page), urls: fetch.mock.calls.map(([url]) => url) };
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  };
+  const headings = (page: string) =>
+    [...page.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
+  const withBody = (change: (b: ReturnType<typeof sampleTownForecastBody>) => unknown) => () => {
+    const b = sampleTownForecastBody();
+    return reply(change(b));
+  };
+
+  it("GivenACanadianPoint_WhenThePageOpens_ThenShowsTheNearestTownsFullForecastWithItsNameDistanceTimeAndLink", async () => {
+    const { page, text, urls } = await render(town);
+    expect(urls).toContain(
+      "http://api:8080/weather/town-forecast?latitude=39.11539&longitude=-107.6584",
+    );
+    expect(text).toContain("Revelstoke, 32 miles from the point");
+    expect(text).toContain(
+      "A valley forecast for the town, not the forecast for the point. Word for word from Environment Canada, in its metric units. Issued Thu, Feb 19, 2:00 PM PST.",
+    );
+    expect(page).toContain(
+      'href="https://weather.gc.ca/en/location/index.html?coords=51.000,-118.200"',
+    );
+    expect(text).toContain("TonightThursday night");
+    expect(text).toContain("Snow. Amount 10 to 15 cm. Low minus 6.");
+    expect(text).toContain("Snow at times heavy. High minus 2.");
+    expect(page).toContain('href="https://www.avalanche.ca/weather/forecast"');
+    // It takes the discussion's place and id, so the navigation's Discussion item opens it, and
+    // is never called a discussion.
+    expect(page).toContain(
+      '<section id="discussion" class="forecast-wrap discussion town-forecast"',
+    );
+    expect(page).not.toMatch(/Forecast discussion|National Weather Service/);
+    const order = headings(page);
+    expect(order.indexOf("Snow by model")).toBeLessThan(order.indexOf("Town forecast"));
+    expect(order.indexOf("Town forecast")).toBeLessThan(order.indexOf("Sources"));
+  });
+
+  it("GivenAnAlertCoversThePoint_WhenThePageOpens_ThenShowsItsNameFullTextAndExpiryAboveTheCharts", async () => {
+    const { page, text } = await render(town);
+    const order = headings(page);
+    expect(order.indexOf("Weather alerts")).toBeGreaterThan(-1);
+    expect(order.indexOf("Weather alerts")).toBeLessThan(order.indexOf("Snow, hour by hour"));
+    expect(text).toContain("Warningsnowfall warning");
+    expect(text).toContain(
+      "For Glacier National Park - Rogers Pass. Expires Fri, Feb 20, 1:30 PM PST. Issued Thu, Feb 19, 1:30 PM PST.",
+    );
+    // Every word, line breaks kept, and markup shown as text, never read as HTML.
+    expect(page).toContain(
+      '<p class="quoted-text">Heavy snowfall is expected.\n\nTotal snowfall: 30 to 40 cm.\n\n&lt;b&gt;Not HTML&lt;/b&gt;</p>',
+    );
+    expect(page).not.toContain("<b>Not HTML</b>");
+    // Never a danger colour, in the markup or in the alerts' own CSS.
+    const alerts = page.slice(page.lastIndexOf('<section class="forecast-wrap alerts"'));
+    const section = alerts.slice(0, alerts.indexOf("</section>"));
+    expect(section).toContain('<li class="alert">');
+    expect(section).not.toMatch(/danger/);
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    const rules = [...css.matchAll(/^[^\n{}]*\.alert(?:s|-list)?\b[^{}]*\{[^}]*\}/gm)].map(
+      (m) => m[0],
+    );
+    expect(rules.length).toBeGreaterThanOrEqual(3);
+    expect(rules.join()).not.toMatch(/danger/);
+  });
+
+  it("GivenNoAlerts_WhenThePageOpens_ThenShowsNothingAboutAlerts", async () => {
+    const { text } = await render(withBody((b) => ({ ...b, alerts: { status: "ok", items: [] } })));
+    expect(text).not.toMatch(/couldn.t check|Warning/);
+    expect(text).toContain("Revelstoke, 32 miles from the point");
+  });
+
+  it("GivenTheAlertLookupFails_WhenThePageOpens_ThenSaysAlertsCouldntBeCheckedAndLinksToWeatherGcCa", async () => {
+    const { page, text } = await render(
+      withBody((b) => ({ ...b, alerts: { status: "failed", error: "alerts are unknown" } })),
+    );
+    expect(text).toContain(
+      "Medi couldn&#x27;t check Environment Canada for weather alerts at this point, so there may be alerts it can&#x27;t show. Check weather.gc.ca before you go.",
+    );
+    expect(page).toContain('href="https://weather.gc.ca"');
+    expect(text).toContain("Revelstoke, 32 miles from the point");
+  });
+
+  it.each([
+    [
+      "the town forecast failed",
+      withBody((b) => ({ ...b, townForecast: { status: "failed", error: "x" } })),
+      "The Environment Canada town forecast didn&#x27;t load",
+    ],
+    [
+      "no town is near",
+      withBody((b) => ({ ...b, townForecast: { status: "none" } })),
+      "Environment Canada has no town forecast within about 205 miles (330 km) of this point.",
+    ],
+  ])(
+    "GivenThat%s_WhenThePageOpens_ThenSaysSoAndStillShowsTheForecastAndAlerts",
+    async (_name, eccc, message) => {
+      const { page, text } = await render(eccc);
+      expect(text).toContain(message);
+      expect(page).toContain("<h1>Grand Mesa</h1>");
+      expect(headings(page)).toContain("Snow, hour by hour");
+      expect(text).toContain("Warningsnowfall warning");
+    },
+  );
+
+  it.each([
+    ["answers 502", () => reply({ code: "source_failed" }, 502)],
+    ["times out", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
+  ])("GivenTheRoute%s_WhenThePageOpens_ThenBothPartsSaySoAndTheForecastShows", async (_n, eccc) => {
+    const { page, text } = await render(eccc);
+    expect(page).toContain("<h1>Grand Mesa</h1>");
+    expect(text).toContain("The Environment Canada town forecast didn&#x27;t load");
+    expect(text).toContain("Medi couldn&#x27;t check Environment Canada for weather alerts");
+    expect(text).not.toContain("Data Source: Environment and Climate Change Canada");
+  });
+
+  it("GivenASlowTownForecast_WhenThePageFirstRenders_ThenTheForecastShowsWithLoadingLines", async () => {
+    const { page } = await render(
+      () => new Promise<Response>(() => {}),
+      canada,
+      (node) => renderToStaticMarkup(node),
+    );
+    expect(page).toContain("<h1>Grand Mesa</h1>");
+    expect(page).toContain("Checking Environment Canada for weather alerts.");
+    expect(page).toContain("Loading the town forecast from Environment Canada.");
+  });
+
+  it("GivenACanadianPoint_WhenThePageOpens_ThenNeverAsksNws", async () => {
+    const { urls } = await render(town);
+    expect(urls.filter((url) => url.includes("/weather/discussion"))).toEqual([]);
+  });
+
+  it("GivenTheForecastFails_WhenAnAlertCoversThePoint_ThenTheAlertAndCreditStillShow", async () => {
+    const { page, text } = await render(town, { code: "daily_limit" }, undefined, 503);
+    expect(page).not.toContain("Snow, hour by hour");
+    expect(text).toContain("Medi has used all of today&#x27;s weather data calls");
+    expect(text).toContain("Warningsnowfall warning");
+    // With no forecast the point's zone is unknown, so times are in UTC.
+    expect(text).toContain("Expires Fri, Feb 20, 9:30 PM UTC.");
+    expect(text).toContain("Revelstoke, 32 miles from the point");
+    expect(text).toContain("Data Source: Environment and Climate Change Canada");
+  });
+
+  it.each([
+    ["answers", () => reply(SAMPLE_DISCUSSION)],
+    ["fails", () => reply({ code: "source_failed" }, 502)],
+    ["times out", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
+  ])(
+    "GivenAUsPointWhoseForecastFails_WhenNws%s_ThenTheRouteIsNeverCalledAndNothingSaysCanada",
+    async (_name, nws) => {
+      const { text, urls } = await render(town, { code: "daily_limit" }, undefined, 503, nws);
+      expect(urls.filter((url) => url.includes("/weather/town-forecast"))).toEqual([]);
+      expect(text).toContain("Medi has used all of today&#x27;s weather data calls");
+      expect(text).not.toMatch(/Town forecast|Weather alerts|Environment Canada/);
+    },
+  );
+
+  it("GivenAUsPoint_WhenThePageOpens_ThenNeverCallsTheRouteOrShowsTheSection", async () => {
+    const { page, urls } = await render(town, usPoint);
+    expect(urls.filter((url) => url.includes("/weather/town-forecast"))).toEqual([]);
+    expect(page).not.toMatch(/Town forecast|Weather alerts|Environment Canada/);
+  });
+
+  it("GivenEnvironmentCanadaText_WhenShown_ThenSourcesHasTheCreditLineAndLicenceLink", async () => {
+    const { page, text } = await render(town);
+    expect(text).toContain(
+      "Data Source: Environment and Climate Change Canada (licence): the town forecast and weather alerts, quoted unchanged.",
+    );
+    expect(page).toContain('href="https://eccc-msc.github.io/open-data/licence/readme_en"');
+    expect(text).not.toMatch(/official|endorse/i);
+  });
+
+  it("GivenA360PxScreen_WhenQuotedTextHasALongWord_ThenItWrapsSoThePageNeverScrollsSideways", () => {
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.quoted-text \{\s*white-space: pre-wrap;\s*overflow-wrap: anywhere;/);
+    // The town periods use the discussion's layout, which goes to one column on phones.
     expect(css).toMatch(
       /\.forecast \.discussion-part \{\s*grid-template-columns: minmax\(0, 1fr\);/,
     );

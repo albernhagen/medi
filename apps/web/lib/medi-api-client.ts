@@ -1,5 +1,5 @@
-// Adapter: the Go API's GET /weather/forecast, GET /weather/discussion and
-// GET /weather/probabilities, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities
+// and GET /weather/town-forecast, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -20,6 +20,14 @@ import type {
   ProbabilityResult,
   WeatherProbabilitySource,
 } from "../app/forecast/probabilities";
+import type {
+  ApiAlert,
+  ApiTown,
+  ApiTownForecast,
+  ApiTownPeriod,
+  TownForecastResult,
+  TownForecastSource,
+} from "../app/forecast/town-forecast";
 import type { Coordinates } from "./coordinates";
 
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
@@ -35,6 +43,13 @@ export const PROBABILITIES_MAX_HOURS = 24 * 16;
 // NWS discussions are a few tens of kB; the API reads at most 2 MB from NWS. Anything longer is
 // not a discussion.
 export const DISCUSSION_MAX_CHARS = 200_000;
+// The town forecast's own cap: the API asks Environment Canada for towns and alerts at once.
+export const TOWN_FORECAST_TIMEOUT_MS = 15_000;
+// A town forecast has about 13 periods of a few sentences; an alert is a few kB. Longer is not
+// this answer.
+export const TOWN_MAX_PERIODS = 40;
+export const TOWN_MAX_ALERTS = 50;
+export const TOWN_TEXT_MAX_CHARS = 50_000;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -44,12 +59,14 @@ export type MediApiClientOptions = {
   timeoutMs?: number;
   discussionTimeoutMs?: number;
   probabilitiesTimeoutMs?: number;
+  townForecastTimeoutMs?: number;
   log?: (message: string) => void;
 };
 
 export type MediApiClient = WeatherForecastSource &
   ForecastDiscussionSource &
-  WeatherProbabilitySource;
+  WeatherProbabilitySource &
+  TownForecastSource;
 
 /** What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing. */
 type Answer =
@@ -63,6 +80,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     timeoutMs = FORECAST_TIMEOUT_MS,
     discussionTimeoutMs = DISCUSSION_TIMEOUT_MS,
     probabilitiesTimeoutMs = PROBABILITIES_TIMEOUT_MS,
+    townForecastTimeoutMs = TOWN_FORECAST_TIMEOUT_MS,
     log = () => {},
   } = options;
   const baseUrl = options.baseUrl?.trim();
@@ -189,6 +207,127 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       }
       return { ok: true, probabilities };
     },
+
+    async getTownForecast(coordinates: Coordinates): Promise<TownForecastResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "town forecast";
+      const answer = await get("/weather/town-forecast", coordinates, name, townForecastTimeoutMs);
+      if (answer.kind === "none") return unavailable;
+
+      // 404 {"code":"not_covered"}: the API doesn't count the point as Canadian. 502
+      // {"code":"source_failed"} (both parts failed) and any other failure: "unavailable".
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_covered") {
+          return { ok: false, failure: "not_covered" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return unavailable;
+      }
+
+      const townForecast = toApiTownForecast(answer.body);
+      if (!townForecast) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, townForecast };
+    },
+  };
+}
+
+/** A string no longer than the text cap, or undefined. */
+function quoted(value: unknown): string | undefined {
+  return typeof value === "string" && value.length <= TOWN_TEXT_MAX_CHARS ? value : undefined;
+}
+
+/** An ISO time, null for a missing one, or undefined when it is anything else. */
+function timeOrNull(value: unknown): string | null | undefined {
+  if (value === null || value === undefined) return null;
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : undefined;
+}
+
+function townOf(value: unknown): ApiTown | undefined {
+  if (!isRecord(value) || !Array.isArray(value.periods)) return undefined;
+  const name = quoted(value.name);
+  const distanceKm = finite(value.distanceKm);
+  const { issuedAt } = value;
+  if (!name || distanceKm === undefined || distanceKm < 0) return undefined;
+  if (typeof issuedAt !== "string" || !Number.isFinite(Date.parse(issuedAt))) return undefined;
+  const url = httpsUrl(value.url);
+  if (!url) return undefined;
+  const host = new URL(url).hostname;
+  if (host !== "weather.gc.ca" && !host.endsWith(".weather.gc.ca")) return undefined;
+  if (value.periods.length === 0 || value.periods.length > TOWN_MAX_PERIODS) return undefined;
+  const periods: ApiTownPeriod[] = [];
+  for (const p of value.periods) {
+    if (!isRecord(p)) return undefined;
+    const periodName = quoted(p.name);
+    const text = quoted(p.text);
+    if (periodName === undefined || text === undefined) return undefined;
+    periods.push({ name: periodName, label: quoted(p.label) ?? "", text });
+  }
+  return { name, region: quoted(value.region) ?? "", distanceKm, issuedAt, url, periods };
+}
+
+function alertOf(value: unknown): ApiAlert | undefined {
+  if (!isRecord(value)) return undefined;
+  const type = quoted(value.type);
+  const name = quoted(value.name);
+  const text = quoted(value.text);
+  const areas = strings(value.areas ?? []);
+  const publishedAt = timeOrNull(value.publishedAt);
+  const expiresAt = timeOrNull(value.expiresAt);
+  if (type === undefined || !name || text === undefined || !areas) return undefined;
+  if (publishedAt === undefined || expiresAt === undefined) return undefined;
+  return { type, name, text, areas, publishedAt, expiresAt };
+}
+
+function alertsOf(value: unknown): ApiTownForecast["alerts"] {
+  if (!isRecord(value) || value.status !== "ok" || !Array.isArray(value.items)) {
+    return { status: "failed" };
+  }
+  if (value.items.length > TOWN_MAX_ALERTS) return { status: "failed" };
+  const items: ApiAlert[] = [];
+  for (const item of value.items) {
+    const alert = alertOf(item);
+    // One unreadable alert makes the whole list unknown, so no alert is ever dropped unseen.
+    if (!alert) return { status: "failed" };
+    items.push(alert);
+  }
+  return { status: "ok", items };
+}
+
+function townPartOf(value: unknown): ApiTownForecast["town"] {
+  if (!isRecord(value)) return { status: "failed" };
+  if (value.status === "none") return { status: "none" };
+  if (value.status !== "ok") return { status: "failed" };
+  const town = townOf(value.town);
+  return town ? { status: "ok", town } : { status: "failed" };
+}
+
+/**
+ * The API's town forecast JSON is untrusted input. Each part is read on its own: a part with an
+ * odd shape counts as failed, so it never hides the other. Links must be https; the town's must be
+ * on weather.gc.ca and the Mountain Weather Forecast's on avalanche.ca. Only a body that is not an
+ * object is unreadable as a whole. The credit line and licence link are fixed, so the page writes
+ * its own and never shows text the API sent in their place.
+ */
+export function toApiTownForecast(body: unknown): ApiTownForecast | undefined {
+  if (!isRecord(body)) return undefined;
+  const { townForecast, alerts, mountainWeatherForecast: mwf } = body;
+  let mountainWeatherForecast: ApiTownForecast["mountainWeatherForecast"] = null;
+  if (isRecord(mwf)) {
+    const url = httpsUrl(mwf.url);
+    if (url && new URL(url).hostname === "www.avalanche.ca") {
+      mountainWeatherForecast = {
+        name: text(mwf.name) || "Avalanche Canada Mountain Weather Forecast",
+        url,
+      };
+    }
+  }
+  return {
+    town: townPartOf(townForecast),
+    alerts: alertsOf(alerts),
+    mountainWeatherForecast,
   };
 }
 

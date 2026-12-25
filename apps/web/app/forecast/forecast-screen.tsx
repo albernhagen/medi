@@ -51,11 +51,15 @@ export function FailureMessage({ failure }: { failure: ForecastFailure }) {
 function Ask({
   state,
   children,
+  alerts,
   discussion,
+  sources,
 }: {
   state: ForecastState;
   children?: ReactNode;
+  alerts?: ReactNode;
   discussion?: ReactNode;
+  sources?: ReactNode;
 }) {
   const errors = state.status === "form" ? state.errors : {};
   return (
@@ -68,11 +72,17 @@ function Ask({
           )}
         </header>
       </div>
+      {alerts}
       {children}
       <div className="forecast-wrap forecast-ask">
         <PointForm input={state.input} errors={errors} />
       </div>
       {discussion}
+      {sources ? (
+        <div className="forecast-wrap forecast-credit">
+          <ul className="sources">{sources}</ul>
+        </div>
+      ) : null}
     </main>
   );
 }
@@ -129,11 +139,15 @@ function FieldSlot({
 
 export function LiveForecast({
   view,
+  alerts,
   discussion,
+  sources,
   probabilities,
 }: {
   view: ForecastView;
+  alerts?: ReactNode;
   discussion?: ReactNode;
+  sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
 }) {
   const table = snowTable(view.tableDays);
@@ -152,6 +166,8 @@ export function LiveForecast({
           ) : null}
         </header>
       </div>
+
+      {alerts}
 
       <section className="snow-field" aria-labelledby="field-heading">
         <div className="forecast-wrap">
@@ -214,6 +230,7 @@ export function LiveForecast({
               </a>
               : {view.modelList} hourly forecasts.
             </li>
+            {sources}
           </ul>
           <p className="foot-quiet">
             Forecast for {view.coordinates}, at {view.elevationFeet} ft. Times are in{" "}
@@ -238,18 +255,24 @@ export function LiveForecast({
 
 /**
  * What /forecast shows for one state. Split from the page so tests render it without the API.
- * `discussion` is the NWS discussion section, which the page streams in on its own, and
- * `probabilities` the ensemble answer the snow field waits for on its own.
+ * `discussion` is the NWS discussion section, or a Canadian point's town forecast, which the page
+ * streams in on its own. `alerts` (above the snow field) and `sources` (a line in Sources) are the
+ * Canadian page's other streamed parts. `probabilities` is the ensemble answer the snow field
+ * waits for on its own.
  */
 export function ForecastScreen({
   state,
   now,
+  alerts = null,
   discussion = null,
+  sources = null,
   probabilities,
 }: {
   state: ForecastState;
   now: Date;
+  alerts?: ReactNode;
   discussion?: ReactNode;
+  sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
 }) {
   switch (state.status) {
@@ -257,7 +280,7 @@ export function ForecastScreen({
       return <Ask state={state} />;
     case "failed":
       return (
-        <Ask state={state} discussion={discussion}>
+        <Ask state={state} alerts={alerts} discussion={discussion} sources={sources}>
           <FailureMessage failure={state.failure} />
         </Ask>
       );
@@ -265,7 +288,7 @@ export function ForecastScreen({
       const view = buildForecastView(state.forecast, now);
       if (!view.hasData) {
         return (
-          <Ask state={state} discussion={discussion}>
+          <Ask state={state} alerts={alerts} discussion={discussion} sources={sources}>
             <EmptyState heading="No forecast data">
               No weather model has data for this point right now. Try again later, or try another
               point.
@@ -273,7 +296,15 @@ export function ForecastScreen({
           </Ask>
         );
       }
-      return <LiveForecast view={view} discussion={discussion} probabilities={probabilities} />;
+      return (
+        <LiveForecast
+          view={view}
+          alerts={alerts}
+          discussion={discussion}
+          sources={sources}
+          probabilities={probabilities}
+        />
+      );
     }
   }
 }

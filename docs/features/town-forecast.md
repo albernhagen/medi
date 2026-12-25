@@ -1,6 +1,6 @@
 # Environment Canada town forecast and alerts for a Canadian point
 
-`GET /weather/town-forecast?latitude=&longitude=` returns, for a point in Canada, Environment Canada's forecast for the nearest town, the weather alerts whose area holds the point, and a link to Avalanche Canada's Mountain Weather Forecast (MEDI-75). It is the Canadian counterpart of [the NWS forecast discussion](weather-discussion.md): NWS answers 404 for Canadian points, and Environment Canada has no matching discussion. US points keep the NWS discussion; nothing is replaced. A later ticket shows this on the page.
+`GET /weather/town-forecast?latitude=&longitude=` returns, for a point in Canada, Environment Canada's forecast for the nearest town, the weather alerts whose area holds the point, and a link to Avalanche Canada's Mountain Weather Forecast (MEDI-75). It is the Canadian counterpart of [the NWS forecast discussion](weather-discussion.md): NWS answers 404 for Canadian points, and Environment Canada has no matching discussion. US points keep the NWS discussion; nothing is replaced. A Canadian point's forecast page shows it ([town forecast and alerts on the page](town-forecast-page.md), MEDI-120).
 
 ## Product
 
