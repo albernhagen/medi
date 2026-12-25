@@ -288,7 +288,8 @@ export interface AvalancheSample {
   bottom_line: string;
   avalanche_center: { id: string; name: string; url: string };
   zone: string;
-  author: string;
+  /** The forecaster, or null when the center does not name one. */
+  author: string | null;
   /** The center's longer write-up as HTML. Some centers, such as CAIC, send null. */
   hazard_discussion: string | null;
   /** A band is null when the center does not rate it. */
@@ -474,14 +475,21 @@ export interface DiscussionSection {
 
 const PROPER = /\b(mon|tues|wednes|thurs|fri|satur|sun)day\b/g;
 
-/** "THROUGH FRIDAY NIGHT" reads "through Friday night". Words with digits, and TAFS, stay as sent. */
+/**
+ * "THROUGH FRIDAY NIGHT" reads "through Friday night". Words with digits, words the office already
+ * wrote in lower case, TAFS, AM and PM stay as sent.
+ */
 function lowerHeading(words: string): string {
   return words
     .split(" ")
-    .map((w) => (/\d|^TAFS?$/.test(w) ? w : w.toLowerCase()))
+    .map((w) => (/[\da-z]|^TAFS?$|^[AP]M\b/.test(w) ? w : w.toLowerCase()))
     .join(" ")
     .replace(PROPER, (day) => day.charAt(0).toUpperCase() + day.slice(1));
 }
+
+/** The lines above the first heading that only identify the product. The page shows them itself. */
+const PRODUCT_HEADER =
+  /^(\d{3}|[A-Z]{4}\d{2} [A-Z]{4} \d{6}.*|AFD[A-Z0-9]{3}|Area Forecast Discussion.*|National Weather Service .*|\d{3,4} [AP]M .*)?\s*$/;
 
 /** Joins hard-wrapped lines. A word split at its own hyphen, "south-" then "facing", closes up. */
 function joinLines(lines: string[]): string {
@@ -511,35 +519,53 @@ function toParagraphs(lines: string[]): string[] {
   return out;
 }
 
-/** Every section of an Area Forecast Discussion, in order. Nothing the office wrote is left out. */
+/** Splits ".SHORT TERM /THROUGH FRIDAY NIGHT/..." or ".DISCUSSION, Issued 917 PM..." into its parts. */
+function parseHeading(heading: string) {
+  const [, rest = heading, issued = null] = /^(.*?),?\s+(Issued .*)$/i.exec(heading) ?? [];
+  const [, name = rest, period = null] = /^(.*?)\s+\/(.*)\/$/.exec(rest) ?? [];
+  const title = lowerHeading(name.replace(/^[A-Z]{3} (?=WATCHES)/i, "")).replaceAll("/", ", ");
+  return {
+    title: title.charAt(0).toUpperCase() + title.slice(1),
+    period: period === null ? null : lowerHeading(period),
+    issued,
+  };
+}
+
+/** Every section of an Area Forecast Discussion, in order, with any text above the first heading. */
 export function discussionSections(productText: string): DiscussionSection[] {
-  const [body = "", signature = ""] = productText.split(/^\$\$[ \t]*$/m);
+  const all = productText.split(/\r?\n/);
+  const end = all.findIndex((line) => line.trim() === "$$");
+  const body = end < 0 ? all : all.slice(0, end);
+  const names = end < 0 ? [] : all.slice(end).filter((l) => !/^\s*(\$\$)?\s*$/.test(l));
+
+  const intro: string[] = [];
   const sections: { heading: string; lines: string[] }[] = [];
-  for (const line of body.split(/\r?\n/)) {
-    const heading = /^\.([A-Z0-9][^a-z]*?)\.\.\.(.*)$/.exec(line);
+  for (const line of body) {
+    const heading = /^\.([A-Za-z].*?)\.\.\.(.*)$/.exec(line);
     if (heading) sections.push({ heading: heading[1]!, lines: [heading[2]!] });
-    else if (line.trim() !== "&&") sections.at(-1)?.lines.push(line);
+    else if (line.trim() === "&&") continue;
+    else if (sections.length > 0) sections.at(-1)!.lines.push(line);
+    else if (!PRODUCT_HEADER.test(line) || intro.length > 0) intro.push(line);
   }
+
   const parsed = sections.map(({ heading, lines }) => {
-    const [, name = heading, period = null] = /^(.*?)\s*(?:\/([^/]*)\/)?$/.exec(heading) ?? [];
-    const title = lowerHeading(name.replace(/^[A-Z]{3} (?=WATCHES)/, "")).replaceAll("/", ", ");
+    const parts = parseHeading(heading);
     const at = lines.findIndex((l) => l.trim() !== "");
-    const issued = at >= 0 && /^Issued at /i.test(lines[at]!.trim()) ? lines[at]!.trim() : null;
+    const first = at >= 0 && /^Issued at /i.test(lines[at]!.trim()) ? lines[at]!.trim() : null;
     return {
-      title: title.charAt(0).toUpperCase() + title.slice(1),
-      period: period === null ? null : lowerHeading(period),
-      issued,
-      paragraphs: toParagraphs(issued ? lines.slice(at + 1) : lines),
+      ...parts,
+      issued: parts.issued ?? first,
+      paragraphs: toParagraphs(first && !parts.issued ? lines.slice(at + 1) : lines),
     };
   });
-  const names = signature.split(/\r?\n/).filter((l) => l.trim() !== "");
-  if (names.length > 0) {
-    parsed.push({
-      title: "Forecasters",
-      period: null,
-      issued: null,
-      paragraphs: names.map((n) => n.trim()),
-    });
-  }
-  return parsed.filter((s) => s.paragraphs.length > 0);
+  const plain = (title: string, paragraphs: string[]) =>
+    paragraphs.length > 0 ? [{ title, period: null, issued: null, paragraphs }] : [];
+  return [
+    ...plain("Discussion", toParagraphs(intro)),
+    ...parsed,
+    ...plain(
+      "Forecasters",
+      names.map((n) => n.trim()),
+    ),
+  ];
 }

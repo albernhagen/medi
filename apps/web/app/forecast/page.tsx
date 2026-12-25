@@ -96,8 +96,9 @@ export default function ForecastPage() {
                 </div>
               ) : null}
               <p className="note quiet">
-                {avalanche.author}, {avalanche.center.name}, {avalanche.zone}. Issued{" "}
-                {avalanche.published}, expires {avalanche.expires}.{" "}
+                {avalanche.author ? `${avalanche.author}, ` : ""}
+                {avalanche.center.name}, {avalanche.zone}. Issued {avalanche.published}, expires{" "}
+                {avalanche.expires}.{" "}
                 <a href={avalanche.center.url} rel="noreferrer">
                   Original forecast
                 </a>
@@ -105,9 +106,9 @@ export default function ForecastPage() {
               {avalanche.discussion.length > 0 ? null : (
                 <p>
                   <a href={avalanche.center.url} rel="noreferrer">
-                    Read the full discussion on the center&apos;s site
+                    Read any longer discussion on the center&apos;s site
                   </a>
-                  . The center does not share it with other apps.
+                  . None came with this forecast.
                 </p>
               )}
             </section>
@@ -179,16 +180,16 @@ export default function ForecastPage() {
             Original discussion
           </a>
         </p>
-        {discussion.sections.map((section) => (
-          <div key={section.title} className="discussion-part">
+        {discussion.sections.map((section, i) => (
+          <div key={i} className="discussion-part">
             <div>
               <h3>{section.title}</h3>
               {section.period ? <p className="note quiet">{section.period}</p> : null}
               {section.issued ? <p className="note quiet">{section.issued}</p> : null}
             </div>
             <div className="full-text">
-              {section.paragraphs.map((paragraph, i) => (
-                <p key={i}>{paragraph}</p>
+              {section.paragraphs.map((paragraph, k) => (
+                <p key={k}>{paragraph}</p>
               ))}
             </div>
           </div>

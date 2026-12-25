@@ -46,10 +46,10 @@ export const PHONE_PLOT_WIDTH = 328;
 export const THUMB = 24;
 const PHONE_QUERY = "(max-width: 700px)";
 
-function usePlotSize() {
+function usePlotSize(startAsPhone: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(PHONE_PLOT_WIDTH);
-  const [phone, setPhone] = useState(true);
+  const [phone, setPhone] = useState(startAsPhone);
   useEffect(() => {
     const element = ref.current;
     const media = typeof matchMedia === "undefined" ? null : matchMedia(PHONE_QUERY);
@@ -578,12 +578,15 @@ export function SnowField({
   hourly,
   days,
   start,
+  startAsPhone = true,
 }: {
   hourly: HourlyForecast;
   days: SnowDay[];
   start: number;
+  /** The layout of the first render, before the browser is measured. */
+  startAsPhone?: boolean;
 }) {
-  const { ref, width, phone } = usePlotSize();
+  const { ref, width, phone } = usePlotSize(startAsPhone);
   const [hour, setHour] = useState(start);
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
   const sliderId = useId();

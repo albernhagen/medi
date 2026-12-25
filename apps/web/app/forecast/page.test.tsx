@@ -156,6 +156,43 @@ describe("snow field", () => {
     expect(draw(95)).toContain("right:64px");
   });
 
+  it("GivenEachWidth_WhenDrawn_ThenEveryChartHasOneCardAndPhonesHaveNone", () => {
+    const cards = (hour: number, startAsPhone: boolean) =>
+      renderToStaticMarkup(
+        <SnowField
+          hourly={view.hourly}
+          days={view.days}
+          start={hour}
+          startAsPhone={startAsPhone}
+        />,
+      )
+        .split('<div class="stake-card"')
+        .slice(1)
+        .map((part) =>
+          part
+            .slice(part.indexOf(">") + 1, part.indexOf("</div>"))
+            .split(/<[^>]*>/)
+            .filter(Boolean),
+        );
+    expect(cards(35, true)).toEqual([]);
+    const [snow, temperature, water, wind, ...rest] = cards(35, false);
+    expect(rest).toEqual([]);
+    expect(snow).toEqual([
+      "Friday 11 AM",
+      "NBM",
+      "5.8 in",
+      "ECMWF",
+      "3.2 in",
+      "GFS",
+      "2.2 in",
+      "GEM",
+      "1.7 in",
+    ]);
+    expect(temperature).toHaveLength(9);
+    expect(water).toEqual(["Friday 11 AM", "0.02 in snow", "0.01 in rain"]);
+    expect(wind).toEqual(["Friday 11 AM", "Wind 7 mph", "Gusts 24"]);
+  });
+
   it("GivenNoModelHasAnyValue_WhenDrawn_ThenShowsDashesAndNoBrokenShapes", () => {
     const { hourly } = view;
     const blank = <T,>(values: T[]) => values.map(() => null);

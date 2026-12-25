@@ -296,6 +296,58 @@ describe("discussionSections", () => {
   });
 });
 
+describe("other offices' discussions", () => {
+  // Heading shapes seen in live discussions from twelve offices on 2026-12-25.
+  const parse = (...lines: string[]) =>
+    discussionSections(["000", "FXUS65 KBOU 251155", "AFDBOU", "", ...lines].join("\n"));
+
+  it("GivenMixedCaseHeadings_WhenParsed_ThenEachStartsASection", () => {
+    const sections = parse(
+      ".DISCUSSION /Through Thursday/...",
+      "Snow.",
+      "&&",
+      ".REV Watches/Warnings/Advisories...",
+      "NV...None.",
+    );
+    expect(sections.map((s) => [s.title, s.period])).toEqual([
+      ["Discussion", "Through Thursday"],
+      ["Watches, Warnings, Advisories", null],
+    ]);
+  });
+
+  it("GivenTheIssueTimeInTheHeading_WhenParsed_ThenShowsItAsTheIssueTime", () => {
+    expect(parse(".KEY MESSAGES, Issued 917 PM MST Thu Dec 24 2026...", "Snow.")).toEqual([
+      {
+        title: "Key messages",
+        period: null,
+        issued: "Issued 917 PM MST Thu Dec 24 2026",
+        paragraphs: ["Snow."],
+      },
+    ]);
+  });
+
+  it("GivenAHeadingWithNoTextOrARepeatedHeading_WhenParsed_ThenKeepsBoth", () => {
+    const sections = parse(".PREV DISCUSSION [159 PM]...", "", ".UPDATE...One.", ".UPDATE...Two.");
+    expect(sections.map((s) => [s.title, s.paragraphs])).toEqual([
+      ["Prev discussion [159 PM]", []],
+      ["Update", ["One."]],
+      ["Update", ["Two."]],
+    ]);
+  });
+
+  it("GivenTextAboveOrWithoutAnyHeading_WhenParsed_ThenKeepsItWithoutTheProductHeader", () => {
+    const header = ["Area Forecast Discussion", "National Weather Service Boulder CO"];
+    const sections = parse(...header, "455 AM MST Fri Dec 25 2026", "", "Snow at", "455 AM today.");
+    expect(sections).toEqual([
+      { title: "Discussion", period: null, issued: null, paragraphs: ["Snow at 455 AM today."] },
+    ]);
+    expect(parse("Corrected.", "", ".AVIATION...VFR.").map((s) => s.title)).toEqual([
+      "Discussion",
+      "Aviation",
+    ]);
+  });
+});
+
 describe("the center's full text", () => {
   it("GivenHtmlWithEntities_WhenParsed_ThenReturnsPlainParagraphs", () => {
     expect(
