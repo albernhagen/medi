@@ -15,8 +15,8 @@ Every forecast starts with the point's elevation, and the weather models are ask
 
 ## How it works
 
-- `apps/api/internal/providers/usgs/client.go`: the USGS client times out after 8 seconds (`usgs.Timeout`); the other providers keep the shared 30 seconds.
-- `apps/api/internal/providers/openmeteo/elevation.go`: `Client.GetElevation` reads the answer and treats an empty list, `{"error":true,...}` or a non-200 as a failure. `BudgetedElevationClient` spends `ElevationRequestCost` (1) from the shared `DailyBudget` before each call.
+- `apps/api/internal/providers/usgs/client.go`: the USGS client times out after 8 seconds (`usgs.Timeout`); the forecast and the other providers keep the shared 30 seconds. The fallback waits for the place lookup, on purpose: asking early would spend budget on points Medi doesn't cover. So a very slow OpenStreetMap can still make the page time out, as it could before.
+- `apps/api/internal/providers/openmeteo/elevation.go`: `Client.GetElevation` reads the answer and treats an empty list, `{"error":true,...}` or a non-200 as a failure. `BudgetedElevationClient` spends `ElevationRequestCost` (1) from the shared `DailyBudget` before each call. The call gives up after 4 seconds (`ElevationTimeout`), so USGS and the fallback together take at most 12 of the page's 20 seconds. After Open-Meteo's minute or hour limit, elevation calls wait as long as the forecast's do and spend nothing.
 - `apps/api/internal/location/location.go`: the location service's `FallbackElevationProvider` port. `fetchElevation` asks USGS, then, for a covered point only, the fallback. `elevationTTL` sets how long each answer is kept.
 - `apps/api/cmd/api/app.go` passes the one `DailyBudget` to the location service.
 - `apps/web/lib/medi-api-client.ts` reads `elevationSource` (missing means `usgs`, for an older API); `app/forecast/view.ts` and `forecast-screen.tsx` show it.

@@ -103,9 +103,66 @@ func TestBudgetedElevation_GivenDailyLimit429_ThenStopsEveryCaller(t *testing.T)
 	}
 }
 
-type countingElevationFetcher struct{ calls int }
+func TestGetElevation_GivenASlowServer_ThenGivesUpInTimeForThePage(t *testing.T) {
+	c := NewClient(slog.New(slog.NewTextHandler(io.Discard, nil)), "medi-test")
+	if c.elevationHTTPClient.Timeout != ElevationTimeout {
+		t.Errorf("timeout = %v, want %v", c.elevationHTTPClient.Timeout, ElevationTimeout)
+	}
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer srv.Close()
+	defer close(release)
+	c.elevationURL = srv.URL
+	c.elevationHTTPClient.Timeout = 20 * time.Millisecond
+	if _, err := c.GetElevation(39.1, -107.6); err == nil {
+		t.Error("want a timeout error")
+	}
+}
+
+func TestBudgetedElevation_GivenAMinuteOrHour429_ThenPausesWithoutSpending(t *testing.T) {
+	start := time.Date(2026, 12, 25, 12, 20, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		hourly bool
+		wait   time.Duration
+	}{
+		"minute": {false, time.Minute},
+		"hour":   {true, 40 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			now := start
+			clock := func() time.Time { return now }
+			budget := NewDailyBudget(100, clock, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			fetcher := &countingElevationFetcher{err: &RateLimitError{Hourly: tc.hourly}}
+			c := NewBudgetedElevationClient(fetcher, budget)
+			c.now = clock
+
+			ask := func() error { _, err := c.GetElevation(39.1, -107.6); return err }
+			var limited *RateLimitError
+			if err := ask(); !errors.As(err, &limited) {
+				t.Fatalf("first call: err = %v, want a RateLimitError", err)
+			}
+			now = start.Add(tc.wait - time.Second)
+			if err := ask(); !errors.As(err, &limited) {
+				t.Errorf("while paused: err = %v, want a RateLimitError", err)
+			}
+			if fetcher.calls != 1 || budget.Used() != 1 {
+				t.Errorf("while paused: %d calls, %v spent; want 1 and 1", fetcher.calls, budget.Used())
+			}
+			now = start.Add(tc.wait)
+			fetcher.err = nil
+			if err := ask(); err != nil {
+				t.Errorf("after the pause: %v", err)
+			}
+		})
+	}
+}
+
+type countingElevationFetcher struct {
+	calls int
+	err   error
+}
 
 func (f *countingElevationFetcher) GetElevation(lat, lon float64) (float64, error) {
 	f.calls++
-	return 1, nil
+	return 1, f.err
 }

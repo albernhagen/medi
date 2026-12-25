@@ -4,10 +4,10 @@ Covers the location service's fallback to Open-Meteo's elevation API when USGS f
 
 ## Entry points and trust boundaries
 
-| Boundary                      | Who crosses it                                      | Authn/authz                                | Note                                                                                                                                    |
-| ----------------------------- | --------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| API to `api.open-meteo.com`   | The API, for a covered point whose USGS call failed | None; User-Agent from `MEDI_APP_USERAGENT` | Same host as the forecast. One weighted call each, from the shared daily budget. Body capped at 32 MB, error body at 4 KB, 30 s timeout |
-| API to `epqs.nationalmap.gov` | The API, for every new point                        | None                                       | Timeout now 8 seconds, down from 30                                                                                                     |
+| Boundary                      | Who crosses it                                      | Authn/authz                                | Note                                                                                                                                   |
+| ----------------------------- | --------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| API to `api.open-meteo.com`   | The API, for a covered point whose USGS call failed | None; User-Agent from `MEDI_APP_USERAGENT` | Same host as the forecast. One weighted call each, from the shared daily budget. Body capped at 32 MB, error body at 4 KB, 4 s timeout |
+| API to `epqs.nationalmap.gov` | The API, for every new point                        | None                                       | Timeout now 8 seconds, down from 30                                                                                                    |
 
 No new route, secret or credential. `GET /weather/forecast` and `GET /location/forecast-point` gain one field, `elevationSource`, set by the API from a fixed list.
 
