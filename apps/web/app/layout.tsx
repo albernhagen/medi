@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
+import { THEME_SCRIPT } from "../lib/theme";
 import "./globals.css";
+import { AppShell, shellArea } from "./shell/app-shell";
 
 // Sofia Sans and, for the day snow ranges only, Sofia Sans Semi Condensed (design.md, Type). Both
 // are variable fonts served by the app from app/fonts, so no page asks another site for a font.
@@ -29,8 +31,19 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en" className={`${sofia.variable} ${sofiaSemiCondensed.variable}`}>
-      <body>{children}</body>
+    // The head script sets data-theme on <html> before React loads, so React must not treat that
+    // attribute as a mismatch.
+    <html
+      lang="en"
+      className={`${sofia.variable} ${sofiaSemiCondensed.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
+      <body>
+        <AppShell area={shellArea()}>{children}</AppShell>
+      </body>
     </html>
   );
 }
