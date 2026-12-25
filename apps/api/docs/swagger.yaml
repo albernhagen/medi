@@ -203,6 +203,15 @@ definitions:
         example: ok
         type: string
     type: object
+  main.MeResponse:
+    properties:
+      email:
+        example: friend@example.com
+        type: string
+      uid:
+        example: Hk3x9
+        type: string
+    type: object
   main.MountainWeatherForecast:
     properties:
       name:
@@ -919,6 +928,39 @@ paths:
       summary: Get forecast point data
       tags:
       - location
+  /me:
+    get:
+      description: Verifies the Firebase ID token (signature, issuer, audience, expiry
+        and a verified email) and checks the email against the invite list.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.MeResponse'
+        "401":
+          description: no token, or one that is malformed, unsigned, expired or made
+            for another project
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: valid token, but the email is not invited
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: Google's signing keys could not be fetched
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Who is signed in
+      tags:
+      - auth
   /ping:
     get:
       description: Check if the API is running

@@ -16,6 +16,14 @@ services:
       MEDI_SERVER_GINMODE: release
       MEDI_LOG_LEVEL: info
       MEDI_LOG_FORMAT: json
+      # Sign-in (ADR-0059): GET /me lets in only this email. Try another with
+      # `MEDI_AUTH_ALLOWEDEMAIL=you@example.com docker compose up`.
+      MEDI_AUTH_PROJECTID: demo-medi
+      MEDI_AUTH_ALLOWEDEMAIL: ${MEDI_AUTH_ALLOWEDEMAIL:-friend@example.com}
+      # Accept the Auth emulator's unsigned tokens. The API refuses to start with this setting
+      # unless MEDI_APP_ENVIRONMENT is local and the project is a demo- one.
+      FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
+      MEDI_APP_ENVIRONMENT: local
     healthcheck:
       # Distroless image: no shell or curl, so the API binary probes GET /health itself.
       test: ["CMD", "/app/api", "healthcheck"]
@@ -37,6 +45,8 @@ services:
       # The Next.js server calls the API at this address on the compose network; the browser
       # never does (docs/features/location-lookup.md).
       MEDI_API_URL: http://api:8080
+      # The sign-in page signs a test Google account in on the Auth emulator from the server.
+      FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
     depends_on:
       api:
         condition: service_healthy

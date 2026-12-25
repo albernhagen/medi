@@ -12,6 +12,9 @@ func (app *App) registerRoutes() {
 	app.router.GET("/ping", app.handlePing)
 	app.router.GET("/health", app.handleHealth)
 
+	// Sign-in: who the caller is (ADR-0059)
+	app.router.GET("/me", app.handleGetMe)
+
 	// Location endpoints
 	app.router.GET("/location/forecast-point", app.handleGetForecastPoint)
 

@@ -179,6 +179,53 @@ const docTemplate = `{
                 }
             }
         },
+        "/me": {
+            "get": {
+                "description": "Verifies the Firebase ID token (signature, issuer, audience, expiry and a verified email) and checks the email against the invite list.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Who is signed in",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.MeResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no token, or one that is malformed, unsigned, expired or made for another project",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "valid token, but the email is not invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Google's signing keys could not be fetched",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/ping": {
             "get": {
                 "description": "Check if the API is running",
@@ -727,6 +774,19 @@ const docTemplate = `{
                     "description": "Always \"ok\" while the server is serving",
                     "type": "string",
                     "example": "ok"
+                }
+            }
+        },
+        "main.MeResponse": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "example": "friend@example.com"
+                },
+                "uid": {
+                    "type": "string",
+                    "example": "Hk3x9"
                 }
             }
         },
