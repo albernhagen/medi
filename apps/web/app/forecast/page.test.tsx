@@ -242,12 +242,13 @@ describe("ForecastPage for a Canadian point", () => {
     eccc: () => Promise<Response>,
     forecast: unknown = canada,
     finish: (node: ReactNode) => Promise<string> | string = streamed,
+    status = 200,
   ) => {
     vi.stubEnv("MEDI_API_URL", "http://api:8080");
     const fetch = vi.fn((url: string) => {
       if (url.includes("/weather/town-forecast")) return eccc();
       if (url.includes("/weather/discussion")) return reply({ code: "not_covered" }, 404);
-      return reply(forecast);
+      return reply(forecast, status);
     });
     vi.stubGlobal("fetch", fetch);
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -308,8 +309,17 @@ describe("ForecastPage for a Canadian point", () => {
       '<p class="quoted-text">Heavy snowfall is expected.\n\nTotal snowfall: 30 to 40 cm.\n\n&lt;b&gt;Not HTML&lt;/b&gt;</p>',
     );
     expect(page).not.toContain("<b>Not HTML</b>");
-    // Never a danger colour.
-    expect(page).not.toMatch(/class="[^"]*danger[^"]*"[^>]*>[^<]*snowfall/);
+    // Never a danger colour, in the markup or in the alerts' own CSS.
+    const alerts = page.slice(page.lastIndexOf('<section class="forecast-wrap alerts"'));
+    const section = alerts.slice(0, alerts.indexOf("</section>"));
+    expect(section).toContain('<li class="alert">');
+    expect(section).not.toMatch(/danger/);
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    const rules = [...css.matchAll(/^[^\n{}]*\.alert(?:s|-list)?\b[^{}]*\{[^}]*\}/gm)].map(
+      (m) => m[0],
+    );
+    expect(rules.length).toBeGreaterThanOrEqual(3);
+    expect(rules.join()).not.toMatch(/danger/);
   });
 
   it("GivenNoAlerts_WhenThePageOpens_ThenShowsNothingAboutAlerts", async () => {
@@ -371,6 +381,22 @@ describe("ForecastPage for a Canadian point", () => {
     expect(page).toContain("<h1>Grand Mesa</h1>");
     expect(page).toContain("Checking Environment Canada for weather alerts.");
     expect(page).toContain("Loading the town forecast from Environment Canada.");
+  });
+
+  it("GivenACanadianPoint_WhenThePageOpens_ThenNeverAsksNws", async () => {
+    const { urls } = await render(town);
+    expect(urls.filter((url) => url.includes("/weather/discussion"))).toEqual([]);
+  });
+
+  it("GivenTheForecastFails_WhenAnAlertCoversThePoint_ThenTheAlertAndCreditStillShow", async () => {
+    const { page, text } = await render(town, { code: "daily_limit" }, undefined, 503);
+    expect(page).not.toContain("Snow, hour by hour");
+    expect(text).toContain("Medi has used all of today&#x27;s weather data calls");
+    expect(text).toContain("Warningsnowfall warning");
+    // With no forecast the point's zone is unknown, so times are in UTC.
+    expect(text).toContain("Expires Fri, Feb 20, 9:30 PM UTC.");
+    expect(text).toContain("Revelstoke, 32 miles from the point");
+    expect(text).toContain("Data Source: Environment and Climate Change Canada");
   });
 
   it("GivenAUsPoint_WhenThePageOpens_ThenNeverCallsTheRouteOrShowsTheSection", async () => {

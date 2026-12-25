@@ -1359,6 +1359,11 @@ button:disabled {
   gap: var(--space-2);
 }
 
+/* The credit under quoted text on a page with no forecast, and so no footer. */
+.forecast-credit {
+  padding-bottom: var(--space-10);
+}
+
 /* 701 to 1000 px: a narrower reading column. */
 @media (max-width: 1000px) {
   .field-row {

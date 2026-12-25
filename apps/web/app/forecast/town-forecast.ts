@@ -3,7 +3,7 @@
 // Pure functions only: no React, no fetch, no clock.
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
-import type { ForecastState } from "./forecast";
+import type { DiscussionResult, ForecastState } from "./forecast";
 
 export const ECCC_CREDIT = "Data Source: Environment and Climate Change Canada";
 export const ECCC_LICENCE_URL = "https://eccc-msc.github.io/open-data/licence/readme_en";
@@ -63,22 +63,35 @@ export interface TownForecastSource {
   getTownForecast(coordinates: Coordinates): Promise<TownForecastResult>;
 }
 
-/** Whether the forecast says the point is in Canada. Only then is the town forecast asked for. */
+/** Whether the forecast says the point is in Canada. */
 export function isCanadian(state: ForecastState): boolean {
   return state.status === "ready" && state.forecast.point.countryCode.toUpperCase() === "CA";
 }
 
+/** Whether the point may be Canadian: the forecast failed, or came back without a country. */
+function countryUnknown(state: ForecastState): boolean {
+  if (state.status === "failed") return state.failure !== "not_covered";
+  return state.status === "ready" && state.forecast.point.countryCode === "";
+}
+
 /**
- * The town forecast for a Canadian point, or null with no call for any other point or state: a US
- * point never calls the route. The point is the typed one, as for the other calls.
+ * The town forecast and alerts for a Canadian point. The point is the typed one, as for the other
+ * calls. When the forecast can't say which country the point is in, a warning must not go missing
+ * with it: the route is asked unless NWS covers the point (`nws`), and the API itself turns away a
+ * point outside Canada with no outbound call. Only an answer is used then, since a failure doesn't
+ * show that the point is Canadian. Any other point makes no call.
  */
 export async function lookUpTownForecast(
   state: ForecastState,
+  nws: Promise<DiscussionResult | null>,
   source: TownForecastSource,
 ): Promise<TownForecastResult | null> {
-  if (!isCanadian(state)) return null;
+  const canadian = isCanadian(state);
+  if (!canadian && !(countryUnknown(state) && !(await nws)?.ok)) return null;
   const parsed = parseCoordinates(state.input);
-  return parsed.ok ? source.getTownForecast(parsed.coordinates) : null;
+  if (!parsed.ok) return null;
+  const result = await source.getTownForecast(parsed.coordinates);
+  return canadian || result.ok ? result : null;
 }
 
 export type TownShown = { kind: "town"; town: ApiTown } | { kind: "none" } | { kind: "failed" };

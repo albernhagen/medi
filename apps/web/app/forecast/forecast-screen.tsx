@@ -53,11 +53,13 @@ function Ask({
   children,
   alerts,
   discussion,
+  sources,
 }: {
   state: ForecastState;
   children?: ReactNode;
   alerts?: ReactNode;
   discussion?: ReactNode;
+  sources?: ReactNode;
 }) {
   const errors = state.status === "form" ? state.errors : {};
   return (
@@ -76,6 +78,11 @@ function Ask({
         <PointForm input={state.input} errors={errors} />
       </div>
       {discussion}
+      {sources ? (
+        <div className="forecast-wrap forecast-credit">
+          <ul className="sources">{sources}</ul>
+        </div>
+      ) : null}
     </main>
   );
 }
@@ -273,7 +280,7 @@ export function ForecastScreen({
       return <Ask state={state} />;
     case "failed":
       return (
-        <Ask state={state} discussion={discussion}>
+        <Ask state={state} alerts={alerts} discussion={discussion} sources={sources}>
           <FailureMessage failure={state.failure} />
         </Ask>
       );
@@ -281,7 +288,7 @@ export function ForecastScreen({
       const view = buildForecastView(state.forecast, now);
       if (!view.hasData) {
         return (
-          <Ask state={state} alerts={alerts} discussion={discussion}>
+          <Ask state={state} alerts={alerts} discussion={discussion} sources={sources}>
             <EmptyState heading="No forecast data">
               No weather model has data for this point right now. Try again later, or try another
               point.

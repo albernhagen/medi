@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { toApiTownForecast } from "../../lib/medi-api-client";
-import type { ForecastState } from "./forecast";
+import type { DiscussionResult, ForecastState } from "./forecast";
 import { sampleForecast, sampleTownForecastBody } from "./sample";
 import {
   alertsShown,
@@ -22,24 +22,53 @@ const answered = (): TownForecastResult => ({
   townForecast: toApiTownForecast(sampleTownForecastBody())!,
 });
 
+const noNws = Promise.resolve({ ok: false, failure: "not_covered" } as const);
+
 describe("lookUpTownForecast", () => {
   it("GivenACanadianForecast_WhenLookingUp_ThenAsksForTheTypedPoint", async () => {
     const getTownForecast = vi.fn(() => Promise.resolve(answered()));
-    expect(await lookUpTownForecast(readyIn("ca"), { getTownForecast })).toEqual(answered());
+    expect(await lookUpTownForecast(readyIn("ca"), noNws, { getTownForecast })).toEqual(answered());
     expect(getTownForecast).toHaveBeenCalledWith({ latitude: 51.3, longitude: -117.52 });
   });
 
   it.each<[string, ForecastState]>([
     ["a US forecast", readyIn("US")],
-    ["a forecast with no country", readyIn("")],
-    ["a failed forecast", { status: "failed", input, failure: "unavailable" }],
+    ["a point outside both countries", { status: "failed", input, failure: "not_covered" }],
     ["the form", { status: "form", input, errors: {} }],
   ])("GivenNotACanadianPoint_When%sIsShown_ThenNeverCallsTheRoute", async (_name, state) => {
     const getTownForecast = vi.fn(() => Promise.resolve(answered()));
-    expect(await lookUpTownForecast(state, { getTownForecast })).toBeNull();
+    expect(await lookUpTownForecast(state, noNws, { getTownForecast })).toBeNull();
     expect(getTownForecast).not.toHaveBeenCalled();
     expect(isCanadian(state)).toBe(false);
   });
+
+  const unknown: [string, ForecastState][] = [
+    ["a forecast with no country", readyIn("")],
+    ["a failed forecast", { status: "failed", input, failure: "unavailable" }],
+    ["a forecast past the daily limit", { status: "failed", input, failure: "daily_limit" }],
+  ];
+  it.each(unknown)(
+    "GivenAnUnknownCountry_When%sIsShown_ThenAsksUnlessNwsCoversThePoint",
+    async (_name, state) => {
+      const getTownForecast = vi.fn(() => Promise.resolve(answered()));
+      expect(await lookUpTownForecast(state, noNws, { getTownForecast })).toEqual(answered());
+
+      getTownForecast.mockClear();
+      const covered = Promise.resolve({ ok: true } as DiscussionResult);
+      expect(await lookUpTownForecast(state, covered, { getTownForecast })).toBeNull();
+      expect(getTownForecast).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(unknown)(
+    "GivenAnUnknownCountry_WhenTheRouteFailsFor%s_ThenSaysNothingAboutCanada",
+    async (_name, state) => {
+      const failed: TownForecastResult = { ok: false, failure: "unavailable" };
+      const getTownForecast = () => Promise.resolve(failed);
+      expect(await lookUpTownForecast(state, noNws, { getTownForecast })).toBeNull();
+      expect(await lookUpTownForecast(readyIn("CA"), noNws, { getTownForecast })).toEqual(failed);
+    },
+  );
 });
 
 describe("what the page shows", () => {

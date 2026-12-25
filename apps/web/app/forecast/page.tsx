@@ -19,45 +19,44 @@ export const metadata: Metadata = {
 };
 
 // The point comes from the address (/forecast?latitude=..&longitude=..), so every request renders
-// on the server from the API's answer. The browser never calls the API (ADR-0032). The discussion
-// is asked for before the forecast is awaited, so both calls run at once, and it streams into its
-// own section: a slow or failed discussion never holds up or hides the forecast. The ensemble
-// probabilities are asked for only once there is a forecast to draw them on, because that call costs
-// about 42 of the day's Open-Meteo calls. The page doesn't wait for them: the snow field shows the
-// models view at once, and its Probability choice turns on when they arrive (MEDI-91). A Canadian
-// point has no NWS discussion; Environment Canada's town forecast and alerts take its place
-// (MEDI-120). They are asked for only once the forecast says the point is in Canada, so a US point
-// never calls that route, and they stream in on their own like the discussion.
+// on the server from the API's answer. The browser never calls the API (ADR-0032). The forecast is
+// awaited first, because it says which of the other calls the point needs; each of those streams
+// into its own part of the page, so a slow or failed one never holds up or hides the forecast:
+// - The NWS discussion, for every point but a Canadian one, which NWS doesn't cover.
+// - Environment Canada's town forecast and alerts, for a Canadian point (MEDI-120). When the
+//   forecast can't say which country the point is in, a warning must still show, so a point NWS has
+//   no discussion for is asked about too.
+// - The ensemble probabilities, only with a forecast to draw them on, because that call costs about
+//   42 of the day's Open-Meteo calls. The snow field shows the models view at once, and its
+//   Probability choice turns on when they arrive (MEDI-91).
 export default async function ForecastPage({
   searchParams,
 }: {
   searchParams: Promise<SearchParams>;
 }) {
   const input = pointInput(await searchParams);
-  const discussion = loadDiscussion(input.latitude, input.longitude);
   const state = await loadForecast(input.latitude, input.longitude);
+  const canadian = isCanadian(state);
+  const discussion = canadian
+    ? Promise.resolve(null)
+    : loadDiscussion(input.latitude, input.longitude);
+  const town = loadTownForecast(state, discussion);
+  const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
     state.status === "ready" ? loadProbabilities(input.latitude, input.longitude) : undefined;
-  if (state.status === "ready" && isCanadian(state)) {
-    const town = loadTownForecast(state);
-    const zone = knownZone(state.forecast.point.timeZone);
-    return (
-      <ForecastScreen
-        state={state}
-        now={new Date()}
-        probabilities={probabilities}
-        alerts={<AlertsSlot result={town} zone={zone} />}
-        discussion={<TownForecastSlot result={town} zone={zone} />}
-        sources={<TownSourceSlot result={town} />}
-      />
-    );
-  }
   return (
     <ForecastScreen
       state={state}
       now={new Date()}
       probabilities={probabilities}
-      discussion={<DiscussionSlot state={state} discussion={discussion} />}
+      alerts={<AlertsSlot result={town} zone={zone} announce={canadian} />}
+      discussion={
+        <>
+          {canadian ? null : <DiscussionSlot state={state} discussion={discussion} />}
+          <TownForecastSlot result={town} zone={zone} announce={canadian} />
+        </>
+      }
+      sources={<TownSourceSlot result={town} />}
     />
   );
 }

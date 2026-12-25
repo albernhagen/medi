@@ -117,16 +117,25 @@ export async function LiveTownForecast({ result, zone }: { result: Result; zone:
   }
 }
 
+interface SlotProps {
+  result: Result;
+  zone: string;
+  /** Whether to say it's loading. Off while the point may turn out not to be Canadian. */
+  announce: boolean;
+}
+
 /** The town forecast section, with a loading line until the API answers. */
-export function TownForecastSlot({ result, zone }: { result: Result; zone: string }) {
+export function TownForecastSlot({ result, zone, announce }: SlotProps) {
   return (
     <Suspense
       fallback={
-        <TownForecastFrame>
-          <p className="note quiet" role="status">
-            Loading the town forecast from Environment Canada.
-          </p>
-        </TownForecastFrame>
+        announce ? (
+          <TownForecastFrame>
+            <p className="note quiet" role="status">
+              Loading the town forecast from Environment Canada.
+            </p>
+          </TownForecastFrame>
+        ) : null
       }
     >
       <LiveTownForecast result={result} zone={zone} />
@@ -197,15 +206,17 @@ export async function LiveAlerts({ result, zone }: { result: Result; zone: strin
 }
 
 /** The alerts, above the snow field, with a checking line until the API answers. */
-export function AlertsSlot({ result, zone }: { result: Result; zone: string }) {
+export function AlertsSlot({ result, zone, announce }: SlotProps) {
   return (
     <Suspense
       fallback={
-        <AlertsFrame>
-          <p className="note quiet" role="status">
-            Checking Environment Canada for weather alerts.
-          </p>
-        </AlertsFrame>
+        announce ? (
+          <AlertsFrame>
+            <p className="note quiet" role="status">
+              Checking Environment Canada for weather alerts.
+            </p>
+          </AlertsFrame>
+        ) : null
       }
     >
       <LiveAlerts result={result} zone={zone} />

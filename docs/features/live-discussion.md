@@ -26,7 +26,7 @@ One in, one out: the section replaces the mock's sample discussion; no screen, s
 
 ## Architecture
 
-- `app/forecast/page.tsx` (entry point) starts `loadDiscussion` before it awaits `loadForecast` (`load.ts`), so both API calls run at once. The section streams in through a React `Suspense` boundary (`DiscussionSlot` in `discussion.tsx`), so a slow or failed discussion never holds up or hides the forecast.
+- `app/forecast/page.tsx` (entry point) awaits `loadForecast` (`load.ts`), then starts `loadDiscussion` without waiting for it, for every point but a Canadian one, which NWS doesn't cover. The section streams in through a React `Suspense` boundary (`DiscussionSlot` in `discussion.tsx`), so a slow or failed discussion never holds up or hides the forecast.
 - `lib/medi-api-client.ts` (adapter) calls `GET /weather/discussion` with its own 15-second timeout. `toApiDiscussion` checks the answer: an office id of 3 or 4 capital letters, a valid issue time, text of at most 200,000 characters, and a link on `https://forecast.weather.gov`. Anything else is "unavailable". 404 `not_covered` is "not covered".
 - `forecast.ts` (domain, no React): the port (`ForecastDiscussionSource`), `lookUpDiscussion` (no call when the point doesn't parse), `discussionShown` (text, failure or nothing, from the forecast's country and the discussion's answer), and `discussionSections`, which now returns blocks of three kinds: paragraph, lines and table.
 - `view.ts` `buildDiscussionView` writes the issue time in the point's zone. `discussion.tsx` renders the section; `globals.css` styles `.discussion-table` and `.discussion-lines`.
