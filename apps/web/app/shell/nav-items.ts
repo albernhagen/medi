@@ -1,9 +1,8 @@
-// The four navigation items (design.md, Components, Navigation). Only the home page and the live
-// forecast exist. The live page has no avalanche or discussion section yet (M4 and the discussion
-// ticket add them), so those items go to the forecast page for now, and Areas goes to the home page,
-// where a point is chosen today. New pages replace these links later.
+// The navigation items that lead somewhere today. design.md (Components, Navigation) has four:
+// Avalanche and Discussion join when the live page gets those sections, so no item opens a page
+// without what it names. Areas goes to the home page, where a point is chosen.
 
-export type NavKey = "forecast" | "avalanche" | "discussion" | "areas";
+export type NavKey = "forecast" | "areas";
 
 export interface NavItem {
   key: NavKey;
@@ -13,8 +12,6 @@ export interface NavItem {
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { key: "forecast", label: "Forecast", href: "/forecast" },
-  { key: "avalanche", label: "Avalanche", href: "/forecast" },
-  { key: "discussion", label: "Discussion", href: "/forecast" },
   { key: "areas", label: "Areas", href: "/" },
 ];
 

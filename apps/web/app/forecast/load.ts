@@ -3,7 +3,7 @@
 // prefix, so Next.js never puts it in the browser bundle. React's `cache` shares one answer between
 // the page and the area header slot within a request, so a page view calls the API once.
 import { cache } from "react";
-import type { LookupInput } from "../../lib/location-lookup";
+import type { LookupInput } from "../../lib/coordinates";
 import { createMediApiClient } from "../../lib/medi-api-client";
 import { lookUpForecast, type ForecastState } from "./forecast";
 

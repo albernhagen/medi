@@ -95,19 +95,14 @@ export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
     const days = dates.map((date) => {
       const hours = localTimes.flatMap((t, i) => (t.startsWith(date) ? [i] : []));
       const snow = hours.map((i) => h.snowfall[i]!).filter((v): v is number => v !== null);
-      const temps = hours.map((i) => h.temperature[i]!).filter((v): v is number => v !== null);
       return {
         partial: snow.length > 0 && snow.length < hours.length,
         snowfall: snow.length ? snow.reduce((a, b) => a + b, 0) : null,
-        high: temps.length ? Math.max(...temps) : null,
-        low: temps.length ? Math.min(...temps) : null,
       };
     });
     return {
       model: h.model,
       partial: days.map((d) => d.partial),
-      high: days.map((d) => d.high),
-      low: days.map((d) => d.low),
       snowfall: days.map((d) => d.snowfall),
     };
   });

@@ -2,7 +2,7 @@
 // draws (MEDI-88; first built on a sample by MEDI-54). Pure functions only: no React, no fetch, no
 // clock. The page passes the time to judge age and expiry against, so tests stay fixed.
 
-import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/location-lookup";
+import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 
 export type ModelKey = "nbm" | "ecmwf" | "gem" | "gfs" | "other";
 
@@ -46,8 +46,6 @@ export interface ApiDailyModel {
   model: string;
   /** True when the model has values for only some of the day's hours: its total is too low. */
   partial: boolean[];
-  high: Value[];
-  low: Value[];
   snowfall: Value[];
 }
 

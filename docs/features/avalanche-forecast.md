@@ -31,6 +31,6 @@ This follows the three-way result from MEDI-72 (data, not covered here, failed; 
 
 - `apps/api/cmd/api/avalanche.go` is the entry point: it parses the query, calls `avalanche.Service.GetForecast` and maps the domain forecast to its own response types.
 - `apps/api/internal/avalanche` (domain) checks the coordinates, finds the zone in the zone map, fetches its forecast, decides expiry against an injected clock (`now`), cleans the HTML (`sanitize.go`) and maps no rating (avalanche.org's `-1`, `0` or null) to `DangerNone`, which `Rated()` reports as unrated.
-- Caching (`cache.go`), in memory per API process: the zone map for 1 hour (one entry); each zone's forecast for 15 minutes but never past its own expiry time, at most 256 forecasts. A failure, or an answer with no current forecast, is kept for 1 minute. Requests that arrive together share one fetch.
+- Caching (`internal/ttlcache`, shared with the NWS discussion), in memory per API process: the zone map for 1 hour (one entry); each zone's forecast for 15 minutes but never past its own expiry time, at most 256 forecasts. A failure, or an answer with no current forecast, is kept for 1 minute. Requests that arrive together share one fetch.
 - `apps/api/internal/providers/nac` (adapter) calls avalanche.org with a 15-second timeout, caps the zone map at 16 MB and a forecast at 2 MB, and reads at most 512 bytes of an error body.
 - Decision: [ADR-0046](../architecture/adr/0046-avalanche-forecast-route.md). Security: [avalanche forecast](../security/avalanche-forecast.md).

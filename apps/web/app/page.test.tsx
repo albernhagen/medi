@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { LATITUDE_MESSAGE } from "../lib/location-lookup";
+import { LATITUDE_MESSAGE } from "../lib/coordinates";
 import { THEME_SCRIPT } from "../lib/theme";
 import RootLayout, { metadata } from "./layout";
 import Home from "./page";

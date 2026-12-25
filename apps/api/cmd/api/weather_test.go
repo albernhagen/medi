@@ -25,9 +25,10 @@ import (
 const forecastURL = "/weather/forecast?latitude=39.11539&longitude=-107.65840"
 
 type stubWeatherService struct {
-	forecast *weather.Forecast
-	err      error
-	gotPoint types.ForecastPoint
+	forecast   *weather.Forecast
+	discussion *weather.ForecastDiscussion
+	err        error
+	gotPoint   types.ForecastPoint
 }
 
 func (s *stubWeatherService) GetForecast(point types.ForecastPoint) (*weather.Forecast, error) {

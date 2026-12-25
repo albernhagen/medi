@@ -79,14 +79,11 @@ describe("AppShell", () => {
     expect(css).not.toMatch(/\n {2}\.shell-brand \{\s*display: none/);
   });
 
-  it("GivenThePagePath_WhenNavigationRenders_ThenItShowsTheFourItemsAndMarksTheCurrentOne", () => {
-    expect(NAV_ITEMS.map((i) => i.label)).toEqual(["Forecast", "Avalanche", "Discussion", "Areas"]);
+  it("GivenThePagePath_WhenNavigationRenders_ThenItShowsOnlyLiveItemsAndMarksTheCurrentOne", () => {
+    expect(NAV_ITEMS.map((i) => i.label)).toEqual(["Forecast", "Areas"]);
     const html = renderToStaticMarkup(<NavView current={currentNavItem("/forecast")} />);
     expect(html).toContain('<nav class="shell-nav" aria-label="Main">');
     expect(html).toContain('<a href="/forecast" aria-current="page">');
-    // Avalanche and Discussion have no section on the live page yet, so no anchor to a missing one.
-    expect(html).not.toContain("#danger-heading");
-    expect(html).not.toContain("#discussion-heading");
     expect([...html.matchAll(/aria-current/g)]).toHaveLength(1);
   });
 

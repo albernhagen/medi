@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import ForecastArea from "../@area/forecast/page";
 import { DangerBlock } from "./avalanche";
 import { ModelCard, SnowField, StakeCard } from "./charts";
 import { Discussion } from "./discussion";
@@ -24,6 +25,40 @@ const plain = (html: string) => html.split(/<[^>]*>/).join("");
 
 const html = ready();
 const text = plain(html);
+
+describe("ForecastPage and its area header slot", () => {
+  const render = async (respond: () => Promise<Response>) => {
+    vi.stubEnv("MEDI_API_URL", "http://api:8080");
+    vi.stubGlobal("fetch", vi.fn(respond));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const searchParams = Promise.resolve(input);
+      const page = renderToStaticMarkup(await ForecastPage({ searchParams }));
+      return { page: plain(page), area: await ForecastArea({ searchParams }) };
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  };
+
+  it.each([
+    ["times out", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
+    ["answers 502", () => Promise.resolve(new Response("{}", { status: 502 }))],
+  ])("GivenTheApi %s_WhenBothRender_ThenThePageSaysSoAndTheHeaderIsEmpty", async (_name, api) => {
+    const { page, area } = await render(api);
+    expect(page).toContain("didn&#x27;t load");
+    expect(area).toBeNull();
+  });
+
+  it("GivenTheApiAnswers_WhenBothRender_ThenBothNameThePoint", async () => {
+    const { page, area } = await render(() =>
+      Promise.resolve(new Response(JSON.stringify(sampleForecast()))),
+    );
+    expect(page).toContain("Grand Mesa");
+    expect(area?.props.area.name).toBe("Grand Mesa");
+  });
+});
 
 describe("ForecastPage", () => {
   it("GivenALiveForecast_WhenRendered_ThenShowsTheFieldTableAndSourcesInDesignOrder", () => {

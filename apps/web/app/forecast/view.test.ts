@@ -37,8 +37,6 @@ function sixteenDays(): ApiForecast {
         {
           model: "NcepNbmConus",
           partial: dates.map(() => false),
-          high: days(25),
-          low: days(15),
           snowfall: days(2.4),
         },
       ],
