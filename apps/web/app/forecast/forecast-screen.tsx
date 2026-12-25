@@ -1,9 +1,10 @@
 // The live forecast screen and its other states (MEDI-88). Rendered on the server by page.tsx.
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { EmptyState, ErrorState, NotCoveredState } from "../../components/states";
 import { PointForm } from "../point-form";
-import { SnowField } from "./charts";
+import { SnowField, type ProbabilityPanel } from "./charts";
 import type { ForecastFailure, ForecastState } from "./forecast";
+import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
 import { snowTable, startHour } from "./stake";
 import { buildForecastView, PHONE_TABLE_DAYS, type ForecastView } from "./view";
 
@@ -75,7 +76,80 @@ function Ask({
   );
 }
 
-export function LiveForecast({ view, discussion }: { view: ForecastView; discussion?: ReactNode }) {
+/** The probability view for the field, or why it isn't there. */
+export function probabilityPanel(
+  result: ProbabilityResult | null,
+  times: string[],
+): ProbabilityPanel {
+  if (!result) return { status: "failed", message: probabilityFailureText("unavailable") };
+  if (!result.ok) return { status: "failed", message: probabilityFailureText(result.failure) };
+  const view = toProbabilityView(result.probabilities, times);
+  return view
+    ? { status: "ready", view }
+    : { status: "failed", message: probabilityFailureText("out_of_step") };
+}
+
+function Field({ view, panel }: { view: ForecastView; panel?: ProbabilityPanel | undefined }) {
+  return (
+    <SnowField
+      hourly={view.hourly}
+      days={view.fieldDays}
+      start={startHour(view.hourly.times, view.fieldDays)}
+      probabilities={panel}
+      modelKey={
+        <ul className="model-key" aria-label="Models">
+          {view.named.map((model) => (
+            <li key={model.id}>
+              <span className={`swatch model-${model.key}`} aria-hidden="true" />
+              {model.name}
+            </li>
+          ))}
+          <li className="field-quiet">{view.shading}</li>
+        </ul>
+      }
+    />
+  );
+}
+
+async function LiveField({
+  view,
+  probabilities,
+}: {
+  view: ForecastView;
+  probabilities: Promise<ProbabilityResult | null>;
+}) {
+  const panel = probabilityPanel(await probabilities, view.hourly.times);
+  return <Field view={view} panel={panel} />;
+}
+
+/**
+ * The snow field. With probabilities on the way, the models view shows at once and the field is
+ * drawn again, with its Probability choice, when they arrive. Without them there is no choice.
+ */
+function FieldSlot({
+  view,
+  probabilities,
+}: {
+  view: ForecastView;
+  probabilities?: Promise<ProbabilityResult | null> | undefined;
+}) {
+  if (!probabilities) return <Field view={view} />;
+  return (
+    <Suspense fallback={<Field view={view} panel={{ status: "loading" }} />}>
+      <LiveField view={view} probabilities={probabilities} />
+    </Suspense>
+  );
+}
+
+export function LiveForecast({
+  view,
+  discussion,
+  probabilities,
+}: {
+  view: ForecastView;
+  discussion?: ReactNode;
+  probabilities?: Promise<ProbabilityResult | null> | undefined;
+}) {
   const table = snowTable(view.tableDays);
   return (
     <main className="forecast">
@@ -96,21 +170,8 @@ export function LiveForecast({ view, discussion }: { view: ForecastView; discuss
       <section className="snow-field" aria-labelledby="field-heading">
         <div className="forecast-wrap">
           <h2 id="field-heading">Snow, hour by hour</h2>
-          <p className="field-quiet">Drag the snow stake to read each model at that hour.</p>
-          <ul className="model-key" aria-label="Models">
-            {view.named.map((model) => (
-              <li key={model.id}>
-                <span className={`swatch model-${model.key}`} aria-hidden="true" />
-                {model.name}
-              </li>
-            ))}
-            <li className="field-quiet">{view.shading}</li>
-          </ul>
-          <SnowField
-            hourly={view.hourly}
-            days={view.fieldDays}
-            start={startHour(view.hourly.times, view.fieldDays)}
-          />
+          <p className="field-quiet">Drag the snow stake to read every chart at that hour.</p>
+          <FieldSlot view={view} probabilities={probabilities} />
         </div>
       </section>
 
@@ -191,16 +252,19 @@ export function LiveForecast({ view, discussion }: { view: ForecastView; discuss
 
 /**
  * What /forecast shows for one state. Split from the page so tests render it without the API.
- * `discussion` is the NWS discussion section, which the page streams in on its own.
+ * `discussion` is the NWS discussion section, which the page streams in on its own, and
+ * `probabilities` the ensemble answer the snow field waits for on its own.
  */
 export function ForecastScreen({
   state,
   now,
   discussion = null,
+  probabilities,
 }: {
   state: ForecastState;
   now: Date;
   discussion?: ReactNode;
+  probabilities?: Promise<ProbabilityResult | null>;
 }) {
   switch (state.status) {
     case "form":
@@ -223,7 +287,7 @@ export function ForecastScreen({
           </Ask>
         );
       }
-      return <LiveForecast view={view} discussion={discussion} />;
+      return <LiveForecast view={view} discussion={discussion} probabilities={probabilities} />;
     }
   }
 }

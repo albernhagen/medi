@@ -105,9 +105,12 @@ describe("ForecastPage with the live discussion", () => {
 
   it("GivenAUsPoint_WhenThePageOpens_ThenShowsTheWholeDiscussionWithItsOfficeTimeAndLink", async () => {
     const { page, urls } = await render(usForecast, () => reply(discussion()));
-    expect(urls).toHaveLength(2);
+    expect(urls).toHaveLength(3);
     expect(urls).toContain(
       "http://api:8080/weather/discussion?latitude=39.11539&longitude=-107.6584",
+    );
+    expect(urls).toContain(
+      "http://api:8080/weather/probabilities?latitude=39.11539&longitude=-107.6584",
     );
     // The section's place, held by its loading frame, sits between the table and the sources.
     // The streamed text follows the page and replaces it in the browser.

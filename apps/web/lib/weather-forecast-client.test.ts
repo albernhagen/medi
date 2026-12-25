@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { sampleForecast } from "../app/forecast/sample";
-import { createMediApiClient, toApiDiscussion, toApiForecast } from "./medi-api-client";
+import { sampleForecast, sampleProbabilities } from "../app/forecast/sample";
+import {
+  createMediApiClient,
+  toApiDiscussion,
+  toApiForecast,
+  toApiProbabilities,
+} from "./medi-api-client";
 
 const coords = { latitude: 39.11539, longitude: -107.6584 };
 
@@ -180,5 +185,102 @@ describe("toApiDiscussion", () => {
     const body: Loose = discussionBody();
     delete body.productName;
     expect(toApiDiscussion(body)?.productName).toBe("Area Forecast Discussion");
+  });
+});
+
+/** GET /weather/probabilities' answer, as the API sends it, with fields the page doesn't use. */
+function probabilitiesBody(): Loose {
+  const p = sampleProbabilities();
+  const withGust = (m: (typeof p)["combined"]) => ({
+    ...m,
+    daily: m.daily.map((d) => ({ ...d, gust: [{ atLeast: 30, chance: 50, members: 82 }] })),
+  });
+  return structuredClone({
+    point: sampleForecast().point,
+    units: { snowfall: "in", precipitation: "in", windSpeed: "mph", chance: "%" },
+    percentiles: [10, 25, 50, 75, 90],
+    hourly: { times: p.times },
+    daily: { dates: p.dates },
+    models: p.models.map(withGust),
+    combined: withGust(p.combined),
+    fetchedAt: "2026-02-19T23:30:00Z",
+    source: sampleForecast().source,
+  });
+}
+
+describe("getWeatherProbabilities", () => {
+  it("GivenTheApiAnswers_WhenGettingProbabilities_ThenCallsItsOwnEndpointAndKeepsTheUsedFields", async () => {
+    const { fetch, api } = client(() => json(probabilitiesBody()));
+    expect(await api.getWeatherProbabilities(coords)).toEqual({
+      ok: true,
+      probabilities: sampleProbabilities(),
+    });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("http://api:8080/weather/probabilities?latitude=39.11539&longitude=-107.6584");
+    expect(init?.cache).toBe("no-store");
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("GivenEachFailure_WhenTheApiAnswers_ThenNamesItsOwnReason", async () => {
+    const cases: [Response, string][] = [
+      [new Response(JSON.stringify({ code: "not_covered" }), { status: 404 }), "not_covered"],
+      [new Response(JSON.stringify({ code: "daily_limit" }), { status: 503 }), "daily_limit"],
+      [new Response(JSON.stringify({ error: "x" }), { status: 502 }), "unavailable"],
+      [new Response("<html>", { status: 200 }), "unavailable"],
+      [new Response(JSON.stringify({}), { status: 200 }), "unavailable"],
+    ];
+    for (const [response, failure] of cases) {
+      const { api } = client(() => Promise.resolve(response));
+      expect(await api.getWeatherProbabilities(coords)).toEqual({ ok: false, failure });
+    }
+  });
+
+  it("GivenATimeout_WhenCalled_ThenIsUnavailableAndLogs", async () => {
+    const { api, log } = client(() =>
+      Promise.reject(new DOMException("timed out", "TimeoutError")),
+    );
+    expect(await api.getWeatherProbabilities(coords)).toEqual({
+      ok: false,
+      failure: "unavailable",
+    });
+    expect(log).toHaveBeenCalledWith("weather probabilities request failed: TimeoutError");
+  });
+});
+
+describe("toApiProbabilities", () => {
+  it("GivenAWrongFieldAnywhere_WhenChecked_ThenTheWholeAnswerIsRejected", () => {
+    const at = (b: Loose) => b.combined.hourly.snowTotal.findIndex((s: unknown) => s !== null);
+    const broken: ((b: Loose) => void)[] = [
+      (b) => (b.hourly.times[0] = "yesterday"),
+      (b) => (b.hourly.times = Array.from({ length: 24 * 16 + 1 }, () => b.hourly.times[0])),
+      (b) => (b.daily.dates[0] = "2026-2-19"),
+      (b) => (b.combined.hourly.snowTotal[at(b)].p50 = "2"),
+      (b) => (b.combined.hourly.snowTotal[at(b)].p10 = 99),
+      (b) => (b.combined.hourly.snowTotal[at(b)].members = -1),
+      (b) => (b.combined.hourly.wind = b.combined.hourly.wind.slice(1)),
+      (b) => delete b.combined.hourly.gust,
+      (b) => (b.combined.daily[0].date = "2026-02-20"),
+      (b) => (b.combined.daily[0].snow[0].chance = 101),
+      (b) => (b.combined.daily[0].snow[0].chance = "35"),
+      (b) => (b.combined.daily = b.combined.daily.slice(1)),
+      (b) => (b.models[0].name = null),
+      (b) => (b.models = {}),
+      (b) => delete b.combined,
+    ];
+    for (const breakIt of broken) {
+      const b = probabilitiesBody();
+      breakIt(b);
+      expect(toApiProbabilities(b)).toBeUndefined();
+    }
+    expect(toApiProbabilities(null)).toBeUndefined();
+  });
+
+  it("GivenAnHourWithNoMembers_WhenChecked_ThenKeepsItAsAGap", () => {
+    const b = probabilitiesBody();
+    b.combined.hourly.wind[0] = null;
+    b.combined.daily[0].snow[0].chance = null;
+    const parsed = toApiProbabilities(b)!;
+    expect(parsed.combined.hourly.wind[0]).toBeNull();
+    expect(parsed.combined.daily[0]!.snow[0]!.chance).toBeNull();
   });
 });

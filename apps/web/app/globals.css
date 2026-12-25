@@ -27,6 +27,12 @@
   --model-gem: #7df5c0;
   --model-gfs: #ff74bd;
 
+  /* Ensemble percentile bands on the field (MEDI-91, design.md: Ensemble percentiles). The band
+     edges are BANDS in app/forecast/probabilities.ts; change both together. */
+  --band-outer: #80a8f2;
+  --band-inner: #d2e1fc;
+  --band-middle: #0d1b45;
+
   --danger-1: #55b64f;
   --danger-2: #f4e500;
   --danger-3: #ff9933;
@@ -934,6 +940,150 @@ button:disabled {
 }
 .plot .dot.model-gfs {
   fill: var(--model-gfs);
+}
+
+/* Percentile bands: no outline on their edges. The median is navy over a white rim, so it shows on
+   both bands and on the bare field. */
+.plot .band-outer {
+  fill: var(--band-outer);
+}
+
+.plot .band-inner {
+  fill: var(--band-inner);
+}
+
+.plot .band-middle-rim {
+  fill: none;
+  stroke: var(--on-field);
+  stroke-width: 6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.plot .band-middle {
+  fill: none;
+  stroke: var(--band-middle);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.plot .dot.band-dot {
+  fill: var(--on-field);
+}
+
+.swatch.band-outer {
+  background: var(--band-outer);
+}
+
+.swatch.band-inner {
+  background: var(--band-inner);
+}
+
+.swatch.band-middle {
+  height: 4px;
+  border-radius: 0;
+  background: var(--band-middle);
+  outline: 1px solid var(--on-field);
+}
+
+/* The Models and Probability choice: two radio buttons drawn as one control. */
+.view-switch {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.view-switch legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+
+.view-options {
+  display: flex;
+}
+
+.view-options label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--on-field-quiet);
+  color: var(--on-field);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.view-options label:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.view-options label:last-child {
+  border-left: none;
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.view-options input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+}
+
+.view-options label:has(input:checked) {
+  background: var(--on-field);
+  color: var(--stake-navy);
+}
+
+.view-options label:has(input:focus-visible) {
+  outline: 2px solid var(--on-field);
+  outline-offset: 2px;
+  z-index: 1;
+}
+
+.view-options label.disabled {
+  color: var(--on-field-quiet);
+  cursor: not-allowed;
+}
+
+/* Each day's chance of snow, on the field, under the charts in the probability view. */
+.chances {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 640px;
+  border-top: 1px solid var(--field-grid);
+  padding-top: var(--space-4);
+}
+
+.chance-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.chance-table caption {
+  text-align: left;
+  margin-bottom: var(--space-2);
+}
+
+.chance-table th,
+.chance-table td {
+  padding: 6px var(--space-2);
+  border-bottom: 1px solid var(--field-grid);
+  text-align: right;
+}
+
+.chance-table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.chance-table abbr {
+  text-decoration: none;
 }
 
 .plot .snow-bar {

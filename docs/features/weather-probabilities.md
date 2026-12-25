@@ -1,6 +1,6 @@
 # Weather probabilities API
 
-`GET /weather/probabilities?latitude=…&longitude=…` returns how likely snow, precipitation and wind are at a point in the US or Canada, from the GFS, ECMWF and GEM ensembles over the next 7 days. An ensemble runs the same model many times, so the spread of its runs (members) shows the range of outcomes. No page calls the route yet. Decision: [ADR-0052](../architecture/adr/0052-ensemble-probabilities.md). Security notes: [weather-probabilities.md](../security/weather-probabilities.md).
+`GET /weather/probabilities?latitude=…&longitude=…` returns how likely snow, precipitation and wind are at a point in the US or Canada, from the GFS, ECMWF and GEM ensembles over the next 7 days. An ensemble runs the same model many times, so the spread of its runs (members) shows the range of outcomes. The forecast page's probability view calls it from the Next.js server ([probability-view.md](probability-view.md)). Decision: [ADR-0052](../architecture/adr/0052-ensemble-probabilities.md). Security notes: [weather-probabilities.md](../security/weather-probabilities.md).
 
 One in, one out: adds one route and replaces none.
 

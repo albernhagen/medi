@@ -1,5 +1,5 @@
-// Adapter: the Go API's GET /weather/forecast and GET /weather/discussion, called from the
-// Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// Adapter: the Go API's GET /weather/forecast, GET /weather/discussion and
+// GET /weather/probabilities, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -12,6 +12,14 @@ import type {
   Value,
   WeatherForecastSource,
 } from "../app/forecast/forecast";
+import type {
+  ApiChance,
+  ApiProbabilities,
+  ApiProbabilityModel,
+  ApiSpread,
+  ProbabilityResult,
+  WeatherProbabilitySource,
+} from "../app/forecast/probabilities";
 import type { Coordinates } from "./coordinates";
 
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
@@ -19,6 +27,11 @@ import type { Coordinates } from "./coordinates";
 export const FORECAST_TIMEOUT_MS = 20_000;
 // The discussion's own cap: the API asks NWS for the point's office, then for its latest text.
 export const DISCUSSION_TIMEOUT_MS = 15_000;
+// The probabilities' own cap: the API looks the point up, then asks Open-Meteo for three
+// ensembles. The page shows the models view while it waits.
+export const PROBABILITIES_TIMEOUT_MS = 20_000;
+// Seven days of hours is 168; a day that changes the clock adds one. More is not this answer.
+export const PROBABILITIES_MAX_HOURS = 24 * 16;
 // NWS discussions are a few tens of kB; the API reads at most 2 MB from NWS. Anything longer is
 // not a discussion.
 export const DISCUSSION_MAX_CHARS = 200_000;
@@ -30,10 +43,13 @@ export type MediApiClientOptions = {
   fetch: Fetch;
   timeoutMs?: number;
   discussionTimeoutMs?: number;
+  probabilitiesTimeoutMs?: number;
   log?: (message: string) => void;
 };
 
-export type MediApiClient = WeatherForecastSource & ForecastDiscussionSource;
+export type MediApiClient = WeatherForecastSource &
+  ForecastDiscussionSource &
+  WeatherProbabilitySource;
 
 /** What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing. */
 type Answer =
@@ -46,6 +62,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     fetch,
     timeoutMs = FORECAST_TIMEOUT_MS,
     discussionTimeoutMs = DISCUSSION_TIMEOUT_MS,
+    probabilitiesTimeoutMs = PROBABILITIES_TIMEOUT_MS,
     log = () => {},
   } = options;
   const baseUrl = options.baseUrl?.trim();
@@ -145,7 +162,128 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       }
       return { ok: true, discussion };
     },
+
+    async getWeatherProbabilities(coordinates: Coordinates): Promise<ProbabilityResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "weather probabilities";
+      const answer = await get("/weather/probabilities", coordinates, name, probabilitiesTimeoutMs);
+      if (answer.kind === "none") return unavailable;
+
+      // The same errors as the forecast: 404 not_covered, 503 daily_limit, anything else
+      // "unavailable".
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_covered") {
+          return { ok: false, failure: "not_covered" };
+        }
+        if (answer.status === 503 && answer.code === "daily_limit") {
+          return { ok: false, failure: "daily_limit" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return unavailable;
+      }
+
+      const probabilities = toApiProbabilities(answer.body);
+      if (!probabilities) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, probabilities };
+    },
   };
+}
+
+/** One percentile spread: five finite numbers in order and a member count, or null. */
+function spreadOf(value: unknown): ApiSpread | null | undefined {
+  if (value === null) return null;
+  if (!isRecord(value)) return undefined;
+  const p = [value.p10, value.p25, value.p50, value.p75, value.p90].map(finite);
+  const members = finite(value.members);
+  if (p.some((v) => v === undefined) || members === undefined) return undefined;
+  const [p10, p25, p50, p75, p90] = p as number[];
+  if (!(p10! <= p25! && p25! <= p50! && p50! <= p75! && p75! <= p90!)) return undefined;
+  if (!Number.isInteger(members) || members < 0) return undefined;
+  return { p10: p10!, p25: p25!, p50: p50!, p75: p75!, p90: p90!, members };
+}
+
+function spreadsOf(value: unknown, length: number): (ApiSpread | null)[] | undefined {
+  if (!Array.isArray(value) || value.length !== length) return undefined;
+  const out: (ApiSpread | null)[] = [];
+  for (const v of value) {
+    const spread = spreadOf(v);
+    if (spread === undefined) return undefined;
+    out.push(spread);
+  }
+  return out;
+}
+
+function chanceOf(value: unknown): ApiChance | undefined {
+  if (!isRecord(value)) return undefined;
+  const atLeast = finite(value.atLeast);
+  const members = finite(value.members);
+  const chance = value.chance === null ? null : finite(value.chance);
+  if (atLeast === undefined || members === undefined || chance === undefined) return undefined;
+  if (chance !== null && (chance < 0 || chance > 100)) return undefined;
+  if (!Number.isInteger(members) || members < 0) return undefined;
+  return { atLeast, chance, members };
+}
+
+function probabilityModel(value: unknown, hours: number, dates: string[]) {
+  if (!isRecord(value) || typeof value.id !== "string" || typeof value.name !== "string") {
+    return undefined;
+  }
+  const members = finite(value.members);
+  const { hourly, daily } = value;
+  if (members === undefined || !isRecord(hourly) || !Array.isArray(daily)) return undefined;
+  if (daily.length !== dates.length) return undefined;
+  const snowTotal = spreadsOf(hourly.snowTotal, hours);
+  const precipitationTotal = spreadsOf(hourly.precipitationTotal, hours);
+  const wind = spreadsOf(hourly.wind, hours);
+  const gust = spreadsOf(hourly.gust, hours);
+  if (!snowTotal || !precipitationTotal || !wind || !gust) return undefined;
+  const days: ApiProbabilityModel["daily"] = [];
+  for (const [i, day] of daily.entries()) {
+    if (!isRecord(day) || day.date !== dates[i] || !Array.isArray(day.snow)) return undefined;
+    const snow: ApiChance[] = [];
+    for (const c of day.snow) {
+      const parsed = chanceOf(c);
+      if (!parsed) return undefined;
+      snow.push(parsed);
+    }
+    days.push({ date: dates[i]!, snow });
+  }
+  const model: ApiProbabilityModel = {
+    id: value.id,
+    name: value.name,
+    members,
+    hourly: { snowTotal, precipitationTotal, wind, gust },
+    daily: days,
+  };
+  return model;
+}
+
+/**
+ * The API's probabilities JSON is untrusted input: keep only the fields the page shows, each
+ * checked for its type, percentiles in order, and every series as long as its times or dates.
+ * Anything else makes the whole answer unreadable, so the page never draws half a band.
+ */
+export function toApiProbabilities(body: unknown): ApiProbabilities | undefined {
+  if (!isRecord(body)) return undefined;
+  const { hourly, daily, models, combined } = body;
+  if (!isRecord(hourly) || !isRecord(daily) || !Array.isArray(models)) return undefined;
+  const times = strings(hourly.times);
+  const dates = strings(daily.dates);
+  if (!times || times.length > PROBABILITIES_MAX_HOURS) return undefined;
+  if (!times.every((t) => LOCAL_TIME.test(t))) return undefined;
+  if (!dates || !dates.every((d) => LOCAL_DATE.test(d))) return undefined;
+  const parsedModels: ApiProbabilityModel[] = [];
+  for (const m of models) {
+    const parsed = probabilityModel(m, times.length, dates);
+    if (!parsed) return undefined;
+    parsedModels.push(parsed);
+  }
+  const all = probabilityModel(combined, times.length, dates);
+  if (!all) return undefined;
+  return { times, dates, models: parsedModels, combined: all };
 }
 
 /**

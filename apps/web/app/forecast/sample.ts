@@ -10,6 +10,8 @@ import type {
   AvalancheSample,
   Value,
 } from "./forecast";
+import { toHourly } from "./forecast";
+import type { ApiProbabilities, ApiProbabilityModel, ApiSpread } from "./probabilities";
 import sampleJson from "./sample-forecast.json";
 
 interface OpenMeteoSample {
@@ -129,5 +131,57 @@ export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
       licence: "CC BY 4.0",
       licenceUrl: "https://creativecommons.org/licenses/by/4.0/",
     },
+  };
+}
+
+/**
+ * Made-up ensemble probabilities on the sample's hours, in the shape GET /weather/probabilities
+ * returns. The sample has no ensemble data, so the percentiles are spread around the models'
+ * lowest, middle and highest values; only the page's rules are tested on them, never the numbers.
+ */
+export function sampleProbabilities(forecast: ApiForecast = sampleForecast()): ApiProbabilities {
+  const hourly = toHourly(forecast);
+  const spreadOf = (low: number, middle: number, high: number, members = 103): ApiSpread => ({
+    p10: low,
+    p25: (low + middle) / 2,
+    p50: middle,
+    p75: (middle + high) / 2,
+    p90: high,
+    members,
+  });
+  const model = (id: string, name: string, members: number): ApiProbabilityModel => ({
+    id,
+    name,
+    members,
+    hourly: {
+      snowTotal: hourly.snowTotal.map((s) =>
+        s ? spreadOf(s.low, s.middle, s.high, members) : null,
+      ),
+      precipitationTotal: hourly.snowTotal.map((s) =>
+        s ? spreadOf(s.low / 10, s.middle / 10, s.high / 10, members) : null,
+      ),
+      wind: hourly.wind.map((w) => (w === null ? null : spreadOf(w * 0.6, w, w * 1.5, members))),
+      gust: hourly.gust.map((g) => (g === null ? null : spreadOf(g * 0.6, g, g * 1.5, members))),
+    },
+    daily: forecast.daily.dates.map((date, d) => ({
+      date,
+      snow: [1, 6, 12].map((atLeast, k) => {
+        const covered = d < forecast.daily.dates.length - 1;
+        return {
+          atLeast,
+          chance: covered ? [80.6, 35.3, 0.2][k]! / (d + 1) : null,
+          members: covered ? members : 0,
+        };
+      }),
+    })),
+  });
+  return {
+    times: forecast.hourly.times,
+    dates: forecast.daily.dates,
+    models: [
+      model("GfsEnsemble", "GFS ensemble", 31),
+      model("EcmwfEnsemble", "ECMWF ensemble", 51),
+    ],
+    combined: model("All", "All models", 82),
   };
 }
