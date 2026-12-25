@@ -16,7 +16,7 @@ Covers the sign-in page (`apps/web/app/sign-in/`, `apps/web/lib/auth-client.ts`)
 
 - The API checks every token: RS256 signature against Google's keys, issuer and audience for `MEDI_AUTH_PROJECTID`, expiry, issue time (5 minutes of clock skew), a subject and a verified email. Only `RS256` is accepted outside emulator mode, so `alg: none` and other algorithms get 401.
 - Emulator tokens are unsigned. The API accepts them only when `FIREBASE_AUTH_EMULATOR_HOST` is set, and then refuses to start unless `MEDI_APP_ENVIRONMENT=local`, Cloud Run's `K_SERVICE` is unset and the project starts with `demo-`. In that mode it refuses signed tokens, so the two kinds never mix.
-- An unknown key ID never makes the API fetch Google's certificates again while its cache is fresh, so bad tokens can't drive outbound calls.
+- An unknown key ID never makes the API fetch Google's certificates again while its cache is fresh, so bad tokens can't drive outbound calls. A failed fetch is remembered for 10 seconds, so an outage costs one call per 10 seconds, not one per sign-in.
 - The invite list is compared without case after trimming; an empty setting lets nobody in.
 - The token lives only in an HttpOnly, SameSite=Lax cookie on the web server's origin, Secure outside local use. Scripts in the page can't read it, and the browser never sends it to the API: the Next.js server does (ADR-0032).
 - A 403 or any failure clears the cookie. The cookie expires with the token, at most an hour.

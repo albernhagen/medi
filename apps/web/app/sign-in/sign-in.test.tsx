@@ -164,6 +164,7 @@ describe("SignInView", () => {
   it("GivenAnInvalidEmail_WhenRendered_ThenMarksTheField", () => {
     const html = render({ kind: "signed-out" }, "invalid-email");
     expect(html).toContain('aria-invalid="true" aria-describedby="email-hint email-error"');
+    expect(html.split("Enter an email address").length - 1).toBe(1);
     expect(html).toContain('<p id="email-error" class="error">');
   });
 

@@ -54,7 +54,7 @@ export function SignInView({
       <p className="muted">
         Medi is invite-only. Sign in with the Google account you were invited with.
       </p>
-      {shown && <StatusMessage status={shown} />}
+      {shown && !(invalid && emulator) && <StatusMessage status={shown} />}
       {emulator ? (
         <form action={signIn} className="lookup" noValidate>
           <div className="field">

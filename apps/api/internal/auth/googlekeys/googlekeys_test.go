@@ -98,6 +98,29 @@ func TestPublicKey_GivenABadAnswer_ThenKeysUnavailable(t *testing.T) {
 	}
 }
 
+func TestPublicKey_GivenAnOutage_ThenAsksGoogleOncePerTenSeconds(t *testing.T) {
+	var calls atomic.Int32
+	srv := server(t, &calls, func(w http.ResponseWriter) { w.WriteHeader(http.StatusInternalServerError) })
+	clock := time.Unix(1_800_000_000, 0)
+	src := New(srv.Client(), srv.URL, func() time.Time { return clock })
+	ask := func() {
+		t.Helper()
+		if _, err := src.PublicKey(context.Background(), "k"); !errors.Is(err, auth.ErrKeysUnavailable) {
+			t.Fatalf("err = %v, want ErrKeysUnavailable", err)
+		}
+	}
+	ask()
+	ask()
+	if calls.Load() != 1 {
+		t.Errorf("calls = %d within 10 seconds, want 1", calls.Load())
+	}
+	clock = clock.Add(failureTTL)
+	ask()
+	if calls.Load() != 2 {
+		t.Errorf("calls = %d after 10 seconds, want 2", calls.Load())
+	}
+}
+
 func TestCacheTTL_GivenHeaders_ThenBoundedMaxAge(t *testing.T) {
 	for header, want := range map[string]time.Duration{
 		"":                     defaultTTL,

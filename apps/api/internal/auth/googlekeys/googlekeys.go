@@ -34,10 +34,14 @@ const (
 	defaultTTL = time.Hour
 	minTTL     = time.Minute
 	maxTTL     = 24 * time.Hour
+	// failureTTL is how long a failed fetch is remembered, so sign-ins during an outage answer at
+	// once instead of each waiting for its own timeout.
+	failureTTL = 10 * time.Second
 )
 
 // Source fetches and caches Google's signing keys. It fetches again only once the cache has
-// expired, so a token with an unknown key ID can't make it call Google on every request.
+// expired, so a token with an unknown key ID can't make it call Google on every request. A failed
+// fetch is remembered for failureTTL.
 type Source struct {
 	client *http.Client
 	url    string
@@ -46,6 +50,9 @@ type Source struct {
 	mu      sync.Mutex
 	keys    map[string]*rsa.PublicKey
 	expires time.Time
+
+	lastErr    error
+	retryAfter time.Time
 }
 
 // New returns a Source. A nil client gets one with Timeout; an empty url means CertsURL; a nil
@@ -69,8 +76,14 @@ func (s *Source) PublicKey(ctx context.Context, keyID string) (*rsa.PublicKey, e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.keys == nil || !s.now().Before(s.expires) {
-		keys, ttl, err := s.fetch(ctx)
+		if s.now().Before(s.retryAfter) {
+			return nil, fmt.Errorf("%w: %v", auth.ErrKeysUnavailable, s.lastErr)
+		}
+		// The keys are for every caller, so one that gives up must not fail the fetch for the rest.
+		// The client's timeout still bounds it.
+		keys, ttl, err := s.fetch(context.WithoutCancel(ctx))
 		if err != nil {
+			s.lastErr, s.retryAfter = err, s.now().Add(failureTTL)
 			return nil, fmt.Errorf("%w: %v", auth.ErrKeysUnavailable, err)
 		}
 		s.keys, s.expires = keys, s.now().Add(ttl)
