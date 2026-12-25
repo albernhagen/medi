@@ -20,6 +20,26 @@ const (
 	ModelNcepNamConus       = "NcepNamConus"
 )
 
+// ModelInfo names a weather model for people.
+type ModelInfo struct {
+	// ID is the model name constant, the key in ModelValues.
+	ID string
+	// Name is the short name shown to people.
+	Name string
+}
+
+// AllModels lists every model the service asks Open-Meteo for, in the order design.md draws them: the four
+// named models (NBM, ECMWF, GEM, GFS) first, then the rest.
+var AllModels = []ModelInfo{
+	{ID: ModelNcepNbmConus, Name: "NBM"},
+	{ID: ModelEcmwIfs, Name: "ECMWF"},
+	{ID: ModelGemSeamless, Name: "GEM"},
+	{ID: ModelGfsSeamless, Name: "GFS"},
+	{ID: ModelGfsGraphcast025, Name: "GraphCast"},
+	{ID: ModelEcmwfAifs025Single, Name: "AIFS"},
+	{ID: ModelNcepNamConus, Name: "NAM"},
+}
+
 // ModelValues maps weather model names to their values
 type ModelValues[T any] map[string]T
 

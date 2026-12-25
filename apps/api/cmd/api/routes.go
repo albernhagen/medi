@@ -15,6 +15,9 @@ func (app *App) registerRoutes() {
 	// Location endpoints
 	app.router.GET("/location/forecast-point", app.handleGetForecastPoint)
 
+	// Weather endpoints
+	app.router.GET("/weather/forecast", app.handleGetWeatherForecast)
+
 	// Avalanche endpoints
 	app.router.GET("/avalanche/forecast", app.handleGetAvalancheForecast)
 

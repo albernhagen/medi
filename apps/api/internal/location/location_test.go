@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"medi/internal/providers/openstreetmap"
 	"medi/internal/providers/usgs"
 	"medi/internal/types"
@@ -318,4 +319,14 @@ func lookupIn(name, countryCode string) *openstreetmap.LookupAPIResponse {
 	resp := &openstreetmap.LookupAPIResponse{Name: name, DisplayName: name}
 	resp.Address.CountryCode = countryCode
 	return resp
+}
+
+func TestValidateCoordinates_RejectsNaN(t *testing.T) {
+	// "NaN" in a query string parses as a number and fails every comparison.
+	if err := validateCoordinates(math.NaN(), 0); !errors.Is(err, ErrInvalidLatitude) {
+		t.Errorf("latitude NaN: err = %v, want ErrInvalidLatitude", err)
+	}
+	if err := validateCoordinates(0, math.NaN()); !errors.Is(err, ErrInvalidLongitude) {
+		t.Errorf("longitude NaN: err = %v, want ErrInvalidLongitude", err)
+	}
 }
