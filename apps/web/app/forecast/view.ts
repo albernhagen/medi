@@ -11,8 +11,11 @@ import {
   summarize,
   toHourly,
   toSnowDays,
+  discussionSections,
+  type ApiDiscussion,
   type ApiForecast,
 } from "./forecast";
+import type { DiscussionView } from "./discussion";
 import { NAMED_KEYS } from "./stake";
 
 /**
@@ -113,3 +116,13 @@ export function buildForecastView(forecast: ApiForecast, now: Date) {
 }
 
 export type ForecastView = ReturnType<typeof buildForecastView>;
+
+/** The discussion as the page shows it: its sections, and the issue time in the point's zone. */
+export function buildDiscussionView(discussion: ApiDiscussion, zone: string): DiscussionView {
+  return {
+    office: discussion.officeId,
+    issued: formatTime(discussion.issuedAt, zone),
+    url: discussion.url,
+    sections: discussionSections(discussion.text),
+  };
+}

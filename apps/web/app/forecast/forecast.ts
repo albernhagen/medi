@@ -110,6 +110,61 @@ export async function lookUpForecast(
     : { status: "failed", input, failure: result.failure };
 }
 
+// --- The API's GET /weather/discussion answer ---
+
+export interface ApiDiscussion {
+  /** The NWS office, such as "GJT". */
+  officeId: string;
+  productName: string;
+  /** When the office issued it (ISO). */
+  issuedAt: string;
+  /** The whole product as NWS sent it, line breaks and spacing kept. */
+  text: string;
+  /** The original on forecast.weather.gov (https only). */
+  url: string;
+}
+
+// "not_covered": NWS doesn't cover the point (Canada, elsewhere). "unavailable": anything else.
+export type DiscussionFailure = "not_covered" | "unavailable";
+
+export type DiscussionResult =
+  { ok: true; discussion: ApiDiscussion } | { ok: false; failure: DiscussionFailure };
+
+/** Port: where the NWS discussion for a point comes from. lib/medi-api-client.ts is the adapter. */
+export interface ForecastDiscussionSource {
+  getForecastDiscussion(coordinates: Coordinates): Promise<DiscussionResult>;
+}
+
+/**
+ * The discussion for the typed point, or null when the point is missing or doesn't parse (the API
+ * is not called). Asked for on its own, so the forecast and the discussion each show without the
+ * other.
+ */
+export async function lookUpDiscussion(
+  input: LookupInput,
+  source: ForecastDiscussionSource,
+): Promise<DiscussionResult | null> {
+  const parsed = parseCoordinates(input);
+  return parsed.ok ? source.getForecastDiscussion(parsed.coordinates) : null;
+}
+
+/**
+ * Whether the page has a discussion section, and what it shows. A US forecast always has one (the
+ * text, or why it didn't load). With no forecast, or no country for the point, the section shows
+ * only when the text came back, since the page can't tell a US point from another. Elsewhere there
+ * is none.
+ */
+export function discussionShown(
+  forecast: ForecastState,
+  discussion: DiscussionResult | null,
+): "text" | "failure" | "none" {
+  if (discussion?.ok) return "text";
+  if (forecast.status !== "ready" || forecast.forecast.point.countryCode.toUpperCase() !== "US") {
+    return "none";
+  }
+  return discussion?.failure === "not_covered" ? "none" : "failure";
+}
+
 // --- What the page draws ---
 
 /** One model's values for one hour. `null` means missing, never zero. */
@@ -560,8 +615,19 @@ export interface DiscussionSection {
   period: string | null;
   /** "Issued at 125 PM MST Thu Feb 19 2026", as the office wrote it, or null. */
   issued: string | null;
-  /** The text word for word, with the office's hard line wraps joined. */
-  paragraphs: string[];
+  /** The text word for word, block by block, in the office's order. */
+  blocks: DiscussionBlock[];
+}
+
+/**
+ * One block of a section. "paragraph": the office's hard line wraps joined. "lines": the line
+ * breaks and indents kept, for the list of watches and warnings. "table": the line breaks and
+ * column spacing kept, for a block whose rows line up in columns.
+ */
+export interface DiscussionBlock {
+  kind: "paragraph" | "lines" | "table";
+  /** For "lines" and "table", the lines joined with "\n", each without its trailing spaces. */
+  text: string;
 }
 
 const PROPER = /\b(mon|tues|wednes|thurs|fri|satur|sun)day\b/g;
@@ -610,6 +676,54 @@ function toParagraphs(lines: string[]): string[] {
   return out;
 }
 
+/**
+ * A row of a table: a bar between cells ("BOS: 65F (1889) | 49F (2015)"), or at least two gaps of
+ * two or more spaces between values ("PDT  47  32  50  35 /  10   0 100  20"). A gap right after
+ * a full stop, colon or comma doesn't count: some offices put two spaces between sentences.
+ */
+function isRow(line: string): boolean {
+  const text = line.trim();
+  if (/\S \| \S/.test(text)) return true;
+  return (text.match(/[^\s.!?:;,] {2,}(?=\S)/g) ?? []).length >= 2;
+}
+
+/** At least two rows, with every line a row except perhaps a title line on top. */
+function isTable(lines: string[]): boolean {
+  const rows = lines.filter(isRow).length;
+  return rows >= 2 && lines.slice(1).every(isRow);
+}
+
+/** The lines as sent, without trailing spaces. */
+function keptLines(lines: string[]): string {
+  return lines.map((line) => line.trimEnd()).join("\n");
+}
+
+/**
+ * Splits a section at its blank lines. A block that is a table keeps its rows and columns; in the
+ * watches and warnings section, a block that lists states ("WA...High Wind Watch") keeps its line
+ * breaks. Every other block becomes paragraphs.
+ */
+function toBlocks(lines: string[], warnings: boolean): DiscussionBlock[] {
+  const out: DiscussionBlock[] = [];
+  let open: string[] = [];
+  const close = () => {
+    if (open.length === 0) return;
+    if (isTable(open)) out.push({ kind: "table", text: keptLines(open) });
+    else if (warnings && open.some((line) => /^[A-Z]{2}\.\.\./.test(line))) {
+      out.push({ kind: "lines", text: keptLines(open) });
+    } else {
+      for (const text of toParagraphs(open)) out.push({ kind: "paragraph", text });
+    }
+    open = [];
+  };
+  for (const line of lines) {
+    if (line.trim() === "") close();
+    else open.push(line);
+  }
+  close();
+  return out;
+}
+
 /** Splits ".SHORT TERM /THROUGH FRIDAY NIGHT/..." or ".DISCUSSION, Issued 917 PM..." into its parts. */
 function parseHeading(heading: string) {
   const [, rest = heading, issued = null] = /^(.*?),?\s+(Issued .*)$/i.exec(heading) ?? [];
@@ -646,17 +760,20 @@ export function discussionSections(productText: string): DiscussionSection[] {
     return {
       ...parts,
       issued: parts.issued ?? first,
-      paragraphs: toParagraphs(first && !parts.issued ? lines.slice(at + 1) : lines),
+      blocks: toBlocks(
+        first && !parts.issued ? lines.slice(at + 1) : lines,
+        /warnings/i.test(parts.title),
+      ),
     };
   });
-  const plain = (title: string, paragraphs: string[]) =>
-    paragraphs.length > 0 ? [{ title, period: null, issued: null, paragraphs }] : [];
+  const plain = (title: string, blocks: DiscussionBlock[]) =>
+    blocks.length > 0 ? [{ title, period: null, issued: null, blocks }] : [];
   return [
-    ...plain("Discussion", toParagraphs(intro)),
+    ...plain("Discussion", toBlocks(intro, false)),
     ...parsed,
     ...plain(
       "Forecasters",
-      names.map((n) => n.trim()),
+      names.map((n) => ({ kind: "paragraph", text: n.trim() })),
     ),
   ];
 }

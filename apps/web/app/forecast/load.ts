@@ -1,11 +1,16 @@
 // Entry point for /forecast and its area header: reads the point from the address and asks the Go
 // API from the Next.js server, never from the browser (ADR-0032). MEDI_API_URL has no NEXT_PUBLIC_
 // prefix, so Next.js never puts it in the browser bundle. React's `cache` shares one answer between
-// the page and the area header slot within a request, so a page view calls the API once.
+// the page and the area header slot within a request, so a page view calls each endpoint once.
 import { cache } from "react";
 import type { LookupInput } from "../../lib/coordinates";
 import { createMediApiClient } from "../../lib/medi-api-client";
-import { lookUpForecast, type ForecastState } from "./forecast";
+import {
+  lookUpDiscussion,
+  lookUpForecast,
+  type DiscussionResult,
+  type ForecastState,
+} from "./forecast";
 
 export type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -19,13 +24,19 @@ export function pointInput(params: SearchParams): LookupInput {
   return { latitude: first("latitude"), longitude: first("longitude") };
 }
 
+const api = () =>
+  createMediApiClient({
+    baseUrl: process.env.MEDI_API_URL,
+    fetch: (url, init) => fetch(url, init),
+    log: (message) => console.error(`[forecast] ${message}`),
+  });
+
 export const loadForecast = cache((latitude: string, longitude: string): Promise<ForecastState> =>
-  lookUpForecast(
-    { latitude, longitude },
-    createMediApiClient({
-      baseUrl: process.env.MEDI_API_URL,
-      fetch: (url, init) => fetch(url, init),
-      log: (message) => console.error(`[forecast] ${message}`),
-    }),
-  ),
+  lookUpForecast({ latitude, longitude }, api()),
+);
+
+/** The NWS discussion, asked for apart from the forecast so neither waits on the other. */
+export const loadDiscussion = cache(
+  (latitude: string, longitude: string): Promise<DiscussionResult | null> =>
+    lookUpDiscussion({ latitude, longitude }, api()),
 );

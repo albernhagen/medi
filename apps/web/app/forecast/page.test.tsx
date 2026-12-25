@@ -1,5 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { prerender } from "react-dom/static";
 import { describe, expect, it, vi } from "vitest";
 import ForecastArea from "../@area/forecast/page";
 import { DangerBlock } from "./avalanche";
@@ -60,6 +62,151 @@ describe("ForecastPage and its area header slot", () => {
   });
 });
 
+describe("ForecastPage with the live discussion", () => {
+  const discussion = (text = SAMPLE.discussion.productText) => ({
+    officeId: "GJT",
+    productName: "Area Forecast Discussion",
+    issuedAt: "2026-02-19T20:25:00Z",
+    text,
+    url: "https://forecast.weather.gov/product.php?site=GJT&issuedby=GJT&product=AFD",
+  });
+  const reply = (body: unknown, status = 200) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status }));
+  const usForecast = () => reply(sampleForecast());
+
+  /** Waits for every streamed part, as the browser gets it once the stream ends. */
+  const streamed = async (node: ReactNode) => {
+    const { prelude } = await prerender(node);
+    return new Response(prelude).text();
+  };
+
+  const render = async (
+    forecast: () => Promise<Response>,
+    nws: () => Promise<Response>,
+    finish: (node: ReactNode) => Promise<string> | string = streamed,
+  ) => {
+    vi.stubEnv("MEDI_API_URL", "http://api:8080");
+    const fetch = vi.fn((url: string) =>
+      url.includes("/weather/discussion") ? nws() : forecast(),
+    );
+    vi.stubGlobal("fetch", fetch);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const page = await finish(await ForecastPage({ searchParams: Promise.resolve(input) }));
+      return { page, urls: fetch.mock.calls.map(([url]) => url) };
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  };
+  const headings = (page: string) =>
+    [...page.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
+
+  it("GivenAUsPoint_WhenThePageOpens_ThenShowsTheWholeDiscussionWithItsOfficeTimeAndLink", async () => {
+    const { page, urls } = await render(usForecast, () => reply(discussion()));
+    expect(urls).toHaveLength(2);
+    expect(urls).toContain(
+      "http://api:8080/weather/discussion?latitude=39.11539&longitude=-107.6584",
+    );
+    // The section's place, held by its loading frame, sits between the table and the sources.
+    // The streamed text follows the page and replaces it in the browser.
+    expect(headings(page).slice(0, 4)).toEqual([
+      "Snow, hour by hour",
+      "Snow by model",
+      "Forecast discussion",
+      "Sources",
+    ]);
+    expect(page.split('<section id="discussion"')).toHaveLength(3);
+    const text = plain(page);
+    expect(text).toContain("National Weather Service GJT. Issued Thu, Feb 19, 1:25 PM MST.");
+    expect(page).toContain(
+      'href="https://forecast.weather.gov/product.php?site=GJT&amp;issuedby=GJT&amp;product=AFD"',
+    );
+    expect(text).toContain("Weaker flow has set up across the region");
+    expect(text).toContain("aforementioned locations (aside from some localized heavier");
+  });
+
+  it("GivenATableInTheDiscussion_WhenShown_ThenItSitsInAKeyboardScrollableBoxWithItsColumns", async () => {
+    const pendleton = [
+      "000",
+      "AFDPDT",
+      "",
+      ".Preliminary Point Temps/PoPs...",
+      "PDT  47  32  50  35 /  10   0  60  30 ",
+      "YKM  32  24  37  25 /  10   0 100  20 ",
+      "",
+      "&&",
+    ].join("\n");
+    const { page } = await render(usForecast, () => reply(discussion(pendleton)));
+    expect(page).toContain(
+      '<pre class="discussion-table" tabindex="0" role="region" aria-label="Preliminary Point Temps, PoPs table">' +
+        "PDT  47  32  50  35 /  10   0  60  30\nYKM  32  24  37  25 /  10   0 100  20</pre>",
+    );
+  });
+
+  it.each([
+    ["answers 502", () => reply({ code: "source_failed" }, 502)],
+    ["times out", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
+  ])("GivenNws %s_WhenThePageOpens_ThenOnlyTheDiscussionSectionSaysSo", async (_name, nws) => {
+    const { page } = await render(usForecast, nws);
+    expect(headings(page)).toContain("Snow by model");
+    expect(plain(page)).toContain(
+      "Forecast discussionThe NWS forecast discussion didn&#x27;t loadMedi couldn&#x27;t get it",
+    );
+    expect(page).toContain("<h1>Grand Mesa</h1>");
+    expect(page).toContain(
+      'href="https://forecast.weather.gov/MapClick.php?lat=39.11539&amp;lon=-107.6584"',
+    );
+  });
+
+  it("GivenACanadianPoint_WhenNwsDoesntCoverIt_ThenThereIsNoDiscussionSection", async () => {
+    const f = sampleForecast();
+    const canada = { ...f, point: { ...f.point, countryCode: "ca" } };
+    for (const nws of [
+      () => reply({ code: "not_covered" }, 404),
+      () => reply({ code: "source_failed" }, 502),
+    ]) {
+      const { page } = await render(() => reply(canada), nws);
+      expect(page).toContain("<h1>Grand Mesa</h1>");
+      expect(page).not.toMatch(/discussion/i);
+    }
+  });
+
+  it("GivenTheForecastFails_WhenTheDiscussionComesBack_ThenTheDiscussionStillShows", async () => {
+    const { page } = await render(
+      () => reply({}, 502),
+      () => reply(discussion()),
+    );
+    expect(plain(page)).toContain("The weather forecast didn&#x27;t load");
+    expect(page).toContain('<section id="discussion"');
+    // With no forecast, the point's zone is unknown, so the time says UTC.
+    expect(plain(page)).toContain("Issued Thu, Feb 19, 8:25 PM UTC.");
+  });
+
+  it("GivenASlowDiscussion_WhenThePageFirstRenders_ThenTheForecastShowsWithALoadingLine", async () => {
+    const { page } = await render(
+      usForecast,
+      () => new Promise<Response>(() => {}),
+      renderToStaticMarkup,
+    );
+    expect(page).toContain("<h1>Grand Mesa</h1>");
+    expect(page).toContain("Loading the forecast discussion from the National Weather Service.");
+  });
+
+  it("GivenANarrowScreen_WhenATableIsWide_ThenOnlyItsOwnBoxScrollsSideways", () => {
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    expect(css).toMatch(
+      /\.discussion-table \{[^}]*min-width: 0;[^}]*overflow-x: auto;[^}]*white-space: pre;/,
+    );
+    expect(css).toMatch(/\.full-text \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+    expect(css).toMatch(/\.discussion-lines \{\s*white-space: pre-wrap;/);
+    expect(css).toMatch(
+      /\.forecast \.discussion-part \{\s*grid-template-columns: minmax\(0, 1fr\);/,
+    );
+  });
+});
+
 describe("ForecastPage", () => {
   it("GivenALiveForecast_WhenRendered_ThenShowsTheFieldTableAndSourcesInDesignOrder", () => {
     const headings = [...html.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
@@ -70,7 +217,8 @@ describe("ForecastPage", () => {
     expect(metadata.title).toBe("Forecast | Medi");
   });
 
-  it("GivenTheLivePage_WhenRendered_ThenHasNoSampleDangerRatingPlaceholderOrDiscussion", () => {
+  it("GivenTheScreenWithoutTheDiscussionSlot_WhenRendered_ThenHasNoSampleDangerRatingOrPlaceholder", () => {
+    // The sample discussion is gone: the discussion comes only through the page's slot.
     expect(text).not.toMatch(/sample|placeholder|Avalanche|treeline|Considerable|discussion/i);
     expect(html).not.toMatch(/danger-/);
     expect(html).not.toContain("forecast.weather.gov");

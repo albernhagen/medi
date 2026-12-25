@@ -17,6 +17,15 @@ Covers `GET /weather/discussion` in the Go API (MEDI-87): `apps/api/cmd/api/disc
 - The text is returned exactly as NWS sent it. It is untrusted plain text: a client must show it as text, never as HTML.
 - A failure answers with one fixed message and code. The cause goes only to the server log, with at most 512 bytes of an error body.
 
+## On the web page (MEDI-90)
+
+The Next.js server calls the route and renders the text into `/forecast` (`apps/web/lib/medi-api-client.ts`, `apps/web/app/forecast/discussion.tsx`). The browser never calls the API.
+
+- The answer is checked before use: an office id of 3 or 4 capital letters, a valid issue time, text of at most 200,000 characters, and a link that must be `https://forecast.weather.gov`. Anything else is shown as "didn't load".
+- The text is rendered only as React text children, never as HTML, so markup in it is escaped. No `dangerouslySetInnerHTML`.
+- One call per page view, with a 15-second timeout, made only when the typed point parses. React's `cache` shares it within a request.
+- A table's sideways-scrolling box has no script; the navigation item only checks that the section's element exists.
+
 ## Open risks
 
 | ID        | Risk                                                                                                                                                                 | Severity                 | Status | Owner | Mitigation / next step                                         |

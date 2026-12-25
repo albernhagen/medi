@@ -1088,8 +1088,25 @@ button:disabled {
 /* Full source text, at a line length that is easy to read. */
 .full-text {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   max-width: 70ch;
+}
+
+/* The watches and warnings list keeps the office's line breaks and indents, and still wraps. */
+.discussion-lines {
+  white-space: pre-wrap;
+}
+
+/* A table in the discussion keeps its rows and column spacing, in the page's own font with
+   tabular figures (design.md, Type). Its own box scrolls sideways when a row is wider than the
+   screen, so the page never does; it takes keyboard focus for that. */
+.discussion-table {
+  min-width: 0;
+  margin: 0;
+  overflow-x: auto;
+  font: inherit;
+  white-space: pre;
 }
 
 .forecast .discussion {

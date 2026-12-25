@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { sampleForecast } from "../app/forecast/sample";
-import { createMediApiClient, toApiForecast } from "./medi-api-client";
+import { createMediApiClient, toApiDiscussion, toApiForecast } from "./medi-api-client";
 
 const coords = { latitude: 39.11539, longitude: -107.6584 };
 
@@ -106,5 +106,79 @@ describe("toApiForecast", () => {
     const parsed = toApiForecast(b)!;
     expect(parsed.hourly.models[0]!.snowfall[0]).toBeNull();
     expect(parsed.fetchedAt).toBeNull();
+  });
+});
+
+/** GET /weather/discussion's answer, as the API sends it. */
+const discussionBody = () => ({
+  officeId: "GJT",
+  productName: "Area Forecast Discussion",
+  issuedAt: "2026-02-19T20:25:00Z",
+  text: "000\nFXUS65 KGJT 192357\nAFDGJT\n\n.KEY MESSAGES...\nSnow tonight. \n",
+  url: "https://forecast.weather.gov/product.php?site=GJT&issuedby=GJT&product=AFD",
+});
+
+describe("getForecastDiscussion", () => {
+  it("GivenTheApiAnswers_WhenGettingTheDiscussion_ThenCallsItsOwnEndpointAndKeepsTheTextAsSent", async () => {
+    const { fetch, api } = client(() => json(discussionBody()));
+    expect(await api.getForecastDiscussion(coords)).toEqual({
+      ok: true,
+      discussion: discussionBody(),
+    });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("http://api:8080/weather/discussion?latitude=39.11539&longitude=-107.6584");
+    expect(init?.cache).toBe("no-store");
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("GivenEachFailure_WhenTheApiAnswers_ThenIsNotCoveredOrUnavailable", async () => {
+    const cases: [Response, string][] = [
+      [new Response(JSON.stringify({ code: "not_covered" }), { status: 404 }), "not_covered"],
+      [new Response(JSON.stringify({ code: "source_failed" }), { status: 502 }), "unavailable"],
+      [new Response(JSON.stringify({ error: "x" }), { status: 400 }), "unavailable"],
+      [new Response("not found", { status: 404 }), "unavailable"],
+      [new Response("<html>", { status: 200 }), "unavailable"],
+    ];
+    for (const [response, failure] of cases) {
+      const { api, log } = client(() => Promise.resolve(response));
+      expect(await api.getForecastDiscussion(coords)).toEqual({ ok: false, failure });
+      if (failure === "unavailable") expect(log).toHaveBeenCalled();
+    }
+  });
+
+  it("GivenANetworkErrorOrTimeout_WhenCalled_ThenIsUnavailableAndLogs", async () => {
+    const { api, log } = client(() =>
+      Promise.reject(new DOMException("timed out", "TimeoutError")),
+    );
+    expect(await api.getForecastDiscussion(coords)).toEqual({ ok: false, failure: "unavailable" });
+    expect(log).toHaveBeenCalledWith("forecast discussion request failed: TimeoutError");
+  });
+});
+
+describe("toApiDiscussion", () => {
+  it("GivenAWrongFieldAnywhere_WhenChecked_ThenTheWholeAnswerIsRejected", () => {
+    const broken: ((b: Loose) => void)[] = [
+      (b) => (b.officeId = "gjt"),
+      (b) => (b.officeId = "GJT/../x"),
+      (b) => (b.issuedAt = "yesterday"),
+      (b) => (b.text = 7),
+      (b) => (b.text = "  "),
+      (b) => (b.text = "x".repeat(200_001)),
+      (b) => (b.url = "javascript:alert(1)"),
+      (b) => (b.url = "http://forecast.weather.gov/product.php"),
+      (b) => (b.url = "https://example.com/product.php"),
+    ];
+    for (const breakIt of broken) {
+      const b: Loose = discussionBody();
+      breakIt(b);
+      expect(toApiDiscussion(b)).toBeUndefined();
+    }
+    expect(toApiDiscussion(null)).toBeUndefined();
+  });
+
+  it("GivenNoProductName_WhenChecked_ThenNamesItAnAreaForecastDiscussion", () => {
+    const body: Loose = discussionBody();
+    delete body.productName;
+    expect(toApiDiscussion(body)?.productName).toBe("Area Forecast Discussion");
   });
 });
