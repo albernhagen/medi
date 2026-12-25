@@ -17,8 +17,24 @@ type PointGeometry struct {
 	Coordinates []float64 `json:"coordinates"`
 }
 
+// pageInfo is the paging count both collections send.
+type pageInfo struct {
+	// NumberMatched is how many features match the query, on every page together.
+	NumberMatched int `json:"numberMatched"`
+}
+
+// complete returns an error when the answer holds fewer features than matched: a missing town or alert
+// must show as a failure, never as "not there".
+func (p pageInfo) complete(got int) error {
+	if p.NumberMatched > got {
+		return fmt.Errorf("the answer was cut short: %d of %d features", got, p.NumberMatched)
+	}
+	return nil
+}
+
 // CityPageResponse is a page of the citypageweather-realtime collection: one feature per town.
 type CityPageResponse struct {
+	pageInfo
 	Type     string            `json:"type"`
 	Features []CityPageFeature `json:"features"`
 }
@@ -57,6 +73,7 @@ type ForecastPeriod struct {
 
 // AlertResponse is a page of the weather-alerts collection.
 type AlertResponse struct {
+	pageInfo
 	Type     string         `json:"type"`
 	Features []AlertFeature `json:"features"`
 }

@@ -22,8 +22,15 @@ const (
 	TownForecastCacheTTL = 15 * time.Minute
 	// AlertCacheTTL is how long a point's alerts are reused. Alerts change faster than forecasts.
 	AlertCacheTTL = 5 * time.Minute
-	// MaxCachedTownPoints bounds the town forecast and alert caches (one entry per point, to 4 decimals).
-	MaxCachedTownPoints = 1000
+	// MaxCachedTownCells bounds the town forecast and alert caches, one entry per cell.
+	MaxCachedTownCells = 1000
+
+	// townCellDegrees is the size of the cells lookups are shared in, so points close together, or one
+	// point typed with more decimals, never cost a new call. The nearest town and the alerts are still
+	// worked out for the exact point.
+	townCellDegrees = 0.1
+	// townCellRadiusKm is a little over the distance from a cell's centre to its corner at the equator.
+	townCellRadiusKm = 8.0
 
 	// MountainWeatherForecastURL is Avalanche Canada's Mountain Weather Forecast. It has no API: link only.
 	MountainWeatherForecastURL = "https://www.avalanche.ca/weather/forecast"
@@ -64,7 +71,7 @@ var canadianTimeZones = map[string]bool{
 // TownForecastProvider is Environment Canada's open data API.
 type TownForecastProvider interface {
 	GetCityPages(west, south, east, north float64) (*eccc.CityPageResponse, error)
-	GetAlerts(latitude, longitude float64) (*eccc.AlertResponse, error)
+	GetAlerts(west, south, east, north float64) (*eccc.AlertResponse, error)
 }
 
 // TownForecastService returns Environment Canada's nearest town forecast and the alerts for a Canadian point.
@@ -130,8 +137,10 @@ type townForecastService struct {
 	tz       timezone.Service
 	logger   *slog.Logger
 	now      func() time.Time
-	towns    *ttlcache.Cache[*TownForecast]
-	alerts   *ttlcache.Cache[[]WeatherAlert]
+	// towns holds, per cell, every town that is the nearest one for some point in the cell.
+	towns *ttlcache.Cache[[]TownForecast]
+	// alerts holds, per cell, the alerts whose area touches the cell.
+	alerts *ttlcache.Cache[*eccc.AlertResponse]
 }
 
 // NewTownForecastService builds the service on the real Environment Canada client.
@@ -150,8 +159,8 @@ func NewTownForecastServiceWithProvider(provider TownForecastProvider, tz timezo
 		tz:       tz,
 		logger:   logger.With("component", "town-forecast-service"),
 		now:      time.Now,
-		towns:    ttlcache.New[*TownForecast](MaxCachedTownPoints),
-		alerts:   ttlcache.New[[]WeatherAlert](MaxCachedTownPoints),
+		towns:    ttlcache.New[[]TownForecast](MaxCachedTownCells),
+		alerts:   ttlcache.New[*eccc.AlertResponse](MaxCachedTownCells),
 	}
 }
 
@@ -174,64 +183,82 @@ func (s *townForecastService) GetTownForecast(latitude, longitude float64) (*Tow
 		return nil, ErrNotInCanada
 	}
 
-	key := fmt.Sprintf("%.4f,%.4f", latitude, longitude)
+	row, col := townCell(latitude, longitude)
+	key := fmt.Sprintf("%d,%d", row, col)
 	now := s.now()
 	report := &TownForecastReport{}
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		report.Town, report.TownErr = s.towns.Load(key, now,
-			func() (*TownForecast, error) { return s.fetchTown(latitude, longitude) },
-			func(_ *TownForecast, err error) time.Duration {
+		towns, err := s.towns.Load(key, now,
+			func() ([]TownForecast, error) { return s.fetchTowns(row, col) },
+			func(_ []TownForecast, err error) time.Duration {
 				if err != nil && !errors.Is(err, ErrNoTownNearby) {
 					return retryTTL
 				}
 				return TownForecastCacheTTL
 			})
+		if err != nil {
+			report.TownErr = err
+			return
+		}
+		report.Town = nearestTown(latitude, longitude, towns)
 	}()
 	go func() {
 		defer wg.Done()
-		report.Alerts, report.AlertsErr = s.alerts.Load(key, now,
-			func() ([]WeatherAlert, error) { return s.fetchAlerts(latitude, longitude) },
-			func(_ []WeatherAlert, err error) time.Duration {
+		resp, err := s.alerts.Load(key, now,
+			func() (*eccc.AlertResponse, error) { return s.fetchAlerts(row, col) },
+			func(_ *eccc.AlertResponse, err error) time.Duration {
 				if err != nil {
 					return retryTTL
 				}
 				return AlertCacheTTL
 			})
+		if err != nil {
+			report.AlertsErr = err
+			return
+		}
+		// Mapped on every answer, so a cached alert goes as soon as it expires.
+		report.Alerts = mapAlerts(latitude, longitude, resp, now)
 	}()
 	wg.Wait()
-	if report.TownErr != nil {
-		report.Town = nil
-	}
-	if report.AlertsErr != nil {
-		report.Alerts = nil
-	} else {
-		// Cached alerts may have expired since they were fetched.
-		report.Alerts = unexpired(report.Alerts, now)
-	}
 	return report, nil
 }
 
-// fetchTown searches growing boxes around the point. A town found in a box is the nearest one only if it is
-// closer than the box's edge; otherwise a nearer town could sit just outside, so the box grows.
-func (s *townForecastService) fetchTown(latitude, longitude float64) (*TownForecast, error) {
-	var best *TownForecast
-	for i, half := range townSearchSteps {
+// townCell returns the cell that holds the point: its centre is (row, col) * townCellDegrees.
+func townCell(latitude, longitude float64) (row, col int) {
+	return int(math.Round(latitude / townCellDegrees)), int(math.Round(longitude / townCellDegrees))
+}
+
+// fetchTowns searches growing boxes around the cell's centre and returns every town that could be the
+// nearest one for a point in the cell: a town more than two cell radiuses further from the centre than the
+// nearest never is. When such a town could still sit outside the box, the box grows.
+func (s *townForecastService) fetchTowns(row, col int) ([]TownForecast, error) {
+	latitude, longitude := float64(row)*townCellDegrees, float64(col)*townCellDegrees
+	var towns []TownForecast
+	for _, half := range townSearchSteps {
 		west, south, east, north := searchBox(latitude, longitude, half)
 		resp, err := s.provider.GetCityPages(west, south, east, north)
 		if err != nil {
 			s.logger.Error("failed to get environment canada town forecasts", "latitude", latitude, "longitude", longitude, "error", err)
 			return nil, fmt.Errorf("failed to get Environment Canada town forecasts: %w", err)
 		}
-		best = nearestTown(latitude, longitude, resp)
-		if best != nil && (best.DistanceKm <= half*kmPerDegreeLat || i == len(townSearchSteps)-1) {
-			return best, nil
+		towns = mapTowns(resp)
+		nearest := nearestTown(latitude, longitude, towns)
+		if nearest == nil {
+			continue
 		}
-	}
-	if best != nil {
-		return best, nil
+		reach := nearest.DistanceKm + 2*townCellRadiusKm
+		if reach <= half*kmPerDegreeLat || half == townSearchSteps[len(townSearchSteps)-1] {
+			var near []TownForecast
+			for _, t := range towns {
+				if distanceKm(latitude, longitude, t.Latitude, t.Longitude) <= reach {
+					near = append(near, t)
+				}
+			}
+			return near, nil
+		}
 	}
 	return nil, ErrNoTownNearby
 }
@@ -248,23 +275,35 @@ func searchBox(latitude, longitude, half float64) (west, south, east, north floa
 		math.Min(longitude+lonHalf, 180), math.Min(latitude+half, 90)
 }
 
-// nearestTown picks the usable town closest to the point by great-circle distance.
-func nearestTown(latitude, longitude float64, resp *eccc.CityPageResponse) *TownForecast {
+// nearestTown returns a copy of the town closest to the point by great-circle distance, with DistanceKm
+// set, or nil when there are none.
+func nearestTown(latitude, longitude float64, towns []TownForecast) *TownForecast {
+	best, bestKm := -1, 0.0
+	for i, t := range towns {
+		if km := distanceKm(latitude, longitude, t.Latitude, t.Longitude); best < 0 || km < bestKm {
+			best, bestKm = i, km
+		}
+	}
+	if best < 0 {
+		return nil
+	}
+	town := towns[best]
+	town.DistanceKm = math.Round(bestKm*10) / 10
+	return &town
+}
+
+// mapTowns maps every usable town.
+func mapTowns(resp *eccc.CityPageResponse) []TownForecast {
 	if resp == nil {
 		return nil
 	}
-	var best *TownForecast
+	var towns []TownForecast
 	for i := range resp.Features {
-		t := mapTown(&resp.Features[i])
-		if t == nil {
-			continue
-		}
-		t.DistanceKm = math.Round(distanceKm(latitude, longitude, t.Latitude, t.Longitude)*10) / 10
-		if best == nil || t.DistanceKm < best.DistanceKm {
-			best = t
+		if t := mapTown(&resp.Features[i]); t != nil {
+			towns = append(towns, *t)
 		}
 	}
-	return best
+	return towns
 }
 
 // mapTown returns nil for a town with no position, no issue time or no forecast text.
@@ -344,8 +383,11 @@ func timePtr(s string) *time.Time {
 	return nil
 }
 
-func (s *townForecastService) fetchAlerts(latitude, longitude float64) ([]WeatherAlert, error) {
-	resp, err := s.provider.GetAlerts(latitude, longitude)
+// fetchAlerts returns the alerts whose area touches the cell.
+func (s *townForecastService) fetchAlerts(row, col int) (*eccc.AlertResponse, error) {
+	latitude, longitude := float64(row)*townCellDegrees, float64(col)*townCellDegrees
+	half := townCellDegrees / 2
+	resp, err := s.provider.GetAlerts(longitude-half, latitude-half, longitude+half, latitude+half)
 	if err != nil {
 		s.logger.Error("failed to get environment canada alerts", "latitude", latitude, "longitude", longitude, "error", err)
 		return nil, fmt.Errorf("failed to get Environment Canada alerts: %w", err)
@@ -353,7 +395,7 @@ func (s *townForecastService) fetchAlerts(latitude, longitude float64) ([]Weathe
 	if resp == nil {
 		return nil, errors.New("the Environment Canada alert response was empty")
 	}
-	return mapAlerts(latitude, longitude, resp, s.now()), nil
+	return resp, nil
 }
 
 // alertTypeOrder puts warnings first.
@@ -420,15 +462,4 @@ func appendArea(areas []string, name string) []string {
 		}
 	}
 	return append(areas, name)
-}
-
-// unexpired drops alerts whose expiry has passed. It returns a new slice, so the cached one is not changed.
-func unexpired(alerts []WeatherAlert, now time.Time) []WeatherAlert {
-	out := make([]WeatherAlert, 0, len(alerts))
-	for _, a := range alerts {
-		if a.ExpiresAt == nil || now.Before(*a.ExpiresAt) {
-			out = append(out, a)
-		}
-	}
-	return out
 }

@@ -55,16 +55,17 @@ func TestGetCityPages_SendsTheBoxAndDecodesTheTown(t *testing.T) {
 	}
 }
 
-func TestGetAlerts_SendsThePointTwice(t *testing.T) {
+func TestGetAlerts_SendsTheBoxAndALimit(t *testing.T) {
 	var got *http.Request
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		got = r
 		_, _ = w.Write([]byte(`{"type":"FeatureCollection","features":[]}`))
 	})
-	if _, err := c.GetAlerts(51.3, -117.52); err != nil {
+	if _, err := c.GetAlerts(-117.55, 51.25, -117.45, 51.35); err != nil {
 		t.Fatalf("err = %v", err)
 	}
-	if got.URL.Path != "/collections/weather-alerts/items" || got.URL.Query().Get("bbox") != "-117.5200,51.3000,-117.5200,51.3000" {
+	if got.URL.Path != "/collections/weather-alerts/items" || got.URL.Query().Get("bbox") != "-117.5500,51.2500,-117.4500,51.3500" ||
+		got.URL.Query().Get("limit") != "500" {
 		t.Errorf("request = %s?%s", got.URL.Path, got.URL.RawQuery)
 	}
 }
@@ -73,14 +74,26 @@ func TestClient_FailsOnErrorStatusAndOversizeBody(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "down", http.StatusServiceUnavailable)
 	})
-	if _, err := c.GetAlerts(51.3, -117.52); err == nil {
+	if _, err := c.GetAlerts(-117.55, 51.25, -117.45, 51.35); err == nil {
 		t.Error("503: want an error")
 	}
 
 	big := `{"type":"FeatureCollection","features":[],"pad":"` + strings.Repeat("x", maxAlertBytes) + `"}`
 	c = newTestClient(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(big)) })
-	if _, err := c.GetAlerts(51.3, -117.52); err == nil || !strings.Contains(err.Error(), "larger than") {
+	if _, err := c.GetAlerts(-117.55, 51.25, -117.45, 51.35); err == nil || !strings.Contains(err.Error(), "larger than") {
 		t.Errorf("oversize body: err = %v", err)
+	}
+}
+
+func TestClient_FailsWhenTheAnswerIsCutShort(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"type":"FeatureCollection","numberMatched":3,"numberReturned":0,"features":[]}`))
+	})
+	if _, err := c.GetAlerts(-117.55, 51.25, -117.45, 51.35); err == nil {
+		t.Error("alerts: want an error, not an empty list")
+	}
+	if _, err := c.GetCityPages(-118.5, 50.7, -116.5, 51.9); err == nil {
+		t.Error("towns: want an error")
 	}
 }
 
@@ -92,20 +105,23 @@ func TestClient_StopsAtTheDailyCap(t *testing.T) {
 	})
 	now := time.Date(2026, 12, 25, 23, 0, 0, 0, time.UTC)
 	c.now = func() time.Time { return now }
-	c.cap = 2
+	c.caps[alertPath] = 2
 	for i := 0; i < 2; i++ {
-		if _, err := c.GetAlerts(51, -117); err != nil {
+		if _, err := c.GetAlerts(-117.05, 50.95, -116.95, 51.05); err != nil {
 			t.Fatalf("call %d: %v", i, err)
 		}
 	}
-	if _, err := c.GetAlerts(51, -117); !errors.Is(err, ErrDailyLimit) {
+	if _, err := c.GetAlerts(-117.05, 50.95, -116.95, 51.05); !errors.Is(err, ErrDailyLimit) {
 		t.Errorf("third call: err = %v, want ErrDailyLimit", err)
 	}
 	if calls != 2 {
 		t.Errorf("server calls = %d, want 2", calls)
 	}
+	if _, err := c.GetCityPages(-118.5, 50.7, -116.5, 51.9); err != nil {
+		t.Errorf("town lookup after the alert cap: err = %v, want its own cap", err)
+	}
 	now = now.Add(2 * time.Hour) // the next UTC day
-	if _, err := c.GetAlerts(51, -117); err != nil {
+	if _, err := c.GetAlerts(-117.05, 50.95, -116.95, 51.05); err != nil {
 		t.Errorf("next day: err = %v", err)
 	}
 }

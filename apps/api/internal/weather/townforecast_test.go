@@ -49,7 +49,7 @@ func (f *fakeTownProvider) GetCityPages(west, south, east, north float64) (*eccc
 	return out, nil
 }
 
-func (f *fakeTownProvider) GetAlerts(float64, float64) (*eccc.AlertResponse, error) {
+func (f *fakeTownProvider) GetAlerts(_, _, _, _ float64) (*eccc.AlertResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.alertCalls++
@@ -253,6 +253,53 @@ func TestGetTownForecast_CachesBothParts(t *testing.T) {
 	_, _ = svc.GetTownForecast(rogersLat, rogersLon)
 	if p.townCalls == townCalls {
 		t.Errorf("after 16 minutes the town forecast was not fetched again")
+	}
+}
+
+func TestGetTownForecast_NearbyPointsShareCallsButGetTheirOwnAnswer(t *testing.T) {
+	p := newFakeTownProvider(t)
+	now := townTestNow
+	svc := newTownService(p, "America/Vancouver", &now)
+	first, _ := svc.GetTownForecast(rogersLat, rogersLon)
+	townCalls := p.townCalls
+	for _, d := range []float64{0.0001, 0.001, 0.02, -0.02} {
+		r, _ := svc.GetTownForecast(rogersLat+d, rogersLon+d)
+		if r.Town == nil {
+			t.Fatalf("offset %v: no town, err %v", d, r.TownErr)
+		}
+		if d == 0.02 && r.Town.DistanceKm >= first.Town.DistanceKm {
+			t.Errorf("a point nearer Golden: %v km, want under %v", r.Town.DistanceKm, first.Town.DistanceKm)
+		}
+	}
+	if p.townCalls != townCalls || p.alertCalls != 1 {
+		t.Errorf("town calls %d (want %d), alert calls %d (want 1)", p.townCalls, townCalls, p.alertCalls)
+	}
+}
+
+// Every point in a cell must get its own nearest town, whichever point filled the cache.
+func TestGetTownForecast_CellCacheKeepsEveryPossibleNearestTown(t *testing.T) {
+	town := func(name string, lat, lon float64) eccc.CityPageFeature {
+		f := eccc.CityPageFeature{Geometry: eccc.PointGeometry{Coordinates: []float64{lon, lat}}}
+		f.Properties.Name.En = name
+		f.Properties.LastUpdated = "2026-12-25T18:00:00Z"
+		f.Properties.ForecastGroup.Forecasts = []eccc.ForecastPeriod{{TextSummary: eccc.Text{En: "Snow."}}}
+		return f
+	}
+	p := newFakeTownProvider(t)
+	p.towns = &eccc.CityPageResponse{Features: []eccc.CityPageFeature{
+		town("West", 51.0, -117.20), town("East", 51.0, -116.81), town("Far", 51.0, -115.0),
+	}}
+	now := townTestNow
+	svc := newTownService(p, "America/Edmonton", &now)
+	for lon, want := range map[float64]string{-117.04: "West", -116.96: "East"} {
+		r, _ := svc.GetTownForecast(51.0, lon)
+		if r.Town == nil || r.Town.Name != want {
+			t.Errorf("lon %v: town = %+v (err %v), want %s", lon, r.Town, r.TownErr, want)
+		}
+	}
+	towns, _ := svc.(*townForecastService).fetchTowns(510, -1170)
+	if len(towns) != 2 {
+		t.Errorf("cached towns = %d, want 2: Far is never the nearest", len(towns))
 	}
 }
 
