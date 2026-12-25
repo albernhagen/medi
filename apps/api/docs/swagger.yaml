@@ -1,10 +1,270 @@
 basePath: /
 definitions:
+  main.ErrorResponse:
+    properties:
+      code:
+        example: daily_limit
+        type: string
+      error:
+        example: failed to get forecast
+        type: string
+    type: object
+  main.HealthResponse:
+    properties:
+      status:
+        description: Always "ok" while the server is serving
+        example: ok
+        type: string
+    type: object
   main.PingResponse:
     properties:
       message:
         description: Response message
         example: pong
+        type: string
+    type: object
+  main.WeatherDaily:
+    properties:
+      dates:
+        description: Dates are local to the point.
+        example:
+        - "2026-02-19"
+        items:
+          type: string
+        type: array
+      models:
+        items:
+          $ref: '#/definitions/main.WeatherDailyModel'
+        type: array
+    type: object
+  main.WeatherDailyModel:
+    properties:
+      high:
+        items:
+          type: number
+        type: array
+      low:
+        items:
+          type: number
+        type: array
+      maxWindGust:
+        items:
+          type: number
+        type: array
+      maxWindSpeed:
+        items:
+          type: number
+        type: array
+      model:
+        example: NcepNbmConus
+        type: string
+      partial:
+        description: |-
+          Partial is true when the model has values for only some of the day's hours: its totals are too low
+          to show as the day's.
+        items:
+          type: boolean
+        type: array
+      precipitation:
+        items:
+          type: number
+        type: array
+      snowfall:
+        items:
+          type: number
+        type: array
+    type: object
+  main.WeatherForecastPoint:
+    properties:
+      country:
+        example: United States
+        type: string
+      countryCode:
+        example: us
+        type: string
+      county:
+        example: Mesa County
+        type: string
+      elevation:
+        example: 10318
+        type: number
+      latitude:
+        example: 39.11539
+        type: number
+      longitude:
+        example: -107.6584
+        type: number
+      name:
+        example: Mesa Lakes
+        type: string
+      state:
+        example: Colorado
+        type: string
+      timeZone:
+        example: America/Denver
+        type: string
+    type: object
+  main.WeatherForecastResponse:
+    properties:
+      daily:
+        $ref: '#/definitions/main.WeatherDaily'
+      fetchedAt:
+        description: |-
+          FetchedAt is when the data came from Open-Meteo, in UTC. It can be up to 6 hours old while the daily
+          call limit is reached. Left out when unknown.
+        example: "2026-02-19T20:00:00Z"
+        type: string
+      hourly:
+        $ref: '#/definitions/main.WeatherHourly'
+      models:
+        items:
+          $ref: '#/definitions/main.WeatherModel'
+        type: array
+      point:
+        $ref: '#/definitions/main.WeatherForecastPoint'
+      source:
+        $ref: '#/definitions/main.WeatherSource'
+      units:
+        $ref: '#/definitions/main.WeatherUnits'
+    type: object
+  main.WeatherHourly:
+    properties:
+      models:
+        items:
+          $ref: '#/definitions/main.WeatherHourlyModel'
+        type: array
+      times:
+        description: Times are the start of each hour, local to the point, with their
+          UTC offset (RFC 3339).
+        example:
+        - "2026-02-19T00:00:00-07:00"
+        items:
+          type: string
+        type: array
+    type: object
+  main.WeatherHourlyModel:
+    properties:
+      apparentTemperature:
+        items:
+          type: number
+        type: array
+      cloudCover:
+        items:
+          type: integer
+        type: array
+      freezingLevel:
+        items:
+          type: number
+        type: array
+      model:
+        example: NcepNbmConus
+        type: string
+      precipitation:
+        items:
+          type: number
+        type: array
+      precipitationProbability:
+        items:
+          type: integer
+        type: array
+      rain:
+        items:
+          type: number
+        type: array
+      showers:
+        items:
+          type: number
+        type: array
+      snowDepth:
+        items:
+          type: number
+        type: array
+      snowfall:
+        items:
+          type: number
+        type: array
+      temperature:
+        items:
+          type: number
+        type: array
+      weatherCode:
+        items:
+          type: integer
+        type: array
+      windDirection:
+        items:
+          type: number
+        type: array
+      windGust:
+        items:
+          type: number
+        type: array
+      windSpeed:
+        items:
+          type: number
+        type: array
+    type: object
+  main.WeatherModel:
+    properties:
+      id:
+        example: NcepNbmConus
+        type: string
+      name:
+        example: NBM
+        type: string
+      primary:
+        example: false
+        type: boolean
+    type: object
+  main.WeatherSource:
+    properties:
+      licence:
+        example: CC BY 4.0
+        type: string
+      licenceUrl:
+        example: https://creativecommons.org/licenses/by/4.0/
+        type: string
+      name:
+        example: Open-Meteo
+        type: string
+      url:
+        example: https://open-meteo.com/
+        type: string
+    type: object
+  main.WeatherUnits:
+    properties:
+      cloudCover:
+        example: '%'
+        type: string
+      elevation:
+        example: ft
+        type: string
+      freezingLevel:
+        example: ft
+        type: string
+      precipitation:
+        example: in
+        type: string
+      precipitationProbability:
+        example: '%'
+        type: string
+      snowDepth:
+        example: ft
+        type: string
+      snowfall:
+        example: in
+        type: string
+      temperature:
+        example: °F
+        type: string
+      weatherCode:
+        example: wmo code
+        type: string
+      windDirection:
+        example: °
+        type: string
+      windSpeed:
+        example: mph
         type: string
     type: object
   types.Coords:
@@ -64,6 +324,20 @@ info:
   title: Medi API
   version: 1.0.0
 paths:
+  /health:
+    get:
+      description: Returns 200 while the server is up. Container healthchecks call
+        it.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.HealthResponse'
+      summary: Liveness check
+      tags:
+      - health
   /location/forecast-point:
     get:
       consumes:
@@ -128,4 +402,54 @@ paths:
       summary: Ping health check
       tags:
       - health
+  /weather/forecast:
+    get:
+      description: Looks up the point (elevation, place, time zone), then the forecast
+        at that elevation from each weather model. Values are in US units, named in
+        `units`; a missing value is null, never 0. Each call can spend Open-Meteo
+        calls, up to the daily cap.
+      parameters:
+      - description: Latitude in decimal degrees
+        example: 39.11539
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.6584
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.WeatherForecastResponse'
+        "400":
+          description: latitude or longitude missing or out of range
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: the point is outside the US and Canada (code not_covered)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "502":
+          description: a provider failed
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the Open-Meteo daily call limit is reached (code daily_limit);
+            Retry-After says when calls start again
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get every model's hourly and daily forecast for a point
+      tags:
+      - weather
 swagger: "2.0"

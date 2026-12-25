@@ -15,6 +15,9 @@ func (app *App) registerRoutes() {
 	// Location endpoints
 	app.router.GET("/location/forecast-point", app.handleGetForecastPoint)
 
+	// Weather endpoints
+	app.router.GET("/weather/forecast", app.handleGetWeatherForecast)
+
 	// Swagger documentation
 	app.router.GET("/swagger/*any", func(c *gin.Context) {
 		path := c.Param("any")
