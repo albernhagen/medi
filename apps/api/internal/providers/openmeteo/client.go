@@ -2,6 +2,7 @@ package openmeteo
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -18,7 +19,73 @@ const (
 	baseForecastURL = "https://api.open-meteo.com/v1/forecast"
 	// maxResponseBytes caps the body read. A 16-day, 7-model response is about 1 MB.
 	maxResponseBytes = 32 << 20
+	// maxErrorBodyBytes caps the body read from a non-200 answer.
+	maxErrorBodyBytes = 4 << 10
+	// dailyLimitMessage is the reason Open-Meteo sends with a 429 once the day's calls are used up.
+	dailyLimitMessage = "Daily API request limit exceeded"
+	// hourlyLimitMessage is the reason it sends once the hour's calls are used up.
+	hourlyLimitMessage = "Hourly API request limit exceeded"
 )
+
+// ErrUpstreamDailyLimit means Open-Meteo answered 429 because the day's calls are used up.
+var ErrUpstreamDailyLimit = errors.New("open-meteo refused the call: daily API request limit exceeded")
+
+// RateLimitError means Open-Meteo answered 429 for a limit shorter than a day.
+type RateLimitError struct {
+	Hourly bool // the hour's calls are used up; false means the minute's, or a reason it didn't name
+	Body   string
+}
+
+func (e *RateLimitError) Error() string {
+	return fmt.Sprintf("fetch returned status %d: %s", http.StatusTooManyRequests, e.Body)
+}
+
+// hourlyVars, dailyVars and modelVars are the request every GetForecast sends. RequestCost counts them.
+var hourlyVars = []string{
+	"freezing_level_height",
+	"is_day",
+	"temperature_2m",
+	"weather_code",
+	"apparent_temperature",
+	"precipitation_probability",
+	"precipitation",
+	"cloud_cover",
+	"cloud_cover_low",
+	"cloud_cover_mid",
+	"cloud_cover_high",
+	"visibility",
+	"wind_speed_10m",
+	"wind_direction_10m",
+	"wind_gusts_10m",
+	"relative_humidity_2m",
+	"rain",
+	"showers",
+	"snowfall",
+	"snow_depth",
+}
+
+var dailyVars = []string{
+	"snowfall_water_equivalent_sum",
+	"weather_code",
+	"sunrise",
+	"sunset",
+	"wind_direction_10m_dominant",
+}
+
+var modelVars = []string{
+	"gem_seamless",
+	"ecmwf_ifs",
+	"gfs_seamless",
+	"ncep_nbm_conus",
+	"gfs_graphcast025",
+	"ecmwf_aifs025_single",
+	"ncep_nam_conus",
+}
+
+// ForecastRequestCost is the weighted call count of one GetForecast request for forecastDays days.
+func ForecastRequestCost(forecastDays int) float64 {
+	return RequestCost(len(hourlyVars)+len(dailyVars), len(modelVars), forecastDays)
+}
 
 type Client struct {
 	httpClient *http.Client
@@ -58,46 +125,6 @@ func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, fo
 		return nil, fmt.Errorf("failed to parse base URL: %w", err)
 	}
 
-	hourlyVars := []string{
-		"freezing_level_height",
-		"is_day",
-		"temperature_2m",
-		"weather_code",
-		"apparent_temperature",
-		"precipitation_probability",
-		"precipitation",
-		"cloud_cover",
-		"cloud_cover_low",
-		"cloud_cover_mid",
-		"cloud_cover_high",
-		"visibility",
-		"wind_speed_10m",
-		"wind_direction_10m",
-		"wind_gusts_10m",
-		"relative_humidity_2m",
-		"rain,showers",
-		"snowfall",
-		"snow_depth",
-	}
-
-	dailyVars := []string{
-		"snowfall_water_equivalent_sum",
-		"weather_code",
-		"sunrise",
-		"sunset",
-		"wind_direction_10m_dominant",
-	}
-
-	modelVars := []string{
-		"gem_seamless",
-		"ecmwf_ifs",
-		"gfs_seamless",
-		"ncep_nbm_conus",
-		"gfs_graphcast025",
-		"ecmwf_aifs025_single",
-		"ncep_nam_conus",
-	}
-
 	q := u.Query()
 
 	q.Set("latitude", fmt.Sprintf("%f", latitude))
@@ -131,7 +158,13 @@ func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, fo
 	}(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+		if resp.StatusCode == http.StatusTooManyRequests {
+			if strings.Contains(string(body), dailyLimitMessage) {
+				return nil, fmt.Errorf("%w: %s", ErrUpstreamDailyLimit, string(body))
+			}
+			return nil, &RateLimitError{Hourly: strings.Contains(string(body), hourlyLimitMessage), Body: string(body)}
+		}
 		return nil, fmt.Errorf("fetch returned status %d: %s", resp.StatusCode, string(body))
 	}
 

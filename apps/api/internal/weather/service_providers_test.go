@@ -144,6 +144,31 @@ func TestWeatherService_GetForecast_ProviderError(t *testing.T) {
 	}
 }
 
+func TestWeatherService_GetForecast_KeepsTheFetchTime(t *testing.T) {
+	resp := loadForecastSnapshot(t)
+	fetchedAt := snapshotNow.Add(-5 * time.Hour)
+	resp.FetchedAt = fetchedAt
+	svc := newTestService(&fakeForecastProvider{response: resp}, &fakeDiscussionProvider{}, fakeTimezoneService{tz: "America/Denver"})
+
+	forecast, err := svc.GetForecast(aspen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !forecast.FetchedAt.Equal(fetchedAt) {
+		t.Errorf("FetchedAt = %v, want %v", forecast.FetchedAt, fetchedAt)
+	}
+}
+
+func TestWeatherService_GetForecast_DailyLimitStaysDistinct(t *testing.T) {
+	fp := &fakeForecastProvider{err: &openmeteo.DailyLimitError{ResetAt: snapshotNow}}
+	svc := newTestService(fp, &fakeDiscussionProvider{}, fakeTimezoneService{tz: "America/Denver"})
+
+	_, err := svc.GetForecast(aspen)
+	if !errors.Is(err, openmeteo.ErrDailyLimit) {
+		t.Fatalf("error = %v, want it to match openmeteo.ErrDailyLimit", err)
+	}
+}
+
 func TestMapForecastAPIResponseToForecast_CurrentConditionsUseLatestHourAtOrBeforeNow(t *testing.T) {
 	resp := loadForecastSnapshot(t)
 
