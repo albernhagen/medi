@@ -7,3 +7,14 @@ The web app's rules for a typed point are in `apps/web/lib/coordinates.ts`: plai
 ## Coverage
 
 A source can answer three ways: data, not covered here, or failed. The API's `location` service calls USGS (elevation) and OpenStreetMap (place and country code) in parallel. When both answers are in, it checks the country code first: only `us` and `ca` are covered, so a point elsewhere returns `ErrNotCovered` even if USGS failed (outside North America USGS fails with a 500 or a "Call failed" body, not a clean "no data"). The handler answers `ErrNotCovered` with HTTP 404 and `{"error": "...", "code": "not_covered"}`, which a client can tell apart from a 500. A USGS failure for a US or Canadian point stays a 500 and the forecast page says it couldn't load. Later Canada tickets reuse this three-way result.
+
+## Caching (MEDI-129)
+
+Elevation and place name don't change, so the `location` service remembers them in memory (`internal/ttlcache`), one cache for elevation and one for the place, so a failure of one keeps the other's answer.
+
+- Key: latitude and longitude rounded to 5 decimals (about 1 m). The providers get the same rounded values. The returned coordinates are the ones the caller sent.
+- An answer is kept 30 days, a failure 1 minute. Each cache holds at most 5,000 points; when full, the entry that expires soonest is dropped.
+- Callers that ask for one new point together share one USGS call and one OpenStreetMap call.
+- A lookup runs to the end and is stored even if the caller has given up, so a reload after a timeout is fast.
+- A point outside the US and Canada is remembered as not covered for 30 days, even though USGS fails there, so a repeat calls nobody.
+- Restarting the API clears the caches. The clock is the service's `now` field, so tests fix the time.
