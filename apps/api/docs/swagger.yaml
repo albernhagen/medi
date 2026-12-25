@@ -1,5 +1,168 @@
 basePath: /
 definitions:
+  main.AvalancheCenterResponse:
+    properties:
+      city:
+        type: string
+      id:
+        example: CAIC
+        type: string
+      name:
+        type: string
+      state:
+        type: string
+      url:
+        type: string
+    type: object
+  main.AvalancheDangerBandResponse:
+    properties:
+      level:
+        description: Level is 1 (Low) to 5 (Extreme), or null when the center gave
+          no rating.
+        example: 3
+        type: integer
+      rating:
+        description: Rating is "low", "moderate", "considerable", "high", "extreme"
+          or "noRating".
+        example: considerable
+        type: string
+    type: object
+  main.AvalancheDangerDayResponse:
+    properties:
+      day:
+        description: Day is "today" or "tomorrow".
+        example: today
+        type: string
+      lower:
+        $ref: '#/definitions/main.AvalancheDangerBandResponse'
+      middle:
+        $ref: '#/definitions/main.AvalancheDangerBandResponse'
+      upper:
+        $ref: '#/definitions/main.AvalancheDangerBandResponse'
+    type: object
+  main.AvalancheForecastResponse:
+    properties:
+      author:
+        type: string
+      bottomLine:
+        description: BottomLine is the summary, as HTML with only basic formatting
+          tags and http(s) links.
+        type: string
+      center:
+        $ref: '#/definitions/main.AvalancheCenterResponse'
+      danger:
+        description: Danger is the danger by elevation band, today and tomorrow. Empty
+          when expired, for a summary, and when linkOnly is true.
+        items:
+          $ref: '#/definitions/main.AvalancheDangerDayResponse'
+        type: array
+      discussion:
+        description: Discussion is the full hazard discussion, as HTML with only basic
+          formatting tags and http(s) links.
+        type: string
+      expired:
+        description: Expired is true once ExpiresAt has passed, or when there is no
+          expiry time. An expired forecast has an empty danger list.
+        type: boolean
+      expiresAt:
+        description: ExpiresAt is when the center says the forecast stops being valid.
+          Zero when the center gave none.
+        type: string
+      forecastUrl:
+        description: ForecastURL links to the original forecast on the center's site.
+        type: string
+      issuedAt:
+        description: IssuedAt is when the center published the forecast.
+        type: string
+      kind:
+        description: Kind is "forecast", or "summary" when the center published text
+          without danger ratings.
+        example: forecast
+        type: string
+      linkOnly:
+        description: 'LinkOnly is true when the center publishes its forecast only
+          on its own site, as Utah does. The danger, problems and text are then empty:
+          send people to forecastUrl.'
+        type: boolean
+      overallDanger:
+        allOf:
+        - $ref: '#/definitions/main.AvalancheDangerBandResponse'
+        description: OverallDanger is the zone's single rating on avalanche.org's
+          map. Given only when linkOnly is true and the forecast has not expired,
+          else null.
+      problems:
+        items:
+          $ref: '#/definitions/main.AvalancheProblemResponse'
+        type: array
+      zone:
+        $ref: '#/definitions/main.AvalancheZoneResponse'
+    type: object
+  main.AvalancheLocationResponse:
+    properties:
+      aspect:
+        example: northeast
+        type: string
+      elevation:
+        example: upper
+        type: string
+    type: object
+  main.AvalancheProblemResponse:
+    properties:
+      discussion:
+        description: Discussion is HTML with only basic formatting tags and http(s)
+          links.
+        type: string
+      likelihood:
+        description: Likelihood is "unlikely", "possible", "likely", "veryLikely"
+          or "almostCertain"; null when unknown.
+        example: likely
+        type: string
+      locations:
+        description: Locations are the aspects and elevation bands where the problem
+          exists.
+        items:
+          $ref: '#/definitions/main.AvalancheLocationResponse'
+        type: array
+      name:
+        example: Wind Slab
+        type: string
+      rank:
+        description: Rank is 1 for the primary problem.
+        example: 1
+        type: integer
+      size:
+        allOf:
+        - $ref: '#/definitions/main.AvalancheSizeResponse'
+        description: Size is the destructive size range; null when the center gave
+          none.
+    type: object
+  main.AvalancheSizeResponse:
+    properties:
+      max:
+        example: 2
+        type: number
+      min:
+        example: 1
+        type: number
+    type: object
+  main.AvalancheZoneResponse:
+    properties:
+      id:
+        type: integer
+      name:
+        type: string
+      state:
+        type: string
+      url:
+        type: string
+    type: object
+  main.HealthResponse:
+    properties:
+      status:
+        description: Always "ok" while the server is serving
+        example: ok
+        type: string
+    type: object
   main.PingResponse:
     properties:
       message:
@@ -64,6 +227,72 @@ info:
   title: Medi API
   version: 1.0.0
 paths:
+  /avalanche/forecast:
+    get:
+      description: 'Returns the US avalanche forecast (from avalanche.org) for the
+        zone that covers a point: danger by elevation band for today and tomorrow,
+        problems, bottom line, discussion, issue and expiry times, and a link to the
+        original. 404 with code no_zone, off_season or no_forecast means there is
+        nothing to show here; 502 with code source_failed means avalanche.org failed.'
+      parameters:
+      - description: Latitude in decimal degrees
+        example: 39.11539
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.6584
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AvalancheForecastResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get the avalanche forecast for a point
+      tags:
+      - avalanche
+  /health:
+    get:
+      description: Returns 200 while the server is up. Container healthchecks call
+        it.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.HealthResponse'
+      summary: Liveness check
+      tags:
+      - health
   /location/forecast-point:
     get:
       consumes:

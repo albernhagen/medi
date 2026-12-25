@@ -28,15 +28,15 @@ docker compose up --build
 
 The first run builds two images and pulls two pinned ones. The emulators take up to about 90 seconds to turn healthy. Open http://localhost:3000 and look up a latitude and longitude.
 
-| Service              | URL or port           | What it is                                                                                   |
-| -------------------- | --------------------- | -------------------------------------------------------------------------------------------- |
-| `web`                | http://localhost:3000 | Next.js portal; starts once `api` is healthy                                                 |
-| `api`                | http://localhost:8080 | Go API; `GET /health` returns 200, `GET /ping`, `GET /location/forecast-point`, `/swagger/*` |
-| `firebase-emulators` | http://localhost:4000 | Emulator UI (hub 4400, logs 4500)                                                            |
-|                      | localhost:9099        | Auth emulator                                                                                |
-|                      | localhost:8081        | Firestore emulator (9150 is its websocket for the UI)                                        |
-| `mailpit`            | http://localhost:8025 | Inbox UI for caught email                                                                    |
-|                      | localhost:1025        | SMTP; nothing leaves the machine                                                             |
+| Service              | URL or port           | What it is                                                                                                              |
+| -------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `web`                | http://localhost:3000 | Next.js portal; starts once `api` is healthy                                                                            |
+| `api`                | http://localhost:8080 | Go API; `GET /health` returns 200, `GET /ping`, `GET /location/forecast-point`, `GET /avalanche/forecast`, `/swagger/*` |
+| `firebase-emulators` | http://localhost:4000 | Emulator UI (hub 4400, logs 4500)                                                                                       |
+|                      | localhost:9099        | Auth emulator                                                                                                           |
+|                      | localhost:8081        | Firestore emulator (9150 is its websocket for the UI)                                                                   |
+| `mailpit`            | http://localhost:8025 | Inbox UI for caught email                                                                                               |
+|                      | localhost:1025        | SMTP; nothing leaves the machine                                                                                        |
 
 Every port binds to 127.0.0.1 only. The emulators use the project ID `demo-medi`, which needs no credentials ([docs/features/local-emulators.md](docs/features/local-emulators.md)). Stop with `docker compose down`. For reset and failures see [docs/runbooks/local-dev.md](docs/runbooks/local-dev.md). Image digests: [docs/runbooks/container-base-image-digests.md](docs/runbooks/container-base-image-digests.md).
 

@@ -18,6 +18,95 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/avalanche/forecast": {
+            "get": {
+                "description": "Returns the US avalanche forecast (from avalanche.org) for the zone that covers a point: danger by elevation band for today and tomorrow, problems, bottom line, discussion, issue and expiry times, and a link to the original. 404 with code no_zone, off_season or no_forecast means there is nothing to show here; 502 with code source_failed means avalanche.org failed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "avalanche"
+                ],
+                "summary": "Get the avalanche forecast for a point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 39.11539,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.6584,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AvalancheForecastResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/health": {
+            "get": {
+                "description": "Returns 200 while the server is up. Container healthchecks call it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "health"
+                ],
+                "summary": "Liveness check",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.HealthResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/location/forecast-point": {
             "get": {
                 "description": "Retrieve comprehensive location data including coordinates, elevation, and location metadata for a given latitude and longitude",
@@ -112,6 +201,220 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "main.AvalancheCenterResponse": {
+            "type": "object",
+            "properties": {
+                "city": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "CAIC"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "main.AvalancheDangerBandResponse": {
+            "type": "object",
+            "properties": {
+                "level": {
+                    "description": "Level is 1 (Low) to 5 (Extreme), or null when the center gave no rating.",
+                    "type": "integer",
+                    "example": 3
+                },
+                "rating": {
+                    "description": "Rating is \"low\", \"moderate\", \"considerable\", \"high\", \"extreme\" or \"noRating\".",
+                    "type": "string",
+                    "example": "considerable"
+                }
+            }
+        },
+        "main.AvalancheDangerDayResponse": {
+            "type": "object",
+            "properties": {
+                "day": {
+                    "description": "Day is \"today\" or \"tomorrow\".",
+                    "type": "string",
+                    "example": "today"
+                },
+                "lower": {
+                    "$ref": "#/definitions/main.AvalancheDangerBandResponse"
+                },
+                "middle": {
+                    "$ref": "#/definitions/main.AvalancheDangerBandResponse"
+                },
+                "upper": {
+                    "$ref": "#/definitions/main.AvalancheDangerBandResponse"
+                }
+            }
+        },
+        "main.AvalancheForecastResponse": {
+            "type": "object",
+            "properties": {
+                "author": {
+                    "type": "string"
+                },
+                "bottomLine": {
+                    "description": "BottomLine is the summary, as HTML with only basic formatting tags and http(s) links.",
+                    "type": "string"
+                },
+                "center": {
+                    "$ref": "#/definitions/main.AvalancheCenterResponse"
+                },
+                "danger": {
+                    "description": "Danger is the danger by elevation band, today and tomorrow. Empty when expired, for a summary, and when linkOnly is true.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AvalancheDangerDayResponse"
+                    }
+                },
+                "discussion": {
+                    "description": "Discussion is the full hazard discussion, as HTML with only basic formatting tags and http(s) links.",
+                    "type": "string"
+                },
+                "expired": {
+                    "description": "Expired is true once ExpiresAt has passed, or when there is no expiry time. An expired forecast has an empty danger list.",
+                    "type": "boolean"
+                },
+                "expiresAt": {
+                    "description": "ExpiresAt is when the center says the forecast stops being valid. Zero when the center gave none.",
+                    "type": "string"
+                },
+                "forecastUrl": {
+                    "description": "ForecastURL links to the original forecast on the center's site.",
+                    "type": "string"
+                },
+                "issuedAt": {
+                    "description": "IssuedAt is when the center published the forecast.",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Kind is \"forecast\", or \"summary\" when the center published text without danger ratings.",
+                    "type": "string",
+                    "example": "forecast"
+                },
+                "linkOnly": {
+                    "description": "LinkOnly is true when the center publishes its forecast only on its own site, as Utah does. The danger, problems and text are then empty: send people to forecastUrl.",
+                    "type": "boolean"
+                },
+                "overallDanger": {
+                    "description": "OverallDanger is the zone's single rating on avalanche.org's map. Given only when linkOnly is true and the forecast has not expired, else null.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheDangerBandResponse"
+                        }
+                    ]
+                },
+                "problems": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AvalancheProblemResponse"
+                    }
+                },
+                "zone": {
+                    "$ref": "#/definitions/main.AvalancheZoneResponse"
+                }
+            }
+        },
+        "main.AvalancheLocationResponse": {
+            "type": "object",
+            "properties": {
+                "aspect": {
+                    "type": "string",
+                    "example": "northeast"
+                },
+                "elevation": {
+                    "type": "string",
+                    "example": "upper"
+                }
+            }
+        },
+        "main.AvalancheProblemResponse": {
+            "type": "object",
+            "properties": {
+                "discussion": {
+                    "description": "Discussion is HTML with only basic formatting tags and http(s) links.",
+                    "type": "string"
+                },
+                "likelihood": {
+                    "description": "Likelihood is \"unlikely\", \"possible\", \"likely\", \"veryLikely\" or \"almostCertain\"; null when unknown.",
+                    "type": "string",
+                    "example": "likely"
+                },
+                "locations": {
+                    "description": "Locations are the aspects and elevation bands where the problem exists.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AvalancheLocationResponse"
+                    }
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Wind Slab"
+                },
+                "rank": {
+                    "description": "Rank is 1 for the primary problem.",
+                    "type": "integer",
+                    "example": 1
+                },
+                "size": {
+                    "description": "Size is the destructive size range; null when the center gave none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheSizeResponse"
+                        }
+                    ]
+                }
+            }
+        },
+        "main.AvalancheSizeResponse": {
+            "type": "object",
+            "properties": {
+                "max": {
+                    "type": "number",
+                    "example": 2
+                },
+                "min": {
+                    "type": "number",
+                    "example": 1
+                }
+            }
+        },
+        "main.AvalancheZoneResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "main.HealthResponse": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "description": "Always \"ok\" while the server is serving",
+                    "type": "string",
+                    "example": "ok"
+                }
+            }
+        },
         "main.PingResponse": {
             "type": "object",
             "properties": {
