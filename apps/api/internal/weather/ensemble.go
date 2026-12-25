@@ -112,12 +112,16 @@ type probabilityService struct {
 	logger   *slog.Logger
 }
 
+// EnsembleCapShare is the part of the daily cap ensemble calls may use. The forecast always keeps the rest.
+const EnsembleCapShare = 0.5
+
 // NewProbabilityService builds the service on the ensemble caching client. budget must be the one the
-// forecast spends from, so both share the daily cap (ADR-0048, ADR-0052).
+// forecast spends from: ensemble calls count toward the same daily cap, and may use at most
+// EnsembleCapShare of it (ADR-0048, ADR-0052).
 func NewProbabilityService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget) ProbabilityService {
 	provider := openmeteo.NewEnsembleCachingClient(
 		openmeteo.NewClient(logger, cfg.App.UserAgent),
-		budget,
+		budget.Share(budget.Limit()*EnsembleCapShare, "ensemble"),
 		openmeteo.CacheOptions{TTL: cfg.OpenMeteo.CacheTTL},
 		logger,
 	)

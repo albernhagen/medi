@@ -165,6 +165,28 @@ definitions:
         example: failed to get forecast
         type: string
     type: object
+  main.ForecastDiscussionResponse:
+    properties:
+      issuedAt:
+        description: IssuedAt is when the office issued the text.
+        type: string
+      officeId:
+        description: OfficeID is the NWS forecast office that wrote the discussion.
+        example: GJT
+        type: string
+      productName:
+        description: ProductName is NWS's name for the product.
+        example: Area Forecast Discussion
+        type: string
+      text:
+        description: Text is the whole product exactly as NWS sent it, with its line
+          breaks and spacing.
+        type: string
+      url:
+        description: URL links to the original on forecast.weather.gov.
+        example: https://forecast.weather.gov/product.php?site=GJT&issuedby=GJT&product=AFD
+        type: string
+    type: object
   main.HealthResponse:
     properties:
       status:
@@ -781,6 +803,58 @@ paths:
       summary: Ping health check
       tags:
       - health
+  /weather/discussion:
+    get:
+      description: 'Returns the latest National Weather Service Area Forecast Discussion
+        for the office that covers a US point: office id, product name, issue time,
+        the whole text unchanged, and a link to the original. 404 with code not_covered
+        means NWS does not cover the point (Canada, other countries); 502 with code
+        source_failed means NWS failed.'
+      parameters:
+      - description: Latitude in decimal degrees
+        example: 39.11539
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.6584
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.ForecastDiscussionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get the NWS forecast discussion for a point
+      tags:
+      - weather
   /weather/forecast:
     get:
       description: Looks up the point (elevation, place, time zone), then the forecast

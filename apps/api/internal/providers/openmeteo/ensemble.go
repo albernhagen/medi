@@ -165,7 +165,7 @@ type EnsembleFetcher interface {
 }
 
 // EnsembleCachingClient is CachingClient for the ensemble host: the same cache rules, and it spends from
-// the same DailyBudget, so the forecast and the ensemble share one daily cap.
+// a share of the same DailyBudget, so ensemble calls count toward the one daily cap and can't use it all.
 //
 // Answers are shared between callers: treat them as read-only.
 type EnsembleCachingClient struct {
@@ -173,7 +173,8 @@ type EnsembleCachingClient struct {
 	next EnsembleFetcher
 }
 
-// NewEnsembleCachingClient wraps next. budget must be the one the forecast's CachingClient spends from.
+// NewEnsembleCachingClient wraps next. budget must be a share of the one the forecast's
+// CachingClient spends from.
 func NewEnsembleCachingClient(next EnsembleFetcher, budget *DailyBudget, opts CacheOptions, logger *slog.Logger) *EnsembleCachingClient {
 	return &EnsembleCachingClient{
 		pointCache: newPointCache(budget, opts, logger.With("component", "openmeteo-ensemble-cache"), "ensemble",

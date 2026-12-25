@@ -61,6 +61,7 @@ type DailyBudget struct {
 	limit  float64
 	now    func() time.Time
 	logger *slog.Logger
+	parent *DailyBudget // set on a share: every call is spent from it too
 
 	mu      sync.Mutex
 	day     time.Time // midnight UTC that starts the day being counted
@@ -76,6 +77,16 @@ func NewDailyBudget(limit float64, now func() time.Time, logger *slog.Logger) *D
 	return &DailyBudget{limit: limit, now: now, logger: logger.With("component", "openmeteo-budget")}
 }
 
+// Share returns a budget that may spend at most limit of b's calls a day, so its callers can't use up what
+// b's other callers need. Every call it allows is spent from b as well, and Open-Meteo's daily-limit 429
+// stops both. name says whose share it is in the log.
+func (b *DailyBudget) Share(limit float64, name string) *DailyBudget {
+	return &DailyBudget{limit: limit, now: b.now, logger: b.logger.With("share", name), parent: b}
+}
+
+// Limit returns the weighted calls allowed per UTC day.
+func (b *DailyBudget) Limit() float64 { return b.limit }
+
 // Spend records cost weighted calls before a call is made. It returns a *DailyLimitError, and records
 // nothing, when the call would pass the cap or Open-Meteo has refused today.
 func (b *DailyBudget) Spend(cost float64) error {
@@ -90,6 +101,11 @@ func (b *DailyBudget) Spend(cost float64) error {
 			"weighted_calls_today", b.used, "cost", cost, "daily_cap", b.limit)
 		return b.limitError(false)
 	}
+	if b.parent != nil {
+		if err := b.parent.Spend(cost); err != nil {
+			return err
+		}
+	}
 	b.used += cost
 	b.logger.Info("open-meteo weighted calls used today",
 		"weighted_calls_today", b.used, "cost", cost, "daily_cap", b.limit)
@@ -99,6 +115,9 @@ func (b *DailyBudget) Spend(cost float64) error {
 // Refused records Open-Meteo's daily-limit 429: no call is allowed until the next midnight UTC. It
 // returns the error to hand to callers.
 func (b *DailyBudget) Refused() error {
+	if b.parent != nil {
+		return b.parent.Refused()
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.rollover()

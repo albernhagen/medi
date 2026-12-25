@@ -25,12 +25,13 @@ Three choices shape every number the route returns:
 - **Chances.** Per local day, the share of members whose day snow total is at least 1, 6 and 12 inches, and whose highest gust is at least 30 and 50 mph. A threshold counts when it is reached (`>=`).
 - **Equal weight per model.** In the combined numbers each model with values carries the same total weight, split evenly over its members. A combined chance is the mean of the models' chances; a combined percentile weights each member `1 / members of its model`. Every number returns the count of members behind it.
 - **One cache and one cap.** The forecast's caching client is now a shared core used by both `openmeteo.CachingClient` and `openmeteo.EnsembleCachingClient`: same 1-hour reuse, same rounded point, one call for requests that arrive together, same pauses after a failure, same 6-hour stale answer. The app builds one `openmeteo.DailyBudget` and hands it to both, so a call to either host spends from the same cap, and the ensemble host is not called once the cap is reached.
+- **The forecast keeps half the cap.** The ensemble client gets a share of the budget (`DailyBudget.Share`): at most half the daily cap, 4,000 weighted calls by default. Probabilities can run out for the day, but they can't stop `GET /weather/forecast`. The forecast may still use the whole cap when nobody asks for probabilities.
 - **Cost, erring high.** Each ensemble member column counts as its own model: `RequestCost(4 variables, 103 columns, 7 days) = ceil(41.2) = 42` weighted calls a request.
 
 ## Consequences
 
-- A first look at a point now costs up to 77 weighted calls (35 forecast, 42 ensemble). At the default 8,000 cap that is about 103 new points a day if every point asks for both. Refresh the cost from a measured request once Open-Meteo's counting of members is known.
+- A first look at a point now costs up to 77 weighted calls (35 forecast, 42 ensemble). The ensemble share allows 95 new points a day, and that leaves the forecast calls for at least 114. Refresh the cost from a measured request once Open-Meteo's counting of members is known.
 - Equal weighting makes the combined numbers less smooth than pooling: GEM's 21 members carry as much weight as ECMWF's 51.
 - Ensemble data is coarse (about 25 km, 3-hourly upstream). Nothing corrects ensemble bias.
-- The test fixture was built in Open-Meteo's key shape because the build sandbox could not reach the host; `TestCaptureSnapshots/openmeteo_ensemble` replaces it with a trimmed real answer.
+- Checked against the live host for Grand Mesa on 2026-12-25: every column had a value for every hour, with no nulls between the 3-hourly steps, except GEM's gusts, which were null throughout. The fixture is a trimmed real answer; `TestCaptureSnapshots/openmeteo_ensemble` refreshes it.
 - The cache pauses after a minute or hour 429 are kept per host, not shared; only the daily limit is shared, through the budget.

@@ -1,4 +1,5 @@
-package avalanche
+// Package ttlcache is a small in-memory cache for answers from other services.
+package ttlcache
 
 import (
 	"errors"
@@ -6,18 +7,18 @@ import (
 	"time"
 )
 
-// ttlCache is a small in-memory cache with a fixed size cap. Each entry has its
+// Cache keeps values in memory, with a fixed size cap. Each entry has its
 // own expiry time. When the cache is full, expired entries are removed first,
-// then the entry that expires soonest. load also remembers failures, and makes one
+// then the entry that expires soonest. Load also remembers failures, and makes one
 // call for callers that ask for the same key together.
-type ttlCache[V any] struct {
+type Cache[V any] struct {
 	mu         sync.Mutex
 	maxEntries int
-	entries    map[string]cacheEntry[V]
+	entries    map[string]entry[V]
 	inflight   map[string]*flight[V]
 }
 
-type cacheEntry[V any] struct {
+type entry[V any] struct {
 	value     V
 	err       error
 	expiresAt time.Time
@@ -30,16 +31,17 @@ type flight[V any] struct {
 	err   error
 }
 
-func newTTLCache[V any](maxEntries int) *ttlCache[V] {
+// New returns a cache that holds at most maxEntries values.
+func New[V any](maxEntries int) *Cache[V] {
 	if maxEntries < 1 {
 		maxEntries = 1
 	}
-	return &ttlCache[V]{maxEntries: maxEntries, entries: make(map[string]cacheEntry[V]), inflight: make(map[string]*flight[V])}
+	return &Cache[V]{maxEntries: maxEntries, entries: make(map[string]entry[V]), inflight: make(map[string]*flight[V])}
 }
 
-// load returns the stored value or failure for key. When there is none, it calls fetch
+// Load returns the stored value or failure for key. When there is none, it calls fetch
 // once, however many callers are waiting, and stores the result for the time ttl gives.
-func (c *ttlCache[V]) load(key string, now time.Time, fetch func() (V, error), ttl func(V, error) time.Duration) (V, error) {
+func (c *Cache[V]) Load(key string, now time.Time, fetch func() (V, error), ttl func(V, error) time.Duration) (V, error) {
 	c.mu.Lock()
 	if e, ok := c.entries[key]; ok && now.Before(e.expiresAt) {
 		c.mu.Unlock()
@@ -62,13 +64,13 @@ func (c *ttlCache[V]) load(key string, now time.Time, fetch func() (V, error), t
 		close(f.done)
 	}()
 	f.value, f.err = fetch()
-	c.put(key, cacheEntry[V]{value: f.value, err: f.err, expiresAt: now.Add(ttl(f.value, f.err))}, now)
+	c.put(key, entry[V]{value: f.value, err: f.err, expiresAt: now.Add(ttl(f.value, f.err))}, now)
 	return f.value, f.err
 }
 
-// put stores entry until it expires. An entry that has already expired is not stored.
-func (c *ttlCache[V]) put(key string, entry cacheEntry[V], now time.Time) {
-	if !now.Before(entry.expiresAt) {
+// put stores e until it expires. An entry that has already expired is not stored.
+func (c *Cache[V]) put(key string, e entry[V], now time.Time) {
+	if !now.Before(e.expiresAt) {
 		return
 	}
 	c.mu.Lock()
@@ -76,11 +78,11 @@ func (c *ttlCache[V]) put(key string, entry cacheEntry[V], now time.Time) {
 	if _, exists := c.entries[key]; !exists && len(c.entries) >= c.maxEntries {
 		c.evict(now)
 	}
-	c.entries[key] = entry
+	c.entries[key] = e
 }
 
 // evict makes room for one entry. The caller holds the lock.
-func (c *ttlCache[V]) evict(now time.Time) {
+func (c *Cache[V]) evict(now time.Time) {
 	for k, e := range c.entries {
 		if !now.Before(e.expiresAt) {
 			delete(c.entries, k)
