@@ -10,6 +10,7 @@ import { Discussion } from "./discussion";
 import { discussionSections, type ApiForecast, type ForecastState } from "./forecast";
 import { ForecastScreen } from "./forecast-screen";
 import { loadAvalanche, loadDiscussion, loadProbabilities, loadTownForecast } from "./load";
+import { probabilityFailureText } from "./probabilities";
 import ForecastPage, { metadata } from "./page";
 import { SAMPLE, sampleForecast, sampleTownForecastBody } from "./sample";
 import { readingsAt } from "./stake";
@@ -911,6 +912,23 @@ describe("ForecastPage and sign-in (ADR-0062)", () => {
     expect(redirectTarget(result)).toBe(back);
   });
 
+  it("GivenTheEmailLeftTheInviteList_WhenTheApiAnswers403_ThenSignInSaysItIsNotInvited", async () => {
+    const { result } = await withApi(
+      () => reply({ code: "not_invited" }, 403),
+      () => ForecastPage({ searchParams: Promise.resolve(input) }),
+    );
+    expect(redirectTarget(result)).toBe(back.replace("?", "?status=not-invited&"));
+  });
+
+  it("GivenTheSessionEndsAfterTheForecast_WhenTheProbabilitiesAnswer401_ThenTheyAskForANewSignIn", async () => {
+    const { result } = await withApi(
+      () => reply({ code: "unauthenticated" }, 401),
+      () => loadProbabilities(input.latitude, input.longitude),
+    );
+    expect(result).toEqual({ ok: false, failure: "signed_out" });
+    expect(probabilityFailureText("signed_out")).toMatch(/Reload the page to sign in again/);
+  });
+
   it("GivenASignedInVisitor_WhenThePageOpens_ThenEveryApiCallSendsTheSessionToken", async () => {
     const { fetch } = await withApi(
       (url) => (url.includes("/weather/forecast") ? reply(sampleForecast()) : reply({}, 502)),
@@ -937,7 +955,6 @@ describe("ForecastPage and sign-in (ADR-0062)", () => {
 
   it.each<[string, () => Promise<unknown>]>([
     ["discussion", () => loadDiscussion(input.latitude, input.longitude)],
-    ["probabilities", () => loadProbabilities(input.latitude, input.longitude)],
     [
       "avalanche",
       () => loadAvalanche(input, { status: "ready", input, forecast: sampleForecast() }),

@@ -4,13 +4,13 @@ Covers the API's sign-in middleware (`apps/api/cmd/api/middleware.go`, `routes.g
 
 ## Entry points
 
-| Entry point                      | Who can reach it                   | Authn/authz                                              | Note                                                              |
-| -------------------------------- | ---------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------- |
-| Every API route on `signedIn`    | Whoever can reach the API          | Firebase ID token for an invited email (`requireSignIn`) | 401, 403 or 503 before the handler runs; no provider call is made |
-| `GET /health`, `GET /ping`       | Whoever can reach the API          | None                                                     | Health only, no data                                              |
-| `/swagger/*`                     | Local API only (`cfg.IsLocal()`)   | None                                                     | Not registered anywhere else                                      |
-| `/forecast`                      | Anyone who can load the web portal | `medi_session` cookie, checked by the API on each call   | No cookie or a 401: redirect to `/sign-in?next=…`                 |
-| `/sign-in?next=…` and its action | Anyone who can load the web portal | Next.js checks the action's Origin header                | `next` kept only as a `/forecast?` path on this site              |
+| Entry point                      | Who can reach it                   | Authn/authz                                              | Note                                                                   |
+| -------------------------------- | ---------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Every API route on `signedIn`    | Whoever can reach the API          | Firebase ID token for an invited email (`requireSignIn`) | 401, 403 or 503 before the handler runs; no provider call is made      |
+| `GET /health`, `GET /ping`       | Whoever can reach the API          | None                                                     | Health only, no data                                                   |
+| `/swagger/*`                     | Local API only (`cfg.IsLocal()`)   | None                                                     | Not registered anywhere else                                           |
+| `/forecast`                      | Anyone who can load the web portal | `medi_session` cookie, checked by the API on each call   | No cookie, a 401 or a 403 `not_invited`: redirect to `/sign-in?next=…` |
+| `/sign-in?next=…` and its action | Anyone who can load the web portal | Next.js checks the action's Origin header                | `next` kept only as a `/forecast?` path on this site                   |
 
 ## Mitigations in place
 

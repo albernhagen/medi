@@ -37,8 +37,14 @@ describe("createMediApiClient and sign-in (ADR-0062)", () => {
     }
   });
 
-  it("GivenTheApiAnswers403_WhenCalled_ThenItIsAnOrdinaryFailure", async () => {
+  it("GivenTheApiAnswersNotInvited_WhenCalled_ThenThrowsSignedOutErrorThatSaysSo", async () => {
     const fetch = vi.fn(async () => new Response('{"code":"not_invited"}', { status: 403 }));
+    const api = createMediApiClient({ baseUrl: "http://api:8080", fetch, token: "t" });
+    await expect(api.getWeatherForecast(point)).rejects.toMatchObject({ reason: "not-invited" });
+  });
+
+  it("GivenAnother403_WhenCalled_ThenItIsAnOrdinaryFailure", async () => {
+    const fetch = vi.fn(async () => new Response("Forbidden", { status: 403 }));
     const api = createMediApiClient({ baseUrl: "http://api:8080", fetch, token: "t" });
     expect(await api.getWeatherForecast(point)).toEqual({ ok: false, failure: "unavailable" });
   });

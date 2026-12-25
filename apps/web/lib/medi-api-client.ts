@@ -71,12 +71,13 @@ export const AVALANCHE_MAX_DAYS = 3;
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /**
- * Thrown when the API answers 401: the session's token is missing, expired or no longer accepted.
- * The forecast page turns it into a redirect to sign-in instead of a "couldn't load" message.
+ * Thrown when the API refuses the session: 401 when its token is missing, expired or no longer
+ * accepted, 403 `not_invited` when the email has left the invite list. The forecast page turns it
+ * into a redirect to sign-in instead of a "couldn't load" message.
  */
 export class SignedOutError extends Error {
-  constructor() {
-    super("the API answered 401: sign in again");
+  constructor(readonly reason: "expired" | "not-invited" = "expired") {
+    super(`the API refused the session: ${reason}`);
     this.name = "SignedOutError";
   }
 }
@@ -102,7 +103,7 @@ export type MediApiClient = WeatherForecastSource &
 
 /**
  * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
- * A 401 is none of these: it throws SignedOutError.
+ * A refused session is none of these: it throws SignedOutError.
  */
 type Answer =
   | { kind: "body"; body: unknown }
@@ -159,7 +160,11 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     // Every route answers 401 without a valid sign-in (ADR-0062). That is not a load failure.
     if (response.status === 401) throw new SignedOutError();
     if (!response.ok) {
-      return { kind: "error", status: response.status, code: await errorCode(response) };
+      const code = await errorCode(response);
+      if (response.status === 403 && code === "not_invited") {
+        throw new SignedOutError("not-invited");
+      }
+      return { kind: "error", status: response.status, code };
     }
     try {
       return { kind: "body", body: await response.json() };

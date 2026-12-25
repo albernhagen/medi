@@ -47,7 +47,8 @@ export interface ApiProbabilities {
 }
 
 export type ProbabilityResult =
-  { ok: true; probabilities: ApiProbabilities } | { ok: false; failure: ForecastFailure };
+  | { ok: true; probabilities: ApiProbabilities }
+  | { ok: false; failure: ForecastFailure | "signed_out" };
 
 /** Port: where the probabilities for a point come from. lib/medi-api-client.ts is the adapter. */
 export interface WeatherProbabilitySource {
@@ -203,10 +204,14 @@ export function chanceText(chance: number | null): string | null {
 }
 
 /** Why the probability view isn't there, in one plain sentence with what to do next. */
-export function probabilityFailureText(failure: ForecastFailure | "out_of_step"): string {
+export function probabilityFailureText(
+  failure: ForecastFailure | "out_of_step" | "signed_out",
+): string {
   switch (failure) {
     case "daily_limit":
       return "Medi has used all of today's weather data calls, so the probabilities didn't load. Try again tomorrow. The models view still works.";
+    case "signed_out":
+      return "Your sign-in ended before the probabilities loaded. Reload the page to sign in again. The models view still works.";
     case "out_of_step":
       return "The probabilities didn't line up with this forecast's hours, so Medi isn't showing them. Try again in a few minutes. The models view still works.";
     case "not_covered":

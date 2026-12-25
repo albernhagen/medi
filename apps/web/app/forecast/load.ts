@@ -11,7 +11,7 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import type { LookupInput } from "../../lib/coordinates";
 import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
-import { forecastPath, SESSION_COOKIE, signInPath } from "../sign-in/session";
+import { forecastPath, SESSION_COOKIE, signInPath, type SignInStatus } from "../sign-in/session";
 import {
   lookUpDiscussion,
   lookUpForecast,
@@ -40,8 +40,8 @@ const sessionToken = cache(
 );
 
 /** Sends a signed-out visitor to sign in, to come back to this point after. */
-function toSignIn(point: LookupInput): never {
-  redirect(signInPath(forecastPath(point)));
+function toSignIn(point: LookupInput, status: SignInStatus | null = null): never {
+  redirect(signInPath(forecastPath(point), status));
 }
 
 /** The session's token, or a redirect to sign-in when there is none. */
@@ -49,7 +49,7 @@ export async function requireSession(point: LookupInput): Promise<string> {
   return (await sessionToken()) ?? toSignIn(point);
 }
 
-/** Runs one lookup with the session's token; a 401 from the API becomes a redirect to sign-in. */
+/** Runs one lookup with the session's token; a refused session becomes a redirect to sign-in. */
 async function signedIn<T>(
   point: LookupInput,
   lookUp: (api: ReturnType<typeof createMediApiClient>) => Promise<T>,
@@ -65,7 +65,9 @@ async function signedIn<T>(
       }),
     );
   } catch (error) {
-    if (error instanceof SignedOutError) toSignIn(point);
+    if (error instanceof SignedOutError) {
+      toSignIn(point, error.reason === "not-invited" ? "not-invited" : null);
+    }
     throw error;
   }
 }
@@ -80,10 +82,19 @@ export const loadDiscussion = cache(
     signedIn({ latitude, longitude }, (api) => lookUpDiscussion({ latitude, longitude }, api)),
 );
 
-/** The ensemble probabilities, asked for apart from the forecast so neither waits on the other. */
+/**
+ * The ensemble probabilities, asked for apart from the forecast so neither waits on the other. The
+ * browser gets this answer as a promise, where a redirect can't work, so a session that ends between
+ * the two calls is a failure of its own that says to reload.
+ */
 export const loadProbabilities = cache(
   (latitude: string, longitude: string): Promise<ProbabilityResult | null> =>
-    signedIn({ latitude, longitude }, (api) => lookUpProbabilities({ latitude, longitude }, api)),
+    signedIn({ latitude, longitude }, (api) =>
+      lookUpProbabilities({ latitude, longitude }, api).catch((error: unknown) => {
+        if (error instanceof SignedOutError) return { ok: false, failure: "signed_out" };
+        throw error;
+      }),
+    ),
 );
 
 /**
