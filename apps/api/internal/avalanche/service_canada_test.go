@@ -47,6 +47,12 @@ type fakeTimezone string
 
 func (z fakeTimezone) GetTimezone(_, _ float64) (string, error) { return string(z), nil }
 
+type brokenTimezone struct{}
+
+func (brokenTimezone) GetTimezone(_, _ float64) (string, error) {
+	return "", errors.New("time zone lookup failed")
+}
+
 // squareLayer is an avalanche.org zone map with one square zone around a point.
 func squareLayer(t *testing.T, lat, lon float64) *nac.MapLayerResponse {
 	t.Helper()
@@ -219,6 +225,22 @@ func TestCanada_GivenAPointOutsideCanadaWithNoZone_WhenAvalancheCanadaIsDown_The
 	_, err := svc.GetForecast(25.8, -80.2)
 	if !errors.Is(err, ErrNoZone) || ca.calls != 0 {
 		t.Errorf("error = %v, calls = %d; want ErrNoZone and 0", err, ca.calls)
+	}
+}
+
+func TestCanada_GivenTheTimeZoneLookupFails_ThenAvalancheCanadaIsAskedWhereAvalancheOrgHasNoZone(t *testing.T) {
+	noZones := &mockMapLayerProvider{response: &nac.MapLayerResponse{}}
+
+	ca := &fakeCanada{resp: loadCanadaSnapshot(t, "avcan_point_response.json")}
+	f, err := canadaService(noZones, &countingForecastProvider{}, ca, brokenTimezone{}).GetForecast(51.3, -117.52)
+	if err != nil || f.Source.Name != "Avalanche Canada" {
+		t.Errorf("forecast = %+v, error = %v; want Avalanche Canada's", f, err)
+	}
+
+	ca = &fakeCanada{err: errors.New("status 500")}
+	_, err = canadaService(noZones, &countingForecastProvider{}, ca, brokenTimezone{}).GetForecast(51.3, -117.52)
+	if !errors.Is(err, ErrSourceFailed) {
+		t.Errorf("error = %v, want ErrSourceFailed, not a false no-zone answer", err)
 	}
 }
 
