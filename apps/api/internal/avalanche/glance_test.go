@@ -76,3 +76,21 @@ func TestGlance_GivenEachAnswerWithoutARating_ThenItsOwnStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestGlance_GivenAWarning_ThenWarningUnlessExpired(t *testing.T) {
+	withNotice := func(kind NoticeKind, expired bool) *AvalancheForecast {
+		f := ratedForecast(DangerRating{ValidDay: "current", Upper: DangerConsiderable})
+		f.Notices = []Notice{{Kind: NoticeInfo, Content: "note"}, {Kind: kind, Content: "text"}}
+		f.Expired = expired
+		return f
+	}
+	if g := Glance(withNotice(NoticeWarning, false), nil); !g.Warning || g.Level != DangerConsiderable {
+		t.Errorf("warning: %+v", g)
+	}
+	if g := Glance(withNotice(NoticeInfo, false), nil); g.Warning {
+		t.Errorf("a note only: %+v", g)
+	}
+	if g := Glance(withNotice(NoticeWarning, true), nil); g.Warning || g.Status != GlanceExpired {
+		t.Errorf("expired: %+v", g)
+	}
+}

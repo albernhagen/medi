@@ -1868,6 +1868,7 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.glance-warning,
 .glance-danger strong {
   font-weight: 800;
 }

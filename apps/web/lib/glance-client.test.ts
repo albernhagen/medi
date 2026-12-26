@@ -34,6 +34,7 @@ const answer = {
     dayName: "Sunday",
     center: "Avalanche Canada",
     expiresAt: "2026-12-27T00:00:00Z",
+    warning: true,
   },
   source: { name: "Open-Meteo" },
 };
@@ -57,6 +58,7 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           day: "tomorrow",
           dayName: "Sunday",
           center: "Avalanche Canada",
+          warning: true,
         },
       },
     });

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -183,5 +184,20 @@ func TestGetAreaGlance_GivenAPointNoLongerCovered_ThenWeatherNotCovered(t *testi
 	_, body := getGlance(t, app, id, "uid-1")
 	if body.Weather.Status != "not_covered" {
 		t.Errorf("weather = %+v", body.Weather)
+	}
+}
+
+func TestGetAreaGlance_GivenAWarningNotice_ThenTheJSONSaysSo(t *testing.T) {
+	for kind, want := range map[avalanche.NoticeKind]string{
+		avalanche.NoticeWarning: `"warning":true`,
+		avalanche.NoticeInfo:    `"warning":false`,
+	} {
+		f := sampleAvalanche()
+		f.Notices = []avalanche.Notice{{Kind: kind, Content: "text"}}
+		app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()}, &stubAvalancheService{forecast: f})
+		w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "")
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
+			t.Errorf("notice %q: %d %s, want %s", kind, w.Code, w.Body, want)
+		}
 	}
 }

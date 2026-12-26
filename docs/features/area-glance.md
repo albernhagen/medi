@@ -9,6 +9,7 @@ One in, one out: nothing is replaced. The rows gain one line, and the API gains 
 - **The line:** under the coordinates, two short lines:
   - Snow and wind: "Snow today 1.4 in, gusts 34 mph". When the models disagree (the high is more than twice the low and over 1 inch above it): "Snow today 0.5 to 3.0 in, models disagree". When the high rounds to 0.0: "No snow today". When no model has all of today: "Snow: no model has all of today", never 0.
   - Avalanche danger: "Danger on the forecast day: 3 Considerable", with the danger colour as a small square beside the number and word. When the center names the day, so does the line, as on the forecast page: "Danger for Saturday: 4 High". US forecasts give no date, and an evening one already covers tomorrow, so the line never calls their day "today".
+- **Warning:** when the center has a special public avalanche warning out and its forecast hasn't expired, the row says "Avalanche warning in effect" in bold above the danger line, with no danger colour. The text is on the forecast page. Only forecasts that come through Avalanche Canada carry warnings so far; US ones are MEDI-165.
 - **Answers without a rating** are quiet text with no danger colour, each its own sentence: expired, off-season, no zone, no forecast today, no rating, early season, a summary with no rating, and "The avalanche forecast is on the center's site" for a center that publishes only on its own site (with "Whole zone: 2 Moderate" when avalanche.org's map has a rating). "No rating" and "early season" never become a level.
 - **One part fails:** the other still shows: "Today's snow and wind didn't load." or "The avalanche forecast didn't load." When the whole line fails (the API is down), the row says "Today's conditions didn't load." The other rows are not affected.
 - **Daily limit:** when Open-Meteo's daily calls are used up and nothing recent is cached, the rows show only the avalanche danger, and one sentence under the list says so for the whole page.
@@ -43,6 +44,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
     "dayName": "Saturday",
     "center": "Avalanche Canada",
     "expiresAt": "2026-12-27T00:00:00Z",
+    "warning": false,
     "forecastUrl": "https://avalanche.ca/forecasts/..."
   },
   "source": {

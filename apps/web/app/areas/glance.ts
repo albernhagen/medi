@@ -38,6 +38,8 @@ export interface ApiGlanceAvalanche {
   dayName: string;
   /** The avalanche center's name; "" when no forecast came back. */
   center: string;
+  /** Whether a special public avalanche warning is in effect; the forecast page has its text. */
+  warning: boolean;
 }
 
 export interface ApiGlance {
@@ -144,6 +146,9 @@ export function dangerLine(avalanche: ApiGlanceAvalanche): DangerLine {
       return sentence("The avalanche forecast didn't load.");
   }
 }
+
+/** The row's words for a warning in effect. Never in a danger colour: those are for ratings. */
+export const WARNING_MESSAGE = "Avalanche warning in effect";
 
 /** Whether any area's snow and wind stopped at Open-Meteo's daily limit: the page says so once. */
 export function reachedDailyLimit(results: readonly GlanceResult[]): boolean {

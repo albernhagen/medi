@@ -55,6 +55,11 @@ definitions:
         - failed
         example: rated
         type: string
+      warning:
+        description: Warning is true when the center has a special public avalanche
+          warning in effect for the zone.
+        example: false
+        type: boolean
     type: object
   main.AreaGlanceResponse:
     properties:
