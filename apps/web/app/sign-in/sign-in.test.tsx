@@ -34,7 +34,7 @@ function deps(me: MeAnswer, overrides: Partial<SignInDeps> = {}): SignInDeps {
 }
 
 describe("signInFlow", () => {
-  it("GivenTheInvitedEmail_WhenSigningIn_ThenKeepsTheTokenAndShowsThePage", async () => {
+  it("GivenTheInvitedEmailAndNoReturnPath_WhenSigningIn_ThenKeepsTheTokenAndOpensTheDashboard", async () => {
     const calls: string[] = [];
     const result = await signInFlow(
       "  Friend@Example.com ",
@@ -49,7 +49,7 @@ describe("signInFlow", () => {
       ),
     );
     expect(calls).toEqual(["friend@example.com firebase-emulators:9099"]);
-    expect(result).toEqual({ session: { token: token(3600), maxAge: 3600 }, location: "/sign-in" });
+    expect(result).toEqual({ session: { token: token(3600), maxAge: 3600 }, location: "/areas" });
   });
 
   it("GivenAnEmailNotOnTheList_WhenSigningIn_ThenClearsTheSessionAndSaysNotInvited", async () => {

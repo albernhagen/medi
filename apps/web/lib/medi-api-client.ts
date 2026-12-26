@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
-// GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports and GET
-// /avalanche/discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
+// /avalanche/discussion, and GET and POST /areas, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -52,6 +52,13 @@ import type {
   CaicDiscussionResult,
   CaicDiscussionSource,
 } from "../app/forecast/caic-discussion";
+import type {
+  ApiArea,
+  AreasResult,
+  AreasSource,
+  CreateAreaFailure,
+  CreateAreaResult,
+} from "../app/areas/areas";
 import type { Coordinates } from "./coordinates";
 
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
@@ -95,6 +102,14 @@ export const CAIC_DISCUSSION_MAX_CHARS = 50_000;
 export const REPORTS_MAX = 20;
 export const REPORT_TITLE_MAX_CHARS = 1_000;
 export const REPORT_COMMENTS_MAX_CHARS = 20_000;
+// The saved areas' caps (MEDI-97): the list is one Firestore read. A new area waits for the
+// point's location lookup, which can take several seconds the first time.
+export const AREAS_TIMEOUT_MS = 10_000;
+export const CREATE_AREA_TIMEOUT_MS = 20_000;
+// The API keeps at most 25 areas of names up to 60 characters; these leave room and still bound
+// the page.
+export const AREAS_MAX = 100;
+export const AREA_TEXT_MAX_CHARS = 200;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -122,6 +137,8 @@ export type MediApiClientOptions = {
   avalancheTimeoutMs?: number;
   reportsTimeoutMs?: number;
   caicDiscussionTimeoutMs?: number;
+  areasTimeoutMs?: number;
+  createAreaTimeoutMs?: number;
   log?: (message: string) => void;
 };
 
@@ -131,7 +148,8 @@ export type MediApiClient = WeatherForecastSource &
   TownForecastSource &
   AvalancheForecastSource &
   PublicReportsSource &
-  CaicDiscussionSource;
+  CaicDiscussionSource &
+  AreasSource;
 
 /**
  * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
@@ -152,6 +170,8 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     avalancheTimeoutMs = AVALANCHE_TIMEOUT_MS,
     reportsTimeoutMs = REPORTS_TIMEOUT_MS,
     caicDiscussionTimeoutMs = CAIC_DISCUSSION_TIMEOUT_MS,
+    areasTimeoutMs = AREAS_TIMEOUT_MS,
+    createAreaTimeoutMs = CREATE_AREA_TIMEOUT_MS,
     log = () => {},
     token,
   } = options;
@@ -159,31 +179,35 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
   if (token) headers.authorization = `Bearer ${token}`;
   const baseUrl = options.baseUrl?.trim();
 
-  /** GET `path` for the point. `name` starts each log line, such as "weather forecast". */
-  async function get(
-    path: string,
-    coordinates: Coordinates,
-    name: string,
-    wait: number,
-  ): Promise<Answer> {
+  /** The API URL for `path`, or undefined (logged) when MEDI_API_URL is missing or invalid. */
+  function apiUrl(path: string): URL | undefined {
     if (!baseUrl) {
       log("MEDI_API_URL is not set; cannot call the API");
-      return { kind: "none" };
+      return undefined;
     }
-    let url: URL;
     try {
-      url = new URL(path, baseUrl);
+      return new URL(path, baseUrl);
     } catch {
       log("MEDI_API_URL is not a valid URL");
-      return { kind: "none" };
+      return undefined;
     }
-    url.searchParams.set("latitude", String(coordinates.latitude));
-    url.searchParams.set("longitude", String(coordinates.longitude));
+  }
 
+  /** Calls the API. `name` starts each log line, such as "weather forecast". */
+  async function send(
+    url: URL | undefined,
+    name: string,
+    wait: number,
+    init: { method?: string; body?: string } = {},
+  ): Promise<Answer> {
+    if (!url) return { kind: "none" };
     let response: Response;
     try {
       response = await fetch(url.toString(), {
-        headers,
+        method: init.method ?? "GET",
+        headers:
+          init.body === undefined ? headers : { ...headers, "content-type": "application/json" },
+        ...(init.body === undefined ? {} : { body: init.body }),
         cache: "no-store",
         signal: AbortSignal.timeout(wait),
       });
@@ -206,6 +230,14 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       log(`${name} returned a body that is not JSON`);
       return { kind: "none" };
     }
+  }
+
+  /** GET `path` for the point. */
+  function get(path: string, coordinates: Coordinates, name: string, wait: number) {
+    const url = apiUrl(path);
+    url?.searchParams.set("latitude", String(coordinates.latitude));
+    url?.searchParams.set("longitude", String(coordinates.longitude));
+    return send(url, name, wait);
   }
 
   return {
@@ -373,7 +405,90 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       }
       return { ok: true, answer: parsed };
     },
+
+    async listAreas(): Promise<AreasResult> {
+      const name = "saved areas";
+      const answer = await send(apiUrl("/areas"), name, areasTimeoutMs);
+      if (answer.kind === "none") return { ok: false };
+      // 503 {"code":"areas_unavailable"} and any other failure: the page says they didn't load.
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false };
+      }
+      const areas = toApiAreas(answer.body);
+      if (!areas) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, areas };
+    },
+
+    async createArea(input: { name: string } & Coordinates): Promise<CreateAreaResult> {
+      const name = "new area";
+      const body = JSON.stringify({
+        name: input.name,
+        latitude: input.latitude,
+        longitude: input.longitude,
+      });
+      const answer = await send(apiUrl("/areas"), name, createAreaTimeoutMs, {
+        method: "POST",
+        body,
+      });
+      if (answer.kind === "none") return { ok: false, failure: "unavailable" };
+      // 400 invalid_name or invalid_point, 409 area_limit, 422 not_covered. 502 (the point's
+      // lookup failed), 503 areas_unavailable and anything else: "unavailable".
+      if (answer.kind === "error") {
+        const refusals: Record<number, CreateAreaFailure[]> = {
+          400: ["invalid_name", "invalid_point"],
+          409: ["area_limit"],
+          422: ["not_covered"],
+        };
+        const failure = refusals[answer.status]?.find((code) => code === answer.code);
+        if (failure) return { ok: false, failure };
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false, failure: "unavailable" };
+      }
+      const area = toApiArea(answer.body);
+      if (!area) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false, failure: "unavailable" };
+      }
+      return { ok: true, area };
+    },
   };
+}
+
+/** One area from the API, which is untrusted input: every field checked, or undefined. */
+export function toApiArea(value: unknown): ApiArea | undefined {
+  if (!isRecord(value)) return undefined;
+  const id = shortText(value.id, 100);
+  const name = shortText(value.name, AREA_TEXT_MAX_CHARS);
+  const placeName = shortText(value.placeName ?? "", AREA_TEXT_MAX_CHARS);
+  const latitude = finite(value.latitude);
+  const longitude = finite(value.longitude);
+  const { createdAt } = value;
+  if (!id || !name || placeName === undefined) return undefined;
+  if (latitude === undefined || Math.abs(latitude) > 90) return undefined;
+  if (longitude === undefined || Math.abs(longitude) > 180) return undefined;
+  if (typeof createdAt !== "string" || !Number.isFinite(Date.parse(createdAt))) return undefined;
+  return { id, name, latitude, longitude, placeName, createdAt };
+}
+
+/**
+ * The API's list of areas. One odd area, or more than AREAS_MAX, makes the whole list unreadable,
+ * so the page says it didn't load instead of quietly leaving an area out.
+ */
+export function toApiAreas(body: unknown): ApiArea[] | undefined {
+  if (!isRecord(body) || !Array.isArray(body.areas) || body.areas.length > AREAS_MAX) {
+    return undefined;
+  }
+  const areas: ApiArea[] = [];
+  for (const item of body.areas) {
+    const area = toApiArea(item);
+    if (!area) return undefined;
+    areas.push(area);
+  }
+  return areas;
 }
 
 const CAIC_STATUSES = new Set(["shown", "link_only", "paused", "none", "failed"]);

@@ -1,0 +1,240 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { LATITUDE_MESSAGE } from "../../lib/coordinates";
+import { AddAreaFormView } from "./add-area-form";
+import {
+  addArea,
+  areaForecastPath,
+  areaInput,
+  checkName,
+  CREATE_MESSAGES,
+  initialAddState,
+  NAME_MESSAGE,
+  saveAreaPath,
+  savedAt,
+  type ApiArea,
+  type AreasSource,
+  type CreateAreaResult,
+} from "./areas";
+import { AreasView, SavedAreas } from "./areas-view";
+import { SaveAreaLink } from "./save-area";
+
+const plain = (html: string) => html.split(/<[^>]*>/).join("");
+
+const mesa: ApiArea = {
+  id: "a1",
+  name: "Mesa Lakes",
+  latitude: 39.11539,
+  longitude: -107.6584,
+  placeName: "Mesa Lake Shore Trail",
+  createdAt: "2026-12-26T09:00:00Z",
+};
+
+function source(result: CreateAreaResult): AreasSource & { calls: unknown[] } {
+  const calls: unknown[] = [];
+  return {
+    calls,
+    listAreas: async () => ({ ok: true, areas: [] }),
+    createArea: async (input) => {
+      calls.push(input);
+      return result;
+    },
+  };
+}
+
+const typed = { name: "  Mesa Lakes ", latitude: "39.11539", longitude: "-107.6584" };
+
+describe("addArea", () => {
+  it("GivenANameAndPoint_WhenAdded_ThenSendsTheTrimmedNameAndClearsTheForm", async () => {
+    const api = source({ ok: true, area: mesa });
+    const state = await addArea(typed, api);
+    expect(api.calls).toEqual([{ name: "Mesa Lakes", latitude: 39.11539, longitude: -107.6584 }]);
+    expect(state).toEqual({
+      input: { name: "", latitude: "", longitude: "" },
+      errors: {},
+      message: null,
+      saved: "Mesa Lakes",
+    });
+  });
+
+  it("GivenABadNameOrPoint_WhenAdded_ThenKeepsWhatWasTypedAndCallsNoApi", async () => {
+    const api = source({ ok: true, area: mesa });
+    const input = { name: "  ", latitude: "91", longitude: "-107.6584" };
+    const state = await addArea(input, api);
+    expect(api.calls).toEqual([]);
+    expect(state.input).toBe(input);
+    expect(state.errors).toEqual({ name: NAME_MESSAGE, latitude: LATITUDE_MESSAGE });
+  });
+
+  it.each([
+    ["not_covered", { point: CREATE_MESSAGES.not_covered }, null],
+    ["invalid_point", { point: CREATE_MESSAGES.invalid_point }, null],
+    ["invalid_name", { name: NAME_MESSAGE }, null],
+    ["area_limit", {}, CREATE_MESSAGES.area_limit],
+    ["unavailable", {}, CREATE_MESSAGES.unavailable],
+  ] as const)(
+    "GivenTheApiRefuses %s_WhenAdded_ThenKeepsWhatWasTypedAndSaysWhy",
+    async (failure, errors, message) => {
+      const state = await addArea(typed, source({ ok: false, failure }));
+      expect(state).toEqual({ input: typed, errors, message, saved: null });
+    },
+  );
+
+  it("GivenEachRefusal_ThenItsSentenceSaysWhyInPlainWords", () => {
+    expect(CREATE_MESSAGES.not_covered).toContain("US and Canada");
+    expect(CREATE_MESSAGES.area_limit).toContain("25 areas");
+    expect(NAME_MESSAGE).toContain("1 to 60 characters");
+    expect(CREATE_MESSAGES.unavailable).toContain("couldn't reach");
+  });
+
+  it("GivenNames_WhenChecked_ThenOnly1To60PrintableCharactersPass", () => {
+    expect(checkName(" Mesa ")).toBe("Mesa");
+    expect(checkName("a".repeat(60))).toBe("a".repeat(60));
+    expect(checkName("a".repeat(61))).toBeNull();
+    expect(checkName("")).toBeNull();
+    expect(checkName("Mesa\nLakes")).toBeNull();
+    expect(checkName("Mesa\tLakes")).toBeNull();
+  });
+
+  it("GivenAPostedForm_WhenRead_ThenTakesTextOnlyAndCutsIt", () => {
+    const form = new FormData();
+    form.set("name", "x".repeat(500));
+    form.set("latitude", "39.1");
+    form.set("longitude", new Blob(["-107"]));
+    expect(areaInput(form)).toEqual({ name: "x".repeat(200), latitude: "39.1", longitude: "" });
+  });
+});
+
+describe("area links", () => {
+  it("GivenAnArea_WhenLinked_ThenOpensTheForecastForItsPoint", () => {
+    expect(areaForecastPath(mesa)).toBe("/forecast?latitude=39.11539&longitude=-107.6584");
+    expect(saveAreaPath(mesa)).toBe("/areas?latitude=39.11539&longitude=-107.6584#add-area");
+  });
+
+  it("GivenSavedAreas_WhenAPointIsChecked_ThenOnlyTheSamePointMatches", () => {
+    expect(savedAt([mesa], { latitude: 39.11539, longitude: -107.6584 })).toBe(mesa);
+    expect(savedAt([mesa], { latitude: 39.1154, longitude: -107.6584 })).toBeUndefined();
+  });
+});
+
+describe("SavedAreas", () => {
+  it("GivenAreas_WhenRendered_ThenEachRowShowsNamePlaceAndPointAndLinksToItsForecast", () => {
+    const bare = { ...mesa, id: "a2", name: "Skyway", placeName: "", latitude: 39.05 };
+    const html = renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [mesa, bare] }} />);
+    expect(html).toContain(
+      '<a class="area-row" href="/forecast?latitude=39.11539&amp;longitude=-107.6584"><span class="area-name">Mesa Lakes</span><span class="muted">Mesa Lake Shore Trail</span><span class="muted">39.11539, -107.6584</span></a>',
+    );
+    // No place: the row shows only the name and the point.
+    expect(html).toContain(
+      '<span class="area-name">Skyway</span><span class="muted">39.05, -107.6584</span>',
+    );
+    expect(plain(html)).toContain("2 of 25 areas.");
+    expect(html).not.toContain("No areas yet");
+  });
+
+  it("GivenNoAreas_WhenRendered_ThenTheEmptyStatePromptsToAddOne", () => {
+    const text = plain(renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [] }} />));
+    expect(text).toContain("No areas yet");
+    expect(text).toContain("Add your first one below");
+  });
+
+  it("GivenTheAreasDidntLoad_WhenRendered_ThenSaysSoAndNotThatThereAreNone", () => {
+    const html = renderToStaticMarkup(<SavedAreas result={{ ok: false }} />);
+    expect(plain(html)).toContain("Your areas didn&#x27;t load");
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain("No areas yet");
+  });
+
+  it("GivenTheDashboard_WhenRendered_ThenTheAddFormHasItsOwnAnchoredSection", () => {
+    const html = renderToStaticMarkup(
+      <AreasView result={{ ok: true, areas: [] }} form={<form />} />,
+    );
+    expect(html).toContain("<h1>Areas</h1>");
+    expect(html).toContain('id="add-area"');
+    expect(html).toContain('<h2 id="add-area-heading">Add an area</h2>');
+  });
+});
+
+describe("AddAreaFormView", () => {
+  const view = (state = initialAddState(), pending = false) =>
+    renderToStaticMarkup(<AddAreaFormView state={state} action="/x" pending={pending} />);
+
+  it("GivenAFreshForm_WhenRendered_ThenHasALabelledNameAndPointAndAnAddButton", () => {
+    const html = view();
+    expect(html).toContain('<label for="area-name">Name</label>');
+    expect(html).toContain('<label for="area-latitude">Latitude</label>');
+    expect(html).toContain('<label for="area-longitude">Longitude</label>');
+    expect(html).toContain('maxLength="60"');
+    expect(html).toContain('<button type="submit">Add area</button>');
+    expect(html).not.toContain('class="error"');
+  });
+
+  it("GivenAPointFilledIn_WhenRendered_ThenTheFieldsHoldIt", () => {
+    const html = view(initialAddState({ name: "", latitude: "39.1", longitude: "-107.6" }));
+    expect(html).toContain('value="39.1"');
+    expect(html).toContain('value="-107.6"');
+  });
+
+  it("GivenARefusedArea_WhenRendered_ThenKeepsWhatWasTypedAndShowsTheReasonByTheField", () => {
+    const html = view({
+      input: typed,
+      errors: { point: CREATE_MESSAGES.not_covered },
+      message: null,
+      saved: null,
+    });
+    expect(html).toContain('value="  Mesa Lakes "');
+    expect(html).toContain('value="39.11539"');
+    expect(html).toMatch(/id="area-latitude"[^>]*aria-invalid="true"[^>]*area-point-error/);
+    expect(html).toContain(`<p id="area-point-error" class="error add-area-wide">`);
+    expect(plain(html)).toContain("Medi covers the US and Canada only.");
+  });
+
+  it("GivenAFormWideRefusal_WhenRendered_ThenItIsAnAlert", () => {
+    const html = view({ ...initialAddState(typed), message: CREATE_MESSAGES.area_limit });
+    expect(html).toContain('role="alert"');
+    expect(plain(html)).toContain("You have 25 areas");
+  });
+
+  it("GivenASaveInProgress_WhenRendered_ThenTheButtonSaysSoAndCantBePressedAgain", () => {
+    const html = view(initialAddState(typed), true);
+    expect(html).toContain('<button type="submit" disabled="">Saving…</button>');
+    expect(html).toContain('aria-busy="true"');
+    expect(plain(html)).toContain("A new point can take a few seconds.");
+  });
+
+  it("GivenASavedArea_WhenRendered_ThenSaysSo", () => {
+    const html = view({ ...initialAddState(), saved: "Mesa Lakes" });
+    expect(html).toMatch(/role="status">Saved Mesa Lakes.<\/p>/);
+  });
+});
+
+describe("SaveAreaLink", () => {
+  const point = { latitude: 39.2, longitude: -107.6 };
+  it("GivenAPointThatIsntSaved_WhenRendered_ThenOffersToSaveItWithThePointFilledIn", () => {
+    const html = renderToStaticMarkup(
+      <SaveAreaLink result={{ ok: true, areas: [mesa] }} point={point} />,
+    );
+    expect(html).toBe(
+      '<p class="save-area"><a href="/areas?latitude=39.2&amp;longitude=-107.6#add-area">Save this area</a></p>',
+    );
+  });
+
+  it("GivenASavedPointOrUnreadableAreas_WhenRendered_ThenShowsNothing", () => {
+    const saved = { latitude: mesa.latitude, longitude: mesa.longitude };
+    expect(
+      renderToStaticMarkup(<SaveAreaLink result={{ ok: true, areas: [mesa] }} point={saved} />),
+    ).toBe("");
+    expect(renderToStaticMarkup(<SaveAreaLink result={{ ok: false }} point={point} />)).toBe("");
+  });
+});
+
+describe("dashboard at 360 px", () => {
+  const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
+  it("GivenA60CharacterName_WhenStyled_ThenRowsAndFormWrapInsteadOfScrolling", () => {
+    expect(css).toMatch(/\.area-row \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
+    expect(css).toMatch(/\.area-list li \{[^}]*min-width: 0;/);
+    expect(css).toMatch(/\.add-area \.field,\n\.add-area p \{[^}]*overflow-wrap: anywhere;/);
+  });
+});

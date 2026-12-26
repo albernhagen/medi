@@ -30,19 +30,8 @@ export function LoadingState() {
   );
 }
 
-/** Nothing to show yet. Without props it is the "no areas" message; a page can name its own. */
-export function EmptyState({
-  heading = "No areas yet",
-  children = (
-    <>
-      An area is a place you want a forecast for. To add one, look it up by latitude and longitude
-      on the <a href="/">home page</a>. Medi can&apos;t save areas yet, so you look it up each time.
-    </>
-  ),
-}: {
-  heading?: string;
-  children?: ReactNode;
-}) {
+/** Nothing to show yet: each page names its own heading and sentence. */
+export function EmptyState({ heading, children }: { heading: string; children: ReactNode }) {
   return (
     <section className="state-message">
       <h2>{heading}</h2>

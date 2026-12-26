@@ -108,24 +108,36 @@ export function emulatorHost(env: Record<string, string | undefined>): string | 
 /** The longest return path kept; a forecast address is well under 200 characters. */
 export const MAX_RETURN_PATH_LENGTH = 512;
 
+/** Where a signed-in visitor goes when there is no page to go back to (MEDI-97). */
+export const DASHBOARD_PATH = "/areas";
+
 /**
- * The page to go back to after sign-in, or null. Only a forecast address on this site passes: it
- * must start with `/forecast?`, so it can't name another host (`//evil`, `https:`), and it may not
- * hold a backslash, a space or a control character, which some browsers read as a host.
+ * The page to go back to after sign-in, or null. Only a forecast address (`/forecast?…`) or the
+ * areas dashboard (`/areas`, with or without a query) on this site passes, so it can't name another
+ * host (`//evil`, `https:`). It may not hold a backslash, a space or a control character, which
+ * some browsers read as a host.
  */
 export function returnPath(value: unknown): string | null {
   const text = Array.isArray(value) ? (value as unknown[])[0] : value;
   if (typeof text !== "string" || text.length > MAX_RETURN_PATH_LENGTH) return null;
-  if (!text.startsWith("/forecast?")) return null;
+  const forecast = text.startsWith("/forecast?");
+  const areas = text === DASHBOARD_PATH || text.startsWith(`${DASHBOARD_PATH}?`);
+  if (!forecast && !areas) return null;
   // eslint-disable-next-line no-control-regex
   if (/[\\\s\u0000-\u001f\u007f]/.test(text)) return null;
   try {
     const url = new URL(text, "http://medi.invalid");
-    if (url.origin !== "http://medi.invalid" || url.pathname !== "/forecast") return null;
+    const path = forecast ? "/forecast" : DASHBOARD_PATH;
+    if (url.origin !== "http://medi.invalid" || url.pathname !== path) return null;
   } catch {
     return null;
   }
   return text;
+}
+
+/** What the sign-in page calls the page it goes back to. */
+export function returnName(next: string): "this forecast" | "your areas" {
+  return next.startsWith("/forecast?") ? "this forecast" : "your areas";
 }
 
 /** The forecast address for a typed point, used as the return path. */

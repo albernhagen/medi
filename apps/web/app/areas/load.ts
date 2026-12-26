@@ -1,0 +1,59 @@
+// Entry point helpers for /areas and the forecast page's "Save this area": read the session cookie
+// on the Next.js server and call the API's area routes with its token. The browser never calls the
+// API (ADR-0032). A signed-out visitor goes to sign-in and back to the dashboard (ADR-0062).
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
+import { DASHBOARD_PATH, SESSION_COOKIE, signInPath } from "../sign-in/session";
+import type { AreasResult, AreasSource } from "./areas";
+
+/** The session's token, or null when signed out. */
+export async function sessionToken(): Promise<string | null> {
+  return (await cookies()).get(SESSION_COOKIE)?.value || null;
+}
+
+/** The API client for the session's user. */
+export function areasApi(token: string): AreasSource {
+  return createMediApiClient({
+    baseUrl: process.env.MEDI_API_URL,
+    fetch: (url, init) => fetch(url, init),
+    token,
+    log: (message) => console.error(`[areas] ${message}`),
+  });
+}
+
+/** Sends a signed-out visitor to sign in, to come back to `back` (the dashboard by default). */
+export function toSignIn(error?: unknown, back: string = DASHBOARD_PATH): never {
+  const notInvited = error instanceof SignedOutError && error.reason === "not-invited";
+  redirect(signInPath(back, notInvited ? "not-invited" : null));
+}
+
+/** Runs one call with the session's token; a missing or refused session goes to sign-in. */
+export async function withAreas<T>(
+  call: (api: AreasSource) => Promise<T>,
+  back: string = DASHBOARD_PATH,
+): Promise<T> {
+  const token = await sessionToken();
+  if (!token) toSignIn(undefined, back);
+  try {
+    return await call(areasApi(token));
+  } catch (error) {
+    if (error instanceof SignedOutError) toSignIn(error, back);
+    throw error;
+  }
+}
+
+/**
+ * The saved areas for the forecast page's "Save this area". It never rejects: when they can't be
+ * read the forecast shows as before, without the offer. The page sends a signed-out visitor to
+ * sign in itself.
+ */
+export async function savedAreasQuietly(): Promise<AreasResult> {
+  const token = await sessionToken();
+  if (!token) return { ok: false };
+  try {
+    return await areasApi(token).listAreas();
+  } catch {
+    return { ok: false };
+  }
+}

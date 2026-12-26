@@ -5,7 +5,7 @@ MEDI-58 adds four shared screen states in `apps/web/components/states.tsx`. Scre
 ## Product
 
 - **Loading:** plain shapes where the forecast puts its name, summary, danger block and the four snow field charts, at the same heights, so the page doesn't jump when it loads. Screen readers hear "Loading the forecast"; the shapes are hidden from them. The pulse stops when the reader prefers reduced motion.
-- **Empty:** "No areas yet", and how to look a place up on the home page. It says that areas can't be saved yet; change that sentence when saving ships (M5).
+- **Empty:** a heading and one sentence that each page gives, such as "No areas yet" on the [areas dashboard](areas-dashboard.md), which points to its add form. The old default, which said areas couldn't be saved yet, is gone (MEDI-97).
 - **Error:** names the failed source, for example the NWS forecast discussion, and links to the original. It is announced to screen readers as an alert.
 - **Not covered:** says which source doesn't cover the point and what it does cover, for example the NWS forecast discussion at a point in Canada. It is information: no heading, no alert role.
 - All four sit flat on the ground colour, with no box. None uses red, which is kept for danger ratings.
