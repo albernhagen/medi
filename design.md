@@ -57,6 +57,7 @@ Source: Overmorrow's single typeface and few sizes.
 - One family: Sofia Sans (SIL Open Font License), a variable font, self-hosted so pages make no requests to other sites.
 - Sofia Sans Semi Condensed only for the day snow ranges, so "0.7–7.9" fits a 360 px screen.
 - Tabular figures everywhere, so numbers line up.
+- The device's own fixed-width font only for tables inside an NWS forecast discussion, which the office lays out for fixed-width text (Andy, 2026-12-26). It is not downloaded, and keeps the body size.
 - Nothing is smaller than 14 px.
 
 Sizes as desktop / phone (phone is 700 px and narrower). One number means the same size on both.
@@ -186,7 +187,7 @@ The same in both themes, on the field.
 
 ### Ensemble percentiles
 
-**Waiting for Andy (MEDI-69).** A proposal, not yet approved: when a chart shows ensemble members, draw two nested bands instead of one. The outer band runs from the 10th to the 90th percentile, the inner band from the 25th to the 75th. The median stays the middle line. Band edges have no outline. Ensemble bands and the lowest-to-highest model shading never share one chart. MEDI-91 built it so Andy can judge it from screenshots of the live page; it stays a proposal until then.
+**Approved by Andy on 2026-12-26 (MEDI-69), from screenshots of the live page.** When a chart shows ensemble members, draw two nested bands instead of one. The outer band runs from the 10th to the 90th percentile, the inner band from the 25th to the 75th. The median stays the middle line. Band edges have no outline. Ensemble bands and the lowest-to-highest model shading never share one chart.
 
 Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 

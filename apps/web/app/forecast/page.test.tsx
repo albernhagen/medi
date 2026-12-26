@@ -224,6 +224,13 @@ describe("ForecastPage with the live discussion", () => {
     expect(page).toContain("Loading the forecast discussion from the National Weather Service.");
   });
 
+  it("GivenTheStyles_WhenATextUsesTheFixedWidthFont_ThenItIsADiscussionTableAndNothingIsDownloaded", () => {
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.discussion-table \{[^}]*font-family: ui-monospace,[^}]*monospace;/);
+    expect(css.match(/monospace;/g)).toHaveLength(1);
+    expect(css).not.toContain("@font-face");
+  });
+
   it("GivenANarrowScreen_WhenATableIsWide_ThenOnlyItsOwnBoxScrollsSideways", () => {
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
     expect(css).toMatch(

@@ -1369,14 +1369,15 @@ button:disabled {
   border-top: 1px solid var(--rule);
 }
 
-/* A table in the discussion keeps its rows and column spacing, in the page's own font with
-   tabular figures (design.md, Type). Its own box scrolls sideways when a row is wider than the
+/* NWS lays its discussion tables out for fixed-width text, so they use the device's own fixed-width
+   font, the one place it is allowed (design.md, Type). A table keeps its rows and spacing. Its own box scrolls sideways when a row is wider than the
    screen, so the page never does; it takes keyboard focus for that. */
 .discussion-table {
   min-width: 0;
   margin: 0;
   overflow-x: auto;
   font: inherit;
+  font-family: ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
   white-space: pre;
 }
 

@@ -11,7 +11,7 @@ One in, one out: the section replaces the mock's sample discussion; no screen, s
 - Ordinary paragraphs, which NWS breaks at a fixed width, are joined back into paragraphs.
 - A block whose rows line up in columns is a table. It keeps its line breaks and column spacing in its own box, which scrolls sideways when a row is wider than the screen, so the page itself never scrolls sideways at 360 px. The box takes keyboard focus (Tab) so it can be scrolled with the arrow keys. A block is a table when it has at least two rows, and every line but an optional title line on top is a row. A row has a bar between cells (`BOS: 65F (1889) | 49F (2015)`) or at least two gaps of two or more spaces (`PDT  47  32  50  35 /  10   0 100  20`). A gap right after a full stop, colon or comma doesn't count, since some offices put two spaces between sentences.
 - In the watches and warnings section, a block that lists states (`WA...High Wind Watch ...`) keeps its line breaks and indents and still wraps. A warnings block written as ordinary paragraphs, with no state prefix, stays paragraphs.
-- The table text is in the page's own font, Sofia Sans, with tabular figures (`design.md`, Type: one family), not a fixed-width font. Digits line up; letters and spaces are narrower or wider than a digit, so a column after a short or long value can sit a little off.
+- The table text is in the device's own fixed-width font, so its columns line up as the office laid them out. It is the only place that font is used (`design.md`, Type), and nothing is downloaded.
 - The Discussion item in the navigation shows while the page has the section and opens it (`#discussion`). It needs JavaScript; without it the item is left out.
 
 ### When there is no discussion

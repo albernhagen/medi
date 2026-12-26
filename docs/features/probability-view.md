@@ -13,7 +13,7 @@ One in, one out: the switch reuses the existing charts; no screen, navigation li
 - **Chance of snow by day**: a table under the charts with each day's chance of at least 1, 6 and 12 inches and the member count. Its caption names the ensembles and the total members. A day no member fully covers (past the run, or the last part day) shows dashes, heard as "no data", and 0 members. A chance between 0 and 0.5% shows "<1%" (screen readers hear "under 1%"), so a small chance never reads as none. The table has five short columns, so it fits a 360 px screen without scrolling sideways.
 - Under the table, a note says ensembles run on a coarse grid, about 25 km across, so they can miss local mountain effects.
 - Numbers are the combined ensemble: every model's members together, each model weighted equally (ADR-0052).
-- **Band style is waiting for Andy (MEDI-69).** Claude picked it so the build could start; Andy judges it from screenshots of the live page.
+- **Andy approved the band style on 2026-12-26 (MEDI-69)**, from screenshots of the live page.
 
 ### When there are no probabilities
 
