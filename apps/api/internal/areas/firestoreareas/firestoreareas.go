@@ -1,0 +1,298 @@
+// Package firestoreareas is the adapter for areas.Store (MEDI-96, ADR-0067): each area is the
+// Firestore document users/{uid}/areas/{areaId}, holding name, latitude, longitude, placeName and
+// createdAt. It calls Firestore's REST API through internal/firestorerest.
+//
+// Create counts the user's areas and writes the new one in one transaction. The transaction also
+// reads and writes the user's document (users/{uid}, field areasChangedAt), so two creates at
+// once for one user always conflict: Firestore refuses one commit (409 ABORTED), and its retry
+// sees the other's area. That holds whether or not a list read in a transaction locks the
+// collection.
+package firestoreareas
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"net/http"
+	"net/url"
+	"time"
+
+	"medi/internal/areas"
+	"medi/internal/firestorerest"
+)
+
+const (
+	// UsersCollection holds one document per user that has saved areas.
+	UsersCollection = "users"
+	// AreasCollection is the subcollection under a user's document.
+	AreasCollection = "areas"
+	// listPageSize caps List at one page. areas.MaxAreas is 25, so a full page means something
+	// wrote around the limit.
+	listPageSize = 100
+	idAlphabet   = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+)
+
+// Store keeps areas in Firestore.
+type Store struct {
+	client *firestorerest.Client
+	newID  func() (string, error)
+}
+
+// New returns a Store over a Firestore client.
+func New(client *firestorerest.Client) *Store {
+	return &Store{client: client, newID: randomID}
+}
+
+// randomID is an area ID: areas.AreaIDLength letters and digits from crypto/rand, as Firestore's
+// own clients make them.
+func randomID() (string, error) {
+	b := make([]byte, areas.AreaIDLength)
+	max := big.NewInt(int64(len(idAlphabet)))
+	for i := range b {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", err
+		}
+		b[i] = idAlphabet[n.Int64()]
+	}
+	return string(b), nil
+}
+
+type value struct {
+	StringValue    *string  `json:"stringValue,omitempty"`
+	DoubleValue    *float64 `json:"doubleValue,omitempty"`
+	IntegerValue   *string  `json:"integerValue,omitempty"`
+	TimestampValue *string  `json:"timestampValue,omitempty"`
+}
+
+type document struct {
+	Name   string           `json:"name"`
+	Fields map[string]value `json:"fields"`
+}
+
+func stringValue(s string) value  { return value{StringValue: &s} }
+func doubleValue(f float64) value { return value{DoubleValue: &f} }
+func timestampValue(t time.Time) value {
+	s := t.UTC().Format(time.RFC3339Nano)
+	return value{TimestampValue: &s}
+}
+
+func (v value) number() (float64, bool) {
+	switch {
+	case v.DoubleValue != nil:
+		return *v.DoubleValue, true
+	case v.IntegerValue != nil:
+		var f float64
+		_, err := fmt.Sscan(*v.IntegerValue, &f)
+		return f, err == nil
+	}
+	return 0, false
+}
+
+func fields(a areas.Area) map[string]value {
+	return map[string]value{
+		"name":      stringValue(a.Name),
+		"latitude":  doubleValue(a.Latitude),
+		"longitude": doubleValue(a.Longitude),
+		"placeName": stringValue(a.PlaceName),
+		"createdAt": timestampValue(a.CreatedAt),
+	}
+}
+
+// toArea reads a document; one missing a field it needs is an error.
+func toArea(d document) (areas.Area, error) {
+	id := lastSegment(d.Name)
+	name, lat, lon := d.Fields["name"], d.Fields["latitude"], d.Fields["longitude"]
+	created := d.Fields["createdAt"]
+	latitude, latOK := lat.number()
+	longitude, lonOK := lon.number()
+	if id == "" || name.StringValue == nil || !latOK || !lonOK || created.TimestampValue == nil {
+		return areas.Area{}, errors.New("firestore area document is missing a field")
+	}
+	createdAt, err := time.Parse(time.RFC3339Nano, *created.TimestampValue)
+	if err != nil {
+		return areas.Area{}, errors.New("firestore area document has a bad createdAt")
+	}
+	a := areas.Area{ID: id, Name: *name.StringValue, Latitude: latitude, Longitude: longitude, CreatedAt: createdAt}
+	if p := d.Fields["placeName"].StringValue; p != nil {
+		a.PlaceName = *p
+	}
+	return a, nil
+}
+
+func lastSegment(name string) string {
+	for i := len(name) - 1; i >= 0; i-- {
+		if name[i] == '/' {
+			return name[i+1:]
+		}
+	}
+	return name
+}
+
+func checkIDs(userID string, areaIDs ...string) error {
+	if !firestorerest.ValidDocumentID(userID) {
+		return areas.ErrInvalidUser
+	}
+	for _, id := range areaIDs {
+		if !firestorerest.ValidDocumentID(id) {
+			return areas.ErrNotFound
+		}
+	}
+	return nil
+}
+
+// List returns the user's areas, at most listPageSize.
+func (s *Store) List(ctx context.Context, userID string) ([]areas.Area, error) {
+	return s.list(ctx, userID, "")
+}
+
+func (s *Store) list(ctx context.Context, userID, transaction string) ([]areas.Area, error) {
+	if err := checkIDs(userID); err != nil {
+		return nil, err
+	}
+	query := url.Values{"pageSize": {fmt.Sprint(listPageSize)}}
+	if transaction != "" {
+		query.Set("transaction", transaction)
+	}
+	status, body, err := s.client.Do(ctx, http.MethodGet,
+		s.client.URL(UsersCollection, userID, AreasCollection)+"?"+query.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	if transaction != "" && firestorerest.Contention(status) {
+		return nil, firestorerest.ErrContention
+	}
+	if status != http.StatusOK {
+		return nil, &firestorerest.StatusError{Status: status}
+	}
+	var page struct {
+		Documents     []document `json:"documents"`
+		NextPageToken string     `json:"nextPageToken"`
+	}
+	if err := json.Unmarshal(body, &page); err != nil {
+		return nil, fmt.Errorf("firestore list answer is not JSON: %w", err)
+	}
+	if page.NextPageToken != "" {
+		return nil, fmt.Errorf("more than %d areas: refusing to read further", listPageSize)
+	}
+	list := make([]areas.Area, 0, len(page.Documents))
+	for _, d := range page.Documents {
+		a, err := toArea(d)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, a)
+	}
+	return list, nil
+}
+
+// Create saves the area under a new ID unless the user has max areas already.
+func (s *Store) Create(ctx context.Context, userID string, area areas.Area, max int) (areas.Area, error) {
+	if err := checkIDs(userID); err != nil {
+		return areas.Area{}, err
+	}
+	id, err := s.newID()
+	if err != nil {
+		return areas.Area{}, fmt.Errorf("area ID: %w", err)
+	}
+	area.ID = id
+	err = s.client.RunInTransaction(ctx, func(tx firestorerest.Tx) ([]firestorerest.Write, error) {
+		if err := s.readUser(ctx, userID, tx.ID); err != nil {
+			return nil, err
+		}
+		existing, err := s.list(ctx, userID, tx.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(existing) >= max {
+			return nil, areas.ErrLimitReached
+		}
+		return []firestorerest.Write{
+			{
+				"update": map[string]any{
+					"name":   s.client.Name(UsersCollection, userID, AreasCollection, id),
+					"fields": fields(area),
+				},
+				"currentDocument": map[string]any{"exists": false},
+			},
+			{
+				"update": map[string]any{
+					"name":   s.client.Name(UsersCollection, userID),
+					"fields": map[string]value{"areasChangedAt": timestampValue(area.CreatedAt)},
+				},
+				"updateMask": map[string]any{"fieldPaths": []string{"areasChangedAt"}},
+			},
+		}, nil
+	})
+	if err != nil {
+		return areas.Area{}, err
+	}
+	return area, nil
+}
+
+// readUser reads the user's document in the transaction, so the commit's write to it conflicts
+// with any other create for the same user. A missing document is fine.
+func (s *Store) readUser(ctx context.Context, userID, transaction string) error {
+	query := url.Values{"transaction": {transaction}, "mask.fieldPaths": {"areasChangedAt"}}
+	status, _, err := s.client.Do(ctx, http.MethodGet, s.client.URL(UsersCollection, userID)+"?"+query.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	switch {
+	case status == http.StatusOK || status == http.StatusNotFound:
+		return nil
+	case firestorerest.Contention(status):
+		return firestorerest.ErrContention
+	default:
+		return &firestorerest.StatusError{Status: status}
+	}
+}
+
+// Rename sets the area's name. The area must exist, so a missing one is ErrNotFound.
+func (s *Store) Rename(ctx context.Context, userID, areaID, name string) (areas.Area, error) {
+	if err := checkIDs(userID, areaID); err != nil {
+		return areas.Area{}, err
+	}
+	query := url.Values{"updateMask.fieldPaths": {"name"}, "currentDocument.exists": {"true"}}
+	status, body, err := s.client.Do(ctx, http.MethodPatch,
+		s.client.URL(UsersCollection, userID, AreasCollection, areaID)+"?"+query.Encode(),
+		map[string]any{"fields": map[string]value{"name": stringValue(name)}})
+	if err != nil {
+		return areas.Area{}, err
+	}
+	if status == http.StatusNotFound {
+		return areas.Area{}, areas.ErrNotFound
+	}
+	if status != http.StatusOK {
+		return areas.Area{}, &firestorerest.StatusError{Status: status}
+	}
+	var d document
+	if err := json.Unmarshal(body, &d); err != nil {
+		return areas.Area{}, fmt.Errorf("firestore rename answer is not JSON: %w", err)
+	}
+	return toArea(d)
+}
+
+// Delete removes the area. The area must exist, so a missing one is ErrNotFound.
+func (s *Store) Delete(ctx context.Context, userID, areaID string) error {
+	if err := checkIDs(userID, areaID); err != nil {
+		return err
+	}
+	query := url.Values{"currentDocument.exists": {"true"}}
+	status, _, err := s.client.Do(ctx, http.MethodDelete,
+		s.client.URL(UsersCollection, userID, AreasCollection, areaID)+"?"+query.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	switch status {
+	case http.StatusOK:
+		return nil
+	case http.StatusNotFound:
+		return areas.ErrNotFound
+	default:
+		return &firestorerest.StatusError{Status: status}
+	}
+}

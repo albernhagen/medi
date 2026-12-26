@@ -1,0 +1,362 @@
+package firestoreareas_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"medi/internal/areas"
+	"medi/internal/areas/firestoreareas"
+	"medi/internal/firestorerest"
+)
+
+const root = "projects/demo-medi/databases/(default)/documents/"
+
+// fakeFirestore is an in-memory stand-in for the parts of Firestore's REST API the adapter uses.
+// It models a transaction's conflict the way the adapter relies on: a commit fails with 409 when
+// a document the transaction read has been written since.
+type fakeFirestore struct {
+	mu       sync.Mutex
+	docs     map[string]json.RawMessage // resource name: fields
+	versions map[string]int             // resource name: writes so far
+	txs      map[string]map[string]int  // transaction: resource name read: version seen
+	nextTx   int
+	abort    int // the next abort commits answer 409
+	status   int // when set, every call answers it
+	requests []string
+	rollback int
+}
+
+func newFake(t *testing.T) (*fakeFirestore, *firestoreareas.Store) {
+	t.Helper()
+	f := &fakeFirestore{docs: map[string]json.RawMessage{}, versions: map[string]int{}, txs: map[string]map[string]int{}}
+	server := httptest.NewServer(f)
+	t.Cleanup(server.Close)
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, firestoreareas.New(client)
+}
+
+func (f *fakeFirestore) read(tx, name string) {
+	if tx != "" {
+		f.txs[tx][name] = f.versions[name]
+	}
+}
+
+func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.requests = append(f.requests, r.Method+" "+r.URL.Path)
+	if f.status != 0 {
+		w.WriteHeader(f.status)
+		return
+	}
+	if r.Header.Get("Authorization") != "Bearer owner" {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	name, ok := strings.CutPrefix(r.URL.Path, "/v1/"+root)
+	if !ok {
+		if action, ok := strings.CutPrefix(r.URL.Path, "/v1/projects/demo-medi/databases/(default)/documents:"); ok {
+			f.action(w, r, action)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	tx := r.URL.Query().Get("transaction")
+	if tx != "" && f.txs[tx] == nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	segments := strings.Split(name, "/")
+	switch {
+	case r.Method == http.MethodGet && len(segments)%2 == 1: // a collection
+		var docs []map[string]any
+		for docName, fields := range f.docs {
+			parent, _, _ := strings.Cut(docName[len(root):], "/"+lastSegment(docName))
+			if parent == name && strings.Count(docName[len(root):], "/") == len(segments) {
+				docs = append(docs, map[string]any{"name": docName, "fields": fields})
+				f.read(tx, docName)
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"documents": docs})
+	case r.Method == http.MethodGet:
+		f.read(tx, root+name)
+		fields, ok := f.docs[root+name]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"name": root + name, "fields": fields})
+	case r.Method == http.MethodPatch:
+		existing, ok := f.docs[root+name]
+		if !ok || r.URL.Query().Get("currentDocument.exists") != "true" || r.URL.Query().Get("updateMask.fieldPaths") != "name" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		var body struct {
+			Fields map[string]json.RawMessage `json:"fields"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(existing, &fields)
+		fields["name"] = body.Fields["name"]
+		raw, _ := json.Marshal(fields)
+		f.docs[root+name] = raw
+		f.versions[root+name]++
+		_ = json.NewEncoder(w).Encode(map[string]any{"name": root + name, "fields": json.RawMessage(raw)})
+	case r.Method == http.MethodDelete:
+		if _, ok := f.docs[root+name]; !ok || r.URL.Query().Get("currentDocument.exists") != "true" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		delete(f.docs, root+name)
+		f.versions[root+name]++
+		_, _ = w.Write([]byte(`{}`))
+	default:
+		w.WriteHeader(http.StatusBadRequest)
+	}
+}
+
+func (f *fakeFirestore) action(w http.ResponseWriter, r *http.Request, action string) {
+	var body struct {
+		Transaction string `json:"transaction"`
+		Writes      []struct {
+			Update struct {
+				Name   string          `json:"name"`
+				Fields json.RawMessage `json:"fields"`
+			} `json:"update"`
+			CurrentDocument *struct {
+				Exists bool `json:"exists"`
+			} `json:"currentDocument"`
+		} `json:"writes"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	switch action {
+	case "beginTransaction":
+		f.nextTx++
+		id := fmt.Sprintf("tx%d", f.nextTx)
+		f.txs[id] = map[string]int{}
+		_ = json.NewEncoder(w).Encode(map[string]string{"transaction": id})
+	case "rollback":
+		f.rollback++
+		delete(f.txs, body.Transaction)
+		_, _ = w.Write([]byte(`{}`))
+	case "commit":
+		reads, ok := f.txs[body.Transaction]
+		if !ok {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		delete(f.txs, body.Transaction)
+		if f.abort > 0 {
+			f.abort--
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		for name, version := range reads {
+			if f.versions[name] != version {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+		}
+		for _, wr := range body.Writes {
+			if wr.CurrentDocument != nil && !wr.CurrentDocument.Exists {
+				if _, ok := f.docs[wr.Update.Name]; ok {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+			}
+		}
+		for _, wr := range body.Writes {
+			f.docs[wr.Update.Name] = wr.Update.Fields
+			f.versions[wr.Update.Name]++
+		}
+		_, _ = w.Write([]byte(`{}`))
+	default:
+		w.WriteHeader(http.StatusBadRequest)
+	}
+}
+
+func lastSegment(name string) string {
+	return name[strings.LastIndex(name, "/")+1:]
+}
+
+func newArea(name string, offset time.Duration) areas.Area {
+	return areas.Area{
+		Name: name, Latitude: 39.11539, Longitude: -107, PlaceName: "Grand Mesa",
+		CreatedAt: time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC).Add(offset),
+	}
+}
+
+func TestCreateThenList_GivenAnArea_ThenItIsStoredUnderTheUserAndReadBack(t *testing.T) {
+	f, store := newFake(t)
+	ctx := context.Background()
+	created, err := store.Create(ctx, "uid-1", newArea("Mesa Lakes", 0), areas.MaxAreas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !areas.ValidAreaID(created.ID) {
+		t.Errorf("ID %q has the wrong shape", created.ID)
+	}
+	if _, ok := f.docs[root+"users/uid-1/areas/"+created.ID]; !ok {
+		t.Errorf("no document at users/uid-1/areas/%s: %v", created.ID, f.docs)
+	}
+	list, err := store.List(ctx, "uid-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0] != created {
+		t.Errorf("list = %+v, want %+v", list, created)
+	}
+	other, err := store.List(ctx, "uid-2")
+	if err != nil || len(other) != 0 {
+		t.Errorf("another user's list = %+v, %v", other, err)
+	}
+}
+
+func TestCreate_GivenTheUserIsAtTheLimit_ThenErrLimitReachedAndRolledBack(t *testing.T) {
+	f, store := newFake(t)
+	ctx := context.Background()
+	for i := range 3 {
+		if _, err := store.Create(ctx, "uid-1", newArea(fmt.Sprint(i), 0), 3); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.Create(ctx, "uid-1", newArea("one more", 0), 3); !errors.Is(err, areas.ErrLimitReached) {
+		t.Errorf("err = %v, want ErrLimitReached", err)
+	}
+	if f.rollback != 1 {
+		t.Errorf("rollbacks = %d, want 1", f.rollback)
+	}
+}
+
+func TestCreate_GivenACommitAbortedOnce_ThenItIsTriedAgainAndSaved(t *testing.T) {
+	f, store := newFake(t)
+	f.abort = 1
+	if _, err := store.Create(context.Background(), "uid-1", newArea("Mesa", 0), areas.MaxAreas); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := store.List(context.Background(), "uid-1")
+	if len(list) != 1 {
+		t.Errorf("areas = %d, want 1", len(list))
+	}
+}
+
+func TestCreate_GivenEveryCommitAborted_ThenErrAbortedAfterThreeTries(t *testing.T) {
+	f, store := newFake(t)
+	f.abort = 100
+	_, err := store.Create(context.Background(), "uid-1", newArea("Mesa", 0), areas.MaxAreas)
+	if !errors.Is(err, firestorerest.ErrAborted) {
+		t.Errorf("err = %v, want ErrAborted", err)
+	}
+	commits := 0
+	for _, r := range f.requests {
+		if strings.HasSuffix(r, ":commit") {
+			commits++
+		}
+	}
+	if commits != firestorerest.TransactionAttempts {
+		t.Errorf("commits = %d, want %d", commits, firestorerest.TransactionAttempts)
+	}
+}
+
+// The fake does not lock a listed collection, so only the user document read and written in each
+// transaction keeps racing creates under the limit.
+func TestCreate_GivenManyCreatesAtOnce_ThenTheLimitIsNeverPassed(t *testing.T) {
+	_, store := newFake(t)
+	ctx := context.Background()
+	for i := range 20 {
+		if _, err := store.Create(ctx, "uid-1", newArea(fmt.Sprint(i), 0), areas.MaxAreas); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	for i := range 15 {
+		wg.Go(func() {
+			_, err := store.Create(ctx, "uid-1", newArea(fmt.Sprint("racing ", i), 0), areas.MaxAreas)
+			if err != nil && !errors.Is(err, areas.ErrLimitReached) && !errors.Is(err, firestorerest.ErrAborted) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	list, err := store.List(ctx, "uid-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) > areas.MaxAreas {
+		t.Errorf("areas = %d, more than %d", len(list), areas.MaxAreas)
+	}
+}
+
+func TestRename_GivenAnArea_ThenOnlyItsNameChanges(t *testing.T) {
+	_, store := newFake(t)
+	ctx := context.Background()
+	created, _ := store.Create(ctx, "uid-1", newArea("Old", 0), areas.MaxAreas)
+	got, err := store.Rename(ctx, "uid-1", created.ID, "New")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := created
+	want.Name = "New"
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestRenameAndDelete_GivenAnotherUsersOrAMissingArea_ThenErrNotFound(t *testing.T) {
+	_, store := newFake(t)
+	ctx := context.Background()
+	theirs, _ := store.Create(ctx, "uid-2", newArea("Theirs", 0), areas.MaxAreas)
+	for _, id := range []string{theirs.ID, "AAAAAAAAAAAAAAAAAAAA"} {
+		if _, err := store.Rename(ctx, "uid-1", id, "x"); !errors.Is(err, areas.ErrNotFound) {
+			t.Errorf("rename %s: err = %v", id, err)
+		}
+		if err := store.Delete(ctx, "uid-1", id); !errors.Is(err, areas.ErrNotFound) {
+			t.Errorf("delete %s: err = %v", id, err)
+		}
+	}
+	if err := store.Delete(ctx, "uid-2", theirs.ID); err != nil {
+		t.Errorf("owner's delete: %v", err)
+	}
+}
+
+func TestEveryMethod_GivenAUserIDWithASlash_ThenErrInvalidUserWithoutACall(t *testing.T) {
+	f, store := newFake(t)
+	ctx := context.Background()
+	if _, err := store.List(ctx, "a/b"); !errors.Is(err, areas.ErrInvalidUser) {
+		t.Errorf("list: %v", err)
+	}
+	if _, err := store.Create(ctx, "..", newArea("x", 0), 25); !errors.Is(err, areas.ErrInvalidUser) {
+		t.Errorf("create: %v", err)
+	}
+	if _, err := store.Rename(ctx, "a/b", "AAAAAAAAAAAAAAAAAAAA", "x"); !errors.Is(err, areas.ErrInvalidUser) {
+		t.Errorf("rename: %v", err)
+	}
+	if err := store.Delete(ctx, "__x__", "AAAAAAAAAAAAAAAAAAAA"); !errors.Is(err, areas.ErrInvalidUser) {
+		t.Errorf("delete: %v", err)
+	}
+	if len(f.requests) != 0 {
+		t.Errorf("requests = %v, want none", f.requests)
+	}
+}
+
+func TestList_GivenFirestoreFails_ThenAnErrorWithoutTheUserID(t *testing.T) {
+	f, store := newFake(t)
+	f.status = http.StatusInternalServerError
+	_, err := store.List(context.Background(), "secret-uid")
+	if err == nil || strings.Contains(err.Error(), "secret-uid") {
+		t.Errorf("err = %v", err)
+	}
+}
