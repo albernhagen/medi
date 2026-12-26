@@ -1,5 +1,5 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
-// GET /weather/town-forecast and GET /avalanche/forecast, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// GET /weather/town-forecast, GET /avalanche/forecast and GET /avalanche/reports, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -38,6 +38,13 @@ import {
   type AvalancheForecastSource,
   type AvalancheResult,
 } from "../app/forecast/avalanche-forecast";
+import type {
+  ApiPublicReport,
+  ApiPublicReports,
+  ApiReportedAvalanche,
+  PublicReportsResult,
+  PublicReportsSource,
+} from "../app/forecast/avalanche-reports";
 import type { Coordinates } from "./coordinates";
 
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
@@ -70,6 +77,13 @@ export const AVALANCHE_MAX_PROBLEMS = 10;
 // Avalanche Canada sends three days; a week leaves room.
 export const AVALANCHE_MAX_DAYS = 7;
 export const AVALANCHE_MAX_LIST = 20;
+// The public reports' own cap: the API reads one list for all of Canada, mostly from its cache.
+export const REPORTS_TIMEOUT_MS = 15_000;
+// The API sends at most 20 reports. The longest comment seen was 2,299 characters; a report with a
+// title or comment longer than these is left out.
+export const REPORTS_MAX = 20;
+export const REPORT_TITLE_MAX_CHARS = 1_000;
+export const REPORT_COMMENTS_MAX_CHARS = 20_000;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -95,6 +109,7 @@ export type MediApiClientOptions = {
   probabilitiesTimeoutMs?: number;
   townForecastTimeoutMs?: number;
   avalancheTimeoutMs?: number;
+  reportsTimeoutMs?: number;
   log?: (message: string) => void;
 };
 
@@ -102,7 +117,8 @@ export type MediApiClient = WeatherForecastSource &
   ForecastDiscussionSource &
   WeatherProbabilitySource &
   TownForecastSource &
-  AvalancheForecastSource;
+  AvalancheForecastSource &
+  PublicReportsSource;
 
 /**
  * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
@@ -121,6 +137,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     probabilitiesTimeoutMs = PROBABILITIES_TIMEOUT_MS,
     townForecastTimeoutMs = TOWN_FORECAST_TIMEOUT_MS,
     avalancheTimeoutMs = AVALANCHE_TIMEOUT_MS,
+    reportsTimeoutMs = REPORTS_TIMEOUT_MS,
     log = () => {},
     token,
   } = options;
@@ -308,7 +325,104 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       }
       return { ok: true, forecast };
     },
+
+    async getPublicReports(coordinates: Coordinates): Promise<PublicReportsResult> {
+      const name = "public avalanche reports";
+      const answer = await get("/avalanche/reports", coordinates, name, reportsTimeoutMs);
+      if (answer.kind === "none") return { ok: false };
+      // 502 {"code":"source_failed"} and any other failure: the section says it couldn't load.
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false };
+      }
+      const reports = toApiPublicReports(answer.body);
+      if (!reports) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, reports };
+    },
   };
+}
+
+function reportedAvalancheOf(value: unknown): ApiReportedAvalanche | undefined {
+  if (!isRecord(value)) return undefined;
+  const size = shortText(value.size ?? "", 20);
+  // All eight compass points, or several triggers, joined.
+  const aspect = shortText(value.aspect ?? "", 60);
+  const elevation = shortText(value.elevation ?? "", 40);
+  const trigger = shortText(value.trigger ?? "", 100);
+  const problem = shortText(value.problem ?? "", 40);
+  if (
+    size === undefined ||
+    aspect === undefined ||
+    elevation === undefined ||
+    trigger === undefined ||
+    problem === undefined
+  ) {
+    return undefined;
+  }
+  return { size, aspect, elevation, trigger, problem };
+}
+
+const codeList = (value: unknown) => listOf(value, (c) => shortText(c, 40));
+
+function publicReportOf(value: unknown): ApiPublicReport | undefined {
+  if (!isRecord(value)) return undefined;
+  const id = shortText(value.id, 100);
+  const date = shortText(value.date, 20);
+  const distanceMiles = finite(value.distanceMiles);
+  const title = shortText(value.title ?? "", REPORT_TITLE_MAX_CHARS);
+  const region = shortText(value.region ?? "", 200);
+  const comments = shortText(value.comments ?? "", REPORT_COMMENTS_MAX_CHARS);
+  const activities = codeList(value.activities);
+  const instability = codeList(value.instability);
+  const avalanches = listOf(value.avalanches, reportedAvalancheOf);
+  if (
+    id === undefined ||
+    date === undefined ||
+    !LOCAL_DATE.test(date) ||
+    distanceMiles === undefined ||
+    distanceMiles < 0 ||
+    title === undefined ||
+    region === undefined ||
+    comments === undefined ||
+    typeof value.sawAvalanche !== "boolean" ||
+    !activities ||
+    !instability ||
+    !avalanches
+  ) {
+    return undefined;
+  }
+  return {
+    id,
+    date,
+    distanceMiles,
+    title,
+    region,
+    activities,
+    sawAvalanche: value.sawAvalanche,
+    instability,
+    comments,
+    avalanches,
+  };
+}
+
+/**
+ * The API's public reports JSON is untrusted input: each report's text is a stranger's. A report
+ * that isn't the expected shape, or whose title or comments are too long, is left out; a body that
+ * isn't a list of at most REPORTS_MAX reports is undefined.
+ */
+export function toApiPublicReports(body: unknown): ApiPublicReports | undefined {
+  if (!isRecord(body) || !Array.isArray(body.reports) || body.reports.length > REPORTS_MAX) {
+    return undefined;
+  }
+  const total = finite(body.total);
+  if (total === undefined || total < 0) return undefined;
+  const reports = body.reports
+    .map(publicReportOf)
+    .filter((r): r is ApiPublicReport => r !== undefined);
+  return { reports, total };
 }
 
 /** A string no longer than the avalanche text cap, or undefined. */

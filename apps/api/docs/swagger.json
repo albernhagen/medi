@@ -81,6 +81,66 @@
                 }
             }
         },
+        "/avalanche/reports": {
+            "get": {
+                "description": "Returns the reports members of the public posted to Avalanche Canada's Mountain Information Network within 50 km and 7 days of a point, newest first, at most 20, with the total found. They are not Avalanche Canada's forecasts. A point outside Canada gets an empty list. 502 with code source_failed means Avalanche Canada failed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "avalanche"
+                ],
+                "summary": "Get public avalanche reports near a point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 51.3014,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -117.52,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AvalancheReportsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/health": {
             "get": {
                 "description": "Returns 200 while the server is up. Container healthchecks call it.",
@@ -790,6 +850,108 @@
                             "$ref": "#/definitions/main.AvalancheSizeResponse"
                         }
                     ]
+                }
+            }
+        },
+        "main.AvalancheReportResponse": {
+            "type": "object",
+            "properties": {
+                "activities": {
+                    "description": "Activities are codes: skiing, snowmobiling, snowboarding, snowshoeing, iceClimbing, mountaineering, snowbiking or other.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "avalanches": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AvalancheReportedResponse"
+                    }
+                },
+                "comments": {
+                    "description": "Comments are plain text; line breaks are kept.",
+                    "type": "string"
+                },
+                "date": {
+                    "description": "Date is the day of the observation, YYYY-MM-DD.",
+                    "type": "string",
+                    "example": "2026-12-24"
+                },
+                "distanceMiles": {
+                    "type": "number",
+                    "example": 4.2
+                },
+                "id": {
+                    "type": "string",
+                    "example": "0d6f1c2e-1111-4a5b-9c1d-000000000001"
+                },
+                "instability": {
+                    "description": "Instability are codes: none, windLoading, whumpfing, shootingCracks or newSnow.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "region": {
+                    "type": "string",
+                    "example": "Selkirks"
+                },
+                "sawAvalanche": {
+                    "type": "boolean"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "main.AvalancheReportedResponse": {
+            "type": "object",
+            "properties": {
+                "aspect": {
+                    "type": "string",
+                    "example": "N, NE"
+                },
+                "elevation": {
+                    "type": "string",
+                    "example": "belowTreeline"
+                },
+                "problem": {
+                    "type": "string",
+                    "example": "stormSlab"
+                },
+                "size": {
+                    "type": "string",
+                    "example": "1"
+                },
+                "trigger": {
+                    "type": "string",
+                    "example": "natural"
+                }
+            }
+        },
+        "main.AvalancheReportsResponse": {
+            "type": "object",
+            "properties": {
+                "reports": {
+                    "description": "Reports are the newest 20 reports within 50 km and 7 days, newest first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AvalancheReportResponse"
+                    }
+                },
+                "source": {
+                    "description": "Source credits Avalanche Canada's Mountain Information Network, where the public posts them.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheLinkResponse"
+                        }
+                    ]
+                },
+                "total": {
+                    "description": "Total is how many reports were found, including those not listed.",
+                    "type": "integer",
+                    "example": 15
                 }
             }
         },

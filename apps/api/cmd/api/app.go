@@ -26,6 +26,8 @@ type App struct {
 	// probabilityService serves GET /weather/probabilities from the Open-Meteo ensemble.
 	probabilityService weather.ProbabilityService
 	avalancheService   avalanche.Service
+	// reportsService serves GET /avalanche/reports from Avalanche Canada's public reports (MEDI-77).
+	reportsService avalanche.ReportsService
 	// townForecastService serves GET /weather/town-forecast from Environment Canada.
 	townForecastService weather.TownForecastService
 	// meService serves GET /me: a verified Firebase ID token for the invited email (ADR-0059).
@@ -100,6 +102,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		weatherService:      weatherSvc,
 		probabilityService:  weather.NewProbabilityService(cfg, logger, budget),
 		avalancheService:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc),
+		reportsService:      avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc),
 		townForecastService: townSvc,
 	}
 

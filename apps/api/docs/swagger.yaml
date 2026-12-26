@@ -231,6 +231,81 @@ definitions:
         description: Size is the destructive size range; null when the center gave
           none.
     type: object
+  main.AvalancheReportResponse:
+    properties:
+      activities:
+        description: 'Activities are codes: skiing, snowmobiling, snowboarding, snowshoeing,
+          iceClimbing, mountaineering, snowbiking or other.'
+        items:
+          type: string
+        type: array
+      avalanches:
+        items:
+          $ref: '#/definitions/main.AvalancheReportedResponse'
+        type: array
+      comments:
+        description: Comments are plain text; line breaks are kept.
+        type: string
+      date:
+        description: Date is the day of the observation, YYYY-MM-DD.
+        example: "2026-12-24"
+        type: string
+      distanceMiles:
+        example: 4.2
+        type: number
+      id:
+        example: 0d6f1c2e-1111-4a5b-9c1d-000000000001
+        type: string
+      instability:
+        description: 'Instability are codes: none, windLoading, whumpfing, shootingCracks
+          or newSnow.'
+        items:
+          type: string
+        type: array
+      region:
+        example: Selkirks
+        type: string
+      sawAvalanche:
+        type: boolean
+      title:
+        type: string
+    type: object
+  main.AvalancheReportedResponse:
+    properties:
+      aspect:
+        example: N, NE
+        type: string
+      elevation:
+        example: belowTreeline
+        type: string
+      problem:
+        example: stormSlab
+        type: string
+      size:
+        example: "1"
+        type: string
+      trigger:
+        example: natural
+        type: string
+    type: object
+  main.AvalancheReportsResponse:
+    properties:
+      reports:
+        description: Reports are the newest 20 reports within 50 km and 7 days, newest
+          first.
+        items:
+          $ref: '#/definitions/main.AvalancheReportResponse'
+        type: array
+      source:
+        allOf:
+        - $ref: '#/definitions/main.AvalancheLinkResponse'
+        description: Source credits Avalanche Canada's Mountain Information Network,
+          where the public posts them.
+      total:
+        description: Total is how many reports were found, including those not listed.
+        example: 15
+        type: integer
+    type: object
   main.AvalancheSizeResponse:
     properties:
       max:
@@ -987,6 +1062,52 @@ paths:
               type: string
             type: object
       summary: Get the avalanche forecast for a point
+      tags:
+      - avalanche
+  /avalanche/reports:
+    get:
+      description: Returns the reports members of the public posted to Avalanche Canada's
+        Mountain Information Network within 50 km and 7 days of a point, newest first,
+        at most 20, with the total found. They are not Avalanche Canada's forecasts.
+        A point outside Canada gets an empty list. 502 with code source_failed means
+        Avalanche Canada failed.
+      parameters:
+      - description: Latitude in decimal degrees
+        example: 51.3014
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -117.52
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AvalancheReportsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get public avalanche reports near a point
       tags:
       - avalanche
   /health:
