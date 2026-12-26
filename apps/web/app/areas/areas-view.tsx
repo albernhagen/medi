@@ -5,9 +5,9 @@ import { EmptyState } from "../../components/states";
 import { AreaRows, HEADING_ID, type RowActions } from "./area-rows";
 import { AREA_LIMIT, type AreasResult } from "./areas";
 
-/** The list, the empty state, or why the list didn't load (never the empty state then). */
-export function SavedAreas({ result, actions }: { result: AreasResult; actions: RowActions }) {
-  if (!result.ok) {
+/** What shows in place of the list: why it didn't load, or that it is empty. */
+function NoRows({ failed }: { failed: boolean }) {
+  if (failed) {
     return (
       <section className="state-message" role="alert">
         <h2>Your areas didn&apos;t load</h2>
@@ -15,20 +15,27 @@ export function SavedAreas({ result, actions }: { result: AreasResult; actions: 
       </section>
     );
   }
-  if (result.areas.length === 0) {
-    return (
-      <EmptyState heading="No areas yet">
-        An area is a place you want a forecast for. Add your first one below: give it a name and its
-        latitude and longitude.
-      </EmptyState>
-    );
-  }
+  return (
+    <EmptyState heading="No areas yet">
+      An area is a place you want a forecast for. Add your first one below: give it a name and its
+      latitude and longitude.
+    </EmptyState>
+  );
+}
+
+/** The list, the empty state, or why the list didn't load (never the empty state then). */
+export function SavedAreas({ result, actions }: { result: AreasResult; actions: RowActions }) {
+  const areas = result.ok ? result.areas : [];
   return (
     <>
-      <AreaRows areas={result.areas} actions={actions} />
-      <p className="muted area-count">
-        {result.areas.length} of {AREA_LIMIT} areas. Open one to see its forecast.
-      </p>
+      <AreaRows areas={areas} actions={actions}>
+        <NoRows failed={!result.ok} />
+      </AreaRows>
+      {areas.length > 0 ? (
+        <p className="muted area-count">
+          {areas.length} of {AREA_LIMIT} areas. Open one to see its forecast.
+        </p>
+      ) : null}
     </>
   );
 }

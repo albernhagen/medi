@@ -4,7 +4,14 @@
 // in the row, naming the area (no browser confirm window). Everything works with the keyboard, and
 // focus always moves somewhere on the list: the row's Rename button after Save or Cancel, the next
 // row (or the "Areas" heading) after a delete. The outcome is announced in a status line.
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   areaCoordinates,
   areaForecastPath,
@@ -37,7 +44,11 @@ async function attempt(call: () => Promise<RowOutcome>): Promise<RowOutcome> {
   }
 }
 
-/** Where focus goes when this row is gone: the next row's Rename, else the previous one's, else the heading. */
+/**
+ * Ask before the server action: the refreshed list may drop the row before the action answers, and
+ * a dropped row has no neighbours. Where focus goes when this row is gone: the next row's Rename, else the previous one's, else the
+ * heading.
+ */
 function afterRow(row: HTMLElement | null): HTMLElement | null {
   for (const sibling of [row?.nextElementSibling, row?.previousElementSibling]) {
     const target =
@@ -106,7 +117,7 @@ function AreaRow({
     }
     setBusy(true);
     setError(null);
-    const gone = row.current;
+    const next = afterRow(row.current);
     const outcome = await attempt(() => actions.rename(area.id, name));
     setBusy(false);
     if (outcome === "done") {
@@ -116,7 +127,7 @@ function AreaRow({
     } else if (outcome === "gone") {
       // The refreshed list no longer has this row.
       onNotice(renameMessage(outcome, area.name, name));
-      afterRow(gone)?.focus();
+      next?.focus();
     } else {
       // A refused or unconfirmed name stays in the field, with the reason.
       setError(renameMessage(outcome, area.name, name));
@@ -127,13 +138,14 @@ function AreaRow({
   async function remove() {
     if (busy) return;
     setBusy(true);
-    const gone = row.current;
+    const next = afterRow(row.current);
     const outcome = await attempt(() => actions.remove(area.id));
     setBusy(false);
     onNotice(deleteMessage(outcome, area.name));
     setMode("view");
-    // Whatever the answer, focus leaves this row: it is gone, or it may be.
-    afterRow(gone)?.focus();
+    // Without a clear answer the row may still be here: stay on it, to try again.
+    if (outcome === "unconfirmed" && row.current?.isConnected) setFocus("delete");
+    else next?.focus();
   }
 
   const name = area.name;
@@ -240,16 +252,31 @@ function AreaRow({
   );
 }
 
-/** One row per area, with a status line under the list that says what a rename or delete did. */
-export function AreaRows({ areas, actions }: { areas: readonly ApiArea[]; actions: RowActions }) {
+/**
+ * One row per area, or `children` when there is none, with a status line under it that says what a
+ * rename or delete did. The status line stays when the last row goes, so that delete is announced.
+ */
+export function AreaRows({
+  areas,
+  actions,
+  children,
+}: {
+  areas: readonly ApiArea[];
+  actions: RowActions;
+  children?: ReactNode;
+}) {
   const [notice, setNotice] = useState("");
   return (
     <>
-      <ul className="area-list" aria-label="Your areas">
-        {areas.map((area) => (
-          <AreaRow key={area.id} area={area} actions={actions} onNotice={setNotice} />
-        ))}
-      </ul>
+      {areas.length === 0 ? (
+        children
+      ) : (
+        <ul className="area-list" aria-label="Your areas">
+          {areas.map((area) => (
+            <AreaRow key={area.id} area={area} actions={actions} onNotice={setNotice} />
+          ))}
+        </ul>
+      )}
       <p className="area-notice" role="status">
         {notice}
       </p>

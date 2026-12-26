@@ -25,6 +25,7 @@ import {
   type CreateAreaResult,
 } from "./areas";
 import { AreasView, SavedAreas } from "./areas-view";
+import type { AreasResult } from "./areas";
 import type { RowActions } from "./area-rows";
 import { SaveAreaLink } from "./save-area";
 
@@ -159,6 +160,16 @@ describe("SavedAreas", () => {
     );
     expect(text).toContain("No areas yet");
     expect(text).toContain("Add your first one below");
+  });
+
+  it("GivenAnyResult_WhenRendered_ThenTheStatusLineIsThereToAnnounceADelete", () => {
+    // Deleting the last area swaps the list for the empty state; its status line must survive.
+    for (const result of [{ ok: true, areas: [mesa] }, { ok: true, areas: [] }, { ok: false }]) {
+      const html = renderToStaticMarkup(
+        <SavedAreas result={result as AreasResult} actions={actions} />,
+      );
+      expect(html).toContain('<p class="area-notice" role="status">');
+    }
   });
 
   it("GivenTheAreasDidntLoad_WhenRendered_ThenSaysSoAndNotThatThereAreNone", () => {
