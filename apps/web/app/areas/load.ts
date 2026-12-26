@@ -5,7 +5,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
 import { DASHBOARD_PATH, SESSION_COOKIE, signInPath } from "../sign-in/session";
-import type { AreasResult, AreasSource } from "./areas";
+import type { ApiArea, AreasResult, AreasSource } from "./areas";
+import type { GlanceResult, GlanceSource } from "./glance";
 
 /** The session's token, or null when signed out. */
 export async function sessionToken(): Promise<string | null> {
@@ -13,7 +14,7 @@ export async function sessionToken(): Promise<string | null> {
 }
 
 /** The API client for the session's user. */
-export function areasApi(token: string): AreasSource {
+export function areasApi(token: string): AreasSource & GlanceSource {
   return createMediApiClient({
     baseUrl: process.env.MEDI_API_URL,
     fetch: (url, init) => fetch(url, init),
@@ -41,6 +42,26 @@ export async function withAreas<T>(
     if (error instanceof SignedOutError) toSignIn(error, back);
     throw error;
   }
+}
+
+/**
+ * Each area's line of today's conditions (MEDI-135), asked for all at once and by area id. A
+ * promise never rejects: a failure, or a session refused partway, is a line that didn't load. The
+ * page has already read the list with the same session, so there is no redirect to make here.
+ */
+export async function areaGlances(
+  areas: readonly ApiArea[],
+): Promise<Map<string, Promise<GlanceResult>>> {
+  const token = await sessionToken();
+  const api: GlanceSource | null = token ? areasApi(token) : null;
+  return new Map(
+    areas.map((area) => [
+      area.id,
+      api
+        ? api.getAreaGlance(area.id).catch((): GlanceResult => ({ ok: false }))
+        : Promise.resolve<GlanceResult>({ ok: false }),
+    ]),
+  );
 }
 
 /**

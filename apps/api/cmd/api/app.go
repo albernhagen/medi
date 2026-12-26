@@ -27,6 +27,9 @@ type App struct {
 	logger          *slog.Logger
 	locationService location.Service
 	weatherService  weather.Service
+	// todayService serves the weather part of GET /areas/{id}/glance. It reads the weather service's
+	// forecast cache and otherwise makes a small request from the same daily budget (MEDI-135).
+	todayService weather.TodayService
 	// probabilityService serves GET /weather/probabilities from the Open-Meteo ensemble.
 	probabilityService weather.ProbabilityService
 	avalancheService   avalanche.Service
@@ -110,8 +113,14 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// daily limit (ADR-0048, ADR-0052).
 	budget := openmeteo.NewDailyBudget(cfg.OpenMeteo.DailyCap, time.Now, logger)
 
-	// Initialize weather service
-	weatherSvc, err := weather.NewWeatherService(cfg, logger, budget)
+	// Initialize weather service. The today service reads the same forecast cache, so a forecast fetched
+	// for the forecast page costs the dashboard nothing.
+	forecastCache := weather.NewForecastCache(cfg, logger, budget)
+	weatherSvc, err := weather.NewWeatherServiceWithCache(cfg, logger, forecastCache)
+	if err != nil {
+		return nil, err
+	}
+	todaySvc, err := weather.NewTodayService(cfg, logger, budget, forecastCache)
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +155,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		locationService:     locationSvc,
 		cfg:                 cfg,
 		weatherService:      weatherSvc,
+		todayService:        todaySvc,
 		probabilityService:  weather.NewProbabilityService(cfg, logger, budget),
 		avalancheService:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc),
 		reportsService:      avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc),

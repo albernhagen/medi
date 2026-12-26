@@ -62,6 +62,14 @@ import type {
   DeleteAreaResult,
   RenameAreaResult,
 } from "../app/areas/areas";
+import {
+  AVALANCHE_STATUSES,
+  type ApiGlance,
+  type ApiGlanceAvalanche,
+  type ApiGlanceWeather,
+  type GlanceResult,
+  type GlanceSource,
+} from "../app/areas/glance";
 import type { Coordinates } from "./coordinates";
 
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
@@ -113,6 +121,9 @@ export const CREATE_AREA_TIMEOUT_MS = 20_000;
 // the page.
 export const AREAS_MAX = 100;
 export const AREA_TEXT_MAX_CHARS = 200;
+// An area's line on the dashboard (MEDI-135): the API reads the area, looks its point up, then asks
+// for the snow and wind (mostly cached) and the avalanche forecast at once.
+export const AREA_GLANCE_TIMEOUT_MS = 20_000;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -152,7 +163,8 @@ export type MediApiClient = WeatherForecastSource &
   AvalancheForecastSource &
   PublicReportsSource &
   CaicDiscussionSource &
-  AreasSource;
+  AreasSource &
+  GlanceSource;
 
 /**
  * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
@@ -505,7 +517,87 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       }
       return { ok: true };
     },
+
+    async getAreaGlance(id: string): Promise<GlanceResult> {
+      const name = "area glance";
+      if (!AREA_ID.test(id)) return { ok: false };
+      const answer = await send(apiUrl(`/areas/${id}/glance`), name, AREA_GLANCE_TIMEOUT_MS);
+      if (answer.kind === "none") return { ok: false };
+      // 404 not_found (the area is gone), 503 areas_unavailable and anything else: the row says
+      // its conditions didn't load.
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false };
+      }
+      const glance = toApiGlance(answer.body);
+      if (!glance) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, glance };
+    },
   };
+}
+
+const WEATHER_STATUSES = new Set(["ok", "daily_limit", "not_covered", "failed"]);
+const GLANCE_AVALANCHE_STATUSES = new Set<string>(AVALANCHE_STATUSES);
+
+/** Inches or mph that a forecast can hold: finite and not below zero. */
+function amount(value: unknown): number | undefined {
+  const n = finite(value);
+  return n !== undefined && n >= 0 ? n : undefined;
+}
+
+function glanceWeatherOf(value: unknown): ApiGlanceWeather | undefined {
+  if (!isRecord(value) || typeof value.status !== "string" || !WEATHER_STATUSES.has(value.status)) {
+    return undefined;
+  }
+  const status = value.status as ApiGlanceWeather["status"];
+  let snow: ApiGlanceWeather["snow"] = null;
+  if (isRecord(value.snow)) {
+    const low = amount(value.snow.low);
+    const middle = amount(value.snow.middle);
+    const high = amount(value.snow.high);
+    if (low === undefined || middle === undefined || high === undefined) return undefined;
+    if (!(low <= middle && middle <= high)) return undefined;
+    snow = { low, middle, high };
+  } else if (value.snow != null) return undefined;
+  const gustMph = value.gustMph == null ? null : amount(value.gustMph);
+  if (gustMph === undefined) return undefined;
+  return {
+    status,
+    snow,
+    noSnow: value.noSnow === true,
+    modelsDisagree: value.modelsDisagree === true,
+    gustMph,
+  };
+}
+
+function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
+  if (
+    !isRecord(value) ||
+    typeof value.status !== "string" ||
+    !GLANCE_AVALANCHE_STATUSES.has(value.status)
+  ) {
+    return undefined;
+  }
+  const level = finite(value.level);
+  return {
+    status: value.status as ApiGlanceAvalanche["status"],
+    level:
+      level !== undefined && Number.isInteger(level) && level >= 1 && level <= 5 ? level : null,
+    day: shortText(value.day ?? "", 20) ?? "",
+    dayName: shortText(value.dayName ?? "", 40) || shortText(value.date ?? "", 20) || "",
+    center: shortText(value.center ?? "", AREA_TEXT_MAX_CHARS) ?? "",
+  };
+}
+
+/** GET /areas/{id}/glance's answer, which is untrusted input: every field checked, or undefined. */
+export function toApiGlance(body: unknown): ApiGlance | undefined {
+  if (!isRecord(body)) return undefined;
+  const weather = glanceWeatherOf(body.weather);
+  const avalanche = glanceAvalancheOf(body.avalanche);
+  return weather && avalanche ? { weather, avalanche } : undefined;
 }
 
 /** One area from the API, which is untrusted input: every field checked, or undefined. */

@@ -1,0 +1,175 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+
+	"medi/internal/avalanche"
+	"medi/internal/location"
+	"medi/internal/providers/openmeteo"
+	"medi/internal/types"
+	"medi/internal/weather"
+)
+
+type stubTodayService struct {
+	today *weather.Today
+	err   error
+	calls int
+}
+
+func (s *stubTodayService) GetToday(types.ForecastPoint) (*weather.Today, error) {
+	s.calls++
+	return s.today, s.err
+}
+
+func sampleToday() *weather.Today {
+	gust := 34.0
+	return &weather.Today{
+		Date: "2026-12-26", TimeZone: "America/Denver", FetchedAt: time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC),
+		Snow: &weather.ModelSpread{Low: 0.5, Middle: 1.4, High: 3.0}, GustMph: &gust,
+	}
+}
+
+func sampleAvalanche() *avalanche.AvalancheForecast {
+	return &avalanche.AvalancheForecast{
+		Center:        avalanche.AvalancheCenter{Name: "Avalanche Canada"},
+		ExpiresTime:   time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC),
+		Kind:          avalanche.KindForecast,
+		DangerRatings: []avalanche.DangerRating{{ValidDay: "tomorrow", Date: "2026-12-27", DayName: "Sunday", Upper: avalanche.DangerConsiderable, Lower: avalanche.DangerLow}},
+	}
+}
+
+// newGlanceTestApp has one area for uid-1 and returns its ID.
+func newGlanceTestApp(t *testing.T, loc *stubLocationService, today *stubTodayService, aval *stubAvalancheService) (*App, string) {
+	t.Helper()
+	app, _ := newAreasTestApp(t)
+	app.locationService = loc
+	app.todayService = today
+	app.avalancheService = aval
+	w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"name":"Mesa Lakes","latitude":39.1,"longitude":-107.6}`)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	return app, decodeArea(t, w).ID
+}
+
+func getGlance(t *testing.T, app *App, id, uid string) (int, AreaGlanceResponse) {
+	t.Helper()
+	w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor(uid), "")
+	var body AreaGlanceResponse
+	if w.Code == http.StatusOK {
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("Cache-Control = %q", w.Header().Get("Cache-Control"))
+		}
+	}
+	return w.Code, body
+}
+
+func TestGetAreaGlance_GivenTheOwner_ThenTodaysSnowWindAndTheFirstRatedDaysDanger(t *testing.T) {
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
+		&stubAvalancheService{forecast: sampleAvalanche()})
+
+	code, body := getGlance(t, app, id, "uid-1")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	w := body.Weather
+	if w.Status != "ok" || w.Date != "2026-12-26" || w.Snow == nil || w.Snow.Middle != 1.4 || w.GustMph == nil || *w.GustMph != 34 {
+		t.Errorf("weather = %+v", w)
+	}
+	if !w.ModelsDisagree || w.NoSnow {
+		t.Errorf("modelsDisagree = %v, noSnow = %v; want true, false", w.ModelsDisagree, w.NoSnow)
+	}
+	a := body.Avalanche
+	if a.Status != "rated" || a.Level == nil || *a.Level != 3 || a.Rating != "considerable" || a.Day != "tomorrow" || a.DayName != "Sunday" || a.Center != "Avalanche Canada" || a.ExpiresAt == nil {
+		t.Errorf("avalanche = %+v", a)
+	}
+	if body.AreaID != id || body.Source.Name != "Open-Meteo" {
+		t.Errorf("areaId = %q, source = %+v", body.AreaID, body.Source)
+	}
+}
+
+func TestGetAreaGlance_GivenAnotherUsersOrAMissingArea_Then404WithoutAskingTheSources(t *testing.T) {
+	today := &stubTodayService{today: sampleToday()}
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, today, &stubAvalancheService{forecast: sampleAvalanche()})
+	for _, tc := range []struct{ id, uid string }{{id, "uid-2"}, {"AAAAAAAAAAAAAAAAAAAA", "uid-1"}, {"bad", "uid-1"}} {
+		if code, _ := getGlance(t, app, tc.id, tc.uid); code != http.StatusNotFound {
+			t.Errorf("%s as %s: status = %d, want 404", tc.id, tc.uid, code)
+		}
+	}
+	if today.calls != 0 {
+		t.Errorf("today service called %d times", today.calls)
+	}
+}
+
+func TestGetAreaGlance_GivenOneSourceFails_ThenTheOtherStillShows(t *testing.T) {
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{err: errors.New("open-meteo down")},
+		&stubAvalancheService{forecast: sampleAvalanche()})
+	_, body := getGlance(t, app, id, "uid-1")
+	if body.Weather.Status != "failed" || body.Weather.Snow != nil || body.Avalanche.Status != "rated" {
+		t.Errorf("weather fails: %+v", body)
+	}
+
+	app, id = newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
+		&stubAvalancheService{err: avalanche.ErrSourceFailed})
+	_, body = getGlance(t, app, id, "uid-1")
+	if body.Weather.Status != "ok" || body.Avalanche.Status != "failed" || body.Avalanche.Level != nil {
+		t.Errorf("avalanche fails: %+v", body)
+	}
+
+	app, id = newGlanceTestApp(t, &stubLocationService{err: errors.New("usgs down")}, &stubTodayService{today: sampleToday()},
+		&stubAvalancheService{forecast: sampleAvalanche()})
+	_, body = getGlance(t, app, id, "uid-1")
+	if body.Weather.Status != "failed" || body.Avalanche.Status != "rated" {
+		t.Errorf("lookup fails: %+v", body)
+	}
+}
+
+func TestGetAreaGlance_GivenTheDailyLimit_ThenDailyLimitWithItsResetAndTheDangerStillShows(t *testing.T) {
+	reset := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{err: &openmeteo.DailyLimitError{ResetAt: reset}},
+		&stubAvalancheService{forecast: sampleAvalanche()})
+	_, body := getGlance(t, app, id, "uid-1")
+	if body.Weather.Status != "daily_limit" || body.Weather.ResetAt == nil || !body.Weather.ResetAt.Equal(reset) {
+		t.Errorf("weather = %+v", body.Weather)
+	}
+	if body.Avalanche.Status != "rated" {
+		t.Errorf("avalanche = %+v", body.Avalanche)
+	}
+}
+
+func TestGetAreaGlance_GivenAnswersWithoutARating_ThenTheirOwnStatusAndNoLevel(t *testing.T) {
+	expired := sampleAvalanche()
+	expired.Expired = true
+	for _, tc := range []struct {
+		svc  *stubAvalancheService
+		want string
+	}{
+		{&stubAvalancheService{forecast: expired}, "expired"},
+		{&stubAvalancheService{err: avalanche.ErrOffSeason}, "off_season"},
+		{&stubAvalancheService{err: avalanche.ErrNoZone}, "no_zone"},
+		{&stubAvalancheService{err: avalanche.ErrNoForecast}, "no_forecast"},
+		{&stubAvalancheService{forecast: &avalanche.AvalancheForecast{Kind: avalanche.KindForecast, DangerRatings: []avalanche.DangerRating{{ValidDay: "current"}}}}, "no_rating"},
+	} {
+		app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()}, tc.svc)
+		_, body := getGlance(t, app, id, "uid-1")
+		if body.Avalanche.Status != tc.want || body.Avalanche.Level != nil || body.Avalanche.Rating != "" {
+			t.Errorf("%s: avalanche = %+v", tc.want, body.Avalanche)
+		}
+	}
+}
+
+func TestGetAreaGlance_GivenAPointNoLongerCovered_ThenWeatherNotCovered(t *testing.T) {
+	app, id := newGlanceTestApp(t, &stubLocationService{err: location.ErrNotCovered}, &stubTodayService{today: sampleToday()},
+		&stubAvalancheService{err: avalanche.ErrNoZone})
+	_, body := getGlance(t, app, id, "uid-1")
+	if body.Weather.Status != "not_covered" {
+		t.Errorf("weather = %+v", body.Weather)
+	}
+}

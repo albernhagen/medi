@@ -35,6 +35,20 @@ func (s *Store) List(_ context.Context, userID string) ([]areas.Area, error) {
 	return list, nil
 }
 
+// Get returns the user's area.
+func (s *Store) Get(_ context.Context, userID, areaID string) (areas.Area, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err != nil {
+		return areas.Area{}, s.Err
+	}
+	a, ok := s.Users[userID][areaID]
+	if !ok {
+		return areas.Area{}, areas.ErrNotFound
+	}
+	return a, nil
+}
+
 // Create saves the area under the next ID, unless the user has max areas.
 func (s *Store) Create(_ context.Context, userID string, a areas.Area, max int) (areas.Area, error) {
 	s.mu.Lock()

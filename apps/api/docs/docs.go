@@ -252,6 +252,60 @@ const docTemplate = `{
                 }
             }
         },
+        "/areas/{id}/glance": {
+            "get": {
+                "description": "For one of the signed-in user's areas: today's snowfall (low, middle and high of the models) and strongest gust in the area's time zone, and the highest avalanche danger of the first rated day. Each part has its own status. The weather comes from the cached full forecast when there is one, else from a small Open-Meteo request (1 weighted call, cached for an hour). Another user's area answers 404, like a missing one.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Today's snow, wind and avalanche danger for a saved area",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Area ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AreaGlanceResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such area for this user (code not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be read (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/avalanche/discussion": {
             "get": {
                 "description": "For the one account MEDI_CAIC_OWNEREMAIL names, and a point whose avalanche.org center is CAIC, returns CAIC's full Regional Discussion with its title, issue and expiry times. Every other account gets status link_only and the link to CAIC's site, and the API asks CAIC nothing. status paused, none or failed also come with the link only. 404 with code not_caic means the point's center is not CAIC.",
@@ -863,6 +917,160 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "main.AreaGlanceAvalanche": {
+            "type": "object",
+            "properties": {
+                "center": {
+                    "description": "Center is the avalanche center's name, when a forecast came back.",
+                    "type": "string",
+                    "example": "Colorado Avalanche Information Center"
+                },
+                "date": {
+                    "description": "Date is the rated day, YYYY-MM-DD, when the source gives one.",
+                    "type": "string",
+                    "example": "2026-12-26"
+                },
+                "day": {
+                    "description": "Day is today, tomorrow or later for the rated day. Avalanche Canada's evening forecast starts tomorrow.",
+                    "type": "string",
+                    "example": "today"
+                },
+                "dayName": {
+                    "description": "DayName is the center's name for the day, such as Saturday, when it gives one.",
+                    "type": "string",
+                    "example": "Saturday"
+                },
+                "expiresAt": {
+                    "description": "ExpiresAt is when the center says the forecast stops being valid; left out when unknown.",
+                    "type": "string",
+                    "example": "2026-12-27T00:00:00Z"
+                },
+                "forecastUrl": {
+                    "description": "ForecastURL links to the center's forecast.",
+                    "type": "string"
+                },
+                "level": {
+                    "description": "Level is 1 (Low) to 5 (Extreme), or null.",
+                    "type": "integer",
+                    "example": 3
+                },
+                "rating": {
+                    "description": "Rating is the level's word, such as considerable; empty with no level.",
+                    "type": "string",
+                    "example": "considerable"
+                },
+                "status": {
+                    "description": "Status is rated, no_rating, early_season, summary (text without ratings), expired, link_only,\nno_zone, off_season, no_forecast or failed. Only rated, and link_only with the zone's map rating,\nhave a level.",
+                    "type": "string",
+                    "enum": [
+                        "rated",
+                        "no_rating",
+                        "early_season",
+                        "summary",
+                        "expired",
+                        "link_only",
+                        "no_zone",
+                        "off_season",
+                        "no_forecast",
+                        "failed"
+                    ],
+                    "example": "rated"
+                }
+            }
+        },
+        "main.AreaGlanceResponse": {
+            "type": "object",
+            "properties": {
+                "areaId": {
+                    "type": "string",
+                    "example": "q3Xk9TzP2mLwR8sVb1Yc"
+                },
+                "avalanche": {
+                    "$ref": "#/definitions/main.AreaGlanceAvalanche"
+                },
+                "source": {
+                    "$ref": "#/definitions/main.WeatherSource"
+                },
+                "weather": {
+                    "$ref": "#/definitions/main.AreaGlanceWeather"
+                }
+            }
+        },
+        "main.AreaGlanceSnow": {
+            "type": "object",
+            "properties": {
+                "high": {
+                    "type": "number",
+                    "example": 3.1
+                },
+                "low": {
+                    "type": "number",
+                    "example": 1.2
+                },
+                "middle": {
+                    "type": "number",
+                    "example": 2.4
+                }
+            }
+        },
+        "main.AreaGlanceWeather": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "description": "Date is today, YYYY-MM-DD in TimeZone.",
+                    "type": "string",
+                    "example": "2026-12-26"
+                },
+                "fetchedAt": {
+                    "description": "FetchedAt is when the data came from Open-Meteo, in UTC.",
+                    "type": "string",
+                    "example": "2026-12-26T15:00:00Z"
+                },
+                "gustMph": {
+                    "description": "GustMph is the middle of the models' strongest gusts today; null when no model has gusts.",
+                    "type": "number",
+                    "example": 34
+                },
+                "modelsDisagree": {
+                    "description": "ModelsDisagree is true when the high is more than twice the low and over 1 inch above it: show the range.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "noSnow": {
+                    "description": "NoSnow is true when the highest model rounds to 0.0 inches.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "resetAt": {
+                    "description": "ResetAt is when Open-Meteo calls start again, for daily_limit.",
+                    "type": "string",
+                    "example": "2026-12-27T00:00:00Z"
+                },
+                "snow": {
+                    "description": "Snow is today's snowfall in inches across the models with the whole day; null when none has it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceSnow"
+                        }
+                    ]
+                },
+                "status": {
+                    "description": "Status is ok, daily_limit (Open-Meteo's daily calls are used up and nothing recent is cached),\nnot_covered or failed. Only ok has values.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "daily_limit",
+                        "not_covered",
+                        "failed"
+                    ],
+                    "example": "ok"
+                },
+                "timeZone": {
+                    "type": "string",
+                    "example": "America/Denver"
+                }
+            }
+        },
         "main.AreaResponse": {
             "type": "object",
             "properties": {

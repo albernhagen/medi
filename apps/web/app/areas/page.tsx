@@ -6,8 +6,9 @@ import type { Metadata } from "next";
 import { pointInput, type SearchParams } from "../forecast/load";
 import { addAreaAction, deleteAreaAction, renameAreaAction } from "./actions";
 import { AddAreaForm } from "./add-area-form";
+import { StreamedDailyLimitNotice, StreamedGlance } from "./area-glance";
 import { AreasView } from "./areas-view";
-import { withAreas } from "./load";
+import { areaGlances, withAreas } from "./load";
 
 export const metadata: Metadata = { title: "Areas | Medi" };
 
@@ -17,11 +18,17 @@ export default async function AreasPage({ searchParams }: { searchParams: Promis
   const back =
     point.latitude || point.longitude ? `/areas?${new URLSearchParams(point)}` : undefined;
   const result = await withAreas((api) => api.listAreas(), back);
+  // Every area's line is asked for at once and streams into its row on its own (MEDI-135).
+  const glances = await areaGlances(result.ok ? result.areas : []);
   return (
     <AreasView
       result={result}
       actions={{ rename: renameAreaAction, remove: deleteAreaAction }}
       form={<AddAreaForm action={addAreaAction} prefill={{ name: "", ...point }} />}
+      glances={Object.fromEntries(
+        [...glances].map(([id, glance]) => [id, <StreamedGlance key={id} glance={glance} />]),
+      )}
+      notice={<StreamedDailyLimitNotice glances={[...glances.values()]} />}
     />
   );
 }

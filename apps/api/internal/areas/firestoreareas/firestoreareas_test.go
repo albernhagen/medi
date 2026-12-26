@@ -425,3 +425,21 @@ func TestList_GivenFirestoreFails_ThenAnErrorWithoutTheUserID(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestGet_GivenTheOwnerAnotherUserOrAMissingArea_ThenTheAreaOrErrNotFound(t *testing.T) {
+	_, store := newFake(t)
+	ctx := context.Background()
+	created, _ := store.Create(ctx, "uid-1", newArea("Mine", 0), areas.MaxAreas)
+	got, err := store.Get(ctx, "uid-1", created.ID)
+	if err != nil || got != created {
+		t.Errorf("owner: got %+v, %v; want %+v", got, err, created)
+	}
+	for _, id := range []string{created.ID, "AAAAAAAAAAAAAAAAAAAA"} {
+		if _, err := store.Get(ctx, "uid-2", id); !errors.Is(err, areas.ErrNotFound) {
+			t.Errorf("get %s as uid-2: err = %v", id, err)
+		}
+	}
+	if _, err := store.Get(ctx, "a/b", created.ID); !errors.Is(err, areas.ErrInvalidUser) {
+		t.Errorf("bad user: %v", err)
+	}
+}

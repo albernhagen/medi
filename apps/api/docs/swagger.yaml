@@ -1,5 +1,133 @@
 basePath: /
 definitions:
+  main.AreaGlanceAvalanche:
+    properties:
+      center:
+        description: Center is the avalanche center's name, when a forecast came back.
+        example: Colorado Avalanche Information Center
+        type: string
+      date:
+        description: Date is the rated day, YYYY-MM-DD, when the source gives one.
+        example: "2026-12-26"
+        type: string
+      day:
+        description: Day is today, tomorrow or later for the rated day. Avalanche
+          Canada's evening forecast starts tomorrow.
+        example: today
+        type: string
+      dayName:
+        description: DayName is the center's name for the day, such as Saturday, when
+          it gives one.
+        example: Saturday
+        type: string
+      expiresAt:
+        description: ExpiresAt is when the center says the forecast stops being valid;
+          left out when unknown.
+        example: "2026-12-27T00:00:00Z"
+        type: string
+      forecastUrl:
+        description: ForecastURL links to the center's forecast.
+        type: string
+      level:
+        description: Level is 1 (Low) to 5 (Extreme), or null.
+        example: 3
+        type: integer
+      rating:
+        description: Rating is the level's word, such as considerable; empty with
+          no level.
+        example: considerable
+        type: string
+      status:
+        description: |-
+          Status is rated, no_rating, early_season, summary (text without ratings), expired, link_only,
+          no_zone, off_season, no_forecast or failed. Only rated, and link_only with the zone's map rating,
+          have a level.
+        enum:
+        - rated
+        - no_rating
+        - early_season
+        - summary
+        - expired
+        - link_only
+        - no_zone
+        - off_season
+        - no_forecast
+        - failed
+        example: rated
+        type: string
+    type: object
+  main.AreaGlanceResponse:
+    properties:
+      areaId:
+        example: q3Xk9TzP2mLwR8sVb1Yc
+        type: string
+      avalanche:
+        $ref: '#/definitions/main.AreaGlanceAvalanche'
+      source:
+        $ref: '#/definitions/main.WeatherSource'
+      weather:
+        $ref: '#/definitions/main.AreaGlanceWeather'
+    type: object
+  main.AreaGlanceSnow:
+    properties:
+      high:
+        example: 3.1
+        type: number
+      low:
+        example: 1.2
+        type: number
+      middle:
+        example: 2.4
+        type: number
+    type: object
+  main.AreaGlanceWeather:
+    properties:
+      date:
+        description: Date is today, YYYY-MM-DD in TimeZone.
+        example: "2026-12-26"
+        type: string
+      fetchedAt:
+        description: FetchedAt is when the data came from Open-Meteo, in UTC.
+        example: "2026-12-26T15:00:00Z"
+        type: string
+      gustMph:
+        description: GustMph is the middle of the models' strongest gusts today; null
+          when no model has gusts.
+        example: 34
+        type: number
+      modelsDisagree:
+        description: 'ModelsDisagree is true when the high is more than twice the
+          low and over 1 inch above it: show the range.'
+        example: false
+        type: boolean
+      noSnow:
+        description: NoSnow is true when the highest model rounds to 0.0 inches.
+        example: false
+        type: boolean
+      resetAt:
+        description: ResetAt is when Open-Meteo calls start again, for daily_limit.
+        example: "2026-12-27T00:00:00Z"
+        type: string
+      snow:
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceSnow'
+        description: Snow is today's snowfall in inches across the models with the
+          whole day; null when none has it.
+      status:
+        description: |-
+          Status is ok, daily_limit (Open-Meteo's daily calls are used up and nothing recent is cached),
+          not_covered or failed. Only ok has values.
+        enum:
+        - ok
+        - daily_limit
+        - not_covered
+        - failed
+        example: ok
+        type: string
+      timeZone:
+        example: America/Denver
+        type: string
+    type: object
   main.AreaResponse:
     properties:
       createdAt:
@@ -1255,6 +1383,47 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: Rename a saved area
+      tags:
+      - areas
+  /areas/{id}/glance:
+    get:
+      description: 'For one of the signed-in user''s areas: today''s snowfall (low,
+        middle and high of the models) and strongest gust in the area''s time zone,
+        and the highest avalanche danger of the first rated day. Each part has its
+        own status. The weather comes from the cached full forecast when there is
+        one, else from a small Open-Meteo request (1 weighted call, cached for an
+        hour). Another user''s area answers 404, like a missing one.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AreaGlanceResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no such area for this user (code not_found)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be read (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Today's snow, wind and avalanche danger for a saved area
       tags:
       - areas
   /avalanche/discussion:

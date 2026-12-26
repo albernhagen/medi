@@ -32,6 +32,7 @@ const (
 // AreasService is what the areas routes need; *areas.Service satisfies it.
 type AreasService interface {
 	List(ctx context.Context, userID string) ([]areas.Area, error)
+	Get(ctx context.Context, userID, areaID string) (areas.Area, error)
 	Create(ctx context.Context, userID, name string, latitude, longitude float64) (areas.Area, error)
 	Rename(ctx context.Context, userID, areaID, name string) (areas.Area, error)
 	Delete(ctx context.Context, userID, areaID string) error

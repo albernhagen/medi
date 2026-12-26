@@ -179,6 +179,28 @@ func (s *Store) List(ctx context.Context, userID string) ([]areas.Area, error) {
 	return list, nil
 }
 
+// Get reads one area. A missing one, or another user's, is ErrNotFound.
+func (s *Store) Get(ctx context.Context, userID, areaID string) (areas.Area, error) {
+	if err := checkIDs(userID, areaID); err != nil {
+		return areas.Area{}, err
+	}
+	status, body, err := s.client.Do(ctx, http.MethodGet, s.client.URL(UsersCollection, userID, AreasCollection, areaID), nil)
+	if err != nil {
+		return areas.Area{}, err
+	}
+	if status == http.StatusNotFound {
+		return areas.Area{}, areas.ErrNotFound
+	}
+	if status != http.StatusOK {
+		return areas.Area{}, &firestorerest.StatusError{Status: status}
+	}
+	var d document
+	if err := json.Unmarshal(body, &d); err != nil {
+		return areas.Area{}, fmt.Errorf("firestore get answer is not JSON: %w", err)
+	}
+	return toArea(d)
+}
+
 // Create saves the area under a new ID unless the user has max areas already.
 func (s *Store) Create(ctx context.Context, userID string, area areas.Area, max int) (areas.Area, error) {
 	if err := checkIDs(userID); err != nil {

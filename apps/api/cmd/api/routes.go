@@ -52,4 +52,6 @@ func (app *App) registerRoutes() {
 	signedIn.POST("/areas", app.handleCreateArea)
 	signedIn.PATCH("/areas/:id", app.handleRenameArea)
 	signedIn.DELETE("/areas/:id", app.handleDeleteArea)
+	// Today's snow, wind and avalanche danger for one area, for the dashboard (MEDI-135)
+	signedIn.GET("/areas/:id/glance", app.handleGetAreaGlance)
 }
