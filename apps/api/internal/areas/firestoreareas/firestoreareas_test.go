@@ -32,6 +32,8 @@ type fakeFirestore struct {
 	status   int // when set, every call answers it
 	requests []string
 	rollback int
+	badReads int    // reads with the transaction in the URL
+	query    string // when set, every query answers 200 with it
 }
 
 func newFake(t *testing.T) (*fakeFirestore, *firestoreareas.Store) {
@@ -46,10 +48,37 @@ func newFake(t *testing.T) (*fakeFirestore, *firestoreareas.Store) {
 	return f, firestoreareas.New(client)
 }
 
-func (f *fakeFirestore) read(tx, name string) {
-	if tx != "" {
-		f.txs[tx][name] = f.versions[name]
+// runQuery answers a query for the areas under one user's document, in Firestore's shape: an entry
+// per document, then one with only the read time.
+func (f *fakeFirestore) runQuery(w http.ResponseWriter, r *http.Request, userDoc string) {
+	var body struct {
+		Transaction     string `json:"transaction"`
+		StructuredQuery struct {
+			From []struct {
+				CollectionID string `json:"collectionId"`
+			} `json:"from"`
+			Limit int `json:"limit"`
+		} `json:"structuredQuery"`
 	}
+	if f.query != "" {
+		_, _ = w.Write([]byte(f.query))
+		return
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	reads, ok := f.txs[body.Transaction]
+	if !ok || len(body.StructuredQuery.From) != 1 {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	prefix := userDoc + "/" + body.StructuredQuery.From[0].CollectionID + "/"
+	entries := []map[string]any{}
+	for name := range f.docs {
+		if strings.HasPrefix(name, prefix) && len(entries) < body.StructuredQuery.Limit {
+			entries = append(entries, map[string]any{"document": map[string]any{"name": name}})
+			reads[name] = f.versions[name]
+		}
+	}
+	_ = json.NewEncoder(w).Encode(append(entries, map[string]any{"readTime": "2026-12-26T09:00:00Z"}))
 }
 
 func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -64,17 +93,21 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
+	if r.URL.Query().Has("transaction") {
+		f.badReads++ // the real emulator never answers this
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if userDoc, ok := strings.CutSuffix(r.URL.Path, ":runQuery"); ok {
+		f.runQuery(w, r, strings.TrimPrefix(userDoc, "/v1/"))
+		return
+	}
 	name, ok := strings.CutPrefix(r.URL.Path, "/v1/"+root)
 	if !ok {
 		if action, ok := strings.CutPrefix(r.URL.Path, "/v1/projects/demo-medi/databases/(default)/documents:"); ok {
 			f.action(w, r, action)
 			return
 		}
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-	tx := r.URL.Query().Get("transaction")
-	if tx != "" && f.txs[tx] == nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -86,12 +119,10 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			parent, _, _ := strings.Cut(docName[len(root):], "/"+lastSegment(docName))
 			if parent == name && strings.Count(docName[len(root):], "/") == len(segments) {
 				docs = append(docs, map[string]any{"name": docName, "fields": fields})
-				f.read(tx, docName)
 			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"documents": docs})
 	case r.Method == http.MethodGet:
-		f.read(tx, root+name)
 		fields, ok := f.docs[root+name]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
@@ -130,7 +161,8 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (f *fakeFirestore) action(w http.ResponseWriter, r *http.Request, action string) {
 	var body struct {
-		Transaction string `json:"transaction"`
+		Transaction string   `json:"transaction"`
+		Documents   []string `json:"documents"`
 		Writes      []struct {
 			Update struct {
 				Name   string          `json:"name"`
@@ -148,6 +180,22 @@ func (f *fakeFirestore) action(w http.ResponseWriter, r *http.Request, action st
 		id := fmt.Sprintf("tx%d", f.nextTx)
 		f.txs[id] = map[string]int{}
 		_ = json.NewEncoder(w).Encode(map[string]string{"transaction": id})
+	case "batchGet":
+		reads, ok := f.txs[body.Transaction]
+		if !ok {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		entries := []map[string]any{}
+		for _, name := range body.Documents {
+			reads[name] = f.versions[name]
+			if fields, ok := f.docs[name]; ok {
+				entries = append(entries, map[string]any{"found": map[string]any{"name": name, "fields": fields}})
+			} else {
+				entries = append(entries, map[string]any{"missing": name})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(entries)
 	case "rollback":
 		f.rollback++
 		delete(f.txs, body.Transaction)
@@ -219,6 +267,9 @@ func TestCreateThenList_GivenAnArea_ThenItIsStoredUnderTheUserAndReadBack(t *tes
 	if len(list) != 1 || list[0] != created {
 		t.Errorf("list = %+v, want %+v", list, created)
 	}
+	if f.badReads != 0 {
+		t.Errorf("%d reads had the transaction in the URL, which the emulator never answers", f.badReads)
+	}
 	other, err := store.List(ctx, "uid-2")
 	if err != nil || len(other) != 0 {
 		t.Errorf("another user's list = %+v, %v", other, err)
@@ -241,6 +292,20 @@ func TestCreate_GivenTheUserIsAtTheLimit_ThenErrLimitReachedAndRolledBack(t *tes
 	}
 }
 
+// A failed count must never read as "no areas", which would let the create pass the limit.
+func TestCreate_GivenAQueryAnswerWithoutACount_ThenNothingIsSaved(t *testing.T) {
+	for _, answer := range []string{`[]`, `[{"error":{"code":13,"status":"INTERNAL"}}]`, `{}`} {
+		f, store := newFake(t)
+		f.query = answer
+		if _, err := store.Create(context.Background(), "uid-1", newArea("Mesa", 0), areas.MaxAreas); err == nil {
+			t.Errorf("%s: no error", answer)
+		}
+		if len(f.docs) != 0 || f.rollback != 1 {
+			t.Errorf("%s: docs = %v, rollbacks = %d", answer, f.docs, f.rollback)
+		}
+	}
+}
+
 func TestCreate_GivenACommitAbortedOnce_ThenItIsTriedAgainAndSaved(t *testing.T) {
 	f, store := newFake(t)
 	f.abort = 1
@@ -253,7 +318,7 @@ func TestCreate_GivenACommitAbortedOnce_ThenItIsTriedAgainAndSaved(t *testing.T)
 	}
 }
 
-func TestCreate_GivenEveryCommitAborted_ThenErrAbortedAfterThreeTries(t *testing.T) {
+func TestCreate_GivenEveryCommitAborted_ThenErrAbortedAfterTheLastTry(t *testing.T) {
 	f, store := newFake(t)
 	f.abort = 100
 	_, err := store.Create(context.Background(), "uid-1", newArea("Mesa", 0), areas.MaxAreas)
