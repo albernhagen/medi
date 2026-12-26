@@ -33,7 +33,7 @@ export function GlanceLine({ result }: { result: GlanceResult }) {
           {danger.lead}:{" "}
           <span className={`glance-swatch danger-swatch-${danger.level}`} aria-hidden="true" />
           <strong>{danger.rating}</strong>
-          {danger.tail ? <span className="muted"> {danger.tail}</span> : null}
+          {danger.tail ? <span className="muted">. {danger.tail}</span> : null}
         </span>
       )}
     </span>

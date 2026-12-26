@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -141,6 +142,17 @@ func TestGetAreaGlance_GivenTheDailyLimit_ThenDailyLimitWithItsResetAndTheDanger
 	}
 	if body.Avalanche.Status != "rated" {
 		t.Errorf("avalanche = %+v", body.Avalanche)
+	}
+}
+
+func TestGetAreaGlance_GivenThePointLookupStoppedAtTheDailyLimit_ThenDailyLimit(t *testing.T) {
+	reset := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	loc := &stubLocationService{fp: testPoint()}
+	app, id := newGlanceTestApp(t, loc, &stubTodayService{today: sampleToday()}, &stubAvalancheService{forecast: sampleAvalanche()})
+	loc.err = fmt.Errorf("failed to get elevation: %w", errors.Join(errors.New("usgs timed out"), &openmeteo.DailyLimitError{ResetAt: reset}))
+	_, body := getGlance(t, app, id, "uid-1")
+	if body.Weather.Status != "daily_limit" || body.Weather.ResetAt == nil || body.Avalanche.Status != "rated" {
+		t.Errorf("glance = %+v", body)
 	}
 }
 

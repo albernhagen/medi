@@ -263,7 +263,7 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 
 // fetchElevation asks USGS for the point's elevation. When USGS fails, it waits for the place: outside the
 // US and Canada the answer is ErrNotCovered. For a covered point it then asks the fallback, and when that
-// fails too it returns the USGS error. A place that failed or names no country isn't proof of coverage, so
+// fails too it returns both errors. A place that failed or names no country isn't proof of coverage, so
 // the fallback is not asked for it.
 func (s *locationService) fetchElevation(lat, lon float64, place func() (*openstreetmap.LookupAPIResponse, error)) (*elevationAnswer, error) {
 	resp, err := s.elevationProvider.GetElevationPoint(lat, lon)
@@ -295,7 +295,8 @@ func (s *locationService) fetchElevation(lat, lon float64, place func() (*openst
 			"usgs_error", err,
 			"fallback_error", fallbackErr,
 		)
-		return nil, err
+		// Both errors, so a caller can tell the daily limit (openmeteo.ErrDailyLimit) from another failure.
+		return nil, errors.Join(err, fallbackErr)
 	}
 	s.logger.Warn("usgs elevation failed; using open-meteo's elevation model",
 		"latitude", lat,

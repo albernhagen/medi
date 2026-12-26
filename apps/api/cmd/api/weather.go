@@ -196,7 +196,8 @@ func (app *App) handleGetWeatherForecast(c *gin.Context) {
 }
 
 // forecastPointFor looks up the point for a weather route. When it fails it writes the error response and
-// returns false: 400 for bad coordinates, 404 not_covered outside coverage, else 502.
+// returns false: 400 for bad coordinates, 404 not_covered outside coverage,
+// 503 daily_limit when the elevation fallback was refused at the limit, else 502.
 func (app *App) forecastPointFor(c *gin.Context, input GetForecastPointInput) (*types.ForecastPoint, bool) {
 	point, err := app.locationService.GetForecastPoint(*input.Latitude, *input.Longitude)
 	if err != nil {
@@ -205,6 +206,8 @@ func (app *App) forecastPointFor(c *gin.Context, input GetForecastPointInput) (*
 			c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
 		case errors.Is(err, location.ErrNotCovered):
 			c.JSON(http.StatusNotFound, ErrorResponse{Error: err.Error(), Code: errorCodeNotCovered})
+		case errors.Is(err, openmeteo.ErrDailyLimit):
+			writeDailyLimit(c, err)
 		default:
 			app.logger.Error("failed to look up forecast point for weather route",
 				"path", c.FullPath(), "latitude", *input.Latitude, "longitude", *input.Longitude, "error", err)

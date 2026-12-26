@@ -112,12 +112,14 @@ export function dangerLine(avalanche: ApiGlanceAvalanche): DangerLine {
   switch (avalanche.status) {
     case "rated": {
       if (level === null) return sentence("Avalanche danger: No rating");
+      // A day with no name is counted from the forecast's own day, not from today: an evening
+      // forecast already covers tomorrow. The forecast page uses the same words.
       const name = avalanche.dayName.trim();
       const lead = name
         ? `Danger for ${name}`
         : avalanche.day === "tomorrow"
-          ? "Danger tomorrow"
-          : "Danger today";
+          ? "Danger on the next forecast day"
+          : "Danger on the forecast day";
       return { level, lead, rating, tail: "" };
     }
     case "link_only":

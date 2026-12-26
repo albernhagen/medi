@@ -281,7 +281,7 @@ describe("today's conditions in each row (MEDI-135)", () => {
     );
     const text = plain(await streamed());
     expect(text.split("used its weather data for the day").length - 1).toBe(1);
-    expect(text.split("Danger today: 2 Moderate").length - 1).toBe(3);
+    expect(text.split("Danger on the forecast day: 2 Moderate").length - 1).toBe(3);
   });
 
   it("GivenOneAreaFailsAndAnotherIsExpired_WhenOpened_ThenEachSaysWhichWithNoDangerColour", async () => {

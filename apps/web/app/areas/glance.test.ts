@@ -62,7 +62,7 @@ describe("dangerLine", () => {
   it("GivenARatingToday_ThenTheLevelNumberAndWord", () => {
     expect(dangerLine(avalanche())).toEqual({
       level: 3,
-      lead: "Danger today",
+      lead: "Danger on the forecast day",
       rating: "3 Considerable",
       tail: "",
     });
@@ -72,7 +72,7 @@ describe("dangerLine", () => {
     expect(dangerLine(avalanche({ day: "tomorrow", dayName: "Saturday", level: 4 }))).toMatchObject(
       { level: 4, lead: "Danger for Saturday", rating: "4 High" },
     );
-    expect(dangerLine(avalanche({ day: "tomorrow" })).lead).toBe("Danger tomorrow");
+    expect(dangerLine(avalanche({ day: "tomorrow" })).lead).toBe("Danger on the next forecast day");
   });
 
   it.each([

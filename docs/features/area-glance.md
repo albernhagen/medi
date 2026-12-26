@@ -8,7 +8,7 @@ One in, one out: nothing is replaced. The rows gain one line, and the API gains 
 
 - **The line:** under the coordinates, two short lines:
   - Snow and wind: "Snow today 1.4 in, gusts 34 mph". When the models disagree (the high is more than twice the low and over 1 inch above it): "Snow today 0.5 to 3.0 in, models disagree". When the high rounds to 0.0: "No snow today". When no model has all of today: "Snow: no model has all of today", never 0.
-  - Avalanche danger: "Danger today: 3 Considerable", with the danger colour as a small square beside the number and word. A forecast whose first rated day is tomorrow names the day, as the forecast page does: "Danger for Saturday: 4 High". This happens with Avalanche Canada's evening forecasts.
+  - Avalanche danger: "Danger on the forecast day: 3 Considerable", with the danger colour as a small square beside the number and word. When the center names the day, so does the line, as on the forecast page: "Danger for Saturday: 4 High". US forecasts give no date, and an evening one already covers tomorrow, so the line never calls their day "today".
 - **Answers without a rating** are quiet text with no danger colour, each its own sentence: expired, off-season, no zone, no forecast today, no rating, early season, a summary with no rating, and "The avalanche forecast is on the center's site" for a center that publishes only on its own site (with "Whole zone: 2 Moderate" when avalanche.org's map has a rating). "No rating" and "early season" never become a level.
 - **One part fails:** the other still shows: "Today's snow and wind didn't load." or "The avalanche forecast didn't load." When the whole line fails (the API is down), the row says "Today's conditions didn't load." The other rows are not affected.
 - **Daily limit:** when Open-Meteo's daily calls are used up and nothing recent is cached, the rows show only the avalanche danger, and one sentence under the list says so for the whole page.
@@ -72,7 +72,7 @@ The daily limit must never run out (ADR-0072):
 2. Otherwise the API makes the small request: only the hourly `snowfall` and `wind_gusts_10m`, 2 days, for the same five models at the same elevation. `RequestCost(2, 5, 2)` is 1 weighted call, spent from the shared `DailyBudget`. Its answer is cached for an hour, with the same stale answers, failure pauses and one call per point as the forecast's cache.
 3. If that call can't be made (daily limit or failure), a cached full forecast up to 6 hours old is used; else the weather part says `daily_limit` or `failed`.
 
-25 areas cost at most 25 weighted calls an hour, against 625 if each row asked for the full forecast.
+25 areas cost at most 25 weighted calls an hour, against 625 if each row asked for the full forecast. A point whose USGS elevation lookup fails adds 1 call an hour for Open-Meteo's elevation. When that call is refused at the limit, the answer is `daily_limit` too.
 
 ## Architecture
 

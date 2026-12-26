@@ -111,7 +111,7 @@ func TestFallback_GivenFallbackElevationAnHourOld_ThenAsksUSGSAgain(t *testing.T
 	}
 }
 
-func TestFallback_GivenBothFail_ThenReturnsTheUSGSError(t *testing.T) {
+func TestFallback_GivenBothFail_ThenReturnsBothErrors(t *testing.T) {
 	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
 	elev := &countingElevation{err: errors.New("usgs down")}
 	fallback := &fakeFallback{err: errors.New("open-meteo daily limit reached")}
@@ -123,6 +123,9 @@ func TestFallback_GivenBothFail_ThenReturnsTheUSGSError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "failed to get elevation: usgs down") {
 		t.Errorf("err = %v, want today's elevation error", err)
+	}
+	if !errors.Is(err, fallback.err) {
+		t.Errorf("err = %v, want the fallback's error too", err)
 	}
 	if errors.Is(err, ErrNotCovered) {
 		t.Errorf("err = %v, must not be ErrNotCovered", err)

@@ -133,25 +133,32 @@ func (app *App) glanceWeather(area areas.Area) AreaGlanceWeather {
 	switch {
 	case errors.Is(err, location.ErrNotCovered):
 		return AreaGlanceWeather{Status: glanceWeatherNotCovered}
+	case errors.Is(err, openmeteo.ErrDailyLimit):
+		// USGS failed and the fallback elevation call was refused at the limit.
+		return newGlanceDailyLimit(err)
 	case err != nil || point == nil:
 		app.logger.Error("failed to look up the point of a saved area", "error", err)
 		return AreaGlanceWeather{Status: glanceWeatherFailed}
 	}
 	today, err := app.todayService.GetToday(*point)
 	if errors.Is(err, openmeteo.ErrDailyLimit) {
-		w := AreaGlanceWeather{Status: glanceWeatherDailyLimit}
-		var limit *openmeteo.DailyLimitError
-		if errors.As(err, &limit) && !limit.ResetAt.IsZero() {
-			reset := limit.ResetAt.UTC()
-			w.ResetAt = &reset
-		}
-		return w
+		return newGlanceDailyLimit(err)
 	}
 	if err != nil {
 		app.logger.Error("failed to get today's snow and wind for a saved area", "error", err)
 		return AreaGlanceWeather{Status: glanceWeatherFailed}
 	}
 	return newAreaGlanceWeather(today)
+}
+
+func newGlanceDailyLimit(err error) AreaGlanceWeather {
+	w := AreaGlanceWeather{Status: glanceWeatherDailyLimit}
+	var limit *openmeteo.DailyLimitError
+	if errors.As(err, &limit) && !limit.ResetAt.IsZero() {
+		reset := limit.ResetAt.UTC()
+		w.ResetAt = &reset
+	}
+	return w
 }
 
 func newAreaGlanceWeather(t *weather.Today) AreaGlanceWeather {
