@@ -16,10 +16,13 @@ services:
       MEDI_SERVER_GINMODE: release
       MEDI_LOG_LEVEL: info
       MEDI_LOG_FORMAT: json
-      # Sign-in (ADR-0059): GET /me lets in only this email. Try another with
-      # `MEDI_AUTH_ALLOWEDEMAIL=you@example.com docker compose up`.
+      # Sign-in (ADR-0059): the Firebase project tokens must be made for.
       MEDI_AUTH_PROJECTID: demo-medi
-      MEDI_AUTH_ALLOWEDEMAIL: ${MEDI_AUTH_ALLOWEDEMAIL:-friend@example.com}
+      # The invite list is the Firestore emulator's `invites` collection (ADR-0066). It starts
+      # empty: add a test account with the invite command (docs/runbooks/local-dev.md). The API
+      # refuses to start with this setting unless MEDI_APP_ENVIRONMENT is local and the project is
+      # a demo- one.
+      FIRESTORE_EMULATOR_HOST: firebase-emulators:8081
       # Accept the Auth emulator's unsigned tokens. The API refuses to start with this setting
       # unless MEDI_APP_ENVIRONMENT is local and the project is a demo- one.
       FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
@@ -76,6 +79,8 @@ services:
     volumes:
       - ./firebase.json:/srv/firebase/firebase.json:ro
       - ./.firebaserc:/srv/firebase/.firebaserc:ro
+      # Deny-all security rules: browsers and other clients can't read or write (ADR-0066).
+      - ./firestore.rules:/srv/firebase/firestore.rules:ro
     ports:
       - "127.0.0.1:4000:4000" # Emulator UI
       - "127.0.0.1:4400:4400" # Emulator hub

@@ -1,6 +1,7 @@
 // Package auth checks who is calling the API (ADR-0059). It verifies a Firebase ID token and
 // checks the token's email against the invite list. It holds no network or framework code: the
-// signing keys come through the KeySource port, which internal/auth/googlekeys implements.
+// signing keys come through the KeySource port, which internal/auth/googlekeys implements, and the
+// invite list through the InviteList port, which internal/auth/firestoreinvites implements.
 package auth
 
 import (
@@ -9,11 +10,14 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"medi/internal/ttlcache"
 )
 
 // ErrUnauthenticated means the token is missing, malformed, unsigned, expired, made for another
@@ -27,6 +31,10 @@ var ErrNotInvited = errors.New("not invited")
 // ErrKeysUnavailable means the signing keys could not be fetched, so a token could not be checked.
 // The caller answers 503: the token may be fine.
 var ErrKeysUnavailable = errors.New("signing keys unavailable")
+
+// ErrInvitesUnavailable means the invite list could not be read. The caller answers 503 and lets
+// nobody in: the email may or may not be invited.
+var ErrInvitesUnavailable = errors.New("invite list unavailable")
 
 // MaxTokenBytes caps the token the verifier reads. Firebase ID tokens are about 1 KB.
 const MaxTokenBytes = 4096
@@ -189,38 +197,34 @@ func decodePart(part string, into any) error {
 	return nil
 }
 
-// Allowlist is the invite list: the emails allowed in, compared without case.
-type Allowlist struct {
-	emails map[string]struct{}
+// InviteList is the port for the invite list (MEDI-94): it answers whether an email is invited.
+// It gets the normalised email and returns an error when the list could not be read;
+// internal/auth/firestoreinvites implements it over Firestore.
+type InviteList interface {
+	IsInvited(ctx context.Context, email string) (bool, error)
 }
 
-// NewAllowlist returns a list of the given emails. Blank entries are left out, so an empty
-// setting lets nobody in.
-func NewAllowlist(emails ...string) Allowlist {
-	list := Allowlist{emails: map[string]struct{}{}}
-	for _, email := range emails {
-		if e := normaliseEmail(email); e != "" {
-			list.emails[e] = struct{}{}
-		}
-	}
-	return list
-}
+// InviteCacheTTL is the longest Service remembers that an email is invited, so a removed email is
+// refused within this time.
+const InviteCacheTTL = 60 * time.Second
 
-// Allows reports whether the email is on the list.
-func (a Allowlist) Allows(email string) bool {
-	e := normaliseEmail(email)
-	if e == "" {
-		return false
-	}
-	_, ok := a.emails[e]
-	return ok
-}
+// NotInvitedCacheTTL is how long Service remembers that an email is not invited: long enough that a
+// stranger's requests can't each cost a read, short enough that a new invite works almost at once.
+const NotInvitedCacheTTL = 5 * time.Second
 
-// Len is how many emails are on the list.
-func (a Allowlist) Len() int { return len(a.emails) }
+// maxCachedAnswers caps how many emails Service remembers an answer for.
+const maxCachedAnswers = 1000
 
-func normaliseEmail(email string) string {
+// NormaliseEmail is the form the invite list stores and compares: trimmed and lower-cased.
+func NormaliseEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// InviteID is the invite document ID for an email: the hex SHA-256 of its normalised form, so the
+// ID never shows the email and the same email always has the same ID.
+func InviteID(email string) string {
+	sum := sha256.Sum256([]byte(NormaliseEmail(email)))
+	return hex.EncodeToString(sum[:])
 }
 
 // TokenVerifier is what Service needs from a Verifier.
@@ -231,25 +235,64 @@ type TokenVerifier interface {
 // Service answers who the caller is: a valid token for an invited email.
 type Service struct {
 	verifier TokenVerifier
-	invited  Allowlist
+	invites  InviteList
+	now      func() time.Time
+	answers  *ttlcache.Cache[bool] // by normalised email: whether it is invited
 }
 
-// NewService returns a Service over a verifier and the invite list.
-func NewService(verifier TokenVerifier, invited Allowlist) *Service {
-	return &Service{verifier: verifier, invited: invited}
+// NewService returns a Service over a verifier and the invite list. A nil now means time.Now.
+func NewService(verifier TokenVerifier, invites InviteList, now func() time.Time) *Service {
+	if now == nil {
+		now = time.Now
+	}
+	return &Service{verifier: verifier, invites: invites, now: now, answers: ttlcache.New[bool](maxCachedAnswers)}
 }
 
 // Me returns the caller, ErrUnauthenticated for a bad token, ErrNotInvited for a valid token whose
-// email is not on the list, or ErrKeysUnavailable.
+// email is not on the list, ErrKeysUnavailable, or ErrInvitesUnavailable when the list could not
+// be read.
 func (s *Service) Me(ctx context.Context, token string) (User, error) {
 	user, err := s.verifier.Verify(ctx, token)
 	if err != nil {
 		return User{}, err
 	}
-	if !s.invited.Allows(user.Email) {
+	ok, err := s.isInvited(ctx, user.Email)
+	if err != nil {
+		return User{}, err
+	}
+	if !ok {
 		return User{}, ErrNotInvited
 	}
 	return user, nil
+}
+
+// isInvited asks the invite list, unless it answered for this email less than InviteCacheTTL (a yes) or
+// NotInvitedCacheTTL (a no) ago. Requests for the same email that arrive together share one lookup.
+func (s *Service) isInvited(ctx context.Context, email string) (bool, error) {
+	e := NormaliseEmail(email)
+	if e == "" {
+		return false, nil
+	}
+	return s.answers.Load(e, s.now(),
+		func() (bool, error) {
+			// The lookup is shared, so one caller hanging up must not fail the others. The adapter has
+			// its own timeout.
+			invited, err := s.invites.IsInvited(context.WithoutCancel(ctx), e)
+			if err != nil && !errors.Is(err, ErrInvitesUnavailable) {
+				err = fmt.Errorf("%w: %v", ErrInvitesUnavailable, err)
+			}
+			return invited && err == nil, err
+		},
+		func(invited bool, err error) time.Duration {
+			switch {
+			case err != nil:
+				return 0
+			case invited:
+				return InviteCacheTTL
+			default:
+				return NotInvitedCacheTTL
+			}
+		})
 }
 
 type userKey struct{}

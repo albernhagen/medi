@@ -15,7 +15,7 @@ To check it: `docker compose up --build`, open http://localhost:3000/forecast?la
 
 ## Architecture
 
-- **API middleware** (`apps/api/cmd/api/middleware.go`, `requireSignIn`): reads `Authorization: Bearer <token>`, calls `auth.Service.Me`, and answers 401 `unauthenticated`, 403 `not_invited` or 503 `keys_unavailable` with `Cache-Control: no-store`. On success it puts the user in the request context: `auth.UserFrom(c.Request.Context())` returns the ID and email.
+- **API middleware** (`apps/api/cmd/api/middleware.go`, `requireSignIn`): reads `Authorization: Bearer <token>`, calls `auth.Service.Me`, and answers 401 `unauthenticated`, 403 `not_invited`, 503 `keys_unavailable` or 503 `invites_unavailable` (the invite list can't be read, [invites.md](invites.md)) with `Cache-Control: no-store`. On success it puts the user in the request context: `auth.UserFrom(c.Request.Context())` returns the ID and email.
 - **Routes** (`apps/api/cmd/api/routes.go`): every route goes on the `signedIn` group. Open: `GET /ping`, `GET /health`, and `/swagger/*` only when `cfg.IsLocal()`. `GET /me` reads the user from the context.
 - **Web loader** (`apps/web/app/forecast/load.ts`): reads the `medi_session` cookie once per request and passes the token to `createMediApiClient` (`apps/web/lib/medi-api-client.ts`), which sends it on every call and throws `SignedOutError` on 401. The loader turns a missing cookie or that error into a redirect to `/sign-in?next=…`.
 - **Return path** (`apps/web/app/sign-in/session.ts`, `returnPath`): kept only when it starts with `/forecast?`, is at most 512 characters, and has no backslash, space or control character. The sign-in form carries it as a hidden `next` field; a failed try keeps it.
