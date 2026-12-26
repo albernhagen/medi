@@ -8,6 +8,7 @@ import {
   DAILY_LIMIT_MESSAGE,
   GLANCE_FAILED_MESSAGE,
   reachedDailyLimit,
+  WARNING_MESSAGE,
   weatherText,
   type GlanceResult,
 } from "./glance";
@@ -26,6 +27,9 @@ export function GlanceLine({ result }: { result: GlanceResult }) {
   return (
     <span className="area-glance">
       <span className="glance-weather">{weather}</span>
+      {result.glance.avalanche.warning ? (
+        <strong className="glance-warning">{WARNING_MESSAGE}</strong>
+      ) : null}
       {danger.level === null ? (
         <span className="glance-danger muted">{danger.lead}</span>
       ) : (

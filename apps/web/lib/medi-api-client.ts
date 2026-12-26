@@ -589,6 +589,7 @@ function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
     day: shortText(value.day ?? "", 20) ?? "",
     dayName: shortText(value.dayName ?? "", 40) || shortText(value.date ?? "", 20) || "",
     center: shortText(value.center ?? "", AREA_TEXT_MAX_CHARS) ?? "",
+    warning: value.warning === true,
   };
 }
 

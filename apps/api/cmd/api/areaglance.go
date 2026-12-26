@@ -81,6 +81,8 @@ type AreaGlanceAvalanche struct {
 	Center string `json:"center,omitempty" example:"Colorado Avalanche Information Center"`
 	// ExpiresAt is when the center says the forecast stops being valid; left out when unknown.
 	ExpiresAt *time.Time `json:"expiresAt,omitempty" example:"2026-12-27T00:00:00Z"`
+	// Warning is true when the center has a special public avalanche warning in effect for the zone.
+	Warning bool `json:"warning" example:"false"`
 	// ForecastURL links to the center's forecast.
 	ForecastURL string `json:"forecastUrl,omitempty"`
 }
@@ -185,6 +187,7 @@ func newAreaGlanceAvalanche(g avalanche.DangerGlance) AreaGlanceAvalanche {
 		DayName:     g.DayName,
 		Center:      g.CenterName,
 		ForecastURL: g.ForecastURL,
+		Warning:     g.Warning,
 	}
 	if g.Level.Rated() {
 		level := int(g.Level)

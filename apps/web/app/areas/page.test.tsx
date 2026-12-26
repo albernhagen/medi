@@ -271,6 +271,19 @@ describe("today's conditions in each row (MEDI-135)", () => {
     expect(html).toContain("danger-swatch-3");
   });
 
+  it("GivenAWarningInOneArea_WhenOpened_ThenOnlyThatRowSaysSo", async () => {
+    vi.stubGlobal(
+      "fetch",
+      fakeApi({
+        list: () => listed(2),
+        glance: (id) =>
+          glance({ status: "daily_limit" }, { status: "rated", level: 3, warning: id === "a1" }),
+      }),
+    );
+    const text = plain(await streamed());
+    expect(text.split("Avalanche warning in effect").length - 1).toBe(1);
+  });
+
   it("GivenTheDailyLimitForEveryArea_WhenOpened_ThenSaysSoOnceAndStillShowsDanger", async () => {
     vi.stubGlobal(
       "fetch",

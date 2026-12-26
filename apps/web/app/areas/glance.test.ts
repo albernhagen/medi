@@ -23,6 +23,7 @@ const avalanche = (over: Partial<ApiGlanceAvalanche> = {}): ApiGlanceAvalanche =
   day: "today",
   dayName: "",
   center: "CAIC",
+  warning: false,
   ...over,
 });
 

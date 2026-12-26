@@ -975,6 +975,11 @@ const docTemplate = `{
                         "failed"
                     ],
                     "example": "rated"
+                },
+                "warning": {
+                    "description": "Warning is true when the center has a special public avalanche warning in effect for the zone.",
+                    "type": "boolean",
+                    "example": false
                 }
             }
         },
