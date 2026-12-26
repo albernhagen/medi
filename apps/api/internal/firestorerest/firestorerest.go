@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strings"
@@ -32,7 +33,9 @@ const (
 	MaxBodyBytes = 1 << 20
 	// TransactionAttempts is how many times RunInTransaction tries a transaction that Firestore
 	// refuses for contention (409 ABORTED) before it gives up.
-	TransactionAttempts = 3
+	TransactionAttempts = 5
+	// retryPause is the longest wait before the first retry.
+	retryPause = 100 * time.Millisecond
 	// emulatorToken is the bearer token the Firestore emulator treats as an admin, skipping the
 	// security rules, as the server SDKs do.
 	emulatorToken = "owner"
@@ -164,6 +167,11 @@ func (c *Client) URL(segments ...string) string {
 	return c.base + "/" + c.database + "/documents/" + strings.Join(escaped, "/")
 }
 
+// ActionURL is the address of an action on the whole database, such as batchGet or commit.
+func (c *Client) ActionURL(action string) string {
+	return c.base + "/" + c.database + "/documents:" + action
+}
+
 // Do makes one call and returns the status and the body, at most MaxBodyBytes. A non-nil body is
 // sent as JSON. Its errors never carry the URL, which can hold a user ID or an email's hash.
 func (c *Client) Do(ctx context.Context, method, target string, body any) (int, []byte, error) {
@@ -209,7 +217,9 @@ func (c *Client) Do(ctx context.Context, method, target string, body any) (int, 
 	return resp.StatusCode, data, nil
 }
 
-// Tx is one read-write transaction: pass ID to reads, and return the writes to commit.
+// Tx is one read-write transaction: pass ID to reads in their JSON
+// body (batchGet, runQuery), and return the writes to commit. The emulator never answers a GET with
+// a transaction in its URL.
 type Tx struct {
 	ID string
 }
@@ -229,7 +239,10 @@ func Contention(status int) bool { return status == http.StatusConflict }
 // then returns ErrAborted. When fn returns another error, it rolls the transaction back and
 // returns that error. fn must have no effects but its reads.
 func (c *Client) RunInTransaction(ctx context.Context, fn func(tx Tx) ([]Write, error)) error {
-	for range TransactionAttempts {
+	for attempt := range TransactionAttempts {
+		if err := pause(ctx, attempt); err != nil {
+			return err
+		}
 		tx, err := c.begin(ctx)
 		if err != nil {
 			return err
@@ -251,8 +264,24 @@ func (c *Client) RunInTransaction(ctx context.Context, fn func(tx Tx) ([]Write, 
 	return ErrAborted
 }
 
+// pause waits before a retry: nothing before the first attempt, then a random time up to
+// retryPause, doubling each attempt, so requests that met once don't meet again in step.
+func pause(ctx context.Context, attempt int) error {
+	if attempt == 0 {
+		return nil
+	}
+	timer := time.NewTimer(rand.N(retryPause << (attempt - 1)))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 func (c *Client) begin(ctx context.Context) (Tx, error) {
-	status, body, err := c.Do(ctx, http.MethodPost, c.base+"/"+c.database+"/documents:beginTransaction",
+	status, body, err := c.Do(ctx, http.MethodPost, c.ActionURL("beginTransaction"),
 		map[string]any{"options": map[string]any{"readWrite": map[string]any{}}})
 	if err != nil {
 		return Tx{}, err
@@ -273,7 +302,7 @@ func (c *Client) commit(ctx context.Context, tx Tx, writes []Write) error {
 	if writes == nil {
 		writes = []Write{}
 	}
-	status, _, err := c.Do(ctx, http.MethodPost, c.base+"/"+c.database+"/documents:commit",
+	status, _, err := c.Do(ctx, http.MethodPost, c.ActionURL("commit"),
 		map[string]any{"writes": writes, "transaction": tx.ID})
 	if err != nil {
 		return err
@@ -290,6 +319,6 @@ func (c *Client) commit(ctx context.Context, tx Tx, writes []Write) error {
 
 // rollback frees the transaction's locks. It is best effort: an unused transaction also expires.
 func (c *Client) rollback(ctx context.Context, tx Tx) {
-	_, _, _ = c.Do(context.WithoutCancel(ctx), http.MethodPost, c.base+"/"+c.database+"/documents:rollback",
+	_, _, _ = c.Do(context.WithoutCancel(ctx), http.MethodPost, c.ActionURL("rollback"),
 		map[string]any{"transaction": tx.ID})
 }

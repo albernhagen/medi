@@ -146,24 +146,14 @@ func checkIDs(userID string, areaIDs ...string) error {
 
 // List returns the user's areas, at most listPageSize.
 func (s *Store) List(ctx context.Context, userID string) ([]areas.Area, error) {
-	return s.list(ctx, userID, "")
-}
-
-func (s *Store) list(ctx context.Context, userID, transaction string) ([]areas.Area, error) {
 	if err := checkIDs(userID); err != nil {
 		return nil, err
 	}
 	query := url.Values{"pageSize": {fmt.Sprint(listPageSize)}}
-	if transaction != "" {
-		query.Set("transaction", transaction)
-	}
 	status, body, err := s.client.Do(ctx, http.MethodGet,
 		s.client.URL(UsersCollection, userID, AreasCollection)+"?"+query.Encode(), nil)
 	if err != nil {
 		return nil, err
-	}
-	if transaction != "" && firestorerest.Contention(status) {
-		return nil, firestorerest.ErrContention
 	}
 	if status != http.StatusOK {
 		return nil, &firestorerest.StatusError{Status: status}
@@ -203,11 +193,11 @@ func (s *Store) Create(ctx context.Context, userID string, area areas.Area, max 
 		if err := s.readUser(ctx, userID, tx.ID); err != nil {
 			return nil, err
 		}
-		existing, err := s.list(ctx, userID, tx.ID)
+		count, err := s.countAreas(ctx, userID, tx.ID, max)
 		if err != nil {
 			return nil, err
 		}
-		if len(existing) >= max {
+		if count >= max {
 			return nil, areas.ErrLimitReached
 		}
 		return []firestorerest.Write{
@@ -236,18 +226,56 @@ func (s *Store) Create(ctx context.Context, userID string, area areas.Area, max 
 // readUser reads the user's document in the transaction, so the commit's write to it conflicts
 // with any other create for the same user. A missing document is fine.
 func (s *Store) readUser(ctx context.Context, userID, transaction string) error {
-	query := url.Values{"transaction": {transaction}, "mask.fieldPaths": {"areasChangedAt"}}
-	status, _, err := s.client.Do(ctx, http.MethodGet, s.client.URL(UsersCollection, userID)+"?"+query.Encode(), nil)
+	_, err := s.readInTransaction(ctx, s.client.ActionURL("batchGet"), map[string]any{
+		"documents":   []string{s.client.Name(UsersCollection, userID)},
+		"mask":        map[string]any{"fieldPaths": []string{"areasChangedAt"}},
+		"transaction": transaction,
+	})
+	return err
+}
+
+// countAreas counts the user's areas in the transaction, stopping at max.
+func (s *Store) countAreas(ctx context.Context, userID, transaction string, max int) (int, error) {
+	body, err := s.readInTransaction(ctx, s.client.URL(UsersCollection, userID)+":runQuery", map[string]any{
+		"structuredQuery": map[string]any{
+			"from":   []map[string]any{{"collectionId": AreasCollection}},
+			"select": map[string]any{"fields": []map[string]any{{"fieldPath": "__name__"}}},
+			"limit":  max,
+		},
+		"transaction": transaction,
+	})
 	if err != nil {
-		return err
+		return 0, err
 	}
+	// One entry per document, and at least one without a document that only carries the read time.
+	var entries []struct {
+		Document *document `json:"document"`
+	}
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return 0, fmt.Errorf("firestore query answer is not JSON: %w", err)
+	}
+	count := 0
+	for _, e := range entries {
+		if e.Document != nil {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// readInTransaction makes a read whose transaction is in the JSON body. The GET forms take it in
+// the URL instead, and the Firestore emulator never answers those.
+func (s *Store) readInTransaction(ctx context.Context, target string, request map[string]any) ([]byte, error) {
+	status, body, err := s.client.Do(ctx, http.MethodPost, target, request)
 	switch {
-	case status == http.StatusOK || status == http.StatusNotFound:
-		return nil
+	case err != nil:
+		return nil, err
+	case status == http.StatusOK:
+		return body, nil
 	case firestorerest.Contention(status):
-		return firestorerest.ErrContention
+		return nil, firestorerest.ErrContention
 	default:
-		return &firestorerest.StatusError{Status: status}
+		return nil, &firestorerest.StatusError{Status: status}
 	}
 }
 
