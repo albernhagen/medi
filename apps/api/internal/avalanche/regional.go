@@ -270,7 +270,8 @@ func textTTL(products []caic.Product, now time.Time) time.Duration {
 func mapRegionalDiscussion(p *caic.Product, now time.Time) *RegionalDiscussion {
 	title := regionalTitle
 	for _, t := range []string{p.PublicTitle, p.Title, p.Headline} {
-		if t = strings.TrimSpace(t); t != "" {
+		// CAIC sends "Central Mountains Regional Discussion"; the page's heading says the rest.
+		if t = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(t), regionalTitle)); t != "" {
 			title = t
 			break
 		}

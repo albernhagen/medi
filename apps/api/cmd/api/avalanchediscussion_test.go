@@ -125,7 +125,7 @@ func TestDiscussion_GivenTheOwnerAtAPointOutsideCAIC_Then404AndNoRequest(t *test
 	var logs bytes.Buffer
 	regional := shownRegional()
 	other := &avalanche.AvalancheForecast{Center: avalanche.AvalancheCenter{Id: "UAC"}}
-	for _, svc := range []*stubAvalancheService{{forecast: other}, {err: avalanche.ErrNoZone}} {
+	for _, svc := range []*stubAvalancheService{{forecast: other}, {err: avalanche.ErrNoZone}, {err: avalanche.ErrNoForecast}} {
 		w := getCAICDiscussion(newDiscussionTestApp(testOwner, svc, regional, &logs), testOwner)
 		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "not_caic") {
 			t.Fatalf("status = %d: %s", w.Code, w.Body)
@@ -153,11 +153,20 @@ func TestDiscussion_GivenCAICPausedOrFailed_ThenTheLinkWithTheStatus(t *testing.
 }
 
 func TestDiscussion_GivenTheAvalancheForecastFailed_ThenFailedWithTheLink(t *testing.T) {
-	var logs bytes.Buffer
 	regional := shownRegional()
-	w := getCAICDiscussion(newDiscussionTestApp(testOwner, &stubAvalancheService{err: avalanche.ErrSourceFailed}, regional, &logs), testOwner)
-	if body := decodeDiscussion(t, w); body.Status != "failed" {
-		t.Fatalf("body = %s", w.Body)
+	for name, svc := range map[string]*stubAvalancheService{
+		"source failed":    {err: avalanche.ErrSourceFailed},
+		"unexpected error": {err: errors.New("boom")},
+		"no forecast":      {},
+	} {
+		var logs bytes.Buffer
+		w := getCAICDiscussion(newDiscussionTestApp(testOwner, svc, regional, &logs), testOwner)
+		if body := decodeDiscussion(t, w); body.Status != "failed" || body.Source.URL != caicURL {
+			t.Errorf("%s: body = %s", name, w.Body)
+		}
+		if !strings.Contains(logs.String(), "failed to check the point's avalanche center") {
+			t.Errorf("%s: nothing logged", name)
+		}
 	}
 	if regional.calls != 0 {
 		t.Errorf("CAIC was asked %d times", regional.calls)

@@ -68,8 +68,8 @@ export function CaicDiscussion({ shown, zone }: { shown: CaicShown; zone: string
         <CaicFrame>
           <p>
             {discussion.expiresAt
-              ? `CAIC's ${discussion.title} discussion expired ${formatTime(discussion.expiresAt, zone)}, so Medi doesn't show it.`
-              : `CAIC's ${discussion.title} discussion has no expiry time, so Medi counts it as expired and doesn't show it.`}{" "}
+              ? `CAIC's discussion (${discussion.title}) expired ${formatTime(discussion.expiresAt, zone)}, so Medi doesn't show it.`
+              : `CAIC's discussion (${discussion.title}) has no expiry time, so Medi counts it as expired and doesn't show it.`}{" "}
             Check <SiteLink>CAIC&apos;s site</SiteLink> for a newer one.
           </p>
         </CaicFrame>

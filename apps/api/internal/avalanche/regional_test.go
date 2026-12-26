@@ -22,10 +22,10 @@ var regionalNow = time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
 
 func regionalProducts() []caic.Product {
 	return []caic.Product{
-		{ID: "p-north", Type: "regionaldiscussion", AreaID: "area-north", PublicTitle: "Northern Mountains",
+		{ID: "p-north", Type: "regionaldiscussion", AreaID: "area-north", PublicTitle: "Northern Mountains Regional Discussion",
 			IssueDateTime: regionalNow.Add(-12 * time.Hour), ExpiryDateTime: regionalNow.Add(11 * time.Hour),
 			Message: `<p>Invented north text.</p>`},
-		{ID: "p-central", Type: "regionaldiscussion", AreaID: "area-central", PublicTitle: "Central Mountains",
+		{ID: "p-central", Type: "regionaldiscussion", AreaID: "area-central", PublicTitle: "Central Mountains Regional Discussion",
 			IssueDateTime: regionalNow.Add(-12 * time.Hour), ExpiryDateTime: regionalNow.Add(12 * time.Hour),
 			Message: `<p onclick="x()">Invented <a href="https://example.com/a">central</a> text.</p><script>bad()</script>`},
 	}

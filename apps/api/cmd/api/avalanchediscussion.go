@@ -75,13 +75,14 @@ func (app *App) handleGetAvalancheDiscussion(c *gin.Context) {
 	case errors.Is(err, avalanche.ErrInvalidLatitude), errors.Is(err, avalanche.ErrInvalidLongitude):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
-	case errors.Is(err, avalanche.ErrSourceFailed):
+	case errors.Is(err, avalanche.ErrNoZone), errors.Is(err, avalanche.ErrNoForecast),
+		err == nil && forecast != nil && forecast.Center.Id != caicCenterID:
+		c.JSON(http.StatusNotFound, gin.H{"error": "CAIC does not forecast this point", "code": "not_caic"})
+		return
+	case err != nil || forecast == nil:
 		app.logger.Error("failed to check the point's avalanche center for the CAIC discussion", "error", err)
 		resp.Status = "failed"
 		c.JSON(http.StatusOK, resp)
-		return
-	case err != nil || forecast == nil || forecast.Center.Id != caicCenterID:
-		c.JSON(http.StatusNotFound, gin.H{"error": "CAIC does not forecast this point", "code": "not_caic"})
 		return
 	}
 
