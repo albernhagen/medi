@@ -5,7 +5,9 @@ import (
 	"crypto/rsa"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"medi/internal/auth"
@@ -204,20 +206,67 @@ func TestServiceMe_GivenAnEmailRemoved_ThenRefusedWithin60Seconds(t *testing.T) 
 	}
 }
 
-func TestServiceMe_GivenANo_ThenNeverRemembersIt(t *testing.T) {
+func TestServiceMe_GivenANo_ThenAsksOnceIn5SecondsAndANewInviteWorksAfterThat(t *testing.T) {
+	clock := now
 	list := authtest.NewInvites()
-	svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return now })
+	svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return clock })
 	token := authtest.Unsigned(authtest.Claims("friend@example.com", now))
-	if _, err := svc.Me(context.Background(), token); !errors.Is(err, auth.ErrNotInvited) {
-		t.Fatalf("err = %v, want ErrNotInvited", err)
+	for range 20 {
+		if _, err := svc.Me(context.Background(), token); !errors.Is(err, auth.ErrNotInvited) {
+			t.Fatalf("err = %v, want ErrNotInvited", err)
+		}
+	}
+	if list.Calls != 1 {
+		t.Errorf("lookups = %d for 20 requests, want 1", list.Calls)
 	}
 	list.Emails["friend@example.com"] = true
+	clock = now.Add(auth.NotInvitedCacheTTL)
 	if _, err := svc.Me(context.Background(), token); err != nil {
 		t.Errorf("after the invite: err = %v, want the user", err)
 	}
-	if list.Calls != 2 {
-		t.Errorf("lookups = %d, want 2", list.Calls)
-	}
+}
+
+// gatedInvites holds every lookup until gate is closed, and says yes unless its context was cancelled.
+type gatedInvites struct {
+	calls atomic.Int32
+	gate  chan struct{}
+}
+
+func (g *gatedInvites) IsInvited(ctx context.Context, _ string) (bool, error) {
+	g.calls.Add(1)
+	<-g.gate
+	return ctx.Err() == nil, ctx.Err()
+}
+
+func TestServiceMe_GivenRequestsTogether_WhenTheFirstHangsUp_ThenOneLookupServesThemAll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		list := &gatedInvites{gate: make(chan struct{})}
+		svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return now })
+		token := authtest.Unsigned(authtest.Claims("friend@example.com", now))
+		first, hangUp := context.WithCancel(context.Background())
+		defer hangUp()
+		errs := make(chan error, 10)
+		ask := func(ctx context.Context) {
+			_, err := svc.Me(ctx, token)
+			errs <- err
+		}
+		go ask(first)
+		synctest.Wait() // The first request is in its lookup.
+		for range 9 {
+			go ask(context.Background())
+		}
+		synctest.Wait() // The others wait for it.
+		hangUp()
+		close(list.gate)
+		for range 10 {
+			if err := <-errs; err != nil {
+				t.Errorf("err = %v, want every request let in", err)
+			}
+		}
+		if got := list.calls.Load(); got != 1 {
+			t.Errorf("lookups = %d, want 1", got)
+		}
+	})
 }
 
 func TestServiceMe_GivenAnOutageAfterAYes_ThenTheYesStillCountsUntilItExpires(t *testing.T) {

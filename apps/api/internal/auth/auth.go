@@ -15,8 +15,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
+
+	"medi/internal/ttlcache"
 )
 
 // ErrUnauthenticated means the token is missing, malformed, unsigned, expired, made for another
@@ -204,11 +205,15 @@ type InviteList interface {
 }
 
 // InviteCacheTTL is the longest Service remembers that an email is invited, so a removed email is
-// refused within this time. A "not invited" answer is never remembered.
+// refused within this time.
 const InviteCacheTTL = 60 * time.Second
 
-// maxCachedInvites caps how many invited emails Service remembers; when full it forgets them all.
-const maxCachedInvites = 1000
+// NotInvitedCacheTTL is how long Service remembers that an email is not invited: long enough that a
+// stranger's requests can't each cost a read, short enough that a new invite works almost at once.
+const NotInvitedCacheTTL = 5 * time.Second
+
+// maxCachedAnswers caps how many emails Service remembers an answer for.
+const maxCachedAnswers = 1000
 
 // NormaliseEmail is the form the invite list stores and compares: trimmed and lower-cased.
 func NormaliseEmail(email string) string {
@@ -232,9 +237,7 @@ type Service struct {
 	verifier TokenVerifier
 	invites  InviteList
 	now      func() time.Time
-
-	mu      sync.Mutex
-	invited map[string]time.Time // normalised email: when its "invited" answer expires
+	answers  *ttlcache.Cache[bool] // by normalised email: whether it is invited
 }
 
 // NewService returns a Service over a verifier and the invite list. A nil now means time.Now.
@@ -242,7 +245,7 @@ func NewService(verifier TokenVerifier, invites InviteList, now func() time.Time
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{verifier: verifier, invites: invites, now: now, invited: map[string]time.Time{}}
+	return &Service{verifier: verifier, invites: invites, now: now, answers: ttlcache.New[bool](maxCachedAnswers)}
 }
 
 // Me returns the caller, ErrUnauthenticated for a bad token, ErrNotInvited for a valid token whose
@@ -263,39 +266,33 @@ func (s *Service) Me(ctx context.Context, token string) (User, error) {
 	return user, nil
 }
 
-// isInvited asks the invite list, unless it said yes for this email less than InviteCacheTTL ago.
+// isInvited asks the invite list, unless it answered for this email less than InviteCacheTTL (a yes) or
+// NotInvitedCacheTTL (a no) ago. Requests for the same email that arrive together share one lookup.
 func (s *Service) isInvited(ctx context.Context, email string) (bool, error) {
 	e := NormaliseEmail(email)
 	if e == "" {
 		return false, nil
 	}
-	now := s.now()
-	s.mu.Lock()
-	expires, ok := s.invited[e]
-	if ok && now.Before(expires) {
-		s.mu.Unlock()
-		return true, nil
-	}
-	delete(s.invited, e)
-	s.mu.Unlock()
-
-	invited, err := s.invites.IsInvited(ctx, e)
-	if err != nil {
-		if errors.Is(err, ErrInvitesUnavailable) {
-			return false, err
-		}
-		return false, fmt.Errorf("%w: %v", ErrInvitesUnavailable, err)
-	}
-	if !invited {
-		return false, nil
-	}
-	s.mu.Lock()
-	if len(s.invited) >= maxCachedInvites {
-		clear(s.invited)
-	}
-	s.invited[e] = now.Add(InviteCacheTTL)
-	s.mu.Unlock()
-	return true, nil
+	return s.answers.Load(e, s.now(),
+		func() (bool, error) {
+			// The lookup is shared, so one caller hanging up must not fail the others. The adapter has
+			// its own timeout.
+			invited, err := s.invites.IsInvited(context.WithoutCancel(ctx), e)
+			if err != nil && !errors.Is(err, ErrInvitesUnavailable) {
+				err = fmt.Errorf("%w: %v", ErrInvitesUnavailable, err)
+			}
+			return invited && err == nil, err
+		},
+		func(invited bool, err error) time.Duration {
+			switch {
+			case err != nil:
+				return 0
+			case invited:
+				return InviteCacheTTL
+			default:
+				return NotInvitedCacheTTL
+			}
+		})
 }
 
 type userKey struct{}

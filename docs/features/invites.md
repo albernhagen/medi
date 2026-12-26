@@ -4,7 +4,7 @@ Medi lets in only the emails on its invite list. The list lives in the Firestore
 
 ## Product
 
-- **Invite a friend:** run the command with `add <email>`. They can sign in on their next request.
+- **Invite a friend:** run the command with `add <email>`. They can sign in at once, or within 5 seconds if they just tried.
 - **Remove a friend:** run it with `remove <email>`. Within 60 seconds every API request with their token gets 403 `not_invited`, and the sign-in page says the email isn't invited.
 - **See the list:** `list` prints each invited email and the count.
 - **Database down:** every signed-in route answers 503 `invites_unavailable`, and the sign-in page says "Sign-in didn't work. Try again in a few minutes." Nobody new gets in. Someone the API checked in the last 60 seconds keeps working until that minute is up.
@@ -26,7 +26,7 @@ It stops with an error, and changes nothing, when `-project` is missing, when th
 
 ## Architecture
 
-- **Port** (`apps/api/internal/auth`): `InviteList.IsInvited`, `InviteID` (hex SHA-256 of the normalised email, the document ID) and `ErrInvitesUnavailable`. `Service.Me` asks the list after the token checks out, remembers a yes for `InviteCacheTTL` (60 seconds, at most 1,000 emails) and never remembers a no.
+- **Port** (`apps/api/internal/auth`): `InviteList.IsInvited`, `InviteID` (hex SHA-256 of the normalised email, the document ID) and `ErrInvitesUnavailable`. `Service.Me` asks the list after the token checks out, remembers a yes for `InviteCacheTTL` (60 seconds) and a no for `NotInvitedCacheTTL` (5 seconds), at most 1,000 emails. Requests for one email that arrive together share one lookup.
 - **Adapter** (`apps/api/internal/auth/firestoreinvites`): Firestore's REST API over `net/http`. `IsInvited`, `Add` (writes `email` and `addedAt`), `Remove` and `List` (300 per page, at most 10 pages). 5-second timeout, 1 MB answer cap. `MetadataTokens` gets Cloud Run's service account token; the emulator gets the admin token `owner`. Errors never hold the URL, which holds the email's hash.
 - **API wiring** (`apps/api/cmd/api/app.go`, `middleware.go`): the emulator when `FIRESTORE_EMULATOR_HOST` is set, otherwise Firestore with the metadata token. `ErrInvitesUnavailable` becomes 503 `invites_unavailable`.
 - **Config** (`apps/api/internal/config`): reads `FIRESTORE_EMULATOR_HOST`. The API refuses to start with it unless it is local and the project starts with `demo-`, and refuses the Auth emulator without it.
