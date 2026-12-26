@@ -153,6 +153,27 @@ func (c *CachingClient) GetForecast(latitude, longitude, elevationMeters float64
 	})
 }
 
+// Cached returns the point's forecast when the cache holds one under the cache time old, else nil. It
+// never calls Open-Meteo or spends from the budget. The arguments are GetForecast's.
+func (c *CachingClient) Cached(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) *ForecastAPIResponse {
+	return c.peek(newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone, modelVars), c.ttl)
+}
+
+// CachedStale is Cached for an answer up to StaleTTL old: what GetForecast serves when no call can be made.
+func (c *CachingClient) CachedStale(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) *ForecastAPIResponse {
+	return c.peek(newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone, modelVars), StaleTTL)
+}
+
+// peek returns key's answer when it is under maxAge old, else nil, with no call.
+func (c *pointCache[T]) peek(key cacheKey, maxAge time.Duration) *T {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e := c.lookup(key); e != nil && c.now().Sub(*c.stamp(e.resp)) < maxAge {
+		return e.resp
+	}
+	return nil
+}
+
 // get returns key's fresh answer, or waits for a call already under way, or spends cost and calls.
 func (c *pointCache[T]) get(key cacheKey, cost float64, call func() (*T, error)) (*T, error) {
 	c.mu.Lock()

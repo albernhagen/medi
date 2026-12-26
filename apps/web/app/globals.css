@@ -1857,6 +1857,62 @@ button:disabled {
   margin-top: var(--space-3);
 }
 
+/* Each row's line of today's conditions (MEDI-135): snow and wind, then avalanche danger, one line
+   each. The line and its placeholder take the same two lines, so rows don't jump when it streams
+   in. A danger colour shows only beside a rating's number and word (design.md, Avalanche danger);
+   every other answer is quiet text. */
+.area-glance {
+  display: grid;
+  grid-template-rows: repeat(2, minmax(1.5em, auto));
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.glance-danger strong {
+  font-weight: 800;
+}
+
+.glance-swatch {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: var(--space-1);
+  border-radius: 2px;
+  vertical-align: -0.1em;
+}
+
+.danger-swatch-1 {
+  background: var(--danger-1);
+}
+.danger-swatch-2 {
+  background: var(--danger-2);
+}
+.danger-swatch-3 {
+  background: var(--danger-3);
+}
+.danger-swatch-4 {
+  background: var(--danger-4);
+}
+.danger-swatch-5 {
+  background: var(--danger-5);
+  outline: 1px solid var(--danger-5-outline);
+}
+
+.glance-skeleton {
+  height: 1.1em;
+  margin-block: 0.2em;
+  width: 80%;
+}
+
+.glance-skeleton-short {
+  width: 55%;
+}
+
+.glance-limit {
+  margin: var(--space-3) 0 0;
+  overflow-wrap: anywhere;
+}
+
 .add-area-section {
   margin-top: var(--space-10);
 }

@@ -23,14 +23,29 @@ function NoRows({ failed }: { failed: boolean }) {
   );
 }
 
-/** The list, the empty state, or why the list didn't load (never the empty state then). */
-export function SavedAreas({ result, actions }: { result: AreasResult; actions: RowActions }) {
+/**
+ * The list, the empty state, or why the list didn't load (never the empty state then). `glances`
+ * are the rows' lines of today's conditions by area id, and `notice` the page's one sentence about
+ * them (MEDI-135), both rendered on the server.
+ */
+export function SavedAreas({
+  result,
+  actions,
+  glances,
+  notice,
+}: {
+  result: AreasResult;
+  actions: RowActions;
+  glances?: Readonly<Record<string, ReactNode>> | undefined;
+  notice?: ReactNode;
+}) {
   const areas = result.ok ? result.areas : [];
   return (
     <>
-      <AreaRows areas={areas} actions={actions}>
+      <AreaRows areas={areas} actions={actions} glances={glances}>
         <NoRows failed={!result.ok} />
       </AreaRows>
+      {areas.length > 0 ? notice : null}
       {areas.length > 0 ? (
         <p className="muted area-count">
           {areas.length} of {AREA_LIMIT} areas. Open one to see its forecast.
@@ -45,17 +60,21 @@ export function AreasView({
   result,
   form,
   actions,
+  glances,
+  notice,
 }: {
   result: AreasResult;
   form: ReactNode;
   actions: RowActions;
+  glances?: Readonly<Record<string, ReactNode>> | undefined;
+  notice?: ReactNode;
 }) {
   return (
     <main className="areas">
       <h1 id={HEADING_ID} tabIndex={-1}>
         Areas
       </h1>
-      <SavedAreas result={result} actions={actions} />
+      <SavedAreas result={result} actions={actions} glances={glances} notice={notice} />
       <section className="add-area-section" id="add-area" aria-labelledby="add-area-heading">
         <h2 id="add-area-heading">Add an area</h2>
         {form}

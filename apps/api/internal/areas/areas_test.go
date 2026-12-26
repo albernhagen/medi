@@ -241,3 +241,25 @@ func TestCreate_GivenAClockWithNanoseconds_ThenCreatedAtHasMicroseconds(t *testi
 		t.Errorf("createdAt = %v, want %v", got.CreatedAt, want)
 	}
 }
+
+func TestGet_GivenTheOwnerAndAnotherUser_ThenTheAreaOrErrNotFound(t *testing.T) {
+	svc, _, _ := newService()
+	ctx := context.Background()
+	mine, err := svc.Create(ctx, "uid-1", "Mine", 39, -107)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Get(ctx, "uid-1", mine.ID)
+	if err != nil || got != mine {
+		t.Errorf("owner: got %+v, %v; want %+v", got, err, mine)
+	}
+	if _, err := svc.Get(ctx, "uid-2", mine.ID); !errors.Is(err, areas.ErrNotFound) {
+		t.Errorf("other user: err = %v, want ErrNotFound", err)
+	}
+	if _, err := svc.Get(ctx, "uid-1", "not-an-id"); !errors.Is(err, areas.ErrNotFound) {
+		t.Errorf("bad id: err = %v, want ErrNotFound", err)
+	}
+	if _, err := svc.Get(ctx, "a/b", mine.ID); !errors.Is(err, areas.ErrInvalidUser) {
+		t.Errorf("bad user: err = %v, want ErrInvalidUser", err)
+	}
+}

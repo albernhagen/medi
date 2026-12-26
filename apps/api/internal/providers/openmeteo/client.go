@@ -80,6 +80,17 @@ var modelVars = []string{
 	"ecmwf_aifs025_single",
 }
 
+// snowWindHourlyVars and SnowWindDays are the small request GetSnowWind sends. SnowWindRequestCost counts it.
+var snowWindHourlyVars = []string{"snowfall", "wind_gusts_10m"}
+
+// SnowWindDays is how many days GetSnowWind asks for: today and tomorrow, so today is whole in any time zone.
+const SnowWindDays = 2
+
+// SnowWindRequestCost is the weighted call count of one GetSnowWind request: 1.
+func SnowWindRequestCost() float64 {
+	return RequestCost(len(snowWindHourlyVars), len(modelVars), SnowWindDays)
+}
+
 // modelNbm is the one model in modelVars that covers only part of the world (the US and southern Canada):
 // no values from it outside that area is normal.
 const modelNbm = "ncep_nbm_conus"
@@ -132,9 +143,41 @@ func (c *Client) GetForecast(latitude, longitude, elevationMeters float64, forec
 // GetForecastRaw fetches the same forecast as GetForecast and returns the response body unchanged, so a
 // fixture keeps Open-Meteo's nulls. It reads at most maxResponseBytes.
 func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
+	fullUrl, err := c.forecastURL(latitude, longitude, elevationMeters, hourlyVars, dailyVars, forecastDays, timezone)
+	if err != nil {
+		return nil, err
+	}
+	c.logger.Debug("fetching forecast", "url", fullUrl)
+	return c.fetch(fullUrl)
+}
+
+// GetSnowWind fetches only the hourly snowfall and wind gusts of every model for SnowWindDays days: the
+// small request behind an area's line on the dashboard (MEDI-135). The answer has the same columns as the
+// full forecast's, so it decodes into a ForecastAPIResponse with the other columns empty. No daily
+// variables are asked for: a day's total is added up from the hours, as for the full forecast.
+func (c *Client) GetSnowWind(latitude, longitude, elevationMeters float64, timezone string) (*ForecastAPIResponse, error) {
+	fullUrl, err := c.forecastURL(latitude, longitude, elevationMeters, snowWindHourlyVars, nil, SnowWindDays, timezone)
+	if err != nil {
+		return nil, err
+	}
+	c.logger.Debug("fetching snow and wind", "url", fullUrl)
+	body, err := c.fetch(fullUrl)
+	if err != nil {
+		return nil, err
+	}
+	var apiResp ForecastAPIResponse
+	if err := json.Unmarshal(body, &apiResp); err != nil {
+		return nil, fmt.Errorf("failed to decode response: %w", err)
+	}
+	return &apiResp, nil
+}
+
+// forecastURL builds a forecast request for every model in modelVars, in US units. No daily variables
+// leaves the daily parameter out.
+func (c *Client) forecastURL(latitude, longitude, elevationMeters float64, hourly, daily []string, forecastDays int, timezone string) (string, error) {
 	u, err := url.Parse(c.baseURL)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse base URL: %w", err)
+		return "", fmt.Errorf("failed to parse base URL: %w", err)
 	}
 
 	q := u.Query()
@@ -142,8 +185,10 @@ func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, fo
 	q.Set("latitude", fmt.Sprintf("%f", latitude))
 	q.Set("longitude", fmt.Sprintf("%f", longitude))
 	q.Set("elevation", fmt.Sprintf("%f", elevationMeters))
-	q.Set("hourly", strings.Join(hourlyVars, ","))
-	q.Set("daily", strings.Join(dailyVars, ","))
+	q.Set("hourly", strings.Join(hourly, ","))
+	if len(daily) > 0 {
+		q.Set("daily", strings.Join(daily, ","))
+	}
 	q.Set("models", strings.Join(modelVars, ","))
 
 	if timezone == "" {
@@ -157,10 +202,7 @@ func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, fo
 	q.Set("temperature_unit", "fahrenheit")
 	q.Set("precipitation_unit", "inch")
 	u.RawQuery = q.Encode()
-
-	fullUrl := u.String()
-	c.logger.Debug("fetching forecast", "url", fullUrl)
-	return c.fetch(fullUrl)
+	return u.String(), nil
 }
 
 // fetch GETs fullURL and returns the body of a 200, or the error for any other answer: a daily-limit 429

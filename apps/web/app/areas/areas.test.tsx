@@ -350,4 +350,11 @@ describe("dashboard at 360 px", () => {
     );
     expect(css).toMatch(/\.add-area \.field,\n\.add-area p \{[^}]*overflow-wrap: anywhere;/);
   });
+
+  it("GivenTodaysConditions_WhenStyled_ThenTheLineAndTheNoticeWrapAndTheLineKeepsItsSpace", () => {
+    expect(css).toMatch(
+      /\.area-glance \{[^}]*grid-template-rows: repeat\(2, minmax\(1\.5em, auto\)\);[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/,
+    );
+    expect(css).toMatch(/\.glance-limit \{[^}]*overflow-wrap: anywhere;/);
+  });
 });

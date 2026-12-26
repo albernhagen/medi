@@ -59,6 +59,8 @@ type Area struct {
 type Store interface {
 	// List returns the user's areas, in any order.
 	List(ctx context.Context, userID string) ([]Area, error)
+	// Get returns one of the user's areas, or ErrNotFound.
+	Get(ctx context.Context, userID, areaID string) (Area, error)
 	// Create saves a new area, giving it an ID, unless the user already has max areas: then it
 	// returns ErrLimitReached. The count and the write are one transaction, so two creates at
 	// once can't both pass the limit.
@@ -142,6 +144,17 @@ func (s *Service) List(ctx context.Context, userID string) ([]Area, error) {
 		return list[i].ID < list[j].ID
 	})
 	return list, nil
+}
+
+// Get returns the user's area. Another user's area is ErrNotFound, like a missing one.
+func (s *Service) Get(ctx context.Context, userID, areaID string) (Area, error) {
+	if !ValidUserID(userID) {
+		return Area{}, ErrInvalidUser
+	}
+	if !ValidAreaID(areaID) {
+		return Area{}, ErrNotFound
+	}
+	return s.store.Get(ctx, userID, areaID)
 }
 
 // Create checks the name, refuses a user at the limit, looks the point up (it must be in the US

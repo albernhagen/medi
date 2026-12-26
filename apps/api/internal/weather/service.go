@@ -46,18 +46,27 @@ type weatherService struct {
 // NewWeatherService builds the forecast service. budget is the daily call budget shared with every other
 // Open-Meteo caller, such as the probability service.
 func NewWeatherService(config *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget) (Service, error) {
-	tzSvc, err := timezone.NewService()
-	if err != nil {
-		return nil, fmt.Errorf("failed to create timezone service: %w", err)
-	}
-	// Nothing calls Open-Meteo except through the caching client and its daily budget (ADR-0048).
-	forecastProvider := openmeteo.NewCachingClient(
+	return NewWeatherServiceWithCache(config, logger, NewForecastCache(config, logger, budget))
+}
+
+// NewForecastCache is the cached Open-Meteo forecast client. Nothing calls Open-Meteo except through it, or
+// another caching client, and the daily budget (ADR-0048). The today service reads the same cache.
+func NewForecastCache(config *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget) *openmeteo.CachingClient {
+	return openmeteo.NewCachingClient(
 		openmeteo.NewClient(logger, config.App.UserAgent),
 		budget,
 		openmeteo.CacheOptions{TTL: config.OpenMeteo.CacheTTL},
 		logger,
 	)
-	return NewWeatherServiceWithProvider(forecastProvider, nws.NewClient(logger, config.App.UserAgent), tzSvc, config, logger), nil
+}
+
+// NewWeatherServiceWithCache builds the forecast service over a forecast cache from NewForecastCache.
+func NewWeatherServiceWithCache(config *config.Config, logger *slog.Logger, forecasts *openmeteo.CachingClient) (Service, error) {
+	tzSvc, err := timezone.NewService()
+	if err != nil {
+		return nil, fmt.Errorf("failed to create timezone service: %w", err)
+	}
+	return NewWeatherServiceWithProvider(forecasts, nws.NewClient(logger, config.App.UserAgent), tzSvc, config, logger), nil
 }
 
 func NewWeatherServiceWithProvider(

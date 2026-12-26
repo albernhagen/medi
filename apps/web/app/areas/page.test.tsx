@@ -32,10 +32,13 @@ function fakeApi(options: {
   list?: () => Promise<Response>;
   create?: () => Promise<Response>;
   change?: () => Promise<Response>;
+  glance?: (id: string) => Promise<Response>;
 }) {
   const stored: Record<string, unknown>[] = [];
   return vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url).pathname;
+    const glanceOf = /^\/areas\/([^/]+)\/glance$/.exec(path)?.[1];
+    if (glanceOf) return options.glance ? options.glance(glanceOf) : reply({}, 502);
     if (path === "/areas" && init?.method === "POST") {
       if (options.create) return options.create();
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
@@ -224,6 +227,86 @@ describe("renaming and deleting areas", () => {
     );
     const error = await deleteAreaAction("a1").catch((e: unknown) => e);
     expect(redirectTarget(error)).toBe("/sign-in?next=%2Fareas");
+  });
+});
+
+describe("today's conditions in each row (MEDI-135)", () => {
+  const streamed = async () => {
+    const { prelude } = await prerender(await AreasPage({ searchParams: Promise.resolve({}) }));
+    return new Response(prelude).text();
+  };
+  const glance = (weather: Record<string, unknown>, avalanche: Record<string, unknown>) =>
+    reply({
+      weather: { snow: null, noSnow: false, modelsDisagree: false, gustMph: null, ...weather },
+      avalanche: { level: null, day: "", dayName: "", center: "", ...avalanche },
+    });
+  const listed = (count: number) =>
+    reply({
+      areas: Array.from({ length: count }, (_, i) => ({
+        id: `a${i + 1}`,
+        name: `Area ${i + 1}`,
+        latitude: 39.1,
+        longitude: -107.6,
+        placeName: "",
+        createdAt: "2026-12-26T09:00:00Z",
+      })),
+    });
+
+  it("GivenAnArea_WhenOpened_ThenItsRowShowsTodaysSnowWindAndDanger", async () => {
+    vi.stubGlobal(
+      "fetch",
+      fakeApi({
+        list: () => listed(1),
+        glance: () =>
+          glance(
+            { status: "ok", snow: { low: 1, middle: 1.4, high: 1.8 }, gustMph: 34 },
+            { status: "rated", level: 3, day: "tomorrow", dayName: "Saturday" },
+          ),
+      }),
+    );
+    const html = await streamed();
+    const text = plain(html);
+    expect(text).toContain("Snow today 1.4 in, gusts 34 mph");
+    expect(text).toContain("Danger for Saturday: 3 Considerable");
+    expect(html).toContain("danger-swatch-3");
+  });
+
+  it("GivenTheDailyLimitForEveryArea_WhenOpened_ThenSaysSoOnceAndStillShowsDanger", async () => {
+    vi.stubGlobal(
+      "fetch",
+      fakeApi({
+        list: () => listed(3),
+        glance: () => glance({ status: "daily_limit" }, { status: "rated", level: 2 }),
+      }),
+    );
+    const text = plain(await streamed());
+    expect(text.split("used its weather data for the day").length - 1).toBe(1);
+    expect(text.split("Danger on the forecast day: 2 Moderate").length - 1).toBe(3);
+  });
+
+  it("GivenOneAreaFailsAndAnotherIsExpired_WhenOpened_ThenEachSaysWhichWithNoDangerColour", async () => {
+    vi.stubGlobal(
+      "fetch",
+      fakeApi({
+        list: () => listed(2),
+        glance: (id) =>
+          id === "a1"
+            ? reply({ code: "areas_unavailable" }, 503)
+            : glance({ status: "failed" }, { status: "expired", level: 3 }),
+      }),
+    );
+    const html = await streamed();
+    const text = plain(html);
+    expect(text).toContain("Today&#x27;s conditions didn&#x27;t load.");
+    expect(text).toContain("Today&#x27;s snow and wind didn&#x27;t load.");
+    expect(text).toContain("The avalanche forecast has expired.");
+    expect(html).not.toContain("danger-swatch-");
+  });
+
+  it("GivenAreas_WhenOpenedWithoutStreaming_ThenEachRowReservesItsLine", async () => {
+    vi.stubGlobal("fetch", fakeApi({ list: () => listed(2), glance: () => new Promise(() => {}) }));
+    const html = await open();
+    expect(html.split('class="area-glance skeletons"').length - 1).toBe(2);
   });
 });
 
