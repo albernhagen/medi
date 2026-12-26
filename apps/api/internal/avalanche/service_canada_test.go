@@ -211,19 +211,36 @@ func TestCanada_GivenAUSPointInAZone_ThenAvalancheCanadaIsNotAsked(t *testing.T)
 	}
 }
 
-func TestCanada_GivenAUSPointWithNoZone_ThenAvalancheCanadaIsAskedAndBlankIsNoZone(t *testing.T) {
-	ca := &fakeCanada{resp: loadCanadaSnapshot(t, "avcan_not_covered_response.json")}
-	svc := canadaService(&mockMapLayerProvider{response: &nac.MapLayerResponse{}}, &countingForecastProvider{}, ca, fakeTimezone("America/Denver"))
+func TestCanada_GivenAPointOutsideCanadaWithNoZone_WhenAvalancheCanadaIsDown_ThenNoZoneAndItIsNotAsked(t *testing.T) {
+	ca := &fakeCanada{err: errors.New("status 500")}
+	svc := canadaService(&mockMapLayerProvider{response: &nac.MapLayerResponse{}}, &countingForecastProvider{}, ca, fakeTimezone("America/New_York"))
 
-	_, err := svc.GetForecast(39.74, -104.99)
-	if !errors.Is(err, ErrNoZone) || ca.calls != 1 {
-		t.Errorf("error = %v, calls = %d", err, ca.calls)
+	// Miami.
+	_, err := svc.GetForecast(25.8, -80.2)
+	if !errors.Is(err, ErrNoZone) || ca.calls != 0 {
+		t.Errorf("error = %v, calls = %d; want ErrNoZone and 0", err, ca.calls)
+	}
+}
+
+func TestCanada_GivenTheForecastNamesNoKnownTimeZone_ThenThePointsZoneDecidesToday(t *testing.T) {
+	// 8 PM on Friday the 25th in Vancouver is already Saturday in UTC. Friday's rating must stay.
+	evening := time.Date(2026, 12, 26, 4, 0, 0, 0, time.UTC)
+	for _, name := range []string{"", "Mars/Olympus"} {
+		resp := loadCanadaSnapshot(t, "avcan_point_response.json")
+		resp.Report.Timezone = name
+		f := mapCanadaForecast(resp, evening, "America/Vancouver")
+		if len(f.DangerRatings) == 0 || f.DangerRatings[0].DayName != "Friday" || f.DangerRatings[0].ValidDay != "current" {
+			t.Errorf("timezone %q: days = %+v, want Friday first, as today", name, f.DangerRatings)
+		}
+		if f.TimeZone != "America/Vancouver" {
+			t.Errorf("timezone %q: forecast time zone = %q", name, f.TimeZone)
+		}
 	}
 }
 
 func TestCanada_GivenAnExpiredForecast_ThenItIsMarkedExpiredWithNoRatings(t *testing.T) {
 	resp := loadCanadaSnapshot(t, "avcan_point_response.json")
-	f := mapCanadaForecast(resp, resp.Report.ValidUntil.Add(time.Minute))
+	f := mapCanadaForecast(resp, resp.Report.ValidUntil.Add(time.Minute), "America/Vancouver")
 	if !f.Expired || len(f.DangerRatings) != 0 {
 		t.Errorf("expired=%v days=%d", f.Expired, len(f.DangerRatings))
 	}
@@ -234,7 +251,7 @@ func TestCanada_GivenEveryRatedDayHasPassed_ThenNoDayIsReturned(t *testing.T) {
 	resp := loadCanadaSnapshot(t, "avcan_point_response.json")
 	resp.Report.Message = "<p>Forecasting resumes in spring.</p>"
 	resp.Report.ValidUntil = avcan.Time{Time: time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)}
-	f := mapCanadaForecast(resp, time.Date(2027, 1, 15, 20, 0, 0, 0, time.UTC))
+	f := mapCanadaForecast(resp, time.Date(2027, 1, 15, 20, 0, 0, 0, time.UTC), "America/Vancouver")
 	if f.Expired || len(f.DangerRatings) != 0 || f.Message == "" {
 		t.Errorf("expired=%v days=%d message=%q", f.Expired, len(f.DangerRatings), f.Message)
 	}

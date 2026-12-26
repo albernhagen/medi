@@ -41,12 +41,17 @@ func canadaCovers(resp *avcan.PointForecastResponse) bool {
 
 // mapCanadaForecast translates Avalanche Canada's point forecast into the domain model. now decides
 // expiry and which rated days have passed: a day before today, in the forecast's own time zone, is
-// dropped so that it never reads as today's. HTML text is passed through SanitizeHTML.
-func mapCanadaForecast(resp *avcan.PointForecastResponse, now time.Time) *AvalancheForecast {
+// dropped so that it never reads as today's. pointZone, the point's own time zone, stands in when the
+// forecast names none that is known: in UTC, a North American evening would already be tomorrow and
+// drop today's rating. HTML text is passed through SanitizeHTML.
+func mapCanadaForecast(resp *avcan.PointForecastResponse, now time.Time, pointZone string) *AvalancheForecast {
 	r := resp.Report
-	loc := time.UTC
-	if l, err := time.LoadLocation(r.Timezone); err == nil && r.Timezone != "" {
-		loc = l
+	loc, zoneName := time.UTC, "UTC"
+	for _, name := range []string{r.Timezone, pointZone} {
+		if l, err := time.LoadLocation(name); err == nil && name != "" {
+			loc, zoneName = l, name
+			break
+		}
 	}
 	forecastURL := httpURL(resp.URL)
 	if forecastURL == "" {
@@ -70,7 +75,7 @@ func mapCanadaForecast(resp *avcan.PointForecastResponse, now time.Time) *Avalan
 		Expired:       r.ValidUntil.IsZero() || !now.Before(r.ValidUntil.Time),
 		Kind:          KindForecast,
 		Source:        Source{Name: AvalancheCanadaName, URL: AvalancheCanadaURL},
-		TimeZone:      r.Timezone,
+		TimeZone:      zoneName,
 		Message:       SanitizeHTML(r.Message),
 		DangerRatings: []DangerRating{},
 		Problems:      []AvalancheProblem{},
@@ -211,7 +216,7 @@ func mapCanadaProblem(rank int, p avcan.Problem) AvalancheProblem {
 	}
 	if len(p.Data.AspectElevations) > 0 {
 		for _, ae := range p.Data.AspectElevations {
-			aspect, elevation, _ := strings.Cut(strings.ToLower(ae.Value), "_")
+			aspect, elevation, _ := strings.Cut(strings.ToLower(ae), "_")
 			add(aspect, elevation)
 		}
 	} else {

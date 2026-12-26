@@ -309,11 +309,13 @@ export type AvalancheShown =
   | {
       kind: "forecast";
       forecast: ApiAvalancheForecast;
-      /** The forecast's first day. Null when it sent no day. */
-      today: DangerRow[] | null;
-      tomorrow: DangerRow[] | null;
-      /** Days after tomorrow, with the center's name for each. */
-      later: { label: string; rows: DangerRow[] }[];
+      /**
+       * The forecast's first day, shown large. A forecast issued in the evening starts tomorrow, so a
+       * dated day is headed by its name. Null when it sent no day.
+       */
+      first: { heading: string; rows: DangerRow[] } | null;
+      /** The days after it, one line each. */
+      next: { label: string; rows: DangerRow[] }[];
       /** The special public avalanche warnings, shown above the ratings. HTML. */
       warnings: string[];
     }
@@ -351,23 +353,31 @@ export function avalancheShown(result: AvalancheResult | null): AvalancheShown {
     };
   }
   if (forecast.kind === "summary") return { kind: "summary", forecast };
-  const day = (name: string) => {
-    const found = forecast.danger.find((d) => d.day === name);
-    return found ? dangerRows(found, forecast.bandNames) : null;
-  };
-  const later = forecast.danger
-    .filter((d) => d.day === "later")
+  // avalanche.org's days have no date: "today" is the forecast day and "tomorrow" the next one.
+  const order = ["today", "tomorrow", "later"];
+  const days = forecast.danger
+    .filter((d) => order.includes(d.day))
+    .sort((a, b) => order.indexOf(a.day) - order.indexOf(b.day))
     .map((d) => ({
-      label: d.label?.trim() || d.date || "Later",
+      name: d.label?.trim() || d.date || null,
+      day: d.day,
       rows: dangerRows(d, forecast.bandNames),
     }));
+  const [firstDay, ...rest] = days;
   const warnings = forecast.notices.filter((n) => n.kind === "warning").map((n) => n.content);
   return {
     kind: "forecast",
     forecast,
-    today: day("today"),
-    tomorrow: day("tomorrow"),
-    later,
+    first: firstDay
+      ? {
+          heading: firstDay.name ? `Danger for ${firstDay.name}` : "Danger on the forecast day",
+          rows: firstDay.rows,
+        }
+      : null,
+    next: rest.map((d) => ({
+      label: d.name ?? (d.day === "tomorrow" ? "Next day" : "Later"),
+      rows: d.rows,
+    })),
     warnings,
   };
 }

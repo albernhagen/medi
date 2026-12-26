@@ -297,7 +297,7 @@ describe("ForecastPage with the avalanche forecast", () => {
     const words = plain(top);
     // The warning comes before the ratings.
     expect(words.indexOf("Special public avalanche warning")).toBeLessThan(
-      words.indexOf("Danger on the forecast day"),
+      words.indexOf("Danger for Saturday"),
     );
     expect(words).toContain("3 - Considerable, Alpine");
     expect(words).toContain("Early Season, Treeline");
@@ -315,6 +315,17 @@ describe("ForecastPage with the avalanche forecast", () => {
     expect(page).toContain("Very likely to likely");
   });
 
+  it("GivenACanadianPoint_WhenItsForecastFails_ThenTheSectionLinksAvalancheCanada", async () => {
+    const f = sampleForecast();
+    const { page } = await render(() => reply({ code: "source_failed" }, 502), {
+      weather: () => reply({ ...f, point: { ...f.point, countryCode: "CA" } }),
+    });
+    const top = dangerSection(page);
+    expect(top).toContain('href="https://avalanche.ca/"');
+    expect(top).not.toContain("avalanche.org");
+    expect(page).toContain("Snow by model");
+  });
+
   it("GivenEveryRatedDayHasPassed_WhenShown_ThenNoOldDayReadsAsToday", async () => {
     const body = {
       ...sampleCanadianAvalancheBody(),
@@ -325,6 +336,14 @@ describe("ForecastPage with the avalanche forecast", () => {
     const words = plain(dangerSection(page));
     expect(words).toContain("No rating for today");
     expect(words).toContain("See you in spring.");
+    // Without a message, the words that apply are the highlights, quoted below.
+    const quoted = await render(() =>
+      reply({ ...body, message: "", bottomLine: "<p>Forecasts resume in March.</p>" }),
+    );
+    expect(plain(dangerSection(quoted.page))).toContain(
+      "The center&#x27;s note for this period is below.",
+    );
+    expect(quoted.page).toContain("Forecasts resume in March.");
     expect(dangerSection(page)).not.toMatch(DANGER_COLOUR);
   });
 

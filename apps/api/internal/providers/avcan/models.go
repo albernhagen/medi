@@ -91,10 +91,11 @@ type Problem struct {
 	Type    Value  `json:"type"`
 	Comment string `json:"comment"`
 	Data    struct {
-		Elevations       []Value `json:"elevations"`
-		Aspects          []Value `json:"aspects"`
-		AspectElevations []Value `json:"aspectElevations"`
-		Likelihood       Value   `json:"likelihood"`
+		Elevations []Value `json:"elevations"`
+		Aspects    []Value `json:"aspects"`
+		// AspectElevations are plain codes, such as "nw_alp", not Values like the two lists above.
+		AspectElevations []string `json:"aspectElevations"`
+		Likelihood       Value    `json:"likelihood"`
 		ExpectedSize     struct {
 			Min Text `json:"min"`
 			Max Text `json:"max"`

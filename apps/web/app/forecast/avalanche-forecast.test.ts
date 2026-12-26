@@ -103,8 +103,34 @@ describe("avalancheShown", () => {
     const shown = avalancheShown(ok());
     expect(shown.kind).toBe("forecast");
     if (shown.kind !== "forecast") return;
-    expect(shown.today!.map((r) => r.level)).toEqual([4, 4, 3]);
-    expect(shown.tomorrow!.map((r) => r.level)).toEqual([3, 3, 3]);
+    expect(shown.first!.heading).toBe("Danger on the forecast day");
+    expect(shown.first!.rows.map((r) => r.level)).toEqual([4, 4, 3]);
+    expect(shown.next.map((d) => [d.label, d.rows.map((r) => r.level)])).toEqual([
+      ["Next day", [3, 3, 3]],
+    ]);
+  });
+
+  it("GivenAForecastIssuedInTheEvening_WhenShown_ThenTomorrowsRatingIsTheLargeOneUnderItsOwnName", () => {
+    // Avalanche Canada issues at 4 PM for the days from tomorrow on.
+    const day = (name: string, label: string, level: number) => {
+      const band = { level, state: "rated" as const, display: null };
+      return { day: name, date: null, label, upper: band, middle: band, lower: band };
+    };
+    const shown = avalancheShown(
+      ok(
+        forecast({
+          danger: [
+            day("tomorrow", "Saturday", 3),
+            day("later", "Sunday", 4),
+            day("later", "Monday", 2),
+          ],
+        }),
+      ),
+    );
+    if (shown.kind !== "forecast") throw new Error(shown.kind);
+    expect(shown.first!.heading).toBe("Danger for Saturday");
+    expect(shown.first!.rows[0]!.level).toBe(3);
+    expect(shown.next.map((d) => d.label)).toEqual(["Sunday", "Monday"]);
   });
 
   it("GivenAnExpiredForecast_WhenShown_ThenItIsOnlyExpiredWhateverElseItHas", () => {
@@ -128,11 +154,11 @@ describe("avalancheShown", () => {
     });
   });
 
-  it("GivenAForecastWithNoDays_WhenShown_ThenTodayIsMissing", () => {
+  it("GivenAForecastWithNoDays_WhenShown_ThenThereIsNoFirstDay", () => {
     expect(avalancheShown(ok(forecast({ danger: [] })))).toMatchObject({
       kind: "forecast",
-      today: null,
-      tomorrow: null,
+      first: null,
+      next: [],
     });
   });
 

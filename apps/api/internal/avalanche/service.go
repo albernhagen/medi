@@ -137,7 +137,8 @@ func newAvalancheService(
 // input; ErrNoZone or ErrNoForecast (ErrOffSeason) when there is nothing to
 // show; ErrSourceFailed when avalanche.org fails.
 //
-// A point in Canada, or one avalanche.org has no zone for, is also looked up on Avalanche Canada.
+// A point in Canada is looked up on Avalanche Canada first. No other point is, so a failure there
+// never touches a point outside Canada.
 func (s *avalancheService) GetForecast(latitude, longitude float64) (*AvalancheForecast, error) {
 	if math.IsNaN(latitude) || latitude < -90 || latitude > 90 {
 		return nil, ErrInvalidLatitude
@@ -151,28 +152,28 @@ func (s *avalancheService) GetForecast(latitude, longitude float64) (*AvalancheF
 		"longitude", longitude,
 	)
 
-	canadian := s.inCanada(latitude, longitude)
+	pointZone := s.pointZone(latitude, longitude)
+	askCanada := s.canadaProvider != nil && timezone.IsCanadian(pointZone)
 	mapLayer, layerErr := s.getMapLayer()
 	var zone *nac.MapLayerFeature
 	if layerErr != nil {
 		s.logger.Error("failed to get map layer", "error", layerErr)
-		if !canadian || s.canadaProvider == nil {
+		if !askCanada {
 			return nil, fmt.Errorf("%w: failed to get map layer: %w", ErrSourceFailed, layerErr)
 		}
 	} else {
 		zone = nac.FindZone(latitude, longitude, mapLayer)
 	}
 
-	// Avalanche Canada is asked only when avalanche.org has no zone at the point, or the point is in
-	// Canada. A Canadian point covered by both gets the Canadian forecast, with a link to the other.
-	if s.canadaProvider != nil && (zone == nil || canadian) {
+	// A Canadian point covered by both sources gets the Canadian forecast, with a link to the other.
+	if askCanada {
 		resp, err := s.getCanadaForecast(latitude, longitude)
 		if err != nil {
 			s.logger.Error("failed to get avalanche canada forecast", "error", err)
 			return nil, fmt.Errorf("%w: failed to get Avalanche Canada forecast: %w", ErrSourceFailed, err)
 		}
 		if canadaCovers(resp) {
-			forecast := mapCanadaForecast(resp, s.now())
+			forecast := mapCanadaForecast(resp, s.now(), pointZone)
 			if zone != nil {
 				if u := httpURL(zone.Properties.Link); u != "" {
 					forecast.OtherForecast = &Link{Name: zone.Properties.Name, URL: u}
@@ -287,13 +288,17 @@ func (s *avalancheService) getZoneForecast(centerId string, zoneId int) (*nac.Fo
 		})
 }
 
-// inCanada reports whether the point's time zone is one used only in Canada.
-func (s *avalancheService) inCanada(latitude, longitude float64) bool {
+// pointZone returns the point's IANA time zone, or "" when it can't be told.
+func (s *avalancheService) pointZone(latitude, longitude float64) string {
 	if s.tz == nil {
-		return false
+		return ""
 	}
 	zone, err := s.tz.GetTimezone(latitude, longitude)
-	return err == nil && timezone.IsCanadian(zone)
+	if err != nil {
+		s.logger.Warn("failed to look up the point's time zone; it counts as outside Canada", "error", err)
+		return ""
+	}
+	return zone
 }
 
 // getCanadaForecast returns Avalanche Canada's answer for a point, cached as canadaCacheTTL says.

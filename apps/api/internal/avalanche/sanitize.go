@@ -110,7 +110,8 @@ func SanitizeHTML(in string) string {
 	for i := len(open) - 1; i >= 0; i-- {
 		out.WriteString("</" + open[i] + ">")
 	}
-	return out.String()
+	// Avalanche Canada ends many texts with empty paragraphs, which would show as blank lines.
+	return strings.ReplaceAll(out.String(), "<p></p>", "")
 }
 
 // safeHref returns the link's href when it is an absolute http or https URL.

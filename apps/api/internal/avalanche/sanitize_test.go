@@ -28,6 +28,7 @@ func TestSanitizeHTML(t *testing.T) {
 		{"entities and special characters kept as words", "<p>Size 1&ndash;2 &amp; &lt;D2&gt; &#8220;quoted&#8221;</p>", "<p>Size 1–2 &amp; &lt;D2&gt; “quoted”</p>"},
 		{"unclosed tags closed", "<p><strong>High", "<p><strong>High</strong></p>"},
 		{"stray close ignored", "Low</strong> danger", "Low danger"},
+		{"empty paragraphs dropped", "<p>a</p><p></p><p>b</p><p></p>", "<p>a</p><p>b</p>"},
 		{"comment dropped", "<p>a<!-- hidden --></p>", "<p>a</p>"},
 		{"nested script tags", "<script><script>x</script>y</script><p>z</p>", "y<p>z</p>"},
 	}

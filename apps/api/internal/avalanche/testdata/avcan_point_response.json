@@ -54,7 +54,7 @@
         "data": {
           "elevations": [{ "value": "alp", "display": "Alpine" }, { "value": "tln", "display": "Treeline" }],
           "aspects": [{ "value": "n", "display": "N" }, { "value": "ne", "display": "NE" }],
-          "aspectElevations": [{ "value": "n_alp", "display": "N Alpine" }, { "value": "nw_tln", "display": "NW Treeline" }],
+          "aspectElevations": ["n_alp", "nw_tln"],
           "likelihood": { "value": "veryLikely_likely", "display": "veryLikely_likely" },
           "expectedSize": { "min": "1.0", "max": "3.5" }
         }
