@@ -7,6 +7,7 @@ import { Fragment, Suspense, type ReactNode } from "react";
 import { ErrorState } from "../../components/states";
 import {
   ASPECTS,
+  AVALANCHE_CANADA_URL,
   AVALANCHE_ORG_URL,
   avalancheShown,
   dangerText,
@@ -230,11 +231,76 @@ function Times({ forecast, zone }: { forecast: ApiAvalancheForecast; zone: strin
 
 function ZoneLine({ forecast }: { forecast: ApiAvalancheForecast }) {
   const name = zoneName(forecast);
-  return name ? <p className="quiet">{name}</p> : null;
+  // Some Canadian zone names are 100+ characters joined by hyphens: they wrap anywhere.
+  return name ? <p className="quiet zone-name">{name}</p> : null;
+}
+
+/**
+ * Credit for an Avalanche Canada forecast: Avalanche Canada and the agency that issued it, as its
+ * data sharing policy asks. avalanche.org's forecasts credit their center in the heading.
+ */
+function Credit({ forecast }: { forecast: ApiAvalancheForecast }) {
+  if (forecast.source.name === "avalanche.org") return null;
+  const agency = forecast.center.name;
+  const source = (
+    <a href={forecast.source.url} rel="noreferrer">
+      {forecast.source.name}
+    </a>
+  );
+  if (agency === forecast.source.name) return <p className="note quiet">From {source}.</p>;
+  return (
+    <p className="note quiet">
+      Issued by {agency}, through {source}.
+    </p>
+  );
+}
+
+/** Special public avalanche warnings, above the ratings. */
+function Warnings({ warnings, center }: { warnings: string[]; center: string }) {
+  if (warnings.length === 0) return null;
+  return (
+    <div className="avalanche-warning center-text" role="note" aria-label="Avalanche warning">
+      <p className="row-heading">Special public avalanche warning</p>
+      {warnings.map((html, i) => (
+        <CenterText key={i} html={html} label={`${center} warning`} />
+      ))}
+    </div>
+  );
+}
+
+function OtherForecast({ forecast }: { forecast: ApiAvalancheForecast }) {
+  const other = forecast.otherForecast;
+  if (!other) return null;
+  return (
+    <p className="note">
+      Another center also forecasts for this point:{" "}
+      <a href={other.url} rel="noreferrer">
+        {other.name}
+      </a>
+      .
+    </p>
+  );
 }
 
 /** One day's danger, or "No rating" with no danger colour when no band is rated. */
-function DayDanger({ rows }: { rows: DangerRow[] | null }) {
+function DayDanger({
+  rows,
+  forecast,
+}: {
+  rows: DangerRow[] | null;
+  forecast: ApiAvalancheForecast;
+}) {
+  if (!rows && forecast.danger.length === 0 && hasWords(forecast.message)) {
+    // A forecast that runs for months, rated only for its first days: no old day reads as today.
+    return (
+      <div className="danger-none-day">
+        <p className="danger-level quiet">No rating for today</p>
+        <div className="note center-text">
+          <CenterText html={forecast.message} label={`${forecast.center.name} message`} />
+        </div>
+      </div>
+    );
+  }
   if (!rows || noRating(rows)) {
     return (
       <div className="danger-none-day">
@@ -270,10 +336,21 @@ export function AvalancheTop({ shown, zone }: { shown: AvalancheShown; zone: str
       return (
         <AvalancheFrame heading={forecast.center.name}>
           <ZoneLine forecast={forecast} />
+          <Warnings warnings={shown.warnings} center={forecast.center.name} />
           <Times forecast={forecast} zone={zone} />
+          <Credit forecast={forecast} />
           <p className="row-heading">Danger on the forecast day</p>
-          <DayDanger rows={shown.today} />
+          <DayDanger rows={shown.today} forecast={forecast} />
           {shown.tomorrow ? <p className="note">Next day: {dangerText(shown.tomorrow)}.</p> : null}
+          {shown.later.map((day, i) => (
+            <p key={i} className="note">
+              {day.label}: {dangerText(day.rows)}.
+            </p>
+          ))}
+          {forecast.confidence ? (
+            <p className="note quiet">Confidence: {forecast.confidence}.</p>
+          ) : null}
+          <OtherForecast forecast={forecast} />
         </AvalancheFrame>
       );
     }
@@ -331,11 +408,15 @@ export function AvalancheTop({ shown, zone }: { shown: AvalancheShown; zone: str
       return (
         <AvalancheFrame>
           <p>
-            No US avalanche center forecasts for this point. Medi gets avalanche forecasts from{" "}
+            There is no avalanche forecast zone at this point. Medi gets avalanche forecasts from{" "}
             <a href={AVALANCHE_ORG_URL} rel="noreferrer">
               avalanche.org
-            </a>
-            , which covers US forecast zones only.
+            </a>{" "}
+            in the US and{" "}
+            <a href={AVALANCHE_CANADA_URL} rel="noreferrer">
+              Avalanche Canada
+            </a>{" "}
+            in Canada.
           </p>
         </AvalancheFrame>
       );
@@ -370,7 +451,7 @@ export function AvalancheTop({ shown, zone }: { shown: AvalancheShown; zone: str
           <ErrorState
             source="The avalanche forecast"
             url={AVALANCHE_ORG_URL}
-            reason="Medi couldn't get it from avalanche.org. Try again in a few minutes"
+            reason="Medi couldn't load this avalanche forecast. Try again in a few minutes"
           />
         </AvalancheFrame>
       );
@@ -388,7 +469,7 @@ export function AvalancheSlot({ result, zone }: { result: Result; zone: string }
       fallback={
         <AvalancheFrame>
           <p className="note quiet" role="status">
-            Loading the avalanche forecast from avalanche.org.
+            Loading the avalanche forecast.
           </p>
         </AvalancheFrame>
       }
@@ -458,7 +539,9 @@ export function AvalancheDetails({ shown, zone }: { shown: AvalancheShown; zone:
         <a href={forecast.forecastUrl} rel="noreferrer">
           Original forecast
         </a>
+        {forecast.source.name === "avalanche.org" ? null : ", with its photos"}
       </p>
+      <Credit forecast={forecast} />
       {hasWords(forecast.bottomLine) ? (
         <blockquote className="quote center-text">
           <CenterText html={forecast.bottomLine} label={`${center} bottom line`} />
@@ -474,12 +557,43 @@ export function AvalancheDetails({ shown, zone }: { shown: AvalancheShown; zone:
           </ul>
         </>
       ) : null}
+      {forecast.travelAdvice.length > 0 ? (
+        <>
+          <h3 className="row-heading">Terrain and travel advice</h3>
+          <ul className="travel-advice">
+            {forecast.travelAdvice.map((advice, i) => (
+              <li key={i}>{advice}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {forecast.summaries
+        .filter((t) => hasWords(t.content))
+        .map((t, i) => (
+          <div key={i} className="full-text center-text">
+            <h3>{t.title || "Summary"}</h3>
+            <CenterText html={t.content} label={`${center} ${t.title}`} />
+          </div>
+        ))}
+      {forecast.notices
+        .filter((n) => n.kind === "info" && hasWords(n.content))
+        .map((n, i) => (
+          <div key={i} className="note center-text">
+            <CenterText html={n.content} label={`${center} note`} />
+          </div>
+        ))}
+      {shown.kind === "forecast" && forecast.danger.length > 0 && hasWords(forecast.message) ? (
+        <div className="full-text center-text">
+          <h3>Message</h3>
+          <CenterText html={forecast.message} label={`${center} message`} />
+        </div>
+      ) : null}
       {hasWords(forecast.discussion) ? (
         <div className="full-text center-text">
           <h3>Discussion</h3>
           <CenterText html={forecast.discussion} label={`${center} discussion`} />
         </div>
-      ) : (
+      ) : forecast.summaries.length > 0 ? null : (
         <p>
           {center}&apos;s full discussion is on its site.{" "}
           <a href={forecast.forecastUrl} rel="noreferrer">

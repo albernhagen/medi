@@ -1,0 +1,68 @@
+{
+  "id": "bid_2026-12-26_glacier",
+  "url": "https://avalanche.ca/forecasts/glacier",
+  "area": { "id": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2" },
+  "owner": { "value": "parks-glacier", "display": "Parks Canada" },
+  "notifications": [
+    { "type": "spaw", "content": "<p>A <strong>special public avalanche warning</strong> is in effect.</p>" },
+    { "type": "info", "content": "<p>Rogers Pass winter permit system is in effect.</p>" }
+  ],
+  "media": { "images": [{ "url": "https://avalanche.ca/images/one.jpg", "caption": "A slope" }] },
+  "report": {
+    "title": "Glacier National Park",
+    "forecaster": "Parks Canada Avalanche Forecaster",
+    "dateIssued": "2026-12-26T00:00:00Z",
+    "validUntil": "2026-12-27T00:00:00.000Z",
+    "timezone": "America/Vancouver",
+    "highlights": "<p>Storm slabs are reactive.<script>alert(1)</script></p>",
+    "confidence": { "rating": { "value": "noRating", "display": "No Rating" } },
+    "summaries": [
+      { "type": { "value": "avalanche-summary", "display": "Avalanche Summary" }, "content": "<p>Several size 2 storm slabs ran on Thursday.</p>" },
+      { "type": { "value": "snowpack-summary", "display": "Snowpack Summary" }, "content": "<p onclick=\"x()\">40 cm of new snow.</p>" },
+      { "type": { "value": "weather-summary", "display": "Weather Summary" }, "content": "<p>Flurries.</p>" }
+    ],
+    "dangerRatings": [
+      {
+        "date": { "value": "2026-12-25T23:00:00Z", "display": "Friday" },
+        "ratings": {
+          "alp": { "display": "Alpine", "rating": { "value": "high", "display": "4 - High" } },
+          "tln": { "display": "Treeline", "rating": { "value": "considerable", "display": "3 - Considerable" } },
+          "btl": { "display": "Below Treeline", "rating": { "value": "moderate", "display": "2 - Moderate" } }
+        }
+      },
+      {
+        "date": { "value": "2026-12-26T23:00:00Z", "display": "Saturday" },
+        "ratings": {
+          "alp": { "display": "Alpine", "rating": { "value": "considerable", "display": "3 - Considerable" } },
+          "tln": { "display": "Treeline", "rating": { "value": "earlyseason", "display": "Early Season" } },
+          "btl": { "display": "Below Treeline", "rating": { "value": "spring", "display": "Spring" } }
+        }
+      },
+      {
+        "date": { "value": "2026-12-27T23:00:00Z", "display": "Sunday" },
+        "ratings": {
+          "alp": { "display": "Alpine", "rating": { "value": "norating", "display": "No Rating" } },
+          "tln": { "display": "Treeline", "rating": { "value": "low", "display": "1 - Low" } },
+          "btl": { "display": "Below Treeline", "rating": { "value": "low", "display": "1 - Low" } }
+        }
+      }
+    ],
+    "problems": [
+      {
+        "type": { "value": "stormslab", "display": "Storm Slab" },
+        "comment": "<p>Expect storm slabs to be touchy.</p>",
+        "data": {
+          "elevations": [{ "value": "alp", "display": "Alpine" }, { "value": "tln", "display": "Treeline" }],
+          "aspects": [{ "value": "n", "display": "N" }, { "value": "ne", "display": "NE" }],
+          "aspectElevations": [{ "value": "n_alp", "display": "N Alpine" }, { "value": "nw_tln", "display": "NW Treeline" }],
+          "likelihood": { "value": "veryLikely_likely", "display": "veryLikely_likely" },
+          "expectedSize": { "min": "1.0", "max": "3.5" }
+        }
+      }
+    ],
+    "terrainAndTravelAdvice": ["Avoid avalanche terrain.", " ", "Watch for wind loading."],
+    "message": "",
+    "season": "",
+    "comment": null
+  }
+}

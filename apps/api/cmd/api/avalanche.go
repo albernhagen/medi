@@ -44,11 +44,55 @@ type AvalancheForecastResponse struct {
 	Discussion string `json:"discussion"`
 	// ForecastURL links to the original forecast on the center's site.
 	ForecastURL string `json:"forecastUrl"`
+	// Source is where Medi got the forecast: avalanche.org or Avalanche Canada. Credit it with its link.
+	Source AvalancheLinkResponse `json:"source"`
+	// BandNames are the center's own names for its upper, middle and lower bands, such as "Alpine". Null when the center uses the default names.
+	BandNames *AvalancheBandNamesResponse `json:"bandNames"`
+	// Confidence is the forecaster's confidence in the center's words. Null when the center gives none.
+	Confidence *string `json:"confidence"`
+	// TravelAdvice is the center's terrain and travel advice, one plain sentence each.
+	TravelAdvice []string `json:"travelAdvice"`
+	// Summaries are the center's other texts, such as the avalanche, snowpack and weather summaries, each as HTML like bottomLine.
+	Summaries []AvalancheTextResponse `json:"summaries"`
+	// Notices are the center's warnings and notes. Kind "warning" is a special public avalanche warning.
+	Notices []AvalancheNoticeResponse `json:"notices"`
+	// Message is the center's message for a forecast that lasts a long time, as HTML. Empty when none.
+	Message string `json:"message"`
+	// OtherForecast links the other source's forecast when both cover the point; null otherwise.
+	OtherForecast *AvalancheLinkResponse `json:"otherForecast"`
+}
+
+// AvalancheLinkResponse is a named link.
+type AvalancheLinkResponse struct {
+	Name string `json:"name" example:"Avalanche Canada"`
+	URL  string `json:"url" example:"https://avalanche.ca/"`
+}
+
+// AvalancheBandNamesResponse are a center's names for its elevation bands.
+type AvalancheBandNamesResponse struct {
+	Upper  string `json:"upper" example:"Alpine"`
+	Middle string `json:"middle" example:"Treeline"`
+	Lower  string `json:"lower" example:"Below Treeline"`
+}
+
+// AvalancheTextResponse is one titled text of the forecast.
+type AvalancheTextResponse struct {
+	Title string `json:"title" example:"Snowpack Summary"`
+	// Content is HTML with only basic formatting tags and http(s) links.
+	Content string `json:"content"`
+}
+
+// AvalancheNoticeResponse is a warning or note from the center.
+type AvalancheNoticeResponse struct {
+	// Kind is "warning" for a special public avalanche warning, else "info".
+	Kind string `json:"kind" example:"warning"`
+	// Content is HTML with only basic formatting tags and http(s) links.
+	Content string `json:"content"`
 }
 
 // AvalancheZoneResponse identifies the forecast zone.
 type AvalancheZoneResponse struct {
-	ID    int    `json:"id"`
+	ID    string `json:"id"`
 	Name  string `json:"name"`
 	State string `json:"state"`
 	URL   string `json:"url"`
@@ -65,8 +109,12 @@ type AvalancheCenterResponse struct {
 
 // AvalancheDangerDayResponse is the danger for one day by elevation band.
 type AvalancheDangerDayResponse struct {
-	// Day is "today" or "tomorrow".
-	Day    string                      `json:"day" example:"today"`
+	// Day is "today" or "tomorrow" for avalanche.org's days. For a dated day it is "today", "tomorrow" or "later" against the forecast's own time zone.
+	Day string `json:"day" example:"today"`
+	// Date is the day, YYYY-MM-DD in the forecast's time zone; null when the source gives none.
+	Date *string `json:"date" example:"2026-12-26"`
+	// Label is the center's name for the day, such as "Saturday"; empty when it gives none.
+	Label  string                      `json:"label" example:"Saturday"`
 	Lower  AvalancheDangerBandResponse `json:"lower"`
 	Middle AvalancheDangerBandResponse `json:"middle"`
 	Upper  AvalancheDangerBandResponse `json:"upper"`
@@ -74,10 +122,12 @@ type AvalancheDangerDayResponse struct {
 
 // AvalancheDangerBandResponse is the danger in one elevation band.
 type AvalancheDangerBandResponse struct {
-	// Level is 1 (Low) to 5 (Extreme), or null when the center gave no rating.
+	// Level is 1 (Low) to 5 (Extreme), or null when the band is not rated.
 	Level *int `json:"level" example:"3"`
-	// Rating is "low", "moderate", "considerable", "high", "extreme" or "noRating".
+	// Rating is "low", "moderate", "considerable", "high", "extreme", or a state with no level: "noRating", "earlySeason" or "unknown" (a value Medi doesn't know).
 	Rating string `json:"rating" example:"considerable"`
+	// Display is the center's own words for the rating, such as "3 - Considerable" or "Spring". Empty when the source gives none.
+	Display string `json:"display" example:"3 - Considerable"`
 }
 
 // AvalancheProblemResponse is one avalanche problem.
@@ -87,6 +137,8 @@ type AvalancheProblemResponse struct {
 	Rank int `json:"rank" example:"1"`
 	// Likelihood is "unlikely", "possible", "likely", "veryLikely" or "almostCertain"; null when unknown.
 	Likelihood *string `json:"likelihood" example:"likely"`
+	// LikelihoodText is the likelihood in words when it is not one value of the scale, such as "Very likely to likely"; null otherwise.
+	LikelihoodText *string `json:"likelihoodText"`
 	// Size is the destructive size range; null when the center gave none.
 	Size *AvalancheSizeResponse `json:"size"`
 	// Locations are the aspects and elevation bands where the problem exists.
@@ -109,7 +161,7 @@ type AvalancheLocationResponse struct {
 
 // handleGetAvalancheForecast godoc
 // @Summary Get the avalanche forecast for a point
-// @Description Returns the US avalanche forecast (from avalanche.org) for the zone that covers a point: danger by elevation band for today and tomorrow, problems, bottom line, discussion, issue and expiry times, and a link to the original. 404 with code no_zone, off_season or no_forecast means there is nothing to show here; 502 with code source_failed means avalanche.org failed.
+// @Description Returns the avalanche forecast for the zone that covers a point, from avalanche.org (US) or Avalanche Canada (Canada): danger by elevation band for each forecast day, problems, bottom line, discussion or summaries, travel advice, issue and expiry times, the source to credit and a link to the original. 404 with code no_zone, off_season or no_forecast means there is nothing to show here; 502 with code source_failed means a source failed.
 // @Tags avalanche
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
@@ -157,29 +209,57 @@ func toAvalancheForecastResponse(f *avalanche.AvalancheForecast) AvalancheForeca
 		Center: AvalancheCenterResponse{
 			ID: f.Center.Id, Name: f.Center.Name, URL: f.Center.URL, City: f.Center.City, State: f.Center.State,
 		},
-		Author:      f.Author,
-		IssuedAt:    f.PublishedTime,
-		ExpiresAt:   f.ExpiresTime,
-		Expired:     f.Expired,
-		Kind:        string(f.Kind),
-		LinkOnly:    f.LinkOnly,
-		Danger:      []AvalancheDangerDayResponse{},
-		Problems:    make([]AvalancheProblemResponse, 0, len(f.Problems)),
-		BottomLine:  f.BottomLine,
-		Discussion:  f.HazardDiscussion,
-		ForecastURL: f.ForecastURL,
+		Author:       f.Author,
+		IssuedAt:     f.PublishedTime,
+		ExpiresAt:    f.ExpiresTime,
+		Expired:      f.Expired,
+		Kind:         string(f.Kind),
+		LinkOnly:     f.LinkOnly,
+		Danger:       []AvalancheDangerDayResponse{},
+		Problems:     make([]AvalancheProblemResponse, 0, len(f.Problems)),
+		BottomLine:   f.BottomLine,
+		Discussion:   f.HazardDiscussion,
+		ForecastURL:  f.ForecastURL,
+		Source:       AvalancheLinkResponse{Name: f.Source.Name, URL: f.Source.URL},
+		TravelAdvice: append([]string{}, f.TravelAdvice...),
+		Summaries:    make([]AvalancheTextResponse, 0, len(f.Summaries)),
+		Notices:      make([]AvalancheNoticeResponse, 0, len(f.Notices)),
+		Message:      f.Message,
+	}
+	if f.BandNames != (avalanche.BandNames{}) {
+		resp.BandNames = &AvalancheBandNamesResponse{Upper: f.BandNames.Upper, Middle: f.BandNames.Middle, Lower: f.BandNames.Lower}
+	}
+	if f.Confidence != "" {
+		c := f.Confidence
+		resp.Confidence = &c
+	}
+	for _, t := range f.Summaries {
+		resp.Summaries = append(resp.Summaries, AvalancheTextResponse{Title: t.Title, Content: t.Content})
+	}
+	for _, n := range f.Notices {
+		resp.Notices = append(resp.Notices, AvalancheNoticeResponse{Kind: string(n.Kind), Content: n.Content})
+	}
+	if f.OtherForecast != nil {
+		resp.OtherForecast = &AvalancheLinkResponse{Name: f.OtherForecast.Name, URL: f.OtherForecast.URL}
 	}
 	if f.LinkOnly && !f.Expired {
-		overall := toDangerBand(f.OverallDanger)
+		overall := toDangerBand(f.OverallDanger, avalanche.BandDetail{})
 		resp.OverallDanger = &overall
 	}
 	if !f.Expired {
 		for _, d := range f.DangerRatings {
+			var date *string
+			if d.Date != "" {
+				dd := d.Date
+				date = &dd
+			}
 			resp.Danger = append(resp.Danger, AvalancheDangerDayResponse{
 				Day:    dayName(d.ValidDay),
-				Lower:  toDangerBand(d.Lower),
-				Middle: toDangerBand(d.Middle),
-				Upper:  toDangerBand(d.Upper),
+				Date:   date,
+				Label:  d.DayName,
+				Lower:  toDangerBand(d.Lower, d.LowerDetail),
+				Middle: toDangerBand(d.Middle, d.MiddleDetail),
+				Upper:  toDangerBand(d.Upper, d.UpperDetail),
 			})
 		}
 	}
@@ -205,12 +285,16 @@ var dangerRatingNames = map[avalanche.DangerLevel]string{
 	avalanche.DangerExtreme:      "extreme",
 }
 
-func toDangerBand(d avalanche.DangerLevel) AvalancheDangerBandResponse {
-	if !d.Rated() {
-		return AvalancheDangerBandResponse{Level: nil, Rating: "noRating"}
+func toDangerBand(d avalanche.DangerLevel, detail avalanche.BandDetail) AvalancheDangerBandResponse {
+	state := avalanche.BandState(d, detail)
+	if state != avalanche.StateRated || !d.Rated() {
+		if state == avalanche.StateRated {
+			state = avalanche.StateNoRating
+		}
+		return AvalancheDangerBandResponse{Level: nil, Rating: string(state), Display: detail.Display}
 	}
 	level := int(d)
-	return AvalancheDangerBandResponse{Level: &level, Rating: dangerRatingNames[d]}
+	return AvalancheDangerBandResponse{Level: &level, Rating: dangerRatingNames[d], Display: detail.Display}
 }
 
 var likelihoodNames = map[avalanche.Likelihood]string{
@@ -230,6 +314,9 @@ func toProblemResponse(p avalanche.AvalancheProblem) AvalancheProblemResponse {
 	}
 	if name, ok := likelihoodNames[p.Likelihood]; ok {
 		resp.Likelihood = &name
+	} else if p.LikelihoodText != "" {
+		text := p.LikelihoodText
+		resp.LikelihoodText = &text
 	}
 	if p.Size.Min > 0 || p.Size.Max > 0 {
 		resp.Size = &AvalancheSizeResponse{Min: p.Size.Min, Max: p.Size.Max}

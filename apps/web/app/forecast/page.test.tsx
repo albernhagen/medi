@@ -837,7 +837,15 @@ describe("forecast parts", () => {
   it("GivenNoRating_WhenRendered_ThenShowsTheWordsWithoutADangerColour", () => {
     const out = renderToStaticMarkup(
       <DangerBlock
-        rows={[{ band: "upper", bandName: "Above treeline", level: null, label: "No rating" }]}
+        rows={[
+          {
+            band: "upper",
+            bandName: "Above treeline",
+            level: null,
+            state: "noRating",
+            label: "No rating",
+          },
+        ]}
       />,
     );
     expect(out).toContain("danger-none");

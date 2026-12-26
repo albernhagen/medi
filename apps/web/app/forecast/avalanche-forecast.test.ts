@@ -176,9 +176,9 @@ describe("lookUpAvalanche", () => {
     forecast: { ...f, point: { ...f.point, countryCode: "CA" } },
   };
 
-  it("GivenEachPoint_WhenDeciding_ThenNeverAsksForACanadianOrUncoveredPoint", () => {
+  it("GivenEachPoint_WhenDeciding_ThenAsksForUsAndCanadianPointsOnly", () => {
     expect(asksAvalanche(us)).toBe(true);
-    expect(asksAvalanche(canada)).toBe(false);
+    expect(asksAvalanche(canada)).toBe(true);
     expect(asksAvalanche({ status: "failed", input, failure: "daily_limit" })).toBe(true);
     expect(asksAvalanche({ status: "failed", input, failure: "unavailable" })).toBe(true);
     expect(asksAvalanche({ status: "failed", input, failure: "not_covered" })).toBe(false);
@@ -194,9 +194,9 @@ describe("lookUpAvalanche", () => {
     });
   });
 
-  it("GivenACanadianPoint_WhenLookedUp_ThenMakesNoCall", async () => {
+  it("GivenACanadianPoint_WhenLookedUp_ThenAsksTheRoute", async () => {
     const source = { getAvalancheForecast: vi.fn(() => Promise.resolve(ok())) };
-    expect(await lookUpAvalanche(canada, source)).toBeNull();
-    expect(source.getAvalancheForecast).not.toHaveBeenCalled();
+    expect(await lookUpAvalanche(canada, source)).toEqual(ok());
+    expect(source.getAvalancheForecast).toHaveBeenCalledOnce();
   });
 });

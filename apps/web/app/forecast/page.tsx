@@ -30,7 +30,7 @@ export const metadata: Metadata = {
 // - Environment Canada's town forecast and alerts, for a Canadian point (MEDI-120). When the
 //   forecast can't say which country the point is in, a warning must still show, so a point NWS says
 //   it doesn't cover is asked about too. A US point never calls the route.
-// - The avalanche forecast from avalanche.org, for every point but a Canadian one (MEDI-102). It
+// - The avalanche forecast from avalanche.org or Avalanche Canada (MEDI-102, MEDI-76). It
 //   is asked for even when the weather forecast failed, so it still shows at the daily limit. The
 //   danger section sits beside the summary; the center's words beside the snow by model table.
 // - The ensemble probabilities, only with a forecast to draw them on, because that call costs about
