@@ -242,6 +242,26 @@ func TestCanada_GivenTheTimeZoneLookupFails_ThenAvalancheCanadaIsAskedWhereAvala
 	if !errors.Is(err, ErrSourceFailed) {
 		t.Errorf("error = %v, want ErrSourceFailed, not a false no-zone answer", err)
 	}
+
+	// Without the zone map either, a covered point still gets its forecast.
+	ca = &fakeCanada{resp: loadCanadaSnapshot(t, "avcan_point_response.json")}
+	noMap := &mockMapLayerProvider{err: errors.New("map layer down")}
+	f, err = canadaService(noMap, &countingForecastProvider{}, ca, brokenTimezone{}).GetForecast(51.3, -117.52)
+	if err != nil || f.Source.Name != AvalancheCanadaName {
+		t.Errorf("no zone map: forecast = %+v, error = %v; want Avalanche Canada's", f, err)
+	}
+}
+
+func TestCanada_GivenTheTimeZoneLookupFails_WhenAvalancheOrgHasAZone_ThenAvalancheCanadaIsNotAsked(t *testing.T) {
+	ca := &fakeCanada{err: errors.New("status 500")}
+	fp := &countingForecastProvider{}
+	svc := canadaService(&mockMapLayerProvider{response: squareLayer(t, 39.6, -106)}, fp, ca, brokenTimezone{})
+
+	// Colorado. The fake center publishes nothing, so the answer is avalanche.org's "no forecast".
+	_, err := svc.GetForecast(39.6, -106)
+	if !errors.Is(err, ErrNoForecast) || ca.calls != 0 || fp.calls != 1 {
+		t.Errorf("error = %v, avalanche canada asked %d times, avalanche.org %d; want ErrNoForecast, 0 and 1", err, ca.calls, fp.calls)
+	}
 }
 
 func TestCanada_GivenTheForecastNamesNoKnownTimeZone_ThenThePointsZoneDecidesToday(t *testing.T) {
