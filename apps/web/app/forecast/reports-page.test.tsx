@@ -150,7 +150,7 @@ describe("ForecastPage with public reports", () => {
     const { page } = await render({ reports: () => reply({ reports: [], total: 0 }) });
     const section = reportsSection(page);
     expect(plain(section)).toContain(
-      "No one has posted a report within 30 miles in the last 7 days.",
+      "No one has posted a report within 31 miles in the last 7 days.",
     );
     expect(section).not.toContain('role="alert"');
     expect(section).not.toContain("didn");

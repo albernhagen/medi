@@ -45,7 +45,7 @@ function ReportsFrame({ children }: { children: ReactNode }) {
     <section className="avalanche-reports" aria-labelledby="reports-heading">
       <h2 id="reports-heading">Public reports nearby</h2>
       <p className="note quiet">
-        What members of the public saw in the last 7 days within 30 miles (50 km), as they posted it
+        What members of the public saw in the last 7 days within 31 miles (50 km), as they posted it
         to Avalanche Canada&apos;s{" "}
         <a href={MIN_URL} rel="noreferrer">
           Mountain Information Network
@@ -73,7 +73,7 @@ export function AvalancheReports({ shown }: { shown: ReportsShown }) {
     case "none":
       return (
         <ReportsFrame>
-          <p>No one has posted a report within 30 miles in the last 7 days.</p>
+          <p>No one has posted a report within 31 miles in the last 7 days.</p>
         </ReportsFrame>
       );
     case "list": {
