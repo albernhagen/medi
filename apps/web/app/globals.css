@@ -1514,6 +1514,11 @@ button:disabled {
     row-gap: var(--space-2);
   }
 
+  /* The usual table, 37 characters wide, fits a 360 px screen at this size. */
+  .discussion-table {
+    font-size: 14px;
+  }
+
   .forecast .discussion-part {
     grid-template-columns: minmax(0, 1fr);
   }

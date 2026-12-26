@@ -57,7 +57,7 @@ Source: Overmorrow's single typeface and few sizes.
 - One family: Sofia Sans (SIL Open Font License), a variable font, self-hosted so pages make no requests to other sites.
 - Sofia Sans Semi Condensed only for the day snow ranges, so "0.7–7.9" fits a 360 px screen.
 - Tabular figures everywhere, so numbers line up.
-- The device's own fixed-width font only for tables inside an NWS forecast discussion, which the office lays out for fixed-width text (Andy, 2026-12-26). It is not downloaded, and keeps the body size.
+- The device's own fixed-width font only for tables inside an NWS forecast discussion, which the office lays out for fixed-width text (Andy, 2026-12-26). It is not downloaded. Body size on desktop, 14 px on a phone, so the usual table fits without scrolling.
 - Nothing is smaller than 14 px.
 
 Sizes as desktop / phone (phone is 700 px and narrower). One number means the same size on both.
