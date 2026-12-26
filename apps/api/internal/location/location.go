@@ -4,11 +4,28 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
+	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openstreetmap"
 	"medi/internal/providers/usgs"
+	"medi/internal/ttlcache"
 	"medi/internal/types"
 	"strings"
-	"sync"
+	"time"
+)
+
+const (
+	// AnswerTTL is how long an elevation or place answer is kept. Neither changes.
+	AnswerTTL = 30 * 24 * time.Hour
+	// FallbackTTL is how long an elevation from the fallback (Open-Meteo) is kept, so the better USGS
+	// value replaces it soon after USGS is back.
+	FallbackTTL = time.Hour
+	// FailureTTL is how long a failed lookup is kept before the provider is asked again.
+	FailureTTL = time.Minute
+	// MaxCachedPoints caps each cache (elevations, places).
+	MaxCachedPoints = 5000
+	// coordinateScale rounds coordinates to 5 decimals, about 1 m.
+	coordinateScale = 1e5
 )
 
 var (
@@ -32,6 +49,13 @@ type ElevationProvider interface {
 	GetElevationPoint(latitude, longitude float64) (*usgs.ElevationPointAPIResponse, error)
 }
 
+// FallbackElevationProvider gives an approximate elevation, in metres, when the ElevationProvider fails.
+// Open-Meteo's elevation model (a 90 m grid) satisfies it, through a client that spends the shared daily
+// budget.
+type FallbackElevationProvider interface {
+	GetElevation(latitude, longitude float64) (meters float64, err error)
+}
+
 // ReverseGeocodeProvider defines the interface for location data providers
 type ReverseGeocodeProvider interface {
 	Lookup(latitude, longitude float64) (*openstreetmap.LookupAPIResponse, error)
@@ -46,32 +70,51 @@ type TimeZoneProvider interface {
 // locationService implements the Service interface
 type locationService struct {
 	elevationProvider ElevationProvider
+	fallbackElevation FallbackElevationProvider // nil: no fallback
 	locationProvider  ReverseGeocodeProvider
 	timeZoneProvider  TimeZoneProvider
 	logger            *slog.Logger
+	now               func() time.Time
+	// Separate caches, so one provider failing doesn't throw away the other's answer.
+	elevations *ttlcache.Cache[*elevationAnswer]
+	places     *ttlcache.Cache[*openstreetmap.LookupAPIResponse]
 }
 
-// NewLocationService creates a new location service with real provider clients
-func NewLocationService(logger *slog.Logger, userAgent string, timeZoneProvider TimeZoneProvider) Service {
+// elevationAnswer is a point's elevation and where it came from.
+type elevationAnswer struct {
+	elevation types.Elevation
+	source    types.ElevationSource
+}
+
+// NewLocationService creates a new location service with real provider clients. budget is the daily
+// Open-Meteo budget every Open-Meteo caller shares; the elevation fallback spends from it.
+func NewLocationService(logger *slog.Logger, userAgent string, timeZoneProvider TimeZoneProvider, budget *openmeteo.DailyBudget) Service {
 	return NewLocationServiceWithProviders(
 		logger,
 		usgs.NewClient(logger, userAgent),
+		openmeteo.NewBudgetedElevationClient(openmeteo.NewClient(logger, userAgent), budget),
 		openstreetmap.NewClient(logger, userAgent),
 		timeZoneProvider,
 	)
 }
 
 // NewLocationServiceWithProviders creates a new location service with custom providers
-// This is useful for testing with mock providers
+// This is useful for testing with mock providers. fallbackElevation may be nil: an elevation failure is
+// then a failure.
 func NewLocationServiceWithProviders(
 	logger *slog.Logger,
 	elevationProvider ElevationProvider,
+	fallbackElevation FallbackElevationProvider,
 	locationProvider ReverseGeocodeProvider,
 	timeZoneProvider TimeZoneProvider,
 ) Service {
 	return &locationService{
+		now:               time.Now,
+		elevations:        ttlcache.New[*elevationAnswer](MaxCachedPoints),
+		places:            ttlcache.New[*openstreetmap.LookupAPIResponse](MaxCachedPoints),
 		logger:            logger.With("component", "location-service"),
 		elevationProvider: elevationProvider,
+		fallbackElevation: fallbackElevation,
 		locationProvider:  locationProvider,
 		timeZoneProvider:  timeZoneProvider,
 	}
@@ -94,37 +137,52 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 		"longitude", longitude,
 	)
 
+	// Providers get the rounded point, so the answer always fits the cache key.
+	roundedLat, roundedLon := roundCoordinate(latitude), roundCoordinate(longitude)
+	key := fmt.Sprintf("%.5f,%.5f", roundedLat, roundedLon)
+	now := s.now()
+
 	var (
-		wg            sync.WaitGroup
-		elevationResp *usgs.ElevationPointAPIResponse
+		elevationResp *elevationAnswer
 		locationResp  *openstreetmap.LookupAPIResponse
 		elevationErr  error
 		locationErr   error
 	)
+	locationDone := make(chan struct{})
+	elevationDone := make(chan struct{})
 
-	// Launch both API calls in parallel
-	wg.Add(2)
-
-	// Get elevation data
+	// Get place data. Load runs the fetch to the end in this goroutine, so it is stored
+	// even if the caller has given up.
 	go func() {
-		defer wg.Done()
-		elevationResp, elevationErr = s.elevationProvider.GetElevationPoint(latitude, longitude)
-		if elevationErr != nil {
-			elevationErr = fmt.Errorf("failed to get elevation: %w", elevationErr)
-		}
-	}()
-
-	// Get location data
-	go func() {
-		defer wg.Done()
-		locationResp, locationErr = s.locationProvider.Lookup(latitude, longitude)
+		defer close(locationDone)
+		locationResp, locationErr = s.places.Load(key, now,
+			func() (*openstreetmap.LookupAPIResponse, error) {
+				return s.locationProvider.Lookup(roundedLat, roundedLon)
+			},
+			placeTTL)
 		if locationErr != nil {
 			locationErr = fmt.Errorf("failed to get location: %w", locationErr)
 		}
 	}()
 
-	// Wait for both calls to complete
-	wg.Wait()
+	// Get elevation data
+	go func() {
+		defer close(elevationDone)
+		elevationResp, elevationErr = s.elevations.Load(key, now,
+			func() (*elevationAnswer, error) {
+				return s.fetchElevation(roundedLat, roundedLon, func() (*openstreetmap.LookupAPIResponse, error) {
+					<-locationDone
+					return locationResp, locationErr
+				})
+			},
+			elevationTTL)
+		if elevationErr != nil && !errors.Is(elevationErr, ErrNotCovered) {
+			elevationErr = fmt.Errorf("failed to get elevation: %w", elevationErr)
+		}
+	}()
+
+	<-locationDone
+	<-elevationDone
 
 	// Coverage comes first. USGS fails without a clean "no data" answer outside North America, so
 	// an elevation error alone can't mean "not covered"; the country code from OpenStreetMap does.
@@ -134,6 +192,11 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 			"longitude", longitude,
 			"country_code", locationResp.Address.CountryCode,
 		)
+		return nil, ErrNotCovered
+	}
+
+	// A remembered "not covered" from the elevation cache counts even if the place failed this time.
+	if errors.Is(elevationErr, ErrNotCovered) {
 		return nil, ErrNotCovered
 	}
 
@@ -166,11 +229,6 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 	}
 
 	// Translate provider responses to domain types
-	elevation, err := s.translateElevation(elevationResp)
-	if err != nil {
-		return nil, err
-	}
-
 	locationInfo, err := s.translateLocationInfo(locationResp)
 	if err != nil {
 		return nil, err
@@ -187,10 +245,11 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 	}
 
 	forecastPoint := &types.ForecastPoint{
-		Coordinates: types.NewCoords(latitude, longitude),
-		Elevation:   elevation,
-		Location:    locationInfo,
-		TimeZone:    timeZone,
+		Coordinates:     types.NewCoords(latitude, longitude),
+		Elevation:       elevationResp.elevation,
+		ElevationSource: elevationResp.source,
+		Location:        locationInfo,
+		TimeZone:        timeZone,
 	}
 
 	s.logger.Debug("successfully retrieved forecast point",
@@ -202,14 +261,61 @@ func (s *locationService) GetForecastPoint(latitude, longitude float64) (*types.
 	return forecastPoint, nil
 }
 
-// translateElevation converts an OpenMeteo elevation response to domain Elevation type
-func (s *locationService) translateElevation(resp *usgs.ElevationPointAPIResponse) (types.Elevation, error) {
-	if resp == nil {
-		return types.Elevation{}, fmt.Errorf("elevation response is nil")
+// fetchElevation asks USGS for the point's elevation. When USGS fails, it waits for the place: outside the
+// US and Canada the answer is ErrNotCovered. For a covered point it then asks the fallback, and when that
+// fails too it returns the USGS error. A place that failed or names no country isn't proof of coverage, so
+// the fallback is not asked for it.
+func (s *locationService) fetchElevation(lat, lon float64, place func() (*openstreetmap.LookupAPIResponse, error)) (*elevationAnswer, error) {
+	resp, err := s.elevationProvider.GetElevationPoint(lat, lon)
+	if err == nil && resp == nil {
+		err = errors.New("elevation response is nil")
+	}
+	if err == nil {
+		// USGS answers in feet: the client asks for units=Feet.
+		return &elevationAnswer{elevation: types.NewElevationFromFeet(resp.Value), source: types.ElevationSourceUSGS}, nil
 	}
 
-	// OpenMeteo returns elevation in meters
-	return types.NewElevationFromFeet(resp.Value), nil
+	// USGS fails outside North America. If the place says the point is not covered, remember that, so a
+	// repeat asks nobody.
+	placeResp, placeErr := place()
+	if placeErr != nil || !hasCountry(placeResp) {
+		return nil, err
+	}
+	if !isCovered(placeResp.Address.CountryCode) {
+		return nil, ErrNotCovered
+	}
+	if s.fallbackElevation == nil {
+		return nil, err
+	}
+	meters, fallbackErr := s.fallbackElevation.GetElevation(lat, lon)
+	if fallbackErr != nil {
+		s.logger.Warn("fallback elevation failed too",
+			"latitude", lat,
+			"longitude", lon,
+			"usgs_error", err,
+			"fallback_error", fallbackErr,
+		)
+		return nil, err
+	}
+	s.logger.Warn("usgs elevation failed; using open-meteo's elevation model",
+		"latitude", lat,
+		"longitude", lon,
+		"usgs_error", err,
+		"elevation_meters", meters,
+	)
+	return &elevationAnswer{elevation: types.NewElevationFromMeters(meters), source: types.ElevationSourceOpenMeteo}, nil
+}
+
+// elevationTTL keeps a USGS answer and a "not covered" for 30 days, a fallback answer for an hour and a
+// failure for a minute.
+func elevationTTL(v *elevationAnswer, err error) time.Duration {
+	switch {
+	case errors.Is(err, ErrNotCovered):
+		return AnswerTTL
+	case err == nil && v.source == types.ElevationSourceOpenMeteo:
+		return FallbackTTL
+	}
+	return answerTTL(v, err)
 }
 
 // translateLocationInfo converts an OpenStreetMap reverse lookup response to domain LocationInfo type
@@ -233,13 +339,40 @@ func (s *locationService) translateLocationInfo(resp *openstreetmap.LookupAPIRes
 	}, nil
 }
 
+// answerTTL keeps an answer for 30 days and a failure for a minute.
+func answerTTL[V any](_ V, err error) time.Duration {
+	if err != nil {
+		return FailureTTL
+	}
+	return AnswerTTL
+}
+
+// placeTTL is answerTTL, except that a place without a country code is asked for again after a
+// minute: it can be an incomplete answer, and keeping it would hide a covered point for 30 days.
+func placeTTL(v *openstreetmap.LookupAPIResponse, err error) time.Duration {
+	if err == nil && !hasCountry(v) {
+		return FailureTTL
+	}
+	return answerTTL(v, err)
+}
+
+// hasCountry reports whether a place answer names a country.
+func hasCountry(v *openstreetmap.LookupAPIResponse) bool {
+	return v != nil && v.Address.CountryCode != ""
+}
+
+// roundCoordinate rounds to 5 decimals. Adding 0 turns -0 into 0, so keys match.
+func roundCoordinate(v float64) float64 {
+	return math.Round(v*coordinateScale)/coordinateScale + 0
+}
+
 // validateCoordinates checks if latitude and longitude are within valid ranges
 func validateCoordinates(latitude, longitude float64) error {
-	if latitude < -90 || latitude > 90 {
+	if math.IsNaN(latitude) || latitude < -90 || latitude > 90 {
 		return fmt.Errorf("%w: got %.6f", ErrInvalidLatitude, latitude)
 	}
 
-	if longitude < -180 || longitude > 180 {
+	if math.IsNaN(longitude) || longitude < -180 || longitude > 180 {
 		return fmt.Errorf("%w: got %.6f", ErrInvalidLongitude, longitude)
 	}
 

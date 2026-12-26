@@ -11,3 +11,10 @@ func NewElevationFromFeet(feet float64) Elevation {
 		Feet:   feet,
 	}
 }
+
+func NewElevationFromMeters(meters float64) Elevation {
+	return Elevation{
+		Meters: meters,
+		Feet:   meters / FeetToMeters,
+	}
+}

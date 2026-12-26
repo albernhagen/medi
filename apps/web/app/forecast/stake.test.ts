@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toHourly, toSnowDays, type SnowDay } from "./forecast";
-import { SAMPLE } from "./sample";
+import { sampleForecast, withRunEnding } from "./sample";
 import {
   dayRangeText,
   hourAt,
@@ -20,8 +20,9 @@ import {
   dotOrder,
 } from "./stake";
 
-const hourly = toHourly(SAMPLE.weather);
-const days = toSnowDays(hourly);
+const forecast = sampleForecast();
+const hourly = toHourly(forecast);
+const days = toSnowDays(forecast, hourly);
 const start = startHour(hourly.times, days);
 
 const day = (snow: SnowDay["snow"]): SnowDay => ({
@@ -35,7 +36,7 @@ const day = (snow: SnowDay["snow"]): SnowDay => ({
 
 describe("stake start", () => {
   it("GivenTheSample_WhenPickingTheStartHour_ThenItIsFriday11Pm", () => {
-    expect(hourly.times[start]).toBe("2026-02-20T23:00");
+    expect(hourly.times[start]).toBe("2026-02-20T23:00:00-07:00");
     expect(hourLabel(hourly.times[start]!)).toBe("Friday 11 PM");
   });
 
@@ -86,7 +87,7 @@ describe("readings at the stake", () => {
   it("GivenFriday11Pm_WhenRead_ThenSnowTotalsMatchTheModels", () => {
     expect(read.label).toBe("Friday 11 PM");
     expect(values(read.snow.models)).toEqual({ NBM: "8.5", ECMWF: "4.6", GEM: "3.5", GFS: "3.1" });
-    expect(read.snow.range).toBe("2.1–8.5");
+    expect(read.snow.range).toBe("3.0–8.5");
     expect(read.snow.middle).toBe("3.5");
   });
 
@@ -98,10 +99,10 @@ describe("readings at the stake", () => {
       GFS: "29",
     });
     expect(read.water).toBe("0.00 in");
-    expect(read.wind).toEqual({ speed: "6", direction: "northwest", gust: "gusts 11" });
+    expect(read.wind).toEqual({ speed: "5", direction: "northwest", gust: "gusts 11" });
   });
 
-  it("GivenNamAfterItsRunEnds_WhenRead_ThenNamedModelsWithValuesStayAndMissingOnesAreNull", () => {
+  it("GivenTheLastHour_WhenRead_ThenNamedModelsWithValuesStayAndMissingOnesAreNull", () => {
     const last = hourly.times.length - 1;
     const end = readingsAt(hourly, last);
     expect(end.snow.models.every((m) => m.text !== null)).toBe(true);
@@ -140,18 +141,17 @@ describe("snow by day and by model", () => {
       ECMWF: "4.2",
       GEM: "3.3",
       GFS: "3.1",
-      GraphCast: "0.7",
       AIFS: "2.3",
-      NAM: "3.1",
     });
-    // NAM's run ends early Sunday: a dash, never 0.
-    const nam = table.find((r) => r.name === "NAM")!;
-    expect(nam.cells.slice(3)).toEqual([null, null]);
+    // A run that ends early Sunday: a dash, never 0.
+    const ended = withRunEnding(forecast, "EcmwfAifs025Single", 77);
+    const aifs = snowTable(toSnowDays(ended, toHourly(ended))).find((r) => r.name === "AIFS")!;
+    expect(aifs.cells.slice(3)).toEqual([null, null]);
     expect(snowTable([])).toEqual([]);
   });
 
   it("GivenADay_WhenItsRangeIsWritten_ThenSaysTheRangeNoSnowOrNoData", () => {
-    expect(dayRangeText(days[1]!)).toBe("0.7–7.9");
+    expect(dayRangeText(days[1]!)).toBe("2.3–7.9");
     expect(dayRangeText(day({ low: 0, middle: 0, high: 0.04 }))).toBe("No snow");
     expect(dayRangeText(day(null))).toBe("No data");
   });

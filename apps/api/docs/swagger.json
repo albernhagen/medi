@@ -12,6 +12,95 @@
     "host": "localhost:8080",
     "basePath": "/",
     "paths": {
+        "/avalanche/forecast": {
+            "get": {
+                "description": "Returns the US avalanche forecast (from avalanche.org) for the zone that covers a point: danger by elevation band for today and tomorrow, problems, bottom line, discussion, issue and expiry times, and a link to the original. 404 with code no_zone, off_season or no_forecast means there is nothing to show here; 502 with code source_failed means avalanche.org failed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "avalanche"
+                ],
+                "summary": "Get the avalanche forecast for a point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 39.11539,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.6584,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AvalancheForecastResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/health": {
+            "get": {
+                "description": "Returns 200 while the server is up. Container healthchecks call it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "health"
+                ],
+                "summary": "Liveness check",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.HealthResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/location/forecast-point": {
             "get": {
                 "description": "Retrieve comprehensive location data including coordinates, elevation, and location metadata for a given latitude and longitude",
@@ -84,6 +173,53 @@
                 }
             }
         },
+        "/me": {
+            "get": {
+                "description": "Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list. Every route but /health and /ping makes the same check and gives the same 401, 403 and 503 answers.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Who is signed in",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.MeResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no token, or one that is malformed, unsigned, expired or made for another project",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "valid token, but the email is not invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Google's signing keys could not be fetched",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/ping": {
             "get": {
                 "description": "Check if the API is running",
@@ -103,9 +239,564 @@
                     }
                 }
             }
+        },
+        "/weather/discussion": {
+            "get": {
+                "description": "Returns the latest National Weather Service Area Forecast Discussion for the office that covers a US point: office id, product name, issue time, the whole text unchanged, and a link to the original. 404 with code not_covered means NWS does not cover the point (Canada, other countries); 502 with code source_failed means NWS failed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "weather"
+                ],
+                "summary": "Get the NWS forecast discussion for a point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 39.11539,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.6584,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.ForecastDiscussionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/weather/forecast": {
+            "get": {
+                "description": "Looks up the point (elevation, place, time zone), then the forecast at that elevation from each weather model. Values are in US units, named in `units`; a missing value is null, never 0. Each call can spend Open-Meteo calls, up to the daily cap.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "weather"
+                ],
+                "summary": "Get every model's hourly and daily forecast for a point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 39.11539,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.6584,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.WeatherForecastResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "latitude or longitude missing or out of range",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "the point is outside the US and Canada (code not_covered)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "a provider failed",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the Open-Meteo daily call limit is reached (code daily_limit); Retry-After says when calls start again",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/weather/probabilities": {
+            "get": {
+                "description": "Looks up the point, then the GFS, ECMWF and GEM ensembles for 7 days. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals, wind and gust, and per local day the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Every number carries the member count behind it. Each call can spend Open-Meteo calls, up to the shared daily cap.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "weather"
+                ],
+                "summary": "Get ensemble percentiles and chances of snow, precipitation and wind for a point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 39.11539,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.6584,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.WeatherProbabilitiesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "latitude or longitude missing or out of range",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "the point is outside the US and Canada (code not_covered)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "a provider failed, or no ensemble had data",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the Open-Meteo daily call limit is reached (code daily_limit); Retry-After says when calls start again",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/weather/town-forecast": {
+            "get": {
+                "description": "For a point in Canada: the nearest Environment Canada town forecast (town name, position, distance from the point, issue time, every period's text word for word in metric units, link to the original), the Environment Canada alerts whose area holds the point and have not ended or expired, a link to Avalanche Canada's Mountain Weather Forecast, and the credit and licence. The town forecast and the alerts each have a status (ok, none, failed), so one failing does not hide the other; failed alerts have no items. 404 with code not_covered outside Canada; 502 with code source_failed when both parts failed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "weather"
+                ],
+                "summary": "Get the Environment Canada town forecast and alerts for a Canadian point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 51.3,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -117.52,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.TownForecastResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
+        "main.AvalancheCenterResponse": {
+            "type": "object",
+            "properties": {
+                "city": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "CAIC"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "main.AvalancheDangerBandResponse": {
+            "type": "object",
+            "properties": {
+                "level": {
+                    "description": "Level is 1 (Low) to 5 (Extreme), or null when the center gave no rating.",
+                    "type": "integer",
+                    "example": 3
+                },
+                "rating": {
+                    "description": "Rating is \"low\", \"moderate\", \"considerable\", \"high\", \"extreme\" or \"noRating\".",
+                    "type": "string",
+                    "example": "considerable"
+                }
+            }
+        },
+        "main.AvalancheDangerDayResponse": {
+            "type": "object",
+            "properties": {
+                "day": {
+                    "description": "Day is \"today\" or \"tomorrow\".",
+                    "type": "string",
+                    "example": "today"
+                },
+                "lower": {
+                    "$ref": "#/definitions/main.AvalancheDangerBandResponse"
+                },
+                "middle": {
+                    "$ref": "#/definitions/main.AvalancheDangerBandResponse"
+                },
+                "upper": {
+                    "$ref": "#/definitions/main.AvalancheDangerBandResponse"
+                }
+            }
+        },
+        "main.AvalancheForecastResponse": {
+            "type": "object",
+            "properties": {
+                "author": {
+                    "type": "string"
+                },
+                "bottomLine": {
+                    "description": "BottomLine is the summary, as HTML with only basic formatting tags and http(s) links.",
+                    "type": "string"
+                },
+                "center": {
+                    "$ref": "#/definitions/main.AvalancheCenterResponse"
+                },
+                "danger": {
+                    "description": "Danger is the danger by elevation band, today and tomorrow. Empty when expired, for a summary, and when linkOnly is true.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AvalancheDangerDayResponse"
+                    }
+                },
+                "discussion": {
+                    "description": "Discussion is the full hazard discussion, as HTML with only basic formatting tags and http(s) links.",
+                    "type": "string"
+                },
+                "expired": {
+                    "description": "Expired is true once ExpiresAt has passed, or when there is no expiry time. An expired forecast has an empty danger list.",
+                    "type": "boolean"
+                },
+                "expiresAt": {
+                    "description": "ExpiresAt is when the center says the forecast stops being valid. Zero when the center gave none.",
+                    "type": "string"
+                },
+                "forecastUrl": {
+                    "description": "ForecastURL links to the original forecast on the center's site.",
+                    "type": "string"
+                },
+                "issuedAt": {
+                    "description": "IssuedAt is when the center published the forecast.",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Kind is \"forecast\", or \"summary\" when the center published text without danger ratings.",
+                    "type": "string",
+                    "example": "forecast"
+                },
+                "linkOnly": {
+                    "description": "LinkOnly is true when the center publishes its forecast only on its own site, as Utah does. The danger, problems and text are then empty: send people to forecastUrl.",
+                    "type": "boolean"
+                },
+                "overallDanger": {
+                    "description": "OverallDanger is the zone's single rating on avalanche.org's map. Given only when linkOnly is true and the forecast has not expired, else null.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheDangerBandResponse"
+                        }
+                    ]
+                },
+                "problems": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AvalancheProblemResponse"
+                    }
+                },
+                "zone": {
+                    "$ref": "#/definitions/main.AvalancheZoneResponse"
+                }
+            }
+        },
+        "main.AvalancheLocationResponse": {
+            "type": "object",
+            "properties": {
+                "aspect": {
+                    "type": "string",
+                    "example": "northeast"
+                },
+                "elevation": {
+                    "type": "string",
+                    "example": "upper"
+                }
+            }
+        },
+        "main.AvalancheProblemResponse": {
+            "type": "object",
+            "properties": {
+                "discussion": {
+                    "description": "Discussion is HTML with only basic formatting tags and http(s) links.",
+                    "type": "string"
+                },
+                "likelihood": {
+                    "description": "Likelihood is \"unlikely\", \"possible\", \"likely\", \"veryLikely\" or \"almostCertain\"; null when unknown.",
+                    "type": "string",
+                    "example": "likely"
+                },
+                "locations": {
+                    "description": "Locations are the aspects and elevation bands where the problem exists.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AvalancheLocationResponse"
+                    }
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Wind Slab"
+                },
+                "rank": {
+                    "description": "Rank is 1 for the primary problem.",
+                    "type": "integer",
+                    "example": 1
+                },
+                "size": {
+                    "description": "Size is the destructive size range; null when the center gave none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheSizeResponse"
+                        }
+                    ]
+                }
+            }
+        },
+        "main.AvalancheSizeResponse": {
+            "type": "object",
+            "properties": {
+                "max": {
+                    "type": "number",
+                    "example": 2
+                },
+                "min": {
+                    "type": "number",
+                    "example": 1
+                }
+            }
+        },
+        "main.AvalancheZoneResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "main.EnvironmentCanadaSource": {
+            "type": "object",
+            "properties": {
+                "credit": {
+                    "type": "string",
+                    "example": "Data Source: Environment and Climate Change Canada"
+                },
+                "licenceUrl": {
+                    "type": "string",
+                    "example": "https://eccc-msc.github.io/open-data/licence/readme_en"
+                }
+            }
+        },
+        "main.ErrorResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "example": "daily_limit"
+                },
+                "error": {
+                    "type": "string",
+                    "example": "failed to get forecast"
+                }
+            }
+        },
+        "main.ForecastDiscussionResponse": {
+            "type": "object",
+            "properties": {
+                "issuedAt": {
+                    "description": "IssuedAt is when the office issued the text.",
+                    "type": "string"
+                },
+                "officeId": {
+                    "description": "OfficeID is the NWS forecast office that wrote the discussion.",
+                    "type": "string",
+                    "example": "GJT"
+                },
+                "productName": {
+                    "description": "ProductName is NWS's name for the product.",
+                    "type": "string",
+                    "example": "Area Forecast Discussion"
+                },
+                "text": {
+                    "description": "Text is the whole product exactly as NWS sent it, with its line breaks and spacing.",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL links to the original on forecast.weather.gov.",
+                    "type": "string",
+                    "example": "https://forecast.weather.gov/product.php?site=GJT\u0026issuedby=GJT\u0026product=AFD"
+                }
+            }
+        },
+        "main.HealthResponse": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "description": "Always \"ok\" while the server is serving",
+                    "type": "string",
+                    "example": "ok"
+                }
+            }
+        },
+        "main.MeResponse": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "example": "friend@example.com"
+                },
+                "uid": {
+                    "type": "string",
+                    "example": "Hk3x9"
+                }
+            }
+        },
+        "main.MountainWeatherForecast": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "example": "Avalanche Canada Mountain Weather Forecast"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://www.avalanche.ca/weather/forecast"
+                }
+            }
+        },
         "main.PingResponse": {
             "type": "object",
             "properties": {
@@ -113,6 +804,752 @@
                     "description": "Response message",
                     "type": "string",
                     "example": "pong"
+                }
+            }
+        },
+        "main.ProbabilityChance": {
+            "type": "object",
+            "properties": {
+                "atLeast": {
+                    "type": "number",
+                    "example": 6
+                },
+                "chance": {
+                    "type": "number",
+                    "example": 35.3
+                },
+                "members": {
+                    "type": "integer",
+                    "example": 51
+                }
+            }
+        },
+        "main.ProbabilityDates": {
+            "type": "object",
+            "properties": {
+                "dates": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "2026-12-25"
+                    ]
+                }
+            }
+        },
+        "main.ProbabilityDay": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string",
+                    "example": "2026-12-25"
+                },
+                "gust": {
+                    "description": "Gust is the chance the day's highest gust is at least 30 and 50 mph.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilityChance"
+                    }
+                },
+                "snow": {
+                    "description": "Snow is the chance the day's snowfall is at least 1, 6 and 12 inches.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilityChance"
+                    }
+                }
+            }
+        },
+        "main.ProbabilityHourly": {
+            "type": "object",
+            "properties": {
+                "gust": {
+                    "description": "Gust is the highest gust in the hour.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
+                "precipitationTotal": {
+                    "description": "PrecipitationTotal is the precipitation, as water, from the first hour to the end of this one.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
+                "snowTotal": {
+                    "description": "SnowTotal is the snowfall from the first hour to the end of this one.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
+                "wind": {
+                    "description": "Wind is the hour's wind speed.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                }
+            }
+        },
+        "main.ProbabilityModel": {
+            "type": "object",
+            "properties": {
+                "daily": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilityDay"
+                    }
+                },
+                "hourly": {
+                    "$ref": "#/definitions/main.ProbabilityHourly"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "EcmwfEnsemble"
+                },
+                "members": {
+                    "description": "Members is how many members, control run included, had any value.",
+                    "type": "integer",
+                    "example": 51
+                },
+                "name": {
+                    "type": "string",
+                    "example": "ECMWF ensemble"
+                }
+            }
+        },
+        "main.ProbabilitySpread": {
+            "type": "object",
+            "properties": {
+                "members": {
+                    "type": "integer",
+                    "example": 51
+                },
+                "p10": {
+                    "type": "number",
+                    "example": 0.4
+                },
+                "p25": {
+                    "type": "number",
+                    "example": 1.1
+                },
+                "p50": {
+                    "type": "number",
+                    "example": 2.3
+                },
+                "p75": {
+                    "type": "number",
+                    "example": 4
+                },
+                "p90": {
+                    "type": "number",
+                    "example": 6.2
+                }
+            }
+        },
+        "main.ProbabilityTimes": {
+            "type": "object",
+            "properties": {
+                "times": {
+                    "description": "Times are the start of each hour, local to the point, with their UTC offset (RFC 3339).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "2026-12-25T00:00:00-07:00"
+                    ]
+                }
+            }
+        },
+        "main.ProbabilityUnits": {
+            "type": "object",
+            "properties": {
+                "chance": {
+                    "type": "string",
+                    "example": "%"
+                },
+                "precipitation": {
+                    "type": "string",
+                    "example": "in"
+                },
+                "snowfall": {
+                    "type": "string",
+                    "example": "in"
+                },
+                "windSpeed": {
+                    "type": "string",
+                    "example": "mph"
+                }
+            }
+        },
+        "main.TownAlert": {
+            "type": "object",
+            "properties": {
+                "areas": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "eventEndsAt": {
+                    "type": "string"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "snowfall warning"
+                },
+                "publishedAt": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "example": "issued"
+                },
+                "text": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "warning"
+                }
+            }
+        },
+        "main.TownAlertsPart": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.TownAlert"
+                    }
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "failed"
+                    ],
+                    "example": "ok"
+                }
+            }
+        },
+        "main.TownForecastPart": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "none",
+                        "failed"
+                    ],
+                    "example": "ok"
+                },
+                "town": {
+                    "$ref": "#/definitions/main.TownForecastTown"
+                }
+            }
+        },
+        "main.TownForecastPeriod": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "example": "Friday"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Today"
+                },
+                "text": {
+                    "type": "string",
+                    "example": "Periods of snow. Amount 2 to 4 cm."
+                }
+            }
+        },
+        "main.TownForecastResponse": {
+            "type": "object",
+            "properties": {
+                "alerts": {
+                    "$ref": "#/definitions/main.TownAlertsPart"
+                },
+                "mountainWeatherForecast": {
+                    "$ref": "#/definitions/main.MountainWeatherForecast"
+                },
+                "note": {
+                    "description": "Note says what the town forecast is and is not.",
+                    "type": "string",
+                    "example": "Town forecasts are valley forecasts for the named town, not the forecast for the point."
+                },
+                "source": {
+                    "$ref": "#/definitions/main.EnvironmentCanadaSource"
+                },
+                "townForecast": {
+                    "$ref": "#/definitions/main.TownForecastPart"
+                }
+            }
+        },
+        "main.TownForecastTown": {
+            "type": "object",
+            "properties": {
+                "distanceKm": {
+                    "type": "number",
+                    "example": 52.3
+                },
+                "id": {
+                    "type": "string",
+                    "example": "bc-65"
+                },
+                "issuedAt": {
+                    "type": "string"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 51
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -118.2
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Revelstoke"
+                },
+                "periods": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.TownForecastPeriod"
+                    }
+                },
+                "region": {
+                    "type": "string",
+                    "example": "West Columbia"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://weather.gc.ca/en/location/index.html?coords=51.0,-118.2"
+                }
+            }
+        },
+        "main.WeatherDaily": {
+            "type": "object",
+            "properties": {
+                "dates": {
+                    "description": "Dates are local to the point.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "2026-02-19"
+                    ]
+                },
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.WeatherDailyModel"
+                    }
+                }
+            }
+        },
+        "main.WeatherDailyModel": {
+            "type": "object",
+            "properties": {
+                "high": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "low": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "maxWindGust": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "maxWindSpeed": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "model": {
+                    "type": "string",
+                    "example": "NcepNbmConus"
+                },
+                "partial": {
+                    "description": "Partial is true when the model has values for only some of the day's hours: its totals are too low\nto show as the day's.",
+                    "type": "array",
+                    "items": {
+                        "type": "boolean"
+                    }
+                },
+                "precipitation": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "snowfall": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                }
+            }
+        },
+        "main.WeatherForecastPoint": {
+            "type": "object",
+            "properties": {
+                "country": {
+                    "type": "string",
+                    "example": "United States"
+                },
+                "countryCode": {
+                    "type": "string",
+                    "example": "us"
+                },
+                "county": {
+                    "type": "string",
+                    "example": "Mesa County"
+                },
+                "elevation": {
+                    "type": "number",
+                    "example": 10318
+                },
+                "elevationSource": {
+                    "description": "ElevationSource is usgs, or open-meteo when USGS failed and the elevation is Open-Meteo's 90 m model:\napproximate, and on steep ground it can be hundreds of feet off.",
+                    "type": "string",
+                    "enum": [
+                        "usgs",
+                        "open-meteo"
+                    ],
+                    "example": "usgs"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 39.11539
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.6584
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Mesa Lakes"
+                },
+                "state": {
+                    "type": "string",
+                    "example": "Colorado"
+                },
+                "timeZone": {
+                    "type": "string",
+                    "example": "America/Denver"
+                }
+            }
+        },
+        "main.WeatherForecastResponse": {
+            "type": "object",
+            "properties": {
+                "daily": {
+                    "$ref": "#/definitions/main.WeatherDaily"
+                },
+                "fetchedAt": {
+                    "description": "FetchedAt is when the data came from Open-Meteo, in UTC. It can be up to 6 hours old while the daily\ncall limit is reached or Open-Meteo fails. Left out when unknown.",
+                    "type": "string",
+                    "example": "2026-02-19T20:00:00Z"
+                },
+                "hourly": {
+                    "$ref": "#/definitions/main.WeatherHourly"
+                },
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.WeatherModel"
+                    }
+                },
+                "point": {
+                    "$ref": "#/definitions/main.WeatherForecastPoint"
+                },
+                "source": {
+                    "$ref": "#/definitions/main.WeatherSource"
+                },
+                "units": {
+                    "$ref": "#/definitions/main.WeatherUnits"
+                }
+            }
+        },
+        "main.WeatherHourly": {
+            "type": "object",
+            "properties": {
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.WeatherHourlyModel"
+                    }
+                },
+                "times": {
+                    "description": "Times are the start of each hour, local to the point, with their UTC offset (RFC 3339).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "2026-02-19T00:00:00-07:00"
+                    ]
+                }
+            }
+        },
+        "main.WeatherHourlyModel": {
+            "type": "object",
+            "properties": {
+                "apparentTemperature": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "cloudCover": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "freezingLevel": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "model": {
+                    "type": "string",
+                    "example": "NcepNbmConus"
+                },
+                "precipitation": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "precipitationProbability": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "rain": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "showers": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "snowDepth": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "snowfall": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "temperature": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "weatherCode": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "windDirection": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "windGust": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "windSpeed": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                }
+            }
+        },
+        "main.WeatherModel": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "example": "NcepNbmConus"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "NBM"
+                },
+                "primary": {
+                    "type": "boolean",
+                    "example": false
+                }
+            }
+        },
+        "main.WeatherProbabilitiesResponse": {
+            "type": "object",
+            "properties": {
+                "combined": {
+                    "description": "Combined is every model's members together, each model weighted equally.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.ProbabilityModel"
+                        }
+                    ]
+                },
+                "daily": {
+                    "$ref": "#/definitions/main.ProbabilityDates"
+                },
+                "fetchedAt": {
+                    "description": "FetchedAt is when the data came from Open-Meteo, in UTC. Left out when unknown.",
+                    "type": "string",
+                    "example": "2026-12-25T17:00:00Z"
+                },
+                "hourly": {
+                    "$ref": "#/definitions/main.ProbabilityTimes"
+                },
+                "models": {
+                    "description": "Models has each ensemble with any value. A model with no data is left out; the others stay.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilityModel"
+                    }
+                },
+                "percentiles": {
+                    "description": "Percentiles names the percentiles in every spread, in order: p10, p25, p50, p75 and p90.",
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    },
+                    "example": [
+                        10,
+                        25,
+                        50,
+                        75,
+                        90
+                    ]
+                },
+                "point": {
+                    "$ref": "#/definitions/main.WeatherForecastPoint"
+                },
+                "source": {
+                    "$ref": "#/definitions/main.WeatherSource"
+                },
+                "units": {
+                    "$ref": "#/definitions/main.ProbabilityUnits"
+                }
+            }
+        },
+        "main.WeatherSource": {
+            "type": "object",
+            "properties": {
+                "licence": {
+                    "type": "string",
+                    "example": "CC BY 4.0"
+                },
+                "licenceUrl": {
+                    "type": "string",
+                    "example": "https://creativecommons.org/licenses/by/4.0/"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Open-Meteo"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://open-meteo.com/"
+                }
+            }
+        },
+        "main.WeatherUnits": {
+            "type": "object",
+            "properties": {
+                "cloudCover": {
+                    "type": "string",
+                    "example": "%"
+                },
+                "elevation": {
+                    "type": "string",
+                    "example": "ft"
+                },
+                "freezingLevel": {
+                    "type": "string",
+                    "example": "ft"
+                },
+                "precipitation": {
+                    "type": "string",
+                    "example": "in"
+                },
+                "precipitationProbability": {
+                    "type": "string",
+                    "example": "%"
+                },
+                "snowDepth": {
+                    "type": "string",
+                    "example": "ft"
+                },
+                "snowfall": {
+                    "type": "string",
+                    "example": "in"
+                },
+                "temperature": {
+                    "type": "string",
+                    "example": "°F"
+                },
+                "weatherCode": {
+                    "type": "string",
+                    "example": "wmo code"
+                },
+                "windDirection": {
+                    "type": "string",
+                    "example": "°"
+                },
+                "windSpeed": {
+                    "type": "string",
+                    "example": "mph"
                 }
             }
         },
@@ -150,6 +1587,14 @@
                 },
                 "elevation": {
                     "$ref": "#/definitions/types.Elevation"
+                },
+                "elevationSource": {
+                    "type": "string",
+                    "enum": [
+                        "usgs",
+                        "open-meteo"
+                    ],
+                    "example": "usgs"
                 },
                 "location": {
                     "$ref": "#/definitions/types.LocationInfo"

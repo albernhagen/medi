@@ -1,0 +1,57 @@
+// What the sign-in and sign-out actions do, apart from Next.js: the actions in actions.ts pass in
+// the adapters and apply the result to the cookie and the redirect.
+import {
+  afterSignIn,
+  returnPath,
+  sessionSeconds,
+  signInPath,
+  testAccountEmail,
+  type MeAnswer,
+} from "./session";
+
+export type SignInDeps = {
+  /** FIREBASE_AUTH_EMULATOR_HOST on a local server, or undefined when sign-in isn't set up. */
+  emulatorHost: string | undefined;
+  signInOnEmulator: (email: string, emulatorHost: string) => Promise<string | null>;
+  getMe: (token: string) => Promise<MeAnswer>;
+  nowSeconds: number;
+};
+
+/** The cookie to set (or clear, when `session` is null) and the page to go to next. */
+export type SignInResult = {
+  session: { token: string; maxAge: number } | null;
+  location: string;
+};
+
+/**
+ * Signs the test Google account in on the emulator, then asks the API whether it is invited. Only
+ * an invited, unexpired token is kept; anything else clears the session. `nextInput` is the page to
+ * go back to: a forecast address on this site, or it is ignored. A failure keeps it, so the next
+ * try still goes back.
+ */
+export async function signInFlow(
+  emailInput: unknown,
+  deps: SignInDeps,
+  nextInput: unknown = null,
+): Promise<SignInResult> {
+  const next = returnPath(nextInput);
+  const page = (status: Parameters<typeof signInPath>[1]) => signInPath(next, status);
+  const host = deps.emulatorHost?.trim();
+  if (!host) return { session: null, location: page("failed") };
+  const email = testAccountEmail(emailInput);
+  if (!email) return { session: null, location: page("invalid-email") };
+
+  const token = await deps.signInOnEmulator(email, host);
+  if (!token) return { session: null, location: page("failed") };
+
+  const answer = afterSignIn(await deps.getMe(token));
+  const maxAge = sessionSeconds(token, deps.nowSeconds);
+  if (!answer.keepSession) return { session: null, location: page(answer.status) };
+  if (maxAge === 0) return { session: null, location: page("failed") };
+  return { session: { token, maxAge }, location: next ?? page(null) };
+}
+
+/** Sign-out clears the session and says so. */
+export function signOutResult(): SignInResult {
+  return { session: null, location: signInPath(null, "signed-out") };
+}

@@ -1,11 +1,14 @@
-import { LocationForm } from "./location-form";
+import { PointForm } from "./point-form";
 
 export default function Home() {
   return (
     <main>
       <h1>Medi</h1>
-      <p className="muted">Look up a point by latitude and longitude.</p>
-      <LocationForm />
+      <p className="muted">Enter a latitude and longitude to see the forecast for that point.</p>
+      <PointForm />
+      <p className="muted">
+        Invited? <a href="/sign-in">Sign in</a>.
+      </p>
     </main>
   );
 }

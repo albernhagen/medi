@@ -6,16 +6,39 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/viper"
 )
 
 // Config holds all configuration for the application
 type Config struct {
-	Server ServerConfig
-	Log    LogConfig
-	App    AppConfig
+	Server    ServerConfig
+	Log       LogConfig
+	App       AppConfig
+	OpenMeteo OpenMeteoConfig
+	Auth      AuthConfig
 }
+
+// AuthConfig sets how GET /me checks sign-in (ADR-0059).
+type AuthConfig struct {
+	// ProjectID is the Firebase project ID tokens must be made for. MEDI_AUTH_PROJECTID.
+	ProjectID string
+	// AllowedEmail is the one invited email. Empty lets nobody in. MEDI_AUTH_ALLOWEDEMAIL.
+	AllowedEmail string
+	// EmulatorHost is FIREBASE_AUTH_EMULATOR_HOST. When set, the API accepts the Auth emulator's
+	// unsigned tokens, so Validate allows it only on a developer machine.
+	EmulatorHost string
+}
+
+// OpenMeteoConfig bounds Medi's use of the Open-Meteo free tier (ADR-0048).
+type OpenMeteoConfig struct {
+	DailyCap float64       // Weighted calls allowed per UTC day; the free tier allows 10,000
+	CacheTTL time.Duration // How long a point's answer is reused
+}
+
+// openMeteoFreeDailyLimit is the free tier's weighted calls per day.
+const openMeteoFreeDailyLimit = 10000
 
 // ServerConfig holds server-specific configuration
 type ServerConfig struct {
@@ -33,6 +56,12 @@ type LogConfig struct {
 type AppConfig struct {
 	ForecastDays int    // Number of days to forecast
 	UserAgent    string // User-Agent sent to every provider (a contact URL, never a personal email)
+	// Environment is "local" on a developer machine or in the compose stack; anything else is not
+	// local. MEDI_APP_ENVIRONMENT.
+	Environment string
+	// CloudRunService is K_SERVICE, which Cloud Run sets in every container. Set means not local,
+	// whatever Environment says.
+	CloudRunService string `mapstructure:"-"`
 }
 
 // Load reads configuration from file and environment variables
@@ -51,6 +80,15 @@ func Load() (*Config, error) {
 	viper.SetDefault("log.format", "text")
 	viper.SetDefault("app.forecastDays", 16)
 	viper.SetDefault("app.useragent", "") // known key, so MEDI_APP_USERAGENT is read
+	viper.SetDefault("openmeteo.dailycap", 8000)
+	viper.SetDefault("openmeteo.cachettl", "1h")
+	viper.SetDefault("app.environment", "")
+	viper.SetDefault("auth.projectid", "demo-medi")
+	viper.SetDefault("auth.allowedemail", "")
+	// The standard Firebase name, so the API and the web server read the same setting.
+	if err := viper.BindEnv("auth.emulatorhost", "FIREBASE_AUTH_EMULATOR_HOST"); err != nil {
+		return nil, fmt.Errorf("failed to bind FIREBASE_AUTH_EMULATOR_HOST: %w", err)
+	}
 
 	// Read from environment variables
 	viper.SetEnvPrefix("MEDI")
@@ -71,6 +109,7 @@ func Load() (*Config, error) {
 	if err := viper.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
 	}
+	cfg.App.CloudRunService = os.Getenv("K_SERVICE")
 
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -83,6 +122,39 @@ func Load() (*Config, error) {
 func (c *Config) Validate() error {
 	if strings.TrimSpace(c.App.UserAgent) == "" {
 		return errors.New("MEDI_APP_USERAGENT is required: set it to a contact URL, for example https://example.org/contact (NWS and OpenStreetMap require a User-Agent)")
+	}
+	if c.OpenMeteo.DailyCap <= 0 || c.OpenMeteo.DailyCap > openMeteoFreeDailyLimit {
+		return fmt.Errorf("MEDI_OPENMETEO_DAILYCAP must be above 0 and at most %d, the free tier's daily limit; got %v", openMeteoFreeDailyLimit, c.OpenMeteo.DailyCap)
+	}
+	if c.OpenMeteo.CacheTTL <= 0 {
+		return fmt.Errorf("MEDI_OPENMETEO_CACHETTL must be a positive duration such as 1h; got %v", c.OpenMeteo.CacheTTL)
+	}
+	return c.validateAuth()
+}
+
+// IsLocal reports whether the API runs on a developer machine: MEDI_APP_ENVIRONMENT is "local"
+// and Cloud Run's K_SERVICE is not set.
+func (c *Config) IsLocal() bool {
+	return c.App.Environment == "local" && c.App.CloudRunService == ""
+}
+
+func (c *Config) validateAuth() error {
+	if strings.TrimSpace(c.Auth.ProjectID) == "" {
+		return errors.New("MEDI_AUTH_PROJECTID is required: the Firebase project ID, such as demo-medi")
+	}
+	if e := strings.TrimSpace(c.Auth.AllowedEmail); e != "" && !strings.Contains(e, "@") {
+		return fmt.Errorf("MEDI_AUTH_ALLOWEDEMAIL must be an email address; got %q", e)
+	}
+	if strings.TrimSpace(c.Auth.EmulatorHost) == "" {
+		return nil
+	}
+	// The emulator's tokens are unsigned, so anyone could make one. Accept them only on a
+	// developer machine, and only for a demo- project, which never exists in the cloud.
+	if !c.IsLocal() {
+		return errors.New(`FIREBASE_AUTH_EMULATOR_HOST is set, but the API is not running locally (MEDI_APP_ENVIRONMENT is not "local", or K_SERVICE is set): refusing to accept unsigned emulator tokens`)
+	}
+	if !strings.HasPrefix(c.Auth.ProjectID, "demo-") {
+		return fmt.Errorf("FIREBASE_AUTH_EMULATOR_HOST is set, so MEDI_AUTH_PROJECTID must be a demo- project; got %q", c.Auth.ProjectID)
 	}
 	return nil
 }

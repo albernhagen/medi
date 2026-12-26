@@ -1,32 +1,20 @@
 # Location lookup
 
-The home page takes a latitude and longitude and shows the place name, elevation and time zone for that point (MEDI-17).
+The API's `GET /location/forecast-point` returns the place name, elevation and time zone for a latitude and longitude (MEDI-17). The weather and avalanche routes use the same lookup. The web home page once showed its answer; since MEDI-88 the form leads to the [live forecast](live-forecast.md), which shows the same facts, so the web app no longer calls this route.
 
-## Product
-
-- Type a latitude (-90 to 90) and a longitude (-180 to 180) in decimal degrees, for example `39.115` and `-107.658`, and press **Look up**.
-- The page shows the place name, the county, state and country, the elevation in feet and metres, the IANA time zone (for example `America/Denver`) and the coordinates the API used.
-- A value that is empty, not a plain decimal or out of range gets a message under its field. The API is not called.
-- Medi covers the US and Canada. For a point outside both, such as Chamonix, the page says "Medi covers only the US and Canada. This point is outside both." It does not say a service is down. Canadian points, such as Rogers Pass (51.3014, -117.5200), return elevation, place name and time zone like US points.
-- If the API refuses the coordinates, is down or answers with something unreadable, the page says so in one sentence and the form still works.
-- While a lookup runs, the button is disabled and the page says "Looking up the location...".
-- The form works without JavaScript too: the browser posts it and the server renders the answer.
-
-## Architecture
-
-- `apps/web/app/page.tsx` renders `LocationForm` (`app/location-form.tsx`, a client component using React's `useActionState`).
-- The form posts to the server action `lookUpLocationAction` (`app/actions.ts`). It runs on the Next.js server, reads `MEDI_API_URL` and calls the Go API's `GET /location/forecast-point`. The browser never calls the API ([ADR-0032](../architecture/adr/0032-web-calls-api-from-the-server.md)).
-- `apps/web/lib/location-lookup.ts` (domain) checks the input and maps the answer to one of four states: idle, invalid, error, found. It owns the `ForecastPointSource` port.
-- `apps/web/lib/medi-api-client.ts` (adapter) builds the URL, calls `fetch` with a 10-second timeout and checks the JSON. A 400 from the API means "rejected"; a 404 with `"code": "not_covered"` means "not covered"; anything else that fails means "unavailable".
+The web app's rules for a typed point are in `apps/web/lib/coordinates.ts`: plain decimal degrees, latitude -90 to 90 and longitude -180 to 180. Anything else gets a message under its field and the API is not called.
 
 ## Coverage
 
-A source can answer three ways: data, not covered here, or failed. The API's `location` service calls USGS (elevation) and OpenStreetMap (place and country code) in parallel. When both answers are in, it checks the country code first: only `us` and `ca` are covered, so a point elsewhere returns `ErrNotCovered` even if USGS failed (outside North America USGS fails with a 500 or a "Call failed" body, not a clean "no data"). The handler answers `ErrNotCovered` with HTTP 404 and `{"error": "...", "code": "not_covered"}`, which a client can tell apart from a 500. A USGS failure for a US or Canadian point stays a 500 and the page shows the "couldn't reach" message. Later Canada tickets reuse this three-way result.
+A source can answer three ways: data, not covered here, or failed. The API's `location` service calls USGS (elevation) and OpenStreetMap (place and country code) in parallel. When both answers are in, it checks the country code first: only `us` and `ca` are covered, so a point elsewhere returns `ErrNotCovered` even if USGS failed (outside North America USGS fails with a 500 or a "Call failed" body, not a clean "no data"). The handler answers `ErrNotCovered` with HTTP 404 and `{"error": "...", "code": "not_covered"}`, which a client can tell apart from a 500. When USGS fails for a US or Canadian point, the service uses Open-Meteo's elevation model instead ([elevation fallback](elevation-fallback.md), MEDI-132); only when that fails too is it a 500, and the forecast page says it couldn't load. Later Canada tickets reuse this three-way result.
 
-## Configuration
+## Caching (MEDI-129)
 
-| Variable       | Where it is read | Example                                                                        |
-| -------------- | ---------------- | ------------------------------------------------------------------------------ |
-| `MEDI_API_URL` | Next.js server   | `http://api:8080` (compose), `http://localhost:8080` (`pnpm --filter web dev`) |
+Elevation and place name don't change, so the `location` service remembers them in memory (`internal/ttlcache`), one cache for elevation and one for the place, so a failure of one keeps the other's answer.
 
-Without it, every lookup shows the "couldn't reach the forecast service" message and the server logs `MEDI_API_URL is not set`.
+- Key: latitude and longitude rounded to 5 decimals (about 1 m). The providers get the same rounded values. The returned coordinates are the ones the caller sent, and the offline time zone lookup uses those too, on purpose: it is exact and costs no call.
+- An answer is kept 30 days, a failure 1 minute, and a fallback elevation from Open-Meteo 1 hour. Each cache holds at most 5,000 points; when full, the entry that expires soonest is dropped. That scans the whole cache once per new point, which is short at this size but isn't a defence against a client that asks for endless new points: the API has no rate limit yet (R3 in the threat model).
+- Callers that ask for one new point together share one USGS call and one OpenStreetMap call.
+- A lookup runs to the end and is stored even if the caller has given up, so a reload after a timeout is fast.
+- A point outside the US and Canada is remembered as not covered for 30 days, even though USGS fails there, so a repeat calls nobody. A place answer with no country code (open sea, or an incomplete answer) is also "not covered", but only for 1 minute.
+- Restarting the API clears the caches. The clock is the service's `now` field, so tests fix the time.

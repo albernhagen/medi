@@ -1,0 +1,133 @@
+// Entry point for /forecast and its area header: reads the point from the address and asks the Go
+// API from the Next.js server, never from the browser (ADR-0032). MEDI_API_URL has no NEXT_PUBLIC_
+// prefix, so Next.js never puts it in the browser bundle. React's `cache` shares one answer between
+// the page and the area header slot within a request, so a page view calls each endpoint once.
+//
+// Every API route but the health checks needs a sign-in (ADR-0062). The session cookie is read once
+// per request and its token sent on every call. With no cookie, or when the API answers 401 (the
+// token lasts an hour), the visitor goes to /sign-in with this point as the page to come back to.
+import { cookies } from "next/headers";
+import { redirect, unstable_rethrow } from "next/navigation";
+import { cache } from "react";
+import type { LookupInput } from "../../lib/coordinates";
+import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
+import { forecastPath, SESSION_COOKIE, signInPath, type SignInStatus } from "../sign-in/session";
+import {
+  lookUpDiscussion,
+  lookUpForecast,
+  type DiscussionResult,
+  type ForecastState,
+} from "./forecast";
+import { lookUpAvalanche, type AvalancheResult } from "./avalanche-forecast";
+import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
+import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
+
+export type SearchParams = Record<string, string | string[] | undefined>;
+
+/** The typed point from the query string: the first value of each, cut to 64 characters. */
+export function pointInput(params: SearchParams): LookupInput {
+  const first = (name: string) => {
+    const value = params[name];
+    const text = Array.isArray(value) ? value[0] : value;
+    return typeof text === "string" ? text.slice(0, 64) : "";
+  };
+  return { latitude: first("latitude"), longitude: first("longitude") };
+}
+
+/** The session cookie's token, read once per request; null when signed out. */
+const sessionToken = cache(
+  async (): Promise<string | null> => (await cookies()).get(SESSION_COOKIE)?.value || null,
+);
+
+/** Sends a signed-out visitor to sign in, to come back to this point after. */
+function toSignIn(point: LookupInput, status: SignInStatus | null = null): never {
+  redirect(signInPath(forecastPath(point), status));
+}
+
+/** The session's token, or a redirect to sign-in when there is none. */
+export async function requireSession(point: LookupInput): Promise<string> {
+  return (await sessionToken()) ?? toSignIn(point);
+}
+
+/** Runs one lookup with the session's token; a refused session becomes a redirect to sign-in. */
+async function signedIn<T>(
+  point: LookupInput,
+  lookUp: (api: ReturnType<typeof createMediApiClient>) => Promise<T>,
+): Promise<T> {
+  const token = await requireSession(point);
+  try {
+    return await lookUp(
+      createMediApiClient({
+        baseUrl: process.env.MEDI_API_URL,
+        fetch: (url, init) => fetch(url, init),
+        token,
+        log: (message) => console.error(`[forecast] ${message}`),
+      }),
+    );
+  } catch (error) {
+    if (error instanceof SignedOutError) {
+      toSignIn(point, error.reason === "not-invited" ? "not-invited" : null);
+    }
+    throw error;
+  }
+}
+
+export const loadForecast = cache((latitude: string, longitude: string): Promise<ForecastState> =>
+  signedIn({ latitude, longitude }, (api) => lookUpForecast({ latitude, longitude }, api)),
+);
+
+/** The NWS discussion. The page streams it in, so it never holds up the forecast. */
+export const loadDiscussion = cache(
+  (latitude: string, longitude: string): Promise<DiscussionResult | null> =>
+    signedIn({ latitude, longitude }, (api) => lookUpDiscussion({ latitude, longitude }, api)),
+);
+
+/**
+ * The ensemble probabilities, asked for apart from the forecast so neither waits on the other. The
+ * browser gets this answer as a promise, where a redirect can't work, so a session that ends between
+ * the two calls is a failure of its own that says to reload.
+ */
+export const loadProbabilities = cache(
+  (latitude: string, longitude: string): Promise<ProbabilityResult | null> =>
+    signedIn({ latitude, longitude }, (api) =>
+      lookUpProbabilities({ latitude, longitude }, api).catch((error: unknown) => {
+        if (error instanceof SignedOutError) return { ok: false, failure: "signed_out" };
+        throw error;
+      }),
+    ),
+);
+
+/**
+ * Environment Canada's town forecast and alerts, for a point that is or may be Canadian (no call
+ * otherwise). It rejects only with the redirect to sign-in: three parts of the page wait on it, and
+ * any other rejection would reach the browser as an error.
+ */
+export function loadTownForecast(
+  point: LookupInput,
+  state: ForecastState,
+  nws: Promise<DiscussionResult | null>,
+): Promise<TownForecastResult | null> {
+  return signedIn(point, (api) => lookUpTownForecast(state, nws, api)).catch(
+    (error: unknown): TownForecastResult => {
+      unstable_rethrow(error);
+      return { ok: false, failure: "unavailable" };
+    },
+  );
+}
+
+/**
+ * The avalanche forecast for a US point, asked for apart from the weather so neither hides the
+ * other (no call for a Canadian point). It rejects only with the redirect to sign-in: two parts of
+ * the page wait on it.
+ */
+export function loadAvalanche(
+  point: LookupInput,
+  state: ForecastState,
+): Promise<AvalancheResult | null> {
+  return signedIn(point, (api) => lookUpAvalanche(state, api)).catch(
+    (error: unknown): AvalancheResult => {
+      unstable_rethrow(error);
+      return { ok: false, failure: "unavailable" };
+    },
+  );
+}

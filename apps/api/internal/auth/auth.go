@@ -1,0 +1,267 @@
+// Package auth checks who is calling the API (ADR-0059). It verifies a Firebase ID token and
+// checks the token's email against the invite list. It holds no network or framework code: the
+// signing keys come through the KeySource port, which internal/auth/googlekeys implements.
+package auth
+
+import (
+	"context"
+	"crypto"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// ErrUnauthenticated means the token is missing, malformed, unsigned, expired, made for another
+// project or carries an unverified email. The caller answers 401.
+var ErrUnauthenticated = errors.New("not signed in")
+
+// ErrNotInvited means the token is valid but its email is not on the invite list. The caller
+// answers 403.
+var ErrNotInvited = errors.New("not invited")
+
+// ErrKeysUnavailable means the signing keys could not be fetched, so a token could not be checked.
+// The caller answers 503: the token may be fine.
+var ErrKeysUnavailable = errors.New("signing keys unavailable")
+
+// MaxTokenBytes caps the token the verifier reads. Firebase ID tokens are about 1 KB.
+const MaxTokenBytes = 4096
+
+// clockSkew is how far in the future a token's issue time may be, for clocks that drift.
+const clockSkew = 5 * time.Minute
+
+// User is a signed-in, invited person.
+type User struct {
+	UID   string
+	Email string
+}
+
+// KeySource returns the RSA public key Google signed Firebase ID tokens with, by key ID. It
+// returns ErrKeysUnavailable when it could not fetch the keys and another error for an unknown ID.
+type KeySource interface {
+	PublicKey(ctx context.Context, keyID string) (*rsa.PublicKey, error)
+}
+
+// VerifierOptions configures a Verifier.
+type VerifierOptions struct {
+	// ProjectID is the Firebase project the token must be made for (its audience and issuer).
+	ProjectID string
+	// Keys checks RS256 signatures. Required unless AllowUnsigned is set.
+	Keys KeySource
+	// AllowUnsigned accepts the Auth emulator's unsigned tokens (alg "none") instead of signed
+	// ones. Config allows it only on a developer machine with a demo- project.
+	AllowUnsigned bool
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+}
+
+// Verifier checks Firebase ID tokens.
+type Verifier struct {
+	projectID     string
+	issuer        string
+	keys          KeySource
+	allowUnsigned bool
+	now           func() time.Time
+}
+
+// NewVerifier returns a Verifier, or an error when the options can't check any token.
+func NewVerifier(opts VerifierOptions) (*Verifier, error) {
+	if strings.TrimSpace(opts.ProjectID) == "" {
+		return nil, errors.New("auth: a Firebase project ID is required")
+	}
+	if !opts.AllowUnsigned && opts.Keys == nil {
+		return nil, errors.New("auth: a key source is required to check signed tokens")
+	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	return &Verifier{
+		projectID:     opts.ProjectID,
+		issuer:        "https://securetoken.google.com/" + opts.ProjectID,
+		keys:          opts.Keys,
+		allowUnsigned: opts.AllowUnsigned,
+		now:           now,
+	}, nil
+}
+
+type tokenHeader struct {
+	Alg string `json:"alg"`
+	Kid string `json:"kid"`
+}
+
+type tokenClaims struct {
+	Iss           string `json:"iss"`
+	Aud           string `json:"aud"`
+	Sub           string `json:"sub"`
+	Exp           int64  `json:"exp"`
+	Iat           int64  `json:"iat"`
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"email_verified"`
+}
+
+// Verify checks the token's signature, issuer, audience, expiry, issue time, subject and verified
+// email, and returns who it is for. Any failure but missing keys is ErrUnauthenticated.
+func (v *Verifier) Verify(ctx context.Context, token string) (User, error) {
+	if token == "" || len(token) > MaxTokenBytes {
+		return User{}, ErrUnauthenticated
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return User{}, ErrUnauthenticated
+	}
+	var header tokenHeader
+	if err := decodePart(parts[0], &header); err != nil {
+		return User{}, ErrUnauthenticated
+	}
+	if err := v.checkSignature(ctx, header, parts); err != nil {
+		return User{}, err
+	}
+	var claims tokenClaims
+	if err := decodePart(parts[1], &claims); err != nil {
+		return User{}, ErrUnauthenticated
+	}
+	if err := v.checkClaims(claims); err != nil {
+		return User{}, err
+	}
+	return User{UID: claims.Sub, Email: claims.Email}, nil
+}
+
+func (v *Verifier) checkSignature(ctx context.Context, header tokenHeader, parts []string) error {
+	if v.allowUnsigned {
+		// The emulator signs nothing. Accept only that shape, so a forged RS256 header can't
+		// pass without a key either.
+		if header.Alg == "none" && parts[2] == "" {
+			return nil
+		}
+		return ErrUnauthenticated
+	}
+	if header.Alg != "RS256" || header.Kid == "" || parts[2] == "" {
+		return ErrUnauthenticated
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return ErrUnauthenticated
+	}
+	key, err := v.keys.PublicKey(ctx, header.Kid)
+	if errors.Is(err, ErrKeysUnavailable) {
+		return err
+	}
+	if err != nil {
+		return ErrUnauthenticated
+	}
+	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if err := rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature); err != nil {
+		return ErrUnauthenticated
+	}
+	return nil
+}
+
+func (v *Verifier) checkClaims(c tokenClaims) error {
+	now := v.now()
+	switch {
+	case c.Iss != v.issuer, c.Aud != v.projectID:
+		return ErrUnauthenticated
+	case c.Sub == "" || len(c.Sub) > 128:
+		return ErrUnauthenticated
+	case c.Exp == 0 || !now.Before(time.Unix(c.Exp, 0)):
+		return ErrUnauthenticated
+	case c.Iat == 0 || time.Unix(c.Iat, 0).After(now.Add(clockSkew)):
+		return ErrUnauthenticated
+	case c.Email == "" || !c.EmailVerified:
+		return ErrUnauthenticated
+	}
+	return nil
+}
+
+func decodePart(part string, into any) error {
+	raw, err := base64.RawURLEncoding.DecodeString(part)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, into); err != nil {
+		return fmt.Errorf("decode token part: %w", err)
+	}
+	return nil
+}
+
+// Allowlist is the invite list: the emails allowed in, compared without case.
+type Allowlist struct {
+	emails map[string]struct{}
+}
+
+// NewAllowlist returns a list of the given emails. Blank entries are left out, so an empty
+// setting lets nobody in.
+func NewAllowlist(emails ...string) Allowlist {
+	list := Allowlist{emails: map[string]struct{}{}}
+	for _, email := range emails {
+		if e := normaliseEmail(email); e != "" {
+			list.emails[e] = struct{}{}
+		}
+	}
+	return list
+}
+
+// Allows reports whether the email is on the list.
+func (a Allowlist) Allows(email string) bool {
+	e := normaliseEmail(email)
+	if e == "" {
+		return false
+	}
+	_, ok := a.emails[e]
+	return ok
+}
+
+// Len is how many emails are on the list.
+func (a Allowlist) Len() int { return len(a.emails) }
+
+func normaliseEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// TokenVerifier is what Service needs from a Verifier.
+type TokenVerifier interface {
+	Verify(ctx context.Context, token string) (User, error)
+}
+
+// Service answers who the caller is: a valid token for an invited email.
+type Service struct {
+	verifier TokenVerifier
+	invited  Allowlist
+}
+
+// NewService returns a Service over a verifier and the invite list.
+func NewService(verifier TokenVerifier, invited Allowlist) *Service {
+	return &Service{verifier: verifier, invited: invited}
+}
+
+// Me returns the caller, ErrUnauthenticated for a bad token, ErrNotInvited for a valid token whose
+// email is not on the list, or ErrKeysUnavailable.
+func (s *Service) Me(ctx context.Context, token string) (User, error) {
+	user, err := s.verifier.Verify(ctx, token)
+	if err != nil {
+		return User{}, err
+	}
+	if !s.invited.Allows(user.Email) {
+		return User{}, ErrNotInvited
+	}
+	return user, nil
+}
+
+type userKey struct{}
+
+// WithUser returns a copy of ctx that carries the signed-in, invited user, for the handlers after
+// the API's sign-in check.
+func WithUser(ctx context.Context, user User) context.Context {
+	return context.WithValue(ctx, userKey{}, user)
+}
+
+// UserFrom returns the user the sign-in check put in ctx, and false when there is none.
+func UserFrom(ctx context.Context) (User, bool) {
+	user, ok := ctx.Value(userKey{}).(User)
+	return user, ok
+}

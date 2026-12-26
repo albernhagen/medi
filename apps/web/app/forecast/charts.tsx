@@ -2,7 +2,9 @@
 
 // The snow field (design.md: The snow field): every model's hourly rows on one time axis, drawn as
 // plain SVG at the measured pixel width so text never shrinks, with a snow stake that reads every
-// model at the chosen hour. The rules live in stake.ts and chart-geometry.ts; this file draws.
+// model at the chosen hour. A switch turns the snow total, water and wind rows to ensemble
+// percentile bands (MEDI-91). The rules live in stake.ts, probabilities.ts and chart-geometry.ts;
+// this file draws.
 
 import {
   useEffect,
@@ -17,12 +19,25 @@ import {
 import { bandPath, linearScale, linePath, markStep, niceDomain } from "./chart-geometry";
 import {
   isNoSnow,
+  listWords,
   type HourlyForecast,
   type ModelSeries,
   type SnowDay,
   type Spread,
   type Value,
 } from "./forecast";
+import {
+  BANDS,
+  ENSEMBLE_GRID_KM,
+  SNOW_THRESHOLDS,
+  chanceText,
+  snowWords,
+  waterWords,
+  windWords,
+  type Band,
+  type BandWords,
+  type ProbabilityView,
+} from "./probabilities";
 import {
   CARD_WIDTH,
   NAMED_KEYS,
@@ -224,6 +239,25 @@ const highsOf = (spreads: (Spread | null)[]) => spreads.map((s) => s?.high ?? nu
 const scaled = (values: Value[], y: (v: number) => number) =>
   values.map((v) => (v === null ? null : y(v)));
 
+/** The snow stake's pole, marked every inch in navy and white. */
+function Pole({ frame, y, top }: { frame: Frame; y: (v: number) => number; top: number }) {
+  const stakeX = frame.x(frame.hour);
+  return (
+    <g className="pole">
+      {Array.from({ length: top }, (_, k) => (
+        <rect
+          key={k}
+          className={k % 2 === 0 ? "pole-navy" : "pole-white"}
+          x={stakeX - 4}
+          width={8}
+          y={y(k + 1)}
+          height={y(k) - y(k + 1)}
+        />
+      ))}
+    </g>
+  );
+}
+
 function SnowChart({
   frame,
   hourly,
@@ -245,7 +279,6 @@ function SnowChart({
   const lines = named(hourly.models).map((model) => ({ model, values: model.snowTotal }));
   const lastLow = lows.findLastIndex((v) => v !== null);
   const solidTop = lastLow < 0 ? bottom : y(lows[lastLow]!);
-  const stakeX = frame.x(frame.hour);
   return (
     <Svg frame={frame} height={height}>
       <Grid frame={frame} y={y} ticks={ticks} top={top} bottom={bottom} />
@@ -273,18 +306,7 @@ function SnowChart({
       <ModelLines frame={frame} y={y} lines={lines} />
       <TickLabels frame={frame} y={y} ticks={ticks} unit=" in" />
       <StakeLine frame={frame} top={phone ? 0 : -16} bottom={top} />
-      <g className="pole">
-        {Array.from({ length: domainTop }, (_, k) => (
-          <rect
-            key={k}
-            className={k % 2 === 0 ? "pole-navy" : "pole-white"}
-            x={stakeX - 4}
-            width={8}
-            y={y(k + 1)}
-            height={y(k) - y(k + 1)}
-          />
-        ))}
-      </g>
+      <Pole frame={frame} y={y} top={domainTop} />
       <Dots frame={frame} y={y} lines={lines} />
     </Svg>
   );
@@ -390,30 +412,20 @@ function WaterChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast })
 }
 
 const ARROW = 12;
+const ARROW_ROW = ARROW + 8;
 
-function WindChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast }) {
-  const height = 136;
-  const arrowRow = ARROW + 8;
-  const top = arrowRow + 16;
-  const bottom = height - 1;
-  const values = [...hourly.wind, ...hourly.gust].filter((v): v is number => v !== null);
-  const { domain, ticks } = niceDomain(0, Math.max(1, ...values), 3);
-  const y = linearScale(domain, [bottom, top]);
-  const xs = frame.times.map((_, i) => frame.x(i));
+/** Arrows above the wind row, pointing the way the wind blows. */
+function Arrows({ frame, direction }: { frame: Frame; direction: Value[] }) {
   // One arrow every 3 hours, or every 6, 9... when 3 hours is narrower than an arrow.
   const every = markStep(frame.x(1) - frame.x(0), ARROW + 4, 3);
   return (
-    <Svg frame={frame} height={height}>
-      <Grid frame={frame} y={y} ticks={ticks} top={arrowRow} bottom={bottom} />
-      <path className="range" d={bandPath(xs, scaled(hourly.wind, y), scaled(hourly.gust, y))} />
-      <path className="line gust" d={linePath(xs.map((x, i) => [x, scaled(hourly.gust, y)[i]!]))} />
-      <path className="line wind" d={linePath(xs.map((x, i) => [x, scaled(hourly.wind, y)[i]!]))} />
-      {hourly.direction.map((from, i) =>
+    <g>
+      {direction.map((from, i) =>
         from === null || i % every !== 0 ? null : (
           // The arrow points where the wind blows toward: its "from" direction turned around.
           <g
             key={i}
-            transform={`translate(${frame.x(i)},${arrowRow / 2}) rotate(${(from + 180) % 360})`}
+            transform={`translate(${frame.x(i)},${ARROW_ROW / 2}) rotate(${(from + 180) % 360})`}
           >
             <path
               className="arrow"
@@ -422,8 +434,155 @@ function WindChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast }) 
           </g>
         ),
       )}
+    </g>
+  );
+}
+
+function WindChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast }) {
+  const height = 136;
+  const arrowRow = ARROW_ROW;
+  const top = arrowRow + 16;
+  const bottom = height - 1;
+  const values = [...hourly.wind, ...hourly.gust].filter((v): v is number => v !== null);
+  const { domain, ticks } = niceDomain(0, Math.max(1, ...values), 3);
+  const y = linearScale(domain, [bottom, top]);
+  const xs = frame.times.map((_, i) => frame.x(i));
+  return (
+    <Svg frame={frame} height={height}>
+      <Grid frame={frame} y={y} ticks={ticks} top={arrowRow} bottom={bottom} />
+      <path className="range" d={bandPath(xs, scaled(hourly.wind, y), scaled(hourly.gust, y))} />
+      <path className="line gust" d={linePath(xs.map((x, i) => [x, scaled(hourly.gust, y)[i]!]))} />
+      <path className="line wind" d={linePath(xs.map((x, i) => [x, scaled(hourly.wind, y)[i]!]))} />
+      <Arrows frame={frame} direction={hourly.direction} />
       <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit=" mph" />
       <StakeLine frame={frame} top={0} bottom={height} />
+    </Svg>
+  );
+}
+
+const highsOfBands = (bands: (Band | null)[]) => bands.flatMap((b) => (b ? [b.outerHigh] : []));
+
+/**
+ * Two nested percentile bands with the median as the line (design.md: Ensemble percentiles). The
+ * median is navy with a white rim, so it shows on both bands and on the bare field.
+ */
+function Bands({
+  frame,
+  y,
+  bands,
+}: {
+  frame: Frame;
+  y: (v: number) => number;
+  bands: (Band | null)[];
+}) {
+  const xs = frame.times.map((_, i) => frame.x(i));
+  const at = (pick: (b: Band) => number) => bands.map((b) => (b ? y(pick(b)) : null));
+  const middle = linePath(xs.map((x, i) => [x, at((b) => b.middle)[i]!]));
+  return (
+    <g>
+      <path
+        className="band-outer"
+        d={bandPath(
+          xs,
+          at((b) => b.outerLow),
+          at((b) => b.outerHigh),
+        )}
+      />
+      <path
+        className="band-inner"
+        d={bandPath(
+          xs,
+          at((b) => b.innerLow),
+          at((b) => b.innerHigh),
+        )}
+      />
+      <path className="band-middle-rim" d={middle} />
+      <path className="band-middle" d={middle} />
+    </g>
+  );
+}
+
+function MiddleDot({
+  frame,
+  y,
+  bands,
+}: {
+  frame: Frame;
+  y: (v: number) => number;
+  bands: (Band | null)[];
+}) {
+  const band = bands[frame.hour] ?? null;
+  return band ? (
+    <circle className="dot band-dot" cx={frame.x(frame.hour)} cy={y(band.middle)} r={6} />
+  ) : null;
+}
+
+function BandSnowChart({
+  frame,
+  bands,
+  phone,
+}: {
+  frame: Frame;
+  bands: (Band | null)[];
+  phone: boolean;
+}) {
+  const height = phone ? 230 : 300;
+  const top = 16;
+  const bottom = height - 1;
+  const domainTop = snowTop(highsOfBands(bands));
+  const y = linearScale([0, domainTop], [bottom, top]);
+  const ticks = snowTicks(domainTop);
+  return (
+    <Svg frame={frame} height={height}>
+      <Grid frame={frame} y={y} ticks={ticks} top={top} bottom={bottom} />
+      <Bands frame={frame} y={y} bands={bands} />
+      <TickLabels frame={frame} y={y} ticks={ticks} unit=" in" />
+      <StakeLine frame={frame} top={phone ? 0 : -16} bottom={top} />
+      <Pole frame={frame} y={y} top={domainTop} />
+      <MiddleDot frame={frame} y={y} bands={bands} />
+    </Svg>
+  );
+}
+
+function BandWaterChart({ frame, bands }: { frame: Frame; bands: (Band | null)[] }) {
+  const height = 84;
+  const top = 16;
+  const bottom = height - 1;
+  const { domain, ticks } = niceDomain(0, Math.max(0.01, ...highsOfBands(bands)), 2);
+  const y = linearScale(domain, [bottom, top]);
+  return (
+    <Svg frame={frame} height={height}>
+      <Grid frame={frame} y={y} ticks={ticks} top={top} bottom={bottom} />
+      <Bands frame={frame} y={y} bands={bands} />
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit=" in" />
+      <StakeLine frame={frame} top={0} bottom={height} />
+      <MiddleDot frame={frame} y={y} bands={bands} />
+    </Svg>
+  );
+}
+
+function BandWindChart({
+  frame,
+  bands,
+  direction,
+}: {
+  frame: Frame;
+  bands: (Band | null)[];
+  direction: Value[];
+}) {
+  const height = 136;
+  const top = ARROW_ROW + 16;
+  const bottom = height - 1;
+  const { domain, ticks } = niceDomain(0, Math.max(1, ...highsOfBands(bands)), 3);
+  const y = linearScale(domain, [bottom, top]);
+  return (
+    <Svg frame={frame} height={height}>
+      <Grid frame={frame} y={y} ticks={ticks} top={ARROW_ROW} bottom={bottom} />
+      <Bands frame={frame} y={y} bands={bands} />
+      <Arrows frame={frame} direction={direction} />
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit=" mph" />
+      <StakeLine frame={frame} top={0} bottom={height} />
+      <MiddleDot frame={frame} y={y} bands={bands} />
     </Svg>
   );
 }
@@ -495,6 +654,186 @@ export function ModelCard({ models, unit }: { models: ModelReading[]; unit: stri
         </li>
       ))}
     </ul>
+  );
+}
+
+/** What the field knows about the probability view: on its way, why it isn't there, or ready. */
+export type ProbabilityPanel =
+  | { status: "loading" }
+  | { status: "failed"; message: string }
+  | { status: "ready"; view: ProbabilityView };
+
+export type ChartView = "models" | "probability";
+
+/** A band at the stake in words: "Likely 3.1 to 7.0 in", then the outer band and the median. */
+function BandReading({ words, unit }: { words: BandWords | null; unit: string }) {
+  if (!words) {
+    return (
+      <p className="large-reading">
+        <Shown text={null} />
+      </p>
+    );
+  }
+  return (
+    <>
+      <p className="large-reading">
+        Likely {words.likely}
+        {unit}
+      </p>
+      <p className="field-quiet">
+        Possible {words.possible}
+        {unit}, median {words.middle}
+        {unit}. {words.members} members.
+      </p>
+    </>
+  );
+}
+
+function BandCard({ words, unit }: { words: BandWords | null; unit: string }) {
+  if (!words) return <strong>—</strong>;
+  return (
+    <>
+      <strong>
+        Likely {words.likely}
+        {unit}
+      </strong>
+      <p>
+        Possible {words.possible}
+        {unit}
+      </p>
+      <p>
+        Median {words.middle}
+        {unit}
+      </p>
+    </>
+  );
+}
+
+const VIEW_STATUS: Record<ChartView, string> = {
+  models: "Showing every model's line, with shading from the lowest to the highest model.",
+  probability:
+    "Showing ensemble percentile bands for snow total, precipitation and wind. Temperature still shows the models.",
+};
+
+/**
+ * The labelled choice between the two views. Radio buttons, so arrow keys move between them and
+ * screen readers say which is chosen; the status line under them says what the charts now show.
+ */
+function ViewSwitch({
+  view,
+  panel,
+  onChange,
+}: {
+  view: ChartView;
+  panel: ProbabilityPanel;
+  onChange: (view: ChartView) => void;
+}) {
+  const name = useId();
+  const ready = panel.status === "ready";
+  const status =
+    panel.status === "loading"
+      ? "Loading the probabilities. The models view shows until they arrive."
+      : panel.status === "failed"
+        ? panel.message
+        : VIEW_STATUS[view];
+  return (
+    <fieldset className="view-switch">
+      <legend className="row-heading">Chart view</legend>
+      <div className="view-options">
+        {(["models", "probability"] as const).map((option) => (
+          <label key={option} className={option !== "models" && !ready ? "disabled" : undefined}>
+            <input
+              type="radio"
+              name={name}
+              value={option}
+              checked={view === option}
+              disabled={option === "probability" && !ready}
+              onChange={() => onChange(option)}
+            />
+            {option === "models" ? "Models" : "Probability"}
+          </label>
+        ))}
+      </div>
+      <p className="field-quiet" role="status">
+        {status}
+      </p>
+    </fieldset>
+  );
+}
+
+function BandKey() {
+  return (
+    <ul className="model-key" aria-label="Bands">
+      <li>
+        <span className="swatch band-outer" aria-hidden="true" />
+        {BANDS.outer.words}
+      </li>
+      <li>
+        <span className="swatch band-inner" aria-hidden="true" />
+        {BANDS.inner.words}
+      </li>
+      <li>
+        <span className="swatch band-middle" aria-hidden="true" />
+        {BANDS.middle.words} (line)
+      </li>
+    </ul>
+  );
+}
+
+/** Each day's chance of at least 1, 6 and 12 inches, with the members behind it. */
+function ChanceTable({ view }: { view: ProbabilityView }) {
+  const thresholds = SNOW_THRESHOLDS.map((t) => `${t} in`);
+  return (
+    <div className="chances">
+      <h3 className="row-heading">Chance of snow by day</h3>
+      <table className="chance-table">
+        <caption className="field-quiet">
+          The chance of at least {SNOW_THRESHOLDS.slice(0, -1).join(", ")} and{" "}
+          {SNOW_THRESHOLDS.at(-1)} inches of snow each day, from {view.members} members of the{" "}
+          {listWords(view.modelNames) || "ensembles"}, each model counted equally. A dash means the
+          ensembles don&apos;t cover the whole day.
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Day</th>
+            {thresholds.map((t) => (
+              <th key={t} scope="col">
+                <span className="visually-hidden">At least </span>
+                {t}
+              </th>
+            ))}
+            <th scope="col">Members</th>
+          </tr>
+        </thead>
+        <tbody>
+          {view.days.map((day) => (
+            <tr key={day.date}>
+              <th scope="row">
+                <abbr title={day.dayName}>{day.dayName.slice(0, 3)}</abbr>
+              </th>
+              {day.chances.map((chance, i) => (
+                <td key={thresholds[i]}>
+                  {chanceText(chance) === "<1%" ? (
+                    <>
+                      <span aria-hidden="true">&lt;1%</span>
+                      <span className="visually-hidden">under 1%</span>
+                    </>
+                  ) : (
+                    <Shown text={chanceText(chance)} />
+                  )}
+                </td>
+              ))}
+              <td>{day.members}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="field-quiet">
+        Ensembles run on a coarse grid, about {ENSEMBLE_GRID_KM} km across, so they can miss local
+        mountain effects, such as snow a ridge squeezes out or blocks. The models view has
+        finer-grid models.
+      </p>
+    </div>
   );
 }
 
@@ -579,15 +918,27 @@ export function SnowField({
   days,
   start,
   startAsPhone = true,
+  probabilities,
+  modelKey = null,
+  startView = "models",
 }: {
   hourly: HourlyForecast;
   days: SnowDay[];
   start: number;
   /** The layout of the first render, before the browser is measured. */
   startAsPhone?: boolean;
+  /** The probability view. Without it the field has no view switch. */
+  probabilities?: ProbabilityPanel | undefined;
+  /** The models' key, shown with the models view. */
+  modelKey?: ReactNode;
+  /** The view of the first render. Probability only shows once its data is ready. */
+  startView?: ChartView;
 }) {
   const { ref, width, phone } = usePlotSize(startAsPhone);
   const [hour, setHour] = useState(start);
+  const [chosen, setChosen] = useState<ChartView>(startView);
+  const bands = probabilities?.status === "ready" ? probabilities.view : null;
+  const view: ChartView = bands ? chosen : "models";
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
   const sliderId = useId();
   const hours = hourly.times.length;
@@ -598,6 +949,14 @@ export function SnowField({
     hour,
   };
   const read = readingsAt(hourly, hour);
+  const words = bands
+    ? {
+        snow: snowWords(bands.snowTotal[hour] ?? null),
+        water: waterWords(bands.precipitationTotal[hour] ?? null),
+        wind: windWords(bands.wind[hour] ?? null),
+        gust: windWords(bands.gust[hour] ?? null),
+      }
+    : null;
   const box = sliderBox(width, hours, THUMB);
 
   const moveTo = (e: PointerEvent<HTMLDivElement>) => {
@@ -640,8 +999,12 @@ export function SnowField({
       </StakeCard>
     );
 
+  const banded = view === "probability" && bands !== null && words !== null;
+
   return (
     <div className="field-board">
+      {probabilities ? <ViewSwitch view={view} panel={probabilities} onChange={setChosen} /> : null}
+      {banded ? <BandKey /> : modelKey}
       <Row
         className="row-days"
         reading={
@@ -682,22 +1045,37 @@ export function SnowField({
         />
       </Row>
 
-      <Row
-        plot={plot}
-        reading={
-          <>
-            <h3 className="row-heading">Snow total</h3>
-            <ModelReadings models={read.snow.models} unit=" in" />
-            <p className="field-quiet">
-              All models <Shown text={read.snow.range} />, middle <Shown text={read.snow.middle} />{" "}
-              (dotted)
-            </p>
-          </>
-        }
-      >
-        <SnowChart frame={frame} hourly={hourly} phone={phone} />
-        {card(<ModelCard models={read.snow.models} unit=" in" />)}
-      </Row>
+      {banded ? (
+        <Row
+          plot={plot}
+          reading={
+            <>
+              <h3 className="row-heading">Snow total</h3>
+              <BandReading words={words.snow} unit=" in" />
+            </>
+          }
+        >
+          <BandSnowChart frame={frame} bands={bands.snowTotal} phone={phone} />
+          {card(<BandCard words={words.snow} unit=" in" />)}
+        </Row>
+      ) : (
+        <Row
+          plot={plot}
+          reading={
+            <>
+              <h3 className="row-heading">Snow total</h3>
+              <ModelReadings models={read.snow.models} unit=" in" />
+              <p className="field-quiet">
+                All models <Shown text={read.snow.range} />, middle{" "}
+                <Shown text={read.snow.middle} /> (dotted)
+              </p>
+            </>
+          }
+        >
+          <SnowChart frame={frame} hourly={hourly} phone={phone} />
+          {card(<ModelCard models={read.snow.models} unit=" in" />)}
+        </Row>
+      )}
 
       <Row
         plot={plot}
@@ -715,58 +1093,95 @@ export function SnowField({
         {card(<ModelCard models={read.temperature.models} unit="°F" />)}
       </Row>
 
-      <Row
-        plot={plot}
-        reading={
-          <>
-            <h3 className="row-heading">Water per hour</h3>
-            <p className="large-reading">
-              <Shown text={read.water} />
-            </p>
-            <ul className="water-key field-quiet" aria-label="Key">
-              <li>
-                <span className="swatch snow-swatch" aria-hidden="true" />
-                Snow
-              </li>
-              <li>
-                <span className="swatch rain-swatch" aria-hidden="true" />
-                Rain
-              </li>
-            </ul>
-          </>
-        }
-      >
-        <WaterChart frame={frame} hourly={hourly} />
-        {card((read.water ?? "—").split(", ").map((part) => <strong key={part}>{part}</strong>))}
-      </Row>
+      {banded ? (
+        <Row
+          plot={plot}
+          reading={
+            <>
+              <h3 className="row-heading">Precipitation total</h3>
+              <BandReading words={words.water} unit=" in" />
+              <p className="field-quiet">Rain and snow as water, from the first hour.</p>
+            </>
+          }
+        >
+          <BandWaterChart frame={frame} bands={bands.precipitationTotal} />
+          {card(<BandCard words={words.water} unit=" in" />)}
+        </Row>
+      ) : (
+        <Row
+          plot={plot}
+          reading={
+            <>
+              <h3 className="row-heading">Water per hour</h3>
+              <p className="large-reading">
+                <Shown text={read.water} />
+              </p>
+              <ul className="water-key field-quiet" aria-label="Key">
+                <li>
+                  <span className="swatch snow-swatch" aria-hidden="true" />
+                  Snow
+                </li>
+                <li>
+                  <span className="swatch rain-swatch" aria-hidden="true" />
+                  Rain
+                </li>
+              </ul>
+            </>
+          }
+        >
+          <WaterChart frame={frame} hourly={hourly} />
+          {card((read.water ?? "—").split(", ").map((part) => <strong key={part}>{part}</strong>))}
+        </Row>
+      )}
 
-      <Row
-        plot={plot}
-        reading={
-          <>
-            <h3 className="row-heading">Wind and gusts</h3>
-            <p className="large-reading">
-              <Shown text={read.wind.speed} unit=" mph" />
-            </p>
-            <p className="field-quiet">
-              {read.wind.direction ? `From the ${read.wind.direction}` : "Direction not given"},{" "}
-              {read.wind.gust}
-            </p>
-          </>
-        }
-      >
-        <WindChart frame={frame} hourly={hourly} />
-        {card(
-          <>
-            <strong>{read.wind.speed === null ? "—" : `Wind ${read.wind.speed} mph`}</strong>
-            <p>{read.wind.gust.replace(/^g/, "G")}</p>
-          </>,
-        )}
-      </Row>
+      {banded ? (
+        <Row
+          plot={plot}
+          reading={
+            <>
+              <h3 className="row-heading">Wind</h3>
+              <BandReading words={words.wind} unit=" mph" />
+              <p className="field-quiet">
+                {read.wind.direction ? `From the ${read.wind.direction}` : "Direction not given"},{" "}
+                {words.gust ? `gusts likely ${words.gust.likely} mph` : "gusts not given"}
+              </p>
+            </>
+          }
+        >
+          <BandWindChart frame={frame} bands={bands.wind} direction={hourly.direction} />
+          {card(<BandCard words={words.wind} unit=" mph" />)}
+        </Row>
+      ) : (
+        <Row
+          plot={plot}
+          reading={
+            <>
+              <h3 className="row-heading">Wind and gusts</h3>
+              <p className="large-reading">
+                <Shown text={read.wind.speed} unit=" mph" />
+              </p>
+              <p className="field-quiet">
+                {read.wind.direction ? `From the ${read.wind.direction}` : "Direction not given"},{" "}
+                {read.wind.gust}
+              </p>
+            </>
+          }
+        >
+          <WindChart frame={frame} hourly={hourly} />
+          {card(
+            <>
+              <strong>{read.wind.speed === null ? "—" : `Wind ${read.wind.speed} mph`}</strong>
+              <p>{read.wind.gust.replace(/^g/, "G")}</p>
+            </>,
+          )}
+        </Row>
+      )}
 
       <Row className="row-day-names" plot={plot} reading={null}>
         <DayNames frame={frame} days={days} />
       </Row>
+
+      {banded ? <ChanceTable view={bands} /> : null}
     </div>
   );
 }

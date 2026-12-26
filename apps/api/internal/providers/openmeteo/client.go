@@ -2,6 +2,7 @@ package openmeteo
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,71 +14,127 @@ import (
 )
 
 // API Docs: https://open-meteo.com/en/docs
-// Sample request: https://api.open-meteo.com/v1/forecast?latitude=39.11&longitude=-107.65&daily=snowfall_water_equivalent_sum,weather_code,sunrise,sunset,wind_direction_10m_dominant&hourly=freezing_level_height,is_day,temperature_2m,weather_code,apparent_temperature,precipitation_probability,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,rain,showers,snowfall,snow_depth&models=gem_seamless,ecmwf_ifs,gfs_seamless,ncep_nbm_conus,gfs_graphcast025,ecmwf_aifs025_single,ncep_nam_conus&timezone=GMT&forecast_days=16&timeformat=iso8601&wind_speed_unit=mph&temperature_unit=fahrenheit&precipitation_unit=inch
+// Sample request: https://api.open-meteo.com/v1/forecast?latitude=39.11&longitude=-107.65&daily=snowfall_water_equivalent_sum,weather_code,sunrise,sunset,wind_direction_10m_dominant&hourly=freezing_level_height,is_day,temperature_2m,weather_code,apparent_temperature,precipitation_probability,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,rain,showers,snowfall,snow_depth&models=gem_seamless,ecmwf_ifs,gfs_seamless,ncep_nbm_conus,ecmwf_aifs025_single&timezone=GMT&forecast_days=16&timeformat=iso8601&wind_speed_unit=mph&temperature_unit=fahrenheit&precipitation_unit=inch
 const (
 	baseForecastURL = "https://api.open-meteo.com/v1/forecast"
+	// maxResponseBytes caps the body read. A 16-day, 5-model response is under 1 MB.
+	maxResponseBytes = 32 << 20
+	// maxErrorBodyBytes caps the body read from a non-200 answer.
+	maxErrorBodyBytes = 4 << 10
+	// dailyLimitMessage is the reason Open-Meteo sends with a 429 once the day's calls are used up.
+	dailyLimitMessage = "Daily API request limit exceeded"
+	// hourlyLimitMessage is the reason it sends once the hour's calls are used up.
+	hourlyLimitMessage = "Hourly API request limit exceeded"
 )
 
+// ErrUpstreamDailyLimit means Open-Meteo answered 429 because the day's calls are used up.
+var ErrUpstreamDailyLimit = errors.New("open-meteo refused the call: daily API request limit exceeded")
+
+// RateLimitError means Open-Meteo answered 429 for a limit shorter than a day.
+type RateLimitError struct {
+	Hourly bool // the hour's calls are used up; false means the minute's, or a reason it didn't name
+	Body   string
+}
+
+func (e *RateLimitError) Error() string {
+	return fmt.Sprintf("fetch returned status %d: %s", http.StatusTooManyRequests, e.Body)
+}
+
+// hourlyVars, dailyVars and modelVars are the request every GetForecast sends. RequestCost counts them.
+var hourlyVars = []string{
+	"freezing_level_height",
+	"is_day",
+	"temperature_2m",
+	"weather_code",
+	"apparent_temperature",
+	"precipitation_probability",
+	"precipitation",
+	"cloud_cover",
+	"cloud_cover_low",
+	"cloud_cover_mid",
+	"cloud_cover_high",
+	"visibility",
+	"wind_speed_10m",
+	"wind_direction_10m",
+	"wind_gusts_10m",
+	"relative_humidity_2m",
+	"rain",
+	"showers",
+	"snowfall",
+	"snow_depth",
+}
+
+var dailyVars = []string{
+	"snowfall_water_equivalent_sum",
+	"weather_code",
+	"sunrise",
+	"sunset",
+	"wind_direction_10m_dominant",
+}
+
+var modelVars = []string{
+	"gem_seamless",
+	"ecmwf_ifs",
+	"gfs_seamless",
+	"ncep_nbm_conus",
+	"ecmwf_aifs025_single",
+}
+
+// modelNbm is the one model in modelVars that covers only part of the world (the US and southern Canada):
+// no values from it outside that area is normal.
+const modelNbm = "ncep_nbm_conus"
+
+// ForecastRequestCost is the weighted call count of one GetForecast request for forecastDays days.
+func ForecastRequestCost(forecastDays int) float64 {
+	return RequestCost(len(hourlyVars)+len(dailyVars), len(modelVars), forecastDays)
+}
+
 type Client struct {
-	httpClient *http.Client
-	baseURL    string
-	logger     *slog.Logger
+	httpClient   *http.Client
+	baseURL      string
+	ensembleURL  string
+	elevationURL string
+	// elevationHTTPClient gives up after ElevationTimeout.
+	elevationHTTPClient *http.Client
+	logger              *slog.Logger
 }
 
 // NewClient creates a client that sends userAgent on every request.
 func NewClient(logger *slog.Logger, userAgent string) *Client {
+	elevationHTTPClient := httpclient.New(userAgent)
+	elevationHTTPClient.Timeout = ElevationTimeout
 	return &Client{
-		httpClient: httpclient.New(userAgent),
-		baseURL:    baseForecastURL,
-		logger:     logger.With("component", "openmeteo-client"),
+		elevationHTTPClient: elevationHTTPClient,
+		httpClient:          httpclient.New(userAgent),
+		baseURL:             baseForecastURL,
+		ensembleURL:         baseEnsembleURL,
+		elevationURL:        baseElevationURL,
+		logger:              logger.With("component", "openmeteo-client"),
 	}
 }
 
 // GetForecast fetches the weather forecast for the given latitude, longitude, and elevation in meters
 func (c *Client) GetForecast(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*ForecastAPIResponse, error) {
+	body, err := c.GetForecastRaw(latitude, longitude, elevationMeters, forecastDays, timezone)
+	if err != nil {
+		return nil, err
+	}
+
+	var apiResp ForecastAPIResponse
+	if err := json.Unmarshal(body, &apiResp); err != nil {
+		return nil, fmt.Errorf("failed to decode response: %w", err)
+	}
+	logModelsWithoutValues(c.logger, body, latitude, longitude)
+
+	return &apiResp, nil
+}
+
+// GetForecastRaw fetches the same forecast as GetForecast and returns the response body unchanged, so a
+// fixture keeps Open-Meteo's nulls. It reads at most maxResponseBytes.
+func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
 	u, err := url.Parse(c.baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse base URL: %w", err)
-	}
-
-	hourlyVars := []string{
-		"freezing_level_height",
-		"is_day",
-		"temperature_2m",
-		"weather_code",
-		"apparent_temperature",
-		"precipitation_probability",
-		"precipitation",
-		"cloud_cover",
-		"cloud_cover_low",
-		"cloud_cover_mid",
-		"cloud_cover_high",
-		"visibility",
-		"wind_speed_10m",
-		"wind_direction_10m",
-		"wind_gusts_10m",
-		"relative_humidity_2m",
-		"rain,showers",
-		"snowfall",
-		"snow_depth",
-	}
-
-	dailyVars := []string{
-		"snowfall_water_equivalent_sum",
-		"weather_code",
-		"sunrise",
-		"sunset",
-		"wind_direction_10m_dominant",
-	}
-
-	modelVars := []string{
-		"gem_seamless",
-		"ecmwf_ifs",
-		"gfs_seamless",
-		"ncep_nbm_conus",
-		"gfs_graphcast025",
-		"ecmwf_aifs025_single",
-		"ncep_nam_conus",
 	}
 
 	q := u.Query()
@@ -103,8 +160,18 @@ func (c *Client) GetForecast(latitude, longitude, elevationMeters float64, forec
 
 	fullUrl := u.String()
 	c.logger.Debug("fetching forecast", "url", fullUrl)
+	return c.fetch(fullUrl)
+}
 
-	resp, err := c.httpClient.Get(fullUrl)
+// fetch GETs fullURL and returns the body of a 200, or the error for any other answer: a daily-limit 429
+// wraps ErrUpstreamDailyLimit, another 429 is a *RateLimitError. It reads at most maxResponseBytes.
+func (c *Client) fetch(fullUrl string) ([]byte, error) {
+	return fetchWith(c.httpClient, fullUrl)
+}
+
+// fetchWith is fetch through a client with its own timeout.
+func fetchWith(httpClient *http.Client, fullUrl string) ([]byte, error) {
+	resp, err := httpClient.Get(fullUrl)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch: %w", err)
 	}
@@ -113,14 +180,23 @@ func (c *Client) GetForecast(latitude, longitude, elevationMeters float64, forec
 	}(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+		if resp.StatusCode == http.StatusTooManyRequests {
+			if strings.Contains(string(body), dailyLimitMessage) {
+				return nil, fmt.Errorf("%w: %s", ErrUpstreamDailyLimit, string(body))
+			}
+			return nil, &RateLimitError{Hourly: strings.Contains(string(body), hourlyLimitMessage), Body: string(body)}
+		}
 		return nil, fmt.Errorf("fetch returned status %d: %s", resp.StatusCode, string(body))
 	}
 
-	var apiResp ForecastAPIResponse
-	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response: %w", err)
+	}
+	if len(body) > maxResponseBytes {
+		return nil, fmt.Errorf("response is larger than %d bytes", maxResponseBytes)
 	}
 
-	return &apiResp, nil
+	return body, nil
 }

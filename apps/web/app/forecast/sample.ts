@@ -1,27 +1,42 @@
-// Builds everything the mock screen shows from the committed sample file. The sample is trimmed
-// from the Grand Mesa 2026-02-19 responses in apps/api/internal/*/testdata (see
-// docs/features/forecast-mock.md). It is bundled with the page: nothing is fetched.
+// Test fixture only: no page imports this file. The sample is trimmed from the Grand Mesa
+// 2026-02-19 responses in apps/api/internal/*/testdata (see docs/features/live-forecast.md).
+// `sampleForecast()` turns its Open-Meteo hours into the shape GET /weather/forecast returns, so the
+// page's rules are tested on the API's shape with real numbers.
 
-import {
-  discussionSections,
-  metersToFeet,
-  plainParagraphs,
-  plainText,
-  isCurrent,
-  summarize,
-  toDangerRows,
-  toHourly,
-  toProblems,
-  toSnowDays,
-  tomorrowText,
-  type AvalancheSample,
-  type OpenMeteoSample,
-} from "./forecast";
+import type { ApiDailyModel, ApiForecast, ApiHourlyModel, Value } from "./forecast";
+import { toHourly } from "./forecast";
+import type { ApiProbabilities, ApiProbabilityModel, ApiSpread } from "./probabilities";
 import sampleJson from "./sample-forecast.json";
+
+/** avalanche.org's forecast for Grand Mesa, trimmed: the source of `sampleAvalancheBody()`. */
+export interface AvalancheSample {
+  published_time: string;
+  expires_time: string;
+  bottom_line: string;
+  avalanche_center: { id: string; name: string; url: string };
+  zone: string;
+  author: string | null;
+  hazard_discussion: string | null;
+  danger: { lower: number; middle: number; upper: number; valid_day: string }[];
+  forecast_avalanche_problems: {
+    rank: number;
+    name: string;
+    likelihood: string;
+    location: string[];
+    size: string[];
+    discussion: string | null;
+  }[];
+}
+
+interface OpenMeteoSample {
+  timezone: string;
+  elevation: number;
+  hourly: Record<string, (number | null)[] | string[]>;
+}
 
 export interface ForecastSample {
   point: { name: string; latitude: number; longitude: number; elevationFeet: number };
-  /** The moment the sample stands for. Expiry is judged against it, not today's clock. */
+  /** The moment the sample stands for. */
   asOf: string;
   weather: OpenMeteoSample;
   avalanche: AvalancheSample;
@@ -34,57 +49,315 @@ export interface ForecastSample {
   };
 }
 
-export const AI_PLACEHOLDER =
-  "AI summary placeholder: this is not a real summary. A Claude summary of conditions will go here in a later milestone.";
-
 export const SAMPLE = sampleJson as unknown as ForecastSample;
 
-const TIME_FORMAT = new Intl.DateTimeFormat("en-US", {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone: "America/Denver",
-  timeZoneName: "short",
-});
+/** Open-Meteo's suffix for each model, and the API's id and name for it, in design.md order. */
+const SAMPLE_MODELS = [
+  { suffix: "ncep_nbm_conus", id: "NcepNbmConus", name: "NBM" },
+  { suffix: "ecmwf_ifs", id: "EcmwIfs", name: "ECMWF" },
+  { suffix: "gem_seamless", id: "GemSeamless", name: "GEM" },
+  { suffix: "gfs_seamless", id: "GfsSeamless", name: "GFS" },
+  { suffix: "ecmwf_aifs025_single", id: "EcmwfAifs025Single", name: "AIFS" },
+];
 
-/** "Thu, Feb 19, 4:30 PM MST", always in Colorado time so the server's zone can't change it. */
-export function formatTime(iso: string): string {
-  return TIME_FORMAT.format(new Date(iso));
+/**
+ * Open-Meteo can pad a model past the end of its run with zeros. The
+ * API marks those hours null (MEDI-73); the fixture does the same so it reads like the API.
+ */
+function lastHourWithData(series: Value[][]): number {
+  const length = series[0]?.length ?? 0;
+  for (let i = length - 1; i >= 0; i--) {
+    if (series.some((s) => s[i] !== null && s[i] !== 0)) return i;
+  }
+  return -1;
 }
 
-export function buildForecastView(sample: ForecastSample) {
-  const hourly = toHourly(sample.weather);
-  const days = toSnowDays(hourly);
-  const office = sample.discussion.issuingOffice.replace(/^K/, "");
+/**
+ * A model's daily values as the API builds them: totals over the model's hours, partial when some
+ * hours of the day have no value.
+ */
+function dailyFrom(h: ApiHourlyModel, localTimes: string[], dates: string[]): ApiDailyModel {
+  const days = dates.map((date) => {
+    const hours = localTimes.flatMap((t, i) => (t.startsWith(date) ? [i] : []));
+    const snow = hours.map((i) => h.snowfall[i]!).filter((v): v is number => v !== null);
+    return {
+      partial: snow.length > 0 && snow.length < hours.length,
+      snowfall: snow.length ? snow.reduce((a, b) => a + b, 0) : null,
+    };
+  });
   return {
-    point: sample.point,
-    forecastElevationFeet: Math.round(metersToFeet(sample.weather.elevation)),
-    summary: summarize(days),
-    hourly,
-    days,
-    avalanche: {
-      current: isCurrent(sample.avalanche, new Date(sample.asOf)),
-      center: sample.avalanche.avalanche_center,
-      zone: sample.avalanche.zone,
-      published: formatTime(sample.avalanche.published_time),
-      expires: formatTime(sample.avalanche.expires_time),
-      bottomLine: plainText(sample.avalanche.bottom_line),
-      author: sample.avalanche.author,
-      discussion: plainParagraphs(sample.avalanche.hazard_discussion),
-      danger: toDangerRows(sample.avalanche),
-      tomorrow: tomorrowText(sample.avalanche),
-      problems: toProblems(sample.avalanche),
-    },
-    discussion: {
-      office,
-      productName: sample.discussion.productName,
-      issued: formatTime(sample.discussion.issuanceTime),
-      sections: discussionSections(sample.discussion.productText),
-      url: `https://forecast.weather.gov/product.php?site=${office}&issuedby=${office}&product=AFD`,
+    model: h.model,
+    partial: days.map((d) => d.partial),
+    snowfall: days.map((d) => d.snowfall),
+  };
+}
+
+/**
+ * The forecast with one model's run ending after `lastHour`: its later hours are null and its daily
+ * totals and partial days follow, as the API sends a model whose run stops early (MEDI-73).
+ */
+export function withRunEnding(
+  forecast: ApiForecast,
+  modelId: string,
+  lastHour: number,
+): ApiForecast {
+  const localTimes = forecast.hourly.times.map((t) => t.slice(0, 16));
+  const cut = (values: Value[]) => values.map((v, i) => (i > lastHour ? null : v));
+  const hourlyModels = forecast.hourly.models.map((m) =>
+    m.model === modelId
+      ? {
+          ...m,
+          temperature: cut(m.temperature),
+          precipitation: cut(m.precipitation),
+          rain: cut(m.rain),
+          showers: cut(m.showers),
+          snowfall: cut(m.snowfall),
+          windSpeed: cut(m.windSpeed),
+          windGust: cut(m.windGust),
+          windDirection: cut(m.windDirection),
+        }
+      : m,
+  );
+  const ended = hourlyModels.find((m) => m.model === modelId)!;
+  return {
+    ...forecast,
+    hourly: { ...forecast.hourly, models: hourlyModels },
+    daily: {
+      ...forecast.daily,
+      models: forecast.daily.models.map((m) =>
+        m.model === modelId ? dailyFrom(ended, localTimes, forecast.daily.dates) : m,
+      ),
     },
   };
 }
 
-export type ForecastView = ReturnType<typeof buildForecastView>;
+/** The forecast without the given models, as the API sends it when they have no value at all. */
+export function withoutModels(forecast: ApiForecast, ...modelIds: string[]): ApiForecast {
+  const keep = <T extends { model: string }>(models: T[]) =>
+    models.filter((m) => !modelIds.includes(m.model));
+  return {
+    ...forecast,
+    models: forecast.models.filter((m) => !modelIds.includes(m.id)),
+    hourly: { ...forecast.hourly, models: keep(forecast.hourly.models) },
+    daily: { ...forecast.daily, models: keep(forecast.daily.models) },
+  };
+}
+
+export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
+  const raw = sample.weather.hourly;
+  const localTimes = raw.time as string[];
+  // The sample's hours are Colorado local time in February: MST, UTC-7.
+  const times = localTimes.map((t) => `${t}:00-07:00`);
+  const dates = [...new Set(localTimes.map((t) => t.slice(0, 10)))];
+
+  const hourlyModels: ApiHourlyModel[] = SAMPLE_MODELS.map((m) => {
+    const get = (name: string): Value[] =>
+      localTimes.map((_, i) => {
+        const v = (raw[`${name}_${m.suffix}`] as Value[] | undefined)?.[i];
+        return typeof v === "number" ? v : null;
+      });
+    const temperature = get("temperature_2m");
+    const windSpeed = get("wind_speed_10m");
+    const windDirection = get("wind_direction_10m");
+    const last = lastHourWithData([temperature, windSpeed, windDirection]);
+    const cut = (values: Value[]) => values.map((v, i) => (i > last ? null : v));
+    return {
+      model: m.id,
+      temperature: cut(temperature),
+      precipitation: cut(get("precipitation")),
+      rain: cut(get("rain")),
+      showers: cut(get("showers")),
+      snowfall: cut(get("snowfall")),
+      windSpeed: cut(windSpeed),
+      windGust: cut(get("wind_gusts_10m")),
+      windDirection: cut(windDirection),
+    };
+  });
+
+  const dailyModels = hourlyModels.map((h) => dailyFrom(h, localTimes, dates));
+
+  return {
+    point: {
+      latitude: sample.point.latitude,
+      longitude: sample.point.longitude,
+      elevation: sample.point.elevationFeet,
+      elevationSource: "usgs",
+      name: sample.point.name,
+      county: "Mesa County",
+      state: "Colorado",
+      country: "United States",
+      countryCode: "us",
+      timeZone: "America/Denver",
+    },
+    models: SAMPLE_MODELS.map((m) => ({ id: m.id, name: m.name, primary: false })),
+    hourly: { times, models: hourlyModels },
+    daily: { dates, models: dailyModels },
+    fetchedAt: sample.asOf,
+    source: {
+      name: "Open-Meteo",
+      url: "https://open-meteo.com/",
+      licence: "CC BY 4.0",
+      licenceUrl: "https://creativecommons.org/licenses/by/4.0/",
+    },
+  };
+}
+
+/**
+ * Made-up ensemble probabilities on the sample's hours, in the shape GET /weather/probabilities
+ * returns. The sample has no ensemble data, so the percentiles are spread around the models'
+ * lowest, middle and highest values; only the page's rules are tested on them, never the numbers.
+ */
+export function sampleProbabilities(forecast: ApiForecast = sampleForecast()): ApiProbabilities {
+  const hourly = toHourly(forecast);
+  const spreadOf = (low: number, middle: number, high: number, members = 103): ApiSpread => ({
+    p10: low,
+    p25: (low + middle) / 2,
+    p50: middle,
+    p75: (middle + high) / 2,
+    p90: high,
+    members,
+  });
+  const model = (id: string, name: string, members: number): ApiProbabilityModel => ({
+    id,
+    name,
+    members,
+    hourly: {
+      snowTotal: hourly.snowTotal.map((s) =>
+        s ? spreadOf(s.low, s.middle, s.high, members) : null,
+      ),
+      precipitationTotal: hourly.snowTotal.map((s) =>
+        s ? spreadOf(s.low / 10, s.middle / 10, s.high / 10, members) : null,
+      ),
+      wind: hourly.wind.map((w) => (w === null ? null : spreadOf(w * 0.6, w, w * 1.5, members))),
+      gust: hourly.gust.map((g) => (g === null ? null : spreadOf(g * 0.6, g, g * 1.5, members))),
+    },
+    daily: forecast.daily.dates.map((date, d) => ({
+      date,
+      snow: [1, 6, 12].map((atLeast, k) => {
+        const covered = d < forecast.daily.dates.length - 1;
+        return {
+          atLeast,
+          chance: covered ? [80.6, 35.3, 0.2][k]! / (d + 1) : null,
+          members: covered ? members : 0,
+        };
+      }),
+    })),
+  });
+  return {
+    times: forecast.hourly.times,
+    dates: forecast.daily.dates,
+    models: [
+      model("GfsEnsemble", "GFS ensemble", 31),
+      model("EcmwfEnsemble", "ECMWF ensemble", 51),
+    ],
+    combined: model("All", "All models", 82),
+  };
+}
+
+/**
+ * GET /weather/town-forecast as the API sends it for a point near Rogers Pass (MEDI-120): every
+ * field the API has, in the shape of docs/features/town-forecast.md. The words are Environment
+ * Canada's style, with a line break in the alert.
+ */
+export function sampleTownForecastBody() {
+  return {
+    note: "Town forecasts are valley forecasts for the named town, not the forecast for the point.",
+    townForecast: {
+      status: "ok",
+      town: {
+        id: "bc-65",
+        name: "Revelstoke",
+        region: "West Columbia",
+        latitude: 51.0,
+        longitude: -118.2,
+        distanceKm: 51.5,
+        issuedAt: "2026-02-19T22:00:00Z",
+        url: "https://weather.gc.ca/en/location/index.html?coords=51.000,-118.200",
+        periods: [
+          {
+            name: "Tonight",
+            label: "Thursday night",
+            text: "Snow. Amount 10 to 15 cm. Low minus 6.",
+          },
+          { name: "Friday", label: "Friday", text: "Snow at times heavy. High minus 2." },
+        ],
+      },
+    },
+    alerts: {
+      status: "ok",
+      items: [
+        {
+          type: "warning",
+          name: "snowfall warning",
+          text: "Heavy snowfall is expected.\n\nTotal snowfall: 30 to 40 cm.\n\n<b>Not HTML</b>",
+          status: "issued",
+          areas: ["Glacier National Park - Rogers Pass"],
+          publishedAt: "2026-02-19T21:30:00Z",
+          expiresAt: "2026-02-20T21:30:00Z",
+          eventEndsAt: null,
+        },
+      ],
+    },
+    mountainWeatherForecast: {
+      name: "Avalanche Canada Mountain Weather Forecast",
+      url: "https://www.avalanche.ca/weather/forecast",
+    },
+    source: {
+      credit: "Data Source: Environment and Climate Change Canada",
+      licenceUrl: "https://eccc-msc.github.io/open-data/licence/readme_en",
+    },
+  };
+}
+
+const RATING_WORDS = ["low", "moderate", "considerable", "high", "extreme"];
+
+/**
+ * GET /avalanche/forecast as the API sends it for Grand Mesa (MEDI-101), built from the sample's
+ * avalanche.org forecast: the shape of docs/features/avalanche-forecast.md. Current at the
+ * sample's time, so `expired` is false.
+ */
+export function sampleAvalancheBody(sample: AvalancheSample = SAMPLE.avalanche) {
+  const band = (level: number) =>
+    level >= 1 && level <= 5
+      ? { level, rating: RATING_WORDS[level - 1]! }
+      : { level: null, rating: "noRating" };
+  return {
+    zone: {
+      id: 2620,
+      name: sample.zone,
+      state: "CO",
+      url: "https://avalanche.state.co.us/",
+    },
+    center: { ...sample.avalanche_center, city: "Boulder", state: "CO" },
+    author: sample.author ?? "",
+    issuedAt: sample.published_time,
+    expiresAt: sample.expires_time,
+    expired: false,
+    kind: "forecast",
+    linkOnly: false,
+    overallDanger: null,
+    danger: sample.danger.map((d) => ({
+      day: d.valid_day === "current" ? "today" : d.valid_day,
+      lower: band(d.lower),
+      middle: band(d.middle),
+      upper: band(d.upper),
+    })),
+    problems: sample.forecast_avalanche_problems.map((p) => {
+      const sizes = p.size.map(Number);
+      return {
+        name: p.name,
+        rank: p.rank,
+        likelihood: p.likelihood,
+        size: sizes.length ? { min: Math.min(...sizes), max: Math.max(...sizes) } : null,
+        locations: p.location.map((loc) => {
+          const [aspect, elevation] = loc.split(" ");
+          return { aspect, elevation };
+        }),
+        discussion: p.discussion ?? "",
+      };
+    }),
+    bottomLine: sample.bottom_line,
+    discussion: sample.hazard_discussion ?? "",
+    forecastUrl: "https://avalanche.state.co.us/?lat=39.11539&lng=-107.6584",
+  };
+}

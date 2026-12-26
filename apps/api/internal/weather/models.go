@@ -15,10 +15,26 @@ const (
 	ModelEcmwIfs            = "EcmwIfs"
 	ModelGfsSeamless        = "GfsSeamless"
 	ModelNcepNbmConus       = "NcepNbmConus"
-	ModelGfsGraphcast025    = "GfsGraphcast025"
 	ModelEcmwfAifs025Single = "EcmwfAifs025Single"
-	ModelNcepNamConus       = "NcepNamConus"
 )
+
+// ModelInfo names a weather model for people.
+type ModelInfo struct {
+	// ID is the model name constant, the key in ModelValues.
+	ID string
+	// Name is the short name shown to people.
+	Name string
+}
+
+// AllModels lists every model the service asks Open-Meteo for, in the order design.md draws them: the four
+// named models (NBM, ECMWF, GEM, GFS) first, then the rest.
+var AllModels = []ModelInfo{
+	{ID: ModelNcepNbmConus, Name: "NBM"},
+	{ID: ModelEcmwIfs, Name: "ECMWF"},
+	{ID: ModelGemSeamless, Name: "GEM"},
+	{ID: ModelGfsSeamless, Name: "GFS"},
+	{ID: ModelEcmwfAifs025Single, Name: "AIFS"},
+}
 
 // ModelValues maps weather model names to their values
 type ModelValues[T any] map[string]T
@@ -45,7 +61,10 @@ func (w ModelValues[T]) HasModel(model string) bool {
 }
 
 type Forecast struct {
-	Timestamp         time.Time
+	Timestamp time.Time
+	// FetchedAt is when the model data came from Open-Meteo. It can be up to 6 hours old when the daily
+	// call limit is reached or Open-Meteo fails (ADR-0048); zero when the provider did not say.
+	FetchedAt         time.Time
 	ForecastPoint     types.ForecastPoint
 	Timezone          string
 	PrimaryModel      string
@@ -88,6 +107,10 @@ type DailyForecast struct {
 	MinWindSpeed                 ModelValues[types.WindSpeed]
 	MaxWindGusts                 ModelValues[types.WindSpeed]
 	MinWindGusts                 ModelValues[types.WindSpeed]
+
+	// PartialDay is true for a model whose values stop or have gaps partway through the day. Its highs, lows and
+	// totals cover only the hours it has, so a total is too low to show as the day's.
+	PartialDay ModelValues[bool]
 }
 
 // TODO openmeteo precip note: Some variables like precipitation are calculated from the preceding hour as an average or sum.

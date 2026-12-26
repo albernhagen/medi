@@ -53,9 +53,6 @@ func saveJSON(t *testing.T, path string, v any) {
 // round-trip issues (e.g., for types with custom UnmarshalJSON).
 func saveRawJSON(t *testing.T, path string, url string) []byte {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
-	}
 	resp, err := http.Get(url)
 	if err != nil {
 		t.Fatalf("GET %s: %v", url, err)
@@ -69,7 +66,16 @@ func saveRawJSON(t *testing.T, path string, url string) []byte {
 	if err != nil {
 		t.Fatalf("read body: %v", err)
 	}
-	// Re-indent for readability
+	return writeRawJSON(t, path, data)
+}
+
+// writeRawJSON re-indents a raw JSON body for readability and writes it to path. Values, including nulls,
+// are kept as the API sent them.
+func writeRawJSON(t *testing.T, path string, data []byte) []byte {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+	}
 	var raw json.RawMessage
 	if err := json.Unmarshal(data, &raw); err == nil {
 		if indented, err := json.MarshalIndent(raw, "", "  "); err == nil {
@@ -83,20 +89,62 @@ func saveRawJSON(t *testing.T, path string, url string) []byte {
 	return data
 }
 
+// ensembleFixtureHours keeps 2 full local days and 3 hours of the third, so the fixture has a day the
+// ensemble doesn't fully cover.
+const ensembleFixtureHours = 51
+
+// trimHourly cuts every array under "hourly" to its first n entries, keeping the values as sent.
+func trimHourly(t *testing.T, body []byte, n int) []byte {
+	t.Helper()
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatalf("decode ensemble: %v", err)
+	}
+	var hourly map[string][]json.RawMessage
+	if err := json.Unmarshal(doc["hourly"], &hourly); err != nil {
+		t.Fatalf("decode ensemble hourly: %v", err)
+	}
+	for k, v := range hourly {
+		if len(v) > n {
+			hourly[k] = v[:n]
+		}
+	}
+	trimmed, err := json.Marshal(hourly)
+	if err != nil {
+		t.Fatalf("encode ensemble hourly: %v", err)
+	}
+	doc["hourly"] = trimmed
+	out, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatalf("encode ensemble: %v", err)
+	}
+	return out
+}
+
 func TestCaptureSnapshots(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelDebug,
 	}))
 	root := repoRoot()
 
-	// --- OpenMeteo forecast ---
+	// --- OpenMeteo forecast (save raw: decoding turns a null into 0 for some fields and would hide missing values) ---
 	t.Run("openmeteo_forecast", func(t *testing.T) {
 		client := openmeteo.NewClient(logger, "medi-integration-test")
-		resp, err := client.GetForecast(aspenLat, aspenLon, 2743.5*0.3048, 16, "America/Denver")
+		body, err := client.GetForecastRaw(aspenLat, aspenLon, 2743.5*0.3048, 16, "America/Denver")
 		if err != nil {
-			t.Fatalf("openmeteo GetForecast: %v", err)
+			t.Fatalf("openmeteo GetForecastRaw: %v", err)
 		}
-		saveJSON(t, filepath.Join(root, "internal/weather/testdata/openmeteo_forecast_response.json"), resp)
+		writeRawJSON(t, filepath.Join(root, "internal/weather/testdata/openmeteo_forecast_response.json"), body)
+	})
+
+	// --- OpenMeteo ensemble, trimmed to the first ensembleFixtureHours hours to keep the fixture small ---
+	t.Run("openmeteo_ensemble", func(t *testing.T) {
+		client := openmeteo.NewClient(logger, "medi-integration-test")
+		body, err := client.GetEnsembleRaw(39.12, -107.66, 3145, openmeteo.EnsembleForecastDays, "America/Denver")
+		if err != nil {
+			t.Fatalf("openmeteo GetEnsembleRaw: %v", err)
+		}
+		writeRawJSON(t, filepath.Join(root, "internal/weather/testdata/openmeteo_ensemble_response.json"), trimHourly(t, body, ensembleFixtureHours))
 	})
 
 	// --- NAC map layer (save raw to preserve geometry coordinates) ---

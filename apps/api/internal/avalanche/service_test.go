@@ -256,7 +256,7 @@ func TestMapForecastResponse(t *testing.T) {
 		},
 	}
 
-	forecast := mapForecastResponse(zone, resp)
+	forecast := mapForecastResponse(zone, resp, published.Add(time.Hour))
 
 	// Verify zone
 	if forecast.Zone.Id != 2690 {
@@ -378,7 +378,9 @@ func TestAvalancheService_GetForecast_AspenSnapshot(t *testing.T) {
 	forecastProvider := &mockForecastProvider{response: &forecastResp}
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	service := NewAvalancheServiceWithProviders(logger, mapLayerProvider, forecastProvider)
+	// The snapshot was published 2026-02-19T23:30Z and expires a day later.
+	snapshotNow := time.Date(2026, 2, 20, 12, 0, 0, 0, time.UTC)
+	service := newAvalancheService(logger, mapLayerProvider, forecastProvider, func() time.Time { return snapshotNow })
 
 	forecast, err := service.GetForecast(39.11539, -107.65840)
 	if err != nil {
@@ -502,7 +504,7 @@ func TestMapForecastResponse_EmptyForecast(t *testing.T) {
 		}{Id: "UAC", Name: "Utah Avalanche Center"},
 	}
 
-	forecast := mapForecastResponse(zone, resp)
+	forecast := mapForecastResponse(zone, resp, time.Now())
 
 	if forecast == nil {
 		t.Fatal("Expected non-nil forecast for empty response")

@@ -8,9 +8,21 @@ import (
 	"medi/internal/providers/httpclient"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 const baseURL = "https://api.avalanche.org"
+
+const (
+	// requestTimeout bounds each call to avalanche.org.
+	requestTimeout = 15 * time.Second
+	// maxMapLayerBytes caps the zone map body (about 1 MB today).
+	maxMapLayerBytes = 16 << 20
+	// maxForecastBytes caps a forecast body (a few KB to tens of KB today).
+	maxForecastBytes = 2 << 20
+	// maxErrorBodyBytes caps how much of an error body is read and logged.
+	maxErrorBodyBytes = 512
+)
 
 type Client struct {
 	httpClient *http.Client
@@ -20,8 +32,10 @@ type Client struct {
 
 // NewClient creates a client that sends userAgent on every request.
 func NewClient(logger *slog.Logger, userAgent string) *Client {
+	hc := httpclient.New(userAgent)
+	hc.Timeout = requestTimeout
 	return &Client{
-		httpClient: httpclient.New(userAgent),
+		httpClient: hc,
 		baseURL:    baseURL,
 		logger:     logger.With("component", "nac-client"),
 	}
@@ -48,7 +62,7 @@ func (c *Client) GetMapLayer() (*MapLayerResponse, error) {
 	}(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
 		c.logger.Error("NAC map layer API returned error",
 			"status_code", resp.StatusCode,
 			"response_body", string(body),
@@ -57,7 +71,7 @@ func (c *Client) GetMapLayer() (*MapLayerResponse, error) {
 	}
 
 	var apiResp MapLayerResponse
-	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
+	if err := decodeLimited(resp.Body, maxMapLayerBytes, &apiResp); err != nil {
 		c.logger.Error("failed to decode NAC map layer response", "error", err)
 		return nil, fmt.Errorf("failed to decode response: %w", err)
 	}
@@ -101,7 +115,7 @@ func (c *Client) GetForecast(centerId string, zoneId int) (*ForecastResponse, er
 	}(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
 		c.logger.Error("NAC forecast API returned error",
 			"status_code", resp.StatusCode,
 			"center_id", centerId,
@@ -112,7 +126,7 @@ func (c *Client) GetForecast(centerId string, zoneId int) (*ForecastResponse, er
 	}
 
 	var apiResp ForecastResponse
-	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
+	if err := decodeLimited(resp.Body, maxForecastBytes, &apiResp); err != nil {
 		c.logger.Error("failed to decode NAC forecast response",
 			"center_id", centerId,
 			"zone_id", zoneId,
@@ -127,4 +141,16 @@ func (c *Client) GetForecast(centerId string, zoneId int) (*ForecastResponse, er
 	)
 
 	return &apiResp, nil
+}
+
+// decodeLimited decodes JSON from r, failing if the body is larger than limit bytes.
+func decodeLimited(r io.Reader, limit int64, v any) error {
+	body, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return err
+	}
+	if int64(len(body)) > limit {
+		return fmt.Errorf("response is larger than %d bytes", limit)
+	}
+	return json.Unmarshal(body, v)
 }

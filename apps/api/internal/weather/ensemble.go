@@ -1,0 +1,436 @@
+package weather
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"medi/internal/config"
+	"medi/internal/providers/openmeteo"
+	"medi/internal/types"
+	"sort"
+	"time"
+)
+
+// Ensemble model IDs. EnsembleAll is every model's members together, each model weighted equally.
+const (
+	EnsembleGFS   = "GfsEnsemble"
+	EnsembleECMWF = "EcmwfEnsemble"
+	EnsembleGEM   = "GemEnsemble"
+	EnsembleAll   = "All"
+)
+
+// EnsembleModels lists the ensembles Medi asks Open-Meteo for, in the order they are returned.
+var EnsembleModels = []ModelInfo{
+	{ID: EnsembleGFS, Name: "GFS ensemble"},
+	{ID: EnsembleECMWF, Name: "ECMWF ensemble"},
+	{ID: EnsembleGEM, Name: "GEM ensemble"},
+}
+
+// ensembleKeys maps each model ID to its key in Open-Meteo's response.
+var ensembleKeys = map[string]string{
+	EnsembleGFS:   openmeteo.EnsembleKeyGFS,
+	EnsembleECMWF: openmeteo.EnsembleKeyECMWF,
+	EnsembleGEM:   openmeteo.EnsembleKeyGEM,
+}
+
+// Percentiles are the percentiles returned for each hour, in order (ADR-0052).
+var Percentiles = []float64{10, 25, 50, 75, 90}
+
+// SnowThresholdsInches and GustThresholdsMph are the day totals and day maximum gusts each day gives a
+// chance for (ADR-0052).
+var (
+	SnowThresholdsInches = []float64{1, 6, 12}
+	GustThresholdsMph    = []float64{30, 50}
+)
+
+// ErrNoEnsembleData means Open-Meteo answered but no ensemble model had a value.
+var ErrNoEnsembleData = errors.New("no ensemble model has data for this point")
+
+// EnsembleProvider fetches the ensemble forecast for a point.
+type EnsembleProvider interface {
+	GetEnsemble(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*openmeteo.EnsembleAPIResponse, error)
+}
+
+// ProbabilityService turns ensemble members into percentiles and chances.
+type ProbabilityService interface {
+	GetProbabilities(point types.ForecastPoint) (*Probabilities, error)
+}
+
+// Probabilities is the ensemble outlook for a point: per model and for all models together.
+type Probabilities struct {
+	ForecastPoint types.ForecastPoint
+	Timezone      string
+	FetchedAt     time.Time
+	// Hours are the start of each hour, local to the point. Every Spread slice has one entry per hour.
+	Hours []time.Time
+	// Days are local midnights. Every DayChances slice has one entry per day.
+	Days []time.Time
+	// Models has each model with any value, in EnsembleModels order.
+	Models []ModelProbabilities
+	// Combined is every model's members together, each model weighted equally.
+	Combined ModelProbabilities
+}
+
+// ModelProbabilities is one model's percentiles and chances, or all models' for EnsembleAll.
+type ModelProbabilities struct {
+	Model string
+	// Members is how many members (control run included) had any value.
+	Members int
+	// SnowTotal and PrecipitationTotal are running totals from the first hour, in inches, worked out inside
+	// each member before percentiles are taken.
+	SnowTotal          []Spread
+	PrecipitationTotal []Spread
+	// Wind and Gust are the hour's values in mph.
+	Wind []Spread
+	Gust []Spread
+	Days []DayChances
+}
+
+// Spread is the percentiles across members for one hour. Members is how many members had a value; when it
+// is 0 there is no value and Values is nil.
+type Spread struct {
+	Values  []float64 // one per Percentiles entry
+	Members int
+}
+
+// DayChances gives the chance of each threshold on one local day.
+type DayChances struct {
+	SnowAtLeast []Chance // one per SnowThresholdsInches entry, from each member's day total
+	GustAtLeast []Chance // one per GustThresholdsMph entry, from each member's highest gust
+}
+
+// Chance is the share of members, 0 to 1, that reach a threshold. Members is how many members fully cover
+// the day; when it is 0 there is no chance.
+type Chance struct {
+	Probability float64
+	Members     int
+}
+
+type probabilityService struct {
+	provider EnsembleProvider
+	logger   *slog.Logger
+}
+
+// EnsembleCapShare is the part of the daily cap ensemble calls may use. The forecast always keeps the rest.
+const EnsembleCapShare = 0.5
+
+// NewProbabilityService builds the service on the ensemble caching client. budget must be the one the
+// forecast spends from: ensemble calls count toward the same daily cap, and may use at most
+// EnsembleCapShare of it (ADR-0048, ADR-0052).
+func NewProbabilityService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget) ProbabilityService {
+	provider := openmeteo.NewEnsembleCachingClient(
+		openmeteo.NewClient(logger, cfg.App.UserAgent),
+		budget.Share(budget.Limit()*EnsembleCapShare, "ensemble"),
+		openmeteo.CacheOptions{TTL: cfg.OpenMeteo.CacheTTL},
+		logger,
+	)
+	return NewProbabilityServiceWithProvider(provider, logger)
+}
+
+// NewProbabilityServiceWithProvider builds the service on any EnsembleProvider.
+func NewProbabilityServiceWithProvider(provider EnsembleProvider, logger *slog.Logger) ProbabilityService {
+	return &probabilityService{provider: provider, logger: logger.With("component", "probability-service")}
+}
+
+func (s *probabilityService) GetProbabilities(point types.ForecastPoint) (*Probabilities, error) {
+	resp, err := s.provider.GetEnsemble(
+		point.Coordinates.Latitude,
+		point.Coordinates.Longitude,
+		point.Elevation.Meters,
+		openmeteo.EnsembleForecastDays,
+		point.TimeZone,
+	)
+	if errors.Is(err, openmeteo.ErrDailyLimit) {
+		s.logger.Warn("open-meteo daily limit reached", "error", err)
+		return nil, fmt.Errorf("failed to get ensemble: %w", err)
+	}
+	if err != nil {
+		s.logger.Error("failed to get ensemble from provider", "error", err)
+		return nil, fmt.Errorf("failed to get ensemble: %w", err)
+	}
+	return computeProbabilities(point, resp)
+}
+
+// memberSeries is one member's values worked out before any percentile is taken. A nil element is no value.
+type memberSeries struct {
+	snowTotal, precipTotal, wind, gust []*float64
+	daySnow, dayGust                   []*float64
+}
+
+// computeProbabilities works out each member's running totals, day totals and day highest gusts, then
+// takes percentiles and chances across members. Percentiles of hourly values are never added up.
+func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPIResponse) (*Probabilities, error) {
+	location, err := time.LoadLocation(resp.Timezone)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load timezone location %s: %w", resp.Timezone, err)
+	}
+
+	n := len(resp.Hourly.Time)
+	hours := make([]time.Time, n)
+	var days []time.Time
+	var dayHours [][]int
+	for i, t := range resp.Hourly.Time {
+		parsed, err := time.ParseInLocation("2006-01-02T15:04", t, location)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse ensemble time %q: %w", t, err)
+		}
+		hours[i] = parsed
+		midnight := time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, location)
+		if len(days) == 0 || !days[len(days)-1].Equal(midnight) {
+			days = append(days, midnight)
+			dayHours = append(dayHours, nil)
+		}
+		dayHours[len(dayHours)-1] = append(dayHours[len(dayHours)-1], i)
+	}
+	// A day is covered only when the time list has every hour of it (23 or 25 on a clock change).
+	covered := make([]bool, len(days))
+	for d, midnight := range days {
+		next := time.Date(midnight.Year(), midnight.Month(), midnight.Day()+1, 0, 0, 0, 0, location)
+		covered[d] = len(dayHours[d]) == int(next.Sub(midnight)/time.Hour)
+	}
+
+	result := &Probabilities{
+		ForecastPoint: point,
+		Timezone:      resp.Timezone,
+		FetchedAt:     resp.FetchedAt,
+		Hours:         hours,
+		Days:          days,
+	}
+
+	var perModel [][]memberSeries
+	for _, m := range EnsembleModels {
+		members := modelMembers(resp, ensembleKeys[m.ID], n, dayHours, covered)
+		if len(members) == 0 {
+			continue // a model with no values is left out, never counted as 0
+		}
+		perModel = append(perModel, members)
+		result.Models = append(result.Models, summarize(m.ID, [][]memberSeries{members}, n, len(days)))
+	}
+	if len(perModel) == 0 {
+		return nil, ErrNoEnsembleData
+	}
+	result.Combined = summarize(EnsembleAll, perModel, n, len(days))
+	return result, nil
+}
+
+// modelMembers builds the series of each member of one model that has any value.
+func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, dayHours [][]int, covered []bool) []memberSeries {
+	snow := resp.Members(openmeteo.EnsembleSnowfall, key)
+	precip := resp.Members(openmeteo.EnsemblePrecipitation, key)
+	wind := resp.Members(openmeteo.EnsembleWindSpeed, key)
+	gust := resp.Members(openmeteo.EnsembleWindGusts, key)
+	numbers := map[int]bool{}
+	for _, columns := range []map[int][]*float64{snow, precip, wind, gust} {
+		for k := range columns {
+			numbers[k] = true
+		}
+	}
+	ordered := make([]int, 0, len(numbers))
+	for k := range numbers {
+		ordered = append(ordered, k)
+	}
+	sort.Ints(ordered)
+
+	var members []memberSeries
+	for _, k := range ordered {
+		s := memberSeries{
+			snowTotal:   runningTotal(snow[k], n),
+			precipTotal: runningTotal(precip[k], n),
+			wind:        padded(wind[k], n),
+			gust:        padded(gust[k], n),
+		}
+		if !anyValue(s.snowTotal) && !anyValue(s.precipTotal) && !anyValue(s.wind) && !anyValue(s.gust) {
+			continue
+		}
+		snowHourly := padded(snow[k], n)
+		s.daySnow = make([]*float64, len(dayHours))
+		s.dayGust = make([]*float64, len(dayHours))
+		for d, idx := range dayHours {
+			if !covered[d] {
+				continue
+			}
+			s.daySnow[d] = aggregateDay(snowHourly, idx, func(a, b float64) float64 { return a + b })
+			s.dayGust[d] = aggregateDay(s.gust, idx, math.Max)
+		}
+		members = append(members, s)
+	}
+	return members
+}
+
+// summarize takes percentiles and chances across groups of members. Each group is one model; every group
+// gets the same total weight, so a model with more members does not count for more.
+func summarize(model string, groups [][]memberSeries, n, days int) ModelProbabilities {
+	mp := ModelProbabilities{
+		Model:              model,
+		SnowTotal:          make([]Spread, n),
+		PrecipitationTotal: make([]Spread, n),
+		Wind:               make([]Spread, n),
+		Gust:               make([]Spread, n),
+		Days:               make([]DayChances, days),
+	}
+	for _, g := range groups {
+		mp.Members += len(g)
+	}
+	pick := func(i int, get func(memberSeries) []*float64) [][]float64 {
+		out := make([][]float64, 0, len(groups))
+		for _, g := range groups {
+			var values []float64
+			for _, m := range g {
+				if v := get(m)[i]; v != nil {
+					values = append(values, *v)
+				}
+			}
+			out = append(out, values)
+		}
+		return out
+	}
+	for i := 0; i < n; i++ {
+		mp.SnowTotal[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.snowTotal }))
+		mp.PrecipitationTotal[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.precipTotal }))
+		mp.Wind[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.wind }))
+		mp.Gust[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.gust }))
+	}
+	for d := 0; d < days; d++ {
+		snow := pick(d, func(m memberSeries) []*float64 { return m.daySnow })
+		gust := pick(d, func(m memberSeries) []*float64 { return m.dayGust })
+		dc := DayChances{}
+		for _, th := range SnowThresholdsInches {
+			dc.SnowAtLeast = append(dc.SnowAtLeast, chance(snow, th))
+		}
+		for _, th := range GustThresholdsMph {
+			dc.GustAtLeast = append(dc.GustAtLeast, chance(gust, th))
+		}
+		mp.Days[d] = dc
+	}
+	return mp
+}
+
+// spread returns the Percentiles across groups, each group weighted equally and each value within a group
+// weighted equally. Empty groups are left out.
+func spread(groups [][]float64) Spread {
+	type weighted struct{ v, w float64 }
+	var all []weighted
+	members := 0
+	for _, g := range groups {
+		for _, v := range g {
+			all = append(all, weighted{v: v, w: 1 / float64(len(g))})
+		}
+		members += len(g)
+	}
+	if members == 0 {
+		return Spread{}
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].v < all[j].v })
+	// Each value sits at the middle of its weight on a 0 to 1 scale; percentiles between two values are
+	// interpolated. With equal weights this is the usual (k - 0.5) / n plotting position.
+	total := 0.0
+	for _, a := range all {
+		total += a.w
+	}
+	pos := make([]float64, len(all))
+	acc := 0.0
+	for i, a := range all {
+		pos[i] = (acc + a.w/2) / total
+		acc += a.w
+	}
+	values := make([]float64, len(Percentiles))
+	for j, p := range Percentiles {
+		q := p / 100
+		switch {
+		case q <= pos[0]:
+			values[j] = all[0].v
+		case q >= pos[len(pos)-1]:
+			values[j] = all[len(all)-1].v
+		default:
+			k := sort.SearchFloat64s(pos, q) // first position >= q
+			if pos[k] == q {
+				values[j] = all[k].v
+				break
+			}
+			lo, hi := pos[k-1], pos[k]
+			values[j] = all[k-1].v + (q-lo)/(hi-lo)*(all[k].v-all[k-1].v)
+		}
+	}
+	return Spread{Values: values, Members: members}
+}
+
+// thresholdTolerance absorbs floating-point error in summed totals.
+const thresholdTolerance = 1e-9
+
+// chance is the mean, over groups with any value, of the share of each group's values at or above th.
+func chance(groups [][]float64, th float64) Chance {
+	sumShare, models, members := 0.0, 0, 0
+	for _, g := range groups {
+		if len(g) == 0 {
+			continue
+		}
+		hits := 0
+		for _, v := range g {
+			// The tolerance keeps a sum such as ten 0.6-inch hours, which floating point makes 5.999…, at 6.
+			if v >= th-thresholdTolerance {
+				hits++
+			}
+		}
+		sumShare += float64(hits) / float64(len(g))
+		models++
+		members += len(g)
+	}
+	if models == 0 {
+		return Chance{}
+	}
+	return Chance{Probability: sumShare / float64(models), Members: members}
+}
+
+// runningTotal adds the column up from the first hour. After the first missing hour the total is unknown,
+// so every later hour is nil.
+func runningTotal(column []*float64, n int) []*float64 {
+	out := make([]*float64, n)
+	total := 0.0
+	for i := 0; i < n; i++ {
+		if i >= len(column) || column[i] == nil {
+			break
+		}
+		total += *column[i]
+		v := total
+		out[i] = &v
+	}
+	return out
+}
+
+// aggregateDay folds the day's hours with f, or returns nil when any hour has no value.
+func aggregateDay(column []*float64, hours []int, f func(a, b float64) float64) *float64 {
+	if len(hours) == 0 {
+		return nil
+	}
+	var acc *float64
+	for _, i := range hours {
+		if column[i] == nil {
+			return nil
+		}
+		if acc == nil {
+			v := *column[i]
+			acc = &v
+			continue
+		}
+		v := f(*acc, *column[i])
+		acc = &v
+	}
+	return acc
+}
+
+// padded returns column cut or extended with nils to n entries.
+func padded(column []*float64, n int) []*float64 {
+	out := make([]*float64, n)
+	copy(out, column)
+	return out
+}
+
+func anyValue(column []*float64) bool {
+	for _, v := range column {
+		if v != nil {
+			return true
+		}
+	}
+	return false
+}

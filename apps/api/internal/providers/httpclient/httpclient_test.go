@@ -28,3 +28,9 @@ func TestNewSendsUserAgent(t *testing.T) {
 		t.Error("caller's request was modified")
 	}
 }
+
+func TestNewHasATimeout(t *testing.T) {
+	if got := New("medi-test").Timeout; got != Timeout {
+		t.Errorf("Timeout = %v, want %v", got, Timeout)
+	}
+}

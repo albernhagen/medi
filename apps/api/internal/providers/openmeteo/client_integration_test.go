@@ -75,9 +75,9 @@ func TestForecastClient_GetForecast_Integration(t *testing.T) {
 	// Check GFS Seamless data (should always be present)
 	if len(resp.Hourly.Temperature2MGfsSeamless) > 0 {
 		t.Logf("Sample GFS Seamless data (first point):")
-		t.Logf("  Temperature: %.1f°F", resp.Hourly.Temperature2MGfsSeamless[0])
-		t.Logf("  Wind Speed: %.1f mph", resp.Hourly.WindSpeed10MGfsSeamless[0])
-		t.Logf("  Snowfall: %.2f in", resp.Hourly.SnowfallGfsSeamless[0])
+		t.Logf("  Temperature: %v°F", orNull(resp.Hourly.Temperature2MGfsSeamless[0]))
+		t.Logf("  Wind Speed: %v mph", orNull(resp.Hourly.WindSpeed10MGfsSeamless[0]))
+		t.Logf("  Snowfall: %v in", orNull(resp.Hourly.SnowfallGfsSeamless[0]))
 	} else {
 		t.Error("No GFS Seamless temperature data")
 	}
@@ -89,9 +89,9 @@ func TestForecastClient_GetForecast_Integration(t *testing.T) {
 
 	t.Logf("Daily forecast contains %d days", len(resp.Daily.Time))
 	if len(resp.Daily.SunriseGfsSeamless) > 0 && len(resp.Daily.SunsetGfsSeamless) > 0 {
-		t.Logf("Day 1 - Sunrise: %s, Sunset: %s",
-			resp.Daily.SunriseGfsSeamless[0],
-			resp.Daily.SunsetGfsSeamless[0])
+		t.Logf("Day 1 - Sunrise: %v, Sunset: %v",
+			orNull(resp.Daily.SunriseGfsSeamless[0]),
+			orNull(resp.Daily.SunsetGfsSeamless[0]))
 	}
 
 	t.Log("✓ API call successful, response structure valid")
@@ -103,4 +103,12 @@ func truncate(s string, maxLen int) string {
 		return s
 	}
 	return s[:maxLen] + "\n... (truncated)"
+}
+
+// orNull returns the value p points to, or "null" for a value Open-Meteo did not send.
+func orNull[T any](p *T) any {
+	if p == nil {
+		return "null"
+	}
+	return *p
 }

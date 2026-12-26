@@ -1,0 +1,417 @@
+package main
+
+import (
+	"errors"
+	"math"
+	"net/http"
+	"time"
+
+	"medi/internal/location"
+	"medi/internal/providers/openmeteo"
+	"medi/internal/types"
+	"medi/internal/weather"
+
+	"github.com/gin-gonic/gin"
+)
+
+// Codes a client can match in an error body.
+const (
+	errorCodeNotCovered = "not_covered"
+	errorCodeDailyLimit = "daily_limit"
+)
+
+// WeatherForecastResponse is the body of GET /weather/forecast. Every value is in US units, named in Units.
+// A missing value is null, never 0.
+type WeatherForecastResponse struct {
+	Point  WeatherForecastPoint `json:"point"`
+	Models []WeatherModel       `json:"models"`
+	Units  WeatherUnits         `json:"units"`
+	Hourly WeatherHourly        `json:"hourly"`
+	Daily  WeatherDaily         `json:"daily"`
+	// FetchedAt is when the data came from Open-Meteo, in UTC. It can be up to 6 hours old while the daily
+	// call limit is reached or Open-Meteo fails. Left out when unknown.
+	FetchedAt *time.Time    `json:"fetchedAt,omitempty" example:"2026-02-19T20:00:00Z"`
+	Source    WeatherSource `json:"source"`
+}
+
+// WeatherForecastPoint is the point the forecast is for.
+type WeatherForecastPoint struct {
+	Latitude  float64 `json:"latitude" example:"39.11539"`
+	Longitude float64 `json:"longitude" example:"-107.6584"`
+	Elevation float64 `json:"elevation" example:"10318"`
+	// ElevationSource is usgs, or open-meteo when USGS failed and the elevation is Open-Meteo's 90 m model:
+	// approximate, and on steep ground it can be hundreds of feet off.
+	ElevationSource string `json:"elevationSource" example:"usgs" enums:"usgs,open-meteo"`
+	Name            string `json:"name" example:"Mesa Lakes"`
+	County          string `json:"county" example:"Mesa County"`
+	State           string `json:"state" example:"Colorado"`
+	Country         string `json:"country" example:"United States"`
+	CountryCode     string `json:"countryCode" example:"us"`
+	TimeZone        string `json:"timeZone" example:"America/Denver"`
+}
+
+// WeatherModel is one model that has data in this forecast.
+type WeatherModel struct {
+	ID      string `json:"id" example:"NcepNbmConus"`
+	Name    string `json:"name" example:"NBM"`
+	Primary bool   `json:"primary" example:"false"`
+}
+
+// WeatherUnits names the unit of each kind of value.
+type WeatherUnits struct {
+	Temperature              string `json:"temperature" example:"°F"`
+	Precipitation            string `json:"precipitation" example:"in"`
+	Snowfall                 string `json:"snowfall" example:"in"`
+	SnowDepth                string `json:"snowDepth" example:"ft"`
+	WindSpeed                string `json:"windSpeed" example:"mph"`
+	WindDirection            string `json:"windDirection" example:"°"`
+	CloudCover               string `json:"cloudCover" example:"%"`
+	FreezingLevel            string `json:"freezingLevel" example:"ft"`
+	PrecipitationProbability string `json:"precipitationProbability" example:"%"`
+	Elevation                string `json:"elevation" example:"ft"`
+	WeatherCode              string `json:"weatherCode" example:"wmo code"`
+}
+
+// WeatherHourly holds the hours and each model's values for them. Every model array has one entry per time.
+type WeatherHourly struct {
+	// Times are the start of each hour, local to the point, with their UTC offset (RFC 3339).
+	Times  []string             `json:"times" example:"2026-02-19T00:00:00-07:00"`
+	Models []WeatherHourlyModel `json:"models"`
+}
+
+// WeatherHourlyModel is one model's hourly values. null means the model has no value for that hour.
+type WeatherHourlyModel struct {
+	Model                    string     `json:"model" example:"NcepNbmConus"`
+	Temperature              []*float64 `json:"temperature"`
+	ApparentTemperature      []*float64 `json:"apparentTemperature"`
+	Precipitation            []*float64 `json:"precipitation"`
+	Rain                     []*float64 `json:"rain"`
+	Showers                  []*float64 `json:"showers"`
+	Snowfall                 []*float64 `json:"snowfall"`
+	SnowDepth                []*float64 `json:"snowDepth"`
+	WindSpeed                []*float64 `json:"windSpeed"`
+	WindGust                 []*float64 `json:"windGust"`
+	WindDirection            []*float64 `json:"windDirection"`
+	CloudCover               []*int     `json:"cloudCover"`
+	FreezingLevel            []*float64 `json:"freezingLevel"`
+	PrecipitationProbability []*int     `json:"precipitationProbability"`
+	WeatherCode              []*int     `json:"weatherCode"`
+}
+
+// WeatherDaily holds the days and each model's values for them. Every model array has one entry per date.
+type WeatherDaily struct {
+	// Dates are local to the point.
+	Dates  []string            `json:"dates" example:"2026-02-19"`
+	Models []WeatherDailyModel `json:"models"`
+}
+
+// WeatherDailyModel is one model's daily values, taken from its hours. null means the model has no hour
+// with a value that day.
+type WeatherDailyModel struct {
+	Model string `json:"model" example:"NcepNbmConus"`
+	// Partial is true when the model has values for only some of the day's hours: its totals are too low
+	// to show as the day's.
+	Partial       []bool     `json:"partial"`
+	High          []*float64 `json:"high"`
+	Low           []*float64 `json:"low"`
+	Snowfall      []*float64 `json:"snowfall"`
+	Precipitation []*float64 `json:"precipitation"`
+	MaxWindSpeed  []*float64 `json:"maxWindSpeed"`
+	MaxWindGust   []*float64 `json:"maxWindGust"`
+}
+
+// WeatherSource is the credit line Open-Meteo's licence asks for.
+type WeatherSource struct {
+	Name       string `json:"name" example:"Open-Meteo"`
+	URL        string `json:"url" example:"https://open-meteo.com/"`
+	Licence    string `json:"licence" example:"CC BY 4.0"`
+	LicenceURL string `json:"licenceUrl" example:"https://creativecommons.org/licenses/by/4.0/"`
+}
+
+// ErrorResponse is the body of a failed request. Code is set when a client can act on the failure.
+type ErrorResponse struct {
+	Error string `json:"error" example:"failed to get forecast"`
+	Code  string `json:"code,omitempty" example:"daily_limit"`
+}
+
+var weatherUnits = WeatherUnits{
+	Temperature:              "°F",
+	Precipitation:            "in",
+	Snowfall:                 "in",
+	SnowDepth:                "ft",
+	WindSpeed:                "mph",
+	WindDirection:            "°",
+	CloudCover:               "%",
+	FreezingLevel:            "ft",
+	PrecipitationProbability: "%",
+	Elevation:                "ft",
+	WeatherCode:              "wmo code",
+}
+
+var openMeteoSource = WeatherSource{
+	Name:       "Open-Meteo",
+	URL:        "https://open-meteo.com/",
+	Licence:    "CC BY 4.0",
+	LicenceURL: "https://creativecommons.org/licenses/by/4.0/",
+}
+
+// handleGetWeatherForecast godoc
+// @Summary Get every model's hourly and daily forecast for a point
+// @Description Looks up the point (elevation, place, time zone), then the forecast at that elevation from each weather model. Values are in US units, named in `units`; a missing value is null, never 0. Each call can spend Open-Meteo calls, up to the daily cap.
+// @Tags weather
+// @Produce json
+// @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
+// @Param longitude query number true "Longitude in decimal degrees" minimum(-180) maximum(180) example(-107.65840)
+// @Success 200 {object} WeatherForecastResponse
+// @Failure 400 {object} ErrorResponse "latitude or longitude missing or out of range"
+// @Failure 404 {object} ErrorResponse "the point is outside the US and Canada (code not_covered)"
+// @Failure 502 {object} ErrorResponse "a provider failed"
+// @Failure 503 {object} ErrorResponse "the Open-Meteo daily call limit is reached (code daily_limit); Retry-After says when calls start again"
+// @Router /weather/forecast [get]
+func (app *App) handleGetWeatherForecast(c *gin.Context) {
+	var input GetForecastPointInput
+	if err := c.ShouldBindQuery(&input); err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
+		return
+	}
+
+	point, ok := app.forecastPointFor(c, input)
+	if !ok {
+		return
+	}
+
+	forecast, err := app.weatherService.GetForecast(*point)
+	if err != nil {
+		if errors.Is(err, openmeteo.ErrDailyLimit) {
+			writeDailyLimit(c, err)
+			return
+		}
+		app.logger.Error("failed to get weather forecast",
+			"latitude", *input.Latitude, "longitude", *input.Longitude, "error", err)
+		c.JSON(http.StatusBadGateway, ErrorResponse{Error: "failed to get forecast"})
+		return
+	}
+
+	c.JSON(http.StatusOK, newWeatherForecastResponse(forecast))
+}
+
+// forecastPointFor looks up the point for a weather route. When it fails it writes the error response and
+// returns false: 400 for bad coordinates, 404 not_covered outside coverage, else 502.
+func (app *App) forecastPointFor(c *gin.Context, input GetForecastPointInput) (*types.ForecastPoint, bool) {
+	point, err := app.locationService.GetForecastPoint(*input.Latitude, *input.Longitude)
+	if err != nil {
+		switch {
+		case errors.Is(err, location.ErrInvalidLatitude) || errors.Is(err, location.ErrInvalidLongitude):
+			c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
+		case errors.Is(err, location.ErrNotCovered):
+			c.JSON(http.StatusNotFound, ErrorResponse{Error: err.Error(), Code: errorCodeNotCovered})
+		default:
+			app.logger.Error("failed to look up forecast point for weather route",
+				"path", c.FullPath(), "latitude", *input.Latitude, "longitude", *input.Longitude, "error", err)
+			c.JSON(http.StatusBadGateway, ErrorResponse{Error: "failed to look up the point"})
+		}
+		return nil, false
+	}
+	return point, true
+}
+
+// writeDailyLimit answers 503 daily_limit, with Retry-After when the reset time is known.
+func writeDailyLimit(c *gin.Context, err error) {
+	var limit *openmeteo.DailyLimitError
+	if errors.As(err, &limit) && !limit.ResetAt.IsZero() {
+		c.Header("Retry-After", limit.ResetAt.UTC().Format(http.TimeFormat))
+	}
+	c.JSON(http.StatusServiceUnavailable, ErrorResponse{
+		Error: "the daily limit of weather data calls is reached; try again later",
+		Code:  errorCodeDailyLimit,
+	})
+}
+
+// newWeatherForecastResponse turns the domain forecast into the response. A model with no value at all is
+// left out; the others stay, whichever model is primary.
+func newWeatherForecastResponse(f *weather.Forecast) WeatherForecastResponse {
+	resp := WeatherForecastResponse{
+		Point:  newWeatherForecastPoint(f.ForecastPoint, f.Timezone),
+		Models: []WeatherModel{},
+		Units:  weatherUnits,
+		Hourly: WeatherHourly{Times: []string{}, Models: []WeatherHourlyModel{}},
+		Daily:  WeatherDaily{Dates: []string{}, Models: []WeatherDailyModel{}},
+		Source: openMeteoSource,
+	}
+	resp.FetchedAt = fetchedAt(f.FetchedAt)
+
+	var hours []weather.HourlyForecast
+	for _, day := range f.DailyForecasts {
+		resp.Daily.Dates = append(resp.Daily.Dates, day.Timestamp.Format(time.DateOnly))
+		for _, h := range day.HourlyForecasts {
+			resp.Hourly.Times = append(resp.Hourly.Times, h.Start.Format(time.RFC3339))
+			hours = append(hours, h)
+		}
+	}
+
+	for _, m := range weather.AllModels {
+		hourly, hourlyOK := hourlyModel(m.ID, hours)
+		daily, dailyOK := dailyModel(m.ID, f.DailyForecasts)
+		if !hourlyOK && !dailyOK {
+			continue
+		}
+		resp.Models = append(resp.Models, WeatherModel{ID: m.ID, Name: m.Name, Primary: m.ID == f.PrimaryModel})
+		resp.Hourly.Models = append(resp.Hourly.Models, hourly)
+		resp.Daily.Models = append(resp.Daily.Models, daily)
+	}
+	return resp
+}
+
+// newWeatherForecastPoint describes the point; timezone fills in a point with no time zone of its own.
+func newWeatherForecastPoint(fp types.ForecastPoint, timezone string) WeatherForecastPoint {
+	p := WeatherForecastPoint{
+		Latitude:        fp.Coordinates.Latitude,
+		Longitude:       fp.Coordinates.Longitude,
+		Elevation:       fp.Elevation.Feet,
+		ElevationSource: string(fp.ElevationSource),
+		Name:            fp.Location.Name,
+		County:          fp.Location.County,
+		State:           fp.Location.State,
+		Country:         fp.Location.Country,
+		CountryCode:     fp.Location.CountryCode,
+		TimeZone:        fp.TimeZone,
+	}
+	if p.TimeZone == "" {
+		p.TimeZone = timezone
+	}
+	return p
+}
+
+// fetchedAt is t in UTC, or nil when it is unknown.
+func fetchedAt(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	utc := t.UTC()
+	return &utc
+}
+
+// hourlyModel builds one model's hourly arrays and reports whether it has any value.
+func hourlyModel(model string, hours []weather.HourlyForecast) (WeatherHourlyModel, bool) {
+	n := len(hours)
+	s := WeatherHourlyModel{
+		Model:                    model,
+		Temperature:              make([]*float64, n),
+		ApparentTemperature:      make([]*float64, n),
+		Precipitation:            make([]*float64, n),
+		Rain:                     make([]*float64, n),
+		Showers:                  make([]*float64, n),
+		Snowfall:                 make([]*float64, n),
+		SnowDepth:                make([]*float64, n),
+		WindSpeed:                make([]*float64, n),
+		WindGust:                 make([]*float64, n),
+		WindDirection:            make([]*float64, n),
+		CloudCover:               make([]*int, n),
+		FreezingLevel:            make([]*float64, n),
+		PrecipitationProbability: make([]*int, n),
+		WeatherCode:              make([]*int, n),
+	}
+	found := false
+	set := func(dst []*float64, i int, v float64, ok bool) {
+		if ok {
+			dst[i] = &v
+			found = true
+		}
+	}
+	setInt := func(dst []*int, i int, v int, ok bool) {
+		if ok {
+			dst[i] = &v
+			found = true
+		}
+	}
+	for i, h := range hours {
+		if t, ok := h.Temperature[model]; ok {
+			set(s.Temperature, i, t.Fahrenheit, true)
+		}
+		if t, ok := h.ApparentTemperature[model]; ok {
+			set(s.ApparentTemperature, i, t.Fahrenheit, true)
+		}
+		if p, ok := h.Precipitation[model]; ok {
+			set(s.Precipitation, i, p.Inches, true)
+		}
+		if p, ok := h.Rainfall[model]; ok {
+			set(s.Rain, i, p.Inches, true)
+		}
+		if p, ok := h.Showers[model]; ok {
+			set(s.Showers, i, p.Inches, true)
+		}
+		if p, ok := h.Snowfall[model]; ok {
+			set(s.Snowfall, i, p.Inches, true)
+		}
+		if d, ok := h.SnowDepth[model]; ok {
+			set(s.SnowDepth, i, d.Feet, true)
+		}
+		if w, ok := h.Wind[model]; ok {
+			set(s.WindSpeed, i, w.Speed.Mph, true)
+			// The domain sends a gust of -1 for a model without gusts: that is missing, not a value.
+			set(s.WindGust, i, w.Gusts.Mph, w.Gusts.Mph >= 0)
+			// An out-of-range direction comes as -1.
+			set(s.WindDirection, i, w.Direction.Degrees, w.Direction.Degrees >= 0)
+		}
+		if v, ok := h.CloudCover[model]; ok {
+			setInt(s.CloudCover, i, percent(v), true)
+		}
+		if v, ok := h.FreezingLevelHeight[model]; ok {
+			set(s.FreezingLevel, i, v, true)
+		}
+		if v, ok := h.PrecipitationProbability[model]; ok {
+			setInt(s.PrecipitationProbability, i, percent(v), true)
+		}
+		if w, ok := h.Weather[model]; ok {
+			setInt(s.WeatherCode, i, w.Code, true)
+		}
+	}
+	return s, found
+}
+
+// dailyModel builds one model's daily arrays and reports whether it has any value.
+func dailyModel(model string, days []weather.DailyForecast) (WeatherDailyModel, bool) {
+	n := len(days)
+	s := WeatherDailyModel{
+		Model:         model,
+		Partial:       make([]bool, n),
+		High:          make([]*float64, n),
+		Low:           make([]*float64, n),
+		Snowfall:      make([]*float64, n),
+		Precipitation: make([]*float64, n),
+		MaxWindSpeed:  make([]*float64, n),
+		MaxWindGust:   make([]*float64, n),
+	}
+	found := false
+	set := func(dst []*float64, i int, v float64) {
+		dst[i] = &v
+		found = true
+	}
+	for i, d := range days {
+		s.Partial[i] = d.PartialDay[model]
+		if t, ok := d.HighTemperature[model]; ok {
+			set(s.High, i, t.Fahrenheit)
+		}
+		if t, ok := d.LowTemperature[model]; ok {
+			set(s.Low, i, t.Fahrenheit)
+		}
+		if p, ok := d.TotalSnowfall[model]; ok {
+			set(s.Snowfall, i, p.Inches)
+		}
+		if p, ok := d.TotalPrecipitation[model]; ok {
+			set(s.Precipitation, i, p.Inches)
+		}
+		if w, ok := d.MaxWindSpeed[model]; ok {
+			set(s.MaxWindSpeed, i, w.Mph)
+		}
+		if w, ok := d.MaxWindGusts[model]; ok && w.Mph >= 0 {
+			set(s.MaxWindGust, i, w.Mph)
+		}
+	}
+	return s, found
+}
+
+// percent turns the domain's 0 to 1 fraction back into a whole percentage.
+func percent(fraction float64) int {
+	return int(math.Round(fraction * 100))
+}

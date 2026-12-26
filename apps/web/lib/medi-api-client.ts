@@ -1,93 +1,681 @@
-// Adapter: the Go API's GET /location/forecast-point, called from the Next.js server only.
-// The base URL comes from the caller (app/actions.ts reads MEDI_API_URL); fetch is passed in so
-// unit tests run without a network.
+// Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
+// GET /weather/town-forecast and GET /avalanche/forecast, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// fetch is passed in so unit tests run without a network.
 import type {
-  Coordinates,
-  ForecastPoint,
-  ForecastPointResult,
-  ForecastPointSource,
-} from "./location-lookup";
+  ApiDailyModel,
+  ApiDiscussion,
+  ApiForecast,
+  ApiHourlyModel,
+  DiscussionResult,
+  ForecastDiscussionSource,
+  ForecastResult,
+  Value,
+  WeatherForecastSource,
+} from "../app/forecast/forecast";
+import type {
+  ApiChance,
+  ApiProbabilities,
+  ApiProbabilityModel,
+  ApiSpread,
+  ProbabilityResult,
+  WeatherProbabilitySource,
+} from "../app/forecast/probabilities";
+import type {
+  ApiAlert,
+  ApiTown,
+  ApiTownForecast,
+  ApiTownPeriod,
+  TownForecastResult,
+  TownForecastSource,
+} from "../app/forecast/town-forecast";
+import {
+  RATINGS,
+  type ApiAvalancheForecast,
+  type ApiAvalancheProblem,
+  type ApiDangerBand,
+  type ApiDangerDay,
+  type AvalancheForecastSource,
+  type AvalancheResult,
+} from "../app/forecast/avalanche-forecast";
+import type { Coordinates } from "./coordinates";
 
-// Cap on how long one lookup may wait for the API, so a hung API can't hold a request open.
-export const REQUEST_TIMEOUT_MS = 10_000;
+// Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
+// API looks the point up, then asks Open-Meteo for five models.
+export const FORECAST_TIMEOUT_MS = 20_000;
+// The discussion's own cap: the API asks NWS for the point's office, then for its latest text.
+export const DISCUSSION_TIMEOUT_MS = 15_000;
+// The probabilities' own cap: the API looks the point up, then asks Open-Meteo for three
+// ensembles. The page shows the models view while it waits.
+export const PROBABILITIES_TIMEOUT_MS = 20_000;
+// Seven days of hours is 168; a day that changes the clock adds one. More is not this answer.
+export const PROBABILITIES_MAX_HOURS = 24 * 16;
+// NWS discussions are a few tens of kB; the API reads at most 2 MB from NWS. Anything longer is
+// not a discussion.
+export const DISCUSSION_MAX_CHARS = 200_000;
+// The town forecast's own cap: the API asks Environment Canada for towns and alerts at once.
+export const TOWN_FORECAST_TIMEOUT_MS = 15_000;
+// A town forecast has about 13 periods of a few sentences; an alert is a few kB. Longer is not
+// this answer.
+export const TOWN_MAX_PERIODS = 40;
+export const TOWN_MAX_ALERTS = 50;
+export const TOWN_TEXT_MAX_CHARS = 50_000;
+// The avalanche forecast's own cap: the API looks the zone up on avalanche.org, then gets its
+// forecast, each with a 15-second timeout of its own; most answers come from its cache.
+export const AVALANCHE_TIMEOUT_MS = 15_000;
+// The API reads at most 2 MB of a forecast from avalanche.org; one text field longer than this is
+// not a forecast. A forecast has a few problems and two days.
+export const AVALANCHE_TEXT_MAX_CHARS = 200_000;
+export const AVALANCHE_MAX_PROBLEMS = 10;
+export const AVALANCHE_MAX_DAYS = 3;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * Thrown when the API refuses the session: 401 when its token is missing, expired or no longer
+ * accepted, 403 `not_invited` when the email has left the invite list. The forecast page turns it
+ * into a redirect to sign-in instead of a "couldn't load" message.
+ */
+export class SignedOutError extends Error {
+  constructor(readonly reason: "expired" | "not-invited" = "expired") {
+    super(`the API refused the session: ${reason}`);
+    this.name = "SignedOutError";
+  }
+}
 
 export type MediApiClientOptions = {
   baseUrl: string | undefined;
   fetch: Fetch;
+  /** The Firebase ID token from the session cookie, sent as `Authorization: Bearer`. */
+  token?: string | undefined;
   timeoutMs?: number;
+  discussionTimeoutMs?: number;
+  probabilitiesTimeoutMs?: number;
+  townForecastTimeoutMs?: number;
+  avalancheTimeoutMs?: number;
   log?: (message: string) => void;
 };
 
-export function createMediApiClient(options: MediApiClientOptions): ForecastPointSource {
-  const { fetch, timeoutMs = REQUEST_TIMEOUT_MS, log = () => {} } = options;
+export type MediApiClient = WeatherForecastSource &
+  ForecastDiscussionSource &
+  WeatherProbabilitySource &
+  TownForecastSource &
+  AvalancheForecastSource;
+
+/**
+ * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
+ * A refused session is none of these: it throws SignedOutError.
+ */
+type Answer =
+  | { kind: "body"; body: unknown }
+  | { kind: "error"; status: number; code: string | undefined }
+  | { kind: "none" };
+
+export function createMediApiClient(options: MediApiClientOptions): MediApiClient {
+  const {
+    fetch,
+    timeoutMs = FORECAST_TIMEOUT_MS,
+    discussionTimeoutMs = DISCUSSION_TIMEOUT_MS,
+    probabilitiesTimeoutMs = PROBABILITIES_TIMEOUT_MS,
+    townForecastTimeoutMs = TOWN_FORECAST_TIMEOUT_MS,
+    avalancheTimeoutMs = AVALANCHE_TIMEOUT_MS,
+    log = () => {},
+    token,
+  } = options;
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (token) headers.authorization = `Bearer ${token}`;
   const baseUrl = options.baseUrl?.trim();
 
+  /** GET `path` for the point. `name` starts each log line, such as "weather forecast". */
+  async function get(
+    path: string,
+    coordinates: Coordinates,
+    name: string,
+    wait: number,
+  ): Promise<Answer> {
+    if (!baseUrl) {
+      log("MEDI_API_URL is not set; cannot call the API");
+      return { kind: "none" };
+    }
+    let url: URL;
+    try {
+      url = new URL(path, baseUrl);
+    } catch {
+      log("MEDI_API_URL is not a valid URL");
+      return { kind: "none" };
+    }
+    url.searchParams.set("latitude", String(coordinates.latitude));
+    url.searchParams.set("longitude", String(coordinates.longitude));
+
+    let response: Response;
+    try {
+      response = await fetch(url.toString(), {
+        headers,
+        cache: "no-store",
+        signal: AbortSignal.timeout(wait),
+      });
+    } catch (error) {
+      log(`${name} request failed: ${error instanceof Error ? error.name : "unknown"}`);
+      return { kind: "none" };
+    }
+    // Every route answers 401 without a valid sign-in (ADR-0062). That is not a load failure.
+    if (response.status === 401) throw new SignedOutError();
+    if (!response.ok) {
+      const code = await errorCode(response);
+      if (response.status === 403 && code === "not_invited") {
+        throw new SignedOutError("not-invited");
+      }
+      return { kind: "error", status: response.status, code };
+    }
+    try {
+      return { kind: "body", body: await response.json() };
+    } catch {
+      log(`${name} returned a body that is not JSON`);
+      return { kind: "none" };
+    }
+  }
+
   return {
-    async getForecastPoint(coordinates: Coordinates): Promise<ForecastPointResult> {
-      if (!baseUrl) {
-        log("MEDI_API_URL is not set; cannot call the API");
-        return { ok: false, failure: "unavailable" };
+    async getWeatherForecast(coordinates: Coordinates): Promise<ForecastResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "weather forecast";
+      const answer = await get("/weather/forecast", coordinates, name, timeoutMs);
+      if (answer.kind === "none") return unavailable;
+
+      // 404 {"code":"not_covered"}: outside the US and Canada. 503 {"code":"daily_limit"}: the
+      // API's daily Open-Meteo cap is reached. Any other failure, 400 included, is "unavailable":
+      // the page checks the coordinates before it calls.
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_covered") {
+          return { ok: false, failure: "not_covered" };
+        }
+        if (answer.status === 503 && answer.code === "daily_limit") {
+          return { ok: false, failure: "daily_limit" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return unavailable;
       }
 
-      let url: URL;
-      try {
-        url = new URL("/location/forecast-point", baseUrl);
-      } catch {
-        log("MEDI_API_URL is not a valid URL");
-        return { ok: false, failure: "unavailable" };
+      const forecast = toApiForecast(answer.body);
+      if (!forecast) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
       }
-      url.searchParams.set("latitude", String(coordinates.latitude));
-      url.searchParams.set("longitude", String(coordinates.longitude));
+      return { ok: true, forecast };
+    },
 
-      let response: Response;
-      try {
-        response = await fetch(url.toString(), {
-          headers: { accept: "application/json" },
-          cache: "no-store",
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-      } catch (error) {
-        log(`forecast-point request failed: ${error instanceof Error ? error.name : "unknown"}`);
-        return { ok: false, failure: "unavailable" };
-      }
+    async getForecastDiscussion(coordinates: Coordinates): Promise<DiscussionResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "forecast discussion";
+      const answer = await get("/weather/discussion", coordinates, name, discussionTimeoutMs);
+      if (answer.kind === "none") return unavailable;
 
-      if (response.status === 400) return { ok: false, failure: "rejected" };
-      // The API answers 404 with {"code":"not_covered"} for a point outside the US and Canada.
-      // Any other 404 (a wrong base URL, say) is a real failure.
-      if (response.status === 404 && (await isNotCovered(response))) {
-        return { ok: false, failure: "not_covered" };
-      }
-      if (!response.ok) {
-        log(`forecast-point returned HTTP ${response.status}`);
-        return { ok: false, failure: "unavailable" };
+      // 404 {"code":"not_covered"}: NWS doesn't cover the point. 502 {"code":"source_failed"}
+      // and any other failure: "unavailable".
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_covered") {
+          return { ok: false, failure: "not_covered" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return unavailable;
       }
 
-      let body: unknown;
-      try {
-        body = await response.json();
-      } catch {
-        log("forecast-point returned a body that is not JSON");
-        return { ok: false, failure: "unavailable" };
+      const discussion = toApiDiscussion(answer.body);
+      if (!discussion) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, discussion };
+    },
+
+    async getWeatherProbabilities(coordinates: Coordinates): Promise<ProbabilityResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "weather probabilities";
+      const answer = await get("/weather/probabilities", coordinates, name, probabilitiesTimeoutMs);
+      if (answer.kind === "none") return unavailable;
+
+      // The same errors as the forecast: 404 not_covered, 503 daily_limit, anything else
+      // "unavailable".
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_covered") {
+          return { ok: false, failure: "not_covered" };
+        }
+        if (answer.status === 503 && answer.code === "daily_limit") {
+          return { ok: false, failure: "daily_limit" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return unavailable;
       }
 
-      const point = toForecastPoint(body);
-      if (!point) {
-        log("forecast-point returned an unexpected shape");
-        return { ok: false, failure: "unavailable" };
+      const probabilities = toApiProbabilities(answer.body);
+      if (!probabilities) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
       }
-      return { ok: true, point };
+      return { ok: true, probabilities };
+    },
+
+    async getTownForecast(coordinates: Coordinates): Promise<TownForecastResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "town forecast";
+      const answer = await get("/weather/town-forecast", coordinates, name, townForecastTimeoutMs);
+      if (answer.kind === "none") return unavailable;
+
+      // 404 {"code":"not_covered"}: the API doesn't count the point as Canadian. 502
+      // {"code":"source_failed"} (both parts failed) and any other failure: "unavailable".
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_covered") {
+          return { ok: false, failure: "not_covered" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return unavailable;
+      }
+
+      const townForecast = toApiTownForecast(answer.body);
+      if (!townForecast) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, townForecast };
+    },
+
+    async getAvalancheForecast(coordinates: Coordinates): Promise<AvalancheResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "avalanche forecast";
+      const answer = await get("/avalanche/forecast", coordinates, name, avalancheTimeoutMs);
+      if (answer.kind === "none") return unavailable;
+
+      // 404 {"code":"no_zone" | "off_season" | "no_forecast"}: nothing to show for the point. 502
+      // {"code":"source_failed"} and any other failure: "unavailable".
+      if (answer.kind === "error") {
+        const code = answer.code;
+        if (
+          answer.status === 404 &&
+          (code === "no_zone" || code === "off_season" || code === "no_forecast")
+        ) {
+          return { ok: false, failure: code };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return unavailable;
+      }
+
+      const forecast = toApiAvalancheForecast(answer.body);
+      if (!forecast) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, forecast };
     },
   };
 }
 
-async function isNotCovered(response: Response): Promise<boolean> {
+/** A string no longer than the avalanche text cap, or undefined. */
+function avalancheText(value: unknown): string | undefined {
+  return typeof value === "string" && value.length <= AVALANCHE_TEXT_MAX_CHARS ? value : undefined;
+}
+
+/** An http or https link, or undefined. Some centers' own pages are still http. */
+function webUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "https:" || protocol === "http:" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A rated band, or one with no rating. The level and its word must agree, so the page never shows
+ * a number the center didn't give.
+ */
+function dangerBandOf(value: unknown): ApiDangerBand | undefined {
+  if (!isRecord(value)) return undefined;
+  const { level, rating } = value;
+  if (level === null) return rating === "noRating" ? { level: null } : undefined;
+  if (typeof level !== "number" || !Number.isInteger(level) || level < 1 || level > 5) {
+    return undefined;
+  }
+  return rating === RATINGS[level - 1] ? { level } : undefined;
+}
+
+function dangerDayOf(value: unknown): ApiDangerDay | undefined {
+  if (!isRecord(value) || (value.day !== "today" && value.day !== "tomorrow")) return undefined;
+  const lower = dangerBandOf(value.lower);
+  const middle = dangerBandOf(value.middle);
+  const upper = dangerBandOf(value.upper);
+  if (!lower || !middle || !upper) return undefined;
+  return { day: value.day, lower, middle, upper };
+}
+
+function problemOf(value: unknown): ApiAvalancheProblem | undefined {
+  if (!isRecord(value) || !Array.isArray(value.locations) || value.locations.length > 64) {
+    return undefined;
+  }
+  const name = avalancheText(value.name);
+  const rank = finite(value.rank);
+  const discussion = avalancheText(value.discussion ?? "");
+  if (!name || name.length > 200 || rank === undefined || discussion === undefined) {
+    return undefined;
+  }
+  const likelihood = value.likelihood ?? null;
+  const { size } = value;
+  if (
+    likelihood !== null &&
+    (typeof likelihood !== "string" || !/^[A-Za-z]{1,40}$/.test(likelihood))
+  ) {
+    return undefined;
+  }
+  let range: ApiAvalancheProblem["size"] = null;
+  if (size !== null && size !== undefined) {
+    const min = isRecord(size) ? finite(size.min) : undefined;
+    const max = isRecord(size) ? finite(size.max) : undefined;
+    if (min === undefined || max === undefined) return undefined;
+    range = { min, max };
+  }
+  const locations: string[] = [];
+  for (const loc of value.locations) {
+    if (!isRecord(loc) || typeof loc.aspect !== "string" || typeof loc.elevation !== "string") {
+      return undefined;
+    }
+    locations.push(`${loc.aspect} ${loc.elevation}`);
+  }
+  return { name, rank, likelihood, size: range, locations, discussion };
+}
+
+/**
+ * The API's avalanche forecast JSON is untrusted input. Every danger band must be a level of 1 to
+ * 5 with its own word, or no rating; one odd band, day or problem makes the whole answer unreadable,
+ * so a rating is never dropped or guessed. Texts stay HTML here: the page parses them with its own
+ * short list of tags (app/forecast/center-html.ts). Links must be http or https. The API sends Go's
+ * zero time for a missing expiry; it is read as none.
+ */
+export function toApiAvalancheForecast(body: unknown): ApiAvalancheForecast | undefined {
+  if (!isRecord(body) || !isRecord(body.zone) || !isRecord(body.center)) return undefined;
+  const { zone, center, issuedAt, expiresAt, expired, kind, linkOnly } = body;
+  const centerName = avalancheText(center.name);
+  const centerId = typeof center.id === "string" && center.id.length <= 20 ? center.id : undefined;
+  if (!centerName || centerName.length > 200 || centerId === undefined) return undefined;
+  const zoneName = avalancheText(zone.name);
+  if (zoneName === undefined || zoneName.length > 200) return undefined;
+  if (typeof issuedAt !== "string" || !Number.isFinite(Date.parse(issuedAt))) return undefined;
+  let expires: string | null = null;
+  if (typeof expiresAt === "string" && Number.isFinite(Date.parse(expiresAt))) {
+    expires = Date.parse(expiresAt) > Date.parse("1971-01-01T00:00:00Z") ? expiresAt : null;
+  } else if (expiresAt !== null && expiresAt !== undefined) {
+    return undefined;
+  }
+  if (typeof expired !== "boolean" || typeof linkOnly !== "boolean") return undefined;
+  if (kind !== "forecast" && kind !== "summary") return undefined;
+  const forecastUrl = webUrl(body.forecastUrl);
+  if (!forecastUrl) return undefined;
+  const author = avalancheText(body.author ?? "");
+  const bottomLine = avalancheText(body.bottomLine ?? "");
+  const discussion = avalancheText(body.discussion ?? "");
+  if (author === undefined || author.length > 200) return undefined;
+  if (bottomLine === undefined || discussion === undefined) return undefined;
+
+  let overallDanger: ApiDangerBand | null = null;
+  if (body.overallDanger !== null && body.overallDanger !== undefined) {
+    const band = dangerBandOf(body.overallDanger);
+    if (!band) return undefined;
+    overallDanger = band;
+  }
+  const rawDanger = body.danger ?? [];
+  const rawProblems = body.problems ?? [];
+  if (!Array.isArray(rawDanger) || rawDanger.length > AVALANCHE_MAX_DAYS) return undefined;
+  if (!Array.isArray(rawProblems) || rawProblems.length > AVALANCHE_MAX_PROBLEMS) return undefined;
+  const danger: ApiDangerDay[] = [];
+  for (const d of rawDanger) {
+    const day = dangerDayOf(d);
+    if (!day) return undefined;
+    danger.push(day);
+  }
+  const problems: ApiAvalancheProblem[] = [];
+  for (const p of rawProblems) {
+    const problem = problemOf(p);
+    if (!problem) return undefined;
+    problems.push(problem);
+  }
+  return {
+    zone: { name: zoneName, url: webUrl(zone.url) ?? null },
+    center: { id: centerId, name: centerName, url: webUrl(center.url) ?? null },
+    author,
+    issuedAt,
+    expiresAt: expires,
+    // With no expiry time a forecast never counts as current, whatever the answer says.
+    expired: expired || expires === null,
+    kind,
+    linkOnly,
+    overallDanger,
+    danger,
+    problems,
+    bottomLine,
+    discussion,
+    forecastUrl,
+  };
+}
+
+/** A string no longer than the text cap, or undefined. */
+function quoted(value: unknown): string | undefined {
+  return typeof value === "string" && value.length <= TOWN_TEXT_MAX_CHARS ? value : undefined;
+}
+
+/** An ISO time, null for a missing one, or undefined when it is anything else. */
+function timeOrNull(value: unknown): string | null | undefined {
+  if (value === null || value === undefined) return null;
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : undefined;
+}
+
+function townOf(value: unknown): ApiTown | undefined {
+  if (!isRecord(value) || !Array.isArray(value.periods)) return undefined;
+  const name = quoted(value.name);
+  const distanceKm = finite(value.distanceKm);
+  const { issuedAt } = value;
+  if (!name || distanceKm === undefined || distanceKm < 0) return undefined;
+  if (typeof issuedAt !== "string" || !Number.isFinite(Date.parse(issuedAt))) return undefined;
+  const url = httpsUrl(value.url);
+  if (!url) return undefined;
+  const host = new URL(url).hostname;
+  if (host !== "weather.gc.ca" && !host.endsWith(".weather.gc.ca")) return undefined;
+  if (value.periods.length === 0 || value.periods.length > TOWN_MAX_PERIODS) return undefined;
+  const periods: ApiTownPeriod[] = [];
+  for (const p of value.periods) {
+    if (!isRecord(p)) return undefined;
+    const periodName = quoted(p.name);
+    const text = quoted(p.text);
+    if (periodName === undefined || text === undefined) return undefined;
+    periods.push({ name: periodName, label: quoted(p.label) ?? "", text });
+  }
+  return { name, region: quoted(value.region) ?? "", distanceKm, issuedAt, url, periods };
+}
+
+function alertOf(value: unknown): ApiAlert | undefined {
+  if (!isRecord(value)) return undefined;
+  const type = quoted(value.type);
+  const name = quoted(value.name);
+  const text = quoted(value.text);
+  const areas = strings(value.areas ?? []);
+  const publishedAt = timeOrNull(value.publishedAt);
+  const expiresAt = timeOrNull(value.expiresAt);
+  if (type === undefined || !name || text === undefined || !areas) return undefined;
+  if (publishedAt === undefined || expiresAt === undefined) return undefined;
+  return { type, name, text, areas, publishedAt, expiresAt };
+}
+
+function alertsOf(value: unknown): ApiTownForecast["alerts"] {
+  if (!isRecord(value) || value.status !== "ok" || !Array.isArray(value.items)) {
+    return { status: "failed" };
+  }
+  if (value.items.length > TOWN_MAX_ALERTS) return { status: "failed" };
+  const items: ApiAlert[] = [];
+  for (const item of value.items) {
+    const alert = alertOf(item);
+    // One unreadable alert makes the whole list unknown, so no alert is ever dropped unseen.
+    if (!alert) return { status: "failed" };
+    items.push(alert);
+  }
+  return { status: "ok", items };
+}
+
+function townPartOf(value: unknown): ApiTownForecast["town"] {
+  if (!isRecord(value)) return { status: "failed" };
+  if (value.status === "none") return { status: "none" };
+  if (value.status !== "ok") return { status: "failed" };
+  const town = townOf(value.town);
+  return town ? { status: "ok", town } : { status: "failed" };
+}
+
+/**
+ * The API's town forecast JSON is untrusted input. Each part is read on its own: a part with an
+ * odd shape counts as failed, so it never hides the other. Links must be https; the town's must be
+ * on weather.gc.ca and the Mountain Weather Forecast's on avalanche.ca. Only a body that is not an
+ * object is unreadable as a whole. The credit line and licence link are fixed, so the page writes
+ * its own and never shows text the API sent in their place.
+ */
+export function toApiTownForecast(body: unknown): ApiTownForecast | undefined {
+  if (!isRecord(body)) return undefined;
+  const { townForecast, alerts, mountainWeatherForecast: mwf } = body;
+  let mountainWeatherForecast: ApiTownForecast["mountainWeatherForecast"] = null;
+  if (isRecord(mwf)) {
+    const url = httpsUrl(mwf.url);
+    if (url && new URL(url).hostname === "www.avalanche.ca") {
+      mountainWeatherForecast = {
+        name: text(mwf.name) || "Avalanche Canada Mountain Weather Forecast",
+        url,
+      };
+    }
+  }
+  return {
+    town: townPartOf(townForecast),
+    alerts: alertsOf(alerts),
+    mountainWeatherForecast,
+  };
+}
+
+/** One percentile spread: five finite numbers in order and a member count, or null. */
+function spreadOf(value: unknown): ApiSpread | null | undefined {
+  if (value === null) return null;
+  if (!isRecord(value)) return undefined;
+  const p = [value.p10, value.p25, value.p50, value.p75, value.p90].map(finite);
+  const members = finite(value.members);
+  if (p.some((v) => v === undefined) || members === undefined) return undefined;
+  const [p10, p25, p50, p75, p90] = p as number[];
+  if (!(p10! <= p25! && p25! <= p50! && p50! <= p75! && p75! <= p90!)) return undefined;
+  if (!Number.isInteger(members) || members < 0) return undefined;
+  return { p10: p10!, p25: p25!, p50: p50!, p75: p75!, p90: p90!, members };
+}
+
+function spreadsOf(value: unknown, length: number): (ApiSpread | null)[] | undefined {
+  if (!Array.isArray(value) || value.length !== length) return undefined;
+  const out: (ApiSpread | null)[] = [];
+  for (const v of value) {
+    const spread = spreadOf(v);
+    if (spread === undefined) return undefined;
+    out.push(spread);
+  }
+  return out;
+}
+
+function chanceOf(value: unknown): ApiChance | undefined {
+  if (!isRecord(value)) return undefined;
+  const atLeast = finite(value.atLeast);
+  const members = finite(value.members);
+  const chance = value.chance === null ? null : finite(value.chance);
+  if (atLeast === undefined || members === undefined || chance === undefined) return undefined;
+  if (chance !== null && (chance < 0 || chance > 100)) return undefined;
+  if (!Number.isInteger(members) || members < 0) return undefined;
+  return { atLeast, chance, members };
+}
+
+function probabilityModel(value: unknown, hours: number, dates: string[]) {
+  if (!isRecord(value) || typeof value.id !== "string" || typeof value.name !== "string") {
+    return undefined;
+  }
+  const members = finite(value.members);
+  const { hourly, daily } = value;
+  if (members === undefined || !isRecord(hourly) || !Array.isArray(daily)) return undefined;
+  if (daily.length !== dates.length) return undefined;
+  const snowTotal = spreadsOf(hourly.snowTotal, hours);
+  const precipitationTotal = spreadsOf(hourly.precipitationTotal, hours);
+  const wind = spreadsOf(hourly.wind, hours);
+  const gust = spreadsOf(hourly.gust, hours);
+  if (!snowTotal || !precipitationTotal || !wind || !gust) return undefined;
+  const days: ApiProbabilityModel["daily"] = [];
+  for (const [i, day] of daily.entries()) {
+    if (!isRecord(day) || day.date !== dates[i] || !Array.isArray(day.snow)) return undefined;
+    const snow: ApiChance[] = [];
+    for (const c of day.snow) {
+      const parsed = chanceOf(c);
+      if (!parsed) return undefined;
+      snow.push(parsed);
+    }
+    days.push({ date: dates[i]!, snow });
+  }
+  const model: ApiProbabilityModel = {
+    id: value.id,
+    name: value.name,
+    members,
+    hourly: { snowTotal, precipitationTotal, wind, gust },
+    daily: days,
+  };
+  return model;
+}
+
+/**
+ * The API's probabilities JSON is untrusted input: keep only the fields the page shows, each
+ * checked for its type, percentiles in order, and every series as long as its times or dates.
+ * Anything else makes the whole answer unreadable, so the page never draws half a band.
+ */
+export function toApiProbabilities(body: unknown): ApiProbabilities | undefined {
+  if (!isRecord(body)) return undefined;
+  const { hourly, daily, models, combined } = body;
+  if (!isRecord(hourly) || !isRecord(daily) || !Array.isArray(models)) return undefined;
+  const times = strings(hourly.times);
+  const dates = strings(daily.dates);
+  if (!times || times.length > PROBABILITIES_MAX_HOURS) return undefined;
+  if (!times.every((t) => LOCAL_TIME.test(t))) return undefined;
+  if (!dates || !dates.every((d) => LOCAL_DATE.test(d))) return undefined;
+  const parsedModels: ApiProbabilityModel[] = [];
+  for (const m of models) {
+    const parsed = probabilityModel(m, times.length, dates);
+    if (!parsed) return undefined;
+    parsedModels.push(parsed);
+  }
+  const all = probabilityModel(combined, times.length, dates);
+  if (!all) return undefined;
+  return { times, dates, models: parsedModels, combined: all };
+}
+
+/**
+ * The API's discussion JSON is untrusted input: every field the page shows must be a string of
+ * the right shape, the link https on forecast.weather.gov, and the text no longer than a discussion is. Anything else
+ * makes the whole answer unreadable.
+ */
+export function toApiDiscussion(body: unknown): ApiDiscussion | undefined {
+  if (!isRecord(body)) return undefined;
+  const { officeId, productName, issuedAt, text: productText, url } = body;
+  if (typeof officeId !== "string" || !/^[A-Z]{3,4}$/.test(officeId)) return undefined;
+  if (typeof issuedAt !== "string" || !Number.isFinite(Date.parse(issuedAt))) return undefined;
+  if (typeof productText !== "string" || productText.trim() === "") return undefined;
+  if (productText.length > DISCUSSION_MAX_CHARS) return undefined;
+  const link = httpsUrl(url);
+  if (!link || new URL(link).hostname !== "forecast.weather.gov") return undefined;
+  return {
+    officeId,
+    productName: text(productName) || "Area Forecast Discussion",
+    issuedAt,
+    text: productText,
+    url: link,
+  };
+}
+
+/** The `code` of an API error body, or undefined when there is none. */
+async function errorCode(response: Response): Promise<string | undefined> {
   try {
     const body: unknown = await response.json();
-    return isRecord(body) && body.code === "not_covered";
+    return isRecord(body) && typeof body.code === "string" ? body.code : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -103,30 +691,145 @@ function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-// The API's JSON is untrusted input: keep only the fields the page shows, with the right types.
-export function toForecastPoint(body: unknown): ForecastPoint | undefined {
-  if (!isRecord(body)) return undefined;
-  const { coordinates, elevation, location, timeZone } = body;
-  if (!isRecord(coordinates) || !isRecord(elevation) || !isRecord(location)) return undefined;
+/** An array of numbers or nulls, exactly `length` long, or undefined when it is anything else. */
+function values(value: unknown, length: number): Value[] | undefined {
+  if (!Array.isArray(value) || value.length !== length) return undefined;
+  const out: Value[] = [];
+  for (const v of value) {
+    if (v === null) out.push(null);
+    else if (typeof v === "number" && Number.isFinite(v)) out.push(v);
+    else return undefined;
+  }
+  return out;
+}
 
-  const latitude = finite(coordinates.latitude);
-  const longitude = finite(coordinates.longitude);
-  const feet = finite(elevation.feet);
-  const meters = finite(elevation.meters);
-  if (latitude === undefined || longitude === undefined) return undefined;
-  if (feet === undefined || meters === undefined) return undefined;
-  if (typeof timeZone !== "string") return undefined;
+function flags(value: unknown, length: number): boolean[] | undefined {
+  if (!Array.isArray(value) || value.length !== length) return undefined;
+  return value.every((v) => typeof v === "boolean") ? (value as boolean[]) : undefined;
+}
+
+function strings(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.every((v) => typeof v === "string") ? (value as string[]) : undefined;
+}
+
+/** A link the page may render: https only, so the API can't put a script URL in the footer. */
+function httpsUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  try {
+    return new URL(value).protocol === "https:" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const LOCAL_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function hourlyModel(value: unknown, length: number): ApiHourlyModel | undefined {
+  if (!isRecord(value) || typeof value.model !== "string") return undefined;
+  const fields = [
+    "temperature",
+    "precipitation",
+    "rain",
+    "showers",
+    "snowfall",
+    "windSpeed",
+    "windGust",
+    "windDirection",
+  ] as const;
+  const out: Partial<ApiHourlyModel> = { model: value.model };
+  for (const field of fields) {
+    const series = values(value[field], length);
+    if (!series) return undefined;
+    out[field] = series;
+  }
+  return out as ApiHourlyModel;
+}
+
+function dailyModel(value: unknown, length: number): ApiDailyModel | undefined {
+  if (!isRecord(value) || typeof value.model !== "string") return undefined;
+  const partial = flags(value.partial, length);
+  const snowfall = values(value.snowfall, length);
+  if (!partial || !snowfall) return undefined;
+  return { model: value.model, partial, snowfall };
+}
+
+/**
+ * The API's forecast JSON is untrusted input: keep only the fields the page shows, each checked
+ * for its type, and every series checked to be as long as its times or dates. Anything else makes
+ * the whole answer unreadable, so the page never draws half a forecast.
+ */
+export function toApiForecast(body: unknown): ApiForecast | undefined {
+  if (!isRecord(body)) return undefined;
+  const { point, models, hourly, daily, fetchedAt, source } = body;
+  if (!isRecord(point) || !isRecord(hourly) || !isRecord(daily) || !isRecord(source)) {
+    return undefined;
+  }
+  if (!Array.isArray(models) || !Array.isArray(hourly.models) || !Array.isArray(daily.models)) {
+    return undefined;
+  }
+
+  const latitude = finite(point.latitude);
+  const longitude = finite(point.longitude);
+  const elevation = finite(point.elevation);
+  if (latitude === undefined || longitude === undefined || elevation === undefined)
+    return undefined;
+  if (typeof point.timeZone !== "string") return undefined;
+  // An API from before MEDI-132 sends no source; its elevation always came from USGS.
+  const elevationSource = point.elevationSource ?? "usgs";
+  if (elevationSource !== "usgs" && elevationSource !== "open-meteo") return undefined;
+
+  const times = strings(hourly.times);
+  const dates = strings(daily.dates);
+  if (!times || !times.every((t) => LOCAL_TIME.test(t))) return undefined;
+  if (!dates || !dates.every((d) => LOCAL_DATE.test(d))) return undefined;
+
+  const modelList: ApiForecast["models"] = [];
+  for (const m of models) {
+    if (!isRecord(m) || typeof m.id !== "string" || typeof m.name !== "string") return undefined;
+    modelList.push({ id: m.id, name: m.name, primary: m.primary === true });
+  }
+  const hourlyModels: ApiHourlyModel[] = [];
+  for (const m of hourly.models) {
+    const parsed = hourlyModel(m, times.length);
+    if (!parsed) return undefined;
+    hourlyModels.push(parsed);
+  }
+  const dailyModels: ApiDailyModel[] = [];
+  for (const m of daily.models) {
+    const parsed = dailyModel(m, dates.length);
+    if (!parsed) return undefined;
+    dailyModels.push(parsed);
+  }
+
+  const sourceUrl = httpsUrl(source.url);
+  const licenceUrl = httpsUrl(source.licenceUrl);
+  if (!sourceUrl || !licenceUrl) return undefined;
+  const fetched = typeof fetchedAt === "string" && Number.isFinite(Date.parse(fetchedAt));
 
   return {
-    coordinates: { latitude, longitude },
-    elevation: { feet, meters },
-    location: {
-      name: text(location.name),
-      county: text(location.county),
-      state: text(location.state),
-      country: text(location.country),
-      countryCode: text(location.country_code),
+    point: {
+      latitude,
+      longitude,
+      elevation,
+      elevationSource,
+      name: text(point.name),
+      county: text(point.county),
+      state: text(point.state),
+      country: text(point.country),
+      countryCode: text(point.countryCode),
+      timeZone: point.timeZone,
     },
-    timeZone,
+    models: modelList,
+    hourly: { times, models: hourlyModels },
+    daily: { dates, models: dailyModels },
+    fetchedAt: fetched ? fetchedAt : null,
+    source: {
+      name: text(source.name) || "Open-Meteo",
+      url: sourceUrl,
+      licence: text(source.licence) || "CC BY 4.0",
+      licenceUrl,
+    },
   };
 }

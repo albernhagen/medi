@@ -1,0 +1,225 @@
+package main
+
+import (
+	"errors"
+	"math"
+	"net/http"
+	"time"
+
+	"medi/internal/providers/openmeteo"
+	"medi/internal/weather"
+
+	"github.com/gin-gonic/gin"
+)
+
+// WeatherProbabilitiesResponse is the body of GET /weather/probabilities: ensemble percentiles per hour
+// and chances per local day, for each model and for all models together. Totals are worked out inside
+// each member before percentiles are taken. A value with no members behind it is null.
+type WeatherProbabilitiesResponse struct {
+	Point WeatherForecastPoint `json:"point"`
+	Units ProbabilityUnits     `json:"units"`
+	// Percentiles names the percentiles in every spread, in order: p10, p25, p50, p75 and p90.
+	Percentiles []float64        `json:"percentiles" example:"10,25,50,75,90"`
+	Hourly      ProbabilityTimes `json:"hourly"`
+	Daily       ProbabilityDates `json:"daily"`
+	// Models has each ensemble with any value. A model with no data is left out; the others stay.
+	Models []ProbabilityModel `json:"models"`
+	// Combined is every model's members together, each model weighted equally.
+	Combined ProbabilityModel `json:"combined"`
+	// FetchedAt is when the data came from Open-Meteo, in UTC. Left out when unknown.
+	FetchedAt *time.Time    `json:"fetchedAt,omitempty" example:"2026-12-25T17:00:00Z"`
+	Source    WeatherSource `json:"source"`
+}
+
+// ProbabilityTimes lists the hours. Every model's hourly arrays have one entry per time.
+type ProbabilityTimes struct {
+	// Times are the start of each hour, local to the point, with their UTC offset (RFC 3339).
+	Times []string `json:"times" example:"2026-12-25T00:00:00-07:00"`
+}
+
+// ProbabilityDates lists the local days. Every model's daily list has one entry per date.
+type ProbabilityDates struct {
+	Dates []string `json:"dates" example:"2026-12-25"`
+}
+
+// ProbabilityUnits names the unit of each kind of value.
+type ProbabilityUnits struct {
+	Snowfall      string `json:"snowfall" example:"in"`
+	Precipitation string `json:"precipitation" example:"in"`
+	WindSpeed     string `json:"windSpeed" example:"mph"`
+	Chance        string `json:"chance" example:"%"`
+}
+
+// ProbabilityModel is one ensemble's percentiles and chances, or all ensembles' for id "All".
+type ProbabilityModel struct {
+	ID   string `json:"id" example:"EcmwfEnsemble"`
+	Name string `json:"name" example:"ECMWF ensemble"`
+	// Members is how many members, control run included, had any value.
+	Members int               `json:"members" example:"51"`
+	Hourly  ProbabilityHourly `json:"hourly"`
+	Daily   []ProbabilityDay  `json:"daily"`
+}
+
+// ProbabilityHourly holds one spread per hour. null means no member had a value that hour.
+type ProbabilityHourly struct {
+	// SnowTotal is the snowfall from the first hour to the end of this one.
+	SnowTotal []*ProbabilitySpread `json:"snowTotal"`
+	// PrecipitationTotal is the precipitation, as water, from the first hour to the end of this one.
+	PrecipitationTotal []*ProbabilitySpread `json:"precipitationTotal"`
+	// Wind is the hour's wind speed.
+	Wind []*ProbabilitySpread `json:"wind"`
+	// Gust is the highest gust in the hour.
+	Gust []*ProbabilitySpread `json:"gust"`
+}
+
+// ProbabilitySpread is the percentiles across members for one hour, and how many members they come from.
+type ProbabilitySpread struct {
+	P10     float64 `json:"p10" example:"0.4"`
+	P25     float64 `json:"p25" example:"1.1"`
+	P50     float64 `json:"p50" example:"2.3"`
+	P75     float64 `json:"p75" example:"4"`
+	P90     float64 `json:"p90" example:"6.2"`
+	Members int     `json:"members" example:"51"`
+}
+
+// ProbabilityDay gives the chance of each threshold on one local day.
+type ProbabilityDay struct {
+	Date string `json:"date" example:"2026-12-25"`
+	// Snow is the chance the day's snowfall is at least 1, 6 and 12 inches.
+	Snow []ProbabilityChance `json:"snow"`
+	// Gust is the chance the day's highest gust is at least 30 and 50 mph.
+	Gust []ProbabilityChance `json:"gust"`
+}
+
+// ProbabilityChance is the chance of reaching AtLeast. Chance is null, and Members 0, when no member fully
+// covers the day.
+type ProbabilityChance struct {
+	AtLeast float64  `json:"atLeast" example:"6"`
+	Chance  *float64 `json:"chance" example:"35.3"`
+	Members int      `json:"members" example:"51"`
+}
+
+var probabilityUnits = ProbabilityUnits{Snowfall: "in", Precipitation: "in", WindSpeed: "mph", Chance: "%"}
+
+// handleGetWeatherProbabilities godoc
+// @Summary Get ensemble percentiles and chances of snow, precipitation and wind for a point
+// @Description Looks up the point, then the GFS, ECMWF and GEM ensembles for 7 days. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals, wind and gust, and per local day the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Every number carries the member count behind it. Each call can spend Open-Meteo calls, up to the shared daily cap.
+// @Tags weather
+// @Produce json
+// @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
+// @Param longitude query number true "Longitude in decimal degrees" minimum(-180) maximum(180) example(-107.65840)
+// @Success 200 {object} WeatherProbabilitiesResponse
+// @Failure 400 {object} ErrorResponse "latitude or longitude missing or out of range"
+// @Failure 404 {object} ErrorResponse "the point is outside the US and Canada (code not_covered)"
+// @Failure 502 {object} ErrorResponse "a provider failed, or no ensemble had data"
+// @Failure 503 {object} ErrorResponse "the Open-Meteo daily call limit is reached (code daily_limit); Retry-After says when calls start again"
+// @Router /weather/probabilities [get]
+func (app *App) handleGetWeatherProbabilities(c *gin.Context) {
+	var input GetForecastPointInput
+	if err := c.ShouldBindQuery(&input); err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
+		return
+	}
+
+	point, ok := app.forecastPointFor(c, input)
+	if !ok {
+		return
+	}
+
+	probabilities, err := app.probabilityService.GetProbabilities(*point)
+	if err != nil {
+		if errors.Is(err, openmeteo.ErrDailyLimit) {
+			writeDailyLimit(c, err)
+			return
+		}
+		app.logger.Error("failed to get weather probabilities",
+			"latitude", *input.Latitude, "longitude", *input.Longitude, "error", err)
+		c.JSON(http.StatusBadGateway, ErrorResponse{Error: "failed to get probabilities"})
+		return
+	}
+
+	c.JSON(http.StatusOK, newWeatherProbabilitiesResponse(probabilities))
+}
+
+// newWeatherProbabilitiesResponse turns the domain probabilities into the response.
+func newWeatherProbabilitiesResponse(p *weather.Probabilities) WeatherProbabilitiesResponse {
+	resp := WeatherProbabilitiesResponse{
+		Point:       newWeatherForecastPoint(p.ForecastPoint, p.Timezone),
+		Units:       probabilityUnits,
+		Percentiles: weather.Percentiles,
+		Models:      make([]ProbabilityModel, 0, len(p.Models)),
+		FetchedAt:   fetchedAt(p.FetchedAt),
+		Source:      openMeteoSource,
+	}
+	resp.Hourly.Times = make([]string, len(p.Hours))
+	for i, h := range p.Hours {
+		resp.Hourly.Times[i] = h.Format(time.RFC3339)
+	}
+	resp.Daily.Dates = make([]string, len(p.Days))
+	for i, d := range p.Days {
+		resp.Daily.Dates[i] = d.Format(time.DateOnly)
+	}
+
+	names := map[string]string{weather.EnsembleAll: "All models"}
+	for _, m := range weather.EnsembleModels {
+		names[m.ID] = m.Name
+	}
+	for _, m := range p.Models {
+		resp.Models = append(resp.Models, newProbabilityModel(m, names[m.Model], resp.Daily.Dates))
+	}
+	resp.Combined = newProbabilityModel(p.Combined, names[weather.EnsembleAll], resp.Daily.Dates)
+	return resp
+}
+
+func newProbabilityModel(m weather.ModelProbabilities, name string, dates []string) ProbabilityModel {
+	out := ProbabilityModel{
+		ID:      m.Model,
+		Name:    name,
+		Members: m.Members,
+		Hourly: ProbabilityHourly{
+			SnowTotal:          spreads(m.SnowTotal),
+			PrecipitationTotal: spreads(m.PrecipitationTotal),
+			Wind:               spreads(m.Wind),
+			Gust:               spreads(m.Gust),
+		},
+		Daily: make([]ProbabilityDay, len(m.Days)),
+	}
+	for i, d := range m.Days {
+		out.Daily[i] = ProbabilityDay{
+			Date: dates[i],
+			Snow: chances(d.SnowAtLeast, weather.SnowThresholdsInches),
+			Gust: chances(d.GustAtLeast, weather.GustThresholdsMph),
+		}
+	}
+	return out
+}
+
+func spreads(in []weather.Spread) []*ProbabilitySpread {
+	out := make([]*ProbabilitySpread, len(in))
+	for i, s := range in {
+		if s.Members == 0 || len(s.Values) != 5 {
+			continue
+		}
+		out[i] = &ProbabilitySpread{
+			P10: round2(s.Values[0]), P25: round2(s.Values[1]), P50: round2(s.Values[2]),
+			P75: round2(s.Values[3]), P90: round2(s.Values[4]), Members: s.Members,
+		}
+	}
+	return out
+}
+
+func chances(in []weather.Chance, thresholds []float64) []ProbabilityChance {
+	out := make([]ProbabilityChance, len(in))
+	for i, ch := range in {
+		out[i] = ProbabilityChance{AtLeast: thresholds[i], Members: ch.Members}
+		if ch.Members > 0 {
+			pct := math.Round(ch.Probability*1000) / 10
+			out[i].Chance = &pct
+		}
+	}
+	return out
+}
+
+func round2(v float64) float64 {
+	return math.Round(v*100) / 100
+}

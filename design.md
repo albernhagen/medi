@@ -57,6 +57,7 @@ Source: Overmorrow's single typeface and few sizes.
 - One family: Sofia Sans (SIL Open Font License), a variable font, self-hosted so pages make no requests to other sites.
 - Sofia Sans Semi Condensed only for the day snow ranges, so "0.7–7.9" fits a 360 px screen.
 - Tabular figures everywhere, so numbers line up.
+- The device's own fixed-width font only for tables inside an NWS forecast discussion, which the office lays out for fixed-width text (Andy, 2026-12-26). It is not downloaded. Body size on desktop, 14 px on a phone, so the usual table fits without scrolling.
 - Nothing is smaller than 14 px.
 
 Sizes as desktop / phone (phone is 700 px and narrower). One number means the same size on both.
@@ -124,11 +125,11 @@ The five levels of the North American Public Avalanche Danger Scale. The colours
 | 2     | Moderate     | `#F4E500` | Ink `#0D1B45`   |
 | 3     | Considerable | `#FF9933` | Ink `#0D1B45`   |
 | 4     | High         | `#E32321` | White `#FFFFFF` |
-| 5     | Extreme      | `#231F20` | White `#FFFFFF` |
+| 5     | Extreme      | `#000000` | White `#FFFFFF` |
 
-- Levels 1 to 4 are the colours the avalanche.org map-layer API returns in Medi's sample (`apps/api/internal/avalanche/testdata/nac_map_layer_response.json`). Extreme is not in the sample; check it against the danger scale before the first screen ships.
-- Text on each colour meets 4.5:1: 6.5, 12.7, 7.8, 4.6 and 16.3 to 1 for levels 1 to 5.
-- On dark, Extreme is almost the ground colour (1.1:1), so it gets a 1 px outline in dark quiet text `#B3C0E6` (Medi's choice of outline colour; 9.0:1 against the swatch).
+- These are the colours the avalanche.org map-layer API returns. Levels 1 to 4 are in Medi's sample (`apps/api/internal/avalanche/testdata/nac_map_layer_response.json`); Extreme was read from the API for 2021-01-27 and 2021-02-17.
+- Text on each colour meets 4.5:1: 6.5, 12.7, 7.8, 4.6 and 21.0 to 1 for levels 1 to 5.
+- On dark, Extreme is almost the ground colour (1.2:1), so it gets a 1 px outline in dark quiet text `#B3C0E6` (Medi's choice of outline colour; 11.6:1 against the swatch).
 - Danger colours are used only for danger ratings. Never use them for anything else, such as errors, temperatures or snow amounts.
 - A danger colour always appears with the level number and the word, such as "3 Considerable". Colour is never the only cue.
 - "No rating" (the API's level -1) shows the words "No rating" in quiet text with no danger colour (Medi's choice).
@@ -186,7 +187,22 @@ The same in both themes, on the field.
 
 ### Ensemble percentiles
 
-**Waiting for Andy (MEDI-69).** A proposal, not yet approved: when a chart shows ensemble members, draw two nested bands instead of one. The outer band runs from the 10th to the 90th percentile, the inner band from the 25th to the 75th. The median stays the middle line. Band edges have no outline. Ensemble bands and the lowest-to-highest model shading never share one chart. The band colours are to be chosen when this is built; the inner band can no longer use the rule colour, because the bands sit on the field.
+**Approved by Andy on 2026-12-26 (MEDI-69), from screenshots of the live page.** When a chart shows ensemble members, draw two nested bands instead of one. The outer band runs from the 10th to the 90th percentile, the inner band from the 25th to the 75th. The median stays the middle line. Band edges have no outline. Ensemble bands and the lowest-to-highest model shading never share one chart.
+
+Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
+
+| Token       | Colour    | Use                                           |
+| ----------- | --------- | --------------------------------------------- |
+| Band outer  | `#80A8F2` | 10th to 90th percentile                       |
+| Band inner  | `#D2E1FC` | 25th to 75th percentile                       |
+| Band middle | `#0D1B45` | The median, a 3 px line over a white 6 px rim |
+
+- Contrast on the field (light and dark): outer 3.4 and 3.9 to 1, inner 6.1 and 7.1 to 1. Inner on outer is 1.8 to 1, so the two bands differ by lightness, and their edges are always also written as text.
+- The median is navy, 7.0 to 1 on the outer band and 12.6 to 1 on the inner. Its white rim keeps it visible on the bare field, where navy alone is 2.1 and 1.8 to 1.
+- Tick labels keep their field-colour rim, so they stay readable over the bands.
+- The band edges live in one place (`BANDS` in `apps/web/app/forecast/probabilities.ts`) and the colours in three tokens (`--band-outer`, `--band-inner`, `--band-middle`).
+
+**The view switch (MEDI-91):** a labelled "Chart view" control at the top of the field with two choices, Models and Probability, drawn as one segmented control. The chosen one is white with navy text; the other is outlined in field quiet text. Probability is turned off, with a sentence saying why, until its data arrives or when it fails. In Probability, the snow total, precipitation total and wind rows show bands; temperature keeps its model lines. Under the charts, a table gives each day's chance of at least 1, 6 and 12 inches with its member count, then a note that ensembles are coarse (about 25 km) and can miss local mountain effects.
 
 ### Small screens and credit
 
