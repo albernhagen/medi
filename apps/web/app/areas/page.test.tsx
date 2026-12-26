@@ -4,7 +4,7 @@ import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ForecastPage from "../forecast/page";
 import { sampleForecast } from "../forecast/sample";
-import { addAreaAction } from "./actions";
+import { addAreaAction, deleteAreaAction, renameAreaAction } from "./actions";
 import { initialAddState } from "./areas";
 import AreasPage from "./page";
 
@@ -28,8 +28,12 @@ const reply = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
 
 /** A fake API whose GET and POST /areas share one list, as Firestore would. */
-function fakeApi(options: { list?: () => Promise<Response>; create?: () => Promise<Response> }) {
-  const stored: unknown[] = [];
+function fakeApi(options: {
+  list?: () => Promise<Response>;
+  create?: () => Promise<Response>;
+  change?: () => Promise<Response>;
+}) {
+  const stored: Record<string, unknown>[] = [];
   return vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url).pathname;
     if (path === "/areas" && init?.method === "POST") {
@@ -38,6 +42,21 @@ function fakeApi(options: { list?: () => Promise<Response>; create?: () => Promi
       const area = { id: `a${stored.length + 1}`, placeName: "", ...body };
       stored.push({ ...area, createdAt: "2026-12-26T09:00:00Z" });
       return reply(stored.at(-1), 201);
+    }
+    const id = path.startsWith("/areas/") ? path.slice(7) : "";
+    const at = stored.findIndex((a) => a.id === id);
+    if (id && init?.method === "PATCH") {
+      if (options.change) return options.change();
+      if (at < 0) return reply({ code: "not_found" }, 404);
+      const { name } = JSON.parse(String(init.body)) as { name: string };
+      stored[at] = { ...stored[at], name };
+      return reply(stored[at]);
+    }
+    if (id && init?.method === "DELETE") {
+      if (options.change) return options.change();
+      if (at < 0) return reply({ code: "not_found" }, 404);
+      stored.splice(at, 1);
+      return Promise.resolve(new Response(null, { status: 204 }));
     }
     if (path === "/areas") return options.list ? options.list() : reply({ areas: stored });
     if (path === "/weather/forecast") return reply(sampleForecast());
@@ -145,6 +164,66 @@ describe("AreasPage", () => {
       form({ name: "Mesa", latitude: "39.1", longitude: "-107.6" }),
     ).catch((e: unknown) => e);
     expect(redirectTarget(adding)).toBe("/sign-in?next=%2Fareas");
+  });
+});
+
+describe("renaming and deleting areas", () => {
+  const add = (name: string) =>
+    addAreaAction(initialAddState(), form({ name, latitude: "39.1", longitude: "-107.6" }));
+
+  it("GivenARename_WhenSaved_ThenTheNewNameShowsAfterAReload", async () => {
+    await add("Mesa Lakes");
+    revalidated.length = 0;
+    expect(await renameAreaAction("a1", " Skyway ")).toBe("done");
+    expect(revalidated).toEqual(["/areas"]);
+    const text = plain(await open());
+    expect(text).toContain("Skyway");
+    expect(text).not.toContain("Mesa Lakes");
+  });
+
+  it("GivenARefusedName_WhenRenamed_ThenCallsNoApiAndRefreshesNothing", async () => {
+    await add("Mesa Lakes");
+    revalidated.length = 0;
+    fetch.mockClear();
+    expect(await renameAreaAction("a1", "   ")).toBe("refused");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(revalidated).toEqual([]);
+  });
+
+  it("GivenADelete_WhenConfirmed_ThenTheAreaIsGoneAfterAReload", async () => {
+    await add("Mesa Lakes");
+    expect(await deleteAreaAction("a1")).toBe("done");
+    expect(revalidated.at(-1)).toBe("/areas");
+    expect(plain(await open())).toContain("No areas yet");
+  });
+
+  it("GivenTheAreaIsAlreadyGone_WhenRenamedOrDeleted_ThenRefreshesTheListAndSaysGone", async () => {
+    expect(await renameAreaAction("zz", "Skyway")).toBe("gone");
+    expect(await deleteAreaAction("zz")).toBe("gone");
+    expect(revalidated).toEqual(["/areas", "/areas"]);
+  });
+
+  it("GivenNoAnswerInTime_WhenRenamedOrDeleted_ThenReadsTheListAgainAndIsUnconfirmed", async () => {
+    await add("Mesa Lakes");
+    revalidated.length = 0;
+    const timeout = () => {
+      throw new DOMException("timed out", "TimeoutError");
+    };
+    vi.stubGlobal("fetch", fakeApi({ change: timeout }));
+    expect(await renameAreaAction("a1", "Skyway")).toBe("unconfirmed");
+    expect(await deleteAreaAction("a1")).toBe("unconfirmed");
+    vi.stubGlobal("fetch", fakeApi({ change: () => reply({ code: "areas_unavailable" }, 503) }));
+    expect(await deleteAreaAction("a1")).toBe("unconfirmed");
+    expect(revalidated).toEqual(["/areas", "/areas", "/areas"]);
+  });
+
+  it("GivenTheSessionExpired_WhenDeleting_ThenGoesToSignIn", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => reply({ code: "unauthenticated" }, 401)),
+    );
+    const error = await deleteAreaAction("a1").catch((e: unknown) => e);
+    expect(redirectTarget(error)).toBe("/sign-in?next=%2Fareas");
   });
 });
 

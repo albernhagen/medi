@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, and GET and POST /areas, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET and POST /areas, and PATCH and DELETE /areas/{id}, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -52,12 +52,15 @@ import type {
   CaicDiscussionResult,
   CaicDiscussionSource,
 } from "../app/forecast/caic-discussion";
+import { AREA_ID } from "../app/areas/areas";
 import type {
   ApiArea,
   AreasResult,
   AreasSource,
   CreateAreaFailure,
   CreateAreaResult,
+  DeleteAreaResult,
+  RenameAreaResult,
 } from "../app/areas/areas";
 import type { Coordinates } from "./coordinates";
 
@@ -224,6 +227,8 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       }
       return { kind: "error", status: response.status, code };
     }
+    // DELETE answers 204 with no body.
+    if (response.status === 204) return { kind: "body", body: null };
     try {
       return { kind: "body", body: await response.json() };
     } catch {
@@ -454,6 +459,51 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return { ok: false, failure: "unavailable" };
       }
       return { ok: true, area };
+    },
+
+    async renameArea(id: string, newName: string): Promise<RenameAreaResult> {
+      const name = "area rename";
+      // An id that isn't plain could change the URL's path ("..": another route), so it is no area.
+      if (!AREA_ID.test(id)) return { ok: false, failure: "not_found" };
+      const answer = await send(apiUrl(`/areas/${id}`), name, areasTimeoutMs, {
+        method: "PATCH",
+        body: JSON.stringify({ name: newName }),
+      });
+      if (answer.kind === "none") return { ok: false, failure: "unavailable" };
+      // 400 invalid_name, 404 not_found. 503 areas_unavailable and anything else: "unavailable".
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_found") {
+          return { ok: false, failure: "not_found" };
+        }
+        if (answer.status === 400 && answer.code === "invalid_name") {
+          return { ok: false, failure: "invalid_name" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false, failure: "unavailable" };
+      }
+      const area = toApiArea(answer.body);
+      if (!area) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false, failure: "unavailable" };
+      }
+      return { ok: true, area };
+    },
+
+    async deleteArea(id: string): Promise<DeleteAreaResult> {
+      const name = "area delete";
+      if (!AREA_ID.test(id)) return { ok: false, failure: "not_found" };
+      const answer = await send(apiUrl(`/areas/${id}`), name, areasTimeoutMs, {
+        method: "DELETE",
+      });
+      if (answer.kind === "none") return { ok: false, failure: "unavailable" };
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_found") {
+          return { ok: false, failure: "not_found" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false, failure: "unavailable" };
+      }
+      return { ok: true };
     },
   };
 }

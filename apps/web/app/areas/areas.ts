@@ -24,10 +24,23 @@ export type CreateAreaFailure =
 export type CreateAreaResult =
   { ok: true; area: ApiArea } | { ok: false; failure: CreateAreaFailure };
 
+/** Why the API refused a rename; "unavailable" is any answer that isn't one of its codes. */
+export type RenameAreaFailure = "not_found" | "invalid_name" | "unavailable";
+
+export type RenameAreaResult =
+  { ok: true; area: ApiArea } | { ok: false; failure: RenameAreaFailure };
+
+/** Why a delete didn't happen as far as Medi can tell: the area was gone, or no clear answer. */
+export type DeleteAreaFailure = "not_found" | "unavailable";
+
+export type DeleteAreaResult = { ok: true } | { ok: false; failure: DeleteAreaFailure };
+
 /** Port: the API's saved-area routes, for the session's user. */
 export interface AreasSource {
   listAreas(): Promise<AreasResult>;
   createArea(input: { name: string } & Coordinates): Promise<CreateAreaResult>;
+  renameArea(id: string, name: string): Promise<RenameAreaResult>;
+  deleteArea(id: string): Promise<DeleteAreaResult>;
 }
 
 /** The API's limits (docs/features/saved-areas.md): a name of 1 to 60 characters, 25 areas. */
@@ -123,6 +136,72 @@ export async function addArea(input: AreaInput, source: AreasSource): Promise<Ad
       return refused({ point: text });
     default:
       return refused({}, text);
+  }
+}
+
+/**
+ * What a rename or delete came to, for the row (MEDI-98): `done`; `gone`, the area no longer
+ * exists; `refused`, the new name isn't acceptable; `unconfirmed`, no clear answer came back, so
+ * the change may have happened.
+ */
+export type RowOutcome = "done" | "gone" | "refused" | "unconfirmed";
+
+/** Ids the API makes are short and plain; anything else can't be an area and never reaches a URL. */
+export const AREA_ID = /^[A-Za-z0-9_-]{1,100}$/;
+
+/** Renames an area: the name is checked as the API would, then sent. The API checks again. */
+export async function renameSaved(
+  id: unknown,
+  typed: unknown,
+  source: AreasSource,
+): Promise<RowOutcome> {
+  if (typeof id !== "string" || !AREA_ID.test(id)) return "gone";
+  const name = typeof typed === "string" ? checkName(typed.slice(0, 200)) : null;
+  if (!name) return "refused";
+  const result = await source.renameArea(id, name);
+  if (result.ok) return "done";
+  switch (result.failure) {
+    case "invalid_name":
+      return "refused";
+    case "not_found":
+      return "gone";
+    default:
+      return "unconfirmed";
+  }
+}
+
+/** Deletes an area. A 404 counts as `gone`: the list is read again either way. */
+export async function deleteSaved(id: unknown, source: AreasSource): Promise<RowOutcome> {
+  if (typeof id !== "string" || !AREA_ID.test(id)) return "gone";
+  const result = await source.deleteArea(id);
+  if (result.ok) return "done";
+  return result.failure === "not_found" ? "gone" : "unconfirmed";
+}
+
+/** The sentence under a rename's outcome. `name` is the area's name before, `next` the new one. */
+export function renameMessage(outcome: RowOutcome, name: string, next: string): string {
+  switch (outcome) {
+    case "done":
+      return `Renamed ${name} to ${next}.`;
+    case "gone":
+      return `${name} was already gone, so it wasn't renamed. The list is up to date.`;
+    case "refused":
+      return NAME_MESSAGE;
+    default:
+      // The API may have saved it after the wait ran out, so this doesn't say that it wasn't.
+      return `Medi couldn't confirm that ${name} was renamed. The list shows what is saved. Try again if the name is wrong.`;
+  }
+}
+
+/** The sentence under a delete's outcome. */
+export function deleteMessage(outcome: RowOutcome, name: string): string {
+  switch (outcome) {
+    case "done":
+      return `Deleted ${name}.`;
+    case "gone":
+      return `${name} was already gone. The list is up to date.`;
+    default:
+      return `Medi couldn't confirm that ${name} was deleted. The list shows what is saved. Try again if it is still there.`;
   }
 }
 
