@@ -4,7 +4,7 @@
 // `?latitude=…&longitude=…` fills in the form's point, for the forecast page's "Save this area".
 import type { Metadata } from "next";
 import { pointInput, type SearchParams } from "../forecast/load";
-import { addAreaAction } from "./actions";
+import { addAreaAction, deleteAreaAction, renameAreaAction } from "./actions";
 import { AddAreaForm } from "./add-area-form";
 import { AreasView } from "./areas-view";
 import { withAreas } from "./load";
@@ -20,6 +20,7 @@ export default async function AreasPage({ searchParams }: { searchParams: Promis
   return (
     <AreasView
       result={result}
+      actions={{ rename: renameAreaAction, remove: deleteAreaAction }}
       form={<AddAreaForm action={addAreaAction} prefill={{ name: "", ...point }} />}
     />
   );

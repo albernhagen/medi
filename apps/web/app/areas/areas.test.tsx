@@ -7,6 +7,12 @@ import { AddAreaFormView } from "./add-area-form";
 import {
   addArea,
   areaForecastPath,
+  deleteMessage,
+  deleteSaved,
+  renameMessage,
+  renameSaved,
+  type DeleteAreaResult,
+  type RenameAreaResult,
   areaInput,
   checkName,
   CREATE_MESSAGES,
@@ -19,6 +25,8 @@ import {
   type CreateAreaResult,
 } from "./areas";
 import { AreasView, SavedAreas } from "./areas-view";
+import type { AreasResult } from "./areas";
+import type { RowActions } from "./area-rows";
 import { SaveAreaLink } from "./save-area";
 
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
@@ -41,8 +49,18 @@ function source(result: CreateAreaResult): AreasSource & { calls: unknown[] } {
       calls.push(input);
       return result;
     },
+    renameArea: async (id, name) => {
+      calls.push({ rename: id, name });
+      return { ok: true, area: { ...mesa, name } };
+    },
+    deleteArea: async (id) => {
+      calls.push({ delete: id });
+      return { ok: true };
+    },
   };
 }
+
+const actions: RowActions = { rename: async () => "done", remove: async () => "done" };
 
 const typed = { name: "  Mesa Lakes ", latitude: "39.11539", longitude: "-107.6584" };
 
@@ -122,7 +140,9 @@ describe("area links", () => {
 describe("SavedAreas", () => {
   it("GivenAreas_WhenRendered_ThenEachRowShowsNamePlaceAndPointAndLinksToItsForecast", () => {
     const bare = { ...mesa, id: "a2", name: "Skyway", placeName: "", latitude: 39.05 };
-    const html = renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [mesa, bare] }} />);
+    const html = renderToStaticMarkup(
+      <SavedAreas result={{ ok: true, areas: [mesa, bare] }} actions={actions} />,
+    );
     expect(html).toContain(
       '<a class="area-row" href="/forecast?latitude=39.11539&amp;longitude=-107.6584"><span class="area-name">Mesa Lakes</span><span class="muted">Mesa Lake Shore Trail</span><span class="muted">39.11539, -107.6584</span></a>',
     );
@@ -135,13 +155,25 @@ describe("SavedAreas", () => {
   });
 
   it("GivenNoAreas_WhenRendered_ThenTheEmptyStatePromptsToAddOne", () => {
-    const text = plain(renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [] }} />));
+    const text = plain(
+      renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [] }} actions={actions} />),
+    );
     expect(text).toContain("No areas yet");
     expect(text).toContain("Add your first one below");
   });
 
+  it("GivenAnyResult_WhenRendered_ThenTheStatusLineIsThereToAnnounceADelete", () => {
+    // Deleting the last area swaps the list for the empty state; its status line must survive.
+    for (const result of [{ ok: true, areas: [mesa] }, { ok: true, areas: [] }, { ok: false }]) {
+      const html = renderToStaticMarkup(
+        <SavedAreas result={result as AreasResult} actions={actions} />,
+      );
+      expect(html).toContain('<p class="area-notice" role="status">');
+    }
+  });
+
   it("GivenTheAreasDidntLoad_WhenRendered_ThenSaysSoAndNotThatThereAreNone", () => {
-    const html = renderToStaticMarkup(<SavedAreas result={{ ok: false }} />);
+    const html = renderToStaticMarkup(<SavedAreas result={{ ok: false }} actions={actions} />);
     expect(plain(html)).toContain("Your areas didn&#x27;t load");
     expect(html).toContain('role="alert"');
     expect(html).not.toContain("No areas yet");
@@ -149,11 +181,88 @@ describe("SavedAreas", () => {
 
   it("GivenTheDashboard_WhenRendered_ThenTheAddFormHasItsOwnAnchoredSection", () => {
     const html = renderToStaticMarkup(
-      <AreasView result={{ ok: true, areas: [] }} form={<form />} />,
+      <AreasView result={{ ok: true, areas: [] }} form={<form />} actions={actions} />,
     );
-    expect(html).toContain("<h1>Areas</h1>");
+    expect(html).toContain('<h1 id="areas-heading" tabindex="-1">Areas</h1>');
     expect(html).toContain('id="add-area"');
     expect(html).toContain('<h2 id="add-area-heading">Add an area</h2>');
+    expect(html).toContain('<h1 id="areas-heading" tabindex="-1">Areas</h1>');
+  });
+
+  it("GivenAreas_WhenRendered_ThenButtonsSitBesideTheLinkAndNameTheirArea", () => {
+    const html = renderToStaticMarkup(
+      <SavedAreas result={{ ok: true, areas: [mesa] }} actions={actions} />,
+    );
+    // No control inside the link, and each button's name includes the area's.
+    expect(html).not.toMatch(/<a [^>]*>(?:(?!<\/a>).)*<button/);
+    expect(html).toContain('Rename<span class="visually-hidden"> Mesa Lakes</span>');
+    expect(html).toContain('Delete<span class="visually-hidden"> Mesa Lakes</span>');
+    expect(plain(html)).toContain("Rename Mesa Lakes");
+    expect(html).toContain('role="status"');
+  });
+});
+
+describe("renameSaved and deleteSaved", () => {
+  const rename = (result: RenameAreaResult) => ({
+    ...source({ ok: false, failure: "unavailable" }),
+    renameArea: async () => result,
+  });
+  const remove = (result: DeleteAreaResult) => ({
+    ...source({ ok: false, failure: "unavailable" }),
+    deleteArea: async () => result,
+  });
+
+  it("GivenANewName_WhenRenamed_ThenSendsTheTrimmedName", async () => {
+    const api = source({ ok: false, failure: "unavailable" });
+    expect(await renameSaved("a1", "  Skyway ", api)).toBe("done");
+    expect(api.calls).toEqual([{ rename: "a1", name: "Skyway" }]);
+  });
+
+  it("GivenABadName_WhenRenamed_ThenIsRefusedAndCallsNoApi", async () => {
+    const api = source({ ok: false, failure: "unavailable" });
+    expect(await renameSaved("a1", "   ", api)).toBe("refused");
+    expect(await renameSaved("a1", "x".repeat(61), api)).toBe("refused");
+    expect(await renameSaved("a1", 5, api)).toBe("refused");
+    expect(api.calls).toEqual([]);
+  });
+
+  it("GivenAnIdThatCantBeAnArea_WhenChanged_ThenItIsGoneAndCallsNoApi", async () => {
+    const api = source({ ok: false, failure: "unavailable" });
+    expect(await renameSaved("../x", "Skyway", api)).toBe("gone");
+    expect(await deleteSaved("", api)).toBe("gone");
+    expect(await deleteSaved(7, api)).toBe("gone");
+    expect(api.calls).toEqual([]);
+  });
+
+  it.each([
+    [{ ok: false, failure: "not_found" }, "gone"],
+    [{ ok: false, failure: "invalid_name" }, "refused"],
+    [{ ok: false, failure: "unavailable" }, "unconfirmed"],
+  ] as const)("GivenTheApiAnswers %j_WhenRenamed_ThenTheOutcomeIs %s", async (result, outcome) => {
+    expect(await renameSaved("a1", "Skyway", rename(result))).toBe(outcome);
+  });
+
+  it.each([
+    [{ ok: true }, "done"],
+    [{ ok: false, failure: "not_found" }, "gone"],
+    [{ ok: false, failure: "unavailable" }, "unconfirmed"],
+  ] as const)("GivenTheApiAnswers %j_WhenDeleted_ThenTheOutcomeIs %s", async (result, outcome) => {
+    expect(await deleteSaved("a1", remove(result))).toBe(outcome);
+  });
+
+  it("GivenNoClearAnswer_WhenSaid_ThenTheSentenceDoesntClaimNothingChanged", () => {
+    for (const text of [
+      renameMessage("unconfirmed", "Mesa Lakes", "Skyway"),
+      deleteMessage("unconfirmed", "Mesa Lakes"),
+    ]) {
+      expect(text).toContain("couldn't confirm");
+      expect(text).not.toMatch(/wasn't (renamed|deleted)|not (renamed|deleted)/);
+    }
+    expect(renameMessage("done", "Mesa Lakes", "Skyway")).toBe("Renamed Mesa Lakes to Skyway.");
+    expect(renameMessage("refused", "Mesa Lakes", "")).toBe(NAME_MESSAGE);
+    expect(renameMessage("gone", "Mesa Lakes", "Skyway")).toContain("already gone");
+    expect(deleteMessage("done", "Mesa Lakes")).toBe("Deleted Mesa Lakes.");
+    expect(deleteMessage("gone", "Mesa Lakes")).toContain("already gone");
   });
 });
 
@@ -235,6 +344,10 @@ describe("dashboard at 360 px", () => {
   it("GivenA60CharacterName_WhenStyled_ThenRowsAndFormWrapInsteadOfScrolling", () => {
     expect(css).toMatch(/\.area-row \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
     expect(css).toMatch(/\.area-list li \{[^}]*min-width: 0;/);
+    expect(css).toMatch(/\.area-actions \{[^}]*flex-wrap: wrap;/);
+    expect(css).toMatch(
+      /\.area-edit,\n\.area-confirm \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/,
+    );
     expect(css).toMatch(/\.add-area \.field,\n\.add-area p \{[^}]*overflow-wrap: anywhere;/);
   });
 });

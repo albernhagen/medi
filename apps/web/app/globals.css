@@ -1813,6 +1813,46 @@ button:disabled {
   text-decoration: underline;
 }
 
+/* Rename and Delete sit beside the row's link, never inside it. They wrap, so a 360 px screen
+   never scrolls sideways. */
+.area-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-bottom: var(--space-4);
+}
+
+.button-quiet {
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text);
+}
+
+.area-edit,
+.area-confirm {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-block: var(--space-4) 0;
+  overflow-wrap: anywhere;
+}
+
+.area-confirm {
+  padding-block: 0;
+}
+
+.area-confirm p,
+.area-edit p {
+  margin: 0;
+}
+
+.area-notice {
+  min-height: 1.5em;
+  margin: var(--space-3) 0 0;
+  overflow-wrap: anywhere;
+}
+
 .area-count {
   margin-top: var(--space-3);
 }

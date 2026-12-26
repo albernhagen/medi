@@ -117,3 +117,77 @@ describe("createArea (POST /areas)", () => {
     await expect(client.createArea(input)).rejects.toMatchObject({ reason: "not-invited" });
   });
 });
+
+describe("renameArea (PATCH /areas/{id})", () => {
+  it("GivenANewName_WhenRenamed_ThenPatchesItAsJsonAndReturnsTheArea", async () => {
+    const renamed = { ...area, name: "Skyway" };
+    const { client, fetch } = api(() => reply(renamed));
+    expect(await client.renameArea("a1", "Skyway")).toEqual({ ok: true, area: renamed });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("http://api:8080/areas/a1");
+    expect(init?.method).toBe("PATCH");
+    expect(JSON.parse(String(init?.body))).toEqual({ name: "Skyway" });
+    expect((init?.headers as Record<string, string>).authorization).toBe("Bearer token-1");
+  });
+
+  it.each([
+    [400, "invalid_name", "invalid_name"],
+    [404, "not_found", "not_found"],
+    [404, undefined, "unavailable"],
+    [400, "invalid_request", "unavailable"],
+    [502, undefined, "unavailable"],
+    [503, "areas_unavailable", "unavailable"],
+  ])("GivenTheApiAnswers %i %s_WhenRenaming_ThenTheFailureIs %s", async (status, code, failure) => {
+    const { client } = api(() => reply(code ? { code } : {}, status));
+    expect(await client.renameArea("a1", "Skyway")).toEqual({ ok: false, failure });
+  });
+
+  it("GivenATimeoutOrAnOddAnswer_WhenRenaming_ThenTheApiCouldntBeReached", async () => {
+    const timeout = api(() => Promise.reject(new DOMException("timed out", "TimeoutError")));
+    expect(await timeout.client.renameArea("a1", "x")).toEqual({
+      ok: false,
+      failure: "unavailable",
+    });
+    const odd = api(() => reply({ id: 1 }));
+    expect(await odd.client.renameArea("a1", "x")).toEqual({ ok: false, failure: "unavailable" });
+  });
+
+  it("GivenAnIdThatChangesThePath_WhenRenamingOrDeleting_ThenCallsNothing", async () => {
+    const { client, fetch } = api(() => reply(area));
+    for (const id of ["..", "a/b", "", "a?x", "x".repeat(101)]) {
+      expect(await client.renameArea(id, "x")).toEqual({ ok: false, failure: "not_found" });
+      expect(await client.deleteArea(id)).toEqual({ ok: false, failure: "not_found" });
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheSessionEnded_WhenRenaming_ThenThrowsSignedOutError", async () => {
+    const { client } = api(() => reply({ code: "unauthenticated" }, 401));
+    await expect(client.renameArea("a1", "x")).rejects.toBeInstanceOf(SignedOutError);
+  });
+});
+
+describe("deleteArea (DELETE /areas/{id})", () => {
+  it("GivenA204_WhenDeleted_ThenItWorkedWithNoBodyToRead", async () => {
+    const { client, fetch } = api(() => Promise.resolve(new Response(null, { status: 204 })));
+    expect(await client.deleteArea("a1")).toEqual({ ok: true });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("http://api:8080/areas/a1");
+    expect(init?.method).toBe("DELETE");
+  });
+
+  it.each([
+    [404, "not_found", "not_found"],
+    [404, undefined, "unavailable"],
+    [500, undefined, "unavailable"],
+    [503, "areas_unavailable", "unavailable"],
+  ])("GivenTheApiAnswers %i %s_WhenDeleting_ThenTheFailureIs %s", async (status, code, failure) => {
+    const { client } = api(() => reply(code ? { code } : {}, status));
+    expect(await client.deleteArea("a1")).toEqual({ ok: false, failure });
+  });
+
+  it("GivenATimeout_WhenDeleting_ThenTheApiCouldntBeReached", async () => {
+    const { client } = api(() => Promise.reject(new DOMException("timed out", "TimeoutError")));
+    expect(await client.deleteArea("a1")).toEqual({ ok: false, failure: "unavailable" });
+  });
+});
