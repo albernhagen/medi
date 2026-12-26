@@ -1,5 +1,35 @@
 basePath: /
 definitions:
+  main.AreaResponse:
+    properties:
+      createdAt:
+        example: "2026-12-26T09:00:00Z"
+        type: string
+      id:
+        example: q3Xk9TzP2mLwR8sVb1Yc
+        type: string
+      latitude:
+        example: 39.11539
+        type: number
+      longitude:
+        example: -107.6584
+        type: number
+      name:
+        example: Mesa Lakes
+        type: string
+      placeName:
+        description: PlaceName is the name the location service gave the point when
+          the area was saved.
+        example: Grand Mesa
+        type: string
+    type: object
+  main.AreasResponse:
+    properties:
+      areas:
+        items:
+          $ref: '#/definitions/main.AreaResponse'
+        type: array
+    type: object
   main.AvalancheBandNamesResponse:
     properties:
       lower:
@@ -335,6 +365,18 @@ definitions:
       url:
         type: string
     type: object
+  main.CreateAreaRequest:
+    properties:
+      latitude:
+        example: 39.11539
+        type: number
+      longitude:
+        example: -107.6584
+        type: number
+      name:
+        example: Mesa Lakes
+        type: string
+    type: object
   main.EnvironmentCanadaSource:
     properties:
       credit:
@@ -535,6 +577,12 @@ definitions:
         type: string
       windSpeed:
         example: mph
+        type: string
+    type: object
+  main.RenameAreaRequest:
+    properties:
+      name:
+        example: Mesa Lakes north
         type: string
     type: object
   main.TownAlert:
@@ -1011,6 +1059,169 @@ info:
   title: Medi API
   version: 1.0.0
 paths:
+  /areas:
+    get:
+      description: Returns the signed-in user's saved areas, oldest first, at most
+        25. The user comes only from the token.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AreasResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be read (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: List the caller's saved areas
+      tags:
+      - areas
+    post:
+      consumes:
+      - application/json
+      description: Saves a named point in the US or Canada for the signed-in user.
+        The name is trimmed and must be 1 to 60 characters with no control characters.
+        The point is looked up (cached) for its place name. A user may save at most
+        25 areas.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: The area
+        in: body
+        name: area
+        required: true
+        schema:
+          $ref: '#/definitions/main.CreateAreaRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/main.AreaResponse'
+        "400":
+          description: bad body (invalid_request), name (invalid_name) or coordinates
+            (invalid_point)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "409":
+          description: the user has 25 areas already (code area_limit)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "422":
+          description: the point is outside the US and Canada (code not_covered)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "502":
+          description: the point could not be looked up
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be changed (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Save an area
+      tags:
+      - areas
+  /areas/{id}:
+    delete:
+      description: Deletes one of the signed-in user's areas. Another user's area
+        answers 404, like a missing one.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no such area for this user (code not_found)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be changed (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Delete a saved area
+      tags:
+      - areas
+    patch:
+      consumes:
+      - application/json
+      description: Changes the name of one of the signed-in user's areas; nothing
+        else can change. Another user's area answers 404, like a missing one.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The new name
+        in: body
+        name: area
+        required: true
+        schema:
+          $ref: '#/definitions/main.RenameAreaRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AreaResponse'
+        "400":
+          description: bad body (invalid_request) or name (invalid_name)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no such area for this user (code not_found)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be changed (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Rename a saved area
+      tags:
+      - areas
   /avalanche/forecast:
     get:
       description: 'Returns the avalanche forecast for the zone that covers a point,

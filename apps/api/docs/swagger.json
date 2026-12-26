@@ -12,6 +12,240 @@
     "host": "localhost:8080",
     "basePath": "/",
     "paths": {
+        "/areas": {
+            "get": {
+                "description": "Returns the signed-in user's saved areas, oldest first, at most 25. The user comes only from the token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "List the caller's saved areas",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AreasResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be read (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Saves a named point in the US or Canada for the signed-in user. The name is trimmed and must be 1 to 60 characters with no control characters. The point is looked up (cached) for its place name. A user may save at most 25 areas.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Save an area",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "The area",
+                        "name": "area",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.CreateAreaRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/main.AreaResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "bad body (invalid_request), name (invalid_name) or coordinates (invalid_point)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "the user has 25 areas already (code area_limit)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "the point is outside the US and Canada (code not_covered)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "the point could not be looked up",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be changed (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/areas/{id}": {
+            "delete": {
+                "description": "Deletes one of the signed-in user's areas. Another user's area answers 404, like a missing one.",
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Delete a saved area",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Area ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such area for this user (code not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be changed (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "Changes the name of one of the signed-in user's areas; nothing else can change. Another user's area answers 404, like a missing one.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Rename a saved area",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Area ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The new name",
+                        "name": "area",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.RenameAreaRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AreaResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "bad body (invalid_request) or name (invalid_name)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such area for this user (code not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be changed (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/avalanche/forecast": {
             "get": {
                 "description": "Returns the avalanche forecast for the zone that covers a point, from avalanche.org (US) or Avalanche Canada (Canada): danger by elevation band for each forecast day, problems, bottom line, discussion or summaries, travel advice, issue and expiry times, the source to credit and a link to the original. 404 with code no_zone, off_season or no_forecast means there is nothing to show here; 502 with code source_failed means a source failed.",
@@ -563,6 +797,47 @@
         }
     },
     "definitions": {
+        "main.AreaResponse": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-12-26T09:00:00Z"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "q3Xk9TzP2mLwR8sVb1Yc"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 39.11539
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.6584
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Mesa Lakes"
+                },
+                "placeName": {
+                    "description": "PlaceName is the name the location service gave the point when the area was saved.",
+                    "type": "string",
+                    "example": "Grand Mesa"
+                }
+            }
+        },
+        "main.AreasResponse": {
+            "type": "object",
+            "properties": {
+                "areas": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaResponse"
+                    }
+                }
+            }
+        },
         "main.AvalancheBandNamesResponse": {
             "type": "object",
             "properties": {
@@ -998,6 +1273,23 @@
                 }
             }
         },
+        "main.CreateAreaRequest": {
+            "type": "object",
+            "properties": {
+                "latitude": {
+                    "type": "number",
+                    "example": 39.11539
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.6584
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Mesa Lakes"
+                }
+            }
+        },
         "main.EnvironmentCanadaSource": {
             "type": "object",
             "properties": {
@@ -1274,6 +1566,15 @@
                 "windSpeed": {
                     "type": "string",
                     "example": "mph"
+                }
+            }
+        },
+        "main.RenameAreaRequest": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "example": "Mesa Lakes north"
                 }
             }
         },

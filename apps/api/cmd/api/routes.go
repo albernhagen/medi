@@ -44,4 +44,10 @@ func (app *App) registerRoutes() {
 	// Avalanche endpoints
 	signedIn.GET("/avalanche/forecast", app.handleGetAvalancheForecast)
 	signedIn.GET("/avalanche/reports", app.handleGetAvalancheReports)
+
+	// Saved areas, each user's own (MEDI-96, ADR-0067)
+	signedIn.GET("/areas", app.handleListAreas)
+	signedIn.POST("/areas", app.handleCreateArea)
+	signedIn.PATCH("/areas/:id", app.handleRenameArea)
+	signedIn.DELETE("/areas/:id", app.handleDeleteArea)
 }

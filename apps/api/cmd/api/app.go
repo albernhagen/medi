@@ -2,11 +2,14 @@ package main
 
 import (
 	"log/slog"
+	"medi/internal/areas"
+	"medi/internal/areas/firestoreareas"
 	"medi/internal/auth"
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/auth/googlekeys"
 	"medi/internal/avalanche"
 	"medi/internal/config"
+	"medi/internal/firestorerest"
 	"medi/internal/location"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/timezone"
@@ -34,7 +37,27 @@ type App struct {
 	// meService checks every signed-in route: a verified Firebase ID token for an email on the
 	// Firestore invite list (ADR-0059, ADR-0066).
 	meService MeService
-	cfg       *config.Config
+	// areasService serves the saved areas routes over Firestore (MEDI-96, ADR-0067).
+	areasService AreasService
+	cfg          *config.Config
+}
+
+// newAreasService keeps saved areas in the same Firestore database as the invite list: the
+// emulator when config allowed it, else Firestore with Cloud Run's service account token. Points
+// are looked up with the cached location service.
+func newAreasService(cfg *config.Config, logger *slog.Logger, locator areas.Locator) (*areas.Service, error) {
+	opts := firestorerest.Options{ProjectID: cfg.Auth.ProjectID}
+	if cfg.Firestore.EmulatorHost != "" {
+		logger.Warn("keeping saved areas in the Firestore emulator: local use only", "project", cfg.Auth.ProjectID)
+		opts.EmulatorHost = cfg.Firestore.EmulatorHost
+	} else {
+		opts.Tokens = firestorerest.NewMetadataTokens(nil, "", nil)
+	}
+	client, err := firestorerest.New(opts)
+	if err != nil {
+		return nil, err
+	}
+	return areas.NewService(firestoreareas.New(client), locator, time.Now), nil
 }
 
 // newMeService checks signed tokens against Google's keys, or, only when config allowed the Auth
@@ -103,11 +126,18 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	locationSvc := location.NewLocationService(logger, cfg.App.UserAgent, tzSvc, budget)
+	areasSvc, err := newAreasService(cfg, logger, areaLocator{locations: locationSvc})
+	if err != nil {
+		return nil, err
+	}
+
 	app := &App{
 		meService:           meSvc,
+		areasService:        areasSvc,
 		router:              router,
 		logger:              logger,
-		locationService:     location.NewLocationService(logger, cfg.App.UserAgent, tzSvc, budget),
+		locationService:     locationSvc,
 		cfg:                 cfg,
 		weatherService:      weatherSvc,
 		probabilityService:  weather.NewProbabilityService(cfg, logger, budget),

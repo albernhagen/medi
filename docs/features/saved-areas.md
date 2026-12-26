@@ -1,0 +1,31 @@
+# Saved areas
+
+Each signed-in user can save up to 25 named points in the US or Canada, and list, rename and delete them (MEDI-96, [ADR-0067](../architecture/adr/0067-saved-areas-in-firestore.md)). The dashboard (MEDI-97), and later the AI summary and the daily email, are built from them. Nothing is replaced: areas weren't saved before.
+
+## Product
+
+Every route needs a valid sign-in token; without one it answers 401 `unauthenticated`. The user is always the token's: a user ID in the body is ignored.
+
+| Route                | Body                                  | Success                              |
+| -------------------- | ------------------------------------- | ------------------------------------ |
+| `GET /areas`         | none                                  | 200 `{"areas": [...]}`, oldest first |
+| `POST /areas`        | `{"name", "latitude", "longitude"}`   | 201, the area                        |
+| `PATCH /areas/{id}`  | `{"name"}` (only the name can change) | 200, the area                        |
+| `DELETE /areas/{id}` | none                                  | 204                                  |
+
+An area is `{"id", "name", "latitude", "longitude", "placeName", "createdAt"}`. `placeName` is the name the location lookup gave the point when it was saved.
+
+- **Name:** trimmed, then 1 to 60 characters, with no control characters (such as a newline or tab). Otherwise 400 `invalid_name`.
+- **Point:** latitude -90 to 90 and longitude -180 to 180, as on `GET /weather/forecast`; a missing one or one out of range is 400 `invalid_point`. A point outside the US and Canada is 422 `not_covered`. A lookup that fails is 502.
+- **Limit:** a user with 25 areas gets 409 `area_limit` and must delete one first.
+- **Not yours:** renaming or deleting another user's area, or one that doesn't exist, is 404 `not_found`.
+- **Database down:** 503 `areas_unavailable`.
+- A body that isn't a JSON object, or is over 4 KB, is 400 `invalid_request`. Every answer has `Cache-Control: no-store`.
+
+## Architecture
+
+- **Domain** (`apps/api/internal/areas`): `Area`, the `Store` and `Locator` ports, and `Service` (`List`, `Create`, `Rename`, `Delete`), which applies the name, point and 25-area rules, sorts by `createdAt` and checks the user ID can be a document ID. `Create` checks the limit before the location lookup, so a full user costs no lookups. `areaLocator` in `cmd/api/areas.go` adapts the cached location service to the `Locator` port.
+- **Adapter** (`apps/api/internal/areas/firestoreareas`): documents at `users/{uid}/areas/{areaId}`. `Create` is one transaction that reads and writes `users/{uid}` (`areasChangedAt`) and lists the areas, so two creates at once conflict and one is tried again. `Rename` and `Delete` use `currentDocument.exists=true`.
+- **Shared client** (`apps/api/internal/firestorerest`): request helper, tokens (`MetadataTokens` on Cloud Run, `owner` on the emulator), answer cap, `RunInTransaction` (at most 3 tries on 409 ABORTED).
+- **Routes** (`apps/api/cmd/api/areas.go`, on the `signedIn` group in `routes.go`); wired in `app.go` to the same database as the invite list: the emulator when `FIRESTORE_EMULATOR_HOST` is set.
+- Tests: `internal/areas/areas_test.go`, `internal/areas/firestoreareas/firestoreareas_test.go` (a fake Firestore that refuses a commit when a document it read has changed), `internal/firestorerest/firestorerest_test.go`, `cmd/api/areas_test.go`. With the emulator up: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go test -tags integration ./internal/areas/firestoreareas/` checks create, rename, delete, the limit under concurrent creates and that `firestore.rules` refuse a client.

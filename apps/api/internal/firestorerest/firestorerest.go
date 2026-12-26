@@ -1,0 +1,295 @@
+// Package firestorerest is the small Firestore REST client the Firestore adapters share (ADR-0066,
+// ADR-0067): one request helper with a token, a timeout, an answer cap and errors that never carry
+// the URL, plus transactions (documents:beginTransaction, reads with the transaction,
+// documents:commit, tried again a few times when Firestore refuses a commit for contention).
+//
+// It calls Firestore with net/http. Against the emulator it uses plain HTTP and the emulator's
+// admin token; against Google it sends an OAuth access token from a TokenSource. Firestore
+// security rules apply only to browser and mobile clients, so the API's service account is not
+// bound by the deny-all rules in firestore.rules.
+package firestorerest
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	// GoogleURL is Firestore's REST API.
+	GoogleURL = "https://firestore.googleapis.com/v1/"
+	// Timeout bounds one Firestore call.
+	Timeout = 5 * time.Second
+	// MaxBodyBytes caps one Firestore answer.
+	MaxBodyBytes = 1 << 20
+	// TransactionAttempts is how many times RunInTransaction tries a transaction that Firestore
+	// refuses for contention (409 ABORTED) before it gives up.
+	TransactionAttempts = 3
+	// emulatorToken is the bearer token the Firestore emulator treats as an admin, skipping the
+	// security rules, as the server SDKs do.
+	emulatorToken = "owner"
+	// maxDocumentIDBytes is Firestore's limit on a document ID.
+	maxDocumentIDBytes = 1500
+)
+
+// ErrAborted means Firestore refused a transaction for contention (409 ABORTED) on every attempt.
+var ErrAborted = errors.New("firestore transaction aborted for contention")
+
+// StatusError is a Firestore answer other than the ones the caller expected.
+type StatusError struct {
+	Status int
+}
+
+func (e *StatusError) Error() string { return fmt.Sprintf("firestore answered %d", e.Status) }
+
+// TokenSource returns an OAuth access token for Firestore.
+type TokenSource interface {
+	Token(ctx context.Context) (string, error)
+}
+
+// StaticToken is a TokenSource that always returns the same token.
+type StaticToken string
+
+// Token returns the token.
+func (t StaticToken) Token(context.Context) (string, error) {
+	if t == "" {
+		return "", errors.New("no access token")
+	}
+	return string(t), nil
+}
+
+// Options configures a Client.
+type Options struct {
+	// ProjectID is the GCP or Firebase project that holds the database. Required.
+	ProjectID string
+	// EmulatorHost is FIRESTORE_EMULATOR_HOST (host:port). When set, the Client talks plain HTTP
+	// to the emulator with its admin token, and Tokens is ignored.
+	EmulatorHost string
+	// Tokens gives the access token for Google's Firestore. Required unless EmulatorHost is set.
+	Tokens TokenSource
+	// UserProject, when set, is sent as X-Goog-User-Project, which Google asks for when the token
+	// is a person's (gcloud) rather than a service account's.
+	UserProject string
+	// HTTPClient makes the calls; nil gets one with Timeout.
+	HTTPClient *http.Client
+	// BaseURL replaces GoogleURL, for tests.
+	BaseURL string
+}
+
+// Client calls one Firestore database.
+type Client struct {
+	http        *http.Client
+	base        string // ends in /v1
+	database    string // projects/<p>/databases/(default)
+	tokens      TokenSource
+	userProject string
+}
+
+// New returns a Client, or an error when the options can't reach any database.
+func New(opts Options) (*Client, error) {
+	if strings.TrimSpace(opts.ProjectID) == "" {
+		return nil, errors.New("firestorerest: a project ID is required")
+	}
+	if strings.ContainsAny(opts.ProjectID, "/?#%") {
+		return nil, fmt.Errorf("firestorerest: %q is not a project ID", opts.ProjectID)
+	}
+	base := opts.BaseURL
+	tokens := opts.Tokens
+	if opts.EmulatorHost != "" {
+		if base == "" {
+			base = "http://" + opts.EmulatorHost + "/v1/"
+		}
+		tokens = StaticToken(emulatorToken)
+	}
+	if base == "" {
+		base = GoogleURL
+	}
+	if tokens == nil {
+		return nil, errors.New("firestorerest: a token source is required outside the emulator")
+	}
+	client := opts.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: Timeout}
+	}
+	return &Client{
+		http:        client,
+		base:        strings.TrimSuffix(base, "/"),
+		database:    "projects/" + opts.ProjectID + "/databases/(default)",
+		tokens:      tokens,
+		userProject: opts.UserProject,
+	}, nil
+}
+
+// ValidDocumentID reports whether id can be one Firestore document ID: valid UTF-8, 1 to 1,500
+// bytes, no slash, not "." or "..", not of the reserved form __x__, and, stricter than Firestore,
+// no control characters.
+func ValidDocumentID(id string) bool {
+	if id == "" || len(id) > maxDocumentIDBytes || !utf8.ValidString(id) {
+		return false
+	}
+	if id == "." || id == ".." || strings.Contains(id, "/") {
+		return false
+	}
+	if len(id) >= 4 && strings.HasPrefix(id, "__") && strings.HasSuffix(id, "__") {
+		return false
+	}
+	for _, r := range id {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// Name is the resource name of a document or collection, from its path segments (collection, ID,
+// collection, ...), for request bodies. Each segment must pass ValidDocumentID.
+func (c *Client) Name(segments ...string) string {
+	return c.database + "/documents/" + strings.Join(segments, "/")
+}
+
+// URL is the address of a document or collection, from its path segments, each escaped.
+func (c *Client) URL(segments ...string) string {
+	escaped := make([]string, len(segments))
+	for i, s := range segments {
+		escaped[i] = url.PathEscape(s)
+	}
+	return c.base + "/" + c.database + "/documents/" + strings.Join(escaped, "/")
+}
+
+// Do makes one call and returns the status and the body, at most MaxBodyBytes. A non-nil body is
+// sent as JSON. Its errors never carry the URL, which can hold a user ID or an email's hash.
+func (c *Client) Do(ctx context.Context, method, target string, body any) (int, []byte, error) {
+	token, err := c.tokens.Token(ctx)
+	if err != nil {
+		return 0, nil, fmt.Errorf("firestore access token: %w", err)
+	}
+	var reader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return 0, nil, fmt.Errorf("firestore request body: %w", err)
+		}
+		reader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, reader)
+	if err != nil {
+		return 0, nil, errors.New("firestore request could not be built")
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.userProject != "" {
+		req.Header.Set("X-Goog-User-Project", c.userProject)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		return 0, nil, fmt.Errorf("firestore %s: %w", method, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxBodyBytes+1))
+	if err != nil {
+		return 0, nil, fmt.Errorf("firestore answer: %w", err)
+	}
+	if len(data) > MaxBodyBytes {
+		return 0, nil, errors.New("firestore answer is too large")
+	}
+	return resp.StatusCode, data, nil
+}
+
+// Tx is one read-write transaction: pass ID to reads, and return the writes to commit.
+type Tx struct {
+	ID string
+}
+
+// Write is one entry of a commit's writes, in Firestore's JSON shape.
+type Write = map[string]any
+
+// ErrContention is what a transaction's function returns when one of its reads got Firestore's
+// answer to contention (409 ABORTED), so RunInTransaction tries again.
+var ErrContention = errors.New("firestore contention")
+
+// Contention reports whether a status is Firestore's answer to contention (409 ABORTED).
+func Contention(status int) bool { return status == http.StatusConflict }
+
+// RunInTransaction begins a transaction, runs fn with it and commits the writes fn returns. When
+// fn or the commit meets contention it tries again, at most TransactionAttempts times in all,
+// then returns ErrAborted. When fn returns another error, it rolls the transaction back and
+// returns that error. fn must have no effects but its reads.
+func (c *Client) RunInTransaction(ctx context.Context, fn func(tx Tx) ([]Write, error)) error {
+	for range TransactionAttempts {
+		tx, err := c.begin(ctx)
+		if err != nil {
+			return err
+		}
+		writes, err := fn(tx)
+		if err != nil {
+			c.rollback(ctx, tx)
+			if errors.Is(err, ErrContention) {
+				continue
+			}
+			return err
+		}
+		err = c.commit(ctx, tx, writes)
+		if errors.Is(err, ErrContention) {
+			continue
+		}
+		return err
+	}
+	return ErrAborted
+}
+
+func (c *Client) begin(ctx context.Context) (Tx, error) {
+	status, body, err := c.Do(ctx, http.MethodPost, c.base+"/"+c.database+"/documents:beginTransaction",
+		map[string]any{"options": map[string]any{"readWrite": map[string]any{}}})
+	if err != nil {
+		return Tx{}, err
+	}
+	if status != http.StatusOK {
+		return Tx{}, &StatusError{Status: status}
+	}
+	var answer struct {
+		Transaction string `json:"transaction"`
+	}
+	if err := json.Unmarshal(body, &answer); err != nil || answer.Transaction == "" {
+		return Tx{}, errors.New("firestore gave no transaction")
+	}
+	return Tx{ID: answer.Transaction}, nil
+}
+
+func (c *Client) commit(ctx context.Context, tx Tx, writes []Write) error {
+	if writes == nil {
+		writes = []Write{}
+	}
+	status, _, err := c.Do(ctx, http.MethodPost, c.base+"/"+c.database+"/documents:commit",
+		map[string]any{"writes": writes, "transaction": tx.ID})
+	if err != nil {
+		return err
+	}
+	switch {
+	case status == http.StatusOK:
+		return nil
+	case Contention(status):
+		return ErrContention
+	default:
+		return &StatusError{Status: status}
+	}
+}
+
+// rollback frees the transaction's locks. It is best effort: an unused transaction also expires.
+func (c *Client) rollback(ctx context.Context, tx Tx) {
+	_, _, _ = c.Do(context.WithoutCancel(ctx), http.MethodPost, c.base+"/"+c.database+"/documents:rollback",
+		map[string]any{"transaction": tx.ID})
+}
