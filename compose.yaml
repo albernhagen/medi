@@ -27,6 +27,10 @@ services:
       # unless MEDI_APP_ENVIRONMENT is local and the project is a demo- one.
       FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
       MEDI_APP_ENVIRONMENT: local
+      # The one account that sees CAIC's full Regional Discussion (MEDI-84, ADR-0068). Empty by
+      # default: then nobody does and the API never asks CAIC's site. Export it in your shell to
+      # turn it on, such as owner@example.com; never commit a real address.
+      MEDI_CAIC_OWNEREMAIL: ${MEDI_CAIC_OWNEREMAIL:-}
     healthcheck:
       # Distroless image: no shell or curl, so the API binary probes GET /health itself.
       test: ["CMD", "/app/api", "healthcheck"]

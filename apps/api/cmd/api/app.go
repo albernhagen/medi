@@ -39,7 +39,13 @@ type App struct {
 	meService MeService
 	// areasService serves the saved areas routes over Firestore (MEDI-96, ADR-0067).
 	areasService AreasService
-	cfg          *config.Config
+	// regionalDiscussionService reads CAIC's Regional Discussion for GET /avalanche/discussion
+	// (MEDI-84, ADR-0068). Nil when caicOwner is empty, so nothing can ask CAIC.
+	regionalDiscussionService avalanche.RegionalDiscussionService
+	// caicOwner is MEDI_CAIC_OWNEREMAIL, normalised: the one account that sees the full text.
+	// Empty means nobody. Never log it.
+	caicOwner string
+	cfg       *config.Config
 }
 
 // newAreasService keeps saved areas in the same Firestore database as the invite list: the
@@ -144,6 +150,11 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		avalancheService:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc),
 		reportsService:      avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc),
 		townForecastService: townSvc,
+	}
+
+	if owner := auth.NormaliseEmail(cfg.CAIC.OwnerEmail); owner != "" {
+		app.caicOwner = owner
+		app.regionalDiscussionService = avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent)
 	}
 
 	// Register routes

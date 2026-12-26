@@ -1,5 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
-// GET /weather/town-forecast, GET /avalanche/forecast and GET /avalanche/reports, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports and GET
+// /avalanche/discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -45,6 +46,12 @@ import type {
   PublicReportsResult,
   PublicReportsSource,
 } from "../app/forecast/avalanche-reports";
+import type {
+  ApiCaicDiscussion,
+  ApiRegionalDiscussion,
+  CaicDiscussionResult,
+  CaicDiscussionSource,
+} from "../app/forecast/caic-discussion";
 import type { Coordinates } from "./coordinates";
 
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
@@ -79,6 +86,10 @@ export const AVALANCHE_MAX_DAYS = 7;
 export const AVALANCHE_MAX_LIST = 20;
 // The public reports' own cap: the API reads one list for all of Canada, mostly from its cache.
 export const REPORTS_TIMEOUT_MS = 15_000;
+// CAIC's Regional Discussion's own cap: the API may read robots.txt and two answers from CAIC.
+export const CAIC_DISCUSSION_TIMEOUT_MS = 15_000;
+// CAIC's discussions run 1,600 to 2,250 characters; this leaves room and still bounds the page.
+export const CAIC_DISCUSSION_MAX_CHARS = 50_000;
 // The API sends at most 20 reports. The longest comment seen was 2,299 characters; a report with a
 // title or comment longer than these is left out.
 export const REPORTS_MAX = 20;
@@ -110,6 +121,7 @@ export type MediApiClientOptions = {
   townForecastTimeoutMs?: number;
   avalancheTimeoutMs?: number;
   reportsTimeoutMs?: number;
+  caicDiscussionTimeoutMs?: number;
   log?: (message: string) => void;
 };
 
@@ -118,7 +130,8 @@ export type MediApiClient = WeatherForecastSource &
   WeatherProbabilitySource &
   TownForecastSource &
   AvalancheForecastSource &
-  PublicReportsSource;
+  PublicReportsSource &
+  CaicDiscussionSource;
 
 /**
  * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
@@ -138,6 +151,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     townForecastTimeoutMs = TOWN_FORECAST_TIMEOUT_MS,
     avalancheTimeoutMs = AVALANCHE_TIMEOUT_MS,
     reportsTimeoutMs = REPORTS_TIMEOUT_MS,
+    caicDiscussionTimeoutMs = CAIC_DISCUSSION_TIMEOUT_MS,
     log = () => {},
     token,
   } = options;
@@ -342,7 +356,62 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       }
       return { ok: true, reports };
     },
+
+    async getCaicDiscussion(coordinates: Coordinates): Promise<CaicDiscussionResult> {
+      const name = "CAIC regional discussion";
+      const answer = await get("/avalanche/discussion", coordinates, name, caicDiscussionTimeoutMs);
+      if (answer.kind === "none") return { ok: false };
+      // 404 {"code":"not_caic"} and any other failure: the section shows the link and says so.
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false };
+      }
+      const parsed = toApiCaicDiscussion(answer.body);
+      if (!parsed) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, answer: parsed };
+    },
   };
+}
+
+const CAIC_STATUSES = new Set(["shown", "link_only", "paused", "none", "failed"]);
+
+function regionalDiscussionOf(value: unknown): ApiRegionalDiscussion | undefined {
+  if (!isRecord(value)) return undefined;
+  const title = shortText(value.title, 200);
+  const content =
+    typeof value.content === "string" && value.content.length <= CAIC_DISCUSSION_MAX_CHARS
+      ? value.content
+      : undefined;
+  const { issuedAt, expiresAt, expired } = value;
+  if (title === undefined || content === undefined || typeof expired !== "boolean") {
+    return undefined;
+  }
+  if (typeof issuedAt !== "string" || !Number.isFinite(Date.parse(issuedAt))) return undefined;
+  // Go sends a missing time as year 1.
+  let expires: string | null = null;
+  if (typeof expiresAt === "string" && Number.isFinite(Date.parse(expiresAt))) {
+    expires = Date.parse(expiresAt) > Date.parse("1971-01-01T00:00:00Z") ? expiresAt : null;
+  } else if (expiresAt !== null && expiresAt !== undefined) {
+    return undefined;
+  }
+  return { title, issuedAt, expiresAt: expires, expired: expired || expires === null, content };
+}
+
+/**
+ * The API's Regional Discussion JSON is untrusted input. An unknown status, or text that isn't the
+ * expected shape, is undefined. Only "shown" keeps a discussion.
+ */
+export function toApiCaicDiscussion(body: unknown): ApiCaicDiscussion | undefined {
+  if (!isRecord(body) || typeof body.status !== "string" || !CAIC_STATUSES.has(body.status)) {
+    return undefined;
+  }
+  const status = body.status as ApiCaicDiscussion["status"];
+  if (status !== "shown") return { status, discussion: null };
+  const discussion = regionalDiscussionOf(body.discussion);
+  return discussion ? { status, discussion } : undefined;
 }
 
 function reportedAvalancheOf(value: unknown): ApiReportedAvalanche | undefined {

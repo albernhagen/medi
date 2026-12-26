@@ -1,0 +1,176 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"medi/internal/auth"
+	"medi/internal/avalanche"
+
+	"github.com/gin-gonic/gin"
+)
+
+const testOwner = "owner@example.com"
+
+type stubRegionalService struct {
+	discussion *avalanche.RegionalDiscussion
+	err        error
+	calls      int
+}
+
+func (s *stubRegionalService) GetRegionalDiscussion(_, _ float64) (*avalanche.RegionalDiscussion, error) {
+	s.calls++
+	return s.discussion, s.err
+}
+
+func caicForecast() *avalanche.AvalancheForecast {
+	return &avalanche.AvalancheForecast{Center: avalanche.AvalancheCenter{Id: "CAIC", Name: "Colorado Avalanche Information Center"}}
+}
+
+func newDiscussionTestApp(owner string, forecasts avalanche.Service, regional *stubRegionalService, logs *bytes.Buffer) *App {
+	gin.SetMode(gin.TestMode)
+	app := &App{router: gin.New(), logger: slog.New(slog.NewTextHandler(logs, nil)), avalancheService: forecasts, caicOwner: owner}
+	if regional != nil {
+		app.regionalDiscussionService = regional
+	}
+	return app
+}
+
+// getCAICDiscussion calls the route as the signed-in email, as requireSignIn would leave it.
+func getCAICDiscussion(app *App, email string) *httptest.ResponseRecorder {
+	app.router.GET("/avalanche/discussion", func(c *gin.Context) {
+		c.Request = c.Request.WithContext(auth.WithUser(c.Request.Context(), auth.User{UID: "u", Email: email}))
+	}, app.handleGetAvalancheDiscussion)
+	w := httptest.NewRecorder()
+	app.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/avalanche/discussion?latitude=39.5&longitude=-106", nil))
+	return w
+}
+
+func decodeDiscussion(t *testing.T, w *httptest.ResponseRecorder) AvalancheDiscussionResponse {
+	t.Helper()
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+	var body AvalancheDiscussionResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Source.URL != "https://avalanche.state.co.us/" {
+		t.Errorf("source = %+v, want CAIC's link", body.Source)
+	}
+	return body
+}
+
+func shownRegional() *stubRegionalService {
+	return &stubRegionalService{discussion: &avalanche.RegionalDiscussion{
+		Title: "Central Mountains", IssuedAt: time.Date(2026, 12, 25, 23, 30, 0, 0, time.UTC),
+		ExpiresAt: time.Date(2026, 12, 26, 23, 30, 0, 0, time.UTC), Content: "<p>Invented text.</p>",
+	}}
+}
+
+func TestDiscussion_GivenTheOwner_ThenTheFullText(t *testing.T) {
+	var logs bytes.Buffer
+	regional := shownRegional()
+	// The email is compared normalised.
+	w := getCAICDiscussion(newDiscussionTestApp(testOwner, &stubAvalancheService{forecast: caicForecast()}, regional, &logs), " Owner@Example.com ")
+	body := decodeDiscussion(t, w)
+	if body.Status != "shown" || body.Discussion == nil || body.Discussion.Content != "<p>Invented text.</p>" ||
+		body.Discussion.Title != "Central Mountains" || body.Discussion.IssuedAt.IsZero() {
+		t.Fatalf("body = %s", w.Body)
+	}
+	if got := w.Header().Get("Cache-Control"); !strings.Contains(got, "no-store") {
+		t.Errorf("Cache-Control = %q", got)
+	}
+	if strings.Contains(strings.ToLower(logs.String()), "owner@example.com") {
+		t.Error("logs hold the owner's email")
+	}
+}
+
+func TestDiscussion_GivenAnotherAccount_ThenTheLinkOnlyAndNoRequestToCAIC(t *testing.T) {
+	var logs bytes.Buffer
+	regional := shownRegional()
+	forecasts := &stubAvalancheService{forecast: caicForecast()}
+	w := getCAICDiscussion(newDiscussionTestApp(testOwner, forecasts, regional, &logs), "friend@example.com")
+	body := decodeDiscussion(t, w)
+	if body.Status != "link_only" || body.Discussion != nil || strings.Contains(w.Body.String(), "Invented") {
+		t.Fatalf("body = %s", w.Body)
+	}
+	if regional.calls != 0 {
+		t.Errorf("CAIC was asked %d times for another account", regional.calls)
+	}
+}
+
+func TestDiscussion_GivenNoOwnerSetting_ThenNobodyGetsTheTextAndCAICIsNeverAsked(t *testing.T) {
+	var logs bytes.Buffer
+	regional := shownRegional()
+	for _, email := range []string{"", testOwner} {
+		w := getCAICDiscussion(newDiscussionTestApp("", &stubAvalancheService{forecast: caicForecast()}, regional, &logs), email)
+		if body := decodeDiscussion(t, w); body.Status != "link_only" || body.Discussion != nil {
+			t.Fatalf("email %q: body = %s", email, w.Body)
+		}
+	}
+	if regional.calls != 0 {
+		t.Errorf("CAIC was asked %d times", regional.calls)
+	}
+}
+
+func TestDiscussion_GivenTheOwnerAtAPointOutsideCAIC_Then404AndNoRequest(t *testing.T) {
+	var logs bytes.Buffer
+	regional := shownRegional()
+	other := &avalanche.AvalancheForecast{Center: avalanche.AvalancheCenter{Id: "UAC"}}
+	for _, svc := range []*stubAvalancheService{{forecast: other}, {err: avalanche.ErrNoZone}} {
+		w := getCAICDiscussion(newDiscussionTestApp(testOwner, svc, regional, &logs), testOwner)
+		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "not_caic") {
+			t.Fatalf("status = %d: %s", w.Code, w.Body)
+		}
+	}
+	if regional.calls != 0 {
+		t.Errorf("CAIC was asked %d times", regional.calls)
+	}
+}
+
+func TestDiscussion_GivenCAICPausedOrFailed_ThenTheLinkWithTheStatus(t *testing.T) {
+	for want, err := range map[string]error{
+		"paused": avalanche.ErrDiscussionPaused,
+		"none":   avalanche.ErrNoDiscussion,
+		"failed": errors.Join(avalanche.ErrSourceFailed, errors.New("reset")),
+	} {
+		t.Run(want, func(t *testing.T) {
+			var logs bytes.Buffer
+			w := getCAICDiscussion(newDiscussionTestApp(testOwner, &stubAvalancheService{forecast: caicForecast()}, &stubRegionalService{err: err}, &logs), testOwner)
+			if body := decodeDiscussion(t, w); body.Status != want || body.Discussion != nil {
+				t.Fatalf("body = %s", w.Body)
+			}
+		})
+	}
+}
+
+func TestDiscussion_GivenTheAvalancheForecastFailed_ThenFailedWithTheLink(t *testing.T) {
+	var logs bytes.Buffer
+	regional := shownRegional()
+	w := getCAICDiscussion(newDiscussionTestApp(testOwner, &stubAvalancheService{err: avalanche.ErrSourceFailed}, regional, &logs), testOwner)
+	if body := decodeDiscussion(t, w); body.Status != "failed" {
+		t.Fatalf("body = %s", w.Body)
+	}
+	if regional.calls != 0 {
+		t.Errorf("CAIC was asked %d times", regional.calls)
+	}
+}
+
+func TestDiscussion_GivenNoLatitude_Then400(t *testing.T) {
+	var logs bytes.Buffer
+	app := newDiscussionTestApp(testOwner, &stubAvalancheService{forecast: caicForecast()}, shownRegional(), &logs)
+	app.router.GET("/avalanche/discussion", app.handleGetAvalancheDiscussion)
+	w := httptest.NewRecorder()
+	app.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/avalanche/discussion?longitude=-106", nil))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d", w.Code)
+	}
+}
