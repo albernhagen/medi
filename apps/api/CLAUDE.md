@@ -31,7 +31,7 @@ This is a Go backend API that aggregates weather, avalanche, and location data f
 
 ### Three-Layer Pattern
 
-**Providers** (`internal/providers/`) — HTTP clients that call external APIs and return raw API response structs. Each provider has `client.go` (HTTP methods) and `models.go` (response types). Providers: `openmeteo` (forecast, ensemble, fallback elevation, the dashboard's snow and wind), `nac` (National Avalanche Center), `nws` (National Weather Service), `eccc` (Environment Canada), `usgs` (elevation), `openstreetmap` (reverse geocode). They share `httpclient`.
+**Providers** (`internal/providers/`) — HTTP clients that call external APIs and return raw API response structs. Each provider has `client.go` (HTTP methods) and `models.go` (response types). Providers: `openmeteo` (forecast, ensemble, fallback elevation, the dashboard's snow and wind), `nac` (National Avalanche Center), `avcan` (Avalanche Canada forecasts and public reports), `caic` (CAIC Regional Discussion, owner's account only, ADR-0068), `nws` (National Weather Service), `eccc` (Environment Canada), `usgs` (elevation), `openstreetmap` (reverse geocode). They share `httpclient`.
 
 **Domain Services** (`internal/weather/`, `internal/avalanche/`, `internal/location/`) — Business logic layer. Each defines provider interfaces at the service level (not in provider packages), maps provider responses to domain models, and exposes a `Service` interface. Every service has two constructors:
 - `NewXxxService(...)` — production, creates real provider clients. Takes the logger, plus the shared budget where the service calls Open-Meteo
@@ -47,6 +47,8 @@ This is a Go backend API that aggregates weather, avalanche, and location data f
 - **Weather service uses 5 parallel weather models** (`modelVars` in `openmeteo/client.go`): `ModelValues[T]` is a `map[string]T` keyed by model name constants. A model with no value for a time (Open-Meteo `null`, an absent or short column) has no key; it is never 0 (ADR-0044). `internal/weather/columns.go` lists each model's columns.
 - **One Open-Meteo budget**: `cmd/api/app.go` builds a single `openmeteo.DailyBudget`. The forecast, ensemble, fallback elevation and dashboard snow and wind (`SnowWindCachingClient`) calls all spend from it, and the ensemble may use at most half (ADR-0048, ADR-0052). A new Open-Meteo call must spend from it too.
 - **Every route needs a sign-in**: add routes to the `signedIn` group in `routes.go`. Only `/ping`, `/health` and, locally, Swagger are open; a test fails for any other (ADR-0062).
+- **Firestore over REST**: adapters call `internal/firestorerest`: `internal/areas/firestoreareas` (saved areas) and `internal/auth/firestoreinvites` (the invite list behind `auth.InviteList`). Inside a transaction read with POST (`batchGet`, `runQuery`): the emulator never answers a GET with `?transaction=` (ADR-0069).
+- **Invites**: `go run ./cmd/invite -project <id> add|remove|list` changes the invite list (ADR-0066).
 - **Timezone lookup uses tzf library**: `timezone.NewService()` is a singleton that loads ~50MB of timezone polygon data via `sync.Once`.
 
 ### Testing Patterns
