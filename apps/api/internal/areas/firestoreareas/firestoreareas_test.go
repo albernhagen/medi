@@ -32,7 +32,8 @@ type fakeFirestore struct {
 	status   int // when set, every call answers it
 	requests []string
 	rollback int
-	badReads int // reads with the transaction in the URL
+	badReads int    // reads with the transaction in the URL
+	query    string // when set, every query answers 200 with it
 }
 
 func newFake(t *testing.T) (*fakeFirestore, *firestoreareas.Store) {
@@ -58,6 +59,10 @@ func (f *fakeFirestore) runQuery(w http.ResponseWriter, r *http.Request, userDoc
 			} `json:"from"`
 			Limit int `json:"limit"`
 		} `json:"structuredQuery"`
+	}
+	if f.query != "" {
+		_, _ = w.Write([]byte(f.query))
+		return
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	reads, ok := f.txs[body.Transaction]
@@ -284,6 +289,20 @@ func TestCreate_GivenTheUserIsAtTheLimit_ThenErrLimitReachedAndRolledBack(t *tes
 	}
 	if f.rollback != 1 {
 		t.Errorf("rollbacks = %d, want 1", f.rollback)
+	}
+}
+
+// A failed count must never read as "no areas", which would let the create pass the limit.
+func TestCreate_GivenAQueryAnswerWithoutACount_ThenNothingIsSaved(t *testing.T) {
+	for _, answer := range []string{`[]`, `[{"error":{"code":13,"status":"INTERNAL"}}]`, `{}`} {
+		f, store := newFake(t)
+		f.query = answer
+		if _, err := store.Create(context.Background(), "uid-1", newArea("Mesa", 0), areas.MaxAreas); err == nil {
+			t.Errorf("%s: no error", answer)
+		}
+		if len(f.docs) != 0 || f.rollback != 1 {
+			t.Errorf("%s: docs = %v, rollbacks = %d", answer, f.docs, f.rollback)
+		}
 	}
 }
 

@@ -1,4 +1,4 @@
-// Package firestoreareas is the adapter for areas.Store (MEDI-96, ADR-0067): each area is the
+// Package firestoreareas is the adapter for areas.Store (MEDI-96, ADR-0067, ADR-0069): each area is the
 // Firestore document users/{uid}/areas/{areaId}, holding name, latitude, longitude, placeName and
 // createdAt. It calls Firestore's REST API through internal/firestorerest.
 //
@@ -249,13 +249,20 @@ func (s *Store) countAreas(ctx context.Context, userID, transaction string, max 
 	}
 	// One entry per document, and at least one without a document that only carries the read time.
 	var entries []struct {
-		Document *document `json:"document"`
+		Document *document       `json:"document"`
+		Error    json.RawMessage `json:"error"`
 	}
 	if err := json.Unmarshal(body, &entries); err != nil {
 		return 0, fmt.Errorf("firestore query answer is not JSON: %w", err)
 	}
+	if len(entries) == 0 {
+		return 0, errors.New("firestore query answer is empty")
+	}
 	count := 0
 	for _, e := range entries {
+		if e.Error != nil {
+			return 0, errors.New("firestore query answer holds an error")
+		}
 		if e.Document != nil {
 			count++
 		}
