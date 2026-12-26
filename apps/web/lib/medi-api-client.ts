@@ -348,9 +348,10 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
 function reportedAvalancheOf(value: unknown): ApiReportedAvalanche | undefined {
   if (!isRecord(value)) return undefined;
   const size = shortText(value.size ?? "", 20);
-  const aspect = shortText(value.aspect ?? "", 20);
+  // All eight compass points, or several triggers, joined.
+  const aspect = shortText(value.aspect ?? "", 60);
   const elevation = shortText(value.elevation ?? "", 40);
-  const trigger = shortText(value.trigger ?? "", 40);
+  const trigger = shortText(value.trigger ?? "", 100);
   const problem = shortText(value.problem ?? "", 40);
   if (
     size === undefined ||

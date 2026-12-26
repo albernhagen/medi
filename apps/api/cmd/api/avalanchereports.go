@@ -41,7 +41,7 @@ type AvalancheReportResponse struct {
 // AvalancheReportedResponse is one avalanche a report saw, in Avalanche Canada's codes.
 type AvalancheReportedResponse struct {
 	Size      string `json:"size" example:"1"`
-	Aspect    string `json:"aspect" example:"W"`
+	Aspect    string `json:"aspect" example:"N, NE"`
 	Elevation string `json:"elevation" example:"belowTreeline"`
 	Trigger   string `json:"trigger" example:"natural"`
 	Problem   string `json:"problem" example:"stormSlab"`

@@ -273,7 +273,7 @@ definitions:
   main.AvalancheReportedResponse:
     properties:
       aspect:
-        example: W
+        example: N, NE
         type: string
       elevation:
         example: belowTreeline

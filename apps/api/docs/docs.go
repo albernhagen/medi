@@ -916,7 +916,7 @@ const docTemplate = `{
             "properties": {
                 "aspect": {
                     "type": "string",
-                    "example": "W"
+                    "example": "N, NE"
                 },
                 "elevation": {
                     "type": "string",

@@ -48,7 +48,7 @@ func (fakeSubmissions) GetSubmissions(string) ([]avcan.Submission, error) {
 	var raw = `{"submissionID":"abc","title":"<b>Bold</b> day","date":"2026-12-24","submissionDatetime":"2026-12-24T20:00:00Z",
 		"activities":["skiing"],"location":{"latitude":51.3,"longitude":-117.5},"region":"Selkirks","sawAvalanche":"yes",
 		"instability":["whumpfing"],"comments":"Line one\nLine two","userID":"secret-user-id","username":"secret_name",
-		"avalanches":[{"startedBy":"natural","aspect":"W","elevation":"belowTreeline","size":"1","problem":"stormSlab"}],
+		"avalanches":[{"startedBy":["natural"],"aspect":["W"],"elevation":"belowTreeline","size":"1","problem":"stormSlab"}],
 		"caught":1,"incident":1,"images":[{"url":"https://example.invalid/p.jpg"}]}`
 	var s avcan.Submission
 	if err := json.Unmarshal([]byte(raw), &s); err != nil {

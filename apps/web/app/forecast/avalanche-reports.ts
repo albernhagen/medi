@@ -12,7 +12,7 @@ export const MIN_URL = "https://avalanche.ca/min";
 export const REPORTS_SHOWN_FIRST = 5;
 
 export interface ApiReportedAvalanche {
-  /** Avalanche Canada's codes, or empty: "1", "W", "belowTreeline", "natural", "stormSlab". */
+  /** Avalanche Canada's codes, or empty: "1", "W, NW", "belowTreeline", "natural", "stormSlab". */
   size: string;
   aspect: string;
   elevation: string;
@@ -106,14 +106,20 @@ export function instabilityWords(codes: string[]): string | null {
   return null;
 }
 
-/** "Size 1, storm slab, W aspect, below treeline, natural trigger", or null with nothing known. */
+/**
+ * "Size 1, storm slab, W aspect, below treeline, natural trigger", or null with nothing known.
+ * What the poster marked "unsure" is left out.
+ */
 export function avalancheWords(a: ApiReportedAvalanche): string | null {
+  const known = (code: string) => (code === "unsure" ? "" : code);
+  const words = (code: string) => codeWords(known(code)).toLowerCase();
+  const aspect = known(a.aspect);
   const parts = [
-    a.size ? `Size ${a.size}` : "",
-    a.problem ? codeWords(a.problem).toLowerCase() : "",
-    a.aspect ? `${a.aspect} aspect` : "",
-    a.elevation ? codeWords(a.elevation).toLowerCase() : "",
-    a.trigger ? `${codeWords(a.trigger).toLowerCase()} trigger` : "",
+    known(a.size) ? `Size ${a.size}` : "",
+    words(a.problem),
+    aspect ? `${aspect.replaceAll(", ", " and ")} aspect${aspect.includes(",") ? "s" : ""}` : "",
+    words(a.elevation),
+    words(a.trigger) ? `${words(a.trigger)} trigger` : "",
   ].filter(Boolean);
   if (parts.length === 0) return null;
   const text = parts.join(", ");
@@ -164,7 +170,8 @@ function shownReport(r: ApiPublicReport): ReportShown {
 export function reportsShown(result: PublicReportsResult | null): ReportsShown {
   if (!result || !result.ok) return { kind: "failed" };
   const { reports, total } = result.reports;
-  if (reports.length === 0) return { kind: "none" };
+  // Reports were found but none could be read: that isn't "no one has posted".
+  if (reports.length === 0) return { kind: total > 0 ? "failed" : "none" };
   const all = reports.map(shownReport);
   return {
     kind: "list",

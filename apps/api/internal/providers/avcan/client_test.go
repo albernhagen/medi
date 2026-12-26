@@ -151,3 +151,23 @@ func TestGetSubmissions_GivenAnOversizedBodyOrAnError_ThenItFails(t *testing.T) 
 		srv.Close()
 	}
 }
+
+func TestGetSubmissions_ReadsAspectAndTriggerAsAListATextOrNull(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"items":[{"submissionID":"a","sawAvalanche":"yes","avalanches":[
+			{"aspect":["N","NE"],"startedBy":["natural"],"size":"1.5"},
+			{"aspect":"W","startedBy":"","size":null},
+			{"aspect":null,"startedBy":null}]}]}`))
+	}))
+	defer srv.Close()
+	c := NewClient(quietLogger(), "medi-test")
+	c.baseURL = srv.URL
+	got, err := c.GetSubmissions("2026-12-19")
+	if err != nil || len(got) != 1 || len(got[0].Avalanches) != 3 {
+		t.Fatalf("got %+v, error %v; want one report with three avalanches", got, err)
+	}
+	a := got[0].Avalanches
+	if len(a[0].Aspect) != 2 || len(a[0].StartedBy) != 1 || len(a[1].Aspect) != 1 || len(a[1].StartedBy) != 0 || len(a[2].Aspect) != 0 {
+		t.Errorf("avalanches = %+v", a)
+	}
+}

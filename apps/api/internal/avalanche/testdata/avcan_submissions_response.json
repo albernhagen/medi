@@ -18,8 +18,8 @@
         {
           "when": "today",
           "date": "2026-12-24",
-          "startedBy": "natural",
-          "aspect": "W",
+          "startedBy": ["natural"],
+          "aspect": ["W", "NW"],
           "elevation": "belowTreeline",
           "size": "1",
           "problem": "stormSlab"

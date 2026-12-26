@@ -56,6 +56,15 @@ describe("public report words", () => {
       avalancheWords({ size: "", aspect: "", elevation: "alpine", trigger: "", problem: "" }),
     ).toBe("Alpine");
     expect(
+      avalancheWords({
+        size: "unsure",
+        aspect: "N, NE",
+        elevation: "alpine",
+        trigger: "remote",
+        problem: "unsure",
+      }),
+    ).toBe("N and NE aspects, alpine, remote trigger");
+    expect(
       avalancheWords({ size: "", aspect: "", elevation: "", trigger: "", problem: "" }),
     ).toBeNull();
   });
@@ -70,6 +79,12 @@ describe("reportsShown", () => {
   it("GivenNoReports_ThenNone", () => {
     expect(reportsShown({ ok: true, reports: { reports: [], total: 0 } })).toEqual({
       kind: "none",
+    });
+  });
+
+  it("GivenReportsFoundButNoneReadable_ThenFailedNotNone", () => {
+    expect(reportsShown({ ok: true, reports: { reports: [], total: 2 } })).toEqual({
+      kind: "failed",
     });
   });
 

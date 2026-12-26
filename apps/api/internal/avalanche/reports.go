@@ -146,7 +146,7 @@ func (s *reportsService) GetPublicReports(latitude, longitude float64) (*PublicR
 		s.logger.Error("failed to get avalanche canada public reports", "error", err)
 		return nil, fmt.Errorf("%w: failed to get Avalanche Canada public reports: %w", ErrSourceFailed, err)
 	}
-	return nearbyReports(all, latitude, longitude, from), nil
+	return nearbyReports(all, latitude, longitude, from, now.Format(time.DateOnly)), nil
 }
 
 // inCanada tells from the point's time zone whether it is in Canada. A failed lookup counts as no.
@@ -162,9 +162,9 @@ func (s *reportsService) inCanada(latitude, longitude float64) bool {
 	return timezone.IsCanadian(zone)
 }
 
-// nearbyReports keeps the reports within ReportsRadiusKm of the point, dated from (YYYY-MM-DD) on,
-// newest first, at most MaxReportsShown. A report with no usable position or date is left out.
-func nearbyReports(all []avcan.Submission, latitude, longitude float64, from string) *PublicReports {
+// nearbyReports keeps the reports within ReportsRadiusKm of the point, dated from to today (both
+// YYYY-MM-DD in UTC, which no Canadian day is ahead of), newest first, at most MaxReportsShown. A report with no usable position or date is left out.
+func nearbyReports(all []avcan.Submission, latitude, longitude float64, from, today string) *PublicReports {
 	found := []PublicReport{}
 	for _, sub := range all {
 		lat, errLat := strconv.ParseFloat(strings.TrimSpace(string(sub.Location.Latitude)), 64)
@@ -177,7 +177,7 @@ func nearbyReports(all []avcan.Submission, latitude, longitude float64, from str
 			continue
 		}
 		submitted, _ := time.Parse(time.RFC3339Nano, strings.TrimSpace(string(sub.SubmissionDatetime)))
-		date := reportDate(sub.Date, submitted)
+		date := reportDate(sub.Date, submitted, today)
 		if date == "" || date < from {
 			continue
 		}
@@ -197,13 +197,20 @@ func nearbyReports(all []avcan.Submission, latitude, longitude float64, from str
 	return &PublicReports{Reports: found, Total: total}
 }
 
-// reportDate is the observation's day, or the day it was posted when that is missing or odd.
-func reportDate(date string, submitted time.Time) string {
+// reportDate is the observation's day, or the day it was posted when that is missing, odd or after
+// today: a stranger types the day, and a wrong one must not stay on top as the newest. "" when
+// neither is usable.
+func reportDate(date string, submitted time.Time, today string) string {
 	if d, err := time.Parse(time.DateOnly, strings.TrimSpace(date)); err == nil {
-		return d.Format(time.DateOnly)
+		if day := d.Format(time.DateOnly); day <= today {
+			return day
+		}
 	}
-	if !submitted.IsZero() {
-		return submitted.UTC().Format(time.DateOnly)
+	if submitted.IsZero() {
+		return ""
+	}
+	if day := submitted.UTC().Format(time.DateOnly); day <= today {
+		return day
 	}
 	return ""
 }
@@ -225,9 +232,9 @@ func toPublicReport(sub avcan.Submission, date string, km float64, submitted tim
 	for _, a := range sub.Avalanches {
 		r.Avalanches = append(r.Avalanches, ReportedAvalanche{
 			Size:      strings.TrimSpace(string(a.Size)),
-			Aspect:    strings.TrimSpace(a.Aspect),
+			Aspect:    strings.Join(codes(a.Aspect), ", "),
 			Elevation: strings.TrimSpace(a.Elevation),
-			Trigger:   strings.TrimSpace(a.StartedBy),
+			Trigger:   strings.Join(codes(a.StartedBy), ", "),
 			Problem:   strings.TrimSpace(a.Problem),
 		})
 	}

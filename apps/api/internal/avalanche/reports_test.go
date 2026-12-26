@@ -83,7 +83,7 @@ func TestGetPublicReports_GivenACanadianPoint_ThenListsNearbyReportsNewestFirst(
 	if len(first.Instability) != 2 || first.Instability[1] != "shootingCracks" {
 		t.Errorf("instability = %v", first.Instability)
 	}
-	want := ReportedAvalanche{Size: "1", Aspect: "W", Elevation: "belowTreeline", Trigger: "natural", Problem: "stormSlab"}
+	want := ReportedAvalanche{Size: "1", Aspect: "W, NW", Elevation: "belowTreeline", Trigger: "natural", Problem: "stormSlab"}
 	if len(first.Avalanches) != 1 || first.Avalanches[0] != want {
 		t.Errorf("avalanches = %+v", first.Avalanches)
 	}
@@ -205,7 +205,7 @@ func TestNearbyReports_KeepsTheNewest20AndCountsThemAll(t *testing.T) {
 		s.Location.Latitude, s.Location.Longitude = "51.3", "-117.52"
 		all = append(all, s)
 	}
-	got := nearbyReports(all, rogersLat, rogersLon, "2026-12-01")
+	got := nearbyReports(all, rogersLat, rogersLon, "2026-12-01", "2026-12-26")
 	if got.Total != 25 || len(got.Reports) != MaxReportsShown {
 		t.Fatalf("total=%d shown=%d, want 25 and %d", got.Total, len(got.Reports), MaxReportsShown)
 	}
@@ -218,8 +218,30 @@ func TestNearbyReports_GivenNoDate_ThenThePostedDayIsUsed(t *testing.T) {
 	var s avcan.Submission
 	s.SubmissionDatetime = "2026-12-25T03:00:00Z"
 	s.Location.Latitude, s.Location.Longitude = "51.3", "-117.52"
-	got := nearbyReports([]avcan.Submission{s}, rogersLat, rogersLon, "2026-12-19")
+	got := nearbyReports([]avcan.Submission{s}, rogersLat, rogersLon, "2026-12-19", "2026-12-26")
 	if len(got.Reports) != 1 || got.Reports[0].Date != "2026-12-25" {
 		t.Errorf("got %+v", got.Reports)
+	}
+}
+
+func TestGetPublicReports_GivenAReportDatedAfterToday_ThenItsPostingDayIsUsedOrItIsLeftOut(t *testing.T) {
+	report := func(id, date, posted string) avcan.Submission {
+		s := avcan.Submission{SubmissionID: id, Date: date, SubmissionDatetime: avcan.Text(posted)}
+		s.Location.Latitude, s.Location.Longitude = avcan.Text(ftoa(rogersLat)), avcan.Text(ftoa(rogersLon))
+		return s
+	}
+	p := &fakeReports{list: []avcan.Submission{
+		report("mistyped", "2099-01-01", "2026-12-24T20:00:00.000Z"),
+		report("no-posting-day", "2099-01-01", ""),
+		report("both-ahead", "2099-01-01", "2099-01-01T20:00:00.000Z"),
+		report("today", "2026-12-26", "2026-12-26T10:00:00.000Z"),
+	}}
+	got, err := newReportsTestService(p, fakeTimezone("America/Vancouver"), &fakeClock{t: reportsNow}).
+		GetPublicReports(rogersLat, rogersLon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Total != 2 || got.Reports[0].ID != "today" || got.Reports[1].ID != "mistyped" || got.Reports[1].Date != "2026-12-24" {
+		t.Errorf("reports = %+v, want today's first, then the mistyped one on its posting day", got.Reports)
 	}
 }

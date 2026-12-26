@@ -42,16 +42,36 @@ type Submission struct {
 
 // SubmissionAvalanche is one avalanche a report saw. The API's when and date are left out.
 type SubmissionAvalanche struct {
-	// StartedBy is the trigger, such as "natural".
-	StartedBy string `json:"startedBy"`
-	// Aspect is a compass point, such as "W".
-	Aspect string `json:"aspect"`
+	// StartedBy is the trigger, such as ["natural"].
+	StartedBy Codes `json:"startedBy"`
+	// Aspect is the compass points it ran on, such as ["N", "NE"].
+	Aspect Codes `json:"aspect"`
 	// Elevation is a band code, such as "belowTreeline".
 	Elevation string `json:"elevation"`
 	// Size is the destructive size, such as "1" or "2.5".
 	Size Text `json:"size"`
 	// Problem is a problem code, such as "stormSlab".
 	Problem string `json:"problem"`
+}
+
+// Codes reads a list of codes. A single text counts as a list of one, and null as none.
+type Codes []string
+
+func (c *Codes) UnmarshalJSON(data []byte) error {
+	var one string
+	if json.Unmarshal(data, &one) == nil {
+		*c = nil
+		if one != "" {
+			*c = Codes{one}
+		}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(data, &many); err != nil {
+		return err
+	}
+	*c = many
+	return nil
 }
 
 // GetSubmissions fetches every public report in Canada from fromDate (YYYY-MM-DD) on. One item
