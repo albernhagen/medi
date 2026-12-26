@@ -23,9 +23,10 @@ import {
   type ForecastResult,
   type SnowDay,
 } from "./forecast";
-import { SAMPLE, sampleForecast } from "./sample";
+import { SAMPLE, sampleForecast, withRunEnding } from "./sample";
 
-const forecast = sampleForecast();
+// AIFS stands in for a model whose run ends early: it stops after hour 77, partway through Sunday.
+const forecast = withRunEnding(sampleForecast(), "EcmwfAifs025Single", 77);
 const hourly = toHourly(forecast);
 const model = (name: string) => hourly.models.find((m) => m.name === name)!;
 
@@ -56,10 +57,10 @@ function oneHour(values: Partial<Record<string, (number | null)[]>>): ApiForecas
 }
 
 describe("missing model data", () => {
-  it("GivenTheGrandMesaSample_WhenParsed_ThenNamIsMissingFromHour78NotZero", () => {
-    const nam = model("NAM");
-    expect(nam.hours[77]!.temperature).toBe(46);
-    for (const hour of nam.hours.slice(78)) {
+  it("GivenARunEndingAfterHour77_WhenParsed_ThenTheModelIsMissingFromHour78NotZero", () => {
+    const aifs = model("AIFS");
+    expect(aifs.hours[77]!.temperature).not.toBeNull();
+    for (const hour of aifs.hours.slice(78)) {
       expect(hour).toEqual({
         temperature: null,
         snowfall: null,
@@ -70,27 +71,26 @@ describe("missing model data", () => {
         direction: null,
       });
     }
-    expect(nam.snowTotal[77]).not.toBeNull();
-    expect(nam.snowTotal[78]).toBeNull();
+    expect(aifs.snowTotal[77]).not.toBeNull();
+    expect(aifs.snowTotal[78]).toBeNull();
     expect(model("NBM").hours.at(-1)!.temperature).not.toBeNull();
   });
 
-  it("GivenNamMissing_WhenTakingTheSpread_ThenItsZerosDoNotPullTheLowDown", () => {
+  it("GivenAModelMissing_WhenTakingTheSpread_ThenItIsLeftOut", () => {
     const at = 90;
     const present = hourly.models
-      .filter((m) => m.name !== "NAM")
+      .filter((m) => m.name !== "AIFS")
       .map((m) => m.hours[at]!.temperature!);
     expect(hourly.temperature[at]).toEqual(spread(present));
     expect(hourly.temperature[at]!.low).toBeGreaterThan(20);
   });
 
-  it("GivenGraphCastAndAifsWithoutGusts_WhenParsed_ThenTheirGustsAreNullAndLeftOutOfTheMiddle", () => {
-    expect(model("GraphCast").hours[10]!.gust).toBeNull();
+  it("GivenAifsWithoutGusts_WhenParsed_ThenItsGustsAreNullAndLeftOutOfTheMiddle", () => {
     expect(model("AIFS").hours[10]!.gust).toBeNull();
     const withGusts = hourly.models
       .map((m) => m.hours[10]!.gust)
       .filter((g): g is number => g !== null);
-    expect(withGusts).toHaveLength(5);
+    expect(withGusts).toHaveLength(4);
     expect(hourly.gust[10]).toBe(median(withGusts));
   });
 
@@ -113,15 +113,7 @@ describe("missing model data", () => {
   });
 
   it("GivenTheApiModelIds_WhenGrouped_ThenOnlyTheFourNamedModelsGetColours", () => {
-    expect(hourly.models.map((m) => m.key)).toEqual([
-      "nbm",
-      "ecmwf",
-      "gem",
-      "gfs",
-      "other",
-      "other",
-      "other",
-    ]);
+    expect(hourly.models.map((m) => m.key)).toEqual(["nbm", "ecmwf", "gem", "gfs", "other"]);
     expect(modelKey("SomeNewModel")).toBe("other");
   });
 });
@@ -159,11 +151,11 @@ describe("snow by day", () => {
     expect(dayName("2026-02-20")).toBe("Friday");
   });
 
-  it("GivenNamStopsPartWayThroughSunday_WhenTotalling_ThenNamSitsOutThatDay", () => {
-    const nam = (d: SnowDay) => d.byModel.find((b) => b.model.name === "NAM")!.total;
-    expect(nam(days[2]!)).not.toBeNull();
-    expect(nam(days[3]!)).toBeNull();
-    expect(nam(days[4]!)).toBeNull();
+  it("GivenARunStoppingPartWayThroughSunday_WhenTotalling_ThenThatModelSitsOutThatDay", () => {
+    const aifs = (d: SnowDay) => d.byModel.find((b) => b.model.name === "AIFS")!.total;
+    expect(aifs(days[2]!)).not.toBeNull();
+    expect(aifs(days[3]!)).toBeNull();
+    expect(aifs(days[4]!)).toBeNull();
   });
 
   it("GivenFridaysTotals_WhenSpread_ThenLowMiddleAndHighComeFromTheModels", () => {
@@ -247,9 +239,9 @@ describe("summarize", () => {
 describe("model wording", () => {
   it("GivenTheModelsThatCameBack_WhenListed_ThenNamesOnlyThose", () => {
     expect(listWords(["NBM"])).toBe("NBM");
-    expect(listWords(["NBM", "GFS", "NAM"])).toBe("NBM, GFS and NAM");
-    expect(shadingText(["NBM", "GEM", "NAM"])).toBe(
-      "Shading: lowest to highest of NBM, GEM and NAM. Dotted line: their middle.",
+    expect(listWords(["NBM", "GFS", "AIFS"])).toBe("NBM, GFS and AIFS");
+    expect(shadingText(["NBM", "GEM", "AIFS"])).toBe(
+      "Shading: lowest to highest of NBM, GEM and AIFS. Dotted line: their middle.",
     );
     expect(shadingText(["GFS"])).toBe("Shading and dotted line: GFS only.");
     expect(shadingText([])).toBe("");

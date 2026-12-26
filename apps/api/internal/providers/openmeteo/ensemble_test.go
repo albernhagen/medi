@@ -117,11 +117,11 @@ func TestEnsembleRequestCost_CountsEveryMemberColumn(t *testing.T) {
 }
 
 func TestEnsembleCache_GivenSharedCapReachedByForecasts_WhenCalled_ThenDoesNotCallTheEnsembleHost(t *testing.T) {
-	forecasts, _, clock, budget := newTestCache(t, 70, CacheOptions{})
+	forecasts, _, clock, budget := newTestCache(t, 50, CacheOptions{})
 	ensembleHost := &fakeEnsembleFetcher{}
 	ensembles := NewEnsembleCachingClient(ensembleHost, budget, CacheOptions{Now: clock.Now}, discardLogger())
 
-	// Two forecast calls of 35 use the whole cap.
+	// Two forecast calls of 25 use the whole cap.
 	for _, lat := range []float64{39.11, 39.21} {
 		if _, err := get(forecasts, lat); err != nil {
 			t.Fatal(err)

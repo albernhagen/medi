@@ -40,7 +40,7 @@ import {
 import type { Coordinates } from "./coordinates";
 
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
-// API looks the point up, then asks Open-Meteo for seven models.
+// API looks the point up, then asks Open-Meteo for five models.
 export const FORECAST_TIMEOUT_MS = 20_000;
 // The discussion's own cap: the API asks NWS for the point's office, then for its latest text.
 export const DISCUSSION_TIMEOUT_MS = 15_000;

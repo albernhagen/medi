@@ -13,7 +13,7 @@ import (
 
 func TestMapForecastAPIResponseToForecast_Integration(t *testing.T) {
 	// Real OpenMeteo API request for Aspen, Colorado
-	url := "https://api.open-meteo.com/v1/forecast?daily=snowfall_water_equivalent_sum%2Cweather_code%2Csunrise%2Csunset%2Cwind_direction_10m_dominant&elevation=4352.000000&forecast_days=16&hourly=freezing_level_height%2Cis_day%2Ctemperature_2m%2Cweather_code%2Capparent_temperature%2Cprecipitation_probability%2Cprecipitation%2Ccloud_cover%2Ccloud_cover_low%2Ccloud_cover_mid%2Ccloud_cover_high%2Cvisibility%2Cwind_speed_10m%2Cwind_direction_10m%2Cwind_gusts_10m%2Crelative_humidity_2m%2Crain%2Cshowers%2Csnowfall%2Csnow_depth&latitude=39.115390&longitude=-107.658400&models=gem_seamless%2Cecmwf_ifs%2Cgfs_seamless%2Cncep_nbm_conus%2Cgfs_graphcast025%2Cecmwf_aifs025_single%2Cncep_nam_conus&precipitation_unit=inch&temperature_unit=fahrenheit&timeformat=iso8601&timezone=America%2FDenver&wind_speed_unit=mph"
+	url := "https://api.open-meteo.com/v1/forecast?daily=snowfall_water_equivalent_sum%2Cweather_code%2Csunrise%2Csunset%2Cwind_direction_10m_dominant&elevation=4352.000000&forecast_days=16&hourly=freezing_level_height%2Cis_day%2Ctemperature_2m%2Cweather_code%2Capparent_temperature%2Cprecipitation_probability%2Cprecipitation%2Ccloud_cover%2Ccloud_cover_low%2Ccloud_cover_mid%2Ccloud_cover_high%2Cvisibility%2Cwind_speed_10m%2Cwind_direction_10m%2Cwind_gusts_10m%2Crelative_humidity_2m%2Crain%2Cshowers%2Csnowfall%2Csnow_depth&latitude=39.115390&longitude=-107.658400&models=gem_seamless%2Cecmwf_ifs%2Cgfs_seamless%2Cncep_nbm_conus%2Cecmwf_aifs025_single&precipitation_unit=inch&temperature_unit=fahrenheit&timeformat=iso8601&timezone=America%2FDenver&wind_speed_unit=mph"
 
 	// Make HTTP request
 	resp, err := http.Get(url)
@@ -146,8 +146,8 @@ func TestMapForecastAPIResponseToForecast_Integration(t *testing.T) {
 
 	// Validate we have multiple models
 	modelCount := len(forecast.CurrentConditions.Temperature)
-	if modelCount != 7 {
-		t.Errorf("Expected 7 models in temperature map, got %d", modelCount)
+	if modelCount != 5 {
+		t.Errorf("Expected 5 models in temperature map, got %d", modelCount)
 	}
 
 	t.Logf("Successfully mapped forecast with %d daily forecasts and %d models",

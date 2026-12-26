@@ -12,7 +12,13 @@ import { ForecastScreen } from "./forecast-screen";
 import { loadAvalanche, loadDiscussion, loadProbabilities, loadTownForecast } from "./load";
 import { probabilityFailureText } from "./probabilities";
 import ForecastPage, { metadata } from "./page";
-import { SAMPLE, sampleForecast, sampleTownForecastBody } from "./sample";
+import {
+  SAMPLE,
+  sampleForecast,
+  sampleTownForecastBody,
+  withoutModels,
+  withRunEnding,
+} from "./sample";
 import { readingsAt } from "./stake";
 import { buildForecastView, formatTime } from "./view";
 
@@ -487,23 +493,38 @@ describe("ForecastPage", () => {
     for (const reading of ["NBM 8.5", "ECMWF 4.6", "GEM 3.5", "GFS 3.1"]) {
       expect(text).toContain(reading);
     }
-    expect(text).toContain("All models 2.1–8.5, middle 3.5");
+    expect(text).toContain("All models 3.0–8.5, middle 3.5");
     for (const reading of ["NBM 32°F", "ECMWF 35°F", "GEM 33°F", "GFS 29°F"]) {
       expect(text).toContain(reading);
     }
-    expect(text).toContain("6 mph");
+    expect(text).toContain("5 mph");
     expect(text).toContain("From the northwest, gusts 11");
   });
 
-  it("GivenSevenModels_WhenRendered_ThenTheKeyAndShadingNameThemAll", () => {
-    expect(text).toContain(
-      "Shading: lowest to highest of NBM, ECMWF, GEM, GFS, GraphCast, AIFS and NAM.",
-    );
-    expect(text).toContain("Open-Meteo: NBM, ECMWF, GEM, GFS, GraphCast, AIFS and NAM hourly");
+  it("GivenFiveModels_WhenRendered_ThenTheKeyAndShadingNameThemAll", () => {
+    expect(text).toContain("Shading: lowest to highest of NBM, ECMWF, GEM, GFS and AIFS.");
+    expect(text).toContain("Open-Meteo: NBM, ECMWF, GEM, GFS and AIFS hourly");
+    expect(text).not.toMatch(/GraphCast|NAM/);
+  });
+
+  it("GivenGemCameBack_WhenTheSourcesAreRead_ThenTheySayItsFirstHoursComeFromHrdps", () => {
+    const hrdps =
+      "Where Canada&#x27;s 2.5 km HRDPS model covers the point, GEM&#x27;s first 40 hours or so come from it.";
+    expect(text).toContain(`AIFS hourly forecasts. ${hrdps}`);
+    expect(plain(ready(withoutModels(forecast, "GemSeamless")))).not.toContain("HRDPS");
+  });
+
+  it("GivenNoNbmFields_WhenRendered_ThenThereIsNoNbmLineOrKeyEntry", () => {
+    // White Pass, BC: NBM doesn't cover the point, so the API sends the other four models only.
+    const whitePass = withoutModels(forecast, "NcepNbmConus");
+    const out = ready(whitePass);
+    expect(plain(out)).not.toContain("NBM");
+    expect(out).not.toContain("model-nbm");
+    expect(plain(out)).toContain("Open-Meteo: ECMWF, GEM, GFS and AIFS hourly forecasts.");
   });
 
   it("GivenOnlySomeModelsCameBack_WhenRendered_ThenNamesOnlyThose", () => {
-    const keep = new Set(["NcepNbmConus", "GfsSeamless", "NcepNamConus"]);
+    const keep = new Set(["NcepNbmConus", "GfsSeamless", "EcmwfAifs025Single"]);
     const fewer: ApiForecast = {
       ...forecast,
       models: forecast.models.filter((m) => keep.has(m.id)),
@@ -514,9 +535,9 @@ describe("ForecastPage", () => {
       daily: { ...forecast.daily, models: forecast.daily.models.filter((m) => keep.has(m.model)) },
     };
     const out = plain(ready(fewer));
-    expect(out).toContain("Shading: lowest to highest of NBM, GFS and NAM.");
-    expect(out).toContain("Open-Meteo: NBM, GFS and NAM hourly forecasts.");
-    expect(out).not.toMatch(/ECMWF|GEM|GraphCast|AIFS|seven/);
+    expect(out).toContain("Shading: lowest to highest of NBM, GFS and AIFS.");
+    expect(out).toContain("Open-Meteo: NBM, GFS and AIFS hourly forecasts.");
+    expect(out).not.toMatch(/ECMWF|GEM|HRDPS|seven/);
     const key = ready(fewer).match(/<ul class="model-key"[^>]*>(.*?)<\/ul>/)![1]!;
     expect(key).toContain("model-nbm");
     expect(key).toContain("model-gfs");
@@ -536,12 +557,15 @@ describe("ForecastPage", () => {
       ECMWF: "4.2",
       GEM: "3.3",
       GFS: "3.1",
-      GraphCast: "0.7",
       AIFS: "2.3",
-      NAM: "3.1",
     });
-    // NAM's run ends early Sunday: the API marks Sunday partial, so a dash, never the partial sum.
-    expect(rows.NAM!.slice(3)).toEqual(["—no data", "—no data"]);
+    // A run that ends early Sunday: the API marks Sunday partial, so a dash, never the partial sum.
+    const ended = ready(withRunEnding(forecast, "EcmwfAifs025Single", 77));
+    const aifs = ended.match(/<tr><th scope="row">AIFS<\/th>(.*?)<\/tr>/)![1]!;
+    expect([...aifs.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(c[1]!)).slice(3)).toEqual([
+      "—no data",
+      "—no data",
+    ]);
   });
 
   it("GivenAModelDayMarkedPartial_WhenRendered_ThenItsTotalIsADash", () => {
@@ -609,8 +633,8 @@ describe("ForecastPage", () => {
     expect(html).not.toMatch(/url\(https?:/);
   });
 
-  it("GivenNamMissingAfterItsRun_WhenRendered_ThenNothingShowsItAsZero", () => {
-    expect(text).not.toMatch(/NAM 0/);
+  it("GivenAModelMissingAfterItsRun_WhenRendered_ThenNothingShowsItAsZero", () => {
+    expect(plain(ready(withRunEnding(forecast, "EcmwfAifs025Single", 77)))).not.toMatch(/AIFS 0/);
     expect(text).not.toMatch(/NaN|Infinity|undefined|null/);
   });
 
@@ -766,8 +790,8 @@ describe("snow field", () => {
       "1.7 in",
     ]);
     expect(temperature).toHaveLength(9);
-    expect(water).toEqual(["Friday 11 AM", "0.02 in snow", "0.01 in rain"]);
-    expect(wind).toEqual(["Friday 11 AM", "Wind 7 mph", "Gusts 24"]);
+    expect(water).toEqual(["Friday 11 AM", "0.02 in snow"]);
+    expect(wind).toEqual(["Friday 11 AM", "Wind 5 mph", "Gusts 21"]);
   });
 
   it("GivenNoModelHasAnyValue_WhenDrawn_ThenShowsDashesAndNoBrokenShapes", () => {

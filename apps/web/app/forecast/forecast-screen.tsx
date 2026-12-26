@@ -253,6 +253,9 @@ export function LiveForecast({
                 {view.source.name}
               </a>
               : {view.modelList} hourly forecasts.
+              {view.hasGem
+                ? " Where Canada's 2.5 km HRDPS model covers the point, GEM's first 40 hours or so come from it."
+                : null}
             </li>
             {sources}
           </ul>

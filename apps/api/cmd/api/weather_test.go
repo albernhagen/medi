@@ -220,9 +220,48 @@ func TestHandleGetWeatherForecast_GivenSnapshot_WhenCalled_ThenEveryModelWithDat
 			t.Errorf("%s: daily highs = %d of %d dates", m.ID, countValues(d.High), len(body.Daily.Dates))
 		}
 	}
-	graphcast := hourlyFor(t, body, weather.ModelGfsGraphcast025)
-	if countValues(graphcast.WindGust) != 0 {
-		t.Errorf("GraphCast has %d gusts, want none: the snapshot has no gusts for it", countValues(graphcast.WindGust))
+	aifs := hourlyFor(t, body, weather.ModelEcmwfAifs025Single)
+	if countValues(aifs.WindGust) != 0 {
+		t.Errorf("AIFS has %d gusts, want none: the snapshot has no gusts for it", countValues(aifs.WindGust))
+	}
+	// The snapshot was recorded with GraphCast and NAM too; they are no longer asked for or returned.
+	if len(body.Models) != 5 {
+		t.Errorf("models = %+v, want the 5 Medi asks for", body.Models)
+	}
+}
+
+func TestHandleGetWeatherForecast_GivenNoNbmFields_WhenCalled_ThenTheOtherFourAreReturnedWithoutNbm(t *testing.T) {
+	// White Pass, BC (59.71, -135.05) is outside NBM's area: Open-Meteo leaves its fields out.
+	f := oneDayForecast(func(d *weather.DailyForecast) {
+		for i, id := range []string{weather.ModelEcmwIfs, weather.ModelGemSeamless, weather.ModelGfsSeamless, weather.ModelEcmwfAifs025Single} {
+			d.HourlyForecasts[0].Temperature[id] = types.NewTemperatureFromFahrenheit(float64(10 + i))
+			d.HighTemperature[id] = types.NewTemperatureFromFahrenheit(float64(10 + i))
+		}
+	})
+	app := newWeatherTestApp(&stubLocationService{fp: testPoint()}, &stubWeatherService{forecast: f})
+
+	w, body := getForecast(t, app, forecastURL)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+	var ids []string
+	for _, m := range body.Models {
+		ids = append(ids, m.ID)
+	}
+	want := []string{weather.ModelEcmwIfs, weather.ModelGemSeamless, weather.ModelGfsSeamless, weather.ModelEcmwfAifs025Single}
+	if fmt.Sprint(ids) != fmt.Sprint(want) {
+		t.Errorf("models = %v, want %v", ids, want)
+	}
+	for _, h := range body.Hourly.Models {
+		if h.Model == weather.ModelNcepNbmConus {
+			t.Error("hourly has an NBM entry, want none")
+		}
+	}
+	for _, d := range body.Daily.Models {
+		if d.Model == weather.ModelNcepNbmConus {
+			t.Error("daily has an NBM entry, want none")
+		}
 	}
 }
 
@@ -255,19 +294,19 @@ func TestHandleGetWeatherForecast_GivenMissingHour_WhenCalled_ThenItIsNullNotZer
 
 func TestHandleGetWeatherForecast_GivenPartialDay_WhenCalled_ThenThatModelsDayIsPartial(t *testing.T) {
 	f := oneDayForecast(func(d *weather.DailyForecast) {
-		d.HourlyForecasts[0].Temperature[weather.ModelNcepNamConus] = types.NewTemperatureFromFahrenheit(20)
+		d.HourlyForecasts[0].Temperature[weather.ModelEcmwfAifs025Single] = types.NewTemperatureFromFahrenheit(20)
 		d.HourlyForecasts[0].Temperature[weather.ModelGfsSeamless] = types.NewTemperatureFromFahrenheit(21)
 		d.HourlyForecasts[1].Temperature[weather.ModelGfsSeamless] = types.NewTemperatureFromFahrenheit(22)
-		d.HighTemperature[weather.ModelNcepNamConus] = types.NewTemperatureFromFahrenheit(20)
+		d.HighTemperature[weather.ModelEcmwfAifs025Single] = types.NewTemperatureFromFahrenheit(20)
 		d.HighTemperature[weather.ModelGfsSeamless] = types.NewTemperatureFromFahrenheit(22)
-		d.PartialDay[weather.ModelNcepNamConus] = true
+		d.PartialDay[weather.ModelEcmwfAifs025Single] = true
 	})
 	app := newWeatherTestApp(&stubLocationService{fp: testPoint()}, &stubWeatherService{forecast: f})
 
 	_, body := getForecast(t, app, forecastURL)
 
-	if d := dailyFor(t, body, weather.ModelNcepNamConus); !d.Partial[0] {
-		t.Errorf("NAM partial = %v, want true", d.Partial)
+	if d := dailyFor(t, body, weather.ModelEcmwfAifs025Single); !d.Partial[0] {
+		t.Errorf("AIFS partial = %v, want true", d.Partial)
 	}
 	if d := dailyFor(t, body, weather.ModelGfsSeamless); d.Partial[0] {
 		t.Errorf("GFS partial = %v, want false", d.Partial)
@@ -276,24 +315,24 @@ func TestHandleGetWeatherForecast_GivenPartialDay_WhenCalled_ThenThatModelsDayIs
 
 func TestHandleGetWeatherForecast_GivenModelWithoutGusts_WhenCalled_ThenGustIsNullNotMinusOne(t *testing.T) {
 	f := oneDayForecast(func(d *weather.DailyForecast) {
-		d.HourlyForecasts[0].Wind[weather.ModelGfsGraphcast025] = types.NewWind(12, -1, 270)
+		d.HourlyForecasts[0].Wind[weather.ModelEcmwfAifs025Single] = types.NewWind(12, -1, 270)
 		d.HourlyForecasts[0].Wind[weather.ModelGfsSeamless] = types.NewWind(10, 25, 180)
-		d.MaxWindSpeed[weather.ModelGfsGraphcast025] = types.NewWindSpeedFromMph(12)
+		d.MaxWindSpeed[weather.ModelEcmwfAifs025Single] = types.NewWindSpeedFromMph(12)
 		d.MaxWindGusts[weather.ModelGfsSeamless] = types.NewWindSpeedFromMph(25)
 	})
 	app := newWeatherTestApp(&stubLocationService{fp: testPoint()}, &stubWeatherService{forecast: f})
 
 	_, body := getForecast(t, app, forecastURL)
 
-	graphcast := hourlyFor(t, body, weather.ModelGfsGraphcast025)
-	if graphcast.WindGust[0] != nil {
-		t.Errorf("GraphCast gust = %v, want null", *graphcast.WindGust[0])
+	aifs := hourlyFor(t, body, weather.ModelEcmwfAifs025Single)
+	if aifs.WindGust[0] != nil {
+		t.Errorf("AIFS gust = %v, want null", *aifs.WindGust[0])
 	}
-	if graphcast.WindSpeed[0] == nil || *graphcast.WindSpeed[0] != 12 || graphcast.WindDirection[0] == nil || *graphcast.WindDirection[0] != 270 {
-		t.Errorf("GraphCast wind = %v / %v, want 12 mph from 270°", graphcast.WindSpeed[0], graphcast.WindDirection[0])
+	if aifs.WindSpeed[0] == nil || *aifs.WindSpeed[0] != 12 || aifs.WindDirection[0] == nil || *aifs.WindDirection[0] != 270 {
+		t.Errorf("AIFS wind = %v / %v, want 12 mph from 270°", aifs.WindSpeed[0], aifs.WindDirection[0])
 	}
-	if d := dailyFor(t, body, weather.ModelGfsGraphcast025); d.MaxWindGust[0] != nil {
-		t.Errorf("GraphCast max gust = %v, want null", *d.MaxWindGust[0])
+	if d := dailyFor(t, body, weather.ModelEcmwfAifs025Single); d.MaxWindGust[0] != nil {
+		t.Errorf("AIFS max gust = %v, want null", *d.MaxWindGust[0])
 	}
 	if gfs := hourlyFor(t, body, weather.ModelGfsSeamless); gfs.WindGust[0] == nil || *gfs.WindGust[0] != 25 {
 		t.Errorf("GFS gust = %v, want 25", gfs.WindGust[0])
@@ -393,8 +432,8 @@ func TestAllModels_NameEveryModel(t *testing.T) {
 		}
 		seen[m.ID] = true
 	}
-	if len(seen) != 7 {
-		t.Errorf("AllModels names %d models, want the 7 Medi asks for", len(seen))
+	if len(seen) != 5 {
+		t.Errorf("AllModels names %d models, want the 5 Medi asks for", len(seen))
 	}
 }
 

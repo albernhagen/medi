@@ -18,8 +18,8 @@ func TestCacheDoesNotRetryAFailedPointForAMinute(t *testing.T) {
 			t.Fatalf("request %d: err = %v, want the failure", i, err)
 		}
 	}
-	if fetcher.Calls() != 1 || budget.Used() != 35 {
-		t.Errorf("calls = %d, weighted = %v; want 1 and 35: retries must not spend the budget", fetcher.Calls(), budget.Used())
+	if fetcher.Calls() != 1 || budget.Used() != 25 {
+		t.Errorf("calls = %d, weighted = %v; want 1 and 25: retries must not spend the budget", fetcher.Calls(), budget.Used())
 	}
 
 	fetcher.SetErr(nil)
@@ -54,8 +54,8 @@ func TestCacheStopsEveryPointAfterAShort429(t *testing.T) {
 			if _, err := get(c, 39.21); !errors.As(err, &limited) {
 				t.Errorf("err = %v, want the rate limit error during the pause", err)
 			}
-			if fetcher.Calls() != 1 || budget.Used() != 35 {
-				t.Errorf("calls = %d, weighted = %v; want 1 and 35", fetcher.Calls(), budget.Used())
+			if fetcher.Calls() != 1 || budget.Used() != 25 {
+				t.Errorf("calls = %d, weighted = %v; want 1 and 25", fetcher.Calls(), budget.Used())
 			}
 			clock.Advance(time.Second)
 			if _, err := get(c, 39.21); err != nil {

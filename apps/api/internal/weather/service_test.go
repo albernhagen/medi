@@ -289,9 +289,9 @@ func TestMapForecastAPIResponseToForecast(t *testing.T) {
 		t.Errorf("ForecastPoint.Latitude = %v, want %v", forecast.ForecastPoint.Coordinates.Latitude, forecastPoint.Coordinates.Latitude)
 	}
 
-	// Verify current conditions were mapped (should have 7 models)
-	if len(forecast.CurrentConditions.Temperature) != 7 {
-		t.Errorf("CurrentConditions.Temperature has %d models, want 7", len(forecast.CurrentConditions.Temperature))
+	// Verify current conditions were mapped (should have 5 models)
+	if len(forecast.CurrentConditions.Temperature) != 5 {
+		t.Errorf("CurrentConditions.Temperature has %d models, want 5", len(forecast.CurrentConditions.Temperature))
 	}
 
 	// Verify temperature mapping for GFS model (values from real API will vary)
@@ -403,9 +403,7 @@ func TestMapForecastAPIResponseToForecast_AspenSnapshot(t *testing.T) {
 		ModelGemSeamless,
 		ModelEcmwIfs,
 		ModelNcepNbmConus,
-		ModelGfsGraphcast025,
 		ModelEcmwfAifs025Single,
-		ModelNcepNamConus,
 	}
 
 	for _, model := range models {
@@ -438,18 +436,18 @@ func TestMapForecastAPIResponseToForecast_AspenSnapshot(t *testing.T) {
 		t.Fatalf("mapForecastAPIResponseToForecast error: %v", err)
 	}
 
-	// All 7 models should have current conditions
-	if len(forecast.CurrentConditions.Temperature) != 7 {
-		t.Errorf("CurrentConditions.Temperature has %d models, want 7", len(forecast.CurrentConditions.Temperature))
+	// All 5 models should have current conditions
+	if len(forecast.CurrentConditions.Temperature) != 5 {
+		t.Errorf("CurrentConditions.Temperature has %d models, want 5", len(forecast.CurrentConditions.Temperature))
 	}
-	if len(forecast.CurrentConditions.Weather) != 7 {
-		t.Errorf("CurrentConditions.Weather has %d models, want 7", len(forecast.CurrentConditions.Weather))
+	if len(forecast.CurrentConditions.Weather) != 5 {
+		t.Errorf("CurrentConditions.Weather has %d models, want 5", len(forecast.CurrentConditions.Weather))
 	}
-	if len(forecast.CurrentConditions.Wind) != 7 {
-		t.Errorf("CurrentConditions.Wind has %d models, want 7", len(forecast.CurrentConditions.Wind))
+	if len(forecast.CurrentConditions.Wind) != 5 {
+		t.Errorf("CurrentConditions.Wind has %d models, want 5", len(forecast.CurrentConditions.Wind))
 	}
-	if len(forecast.CurrentConditions.CloudCover) != 7 {
-		t.Errorf("CurrentConditions.CloudCover has %d models, want 7", len(forecast.CurrentConditions.CloudCover))
+	if len(forecast.CurrentConditions.CloudCover) != 5 {
+		t.Errorf("CurrentConditions.CloudCover has %d models, want 5", len(forecast.CurrentConditions.CloudCover))
 	}
 
 	// Validate temperature ranges are reasonable for all models
