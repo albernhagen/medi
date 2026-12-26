@@ -19,6 +19,7 @@ import {
   type ForecastState,
 } from "./forecast";
 import { lookUpAvalanche, type AvalancheResult } from "./avalanche-forecast";
+import { lookUpReports, type PublicReportsResult } from "./avalanche-reports";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
 
@@ -128,6 +129,22 @@ export function loadAvalanche(
     (error: unknown): AvalancheResult => {
       unstable_rethrow(error);
       return { ok: false, failure: "unavailable" };
+    },
+  );
+}
+
+/**
+ * Avalanche Canada's public reports near a Canadian point (MEDI-77), asked for apart from the
+ * forecast so neither waits on or hides the other. It rejects only with the redirect to sign-in.
+ */
+export function loadPublicReports(
+  point: LookupInput,
+  state: ForecastState,
+): Promise<PublicReportsResult | null> {
+  return signedIn(point, (api) => lookUpReports(state, api)).catch(
+    (error: unknown): PublicReportsResult => {
+      unstable_rethrow(error);
+      return { ok: false };
     },
   );
 }

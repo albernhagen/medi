@@ -43,4 +43,5 @@ func (app *App) registerRoutes() {
 
 	// Avalanche endpoints
 	signedIn.GET("/avalanche/forecast", app.handleGetAvalancheForecast)
+	signedIn.GET("/avalanche/reports", app.handleGetAvalancheReports)
 }

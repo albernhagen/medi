@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AvalancheDetailsSlot, AvalancheSlot } from "./avalanche";
 import { asksAvalanche } from "./avalanche-forecast";
+import { asksReports } from "./avalanche-reports";
 import { DiscussionSlot } from "./discussion";
 import { ForecastScreen } from "./forecast-screen";
 import {
@@ -8,11 +9,13 @@ import {
   loadDiscussion,
   loadForecast,
   loadProbabilities,
+  loadPublicReports,
   loadTownForecast,
   pointInput,
   requireSession,
   type SearchParams,
 } from "./load";
+import { AvalancheReportsSlot } from "./reports";
 import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
 import { isCanadian } from "./town-forecast";
 import { knownZone } from "./view";
@@ -33,6 +36,8 @@ export const metadata: Metadata = {
 // - The avalanche forecast from avalanche.org or Avalanche Canada (MEDI-102, MEDI-76). It
 //   is asked for even when the weather forecast failed, so it still shows at the daily limit. The
 //   danger section sits beside the summary; the center's words beside the snow by model table.
+// - Avalanche Canada's public reports nearby, only for a Canadian point, under the center's words
+//   (MEDI-77). A US point never calls the route.
 // - The ensemble probabilities, only with a forecast to draw them on, because that call costs about
 //   42 of the day's Open-Meteo calls. The snow field shows the models view at once, and its
 //   Probability choice turns on when they arrive (MEDI-91).
@@ -51,6 +56,7 @@ export default async function ForecastPage({
     : loadDiscussion(input.latitude, input.longitude);
   const town = loadTownForecast(input, state, discussion);
   const avalanche = asksAvalanche(state) ? loadAvalanche(input, state) : null;
+  const reports = asksReports(state) ? loadPublicReports(input, state) : null;
   const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
     state.status === "ready" ? loadProbabilities(input.latitude, input.longitude) : undefined;
@@ -63,7 +69,14 @@ export default async function ForecastPage({
       avalanche={
         avalanche ? <AvalancheSlot result={avalanche} zone={zone} canadian={canadian} /> : null
       }
-      avalancheText={avalanche ? <AvalancheDetailsSlot result={avalanche} zone={zone} /> : null}
+      avalancheText={
+        avalanche ? (
+          <>
+            <AvalancheDetailsSlot result={avalanche} zone={zone} />
+            {reports ? <AvalancheReportsSlot result={reports} /> : null}
+          </>
+        ) : null
+      }
       discussion={
         <>
           {canadian ? null : <DiscussionSlot state={state} discussion={discussion} />}

@@ -1,4 +1,5 @@
-// Package avcan calls Avalanche Canada's public forecast API (api.avalanche.ca). It needs no key.
+// Package avcan calls Avalanche Canada's public API (api.avalanche.ca): the forecast for a point and
+// the public reports. It needs no key.
 package avcan
 
 import (
@@ -56,9 +57,24 @@ func (c *Client) GetPointForecast(latitude, longitude float64) (*PointForecastRe
 	q.Set("long", strconv.FormatFloat(longitude, 'f', -1, 64))
 	u.RawQuery = q.Encode()
 
-	resp, err := c.httpClient.Get(u.String())
+	body, err := c.get(u.String(), maxForecastBytes, "forecast")
 	if err != nil {
-		c.logger.Error("failed to fetch avalanche canada forecast", "error", err)
+		return nil, err
+	}
+	var out PointForecastResponse
+	if err := json.Unmarshal(body, &out); err != nil {
+		c.logger.Error("failed to decode avalanche canada forecast", "error", err)
+		return nil, fmt.Errorf("failed to decode response: %w", err)
+	}
+	return &out, nil
+}
+
+// get fetches url and returns its body, at most maxBytes long. what names the call in log lines.
+// Any status but 200 (a 401 or 403 included) is an error.
+func (c *Client) get(url string, maxBytes int, what string) ([]byte, error) {
+	resp, err := c.httpClient.Get(url)
+	if err != nil {
+		c.logger.Error("failed to fetch from avalanche canada", "call", what, "error", err)
 		return nil, fmt.Errorf("failed to fetch: %w", err)
 	}
 	defer func(Body io.ReadCloser) {
@@ -67,24 +83,20 @@ func (c *Client) GetPointForecast(latitude, longitude float64) (*PointForecastRe
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
-		c.logger.Error("avalanche canada forecast API returned error",
+		c.logger.Error("avalanche canada API returned error",
+			"call", what,
 			"status_code", resp.StatusCode,
 			"response_body", string(body),
 		)
 		return nil, fmt.Errorf("fetch returned status %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxForecastBytes+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxBytes)+1))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response: %w", err)
 	}
-	if len(body) > maxForecastBytes {
-		return nil, fmt.Errorf("response is larger than %d bytes", maxForecastBytes)
+	if len(body) > maxBytes {
+		return nil, fmt.Errorf("response is larger than %d bytes", maxBytes)
 	}
-	var out PointForecastResponse
-	if err := json.Unmarshal(body, &out); err != nil {
-		c.logger.Error("failed to decode avalanche canada forecast", "error", err)
-		return nil, fmt.Errorf("failed to decode response: %w", err)
-	}
-	return &out, nil
+	return body, nil
 }

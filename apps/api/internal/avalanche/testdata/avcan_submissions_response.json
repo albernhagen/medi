@@ -1,0 +1,78 @@
+{
+  "items": [
+    {
+      "submissionID": "0d6f1c2e-1111-4a5b-9c1d-000000000001",
+      "title": "Tree skiing near the pass",
+      "date": "2026-12-24",
+      "submissionDatetime": "2026-12-24T23:10:00.000Z",
+      "activities": ["skiing"],
+      "location": { "latitude": 51.30, "longitude": -117.52 },
+      "region": "Selkirks",
+      "sawAvalanche": "yes",
+      "instability": ["whumpfing", "shootingCracks"],
+      "comments": "Cold and clear.\nOne loud whumpf at treeline.\n\nNo cracking below.",
+      "userID": "user-secret-id-123",
+      "username": "secret_poster_name",
+      "images": [{ "url": "https://example.invalid/photo.jpg" }],
+      "avalanches": [
+        {
+          "when": "today",
+          "date": "2026-12-24",
+          "startedBy": "natural",
+          "aspect": "W",
+          "elevation": "belowTreeline",
+          "size": "1",
+          "problem": "stormSlab"
+        }
+      ],
+      "caught": 0,
+      "incident": 0
+    },
+    {
+      "submissionID": "0d6f1c2e-1111-4a5b-9c1d-000000000002",
+      "title": "<script>alert(1)</script> sled day",
+      "date": "2026-12-22",
+      "submissionDatetime": "2026-12-22T20:00:00Z",
+      "activities": ["snowmobiling", "iceClimbing"],
+      "location": { "latitude": 51.4, "longitude": -117.3 },
+      "region": "Selkirks",
+      "sawAvalanche": "no",
+      "userID": "user-secret-id-456",
+      "username": "another_secret_name",
+      "images": []
+    },
+    {
+      "submissionID": "0d6f1c2e-1111-4a5b-9c1d-000000000003",
+      "title": "Far away in the Rockies",
+      "date": "2026-12-23",
+      "submissionDatetime": "2026-12-23T18:00:00Z",
+      "activities": ["snowshoeing"],
+      "location": { "latitude": 51.17, "longitude": -115.57 },
+      "region": "Banff",
+      "sawAvalanche": "no",
+      "instability": ["none"],
+      "comments": "Quiet day.",
+      "userID": "user-secret-id-789",
+      "username": "third_secret_name"
+    },
+    {
+      "submissionID": "0d6f1c2e-1111-4a5b-9c1d-000000000004",
+      "title": "Too old to show",
+      "date": "2026-12-10",
+      "submissionDatetime": "2026-12-10T18:00:00Z",
+      "activities": ["skiing"],
+      "location": { "latitude": 51.3, "longitude": -117.5 },
+      "region": "Selkirks",
+      "sawAvalanche": "no",
+      "userID": "user-secret-id-000",
+      "username": "fourth_secret_name"
+    },
+    {
+      "submissionID": "0d6f1c2e-1111-4a5b-9c1d-000000000005",
+      "title": "Broken item",
+      "date": "2026-12-24",
+      "location": { "latitude": { "bad": true }, "longitude": -117.5 },
+      "sawAvalanche": "no"
+    }
+  ]
+}

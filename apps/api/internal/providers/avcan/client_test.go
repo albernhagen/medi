@@ -1,11 +1,13 @@
 package avcan
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -89,5 +91,63 @@ func TestGetPointForecast_GivenAnOversizedBody_ThenItFails(t *testing.T) {
 	c.baseURL = srv.URL
 	if _, err := c.GetPointForecast(51, -117); err == nil {
 		t.Fatal("want an error for a body over the cap")
+	}
+}
+
+func TestGetSubmissions_SendsFromDateAndDropsTheUserFields(t *testing.T) {
+	body, err := os.ReadFile("../../avalanche/testdata/avcan_submissions_response.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var query, path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query, path = r.URL.RawQuery, r.URL.Path
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+
+	c := NewClient(quietLogger(), "medi-test")
+	c.baseURL = srv.URL
+	got, err := c.GetSubmissions("2026-12-19")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/min/submissions" || query != "fromdate=2026-12-19" {
+		t.Errorf("path=%q query=%q", path, query)
+	}
+	// The fifth item has an object for a latitude: it is skipped, not the whole answer.
+	if len(got) != 4 {
+		t.Fatalf("got %d reports, want 4", len(got))
+	}
+	first := got[0]
+	if first.Title != "Tree skiing near the pass" || first.SawAvalanche != "yes" || len(first.Avalanches) != 1 ||
+		first.Avalanches[0].Size != "1" || first.Location.Latitude != "51.30" {
+		t.Errorf("first = %+v", first)
+	}
+	encoded, _ := json.Marshal(got)
+	for _, secret := range []string{"secret_poster_name", "user-secret-id-123", "userID", "username", "photo.jpg"} {
+		if strings.Contains(string(encoded), secret) {
+			t.Errorf("decoded reports still hold %q", secret)
+		}
+	}
+}
+
+func TestGetSubmissions_GivenAnOversizedBodyOrAnError_ThenItFails(t *testing.T) {
+	for name, handler := range map[string]http.HandlerFunc{
+		"oversized": func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"items":["`))
+			_, _ = w.Write(make([]byte, maxSubmissionsBytes))
+			_, _ = w.Write([]byte(`"]}`))
+		},
+		"status 500": func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
+		"no items":   func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{}`)) },
+	} {
+		srv := httptest.NewServer(handler)
+		c := NewClient(quietLogger(), "medi-test")
+		c.baseURL = srv.URL
+		if _, err := c.GetSubmissions("2026-12-19"); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+		srv.Close()
 	}
 }

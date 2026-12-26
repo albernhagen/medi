@@ -1,0 +1,175 @@
+// Domain for the public reports on a Canadian forecast page (MEDI-77): the API's GET
+// /avalanche/reports answer (docs/features/avalanche-canada-reports.md), when to ask for it and
+// what the page shows from it. Pure functions only: no React, no fetch, no clock.
+
+import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
+import type { ForecastState } from "./forecast";
+import { isCanadian } from "./town-forecast";
+
+/** Avalanche Canada's Mountain Information Network, where the public posts the reports. */
+export const MIN_URL = "https://avalanche.ca/min";
+/** How many reports show before "Show all". */
+export const REPORTS_SHOWN_FIRST = 5;
+
+export interface ApiReportedAvalanche {
+  /** Avalanche Canada's codes, or empty: "1", "W", "belowTreeline", "natural", "stormSlab". */
+  size: string;
+  aspect: string;
+  elevation: string;
+  trigger: string;
+  problem: string;
+}
+
+export interface ApiPublicReport {
+  id: string;
+  /** YYYY-MM-DD, the day of the observation. */
+  date: string;
+  distanceMiles: number;
+  /** A stranger's plain text: render as text, never HTML. */
+  title: string;
+  region: string;
+  /** Codes such as "skiing" or "iceClimbing". */
+  activities: string[];
+  sawAvalanche: boolean;
+  /** Codes such as "whumpfing" or "none". */
+  instability: string[];
+  /** A stranger's plain text, line breaks kept. */
+  comments: string;
+  avalanches: ApiReportedAvalanche[];
+}
+
+export interface ApiPublicReports {
+  /** Newest first, at most 20. */
+  reports: ApiPublicReport[];
+  /** How many were found within 50 km and 7 days, listed or not. */
+  total: number;
+}
+
+export type PublicReportsResult = { ok: true; reports: ApiPublicReports } | { ok: false };
+
+/** Port: where a point's public reports come from. lib/medi-api-client.ts is the adapter. */
+export interface PublicReportsSource {
+  getPublicReports(coordinates: Coordinates): Promise<PublicReportsResult>;
+}
+
+/** Whether the page shows the public reports: only for a point the forecast says is Canadian. */
+export function asksReports(state: ForecastState): boolean {
+  return isCanadian(state);
+}
+
+/** The public reports for the typed point, or null when the page doesn't ask. */
+export async function lookUpReports(
+  state: ForecastState,
+  source: PublicReportsSource,
+): Promise<PublicReportsResult | null> {
+  if (!asksReports(state)) return null;
+  const parsed = parseCoordinates(state.input);
+  if (!parsed.ok) return null;
+  return source.getPublicReports(parsed.coordinates);
+}
+
+/** Avalanche Canada's codes in plain words: "shootingCracks" is "Shooting cracks". */
+export function codeWords(code: string): string {
+  const words = code
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** "Saturday, Dec 24" for a YYYY-MM-DD day, or the text as sent when it isn't one. */
+export function reportDay(date: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!match) return date;
+  const day = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  if (Number.isNaN(day.getTime())) return date;
+  return day.toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/** "Under a mile away" or "12.4 miles away". */
+export function distanceWords(miles: number): string {
+  if (miles < 1) return "Under a mile away";
+  return `${miles.toFixed(1)} miles away`;
+}
+
+/** "Signs of instability: Whumpfing, Shooting cracks", "No signs of instability", or null. */
+export function instabilityWords(codes: string[]): string | null {
+  const signs = codes.filter((c) => c !== "none").map(codeWords);
+  if (signs.length > 0) return `Signs of instability: ${signs.join(", ")}`;
+  if (codes.includes("none")) return "No signs of instability";
+  return null;
+}
+
+/** "Size 1, storm slab, W aspect, below treeline, natural trigger", or null with nothing known. */
+export function avalancheWords(a: ApiReportedAvalanche): string | null {
+  const parts = [
+    a.size ? `Size ${a.size}` : "",
+    a.problem ? codeWords(a.problem).toLowerCase() : "",
+    a.aspect ? `${a.aspect} aspect` : "",
+    a.elevation ? codeWords(a.elevation).toLowerCase() : "",
+    a.trigger ? `${codeWords(a.trigger).toLowerCase()} trigger` : "",
+  ].filter(Boolean);
+  if (parts.length === 0) return null;
+  const text = parts.join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export interface ReportShown {
+  id: string;
+  day: string;
+  distance: string;
+  title: string;
+  /** "Selkirks. Skiing, ice climbing.", or empty. */
+  context: string;
+  sawAvalanche: boolean;
+  avalanches: string[];
+  instability: string | null;
+  comments: string;
+}
+
+export type ReportsShown =
+  | { kind: "failed" }
+  | { kind: "none" }
+  | { kind: "list"; first: ReportShown[]; rest: ReportShown[]; total: number };
+
+function shownReport(r: ApiPublicReport): ReportShown {
+  const activities = r.activities.map((a, i) => (i ? codeWords(a).toLowerCase() : codeWords(a)));
+  // "Selkirks. Skiing, ice climbing."
+  const context = [r.region, activities.join(", ")]
+    .filter(Boolean)
+    .map((part) => `${part}.`)
+    .join(" ");
+  return {
+    id: r.id,
+    day: reportDay(r.date),
+    distance: distanceWords(r.distanceMiles),
+    title: r.title || "Untitled report",
+    context,
+    sawAvalanche: r.sawAvalanche,
+    avalanches: r.sawAvalanche
+      ? r.avalanches.map(avalancheWords).filter((t): t is string => t !== null)
+      : [],
+    instability: instabilityWords(r.instability),
+    comments: r.comments,
+  };
+}
+
+/** What the reports section shows: a failure, that there are none, or the newest 5 and the rest. */
+export function reportsShown(result: PublicReportsResult | null): ReportsShown {
+  if (!result || !result.ok) return { kind: "failed" };
+  const { reports, total } = result.reports;
+  if (reports.length === 0) return { kind: "none" };
+  const all = reports.map(shownReport);
+  return {
+    kind: "list",
+    first: all.slice(0, REPORTS_SHOWN_FIRST),
+    rest: all.slice(REPORTS_SHOWN_FIRST),
+    total: Math.max(total, reports.length),
+  };
+}
