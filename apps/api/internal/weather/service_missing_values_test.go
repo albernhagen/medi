@@ -23,8 +23,8 @@ func mustLoadLocation(name string) *time.Location {
 // missingValuesResponse builds a two-day Open-Meteo response the way the live API sends it:
 //   - GFS has every column. Temperature is null at hour 1 and a real 0 at hour 2. Day 2 temperatures are all null.
 //     Snowfall is null at hour 3, 0.5 in at hours 4 and 5, and null for all of day 2.
-//   - NAM has only 30 hours of temperature (shorter than the time list) and no other columns.
-//   - Every other model has no columns at all, as for a point outside its coverage.
+//   - AIFS has only 30 hours of temperature (shorter than the time list) and no other columns.
+//   - Every other model has no columns at all, as for a point outside its coverage (NBM at White Pass, BC).
 func missingValuesResponse(t *testing.T) *openmeteo.ForecastAPIResponse {
 	t.Helper()
 
@@ -65,9 +65,9 @@ func missingValuesResponse(t *testing.T) *openmeteo.ForecastAPIResponse {
 	})
 	constant := func(v any) []any { return column(func(int) any { return v }) }
 
-	namTemperature := make([]any, 30)
-	for i := range namTemperature {
-		namTemperature[i] = 20.0
+	aifsTemperature := make([]any, 30)
+	for i := range aifsTemperature {
+		aifsTemperature[i] = 20.0
 	}
 
 	raw := map[string]any{
@@ -94,7 +94,7 @@ func missingValuesResponse(t *testing.T) *openmeteo.ForecastAPIResponse {
 			"showers_gfs_seamless":                   constant(0.0),
 			"snowfall_gfs_seamless":                  snowfall,
 			"snow_depth_gfs_seamless":                constant(2.0),
-			"temperature_2m_ncep_nam_conus":          namTemperature,
+			"temperature_2m_ecmwf_aifs025_single":    aifsTemperature,
 		},
 		"daily": map[string]any{
 			"time":                      []string{"2025-01-23", "2025-01-24"},
@@ -171,7 +171,7 @@ func TestMapForecast_RealZeroIsReported(t *testing.T) {
 
 func TestMapForecast_ModelWithNoValuesIsLeftOut(t *testing.T) {
 	forecast := mapMissingValues(t)
-	absent := []string{ModelGemSeamless, ModelEcmwIfs, ModelNcepNbmConus, ModelGfsGraphcast025, ModelEcmwfAifs025Single}
+	absent := []string{ModelGemSeamless, ModelEcmwIfs, ModelNcepNbmConus}
 
 	cc := forecast.CurrentConditions
 	if _, ok := cc.Temperature[ModelGfsSeamless]; !ok {
@@ -205,17 +205,17 @@ func TestMapForecast_ShortColumnStopsAtItsEnd(t *testing.T) {
 	day1 := forecast.DailyForecasts[0]
 	day2 := forecast.DailyForecasts[1]
 
-	if _, ok := day1.HourlyForecasts[10].Temperature[ModelNcepNamConus]; !ok {
-		t.Error("hour 10 NAM temperature missing, want 20°F")
+	if _, ok := day1.HourlyForecasts[10].Temperature[ModelEcmwfAifs025Single]; !ok {
+		t.Error("hour 10 AIFS temperature missing, want 20°F")
 	}
-	if _, ok := day2.HourlyForecasts[5].Temperature[ModelNcepNamConus]; !ok {
-		t.Error("hour 29 NAM temperature missing, want 20°F")
+	if _, ok := day2.HourlyForecasts[5].Temperature[ModelEcmwfAifs025Single]; !ok {
+		t.Error("hour 29 AIFS temperature missing, want 20°F")
 	}
-	if temp, ok := day2.HourlyForecasts[6].Temperature[ModelNcepNamConus]; ok {
-		t.Errorf("hour 30 NAM temperature = %v°F, want no value past the end of the column", temp.Fahrenheit)
+	if temp, ok := day2.HourlyForecasts[6].Temperature[ModelEcmwfAifs025Single]; ok {
+		t.Errorf("hour 30 AIFS temperature = %v°F, want no value past the end of the column", temp.Fahrenheit)
 	}
-	if _, ok := day1.HourlyForecasts[0].Wind[ModelNcepNamConus]; ok {
-		t.Error("hour 0 NAM wind present, want it left out with no wind columns")
+	if _, ok := day1.HourlyForecasts[0].Wind[ModelEcmwfAifs025Single]; ok {
+		t.Error("hour 0 AIFS wind present, want it left out with no wind columns")
 	}
 }
 
@@ -259,9 +259,9 @@ func TestMapForecast_DailyValuesUseHoursPresent(t *testing.T) {
 	if wind, ok := day2.MaxWindSpeed[ModelGfsSeamless]; !ok || wind.Mph != 5 {
 		t.Errorf("day 2 GFS max wind = %v (present %v), want 5 mph", wind.Mph, ok)
 	}
-	// NAM day 2 has temperatures for hours 24..29 only.
-	if high, ok := day2.HighTemperature[ModelNcepNamConus]; !ok || high.Fahrenheit != 20 {
-		t.Errorf("day 2 NAM high = %v (present %v), want 20°F from the hours present", high.Fahrenheit, ok)
+	// AIFS day 2 has temperatures for hours 24..29 only.
+	if high, ok := day2.HighTemperature[ModelEcmwfAifs025Single]; !ok || high.Fahrenheit != 20 {
+		t.Errorf("day 2 AIFS high = %v (present %v), want 20°F from the hours present", high.Fahrenheit, ok)
 	}
 }
 

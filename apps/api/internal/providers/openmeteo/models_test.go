@@ -13,12 +13,12 @@ func TestForecastAPIResponse_NullIsNotZero(t *testing.T) {
 	body := []byte(`{
 		"hourly": {
 			"time": ["2025-01-23T00:00", "2025-01-23T01:00", "2025-01-23T02:00"],
-			"temperature_2m_ncep_nam_conus": [12.5, null, 0],
-			"weather_code_ncep_nam_conus": [null, 0, 3]
+			"temperature_2m_ncep_nbm_conus": [12.5, null, 0],
+			"weather_code_ncep_nbm_conus": [null, 0, 3]
 		},
 		"daily": {
 			"time": ["2025-01-23"],
-			"sunrise_ncep_nam_conus": [null]
+			"sunrise_ncep_nbm_conus": [null]
 		}
 	}`)
 
@@ -27,7 +27,7 @@ func TestForecastAPIResponse_NullIsNotZero(t *testing.T) {
 		t.Fatalf("unmarshal: %v", err)
 	}
 
-	temps := r.Hourly.Temperature2MNcepNamConus
+	temps := r.Hourly.Temperature2MNcepNbmConus
 	if len(temps) != 3 {
 		t.Fatalf("temperature column has %d values, want 3", len(temps))
 	}
@@ -41,15 +41,15 @@ func TestForecastAPIResponse_NullIsNotZero(t *testing.T) {
 		t.Errorf("temperature[2] = %v, want a real 0", temps[2])
 	}
 
-	codes := r.Hourly.WeatherCodeNcepNamConus
+	codes := r.Hourly.WeatherCodeNcepNbmConus
 	if codes[0] != nil {
 		t.Errorf("weather code[0] = %v, want nil for a null", *codes[0])
 	}
 	if codes[1] == nil || *codes[1] != 0 {
 		t.Errorf("weather code[1] = %v, want a real 0", codes[1])
 	}
-	if r.Daily.SunriseNcepNamConus[0] != nil {
-		t.Errorf("sunrise[0] = %q, want nil for a null", *r.Daily.SunriseNcepNamConus[0])
+	if r.Daily.SunriseNcepNbmConus[0] != nil {
+		t.Errorf("sunrise[0] = %q, want nil for a null", *r.Daily.SunriseNcepNbmConus[0])
 	}
 
 	// A column Open-Meteo did not send stays nil.
@@ -59,7 +59,7 @@ func TestForecastAPIResponse_NullIsNotZero(t *testing.T) {
 }
 
 func TestClient_GetForecastRawKeepsNulls(t *testing.T) {
-	const payload = `{"hourly":{"time":["2025-01-23T00:00"],"temperature_2m_ncep_nam_conus":[null]}}`
+	const payload = `{"hourly":{"time":["2025-01-23T00:00"],"temperature_2m_ncep_nbm_conus":[null]}}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(payload))
 	}))
@@ -80,7 +80,7 @@ func TestClient_GetForecastRawKeepsNulls(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetForecast: %v", err)
 	}
-	if got := resp.Hourly.Temperature2MNcepNamConus; len(got) != 1 || got[0] != nil {
-		t.Errorf("decoded NAM temperature = %v, want one nil", got)
+	if got := resp.Hourly.Temperature2MNcepNbmConus; len(got) != 1 || got[0] != nil {
+		t.Errorf("decoded NBM temperature = %v, want one nil", got)
 	}
 }

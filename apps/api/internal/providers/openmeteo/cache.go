@@ -20,7 +20,7 @@ const (
 	// Open-Meteo answered with its minute limit. Failed calls spend the budget too, so without a pause a
 	// client that retries in a loop would use up the day's calls.
 	FailurePause = time.Minute
-	// DefaultMaxCachedPoints bounds the cache. One 16-day, 7-model answer decodes to about 1 MB.
+	// DefaultMaxCachedPoints bounds the cache. One 16-day, 5-model answer decodes to under 1 MB.
 	DefaultMaxCachedPoints = 100
 )
 
@@ -139,6 +139,9 @@ func newPointCache[T any](budget *DailyBudget, opts CacheOptions, logger *slog.L
 		failures:   map[cacheKey]pause{},
 	}
 }
+
+// Budget returns the daily budget this cache spends from, so a caller can check which share it was given.
+func (c *pointCache[T]) Budget() *DailyBudget { return c.budget }
 
 // GetForecast returns the forecast for the point, from the cache when it has a fresh answer. The
 // coordinates sent to Open-Meteo are the rounded ones in the cache key, so every request that shares an

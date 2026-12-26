@@ -25,7 +25,7 @@ import { NAMED_KEYS } from "./stake";
 export const FIELD_DAYS = 5;
 /**
  * Days the snow by model table shows: a week above 700 px. At 700 px and narrower the last two
- * columns are hidden by CSS, so five days of "12.3"-wide cells and a "GraphCast" column fit in
+ * columns are hidden by CSS, so five days of "12.3"-wide cells and a model name column fit in
  * 328 px without scrolling sideways. Sixteen days, all the API returns, fit at no width the table
  * gets, even in its desktop column.
  */
@@ -111,6 +111,8 @@ export function buildForecastView(forecast: ApiForecast, now: Date) {
     named: NAMED_KEYS.flatMap((key) => models.filter((m) => m.key === key)),
     shading: shadingText(names),
     modelList: listWords(names),
+    /** GEM came back: the sources say where its first hours come from (MEDI-74). */
+    hasGem: models.some((m) => m.key === "gem"),
     fetched,
     stale: isStale(forecast.fetchedAt, now),
     source: forecast.source,

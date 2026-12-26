@@ -100,26 +100,6 @@ type ForecastAPIResponse struct {
 		ShowersNcepNbmConus                        string `json:"showers_ncep_nbm_conus"`
 		SnowfallNcepNbmConus                       string `json:"snowfall_ncep_nbm_conus"`
 		SnowDepthNcepNbmConus                      string `json:"snow_depth_ncep_nbm_conus"`
-		FreezingLevelHeightGfsGraphcast025         string `json:"freezing_level_height_gfs_graphcast025"`
-		IsDayGfsGraphcast025                       string `json:"is_day_gfs_graphcast025"`
-		Temperature2MGfsGraphcast025               string `json:"temperature_2m_gfs_graphcast025"`
-		WeatherCodeGfsGraphcast025                 string `json:"weather_code_gfs_graphcast025"`
-		ApparentTemperatureGfsGraphcast025         string `json:"apparent_temperature_gfs_graphcast025"`
-		PrecipitationProbabilityGfsGraphcast025    string `json:"precipitation_probability_gfs_graphcast025"`
-		PrecipitationGfsGraphcast025               string `json:"precipitation_gfs_graphcast025"`
-		CloudCoverGfsGraphcast025                  string `json:"cloud_cover_gfs_graphcast025"`
-		CloudCoverLowGfsGraphcast025               string `json:"cloud_cover_low_gfs_graphcast025"`
-		CloudCoverMidGfsGraphcast025               string `json:"cloud_cover_mid_gfs_graphcast025"`
-		CloudCoverHighGfsGraphcast025              string `json:"cloud_cover_high_gfs_graphcast025"`
-		VisibilityGfsGraphcast025                  string `json:"visibility_gfs_graphcast025"`
-		WindSpeed10MGfsGraphcast025                string `json:"wind_speed_10m_gfs_graphcast025"`
-		WindDirection10MGfsGraphcast025            string `json:"wind_direction_10m_gfs_graphcast025"`
-		WindGusts10MGfsGraphcast025                string `json:"wind_gusts_10m_gfs_graphcast025"`
-		RelativeHumidity2MGfsGraphcast025          string `json:"relative_humidity_2m_gfs_graphcast025"`
-		RainGfsGraphcast025                        string `json:"rain_gfs_graphcast025"`
-		ShowersGfsGraphcast025                     string `json:"showers_gfs_graphcast025"`
-		SnowfallGfsGraphcast025                    string `json:"snowfall_gfs_graphcast025"`
-		SnowDepthGfsGraphcast025                   string `json:"snow_depth_gfs_graphcast025"`
 		FreezingLevelHeightEcmwfAifs025Single      string `json:"freezing_level_height_ecmwf_aifs025_single"`
 		IsDayEcmwfAifs025Single                    string `json:"is_day_ecmwf_aifs025_single"`
 		Temperature2MEcmwfAifs025Single            string `json:"temperature_2m_ecmwf_aifs025_single"`
@@ -140,26 +120,6 @@ type ForecastAPIResponse struct {
 		ShowersEcmwfAifs025Single                  string `json:"showers_ecmwf_aifs025_single"`
 		SnowfallEcmwfAifs025Single                 string `json:"snowfall_ecmwf_aifs025_single"`
 		SnowDepthEcmwfAifs025Single                string `json:"snow_depth_ecmwf_aifs025_single"`
-		FreezingLevelHeightNcepNamConus            string `json:"freezing_level_height_ncep_nam_conus"`
-		IsDayNcepNamConus                          string `json:"is_day_ncep_nam_conus"`
-		Temperature2MNcepNamConus                  string `json:"temperature_2m_ncep_nam_conus"`
-		WeatherCodeNcepNamConus                    string `json:"weather_code_ncep_nam_conus"`
-		ApparentTemperatureNcepNamConus            string `json:"apparent_temperature_ncep_nam_conus"`
-		PrecipitationProbabilityNcepNamConus       string `json:"precipitation_probability_ncep_nam_conus"`
-		PrecipitationNcepNamConus                  string `json:"precipitation_ncep_nam_conus"`
-		CloudCoverNcepNamConus                     string `json:"cloud_cover_ncep_nam_conus"`
-		CloudCoverLowNcepNamConus                  string `json:"cloud_cover_low_ncep_nam_conus"`
-		CloudCoverMidNcepNamConus                  string `json:"cloud_cover_mid_ncep_nam_conus"`
-		CloudCoverHighNcepNamConus                 string `json:"cloud_cover_high_ncep_nam_conus"`
-		VisibilityNcepNamConus                     string `json:"visibility_ncep_nam_conus"`
-		WindSpeed10MNcepNamConus                   string `json:"wind_speed_10m_ncep_nam_conus"`
-		WindDirection10MNcepNamConus               string `json:"wind_direction_10m_ncep_nam_conus"`
-		WindGusts10MNcepNamConus                   string `json:"wind_gusts_10m_ncep_nam_conus"`
-		RelativeHumidity2MNcepNamConus             string `json:"relative_humidity_2m_ncep_nam_conus"`
-		RainNcepNamConus                           string `json:"rain_ncep_nam_conus"`
-		ShowersNcepNamConus                        string `json:"showers_ncep_nam_conus"`
-		SnowfallNcepNamConus                       string `json:"snowfall_ncep_nam_conus"`
-		SnowDepthNcepNamConus                      string `json:"snow_depth_ncep_nam_conus"`
 	} `json:"hourly_units"`
 	Hourly struct {
 		Time                                       []string   `json:"time"`
@@ -243,26 +203,6 @@ type ForecastAPIResponse struct {
 		ShowersNcepNbmConus                        []*float64 `json:"showers_ncep_nbm_conus"`
 		SnowfallNcepNbmConus                       []*float64 `json:"snowfall_ncep_nbm_conus"`
 		SnowDepthNcepNbmConus                      []*float64 `json:"snow_depth_ncep_nbm_conus"`
-		FreezingLevelHeightGfsGraphcast025         []*float64 `json:"freezing_level_height_gfs_graphcast025"`
-		IsDayGfsGraphcast025                       []*int     `json:"is_day_gfs_graphcast025"`
-		Temperature2MGfsGraphcast025               []*float64 `json:"temperature_2m_gfs_graphcast025"`
-		WeatherCodeGfsGraphcast025                 []*int     `json:"weather_code_gfs_graphcast025"`
-		ApparentTemperatureGfsGraphcast025         []*float64 `json:"apparent_temperature_gfs_graphcast025"`
-		PrecipitationProbabilityGfsGraphcast025    []*int     `json:"precipitation_probability_gfs_graphcast025"`
-		PrecipitationGfsGraphcast025               []*float64 `json:"precipitation_gfs_graphcast025"`
-		CloudCoverGfsGraphcast025                  []*int     `json:"cloud_cover_gfs_graphcast025"`
-		CloudCoverLowGfsGraphcast025               []*int     `json:"cloud_cover_low_gfs_graphcast025"`
-		CloudCoverMidGfsGraphcast025               []*int     `json:"cloud_cover_mid_gfs_graphcast025"`
-		CloudCoverHighGfsGraphcast025              []*int     `json:"cloud_cover_high_gfs_graphcast025"`
-		VisibilityGfsGraphcast025                  []*float64 `json:"visibility_gfs_graphcast025"`
-		WindSpeed10MGfsGraphcast025                []*float64 `json:"wind_speed_10m_gfs_graphcast025"`
-		WindDirection10MGfsGraphcast025            []*int     `json:"wind_direction_10m_gfs_graphcast025"`
-		WindGusts10MGfsGraphcast025                []*float64 `json:"wind_gusts_10m_gfs_graphcast025"`
-		RelativeHumidity2MGfsGraphcast025          []*int     `json:"relative_humidity_2m_gfs_graphcast025"`
-		RainGfsGraphcast025                        []*float64 `json:"rain_gfs_graphcast025"`
-		ShowersGfsGraphcast025                     []*float64 `json:"showers_gfs_graphcast025"`
-		SnowfallGfsGraphcast025                    []*float64 `json:"snowfall_gfs_graphcast025"`
-		SnowDepthGfsGraphcast025                   []*float64 `json:"snow_depth_gfs_graphcast025"`
 		FreezingLevelHeightEcmwfAifs025Single      []*float64 `json:"freezing_level_height_ecmwf_aifs025_single"`
 		IsDayEcmwfAifs025Single                    []*int     `json:"is_day_ecmwf_aifs025_single"`
 		Temperature2MEcmwfAifs025Single            []*float64 `json:"temperature_2m_ecmwf_aifs025_single"`
@@ -283,26 +223,6 @@ type ForecastAPIResponse struct {
 		ShowersEcmwfAifs025Single                  []*float64 `json:"showers_ecmwf_aifs025_single"`
 		SnowfallEcmwfAifs025Single                 []*float64 `json:"snowfall_ecmwf_aifs025_single"`
 		SnowDepthEcmwfAifs025Single                []*float64 `json:"snow_depth_ecmwf_aifs025_single"`
-		FreezingLevelHeightNcepNamConus            []*float64 `json:"freezing_level_height_ncep_nam_conus"`
-		IsDayNcepNamConus                          []*int     `json:"is_day_ncep_nam_conus"`
-		Temperature2MNcepNamConus                  []*float64 `json:"temperature_2m_ncep_nam_conus"`
-		WeatherCodeNcepNamConus                    []*int     `json:"weather_code_ncep_nam_conus"`
-		ApparentTemperatureNcepNamConus            []*float64 `json:"apparent_temperature_ncep_nam_conus"`
-		PrecipitationProbabilityNcepNamConus       []*int     `json:"precipitation_probability_ncep_nam_conus"`
-		PrecipitationNcepNamConus                  []*float64 `json:"precipitation_ncep_nam_conus"`
-		CloudCoverNcepNamConus                     []*int     `json:"cloud_cover_ncep_nam_conus"`
-		CloudCoverLowNcepNamConus                  []*int     `json:"cloud_cover_low_ncep_nam_conus"`
-		CloudCoverMidNcepNamConus                  []*int     `json:"cloud_cover_mid_ncep_nam_conus"`
-		CloudCoverHighNcepNamConus                 []*int     `json:"cloud_cover_high_ncep_nam_conus"`
-		VisibilityNcepNamConus                     []*float64 `json:"visibility_ncep_nam_conus"`
-		WindSpeed10MNcepNamConus                   []*float64 `json:"wind_speed_10m_ncep_nam_conus"`
-		WindDirection10MNcepNamConus               []*int     `json:"wind_direction_10m_ncep_nam_conus"`
-		WindGusts10MNcepNamConus                   []*float64 `json:"wind_gusts_10m_ncep_nam_conus"`
-		RelativeHumidity2MNcepNamConus             []*int     `json:"relative_humidity_2m_ncep_nam_conus"`
-		RainNcepNamConus                           []*float64 `json:"rain_ncep_nam_conus"`
-		ShowersNcepNamConus                        []*float64 `json:"showers_ncep_nam_conus"`
-		SnowfallNcepNamConus                       []*float64 `json:"snowfall_ncep_nam_conus"`
-		SnowDepthNcepNamConus                      []*float64 `json:"snow_depth_ncep_nam_conus"`
 	} `json:"hourly"`
 	DailyUnits struct {
 		Time                                         string `json:"time"`
@@ -326,21 +246,11 @@ type ForecastAPIResponse struct {
 		SunriseNcepNbmConus                          string `json:"sunrise_ncep_nbm_conus"`
 		SunsetNcepNbmConus                           string `json:"sunset_ncep_nbm_conus"`
 		WindDirection10MDominantNcepNbmConus         string `json:"wind_direction_10m_dominant_ncep_nbm_conus"`
-		SnowfallWaterEquivalentSumGfsGraphcast025    string `json:"snowfall_water_equivalent_sum_gfs_graphcast025"`
-		WeatherCodeGfsGraphcast025                   string `json:"weather_code_gfs_graphcast025"`
-		SunriseGfsGraphcast025                       string `json:"sunrise_gfs_graphcast025"`
-		SunsetGfsGraphcast025                        string `json:"sunset_gfs_graphcast025"`
-		WindDirection10MDominantGfsGraphcast025      string `json:"wind_direction_10m_dominant_gfs_graphcast025"`
 		SnowfallWaterEquivalentSumEcmwfAifs025Single string `json:"snowfall_water_equivalent_sum_ecmwf_aifs025_single"`
 		WeatherCodeEcmwfAifs025Single                string `json:"weather_code_ecmwf_aifs025_single"`
 		SunriseEcmwfAifs025Single                    string `json:"sunrise_ecmwf_aifs025_single"`
 		SunsetEcmwfAifs025Single                     string `json:"sunset_ecmwf_aifs025_single"`
 		WindDirection10MDominantEcmwfAifs025Single   string `json:"wind_direction_10m_dominant_ecmwf_aifs025_single"`
-		SnowfallWaterEquivalentSumNcepNamConus       string `json:"snowfall_water_equivalent_sum_ncep_nam_conus"`
-		WeatherCodeNcepNamConus                      string `json:"weather_code_ncep_nam_conus"`
-		SunriseNcepNamConus                          string `json:"sunrise_ncep_nam_conus"`
-		SunsetNcepNamConus                           string `json:"sunset_ncep_nam_conus"`
-		WindDirection10MDominantNcepNamConus         string `json:"wind_direction_10m_dominant_ncep_nam_conus"`
 	} `json:"daily_units"`
 	Daily struct {
 		Time                                         []string   `json:"time"`
@@ -364,20 +274,10 @@ type ForecastAPIResponse struct {
 		SunriseNcepNbmConus                          []*string  `json:"sunrise_ncep_nbm_conus"`
 		SunsetNcepNbmConus                           []*string  `json:"sunset_ncep_nbm_conus"`
 		WindDirection10MDominantNcepNbmConus         []*int     `json:"wind_direction_10m_dominant_ncep_nbm_conus"`
-		SnowfallWaterEquivalentSumGfsGraphcast025    []*float64 `json:"snowfall_water_equivalent_sum_gfs_graphcast025"`
-		WeatherCodeGfsGraphcast025                   []*int     `json:"weather_code_gfs_graphcast025"`
-		SunriseGfsGraphcast025                       []*string  `json:"sunrise_gfs_graphcast025"`
-		SunsetGfsGraphcast025                        []*string  `json:"sunset_gfs_graphcast025"`
-		WindDirection10MDominantGfsGraphcast025      []*int     `json:"wind_direction_10m_dominant_gfs_graphcast025"`
 		SnowfallWaterEquivalentSumEcmwfAifs025Single []*float64 `json:"snowfall_water_equivalent_sum_ecmwf_aifs025_single"`
 		WeatherCodeEcmwfAifs025Single                []*int     `json:"weather_code_ecmwf_aifs025_single"`
 		SunriseEcmwfAifs025Single                    []*string  `json:"sunrise_ecmwf_aifs025_single"`
 		SunsetEcmwfAifs025Single                     []*string  `json:"sunset_ecmwf_aifs025_single"`
 		WindDirection10MDominantEcmwfAifs025Single   []*int     `json:"wind_direction_10m_dominant_ecmwf_aifs025_single"`
-		SnowfallWaterEquivalentSumNcepNamConus       []*float64 `json:"snowfall_water_equivalent_sum_ncep_nam_conus"`
-		WeatherCodeNcepNamConus                      []*int     `json:"weather_code_ncep_nam_conus"`
-		SunriseNcepNamConus                          []*string  `json:"sunrise_ncep_nam_conus"`
-		SunsetNcepNamConus                           []*string  `json:"sunset_ncep_nam_conus"`
-		WindDirection10MDominantNcepNamConus         []*int     `json:"wind_direction_10m_dominant_ncep_nam_conus"`
 	} `json:"daily"`
 }

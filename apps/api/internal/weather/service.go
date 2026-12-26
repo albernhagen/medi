@@ -322,7 +322,7 @@ func mapDailyForecast(columns []modelColumns, i int, hours []int) DailyForecast 
 }
 
 // putLiquid sets the model's liquid precipitation, rain plus showers. A model that never sends one of the two
-// (NAM may send no showers) uses the other alone. When it sends both but one is missing here, the sum would be
+// (a model may send no showers) uses the other alone. When it sends both but one is missing here, the sum would be
 // too low, so the model is left out.
 func putLiquid(values ModelValues[types.Precipitation], model string, h hourlyColumns, rainfall, showers ModelValues[types.Precipitation]) {
 	rain, rainOK := rainfall[model]

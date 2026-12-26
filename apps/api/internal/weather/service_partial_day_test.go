@@ -19,12 +19,12 @@ func TestMapForecast_PartialDayIsMarked(t *testing.T) {
 	if day2.PartialDay[ModelGfsSeamless] {
 		t.Error("day 2 GFS has no partly filled column, want it not marked")
 	}
-	// NAM's temperatures cover all of day 1 and 6 hours of day 2.
-	if day1.PartialDay[ModelNcepNamConus] {
-		t.Error("day 1 NAM is complete, want it not marked")
+	// AIFS's temperatures cover all of day 1 and 6 hours of day 2.
+	if day1.PartialDay[ModelEcmwfAifs025Single] {
+		t.Error("day 1 AIFS is complete, want it not marked")
 	}
-	if !day2.PartialDay[ModelNcepNamConus] {
-		t.Error("day 2 NAM stops after 6 hours, want it marked partial")
+	if !day2.PartialDay[ModelEcmwfAifs025Single] {
+		t.Error("day 2 AIFS stops after 6 hours, want it marked partial")
 	}
 	if _, ok := day1.PartialDay[ModelGemSeamless]; ok {
 		t.Error("GEM has no values, want no partial mark")
@@ -47,8 +47,8 @@ func TestMapForecast_LiquidPrecipitation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			columns := []modelColumns{{model: ModelNcepNamConus, hourly: hourlyColumns{rain: tt.rain, showers: tt.showers}}}
-			got, ok := mapHourlyForecast(columns, 0, missingValuesNow).LiquidPrecipitation[ModelNcepNamConus]
+			columns := []modelColumns{{model: ModelEcmwfAifs025Single, hourly: hourlyColumns{rain: tt.rain, showers: tt.showers}}}
+			got, ok := mapHourlyForecast(columns, 0, missingValuesNow).LiquidPrecipitation[ModelEcmwfAifs025Single]
 			if ok != tt.wantOK || got.Inches < tt.want-1e-9 || got.Inches > tt.want+1e-9 {
 				t.Errorf("hourly liquid = %v (present %v), want %v (present %v)", got.Inches, ok, tt.want, tt.wantOK)
 			}
@@ -56,11 +56,22 @@ func TestMapForecast_LiquidPrecipitation(t *testing.T) {
 	}
 }
 
-// The committed sample's NAM run ends after hour 77, partway through day 4.
-func TestMapForecast_SampleNamStopsAtTheEndOfItsRun(t *testing.T) {
+// The committed Grand Mesa sample was recorded when Medi still asked for GraphCast and NAM (MEDI-74 dropped
+// them). It still reads: their columns are ignored, and the five models left map from their own columns, so
+// a Colorado point gets the same values for them as before.
+func TestMapForecast_RecordedSampleWithDroppedModelsMapsTheFiveLeft(t *testing.T) {
 	data, err := os.ReadFile("testdata/openmeteo_forecast_response.json")
 	if err != nil {
 		t.Fatal(err)
+	}
+	var raw struct {
+		Hourly map[string]json.RawMessage `json:"hourly"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw.Hourly["temperature_2m_ncep_nam_conus"] == nil || raw.Hourly["temperature_2m_gfs_graphcast025"] == nil {
+		t.Fatal("sample has no NAM or GraphCast column: this test no longer checks that old recordings still read")
 	}
 	var response openmeteo.ForecastAPIResponse
 	if err := json.Unmarshal(data, &response); err != nil {
@@ -71,25 +82,26 @@ func TestMapForecast_SampleNamStopsAtTheEndOfItsRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	day4, day5 := forecast.DailyForecasts[3], forecast.DailyForecasts[4]
-	if _, ok := day4.HourlyForecasts[5].Temperature[ModelNcepNamConus]; !ok {
-		t.Error("hour 77 NAM temperature missing, want its last value")
+	hour0 := forecast.DailyForecasts[0].HourlyForecasts[0]
+	if len(hour0.Temperature) != 5 {
+		t.Errorf("hour 0 has temperatures for %d models (%v), want the 5 Medi asks for", len(hour0.Temperature), hour0.Temperature.Models())
 	}
-	for name, hour := range map[string]HourlyForecast{"hour 78": day4.HourlyForecasts[6], "day 5": day5.HourlyForecasts[0]} {
-		if _, ok := hour.Temperature[ModelNcepNamConus]; ok {
-			t.Errorf("%s NAM temperature present, want none after the run ends", name)
-		}
-		if _, ok := hour.Wind[ModelNcepNamConus]; ok {
-			t.Errorf("%s NAM wind present, want none after the run ends", name)
-		}
-		if _, ok := hour.Temperature[ModelGfsSeamless]; !ok {
-			t.Errorf("%s GFS temperature missing, want it kept", name)
-		}
+	suffix := map[string]string{
+		ModelGemSeamless:        "gem_seamless",
+		ModelEcmwIfs:            "ecmwf_ifs",
+		ModelGfsSeamless:        "gfs_seamless",
+		ModelNcepNbmConus:       "ncep_nbm_conus",
+		ModelEcmwfAifs025Single: "ecmwf_aifs025_single",
 	}
-	if !day4.PartialDay[ModelNcepNamConus] {
-		t.Error("day 4 NAM has 6 hours, want it marked partial")
-	}
-	if total, ok := day5.TotalSnowfall[ModelNcepNamConus]; ok {
-		t.Errorf("day 5 NAM snowfall total = %v, want no value", total.Inches)
+	for model, s := range suffix {
+		var column []*float64
+		if err := json.Unmarshal(raw.Hourly["temperature_2m_"+s], &column); err != nil || len(column) == 0 {
+			t.Fatalf("%s: sample temperature column: %v", model, err)
+		}
+		want := column[0]
+		got, ok := hour0.Temperature[model]
+		if want == nil || !ok || got.Fahrenheit != *want {
+			t.Errorf("hour 0 %s temperature = %v (present %v), want %v from its own column", model, got.Fahrenheit, ok, want)
+		}
 	}
 }

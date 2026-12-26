@@ -78,8 +78,8 @@ func TestCacheReusesAnAnswerWithinTheHour(t *testing.T) {
 	if second != first || !second.FetchedAt.Equal(cacheStart) {
 		t.Errorf("second answer fetched at %v, want the first, fetched at %v", second.FetchedAt, cacheStart)
 	}
-	if budget.Used() != 35 {
-		t.Errorf("weighted calls = %v, want 35: a cache hit costs nothing", budget.Used())
+	if budget.Used() != 25 {
+		t.Errorf("weighted calls = %v, want 25: a cache hit costs nothing", budget.Used())
 	}
 
 	clock.Advance(time.Minute)
@@ -157,8 +157,8 @@ func TestCacheMakesOneCallForRequestsThatArriveTogether(t *testing.T) {
 }
 
 func TestCacheDoesNotCallPastTheDailyCap(t *testing.T) {
-	// The cap of 70 allows two calls of 35.
-	c, fetcher, _, budget := newTestCache(t, 70, CacheOptions{})
+	// The cap of 50 allows two calls of 25.
+	c, fetcher, _, budget := newTestCache(t, 50, CacheOptions{})
 	for _, lat := range []float64{39.11, 39.21} {
 		if _, err := get(c, lat); err != nil {
 			t.Fatal(err)
@@ -172,13 +172,13 @@ func TestCacheDoesNotCallPastTheDailyCap(t *testing.T) {
 	if fetcher.Calls() != 2 {
 		t.Errorf("Open-Meteo calls = %d, want 2", fetcher.Calls())
 	}
-	if budget.Used() != 70 {
-		t.Errorf("weighted calls = %v, want 70", budget.Used())
+	if budget.Used() != 50 {
+		t.Errorf("weighted calls = %v, want 50", budget.Used())
 	}
 }
 
 func TestCacheServesAnAnswerUnderSixHoursOldWhenCapped(t *testing.T) {
-	c, fetcher, clock, _ := newTestCache(t, 35, CacheOptions{})
+	c, fetcher, clock, _ := newTestCache(t, 25, CacheOptions{})
 	if _, err := get(c, 39.11); err != nil {
 		t.Fatal(err)
 	}

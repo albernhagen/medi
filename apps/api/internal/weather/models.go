@@ -15,9 +15,7 @@ const (
 	ModelEcmwIfs            = "EcmwIfs"
 	ModelGfsSeamless        = "GfsSeamless"
 	ModelNcepNbmConus       = "NcepNbmConus"
-	ModelGfsGraphcast025    = "GfsGraphcast025"
 	ModelEcmwfAifs025Single = "EcmwfAifs025Single"
-	ModelNcepNamConus       = "NcepNamConus"
 )
 
 // ModelInfo names a weather model for people.
@@ -35,9 +33,7 @@ var AllModels = []ModelInfo{
 	{ID: ModelEcmwIfs, Name: "ECMWF"},
 	{ID: ModelGemSeamless, Name: "GEM"},
 	{ID: ModelGfsSeamless, Name: "GFS"},
-	{ID: ModelGfsGraphcast025, Name: "GraphCast"},
 	{ID: ModelEcmwfAifs025Single, Name: "AIFS"},
-	{ID: ModelNcepNamConus, Name: "NAM"},
 }
 
 // ModelValues maps weather model names to their values

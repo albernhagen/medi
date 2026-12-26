@@ -51,7 +51,7 @@ func TestRequestCost(t *testing.T) {
 		{"15 variables is 1.5, rounded up", 15, 1, 14, 2},
 		{"each model's variables count", 10, 3, 14, 3},
 		{"a started 2-week block counts in full", 10, 1, 15, 2},
-		{"medi's request: 25 variables, 7 models, 16 days", 25, 7, 16, 35},
+		{"medi's request: 25 variables, 5 models, 16 days", 25, 5, 16, 25},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -63,8 +63,8 @@ func TestRequestCost(t *testing.T) {
 }
 
 func TestForecastRequestCostCountsTheRealRequest(t *testing.T) {
-	if got := ForecastRequestCost(16); got != 35 {
-		t.Errorf("ForecastRequestCost(16) = %v, want 35 (25 variables x 7 models / 10 x 2 two-week blocks)", got)
+	if got := ForecastRequestCost(16); got != 25 {
+		t.Errorf("ForecastRequestCost(16) = %v, want 25 (25 variables x 5 models / 10 x 2 two-week blocks)", got)
 	}
 }
 

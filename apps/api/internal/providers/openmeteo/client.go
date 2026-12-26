@@ -14,10 +14,10 @@ import (
 )
 
 // API Docs: https://open-meteo.com/en/docs
-// Sample request: https://api.open-meteo.com/v1/forecast?latitude=39.11&longitude=-107.65&daily=snowfall_water_equivalent_sum,weather_code,sunrise,sunset,wind_direction_10m_dominant&hourly=freezing_level_height,is_day,temperature_2m,weather_code,apparent_temperature,precipitation_probability,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,rain,showers,snowfall,snow_depth&models=gem_seamless,ecmwf_ifs,gfs_seamless,ncep_nbm_conus,gfs_graphcast025,ecmwf_aifs025_single,ncep_nam_conus&timezone=GMT&forecast_days=16&timeformat=iso8601&wind_speed_unit=mph&temperature_unit=fahrenheit&precipitation_unit=inch
+// Sample request: https://api.open-meteo.com/v1/forecast?latitude=39.11&longitude=-107.65&daily=snowfall_water_equivalent_sum,weather_code,sunrise,sunset,wind_direction_10m_dominant&hourly=freezing_level_height,is_day,temperature_2m,weather_code,apparent_temperature,precipitation_probability,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,rain,showers,snowfall,snow_depth&models=gem_seamless,ecmwf_ifs,gfs_seamless,ncep_nbm_conus,ecmwf_aifs025_single&timezone=GMT&forecast_days=16&timeformat=iso8601&wind_speed_unit=mph&temperature_unit=fahrenheit&precipitation_unit=inch
 const (
 	baseForecastURL = "https://api.open-meteo.com/v1/forecast"
-	// maxResponseBytes caps the body read. A 16-day, 7-model response is about 1 MB.
+	// maxResponseBytes caps the body read. A 16-day, 5-model response is under 1 MB.
 	maxResponseBytes = 32 << 20
 	// maxErrorBodyBytes caps the body read from a non-200 answer.
 	maxErrorBodyBytes = 4 << 10
@@ -77,10 +77,12 @@ var modelVars = []string{
 	"ecmwf_ifs",
 	"gfs_seamless",
 	"ncep_nbm_conus",
-	"gfs_graphcast025",
 	"ecmwf_aifs025_single",
-	"ncep_nam_conus",
 }
+
+// modelNbm is the one model in modelVars that covers only part of the world (the US and southern Canada):
+// no values from it outside that area is normal.
+const modelNbm = "ncep_nbm_conus"
 
 // ForecastRequestCost is the weighted call count of one GetForecast request for forecastDays days.
 func ForecastRequestCost(forecastDays int) float64 {
@@ -122,6 +124,7 @@ func (c *Client) GetForecast(latitude, longitude, elevationMeters float64, forec
 	if err := json.Unmarshal(body, &apiResp); err != nil {
 		return nil, fmt.Errorf("failed to decode response: %w", err)
 	}
+	logModelsWithoutValues(c.logger, body, latitude, longitude)
 
 	return &apiResp, nil
 }

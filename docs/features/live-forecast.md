@@ -13,19 +13,20 @@
 
 ### Models
 
-- The model key, the shading note ("Shading: lowest to highest of NBM, GEM and NAM") and the source line list only the models that came back, never a fixed seven.
-- NBM, ECMWF, GEM and GFS keep their colours, lines, dots and readings. Every other model only counts towards the range shading and the middle line, as `design.md` says, so it has no line or key entry.
+- The model key, the shading note ("Shading: lowest to highest of NBM, GEM and GFS") and the source line list only the models that came back, never a fixed list. Outside NBM's area, such as White Pass, BC, there is no NBM line, key entry or mention.
+- NBM, ECMWF, GEM and GFS keep their colours, lines, dots and readings. AIFS only counts towards the range shading and the middle line, as `design.md` says, so it has no line or key entry.
+- When GEM came back, the source line adds: "Where Canada's 2.5 km HRDPS model covers the point, GEM's first 40 hours or so come from it." The models Medi asks for are in [forecast models](forecast-models.md).
 
 ### How many days
 
 - **Snow field: 5 days.** `design.md` sets one time axis over five days. At 360 px that is about 65 px a day, which keeps the day ranges ("0.7–7.9") and the midnight lines readable. More days would crowd the labels, and `design.md` asks for fewer labels, never smaller ones.
-- **Snow by model table: 7 days above 700 px, 5 at 700 px and narrower.** A week of cells and the "GraphCast" row heading fit the table's column on desktop. On a 360 px phone the content is 328 px wide, which fits five days; the sixth and seventh columns are hidden there, so nothing scrolls sideways. The API returns 16 days, which fit at no width the table gets.
+- **Snow by model table: 7 days above 700 px, 5 at 700 px and narrower.** A week of cells and the longest row heading fit the table's column on desktop. On a 360 px phone the content is 328 px wide, which fits five days; the sixth and seventh columns are hidden there, so nothing scrolls sideways. The API returns 16 days, which fit at no width the table gets.
 
 ### Missing data
 
 - A missing value is a gap in a line or shading and a dash in a reading or table cell, which screen readers hear as "no data". The API marks missing hours as `null` (MEDI-73), so the page no longer guesses at Open-Meteo's zero padding.
 - When the API marks a model's day `partial`, the table shows a dash for that day, not the partial sum, and the model sits out that day's range.
-- A day no model covers says "No data", not "No snow". GraphCast and AIFS send no gusts; the gust line is the middle of the models that do.
+- A day no model covers says "No data", not "No snow". AIFS sends no gusts; the gust line is the middle of the models that do.
 
 ### When there is no forecast
 
@@ -52,4 +53,4 @@ While the server waits for the API, `loading.tsx` shows the loading shapes.
 
 ### The test fixture
 
-`app/forecast/sample-forecast.json` holds the first 120 hours (19 to 23 February 2026) of eight hourly fields for seven models from `apps/api/internal/weather/testdata/openmeteo_forecast_response.json`, the CAIC forecast from `apps/api/internal/avalanche/testdata/nac_forecast_response.json` and the whole `productText` of `nws_afd_response.json`. `sampleForecast()` in `sample.ts` turns the hours into the API's shape: Mountain Time offsets, NAM's zero padding after its run marked `null`, and daily totals with `partial` set the way the API sets them.
+`app/forecast/sample-forecast.json` holds the first 120 hours (19 to 23 February 2026) of eight hourly fields for seven models from `apps/api/internal/weather/testdata/openmeteo_forecast_response.json`, the CAIC forecast from `apps/api/internal/avalanche/testdata/nac_forecast_response.json` and the whole `productText` of `nws_afd_response.json`. It was recorded before Medi dropped GraphCast and NAM (MEDI-74); `sampleForecast()` in `sample.ts` reads only the five models Medi still asks for and turns their hours into the API's shape: Mountain Time offsets, a model's zero padding after its run marked `null`, and daily totals with `partial` set the way the API sets them. `withRunEnding` cuts one model's run short and `withoutModels` drops models, so tests cover a short run and a point outside NBM's area.

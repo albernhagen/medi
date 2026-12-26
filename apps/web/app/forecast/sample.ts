@@ -57,13 +57,11 @@ const SAMPLE_MODELS = [
   { suffix: "ecmwf_ifs", id: "EcmwIfs", name: "ECMWF" },
   { suffix: "gem_seamless", id: "GemSeamless", name: "GEM" },
   { suffix: "gfs_seamless", id: "GfsSeamless", name: "GFS" },
-  { suffix: "gfs_graphcast025", id: "GfsGraphcast025", name: "GraphCast" },
   { suffix: "ecmwf_aifs025_single", id: "EcmwfAifs025Single", name: "AIFS" },
-  { suffix: "ncep_nam_conus", id: "NcepNamConus", name: "NAM" },
 ];
 
 /**
- * Open-Meteo pads a model past the end of its run with zeros (NAM from hour 78 in the sample). The
+ * Open-Meteo can pad a model past the end of its run with zeros. The
  * API marks those hours null (MEDI-73); the fixture does the same so it reads like the API.
  */
 function lastHourWithData(series: Value[][]): number {
@@ -72,6 +70,77 @@ function lastHourWithData(series: Value[][]): number {
     if (series.some((s) => s[i] !== null && s[i] !== 0)) return i;
   }
   return -1;
+}
+
+/**
+ * A model's daily values as the API builds them: totals over the model's hours, partial when some
+ * hours of the day have no value.
+ */
+function dailyFrom(h: ApiHourlyModel, localTimes: string[], dates: string[]): ApiDailyModel {
+  const days = dates.map((date) => {
+    const hours = localTimes.flatMap((t, i) => (t.startsWith(date) ? [i] : []));
+    const snow = hours.map((i) => h.snowfall[i]!).filter((v): v is number => v !== null);
+    return {
+      partial: snow.length > 0 && snow.length < hours.length,
+      snowfall: snow.length ? snow.reduce((a, b) => a + b, 0) : null,
+    };
+  });
+  return {
+    model: h.model,
+    partial: days.map((d) => d.partial),
+    snowfall: days.map((d) => d.snowfall),
+  };
+}
+
+/**
+ * The forecast with one model's run ending after `lastHour`: its later hours are null and its daily
+ * totals and partial days follow, as the API sends a model whose run stops early (MEDI-73).
+ */
+export function withRunEnding(
+  forecast: ApiForecast,
+  modelId: string,
+  lastHour: number,
+): ApiForecast {
+  const localTimes = forecast.hourly.times.map((t) => t.slice(0, 16));
+  const cut = (values: Value[]) => values.map((v, i) => (i > lastHour ? null : v));
+  const hourlyModels = forecast.hourly.models.map((m) =>
+    m.model === modelId
+      ? {
+          ...m,
+          temperature: cut(m.temperature),
+          precipitation: cut(m.precipitation),
+          rain: cut(m.rain),
+          showers: cut(m.showers),
+          snowfall: cut(m.snowfall),
+          windSpeed: cut(m.windSpeed),
+          windGust: cut(m.windGust),
+          windDirection: cut(m.windDirection),
+        }
+      : m,
+  );
+  const ended = hourlyModels.find((m) => m.model === modelId)!;
+  return {
+    ...forecast,
+    hourly: { ...forecast.hourly, models: hourlyModels },
+    daily: {
+      ...forecast.daily,
+      models: forecast.daily.models.map((m) =>
+        m.model === modelId ? dailyFrom(ended, localTimes, forecast.daily.dates) : m,
+      ),
+    },
+  };
+}
+
+/** The forecast without the given models, as the API sends it when they have no value at all. */
+export function withoutModels(forecast: ApiForecast, ...modelIds: string[]): ApiForecast {
+  const keep = <T extends { model: string }>(models: T[]) =>
+    models.filter((m) => !modelIds.includes(m.model));
+  return {
+    ...forecast,
+    models: forecast.models.filter((m) => !modelIds.includes(m.id)),
+    hourly: { ...forecast.hourly, models: keep(forecast.hourly.models) },
+    daily: { ...forecast.daily, models: keep(forecast.daily.models) },
+  };
 }
 
 export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
@@ -105,23 +174,7 @@ export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
     };
   });
 
-  // Daily values as the API builds them: totals over the model's hours, partial when some hours of
-  // the day have no value.
-  const dailyModels: ApiDailyModel[] = hourlyModels.map((h) => {
-    const days = dates.map((date) => {
-      const hours = localTimes.flatMap((t, i) => (t.startsWith(date) ? [i] : []));
-      const snow = hours.map((i) => h.snowfall[i]!).filter((v): v is number => v !== null);
-      return {
-        partial: snow.length > 0 && snow.length < hours.length,
-        snowfall: snow.length ? snow.reduce((a, b) => a + b, 0) : null,
-      };
-    });
-    return {
-      model: h.model,
-      partial: days.map((d) => d.partial),
-      snowfall: days.map((d) => d.snowfall),
-    };
-  });
+  const dailyModels = hourlyModels.map((h) => dailyFrom(h, localTimes, dates));
 
   return {
     point: {
