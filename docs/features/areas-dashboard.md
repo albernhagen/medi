@@ -12,9 +12,9 @@
 - **A refused area** keeps what was typed and says why, next to the field it is about:
   - a name that is empty or over 60 characters, or has a control character: under the name;
   - a point outside the US and Canada (`not_covered`) or out of range: under the point;
-  - 25 areas already (`area_limit`), or the API couldn't be reached: above the button.
+  - 25 areas already (`area_limit`), or no clear answer from the API: above the button. Then the area may have been saved, so the message says to check the list, and the list is read again.
 - **Navigation:** the Areas item opens `/areas` and is marked there.
-- **Save this area:** a forecast page for a point that isn't saved shows a "Save this area" link under the summary. It opens `/areas?latitude=…&longitude=…#add-area`, the form with the point filled in. When the saved areas can't be read, the forecast page shows as before, without the link.
+- **Save this area:** a forecast page for a point that isn't saved shows a "Save this area" link under the summary. It opens `/areas?latitude=…&longitude=…#area-name`, the form with the point filled in and the cursor in the name field. When the saved areas can't be read, the forecast page shows as before, without the link.
 - The page fits a 360 px screen with no sideways scrolling, also with a 60-character name: names, places and form text wrap.
 
 To check it: `docker compose up --build`, sign in at http://localhost:3000/sign-in (you land on `/areas`), add "Mesa Lakes" at 39.11539, -107.6584, reload, open the row, then try 48.85, 2.35 (refused: not covered).

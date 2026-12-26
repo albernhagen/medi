@@ -2,8 +2,8 @@
 // The add form (MEDI-97): a name and one point. It posts to a server action, so it also works
 // without JavaScript. While the API saves, the button says so and can't be pressed again: the
 // first lookup of a point can take several seconds.
-import { useActionState } from "react";
-import { initialAddState, NAME_MAX, type AddAreaState, type AreaInput } from "./areas";
+import { useActionState, useEffect } from "react";
+import { initialAddState, NAME_FIELD, NAME_MAX, type AddAreaState, type AreaInput } from "./areas";
 
 type Action = (state: AddAreaState, form: FormData) => Promise<AddAreaState>;
 
@@ -11,13 +11,10 @@ export function AddAreaFormView({
   state,
   action,
   pending,
-  focusName = false,
 }: {
   state: AddAreaState;
   action: string | ((form: FormData) => void);
   pending: boolean;
-  /** Put the cursor in the name field, when "Save this area" filled the point in. */
-  focusName?: boolean;
 }) {
   const { input, errors } = state;
   const described = (...ids: (string | false | undefined)[]) =>
@@ -26,15 +23,14 @@ export function AddAreaFormView({
   return (
     <form action={action} className="lookup add-area" noValidate aria-busy={pending || undefined}>
       <div className="field add-area-name">
-        <label htmlFor="area-name">Name</label>
+        <label htmlFor={NAME_FIELD}>Name</label>
         <input
-          id="area-name"
+          id={NAME_FIELD}
           name="name"
           autoComplete="off"
           placeholder="Mesa Lakes"
           maxLength={NAME_MAX}
           defaultValue={input.name}
-          autoFocus={focusName}
           aria-invalid={errors.name ? true : undefined}
           aria-describedby={errors.name ? "area-name-error" : undefined}
         />
@@ -108,12 +104,10 @@ export function AddAreaFormView({
 
 export function AddAreaForm({ action, prefill }: { action: Action; prefill: AreaInput }) {
   const [state, formAction, pending] = useActionState(action, initialAddState(prefill));
-  return (
-    <AddAreaFormView
-      state={state}
-      action={formAction}
-      pending={pending}
-      focusName={Boolean(prefill.latitude || prefill.longitude) && !state.saved}
-    />
-  );
+  // "Save this area" links to the name field. The form streams in after the browser has looked for
+  // that field, so it is focused, and scrolled to, once it is there.
+  useEffect(() => {
+    if (window.location.hash === `#${NAME_FIELD}`) document.getElementById(NAME_FIELD)?.focus();
+  }, []);
+  return <AddAreaFormView state={state} action={formAction} pending={pending} />;
 }

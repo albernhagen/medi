@@ -34,6 +34,9 @@ export interface AreasSource {
 export const NAME_MAX = 60;
 export const AREA_LIMIT = 25;
 
+/** The id of the add form's name field. */
+export const NAME_FIELD = "area-name";
+
 export const NAME_MESSAGE = `Enter a name of 1 to ${NAME_MAX} characters, such as Mesa Lakes.`;
 
 /** The plain sentence for each refusal (design.md, Tone: what happened and what to do next). */
@@ -42,8 +45,9 @@ export const CREATE_MESSAGES: Record<CreateAreaFailure, string> = {
   area_limit: `You have ${AREA_LIMIT} areas, the most Medi keeps. Delete one before you add another.`,
   invalid_name: NAME_MESSAGE,
   invalid_point: "Medi couldn't read this point. Check the latitude and longitude.",
+  // The API may have saved it after the wait ran out, so this doesn't say that it wasn't.
   unavailable:
-    "Medi couldn't reach your saved areas, so this one wasn't saved. Try again in a few minutes.",
+    "Medi couldn't confirm that this area was saved. If it isn't in your list, try again in a few minutes.",
 };
 
 /** What the add form typed: the name and the point, as text. */
@@ -134,13 +138,16 @@ export function areaForecastPath(area: Coordinates): string {
   return forecastPath({ latitude: String(area.latitude), longitude: String(area.longitude) });
 }
 
-/** The dashboard with the add form filled in with a point, for "Save this area". */
+/**
+ * The dashboard with the add form filled in with a point, for "Save this area". The form
+ * puts the cursor in the field the fragment names.
+ */
 export function saveAreaPath(point: Coordinates): string {
   const query = new URLSearchParams({
     latitude: String(point.latitude),
     longitude: String(point.longitude),
   });
-  return `/areas?${query}#add-area`;
+  return `/areas?${query}#${NAME_FIELD}`;
 }
 
 /** Points closer than this, in degrees (about a metre), are the same point. */

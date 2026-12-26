@@ -97,6 +97,19 @@ describe("AreasPage", () => {
     expect(revalidated).toEqual([]);
   });
 
+  it("GivenNoAnswerInTime_WhenAdded_ThenReadsTheListAgainAndDoesntSayItWasntSaved", async () => {
+    const timeout = () => {
+      throw new DOMException("timed out", "TimeoutError");
+    };
+    vi.stubGlobal("fetch", fakeApi({ create: timeout }));
+    const typed = { name: "Mesa", latitude: "39.1", longitude: "-107.6" };
+    const state = await addAreaAction(initialAddState(), form(typed));
+    expect(state.input).toEqual(typed);
+    expect(state.message).toContain("couldn't confirm");
+    expect(state.message).not.toContain("wasn't saved");
+    expect(revalidated).toEqual(["/areas"]);
+  });
+
   it("GivenTheAreasCantBeRead_WhenOpened_ThenSaysSoWithoutTheEmptyState", async () => {
     vi.stubGlobal("fetch", fakeApi({ list: () => reply({ code: "areas_unavailable" }, 503) }));
     const text = plain(await open());
@@ -147,7 +160,7 @@ describe("ForecastPage and Save this area", () => {
   it("GivenAPointThatIsntSaved_WhenTheForecastOpens_ThenOffersToSaveIt", async () => {
     const html = await forecastPage();
     expect(html).toContain(
-      '<a href="/areas?latitude=39.2&amp;longitude=-107.6#add-area">Save this area</a>',
+      '<a href="/areas?latitude=39.2&amp;longitude=-107.6#area-name">Save this area</a>',
     );
   });
 

@@ -86,7 +86,7 @@ describe("addArea", () => {
     expect(CREATE_MESSAGES.not_covered).toContain("US and Canada");
     expect(CREATE_MESSAGES.area_limit).toContain("25 areas");
     expect(NAME_MESSAGE).toContain("1 to 60 characters");
-    expect(CREATE_MESSAGES.unavailable).toContain("couldn't reach");
+    expect(CREATE_MESSAGES.unavailable).toContain("couldn't confirm");
   });
 
   it("GivenNames_WhenChecked_ThenOnly1To60PrintableCharactersPass", () => {
@@ -110,7 +110,7 @@ describe("addArea", () => {
 describe("area links", () => {
   it("GivenAnArea_WhenLinked_ThenOpensTheForecastForItsPoint", () => {
     expect(areaForecastPath(mesa)).toBe("/forecast?latitude=39.11539&longitude=-107.6584");
-    expect(saveAreaPath(mesa)).toBe("/areas?latitude=39.11539&longitude=-107.6584#add-area");
+    expect(saveAreaPath(mesa)).toBe("/areas?latitude=39.11539&longitude=-107.6584#area-name");
   });
 
   it("GivenSavedAreas_WhenAPointIsChecked_ThenOnlyTheSamePointMatches", () => {
@@ -217,7 +217,7 @@ describe("SaveAreaLink", () => {
       <SaveAreaLink result={{ ok: true, areas: [mesa] }} point={point} />,
     );
     expect(html).toBe(
-      '<p class="save-area"><a href="/areas?latitude=39.2&amp;longitude=-107.6#add-area">Save this area</a></p>',
+      '<p class="save-area"><a href="/areas?latitude=39.2&amp;longitude=-107.6#area-name">Save this area</a></p>',
     );
   });
 

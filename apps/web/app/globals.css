@@ -1841,3 +1841,9 @@ button:disabled {
 .save-area {
   margin-top: var(--space-3);
 }
+
+/* "Save this area" goes straight to this field: keep it clear of the header and
+   the phone navigation. */
+#area-name {
+  scroll-margin-block: calc(3 * var(--space-14));
+}
