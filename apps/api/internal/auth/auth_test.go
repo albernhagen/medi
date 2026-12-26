@@ -148,22 +148,23 @@ func TestNewVerifier_GivenNoProjectOrNoKeys_ThenFails(t *testing.T) {
 	}
 }
 
-func TestAllowlist_GivenOneEmail_ThenAllowsItWithoutCaseOnly(t *testing.T) {
-	list := auth.NewAllowlist(" Friend@Example.com ")
-	if !list.Allows("friend@example.com") || !list.Allows("FRIEND@EXAMPLE.COM") {
-		t.Error("the listed email is refused")
+func TestInviteID_GivenTheSameEmailInAnyCaseOrSpacing_ThenTheSameSHA256Hex(t *testing.T) {
+	id := auth.InviteID(" Friend@Example.com ")
+	if id != auth.InviteID("friend@example.com") {
+		t.Error("case or spaces change the ID")
 	}
-	if list.Allows("other@example.com") || list.Allows("") {
-		t.Error("an unlisted email is allowed")
+	// SHA-256 of "friend@example.com".
+	if want := "f387373a9f44e7b317f6dc3f28e1807788ca174c44c247745fffaafbacb04bbe"; id != want {
+		t.Errorf("id = %q, want %q", id, want)
 	}
-	if empty := auth.NewAllowlist(""); empty.Len() != 0 || empty.Allows("") {
-		t.Error("an empty setting lets someone in")
+	if id == auth.InviteID("other@example.com") {
+		t.Error("two emails share an ID")
 	}
 }
 
 func TestServiceMe_GivenATokenForAnInvitedOrUninvitedEmail_ThenUserOrNotInvited(t *testing.T) {
-	svc := auth.NewService(signedVerifier(t), auth.NewAllowlist("friend@example.com"))
-	if user, err := svc.Me(context.Background(), authtest.Signed(authtest.Claims("friend@example.com", now))); err != nil || user.Email != "friend@example.com" {
+	svc := auth.NewService(signedVerifier(t), authtest.NewInvites("friend@example.com"), func() time.Time { return now })
+	if user, err := svc.Me(context.Background(), authtest.Signed(authtest.Claims("Friend@Example.com", now))); err != nil || user.Email != "Friend@Example.com" {
 		t.Errorf("invited: user = %+v, err = %v", user, err)
 	}
 	if _, err := svc.Me(context.Background(), authtest.Signed(authtest.Claims("stranger@example.com", now))); !errors.Is(err, auth.ErrNotInvited) {
@@ -171,6 +172,69 @@ func TestServiceMe_GivenATokenForAnInvitedOrUninvitedEmail_ThenUserOrNotInvited(
 	}
 	if _, err := svc.Me(context.Background(), "nope"); !errors.Is(err, auth.ErrUnauthenticated) {
 		t.Errorf("bad token: err = %v, want ErrUnauthenticated", err)
+	}
+}
+
+func TestServiceMe_GivenTheListCantBeRead_ThenInvitesUnavailable(t *testing.T) {
+	list := authtest.NewInvites("friend@example.com")
+	list.Err = errors.New("connection refused")
+	svc := auth.NewService(signedVerifier(t), list, func() time.Time { return now })
+	if _, err := svc.Me(context.Background(), authtest.Signed(authtest.Claims("friend@example.com", now))); !errors.Is(err, auth.ErrInvitesUnavailable) {
+		t.Errorf("err = %v, want ErrInvitesUnavailable", err)
+	}
+}
+
+func TestServiceMe_GivenAnEmailRemoved_ThenRefusedWithin60Seconds(t *testing.T) {
+	clock := now
+	list := authtest.NewInvites("friend@example.com")
+	svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return clock })
+	token := authtest.Unsigned(authtest.Claims("friend@example.com", now))
+	if _, err := svc.Me(context.Background(), token); err != nil {
+		t.Fatal(err)
+	}
+	delete(list.Emails, "friend@example.com")
+
+	clock = now.Add(auth.InviteCacheTTL - time.Second)
+	if _, err := svc.Me(context.Background(), token); err != nil {
+		t.Errorf("within the cache time: err = %v, want the remembered yes", err)
+	}
+	clock = now.Add(auth.InviteCacheTTL)
+	if _, err := svc.Me(context.Background(), token); !errors.Is(err, auth.ErrNotInvited) {
+		t.Errorf("after %v: err = %v, want ErrNotInvited", auth.InviteCacheTTL, err)
+	}
+}
+
+func TestServiceMe_GivenANo_ThenNeverRemembersIt(t *testing.T) {
+	list := authtest.NewInvites()
+	svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return now })
+	token := authtest.Unsigned(authtest.Claims("friend@example.com", now))
+	if _, err := svc.Me(context.Background(), token); !errors.Is(err, auth.ErrNotInvited) {
+		t.Fatalf("err = %v, want ErrNotInvited", err)
+	}
+	list.Emails["friend@example.com"] = true
+	if _, err := svc.Me(context.Background(), token); err != nil {
+		t.Errorf("after the invite: err = %v, want the user", err)
+	}
+	if list.Calls != 2 {
+		t.Errorf("lookups = %d, want 2", list.Calls)
+	}
+}
+
+func TestServiceMe_GivenAnOutageAfterAYes_ThenTheYesStillCountsUntilItExpires(t *testing.T) {
+	clock := now
+	list := authtest.NewInvites("friend@example.com")
+	svc := auth.NewService(emulatorVerifier(t), list, func() time.Time { return clock })
+	token := authtest.Unsigned(authtest.Claims("friend@example.com", now))
+	if _, err := svc.Me(context.Background(), token); err != nil {
+		t.Fatal(err)
+	}
+	list.Err = errors.New("down")
+	if _, err := svc.Me(context.Background(), token); err != nil {
+		t.Errorf("within the cache time: err = %v", err)
+	}
+	clock = now.Add(auth.InviteCacheTTL)
+	if _, err := svc.Me(context.Background(), token); !errors.Is(err, auth.ErrInvitesUnavailable) {
+		t.Errorf("after expiry: err = %v, want ErrInvitesUnavailable", err)
 	}
 }
 

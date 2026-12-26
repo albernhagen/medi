@@ -18,14 +18,21 @@ type Config struct {
 	App       AppConfig
 	OpenMeteo OpenMeteoConfig
 	Auth      AuthConfig
+	Firestore FirestoreConfig
+}
+
+// FirestoreConfig sets where the API reads the invite list (MEDI-94, ADR-0066). The database is
+// in the Auth project, MEDI_AUTH_PROJECTID.
+type FirestoreConfig struct {
+	// EmulatorHost is FIRESTORE_EMULATOR_HOST. When set, the API reads the Firestore emulator with
+	// its admin token, so Validate allows it only on a developer machine.
+	EmulatorHost string
 }
 
 // AuthConfig sets how GET /me checks sign-in (ADR-0059).
 type AuthConfig struct {
 	// ProjectID is the Firebase project ID tokens must be made for. MEDI_AUTH_PROJECTID.
 	ProjectID string
-	// AllowedEmail is the one invited email. Empty lets nobody in. MEDI_AUTH_ALLOWEDEMAIL.
-	AllowedEmail string
 	// EmulatorHost is FIREBASE_AUTH_EMULATOR_HOST. When set, the API accepts the Auth emulator's
 	// unsigned tokens, so Validate allows it only on a developer machine.
 	EmulatorHost string
@@ -84,10 +91,12 @@ func Load() (*Config, error) {
 	viper.SetDefault("openmeteo.cachettl", "1h")
 	viper.SetDefault("app.environment", "")
 	viper.SetDefault("auth.projectid", "demo-medi")
-	viper.SetDefault("auth.allowedemail", "")
 	// The standard Firebase name, so the API and the web server read the same setting.
 	if err := viper.BindEnv("auth.emulatorhost", "FIREBASE_AUTH_EMULATOR_HOST"); err != nil {
 		return nil, fmt.Errorf("failed to bind FIREBASE_AUTH_EMULATOR_HOST: %w", err)
+	}
+	if err := viper.BindEnv("firestore.emulatorhost", "FIRESTORE_EMULATOR_HOST"); err != nil {
+		return nil, fmt.Errorf("failed to bind FIRESTORE_EMULATOR_HOST: %w", err)
 	}
 
 	// Read from environment variables
@@ -142,12 +151,13 @@ func (c *Config) validateAuth() error {
 	if strings.TrimSpace(c.Auth.ProjectID) == "" {
 		return errors.New("MEDI_AUTH_PROJECTID is required: the Firebase project ID, such as demo-medi")
 	}
-	if e := strings.TrimSpace(c.Auth.AllowedEmail); e != "" && !strings.Contains(e, "@") {
-		return fmt.Errorf("MEDI_AUTH_ALLOWEDEMAIL must be an email address; got %q", e)
+	if err := c.validateFirestore(); err != nil {
+		return err
 	}
 	if strings.TrimSpace(c.Auth.EmulatorHost) == "" {
 		return nil
 	}
+
 	// The emulator's tokens are unsigned, so anyone could make one. Accept them only on a
 	// developer machine, and only for a demo- project, which never exists in the cloud.
 	if !c.IsLocal() {
@@ -155,6 +165,26 @@ func (c *Config) validateAuth() error {
 	}
 	if !strings.HasPrefix(c.Auth.ProjectID, "demo-") {
 		return fmt.Errorf("FIREBASE_AUTH_EMULATOR_HOST is set, so MEDI_AUTH_PROJECTID must be a demo- project; got %q", c.Auth.ProjectID)
+	}
+	// A local API on the Auth emulator reads the invite list from the Firestore emulator too,
+	// never from a real database.
+	if strings.TrimSpace(c.Firestore.EmulatorHost) == "" {
+		return errors.New("FIREBASE_AUTH_EMULATOR_HOST is set, so set FIRESTORE_EMULATOR_HOST too: the invite list is read from the Firestore emulator locally")
+	}
+	return nil
+}
+
+func (c *Config) validateFirestore() error {
+	if strings.TrimSpace(c.Firestore.EmulatorHost) == "" {
+		return nil
+	}
+	// The emulator has no auth and anyone who reaches it can add an invite. Use it only on a
+	// developer machine, and only for a demo- project, which never exists in the cloud.
+	if !c.IsLocal() {
+		return errors.New(`FIRESTORE_EMULATOR_HOST is set, but the API is not running locally (MEDI_APP_ENVIRONMENT is not "local", or K_SERVICE is set): refusing to read the invite list from an emulator`)
+	}
+	if !strings.HasPrefix(c.Auth.ProjectID, "demo-") {
+		return fmt.Errorf("FIRESTORE_EMULATOR_HOST is set, so MEDI_AUTH_PROJECTID must be a demo- project; got %q", c.Auth.ProjectID)
 	}
 	return nil
 }

@@ -8,7 +8,7 @@ Covers the `firebase-emulators` and `mailpit` services in `compose.yaml`, `fireb
 | ------------------------------------- | ----------------------------- | ----------- | ------------------------------------------------------------------ |
 | Emulator UI, hub and logs (4000-4500) | Processes on the host machine | None        | Bound to 127.0.0.1; reads and changes all emulator data            |
 | Auth emulator (9099)                  | Processes on the host machine | None        | Fake users and tokens; tokens are unsigned and never valid in prod |
-| Firestore emulator (8081, 9150)       | Processes on the host machine | None        | No security rules yet: every read and write is allowed             |
+| Firestore emulator (8081, 9150)       | Processes on the host machine | None        | `firestore.rules` denies clients; the admin token `owner` skips it |
 | Mailpit SMTP (1025) and UI (8025)     | Processes on the host machine | None        | Catches mail; never relays it                                      |
 
 ## Mitigations in place
@@ -17,7 +17,7 @@ Covers the `firebase-emulators` and `mailpit` services in `compose.yaml`, `fireb
 - The emulator UI is not in the image: the Firebase CLI downloads it from `storage.googleapis.com` when a new container starts. The CLI version is fixed by the image digest, and it checks the download's size, MD5 and SHA-256 before using it, so a changed file is refused.
 - Every port binds to 127.0.0.1 on the host.
 - Both images are pinned by tag and digest, so a re-pushed tag can't change what runs.
-- Both containers drop all Linux capabilities and set `no-new-privileges`. Mailpit's root filesystem is read-only. `firebase.json` and `.firebaserc` are mounted read-only.
+- Both containers drop all Linux capabilities and set `no-new-privileges`. Mailpit's root filesystem is read-only. `firebase.json`, `.firebaserc` and `firestore.rules` are mounted read-only.
 - Mailpit keeps at most 500 messages, in a 64 MB tmpfs that is gone when the container stops.
 
 ## Open risks

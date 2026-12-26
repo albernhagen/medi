@@ -23,8 +23,8 @@ func bearerToken(header string) (string, bool) {
 // requireSignIn is the API's one sign-in check (ADR-0062). It sits in front of every route but
 // GET /health, GET /ping and, on a developer machine, /swagger. It lets a request through only
 // with a valid Firebase ID token for an invited email, and puts that user in the request context
-// (auth.UserFrom). Otherwise it answers 401 unauthenticated, 403 not_invited or 503
-// keys_unavailable, and the handler never runs.
+// (auth.UserFrom). Otherwise it answers 401 unauthenticated, 403 not_invited, 503
+// keys_unavailable or 503 invites_unavailable, and the handler never runs.
 func (app *App) requireSignIn(c *gin.Context) {
 	token, ok := bearerToken(c.GetHeader("Authorization"))
 	if !ok {
@@ -46,6 +46,10 @@ func (app *App) requireSignIn(c *gin.Context) {
 	case errors.Is(err, auth.ErrKeysUnavailable):
 		app.logger.Error("could not fetch Firebase signing keys", "error", err)
 		c.AbortWithStatusJSON(http.StatusServiceUnavailable, ErrorResponse{Error: "sign-in can't be checked right now", Code: "keys_unavailable"})
+	case errors.Is(err, auth.ErrInvitesUnavailable):
+		// The error never holds the email or its document ID (firestoreinvites).
+		app.logger.Error("could not read the invite list", "error", err)
+		c.AbortWithStatusJSON(http.StatusServiceUnavailable, ErrorResponse{Error: "sign-in can't be checked right now", Code: "invites_unavailable"})
 	default:
 		c.Header("WWW-Authenticate", `Bearer error="invalid_token"`)
 		c.AbortWithStatusJSON(http.StatusUnauthorized, ErrorResponse{Error: "sign in first", Code: "unauthenticated"})

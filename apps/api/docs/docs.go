@@ -278,7 +278,7 @@ const docTemplate = `{
                         }
                     },
                     "503": {
-                        "description": "Google's signing keys could not be fetched",
+                        "description": "Google's signing keys or the invite list could not be read",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }

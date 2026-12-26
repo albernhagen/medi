@@ -30,7 +30,7 @@ type MeResponse struct {
 // @Success      200            {object}  MeResponse
 // @Failure      401            {object}  ErrorResponse  "no token, or one that is malformed, unsigned, expired or made for another project"
 // @Failure      403            {object}  ErrorResponse  "valid token, but the email is not invited"
-// @Failure      503            {object}  ErrorResponse  "Google's signing keys could not be fetched"
+// @Failure      503            {object}  ErrorResponse  "Google's signing keys or the invite list could not be read"
 // @Router       /me [get]
 func (app *App) handleGetMe(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")

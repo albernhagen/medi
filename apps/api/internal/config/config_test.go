@@ -77,33 +77,36 @@ func TestLoadAuth(t *testing.T) {
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
 		t.Setenv("K_SERVICE", "")
 	}
-	t.Run("defaults to the demo-medi project, no invited email and no emulator", func(t *testing.T) {
+	t.Run("defaults to the demo-medi project and no emulators", func(t *testing.T) {
 		base(t)
 		cfg, err := Load()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.Auth.ProjectID != "demo-medi" || cfg.Auth.AllowedEmail != "" || cfg.Auth.EmulatorHost != "" {
-			t.Errorf("Auth = %+v", cfg.Auth)
+		if cfg.Auth.ProjectID != "demo-medi" || cfg.Auth.EmulatorHost != "" || cfg.Firestore.EmulatorHost != "" {
+			t.Errorf("Auth = %+v, Firestore = %+v", cfg.Auth, cfg.Firestore)
 		}
 	})
-	t.Run("reads the invited email and starts with the emulator locally", func(t *testing.T) {
+	t.Run("starts with both emulators locally", func(t *testing.T) {
 		base(t)
-		t.Setenv("MEDI_AUTH_ALLOWEDEMAIL", "friend@example.com")
 		t.Setenv("FIREBASE_AUTH_EMULATOR_HOST", "firebase-emulators:9099")
+		t.Setenv("FIRESTORE_EMULATOR_HOST", "firebase-emulators:8081")
 		t.Setenv("MEDI_APP_ENVIRONMENT", "local")
 		cfg, err := Load()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.Auth.AllowedEmail != "friend@example.com" || cfg.Auth.EmulatorHost != "firebase-emulators:9099" || !cfg.IsLocal() {
+		if cfg.Firestore.EmulatorHost != "firebase-emulators:8081" || cfg.Auth.EmulatorHost != "firebase-emulators:9099" || !cfg.IsLocal() {
 			t.Errorf("cfg = %+v", cfg)
 		}
 	})
 	for name, env := range map[string]map[string]string{
-		"the emulator is set and the environment is unset":      {"FIREBASE_AUTH_EMULATOR_HOST": "localhost:9099"},
-		"the emulator is set and the environment is production": {"FIREBASE_AUTH_EMULATOR_HOST": "localhost:9099", "MEDI_APP_ENVIRONMENT": "production"},
-		"the emulator is set on Cloud Run":                      {"FIREBASE_AUTH_EMULATOR_HOST": "localhost:9099", "MEDI_APP_ENVIRONMENT": "local", "K_SERVICE": "api"},
+		"the emulator is set and the environment is unset":                {"FIREBASE_AUTH_EMULATOR_HOST": "localhost:9099"},
+		"the emulator is set and the environment is production":           {"FIREBASE_AUTH_EMULATOR_HOST": "localhost:9099", "MEDI_APP_ENVIRONMENT": "production"},
+		"the emulator is set on Cloud Run":                                {"FIREBASE_AUTH_EMULATOR_HOST": "localhost:9099", "MEDI_APP_ENVIRONMENT": "local", "K_SERVICE": "api"},
+		"the Firestore emulator is set and the environment is unset":      {"FIRESTORE_EMULATOR_HOST": "localhost:8081"},
+		"the Firestore emulator is set and the environment is production": {"FIRESTORE_EMULATOR_HOST": "localhost:8081", "MEDI_APP_ENVIRONMENT": "production"},
+		"the Firestore emulator is set on Cloud Run":                      {"FIRESTORE_EMULATOR_HOST": "localhost:8081", "MEDI_APP_ENVIRONMENT": "local", "K_SERVICE": "api"},
 	} {
 		t.Run("refuses to start when "+name, func(t *testing.T) {
 			base(t)
@@ -120,9 +123,10 @@ func TestLoadAuth(t *testing.T) {
 		env  map[string]string
 		want string
 	}{
-		"the emulator is set for a real project": {map[string]string{"FIREBASE_AUTH_EMULATOR_HOST": "localhost:9099", "MEDI_APP_ENVIRONMENT": "local", "MEDI_AUTH_PROJECTID": "medi-prod"}, "MEDI_AUTH_PROJECTID"},
-		"the project is blank":                   {map[string]string{"MEDI_AUTH_PROJECTID": " "}, "MEDI_AUTH_PROJECTID"},
-		"the invited email has no @":             {map[string]string{"MEDI_AUTH_ALLOWEDEMAIL": "friend"}, "MEDI_AUTH_ALLOWEDEMAIL"},
+		"the emulator is set for a real project":             {map[string]string{"FIREBASE_AUTH_EMULATOR_HOST": "localhost:9099", "MEDI_APP_ENVIRONMENT": "local", "MEDI_AUTH_PROJECTID": "medi-prod"}, "MEDI_AUTH_PROJECTID"},
+		"the project is blank":                               {map[string]string{"MEDI_AUTH_PROJECTID": " "}, "MEDI_AUTH_PROJECTID"},
+		"the Firestore emulator is set for a real project":   {map[string]string{"FIRESTORE_EMULATOR_HOST": "localhost:8081", "MEDI_APP_ENVIRONMENT": "local", "MEDI_AUTH_PROJECTID": "medi-prod"}, "MEDI_AUTH_PROJECTID"},
+		"the Auth emulator is set without the Firestore one": {map[string]string{"FIREBASE_AUTH_EMULATOR_HOST": "localhost:9099", "MEDI_APP_ENVIRONMENT": "local"}, "FIRESTORE_EMULATOR_HOST"},
 	} {
 		t.Run("fails when "+name, func(t *testing.T) {
 			base(t)

@@ -85,3 +85,29 @@ func part(v any) string {
 	}
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
+
+// Invites is a fake auth.InviteList: the emails in it are invited, compared as stored. Set Err to
+// make every lookup fail. Calls counts lookups. Safe for one goroutine at a time.
+type Invites struct {
+	Emails map[string]bool
+	Err    error
+	Calls  int
+}
+
+// NewInvites returns a fake list of these emails, normalised the way auth.NewService asks.
+func NewInvites(emails ...string) *Invites {
+	list := &Invites{Emails: map[string]bool{}}
+	for _, e := range emails {
+		list.Emails[e] = true
+	}
+	return list
+}
+
+// IsInvited reports whether the email is in the list, or Err.
+func (f *Invites) IsInvited(_ context.Context, email string) (bool, error) {
+	f.Calls++
+	if f.Err != nil {
+		return false, f.Err
+	}
+	return f.Emails[email], nil
+}

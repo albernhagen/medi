@@ -3,6 +3,7 @@ package main
 import (
 	"log/slog"
 	"medi/internal/auth"
+	"medi/internal/auth/firestoreinvites"
 	"medi/internal/auth/googlekeys"
 	"medi/internal/avalanche"
 	"medi/internal/config"
@@ -30,13 +31,15 @@ type App struct {
 	reportsService avalanche.ReportsService
 	// townForecastService serves GET /weather/town-forecast from Environment Canada.
 	townForecastService weather.TownForecastService
-	// meService serves GET /me: a verified Firebase ID token for the invited email (ADR-0059).
+	// meService checks every signed-in route: a verified Firebase ID token for an email on the
+	// Firestore invite list (ADR-0059, ADR-0066).
 	meService MeService
 	cfg       *config.Config
 }
 
 // newMeService checks signed tokens against Google's keys, or, only when config allowed the Auth
-// emulator (local, demo- project), the emulator's unsigned tokens.
+// emulator (local, demo- project), the emulator's unsigned tokens. The invite list is the Firestore
+// emulator when config allowed it, else Firestore with Cloud Run's service account token.
 func newMeService(cfg *config.Config, logger *slog.Logger, now func() time.Time) (*auth.Service, error) {
 	opts := auth.VerifierOptions{ProjectID: cfg.Auth.ProjectID, Now: now}
 	if cfg.Auth.EmulatorHost != "" {
@@ -49,11 +52,18 @@ func newMeService(cfg *config.Config, logger *slog.Logger, now func() time.Time)
 	if err != nil {
 		return nil, err
 	}
-	invited := auth.NewAllowlist(cfg.Auth.AllowedEmail)
-	if invited.Len() == 0 {
-		logger.Warn("MEDI_AUTH_ALLOWEDEMAIL is empty: GET /me lets nobody in")
+	storeOpts := firestoreinvites.Options{ProjectID: cfg.Auth.ProjectID}
+	if cfg.Firestore.EmulatorHost != "" {
+		logger.Warn("reading the invite list from the Firestore emulator: local use only", "project", cfg.Auth.ProjectID)
+		storeOpts.EmulatorHost = cfg.Firestore.EmulatorHost
+	} else {
+		storeOpts.Tokens = firestoreinvites.NewMetadataTokens(nil, "", nil)
 	}
-	return auth.NewService(verifier, invited), nil
+	invites, err := firestoreinvites.New(storeOpts)
+	if err != nil {
+		return nil, err
+	}
+	return auth.NewService(verifier, invites, now), nil
 }
 
 // NewApp creates a new application with injected dependencies
