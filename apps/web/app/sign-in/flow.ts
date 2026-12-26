@@ -2,6 +2,7 @@
 // the adapters and apply the result to the cookie and the redirect.
 import {
   afterSignIn,
+  DASHBOARD_PATH,
   returnPath,
   sessionSeconds,
   signInPath,
@@ -26,8 +27,8 @@ export type SignInResult = {
 /**
  * Signs the test Google account in on the emulator, then asks the API whether it is invited. Only
  * an invited, unexpired token is kept; anything else clears the session. `nextInput` is the page to
- * go back to: a forecast address on this site, or it is ignored. A failure keeps it, so the next
- * try still goes back.
+ * go back to: a forecast address or the areas dashboard on this site, or it is ignored and a
+ * signed-in visitor goes to the dashboard. A failure keeps it, so the next try still goes back.
  */
 export async function signInFlow(
   emailInput: unknown,
@@ -48,7 +49,7 @@ export async function signInFlow(
   const maxAge = sessionSeconds(token, deps.nowSeconds);
   if (!answer.keepSession) return { session: null, location: page(answer.status) };
   if (maxAge === 0) return { session: null, location: page("failed") };
-  return { session: { token, maxAge }, location: next ?? page(null) };
+  return { session: { token, maxAge }, location: next ?? DASHBOARD_PATH };
 }
 
 /** Sign-out clears the session and says so. */

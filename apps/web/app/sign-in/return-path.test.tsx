@@ -39,6 +39,10 @@ describe("return path after sign-in", () => {
     "/forecast",
     "/forecastx?a=1",
     "/sign-in?next=/forecast?a=1",
+    "/areasx",
+    "/areas/../sign-in",
+    "/areas?a=1 b",
+    "//areas",
     "/forecast?a=1\\@evil",
     "/forecast?a=1 b",
     "/forecast?a=\n1",
@@ -49,6 +53,24 @@ describe("return path after sign-in", () => {
   ])("GivenAnythingElse_WhenChecked_ThenItIsIgnored (%s)", (value) => {
     expect(returnPath(value)).toBeNull();
     expect(signInPath(typeof value === "string" ? value : null)).toBe("/sign-in");
+  });
+
+  it("GivenTheDashboard_WhenChecked_ThenItIsKeptWithOrWithoutAPoint", () => {
+    expect(returnPath("/areas")).toBe("/areas");
+    expect(returnPath("/areas?latitude=39.1&longitude=-107.6")).toBe(
+      "/areas?latitude=39.1&longitude=-107.6",
+    );
+    expect(signInPath("/areas")).toBe("/sign-in?next=%2Fareas");
+  });
+
+  it("GivenTheDashboardAsReturnPath_WhenTheFormRenders_ThenSaysItGoesToYourAreas", () => {
+    const view = (next: string | null, me: MeAnswer = { kind: "signed-out" }) =>
+      renderToStaticMarkup(
+        <SignInView me={me} status={null} emulator signIn="/x" signOut="/y" next={next} />,
+      );
+    expect(view("/areas")).toContain("Sign in to see your areas.");
+    const signedIn = view(null, { kind: "signed-in", email: "friend@example.com" });
+    expect(signedIn).toContain('<a href="/areas">Go to your areas</a>');
   });
 
   it("GivenAReturnPath_WhenBuildingTheSignInAddress_ThenItCarriesItEncoded", () => {
@@ -68,13 +90,13 @@ describe("return path after sign-in", () => {
     expect(result.session).not.toBeNull();
   });
 
-  it("GivenAnOutsideReturnPath_WhenSignInSucceeds_ThenStaysOnSignIn", async () => {
+  it("GivenAnOutsideReturnPath_WhenSignInSucceeds_ThenOpensTheDashboard", async () => {
     const result = await signInFlow(
       "friend@example.com",
       deps({ kind: "signed-in", email: "friend@example.com" }),
       "https://evil.example/",
     );
-    expect(result.location).toBe("/sign-in");
+    expect(result.location).toBe("/areas");
   });
 
   it("GivenAReturnPath_WhenSignInFails_ThenKeepsItForTheNextTry", async () => {

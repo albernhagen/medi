@@ -111,11 +111,17 @@ describe("AppShell", () => {
     expect(html).not.toContain("Discussion");
   });
 
-  it("GivenAPath_WhenMatched_ThenOnlyTheForecastAndLookupPagesHaveACurrentItem", () => {
+  it("GivenAPath_WhenMatched_ThenOnlyTheForecastAndAreasPagesHaveACurrentItem", () => {
     expect(currentNavItem("/forecast/")).toBe("forecast");
-    expect(currentNavItem("/")).toBe("areas");
-    expect(currentNavItem(null)).toBe("areas");
-    expect(currentNavItem("/other")).toBeNull();
+    expect(currentNavItem("/areas")).toBe("areas");
+    expect(currentNavItem("/areas/")).toBe("areas");
+    for (const path of ["/", null, "/other"]) expect(currentNavItem(path)).toBeNull();
+  });
+
+  it("GivenTheAreasItem_WhenNavigationRenders_ThenItOpensTheDashboard", () => {
+    expect(NAV_ITEMS.find((i) => i.key === "areas")?.href).toBe("/areas");
+    const html = renderToStaticMarkup(<NavView current={currentNavItem("/areas")} />);
+    expect(html).toContain('<a href="/areas" aria-current="page">');
   });
 
   it("GivenThePageSectionAnchors_WhenTheForecastRenders_ThenEachTargetExists", () => {

@@ -1,4 +1,8 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import { parseCoordinates } from "../../lib/coordinates";
+import { savedAreasQuietly } from "../areas/load";
+import { SaveAreaSlot } from "../areas/save-area";
 import { AvalancheDetailsSlot, AvalancheSlot } from "./avalanche";
 import { asksAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
@@ -45,6 +49,8 @@ export const metadata: Metadata = {
 // - The ensemble probabilities, only with a forecast to draw them on, because that call costs about
 //   42 of the day's Open-Meteo calls. The snow field shows the models view at once, and its
 //   Probability choice turns on when they arrive (MEDI-91).
+// - The user's saved areas, asked for at the start, so the page can offer "Save this area" for a
+//   point that isn't saved (MEDI-97). When they can't be read, the page shows as before.
 export default async function ForecastPage({
   searchParams,
 }: {
@@ -53,6 +59,8 @@ export default async function ForecastPage({
   const input = pointInput(await searchParams);
   // Signed out: go to sign-in, and back to this point after (ADR-0062).
   await requireSession(input);
+  const parsed = parseCoordinates(input);
+  const saved = parsed.ok ? savedAreasQuietly() : null;
   const state = await loadForecast(input.latitude, input.longitude);
   const canadian = isCanadian(state);
   const discussion = canadian
@@ -69,6 +77,13 @@ export default async function ForecastPage({
     <ForecastScreen
       state={state}
       now={new Date()}
+      saveArea={
+        saved && parsed.ok ? (
+          <Suspense fallback={null}>
+            <SaveAreaSlot result={saved} point={parsed.coordinates} />
+          </Suspense>
+        ) : null
+      }
       probabilities={probabilities}
       alerts={<AlertsSlot result={town} zone={zone} announce={canadian} />}
       avalanche={

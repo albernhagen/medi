@@ -1,7 +1,7 @@
 // The navigation items that lead somewhere today. design.md (Components, Navigation) has four.
 // Avalanche and Discussion show only while the page in view has that section (MEDI-102, MEDI-90),
-// so no item opens a page without what it names. Areas goes to the home page, where a point is
-// chosen.
+// so no item opens a page without what it names. Areas opens the dashboard of saved areas
+// (MEDI-97).
 
 export type NavKey = "forecast" | "avalanche" | "discussion" | "areas";
 
@@ -13,7 +13,7 @@ export interface NavItem {
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { key: "forecast", label: "Forecast", href: "/forecast" },
-  { key: "areas", label: "Areas", href: "/" },
+  { key: "areas", label: "Areas", href: "/areas" },
 ];
 
 /** Opens the avalanche section on the page in view, so the point in the address stays. */
@@ -45,6 +45,6 @@ export function navItems(hasDiscussion: boolean, hasAvalanche = false): readonly
 export function currentNavItem(pathname: string | null): NavKey | null {
   const path = (pathname ?? "").replace(/\/+$/, "") || "/";
   if (path === "/forecast") return "forecast";
-  if (path === "/") return "areas";
+  if (path === "/areas") return "areas";
   return null;
 }

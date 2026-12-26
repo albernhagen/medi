@@ -1,6 +1,12 @@
 // The sign-in page's markup, apart from cookies and actions so it renders in unit tests. It uses
 // the shared form, field, button and state-message styles (design.md, Components and States).
-import { STATUS_MESSAGES, type MeAnswer, type SignInStatus } from "./session";
+import {
+  DASHBOARD_PATH,
+  returnName,
+  STATUS_MESSAGES,
+  type MeAnswer,
+  type SignInStatus,
+} from "./session";
 
 type FormAction = string | ((formData: FormData) => void | Promise<void>);
 
@@ -28,7 +34,7 @@ export function SignInView({
   emulator: boolean;
   signIn: FormAction;
   signOut: FormAction;
-  /** The forecast address to go back to after sign-in (session.ts returnPath), or null. */
+  /** The page to go back to after sign-in (session.ts returnPath), or null for the dashboard. */
   next?: string | null;
 }) {
   if (me.kind === "signed-in") {
@@ -38,11 +44,13 @@ export function SignInView({
         <p>
           You&apos;re signed in as <strong>{me.email}</strong>.
         </p>
-        {next && (
-          <p>
+        <p>
+          {next && next.startsWith("/forecast?") ? (
             <a href={next}>Back to the forecast</a>
-          </p>
-        )}
+          ) : (
+            <a href={next ?? DASHBOARD_PATH}>Go to your areas</a>
+          )}
+        </p>
         <form action={signOut} className="lookup">
           <button type="submit">Sign out</button>
         </form>
@@ -61,7 +69,7 @@ export function SignInView({
       <h1>Sign in</h1>
       <p className="muted">
         {next
-          ? "Sign in to see this forecast. Medi is invite-only: use the Google account you were invited with."
+          ? `Sign in to see ${returnName(next)}. Medi is invite-only: use the Google account you were invited with.`
           : "Medi is invite-only. Sign in with the Google account you were invited with."}
       </p>
       {shown && !(invalid && emulator) && <StatusMessage status={shown} />}

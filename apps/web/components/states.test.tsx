@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { EmptyState, ErrorState, LoadingState, NotCoveredState } from "./states";
@@ -15,11 +17,11 @@ describe("shared states", () => {
     expect(text(html)).toBe("Loading the forecast");
   });
 
-  it("GivenEmpty_WhenRendered_ThenExplainsHowToAddAnAreaWithoutPromisingASave", () => {
-    const html = renderToStaticMarkup(<EmptyState />);
-    expect(text(html)).toContain("To add one, look it up by latitude and longitude");
-    expect(text(html)).toContain("can&#x27;t save areas yet");
-    expect(html).toContain('href="/"');
+  it("GivenAnyPage_WhenItsEmptyStateRenders_ThenNoneSaysAreasCantBeSaved", () => {
+    const sources = ["states.tsx", "../app/areas/areas-view.tsx", "../app/page.tsx"]
+      .map((file) => readFileSync(join(__dirname, file), "utf8"))
+      .join("\n");
+    expect(sources).not.toMatch(/can&apos;t save areas|can't save areas/);
   });
 
   it("GivenError_WhenRendered_ThenNamesTheSourceAndLinksToIt", () => {

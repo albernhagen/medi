@@ -1774,3 +1774,76 @@ button:disabled {
 .report-more[open] > summary {
   margin-bottom: var(--space-2);
 }
+
+/* The areas dashboard (MEDI-97): its rows use the shared list rules (a 1 px rule between rows, flat
+   on the ground) and its form the shared fields and button. A 60-character name or a long place
+   wraps, so a 360 px screen never scrolls sideways. */
+.areas .state-message {
+  padding: var(--space-6) 0 0;
+}
+
+.area-list {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  margin: var(--space-6) 0 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.area-list li {
+  min-width: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.area-row {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 44px;
+  padding-block: var(--space-4);
+  color: var(--color-text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.area-row .area-name {
+  color: var(--link);
+  font-size: var(--text-label);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.area-count {
+  margin-top: var(--space-3);
+}
+
+.add-area-section {
+  margin-top: var(--space-10);
+}
+
+.add-area .field,
+.add-area p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.add-area .add-area-name,
+.add-area-wide {
+  flex-basis: 100%;
+}
+
+.add-area-submit {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.save-area {
+  margin-top: var(--space-3);
+}
+
+/* "Save this area" goes straight to this field: keep it clear of the header and
+   the phone navigation. */
+#area-name {
+  scroll-margin-block: calc(3 * var(--space-14));
+}

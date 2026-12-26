@@ -149,6 +149,7 @@ function FieldSlot({
 
 export function LiveForecast({
   view,
+  saveArea,
   alerts,
   avalanche,
   avalancheText,
@@ -157,6 +158,7 @@ export function LiveForecast({
   probabilities,
 }: {
   view: ForecastView;
+  saveArea?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
@@ -211,6 +213,7 @@ export function LiveForecast({
           <h1>{view.name}</h1>
           {view.region ? <p className="quiet">{view.region}</p> : null}
           <p className="summary">{view.summary}</p>
+          {saveArea}
           {view.stale && view.fetched ? (
             <p className="note quiet">
               This data was fetched from Open-Meteo {view.fetched.text}, more than an hour ago. Medi
@@ -293,11 +296,12 @@ export function LiveForecast({
  * Canadian page's other streamed parts. `avalanche` (the danger section beside the summary) and
  * `avalancheText` (the center's words beside the table) are the page's avalanche forecast, from
  * one call of their own. `probabilities` is the ensemble answer the snow field
- * waits for on its own.
+ * waits for on its own. `saveArea` is the "Save this area" link under the summary (MEDI-97).
  */
 export function ForecastScreen({
   state,
   now,
+  saveArea = null,
   alerts = null,
   avalanche = null,
   avalancheText = null,
@@ -307,6 +311,7 @@ export function ForecastScreen({
 }: {
   state: ForecastState;
   now: Date;
+  saveArea?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
@@ -336,7 +341,9 @@ export function ForecastScreen({
           </Ask>
         );
       }
-      return <LiveForecast view={view} {...streamed} probabilities={probabilities} />;
+      return (
+        <LiveForecast view={view} saveArea={saveArea} {...streamed} probabilities={probabilities} />
+      );
     }
   }
 }

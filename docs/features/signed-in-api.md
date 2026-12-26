@@ -9,7 +9,7 @@ Every API route but `GET /health` and `GET /ping` needs a valid sign-in, and the
 - **Signed in:** the forecast page shows every section it showed before: summary, charts, snow field and probabilities, discussion or town forecast and alerts, and avalanche forecast.
 - **Already signed in on `/sign-in` with a forecast to go back to:** the page shows a **Back to the forecast** link.
 - The home page and `/sign-in` stay open.
-- A return address that isn't a forecast page on this site is ignored: after sign-in the visitor stays on `/sign-in`.
+- A return address that isn't a forecast page or the areas dashboard on this site is ignored: after sign-in the visitor goes to `/areas` ([areas-dashboard.md](areas-dashboard.md)).
 
 To check it: `docker compose up --build`, open http://localhost:3000/forecast?latitude=39.1&longitude=-107.6 signed out (goes to sign-in), sign in as `friend@example.com` (back on the forecast). `curl -i localhost:8080/weather/forecast?latitude=39.1&longitude=-107.6` answers 401; `curl -i localhost:8080/health` answers 200.
 
@@ -18,6 +18,6 @@ To check it: `docker compose up --build`, open http://localhost:3000/forecast?la
 - **API middleware** (`apps/api/cmd/api/middleware.go`, `requireSignIn`): reads `Authorization: Bearer <token>`, calls `auth.Service.Me`, and answers 401 `unauthenticated`, 403 `not_invited`, 503 `keys_unavailable` or 503 `invites_unavailable` (the invite list can't be read, [invites.md](invites.md)) with `Cache-Control: no-store`. On success it puts the user in the request context: `auth.UserFrom(c.Request.Context())` returns the ID and email.
 - **Routes** (`apps/api/cmd/api/routes.go`): every route goes on the `signedIn` group. Open: `GET /ping`, `GET /health`, and `/swagger/*` only when `cfg.IsLocal()`. `GET /me` reads the user from the context.
 - **Web loader** (`apps/web/app/forecast/load.ts`): reads the `medi_session` cookie once per request and passes the token to `createMediApiClient` (`apps/web/lib/medi-api-client.ts`), which sends it on every call and throws `SignedOutError` on 401. The loader turns a missing cookie or that error into a redirect to `/sign-in?next=…`.
-- **Return path** (`apps/web/app/sign-in/session.ts`, `returnPath`): kept only when it starts with `/forecast?`, is at most 512 characters, and has no backslash, space or control character. The sign-in form carries it as a hidden `next` field; a failed try keeps it.
+- **Return path** (`apps/web/app/sign-in/session.ts`, `returnPath`): kept only when it starts with `/forecast?`, or is `/areas` or starts with `/areas?` (ADR-0070), is at most 512 characters, and has no backslash, space or control character. The sign-in form carries it as a hidden `next` field; a failed try keeps it.
 - **Local rule** (`isLocalServer`, `emulatorHost`): the web server uses the Auth emulator and a non-Secure cookie only when `MEDI_APP_ENVIRONMENT=local` and `K_SERVICE` is unset.
 - Tests: `apps/api/cmd/api/middleware_test.go` (the route walk, the context, 401/403/503), `apps/web/app/forecast/page.test.tsx` ("ForecastPage and sign-in"), `apps/web/lib/medi-api-client-auth.test.ts`, `apps/web/app/sign-in/return-path.test.tsx`.

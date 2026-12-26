@@ -1,0 +1,163 @@
+// The areas dashboard's rules (MEDI-97), apart from Next.js and the network: the port the API
+// client implements, the add form's checks, the messages for each refusal and the forecast link.
+// The API's routes, shapes and codes are in docs/features/saved-areas.md.
+import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
+import { forecastPath } from "../sign-in/session";
+
+/** One saved area, as GET /areas and POST /areas send it. `placeName` may be "". */
+export interface ApiArea {
+  id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  placeName: string;
+  createdAt: string;
+}
+
+/** Why the saved areas couldn't be read: the API or its database was down, or it sent nonsense. */
+export type AreasResult = { ok: true; areas: ApiArea[] } | { ok: false };
+
+/** Why the API refused a new area; "unavailable" is any answer that isn't one of its codes. */
+export type CreateAreaFailure =
+  "not_covered" | "area_limit" | "invalid_name" | "invalid_point" | "unavailable";
+
+export type CreateAreaResult =
+  { ok: true; area: ApiArea } | { ok: false; failure: CreateAreaFailure };
+
+/** Port: the API's saved-area routes, for the session's user. */
+export interface AreasSource {
+  listAreas(): Promise<AreasResult>;
+  createArea(input: { name: string } & Coordinates): Promise<CreateAreaResult>;
+}
+
+/** The API's limits (docs/features/saved-areas.md): a name of 1 to 60 characters, 25 areas. */
+export const NAME_MAX = 60;
+export const AREA_LIMIT = 25;
+
+/** The id of the add form's name field. */
+export const NAME_FIELD = "area-name";
+
+export const NAME_MESSAGE = `Enter a name of 1 to ${NAME_MAX} characters, such as Mesa Lakes.`;
+
+/** The plain sentence for each refusal (design.md, Tone: what happened and what to do next). */
+export const CREATE_MESSAGES: Record<CreateAreaFailure, string> = {
+  not_covered: "Medi covers the US and Canada only. Enter a point inside them.",
+  area_limit: `You have ${AREA_LIMIT} areas, the most Medi keeps. Delete one before you add another.`,
+  invalid_name: NAME_MESSAGE,
+  invalid_point: "Medi couldn't read this point. Check the latitude and longitude.",
+  // The API may have saved it after the wait ran out, so this doesn't say that it wasn't.
+  unavailable:
+    "Medi couldn't confirm that this area was saved. If it isn't in your list, try again in a few minutes.",
+};
+
+/** What the add form typed: the name and the point, as text. */
+export type AreaInput = { name: string } & LookupInput;
+
+export const EMPTY_INPUT: AreaInput = { name: "", latitude: "", longitude: "" };
+
+/**
+ * The add form's state after each try. `input` is what the fields show, so a refused area keeps
+ * what was typed. Field errors sit under their field; `message` is for the whole form.
+ */
+export type AddAreaState = {
+  input: AreaInput;
+  errors: { name?: string; latitude?: string; longitude?: string; point?: string };
+  message: string | null;
+  /** The name of the area just saved, or null. */
+  saved: string | null;
+};
+
+export function initialAddState(input: AreaInput = EMPTY_INPUT): AddAreaState {
+  return { input, errors: {}, message: null, saved: null };
+}
+
+/** A form value as text, cut so a huge post can't grow the page; anything else is "". */
+function field(value: unknown, max: number): string {
+  return typeof value === "string" ? value.slice(0, max) : "";
+}
+
+/** The typed values from the form, each cut to a length no valid value reaches. */
+export function areaInput(form: { get(name: string): unknown }): AreaInput {
+  return {
+    name: field(form.get("name"), 200),
+    latitude: field(form.get("latitude"), 64),
+    longitude: field(form.get("longitude"), 64),
+  };
+}
+
+/** The name the API would take: trimmed, 1 to 60 characters, no control characters. */
+export function checkName(text: string): string | null {
+  const name = text.trim();
+  if (name.length === 0 || [...name].length > NAME_MAX) return null;
+  // eslint-disable-next-line no-control-regex
+  return /[\u0000-\u001f\u007f-\u009f]/.test(name) ? null : name;
+}
+
+/**
+ * Checks the typed area as the API would and, when it passes, asks the API to save it. The API
+ * checks again; its refusals come back as the same sentences. A refused area keeps what was typed.
+ */
+export async function addArea(input: AreaInput, source: AreasSource): Promise<AddAreaState> {
+  const refused = (errors: AddAreaState["errors"], message: string | null = null) => ({
+    input,
+    errors,
+    message,
+    saved: null,
+  });
+  const name = checkName(input.name);
+  const point = parseCoordinates(input);
+  if (!name || !point.ok) {
+    return refused({
+      ...(name ? {} : { name: NAME_MESSAGE }),
+      ...(point.ok ? {} : point.errors),
+    });
+  }
+  const result = await source.createArea({ name, ...point.coordinates });
+  if (result.ok) return { input: EMPTY_INPUT, errors: {}, message: null, saved: result.area.name };
+  const text = CREATE_MESSAGES[result.failure];
+  switch (result.failure) {
+    case "invalid_name":
+      return refused({ name: text });
+    case "not_covered":
+    case "invalid_point":
+      return refused({ point: text });
+    default:
+      return refused({}, text);
+  }
+}
+
+const degrees = new Intl.NumberFormat("en-US", { maximumFractionDigits: 5 });
+
+/** "39.11539, -107.6584". */
+export function areaCoordinates(area: Coordinates): string {
+  return `${degrees.format(area.latitude)}, ${degrees.format(area.longitude)}`;
+}
+
+/** The forecast page for an area's point. */
+export function areaForecastPath(area: Coordinates): string {
+  return forecastPath({ latitude: String(area.latitude), longitude: String(area.longitude) });
+}
+
+/**
+ * The dashboard with the add form filled in with a point, for "Save this area". The form
+ * puts the cursor in the field the fragment names.
+ */
+export function saveAreaPath(point: Coordinates): string {
+  const query = new URLSearchParams({
+    latitude: String(point.latitude),
+    longitude: String(point.longitude),
+  });
+  return `/areas?${query}#${NAME_FIELD}`;
+}
+
+/** Points closer than this, in degrees (about a metre), are the same point. */
+const SAME_POINT = 1e-5;
+
+/** The saved area at this point, or undefined. */
+export function savedAt(areas: readonly ApiArea[], point: Coordinates): ApiArea | undefined {
+  return areas.find(
+    (a) =>
+      Math.abs(a.latitude - point.latitude) < SAME_POINT &&
+      Math.abs(a.longitude - point.longitude) < SAME_POINT,
+  );
+}
