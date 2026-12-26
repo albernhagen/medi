@@ -20,6 +20,7 @@ export function SignInView({
   emulator,
   signIn,
   signOut,
+  next = null,
 }: {
   me: MeAnswer;
   status: SignInStatus | null;
@@ -27,6 +28,8 @@ export function SignInView({
   emulator: boolean;
   signIn: FormAction;
   signOut: FormAction;
+  /** The forecast address to go back to after sign-in (session.ts returnPath), or null. */
+  next?: string | null;
 }) {
   if (me.kind === "signed-in") {
     return (
@@ -35,6 +38,11 @@ export function SignInView({
         <p>
           You&apos;re signed in as <strong>{me.email}</strong>.
         </p>
+        {next && (
+          <p>
+            <a href={next}>Back to the forecast</a>
+          </p>
+        )}
         <form action={signOut} className="lookup">
           <button type="submit">Sign out</button>
         </form>
@@ -52,11 +60,14 @@ export function SignInView({
     <main className="sign-in">
       <h1>Sign in</h1>
       <p className="muted">
-        Medi is invite-only. Sign in with the Google account you were invited with.
+        {next
+          ? "Sign in to see this forecast. Medi is invite-only: use the Google account you were invited with."
+          : "Medi is invite-only. Sign in with the Google account you were invited with."}
       </p>
       {shown && !(invalid && emulator) && <StatusMessage status={shown} />}
       {emulator ? (
         <form action={signIn} className="lookup" noValidate>
+          {next && <input type="hidden" name="next" value={next} />}
           <div className="field">
             <label htmlFor="email">Test Google account</label>
             <input

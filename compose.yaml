@@ -45,8 +45,11 @@ services:
       # The Next.js server calls the API at this address on the compose network; the browser
       # never does (docs/features/location-lookup.md).
       MEDI_API_URL: http://api:8080
-      # The sign-in page signs a test Google account in on the Auth emulator from the server.
+      # The sign-in page signs a test Google account in on the Auth emulator from the server. The
+      # web server uses it, and sets the session cookie without Secure, only when
+      # MEDI_APP_ENVIRONMENT is local and K_SERVICE is unset (the API's rule).
       FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
+      MEDI_APP_ENVIRONMENT: local
     depends_on:
       api:
         condition: service_healthy

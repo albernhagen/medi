@@ -70,9 +70,23 @@ export const AVALANCHE_MAX_DAYS = 3;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
+/**
+ * Thrown when the API refuses the session: 401 when its token is missing, expired or no longer
+ * accepted, 403 `not_invited` when the email has left the invite list. The forecast page turns it
+ * into a redirect to sign-in instead of a "couldn't load" message.
+ */
+export class SignedOutError extends Error {
+  constructor(readonly reason: "expired" | "not-invited" = "expired") {
+    super(`the API refused the session: ${reason}`);
+    this.name = "SignedOutError";
+  }
+}
+
 export type MediApiClientOptions = {
   baseUrl: string | undefined;
   fetch: Fetch;
+  /** The Firebase ID token from the session cookie, sent as `Authorization: Bearer`. */
+  token?: string | undefined;
   timeoutMs?: number;
   discussionTimeoutMs?: number;
   probabilitiesTimeoutMs?: number;
@@ -87,7 +101,10 @@ export type MediApiClient = WeatherForecastSource &
   TownForecastSource &
   AvalancheForecastSource;
 
-/** What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing. */
+/**
+ * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
+ * A refused session is none of these: it throws SignedOutError.
+ */
 type Answer =
   | { kind: "body"; body: unknown }
   | { kind: "error"; status: number; code: string | undefined }
@@ -102,7 +119,10 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     townForecastTimeoutMs = TOWN_FORECAST_TIMEOUT_MS,
     avalancheTimeoutMs = AVALANCHE_TIMEOUT_MS,
     log = () => {},
+    token,
   } = options;
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (token) headers.authorization = `Bearer ${token}`;
   const baseUrl = options.baseUrl?.trim();
 
   /** GET `path` for the point. `name` starts each log line, such as "weather forecast". */
@@ -129,7 +149,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     let response: Response;
     try {
       response = await fetch(url.toString(), {
-        headers: { accept: "application/json" },
+        headers,
         cache: "no-store",
         signal: AbortSignal.timeout(wait),
       });
@@ -137,8 +157,14 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       log(`${name} request failed: ${error instanceof Error ? error.name : "unknown"}`);
       return { kind: "none" };
     }
+    // Every route answers 401 without a valid sign-in (ADR-0062). That is not a load failure.
+    if (response.status === 401) throw new SignedOutError();
     if (!response.ok) {
-      return { kind: "error", status: response.status, code: await errorCode(response) };
+      const code = await errorCode(response);
+      if (response.status === 403 && code === "not_invited") {
+        throw new SignedOutError("not-invited");
+      }
+      return { kind: "error", status: response.status, code };
     }
     try {
       return { kind: "body", body: await response.json() };

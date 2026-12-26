@@ -1,0 +1,53 @@
+package main
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"medi/internal/auth"
+
+	"github.com/gin-gonic/gin"
+)
+
+// bearerToken returns the token from an `Authorization: Bearer <token>` header.
+func bearerToken(header string) (string, bool) {
+	scheme, token, ok := strings.Cut(header, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	token = strings.TrimSpace(token)
+	return token, token != ""
+}
+
+// requireSignIn is the API's one sign-in check (ADR-0062). It sits in front of every route but
+// GET /health, GET /ping and, on a developer machine, /swagger. It lets a request through only
+// with a valid Firebase ID token for an invited email, and puts that user in the request context
+// (auth.UserFrom). Otherwise it answers 401 unauthenticated, 403 not_invited or 503
+// keys_unavailable, and the handler never runs.
+func (app *App) requireSignIn(c *gin.Context) {
+	token, ok := bearerToken(c.GetHeader("Authorization"))
+	if !ok {
+		c.Header("Cache-Control", "no-store")
+		c.Header("WWW-Authenticate", "Bearer")
+		c.AbortWithStatusJSON(http.StatusUnauthorized, ErrorResponse{Error: "sign in first", Code: "unauthenticated"})
+		return
+	}
+	user, err := app.meService.Me(c.Request.Context(), token)
+	if err == nil {
+		c.Request = c.Request.WithContext(auth.WithUser(c.Request.Context(), user))
+		c.Next()
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	switch {
+	case errors.Is(err, auth.ErrNotInvited):
+		c.AbortWithStatusJSON(http.StatusForbidden, ErrorResponse{Error: "this email is not invited", Code: "not_invited"})
+	case errors.Is(err, auth.ErrKeysUnavailable):
+		app.logger.Error("could not fetch Firebase signing keys", "error", err)
+		c.AbortWithStatusJSON(http.StatusServiceUnavailable, ErrorResponse{Error: "sign-in can't be checked right now", Code: "keys_unavailable"})
+	default:
+		c.Header("WWW-Authenticate", `Bearer error="invalid_token"`)
+		c.AbortWithStatusJSON(http.StatusUnauthorized, ErrorResponse{Error: "sign in first", Code: "unauthenticated"})
+	}
+}

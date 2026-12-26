@@ -1,0 +1,27 @@
+# Security: signed-in API and forecast page
+
+Covers the API's sign-in middleware (`apps/api/cmd/api/middleware.go`, `routes.go`) and the web server's session handling on `/forecast` (`apps/web/app/forecast/load.ts`, `apps/web/app/sign-in/session.ts`) (MEDI-95, [ADR-0062](../architecture/adr/0062-every-api-route-needs-sign-in.md)). The token checks themselves are in [sign-in.md](sign-in.md).
+
+## Entry points
+
+| Entry point                      | Who can reach it                   | Authn/authz                                              | Note                                                                   |
+| -------------------------------- | ---------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Every API route on `signedIn`    | Whoever can reach the API          | Firebase ID token for an invited email (`requireSignIn`) | 401, 403 or 503 before the handler runs; no provider call is made      |
+| `GET /health`, `GET /ping`       | Whoever can reach the API          | None                                                     | Health only, no data                                                   |
+| `/swagger/*`                     | Local API only (`cfg.IsLocal()`)   | None                                                     | Not registered anywhere else                                           |
+| `/forecast`                      | Anyone who can load the web portal | `medi_session` cookie, checked by the API on each call   | No cookie, a 401 or a 403 `not_invited`: redirect to `/sign-in?next=…` |
+| `/sign-in?next=…` and its action | Anyone who can load the web portal | Next.js checks the action's Origin header                | `next` kept only as a `/forecast?` path on this site                   |
+
+## Mitigations in place
+
+- One middleware checks every route; a test walks the router and fails when a route outside the open list answers anything but 401 without a token.
+- The user's ID and email reach handlers only through the request context, set after the check.
+- The return path must start with `/forecast?`, so it can't name another host (`//host`, `https://host`); backslashes, spaces and control characters are refused because some browsers read them as part of a host. It is at most 512 characters.
+- The web server's emulator mode and non-Secure cookie need `MEDI_APP_ENVIRONMENT=local` and no `K_SERVICE`, the API's own rule, so `FIREBASE_AUTH_EMULATOR_HOST` set by mistake on Cloud Run can't turn them on.
+- The token goes only from the Next.js server to the API in the `Authorization` header; logs never include it.
+
+## Open risks
+
+| ID        | Risk                                                                                                                  | Severity | Status | Owner | Mitigation / next step                         |
+| --------- | --------------------------------------------------------------------------------------------------------------------- | -------- | ------ | ----- | ---------------------------------------------- |
+| R-MEDI-95 | A failed or forged token still costs one signature check, and the API has no rate limit, so a caller can keep it busy | low      | open   | Andy  | Add a per-client rate limit before deploy (R3) |
