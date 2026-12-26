@@ -20,7 +20,7 @@ const docTemplate = `{
     "paths": {
         "/avalanche/forecast": {
             "get": {
-                "description": "Returns the US avalanche forecast (from avalanche.org) for the zone that covers a point: danger by elevation band for today and tomorrow, problems, bottom line, discussion, issue and expiry times, and a link to the original. 404 with code no_zone, off_season or no_forecast means there is nothing to show here; 502 with code source_failed means avalanche.org failed.",
+                "description": "Returns the avalanche forecast for the zone that covers a point, from avalanche.org (US) or Avalanche Canada (Canada): danger by elevation band for each forecast day, problems, bottom line, discussion or summaries, travel advice, issue and expiry times, the source to credit and a link to the original. 404 with code no_zone, off_season or no_forecast means there is nothing to show here; 502 with code source_failed means a source failed.",
                 "produces": [
                     "application/json"
                 ],
@@ -509,6 +509,23 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "main.AvalancheBandNamesResponse": {
+            "type": "object",
+            "properties": {
+                "lower": {
+                    "type": "string",
+                    "example": "Below Treeline"
+                },
+                "middle": {
+                    "type": "string",
+                    "example": "Treeline"
+                },
+                "upper": {
+                    "type": "string",
+                    "example": "Alpine"
+                }
+            }
+        },
         "main.AvalancheCenterResponse": {
             "type": "object",
             "properties": {
@@ -533,13 +550,18 @@ const docTemplate = `{
         "main.AvalancheDangerBandResponse": {
             "type": "object",
             "properties": {
+                "display": {
+                    "description": "Display is the center's own words for the rating, such as \"3 - Considerable\" or \"Spring\". Empty when the source gives none.",
+                    "type": "string",
+                    "example": "3 - Considerable"
+                },
                 "level": {
-                    "description": "Level is 1 (Low) to 5 (Extreme), or null when the center gave no rating.",
+                    "description": "Level is 1 (Low) to 5 (Extreme), or null when the band is not rated.",
                     "type": "integer",
                     "example": 3
                 },
                 "rating": {
-                    "description": "Rating is \"low\", \"moderate\", \"considerable\", \"high\", \"extreme\" or \"noRating\".",
+                    "description": "Rating is \"low\", \"moderate\", \"considerable\", \"high\", \"extreme\", or a state with no level: \"noRating\", \"earlySeason\" or \"unknown\" (a value Medi doesn't know).",
                     "type": "string",
                     "example": "considerable"
                 }
@@ -548,10 +570,20 @@ const docTemplate = `{
         "main.AvalancheDangerDayResponse": {
             "type": "object",
             "properties": {
+                "date": {
+                    "description": "Date is the day, YYYY-MM-DD in the forecast's time zone; null when the source gives none.",
+                    "type": "string",
+                    "example": "2026-12-26"
+                },
                 "day": {
-                    "description": "Day is \"today\" or \"tomorrow\".",
+                    "description": "Day is \"today\" or \"tomorrow\" for avalanche.org's days. For a dated day it is \"today\", \"tomorrow\" or \"later\" against the forecast's own time zone.",
                     "type": "string",
                     "example": "today"
+                },
+                "label": {
+                    "description": "Label is the center's name for the day, such as \"Saturday\"; empty when it gives none.",
+                    "type": "string",
+                    "example": "Saturday"
                 },
                 "lower": {
                     "$ref": "#/definitions/main.AvalancheDangerBandResponse"
@@ -570,12 +602,24 @@ const docTemplate = `{
                 "author": {
                     "type": "string"
                 },
+                "bandNames": {
+                    "description": "BandNames are the center's own names for its upper, middle and lower bands, such as \"Alpine\". Null when the center uses the default names.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheBandNamesResponse"
+                        }
+                    ]
+                },
                 "bottomLine": {
                     "description": "BottomLine is the summary, as HTML with only basic formatting tags and http(s) links.",
                     "type": "string"
                 },
                 "center": {
                     "$ref": "#/definitions/main.AvalancheCenterResponse"
+                },
+                "confidence": {
+                    "description": "Confidence is the forecaster's confidence in the center's words. Null when the center gives none.",
+                    "type": "string"
                 },
                 "danger": {
                     "description": "Danger is the danger by elevation band, today and tomorrow. Empty when expired, for a summary, and when linkOnly is true.",
@@ -613,6 +657,25 @@ const docTemplate = `{
                     "description": "LinkOnly is true when the center publishes its forecast only on its own site, as Utah does. The danger, problems and text are then empty: send people to forecastUrl.",
                     "type": "boolean"
                 },
+                "message": {
+                    "description": "Message is the center's message for a forecast that lasts a long time, as HTML. Empty when none.",
+                    "type": "string"
+                },
+                "notices": {
+                    "description": "Notices are the center's warnings and notes. Kind \"warning\" is a special public avalanche warning.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AvalancheNoticeResponse"
+                    }
+                },
+                "otherForecast": {
+                    "description": "OtherForecast links the other source's forecast when both cover the point; null otherwise.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheLinkResponse"
+                        }
+                    ]
+                },
                 "overallDanger": {
                     "description": "OverallDanger is the zone's single rating on avalanche.org's map. Given only when linkOnly is true and the forecast has not expired, else null.",
                     "allOf": [
@@ -627,8 +690,43 @@ const docTemplate = `{
                         "$ref": "#/definitions/main.AvalancheProblemResponse"
                     }
                 },
+                "source": {
+                    "description": "Source is where Medi got the forecast: avalanche.org or Avalanche Canada. Credit it with its link.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheLinkResponse"
+                        }
+                    ]
+                },
+                "summaries": {
+                    "description": "Summaries are the center's other texts, such as the avalanche, snowpack and weather summaries, each as HTML like bottomLine.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AvalancheTextResponse"
+                    }
+                },
+                "travelAdvice": {
+                    "description": "TravelAdvice is the center's terrain and travel advice, one plain sentence each.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "zone": {
                     "$ref": "#/definitions/main.AvalancheZoneResponse"
+                }
+            }
+        },
+        "main.AvalancheLinkResponse": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "example": "Avalanche Canada"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://avalanche.ca/"
                 }
             }
         },
@@ -645,6 +743,20 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AvalancheNoticeResponse": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "description": "Content is HTML with only basic formatting tags and http(s) links.",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Kind is \"warning\" for a special public avalanche warning, else \"info\".",
+                    "type": "string",
+                    "example": "warning"
+                }
+            }
+        },
         "main.AvalancheProblemResponse": {
             "type": "object",
             "properties": {
@@ -656,6 +768,10 @@ const docTemplate = `{
                     "description": "Likelihood is \"unlikely\", \"possible\", \"likely\", \"veryLikely\" or \"almostCertain\"; null when unknown.",
                     "type": "string",
                     "example": "likely"
+                },
+                "likelihoodText": {
+                    "description": "LikelihoodText is the likelihood in words when it is not one value of the scale, such as \"Very likely to likely\"; null otherwise.",
+                    "type": "string"
                 },
                 "locations": {
                     "description": "Locations are the aspects and elevation bands where the problem exists.",
@@ -696,11 +812,24 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AvalancheTextResponse": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "description": "Content is HTML with only basic formatting tags and http(s) links.",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string",
+                    "example": "Snowpack Summary"
+                }
+            }
+        },
         "main.AvalancheZoneResponse": {
             "type": "object",
             "properties": {
                 "id": {
-                    "type": "integer"
+                    "type": "string"
                 },
                 "name": {
                     "type": "string"
@@ -1585,6 +1714,17 @@ const docTemplate = `{
                 }
             }
         },
+        "types.ElevationSource": {
+            "type": "string",
+            "enum": [
+                "usgs",
+                "open-meteo"
+            ],
+            "x-enum-varnames": [
+                "ElevationSourceUSGS",
+                "ElevationSourceOpenMeteo"
+            ]
+        },
         "types.ForecastPoint": {
             "type": "object",
             "properties": {
@@ -1595,10 +1735,10 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.Elevation"
                 },
                 "elevationSource": {
-                    "type": "string",
-                    "enum": [
-                        "usgs",
-                        "open-meteo"
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ElevationSource"
+                        }
                     ],
                     "example": "usgs"
                 },

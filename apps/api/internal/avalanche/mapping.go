@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// AvalancheOrgURL is avalanche.org's public site.
+const AvalancheOrgURL = "https://avalanche.org/"
+
 // mapForecastResponse translates a NAC ForecastResponse into a provider-agnostic
 // AvalancheForecast domain model. now decides whether the forecast has expired:
 // an expired forecast, or one with no expiry time, keeps its text but no danger
@@ -14,7 +17,7 @@ import (
 func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse, now time.Time) *AvalancheForecast {
 	forecast := &AvalancheForecast{
 		Zone: ForecastZone{
-			Id:   zone.Id,
+			Id:   strconv.Itoa(zone.Id),
 			Name: zone.Properties.Name,
 			URL:  httpURL(zone.Properties.Link),
 		},
@@ -31,6 +34,7 @@ func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse, 
 		BottomLine:       SanitizeHTML(resp.BottomLine),
 		HazardDiscussion: SanitizeHTML(resp.HazardDiscussion),
 		ForecastURL:      httpURL(zone.Properties.Link),
+		Source:           Source{Name: "avalanche.org", URL: AvalancheOrgURL},
 		Expired:          resp.ExpiresTime.IsZero() || !now.Before(resp.ExpiresTime),
 	}
 

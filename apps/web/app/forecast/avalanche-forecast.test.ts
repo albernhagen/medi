@@ -103,8 +103,34 @@ describe("avalancheShown", () => {
     const shown = avalancheShown(ok());
     expect(shown.kind).toBe("forecast");
     if (shown.kind !== "forecast") return;
-    expect(shown.today!.map((r) => r.level)).toEqual([4, 4, 3]);
-    expect(shown.tomorrow!.map((r) => r.level)).toEqual([3, 3, 3]);
+    expect(shown.first!.heading).toBe("Danger on the forecast day");
+    expect(shown.first!.rows.map((r) => r.level)).toEqual([4, 4, 3]);
+    expect(shown.next.map((d) => [d.label, d.rows.map((r) => r.level)])).toEqual([
+      ["Next day", [3, 3, 3]],
+    ]);
+  });
+
+  it("GivenAForecastIssuedInTheEvening_WhenShown_ThenTomorrowsRatingIsTheLargeOneUnderItsOwnName", () => {
+    // Avalanche Canada issues at 4 PM for the days from tomorrow on.
+    const day = (name: string, label: string, level: number) => {
+      const band = { level, state: "rated" as const, display: null };
+      return { day: name, date: null, label, upper: band, middle: band, lower: band };
+    };
+    const shown = avalancheShown(
+      ok(
+        forecast({
+          danger: [
+            day("tomorrow", "Saturday", 3),
+            day("later", "Sunday", 4),
+            day("later", "Monday", 2),
+          ],
+        }),
+      ),
+    );
+    if (shown.kind !== "forecast") throw new Error(shown.kind);
+    expect(shown.first!.heading).toBe("Danger for Saturday");
+    expect(shown.first!.rows[0]!.level).toBe(3);
+    expect(shown.next.map((d) => d.label)).toEqual(["Sunday", "Monday"]);
   });
 
   it("GivenAnExpiredForecast_WhenShown_ThenItIsOnlyExpiredWhateverElseItHas", () => {
@@ -128,11 +154,11 @@ describe("avalancheShown", () => {
     });
   });
 
-  it("GivenAForecastWithNoDays_WhenShown_ThenTodayIsMissing", () => {
+  it("GivenAForecastWithNoDays_WhenShown_ThenThereIsNoFirstDay", () => {
     expect(avalancheShown(ok(forecast({ danger: [] })))).toMatchObject({
       kind: "forecast",
-      today: null,
-      tomorrow: null,
+      first: null,
+      next: [],
     });
   });
 
@@ -176,9 +202,9 @@ describe("lookUpAvalanche", () => {
     forecast: { ...f, point: { ...f.point, countryCode: "CA" } },
   };
 
-  it("GivenEachPoint_WhenDeciding_ThenNeverAsksForACanadianOrUncoveredPoint", () => {
+  it("GivenEachPoint_WhenDeciding_ThenAsksForUsAndCanadianPointsOnly", () => {
     expect(asksAvalanche(us)).toBe(true);
-    expect(asksAvalanche(canada)).toBe(false);
+    expect(asksAvalanche(canada)).toBe(true);
     expect(asksAvalanche({ status: "failed", input, failure: "daily_limit" })).toBe(true);
     expect(asksAvalanche({ status: "failed", input, failure: "unavailable" })).toBe(true);
     expect(asksAvalanche({ status: "failed", input, failure: "not_covered" })).toBe(false);
@@ -194,9 +220,9 @@ describe("lookUpAvalanche", () => {
     });
   });
 
-  it("GivenACanadianPoint_WhenLookedUp_ThenMakesNoCall", async () => {
+  it("GivenACanadianPoint_WhenLookedUp_ThenAsksTheRoute", async () => {
     const source = { getAvalancheForecast: vi.fn(() => Promise.resolve(ok())) };
-    expect(await lookUpAvalanche(canada, source)).toBeNull();
-    expect(source.getAvalancheForecast).not.toHaveBeenCalled();
+    expect(await lookUpAvalanche(canada, source)).toEqual(ok());
+    expect(source.getAvalancheForecast).toHaveBeenCalledOnce();
   });
 });

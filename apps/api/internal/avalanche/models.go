@@ -29,6 +29,85 @@ type AvalancheForecast struct {
 	// OverallDanger is the zone's single rating from avalanche.org's map. Set only for a link-only
 	// forecast that has not expired; DangerNone otherwise.
 	OverallDanger DangerLevel
+
+	// Source is the service Medi got the forecast from, credited on the page.
+	Source Source
+	// BandNames are the center's own names for its elevation bands. Empty for avalanche.org, whose
+	// centers use the page's default names.
+	BandNames BandNames
+	// TimeZone is the forecast's own IANA time zone, empty when the source gives none.
+	TimeZone string
+	// Confidence is the forecaster's confidence in the center's words, such as "Moderate". Empty when
+	// the center gives none or says "no rating".
+	Confidence string
+	// TravelAdvice is the center's terrain and travel advice, one plain sentence each.
+	TravelAdvice []string
+	// Summaries are the center's other texts (avalanche, snowpack and weather summaries), HTML.
+	Summaries []TextSection
+	// Notices are the warnings and notes the center attached, HTML.
+	Notices []Notice
+	// Message is the center's message for a forecast that runs for a long time, HTML.
+	Message string
+	// OtherForecast links the other source's forecast when both cover the point. Nil otherwise.
+	OtherForecast *Link
+}
+
+// Source is a forecast source with its public site.
+type Source struct {
+	Name string
+	URL  string
+}
+
+// Link is a named link.
+type Link struct {
+	Name string
+	URL  string
+}
+
+// BandNames are a center's own names for its upper, middle and lower elevation bands.
+type BandNames struct {
+	Upper  string
+	Middle string
+	Lower  string
+}
+
+// TextSection is one titled text of the forecast, HTML.
+type TextSection struct {
+	Title   string
+	Content string
+}
+
+// NoticeKind is what a notice is.
+type NoticeKind string
+
+const (
+	// NoticeWarning is a special public avalanche warning.
+	NoticeWarning NoticeKind = "warning"
+	// NoticeInfo is any other note.
+	NoticeInfo NoticeKind = "info"
+)
+
+// Notice is a warning or note the center attached to its forecast.
+type Notice struct {
+	Kind    NoticeKind
+	Content string // HTML
+}
+
+// RatingState says what a band's rating is. Only StateRated has a danger level.
+type RatingState string
+
+const (
+	StateRated       RatingState = "rated"
+	StateNoRating    RatingState = "noRating"
+	StateEarlySeason RatingState = "earlySeason"
+	// StateUnknown is a value Medi doesn't know, such as "spring". Its Display is shown as is.
+	StateUnknown RatingState = "unknown"
+)
+
+// BandDetail is a band's state and the center's own words for it.
+type BandDetail struct {
+	State   RatingState
+	Display string
 }
 
 // ProductKind is the type of product a center published for a zone.
@@ -41,7 +120,7 @@ const (
 
 // ForecastZone identifies the geographic forecast zone.
 type ForecastZone struct {
-	Id    int
+	Id    string
 	Name  string
 	State string
 	URL   string
@@ -103,10 +182,32 @@ func (d DangerLevel) String() string {
 
 // DangerRating represents danger by elevation band for a given day.
 type DangerRating struct {
-	ValidDay string // "current" or "tomorrow"
-	Lower    DangerLevel
-	Middle   DangerLevel
-	Upper    DangerLevel
+	// ValidDay is "current" or "tomorrow". A dated day gets it from its date against the clock in the
+	// forecast's time zone, or "later" for a day after tomorrow or one with no date.
+	ValidDay string
+	// Date is the day, YYYY-MM-DD in the forecast's own time zone. Empty when the source gives none.
+	Date string
+	// DayName is the center's name for the day, such as "Saturday". Empty when it gives none.
+	DayName string
+	Lower   DangerLevel
+	Middle  DangerLevel
+	Upper   DangerLevel
+	// LowerDetail, MiddleDetail and UpperDetail carry each band's state and the center's words. A
+	// zero detail means the state follows from the level: rated for 1 to 5, else no rating.
+	LowerDetail  BandDetail
+	MiddleDetail BandDetail
+	UpperDetail  BandDetail
+}
+
+// BandState returns a band's state, worked out from its level when the detail has none.
+func BandState(level DangerLevel, detail BandDetail) RatingState {
+	if detail.State != "" {
+		return detail.State
+	}
+	if level.Rated() {
+		return StateRated
+	}
+	return StateNoRating
 }
 
 // AvalancheProblem describes a specific avalanche problem in the forecast.
@@ -114,10 +215,13 @@ type AvalancheProblem struct {
 	Name       string
 	Rank       int // 1 = primary problem
 	Likelihood Likelihood
-	Discussion string   // HTML
-	Location   []string // aspect/elevation combos, e.g. "north upper"
-	Size       AvalancheSize
-	MediaURL   string // image URL if available (original size)
+	// LikelihoodText is the likelihood in words when the center gave one that is not a single
+	// value of the scale, such as "Very likely to likely". Empty otherwise.
+	LikelihoodText string
+	Discussion     string   // HTML
+	Location       []string // aspect/elevation combos, e.g. "north upper"
+	Size           AvalancheSize
+	MediaURL       string // image URL if available (original size)
 }
 
 // Likelihood is a normalized enum for avalanche problem likelihood.

@@ -291,7 +291,7 @@ export function LiveForecast({
  * `discussion` is the NWS discussion section, or a Canadian point's town forecast, which the page
  * streams in on its own. `alerts` (above the snow field) and `sources` (a line in Sources) are the
  * Canadian page's other streamed parts. `avalanche` (the danger section beside the summary) and
- * `avalancheText` (the center's words beside the table) are a US page's avalanche forecast, from
+ * `avalancheText` (the center's words beside the table) are the page's avalanche forecast, from
  * one call of their own. `probabilities` is the ensemble answer the snow field
  * waits for on its own.
  */

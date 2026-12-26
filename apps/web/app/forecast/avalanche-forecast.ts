@@ -4,10 +4,11 @@
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import type { ForecastState } from "./forecast";
-import { isCanadian } from "./town-forecast";
 
 /** Where to look when Medi couldn't get the avalanche forecast. */
 export const AVALANCHE_ORG_URL = "https://avalanche.org/";
+/** Avalanche Canada, Medi's source for Canadian forecasts. */
+export const AVALANCHE_CANADA_URL = "https://avalanche.ca/";
 
 /**
  * Centers with a field reports or observations page Medi knows of, by the API's center id. Other
@@ -30,14 +31,28 @@ export const RATINGS: readonly DangerWord[] = [
   "extreme",
 ];
 
+/** What a band's rating is. Only "rated" has a level and a danger colour. */
+export type RatingState = "rated" | "noRating" | "earlySeason" | "unknown";
+
 export interface ApiDangerBand {
-  /** 1 (Low) to 5 (Extreme), or null when the center gave no rating. */
+  /** 1 (Low) to 5 (Extreme), or null when the band is not rated. */
   level: number | null;
+  /** Missing means it follows from the level. */
+  state?: RatingState;
+  /** The center's own words, such as "3 - Considerable" or "Spring". Null when it gave none. */
+  display?: string | null;
 }
 
 export interface ApiDangerDay {
-  /** "today" or "tomorrow": the days of the forecast, not of the clock. */
+  /**
+   * "today" or "tomorrow": avalanche.org's days of the forecast. A dated Canadian day is "today",
+   * "tomorrow" or "later" against the forecast's own time zone.
+   */
   day: string;
+  /** YYYY-MM-DD, or null when the source gives no date. */
+  date?: string | null;
+  /** The center's name for the day, such as "Saturday", or empty. */
+  label?: string;
   lower: ApiDangerBand;
   middle: ApiDangerBand;
   upper: ApiDangerBand;
@@ -49,6 +64,8 @@ export interface ApiAvalancheProblem {
   rank: number;
   /** "veryLikely", or null when the center gave none. */
   likelihood: string | null;
+  /** The likelihood in words when it isn't one value of the scale: "Very likely to likely". */
+  likelihoodText?: string | null;
   size: { min: number; max: number } | null;
   /** "north upper" style keys: an aspect and an elevation band. */
   locations: string[];
@@ -75,6 +92,21 @@ export interface ApiAvalancheForecast {
   discussion: string;
   /** The original on the center's site, http or https only. */
   forecastUrl: string;
+  /** Where Medi got it: avalanche.org or Avalanche Canada. */
+  source: { name: string; url: string };
+  /** The center's own band names, top first, or null for the default names. */
+  bandNames: Record<Band, string> | null;
+  /** The forecaster's confidence in the center's words, or null. */
+  confidence: string | null;
+  travelAdvice: string[];
+  /** The center's other texts, HTML. */
+  summaries: { title: string; content: string }[];
+  /** "warning" is a special public avalanche warning. HTML. */
+  notices: { kind: "warning" | "info"; content: string }[];
+  /** The center's message for a forecast that lasts a long time, HTML, or empty. */
+  message: string;
+  /** The other source's forecast, when both cover the point. */
+  otherForecast: { name: string; url: string } | null;
 }
 
 // "no_zone", "off_season" and "no_forecast" are the API's 404 codes. "unavailable": anything else.
@@ -89,14 +121,14 @@ export interface AvalancheForecastSource {
 }
 
 /**
- * Whether the page asks for the avalanche forecast. Never for a Canadian point (avalanche.org is US
- * only; Canada is MEDI-76) or one outside the US and Canada. A failed weather forecast doesn't stop
- * it, so the avalanche forecast still shows when the weather is at its daily limit.
+ * Whether the page asks for the avalanche forecast: for a US or Canadian point (the API picks
+ * avalanche.org or Avalanche Canada), never for one outside them. A failed weather forecast doesn't
+ * stop it, so the avalanche forecast still shows when the weather is at its daily limit.
  */
 export function asksAvalanche(state: ForecastState): boolean {
   if (state.status === "form") return false;
   if (state.status === "failed") return state.failure !== "not_covered";
-  return !isCanadian(state);
+  return true;
 }
 
 /** The avalanche forecast for the typed point, or null when the page doesn't ask. */
@@ -121,8 +153,9 @@ export const BAND_NAMES: Record<Band, string> = {
 export interface DangerRow {
   band: Band;
   bandName: string;
-  /** 1 to 5, or null for "No rating". */
+  /** 1 to 5, or null for a band with no level: no rating, early season or a value Medi doesn't know. */
   level: number | null;
+  state: RatingState;
   label: string;
 }
 
@@ -136,22 +169,45 @@ function rated(level: number | null): number | null {
   return level !== null && Number.isInteger(level) && level >= 1 && level <= 5 ? level : null;
 }
 
-/** One day's danger, top band first. */
-export function dangerRows(day: ApiDangerDay): DangerRow[] {
-  return (["upper", "middle", "lower"] as const).map((band) => {
-    const level = rated(day[band].level);
-    return { band, bandName: BAND_NAMES[band], level, label: dangerLabel(level) };
-  });
+const STATE_WORDS: Record<Exclude<RatingState, "rated">, string> = {
+  noRating: "No rating",
+  earlySeason: "Early season",
+  unknown: "Unknown rating",
+};
+
+/**
+ * One band's row. The center's own words win, so a rating is never reworded; a band with no level
+ * (no rating, early season or a value Medi doesn't know) never has one, whatever the answer says.
+ */
+export function bandRow(band: Band, value: ApiDangerBand, bandName: string): DangerRow {
+  const state: RatingState = value.state ?? (rated(value.level) === null ? "noRating" : "rated");
+  const level = state === "rated" ? rated(value.level) : null;
+  const words = value.display?.trim();
+  const own = level === null && state === "rated" ? "noRating" : state;
+  const label = words || (own === "rated" ? dangerLabel(level) : STATE_WORDS[own]);
+  return { band, bandName, level, state: own, label };
 }
 
-/** Whether no band of the day has a rating. */
+/** One day's danger, top band first, under the center's band names when it has its own. */
+export function dangerRows(
+  day: ApiDangerDay,
+  names: Record<Band, string> | null = null,
+): DangerRow[] {
+  return (["upper", "middle", "lower"] as const).map((band) =>
+    bandRow(band, day[band], names?.[band] || BAND_NAMES[band]),
+  );
+}
+
+/** Whether no band of the day has a rating, early season, or any words of the center's. */
 export function noRating(rows: DangerRow[]): boolean {
-  return rows.every((row) => row.level === null);
+  return rows.every((row) => row.level === null && row.state === "noRating");
 }
 
 /** A day's danger in one line, top band first: "4 High above treeline, 3 Considerable near and below treeline". */
 export function dangerText(rows: DangerRow[]): string {
   if (noRating(rows)) return "No rating";
+  const ours = rows.every((row) => row.bandName === BAND_NAMES[row.band]);
+  if (!ours) return rows.map((row) => `${row.label} ${row.bandName.toLowerCase()}`).join(", ");
   const groups: { label: string; bands: string[] }[] = [];
   for (const row of rows) {
     const band = row.bandName.replace(" treeline", "").toLowerCase();
@@ -223,7 +279,7 @@ export function toProblems(problems: ApiAvalancheProblem[]): AvalancheProblem[] 
       return {
         rank: p.rank,
         name: p.name,
-        likelihood: p.likelihood ? likelihoodWords(p.likelihood) : null,
+        likelihood: p.likelihood ? likelihoodWords(p.likelihood) : p.likelihoodText?.trim() || null,
         size: p.size ? sizeWords(p.size) : null,
         locations,
         locationText: parts.join("; "),
@@ -253,9 +309,15 @@ export type AvalancheShown =
   | {
       kind: "forecast";
       forecast: ApiAvalancheForecast;
-      /** The forecast's first day. Null when it sent no day. */
-      today: DangerRow[] | null;
-      tomorrow: DangerRow[] | null;
+      /**
+       * The forecast's first day, shown large. A forecast issued in the evening starts tomorrow, so a
+       * dated day is headed by its name. Null when it sent no day.
+       */
+      first: { heading: string; rows: DangerRow[] } | null;
+      /** The days after it, one line each. */
+      next: { label: string; rows: DangerRow[] }[];
+      /** The special public avalanche warnings, shown above the ratings. HTML. */
+      warnings: string[];
     }
   | { kind: "link_only"; forecast: ApiAvalancheForecast; overall: DangerRow }
   | { kind: "summary"; forecast: ApiAvalancheForecast }
@@ -281,13 +343,41 @@ export function avalancheShown(result: AvalancheResult | null): AvalancheShown {
     return {
       kind: "link_only",
       forecast,
-      overall: { band: "upper", bandName: "Whole zone", level, label: dangerLabel(level) },
+      overall: {
+        band: "upper",
+        bandName: "Whole zone",
+        level,
+        state: level === null ? "noRating" : "rated",
+        label: dangerLabel(level),
+      },
     };
   }
   if (forecast.kind === "summary") return { kind: "summary", forecast };
-  const day = (name: string) => {
-    const found = forecast.danger.find((d) => d.day === name);
-    return found ? dangerRows(found) : null;
+  // avalanche.org's days have no date: "today" is the forecast day and "tomorrow" the next one.
+  const order = ["today", "tomorrow", "later"];
+  const days = forecast.danger
+    .filter((d) => order.includes(d.day))
+    .sort((a, b) => order.indexOf(a.day) - order.indexOf(b.day))
+    .map((d) => ({
+      name: d.label?.trim() || d.date || null,
+      day: d.day,
+      rows: dangerRows(d, forecast.bandNames),
+    }));
+  const [firstDay, ...rest] = days;
+  const warnings = forecast.notices.filter((n) => n.kind === "warning").map((n) => n.content);
+  return {
+    kind: "forecast",
+    forecast,
+    first: firstDay
+      ? {
+          heading: firstDay.name ? `Danger for ${firstDay.name}` : "Danger on the forecast day",
+          rows: firstDay.rows,
+        }
+      : null,
+    next: rest.map((d) => ({
+      label: d.name ?? (d.day === "tomorrow" ? "Next day" : "Later"),
+      rows: d.rows,
+    })),
+    warnings,
   };
-  return { kind: "forecast", forecast, today: day("today"), tomorrow: day("tomorrow") };
 }

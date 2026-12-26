@@ -29,6 +29,7 @@ import type {
   TownForecastSource,
 } from "../app/forecast/town-forecast";
 import {
+  AVALANCHE_ORG_URL,
   RATINGS,
   type ApiAvalancheForecast,
   type ApiAvalancheProblem,
@@ -66,7 +67,9 @@ export const AVALANCHE_TIMEOUT_MS = 15_000;
 // not a forecast. A forecast has a few problems and two days.
 export const AVALANCHE_TEXT_MAX_CHARS = 200_000;
 export const AVALANCHE_MAX_PROBLEMS = 10;
-export const AVALANCHE_MAX_DAYS = 3;
+// Avalanche Canada sends three days; a week leaves room.
+export const AVALANCHE_MAX_DAYS = 7;
+export const AVALANCHE_MAX_LIST = 20;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -324,27 +327,65 @@ function webUrl(value: unknown): string | undefined {
   }
 }
 
+/** Short text of the center's, such as a rating's words, or undefined. */
+function shortText(value: unknown, max = 200): string | undefined {
+  return typeof value === "string" && value.length <= max ? value : undefined;
+}
+
 /**
- * A rated band, or one with no rating. The level and its word must agree, so the page never shows
- * a number the center didn't give.
+ * A rated band, or one with no level (no rating, early season, or a value Medi doesn't know). The
+ * level and its word must agree, so the page never shows a number the center didn't give.
  */
 function dangerBandOf(value: unknown): ApiDangerBand | undefined {
   if (!isRecord(value)) return undefined;
   const { level, rating } = value;
-  if (level === null) return rating === "noRating" ? { level: null } : undefined;
+  const display =
+    value.display === undefined || value.display === "" ? null : shortText(value.display, 100);
+  if (display === undefined) return undefined;
+  if (level === null) {
+    if (rating === "noRating" || rating === "earlySeason" || rating === "unknown") {
+      return { level: null, state: rating, display };
+    }
+    return undefined;
+  }
   if (typeof level !== "number" || !Number.isInteger(level) || level < 1 || level > 5) {
     return undefined;
   }
-  return rating === RATINGS[level - 1] ? { level } : undefined;
+  return rating === RATINGS[level - 1] ? { level, state: "rated", display } : undefined;
 }
 
 function dangerDayOf(value: unknown): ApiDangerDay | undefined {
-  if (!isRecord(value) || (value.day !== "today" && value.day !== "tomorrow")) return undefined;
+  if (!isRecord(value)) return undefined;
+  const { day } = value;
+  if (day !== "today" && day !== "tomorrow" && day !== "later") return undefined;
   const lower = dangerBandOf(value.lower);
   const middle = dangerBandOf(value.middle);
   const upper = dangerBandOf(value.upper);
   if (!lower || !middle || !upper) return undefined;
-  return { day: value.day, lower, middle, upper };
+  const date =
+    typeof value.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.date) ? value.date : null;
+  const label = shortText(value.label ?? "", 40) ?? "";
+  return { day, date, label, lower, middle, upper };
+}
+
+/** A list of the center's texts, each checked by `of`; undefined when any is odd. */
+function listOf<T>(value: unknown, of: (item: unknown) => T | undefined): T[] | undefined {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > AVALANCHE_MAX_LIST) return undefined;
+  const out: T[] = [];
+  for (const item of value) {
+    const parsed = of(item);
+    if (parsed === undefined) return undefined;
+    out.push(parsed);
+  }
+  return out;
+}
+
+function linkOf(value: unknown): { name: string; url: string } | undefined {
+  if (!isRecord(value)) return undefined;
+  const name = shortText(value.name);
+  const url = webUrl(value.url);
+  return name !== undefined && url ? { name, url } : undefined;
 }
 
 function problemOf(value: unknown): ApiAvalancheProblem | undefined {
@@ -379,7 +420,17 @@ function problemOf(value: unknown): ApiAvalancheProblem | undefined {
     }
     locations.push(`${loc.aspect} ${loc.elevation}`);
   }
-  return { name, rank, likelihood, size: range, locations, discussion };
+  const likelihoodText = value.likelihoodText ?? null;
+  if (likelihoodText !== null && shortText(likelihoodText, 80) === undefined) return undefined;
+  return {
+    name,
+    rank,
+    likelihood,
+    likelihoodText: likelihoodText as string | null,
+    size: range,
+    locations,
+    discussion,
+  };
 }
 
 /**
@@ -393,10 +444,11 @@ export function toApiAvalancheForecast(body: unknown): ApiAvalancheForecast | un
   if (!isRecord(body) || !isRecord(body.zone) || !isRecord(body.center)) return undefined;
   const { zone, center, issuedAt, expiresAt, expired, kind, linkOnly } = body;
   const centerName = avalancheText(center.name);
-  const centerId = typeof center.id === "string" && center.id.length <= 20 ? center.id : undefined;
+  const centerId = typeof center.id === "string" && center.id.length <= 40 ? center.id : undefined;
   if (!centerName || centerName.length > 200 || centerId === undefined) return undefined;
   const zoneName = avalancheText(zone.name);
-  if (zoneName === undefined || zoneName.length > 200) return undefined;
+  // Some Canadian zone names run past 100 characters.
+  if (zoneName === undefined || zoneName.length > 400) return undefined;
   if (typeof issuedAt !== "string" || !Number.isFinite(Date.parse(issuedAt))) return undefined;
   let expires: string | null = null;
   if (typeof expiresAt === "string" && Number.isFinite(Date.parse(expiresAt))) {
@@ -436,6 +488,45 @@ export function toApiAvalancheForecast(body: unknown): ApiAvalancheForecast | un
     if (!problem) return undefined;
     problems.push(problem);
   }
+  // Fields older answers lack default to an avalanche.org forecast with none of them.
+  const source =
+    body.source === undefined
+      ? { name: "avalanche.org", url: AVALANCHE_ORG_URL }
+      : linkOf(body.source);
+  if (!source) return undefined;
+  let bandNames: ApiAvalancheForecast["bandNames"] = null;
+  if (body.bandNames !== null && body.bandNames !== undefined) {
+    const names = body.bandNames;
+    if (!isRecord(names)) return undefined;
+    const upper = shortText(names.upper, 60);
+    const middle = shortText(names.middle, 60);
+    const lower = shortText(names.lower, 60);
+    if (upper === undefined || middle === undefined || lower === undefined) return undefined;
+    bandNames = { upper, middle, lower };
+  }
+  const confidence = body.confidence ?? null;
+  if (confidence !== null && shortText(confidence, 100) === undefined) return undefined;
+  const travelAdvice = listOf(body.travelAdvice, (a) => avalancheText(a));
+  const summaries = listOf(body.summaries, (t) => {
+    if (!isRecord(t)) return undefined;
+    const title = shortText(t.title);
+    const content = avalancheText(t.content);
+    return title !== undefined && content !== undefined ? { title, content } : undefined;
+  });
+  const notices = listOf(body.notices, (n): ApiAvalancheForecast["notices"][number] | undefined => {
+    if (!isRecord(n) || (n.kind !== "warning" && n.kind !== "info")) return undefined;
+    const content = avalancheText(n.content);
+    return content === undefined ? undefined : { kind: n.kind, content };
+  });
+  const message = avalancheText(body.message ?? "");
+  if (!travelAdvice || !summaries || !notices || message === undefined) return undefined;
+  let otherForecast: ApiAvalancheForecast["otherForecast"] = null;
+  if (body.otherForecast !== null && body.otherForecast !== undefined) {
+    const link = linkOf(body.otherForecast);
+    if (!link) return undefined;
+    otherForecast = link;
+  }
+
   return {
     zone: { name: zoneName, url: webUrl(zone.url) ?? null },
     center: { id: centerId, name: centerName, url: webUrl(center.url) ?? null },
@@ -452,6 +543,14 @@ export function toApiAvalancheForecast(body: unknown): ApiAvalancheForecast | un
     bottomLine,
     discussion,
     forecastUrl,
+    source,
+    bandNames,
+    confidence: confidence as string | null,
+    travelAdvice,
+    summaries,
+    notices,
+    message,
+    otherForecast,
   };
 }
 

@@ -1,12 +1,12 @@
 # Avalanche forecast for a point
 
-`GET /avalanche/forecast?latitude=&longitude=` returns the US avalanche forecast for the zone that covers a point, from the avalanche.org API (MEDI-101). Canada comes next on the same route (MEDI-76).
+`GET /avalanche/forecast?latitude=&longitude=` returns the US avalanche forecast for the zone that covers a point, from the avalanche.org API (MEDI-101). Canadian points get Avalanche Canada's forecast on the same route ([Avalanche Canada forecasts](avalanche-canada.md), MEDI-76).
 
 ## Product
 
 - Latitude and longitude are checked as in `GET /location/forecast-point`: both required, -90 to 90 and -180 to 180. A missing, non-numeric or out-of-range value gets a 400.
-- A 200 answer has camelCase fields: `zone` (id, name, state, url), `center` (id, name, url, city, state), `author`, `issuedAt`, `expiresAt`, `expired`, `danger`, `problems`, `bottomLine`, `discussion` (the whole hazard discussion) and `forecastUrl` (the original forecast on the center's site).
-- `danger` has one entry per day (`today`, `tomorrow`), each with `lower`, `middle` and `upper` bands. A band is `{"level": 1-5, "rating": "low" ... "extreme"}`, or `{"level": null, "rating": "noRating"}` when the center gave no rating. No rating is never level 0.
+- A 200 answer has camelCase fields: `zone` (id as text, name, state, url), `center` (id, name, url, city, state), `author`, `issuedAt`, `expiresAt`, `expired`, `danger`, `problems`, `bottomLine`, `discussion` (the whole hazard discussion) and `forecastUrl` (the original forecast on the center's site).
+- `danger` has one entry per day (`today`, `tomorrow`), each with `lower`, `middle` and `upper` bands. A band is `{"level": 1-5, "rating": "low" ... "extreme"}`, or `{"level": null, "rating": "noRating"}` when the center gave no rating. No rating is never level 0. Each band also has `display` and each day `date` and `label`: empty or null for avalanche.org. A Canadian forecast adds more fields and states ([Avalanche Canada forecasts](avalanche-canada.md)).
 - Each problem has `name`, `rank` (1 is the primary problem), `likelihood` (`unlikely` to `almostCertain`, or null), `size` (`min` and `max` destructive size, or null), `locations` (each an `aspect` such as `northeast` and an `elevation` band such as `upper`) and `discussion`.
 - `kind` is `forecast`, or `summary` when the center published text without danger ratings, as Mount Washington does early in the season. A summary keeps its whole text and has an empty `danger` list.
 - `linkOnly` is true when avalanche.org has only the times and the link, because the center keeps its forecast on its own site. All of Utah is like this (seen 2026-12-25). `danger`, `problems` and the text are then empty, and `overallDanger` gives the zone's single rating from avalanche.org's map until the forecast expires. Show the link, never "no danger". Otherwise `overallDanger` is null.

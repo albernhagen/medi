@@ -1,6 +1,6 @@
 # Avalanche forecast on a US point's page
 
-For a point outside Canada, `/forecast` shows the current avalanche forecast for the zone that covers it, from the API's [`GET /avalanche/forecast`](avalanche-forecast.md) (avalanche.org data, MEDI-102). The Next.js server makes the call; the browser never does.
+For a US or Canadian point, `/forecast` shows the current avalanche forecast for the zone that covers it, from the API's [`GET /avalanche/forecast`](avalanche-forecast.md) (avalanche.org data, MEDI-102; Avalanche Canada for Canadian zones, [MEDI-76](avalanche-canada.md)). The Next.js server makes the call; the browser never does.
 
 One in, one out: replaces the sample avalanche data, which stays only as a test fixture (`sampleAvalancheBody()` in `app/forecast/sample.ts`). No screen, setting, store or endpoint is added. The navigation's Avalanche item, which MEDI-88 removed until this section existed, comes back.
 
@@ -33,7 +33,7 @@ None of these shows a danger colour, and none can read as low danger.
 
 ## Architecture
 
-- `app/forecast/page.tsx` (entry point) awaits the weather forecast, then starts `loadAvalanche` (`load.ts`) without waiting for it, unless the point is Canadian or outside the US and Canada. A failed weather forecast still asks. Two React `Suspense` boundaries wait on that one call: `AvalancheSlot` (the danger block, in the top row) and `AvalancheDetailsSlot` (the center's words, left of the table). Both are in `avalanche.tsx`. `forecast-screen.tsx` takes them as `avalanche` and `avalancheText`.
+- `app/forecast/page.tsx` (entry point) awaits the weather forecast, then starts `loadAvalanche` (`load.ts`) without waiting for it, unless the point is outside the US and Canada. A failed weather forecast still asks. Two React `Suspense` boundaries wait on that one call: `AvalancheSlot` (the danger block, in the top row) and `AvalancheDetailsSlot` (the center's words, left of the table). Both are in `avalanche.tsx`. `forecast-screen.tsx` takes them as `avalanche` and `avalancheText`.
 - `lib/medi-api-client.ts` (adapter) `getAvalancheForecast` calls the route with its own 15-second timeout. `toApiAvalancheForecast` reads the answer: every band a level of 1 to 5 with its own word, or no rating; at most 3 days and 10 problems; texts at most 200,000 characters; the original's link http or https. One odd part makes the whole answer unreadable. Go's zero time for a missing expiry is read as none, and such a forecast counts as expired. 404 `no_zone`, `off_season` and `no_forecast` keep their names; anything else is "unavailable".
 - `app/forecast/avalanche-forecast.ts` (domain, no React): the port (`AvalancheForecastSource`), `asksAvalanche`, `lookUpAvalanche`, `avalancheShown` (which case the page shows), danger rows and words, problems and the field reports link.
 - `app/forecast/center-html.ts` (domain) parses the center's HTML into a tree of the API's own short list of tags (headings become `h4`), with only an http(s) link's address kept. Scripts, styles and similar tags go with their content; other tags go and their words stay. It closes tags as a browser would, so the page matches. `CenterText` in `avalanche.tsx` builds React elements from the tree, so nothing is ever set as HTML.

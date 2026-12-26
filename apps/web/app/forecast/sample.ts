@@ -361,3 +361,73 @@ export function sampleAvalancheBody(sample: AvalancheSample = SAMPLE.avalanche) 
     forecastUrl: "https://avalanche.state.co.us/?lat=39.11539&lng=-107.6584",
   };
 }
+
+/**
+ * The API's answer for Rogers Pass from Avalanche Canada (MEDI-76), built from the shapes seen live on
+ * 2026-12-26: one day mixes a rating, early season and a value Medi doesn't know.
+ */
+export function sampleCanadianAvalancheBody() {
+  const band = (level: number | null, rating: string, display: string) => ({
+    level,
+    rating,
+    display,
+  });
+  return {
+    zone: {
+      id: "a1b2c3",
+      name: "Badshot-Battle-Central Selkirk-Esplanade-Glacier-Monashee-North Columbia-Whatshan",
+      state: "",
+      url: "https://avalanche.ca/forecasts/glacier",
+    },
+    center: { id: "parks-glacier", name: "Parks Canada", url: "", city: "", state: "" },
+    author: "Parks Canada Avalanche Forecaster",
+    issuedAt: "2026-12-26T00:00:00Z",
+    expiresAt: "2026-12-27T00:00:00Z",
+    expired: false,
+    kind: "forecast",
+    linkOnly: false,
+    overallDanger: null,
+    danger: [
+      {
+        day: "today",
+        date: "2026-12-26",
+        label: "Saturday",
+        upper: band(3, "considerable", "3 - Considerable"),
+        middle: band(null, "earlySeason", "Early Season"),
+        lower: band(null, "unknown", "Spring"),
+      },
+      {
+        day: "later",
+        date: "2026-12-28",
+        label: "Monday",
+        upper: band(null, "noRating", "No Rating"),
+        middle: band(1, "low", "1 - Low"),
+        lower: band(1, "low", "1 - Low"),
+      },
+    ],
+    problems: [
+      {
+        name: "Storm Slab",
+        rank: 1,
+        likelihood: null,
+        likelihoodText: "Very likely to likely",
+        size: { min: 1, max: 3.5 },
+        locations: [{ aspect: "north", elevation: "upper" }],
+        discussion: "<p>Expect storm slabs to be touchy.</p>",
+      },
+    ],
+    bottomLine: "<p>Storm slabs are reactive.</p>",
+    discussion: "",
+    forecastUrl: "https://avalanche.ca/forecasts/glacier",
+    source: { name: "Avalanche Canada", url: "https://avalanche.ca/" },
+    bandNames: { upper: "Alpine", middle: "Treeline", lower: "Below Treeline" },
+    confidence: "Moderate",
+    travelAdvice: ["Avoid avalanche terrain."],
+    summaries: [{ title: "Snowpack Summary", content: "<p>40 cm of new snow.</p>" }],
+    notices: [
+      { kind: "warning", content: "<p>A special public avalanche warning is in effect.</p>" },
+    ],
+    message: "",
+    otherForecast: null,
+  };
+}

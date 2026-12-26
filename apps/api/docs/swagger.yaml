@@ -1,5 +1,17 @@
 basePath: /
 definitions:
+  main.AvalancheBandNamesResponse:
+    properties:
+      lower:
+        example: Below Treeline
+        type: string
+      middle:
+        example: Treeline
+        type: string
+      upper:
+        example: Alpine
+        type: string
+    type: object
   main.AvalancheCenterResponse:
     properties:
       city:
@@ -16,22 +28,40 @@ definitions:
     type: object
   main.AvalancheDangerBandResponse:
     properties:
+      display:
+        description: Display is the center's own words for the rating, such as "3
+          - Considerable" or "Spring". Empty when the source gives none.
+        example: 3 - Considerable
+        type: string
       level:
-        description: Level is 1 (Low) to 5 (Extreme), or null when the center gave
-          no rating.
+        description: Level is 1 (Low) to 5 (Extreme), or null when the band is not
+          rated.
         example: 3
         type: integer
       rating:
-        description: Rating is "low", "moderate", "considerable", "high", "extreme"
-          or "noRating".
+        description: 'Rating is "low", "moderate", "considerable", "high", "extreme",
+          or a state with no level: "noRating", "earlySeason" or "unknown" (a value
+          Medi doesn''t know).'
         example: considerable
         type: string
     type: object
   main.AvalancheDangerDayResponse:
     properties:
+      date:
+        description: Date is the day, YYYY-MM-DD in the forecast's time zone; null
+          when the source gives none.
+        example: "2026-12-26"
+        type: string
       day:
-        description: Day is "today" or "tomorrow".
+        description: Day is "today" or "tomorrow" for avalanche.org's days. For a
+          dated day it is "today", "tomorrow" or "later" against the forecast's own
+          time zone.
         example: today
+        type: string
+      label:
+        description: Label is the center's name for the day, such as "Saturday"; empty
+          when it gives none.
+        example: Saturday
         type: string
       lower:
         $ref: '#/definitions/main.AvalancheDangerBandResponse'
@@ -44,12 +74,21 @@ definitions:
     properties:
       author:
         type: string
+      bandNames:
+        allOf:
+        - $ref: '#/definitions/main.AvalancheBandNamesResponse'
+        description: BandNames are the center's own names for its upper, middle and
+          lower bands, such as "Alpine". Null when the center uses the default names.
       bottomLine:
         description: BottomLine is the summary, as HTML with only basic formatting
           tags and http(s) links.
         type: string
       center:
         $ref: '#/definitions/main.AvalancheCenterResponse'
+      confidence:
+        description: Confidence is the forecaster's confidence in the center's words.
+          Null when the center gives none.
+        type: string
       danger:
         description: Danger is the danger by elevation band, today and tomorrow. Empty
           when expired, for a summary, and when linkOnly is true.
@@ -84,6 +123,21 @@ definitions:
           on its own site, as Utah does. The danger, problems and text are then empty:
           send people to forecastUrl.'
         type: boolean
+      message:
+        description: Message is the center's message for a forecast that lasts a long
+          time, as HTML. Empty when none.
+        type: string
+      notices:
+        description: Notices are the center's warnings and notes. Kind "warning" is
+          a special public avalanche warning.
+        items:
+          $ref: '#/definitions/main.AvalancheNoticeResponse'
+        type: array
+      otherForecast:
+        allOf:
+        - $ref: '#/definitions/main.AvalancheLinkResponse'
+        description: OtherForecast links the other source's forecast when both cover
+          the point; null otherwise.
       overallDanger:
         allOf:
         - $ref: '#/definitions/main.AvalancheDangerBandResponse'
@@ -94,8 +148,34 @@ definitions:
         items:
           $ref: '#/definitions/main.AvalancheProblemResponse'
         type: array
+      source:
+        allOf:
+        - $ref: '#/definitions/main.AvalancheLinkResponse'
+        description: 'Source is where Medi got the forecast: avalanche.org or Avalanche
+          Canada. Credit it with its link.'
+      summaries:
+        description: Summaries are the center's other texts, such as the avalanche,
+          snowpack and weather summaries, each as HTML like bottomLine.
+        items:
+          $ref: '#/definitions/main.AvalancheTextResponse'
+        type: array
+      travelAdvice:
+        description: TravelAdvice is the center's terrain and travel advice, one plain
+          sentence each.
+        items:
+          type: string
+        type: array
       zone:
         $ref: '#/definitions/main.AvalancheZoneResponse'
+    type: object
+  main.AvalancheLinkResponse:
+    properties:
+      name:
+        example: Avalanche Canada
+        type: string
+      url:
+        example: https://avalanche.ca/
+        type: string
     type: object
   main.AvalancheLocationResponse:
     properties:
@@ -104,6 +184,17 @@ definitions:
         type: string
       elevation:
         example: upper
+        type: string
+    type: object
+  main.AvalancheNoticeResponse:
+    properties:
+      content:
+        description: Content is HTML with only basic formatting tags and http(s) links.
+        type: string
+      kind:
+        description: Kind is "warning" for a special public avalanche warning, else
+          "info".
+        example: warning
         type: string
     type: object
   main.AvalancheProblemResponse:
@@ -116,6 +207,10 @@ definitions:
         description: Likelihood is "unlikely", "possible", "likely", "veryLikely"
           or "almostCertain"; null when unknown.
         example: likely
+        type: string
+      likelihoodText:
+        description: LikelihoodText is the likelihood in words when it is not one
+          value of the scale, such as "Very likely to likely"; null otherwise.
         type: string
       locations:
         description: Locations are the aspects and elevation bands where the problem
@@ -145,10 +240,19 @@ definitions:
         example: 1
         type: number
     type: object
+  main.AvalancheTextResponse:
+    properties:
+      content:
+        description: Content is HTML with only basic formatting tags and http(s) links.
+        type: string
+      title:
+        example: Snowpack Summary
+        type: string
+    type: object
   main.AvalancheZoneResponse:
     properties:
       id:
-        type: integer
+        type: string
       name:
         type: string
       state:
@@ -781,6 +885,14 @@ definitions:
         example: 1609.34
         type: number
     type: object
+  types.ElevationSource:
+    enum:
+    - usgs
+    - open-meteo
+    type: string
+    x-enum-varnames:
+    - ElevationSourceUSGS
+    - ElevationSourceOpenMeteo
   types.ForecastPoint:
     properties:
       coordinates:
@@ -788,11 +900,9 @@ definitions:
       elevation:
         $ref: '#/definitions/types.Elevation'
       elevationSource:
-        enum:
-        - usgs
-        - open-meteo
+        allOf:
+        - $ref: '#/definitions/types.ElevationSource'
         example: usgs
-        type: string
       location:
         $ref: '#/definitions/types.LocationInfo'
       timeZone:
@@ -828,11 +938,12 @@ info:
 paths:
   /avalanche/forecast:
     get:
-      description: 'Returns the US avalanche forecast (from avalanche.org) for the
-        zone that covers a point: danger by elevation band for today and tomorrow,
-        problems, bottom line, discussion, issue and expiry times, and a link to the
-        original. 404 with code no_zone, off_season or no_forecast means there is
-        nothing to show here; 502 with code source_failed means avalanche.org failed.'
+      description: 'Returns the avalanche forecast for the zone that covers a point,
+        from avalanche.org (US) or Avalanche Canada (Canada): danger by elevation
+        band for each forecast day, problems, bottom line, discussion or summaries,
+        travel advice, issue and expiry times, the source to credit and a link to
+        the original. 404 with code no_zone, off_season or no_forecast means there
+        is nothing to show here; 502 with code source_failed means a source failed.'
       parameters:
       - description: Latitude in decimal degrees
         example: 39.11539
@@ -945,10 +1056,10 @@ paths:
       - location
   /me:
     get:
-      description: Returns the caller the sign-in check found: a Firebase ID token
-        (signature, issuer, audience, expiry and a verified email) for an email on the
-        invite list. Every route but /health and /ping makes the same check and gives
-        the same 401, 403 and 503 answers.
+      description: 'Returns the caller the sign-in check found: a Firebase ID token
+        (signature, issuer, audience, expiry and a verified email) for an email on
+        the invite list. Every route but /health and /ping makes the same check and
+        gives the same 401, 403 and 503 answers.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header

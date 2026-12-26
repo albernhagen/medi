@@ -1,0 +1,24 @@
+{
+  "id": "",
+  "url": "",
+  "area": { "id": "" },
+  "owner": { "value": "", "display": "" },
+  "notifications": null,
+  "media": null,
+  "report": {
+    "title": "",
+    "forecaster": "",
+    "dateIssued": "",
+    "validUntil": null,
+    "timezone": "",
+    "highlights": "",
+    "confidence": null,
+    "summaries": null,
+    "dangerRatings": null,
+    "problems": null,
+    "terrainAndTravelAdvice": null,
+    "message": "",
+    "season": "",
+    "comment": null
+  }
+}

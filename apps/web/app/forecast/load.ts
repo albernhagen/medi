@@ -116,8 +116,8 @@ export function loadTownForecast(
 }
 
 /**
- * The avalanche forecast for a US point, asked for apart from the weather so neither hides the
- * other (no call for a Canadian point). It rejects only with the redirect to sign-in: two parts of
+ * The avalanche forecast for a US or Canadian point, asked for apart from the weather so neither
+ * hides the other. It rejects only with the redirect to sign-in: two parts of
  * the page wait on it.
  */
 export function loadAvalanche(

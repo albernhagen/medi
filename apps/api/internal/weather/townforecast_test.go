@@ -376,8 +376,8 @@ func TestCanadianTimeZones_RealLookup(t *testing.T) {
 		{"Anchorage", 61.2, -149.9, false},
 	} {
 		zone, _ := tz.GetTimezone(c.lat, c.lon)
-		if canadianTimeZones[zone] != c.canada {
-			t.Errorf("%s: zone %q, in Canada = %v, want %v", c.name, zone, canadianTimeZones[zone], c.canada)
+		if timezone.IsCanadian(zone) != c.canada {
+			t.Errorf("%s: zone %q, in Canada = %v, want %v", c.name, zone, timezone.IsCanadian(zone), c.canada)
 		}
 	}
 }

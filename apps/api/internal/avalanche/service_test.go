@@ -259,8 +259,8 @@ func TestMapForecastResponse(t *testing.T) {
 	forecast := mapForecastResponse(zone, resp, published.Add(time.Hour))
 
 	// Verify zone
-	if forecast.Zone.Id != 2690 {
-		t.Errorf("Zone.Id = %d, want 2690", forecast.Zone.Id)
+	if forecast.Zone.Id != "2690" {
+		t.Errorf("Zone.Id = %q, want 2690", forecast.Zone.Id)
 	}
 	if forecast.Zone.Name != "Aspen" {
 		t.Errorf("Zone.Name = %q, want %q", forecast.Zone.Name, "Aspen")
@@ -388,10 +388,10 @@ func TestAvalancheService_GetForecast_AspenSnapshot(t *testing.T) {
 	}
 
 	// Validate zone was found
-	if forecast.Zone.Id == 0 {
+	if forecast.Zone.Id == "" {
 		t.Error("Zone.Id is 0")
 	}
-	t.Logf("Zone: id=%d name=%s", forecast.Zone.Id, forecast.Zone.Name)
+	t.Logf("Zone: id=%s name=%s", forecast.Zone.Id, forecast.Zone.Name)
 
 	// Validate center is CAIC
 	if forecast.Center.Id != "CAIC" {

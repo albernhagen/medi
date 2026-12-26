@@ -99,7 +99,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		cfg:                 cfg,
 		weatherService:      weatherSvc,
 		probabilityService:  weather.NewProbabilityService(cfg, logger, budget),
-		avalancheService:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent),
+		avalancheService:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc),
 		townForecastService: townSvc,
 	}
 

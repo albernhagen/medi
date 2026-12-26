@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func getAvalanche(t *testing.T, app *App, query string) (*httptest.ResponseRecor
 
 func sampleForecast() *avalanche.AvalancheForecast {
 	return &avalanche.AvalancheForecast{
-		Zone:             avalanche.ForecastZone{Id: 2690, Name: "Aspen", State: "CO", URL: "https://example.org/aspen"},
+		Zone:             avalanche.ForecastZone{Id: "2690", Name: "Aspen", State: "CO", URL: "https://example.org/aspen"},
 		Center:           avalanche.AvalancheCenter{Id: "CAIC", Name: "Colorado Avalanche Information Center"},
 		PublishedTime:    time.Date(2026, 2, 19, 23, 30, 0, 0, time.UTC),
 		ExpiresTime:      time.Date(2026, 2, 20, 23, 30, 0, 0, time.UTC),
@@ -178,5 +179,54 @@ func TestHandleGetAvalancheForecast_AcceptsZeroCoordinates(t *testing.T) {
 	w, _ := getAvalanche(t, newAvalancheTestApp(&stubAvalancheService{err: avalanche.ErrNoZone}), "?latitude=0&longitude=0")
 	if w.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404 (no zone), not 400", w.Code)
+	}
+}
+
+func TestAvalancheForecast_GivenACanadianForecast_ThenItsDaysStatesAndTextsAreReturned(t *testing.T) {
+	f := &avalanche.AvalancheForecast{
+		Zone:          avalanche.ForecastZone{Id: "abc-long-id", Name: "Glacier National Park", URL: "https://avalanche.ca/forecasts/glacier"},
+		Center:        avalanche.AvalancheCenter{Id: "parks-glacier", Name: "Parks Canada"},
+		PublishedTime: time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC),
+		ExpiresTime:   time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC),
+		Kind:          avalanche.KindForecast,
+		ForecastURL:   "https://avalanche.ca/forecasts/glacier",
+		Source:        avalanche.Source{Name: "Avalanche Canada", URL: "https://avalanche.ca/"},
+		BandNames:     avalanche.BandNames{Upper: "Alpine", Middle: "Treeline", Lower: "Below Treeline"},
+		Confidence:    "Moderate",
+		TravelAdvice:  []string{"Avoid avalanche terrain."},
+		Summaries:     []avalanche.TextSection{{Title: "Snowpack Summary", Content: "<p>40 cm.</p>"}},
+		Notices:       []avalanche.Notice{{Kind: avalanche.NoticeWarning, Content: "<p>Warning.</p>"}},
+		OtherForecast: &avalanche.Link{Name: "Border Zone", URL: "https://example.org/border"},
+		DangerRatings: []avalanche.DangerRating{{
+			ValidDay: "current", Date: "2026-12-26", DayName: "Saturday",
+			Upper: avalanche.DangerConsiderable, UpperDetail: avalanche.BandDetail{State: avalanche.StateRated, Display: "3 - Considerable"},
+			MiddleDetail: avalanche.BandDetail{State: avalanche.StateEarlySeason, Display: "Early Season"},
+			LowerDetail:  avalanche.BandDetail{State: avalanche.StateUnknown, Display: "Spring"},
+		}, {ValidDay: "later", Date: "2026-12-28", DayName: "Monday"}},
+		Problems: []avalanche.AvalancheProblem{{Name: "Storm Slab", Rank: 1, LikelihoodText: "Very likely to likely"}},
+	}
+	w, body := getAvalanche(t, newAvalancheTestApp(&stubAvalancheService{forecast: f}), "?latitude=51.3&longitude=-117.5")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d", w.Code)
+	}
+	got, _ := json.Marshal(body)
+	for _, want := range []string{
+		`"id":"abc-long-id"`,
+		`"source":{"name":"Avalanche Canada","url":"https://avalanche.ca/"}`,
+		`"bandNames":{"lower":"Below Treeline","middle":"Treeline","upper":"Alpine"}`,
+		`"confidence":"Moderate"`,
+		`"travelAdvice":["Avoid avalanche terrain."]`,
+		`"kind":"warning"`,
+		`"otherForecast":{"name":"Border Zone","url":"https://example.org/border"}`,
+		`"date":"2026-12-26","day":"today","label":"Saturday"`,
+		`"upper":{"display":"3 - Considerable","level":3,"rating":"considerable"}`,
+		`"middle":{"display":"Early Season","level":null,"rating":"earlySeason"}`,
+		`"lower":{"display":"Spring","level":null,"rating":"unknown"}`,
+		`"day":"later"`,
+		`"likelihood":null,"likelihoodText":"Very likely to likely"`,
+	} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("body lacks %s\n%s", want, got)
+		}
 	}
 }

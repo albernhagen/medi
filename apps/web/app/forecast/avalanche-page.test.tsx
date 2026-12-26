@@ -5,7 +5,7 @@ import { prerender } from "react-dom/static";
 import { describe, expect, it, vi } from "vitest";
 import { NavView } from "../shell/nav";
 import ForecastPage from "./page";
-import { sampleAvalancheBody, sampleForecast } from "./sample";
+import { sampleAvalancheBody, sampleCanadianAvalancheBody, sampleForecast } from "./sample";
 
 // The page reads the session cookie through next/headers, which needs a Next.js request. Tests set
 // the cookie's token here; null is a signed-out visitor.
@@ -258,7 +258,7 @@ describe("ForecastPage with the avalanche forecast", () => {
       expect(page).toContain("Snow by model");
       expect(page).not.toContain('class="avalanche-text"');
     }
-    expect(messages[0]).toContain("No US avalanche center forecasts for this point.");
+    expect(messages[0]).toContain("There is no avalanche forecast zone at this point.");
     expect(messages[1]).toContain("is off-season and has no current forecast");
     expect(messages[2]).toContain("The avalanche forecast didn&#x27;t load");
     expect(messages[3]).toBe(messages[2]);
@@ -270,7 +270,7 @@ describe("ForecastPage with the avalanche forecast", () => {
       finish: renderToStaticMarkup,
     });
     expect(page).toContain("<h1>Grand Mesa</h1>");
-    expect(page).toContain("Loading the avalanche forecast from avalanche.org.");
+    expect(page).toContain("Loading the avalanche forecast.");
   });
 
   it("GivenTheWeatherForecastFails_WhenThePageOpens_ThenTheAvalancheForecastStillShowsInUtc", async () => {
@@ -283,15 +283,68 @@ describe("ForecastPage with the avalanche forecast", () => {
     expect(text).toContain("Persistent Slab");
   });
 
-  it("GivenACanadianPoint_WhenThePageOpens_ThenNeverCallsTheRoute", async () => {
+  it("GivenACanadianPoint_WhenThePageOpens_ThenShowsTheAvalancheCanadaForecast", async () => {
     const f = sampleForecast();
     const canada = {
       ...f,
       point: { ...f.point, countryCode: "CA", timeZone: "America/Vancouver" },
     };
-    const { page, urls } = await render(avalanche(), { weather: () => reply(canada) });
-    expect(urls.filter((url) => url.includes("/avalanche/forecast"))).toEqual([]);
-    expect(page).not.toContain('id="avalanche"');
+    const { page, urls } = await render(() => reply(sampleCanadianAvalancheBody()), {
+      weather: () => reply(canada),
+    });
+    expect(urls.filter((url) => url.includes("/avalanche/forecast"))).toHaveLength(1);
+    const top = dangerSection(page);
+    const words = plain(top);
+    // The warning comes before the ratings.
+    expect(words.indexOf("Special public avalanche warning")).toBeLessThan(
+      words.indexOf("Danger for Saturday"),
+    );
+    expect(words).toContain("3 - Considerable, Alpine");
+    expect(words).toContain("Early Season, Treeline");
+    expect(words).toContain("Spring, Below Treeline");
+    expect(words).toContain("Issued by Parks Canada, through Avalanche Canada.");
+    expect(words).toContain("Monday: No Rating alpine, 1 - Low treeline, 1 - Low below treeline.");
+    expect(words).toContain("Confidence: Moderate.");
+    expect(top).toContain('href="https://avalanche.ca/"');
+    // Only the rated band has a danger colour.
+    expect(top.match(/danger-[1-5]/g)).toEqual(["danger-3"]);
+    expect(top).toContain('class="quiet zone-name"');
+    expect(page).toContain("Terrain and travel advice");
+    expect(page).toContain("Avoid avalanche terrain.");
+    expect(page).toContain("<h3>Snowpack Summary</h3>");
+    expect(page).toContain("Very likely to likely");
+  });
+
+  it("GivenACanadianPoint_WhenItsForecastFails_ThenTheSectionLinksAvalancheCanada", async () => {
+    const f = sampleForecast();
+    const { page } = await render(() => reply({ code: "source_failed" }, 502), {
+      weather: () => reply({ ...f, point: { ...f.point, countryCode: "CA" } }),
+    });
+    const top = dangerSection(page);
+    expect(top).toContain('href="https://avalanche.ca/"');
+    expect(top).not.toContain("avalanche.org");
+    expect(page).toContain("Snow by model");
+  });
+
+  it("GivenEveryRatedDayHasPassed_WhenShown_ThenNoOldDayReadsAsToday", async () => {
+    const body = {
+      ...sampleCanadianAvalancheBody(),
+      danger: [],
+      message: "<p>See you in spring.</p>",
+    };
+    const { page } = await render(() => reply(body));
+    const words = plain(dangerSection(page));
+    expect(words).toContain("No rating for today");
+    expect(words).toContain("See you in spring.");
+    // Without a message, the words that apply are the highlights, quoted below.
+    const quoted = await render(() =>
+      reply({ ...body, message: "", bottomLine: "<p>Forecasts resume in March.</p>" }),
+    );
+    expect(plain(dangerSection(quoted.page))).toContain(
+      "The center&#x27;s note for this period is below.",
+    );
+    expect(quoted.page).toContain("Forecasts resume in March.");
+    expect(dangerSection(page)).not.toMatch(DANGER_COLOUR);
   });
 
   it("GivenThePageHasTheSection_WhenNavigationRenders_ThenAnAvalancheItemOpensIt", async () => {
