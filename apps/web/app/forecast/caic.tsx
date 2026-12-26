@@ -1,0 +1,121 @@
+// CAIC's Regional Discussion under the avalanche forecast, for a CAIC zone only (MEDI-84). Server
+// components, in the avalanche text section's style. The API sends the text to one account only;
+// everyone sees the link to CAIC's site. The section streams in from its own API call, after the
+// avalanche forecast, so a failure here never hides the forecast.
+import { Suspense, type ReactNode } from "react";
+import { ErrorState } from "../../components/states";
+import { CenterText } from "./avalanche";
+import { CAIC_URL, caicShown, type CaicDiscussionResult, type CaicShown } from "./caic-discussion";
+import { hasWords } from "./center-html";
+import { formatTime } from "./view";
+
+type Result = Promise<CaicDiscussionResult | null>;
+
+const CAIC = "Colorado Avalanche Information Center";
+
+function CaicFrame({ children }: { children: ReactNode }) {
+  return (
+    <section className="avalanche-text" aria-labelledby="caic-discussion-heading">
+      <h2 id="caic-discussion-heading">Regional Discussion</h2>
+      {children}
+    </section>
+  );
+}
+
+function SiteLink({ children }: { children: ReactNode }) {
+  return (
+    <a href={CAIC_URL} rel="noreferrer">
+      {children}
+    </a>
+  );
+}
+
+/** The link every account sees. */
+function LinkLine() {
+  return (
+    <p>
+      The {CAIC} writes a longer Regional Discussion of the Colorado mountains on its own site.{" "}
+      <SiteLink>Read it on avalanche.state.co.us</SiteLink>.
+    </p>
+  );
+}
+
+/** The Regional Discussion section: the text for the owner's account, else the link. */
+export function CaicDiscussion({ shown, zone }: { shown: CaicShown; zone: string }) {
+  switch (shown.kind) {
+    case "text": {
+      const { discussion } = shown;
+      return (
+        <CaicFrame>
+          <p className="note quiet">
+            {discussion.title}. Word for word from the {CAIC}. Issued{" "}
+            {formatTime(discussion.issuedAt, zone)}.{" "}
+            <SiteLink>Original on CAIC&apos;s site</SiteLink>
+          </p>
+          {hasWords(discussion.content) ? (
+            <div className="full-text center-text">
+              <CenterText html={discussion.content} label={`CAIC ${discussion.title}`} />
+            </div>
+          ) : (
+            <LinkLine />
+          )}
+        </CaicFrame>
+      );
+    }
+    case "expired": {
+      const { discussion } = shown;
+      return (
+        <CaicFrame>
+          <p>
+            {discussion.expiresAt
+              ? `CAIC's discussion (${discussion.title}) expired ${formatTime(discussion.expiresAt, zone)}, so Medi doesn't show it.`
+              : `CAIC's discussion (${discussion.title}) has no expiry time, so Medi counts it as expired and doesn't show it.`}{" "}
+            Check <SiteLink>CAIC&apos;s site</SiteLink> for a newer one.
+          </p>
+        </CaicFrame>
+      );
+    }
+    case "link":
+      return (
+        <CaicFrame>
+          <LinkLine />
+        </CaicFrame>
+      );
+    case "paused":
+      return (
+        <CaicFrame>
+          <p className="note quiet">
+            CAIC&apos;s site refused Medi or asked automated readers to stay away, so Medi stopped
+            reading it for a day.
+          </p>
+          <LinkLine />
+        </CaicFrame>
+      );
+    case "failed":
+      return (
+        <CaicFrame>
+          <ErrorState
+            source="The Regional Discussion"
+            url={CAIC_URL}
+            reason="Medi couldn't load CAIC's Regional Discussion. Try again in an hour"
+          />
+        </CaicFrame>
+      );
+  }
+}
+
+async function LiveCaicDiscussion({ result, zone }: { result: Result; zone: string }) {
+  const answer = await result;
+  // No section for a point whose forecast isn't CAIC's.
+  if (answer === null) return null;
+  return <CaicDiscussion shown={caicShown(answer)} zone={zone} />;
+}
+
+/** The Regional Discussion under the avalanche text. Nothing shows until it is known to apply. */
+export function CaicDiscussionSlot({ result, zone }: { result: Result; zone: string }) {
+  return (
+    <Suspense fallback={null}>
+      <LiveCaicDiscussion result={result} zone={zone} />
+    </Suspense>
+  );
+}

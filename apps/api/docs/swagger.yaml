@@ -100,6 +100,24 @@ definitions:
       upper:
         $ref: '#/definitions/main.AvalancheDangerBandResponse'
     type: object
+  main.AvalancheDiscussionResponse:
+    properties:
+      discussion:
+        allOf:
+        - $ref: '#/definitions/main.RegionalDiscussionResponse'
+        description: Discussion is null unless status is "shown".
+      source:
+        allOf:
+        - $ref: '#/definitions/main.AvalancheLinkResponse'
+        description: 'Source is CAIC''s site: link to it whatever the status.'
+      status:
+        description: |-
+          Status is "shown" (discussion holds the text), "link_only" (this account sees only the link),
+          "paused" (CAIC asked not to be fetched, so Medi stopped for a day), "none" (no region holds
+          the point) or "failed" (CAIC could not be read). Only "shown" has a discussion.
+        example: link_only
+        type: string
+    type: object
   main.AvalancheForecastResponse:
     properties:
       author:
@@ -577,6 +595,23 @@ definitions:
         type: string
       windSpeed:
         example: mph
+        type: string
+    type: object
+  main.RegionalDiscussionResponse:
+    properties:
+      content:
+        description: Content is HTML with only basic formatting tags and http(s) links.
+        type: string
+      expired:
+        description: Expired is true once expiresAt has passed, or when CAIC gave
+          no expiry time.
+        type: boolean
+      expiresAt:
+        type: string
+      issuedAt:
+        type: string
+      title:
+        example: Central Mountains
         type: string
     type: object
   main.RenameAreaRequest:
@@ -1222,6 +1257,53 @@ paths:
       summary: Rename a saved area
       tags:
       - areas
+  /avalanche/discussion:
+    get:
+      description: For the one account MEDI_CAIC_OWNEREMAIL names, and a point whose
+        avalanche.org center is CAIC, returns CAIC's full Regional Discussion with
+        its title, issue and expiry times. Every other account gets status link_only
+        and the link to CAIC's site, and the API asks CAIC nothing. status paused,
+        none or failed also come with the link only. 404 with code not_caic means
+        the point's center is not CAIC.
+      parameters:
+      - description: Latitude in decimal degrees
+        example: 39.11539
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -106.4453
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AvalancheDiscussionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get CAIC's Regional Discussion for a point
+      tags:
+      - avalanche
   /avalanche/forecast:
     get:
       description: 'Returns the avalanche forecast for the zone that covers a point,

@@ -44,6 +44,8 @@ func (app *App) registerRoutes() {
 	// Avalanche endpoints
 	signedIn.GET("/avalanche/forecast", app.handleGetAvalancheForecast)
 	signedIn.GET("/avalanche/reports", app.handleGetAvalancheReports)
+	// CAIC's Regional Discussion: the full text for one account only (MEDI-84, ADR-0068)
+	signedIn.GET("/avalanche/discussion", app.handleGetAvalancheDiscussion)
 
 	// Saved areas, each user's own (MEDI-96, ADR-0067)
 	signedIn.GET("/areas", app.handleListAreas)

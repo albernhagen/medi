@@ -20,6 +20,34 @@ func TestLoad(t *testing.T) {
 			t.Errorf("UserAgent = %q", cfg.App.UserAgent)
 		}
 	})
+	t.Run("CAIC owner defaults to nobody and reads MEDI_CAIC_OWNEREMAIL", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.CAIC.OwnerEmail != "" {
+			t.Errorf("OwnerEmail = %q, want no default", cfg.CAIC.OwnerEmail)
+		}
+		viper.Reset()
+		t.Setenv("MEDI_CAIC_OWNEREMAIL", "owner@example.com")
+		if cfg, err = Load(); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.CAIC.OwnerEmail != "owner@example.com" {
+			t.Errorf("OwnerEmail = %q", cfg.CAIC.OwnerEmail)
+		}
+	})
+	t.Run("CAIC owner that is not an email is refused without printing it", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		t.Setenv("MEDI_CAIC_OWNEREMAIL", "not-an-address")
+		_, err := Load()
+		if err == nil || strings.Contains(err.Error(), "not-an-address") {
+			t.Fatalf("err = %v, want a refusal that leaves the value out", err)
+		}
+	})
 	t.Run("Open-Meteo cap and cache time default to 8000 and 1h", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")

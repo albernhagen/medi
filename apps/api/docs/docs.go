@@ -252,6 +252,66 @@ const docTemplate = `{
                 }
             }
         },
+        "/avalanche/discussion": {
+            "get": {
+                "description": "For the one account MEDI_CAIC_OWNEREMAIL names, and a point whose avalanche.org center is CAIC, returns CAIC's full Regional Discussion with its title, issue and expiry times. Every other account gets status link_only and the link to CAIC's site, and the API asks CAIC nothing. status paused, none or failed also come with the link only. 404 with code not_caic means the point's center is not CAIC.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "avalanche"
+                ],
+                "summary": "Get CAIC's Regional Discussion for a point",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 39.11539,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -106.4453,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AvalancheDiscussionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/avalanche/forecast": {
             "get": {
                 "description": "Returns the avalanche forecast for the zone that covers a point, from avalanche.org (US) or Avalanche Canada (Canada): danger by elevation band for each forecast day, problems, bottom line, discussion or summaries, travel advice, issue and expiry times, the source to credit and a link to the original. 404 with code no_zone, off_season or no_forecast means there is nothing to show here; 502 with code source_failed means a source failed.",
@@ -931,6 +991,32 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AvalancheDiscussionResponse": {
+            "type": "object",
+            "properties": {
+                "discussion": {
+                    "description": "Discussion is null unless status is \"shown\".",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.RegionalDiscussionResponse"
+                        }
+                    ]
+                },
+                "source": {
+                    "description": "Source is CAIC's site: link to it whatever the status.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AvalancheLinkResponse"
+                        }
+                    ]
+                },
+                "status": {
+                    "description": "Status is \"shown\" (discussion holds the text), \"link_only\" (this account sees only the link),\n\"paused\" (CAIC asked not to be fetched, so Medi stopped for a day), \"none\" (no region holds\nthe point) or \"failed\" (CAIC could not be read). Only \"shown\" has a discussion.",
+                    "type": "string",
+                    "example": "link_only"
+                }
+            }
+        },
         "main.AvalancheForecastResponse": {
             "type": "object",
             "properties": {
@@ -1572,6 +1658,29 @@ const docTemplate = `{
                 "windSpeed": {
                     "type": "string",
                     "example": "mph"
+                }
+            }
+        },
+        "main.RegionalDiscussionResponse": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "description": "Content is HTML with only basic formatting tags and http(s) links.",
+                    "type": "string"
+                },
+                "expired": {
+                    "description": "Expired is true once expiresAt has passed, or when CAIC gave no expiry time.",
+                    "type": "boolean"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "issuedAt": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string",
+                    "example": "Central Mountains"
                 }
             }
         },

@@ -1,0 +1,133 @@
+import type { ReactNode } from "react";
+import { prerender } from "react-dom/static";
+import { describe, expect, it, vi } from "vitest";
+import ForecastPage from "./page";
+import { sampleAvalancheBody, sampleForecast } from "./sample";
+
+const session = vi.hoisted(() => ({ token: "token-1" as string | null }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) =>
+      name === "medi_session" && session.token ? { name, value: session.token } : undefined,
+  }),
+}));
+
+// Grand Mesa: the sample's avalanche.org forecast is CAIC's.
+const input = { latitude: "39.11539", longitude: "-107.65840" };
+const reply = (body: unknown, status = 200) =>
+  Promise.resolve(new Response(JSON.stringify(body), { status }));
+const plain = (html: string) =>
+  html
+    .split(/<[^>]*>/)
+    .join("")
+    .replaceAll("&#x27;", "'");
+
+const streamed = async (node: ReactNode) => {
+  const { prelude } = await prerender(node);
+  return new Response(prelude).text();
+};
+
+const DISCUSSION_URL = "http://api:8080/avalanche/discussion?latitude=39.11539&longitude=-107.6584";
+const SOURCE = {
+  name: "Colorado Avalanche Information Center",
+  url: "https://avalanche.state.co.us/",
+};
+
+// Invented text in CAIC's shape; never CAIC's own words.
+const ownerAnswer = () =>
+  reply({
+    status: "shown",
+    source: SOURCE,
+    discussion: {
+      title: "Northwest Mountains",
+      issuedAt: sampleAvalancheBody().issuedAt,
+      expiresAt: "2099-01-01T00:00:00Z",
+      expired: false,
+      content: "<p>Invented regional words about a <strong>buried</strong> layer.</p>",
+    },
+  });
+
+async function render({
+  discussion,
+  avalanche = () => reply(sampleAvalancheBody()),
+}: {
+  discussion: () => Promise<Response>;
+  avalanche?: () => Promise<Response>;
+}) {
+  vi.stubEnv("MEDI_API_URL", "http://api:8080");
+  const fetch = vi.fn((url: string) => {
+    if (url.includes("/avalanche/discussion")) return discussion();
+    if (url.includes("/avalanche/forecast")) return avalanche();
+    if (url.includes("/weather/forecast")) return reply(sampleForecast());
+    return reply({ code: "source_failed" }, 502);
+  });
+  vi.stubGlobal("fetch", fetch);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const page = await streamed(await ForecastPage({ searchParams: Promise.resolve(input) }));
+    return { page, text: plain(page), urls: fetch.mock.calls.map(([url]) => url) };
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+}
+
+const caicSection = (page: string) => {
+  const start = page.lastIndexOf('aria-labelledby="caic-discussion-heading"');
+  return start < 0 ? "" : page.slice(start, page.indexOf("</section>", start));
+};
+
+describe("ForecastPage with CAIC's Regional Discussion", () => {
+  it("GivenTheOwnersAnswer_WhenACaicPointOpens_ThenShowsTheTextTitleIssueTimeAndLink", async () => {
+    const { page, urls } = await render({ discussion: ownerAnswer });
+    expect(urls).toContain(DISCUSSION_URL);
+    const section = caicSection(page);
+    const words = plain(section);
+    expect(words).toContain("Regional Discussion");
+    expect(words).toContain("Northwest Mountains. Word for word from the Colorado Avalanche");
+    expect(words).toContain("Issued ");
+    expect(words).toContain("Invented regional words about a buried layer.");
+    expect(section).toContain("<strong>buried</strong>");
+    expect(section).toContain('href="https://avalanche.state.co.us/"');
+  });
+
+  it("GivenAnotherAccountsAnswer_ThenOnlyTheLinkToCaicsSite", async () => {
+    const { page } = await render({
+      discussion: () => reply({ status: "link_only", source: SOURCE, discussion: null }),
+    });
+    const section = caicSection(page);
+    expect(plain(section)).toContain("Read it on avalanche.state.co.us");
+    expect(section).toContain('href="https://avalanche.state.co.us/"');
+    expect(section).not.toContain("Invented");
+  });
+
+  it("GivenCaicPaused_ThenSaysSoAndShowsTheLink", async () => {
+    const { page } = await render({
+      discussion: () => reply({ status: "paused", source: SOURCE, discussion: null }),
+    });
+    const words = plain(caicSection(page));
+    expect(words).toContain("stopped reading it for a day");
+    expect(words).toContain("Read it on avalanche.state.co.us");
+  });
+
+  it("GivenTheDiscussionFails_ThenTheRestOfTheAvalancheForecastStillShows", async () => {
+    const { page, text } = await render({ discussion: () => reply({}, 502) });
+    expect(plain(caicSection(page))).toContain("Regional Discussion didn't load");
+    expect(text).toContain("Avalanche forecast");
+    expect(text).toContain(sampleAvalancheBody().center.name);
+  });
+
+  it("GivenAnotherCentersForecast_ThenNoSectionAndNoCall", async () => {
+    const { page, urls } = await render({
+      discussion: ownerAnswer,
+      avalanche: () =>
+        reply({
+          ...sampleAvalancheBody(),
+          center: { id: "UAC", name: "Utah Avalanche Center", url: "", city: "", state: "UT" },
+        }),
+    });
+    expect(urls.some((u) => u.includes("/avalanche/discussion"))).toBe(false);
+    expect(caicSection(page)).toBe("");
+  });
+});

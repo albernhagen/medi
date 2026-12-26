@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { AvalancheDetailsSlot, AvalancheSlot } from "./avalanche";
 import { asksAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
+import { CaicDiscussionSlot } from "./caic";
 import { DiscussionSlot } from "./discussion";
 import { ForecastScreen } from "./forecast-screen";
 import {
   loadAvalanche,
+  loadCaicDiscussion,
   loadDiscussion,
   loadForecast,
   loadProbabilities,
@@ -38,6 +40,8 @@ export const metadata: Metadata = {
 //   danger section sits beside the summary; the center's words beside the snow by model table.
 // - Avalanche Canada's public reports nearby, only for a Canadian point, under the center's words
 //   (MEDI-77). A US point never calls the route.
+// - CAIC's Regional Discussion, under the center's words, only once the avalanche forecast says
+//   the point is CAIC's (MEDI-84). The API sends its text to one account; the rest get the link.
 // - The ensemble probabilities, only with a forecast to draw them on, because that call costs about
 //   42 of the day's Open-Meteo calls. The snow field shows the models view at once, and its
 //   Probability choice turns on when they arrive (MEDI-91).
@@ -57,6 +61,7 @@ export default async function ForecastPage({
   const town = loadTownForecast(input, state, discussion);
   const avalanche = asksAvalanche(state) ? loadAvalanche(input, state) : null;
   const reports = asksReports(state) ? loadPublicReports(input, state) : null;
+  const caic = avalanche ? loadCaicDiscussion(input, state, avalanche) : null;
   const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
     state.status === "ready" ? loadProbabilities(input.latitude, input.longitude) : undefined;
@@ -73,6 +78,7 @@ export default async function ForecastPage({
         avalanche ? (
           <>
             <AvalancheDetailsSlot result={avalanche} zone={zone} />
+            {caic ? <CaicDiscussionSlot result={caic} zone={zone} /> : null}
             {reports ? <AvalancheReportsSlot result={reports} /> : null}
           </>
         ) : null

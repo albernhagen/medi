@@ -19,6 +19,14 @@ type Config struct {
 	OpenMeteo OpenMeteoConfig
 	Auth      AuthConfig
 	Firestore FirestoreConfig
+	CAIC      CAICConfig
+}
+
+// CAICConfig sets who sees CAIC's full Regional Discussion (MEDI-84, ADR-0068).
+type CAICConfig struct {
+	// OwnerEmail is the one account that sees the full text. MEDI_CAIC_OWNEREMAIL. Empty, the
+	// default, means nobody does and the API never asks CAIC's site. Never log it.
+	OwnerEmail string
 }
 
 // FirestoreConfig sets where the API reads the invite list (MEDI-94, ADR-0066). The database is
@@ -91,6 +99,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("openmeteo.cachettl", "1h")
 	viper.SetDefault("app.environment", "")
 	viper.SetDefault("auth.projectid", "demo-medi")
+	viper.SetDefault("caic.owneremail", "") // known key, so MEDI_CAIC_OWNEREMAIL is read
 	// The standard Firebase name, so the API and the web server read the same setting.
 	if err := viper.BindEnv("auth.emulatorhost", "FIREBASE_AUTH_EMULATOR_HOST"); err != nil {
 		return nil, fmt.Errorf("failed to bind FIREBASE_AUTH_EMULATOR_HOST: %w", err)
@@ -137,6 +146,10 @@ func (c *Config) Validate() error {
 	}
 	if c.OpenMeteo.CacheTTL <= 0 {
 		return fmt.Errorf("MEDI_OPENMETEO_CACHETTL must be a positive duration such as 1h; got %v", c.OpenMeteo.CacheTTL)
+	}
+	if owner := strings.TrimSpace(c.CAIC.OwnerEmail); owner != "" && !strings.Contains(owner, "@") {
+		// The value is never printed: it names a person.
+		return errors.New("MEDI_CAIC_OWNEREMAIL must be an email address, or unset")
 	}
 	return c.validateAuth()
 }

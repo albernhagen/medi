@@ -20,6 +20,7 @@ import {
 } from "./forecast";
 import { lookUpAvalanche, type AvalancheResult } from "./avalanche-forecast";
 import { lookUpReports, type PublicReportsResult } from "./avalanche-reports";
+import { lookUpCaicDiscussion, type CaicDiscussionResult } from "./caic-discussion";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
 
@@ -143,6 +144,24 @@ export function loadPublicReports(
 ): Promise<PublicReportsResult | null> {
   return signedIn(point, (api) => lookUpReports(state, api)).catch(
     (error: unknown): PublicReportsResult => {
+      unstable_rethrow(error);
+      return { ok: false };
+    },
+  );
+}
+
+/**
+ * CAIC's Regional Discussion (MEDI-84), asked for once the avalanche forecast says the point is
+ * CAIC's, so a failure here never hides the forecast. The API decides whether this account sees the
+ * text. It rejects only with the redirect to sign-in.
+ */
+export function loadCaicDiscussion(
+  point: LookupInput,
+  state: ForecastState,
+  avalanche: Promise<AvalancheResult | null>,
+): Promise<CaicDiscussionResult | null> {
+  return signedIn(point, (api) => lookUpCaicDiscussion(state, avalanche, api)).catch(
+    (error: unknown): CaicDiscussionResult => {
       unstable_rethrow(error);
       return { ok: false };
     },
