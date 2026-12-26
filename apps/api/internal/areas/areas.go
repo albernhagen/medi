@@ -174,7 +174,8 @@ func (s *Service) Create(ctx context.Context, userID, name string, latitude, lon
 		Latitude:  latitude,
 		Longitude: longitude,
 		PlaceName: place,
-		CreatedAt: s.now().UTC(),
+		// Firestore keeps microseconds, so the answer to a create matches later lists.
+		CreatedAt: s.now().UTC().Truncate(time.Microsecond),
 	}, MaxAreas)
 }
 

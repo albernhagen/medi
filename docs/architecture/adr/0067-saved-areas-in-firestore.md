@@ -1,6 +1,6 @@
 ---
 title: Saved areas live under each user in Firestore, behind a port, with the limit checked in a REST transaction
-status: proposed
+status: proposed; its transaction reads and retries superseded by ADR-0069
 date: 2026-12-26
 ---
 

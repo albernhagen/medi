@@ -124,6 +124,20 @@ func TestRunInTransaction_GivenContentionEveryTime_ThenErrAbortedAfterTheCap(t *
 	}
 }
 
+func TestRunInTransaction_GivenTheRequestIsCancelledBeforeARetry_ThenItStops(t *testing.T) {
+	c, commits, _ := transactionServer(t, http.StatusOK)
+	ctx, cancel := context.WithCancel(context.Background())
+	calls := 0
+	err := c.RunInTransaction(ctx, func(firestorerest.Tx) ([]firestorerest.Write, error) {
+		calls++
+		cancel()
+		return nil, firestorerest.ErrContention
+	})
+	if !errors.Is(err, context.Canceled) || calls != 1 || commits.Load() != 0 {
+		t.Errorf("err = %v, calls = %d, commits = %d", err, calls, commits.Load())
+	}
+}
+
 func TestRunInTransaction_GivenFnFails_ThenRolledBackAndNoCommit(t *testing.T) {
 	c, commits, rollbacks := transactionServer(t, http.StatusOK)
 	boom := errors.New("boom")

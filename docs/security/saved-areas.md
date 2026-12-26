@@ -4,12 +4,12 @@ Covers the `GET /areas`, `POST /areas`, `PATCH /areas/{id}` and `DELETE /areas/{
 
 ## Entry points
 
-| Entry point                        | Who can reach it                  | Authn/authz                                                                       | Note                                                                                          |
-| ---------------------------------- | --------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `/areas` routes                    | A signed-in, invited user         | The sign-in middleware (ADR-0062); the user ID comes only from the verified token | Every read and write is under the caller's own `users/{uid}`; another user's area answers 404 |
-| Outbound: Firestore REST API       | The API, on an `/areas` request   | Cloud Run service account token from the metadata server; emulator: admin `owner` | 5-second timeout per call, 1 MB answer cap; at most 3 tries of a create's transaction         |
-| Outbound: location lookup          | The API, on a valid `POST /areas` | n/a (USGS, Nominatim, Open-Meteo fallback)                                        | Cached by the location service; skipped for a full user or a bad name                         |
-| Firestore from a browser or client | Anyone with the project ID        | `firestore.rules`: deny every read and write                                      | Unchanged; rules don't bind the API's service account                                         |
+| Entry point                        | Who can reach it                  | Authn/authz                                                                       | Note                                                                                                               |
+| ---------------------------------- | --------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `/areas` routes                    | A signed-in, invited user         | The sign-in middleware (ADR-0062); the user ID comes only from the verified token | Every read and write is under the caller's own `users/{uid}`; another user's area answers 404                      |
+| Outbound: Firestore REST API       | The API, on an `/areas` request   | Cloud Run service account token from the metadata server; emulator: admin `owner` | 5-second timeout per call, 1 MB answer cap; at most 5 tries of a create's transaction, 1.5 seconds of waits in all |
+| Outbound: location lookup          | The API, on a valid `POST /areas` | n/a (USGS, Nominatim, Open-Meteo fallback)                                        | Cached by the location service; skipped for a full user or a bad name                                              |
+| Firestore from a browser or client | Anyone with the project ID        | `firestore.rules`: deny every read and write                                      | Unchanged; rules don't bind the API's service account                                                              |
 
 ## Mitigations in place
 

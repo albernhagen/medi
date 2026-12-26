@@ -228,3 +228,16 @@ func TestValidUserID_GivenAFirebaseUID_ThenValid(t *testing.T) {
 		t.Error("a normal UID was refused")
 	}
 }
+
+// Firestore keeps microseconds, so a create must not answer with more than a later list will.
+func TestCreate_GivenAClockWithNanoseconds_ThenCreatedAtHasMicroseconds(t *testing.T) {
+	_, store, locator := newService()
+	svc := areas.NewService(store, locator, func() time.Time { return testNow.Add(123456789 * time.Nanosecond) })
+	got, err := svc.Create(context.Background(), "uid-1", "Mesa", 39, -107)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := testNow.Add(123456 * time.Microsecond); !got.CreatedAt.Equal(want) {
+		t.Errorf("createdAt = %v, want %v", got.CreatedAt, want)
+	}
+}
