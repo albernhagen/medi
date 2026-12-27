@@ -6,7 +6,8 @@
 //
 // It reads the same settings as the API: MEDI_APP_USERAGENT and MEDI_ANTHROPIC_APIKEY are required,
 // and -model overrides MEDI_ANTHROPIC_MODEL. Each run calls the weather, avalanche and location
-// sources once and sends one Claude request (two with the adapter's retry).
+// sources once and sends one Claude request (two with the adapter's retry). A run needs no Firestore, so
+// it doesn't count against the API's daily cap: runCounter allows the two requests and no more.
 package main
 
 import (
@@ -86,6 +87,7 @@ func openDeps(model string) (*deps, error) {
 		APIKey:    cfg.Anthropic.APIKey,
 		Model:     model,
 		UserAgent: cfg.App.UserAgent,
+		Counter:   &runCounter{},
 	})
 	return &deps{
 		locate:     locationSvc.GetForecastPoint,
@@ -94,6 +96,21 @@ func openDeps(model string) (*deps, error) {
 		model:      client.Model(),
 		now:        time.Now,
 	}, nil
+}
+
+// requestsPerRun is one Claude request and the adapter's one retry.
+const requestsPerRun = 2
+
+// runCounter is the summary.CallCounter for one run of the command.
+type runCounter struct{ used int }
+
+// Take allows requestsPerRun calls, or fewer when limit is lower.
+func (c *runCounter) Take(_ context.Context, _ string, limit int) (int, error) {
+	if c.used >= min(limit, requestsPerRun) {
+		return c.used, fmt.Errorf("%w: %d requests sent in this run", summary.ErrLimitReached, c.used)
+	}
+	c.used++
+	return c.used, nil
 }
 
 const usage = "usage: summarize -lat <latitude> -lon <longitude> [-model <claude model>]"

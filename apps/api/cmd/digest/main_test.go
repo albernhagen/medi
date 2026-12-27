@@ -1,0 +1,210 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"medi/internal/digest"
+)
+
+type fakeRunner struct {
+	report digest.Report
+	err    error
+	ran    bool
+}
+
+func (f *fakeRunner) Run(context.Context) (digest.Report, error) {
+	f.ran = true
+	return f.report, f.err
+}
+
+func env(vars map[string]string) func(string) string {
+	return func(k string) string { return vars[k] }
+}
+
+var localEnv = env(map[string]string{"FIRESTORE_EMULATOR_HOST": "127.0.0.1:8081", "FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099"})
+
+func TestRunRefusesBadSettingsBeforeSending(t *testing.T) {
+	cases := map[string]struct {
+		args   []string
+		getenv func(string) string
+		want   string
+	}{
+		"no project":    {nil, localEnv, "-project is required"},
+		"real project":  {[]string{"-project", "medi-prod"}, localEnv, "not a demo- project"},
+		"no emulators":  {[]string{"-project", "demo-medi"}, env(nil), "FIRESTORE_EMULATOR_HOST"},
+		"no auth emu":   {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1"}), "FIREBASE_AUTH_EMULATOR_HOST"},
+		"stray command": {[]string{"-project", "demo-medi", "send"}, localEnv, "usage"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			opened := false
+			code := run(c.args, c.getenv, io.Discard, &stderr, func(settings) (runner, error) {
+				opened = true
+				return &fakeRunner{}, nil
+			})
+			if code != 2 || opened || !strings.Contains(stderr.String(), c.want) {
+				t.Fatalf("code %d, opened %v, stderr %q", code, opened, stderr.String())
+			}
+		})
+	}
+}
+
+func TestRunRefusesANonLocalSMTPServer(t *testing.T) {
+	var stderr bytes.Buffer
+	code := run([]string{"-project", "demo-medi", "-smtp", "smtp.gmail.com:587"}, localEnv, io.Discard, &stderr, newService)
+	if code != 2 || !strings.Contains(stderr.String(), "not a local Mailpit") {
+		t.Fatalf("code %d, stderr %q", code, stderr.String())
+	}
+}
+
+func TestRunReportsAndExitsOneWhenAnyFailed(t *testing.T) {
+	for name, c := range map[string]struct {
+		r    *fakeRunner
+		code int
+	}{
+		"all sent":   {&fakeRunner{report: digest.Report{Invited: 2, Sent: 2}}, 0},
+		"one failed": {&fakeRunner{report: digest.Report{Invited: 2, Sent: 1, Failed: 1}}, 1},
+		"no start":   {&fakeRunner{err: errors.New("read the invite list: firestore answered 500")}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"-project", "demo-medi"}, localEnv, &stdout, &stderr, func(settings) (runner, error) { return c.r, nil })
+			if code != c.code || !c.r.ran || !strings.Contains(stdout.String(), "invited in project demo-medi") {
+				t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+
+// TestRunEndToEnd wires the real adapters to a fake Firestore and Auth emulator and a fake SMTP
+// server: two invited users with areas get one email each; an invited user without areas and a
+// user with areas who is no longer invited get none.
+func TestRunEndToEnd(t *testing.T) {
+	emulator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		const docs = "/v1/projects/demo-medi/databases/(default)/documents/"
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == docs+"invites":
+			_, _ = io.WriteString(w, `{"documents":[
+				{"name":"x/invites/1","fields":{"email":{"stringValue":"a@example.com"}}},
+				{"name":"x/invites/2","fields":{"email":{"stringValue":"b@example.com"}}},
+				{"name":"x/invites/3","fields":{"email":{"stringValue":"noareas@example.com"}}}]}`)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/accounts:lookup"):
+			var body struct{ Email []string }
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			uid := map[string]string{"a@example.com": "uid-a", "b@example.com": "uid-b", "noareas@example.com": "uid-n"}[body.Email[0]]
+			_, _ = io.WriteString(w, `{"users":[{"localId":"`+uid+`","email":"`+body.Email[0]+`"}]}`)
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, docs+"users/"):
+			uid := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, docs+"users/"), "/areas")
+			area := map[string]string{"uid-a": "Alta", "uid-b": "Berthoud Pass", "uid-gone": "Gone Peak"}[uid]
+			if area == "" {
+				_, _ = io.WriteString(w, `{}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"documents":[{"name":"x/users/`+uid+`/areas/A1","fields":{
+				"name":{"stringValue":"`+area+`"},"latitude":{"doubleValue":40.5},"longitude":{"doubleValue":-111.6},
+				"placeName":{"stringValue":"Somewhere"},"createdAt":{"timestampValue":"2026-12-01T00:00:00Z"}}}]}`)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer emulator.Close()
+	host := strings.TrimPrefix(emulator.URL, "http://")
+	smtp := startSMTP(t)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, env(map[string]string{
+		"FIRESTORE_EMULATOR_HOST": host, "FIREBASE_AUTH_EMULATOR_HOST": host,
+	}), &stdout, &stderr, newService)
+	if code != 0 {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+	}
+	got := smtp.recipients()
+	if len(got) != 2 || got[0] != "<a@example.com>" || got[1] != "<b@example.com>" {
+		t.Fatalf("recipients %v, want a and b once each", got)
+	}
+	if !strings.Contains(stdout.String(), "Sent 2 of 3 invited") || !strings.Contains(stdout.String(), "1 had no saved areas, 0 failed") {
+		t.Fatalf("stdout %q", stdout.String())
+	}
+}
+
+type smtpServer struct {
+	addr string
+	mu   sync.Mutex
+	to   []string
+}
+
+func (s *smtpServer) recipients() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.to...)
+}
+
+// startSMTP runs a minimal SMTP server on 127.0.0.1 that accepts everything and records each
+// delivered message's recipient.
+func startSMTP(t *testing.T) *smtpServer {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	s := &smtpServer{addr: ln.Addr().String()}
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = conn.Close() }()
+				r := bufio.NewReader(conn)
+				say := func(l string) { _, _ = io.WriteString(conn, l+"\r\n") }
+				say("220 fake")
+				var to string
+				for {
+					line, err := r.ReadString('\n')
+					if err != nil {
+						return
+					}
+					cmd := strings.TrimRight(line, "\r\n")
+					switch {
+					case strings.HasPrefix(cmd, "RCPT TO:"):
+						to = strings.TrimPrefix(cmd, "RCPT TO:")
+						say("250 OK")
+					case cmd == "DATA":
+						say("354 go")
+						for {
+							l, err := r.ReadString('\n')
+							if err != nil || l == ".\r\n" {
+								break
+							}
+						}
+						s.mu.Lock()
+						s.to = append(s.to, to)
+						s.mu.Unlock()
+						say("250 queued")
+					case cmd == "QUIT":
+						say("221 bye")
+						return
+					default:
+						say("250 OK")
+					}
+				}
+			}()
+		}
+	}()
+	return s
+}

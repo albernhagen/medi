@@ -23,6 +23,33 @@ func TestFakeReturnsItsResultAndRecordsRequests(t *testing.T) {
 	}
 }
 
+func TestCounterStopsAtTheLimitPerDay(t *testing.T) {
+	c := &Counter{}
+	ctx := context.Background()
+	for want := 1; want <= 2; want++ {
+		if n, err := c.Take(ctx, "2026-12-27", 2); err != nil || n != want {
+			t.Fatalf("Take = %d, %v; want %d, nil", n, err, want)
+		}
+	}
+	if n, err := c.Take(ctx, "2026-12-27", 2); !errors.Is(err, summary.ErrLimitReached) || n != 2 {
+		t.Errorf("at the limit: Take = %d, %v; want 2, ErrLimitReached", n, err)
+	}
+	if n, err := c.Take(ctx, "2026-12-28", 2); err != nil || n != 1 {
+		t.Errorf("next day: Take = %d, %v; want 1, nil", n, err)
+	}
+}
+
+func TestCounterReturnsItsErrorAndCountsNothing(t *testing.T) {
+	boom := errors.New("firestore down")
+	c := &Counter{Err: boom}
+	if _, err := c.Take(context.Background(), "2026-12-27", 2); !errors.Is(err, boom) {
+		t.Errorf("err = %v, want %v", err, boom)
+	}
+	if n := c.Count("2026-12-27"); n != 0 {
+		t.Errorf("count = %d, want 0", n)
+	}
+}
+
 func TestFakeReturnsItsError(t *testing.T) {
 	f := &Fake{Err: summary.ErrNotConfigured}
 	if _, err := f.Summarize(context.Background(), summary.Request{}); !errors.Is(err, summary.ErrNotConfigured) {

@@ -8,6 +8,7 @@ Medi is a personal weather and avalanche forecasting tool: a Go API and a Next.j
 - `apps/web`: Next.js web portal (App Router, TypeScript strict).
 - `compose.yaml`: the local stack (api, web, Firebase emulators, Mailpit).
 - `docs/runbooks/local-dev.md`: start, stop, reset and troubleshooting.
+- `docs/runbooks/first-deploy.md`: the ordered steps from an empty GCP account to the prod project, its Terraform state bucket and its $10 budget. The Terraform goes in `infra/prod` and `infra/modules/`.
 
 ## Prerequisites
 
@@ -46,6 +47,15 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go run ./cmd/invite -project demo-medi ad
 ```
 
 See [docs/features/invites.md](docs/features/invites.md).
+
+Send the daily digest (one plain email per invited user with saved areas) to Mailpit, then read it at http://localhost:8025:
+
+```sh
+cd apps/api
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 go run ./cmd/digest -project demo-medi
+```
+
+See [docs/features/daily-digest.md](docs/features/daily-digest.md).
 
 Every port binds to 127.0.0.1 only. The emulators use the project ID `demo-medi`, which needs no credentials ([docs/features/local-emulators.md](docs/features/local-emulators.md)). Stop with `docker compose down`. For reset and failures see [docs/runbooks/local-dev.md](docs/runbooks/local-dev.md). Image digests: [docs/runbooks/container-base-image-digests.md](docs/runbooks/container-base-image-digests.md).
 
@@ -112,6 +122,7 @@ Local settings start with `MEDI_`, except `FIREBASE_AUTH_EMULATOR_HOST`, Firebas
 | `MEDI_CAIC_OWNEREMAIL`        | api      | no               | none (off)                                   | The one sign-in email that sees CAIC's full Regional Discussion; everyone else gets a link. Unset, the API never asks CAIC's site. Never commit a real address ([docs/features/caic-regional-discussion.md](docs/features/caic-regional-discussion.md))                                                                                                                            |
 | `MEDI_ANTHROPIC_APIKEY`       | api      | no               | none (off)                                   | Claude API key for AI summaries, a secret: never commit it. Unset, the summarizer reports not configured and makes no request ([ADR-0075](docs/architecture/adr/0075-claude-summarizer-over-rest.md))                                                                                                                                                                              |
 | `MEDI_ANTHROPIC_MODEL`        | api      | no               | `claude-haiku-5-5`                           | Claude model the summarizer asks                                                                                                                                                                                                                                                                                                                                                   |
+| `MEDI_ANTHROPIC_DAILYCAP`     | api      | no               | `40`                                         | Claude requests allowed per UTC day across every API instance, retries included, from 1 to 40. Counted in Firestore, so a restart doesn't reset it; past it, no request is sent ([ADR-0079](docs/architecture/adr/0079-claude-daily-cap-in-firestore.md), [feature](docs/features/claude-call-budget.md))                                                                          |
 | `MEDI_OPENMETEO_CACHETTL`     | api      | no               | `1h`                                         | How long a point's Open-Meteo answer is reused                                                                                                                                                                                                                                                                                                                                     |
 | `MEDI_API_URL`                | web      | yes, for lookups | none; compose sets `http://api:8080`         | Base URL of the API, read by the Next.js server only. Without it the forecast page shows an error                                                                                                                                                                                                                                                                                  |
 | `MEDI_AUTH_PROJECTID`         | api      | no               | `demo-medi`                                  | Firebase project ID that sign-in tokens must be made for ([docs/features/sign-in.md](docs/features/sign-in.md))                                                                                                                                                                                                                                                                    |
