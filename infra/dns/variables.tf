@@ -14,7 +14,7 @@ variable "custom_domain" {
   default     = "medi.andybernhagen.com"
 
   validation {
-    condition     = endswith(var.custom_domain, ".andybernhagen.com") && !contains(["ai.andybernhagen.com", "www.andybernhagen.com"], var.custom_domain)
+    condition     = can(regex("^medi(-[a-z0-9]+)?\\.andybernhagen\\.com$", var.custom_domain))
     error_message = "custom_domain must be Medi's own name under andybernhagen.com."
   }
 }
