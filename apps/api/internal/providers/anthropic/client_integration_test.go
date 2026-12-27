@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"medi/internal/summary"
+	"medi/internal/summary/summarytest"
 )
 
 // TestSummarize_Integration makes one real Claude request, which costs a fraction of a cent. It
@@ -21,6 +22,7 @@ func TestSummarize_Integration(t *testing.T) {
 		APIKey:    key,
 		Model:     os.Getenv("MEDI_ANTHROPIC_MODEL"),
 		MaxTokens: 100,
+		Counter:   &summarytest.Counter{},
 		UserAgent: "medi-integration-test (https://example.org/contact)",
 	})
 	got, err := c.Summarize(context.Background(), summary.Request{

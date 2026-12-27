@@ -161,10 +161,12 @@ type AvalancheSection struct {
 	PublishedAt *time.Time `json:"publishedAt"`
 	ExpiresAt   *time.Time `json:"expiresAt"`
 	// OverallDanger is the zone's single rating for a link-only forecast.
-	OverallDanger    string        `json:"overallDanger,omitempty"`
-	Confidence       *Text         `json:"confidence,omitempty"`
-	DangerRatings    []DangerDay   `json:"dangerRatings"`
-	Problems         []Problem     `json:"problems"`
+	OverallDanger string      `json:"overallDanger,omitempty"`
+	Confidence    *Text       `json:"confidence,omitempty"`
+	DangerRatings []DangerDay `json:"dangerRatings"`
+	Problems      []Problem   `json:"problems"`
+	// ProblemsCut says the forecast lists more problems than MaxProblems, so Problems is not all of them.
+	ProblemsCut      bool          `json:"problemsCut,omitempty"`
 	BottomLine       *Text         `json:"bottomLine"`
 	HazardDiscussion *Text         `json:"hazardDiscussion"`
 	Summaries        []TitledText  `json:"summaries"`
@@ -207,7 +209,9 @@ type Problem struct {
 	SizeMin    *float64 `json:"sizeMin"`
 	SizeMax    *float64 `json:"sizeMax"`
 	Locations  []string `json:"locations"`
-	Discussion *Text    `json:"discussion"`
+	// LocationsCut says the source gave locations that Locations leaves out.
+	LocationsCut bool  `json:"locationsCut,omitempty"`
+	Discussion   *Text `json:"discussion"`
 }
 
 // NoticeText is a warning or note the center attached.
