@@ -8,6 +8,7 @@ Medi is a personal weather and avalanche forecasting tool: a Go API and a Next.j
 - `apps/web`: Next.js web portal (App Router, TypeScript strict).
 - `compose.yaml`: the local stack (api, web, Firebase emulators, Mailpit).
 - `docs/runbooks/local-dev.md`: start, stop, reset and troubleshooting.
+- `docs/runbooks/first-deploy.md`: the ordered steps from an empty GCP account to the prod project, its Terraform state bucket and its $10 budget. The Terraform goes in `infra/prod` and `infra/modules/`.
 
 ## Prerequisites
 
@@ -46,6 +47,15 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go run ./cmd/invite -project demo-medi ad
 ```
 
 See [docs/features/invites.md](docs/features/invites.md).
+
+Send the daily digest (one plain email per invited user with saved areas) to Mailpit, then read it at http://localhost:8025:
+
+```sh
+cd apps/api
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 go run ./cmd/digest -project demo-medi
+```
+
+See [docs/features/daily-digest.md](docs/features/daily-digest.md).
 
 Every port binds to 127.0.0.1 only. The emulators use the project ID `demo-medi`, which needs no credentials ([docs/features/local-emulators.md](docs/features/local-emulators.md)). Stop with `docker compose down`. For reset and failures see [docs/runbooks/local-dev.md](docs/runbooks/local-dev.md). Image digests: [docs/runbooks/container-base-image-digests.md](docs/runbooks/container-base-image-digests.md).
 
