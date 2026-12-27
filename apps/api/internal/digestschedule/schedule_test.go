@@ -1,6 +1,7 @@
 package digestschedule
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -55,16 +56,46 @@ func TestNextFollowsConfig(t *testing.T) {
 	}
 }
 
-func TestNextSpringForward(t *testing.T) {
+// On the days the clocks change, each run time comes once and in order.
+func TestNextOnClockChangeDays(t *testing.T) {
 	loc := denver(t)
-	// 2027-03-14: clocks jump from 02:00 to 03:00 in Denver. A 02:30 slot has no real time.
-	w, err := Parse("01:30", "03:30", "30m", "America/Denver")
+	w, err := Parse("00:30", "03:30", "30m", "America/Denver")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := w.Next(time.Date(2027, 3, 14, 1, 30, 0, 0, loc))
-	if !got.After(time.Date(2027, 3, 14, 1, 30, 0, 0, loc)) {
-		t.Fatalf("Next went backwards: %v", got)
+	tests := []struct {
+		name string
+		day  time.Time
+		want []string
+	}{
+		// 02:00 jumps to 03:00: the 02:00 and 02:30 slots don't exist and fall on 03:00 and 03:30.
+		{"spring forward", time.Date(2027, 3, 14, 0, 0, 0, 0, loc), []string{
+			"00:30 MST", "01:00 MST", "01:30 MST", "03:00 MDT", "03:30 MDT",
+		}},
+		// 01:00 to 02:00 happens twice: the slots in it run the first time only.
+		{"fall back", time.Date(2026, 11, 1, 0, 0, 0, 0, loc), []string{
+			"00:30 MDT", "01:00 MDT", "01:30 MDT", "02:00 MST", "02:30 MST", "03:00 MST", "03:30 MST",
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			at := tt.day
+			for {
+				next := w.Next(at)
+				if !next.After(at) {
+					t.Fatalf("Next(%v) = %v, not later", at, next)
+				}
+				if next.In(loc).Day() != tt.day.Day() {
+					break
+				}
+				got = append(got, next.In(loc).Format("15:04 MST"))
+				at = next
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("runs = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
