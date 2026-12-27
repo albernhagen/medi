@@ -1,6 +1,8 @@
 // Package anthropic calls Claude's Messages API over plain REST (MEDI-181, ADR-0075). It
 // implements summary.Summarizer: one request per summary, no tools, a timeout, at most one
-// retry, and caps on output tokens, prompt size and requests per UTC day.
+// retry, and caps on output tokens, prompt size and requests per UTC day. The day's requests are
+// counted through a summary.CallCounter, kept in Firestore, so the cap holds across restarts and
+// instances (MEDI-183, ADR-0079).
 package anthropic
 
 import (
@@ -34,9 +36,12 @@ const DefaultModel = "claude-haiku-5-5"
 // DefaultMaxTokens caps each answer's output tokens, and so the cost of each summary.
 const DefaultMaxTokens = 1024
 
-// DefaultDailyRequests caps the requests sent per UTC day. At the size caps below it is about $3 a
-// month on DefaultModel (ADR-0075).
-const DefaultDailyRequests = 40
+// DefaultDailyCap caps the requests sent per UTC day. At the size caps below it is about $3 a
+// month on DefaultModel (ADR-0075, ADR-0079).
+const DefaultDailyCap = 40
+
+// dayLayout names a UTC day for the CallCounter.
+const dayLayout = "2006-01-02"
 
 const (
 	// effort keeps the model's thinking short: thinking is on by default and counts against
@@ -60,9 +65,12 @@ type Options struct {
 	Model string
 	// MaxTokens caps output tokens; 0 means DefaultMaxTokens.
 	MaxTokens int
-	// DailyRequests caps the requests sent per UTC day, retries included; 0 means
-	// DefaultDailyRequests.
-	DailyRequests int
+	// DailyCap is MEDI_ANTHROPIC_DAILYCAP: the requests allowed per UTC day, retries included; 0
+	// means DefaultDailyCap.
+	DailyCap int
+	// Counter counts the day's requests in shared storage. Nil means not configured: Summarize
+	// makes no request.
+	Counter summary.CallCounter
 	// UserAgent is MEDI_APP_USERAGENT.
 	UserAgent string
 	// BaseURL is the API's base URL; empty means BaseURL. Tests point it at a local server.
@@ -77,13 +85,16 @@ type Client struct {
 	maxTokens  int
 	baseURL    string
 	retryDelay time.Duration
-	budget     *dailyBudget
+	dailyCap   int
+	counter    summary.CallCounter
+	now        func() time.Time
 	logger     *slog.Logger
 }
 
 var _ summary.Summarizer = (*Client)(nil)
 
-// NewClient returns a Client. It never fails: without an API key it reports not configured.
+// NewClient returns a Client. It never fails: without an API key or a Counter it reports not
+// configured.
 func NewClient(logger *slog.Logger, opts Options) *Client {
 	hc := httpclient.New(opts.UserAgent)
 	hc.Timeout = requestTimeout
@@ -94,6 +105,9 @@ func NewClient(logger *slog.Logger, opts Options) *Client {
 		maxTokens:  opts.MaxTokens,
 		baseURL:    strings.TrimRight(opts.BaseURL, "/"),
 		retryDelay: retryDelay,
+		dailyCap:   opts.DailyCap,
+		counter:    opts.Counter,
+		now:        time.Now,
 		logger:     logger.With("component", "anthropic-client"),
 	}
 	if c.model == "" {
@@ -105,23 +119,23 @@ func NewClient(logger *slog.Logger, opts Options) *Client {
 	if c.baseURL == "" {
 		c.baseURL = BaseURL
 	}
-	dailyRequests := opts.DailyRequests
-	if dailyRequests <= 0 {
-		dailyRequests = DefaultDailyRequests
+	if c.dailyCap <= 0 {
+		c.dailyCap = DefaultDailyCap
 	}
-	c.budget = &dailyBudget{limit: dailyRequests, now: time.Now}
 	return c
 }
 
-// Configured reports whether the client has an API key.
-func (c *Client) Configured() bool { return c.apiKey != "" }
+// Configured reports whether the client has an API key and a call counter.
+func (c *Client) Configured() bool { return c.apiKey != "" && c.counter != nil }
 
 // Model returns the model each request names.
 func (c *Client) Model() string { return c.model }
 
 // Summarize sends one Messages API request, retrying once on a network error, a timeout, a 429
 // or a 5xx. Every try counts against the daily cap; past it, or for a prompt over maxPromptBytes, it
-// sends nothing and returns summary.ErrLimitReached. A refusal or a max_tokens stop returns the token counts with summary.ErrNoSummary.
+// sends nothing and returns summary.ErrLimitReached. When the count can't be read it sends nothing
+// and returns summary.ErrUnavailable. A refusal or a max_tokens stop returns the token counts with
+// summary.ErrNoSummary.
 func (c *Client) Summarize(ctx context.Context, req summary.Request) (summary.Result, error) {
 	if !c.Configured() {
 		return summary.Result{}, summary.ErrNotConfigured
@@ -163,6 +177,7 @@ func (c *Client) newRequest(req summary.Request) messagesRequest {
 }
 
 // try makes one request, if the daily cap allows it. retry reports whether a second try may help.
+// A finished request logs the model, its tokens and the day's count.
 func (c *Client) try(ctx context.Context, body []byte) (resp *messagesResponse, retry bool, err error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+MessagesPath, bytes.NewReader(body))
 	if err != nil {
@@ -172,8 +187,8 @@ func (c *Client) try(ctx context.Context, body []byte) (resp *messagesResponse, 
 	httpReq.Header.Set("x-api-key", c.apiKey)
 	httpReq.Header.Set("anthropic-version", APIVersion)
 
-	if err := c.budget.spend(); err != nil {
-		c.logger.Warn("Claude request not made: daily cap reached", "daily_cap", c.budget.limit)
+	count, err := c.take(ctx)
+	if err != nil {
 		return nil, false, err
 	}
 	httpResp, err := c.httpClient.Do(httpReq)
@@ -186,7 +201,7 @@ func (c *Client) try(ctx context.Context, body []byte) (resp *messagesResponse, 
 	if httpResp.StatusCode != http.StatusOK {
 		// Log the status only: the body is the provider's text, not ours.
 		_, _ = io.Copy(io.Discard, io.LimitReader(httpResp.Body, maxResponseBytes))
-		c.logger.Warn("Claude answered with an error", "status", httpResp.StatusCode)
+		c.logger.Warn("Claude answered with an error", "status", httpResp.StatusCode, "model", c.model, "calls_today", count)
 		retry = httpResp.StatusCode == http.StatusTooManyRequests || httpResp.StatusCode >= 500
 		return nil, retry, fmt.Errorf("%w: status %d", summary.ErrUnavailable, httpResp.StatusCode)
 	}
@@ -202,7 +217,29 @@ func (c *Client) try(ctx context.Context, body []byte) (resp *messagesResponse, 
 	if err := json.Unmarshal(data, &out); err != nil {
 		return nil, false, fmt.Errorf("%w: decode answer: %v", summary.ErrUnavailable, err)
 	}
+	c.logger.Info("Claude call", "model", c.model, "input_tokens", out.Usage.InputTokens,
+		"output_tokens", out.Usage.OutputTokens, "stop_reason", out.StopReason,
+		"calls_today", count, "daily_cap", c.dailyCap)
 	return &out, false, nil
+}
+
+// take records one request against today's count (UTC) and returns the count with it. Past the
+// cap it returns summary.ErrLimitReached; when the count can't be read or written,
+// summary.ErrUnavailable. Either way no request may be sent.
+func (c *Client) take(ctx context.Context) (int, error) {
+	now := c.now().UTC()
+	count, err := c.counter.Take(ctx, now.Format(dayLayout), c.dailyCap)
+	switch {
+	case errors.Is(err, summary.ErrLimitReached):
+		c.logger.Warn("Claude request not made: daily limit reached", "calls_today", count, "daily_cap", c.dailyCap)
+		next := now.Truncate(24*time.Hour).AddDate(0, 0, 1)
+		return 0, fmt.Errorf("%w: daily limit reached: %d requests sent today; starts again at %s",
+			summary.ErrLimitReached, count, next.Format(time.RFC3339))
+	case err != nil:
+		c.logger.Error("Claude request not made: the daily call count could not be read", "error", err)
+		return 0, fmt.Errorf("%w: daily call count: %v", summary.ErrUnavailable, err)
+	}
+	return count, nil
 }
 
 // mapResponse turns an answer into a Result. Only end_turn and stop_sequence are a finished

@@ -1,0 +1,51 @@
+# Claude daily call cap and cost log
+
+Medi sends at most `MEDI_ANTHROPIC_DAILYCAP` requests to Claude per UTC day (default 40), across every API instance and restart. That keeps Claude spend near $3 a month on `claude-haiku-5-5`, under the brief's $5. Decision: [ADR-0079](../architecture/adr/0079-claude-daily-cap-in-firestore.md), which replaces the in-memory count of [ADR-0075](../architecture/adr/0075-claude-summarizer-over-rest.md).
+
+## Product
+
+- Once the day's requests reach the cap, no summary is written until midnight UTC. The summarizer returns `summary.ErrLimitReached`, whose message says "daily limit reached", so the page can show a plain message instead of a summary. Nothing calls the summarizer yet; the ticket that adds summaries shows that message.
+- A retry after a failed request counts as a request.
+- A restart, a deploy or a second Cloud Run instance does not reset the count.
+- If the count can't be read or written in Firestore, Medi sends nothing and the summarizer returns `summary.ErrUnavailable`.
+- Without a count store (or an API key), the summarizer reports not configured and sends nothing.
+- A prompt over 64 KB is still refused before any count, as before.
+
+## Settings
+
+| Variable                  | Default | Meaning                                                                                             |
+| ------------------------- | ------- | --------------------------------------------------------------------------------------------------- |
+| `MEDI_ANTHROPIC_DAILYCAP` | `40`    | Claude requests allowed per UTC day, retries included; from 1 to 40 (startup refuses anything else) |
+
+## The log line
+
+Each request Claude answers with HTTP 200 logs one line at info level:
+
+```
+level=INFO msg="Claude call" component=anthropic-client model=claude-haiku-5-5 input_tokens=18250 output_tokens=412 stop_reason=end_turn calls_today=7 daily_cap=40
+```
+
+| Field           | Meaning                                                                  |
+| --------------- | ------------------------------------------------------------------------ |
+| `model`         | The model the request named (`MEDI_ANTHROPIC_MODEL`)                     |
+| `input_tokens`  | Input tokens Claude billed for the request                               |
+| `output_tokens` | Output tokens Claude billed, thinking included                           |
+| `stop_reason`   | Why the answer ended; only `end_turn` and `stop_sequence` give a summary |
+| `calls_today`   | The day's count, this request included, across every instance            |
+| `daily_cap`     | `MEDI_ANTHROPIC_DAILYCAP`                                                |
+
+Cost per request is `input_tokens` times the model's input price plus `output_tokens` times its output price; for `claude-haiku-5-5`, $0.10 and $0.50 per million tokens. The line never holds the prompt, the answer or the key.
+
+Other lines:
+
+- `msg="Claude answered with an error"` (warn): `status`, `model`, `calls_today`. Claude billed no tokens.
+- `msg="Claude request not made: daily limit reached"` (warn): `calls_today`, `daily_cap`.
+- `msg="Claude request not made: the daily call count could not be read"` (error): the Firestore error, without its URL.
+
+## How it works
+
+- `apps/api/internal/summary/summary.go`: the `CallCounter` port. `Take(ctx, day, limit)` records one call on a UTC day unless `limit` are recorded, and returns the day's count.
+- `apps/api/internal/summary/firestorecalls`: the Firestore adapter. Each UTC day is the document `claudeCalls/{YYYY-MM-DD}` with an integer field `count`. `Take` reads it and writes the new count in one transaction through `internal/firestorerest`, so two requests at once can't both take the last call: Firestore refuses one commit and its retry sees the new count. A new day is a new document, so the count starts at zero at midnight UTC. Old documents stay; each is a few bytes.
+- `apps/api/internal/providers/anthropic/client.go`: `Options.Counter` and `Options.DailyCap`. Each try, the first and the retry, calls `Take` before it sends anything.
+- `apps/api/internal/summary/summarytest`: `Counter`, an in-memory fake with the same rules, for tests.
+- Tests: `client_test.go` (the cap until midnight UTC, the retry counted, the default cap, no request when the count can't be read, the log line), `firestorecalls_test.go` (counting, the new day, many calls at once, Firestore failures, bad documents) and `firestorecalls_integration_test.go` (calls at once at the cap and the new day, against the Firestore emulator: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go test -tags integration ./internal/summary/firestorecalls/` with `docker compose up -d firebase-emulators`).

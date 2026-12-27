@@ -30,7 +30,14 @@ type AnthropicConfig struct {
 	APIKey string
 	// Model is MEDI_ANTHROPIC_MODEL, default claude-haiku-5-5.
 	Model string
+	// DailyCap is MEDI_ANTHROPIC_DAILYCAP: Claude requests allowed per UTC day across every
+	// instance, retries included, counted in Firestore (MEDI-183, ADR-0079). Default 40, the most allowed.
+	DailyCap int
 }
+
+// anthropicMaxDailyCap is the highest MEDI_ANTHROPIC_DAILYCAP: about $3 a month on
+// claude-haiku-5-5 at the largest prompt, under the brief's $5 (ADR-0079).
+const anthropicMaxDailyCap = 40
 
 // CAICConfig sets who sees CAIC's full Regional Discussion (MEDI-84, ADR-0068).
 type CAICConfig struct {
@@ -112,6 +119,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("caic.owneremail", "")  // known key, so MEDI_CAIC_OWNEREMAIL is read
 	viper.SetDefault("anthropic.apikey", "") // known key, so MEDI_ANTHROPIC_APIKEY is read
 	viper.SetDefault("anthropic.model", "claude-haiku-5-5")
+	viper.SetDefault("anthropic.dailycap", anthropicMaxDailyCap)
 	// The standard Firebase name, so the API and the web server read the same setting.
 	if err := viper.BindEnv("auth.emulatorhost", "FIREBASE_AUTH_EMULATOR_HOST"); err != nil {
 		return nil, fmt.Errorf("failed to bind FIREBASE_AUTH_EMULATOR_HOST: %w", err)
@@ -165,6 +173,9 @@ func (c *Config) Validate() error {
 	}
 	if strings.TrimSpace(c.Anthropic.Model) == "" {
 		return errors.New("MEDI_ANTHROPIC_MODEL must name a Claude model, such as claude-haiku-5-5, or be unset")
+	}
+	if c.Anthropic.DailyCap <= 0 || c.Anthropic.DailyCap > anthropicMaxDailyCap {
+		return fmt.Errorf("MEDI_ANTHROPIC_DAILYCAP must be from 1 to %d Claude requests a day, which keeps spend near $3 a month; got %d", anthropicMaxDailyCap, c.Anthropic.DailyCap)
 	}
 	return c.validateAuth()
 }
