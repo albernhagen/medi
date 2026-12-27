@@ -151,6 +151,7 @@ export function LiveForecast({
   view,
   aiSummary,
   saveArea,
+  measuredDepth,
   alerts,
   avalanche,
   avalancheText,
@@ -161,6 +162,7 @@ export function LiveForecast({
   view: ForecastView;
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
+  measuredDepth?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
@@ -237,6 +239,8 @@ export function LiveForecast({
         </div>
       </section>
 
+      {measuredDepth}
+
       <div className="forecast-wrap forecast-lower">
         {avalancheText ? (
           <>
@@ -301,13 +305,15 @@ export function LiveForecast({
  * one call of their own. `probabilities` is the ensemble answer the snow field
  * waits for on its own. `saveArea` is the "Save this area" link under the summary (MEDI-97).
  * `aiSummary` is a saved area's AI summary section under the summary sentence (MEDI-186); it shows
- * only with a forecast, so the other states never ask for it.
+ * only with a forecast, so the other states never ask for it. `measuredDepth` is a US point's
+ * measured snow depth section under the snow field (MEDI-192); it too shows only with a forecast.
  */
 export function ForecastScreen({
   state,
   now,
   aiSummary = null,
   saveArea = null,
+  measuredDepth = null,
   alerts = null,
   avalanche = null,
   avalancheText = null,
@@ -319,6 +325,7 @@ export function ForecastScreen({
   now: Date;
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
+  measuredDepth?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
@@ -353,6 +360,7 @@ export function ForecastScreen({
           view={view}
           aiSummary={aiSummary}
           saveArea={saveArea}
+          measuredDepth={measuredDepth}
           {...streamed}
           probabilities={probabilities}
         />
