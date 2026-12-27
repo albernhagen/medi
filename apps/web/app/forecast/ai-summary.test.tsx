@@ -1,0 +1,295 @@
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { prerender } from "react-dom/static";
+import { describe, expect, it, vi } from "vitest";
+import { toApiAvalancheForecast } from "../../lib/medi-api-client";
+import type { AreasResult } from "../areas/areas";
+import type { ApiSummary, SummaryResult } from "../areas/summary";
+import { AiSummary, AiSummarySlot, SavedAreaSummary } from "./ai-summary";
+import {
+  avalancheExpired,
+  LAST_SUMMARY_NOTES,
+  SUMMARY_SENTENCES,
+  summaryShown,
+} from "./ai-summary-view";
+import type { AvalancheResult } from "./avalanche-forecast";
+import ForecastPage from "./page";
+import { sampleForecast } from "./sample";
+
+// The page reads the session cookie through next/headers, which needs a Next.js request.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => (name === "medi_session" ? { name, value: "token-1" } : undefined),
+  }),
+}));
+
+const NOW = new Date("2026-12-27T15:00:00Z");
+const ZONE = "America/Denver";
+const plain = (html: string) =>
+  html
+    .split(/<[^>]*>/)
+    .join("")
+    .replaceAll("&#x27;", "'");
+
+const summary = (change: Partial<ApiSummary> = {}): ApiSummary => ({
+  status: "ready",
+  summary: "Light snow overnight. Moderate danger above treeline.",
+  ride: [{ aspect: "W", band: "near", reason: "No listed problem on west slopes." }],
+  avoid: [{ aspect: "N", band: "above", reason: "Persistent slab on north slopes." }],
+  watch: ["Wind loading on ridges"],
+  gaps: ["No gusts from GFS", "The avalanche forecast ends at 6 PM"],
+  createdAt: "2026-12-27T14:00:00Z",
+  forecastUrl: "https://avalanche.state.co.us/forecasts/",
+  ...change,
+});
+const ok = (change: Partial<ApiSummary> = {}): SummaryResult => ({
+  ok: true,
+  summary: summary(change),
+});
+
+const avalanche = (
+  change: { expired?: boolean; expiresAt?: string | null } = {},
+): AvalancheResult => ({
+  ok: true,
+  forecast: {
+    ...toApiAvalancheForecast(caicForecastBody())!,
+    expired: false,
+    expiresAt: "2026-12-28T00:00:00Z",
+    ...change,
+  },
+});
+
+const view = (result: SummaryResult, forecast: AvalancheResult | null = avalanche()) => {
+  const html = renderToStaticMarkup(
+    <AiSummary shown={summaryShown(result, forecast, NOW, ZONE)} />,
+  );
+  return { html, text: plain(html) };
+};
+
+describe("AiSummary on the forecast screen", () => {
+  it("GivenAReadySummary_WhenShown_ThenTheSummaryRideAvoidAndWhenItWasMade", () => {
+    const { text } = view(ok());
+    expect(text).toContain("AI summary");
+    expect(text).toContain("Light snow overnight. Moderate danger above treeline.");
+    expect(text).toContain("Made Sun, Dec 27, 7:00 AM MST.");
+    expect(text).toContain("Ride");
+    expect(text).toContain("W, near treeline: No listed problem on west slopes.");
+    expect(text).toContain("Avoid");
+    expect(text).toContain("N, above treeline: Persistent slab on north slopes.");
+    expect(text).toContain("Watch: Wind loading on ridges.");
+  });
+
+  it("GivenSuggestions_WhenShown_ThenTheFixedLabelLinksToTheCentersForecast", () => {
+    const { html, text } = view(ok());
+    expect(text).toContain(
+      "Suggestion, not safety guidance. Read the full forecast from Colorado Avalanche Information Center.",
+    );
+    expect(html).toContain('<a href="https://avalanche.state.co.us/forecasts/" rel="noreferrer">');
+  });
+
+  it("GivenNoAvalancheForecastOnThePage_WhenShown_ThenTheLabelNamesTheCenterPlainly", () => {
+    const { html, text } = view(ok(), null);
+    expect(text).toContain("Read the full forecast from the avalanche center.");
+    expect(html).toContain('href="https://avalanche.state.co.us/forecasts/"');
+  });
+
+  it("GivenGaps_WhenShown_ThenTheyAreOnePlainLine", () => {
+    const { html, text } = view(ok());
+    expect(text).toContain(
+      "Gaps in the data: No gusts from GFS; The avalanche forecast ends at 6 PM.",
+    );
+    expect(html.match(/Gaps in the data/g)).toHaveLength(1);
+    expect(view(ok({ gaps: [] })).text).not.toContain("Gaps");
+  });
+
+  it.each([
+    ["its flag", { expired: true }],
+    ["its expiry time", { expiresAt: "2026-12-27T14:59:00Z" }],
+  ])("GivenTheAvalancheForecastExpiredBy %s_WhenShown_ThenNoSummaryOrSuggestions", (_n, change) => {
+    const { text } = view(ok(), avalanche(change));
+    expect(text).toContain(SUMMARY_SENTENCES.expired);
+    expect(text).not.toContain("Light snow");
+    expect(text).not.toContain("treeline:");
+    expect(text).not.toContain("Suggestion, not safety guidance");
+  });
+
+  it("GivenNoExpiryTime_WhenChecked_ThenNotExpired", () => {
+    expect(avalancheExpired(avalanche({ expiresAt: null }), NOW)).toBe(false);
+    expect(avalancheExpired({ ok: false, failure: "no_zone" }, NOW)).toBe(false);
+  });
+
+  it("GivenTheLimitWithTheLastSummary_WhenShown_ThenItShowsWithItsTime", () => {
+    const { text } = view(ok({ status: "limit_reached" }));
+    expect(text).toContain("Light snow overnight.");
+    expect(text).toContain(`${LAST_SUMMARY_NOTES.limit_reached} Made Sun, Dec 27, 7:00 AM MST.`);
+  });
+
+  it.each([
+    [
+      "the limit is reached",
+      ok({ status: "limit_reached", summary: "" }),
+      SUMMARY_SENTENCES.limitReached,
+    ],
+    [
+      "it is unavailable",
+      ok({ status: "unavailable", summary: "" }),
+      SUMMARY_SENTENCES.unavailable,
+    ],
+    ["there is none yet", ok({ summary: "", ride: [], avoid: [] }), SUMMARY_SENTENCES.empty],
+    ["it didn't load", { ok: false } as const, SUMMARY_SENTENCES.failed],
+  ])("GivenNoSummaryAnd %s_WhenShown_ThenOnePlainSentence", (_n, result, sentence) => {
+    const { html, text } = view(result);
+    expect(text).toBe(`AI summary${sentence}`);
+    expect(html).not.toMatch(/danger-[1-5]/);
+  });
+
+  it("GivenNoClaudeKey_WhenShown_ThenNoSection", () => {
+    expect(view(ok({ status: "not_configured", summary: "" })).html).toBe("");
+  });
+
+  it("GivenModelTextWithMarkup_WhenShown_ThenItIsPlainText", () => {
+    const { html } = view(ok({ summary: '<img src=x onerror="alert(1)">' }));
+    expect(html).not.toContain("<img");
+  });
+});
+
+describe("AiSummarySlot", () => {
+  const area = { id: "a1", name: "Grand Mesa", latitude: 39.11539, longitude: -107.6584 };
+  const areas = (list: (typeof area)[]): Promise<AreasResult> =>
+    Promise.resolve({
+      ok: true,
+      areas: list.map((a) => ({ ...a, placeName: "", createdAt: "2026-12-01T00:00:00Z" })),
+    });
+  const streamed = async (node: ReactNode) => {
+    const { prelude } = await prerender(node);
+    return plain(await new Response(prelude).text());
+  };
+  const slot = (saved: Promise<AreasResult>, load = vi.fn(() => Promise.resolve(ok()))) => {
+    const props = {
+      areas: saved,
+      point: { latitude: 39.11539, longitude: -107.6584 },
+      avalanche: Promise.resolve(avalanche()),
+      load,
+      now: NOW,
+      zone: ZONE,
+    };
+    return { load, props, node: <AiSummarySlot {...props} /> };
+  };
+
+  it("GivenASavedArea_WhenTheSummaryArrives_ThenItShowsForThatArea", async () => {
+    const { load, node } = slot(areas([area]));
+    expect(await streamed(node)).toContain("Light snow overnight.");
+    expect(load).toHaveBeenCalledWith("a1");
+  });
+
+  it.each([
+    ["isn't saved", areas([{ ...area, latitude: 40 }])],
+    ["can't be read", Promise.resolve<AreasResult>({ ok: false })],
+  ])("GivenThePoint %s_WhenRendered_ThenNoSectionAndNoRequest", async (_n, saved) => {
+    const { load, node } = slot(saved);
+    expect(await streamed(node)).toBe("");
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheSummaryIsSlow_WhenTheFirstPartStreams_ThenOneLoadingSentence", async () => {
+    const { props } = slot(
+      areas([area]),
+      vi.fn(() => new Promise<SummaryResult>(() => {})),
+    );
+    // Rendered once the saved areas are in: the loading line until the summary comes.
+    const html = renderToStaticMarkup(await SavedAreaSummary(props));
+    expect(plain(html)).toBe(`AI summary${SUMMARY_SENTENCES.loading}`);
+  });
+
+  it("GivenTheLoadRejects_WhenRendered_ThenTheFailedSentence", async () => {
+    const { node } = slot(
+      areas([area]),
+      vi.fn(() => Promise.reject(new Error("boom"))),
+    );
+    expect(await streamed(node)).toContain(SUMMARY_SENTENCES.failed);
+  });
+});
+
+describe("ForecastPage with the AI summary", () => {
+  const input = { latitude: "39.11539", longitude: "-107.65840" };
+  const reply = (body: unknown, status = 200) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+  async function render(savedLatitude: number) {
+    vi.stubEnv("MEDI_API_URL", "http://api:8080");
+    const fetch = vi.fn((url: string) => {
+      if (url.includes("/weather/forecast")) return reply(sampleForecast());
+      if (url.endsWith("/areas/a1/summary")) {
+        return reply({
+          areaId: "a1",
+          ...summary(),
+          suggestions: { ride: summary().ride, avoid: summary().avoid },
+        });
+      }
+      if (url.endsWith("/areas")) {
+        return reply({
+          areas: [
+            {
+              id: "a1",
+              name: "Grand Mesa",
+              latitude: savedLatitude,
+              longitude: -107.6584,
+              placeName: "",
+              createdAt: "2026-12-01T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.includes("/avalanche/forecast")) return reply({ code: "no_zone" }, 404);
+      return reply({ code: "source_failed" }, 502);
+    });
+    vi.stubGlobal("fetch", fetch);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { prelude } = await prerender(
+        await ForecastPage({ searchParams: Promise.resolve(input) }),
+      );
+      const text = plain(await new Response(prelude).text());
+      return { text, urls: fetch.mock.calls.map(([url]) => url) };
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  }
+
+  it("GivenASavedArea_WhenThePageOpens_ThenTheSummaryShowsWithTheRestOfTheForecast", async () => {
+    const { text, urls } = await render(39.11539);
+    expect(urls).toContain("http://api:8080/areas/a1/summary");
+    expect(text).toContain("Light snow overnight.");
+    expect(text).toContain("Suggestion, not safety guidance.");
+    expect(text).toContain("Snow by model");
+  });
+
+  it("GivenAPointThatIsntSaved_WhenThePageOpens_ThenNoSummarySectionOrRequest", async () => {
+    const { text, urls } = await render(40);
+    expect(urls.some((url) => url.includes("/summary"))).toBe(false);
+    expect(text).not.toContain("AI summary");
+    expect(text).toContain("Snow by model");
+  });
+});
+
+/** The API's avalanche forecast body for a current CAIC forecast. */
+function caicForecastBody() {
+  return {
+    zone: { id: 2620, name: "Grand Mesa", state: "CO", url: "https://avalanche.state.co.us/" },
+    center: { id: "CAIC", name: "Colorado Avalanche Information Center", url: null },
+    author: "",
+    issuedAt: "2026-12-27T00:00:00Z",
+    expiresAt: "2026-12-28T00:00:00Z",
+    expired: false,
+    kind: "forecast",
+    linkOnly: false,
+    overallDanger: null,
+    danger: [],
+    problems: [],
+    bottomLine: "",
+    discussion: "",
+    forecastUrl: "https://avalanche.state.co.us/?lat=39.11539&lng=-107.6584",
+  };
+}

@@ -1,6 +1,8 @@
 # AI conditions summary
 
-Medi asks Claude for a short morning summary of one area's conditions, plus aspects and elevation bands to ride or avoid, and checks the answer in code before anything is shown (MEDI-182). Users see nothing yet: the only caller is a command Andy runs by hand to compare models.
+Medi asks Claude for a short morning summary of one area's conditions, plus aspects and elevation bands to ride or avoid, and checks the answer in code before anything is shown (MEDI-182). Each saved area's forecast screen shows it under the summary sentence (MEDI-186). Andy can also run it by hand to compare models.
+
+One in, one out: the section adds no screen, navigation link, setting, store or endpoint. It goes into the existing forecast screen and calls the existing summary endpoint ([area summary API](area-summary-api.md)).
 
 ## Product
 
@@ -20,6 +22,20 @@ The avalanche center's ratings and problems decide the suggestions, in code:
 
 Red Mountain Pass as published on 2026-12-27 (Moderate above and near treeline, Low below; Persistent Slab on NW, N, NE, E, SE and S above and near treeline): a ride item for W near treeline stays, one for S near treeline is dropped.
 
+## On the forecast screen
+
+A new section, "AI summary", sits under the sentence Medi builds in code at the top of the forecast. That sentence stays as it is, so the screen still says what matters when there is no AI summary. The section is plain text above a 1 px rule: no card and no warning colours.
+
+- **Only for a saved area.** The section waits for the saved areas the page already asks for. For a point that isn't one of them, or when they can't be read, it shows nothing and makes no summary request. It also shows nothing when the weather forecast didn't load.
+- **Ready:** the summary, when it was made (in the area's time zone), the Ride and Avoid lists (aspect, band and reason), a "Watch:" line and the gaps in one plain line ("Gaps in the data: ...").
+- **The label**, fixed in code: "Suggestion, not safety guidance. Read the full forecast from {center}", linked to the center's forecast. The center's name comes from the page's avalanche forecast; without one it reads "the avalanche center".
+- **Expired avalanche forecast:** when the page's avalanche forecast has expired, by its flag or its expiry time, the summary and suggestions are hidden and one sentence says why, whatever the API sent.
+- **Daily limit or a failed Claude call** with a stored summary: the stored summary shows, with when it was made and why it is the last one. The API sends a stored summary only while its avalanche forecast is current.
+- **One plain sentence each** for loading, no summary yet, the daily limit with nothing stored, unavailable, and a call that didn't load. The rest of the forecast renders as normal in every case.
+- **No Claude key on the API** (`not_configured`): no section.
+
+The summary loads on its own, up to 45 seconds, so it never holds up the rest of the page.
+
 ## Run it by hand
 
 ```sh
@@ -38,5 +54,10 @@ All of it is in `apps/api/internal/summary`, the domain package:
 
 - `prompt.go`: `SystemPrompt` and `NewRequest`. The bundle ([summary input bundle](summary-input-bundle.md)) goes in the user message as compact JSON between `<source_data>` and `</source_data>`, after one line with Medi's clock in the area's time zone.
 - `conditions.go`: `ParseConditions` (shape, lists, limits, no links or markup), `ApplySafety` and `CurrentDanger` (the rules above), and `Writer`, which runs the three in order over the `Summarizer` port.
+
+On the web server, in `apps/web/app/forecast`:
+
+- `ai-summary-view.ts`: `summaryShown` turns the API's answer, the page's avalanche forecast and the time into what the section shows, with every sentence and the label in code.
+- `ai-summary.tsx`: `AiSummarySlot`, streamed under the summary sentence by `forecast-screen.tsx`. It matches the point to a saved area, then calls `loadAreaSummary` in `load.ts`, which calls `getAreaSummary` in `lib/medi-api-client.ts`. The model's text is rendered as React text, never as HTML.
 
 `apps/api/cmd/summarize` builds the same services the API uses and the Claude adapter, and prints the result. Security: [ai-summary](../security/ai-summary.md).
