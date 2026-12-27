@@ -13,8 +13,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"medi/internal/digest"
+	"medi/internal/digest/smtpmail"
+	"medi/internal/firestorerest"
 )
 
 type fakeRunner struct {
@@ -91,6 +94,26 @@ func TestRunReportsAndExitsOneWhenAnyFailed(t *testing.T) {
 	}
 }
 
+// fakeForecasts gives every area the same forecast, so the end-to-end test makes no forecast calls.
+type fakeForecasts struct{}
+
+func (fakeForecasts) For(context.Context, digest.Area) (digest.Forecast, error) {
+	return digest.Forecast{Summary: "Snow arrives tonight."}, nil
+}
+
+// withFakeForecasts is newService with fakeForecasts in place of the live sources.
+func withFakeForecasts(s settings) (runner, error) {
+	mailer, err := smtpmail.New(s.smtp, s.from, time.Now)
+	if err != nil {
+		return nil, err
+	}
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: s.project, EmulatorHost: s.firestore})
+	if err != nil {
+		return nil, err
+	}
+	return wire(s, client, fakeForecasts{}, mailer)
+}
+
 // TestRunEndToEnd wires the real adapters to a fake Firestore and Auth emulator and a fake SMTP
 // server: two invited users with areas get one email each; an invited user without areas and a
 // user with areas who is no longer invited get none. A second run finds the sent records and sends
@@ -143,7 +166,7 @@ func TestRunEndToEnd(t *testing.T) {
 
 	emulators := env(map[string]string{"FIRESTORE_EMULATOR_HOST": host, "FIREBASE_AUTH_EMULATOR_HOST": host})
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, newService)
+	code := run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, withFakeForecasts)
 	if code != 0 {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}
@@ -156,7 +179,7 @@ func TestRunEndToEnd(t *testing.T) {
 	}
 
 	stdout.Reset()
-	code = run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, newService)
+	code = run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, withFakeForecasts)
 	if code != 0 || len(smtp.recipients()) != 2 {
 		t.Fatalf("second run: code %d, recipients %v, stdout %q", code, smtp.recipients(), stdout.String())
 	}

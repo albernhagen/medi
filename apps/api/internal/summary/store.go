@@ -217,11 +217,37 @@ func (s *Service) fallback(stored Stored, found bool, b *Bundle, cause error) An
 // forecastCurrent reports whether the forecast behind the stored summary is still the bundle's
 // and has not expired.
 func (s *Service) forecastCurrent(stored Stored, b *Bundle) bool {
+	return forecastCurrent(stored, b, s.now())
+}
+
+func forecastCurrent(stored Stored, b *Bundle, now time.Time) bool {
 	if !stored.Forecast.Equal(ForecastOf(b)) {
 		return false
 	}
 	exp := stored.Forecast.ExpiresAt
-	return exp == nil || s.now().Before(*exp)
+	return exp == nil || now.Before(*exp)
+}
+
+// Latest returns the stored summary for b and never calls the summarizer (MEDI-174): the daily
+// email reads what the API stored. found is false when nothing is stored, b's own avalanche
+// forecast has expired, the stored summary's forecast is no longer b's or has expired, or the
+// summary is maxAge old or older. A found summary has been through the safety check again at now.
+func Latest(ctx context.Context, store Store, b *Bundle, now time.Time, maxAge time.Duration) (c Conditions, madeAt time.Time, found bool, err error) {
+	if b == nil || b.ShareKey == "" {
+		return Conditions{}, time.Time{}, false, ErrNoShareKey
+	}
+	if exp := b.Avalanche.ExpiresAt; exp != nil && !now.Before(*exp) {
+		return Conditions{}, time.Time{}, false, nil
+	}
+	stored, ok, err := store.Get(ctx, b.ShareKey)
+	if err != nil {
+		return Conditions{}, time.Time{}, false, fmt.Errorf("read the stored summary: %w", err)
+	}
+	if !ok || !forecastCurrent(stored, b, now) || now.Sub(stored.MadeAt) >= maxAge {
+		return Conditions{}, time.Time{}, false, nil
+	}
+	c, _ = ApplySafety(copyConditions(stored.Conditions), b, now)
+	return c, stored.MadeAt, true, nil
 }
 
 // serve runs the safety check again against the bundle at the current time, so a band whose

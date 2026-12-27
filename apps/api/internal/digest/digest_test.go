@@ -64,6 +64,20 @@ func (f *fakeMailer) Send(ctx context.Context, msg Message) error {
 	return nil
 }
 
+// fakeConditions returns forecasts by area name; an area in errs fails.
+type fakeConditions struct {
+	byName map[string]Forecast
+	errs   map[string]error
+	hook   func() // runs at each read
+}
+
+func (f fakeConditions) For(_ context.Context, a Area) (Forecast, error) {
+	if f.hook != nil {
+		f.hook()
+	}
+	return f.byName[a.Name], f.errs[a.Name]
+}
+
 // fakeSentLog keeps sent records in memory. Claim is atomic under its lock, as Firestore's create
 // is, so runs sharing one log behave like runs sharing one database.
 type fakeSentLog struct {
@@ -104,13 +118,18 @@ func (f *fakeSentLog) Release(_ context.Context, email, day string) error {
 // fixedNow is 2026-12-27 10:00 in Denver.
 func fixedNow() time.Time { return time.Date(2026, 12, 27, 17, 0, 0, 0, time.UTC) }
 
+func newTestServiceCond(inv Invites, acc Accounts, ar Areas, c Conditions, m Mailer, sent SentLog) (*Service, *bytes.Buffer) {
+	var logs bytes.Buffer
+	return NewService(inv, acc, ar, c, sent, m, slog.New(slog.NewTextHandler(&logs, nil)), Options{Now: fixedNow}), &logs
+}
+
 func newTestService(inv Invites, acc Accounts, ar Areas, m Mailer) (*Service, *bytes.Buffer) {
 	return newTestServiceWith(inv, acc, ar, m, newSentLog(), Options{Now: fixedNow})
 }
 
 func newTestServiceWith(inv Invites, acc Accounts, ar Areas, m Mailer, sent SentLog, opts Options) (*Service, *bytes.Buffer) {
 	var logs bytes.Buffer
-	return NewService(inv, acc, ar, sent, m, slog.New(slog.NewTextHandler(&logs, nil)), opts), &logs
+	return NewService(inv, acc, ar, fakeConditions{}, sent, m, slog.New(slog.NewTextHandler(&logs, nil)), opts), &logs
 }
 
 var alta = Area{Name: "Alta", PlaceName: "Alta, Utah", Latitude: 40.5884, Longitude: -111.6386}
@@ -476,22 +495,42 @@ func TestDayIsTheDateInDenver(t *testing.T) {
 	}
 }
 
-func TestComposeListsAreasSortedAndCleaned(t *testing.T) {
-	msg := Compose("a@example.com", []Area{
-		{Name: "zeta\r\nBcc: x@evil.example", PlaceName: "", Latitude: 1, Longitude: 2},
-		alta,
-	})
-	if msg.To != "a@example.com" || msg.Subject != Subject {
-		t.Fatalf("header fields %+v", msg)
+func TestRunGivenAStopWhileReadingForecasts_ThenNoEmailGoesAndTheClaimIsReleased(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	sent := newSentLog()
+	ctx, stop := context.WithCancel(context.Background())
+	mailer := &fakeMailer{}
+	s, _ := newTestServiceCond(inv, acc, ar, fakeConditions{hook: stop}, mailer, sent)
+	report, err := s.Run(ctx)
+	if !errors.Is(err, context.Canceled) || len(mailer.sent) != 0 || report.Sent != 0 {
+		t.Fatalf("err = %v, report %+v, %d sent; want nothing sent", err, report, len(mailer.sent))
 	}
-	want := "Hello,\n\nYou have 2 saved areas in Medi:\n\n" +
-		"- Alta (Alta, Utah): 40.5884, -111.6386\n" +
-		"- zetaBcc: x@evil.example: 1.0000, 2.0000\n" +
-		"\nForecasts and summaries for each area will come in a later version of this email.\n"
-	if msg.Body != want {
-		t.Fatalf("body:\n%q\nwant:\n%q", msg.Body, want)
+	if sent.releases != 1 || len(sent.records) != 0 {
+		t.Fatalf("%d releases, records %v; want the claim given back", sent.releases, sent.records)
 	}
-	if one := Compose("a@example.com", []Area{alta}); !strings.Contains(one.Body, "You have 1 saved area in Medi:") {
-		t.Fatalf("singular body:\n%s", one.Body)
+}
+
+func TestRunSendsTheEmailWhenOneAreasForecastFails(t *testing.T) {
+	mailer := &fakeMailer{}
+	cond := fakeConditions{
+		byName: map[string]Forecast{"Berthoud Pass": {Summary: "Snow tonight, windy above treeline."}},
+		errs:   map[string]error{"Alta": errors.New("nac: 503")},
+	}
+	s, logs := newTestServiceCond(
+		fakeInvites{emails: []string{"a@example.com"}},
+		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
+		fakeAreas{byUser: map[string][]Area{"uid-a": {alta, berthoud}}},
+		cond, mailer, newSentLog(),
+	)
+	report, err := s.Run(context.Background())
+	if err != nil || report.Sent != 1 || report.Failed != 0 {
+		t.Fatalf("report %+v, err %v; want one sent", report, err)
+	}
+	body := mailer.sent[0].Body
+	if !strings.Contains(body, failedLine) || !strings.Contains(body, "Snow tonight, windy above treeline.") {
+		t.Fatalf("body misses the failed note or the other area's summary:\n%s", body)
+	}
+	if !strings.Contains(logs.String(), "could not read an area's forecast") {
+		t.Fatalf("logs %q, want the failure logged", logs.String())
 	}
 }
