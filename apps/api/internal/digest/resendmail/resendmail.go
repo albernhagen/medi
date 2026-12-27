@@ -6,8 +6,10 @@
 // If the count can't be read or written, or the cap is used up, nothing is sent. A send that fails
 // after the count was taken still uses its count; the cap errs on the side of fewer emails.
 //
-// Each request carries an Idempotency-Key made from a hash of the recipient and the UTC date, so a
-// retry of the same day's digest can't send twice. Errors carry the HTTP status only: never the
+// Each request carries an Idempotency-Key made from a hash of the recipient and the UTC date, so one
+// person gets at most one digest a day, whatever its content. Resend answers a second request with the
+// same content as it answered the first, and one with other content with 409, which Send returns as
+// digest.ErrAlreadySent. Errors carry the HTTP status only: never the
 // key, the address or Resend's answer text, which can quote the address.
 package resendmail
 
@@ -179,6 +181,9 @@ func (m *Mailer) Send(ctx context.Context, msg digest.Message) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxAnswerBytes))
+	if resp.StatusCode == http.StatusConflict {
+		return fmt.Errorf("resendmail: Resend answered 409: %w", digest.ErrAlreadySent)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return fmt.Errorf("resendmail: Resend answered %d", resp.StatusCode)
 	}

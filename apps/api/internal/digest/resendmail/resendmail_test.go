@@ -178,6 +178,24 @@ func TestSend_GivenResendAnswersAnError_ThenAnErrorWithoutKeyOrAddress(t *testin
 	}
 }
 
+// Resend answers 409 when a key is used again with another body.
+func TestSend_GivenAnotherBodyForTheSamePersonAndDay_ThenAlreadySent(t *testing.T) {
+	f := newFixture(t)
+	if err := f.mailer.Send(context.Background(), digest.Message{To: addr, Subject: "Hi", Body: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	f.status = http.StatusConflict
+	f.answer = `{"name":"invalid_idempotent_request","message":"` + addr + `"}`
+	err := f.mailer.Send(context.Background(), digest.Message{To: addr, Subject: "Hi", Body: "second"})
+	if !errors.Is(err, digest.ErrAlreadySent) || strings.Contains(err.Error(), "example.com") {
+		t.Fatalf("err = %v, want ErrAlreadySent without the address", err)
+	}
+	first, second := f.requests[0].header.Get("Idempotency-Key"), f.requests[1].header.Get("Idempotency-Key")
+	if first != second {
+		t.Errorf("keys %q and %q differ: the content must not change the key", first, second)
+	}
+}
+
 func TestSend_GivenARedirect_ThenItIsNotFollowed(t *testing.T) {
 	var hits int
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
