@@ -8,6 +8,7 @@ Medi is a personal weather and avalanche forecasting tool: a Go API and a Next.j
 - `apps/web`: Next.js web portal (App Router, TypeScript strict).
 - `compose.yaml`: the local stack (api, web, Firebase emulators, Mailpit).
 - `docs/runbooks/local-dev.md`: start, stop, reset and troubleshooting.
+- `docs/runbooks/first-deploy.md`: the ordered steps from an empty GCP account to the prod project, its Terraform state bucket and its $10 budget. The Terraform goes in `infra/prod` and `infra/modules/`.
 
 ## Prerequisites
 
