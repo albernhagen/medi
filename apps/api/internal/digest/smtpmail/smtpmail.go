@@ -8,11 +8,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
+	"mime/multipart"
 	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strings"
 	"time"
 
@@ -22,8 +25,9 @@ import (
 // Timeout bounds one send: connect, every SMTP command and the message.
 const Timeout = 10 * time.Second
 
-// MaxBodyBytes caps one message body. A digest of 25 areas is a few kilobytes.
-const MaxBodyBytes = 64 << 10
+// MaxBodyBytes caps one message's parts together, plain text and HTML. A digest of 25 areas
+// (the most one user can save) with every text at its cap is about 170 KB.
+const MaxBodyBytes = 192 << 10
 
 // localHosts are the only SMTP hosts New accepts: the machine itself, or compose's mailpit service.
 var localHosts = map[string]bool{"127.0.0.1": true, "::1": true, "localhost": true, "mailpit": true}
@@ -115,9 +119,11 @@ func (m *Mailer) Send(ctx context.Context, msg digest.Message) error {
 	return client.Quit()
 }
 
-// build writes the headers and a quoted-printable UTF-8 body with CRLF line ends.
+// build writes the headers and the body with CRLF line ends: one quoted-printable UTF-8 text part,
+// or, when the message has HTML, a multipart/alternative with the text part first and the HTML part
+// last, so clients that show HTML pick it and the rest show the text.
 func (m *Mailer) build(to *mail.Address, msg digest.Message) ([]byte, error) {
-	if len(msg.Body) > MaxBodyBytes {
+	if len(msg.Body)+len(msg.HTML) > MaxBodyBytes {
 		return nil, fmt.Errorf("smtpmail: the body is over %d bytes", MaxBodyBytes)
 	}
 	if strings.ContainsAny(msg.Subject, "\r\n") {
@@ -130,16 +136,45 @@ func (m *Mailer) build(to *mail.Address, msg digest.Message) ([]byte, error) {
 	header("Subject", mime.QEncoding.Encode("utf-8", msg.Subject))
 	header("Date", m.now().Format(time.RFC1123Z))
 	header("MIME-Version", "1.0")
-	header("Content-Type", `text/plain; charset="utf-8"`)
-	header("Content-Transfer-Encoding", "quoted-printable")
-	b.WriteString("\r\n")
-	qp := quotedprintable.NewWriter(&b)
-	body := strings.ReplaceAll(strings.ReplaceAll(msg.Body, "\r\n", "\n"), "\n", "\r\n")
-	if _, err := qp.Write([]byte(body)); err != nil {
-		return nil, fmt.Errorf("smtpmail: body: %w", err)
+	if msg.HTML == "" {
+		header("Content-Type", `text/plain; charset="utf-8"`)
+		header("Content-Transfer-Encoding", "quoted-printable")
+		b.WriteString("\r\n")
+		if err := writeQP(&b, msg.Body); err != nil {
+			return nil, err
+		}
+		return b.Bytes(), nil
 	}
-	if err := qp.Close(); err != nil {
+	parts := multipart.NewWriter(&b)
+	header("Content-Type", mime.FormatMediaType("multipart/alternative", map[string]string{"boundary": parts.Boundary()}))
+	b.WriteString("\r\n")
+	for _, p := range []struct{ kind, body string }{{"text/plain", msg.Body}, {"text/html", msg.HTML}} {
+		w, err := parts.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {p.kind + `; charset="utf-8"`},
+			"Content-Transfer-Encoding": {"quoted-printable"},
+		})
+		if err != nil {
+			return nil, fmt.Errorf("smtpmail: body: %w", err)
+		}
+		if err := writeQP(w, p.body); err != nil {
+			return nil, err
+		}
+	}
+	if err := parts.Close(); err != nil {
 		return nil, fmt.Errorf("smtpmail: body: %w", err)
 	}
 	return b.Bytes(), nil
+}
+
+// writeQP writes s quoted-printable with CRLF line ends.
+func writeQP(w io.Writer, s string) error {
+	qp := quotedprintable.NewWriter(w)
+	body := strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")
+	if _, err := qp.Write([]byte(body)); err != nil {
+		return fmt.Errorf("smtpmail: body: %w", err)
+	}
+	if err := qp.Close(); err != nil {
+		return fmt.Errorf("smtpmail: body: %w", err)
+	}
+	return nil
 }

@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"medi/internal/digest"
+	"medi/internal/digest/smtpmail"
+	"medi/internal/firestorerest"
 )
 
 type fakeRunner struct {
@@ -37,9 +39,7 @@ const testUserAgent = "medi-test (+https://example.com)"
 
 var localEnv = env(map[string]string{"FIRESTORE_EMULATOR_HOST": "127.0.0.1:8081", "FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099", "MEDI_APP_USERAGENT": testUserAgent})
 
-// noAvalanche opens a lookup that finds no zone anywhere, so every digest is weather only.
-func noAvalanche() (digest.Avalanche, error) { return zoneless{}, nil }
-
+// zoneless finds no avalanche zone anywhere, so no digest waits for a forecast.
 type zoneless struct{}
 
 func (zoneless) Forecast(context.Context, float64, float64) (digest.AvalancheForecast, error) {
@@ -108,7 +108,7 @@ func TestRunReportsAndExitsOneWhenAnyFailed(t *testing.T) {
 	}
 }
 
-func TestRunReadsTheCutoffAndUserAgent(t *testing.T) {
+func TestRunReadsTheCutoff(t *testing.T) {
 	for name, c := range map[string]struct {
 		end  string
 		want time.Duration
@@ -124,8 +124,8 @@ func TestRunReadsTheCutoffAndUserAgent(t *testing.T) {
 				got = s
 				return &fakeRunner{}, nil
 			})
-			if code != 0 || got.cutoff != c.want || got.userAgent != testUserAgent {
-				t.Fatalf("code %d, cutoff %v (want %v), user agent %q", code, got.cutoff, c.want, got.userAgent)
+			if code != 0 || got.cutoff != c.want {
+				t.Fatalf("code %d, cutoff %v, want %v", code, got.cutoff, c.want)
 			}
 		})
 	}
@@ -138,6 +138,26 @@ func TestRunPrintsLateSends(t *testing.T) {
 	if !strings.Contains(stdout.String(), "1 sent past the cutoff without an avalanche forecast, with a note.") {
 		t.Fatalf("stdout %q", stdout.String())
 	}
+}
+
+// fakeForecasts gives every area the same forecast, so the end-to-end test makes no forecast calls.
+type fakeForecasts struct{}
+
+func (fakeForecasts) For(context.Context, digest.Area) (digest.Forecast, error) {
+	return digest.Forecast{Summary: "Snow arrives tonight."}, nil
+}
+
+// withFakeForecasts is newService with fakeForecasts in place of the live sources.
+func withFakeForecasts(s settings) (runner, error) {
+	mailer, err := smtpmail.New(s.smtp, s.from, time.Now)
+	if err != nil {
+		return nil, err
+	}
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: s.project, EmulatorHost: s.firestore})
+	if err != nil {
+		return nil, err
+	}
+	return wire(s, client, fakeForecasts{}, zoneless{}, mailer)
 }
 
 // TestRunEndToEnd wires the real adapters to a fake Firestore and Auth emulator and a fake SMTP
@@ -191,9 +211,8 @@ func TestRunEndToEnd(t *testing.T) {
 	smtp := startSMTP(t)
 
 	emulators := env(map[string]string{"FIRESTORE_EMULATOR_HOST": host, "FIREBASE_AUTH_EMULATOR_HOST": host, "MEDI_APP_USERAGENT": testUserAgent})
-	open := func(s settings) (runner, error) { return buildService(s, noAvalanche) }
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, open)
+	code := run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, withFakeForecasts)
 	if code != 0 {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}
@@ -206,7 +225,7 @@ func TestRunEndToEnd(t *testing.T) {
 	}
 
 	stdout.Reset()
-	code = run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, open)
+	code = run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, withFakeForecasts)
 	if code != 0 || len(smtp.recipients()) != 2 {
 		t.Fatalf("second run: code %d, recipients %v, stdout %q", code, smtp.recipients(), stdout.String())
 	}

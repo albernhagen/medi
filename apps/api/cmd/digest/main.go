@@ -1,7 +1,10 @@
-// Command digest sends the daily email (MEDI-170, ADR-0081): one plain-text email to each invited
-// user with at least one saved area, listing those areas. This first version runs only against the
-// local stack: the Firestore and Auth emulators for the data and Mailpit for the mail.
+// Command digest sends the daily email (MEDI-170, ADR-0081): one email to each invited user with
+// at least one saved area. Each area shows its avalanche danger and key messages, the stored AI
+// summary and key weather, as HTML with a plain-text part (MEDI-174). This version runs only against
+// the local stack: the Firestore and Auth emulators for the data and Mailpit for the mail. The
+// forecasts come from the same live sources as the API, so it reads the API's settings too.
 //
+//	MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact \
 //	FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
 //	  digest -project demo-medi
 //
@@ -33,17 +36,25 @@ import (
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/avalanche"
+	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/authaccounts"
 	"medi/internal/digest/firestoresent"
 	"medi/internal/digest/smtpmail"
 	"medi/internal/firestorerest"
+	"medi/internal/location"
+	"medi/internal/providers/openmeteo"
+	"medi/internal/summary"
+	"medi/internal/summary/firestoresummaries"
 	"medi/internal/timezone"
+	"medi/internal/weather"
 )
 
 // timeout bounds one run, every call included. Each person costs one Auth lookup, one areas read
-// and one send, each with its own shorter timeout.
-const timeout = 5 * time.Minute
+// and one send, each with its own shorter timeout; each saved point costs one round of forecast
+// calls per run (a few seconds each, uncached; maxPoints and digestOpenMeteoCap bound them). It is
+// under the prod job's 10 minutes, so a slow run ends by itself and gives its claim back.
+const timeout = 9 * time.Minute
 
 // settings is what the command was told, after its checks.
 type settings struct {
@@ -53,7 +64,6 @@ type settings struct {
 	smtp      string
 	from      string
 	sendCap   int
-	userAgent string        // MEDI_APP_USERAGENT, for the avalanche sources
 	cutoff    time.Duration // MEDI_DIGEST_SCHEDULE_END, as time after midnight in Denver
 	logger    *slog.Logger
 }
@@ -98,7 +108,6 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		smtp:      strings.TrimSpace(*smtpAddr),
 		from:      strings.TrimSpace(*from),
 		sendCap:   *sendCap,
-		userAgent: strings.TrimSpace(getenv("MEDI_APP_USERAGENT")),
 		cutoff:    time.Duration(cutoff.Hour())*time.Hour + time.Duration(cutoff.Minute())*time.Minute,
 		logger:    slog.New(slog.NewTextHandler(stderr, nil)),
 	}
@@ -116,8 +125,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	case s.firestore == "" || s.auth == "":
 		fmt.Fprintln(stderr, "digest: set FIRESTORE_EMULATOR_HOST (127.0.0.1:8081 with compose) and FIREBASE_AUTH_EMULATOR_HOST (127.0.0.1:9099). Nothing was sent.")
 		return 2
-	case s.userAgent == "":
-		fmt.Fprintln(stderr, "digest: set MEDI_APP_USERAGENT, the User-Agent for the avalanche forecast sources (a contact URL, never a personal email). Nothing was sent.")
+	case strings.TrimSpace(getenv("MEDI_APP_USERAGENT")) == "":
+		fmt.Fprintln(stderr, "digest: set MEDI_APP_USERAGENT, the User-Agent for the forecast sources (a contact URL, never a personal email). Nothing was sent.")
 		return 2
 	case cutoffErr != nil:
 		fmt.Fprintf(stderr, "digest: MEDI_DIGEST_SCHEDULE_END %q is not HH:MM. Nothing was sent.\n", cutoffText)
@@ -153,28 +162,12 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	return 0
 }
 
-// newService wires the real adapters: the invite list and saved areas from the Firestore emulator,
-// account lookups from the Auth emulator, sent records in the Firestore emulator, mail to Mailpit,
-// and avalanche forecasts from avalanche.org and Avalanche Canada.
+// newService wires the real adapters: the invite list, saved areas, sent records and stored summaries
+// from the Firestore emulator, account lookups from the Auth emulator, forecasts from the live
+// sources and mail to Mailpit.
 func newService(s settings) (runner, error) {
-	return buildService(s, func() (digest.Avalanche, error) {
-		// The time zone lookup tells a Canadian point from a US one, as in the API.
-		tz, err := timezone.NewService()
-		if err != nil {
-			return nil, err
-		}
-		return avalancheLookup{avalanche.NewAvalancheService(s.logger, s.userAgent, tz)}, nil
-	})
-}
-
-// buildService wires the Firestore, Auth and mail adapters around the given avalanche lookup. It
-// opens the avalanche lookup last, so a bad setting fails before the time zone data loads.
-func buildService(s settings, openAvalanche func() (digest.Avalanche, error)) (runner, error) {
+	// The mailer first: it refuses a non-local SMTP host before any setting is read or call made.
 	mailer, err := smtpmail.New(s.smtp, s.from, time.Now)
-	if err != nil {
-		return nil, err
-	}
-	invites, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: s.project, EmulatorHost: s.firestore})
 	if err != nil {
 		return nil, err
 	}
@@ -182,14 +175,60 @@ func buildService(s settings, openAvalanche func() (digest.Avalanche, error)) (r
 	if err != nil {
 		return nil, err
 	}
+	cond, av, err := openForecasts(s, firestoresummaries.New(client))
+	if err != nil {
+		return nil, err
+	}
+	return wire(s, client, cond, av, mailer)
+}
+
+// openForecasts builds the weather, avalanche and location services the way the API does. The avalanche
+// service also answers whether today's forecast is out, so both share its cache.
+func openForecasts(s settings, store summary.Store) (digest.Conditions, digest.AvalancheSource, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, nil, err
+	}
+	budget := openmeteo.NewDailyBudget(min(cfg.OpenMeteo.DailyCap, digestOpenMeteoCap), time.Now, s.logger)
+	weatherSvc, err := weather.NewWeatherService(cfg, s.logger, budget)
+	if err != nil {
+		return nil, nil, err
+	}
+	townSvc, err := weather.NewTownForecastService(cfg, s.logger)
+	if err != nil {
+		return nil, nil, err
+	}
+	tzSvc, err := timezone.NewService()
+	if err != nil {
+		return nil, nil, err
+	}
+	avalancheSvc := avalanche.NewAvalancheService(s.logger, cfg.App.UserAgent, tzSvc)
+	builder := summary.NewBuilder(summary.Sources{
+		Forecast:     weatherSvc,
+		Discussion:   weatherSvc,
+		Avalanche:    avalancheSvc,
+		TownForecast: townSvc,
+		Observations: avalanche.NewReportsService(s.logger, cfg.App.UserAgent, tzSvc),
+	}, time.Now)
+	return &forecasts{
+		locate: location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
+		build:  builder.Build,
+		store:  store,
+		now:    time.Now,
+		logger: s.logger,
+	}, avalancheLookup{avalancheSvc}, nil
+}
+
+// wire builds the digest service over a Firestore client, the forecast sources and a mailer.
+func wire(s settings, client *firestorerest.Client, cond digest.Conditions, av digest.AvalancheSource, mailer digest.Mailer) (runner, error) {
+	invites, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: s.project, EmulatorHost: s.firestore})
+	if err != nil {
+		return nil, err
+	}
 	accounts, err := authaccounts.New(authaccounts.Options{ProjectID: s.project, EmulatorHost: s.auth})
 	if err != nil {
 		return nil, err
 	}
-	av, err := openAvalanche()
-	if err != nil {
-		return nil, err
-	}
-	return digest.NewService(invites, accounts, savedAreas{firestoreareas.New(client)}, firestoresent.New(client, time.Now),
+	return digest.NewService(invites, accounts, savedAreas{firestoreareas.New(client)}, cond, firestoresent.New(client, time.Now),
 		mailer, s.logger, digest.Options{SendCap: s.sendCap, Avalanche: av, Cutoff: s.cutoff}), nil
 }
