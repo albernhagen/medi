@@ -785,8 +785,9 @@ describe("snow field", () => {
             .filter(Boolean),
         );
     expect(cards(35, true)).toEqual([]);
-    const [snow, temperature, water, wind, ...rest] = cards(35, false);
+    const [snow, depth, temperature, water, wind, ...rest] = cards(35, false);
     expect(rest).toEqual([]);
+    expect(depth).toEqual(["Friday 11 AM", "ECMWF", "25 in", "GFS", "21 in", "GEM", "9 in"]);
     expect(snow).toEqual([
       "Friday 11 AM",
       "NBM",
@@ -815,10 +816,11 @@ describe("snow field", () => {
           models: hourly.models.map((m) => ({
             ...m,
             snowTotal: blank(m.snowTotal),
-            hours: m.hours.map((h) => ({ ...h, temperature: null })),
+            hours: m.hours.map((h) => ({ ...h, temperature: null, snowDepth: null })),
           })),
           snowTotal: blank(hourly.snowTotal),
           temperature: blank(hourly.temperature),
+          snowDepth: blank(hourly.snowDepth),
           snowWater: blank(hourly.snowWater),
           rainWater: blank(hourly.rainWater),
           wind: blank(hourly.wind),
@@ -832,6 +834,59 @@ describe("snow field", () => {
     expect(out).toContain("Direction not given");
     expect(out.match(/no data/g)!.length).toBeGreaterThanOrEqual(8);
     expect(out).not.toContain('class="dot');
+    // No model has snow depth, so the row is left out.
+    expect(out).not.toContain("Snow depth");
+  });
+
+  it("GivenModelsWithSnowDepth_WhenDrawn_ThenTheRowFollowsSnowTotalWithALinePerModelAndNoPole", () => {
+    const out = renderToStaticMarkup(
+      <SnowField hourly={view.hourly} days={view.fieldDays} start={35} startAsPhone />,
+    );
+    const at = out.indexOf(">Snow depth<");
+    expect(out.indexOf(">Snow total<")).toBeLessThan(at);
+    expect(at).toBeLessThan(out.indexOf(">Temperature<"));
+    const depth = out.slice(at, out.indexOf('<div class="field-row', at));
+    expect(depth).toContain('class="range"');
+    for (const key of ["ecmwf", "gem", "gfs"]) {
+      expect(depth).toContain(`class="line model-${key}"`);
+      expect(depth).toContain(`class="dot model-${key}"`);
+    }
+    // NBM and AIFS send no depth: no line, and no row of dashes in the readings.
+    expect(depth).not.toContain("model-nbm");
+    expect(depth).not.toContain("NBM");
+    expect(depth).not.toContain('class="pole"');
+    const text = depth.split(/<[^>]*>/).join("");
+    expect(text).toContain("ECMWF 25 in");
+    expect(text).toContain("GEM 9 in");
+    expect(text).toContain("GFS 21 in");
+    expect(text).toContain("estimate for its grid square, not a measurement");
+    expect(out).not.toMatch(/NaN|Infinity/);
+  });
+
+  it("GivenAModelWithoutDepthAtAnHour_WhenDrawn_ThenItsLineBreaksAndItsReadingIsADash", () => {
+    const { hourly } = view;
+    const gap = (h: (typeof hourly.models)[number]["hours"][number], i: number) =>
+      i >= 30 && i <= 40 ? { ...h, snowDepth: null } : h;
+    const out = renderToStaticMarkup(
+      <SnowField
+        days={view.fieldDays}
+        start={35}
+        startAsPhone
+        hourly={{
+          ...hourly,
+          models: hourly.models.map((m) =>
+            m.key === "gem" ? { ...m, hours: m.hours.map(gap) } : m,
+          ),
+        }}
+      />,
+    );
+    const at = out.indexOf(">Snow depth<");
+    const depth = out.slice(at, out.indexOf('<div class="field-row', at));
+    const gem = /class="line model-gem" d="([^"]*)"/.exec(depth)![1]!;
+    // The pen lifts over the missing hours: two runs, not one line through 0.
+    expect(gem.match(/M/g)).toHaveLength(2);
+    expect(depth).not.toContain('class="dot model-gem"');
+    expect(depth.split(/<[^>]*>/).join("")).toContain("GEM —no data");
   });
 });
 
