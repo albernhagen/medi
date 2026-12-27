@@ -4,8 +4,6 @@ This guide takes Medi from an empty Google Cloud account to a running prod proje
 
 Andy runs every step by hand. Agents write the Terraform and this page, but never run `terraform apply`.
 
-> **The Terraform files are not in `infra/` yet.** Build agents can't write under `infra/`, so for now the files are in the [appendix](#appendix-terraform-files). Copy them into `infra/` in their own PR before step 4. Once that PR merges, delete the appendix.
-
 ## What you end up with
 
 - A GCP project for prod (for example `medi-prod-4821`), with billing linked. Region `us-central1`.
@@ -16,13 +14,13 @@ The budget sends alerts. It does not stop spending. Past $10 the project keeps r
 
 ## Before you start
 
-| Need                                     | Check                                                                                                           |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| A Google account with a billing account  | `gcloud billing accounts list` shows one with `OPEN: True`. Its currency must be USD, or the budget step fails. |
-| Billing Account Administrator role on it | You made the billing account, or its admin granted the role. Budgets need it.                                   |
-| `gcloud` CLI                             | `gcloud version`                                                                                                |
-| Terraform 1.9 or newer                   | `terraform version`. The repo pins its version in `.terraform-version`.                                         |
-| A clean checkout of `main`               | `git status` says nothing to commit.                                                                            |
+| Need                                           | Check                                                                                                           |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| A Google account with a billing account        | `gcloud billing accounts list` shows one with `OPEN: True`. Its currency must be USD, or the budget step fails. |
+| Billing Account Administrator role on it       | You made the billing account, or its admin granted the role. Budgets need it.                                   |
+| `gcloud` CLI                                   | `gcloud version`                                                                                                |
+| Terraform, the version in `.terraform-version` | `terraform version`. `tenv tf install` reads the file and installs it.                                          |
+| A clean checkout of `main`                     | `git status` says nothing to commit.                                                                            |
 
 Set these in your shell for the rest of the guide. Pick a project ID that is free worldwide: 6 to 30 characters, lowercase letters, digits and hyphens, starting with a letter.
 
@@ -118,7 +116,7 @@ terraform apply base.tfplan
 rm base.tfplan
 ```
 
-Commit `infra/prod/.terraform.lock.hcl` in a PR if `init` created or changed it. Never commit `terraform.tfvars`, `*.tfplan` or `.terraform/` (all gitignored).
+`infra/prod/.terraform.lock.hcl` is committed and pins the provider. If `git status` shows that `init` changed it, stop and find out why. Never commit `terraform.tfvars`, `*.tfplan` or `.terraform/` (all gitignored).
 
 Check:
 
@@ -169,243 +167,3 @@ This removes everything this guide made. Do it in this order: the budget lives o
 3. `gcloud projects delete "$PROJECT_ID"`. This also deletes the state bucket and stops all billing for the project. Google keeps the project recoverable for 30 days (`gcloud projects undelete`); the ID can't be reused.
 4. Check: `gcloud projects describe "$PROJECT_ID" --format="value(lifecycleState)"` prints `DELETE_REQUESTED`.
 5. Remove your local copy of `infra/prod/terraform.tfvars` and `infra/prod/.terraform/`, and run `gcloud auth application-default revoke` if you no longer need the credentials.
-
-## Appendix: Terraform files
-
-Copy each file to the path in its heading. Run `terraform fmt -recursive infra` and `terraform validate` (after `terraform init -backend=false` in `infra/prod`) before committing. Delete this appendix in the same PR.
-
-### `infra/modules/project-env/main.tf`
-
-Turns on a set of APIs in one project and leaves them on when the resource is removed.
-
-```hcl
-terraform {
-  required_version = ">= 1.9"
-  required_providers {
-    google = {
-      source  = "hashicorp/google"
-      version = "~> 7.0"
-    }
-  }
-}
-
-variable "project_id" {
-  description = "Project to turn the APIs on in."
-  type        = string
-}
-
-variable "services" {
-  description = "APIs to turn on, for example storage.googleapis.com."
-  type        = set(string)
-}
-
-resource "google_project_service" "this" {
-  for_each = var.services
-
-  project = var.project_id
-  service = each.value
-
-  # Turning an API off can break whatever still uses it; teardown deletes the project instead.
-  disable_on_destroy = false
-}
-
-output "services" {
-  description = "APIs this module manages."
-  value       = sort([for s in google_project_service.this : s.service])
-}
-```
-
-### `infra/modules/project-budget/main.tf`
-
-A monthly budget for one project, with alert thresholds. Alerts go to the billing account's admins and users by email.
-
-```hcl
-terraform {
-  required_version = ">= 1.9"
-  required_providers {
-    google = {
-      source  = "hashicorp/google"
-      version = "~> 7.0"
-    }
-  }
-}
-
-variable "billing_account_id" {
-  description = "Billing account that owns the budget, as XXXXXX-XXXXXX-XXXXXX."
-  type        = string
-}
-
-variable "project_number" {
-  description = "Number (not ID) of the project the budget covers."
-  type        = string
-}
-
-variable "display_name" {
-  description = "Name shown in Billing, Budgets & alerts."
-  type        = string
-}
-
-variable "amount_usd" {
-  description = "Monthly budget in whole US dollars."
-  type        = number
-
-  validation {
-    condition     = var.amount_usd > 0 && floor(var.amount_usd) == var.amount_usd
-    error_message = "amount_usd must be a whole number of dollars above 0."
-  }
-}
-
-variable "thresholds" {
-  description = "Alert thresholds as fractions of the budget."
-  type        = list(number)
-  default     = [0.5, 0.9, 1.0]
-}
-
-resource "google_billing_budget" "this" {
-  billing_account = var.billing_account_id
-  display_name    = var.display_name
-
-  budget_filter {
-    projects               = ["projects/${var.project_number}"]
-    calendar_period        = "MONTH"
-    credit_types_treatment = "INCLUDE_ALL_CREDITS"
-  }
-
-  amount {
-    specified_amount {
-      currency_code = "USD"
-      units         = tostring(var.amount_usd)
-    }
-  }
-
-  dynamic "threshold_rules" {
-    for_each = var.thresholds
-    content {
-      threshold_percent = threshold_rules.value
-      spend_basis       = "CURRENT_SPEND"
-    }
-  }
-}
-
-output "name" {
-  description = "Budget resource name."
-  value       = google_billing_budget.this.name
-}
-```
-
-### `infra/prod/versions.tf`
-
-```hcl
-terraform {
-  required_version = ">= 1.9"
-
-  required_providers {
-    google = {
-      source  = "hashicorp/google"
-      version = "~> 7.0"
-    }
-  }
-
-  # Bucket and prefix come from `terraform init -backend-config=...` (runbook step 4),
-  # so the project ID stays out of the repo.
-  backend "gcs" {}
-}
-```
-
-### `infra/prod/providers.tf`
-
-```hcl
-provider "google" {
-  project = var.project_id
-  region  = var.region
-
-  # The budget API needs a quota project; bill its calls to this one.
-  user_project_override = true
-  billing_project       = var.project_id
-}
-```
-
-### `infra/prod/variables.tf`
-
-```hcl
-variable "project_id" {
-  description = "The prod project's ID (runbook step 1)."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.project_id))
-    error_message = "project_id must be 6 to 30 lowercase letters, digits or hyphens, starting with a letter."
-  }
-}
-
-variable "billing_account_id" {
-  description = "Billing account linked to the project, as XXXXXX-XXXXXX-XXXXXX. Keep it in terraform.tfvars only."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[A-F0-9]{6}-[A-F0-9]{6}-[A-F0-9]{6}$", var.billing_account_id))
-    error_message = "billing_account_id must look like XXXXXX-XXXXXX-XXXXXX (from gcloud billing accounts list)."
-  }
-}
-
-variable "region" {
-  description = "Default region for regional resources."
-  type        = string
-  default     = "us-central1"
-}
-```
-
-### `infra/prod/main.tf`
-
-```hcl
-data "google_project" "this" {
-  project_id = var.project_id
-}
-
-module "project_env" {
-  source     = "../modules/project-env"
-  project_id = var.project_id
-  services = [
-    "billingbudgets.googleapis.com",
-    "cloudbilling.googleapis.com",
-    "cloudresourcemanager.googleapis.com",
-    "serviceusage.googleapis.com",
-    "storage.googleapis.com",
-  ]
-}
-
-module "budget" {
-  source             = "../modules/project-budget"
-  billing_account_id = var.billing_account_id
-  project_number     = data.google_project.this.number
-  display_name       = "medi-prod monthly"
-  amount_usd         = 10
-  thresholds         = [0.5, 0.9, 1.0]
-
-  depends_on = [module.project_env]
-}
-```
-
-### `infra/prod/outputs.tf`
-
-```hcl
-output "project_number" {
-  description = "The prod project's number."
-  value       = data.google_project.this.number
-}
-
-output "budget_name" {
-  description = "The budget's resource name."
-  value       = module.budget.name
-}
-```
-
-### `infra/prod/terraform.tfvars.example`
-
-Committed (the `.gitignore` keeps `*.tfvars.example`). The real `terraform.tfvars` is not.
-
-```hcl
-project_id         = "medi-prod-4821"
-billing_account_id = "XXXXXX-XXXXXX-XXXXXX"
-region             = "us-central1"
-```

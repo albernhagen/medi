@@ -69,7 +69,7 @@ Applications live under `apps/` ([ADR-0006](adr/0006-go-api-and-apps-layout.md))
 
 Each app builds into its own container image (`apps/<name>/Dockerfile`), and `compose.yaml` at the repo root runs `api` and `web` together locally, with `web` waiting for the API's `GET /health` to pass ([ADR-0018](adr/0018-container-images.md)). The same file starts two local-only tools from pinned third-party images: `firebase-emulators` (Firebase Auth and Firestore, project `demo-medi`, UI on port 4000) and `mailpit` (SMTP on 1025, inbox UI on 8025), so later sign-in, data and email work locally without a cloud project ([ADR-0034](adr/0034-local-firebase-emulators-and-mailpit.md)).
 
-The cloud side starts with one prod GCP project in `us-central1`, made by hand from [docs/runbooks/first-deploy.md](../runbooks/first-deploy.md). The Terraform root `infra/prod` (in the runbook's appendix until Andy commits it under `infra/`) manages its APIs and a $10 monthly billing budget with alerts at 50%, 90% and 100%; its state lives in the Cloud Storage bucket `<project-id>-tfstate`. Andy applies it by hand; agents never do. Nothing runs in the project yet ([ADR-0082](adr/0082-prod-terraform-root-with-gcs-state-and-a-budget.md)).
+The cloud side starts with one prod GCP project in `us-central1`, made by hand from [docs/runbooks/first-deploy.md](../runbooks/first-deploy.md). The Terraform root `infra/prod` manages its APIs and a $10 monthly billing budget with alerts at 50%, 90% and 100%; its state lives in the Cloud Storage bucket `<project-id>-tfstate`. Andy applies it by hand; agents never do. Nothing runs in the project yet ([ADR-0082](adr/0082-prod-terraform-root-with-gcs-state-and-a-budget.md)).
 
 ## Open questions
 
