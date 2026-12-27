@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET and POST /areas, PATCH and DELETE /areas/{id}, and GET /areas/{id}/glance and /summary, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET and POST /areas, PATCH and DELETE /areas/{id}, and GET /areas/{id}/glance and /summary, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -52,6 +52,12 @@ import type {
   CaicDiscussionResult,
   CaicDiscussionSource,
 } from "../app/forecast/caic-discussion";
+import type {
+  ApiSnowDay,
+  ApiSnowDepth,
+  SnowDepthResult,
+  SnowDepthSource,
+} from "../app/forecast/measured-depth";
 import { AREA_ID } from "../app/areas/areas";
 import type {
   ApiArea,
@@ -121,6 +127,13 @@ export const CAIC_DISCUSSION_MAX_CHARS = 50_000;
 export const REPORTS_MAX = 20;
 export const REPORT_TITLE_MAX_CHARS = 1_000;
 export const REPORT_COMMENTS_MAX_CHARS = 20_000;
+// The measured snow depth's own cap (MEDI-192): the API reads the station list and one station's
+// 30 days, each with a 15-second timeout of its own; most answers come from its cache.
+export const SNOW_DEPTH_TIMEOUT_MS = 15_000;
+// The API always sends 30 days; more than this is not its answer.
+export const SNOW_DEPTH_MAX_DAYS = 60;
+// The deepest SNOTEL readings are a few hundred inches; more is not a reading.
+export const SNOW_DEPTH_MAX_INCHES = 1_000;
 // The saved areas' caps (MEDI-97): the list is one Firestore read. A new area waits for the
 // point's location lookup, which can take several seconds the first time.
 export const AREAS_TIMEOUT_MS = 10_000;
@@ -170,6 +183,7 @@ export type MediApiClientOptions = {
   avalancheTimeoutMs?: number;
   reportsTimeoutMs?: number;
   caicDiscussionTimeoutMs?: number;
+  snowDepthTimeoutMs?: number;
   areasTimeoutMs?: number;
   createAreaTimeoutMs?: number;
   log?: (message: string) => void;
@@ -182,6 +196,7 @@ export type MediApiClient = WeatherForecastSource &
   AvalancheForecastSource &
   PublicReportsSource &
   CaicDiscussionSource &
+  SnowDepthSource &
   AreasSource &
   GlanceSource &
   SummarySource;
@@ -205,6 +220,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     avalancheTimeoutMs = AVALANCHE_TIMEOUT_MS,
     reportsTimeoutMs = REPORTS_TIMEOUT_MS,
     caicDiscussionTimeoutMs = CAIC_DISCUSSION_TIMEOUT_MS,
+    snowDepthTimeoutMs = SNOW_DEPTH_TIMEOUT_MS,
     areasTimeoutMs = AREAS_TIMEOUT_MS,
     createAreaTimeoutMs = CREATE_AREA_TIMEOUT_MS,
     log = () => {},
@@ -453,6 +469,28 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return { ok: false };
       }
       return { ok: true, answer: parsed };
+    },
+
+    async getSnowDepth(coordinates: Coordinates): Promise<SnowDepthResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "snow depth";
+      const answer = await get("/snow/depth", coordinates, name, snowDepthTimeoutMs);
+      if (answer.kind === "none") return unavailable;
+      // 404 {"code":"no_station"}: no SNOTEL station within 25 miles. 502 {"code":"source_failed"}
+      // and any other failure: "unavailable".
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "no_station") {
+          return { ok: false, failure: "no_station" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return unavailable;
+      }
+      const depth = toApiSnowDepth(answer.body);
+      if (!depth) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, depth };
     },
 
     async listAreas(): Promise<AreasResult> {
@@ -1303,6 +1341,54 @@ export function toApiDiscussion(body: unknown): ApiDiscussion | undefined {
     text: productText,
     url: link,
   };
+}
+
+function snowDayOf(value: unknown): ApiSnowDay | undefined {
+  if (!isRecord(value) || typeof value.date !== "string" || !LOCAL_DATE.test(value.date)) {
+    return undefined;
+  }
+  if (value.depth === null) return { date: value.date, depth: null };
+  const depth = amount(value.depth);
+  if (depth === undefined || depth > SNOW_DEPTH_MAX_INCHES) return undefined;
+  return { date: value.date, depth };
+}
+
+/** True when `date` is the calendar day right after `previous`; both are "2026-12-26" dates. */
+function isNextDay(previous: string, date: string): boolean {
+  const next = new Date(`${previous}T00:00:00Z`);
+  if (Number.isNaN(next.getTime())) return false;
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10) === date;
+}
+
+/**
+ * The API's snow depth JSON is untrusted input. The station's link must be https on the NRCS site;
+ * every day a date, one calendar day after the one before, with a depth in inches or null. Anything else makes the whole answer
+ * unreadable, so the chart never draws a guessed day. The API's `latest` is not kept: the page
+ * finds the newest reading in the days it draws, so the two can't disagree.
+ */
+export function toApiSnowDepth(body: unknown): ApiSnowDepth | undefined {
+  if (!isRecord(body) || !isRecord(body.station) || !Array.isArray(body.days)) return undefined;
+  const { station } = body;
+  const id = shortText(station.id, 40);
+  const name = shortText(station.name, 200);
+  const elevation = finite(station.elevation);
+  const distance = amount(station.distance);
+  const url = httpsUrl(station.url);
+  if (!id || !name?.trim() || elevation === undefined || distance === undefined || !url) {
+    return undefined;
+  }
+  if (new URL(url).hostname !== "wcc.sc.egov.usda.gov") return undefined;
+  if (body.days.length === 0 || body.days.length > SNOW_DEPTH_MAX_DAYS) return undefined;
+  const days: ApiSnowDay[] = [];
+  for (const item of body.days) {
+    const day = snowDayOf(item);
+    if (!day) return undefined;
+    // Oldest first, every calendar day once: the chart and the 7-day change count entries as days.
+    if (days.length > 0 && !isNextDay(days[days.length - 1]!.date, day.date)) return undefined;
+    days.push(day);
+  }
+  return { station: { id, name: name.trim(), elevation, distance, url }, days };
 }
 
 /** The `code` of an API error body, or undefined when there is none. */
