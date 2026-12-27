@@ -56,6 +56,9 @@ services:
       MEDI_DIGEST_SCHEDULE_END: ${MEDI_DIGEST_SCHEDULE_END:-07:30}
       MEDI_DIGEST_SCHEDULE_INTERVAL: ${MEDI_DIGEST_SCHEDULE_INTERVAL:-15m}
       MEDI_DIGEST_SCHEDULE_TIMEZONE: ${MEDI_DIGEST_SCHEDULE_TIMEZONE:-America/Denver}
+      # The forecast services the digest reads need these two, as the API does.
+      MEDI_APP_ENVIRONMENT: local
+      MEDI_APP_USERAGENT: "medi (+https://github.com/albernhagen/medi)"
       FIRESTORE_EMULATOR_HOST: firebase-emulators:8081
       FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
     depends_on:

@@ -1,6 +1,6 @@
 # Security: sign-in and GET /me
 
-Covers the sign-in page (`apps/web/app/sign-in/`, `apps/web/lib/auth-client.ts`), the API's `GET /me` (`apps/api/cmd/api/me.go`) and the token checks in `apps/api/internal/auth` (MEDI-93, [ADR-0059](../architecture/adr/0059-sign-in-session-and-get-me.md)).
+Covers the sign-in page (`apps/web/app/sign-in/`, `apps/web/lib/auth-client.ts`), the API's `GET /me` (`apps/api/cmd/api/me.go`) and the token checks in `apps/api/internal/auth` (MEDI-93, [ADR-0059](../architecture/adr/0059-sign-in-session-and-get-me.md)). Real Google sign-in on the deployed site has its own file: [google-sign-in.md](google-sign-in.md).
 
 ## Entry points
 

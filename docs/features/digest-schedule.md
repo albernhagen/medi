@@ -23,7 +23,7 @@ docker compose logs -f digest-cron
 
 You see `digest schedule started` with the next run time, then for each run `digest run started` and `digest run ended` with `status=ok` or `status=failed` and the duration, then `digest next run`. For a quick test, set the window a few minutes ahead with a `1m` interval.
 
-A failed run is logged and the next one still happens. A run never overlaps another, and one run stops after 6 minutes. A stopped run gets SIGTERM and up to 15 seconds to finish the email it is sending.
+A failed run is logged and the next one still happens. A run never overlaps another, and one run stops after 16 minutes. A stopped run gets SIGTERM and up to 15 seconds to finish the email it is sending.
 
 ## Code
 
