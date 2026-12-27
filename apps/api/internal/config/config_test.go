@@ -48,6 +48,38 @@ func TestLoad(t *testing.T) {
 			t.Fatalf("err = %v, want a refusal that leaves the value out", err)
 		}
 	})
+	t.Run("Claude summarizer defaults to no key and claude-haiku-5-5", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Anthropic.APIKey != "" || cfg.Anthropic.Model != "claude-haiku-5-5" {
+			t.Errorf("Anthropic model = %q, key set = %v; want claude-haiku-5-5 and no key", cfg.Anthropic.Model, cfg.Anthropic.APIKey != "")
+		}
+	})
+	t.Run("reads MEDI_ANTHROPIC_APIKEY and MEDI_ANTHROPIC_MODEL", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		t.Setenv("MEDI_ANTHROPIC_APIKEY", "test-key")
+		t.Setenv("MEDI_ANTHROPIC_MODEL", "claude-sonnet-5-5")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Anthropic.APIKey != "test-key" || cfg.Anthropic.Model != "claude-sonnet-5-5" {
+			t.Errorf("Anthropic model = %q, key read = %v", cfg.Anthropic.Model, cfg.Anthropic.APIKey == "test-key")
+		}
+	})
+	t.Run("blank MEDI_ANTHROPIC_MODEL is refused", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		t.Setenv("MEDI_ANTHROPIC_MODEL", " ")
+		if _, err := Load(); err == nil {
+			t.Fatal("err = nil, want a refusal")
+		}
+	})
 	t.Run("Open-Meteo cap and cache time default to 8000 and 1h", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
