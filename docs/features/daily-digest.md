@@ -64,7 +64,7 @@ The footer credits Open-Meteo (CC BY 4.0) and says danger, key messages and fore
 - The bottom line is left out when the key messages already quoted it whole.
 - The text is the summary bundle's: it went through the API's sanitizer, which drops script and style content and every tag, and was cut at the bundle's limits (4,000 characters a text, 1,500 a problem, 6 problems). When something was cut, a line says the center's message continues on its page.
 - For a CAIC zone, a Regional Discussion line links to https://avalanche.state.co.us/. The email never quotes CAIC's Regional Discussion, for any recipient, owner included (ADR-0068).
-- Size: Gmail clips a message over about 102 KB. Each area's full text is cut at 12,000 characters, and all areas share 36,000. If the HTML part would still reach 100 KB, the email tries 24,000, 12,000, 6,000, then times and ratings only, then leaves the full forecasts out. A test builds three areas with every text at its limit and checks the HTML stays under 100 KB without shrinking (about 69 KB).
+- Size: Gmail clips a message over about 102 KB. Each area's full text is cut at 12,000 characters, and all areas share 36,000: each gets an even share, and what a short forecast leaves goes to the areas after it. If the HTML part would still reach 100 KB, the email tries 24,000, 12,000, 6,000, then times and ratings only, then leaves the full forecasts out. A test builds three areas with every text at its limit and checks the HTML stays under 100 KB without shrinking (about 69 KB).
 
 The layout follows `design.md`: white ground, ink text, 1 px rules, the five danger colours only beside a rating, Sofia Sans with system fonts as fallback, nothing smaller than 14 px. Styles are inline. No element has a fixed width over 375 px, so it fits a phone; a test checks this. The email is light only.
 
@@ -107,7 +107,7 @@ Sun Dec 27
 Problem 1: Wind Slab
 Likelihood: Likely.
 Size: 1 to 2.
-Where: NE above treeline, E near treeline.
+Where: NE above treeline; E near treeline.
 Strong west wind moved new snow onto lee slopes.
 
 Regional Discussion

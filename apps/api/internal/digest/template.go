@@ -211,15 +211,31 @@ func Compose(to string, list []AreaForecast) (Message, error) {
 	return msg, nil
 }
 
-// render writes both parts with at most budget runes of full forecast text for all areas, given out
-// in order; a negative budget leaves the full forecasts out.
+// render writes both parts with at most budget runes of full forecast text for all areas; a negative
+// budget leaves the full forecasts out. Each area gets an even share of what is left, so what a short
+// forecast doesn't use goes to the areas after it and no area's text is lost to its place in the list.
 func render(to string, sorted []AreaForecast, budget int) (Message, error) {
 	v := view{Count: fmt.Sprintf("You have %d saved areas in Medi.", len(sorted))}
 	if len(sorted) == 1 {
 		v.Count = "You have 1 saved area in Medi."
 	}
+	texts := 0 // areas still to come that have a full forecast
 	for _, ar := range sorted {
-		v.Areas = append(v.Areas, areaOf(ar, &budget))
+		if ar.Forecast.Avalanche.Full != nil {
+			texts++
+		}
+	}
+	for _, ar := range sorted {
+		limit := budget
+		if budget > 0 && texts > 0 {
+			limit = budget / texts
+		}
+		area, used := areaOf(ar, limit)
+		budget -= used
+		if ar.Forecast.Avalanche.Full != nil {
+			texts--
+		}
+		v.Areas = append(v.Areas, area)
 	}
 	var text, html bytes.Buffer
 	if err := textTemplate.Execute(&text, v); err != nil {
@@ -231,9 +247,9 @@ func render(to string, sorted []AreaForecast, budget int) (Message, error) {
 	return Message{To: to, Subject: Subject, Body: text.String(), HTML: html.String()}, nil
 }
 
-// areaOf is one area's view. budget is the full forecast text left for this and later areas; the
-// area spends from it.
-func areaOf(ar AreaForecast, budget *int) areaView {
+// areaOf is one area's view and the runes of full forecast text it used, at most limit; a negative
+// limit leaves the full forecast out.
+func areaOf(ar AreaForecast, limit int) (areaView, int) {
 	a, r := ar.Area, ar.Forecast
 	v := areaView{Name: clean(a.Name), Place: clean(a.PlaceName)}
 	if v.Name == "" {
@@ -241,7 +257,7 @@ func areaOf(ar AreaForecast, budget *int) areaView {
 	}
 	if r.Failed {
 		v.Failed = failedLine
-		return v
+		return v, 0
 	}
 	av := r.Avalanche
 	v.Note = clean(av.Note)
@@ -278,13 +294,11 @@ func areaOf(ar AreaForecast, budget *int) areaView {
 			v.WeatherNote = "No weather forecast came for this area."
 		}
 	}
-	if av.Full != nil && v.Note == "" && *budget >= 0 {
-		limit := min(MaxFullTextRunes, *budget)
-		var used int
-		v.Full, used = fullOf(av, v.Cut == "", limit)
-		*budget -= used
+	used := 0
+	if av.Full != nil && v.Note == "" && limit >= 0 {
+		v.Full, used = fullOf(av, v.Cut == "", min(MaxFullTextRunes, limit))
 	}
-	return v
+	return v, used
 }
 
 // fullOf is the full forecast section and the runes of text it used, at most limit. When the key

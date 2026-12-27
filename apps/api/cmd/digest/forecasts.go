@@ -288,14 +288,46 @@ func problemSection(n int, p summary.Problem) digest.TextSection {
 	if size := sizeOf(p.SizeMin, p.SizeMax); size != "" {
 		lines = append(lines, "Size: "+size+".")
 	}
-	if len(p.Locations) > 0 {
-		lines = append(lines, "Where: "+strings.Join(p.Locations, ", ")+".")
+	if where := whereOf(p.Locations); where != "" {
+		lines = append(lines, "Where: "+where+".")
 	}
 	if p.Discussion != nil && p.Discussion.Text != "" {
 		lines = append(lines, p.Discussion.Text)
 	}
 	s.Body = strings.Join(lines, "\n")
 	return s
+}
+
+// whereOf groups "northeast upper" style locations by band, top band first, such as "N, NE above
+// treeline; NE near treeline". A location in any other form is kept as the center wrote it.
+func whereOf(locations []string) string {
+	aspects := []struct{ word, short string }{{"north", "N"}, {"northeast", "NE"}, {"east", "E"}, {"southeast", "SE"},
+		{"south", "S"}, {"southwest", "SW"}, {"west", "W"}, {"northwest", "NW"}}
+	bands := []struct{ word, name string }{{"upper", "above treeline"}, {"middle", "near treeline"}, {"lower", "below treeline"}}
+	left := make(map[string]bool, len(locations))
+	for _, l := range locations {
+		left[l] = true
+	}
+	var parts []string
+	for _, b := range bands {
+		var in []string
+		for _, a := range aspects {
+			if key := a.word + " " + b.word; left[key] {
+				in = append(in, a.short)
+				delete(left, key)
+			}
+		}
+		if len(in) > 0 {
+			parts = append(parts, strings.Join(in, ", ")+" "+b.name)
+		}
+	}
+	for _, l := range locations {
+		if left[l] {
+			parts = append(parts, l)
+			delete(left, l)
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 // sizeOf is the problem's size range, such as "1 to 2.5", or "" when the center gave none.

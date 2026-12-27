@@ -75,7 +75,7 @@ func TestForecastFromGivenACurrentForecastThenEveryTextFieldInTheFullForecast(t 
 	want := []digest.TextSection{
 		{Heading: "Bottom line", Body: "Fresh wind slabs on east-facing slopes."},
 		{Heading: "Confidence", Body: "Moderate"},
-		{Heading: "Problem 1: Wind Slab", Body: "Likelihood: Likely.\nSize: 1 to 2.5.\nWhere: northeast upper, east middle.\nSlabs up to 2 feet deep."},
+		{Heading: "Problem 1: Wind Slab", Body: "Likelihood: Likely.\nSize: 1 to 2.5.\nWhere: NE above treeline; E near treeline.\nSlabs up to 2 feet deep."},
 		{Heading: "Forecast discussion", Body: "A storm left 10 inches.\n\nWind followed."},
 		{Heading: "Snowpack summary", Body: "Weak layers near the ground."},
 		{Heading: "Warning", Body: "Special avalanche warning."},
@@ -146,5 +146,15 @@ func TestFullForecastGivenTextTheBundleCutThenItSaysSo(t *testing.T) {
 	full := fullForecast(b.Avalanche, b.TimeZone)
 	if !full.Cut || full.RegionalDiscussionURL != "" {
 		t.Fatalf("full %+v, want cut and no CAIC link", full)
+	}
+}
+
+func TestWhereOfGroupsLocationsByBand(t *testing.T) {
+	got := whereOf([]string{"northwest upper", "east middle", "north upper", "all aspects", "north upper", "south lower"})
+	if want := "N, NW above treeline; E near treeline; S below treeline; all aspects"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := whereOf(nil); got != "" {
+		t.Fatalf("got %q, want nothing", got)
 	}
 }

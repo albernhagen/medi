@@ -38,7 +38,7 @@ func redMountainForecast() Forecast {
 				},
 				Sections: []TextSection{
 					{Heading: "Bottom line", Body: "Wind-drifted snow is building fresh slabs on easterly slopes.\n\nAvoid steep slopes below ridgelines."},
-					{Heading: "Problem 1: Wind Slab", Body: "Likelihood: Likely.\nSize: 1 to 2.\nWhere: NE above treeline, E near treeline.\nStrong west wind moved new snow onto lee slopes."},
+					{Heading: "Problem 1: Wind Slab", Body: "Likelihood: Likely.\nSize: 1 to 2.\nWhere: NE above treeline; E near treeline.\nStrong west wind moved new snow onto lee slopes."},
 					{Heading: "Forecast discussion", Body: "A storm on Christmas left 10 inches at Red Mountain Pass."},
 				},
 				RegionalDiscussionURL: "https://avalanche.state.co.us/",
@@ -269,7 +269,7 @@ func TestComposeAddsTheFullForecastAfterTheWeather(t *testing.T) {
 		order := []string{"Weather", "Today:", "Full avalanche forecast",
 			"Published Sat Dec 26, 5:30 PM MST. Expires Sun Dec 27, 4:00 PM MST.",
 			"Danger by elevation", "Sun Dec 27", "Mon Dec 28", "4 High, above treeline", "No rating, below treeline",
-			"Problem 1: Wind Slab", "Likelihood: Likely.", "Where: NE above treeline, E near treeline.",
+			"Problem 1: Wind Slab", "Likelihood: Likely.", "Where: NE above treeline; E near treeline.",
 			"Strong west wind moved new snow onto lee slopes.", "Forecast discussion", "A storm on Christmas",
 			"Regional Discussion", "CAIC writes a longer Regional Discussion on its site.", "Regional Discussion at CAIC"}
 		last := -1
@@ -421,5 +421,34 @@ func TestComposeLeavesOutFullForecastsWhenTheEmailIsTooBigWithoutThem(t *testing
 	// The mailers refuse a body over 192 KB (smtpmail.MaxBodyBytes, resendmail.MaxBodyBytes).
 	if n := len(msg.HTML) + len(msg.Body); n > 192<<10 {
 		t.Fatalf("25 areas: both parts are %d bytes, over the mailers' 192 KB", n)
+	}
+}
+
+func TestComposeSharesFullTextEvenlyBetweenAreas(t *testing.T) {
+	long, short := longForecast(), redMountainForecast()
+	textOf := func(t *testing.T, limit int, list ...AreaForecast) []int {
+		t.Helper()
+		msg, err := render("a@example.com", list, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sizes []int
+		for _, part := range strings.Split(msg.Body, "Full avalanche forecast")[1:] {
+			part, _, _ = strings.Cut(part, "Regional Discussion")
+			sizes = append(sizes, len(part))
+		}
+		return sizes
+	}
+	sizes := textOf(t, 3*MaxFullTextRunes, AreaForecast{alta, long}, AreaForecast{berthoud, long}, AreaForecast{redMountain, long},
+		AreaForecast{Area{Name: "Vail Pass"}, long}, AreaForecast{Area{Name: "Wolf Creek"}, long})
+	for i, n := range sizes {
+		if n < 3*MaxFullTextRunes/5-200 {
+			t.Errorf("area %d got %d bytes of text, want an even share: %v", i, n, sizes)
+		}
+	}
+	// What a short forecast leaves goes to the area after it.
+	sizes = textOf(t, MaxFullTextRunes, AreaForecast{alta, short}, AreaForecast{berthoud, long})
+	if len(sizes) != 2 || sizes[1] < MaxFullTextRunes*3/4 {
+		t.Errorf("sizes %v, want the second area to get what the first left", sizes)
 	}
 }
