@@ -41,11 +41,22 @@ type fakeMailer struct {
 	mu    sync.Mutex
 	sent  []Message
 	fails map[string]bool
+	have  map[string]bool // the provider already sent this person today's email
+	hook  func()          // runs at the start of a send
 }
 
-func (f *fakeMailer) Send(_ context.Context, msg Message) error {
+func (f *fakeMailer) Send(ctx context.Context, msg Message) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.hook != nil {
+		f.hook()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if f.have[msg.To] {
+		return fmt.Errorf("provider: 409: %w", ErrAlreadySent)
+	}
 	if f.fails[msg.To] {
 		return errors.New("smtp: 451 try later")
 	}
@@ -344,6 +355,34 @@ func TestRunGivenASendFails_ThenTheClaimIsReleasedAndTheNextRunSends(t *testing.
 	}
 	if len(next.sent) != 1 || next.sent[0].To != "b@example.com" || report.AlreadySent != 2 {
 		t.Fatalf("next run sent %+v, report %+v; want only b", next.sent, report)
+	}
+}
+
+func TestRunGivenTheProviderAlreadySentIt_ThenTheClaimStaysAndNothingFailed(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	sent := newSentLog()
+	s, _ := newTestServiceWith(inv, acc, ar, &fakeMailer{have: map[string]bool{"b@example.com": true}}, sent, Options{Now: fixedNow})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Failed != 0 || report.Sent != 2 || report.AlreadySent != 1 || sent.releases != 0 {
+		t.Fatalf("report %+v, releases %d; want 2 sent, 1 already sent, no release", report, sent.releases)
+	}
+}
+
+func TestRunGivenAStopDuringASend_ThenThatSendFinishesAndNoOtherStarts(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	sent := newSentLog()
+	ctx, stop := context.WithCancel(context.Background())
+	mailer := &fakeMailer{hook: stop}
+	s, _ := newTestServiceWith(inv, acc, ar, mailer, sent, Options{Now: fixedNow})
+	report, err := s.Run(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if report.Sent != 1 || len(mailer.sent) != 1 || sent.releases != 0 {
+		t.Fatalf("report %+v, %d sent, %d releases; want one finished send", report, len(mailer.sent), sent.releases)
 	}
 }
 
