@@ -52,8 +52,11 @@ Send the daily digest (one plain email per invited user with saved areas) to Mai
 
 ```sh
 cd apps/api
-FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 go run ./cmd/digest -project demo-medi
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+  MEDI_APP_USERAGENT="medi (+https://github.com/albernhagen/medi)" go run ./cmd/digest -project demo-medi
 ```
+
+It looks up each area's avalanche forecast and holds a digest until that forecast is out, or until 07:30 America/Denver (`MEDI_DIGEST_SCHEDULE_END`).
 
 See [docs/features/daily-digest.md](docs/features/daily-digest.md). Compose also runs it on a schedule, every 15 minutes from 05:30 to 07:30 America/Denver (`docker compose logs digest-cron`; [docs/features/digest-schedule.md](docs/features/digest-schedule.md)).
 
