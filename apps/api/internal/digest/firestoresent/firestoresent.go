@@ -97,7 +97,7 @@ func (l *Log) Claim(ctx context.Context, email, day string) (bool, error) {
 
 // pause waits a random time before retry number attempt, or until ctx ends.
 func pause(ctx context.Context, attempt int) error {
-	timer := time.NewTimer(rand.N(retryPause << (attempt - 1))) //nolint:gosec // jitter, not a secret
+	timer := time.NewTimer(rand.N(retryPause << (attempt - 1)))
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
