@@ -160,7 +160,7 @@ The same in both themes, on the field.
 
 ### Rows
 
-- Rows share one time axis, midnight to midnight over five days, with a line at each midnight. Top to bottom: day ranges, the stake slider, snow total, temperature, water per hour, wind and gusts. Day names sit under the last row.
+- Rows share one time axis, midnight to midnight over five days, with a line at each midnight. Top to bottom: day ranges, the stake slider, snow total, snow depth (when a model has it), temperature, water per hour, wind and gusts. Day names sit under the last row.
 - One scale per row. Never put two scales on one row.
 - Units are inches, °F and mph. Write the unit once on the axis or label, not on every tick.
 - Gridlines are white at 20%.
@@ -171,6 +171,7 @@ The same in both themes, on the field.
   - A dotted line for the middle (median) of all models.
   - The four model lines on top.
   - The scale starts at 0 to 10 in and grows for bigger storms.
+- **Snow depth, 128 px tall (MEDI-190):** in both views, the same model lines, dots and stake card in the model colours, over range shading from the lowest to the highest model. No pole and no ensemble bands. The scale starts at 0 and rounds up to at least 10 in, with steps that fit up to 200 in. Readings in whole inches. A model with no depth at all has no line or reading; when no model has depth, the row is left out. One quiet line in the reading column says the depths are each model's estimate for its grid square, not a measurement.
 - **Temperature, 128 px tall:** the same model lines and range shading, and a dashed white line labelled "Freezing, 32°F".
 - **Water per hour, 84 px tall:** white bars for snow, with rain stacked on top as 45 degree white hatching. A key names both: "Snow" and "Rain".
 - **Wind and gusts, 136 px tall:** wind is a 3 px white line, gusts a 1.5 px white line, with range shading between them. Arrows above the row point the way the wind blows.
@@ -202,7 +203,7 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - Tick labels keep their field-colour rim, so they stay readable over the bands.
 - The band edges live in one place (`BANDS` in `apps/web/app/forecast/probabilities.ts`) and the colours in three tokens (`--band-outer`, `--band-inner`, `--band-middle`).
 
-**The view switch (MEDI-91):** a labelled "Chart view" control at the top of the field with two choices, Models and Probability, drawn as one segmented control. The chosen one is white with navy text; the other is outlined in field quiet text. Probability is turned off, with a sentence saying why, until its data arrives or when it fails. In Probability, the snow total, precipitation total and wind rows show bands; temperature keeps its model lines. Under the charts, a table gives each day's chance of at least 1, 6 and 12 inches with its member count, then a note that ensembles are coarse (about 25 km) and can miss local mountain effects.
+**The view switch (MEDI-91):** a labelled "Chart view" control at the top of the field with two choices, Models and Probability, drawn as one segmented control. The chosen one is white with navy text; the other is outlined in field quiet text. Probability is turned off, with a sentence saying why, until its data arrives or when it fails. In Probability, the snow total, precipitation total and wind rows show bands; temperature and snow depth keep their model lines. Under the charts, a table gives each day's chance of at least 1, 6 and 12 inches with its member count, then a note that ensembles are coarse (about 25 km) and can miss local mountain effects.
 
 ### Small screens and credit
 

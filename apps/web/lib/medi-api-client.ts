@@ -1277,6 +1277,7 @@ function hourlyModel(value: unknown, length: number): ApiHourlyModel | undefined
     "windSpeed",
     "windGust",
     "windDirection",
+    "snowDepth",
   ] as const;
   const out: Partial<ApiHourlyModel> = { model: value.model };
   for (const field of fields) {
