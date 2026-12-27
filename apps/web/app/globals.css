@@ -1385,6 +1385,93 @@ button:disabled {
   padding-bottom: var(--space-14);
 }
 
+/* Measured snow depth (MEDI-192): a section on the ground under the snow field, its chart on the
+   field colour with white snow. The SVG stretches sideways; its text is HTML, so it never shrinks. */
+.forecast .measured-depth {
+  padding-top: var(--space-10);
+  padding-bottom: var(--space-10);
+}
+
+.measured-depth + .forecast-lower {
+  border-top: 1px solid var(--rule);
+}
+
+.depth-latest {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.depth-latest p,
+.measured-depth > p {
+  margin: 0;
+}
+
+.depth-field {
+  background: var(--field);
+  color: var(--on-field);
+  padding: var(--space-4);
+  min-width: 0;
+}
+
+.depth-chart {
+  min-width: 0;
+}
+
+.depth-plot {
+  position: relative;
+}
+
+.depth-plot svg {
+  display: block;
+  overflow: visible;
+}
+
+.depth-plot .grid {
+  stroke: var(--field-grid);
+  stroke-width: 1;
+}
+
+.depth-plot .solid {
+  fill: var(--on-field);
+}
+
+.depth-plot .depth-base {
+  stroke: var(--on-field);
+  stroke-width: 2;
+}
+
+.depth-tick,
+.depth-date {
+  position: absolute;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--on-field-quiet);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A tick label can sit over a white bar, so it keeps a chip of the field colour behind it. */
+.depth-tick {
+  right: 0;
+  padding: 0 var(--space-1);
+  background: var(--field);
+}
+
+.depth-dates {
+  position: relative;
+  height: 20px;
+  margin-top: var(--space-2);
+}
+
+.depth-date {
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.depth-date-end {
+  transform: translateX(-100%);
+}
+
 .forecast .discussion-part {
   display: grid;
   grid-template-columns: 216px minmax(0, 1fr);

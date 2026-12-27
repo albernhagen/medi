@@ -29,10 +29,11 @@ Sources: Overmorrow for the flat sections; SpotWX for stacking charts on one tim
 
 1. Area name, one-sentence summary and avalanche danger.
 2. The snow field (see [The snow field](#the-snow-field)).
-3. Avalanche center quote and avalanche problems.
-4. Snow by model table.
-5. Forecast discussion, in full.
-6. Footer: sources, sample note and the Open-Meteo credit.
+3. Measured snow depth, for a US point only (see [Measured snow depth](#measured-snow-depth)).
+4. Avalanche center quote and avalanche problems.
+5. Snow by model table.
+6. Forecast discussion, in full.
+7. Footer: sources, sample note and the Open-Meteo credit.
 
 **Above 1000 px**
 
@@ -204,6 +205,17 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - The band edges live in one place (`BANDS` in `apps/web/app/forecast/probabilities.ts`) and the colours in three tokens (`--band-outer`, `--band-inner`, `--band-middle`).
 
 **The view switch (MEDI-91):** a labelled "Chart view" control at the top of the field with two choices, Models and Probability, drawn as one segmented control. The chosen one is white with navy text; the other is outlined in field quiet text. Probability is turned off, with a sentence saying why, until its data arrives or when it fails. In Probability, the snow total, precipitation total and wind rows show bands; temperature and snow depth keep their model lines. Under the charts, a table gives each day's chance of at least 1, 6 and 12 inches with its member count, then a note that ensembles are coarse (about 25 km) and can miss local mountain effects.
+
+### Measured snow depth
+
+**MEDI-192.** The snow depth measured at the nearest SNOTEL station (the USDA's automatic mountain snow stations), in a section on the ground right under the snow field, full width. It is the only measured snow on the page; everything in the field is a model's estimate.
+
+- Lead with the newest reading and its date at the large single reading size: "44 in on Sat, Dec 26". Under it, the change over 7 days in body text: "Up 3 in in 7 days", "Down 2 in in 7 days" or "No change in 7 days". Leave the change out when either day has no reading.
+- One quiet note names the station, its distance and elevation, and how far above or below the point it sits: "Red Mountain Pass SNOTEL, 0.5 miles away at 11,060 ft, 62 ft below this point." It says depth at the point can differ with elevation, wind and aspect, and links to the station's page.
+- **The chart, 160 px tall:** plain SVG in a box of the snow field colour. Solid white from 0 up to each day's depth, one column per day, 30 days. A day with no reading is a gap, never 0; a 2 px white line marks 0 under each day that has a reading, so a reading of 0 still shows. The scale starts at 0, rounds up to at least 10 in, and grows for a deep pack. Gridlines white at 20%; the top one carries the unit ("60 in"). Tick labels sit on a chip of the field colour, so they stay readable over the snow.
+- Date labels under the chart, a week apart, counted back from the newest day, which is always labelled. Four fit from 360 px up; the first days get none, so no label hangs off the edge.
+- The chart is hidden from screen readers; a visually hidden table gives each day's depth, or "No reading".
+- **States, one sentence each:** loading; no station within 25 miles ("No SNOTEL snow station is within 25 miles of this point, so Medi has no measured depth here."), with no chart; the call failed; the station has no reading in 30 days, with no chart. A point outside the US has no section and makes no call.
 
 ### Small screens and credit
 

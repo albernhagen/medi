@@ -18,6 +18,7 @@ Covers `GET /snow/depth` in the Go API (MEDI-191): `apps/api/cmd/api/snowdepth.g
 - A body over its cap fails instead of being cut short and decoded. An error body is read to at most 512 bytes and goes only to the server log.
 - Caching bounds outbound calls: one station list a day (a failed refresh keeps the old list and retries after 10 minutes), each station's days at most once an hour, at most 1,000 entries, failures kept 1 minute. Requests that arrive together share one call. Points share the cache by station, so varying the decimals costs nothing.
 - Values are numbers; station names are untrusted plain text that a client must show as text, never as HTML.
+- The forecast page (MEDI-192) calls the route from the Next.js server only, for a US point only, and renders the station name as React text. It checks the answer again before drawing: the station link must be https on `wcc.sc.egov.usda.gov`, depths numbers from 0 to 1,000 or null, at most 60 days in date order; anything else shows as "didn't load".
 
 ## Open risks
 

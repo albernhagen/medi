@@ -123,8 +123,10 @@ describe("ForecastPage with the live discussion", () => {
 
   it("GivenAUsPoint_WhenThePageOpens_ThenShowsTheWholeDiscussionWithItsOfficeTimeAndLink", async () => {
     const { page, urls } = await render(usForecast, () => reply(discussion()));
-    // The fifth call is the saved areas, for "Save this area" (MEDI-97).
-    expect(urls).toHaveLength(5);
+    // The fifth call is the saved areas, for "Save this area" (MEDI-97); the sixth the measured
+    // snow depth, for a US point (MEDI-192).
+    expect(urls).toHaveLength(6);
+    expect(urls).toContain("http://api:8080/snow/depth?latitude=39.11539&longitude=-107.6584");
     expect(urls).toContain("http://api:8080/areas");
     expect(urls).toContain(
       "http://api:8080/weather/discussion?latitude=39.11539&longitude=-107.6584",
@@ -137,9 +139,10 @@ describe("ForecastPage with the live discussion", () => {
     );
     // The section's place, held by its loading frame, sits between the table and the sources.
     // The streamed text follows the page and replaces it in the browser.
-    expect(headings(page).slice(0, 5)).toEqual([
+    expect(headings(page).slice(0, 6)).toEqual([
       "Avalanche forecast",
       "Snow, hour by hour",
+      "Measured snow depth",
       "Snow by model",
       "Forecast discussion",
       "Sources",

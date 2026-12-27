@@ -22,6 +22,7 @@ import {
 import { lookUpAvalanche, type AvalancheResult } from "./avalanche-forecast";
 import { lookUpReports, type PublicReportsResult } from "./avalanche-reports";
 import { lookUpCaicDiscussion, type CaicDiscussionResult } from "./caic-discussion";
+import { lookUpSnowDepth, type SnowDepthResult } from "./measured-depth";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
 
@@ -166,6 +167,23 @@ export function loadCaicDiscussion(
     (error: unknown): CaicDiscussionResult => {
       unstable_rethrow(error);
       return { ok: false };
+    },
+  );
+}
+
+/**
+ * The measured snow depth at the nearest SNOTEL station (MEDI-192), only for a US point. The page
+ * streams it in, so it never holds up the forecast. It rejects only with the redirect to sign-in:
+ * any other failure is a depth that didn't load.
+ */
+export function loadSnowDepth(
+  point: LookupInput,
+  state: ForecastState,
+): Promise<SnowDepthResult | null> {
+  return signedIn(point, (api) => lookUpSnowDepth(state, api)).catch(
+    (error: unknown): SnowDepthResult => {
+      unstable_rethrow(error);
+      return { ok: false, failure: "unavailable" };
     },
   );
 }
