@@ -169,8 +169,23 @@ type FullForecast struct {
 	Sections []TextSection
 	// Cut says the source text was longer than Medi keeps, so the rest is on the center's page.
 	Cut bool
-	// RegionalDiscussionURL links CAIC's Regional Discussion, which the email never quotes.
+	// RegionalDiscussionURL links CAIC's Regional Discussion. Only the owner's email quotes it.
 	RegionalDiscussionURL string
+	// RegionalDiscussion is CAIC's Regional Discussion in full. Nil for everyone but the owner
+	// (ADR-0068, MEDI-177); the Service sets it on a copy, never on a shared FullForecast.
+	RegionalDiscussion *RegionalDiscussion
+}
+
+// RegionalDiscussion is CAIC's Regional Discussion, already reduced to plain text by the sanitizer.
+type RegionalDiscussion struct {
+	// Title names the region, such as "Central Mountains".
+	Title string
+	// IssuedAt is when CAIC issued it; zero when unknown. TimeZone is an IANA zone to show it in.
+	IssuedAt time.Time
+	TimeZone string
+	Text     string
+	// Cut means the text was already shortened before it got here.
+	Cut bool
 }
 
 // DangerDay is one day's ratings, top band first. Label names the day, such as "Sun Dec 27".
@@ -305,6 +320,15 @@ type fullView struct {
 	Sections []sectionView
 	Cut      string
 	CAICURL  string
+	// Regional is CAIC's full Regional Discussion; set for the owner only.
+	Regional *regionalView
+}
+
+type regionalView struct {
+	Title      string
+	Issued     string
+	Paragraphs []string
+	Cut        string
 }
 
 type dayView struct {
@@ -474,7 +498,7 @@ func areaOf(ar AreaForecast, limit int, limits textLimits) (areaView, int) {
 	}
 	used := 0
 	if av.Full != nil && v.Note == "" && limit >= 0 {
-		v.Full, used = fullOf(av, v.Cut == "", min(MaxFullTextRunes, limit))
+		v.Full, used = fullOf(av, v.Cut == "", min(MaxFullTextRunes, limit), limits.Discussion)
 	}
 	return v, used
 }
@@ -612,7 +636,7 @@ func alertOf(a Alert, limit int) (alertView, bool) {
 
 // fullOf is the full forecast section and the runes of text it used, at most limit. When the key
 // messages were quoted whole, the section they came from is not repeated.
-func fullOf(av Avalanche, keyShownWhole bool, limit int) (*fullView, int) {
+func fullOf(av Avalanche, keyShownWhole bool, limit, regionalLimit int) (*fullView, int) {
 	full := av.Full
 	v := &fullView{Times: timesLine(av)}
 	for _, d := range full.Days {
@@ -653,7 +677,20 @@ func fullOf(av Avalanche, keyShownWhole bool, limit int) (*fullView, int) {
 		v.Cut = cutLine
 	}
 	v.CAICURL = httpURL(full.RegionalDiscussionURL)
-	if len(v.Days) == 0 && len(v.Sections) == 0 && v.CAICURL == "" && v.Cut == "" {
+	if rd := full.RegionalDiscussion; rd != nil && regionalLimit > 0 {
+		paras, cut := paragraphs(rd.Text, regionalLimit)
+		if len(paras) > 0 {
+			rv := &regionalView{Title: clean(rd.Title), Paragraphs: paras, Cut: cut}
+			if rd.Cut || rv.Cut != "" {
+				rv.Cut = "The Regional Discussion continues on CAIC's site."
+			}
+			if !rd.IssuedAt.IsZero() {
+				rv.Issued = "Issued " + rd.IssuedAt.In(location(rd.TimeZone)).Format(timeFormat)
+			}
+			v.Regional = rv
+		}
+	}
+	if len(v.Days) == 0 && len(v.Sections) == 0 && v.CAICURL == "" && v.Regional == nil && v.Cut == "" {
 		return nil, 0
 	}
 	return v, limit - left
@@ -927,7 +964,23 @@ Danger by elevation
 {{- if .Cut}}
 {{.Cut}}
 {{- end}}
+{{- if .Regional}}
+
+Regional Discussion{{if .Regional.Title}}: {{.Regional.Title}}{{end}}
+{{- if .Regional.Issued}}
+{{.Regional.Issued}}
+{{- end}}
+{{- range .Regional.Paragraphs}}
+{{.}}
+{{- end}}
+{{- if .Regional.Cut}}
+{{.Regional.Cut}}
+{{- end}}
 {{- if .CAICURL}}
+Regional Discussion at CAIC
+{{.CAICURL}}
+{{- end}}
+{{- else if .CAICURL}}
 
 Regional Discussion
 CAIC writes a longer Regional Discussion on its site.
@@ -1090,7 +1143,21 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 {{- if .Cut}}
 <p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Cut}}</p>
 {{- end}}
+{{- if .Regional}}
+<h4 style="margin:16px 0 4px;font-size:16px;font-weight:700">Regional Discussion{{if .Regional.Title}}: {{.Regional.Title}}{{end}}</h4>
+{{- if .Regional.Issued}}
+<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Regional.Issued}}</p>
+{{- end}}
+{{- range .Regional.Paragraphs}}
+<p style="margin:0 0 8px">{{.}}</p>
+{{- end}}
+{{- if .Regional.Cut}}
+<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Regional.Cut}}</p>
+{{- end}}
 {{- if .CAICURL}}
+<p style="margin:4px 0 0;font-size:14px"><a href="{{.CAICURL}}" style="color:#1747B5">Regional Discussion at CAIC</a></p>
+{{- end}}
+{{- else if .CAICURL}}
 <h4 style="margin:16px 0 4px;font-size:16px;font-weight:700">Regional Discussion</h4>
 <p style="margin:0">CAIC writes a longer Regional Discussion on its site.</p>
 <p style="margin:4px 0 0;font-size:14px"><a href="{{.CAICURL}}" style="color:#1747B5">Regional Discussion at CAIC</a></p>

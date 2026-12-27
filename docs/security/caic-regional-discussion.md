@@ -1,6 +1,6 @@
 # Security: CAIC Regional Discussion
 
-Covers `GET /avalanche/discussion`, the owner setting and the outbound calls to CAIC's site (MEDI-84, [ADR-0068](../architecture/adr/0068-caic-regional-discussion-for-one-account.md)): `apps/api/internal/providers/caic`, `apps/api/internal/avalanche/regional.go` and `robots.go`, `apps/api/cmd/api/avalanchediscussion.go` and the web section in `apps/web/app/forecast/caic.tsx`.
+Covers `GET /avalanche/discussion`, the owner setting and the outbound calls to CAIC's site (MEDI-84, [ADR-0068](../architecture/adr/0068-caic-regional-discussion-for-one-account.md)): `apps/api/internal/providers/caic`, `apps/api/internal/avalanche/regional.go` and `robots.go`, `apps/api/cmd/api/avalanchediscussion.go`, the digest's `apps/api/cmd/digest/regional.go` (MEDI-177) and the web section in `apps/web/app/forecast/caic.tsx`.
 
 ## Entry points
 
@@ -20,6 +20,7 @@ CAIC's answers: the `message` HTML, titles, times and GeoJSON.
 ## Mitigations in place
 
 - The account check is on the server: the handler compares the setting with the verified email from the sign-in check (`auth.UserFrom`, `auth.NormaliseEmail`). Any other account, or no setting, gets `link_only` before any service is called; the service is not even built without the setting. Tests check that another account's answer has no text and that CAIC is never asked.
+- The digest does the same check in `digest.Service`: the text goes only into the email whose recipient matches the owner, and is added to a copy of the shared forecast. Tests send to three recipients and check that only the owner's email has the text, and that no owner or no reader means no one has it.
 - The text has its own route, so the shared `GET /avalanche/forecast` answer never holds it. The route answers `Cache-Control: private, no-store`.
 - `SanitizeHTML` keeps only basic tags and http(s) links on the API; the web server parses the HTML again into React elements and never sets it as HTML.
 - The web server checks the answer's types, caps the text at 50,000 characters and drops a discussion sent with any status but `shown`.
