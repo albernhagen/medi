@@ -1,0 +1,33 @@
+# Shared summaries
+
+Every area with the same forecast point, time zone and avalanche zone (the bundle's share key) gets the same AI summary, stored once in Firestore. Medi calls Claude only when no usable summary is stored. Decision: [ADR-0084](../architecture/adr/0084-shared-summaries-by-share-key.md). No route serves it yet; the summary endpoint (MEDI-185) wires it into `cmd/api`.
+
+## Product
+
+- Two friends with areas in the same zone see the same summary, made at the same time, from one Claude call.
+- A stored summary is reused while its inputs are unchanged. When they change, it is still reused until it is 3 hours old; after that the next request makes a new one.
+- When the avalanche forecast behind a stored summary expires or is replaced, the next request makes a new summary, even inside the 3 hours.
+- When a new summary can't be made (the daily call cap, Claude failed, or its answer failed the check):
+  - the last stored summary is shown with the time it was made, if its avalanche forecast is still current;
+  - if that forecast expired or was replaced, no summary and no ride or avoid suggestions are shown, only an out-of-date status;
+  - with nothing stored, no summary is shown.
+- Before a stored summary is shown, its ride suggestions are checked again against today's ratings and problems.
+
+## Statuses
+
+| Status        | Summary shown | Meaning                                                                                 |
+| ------------- | ------------- | --------------------------------------------------------------------------------------- |
+| `new`         | yes           | Made for this request                                                                   |
+| `stored`      | yes           | Stored; inputs unchanged or the summary is younger than 3 hours                         |
+| `last`        | yes, its time | A new one could not be made; the stored one's avalanche forecast is still current       |
+| `out_of_date` | no            | A new one could not be made and the stored one's avalanche forecast expired or replaced |
+| `none`        | no            | Nothing stored and none could be made                                                   |
+
+`Answer.Cause` holds the reason a call failed, such as `summary.ErrLimitReached` for the daily cap.
+
+## Architecture
+
+- `apps/api/internal/summary/store.go`: the `Store` port, `Stored`, `ForecastRef` and `Service`. `Service.Get(ctx, bundle)` reads the store, decides whether to call, holds one lock per share key around the call and stores the result.
+- `apps/api/internal/summary/firestoresummaries`: the Firestore adapter. Each share key is the document `summaries/{shareKey}` with fields `summary` (JSON text), `inputHash`, `madeAt` (timestamp) and `forecast` (JSON text).
+- `apps/api/internal/summary/summarytest`: `Store`, the in-memory fake, and `StoreContract`, the tests every store passes, run on the store alone and under `Service`.
+- Tests: `store_test.go` (the contract on the fake, plus service errors), `firestoresummaries_test.go` (the contract on a fake Firestore server, bad documents, bad keys) and `firestoresummaries_integration_test.go` (the contract against the Firestore emulator: `docker compose up -d firebase-emulators`, then `FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go test -tags integration ./internal/summary/firestoresummaries/` from `apps/api`).
