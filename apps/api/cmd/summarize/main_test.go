@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -149,5 +150,17 @@ func TestRunReportsOpenErrors(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "MEDI_ANTHROPIC_APIKEY") {
 		t.Errorf("stderr %q", stderr.String())
+	}
+}
+
+func TestRunCounterAllowsOneRequestAndItsRetry(t *testing.T) {
+	c := &runCounter{}
+	for i := 1; i <= requestsPerRun; i++ {
+		if n, err := c.Take(context.Background(), "2026-12-27", 40); err != nil || n != i {
+			t.Fatalf("Take %d = %d, %v", i, n, err)
+		}
+	}
+	if _, err := c.Take(context.Background(), "2026-12-27", 40); !errors.Is(err, summary.ErrLimitReached) {
+		t.Errorf("Take past the run's limit = %v, want ErrLimitReached", err)
 	}
 }

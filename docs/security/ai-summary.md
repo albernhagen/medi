@@ -4,9 +4,9 @@ Covers the summary prompt, the check on Claude's answer and the `cmd/summarize` 
 
 ## Entry points
 
-| Entry point                                 | Who can reach it                | Authn/authz                          | Note                                                                               |
-| ------------------------------------------- | ------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------- |
-| `go run ./cmd/summarize -lat -lon [-model]` | Whoever holds the Anthropic key | `MEDI_ANTHROPIC_APIKEY` in their env | Flags checked before any call; one Claude request per run (two with the one retry) |
+| Entry point                                 | Who can reach it                | Authn/authz                          | Note                                                                                                                          |
+| ------------------------------------------- | ------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `go run ./cmd/summarize -lat -lon [-model]` | Whoever holds the Anthropic key | `MEDI_ANTHROPIC_APIKEY` in their env | Flags checked before any call; one Claude request per run (two with the one retry, and no more); not in the API's daily count |
 
 ## How injection is handled
 

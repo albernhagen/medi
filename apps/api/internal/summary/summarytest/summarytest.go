@@ -34,3 +34,39 @@ func (f *Fake) Requests() []summary.Request {
 	defer f.mu.Unlock()
 	return append([]summary.Request(nil), f.requests...)
 }
+
+// Counter is a summary.CallCounter in memory, one count per day, with the same rules as the
+// Firestore adapter. When Err is set, Take returns it and counts nothing, as when Firestore can't
+// be read. The zero value is ready to use and safe for concurrent use.
+type Counter struct {
+	Err error
+
+	mu     sync.Mutex
+	counts map[string]int
+}
+
+var _ summary.CallCounter = (*Counter)(nil)
+
+// Take records one call on day unless limit are recorded already.
+func (c *Counter) Take(_ context.Context, day string, limit int) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.Err != nil {
+		return 0, c.Err
+	}
+	if c.counts == nil {
+		c.counts = map[string]int{}
+	}
+	if c.counts[day] >= limit {
+		return c.counts[day], summary.ErrLimitReached
+	}
+	c.counts[day]++
+	return c.counts[day], nil
+}
+
+// Count returns the calls recorded on day.
+func (c *Counter) Count(day string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.counts[day]
+}
