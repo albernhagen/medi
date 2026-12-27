@@ -11,9 +11,13 @@ import (
 	"medi/internal/config"
 	"medi/internal/firestorerest"
 	"medi/internal/location"
+	"medi/internal/providers/anthropic"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/ratelimit"
 	"medi/internal/snowpack"
+	"medi/internal/summary"
+	"medi/internal/summary/firestorecalls"
+	"medi/internal/summary/firestoresummaries"
 	"medi/internal/timezone"
 	"medi/internal/weather"
 	"time"
@@ -52,7 +56,12 @@ type App struct {
 	// caicOwner is MEDI_CAIC_OWNEREMAIL, normalised: the one account that sees the full text.
 	// Empty means nobody. Never log it.
 	caicOwner string
-	cfg       *config.Config
+	// summaryService serves GET /areas/{id}/summary (MEDI-185). Nil when no Claude key is set: the
+	// route answers not_configured and nothing builds a bundle.
+	summaryService SummaryService
+	// summaryBundles gathers one area's sources for the summary.
+	summaryBundles SummaryBundler
+	cfg            *config.Config
 	// limiter caps each signed-in user's requests per minute (MEDI-199). Nil means no limit.
 	limiter *ratelimit.Limiter
 }
@@ -60,7 +69,13 @@ type App struct {
 // newAreasService keeps saved areas in the same Firestore database as the invite list: the
 // emulator when config allowed it, else Firestore with Cloud Run's service account token. Points
 // are looked up with the cached location service.
-func newAreasService(cfg *config.Config, logger *slog.Logger, locator areas.Locator) (*areas.Service, error) {
+func newAreasService(client *firestorerest.Client, locator areas.Locator) *areas.Service {
+	return areas.NewService(firestoreareas.New(client), locator, time.Now)
+}
+
+// newFirestoreClient is the one Firestore client for saved areas, summaries and the Claude call
+// count: the emulator when config allowed it, else Firestore with Cloud Run's service account token.
+func newFirestoreClient(cfg *config.Config, logger *slog.Logger) (*firestorerest.Client, error) {
 	opts := firestorerest.Options{ProjectID: cfg.Auth.ProjectID}
 	if cfg.Firestore.EmulatorHost != "" {
 		logger.Warn("keeping saved areas in the Firestore emulator: local use only", "project", cfg.Auth.ProjectID)
@@ -68,11 +83,20 @@ func newAreasService(cfg *config.Config, logger *slog.Logger, locator areas.Loca
 	} else {
 		opts.Tokens = firestorerest.NewMetadataTokens(nil, "", nil)
 	}
-	client, err := firestorerest.New(opts)
-	if err != nil {
-		return nil, err
-	}
-	return areas.NewService(firestoreareas.New(client), locator, time.Now), nil
+	return firestorerest.New(opts)
+}
+
+// newSummaryClient builds the Claude client. Its daily cap is MEDI_ANTHROPIC_DAILYCAP and its count
+// of the day's calls is the shared one in Firestore, so the cap holds across instances (ADR-0079).
+// Without an API key the client makes no request.
+func newSummaryClient(cfg *config.Config, logger *slog.Logger, counter summary.CallCounter) *anthropic.Client {
+	return anthropic.NewClient(logger, anthropic.Options{
+		APIKey:    cfg.Anthropic.APIKey,
+		Model:     cfg.Anthropic.Model,
+		DailyCap:  cfg.Anthropic.DailyCap,
+		Counter:   counter,
+		UserAgent: cfg.App.UserAgent,
+	})
 }
 
 // newMeService checks signed tokens against Google's keys, or, only when config allowed the Auth
@@ -148,10 +172,13 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	}
 
 	locationSvc := location.NewLocationService(logger, cfg.App.UserAgent, tzSvc, budget)
-	areasSvc, err := newAreasService(cfg, logger, areaLocator{locations: locationSvc})
+	fsClient, err := newFirestoreClient(cfg, logger)
 	if err != nil {
 		return nil, err
 	}
+	areasSvc := newAreasService(fsClient, areaLocator{locations: locationSvc})
+	avalancheSvc := avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc)
+	reportsSvc := avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc)
 
 	app := &App{
 		meService:           meSvc,
@@ -163,8 +190,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		weatherService:      weatherSvc,
 		todayService:        todaySvc,
 		probabilityService:  weather.NewProbabilityService(cfg, logger, budget),
-		avalancheService:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc),
-		reportsService:      avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc),
+		avalancheService:    avalancheSvc,
+		reportsService:      reportsSvc,
 		townForecastService: townSvc,
 		limiter:             ratelimit.New(cfg.RateLimit.PerMinute, time.Now),
 		snowDepthService:    snowpack.NewService(logger, cfg.App.UserAgent),
@@ -173,6 +200,22 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	if owner := auth.NormaliseEmail(cfg.CAIC.OwnerEmail); owner != "" {
 		app.caicOwner = owner
 		app.regionalDiscussionService = avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent)
+	}
+
+	// The summary: Claude's client counts its calls in Firestore, and one stored summary is kept per
+	// share key. Without a key the route answers not_configured.
+	claude := newSummaryClient(cfg, logger, firestorecalls.New(fsClient))
+	if claude.Configured() {
+		app.summaryBundles = summary.NewBuilder(summary.Sources{
+			Forecast:     weatherSvc,
+			Discussion:   weatherSvc,
+			Avalanche:    avalancheSvc,
+			TownForecast: townSvc,
+			Observations: reportsSvc,
+		}, time.Now)
+		app.summaryService = summary.NewService(firestoresummaries.New(fsClient), summary.NewWriter(claude, time.Now), time.Now, 0)
+	} else {
+		logger.Warn("MEDI_ANTHROPIC_APIKEY is not set: area summaries answer not_configured")
 	}
 
 	// Register routes

@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 type fakeInvites struct {
@@ -36,11 +38,25 @@ func (f fakeAreas) List(_ context.Context, userID string) ([]Area, error) {
 }
 
 type fakeMailer struct {
+	mu    sync.Mutex
 	sent  []Message
 	fails map[string]bool
+	have  map[string]bool // the provider already sent this person today's email
+	hook  func()          // runs at the start of a send
 }
 
-func (f *fakeMailer) Send(_ context.Context, msg Message) error {
+func (f *fakeMailer) Send(ctx context.Context, msg Message) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.hook != nil {
+		f.hook()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if f.have[msg.To] {
+		return fmt.Errorf("provider: 409: %w", ErrAlreadySent)
+	}
 	if f.fails[msg.To] {
 		return errors.New("smtp: 451 try later")
 	}
@@ -48,9 +64,72 @@ func (f *fakeMailer) Send(_ context.Context, msg Message) error {
 	return nil
 }
 
-func newTestService(inv Invites, acc Accounts, ar Areas, m Mailer) (*Service, *bytes.Buffer) {
+// fakeConditions returns forecasts by area name; an area in errs fails.
+type fakeConditions struct {
+	byName map[string]Forecast
+	errs   map[string]error
+	hook   func() // runs at each read
+}
+
+func (f fakeConditions) For(_ context.Context, a Area) (Forecast, error) {
+	if f.hook != nil {
+		f.hook()
+	}
+	return f.byName[a.Name], f.errs[a.Name]
+}
+
+// fakeSentLog keeps sent records in memory. Claim is atomic under its lock, as Firestore's create
+// is, so runs sharing one log behave like runs sharing one database.
+type fakeSentLog struct {
+	mu         sync.Mutex
+	records    map[string]bool // day + " " + email
+	claimErr   error
+	releaseErr error
+	releases   int
+}
+
+func newSentLog() *fakeSentLog { return &fakeSentLog{records: map[string]bool{}} }
+
+func (f *fakeSentLog) Claim(_ context.Context, email, day string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.claimErr != nil {
+		return false, f.claimErr
+	}
+	key := day + " " + email
+	if f.records[key] {
+		return false, nil
+	}
+	f.records[key] = true
+	return true, nil
+}
+
+func (f *fakeSentLog) Release(_ context.Context, email, day string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.releases++
+	if f.releaseErr != nil {
+		return f.releaseErr
+	}
+	delete(f.records, day+" "+email)
+	return nil
+}
+
+// fixedNow is 2026-12-27 10:00 in Denver.
+func fixedNow() time.Time { return time.Date(2026, 12, 27, 17, 0, 0, 0, time.UTC) }
+
+func newTestServiceCond(inv Invites, acc Accounts, ar Areas, c Conditions, m Mailer, sent SentLog) (*Service, *bytes.Buffer) {
 	var logs bytes.Buffer
-	return NewService(inv, acc, ar, m, slog.New(slog.NewTextHandler(&logs, nil))), &logs
+	return NewService(inv, acc, ar, c, sent, m, slog.New(slog.NewTextHandler(&logs, nil)), Options{Now: fixedNow}), &logs
+}
+
+func newTestService(inv Invites, acc Accounts, ar Areas, m Mailer) (*Service, *bytes.Buffer) {
+	return newTestServiceWith(inv, acc, ar, m, newSentLog(), Options{Now: fixedNow})
+}
+
+func newTestServiceWith(inv Invites, acc Accounts, ar Areas, m Mailer, sent SentLog, opts Options) (*Service, *bytes.Buffer) {
+	var logs bytes.Buffer
+	return NewService(inv, acc, ar, fakeConditions{}, sent, m, slog.New(slog.NewTextHandler(&logs, nil)), opts), &logs
 }
 
 var alta = Area{Name: "Alta", PlaceName: "Alta, Utah", Latitude: 40.5884, Longitude: -111.6386}
@@ -203,22 +282,255 @@ func TestRunRefusesMoreThanMaxRecipients(t *testing.T) {
 	}
 }
 
-func TestComposeListsAreasSortedAndCleaned(t *testing.T) {
-	msg := Compose("a@example.com", []Area{
-		{Name: "zeta\r\nBcc: x@evil.example", PlaceName: "", Latitude: 1, Longitude: 2},
-		alta,
-	})
-	if msg.To != "a@example.com" || msg.Subject != Subject {
-		t.Fatalf("header fields %+v", msg)
+// threeUsers is three invited users, each with one area.
+func threeUsers() (fakeInvites, fakeAccounts, fakeAreas) {
+	return fakeInvites{emails: []string{"a@example.com", "b@example.com", "c@example.com"}},
+		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}, "b@example.com": {"uid-b"}, "c@example.com": {"uid-c"}}},
+		fakeAreas{byUser: map[string][]Area{"uid-a": {alta}, "uid-b": {alta}, "uid-c": {berthoud}}}
+}
+
+func TestRunGivenTwoRunsAtOnce_ThenEachUserGetsExactlyOneDigest(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	sent := newSentLog()
+	mailer := &fakeMailer{}
+	reports := make([]Report, 8)
+	var wg sync.WaitGroup
+	for i := range reports {
+		s, _ := newTestServiceWith(inv, acc, ar, mailer, sent, Options{Now: fixedNow})
+		wg.Go(func() {
+			r, err := s.Run(context.Background())
+			if err != nil {
+				t.Error(err)
+			}
+			reports[i] = r
+		})
 	}
-	want := "Hello,\n\nYou have 2 saved areas in Medi:\n\n" +
-		"- Alta (Alta, Utah): 40.5884, -111.6386\n" +
-		"- zetaBcc: x@evil.example: 1.0000, 2.0000\n" +
-		"\nForecasts and summaries for each area will come in a later version of this email.\n"
-	if msg.Body != want {
-		t.Fatalf("body:\n%q\nwant:\n%q", msg.Body, want)
+	wg.Wait()
+	count := map[string]int{}
+	for _, m := range mailer.sent {
+		count[m.To]++
 	}
-	if one := Compose("a@example.com", []Area{alta}); !strings.Contains(one.Body, "You have 1 saved area in Medi:") {
-		t.Fatalf("singular body:\n%s", one.Body)
+	if len(count) != 3 || count["a@example.com"] != 1 || count["b@example.com"] != 1 || count["c@example.com"] != 1 {
+		t.Fatalf("emails per user %v, want exactly one each", count)
+	}
+	var totalSent, totalSkipped int
+	for _, r := range reports {
+		totalSent += r.Sent
+		totalSkipped += r.AlreadySent
+	}
+	if totalSent != 3 || totalSkipped != 3*(len(reports)-1) {
+		t.Fatalf("sent %d and skipped %d over all runs, want 3 and %d", totalSent, totalSkipped, 3*(len(reports)-1))
+	}
+}
+
+func TestRunGivenTodaysDigestAlreadySent_ThenALaterRunSendsNothing(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	sent := newSentLog()
+	first := &fakeMailer{}
+	s, _ := newTestServiceWith(inv, acc, ar, first, sent, Options{Now: fixedNow})
+	if _, err := s.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	second := &fakeMailer{}
+	s, _ = newTestServiceWith(inv, acc, ar, second, sent, Options{Now: func() time.Time { return fixedNow().Add(15 * time.Minute) }})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.sent) != 0 || report.AlreadySent != 3 || report.Sent != 0 {
+		t.Fatalf("second run sent %d, report %+v; want nothing sent and 3 already sent", len(second.sent), report)
+	}
+	// The next Denver day is a new digest.
+	third := &fakeMailer{}
+	s, _ = newTestServiceWith(inv, acc, ar, third, sent, Options{Now: func() time.Time { return fixedNow().Add(24 * time.Hour) }})
+	if _, err := s.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(third.sent) != 3 {
+		t.Fatalf("next day sent %d, want 3", len(third.sent))
+	}
+}
+
+func TestRunGivenASendFails_ThenTheClaimIsReleasedAndTheNextRunSends(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	sent := newSentLog()
+	failing := &fakeMailer{fails: map[string]bool{"b@example.com": true}}
+	s, logs := newTestServiceWith(inv, acc, ar, failing, sent, Options{Now: fixedNow})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Failed != 1 || report.Sent != 2 || sent.releases != 1 {
+		t.Fatalf("report %+v, releases %d; want 1 failed, 2 sent, 1 release", report, sent.releases)
+	}
+	if !strings.Contains(logs.String(), "releasing the claim") {
+		t.Fatalf("the release was not logged:\n%s", logs.String())
+	}
+	next := &fakeMailer{}
+	s, _ = newTestServiceWith(inv, acc, ar, next, sent, Options{Now: func() time.Time { return fixedNow().Add(15 * time.Minute) }})
+	report, err = s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(next.sent) != 1 || next.sent[0].To != "b@example.com" || report.AlreadySent != 2 {
+		t.Fatalf("next run sent %+v, report %+v; want only b", next.sent, report)
+	}
+}
+
+func TestRunGivenTheProviderAlreadySentIt_ThenTheClaimStaysAndNothingFailed(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	sent := newSentLog()
+	s, _ := newTestServiceWith(inv, acc, ar, &fakeMailer{have: map[string]bool{"b@example.com": true}}, sent, Options{Now: fixedNow})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Failed != 0 || report.Sent != 2 || report.AlreadySent != 1 || sent.releases != 0 {
+		t.Fatalf("report %+v, releases %d; want 2 sent, 1 already sent, no release", report, sent.releases)
+	}
+}
+
+func TestRunGivenAStopDuringASend_ThenThatSendFinishesAndNoOtherStarts(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	sent := newSentLog()
+	ctx, stop := context.WithCancel(context.Background())
+	mailer := &fakeMailer{hook: stop}
+	s, _ := newTestServiceWith(inv, acc, ar, mailer, sent, Options{Now: fixedNow})
+	report, err := s.Run(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if report.Sent != 1 || len(mailer.sent) != 1 || sent.releases != 0 {
+		t.Fatalf("report %+v, %d sent, %d releases; want one finished send", report, len(mailer.sent), sent.releases)
+	}
+}
+
+func TestRunGivenTheReleaseFails_ThenItLogsAndGoesOn(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	sent := newSentLog()
+	sent.releaseErr = errors.New("firestore answered 503")
+	mailer := &fakeMailer{fails: map[string]bool{"a@example.com": true}}
+	s, logs := newTestServiceWith(inv, acc, ar, mailer, sent, Options{Now: fixedNow})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Sent != 2 || report.Failed != 1 {
+		t.Fatalf("report %+v, want 2 sent and 1 failed", report)
+	}
+	if !strings.Contains(logs.String(), "could not release the claim") {
+		t.Fatalf("the release failure was not logged:\n%s", logs.String())
+	}
+}
+
+func TestRunGivenTheClaimFails_ThenItSendsNothingToThatUser(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	sent := newSentLog()
+	sent.claimErr = errors.New("firestore answered 500")
+	mailer := &fakeMailer{}
+	s, logs := newTestServiceWith(inv, acc, ar, mailer, sent, Options{Now: fixedNow})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mailer.sent) != 0 || report.Failed != 3 {
+		t.Fatalf("sent %d, report %+v; want nothing sent and 3 failed", len(mailer.sent), report)
+	}
+	if !strings.Contains(logs.String(), "could not claim the sent record") {
+		t.Fatalf("the claim failure was not logged:\n%s", logs.String())
+	}
+}
+
+func TestRunGivenTheSendCap_ThenItStopsAndLogsThatTheCapWasHit(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	sent := newSentLog()
+	mailer := &fakeMailer{}
+	s, logs := newTestServiceWith(inv, acc, ar, mailer, sent, Options{Now: fixedNow, SendCap: 2})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mailer.sent) != 2 || report.Sent != 2 || !report.CapReached {
+		t.Fatalf("sent %d, report %+v; want 2 sent and the cap reached", len(mailer.sent), report)
+	}
+	if !strings.Contains(logs.String(), "send cap reached") || !strings.Contains(logs.String(), "cap=2") {
+		t.Fatalf("the cap was not logged:\n%s", logs.String())
+	}
+	// The person past the cap has no claim, so the next run sends to them.
+	next := &fakeMailer{}
+	s, _ = newTestServiceWith(inv, acc, ar, next, sent, Options{Now: fixedNow, SendCap: 2})
+	report, err = s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(next.sent) != 1 || next.sent[0].To != "c@example.com" || report.CapReached {
+		t.Fatalf("next run sent %+v, report %+v; want only c", next.sent, report)
+	}
+}
+
+func TestRunGivenAFailedSend_ThenItCountsTowardTheCap(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	mailer := &fakeMailer{fails: map[string]bool{"a@example.com": true}}
+	s, _ := newTestServiceWith(inv, acc, ar, mailer, newSentLog(), Options{Now: fixedNow, SendCap: 1})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mailer.sent) != 0 || !report.CapReached {
+		t.Fatalf("sent %d, report %+v; want the cap reached after one attempt", len(mailer.sent), report)
+	}
+}
+
+func TestDayIsTheDateInDenver(t *testing.T) {
+	cases := map[time.Time]string{
+		time.Date(2026, 12, 28, 6, 59, 0, 0, time.UTC): "2026-12-27", // 23:59 MST
+		time.Date(2026, 12, 28, 7, 0, 0, 0, time.UTC):  "2026-12-28", // 00:00 MST
+		time.Date(2026, 7, 1, 5, 59, 0, 0, time.UTC):   "2026-06-30", // 23:59 MDT
+		time.Date(2026, 7, 1, 6, 0, 0, 0, time.UTC):    "2026-07-01", // 00:00 MDT
+	}
+	for now, want := range cases {
+		if got := Day(now); got != want {
+			t.Errorf("Day(%s) = %s, want %s", now, got, want)
+		}
+	}
+}
+
+func TestRunGivenAStopWhileReadingForecasts_ThenNoEmailGoesAndTheClaimIsReleased(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	sent := newSentLog()
+	ctx, stop := context.WithCancel(context.Background())
+	mailer := &fakeMailer{}
+	s, _ := newTestServiceCond(inv, acc, ar, fakeConditions{hook: stop}, mailer, sent)
+	report, err := s.Run(ctx)
+	if !errors.Is(err, context.Canceled) || len(mailer.sent) != 0 || report.Sent != 0 {
+		t.Fatalf("err = %v, report %+v, %d sent; want nothing sent", err, report, len(mailer.sent))
+	}
+	if sent.releases != 1 || len(sent.records) != 0 {
+		t.Fatalf("%d releases, records %v; want the claim given back", sent.releases, sent.records)
+	}
+}
+
+func TestRunSendsTheEmailWhenOneAreasForecastFails(t *testing.T) {
+	mailer := &fakeMailer{}
+	cond := fakeConditions{
+		byName: map[string]Forecast{"Berthoud Pass": {Summary: "Snow tonight, windy above treeline."}},
+		errs:   map[string]error{"Alta": errors.New("nac: 503")},
+	}
+	s, logs := newTestServiceCond(
+		fakeInvites{emails: []string{"a@example.com"}},
+		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
+		fakeAreas{byUser: map[string][]Area{"uid-a": {alta, berthoud}}},
+		cond, mailer, newSentLog(),
+	)
+	report, err := s.Run(context.Background())
+	if err != nil || report.Sent != 1 || report.Failed != 0 {
+		t.Fatalf("report %+v, err %v; want one sent", report, err)
+	}
+	body := mailer.sent[0].Body
+	if !strings.Contains(body, failedLine) || !strings.Contains(body, "Snow tonight, windy above treeline.") {
+		t.Fatalf("body misses the failed note or the other area's summary:\n%s", body)
+	}
+	if !strings.Contains(logs.String(), "could not read an area's forecast") {
+		t.Fatalf("logs %q, want the failure logged", logs.String())
 	}
 }

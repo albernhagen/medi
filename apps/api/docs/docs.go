@@ -306,6 +306,60 @@ const docTemplate = `{
                 }
             }
         },
+        "/areas/{id}/summary": {
+            "get": {
+                "description": "For one of the signed-in user's areas: a short summary of the conditions, the aspects and elevations to ride and to avoid, when it was made and the avalanche center's forecast link. It is its own call, apart from the forecast and the glance, because Claude can take several seconds. One summary is shared by every area with the same point, time zone and avalanche zone, and kept for hours. Status is ready, limit_reached (the day's Claude calls are used up; the last summary comes back when its avalanche forecast is still current), unavailable or not_configured (no Claude key). Another user's area answers 404, like a missing one.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "An AI summary and suggestions for a saved area",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Area ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AreaSummaryResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such area for this user (code not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be read (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/avalanche/discussion": {
             "get": {
                 "description": "For the one account MEDI_CAIC_OWNEREMAIL names, and a point whose avalanche.org center is CAIC, returns CAIC's full Regional Discussion with its title, issue and expiry times. Every other account gets status link_only and the link to CAIC's site, and the API asks CAIC nothing. status paused, none or failed also come with the link only. 404 with code not_caic means the point's center is not CAIC.",
@@ -1176,6 +1230,105 @@ const docTemplate = `{
                     "description": "PlaceName is the name the location service gave the point when the area was saved.",
                     "type": "string",
                     "example": "Grand Mesa"
+                }
+            }
+        },
+        "main.AreaSummaryResponse": {
+            "type": "object",
+            "properties": {
+                "areaId": {
+                    "type": "string",
+                    "example": "q3Xk9TzP2mLwR8sVb1Yc"
+                },
+                "createdAt": {
+                    "description": "CreatedAt is when the summary was made, in UTC.",
+                    "type": "string",
+                    "example": "2026-12-27T14:00:00Z"
+                },
+                "forecastUrl": {
+                    "description": "ForecastURL links to the avalanche center's forecast; left out when the area has none.",
+                    "type": "string"
+                },
+                "gaps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "description": "Status is ready, limit_reached (the day's Claude calls are used up; Summary is the last one when\nits avalanche forecast is still current), unavailable (no summary could be made or its forecast\nhas expired) or not_configured (no Claude key).",
+                    "type": "string",
+                    "enum": [
+                        "ready",
+                        "limit_reached",
+                        "unavailable",
+                        "not_configured"
+                    ],
+                    "example": "ready"
+                },
+                "suggestions": {
+                    "$ref": "#/definitions/main.AreaSummarySuggested"
+                },
+                "summary": {
+                    "description": "Summary is up to three sentences; left out when there is none to show.",
+                    "type": "string",
+                    "example": "Light snow overnight, danger Moderate."
+                },
+                "watch": {
+                    "description": "Watch and Gaps are short notes: what to watch for, and what the sources did not say.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "main.AreaSummarySuggested": {
+            "type": "object",
+            "properties": {
+                "avoid": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaSummarySuggestion"
+                    }
+                },
+                "ride": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaSummarySuggestion"
+                    }
+                }
+            }
+        },
+        "main.AreaSummarySuggestion": {
+            "type": "object",
+            "properties": {
+                "aspect": {
+                    "type": "string",
+                    "enum": [
+                        "N",
+                        "NE",
+                        "E",
+                        "SE",
+                        "S",
+                        "SW",
+                        "W",
+                        "NW"
+                    ],
+                    "example": "S"
+                },
+                "band": {
+                    "description": "Band is relative to treeline.",
+                    "type": "string",
+                    "enum": [
+                        "below",
+                        "near",
+                        "above"
+                    ],
+                    "example": "below"
+                },
+                "reason": {
+                    "type": "string"
                 }
             }
         },

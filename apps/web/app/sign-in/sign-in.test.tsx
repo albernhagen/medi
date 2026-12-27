@@ -125,10 +125,10 @@ describe("SignInView", () => {
   const render = (
     me: MeAnswer,
     status: Parameters<typeof SignInView>[0]["status"],
-    emulator = true,
+    mode: Parameters<typeof SignInView>[0]["mode"] = "emulator",
   ) =>
     renderToStaticMarkup(
-      <SignInView me={me} status={status} emulator={emulator} signIn="/in" signOut="/out" />,
+      <SignInView me={me} status={status} mode={mode} signIn="/in" signOut="/out" />,
     );
 
   it("GivenASignedInUser_WhenRendered_ThenShowsTheEmailAndASignOutButton", () => {
@@ -169,9 +169,28 @@ describe("SignInView", () => {
   });
 
   it("GivenNoEmulator_WhenRendered_ThenSaysSignInIsNotSetUp", () => {
-    const html = render({ kind: "signed-out" }, null, false);
+    const html = render({ kind: "signed-out" }, null, "none");
     expect(html).toContain("set up on this server yet");
     expect(html).not.toContain("<form");
+  });
+
+  it("GivenGoogleSignIn_WhenRendered_ThenTheButtonGoesToTheGoogleRouteWithoutAnEmailField", () => {
+    const html = renderToStaticMarkup(
+      <SignInView
+        me={{ kind: "signed-out" }}
+        status="google-failed"
+        mode="google"
+        signIn="/in"
+        signOut="/out"
+        next="/areas"
+      />,
+    );
+    expect(html).toMatch(
+      /<form class="lookup" action="\/sign-in\/google" method="get"><input type="hidden" name="next" value="\/areas"\/><button type="submit">Sign in with Google<\/button><\/form>/,
+    );
+    expect(html).not.toContain('name="email"');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Sign-in with Google didn&#x27;t finish");
   });
 
   it("GivenA360pxScreen_WhenALongEmailShows_ThenItWrapsInsteadOfScrolling", () => {
