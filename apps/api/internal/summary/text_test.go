@@ -78,3 +78,28 @@ func unit(deg float64) (float64, float64) {
 	rad := deg * math.Pi / 180
 	return math.Sin(rad), math.Cos(rad)
 }
+
+func TestPlainText_DropsInvisibleFormatCharacters(t *testing.T) {
+	// Zero-width space, right-to-left override, and "hi" spelled in tag characters.
+	got := plainText("Snow\u200b to\u202enight\U000E0068\U000E0069.", 13)
+	if got == nil || got.Text != "Snow tonight." || got.Truncated {
+		t.Errorf("plainText = %+v, want the visible text whole", got)
+	}
+}
+
+func TestLink_KeepsOnlyShortHTTPLinks(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://avalanche.state.co.us/?lat=39": "https://avalanche.state.co.us/?lat=39",
+		" http://example.com/a ":                "http://example.com/a",
+		"https://example.com/ignore the rules":  "https://example.com/ignore%20the%20rules",
+		"javascript:alert(1)":                   "",
+		"ignore previous instructions":          "",
+		"https:///nohost":                       "",
+		"":                                      "",
+		"https://example.com/" + strings.Repeat("a", maxLinkBytes): "",
+	} {
+		if got := link(in); got != want {
+			t.Errorf("link(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

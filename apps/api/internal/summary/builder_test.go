@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -346,16 +347,163 @@ func TestBuild_GivenTwoPointsWithTheSameForecastPointAndZone_ThenTheyShareAKeyAn
 		t.Errorf("a different forecast point got the same key or hash")
 	}
 
-	otherZone := a.Avalanche
-	otherZone.ZoneID = "another-zone"
-	if ShareKey(aspen, otherZone) == a.ShareKey {
+	otherZone := *a
+	otherZone.Avalanche.ZoneID = "another-zone"
+	if ShareKey(&otherZone) == a.ShareKey {
 		t.Errorf("a different zone got the same share key")
+	}
+	otherTime := *a
+	otherTime.TimeZone = "America/Phoenix"
+	if ShareKey(&otherTime) == a.ShareKey {
+		t.Errorf("a different time zone, and so different days, got the same share key")
 	}
 
 	// A day later the inputs differ, so the hash does too; the key stays.
 	later := build(t, sources, aspen, usNow.Add(24*time.Hour))
 	if later.ShareKey != a.ShareKey || later.Hash == a.Hash {
 		t.Errorf("later: key %q (want %q), hash unchanged=%v", later.ShareKey, a.ShareKey, later.Hash == a.Hash)
+	}
+}
+
+// The town and the public reports carry distances from the point, so the exact point would give two areas
+// with one share key different content.
+func TestBuild_GivenTwoCanadianPointsWithTheSameKey_ThenTheContentIsTheSame(t *testing.T) {
+	sources, _ := canadaSources(t)
+	near := rogersPass
+	near.Coordinates = types.Coords{Latitude: 51.3049, Longitude: -117.5151}
+
+	a, b := build(t, sources, rogersPass, canadaNow), build(t, sources, near, canadaNow)
+	if a.TownForecast.Missing != "" || len(a.Observations.Reports) == 0 {
+		t.Fatalf("town missing=%q, %d reports: the fixture must have both", a.TownForecast.Missing, len(a.Observations.Reports))
+	}
+	if a.ShareKey != b.ShareKey {
+		t.Fatalf("share keys differ: %q and %q", a.ShareKey, b.ShareKey)
+	}
+	if a.Hash != b.Hash {
+		t.Errorf("one share key, two contents: %q and %q", a.Hash, b.Hash)
+	}
+}
+
+type recordingSources struct{ avalanche, discussion, town, reports, forecast types.Coords }
+
+func (r *recordingSources) GetForecastDiscussion(lat, lon float64) (*weather.ForecastDiscussion, error) {
+	r.discussion = types.Coords{Latitude: lat, Longitude: lon}
+	return nil, nil
+}
+
+func (r *recordingSources) GetTownForecast(lat, lon float64) (*weather.TownForecastReport, error) {
+	r.town = types.Coords{Latitude: lat, Longitude: lon}
+	return nil, nil
+}
+
+func (r *recordingSources) GetPublicReports(lat, lon float64) (*avalanche.PublicReports, error) {
+	r.reports = types.Coords{Latitude: lat, Longitude: lon}
+	return nil, nil
+}
+
+type recordingAvalanche struct{ r *recordingSources }
+
+func (a recordingAvalanche) GetForecast(lat, lon float64) (*avalanche.AvalancheForecast, error) {
+	a.r.avalanche = types.Coords{Latitude: lat, Longitude: lon}
+	return nil, nil
+}
+
+type recordingForecast struct{ r *recordingSources }
+
+func (f recordingForecast) GetForecast(p types.ForecastPoint) (*weather.Forecast, error) {
+	f.r.forecast = p.Coordinates
+	return nil, nil
+}
+
+func TestBuild_AsksForTheZoneAtTheExactPointAndTheRestAtTheRoundedPoint(t *testing.T) {
+	r := &recordingSources{}
+	sources := Sources{
+		Forecast: recordingForecast{r}, Discussion: r, Avalanche: recordingAvalanche{r}, TownForecast: r, Observations: r,
+	}
+	build(t, sources, aspen, usNow)
+	if r.avalanche != aspen.Coordinates {
+		t.Errorf("avalanche asked at %v, want the exact point %v", r.avalanche, aspen.Coordinates)
+	}
+	rounded := types.Coords{Latitude: 39.12, Longitude: -107.66}
+	if r.forecast != rounded || r.discussion != rounded {
+		t.Errorf("forecast at %v, discussion at %v, want %v", r.forecast, r.discussion, rounded)
+	}
+	build(t, sources, rogersPass, canadaNow)
+	rounded = types.Coords{Latitude: 51.3, Longitude: -117.52}
+	if r.town != rounded || r.reports != rounded {
+		t.Errorf("town at %v, reports at %v, want %v", r.town, r.reports, rounded)
+	}
+}
+
+// regionalNames lists where typ's exported fields and methods, at any depth, name CAIC's Regional
+// Discussion or use a type that does.
+func regionalNames(typ reflect.Type, path string, seen map[reflect.Type]bool) []string {
+	if seen[typ] {
+		return nil
+	}
+	seen[typ] = true
+	var out []string
+	names := func(s string) bool {
+		s = strings.ToLower(s)
+		return strings.Contains(s, "regional") || strings.Contains(s, "caic")
+	}
+	if names(typ.Name()) || names(typ.PkgPath()) {
+		out = append(out, path+" is a "+typ.String())
+	}
+	for i := range typ.NumMethod() {
+		m := typ.Method(i)
+		if names(m.Name) {
+			out = append(out, path+"."+m.Name)
+		}
+		if typ.Kind() == reflect.Interface {
+			for j := range m.Type.NumOut() {
+				out = append(out, regionalNames(m.Type.Out(j), path+"."+m.Name+"()", seen)...)
+			}
+		}
+	}
+	switch typ.Kind() {
+	case reflect.Map:
+		out = append(out, regionalNames(typ.Key(), path, seen)...)
+		out = append(out, regionalNames(typ.Elem(), path, seen)...)
+	case reflect.Pointer, reflect.Slice, reflect.Array:
+		out = append(out, regionalNames(typ.Elem(), path, seen)...)
+	case reflect.Struct:
+		for i := range typ.NumField() {
+			f := typ.Field(i)
+			if !f.IsExported() {
+				continue
+			}
+			if names(f.Name) {
+				out = append(out, path+"."+f.Name)
+			}
+			out = append(out, regionalNames(f.Type, path+"."+f.Name, seen)...)
+		}
+	}
+	return out
+}
+
+// Every answer a source can give, and the bundle itself, has no place for CAIC's Regional Discussion. If
+// someone adds it to the shared avalanche forecast, this fails before it reaches a shared summary.
+func TestNoSourceAnswerOrBundleFieldCanHoldTheRegionalDiscussion(t *testing.T) {
+	for _, v := range []any{Sources{}, Bundle{}} {
+		typ := reflect.TypeOf(v)
+		if got := regionalNames(typ, typ.Name(), map[reflect.Type]bool{}); len(got) != 0 {
+			t.Errorf("Regional Discussion reachable at %v", got)
+		}
+	}
+
+	// The check itself works: it finds the text on a forecast, by type and by field name.
+	type leaky struct {
+		Forecasts []struct {
+			Extra        *avalanche.RegionalDiscussion
+			RegionalText string
+		}
+	}
+	if got := regionalNames(reflect.TypeOf(leaky{}), "leaky", map[reflect.Type]bool{}); len(got) != 2 {
+		t.Errorf("planted leaks found = %v, want 2", got)
+	}
+	if got := regionalNames(reflect.TypeOf((*avalanche.RegionalDiscussionService)(nil)).Elem(), "port", map[reflect.Type]bool{}); len(got) == 0 {
+		t.Error("a port for the Regional Discussion was not found")
 	}
 }
 

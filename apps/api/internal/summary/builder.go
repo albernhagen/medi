@@ -78,6 +78,14 @@ func (b *Builder) Build(point types.ForecastPoint) (*Bundle, error) {
 		Point:   roundedPoint(point),
 	}
 
+	// The avalanche zone comes from the exact point: rounding could move an area by a zone border into the
+	// wrong zone. The zone is part of the share key. Every other source is asked about the rounded point,
+	// so areas that share a key also share the content.
+	var avTZ string
+	bundle.Avalanche, avTZ = b.avalanche(lat, lon)
+	lat, lon = bundle.Point.Latitude, bundle.Point.Longitude
+	point.Coordinates = types.Coords{Latitude: lat, Longitude: lon}
+
 	var forecast *weather.Forecast
 	var forecastErr error
 	if b.sources.Forecast == nil {
@@ -88,9 +96,6 @@ func (b *Builder) Build(point types.ForecastPoint) (*Bundle, error) {
 			forecastErr = errEmpty
 		}
 	}
-
-	var avTZ string
-	bundle.Avalanche, avTZ = b.avalanche(lat, lon)
 
 	tz := point.TimeZone
 	if tz == "" && forecast != nil {
@@ -129,7 +134,7 @@ func (b *Builder) Build(point types.ForecastPoint) (*Bundle, error) {
 		bundle.Observations = ObservationsSection{Missing: MissingNoSource, Reports: []Observation{}}
 	}
 
-	bundle.ShareKey = ShareKey(point, bundle.Avalanche)
+	bundle.ShareKey = ShareKey(bundle)
 	hash, err := ContentHash(bundle)
 	if err != nil {
 		return nil, err
@@ -319,15 +324,15 @@ func roundedPoint(p types.ForecastPoint) Point {
 	}
 }
 
-// ShareKey names the forecast point and avalanche zone, so every area with both the same shares one
-// summary. A zone that could not be had is part of the key as its reason.
-func ShareKey(point types.ForecastPoint, av AvalancheSection) string {
-	p := roundedPoint(point)
+// ShareKey names the forecast point, its time zone and its avalanche zone, so every area with all three
+// the same shares one summary. A zone that could not be had is part of the key as its reason.
+func ShareKey(b *Bundle) string {
+	p, av := b.Point, b.Avalanche
 	zone := "missing:" + av.Missing
 	if av.Missing == "" {
 		zone = av.Source + "/" + av.CenterID + "/" + av.ZoneID
 	}
-	key := fmt.Sprintf("v%d|%.2f,%.2f,%d|%s", BundleVersion, p.Latitude, p.Longitude, p.ElevationM, zone)
+	key := fmt.Sprintf("v%d|%.2f,%.2f,%d|%s|%s", BundleVersion, p.Latitude, p.Longitude, p.ElevationM, b.TimeZone, zone)
 	sum := sha256.Sum256([]byte(key))
 	return "sk1-" + hex.EncodeToString(sum[:16])
 }

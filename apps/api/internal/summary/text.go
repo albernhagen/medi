@@ -1,6 +1,7 @@
 package summary
 
 import (
+	"net/url"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -52,34 +53,33 @@ func htmlToPlain(s string) string {
 			}
 		case html.StartTagToken, html.SelfClosingTagToken:
 			name, _ := z.TagName()
-			tag := string(name)
-			if skipTags[tag] {
+			if skipTags[string(name)] {
 				skip++
 			}
-			if blockTags[tag] {
+			if blockTags[string(name)] {
 				b.WriteByte('\n')
 			}
 		case html.EndTagToken:
 			name, _ := z.TagName()
-			tag := string(name)
-			if skipTags[tag] && skip > 0 {
+			if skipTags[string(name)] && skip > 0 {
 				skip--
 			}
-			if blockTags[tag] {
+			if blockTags[string(name)] {
 				b.WriteByte('\n')
 			}
 		}
 	}
 }
 
-// cleanText drops control characters, trims each line and keeps at most one blank line in a row.
+// cleanText drops control characters and invisible format characters (zero-width, text direction and tag
+// characters, which can hide instructions from a reader), trims each line and keeps at most one blank line in a row.
 func cleanText(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\t' {
 			return r
 		}
-		if unicode.IsControl(r) || r == utf8.RuneError {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError {
 			return -1
 		}
 		return r
@@ -113,6 +113,22 @@ func label(s string) string {
 		return ""
 	}
 	return t.Text
+}
+
+// maxLinkBytes caps a source's link.
+const maxLinkBytes = 500
+
+// link returns a source's http(s) link in its escaped form, or "" for anything else or a link over
+// maxLinkBytes.
+func link(s string) string {
+	u, err := url.Parse(strings.TrimSpace(s))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return ""
+	}
+	if out := u.String(); len(out) <= maxLinkBytes {
+		return out
+	}
+	return ""
 }
 
 func labels(in []string, max int) []string {

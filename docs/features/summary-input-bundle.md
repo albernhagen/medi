@@ -22,4 +22,4 @@ Every free text is plain text marked `untrusted`, cut at its limit and marked `t
 
 ## Share key and hash
 
-`shareKey` is the same for every point that rounds to the same forecast point (0.01 degree and whole meters, as the Open-Meteo cache rounds) and has the same avalanche zone. `hash` is the SHA-256 of the bundle without the key and hash, so the same inputs always give the same hash. Neither holds a user, an area name or a fetch time.
+`shareKey` is the same for every point that rounds to the same forecast point (0.01 degree and whole meters, as the Open-Meteo cache rounds) and has the same time zone and avalanche zone. The avalanche zone is looked up at the exact point; every other source is asked about the rounded point, so one key means one content. `hash` is the SHA-256 of the bundle without the key and hash, so the same inputs always give the same hash. Neither holds a user, an area name or a fetch time.

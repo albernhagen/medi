@@ -15,8 +15,8 @@ func mapAvalanche(f *avalanche.AvalancheForecast) AvalancheSection {
 		Center:           label(f.Center.Name),
 		ZoneID:           f.Zone.Id,
 		Zone:             label(f.Zone.Name),
-		URL:              f.ForecastURL,
-		Kind:             string(f.Kind),
+		URL:              link(f.ForecastURL),
+		Kind:             label(string(f.Kind)),
 		LinkOnly:         f.LinkOnly,
 		Expired:          f.Expired,
 		PublishedAt:      timeOrNil(f.PublishedTime),
@@ -38,7 +38,7 @@ func mapAvalanche(f *avalanche.AvalancheForecast) AvalancheSection {
 		s.OverallDanger = f.OverallDanger.String()
 	}
 	if f.OtherForecast != nil {
-		s.OtherForecast = &ForecastLink{Name: label(f.OtherForecast.Name), URL: f.OtherForecast.URL}
+		s.OtherForecast = &ForecastLink{Name: label(f.OtherForecast.Name), URL: link(f.OtherForecast.URL)}
 	}
 	for i, r := range f.DangerRatings {
 		if i == MaxDangerRatings {
@@ -72,7 +72,7 @@ func mapAvalanche(f *avalanche.AvalancheForecast) AvalancheSection {
 		if i == MaxNotices {
 			break
 		}
-		s.Notices = append(s.Notices, NoticeText{Kind: string(n.Kind), Text: htmlText(n.Content, MaxProblemTextRunes)})
+		s.Notices = append(s.Notices, NoticeText{Kind: label(string(n.Kind)), Text: htmlText(n.Content, MaxProblemTextRunes)})
 	}
 	for i, a := range f.TravelAdvice {
 		if i == MaxTravelAdvice {
