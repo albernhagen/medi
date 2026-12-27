@@ -1,0 +1,231 @@
+package resendmail_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"medi/internal/digest"
+	"medi/internal/digest/resendmail"
+)
+
+const key = "re_secret_key"
+const addr = "friend@example.com"
+
+type fakeCounter struct {
+	mu    sync.Mutex
+	count map[string]int
+	err   error
+}
+
+func (f *fakeCounter) Take(_ context.Context, day string, limit int) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return 0, f.err
+	}
+	if f.count[day] >= limit {
+		return f.count[day], digest.ErrDailyLimit
+	}
+	f.count[day]++
+	return f.count[day], nil
+}
+
+type request struct {
+	header http.Header
+	body   map[string]any
+}
+
+type fixture struct {
+	mailer   *resendmail.Mailer
+	counter  *fakeCounter
+	requests []request
+	status   int
+	answer   string
+	logs     *bytes.Buffer
+	clock    time.Time
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{counter: &fakeCounter{count: map[string]int{}}, status: 200, answer: `{"id":"x"}`, logs: &bytes.Buffer{},
+		clock: time.Date(2026, 12, 27, 23, 59, 0, 0, time.UTC)}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.requests = append(f.requests, request{header: r.Header.Clone(), body: body})
+		w.WriteHeader(f.status)
+		_, _ = io.WriteString(w, f.answer)
+	}))
+	t.Cleanup(server.Close)
+	m, err := resendmail.New(resendmail.Options{
+		APIKey: key, From: "Medi <digest@example.com>", Counter: f.counter, URL: server.URL,
+		Logger: slog.New(slog.NewTextHandler(f.logs, nil)), Now: func() time.Time { return f.clock },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mailer = m
+	return f
+}
+
+func TestSend_GivenAMessage_ThenOnePostWithSenderKeyAndIdempotencyKey(t *testing.T) {
+	f := newFixture(t)
+	err := f.mailer.Send(context.Background(), digest.Message{To: addr, Subject: "Hi", Body: "text", HTML: "<p>html</p>"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.requests) != 1 {
+		t.Fatalf("requests = %d, want 1", len(f.requests))
+	}
+	r := f.requests[0]
+	if r.header.Get("Authorization") != "Bearer "+key {
+		t.Errorf("Authorization = %q", r.header.Get("Authorization"))
+	}
+	want := resendmail.IdempotencyKey(addr, "2026-12-27")
+	if got := r.header.Get("Idempotency-Key"); got != want || strings.Contains(got, "example") {
+		t.Errorf("Idempotency-Key = %q, want %q", got, want)
+	}
+	if want == resendmail.IdempotencyKey(addr, "2026-12-28") || want == resendmail.IdempotencyKey("other@example.com", "2026-12-27") {
+		t.Error("the key must differ by day and by recipient")
+	}
+	if r.body["from"] != "Medi <digest@example.com>" || r.body["subject"] != "Hi" || r.body["text"] != "text" || r.body["html"] != "<p>html</p>" {
+		t.Errorf("body = %v", r.body)
+	}
+	if to, _ := r.body["to"].([]any); len(to) != 1 || to[0] != addr {
+		t.Errorf("to = %v", r.body["to"])
+	}
+}
+
+func TestSend_GivenOnlyText_ThenNoHTMLPart(t *testing.T) {
+	f := newFixture(t)
+	if err := f.mailer.Send(context.Background(), digest.Message{To: addr, Subject: "Hi", Body: "text"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.requests[0].body["html"]; ok {
+		t.Error("html sent for a text-only message")
+	}
+}
+
+func TestSend_GivenTheCapIsUsed_ThenNoRequestAndALogWithoutTheAddress(t *testing.T) {
+	f := newFixture(t)
+	f.counter.count["2026-12-27"] = resendmail.DailyCap
+	err := f.mailer.Send(context.Background(), digest.Message{To: addr, Subject: "Hi", Body: "text"})
+	if !errors.Is(err, digest.ErrDailyLimit) {
+		t.Fatalf("err = %v, want ErrDailyLimit", err)
+	}
+	if len(f.requests) != 0 {
+		t.Errorf("requests = %d, want 0", len(f.requests))
+	}
+	if f.logs.Len() == 0 || strings.Contains(f.logs.String(), "example.com") || strings.Contains(err.Error(), "example.com") {
+		t.Errorf("log = %q, err = %v", f.logs.String(), err)
+	}
+}
+
+func TestSend_Given50Sends_ThenThe51stIsRefused(t *testing.T) {
+	f := newFixture(t)
+	for i := range resendmail.DailyCap {
+		if err := f.mailer.Send(context.Background(), digest.Message{To: addr, Subject: "Hi", Body: "t"}); err != nil {
+			t.Fatalf("send %d: %v", i+1, err)
+		}
+	}
+	if err := f.mailer.Send(context.Background(), digest.Message{To: addr, Subject: "Hi", Body: "t"}); !errors.Is(err, digest.ErrDailyLimit) {
+		t.Errorf("51st: err = %v", err)
+	}
+	if len(f.requests) != resendmail.DailyCap {
+		t.Errorf("requests = %d, want %d", len(f.requests), resendmail.DailyCap)
+	}
+	f.clock = f.clock.Add(2 * time.Minute) // past midnight UTC
+	if err := f.mailer.Send(context.Background(), digest.Message{To: addr, Subject: "Hi", Body: "t"}); err != nil {
+		t.Errorf("next UTC day: %v", err)
+	}
+}
+
+func TestSend_GivenTheCountFails_ThenNoRequest(t *testing.T) {
+	f := newFixture(t)
+	f.counter.err = errors.New("firestore down for " + addr)
+	err := f.mailer.Send(context.Background(), digest.Message{To: addr, Subject: "Hi", Body: "text"})
+	if err == nil || errors.Is(err, digest.ErrDailyLimit) {
+		t.Fatalf("err = %v, want a refusal that is not the cap", err)
+	}
+	if len(f.requests) != 0 {
+		t.Errorf("requests = %d, want 0", len(f.requests))
+	}
+	if strings.Contains(err.Error(), "example.com") {
+		t.Errorf("err quotes the address: %v", err)
+	}
+}
+
+func TestSend_GivenResendAnswersAnError_ThenAnErrorWithoutKeyOrAddress(t *testing.T) {
+	f := newFixture(t)
+	f.status = 422
+	f.answer = `{"message":"invalid to ` + addr + ` key ` + key + `"}`
+	err := f.mailer.Send(context.Background(), digest.Message{To: addr, Subject: "Hi", Body: "text"})
+	if err == nil {
+		t.Fatal("err = nil")
+	}
+	if s := err.Error(); strings.Contains(s, key) || strings.Contains(s, "example.com") || !strings.Contains(s, "422") {
+		t.Errorf("err = %q", s)
+	}
+}
+
+func TestSend_GivenARedirect_ThenItIsNotFollowed(t *testing.T) {
+	var hits int
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
+	defer other.Close()
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	defer redirect.Close()
+	m, err := resendmail.New(resendmail.Options{APIKey: key, From: "digest@example.com", Counter: &fakeCounter{count: map[string]int{}}, URL: redirect.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Send(context.Background(), digest.Message{To: addr, Subject: "Hi", Body: "t"}); err == nil {
+		t.Error("err = nil for a 307")
+	}
+	if hits != 0 {
+		t.Errorf("the redirect was followed %d times", hits)
+	}
+}
+
+func TestSend_GivenABadMessage_ThenAnErrorWithNoCountTaken(t *testing.T) {
+	f := newFixture(t)
+	for name, msg := range map[string]digest.Message{
+		"bad recipient":   {To: "nope", Subject: "s", Body: "b"},
+		"line in subject": {To: addr, Subject: "a\nb", Body: "b"},
+		"no body":         {To: addr, Subject: "s"},
+		"huge body":       {To: addr, Subject: "s", Body: strings.Repeat("x", resendmail.MaxBodyBytes+1)},
+	} {
+		if err := f.mailer.Send(context.Background(), msg); err == nil {
+			t.Errorf("%s: err = nil", name)
+		}
+	}
+	if len(f.requests) != 0 || len(f.counter.count) != 0 {
+		t.Errorf("requests = %d, counts = %v", len(f.requests), f.counter.count)
+	}
+}
+
+func TestNew_GivenBadOptions_ThenAnError(t *testing.T) {
+	c := &fakeCounter{}
+	for name, o := range map[string]resendmail.Options{
+		"no key":     {From: "a@example.com", Counter: c},
+		"key spaces": {APIKey: "a b", From: "a@example.com", Counter: c},
+		"no counter": {APIKey: key, From: "a@example.com"},
+		"bad from":   {APIKey: key, From: "nope", Counter: c},
+		"from break": {APIKey: key, From: "a@example.com\nBcc: x@y.z", Counter: c},
+	} {
+		if _, err := resendmail.New(o); err == nil {
+			t.Errorf("%s: err = nil", name)
+		}
+	}
+}

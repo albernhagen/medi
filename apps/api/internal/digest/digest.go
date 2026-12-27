@@ -15,6 +15,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -37,11 +38,13 @@ type Area struct {
 	Longitude float64
 }
 
-// Message is one plain-text email.
+// Message is one email. Body is the plain-text part. HTML, when set, is the HTML part; a mailer
+// that can send only one part sends Body (smtpmail does).
 type Message struct {
 	To      string
 	Subject string
 	Body    string
+	HTML    string
 }
 
 // Invites lists every invited email, normalised (trimmed, lower-case).
@@ -64,6 +67,18 @@ type Areas interface {
 type Mailer interface {
 	Send(ctx context.Context, msg Message) error
 }
+
+// SendCounter counts the emails sent in a UTC day, across every process, so a mail provider's free
+// limit is never passed.
+type SendCounter interface {
+	// Take records one send on day (YYYY-MM-DD, UTC) if fewer than limit are recorded and returns
+	// the new count. At the limit it returns an error wrapping ErrDailyLimit. Any other error
+	// means the count could not be read or written.
+	Take(ctx context.Context, day string, limit int) (int, error)
+}
+
+// ErrDailyLimit means the day's send cap is used up.
+var ErrDailyLimit = errors.New("daily email cap reached")
 
 // ErrTooManyRecipients means the invite list is longer than MaxRecipients; nothing was sent.
 var ErrTooManyRecipients = fmt.Errorf("more than %d invited emails: refusing to send", MaxRecipients)

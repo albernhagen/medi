@@ -1,0 +1,186 @@
+// Package resendmail is the adapter for digest.Mailer over Resend's REST API (MEDI-203, ADR-0088).
+// It posts to https://api.resend.com/emails with no SDK, a timeout, a bounded answer and no
+// redirects (a redirect would carry the API key to another host).
+//
+// Before each request it takes one send from a digest.SendCounter, capped at DailyCap per UTC day.
+// If the count can't be read or written, or the cap is used up, nothing is sent. A send that fails
+// after the count was taken still uses its count; the cap errs on the side of fewer emails.
+//
+// Each request carries an Idempotency-Key made from a hash of the recipient and the UTC date, so a
+// retry of the same day's digest can't send twice. Errors carry the HTTP status only: never the
+// key, the address or Resend's answer text, which can quote the address.
+package resendmail
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/mail"
+	"strings"
+	"time"
+
+	"medi/internal/digest"
+)
+
+// Endpoint is Resend's send URL.
+const Endpoint = "https://api.resend.com/emails"
+
+// DailyCap is the most emails sent per UTC day. Resend's free tier allows 100 a day, shared with
+// another project that stops at about 20.
+const DailyCap = 50
+
+// Timeout bounds one request.
+const Timeout = 10 * time.Second
+
+// MaxBodyBytes caps one message body, and MaxAnswerBytes the answer read from Resend.
+const (
+	MaxBodyBytes   = 64 << 10
+	MaxAnswerBytes = 64 << 10
+)
+
+// Options configures a Mailer.
+type Options struct {
+	// APIKey is the Resend key. Required; never logged.
+	APIKey string
+	// From is the sender, such as `Medi <digest@example.com>`. Required.
+	From string
+	// Counter holds the daily count. Required.
+	Counter digest.SendCounter
+	// Logger receives the refusal line. Nil discards.
+	Logger *slog.Logger
+	// Now gives the time; nil is time.Now.
+	Now func() time.Time
+	// URL replaces Endpoint, for tests.
+	URL string
+	// HTTPClient makes the call; nil gets one with Timeout and no redirects.
+	HTTPClient *http.Client
+}
+
+// Mailer sends each message with one Resend request.
+type Mailer struct {
+	key     string
+	from    string
+	counter digest.SendCounter
+	logger  *slog.Logger
+	now     func() time.Time
+	url     string
+	http    *http.Client
+}
+
+var _ digest.Mailer = (*Mailer)(nil)
+
+// New returns a Mailer, or an error when an option is missing or the sender is not one address.
+func New(opts Options) (*Mailer, error) {
+	if strings.TrimSpace(opts.APIKey) == "" {
+		return nil, errors.New("resendmail: an API key is required")
+	}
+	if strings.ContainsAny(opts.APIKey, "\r\n \t") {
+		return nil, errors.New("resendmail: the API key is not a valid header value")
+	}
+	if opts.Counter == nil {
+		return nil, errors.New("resendmail: a send counter is required")
+	}
+	if err := checkAddress(opts.From); err != nil {
+		return nil, fmt.Errorf("resendmail: the sender: %w", err)
+	}
+	m := &Mailer{key: opts.APIKey, from: opts.From, counter: opts.Counter, logger: opts.Logger, now: opts.Now, url: opts.URL, http: opts.HTTPClient}
+	if m.logger == nil {
+		m.logger = slog.New(slog.DiscardHandler)
+	}
+	if m.now == nil {
+		m.now = time.Now
+	}
+	if m.url == "" {
+		m.url = Endpoint
+	}
+	if m.http == nil {
+		m.http = &http.Client{
+			Timeout:       Timeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
+	}
+	return m, nil
+}
+
+func checkAddress(s string) error {
+	if strings.ContainsAny(s, "\r\n") {
+		return errors.New("the address has a line break")
+	}
+	if _, err := mail.ParseAddress(s); err != nil {
+		return errors.New("not an email address")
+	}
+	return nil
+}
+
+type payload struct {
+	From    string   `json:"from"`
+	To      []string `json:"to"`
+	Subject string   `json:"subject"`
+	Text    string   `json:"text,omitempty"`
+	HTML    string   `json:"html,omitempty"`
+}
+
+// IdempotencyKey is the key for one recipient on one UTC day: a SHA-256 of the lower-cased address
+// and the date, so it holds no address.
+func IdempotencyKey(to, day string) string {
+	sum := sha256.Sum256([]byte("medi-digest\n" + strings.ToLower(strings.TrimSpace(to)) + "\n" + day))
+	return "medi-digest-" + hex.EncodeToString(sum[:16])
+}
+
+// Send takes one send from the daily count, then posts the message once.
+func (m *Mailer) Send(ctx context.Context, msg digest.Message) error {
+	if err := checkAddress(msg.To); err != nil {
+		return fmt.Errorf("resendmail: the recipient: %w", err)
+	}
+	if strings.ContainsAny(msg.Subject, "\r\n") {
+		return errors.New("resendmail: the subject has a line break")
+	}
+	if msg.Body == "" && msg.HTML == "" {
+		return errors.New("resendmail: the message has no body")
+	}
+	if len(msg.Body) > MaxBodyBytes || len(msg.HTML) > MaxBodyBytes {
+		return fmt.Errorf("resendmail: a body is over %d bytes", MaxBodyBytes)
+	}
+	body, err := json.Marshal(payload{From: m.from, To: []string{msg.To}, Subject: msg.Subject, Text: msg.Body, HTML: msg.HTML})
+	if err != nil {
+		return fmt.Errorf("resendmail: encode: %w", err)
+	}
+	day := m.now().UTC().Format("2006-01-02")
+	if _, err := m.counter.Take(ctx, day, DailyCap); err != nil {
+		if errors.Is(err, digest.ErrDailyLimit) {
+			m.logger.Warn("digest: daily email cap reached; not sending", "cap", DailyCap, "day", day)
+			return fmt.Errorf("resendmail: the cap of %d emails a day is used up: %w", DailyCap, digest.ErrDailyLimit)
+		}
+		return errors.New("resendmail: not sending: the daily count could not be read or written")
+	}
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.url, bytes.NewReader(body))
+	if err != nil {
+		return errors.New("resendmail: build request")
+	}
+	req.Header.Set("Authorization", "Bearer "+m.key)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", IdempotencyKey(msg.To, day))
+	resp, err := m.http.Do(req)
+	if err != nil {
+		// A transport error can quote the URL and so on; say only what kind it was.
+		if ctx.Err() != nil {
+			return fmt.Errorf("resendmail: request: %w", ctx.Err())
+		}
+		return errors.New("resendmail: the request failed")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxAnswerBytes))
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fmt.Errorf("resendmail: Resend answered %d", resp.StatusCode)
+	}
+	return nil
+}
