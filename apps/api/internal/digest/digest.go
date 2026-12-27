@@ -80,8 +80,8 @@ type SendCounter interface {
 // ErrDailyLimit means the day's send cap is used up.
 var ErrDailyLimit = errors.New("daily email cap reached")
 
-// ErrAlreadySent means the mail provider already has a different email for this recipient today, so
-// this one was not sent. One digest per person per day is the rule, not a failure to retry.
+// ErrAlreadySent means the mail provider already has an email for this recipient today, sent or being
+// sent, so this one was not. One digest per person per day is the rule, not a failure to retry.
 var ErrAlreadySent = errors.New("the recipient already has today's email")
 
 // ErrTooManyRecipients means the invite list is longer than MaxRecipients; nothing was sent.
