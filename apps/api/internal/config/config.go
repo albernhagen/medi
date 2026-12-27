@@ -22,6 +22,14 @@ type Config struct {
 	Firestore FirestoreConfig
 	CAIC      CAICConfig
 	Anthropic AnthropicConfig
+	RateLimit RateLimitConfig
+}
+
+// RateLimitConfig sets the per-user request limit (MEDI-199).
+type RateLimitConfig struct {
+	// PerMinute is MEDI_RATELIMIT_PERMINUTE: requests one signed-in user may send in a minute.
+	// Default 60.
+	PerMinute int
 }
 
 // AnthropicConfig sets up the Claude summarizer (MEDI-181, ADR-0075).
@@ -121,6 +129,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("anthropic.apikey", "") // known key, so MEDI_ANTHROPIC_APIKEY is read
 	viper.SetDefault("anthropic.model", "claude-haiku-5-5")
 	viper.SetDefault("anthropic.dailycap", anthropicMaxDailyCap)
+	viper.SetDefault("ratelimit.perminute", 60)
 	// The standard Firebase name, so the API and the web server read the same setting.
 	if err := viper.BindEnv("auth.emulatorhost", "FIREBASE_AUTH_EMULATOR_HOST"); err != nil {
 		return nil, fmt.Errorf("failed to bind FIREBASE_AUTH_EMULATOR_HOST: %w", err)
@@ -200,6 +209,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Anthropic.DailyCap <= 0 || c.Anthropic.DailyCap > anthropicMaxDailyCap {
 		return fmt.Errorf("MEDI_ANTHROPIC_DAILYCAP must be from 1 to %d Claude requests a day, which keeps spend near $3 a month; got %d", anthropicMaxDailyCap, c.Anthropic.DailyCap)
+	}
+	if c.RateLimit.PerMinute <= 0 {
+		return fmt.Errorf("MEDI_RATELIMIT_PERMINUTE must be above 0 requests a minute; got %d", c.RateLimit.PerMinute)
 	}
 	return c.validateAuth()
 }

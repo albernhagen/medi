@@ -71,6 +71,7 @@ import {
   type GlanceSource,
 } from "../app/areas/glance";
 import type { Coordinates } from "./coordinates";
+import { getIdentityToken } from "./identity-token";
 
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
 // API looks the point up, then asks Open-Meteo for five models.
@@ -144,6 +145,11 @@ export type MediApiClientOptions = {
   fetch: Fetch;
   /** The Firebase ID token from the session cookie, sent as `Authorization: Bearer`. */
   token?: string | undefined;
+  /**
+   * MEDI_API_AUDIENCE: when set, each call also carries a Google identity token for it in
+   * X-Serverless-Authorization (the API is a private Cloud Run service). Unset: local Compose.
+   */
+  audience?: string | undefined;
   timeoutMs?: number;
   discussionTimeoutMs?: number;
   probabilitiesTimeoutMs?: number;
@@ -193,6 +199,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
   const headers: Record<string, string> = { accept: "application/json" };
   if (token) headers.authorization = `Bearer ${token}`;
   const baseUrl = options.baseUrl?.trim();
+  const audience = options.audience?.trim();
 
   /** The API URL for `path`, or undefined (logged) when MEDI_API_URL is missing or invalid. */
   function apiUrl(path: string): URL | undefined {
@@ -216,12 +223,22 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     init: { method?: string; body?: string } = {},
   ): Promise<Answer> {
     if (!url) return { kind: "none" };
+    const callHeaders: Record<string, string> =
+      init.body === undefined ? { ...headers } : { ...headers, "content-type": "application/json" };
+    if (audience) {
+      // No identity token, no call: the private API would refuse it anyway.
+      const identity = await getIdentityToken(audience, { fetch, log });
+      if (!identity) {
+        log(`${name} not sent: no identity token`);
+        return { kind: "none" };
+      }
+      callHeaders["x-serverless-authorization"] = `Bearer ${identity}`;
+    }
     let response: Response;
     try {
       response = await fetch(url.toString(), {
         method: init.method ?? "GET",
-        headers:
-          init.body === undefined ? headers : { ...headers, "content-type": "application/json" },
+        headers: callHeaders,
         ...(init.body === undefined ? {} : { body: init.body }),
         cache: "no-store",
         signal: AbortSignal.timeout(wait),
@@ -230,10 +247,11 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       log(`${name} request failed: ${error instanceof Error ? error.name : "unknown"}`);
       return { kind: "none" };
     }
-    // Every route answers 401 without a valid sign-in (ADR-0062). That is not a load failure.
-    if (response.status === 401) throw new SignedOutError();
     if (!response.ok) {
       const code = await errorCode(response);
+      // Every route answers 401 without a valid sign-in (ADR-0062). That is not a load failure. A 401
+      // without the API's own code is Cloud Run refusing the identity token, which is one.
+      if (response.status === 401 && code === "unauthenticated") throw new SignedOutError();
       if (response.status === 403 && code === "not_invited") {
         throw new SignedOutError("not-invited");
       }

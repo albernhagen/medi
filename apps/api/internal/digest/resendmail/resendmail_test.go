@@ -196,6 +196,19 @@ func TestSend_GivenAnotherBodyForTheSamePersonAndDay_ThenAlreadySent(t *testing.
 	}
 }
 
+// 17:01 in Denver is already the next UTC day; the key must still be the evening's, or the next
+// morning's digest would get a 409.
+func TestSend_GivenADenverEvening_ThenTheKeyIsForThatDay(t *testing.T) {
+	f := newFixture(t)
+	f.clock = time.Date(2026, 12, 28, 0, 1, 0, 0, time.UTC)
+	if err := f.mailer.Send(context.Background(), digest.Message{To: addr, Subject: "Hi", Body: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.requests[0].header.Get("Idempotency-Key"); got != resendmail.IdempotencyKey(addr, "2026-12-27") {
+		t.Errorf("Idempotency-Key = %q, want the key for 2026-12-27", got)
+	}
+}
+
 func TestSend_GivenARedirect_ThenItIsNotFollowed(t *testing.T) {
 	var hits int
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))

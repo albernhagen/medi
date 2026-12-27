@@ -40,6 +40,7 @@ export async function signIn(formData: FormData): Promise<void> {
       getMe: (token) =>
         getMe(token, {
           baseUrl: process.env.MEDI_API_URL,
+          audience: process.env.MEDI_API_AUDIENCE,
           fetch: (url, init) => fetch(url, init),
           log,
         }),
