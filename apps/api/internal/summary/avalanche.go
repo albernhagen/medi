@@ -10,10 +10,10 @@ import (
 // and cut at its limits.
 func mapAvalanche(f *avalanche.AvalancheForecast) AvalancheSection {
 	s := AvalancheSection{
-		Source:           f.Source.Name,
-		CenterID:         f.Center.Id,
+		Source:           label(f.Source.Name),
+		CenterID:         label(f.Center.Id),
 		Center:           label(f.Center.Name),
-		ZoneID:           f.Zone.Id,
+		ZoneID:           label(f.Zone.Id),
 		Zone:             label(f.Zone.Name),
 		URL:              link(f.ForecastURL),
 		Kind:             label(string(f.Kind)),
@@ -45,8 +45,8 @@ func mapAvalanche(f *avalanche.AvalancheForecast) AvalancheSection {
 			break
 		}
 		s.DangerRatings = append(s.DangerRatings, DangerDay{
-			Date:     r.Date,
-			ValidDay: r.ValidDay,
+			Date:     label(r.Date),
+			ValidDay: label(r.ValidDay),
 			DayName:  label(r.DayName),
 			Upper:    band(r.Upper, r.UpperDetail),
 			Middle:   band(r.Middle, r.MiddleDetail),

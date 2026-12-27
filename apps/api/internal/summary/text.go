@@ -125,6 +125,7 @@ func link(s string) string {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return ""
 	}
+	u.User = nil // no source needs a user name or password in a link
 	if out := u.String(); len(out) <= maxLinkBytes {
 		return out
 	}

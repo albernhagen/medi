@@ -176,7 +176,7 @@ func (b *Builder) discussion(lat, lon float64) DiscussionSection {
 		return DiscussionSection{Missing: missingReason(err)}
 	}
 	s := DiscussionSection{
-		OfficeID: d.OfficeID,
+		OfficeID: label(d.OfficeID),
 		IssuedAt: timeOrNil(d.IssuedAt),
 		Text:     plainText(d.Text, MaxDiscussionTextRunes),
 	}
@@ -264,7 +264,7 @@ func (b *Builder) observations(lat, lon float64) ObservationsSection {
 			break
 		}
 		s.Reports = append(s.Reports, Observation{
-			Date:          p.Date,
+			Date:          label(p.Date),
 			DistanceMiles: p.DistanceMiles,
 			SawAvalanche:  p.SawAvalanche,
 			Avalanches:    len(p.Avalanches),

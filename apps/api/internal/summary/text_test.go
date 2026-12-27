@@ -92,6 +92,7 @@ func TestLink_KeepsOnlyShortHTTPLinks(t *testing.T) {
 		"https://avalanche.state.co.us/?lat=39": "https://avalanche.state.co.us/?lat=39",
 		" http://example.com/a ":                "http://example.com/a",
 		"https://example.com/ignore the rules":  "https://example.com/ignore%20the%20rules",
+		"https://user:secret@example.com/a":     "https://example.com/a",
 		"javascript:alert(1)":                   "",
 		"ignore previous instructions":          "",
 		"https:///nohost":                       "",
@@ -100,6 +101,25 @@ func TestLink_KeepsOnlyShortHTTPLinks(t *testing.T) {
 	} {
 		if got := link(in); got != want {
 			t.Errorf("link(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestMapAvalanche_CleansAndCutsTheSourcesIDsAndDays(t *testing.T) {
+	bad := "X\u200b" + strings.Repeat("a", 2*maxLabelRunes)
+	s := mapAvalanche(&avalanche.AvalancheForecast{
+		Source:        avalanche.Source{Name: bad},
+		Center:        avalanche.AvalancheCenter{Id: bad},
+		Zone:          avalanche.ForecastZone{Id: bad},
+		DangerRatings: []avalanche.DangerRating{{Date: bad, ValidDay: bad}},
+	})
+	want := "X" + strings.Repeat("a", maxLabelRunes-1)
+	for name, got := range map[string]string{
+		"Source": s.Source, "CenterID": s.CenterID, "ZoneID": s.ZoneID,
+		"Date": s.DangerRatings[0].Date, "ValidDay": s.DangerRatings[0].ValidDay,
+	} {
+		if got != want {
+			t.Errorf("%s = %q, want it cleaned and cut", name, got)
 		}
 	}
 }
