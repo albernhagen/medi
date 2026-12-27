@@ -1,0 +1,34 @@
+[
+  {
+    "stationTriplet": "713:CO:SNTL",
+    "stationId": "713",
+    "stateCode": "CO",
+    "networkCode": "SNTL",
+    "name": "Red Mountain Pass",
+    "dcoCode": "CO",
+    "countyName": "Ouray",
+    "huc": "140200060201",
+    "elevation": 11060.0,
+    "latitude": 37.89168,
+    "longitude": -107.71389,
+    "dataTimeZone": -8.0,
+    "shefId": "RMTC2",
+    "operator": "NRCS",
+    "beginDate": "1980-10-01 00:00",
+    "endDate": "2100-01-01 00:00",
+    "associatedHucs": []
+  },
+  {
+    "stationTriplet": "672:WA:SNTL",
+    "stationId": "672",
+    "stateCode": "WA",
+    "networkCode": "SNTL",
+    "name": "Olallie Meadows",
+    "elevation": 4010.0,
+    "latitude": 47.37417,
+    "longitude": -121.44233,
+    "dataTimeZone": -8.0,
+    "beginDate": "1979-10-01 00:00",
+    "endDate": "2100-01-01 00:00"
+  }
+]
