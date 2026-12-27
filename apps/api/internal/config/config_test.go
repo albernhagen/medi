@@ -20,6 +20,30 @@ func TestLoad(t *testing.T) {
 			t.Errorf("UserAgent = %q", cfg.App.UserAgent)
 		}
 	})
+	t.Run("rate limit defaults to 60 a minute, reads MEDI_RATELIMIT_PERMINUTE and refuses 0", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.RateLimit.PerMinute != 60 {
+			t.Errorf("PerMinute = %d, want 60", cfg.RateLimit.PerMinute)
+		}
+		viper.Reset()
+		t.Setenv("MEDI_RATELIMIT_PERMINUTE", "10")
+		if cfg, err = Load(); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.RateLimit.PerMinute != 10 {
+			t.Errorf("PerMinute = %d, want 10", cfg.RateLimit.PerMinute)
+		}
+		viper.Reset()
+		t.Setenv("MEDI_RATELIMIT_PERMINUTE", "0")
+		if _, err = Load(); err == nil {
+			t.Error("0 requests a minute was accepted")
+		}
+	})
 	t.Run("CAIC owner defaults to nobody and reads MEDI_CAIC_OWNEREMAIL", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")

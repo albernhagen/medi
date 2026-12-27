@@ -95,7 +95,9 @@ func (app *App) handleGetAreaSummary(c *gin.Context) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), summaryTimeout)
+	// Not cancelled when the caller leaves (the web server gives up after 45 seconds): the Claude call
+	// is already counted and paid for, so it finishes and the summary is stored for the next request.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), summaryTimeout)
 	defer cancel()
 	point, err := app.locationService.GetForecastPoint(area.Latitude, area.Longitude)
 	if err != nil || point == nil {

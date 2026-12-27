@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -31,10 +32,12 @@ type stubSummaryService struct {
 	answer summary.Answer
 	err    error
 	calls  int
+	ctxErr error // the context's error when Get ran
 }
 
-func (s *stubSummaryService) Get(context.Context, *summary.Bundle) (summary.Answer, error) {
+func (s *stubSummaryService) Get(ctx context.Context, _ *summary.Bundle) (summary.Answer, error) {
 	s.calls++
+	s.ctxErr = ctx.Err()
 	return s.answer, s.err
 }
 
@@ -93,6 +96,19 @@ func TestGetAreaSummary_GivenASummary_ThenItsTextSuggestionsTimeAndForecastLinkW
 		if body.CreatedAt == nil || !body.CreatedAt.Equal(summaryMadeAt) || body.ForecastURL != centerURL {
 			t.Errorf("%s: createdAt = %v, forecastUrl = %q", status, body.CreatedAt, body.ForecastURL)
 		}
+	}
+}
+
+func TestGetAreaSummary_GivenTheCallerLeft_ThenTheSummaryIsStillFinished(t *testing.T) {
+	svc := &stubSummaryService{answer: summary.Answer{Status: summary.StatusNew, Conditions: sampleConditions(), MadeAt: summaryMadeAt}}
+	app, id := newSummaryTestApp(t, svc, okBundler())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/areas/"+id+"/summary", nil)
+	req.Header.Set("Authorization", tokenFor("uid-1"))
+	app.router.ServeHTTP(httptest.NewRecorder(), req)
+	if svc.calls != 1 || svc.ctxErr != nil {
+		t.Fatalf("calls = %d, context error = %v; want one call with a live context", svc.calls, svc.ctxErr)
 	}
 }
 

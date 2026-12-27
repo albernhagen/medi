@@ -1,6 +1,6 @@
 # Security: AI conditions summary
 
-Covers the summary prompt, the check on Claude's answer and the `cmd/summarize` command (MEDI-182): `apps/api/internal/summary/prompt.go`, `conditions.go` and `apps/api/cmd/summarize`. It adds no route. It is the control for threat model risk R1 (source text steers the AI summary), on top of the adapter's controls in [claude-summarizer](claude-summarizer.md) and the bundle's in [summary-input](summary-input.md).
+Covers the summary prompt, the check on Claude's answer and the `cmd/summarize` command (MEDI-182): `apps/api/internal/summary/prompt.go`, `conditions.go` and `apps/api/cmd/summarize`. `GET /areas/{id}/summary` (MEDI-185) serves the result, for the signed-in user's own saved areas only. It is the control for threat model risk R1 (source text steers the AI summary), on top of the adapter's controls in [claude-summarizer](claude-summarizer.md) and the bundle's in [summary-input](summary-input.md).
 
 ## Entry points
 

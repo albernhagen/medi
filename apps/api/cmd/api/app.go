@@ -13,6 +13,7 @@ import (
 	"medi/internal/location"
 	"medi/internal/providers/anthropic"
 	"medi/internal/providers/openmeteo"
+	"medi/internal/ratelimit"
 	"medi/internal/snowpack"
 	"medi/internal/summary"
 	"medi/internal/summary/firestorecalls"
@@ -61,6 +62,8 @@ type App struct {
 	// summaryBundles gathers one area's sources for the summary.
 	summaryBundles SummaryBundler
 	cfg            *config.Config
+	// limiter caps each signed-in user's requests per minute (MEDI-199). Nil means no limit.
+	limiter *ratelimit.Limiter
 }
 
 // newAreasService keeps saved areas in the same Firestore database as the invite list: the
@@ -190,6 +193,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		avalancheService:    avalancheSvc,
 		reportsService:      reportsSvc,
 		townForecastService: townSvc,
+		limiter:             ratelimit.New(cfg.RateLimit.PerMinute, time.Now),
 		snowDepthService:    snowpack.NewService(logger, cfg.App.UserAgent),
 	}
 

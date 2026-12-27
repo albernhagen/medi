@@ -22,6 +22,10 @@ The text fields are left out when there is no summary to show.
 
 Another user's area, or a missing one, answers 404 with code `not_found`. A call without a valid sign-in answers 401.
 
+## Timeouts
+
+The API gives one request 75 seconds, and the web server gives up after 45. When the caller leaves first, the API still finishes the Claude call, which is already counted, and stores the summary, so the next request gets it at once.
+
 ## Wiring
 
 `cmd/api/app.go` builds the Claude client with the shared Firestore call counter and the configured daily cap. The web client calls it with `getAreaSummary` in `apps/web/lib/medi-api-client.ts`.
