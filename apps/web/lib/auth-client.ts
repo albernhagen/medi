@@ -1,6 +1,8 @@
 // Adapters for sign-in, called from the Next.js server only (ADR-0059):
 // - the Firebase Auth emulator's sign-in REST call, which turns a test Google account into an ID
 //   token (the emulator accepts an unsigned Google credential, so no Google account is needed);
+// - real Google sign-in (MEDI-202): Google's token endpoint, which trades the code for Google's ID
+//   token, and Firebase Auth's signInWithIdp, which trades that for a Firebase ID token;
 // - the Go API's GET /me, which checks that token and the invite list.
 // fetch is passed in so unit tests run without a network.
 import type { MeAnswer } from "../app/sign-in/session";
@@ -48,37 +50,135 @@ export async function signInOnEmulator(
     email_verified: true,
   });
   const postBody = new URLSearchParams({ id_token: credential, providerId: "google.com" });
+  return signInWithIdp(url.toString(), postBody, "http://localhost", fetch, log, "emulator");
+}
+
+/**
+ * Trades a Google ID token for a Firebase ID token with Firebase Auth's `accounts:signInWithIdp`
+ * (MEDI-202), the call signInOnEmulator makes to the emulator. `rawNonce` is the nonce whose
+ * SHA-256 Google put in the token; `requestUri` is the site's callback address. Returns null on any
+ * failure. Logs never hold a token, the nonce, the API key or a response body.
+ */
+export async function signInWithGoogleIdToken(
+  googleIdToken: string,
+  options: {
+    firebaseApiKey: string;
+    rawNonce: string;
+    requestUri: string;
+    fetch: Fetch;
+    log?: (message: string) => void;
+  },
+): Promise<string | null> {
+  const { fetch, log = () => {} } = options;
+  const url = new URL("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp");
+  url.searchParams.set("key", options.firebaseApiKey);
+  const postBody = new URLSearchParams({
+    id_token: googleIdToken,
+    providerId: "google.com",
+    nonce: options.rawNonce,
+  });
+  return signInWithIdp(url.toString(), postBody, options.requestUri, fetch, log, "firebase");
+}
+
+async function signInWithIdp(
+  url: string,
+  postBody: URLSearchParams,
+  requestUri: string,
+  fetch: Fetch,
+  log: (message: string) => void,
+  name: "emulator" | "firebase",
+): Promise<string | null> {
   let response: Response;
   try {
-    response = await fetch(url.toString(), {
+    response = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         postBody: postBody.toString(),
-        requestUri: "http://localhost",
+        requestUri,
         returnSecureToken: true,
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
     });
   } catch (error) {
-    log(`emulator sign-in failed: ${error instanceof Error ? error.name : "unknown"}`);
+    log(`${name} sign-in failed: ${error instanceof Error ? error.name : "unknown"}`);
     return null;
   }
   if (!response.ok) {
-    log(`emulator sign-in answered ${response.status}`);
+    log(`${name} sign-in answered ${response.status}`);
     return null;
   }
+  const token = await jsonString(response, "idToken");
+  if (token) return token;
+  log(`${name} sign-in returned no ID token`);
+  return null;
+}
+
+/** A string field of a JSON body, at most MAX_TOKEN_LENGTH long, or null. */
+async function jsonString(response: Response, field: string): Promise<string | null> {
   try {
-    const body = (await response.json()) as { idToken?: unknown };
-    const token = body.idToken;
-    if (typeof token === "string" && token.length > 0 && token.length <= MAX_TOKEN_LENGTH) {
-      return token;
+    const body = (await response.json()) as Record<string, unknown> | null;
+    const value = body?.[field];
+    if (typeof value === "string" && value.length > 0 && value.length <= MAX_TOKEN_LENGTH) {
+      return value;
     }
   } catch {
     // Not JSON: fall through.
   }
-  log("emulator sign-in returned no ID token");
+  return null;
+}
+
+/** Google's OAuth token endpoint, where the server trades the code for tokens. */
+export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+
+/**
+ * Trades the code from Google's redirect for Google's ID token (MEDI-202), sending the client
+ * secret and the PKCE verifier. Returns null on any failure. Logs never hold the code, the secret,
+ * a token or a response body: only the HTTP status or error name.
+ */
+export async function exchangeGoogleCode(
+  code: string,
+  options: {
+    clientId: string;
+    clientSecret: string;
+    redirectUri: string;
+    codeVerifier: string;
+    fetch: Fetch;
+    log?: (message: string) => void;
+  },
+): Promise<string | null> {
+  const { fetch, log = () => {} } = options;
+  let response: Response;
+  try {
+    response = await fetch(GOOGLE_TOKEN_URL, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        accept: "application/json",
+      },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        client_id: options.clientId,
+        client_secret: options.clientSecret,
+        redirect_uri: options.redirectUri,
+        code_verifier: options.codeVerifier,
+      }).toString(),
+      cache: "no-store",
+      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+    });
+  } catch (error) {
+    log(`google code exchange failed: ${error instanceof Error ? error.name : "unknown"}`);
+    return null;
+  }
+  if (!response.ok) {
+    log(`google code exchange answered ${response.status}`);
+    return null;
+  }
+  const token = await jsonString(response, "id_token");
+  if (token) return token;
+  log("google code exchange returned no ID token");
   return null;
 }
 

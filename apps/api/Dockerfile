@@ -10,11 +10,16 @@ RUN go mod download
 COPY . .
 # Static binary: the runtime image has no libc.
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
+# The digest command and its scheduler run from this image too (compose's digest-cron service).
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/digest ./cmd/digest \
+ && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/digestcron ./cmd/digestcron
 
 # Distroless static: CA certificates and tzdata, no shell or package manager.
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 WORKDIR /app
 COPY --from=build /out/api /app/api
+COPY --from=build /out/digest /app/digest
+COPY --from=build /out/digestcron /app/digestcron
 COPY config.yaml /app/config.yaml
 # 65532 is the distroless "nonroot" user.
 USER 65532:65532

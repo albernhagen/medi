@@ -133,6 +133,9 @@ func NewClient(logger *slog.Logger, opts Options) *Client {
 // Configured reports whether the client has an API key and a call counter.
 func (c *Client) Configured() bool { return c.apiKey != "" && c.counter != nil }
 
+// DailyCap returns the requests the client allows per UTC day, after the default and the MaxDailyCap limit.
+func (c *Client) DailyCap() int { return c.dailyCap }
+
 // Model returns the model each request names.
 func (c *Client) Model() string { return c.model }
 

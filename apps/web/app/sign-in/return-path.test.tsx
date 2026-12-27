@@ -66,7 +66,7 @@ describe("return path after sign-in", () => {
   it("GivenTheDashboardAsReturnPath_WhenTheFormRenders_ThenSaysItGoesToYourAreas", () => {
     const view = (next: string | null, me: MeAnswer = { kind: "signed-out" }) =>
       renderToStaticMarkup(
-        <SignInView me={me} status={null} emulator signIn="/x" signOut="/y" next={next} />,
+        <SignInView me={me} status={null} mode="emulator" signIn="/x" signOut="/y" next={next} />,
       );
     expect(view("/areas")).toContain("Sign in to see your areas.");
     const signedIn = view(null, { kind: "signed-in", email: "friend@example.com" });
@@ -112,7 +112,7 @@ describe("return path after sign-in", () => {
       <SignInView
         me={{ kind: "signed-out" }}
         status={null}
-        emulator
+        mode="emulator"
         signIn="/x"
         signOut="/y"
         next={BACK}
@@ -129,7 +129,7 @@ describe("return path after sign-in", () => {
       <SignInView
         me={{ kind: "signed-in", email: "friend@example.com" }}
         status={null}
-        emulator
+        mode="emulator"
         signIn="/x"
         signOut="/y"
         next={BACK}
