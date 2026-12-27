@@ -192,3 +192,28 @@ func TestForecastFromGivenDaysThatStartYesterdayThenOnlyTheAreasTodayIsToday(t *
 		t.Fatalf("weather %+v, want today first and marked", fc.Weather)
 	}
 }
+
+func TestWeatherSourceLinksNWSForUSAndEnvironmentCanadaForCanada(t *testing.T) {
+	us := &summary.Bundle{Region: summary.RegionUS, Point: summary.Point{Latitude: 37.9, Longitude: -107.7}}
+	name, url := weatherSource(us)
+	if name != "NWS forecast" || url != "https://forecast.weather.gov/MapClick.php?lat=37.9000&lon=-107.7000" {
+		t.Errorf("US: %q %q", name, url)
+	}
+	ca := &summary.Bundle{Region: summary.RegionCanada, Point: summary.Point{Latitude: 51, Longitude: -118.2}}
+	name, url = weatherSource(ca)
+	if name != "Environment Canada forecast" || url != "https://weather.gc.ca/en/location/index.html?coords=51.0000,-118.2000" {
+		t.Errorf("Canada: %q %q", name, url)
+	}
+}
+
+func TestPortalURLNeedsAnOrigin(t *testing.T) {
+	if got := portalURL("https://medi.example/", 1.5, 2.5); got != "https://medi.example/forecast?latitude=1.5000&longitude=2.5000" {
+		t.Errorf("got %q", got)
+	}
+	if got := portalURL("", 1, 2); got != "" {
+		t.Errorf("got %q", got)
+	}
+	if got := portalOrigin("not a url"); got != "http://localhost:3000" {
+		t.Errorf("got %q", got)
+	}
+}

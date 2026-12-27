@@ -53,6 +53,8 @@ const timeout = 9 * time.Minute
 
 // settings is what the command was told, after its checks.
 type settings struct {
+	// portal is the portal's origin for the area links (MEDI_PUBLIC_URL).
+	portal    string
 	project   string
 	firestore string // FIRESTORE_EMULATOR_HOST
 	auth      string // FIREBASE_AUTH_EMULATOR_HOST
@@ -94,6 +96,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		project:   strings.TrimSpace(*project),
 		firestore: strings.TrimSpace(getenv("FIRESTORE_EMULATOR_HOST")),
 		auth:      strings.TrimSpace(getenv("FIREBASE_AUTH_EMULATOR_HOST")),
+		portal:    portalOrigin(getenv("MEDI_PUBLIC_URL")),
 		smtp:      strings.TrimSpace(*smtpAddr),
 		from:      strings.TrimSpace(*from),
 		sendCap:   *sendCap,
@@ -206,6 +209,15 @@ func wire(s settings, client *firestorerest.Client, cond digest.Conditions, mail
 	if err != nil {
 		return nil, err
 	}
-	return digest.NewService(invites, accounts, savedAreas{firestoreareas.New(client)}, cond, firestoresent.New(client, time.Now),
+	return digest.NewService(invites, accounts, savedAreas{store: firestoreareas.New(client), portal: s.portal}, cond, firestoresent.New(client, time.Now),
 		mailer, s.logger, digest.Options{SendCap: s.sendCap}), nil
+}
+
+// portalOrigin is MEDI_PUBLIC_URL when it is an http or https URL, else the local portal.
+func portalOrigin(v string) string {
+	v = strings.TrimRight(strings.TrimSpace(v), "/")
+	if strings.HasPrefix(v, "https://") || strings.HasPrefix(v, "http://") {
+		return v
+	}
+	return "http://localhost:3000"
 }
