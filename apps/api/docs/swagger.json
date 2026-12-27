@@ -648,6 +648,79 @@
                 }
             }
         },
+        "/snow/depth": {
+            "get": {
+                "description": "The nearest active SNOTEL station that reports snow depth, at most 25 miles away in a straight line, and its daily snow depth in inches for the last 30 days, oldest first, ending on the station's today (often not reported yet). A day with no reading is null, never 0; values are not smoothed or corrected. When the nearest station has no reading in the 30 days the next nearest is used, trying at most 3; when none has one, the nearest comes back with every day null. The station list is cached for 24 hours and each station's days for 1 hour.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "snow"
+                ],
+                "summary": "Get the last 30 days of measured snow depth at the nearest SNOTEL station",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 37.8989,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.7128,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.SnowDepthResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "latitude or longitude missing or out of range",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no SNOTEL station within 25 miles (code no_station), normal outside the western US and Alaska",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "the SNOTEL source failed (code source_failed)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/weather/discussion": {
             "get": {
                 "description": "Returns the latest National Weather Service Area Forecast Discussion for the office that covers a US point: office id, product name, issue time, the whole text unchanged, and a link to the original. 404 with code not_covered means NWS does not cover the point (Canada, other countries); 502 with code source_failed means NWS failed.",
@@ -1897,6 +1970,120 @@
                 "name": {
                     "type": "string",
                     "example": "Mesa Lakes north"
+                }
+            }
+        },
+        "main.SnowDepthDay": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string",
+                    "example": "2026-12-26"
+                },
+                "depth": {
+                    "type": "number",
+                    "example": 44
+                }
+            }
+        },
+        "main.SnowDepthResponse": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "description": "Days are the last 30 days, oldest first, ending on the station's today. A day with no reading is null.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.SnowDepthDay"
+                    }
+                },
+                "fetchedAt": {
+                    "type": "string",
+                    "example": "2026-12-27T15:00:00Z"
+                },
+                "latest": {
+                    "description": "Latest is the newest day with a reading; null when none of the 30 days has one.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.SnowDepthDay"
+                        }
+                    ]
+                },
+                "source": {
+                    "$ref": "#/definitions/main.SnowDepthSource"
+                },
+                "station": {
+                    "$ref": "#/definitions/main.SnowDepthStation"
+                },
+                "units": {
+                    "$ref": "#/definitions/main.SnowDepthUnits"
+                }
+            }
+        },
+        "main.SnowDepthSource": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "example": "USDA NRCS SNOTEL"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://wcc.sc.egov.usda.gov/"
+                }
+            }
+        },
+        "main.SnowDepthStation": {
+            "type": "object",
+            "properties": {
+                "distance": {
+                    "description": "Distance is from the asked point, in a straight line.",
+                    "type": "number",
+                    "example": 0.5
+                },
+                "elevation": {
+                    "type": "number",
+                    "example": 11060
+                },
+                "id": {
+                    "type": "string",
+                    "example": "713"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 37.89168
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.71389
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Red Mountain Pass"
+                },
+                "triplet": {
+                    "type": "string",
+                    "example": "713:CO:SNTL"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"
+                }
+            }
+        },
+        "main.SnowDepthUnits": {
+            "type": "object",
+            "properties": {
+                "depth": {
+                    "type": "string",
+                    "example": "in"
+                },
+                "distance": {
+                    "type": "string",
+                    "example": "mi"
+                },
+                "elevation": {
+                    "type": "string",
+                    "example": "ft"
                 }
             }
         },

@@ -12,7 +12,7 @@ import (
 	"medi/internal/firestorerest"
 	"medi/internal/location"
 	"medi/internal/providers/openmeteo"
-	"medi/internal/ratelimit"
+	"medi/internal/ratelimit"	"medi/internal/snowpack"
 	"medi/internal/timezone"
 	"medi/internal/weather"
 	"time"
@@ -38,6 +38,8 @@ type App struct {
 	reportsService avalanche.ReportsService
 	// townForecastService serves GET /weather/town-forecast from Environment Canada.
 	townForecastService weather.TownForecastService
+	// snowDepthService serves GET /snow/depth from the nearest SNOTEL station (MEDI-191, ADR-0077).
+	snowDepthService snowpack.Service
 	// meService checks every signed-in route: a verified Firebase ID token for an email on the
 	// Firestore invite list (ADR-0059, ADR-0066).
 	meService MeService
@@ -163,7 +165,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		avalancheService:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc),
 		reportsService:      avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc),
 		townForecastService: townSvc,
-		limiter:             ratelimit.New(cfg.RateLimit.PerMinute, time.Now),
+		limiter:             ratelimit.New(cfg.RateLimit.PerMinute, time.Now),		snowDepthService:    snowpack.NewService(logger, cfg.App.UserAgent),
 	}
 
 	if owner := auth.NormaliseEmail(cfg.CAIC.OwnerEmail); owner != "" {

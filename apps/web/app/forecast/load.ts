@@ -61,6 +61,7 @@ async function signedIn<T>(
     return await lookUp(
       createMediApiClient({
         baseUrl: process.env.MEDI_API_URL,
+        audience: process.env.MEDI_API_AUDIENCE,
         fetch: (url, init) => fetch(url, init),
         token,
         log: (message) => console.error(`[forecast] ${message}`),
