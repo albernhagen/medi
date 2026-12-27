@@ -168,7 +168,12 @@ func (s *service) GetSnowDepth(latitude, longitude float64) (*SnowDepth, error) 
 	for _, st := range near {
 		got, err := s.depthAt(st, now)
 		if err != nil {
-			return nil, err
+			if first == nil {
+				return nil, err
+			}
+			// The nearest station answered, only without readings: a failed fallback must not hide that.
+			// depthAt has logged the failure.
+			continue
 		}
 		if got.Latest != nil {
 			return got, nil

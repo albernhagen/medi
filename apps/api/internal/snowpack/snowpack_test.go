@@ -31,11 +31,13 @@ var stationsFixture = []snotel.Station{
 }
 
 type fakeProvider struct {
-	mu           sync.Mutex
-	stations     []snotel.Station
-	stationsErr  error
-	data         map[string][]snotel.Value
-	dataErr      error
+	mu          sync.Mutex
+	stations    []snotel.Station
+	stationsErr error
+	data        map[string][]snotel.Value
+	dataErr     error
+	// dataErrs fails single stations, by triplet.
+	dataErrs     map[string]error
 	stationCalls int
 	dataCalls    []string
 	lastBegin    string
@@ -56,6 +58,9 @@ func (f *fakeProvider) GetDailySnowDepth(triplet, begin, end string) ([]snotel.S
 	f.lastBegin, f.lastEnd = begin, end
 	if f.dataErr != nil {
 		return nil, f.dataErr
+	}
+	if err := f.dataErrs[triplet]; err != nil {
+		return nil, err
 	}
 	values, ok := f.data[triplet]
 	if !ok {
@@ -207,6 +212,31 @@ func TestGetSnowDepth_TriesAtMost3Stations(t *testing.T) {
 			t.Fatalf("%s = %v, want nil", d.Date, *d.DepthIn)
 		}
 	}
+}
+
+func TestGetSnowDepth_FailedFallbackStation(t *testing.T) {
+	down := map[string]error{"1060:CO:SNTL": errors.New("503")}
+	t.Run("the next station is still tried", func(t *testing.T) {
+		p := &fakeProvider{stations: stationsFixture, dataErrs: down, data: map[string][]snotel.Value{"586:CO:SNTL": {v("2026-12-26", 50)}}}
+		s, _ := newTestService(p)
+		got, err := s.GetSnowDepth(redLat, redLon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Station.ID != "586" {
+			t.Errorf("got station %s, want 586", got.Station.ID)
+		}
+	})
+	t.Run("with no reading anywhere the nearest comes back empty", func(t *testing.T) {
+		s, _ := newTestService(&fakeProvider{stations: stationsFixture, dataErrs: down})
+		got, err := s.GetSnowDepth(redLat, redLon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Station.ID != "713" || got.Latest != nil {
+			t.Errorf("got station %s latest %+v, want 713 with no reading", got.Station.ID, got.Latest)
+		}
+	})
 }
 
 func TestGetSnowDepth_SamePointWithinAnHourMakesNoNewCalls(t *testing.T) {

@@ -6,7 +6,7 @@
 
 - Signed-in callers only, like every route; no token answers 401.
 - Latitude and longitude are required, -90 to 90 and -180 to 180. Otherwise 400.
-- The station is the nearest active SNOTEL station that reports snow depth, at most 25 miles away in a straight line. If its 30 days have no reading at all, the next nearest is used, trying at most 3 stations. If none of them has a reading, the nearest comes back with every day `null`.
+- The station is the nearest active SNOTEL station that reports snow depth, at most 25 miles away in a straight line. If its 30 days have no reading at all, the next nearest is used, trying at most 3 stations. If none of them has a reading, the nearest comes back with every day `null`. A fallback station that fails to answer is skipped, not a 502.
 - `station`: `id` (such as `713`), `triplet` (AWDB's full id, such as `713:CO:SNTL`), `name`, `elevation` in feet, `latitude`, `longitude`, `distance` in miles from the asked point (one decimal), and `url`, the station's page on the NRCS site (`https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713`).
 - `days`: always 30 entries, oldest first, each `{date, depth}`, ending on the station's today. `depth` is inches, or `null` when there is no reading, never 0. A day the source skips is `null`; a value below 0 is dropped as `null`. Values are otherwise passed on unchanged: no smoothing or correction. Today is often not reported yet, so the last day is often `null`.
 - `latest`: the newest day with a reading, or `null` when there is none.
@@ -14,13 +14,13 @@
 
 ## Answers
 
-| Case                                      | Status | Body                                                                    |
-| ----------------------------------------- | ------ | ----------------------------------------------------------------------- |
-| A station within 25 miles                 | 200    | The fields above                                                        |
-| Out-of-range or missing coordinates       | 400    | `{"error": "..."}`                                                      |
-| No token                                  | 401    | `{"error": "sign in first", "code": "unauthenticated"}`                 |
-| No station within 25 miles                | 404    | `{"error": "...", "code": "no_station"}`; normal in Canada and the east |
-| The source failed (list or a station day) | 502    | `{"error": "the SNOTEL source failed", "code": "source_failed"}`        |
+| Case                                        | Status | Body                                                                    |
+| ------------------------------------------- | ------ | ----------------------------------------------------------------------- |
+| A station within 25 miles                   | 200    | The fields above                                                        |
+| Out-of-range or missing coordinates         | 400    | `{"error": "..."}`                                                      |
+| No token                                    | 401    | `{"error": "sign in first", "code": "unauthenticated"}`                 |
+| No station within 25 miles                  | 404    | `{"error": "...", "code": "no_station"}`; normal in Canada and the east |
+| The source failed (list or nearest station) | 502    | `{"error": "the SNOTEL source failed", "code": "source_failed"}`        |
 
 Checked against the live source on 2026-12-27: Red Mountain Pass (37.8989, -107.7128) gets station 713 at 0.5 miles; Snoqualmie (47.42, -121.41) gets 672 Olallie Meadows at 3.5 miles; Mount Washington NH has none within 1,500 miles.
 
