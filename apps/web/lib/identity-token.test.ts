@@ -156,10 +156,10 @@ describe("createMediApiClient with an audience", () => {
     }
   });
 
-  it("GivenCloudRun403WithoutNotInvited_WhenCalled_ThenUnavailableNotSignedOut", async () => {
+  it.each([401, 403])("GivenCloudRunItselfAnswers%i_WhenCalled_ThenUnavailable", async (status) => {
     const { fetch } = fakeFetch(
       [jwt(Date.now() / 1000 + 3600)],
-      () => new Response("Forbidden", { status: 403 }),
+      () => new Response("<html>refused</html>", { status }),
     );
     const api = createMediApiClient({
       baseUrl: "https://api.example",
@@ -203,12 +203,14 @@ describe("getMe with an audience", () => {
     );
   });
 
-  it("GivenA403_WhenAsking_ThenOnlyNotInvitedMeansNotInvited", async () => {
+  it("GivenARefusal_WhenAsking_ThenOnlyTheApisOwnCodeJudgesTheUser", async () => {
     const id = jwt(Date.now() / 1000 + 3600);
-    const forbidden = fakeFetch([id], () => new Response("Forbidden", { status: 403 }));
-    expect(await getMe("t", { baseUrl: base, audience: AUDIENCE, fetch: forbidden.fetch })).toEqual(
-      { kind: "unavailable" },
-    );
+    for (const status of [401, 403]) {
+      const cloudRun = fakeFetch([id], () => new Response("<html>refused</html>", { status }));
+      expect(
+        await getMe("t", { baseUrl: base, audience: AUDIENCE, fetch: cloudRun.fetch }),
+      ).toEqual({ kind: "unavailable" });
+    }
     const invited = fakeFetch([id], () => json({ code: "not_invited" }, 403));
     expect(await getMe("t", { baseUrl: base, audience: AUDIENCE, fetch: invited.fetch })).toEqual({
       kind: "not-invited",

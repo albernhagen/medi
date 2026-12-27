@@ -132,12 +132,13 @@ export async function getMe(
     log(`me request failed: ${error instanceof Error ? error.name : "unknown"}`);
     return { kind: "unavailable" };
   }
-  if (response.status === 401) return { kind: "signed-out" };
-  if (response.status === 403) {
-    // Only the API's own not_invited answer is a verdict on the user; a 403 from Cloud Run itself
-    // (the web account may not invoke the API) is the API being unavailable.
-    if ((await errorCode(response)) === "not_invited") return { kind: "not-invited" };
-    log("me answered 403 without not_invited");
+  if (response.status === 401 || response.status === 403) {
+    // Only the API's own codes are a verdict on the user; a 401 or 403 from Cloud Run itself (a bad
+    // identity token, or an account that may not invoke the API) is the API being unavailable.
+    const code = await errorCode(response);
+    if (response.status === 401 && code === "unauthenticated") return { kind: "signed-out" };
+    if (response.status === 403 && code === "not_invited") return { kind: "not-invited" };
+    log(`me answered ${response.status} without the API's own code`);
     return { kind: "unavailable" };
   }
   if (!response.ok) {

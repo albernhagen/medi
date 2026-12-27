@@ -17,7 +17,7 @@ In prod the API is a private Cloud Run service. Only the web service's account m
 - **Cache.** In memory, per audience (at most 4), until 5 minutes before the token's `exp`. Calls made while a fetch runs share it. A token with no readable `exp` is used once and not cached.
 - **Settings.** `MEDI_API_URL` is the API's run.app URL; `MEDI_API_AUDIENCE` is the token's audience (the same URL). With `MEDI_API_AUDIENCE` unset (local Compose) no header is sent and the metadata server is never called.
 - **Failure.** If no token can be fetched, the API counts as unavailable: the failure is logged without any token, and no request goes to the API.
-- **403.** Only the API's own `403 {"code":"not_invited"}` means the user is not invited. Any other 403, such as Cloud Run refusing the web account, is "unavailable", on `GET /me` too.
+- **401 and 403.** Only the API's own `401 {"code":"unauthenticated"}` means signed out, and only its `403 {"code":"not_invited"}` means not invited. Any other, such as Cloud Run refusing the identity token or the web account, is "unavailable", on `GET /me` too.
 
 ## Consequences
 

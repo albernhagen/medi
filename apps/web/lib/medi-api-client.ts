@@ -247,10 +247,11 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       log(`${name} request failed: ${error instanceof Error ? error.name : "unknown"}`);
       return { kind: "none" };
     }
-    // Every route answers 401 without a valid sign-in (ADR-0062). That is not a load failure.
-    if (response.status === 401) throw new SignedOutError();
     if (!response.ok) {
       const code = await errorCode(response);
+      // Every route answers 401 without a valid sign-in (ADR-0062). That is not a load failure. A 401
+      // without the API's own code is Cloud Run refusing the identity token, which is one.
+      if (response.status === 401 && code === "unauthenticated") throw new SignedOutError();
       if (response.status === 403 && code === "not_invited") {
         throw new SignedOutError("not-invited");
       }
