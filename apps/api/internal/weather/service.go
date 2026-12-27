@@ -76,13 +76,26 @@ func NewWeatherServiceWithProvider(
 	cfg *config.Config,
 	logger *slog.Logger,
 ) Service {
+	return NewWeatherServiceWithClock(forecastProvider, forecastDiscussionProvider, timezoneService, cfg, logger, time.Now)
+}
+
+// NewWeatherServiceWithClock is NewWeatherServiceWithProvider with the clock it reads, so tests in other
+// packages can build the service on fixtures without the real clock.
+func NewWeatherServiceWithClock(
+	forecastProvider ForecastProvider,
+	forecastDiscussionProvider ForecastDiscussionProvider,
+	timezoneService timezone.Service,
+	cfg *config.Config,
+	logger *slog.Logger,
+	now func() time.Time,
+) Service {
 	return &weatherService{
 		forecastProvider:           forecastProvider,
 		forecastDiscussionProvider: forecastDiscussionProvider,
 		timezoneService:            timezoneService,
 		cfg:                        cfg,
 		logger:                     logger.With("component", "weather-service"),
-		now:                        time.Now,
+		now:                        now,
 		offices:                    ttlcache.New[string](MaxCachedOffices),
 		discussions:                ttlcache.New[*ForecastDiscussion](MaxCachedDiscussions),
 	}

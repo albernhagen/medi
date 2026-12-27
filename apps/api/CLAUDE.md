@@ -33,7 +33,7 @@ This is a Go backend API that aggregates weather, avalanche, and location data f
 
 **Providers** (`internal/providers/`) — HTTP clients that call external APIs and return raw API response structs. Each provider has `client.go` (HTTP methods) and `models.go` (response types). Providers: `openmeteo` (forecast, ensemble, fallback elevation, the dashboard's snow and wind), `nac` (National Avalanche Center), `avcan` (Avalanche Canada forecasts and public reports), `caic` (CAIC Regional Discussion, owner's account only, ADR-0068), `nws` (National Weather Service), `eccc` (Environment Canada), `usgs` (elevation), `openstreetmap` (reverse geocode). They share `httpclient`.
 
-**Domain Services** (`internal/weather/`, `internal/avalanche/`, `internal/location/`) — Business logic layer. Each defines provider interfaces at the service level (not in provider packages), maps provider responses to domain models, and exposes a `Service` interface. Every service has two constructors:
+**Domain Services** (`internal/weather/`, `internal/avalanche/`, `internal/location/`; `internal/summary/` builds the AI summary's input from the weather and avalanche services through its own ports) — Business logic layer. Each defines provider interfaces at the service level (not in provider packages), maps provider responses to domain models, and exposes a `Service` interface. Every service has two constructors:
 - `NewXxxService(...)` — production, creates real provider clients. Takes the logger, plus the shared budget where the service calls Open-Meteo
 - `NewXxxServiceWithProviders(...)` — testable, accepts interface dependencies
 

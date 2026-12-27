@@ -98,7 +98,20 @@ func NewAvalancheServiceWithSources(
 	canadaProvider CanadaForecastProvider,
 	tz TimezoneProvider,
 ) Service {
-	s := newAvalancheService(logger, mapLayerProvider, forecastProvider, time.Now)
+	return NewAvalancheServiceWithClock(logger, mapLayerProvider, forecastProvider, canadaProvider, tz, time.Now)
+}
+
+// NewAvalancheServiceWithClock is NewAvalancheServiceWithSources with the clock it reads, so tests in
+// other packages can build the service on fixtures without the real clock.
+func NewAvalancheServiceWithClock(
+	logger *slog.Logger,
+	mapLayerProvider MapLayerProvider,
+	forecastProvider ForecastProvider,
+	canadaProvider CanadaForecastProvider,
+	tz TimezoneProvider,
+	now func() time.Time,
+) Service {
+	s := newAvalancheService(logger, mapLayerProvider, forecastProvider, now)
 	s.canadaProvider = canadaProvider
 	s.tz = tz
 	return s

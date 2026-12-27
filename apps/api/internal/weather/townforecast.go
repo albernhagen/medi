@@ -141,11 +141,17 @@ func NewTownForecastService(cfg *config.Config, logger *slog.Logger) (TownForeca
 
 // NewTownForecastServiceWithProvider builds the service on any provider, for tests.
 func NewTownForecastServiceWithProvider(provider TownForecastProvider, tz timezone.Service, logger *slog.Logger) TownForecastService {
+	return NewTownForecastServiceWithClock(provider, tz, logger, time.Now)
+}
+
+// NewTownForecastServiceWithClock is NewTownForecastServiceWithProvider with the clock it reads, for tests
+// in other packages.
+func NewTownForecastServiceWithClock(provider TownForecastProvider, tz timezone.Service, logger *slog.Logger, now func() time.Time) TownForecastService {
 	return &townForecastService{
 		provider: provider,
 		tz:       tz,
 		logger:   logger.With("component", "town-forecast-service"),
-		now:      time.Now,
+		now:      now,
 		towns:    ttlcache.New[[]TownForecast](MaxCachedTownCells),
 		alerts:   ttlcache.New[*eccc.AlertResponse](MaxCachedTownCells),
 	}
