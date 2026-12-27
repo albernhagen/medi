@@ -28,7 +28,7 @@ type Forecast struct {
 	Avalanche Avalanche
 	// Summary is the stored AI summary. Empty leaves the summary section out.
 	Summary string
-	// Weather is one entry per day, today first.
+	// Weather is one entry per day, earliest first.
 	Weather []WeatherDay
 	// WeatherNote is one sentence when there is no weather, such as "The weather source failed."
 	WeatherNote string
@@ -63,8 +63,9 @@ type Band struct {
 // WeatherDay is one day of key weather across the models: the lowest and highest snow total and
 // gust. A nil value is missing.
 type WeatherDay struct {
-	// Date is YYYY-MM-DD.
+	// Date is YYYY-MM-DD. Today marks the day it is now at the area.
 	Date        string
+	Today       bool
 	SnowLowIn   *float64
 	SnowHighIn  *float64
 	GustLowMph  *float64
@@ -190,7 +191,7 @@ func areaOf(ar AreaForecast) areaView {
 		if i == MaxWeatherDays {
 			break
 		}
-		v.Weather = append(v.Weather, weatherLine(d, i == 0, loc))
+		v.Weather = append(v.Weather, weatherLine(d, loc))
 	}
 	if len(v.Weather) == 0 {
 		v.WeatherNote = clean(r.WeatherNote)
@@ -263,9 +264,9 @@ func paragraphs(s string, limit int) ([]string, string) {
 }
 
 // weatherLine is one day, such as "Today: 0.7 to 7.9 in of snow, gusts 20 to 35 mph from NW".
-func weatherLine(d WeatherDay, today bool, loc *time.Location) string {
+func weatherLine(d WeatherDay, loc *time.Location) string {
 	label := "Today"
-	if !today {
+	if !d.Today {
 		label = clean(d.Date)
 		if t, err := time.ParseInLocation(time.DateOnly, d.Date, loc); err == nil {
 			label = t.Format("Mon Jan 2")

@@ -47,9 +47,9 @@ import (
 
 // timeout bounds one run, every call included. Each person costs one Auth lookup, one areas read
 // and one send, each with its own shorter timeout; each saved point costs one round of forecast
-// calls per run (a few seconds each, uncached), spent from the same Open-Meteo daily budget as the
-// API.
-const timeout = 15 * time.Minute
+// calls per run (a few seconds each, uncached; maxPoints and digestOpenMeteoCap bound them). It is
+// under the prod job's 10 minutes, so a slow run ends by itself and gives its claim back.
+const timeout = 9 * time.Minute
 
 // settings is what the command was told, after its checks.
 type settings struct {
@@ -167,7 +167,7 @@ func openForecasts(s settings, store summary.Store) (digest.Conditions, error) {
 	if err != nil {
 		return nil, err
 	}
-	budget := openmeteo.NewDailyBudget(cfg.OpenMeteo.DailyCap, time.Now, s.logger)
+	budget := openmeteo.NewDailyBudget(min(cfg.OpenMeteo.DailyCap, digestOpenMeteoCap), time.Now, s.logger)
 	weatherSvc, err := weather.NewWeatherService(cfg, s.logger, budget)
 	if err != nil {
 		return nil, err

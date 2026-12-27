@@ -33,7 +33,7 @@ func redMountainForecast() Forecast {
 		},
 		Summary: "Snow arrives tonight, but models disagree: 2 to 9 inches by Monday.",
 		Weather: []WeatherDay{
-			{Date: "2026-12-27", SnowLowIn: f(0), SnowHighIn: f(0), GustLowMph: f(18), GustHighMph: f(31), WindFrom: "SW"},
+			{Date: "2026-12-27", Today: true, SnowLowIn: f(0), SnowHighIn: f(0), GustLowMph: f(18), GustHighMph: f(31), WindFrom: "SW"},
 			{Date: "2026-12-28", SnowLowIn: f(2.04), SnowHighIn: f(8.96), GustLowMph: f(35.4), GustHighMph: f(52.2), WindFrom: "W"},
 			{Date: "2026-12-29", SnowLowIn: f(0.5), SnowHighIn: f(1.2)},
 		},

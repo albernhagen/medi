@@ -152,3 +152,43 @@ func TestForecastsForGivenTheSourcesFailThenAnError(t *testing.T) {
 		t.Fatal("err = nil, want the builder's error")
 	}
 }
+
+func TestForecastsForGivenAFailingPointTwoPeopleSavedThenItIsAskedOnce(t *testing.T) {
+	builds := 0
+	f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { builds++; return nil, errors.New("source is down") }, nil)
+	for range 2 {
+		if _, err := f.For(context.Background(), redMountainArea); err == nil {
+			t.Fatal("err = nil, want the builder's error")
+		}
+	}
+	if builds != 1 {
+		t.Fatalf("%d builds, want 1", builds)
+	}
+}
+
+func TestForecastsForGivenMoreThanMaxPointsThenTheRestAreNotAsked(t *testing.T) {
+	builds := 0
+	f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { builds++; return redMountainBundle(), nil }, nil)
+	for i := range maxPoints + 5 {
+		a := redMountainArea
+		a.Latitude += float64(i) / 1000
+		if _, err := f.For(context.Background(), a); (err != nil) != (i >= maxPoints) {
+			t.Fatalf("point %d: err = %v", i, err)
+		}
+	}
+	if builds != maxPoints {
+		t.Fatalf("%d builds, want %d", builds, maxPoints)
+	}
+	if _, err := f.For(context.Background(), redMountainArea); err != nil {
+		t.Fatalf("a point already read: %v", err)
+	}
+}
+
+func TestForecastFromGivenDaysThatStartYesterdayThenOnlyTheAreasTodayIsToday(t *testing.T) {
+	b := redMountainBundle()
+	b.Weather.Days = append([]summary.WeatherDay{{Date: "2026-12-26"}}, b.Weather.Days...)
+	fc := forecastFrom(b, summarytest.ContractNow)
+	if len(fc.Weather) != 2 || fc.Weather[0].Date != "2026-12-27" || !fc.Weather[0].Today || fc.Weather[1].Today {
+		t.Fatalf("weather %+v, want today first and marked", fc.Weather)
+	}
+}
