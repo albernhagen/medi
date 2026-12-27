@@ -91,7 +91,7 @@ export interface DepthChartView {
   /** Gridlines above 0, in px from the top; the top one carries the unit. */
   grid: { y: number; label: string }[];
   /** Date labels under the chart: `left` in percent of the width. */
-  dates: { left: number; text: string; end: boolean }[];
+  dates: { left: number; text: string }[];
 }
 
 export interface SnowDayRow {
@@ -181,18 +181,17 @@ export function whereText(station: ApiSnowStation, pointElevationFeet: number): 
 
 /**
  * Up to four date labels, a week apart, counted back from the newest day so it is always labelled.
- * At 360 px a week is about 76 px, room for "Dec 26" at 14 px, so they fit every width. The first
+ * At 360 px a week is about 59 px, room for "Dec 26" at 14 px, so they fit every width. The newest
+ * label reaches past its narrow day into the scale's gutter, which has room for it. The first
  * days get no label: centred there, it would hang off the left edge.
  */
 function dateLabels(days: ApiSnowDay[]): DepthChartView["dates"] {
   const labels: DepthChartView["dates"] = [];
   const count = days.length;
   for (let i = count - 1; i >= 2; i -= CHANGE_DAYS) {
-    const end = i === count - 1;
     labels.unshift({
-      left: end ? 100 : Math.round(((i + 0.5) / count) * 1000) / 10,
+      left: Math.round(((i + 0.5) / count) * 1000) / 10,
       text: shortDate(days[i]!.date),
-      end,
     });
   }
   return labels;

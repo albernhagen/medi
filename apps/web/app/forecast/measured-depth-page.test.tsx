@@ -121,6 +121,8 @@ describe("ForecastPage's measured snow depth", () => {
     const { page } = await render({ depth: () => reply(depthBody()) });
     const html = section(page);
     expect(html).toContain('class="depth-chart" aria-hidden="true"');
+    // A bare table ignores the 1 px width and scrolled a phone sideways, so a wrapper hides it.
+    expect(html).toContain('<div class="visually-hidden"><table>');
     expect(plain(html)).toContain("Snow depth by day at Invented Mesa SNOTEL, oldest first");
     expect(html.match(/<th scope="row">/g)).toHaveLength(30);
     expect(plain(html)).toContain("Sat, Dec 2644 in");

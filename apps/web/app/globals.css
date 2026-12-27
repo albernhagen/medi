@@ -1413,8 +1413,11 @@ button:disabled {
   min-width: 0;
 }
 
+/* The scale's labels have a gutter of their own, so they never cover the newest days. */
 .depth-chart {
+  --depth-gutter: 48px;
   min-width: 0;
+  padding-right: var(--depth-gutter);
 }
 
 .depth-plot {
@@ -1450,11 +1453,8 @@ button:disabled {
   white-space: nowrap;
 }
 
-/* A tick label can sit over a white bar, so it keeps a chip of the field colour behind it. */
 .depth-tick {
-  right: 0;
-  padding: 0 var(--space-1);
-  background: var(--field);
+  right: calc(-1 * var(--depth-gutter));
 }
 
 .depth-dates {
@@ -1466,10 +1466,6 @@ button:disabled {
 .depth-date {
   top: 0;
   transform: translateX(-50%);
-}
-
-.depth-date-end {
-  transform: translateX(-100%);
 }
 
 .forecast .discussion-part {

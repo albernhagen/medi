@@ -73,18 +73,14 @@ function DepthChart({ chart }: { chart: DepthChartView }) {
           ))}
         </svg>
         {chart.grid.map((line) => (
-          <span key={line.label} className="depth-tick" style={{ top: line.y - 22 }}>
+          <span key={line.label} className="depth-tick" style={{ top: line.y - 10 }}>
             {line.label}
           </span>
         ))}
       </div>
       <div className="depth-dates">
         {chart.dates.map((date) => (
-          <span
-            key={date.text}
-            className={date.end ? "depth-date depth-date-end" : "depth-date"}
-            style={{ left: `${date.left}%` }}
-          >
+          <span key={date.text} className="depth-date" style={{ left: `${date.left}%` }}>
             {date.text}
           </span>
         ))}
@@ -116,23 +112,26 @@ export function MeasuredDepth({ view }: { view: MeasuredDepthView }) {
       {view.chart ? (
         <div className="depth-field">
           <DepthChart chart={view.chart} />
-          <table className="visually-hidden">
-            <caption>Snow depth by day at {view.station}, oldest first</caption>
-            <thead>
-              <tr>
-                <th scope="col">Day</th>
-                <th scope="col">Depth</th>
-              </tr>
-            </thead>
-            <tbody>
-              {view.rows.map((row) => (
-                <tr key={row.day}>
-                  <th scope="row">{row.day}</th>
-                  <td>{row.depth}</td>
+          {/* Hidden by a wrapper: a table ignores a 1 px width and would scroll a phone sideways. */}
+          <div className="visually-hidden">
+            <table>
+              <caption>Snow depth by day at {view.station}, oldest first</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Day</th>
+                  <th scope="col">Depth</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {view.rows.map((row) => (
+                  <tr key={row.day}>
+                    <th scope="row">{row.day}</th>
+                    <td>{row.depth}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : null}
     </MeasuredDepthFrame>

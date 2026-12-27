@@ -164,7 +164,7 @@ describe("depthChart", () => {
   it("GivenThirtyDays_ThenFourWeeklyLabelsEndingOnTheNewestDay", () => {
     const chart = depthChart(days(() => 30))!;
     expect(chart.dates.map((d) => d.text)).toEqual(["Dec 6", "Dec 13", "Dec 20", "Dec 27"]);
-    expect(chart.dates.at(-1)).toMatchObject({ left: 100, end: true });
+    expect(chart.dates.at(-1)).toMatchObject({ left: 98.3 });
     expect(chart.dates[0]!.left).toBeGreaterThan(20);
   });
 });
