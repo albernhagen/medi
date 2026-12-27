@@ -1,6 +1,6 @@
 ---
 title: Claude summaries go through a Summarizer port, with a REST adapter on Claude Haiku 5.5
-status: proposed
+status: proposed; its in-memory daily count superseded by ADR-0079
 date: 2026-12-27
 ---
 

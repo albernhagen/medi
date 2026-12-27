@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,12 +10,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"medi/internal/summary"
+	"medi/internal/summary/summarytest"
 )
 
 const okAnswer = `{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":" Fresh snow above 3,000 m. "}],"stop_reason":"end_turn","usage":{"input_tokens":120,"output_tokens":14}}`
@@ -30,6 +31,9 @@ func newTestClient(t *testing.T, opts Options, h http.HandlerFunc) (*Client, *at
 	}))
 	t.Cleanup(srv.Close)
 	opts.BaseURL = srv.URL
+	if opts.Counter == nil {
+		opts.Counter = &summarytest.Counter{}
+	}
 	if opts.UserAgent == "" {
 		opts.UserAgent = "medi-test (https://example.org/contact)"
 	}
@@ -251,12 +255,13 @@ func TestSummarizeSkipsThinkingBlocks(t *testing.T) {
 }
 
 func TestSummarizeStopsAtTheDailyCapUntilTheNextUTCDay(t *testing.T) {
-	c, calls := newTestClient(t, Options{APIKey: "k", DailyRequests: 2}, func(w http.ResponseWriter, _ *http.Request) {
+	counter := &summarytest.Counter{}
+	c, calls := newTestClient(t, Options{APIKey: "k", DailyCap: 2, Counter: counter}, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, okAnswer)
 	})
 	// 23:59:59 UTC, given in Denver time, whose own midnight is 7 hours later.
 	now := time.Date(2026, 12, 27, 16, 59, 59, 0, time.FixedZone("MST", -7*60*60))
-	c.budget.now = func() time.Time { return now }
+	c.now = func() time.Time { return now }
 	summarize := func() error {
 		_, err := c.Summarize(context.Background(), summary.Request{Prompt: "p"})
 		return err
@@ -267,20 +272,30 @@ func TestSummarizeStopsAtTheDailyCapUntilTheNextUTCDay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := summarize(); !errors.Is(err, summary.ErrLimitReached) {
+	err := summarize()
+	if !errors.Is(err, summary.ErrLimitReached) {
 		t.Errorf("err = %v, want ErrLimitReached", err)
+	}
+	if err != nil && !strings.Contains(err.Error(), "daily limit reached") {
+		t.Errorf("err = %q, want it to say daily limit reached", err)
 	}
 	if n := calls.Load(); n != 2 {
 		t.Errorf("requests = %d, want 2", n)
+	}
+	if n := counter.Count("2026-12-27"); n != 2 {
+		t.Errorf("count on 2026-12-27 = %d, want 2", n)
 	}
 	now = now.Add(time.Second)
 	if err := summarize(); err != nil {
 		t.Errorf("after midnight UTC: %v", err)
 	}
+	if n := counter.Count("2026-12-28"); n != 1 {
+		t.Errorf("count on 2026-12-28 = %d, want 1", n)
+	}
 }
 
 func TestSummarizeCountsTheRetryAgainstTheDailyCap(t *testing.T) {
-	c, calls := newTestClient(t, Options{APIKey: "k", DailyRequests: 1}, func(w http.ResponseWriter, _ *http.Request) {
+	c, calls := newTestClient(t, Options{APIKey: "k", DailyCap: 1}, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
 	if _, err := c.Summarize(context.Background(), summary.Request{Prompt: "p"}); !errors.Is(err, summary.ErrLimitReached) {
@@ -288,6 +303,95 @@ func TestSummarizeCountsTheRetryAgainstTheDailyCap(t *testing.T) {
 	}
 	if n := calls.Load(); n != 1 {
 		t.Errorf("requests = %d, want 1: the retry is over the cap", n)
+	}
+}
+
+func TestSummarizeUsesTheDefaultDailyCap(t *testing.T) {
+	counter := &summarytest.Counter{}
+	c, calls := newTestClient(t, Options{APIKey: "k", Counter: counter}, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, okAnswer)
+	})
+	c.now = func() time.Time { return time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC) }
+	for range DefaultDailyCap + 1 {
+		_, _ = c.Summarize(context.Background(), summary.Request{Prompt: "p"})
+	}
+	if n := calls.Load(); n != DefaultDailyCap {
+		t.Errorf("requests = %d, want %d", n, DefaultDailyCap)
+	}
+}
+
+func TestNewClientNeverAllowsMoreThanMaxDailyCap(t *testing.T) {
+	for given, want := range map[int]int{0: DefaultDailyCap, 12: 12, MaxDailyCap: MaxDailyCap, 5000: MaxDailyCap} {
+		c := NewClient(slog.New(slog.DiscardHandler), Options{DailyCap: given})
+		if c.dailyCap != want {
+			t.Errorf("DailyCap %d: cap = %d, want %d", given, c.dailyCap, want)
+		}
+	}
+}
+
+func TestSummarizeMakesNoRequestWhenTheCountCannotBeRead(t *testing.T) {
+	counter := &summarytest.Counter{Err: errors.New("firestore answered 503")}
+	c, calls := newTestClient(t, Options{APIKey: "k", Counter: counter}, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, okAnswer)
+	})
+	_, err := c.Summarize(context.Background(), summary.Request{Prompt: "p"})
+	if !errors.Is(err, summary.ErrUnavailable) || errors.Is(err, summary.ErrLimitReached) {
+		t.Errorf("err = %v, want ErrUnavailable", err)
+	}
+	if n := calls.Load(); n != 0 {
+		t.Errorf("requests = %d, want 0", n)
+	}
+}
+
+func TestSummarizeWithoutACounterMakesNoRequest(t *testing.T) {
+	srvCalls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		srvCalls++
+		_, _ = io.WriteString(w, okAnswer)
+	}))
+	t.Cleanup(srv.Close)
+	c := NewClient(testLogger(), Options{APIKey: "k", BaseURL: srv.URL})
+	if c.Configured() {
+		t.Error("Configured() = true without a counter")
+	}
+	if _, err := c.Summarize(context.Background(), summary.Request{Prompt: "p"}); !errors.Is(err, summary.ErrNotConfigured) {
+		t.Errorf("err = %v, want ErrNotConfigured", err)
+	}
+	if srvCalls != 0 {
+		t.Errorf("requests = %d, want 0", srvCalls)
+	}
+}
+
+func TestSummarizeLogsTheModelTokensAndTheDaysCount(t *testing.T) {
+	var logs bytes.Buffer
+	c, _ := newTestClient(t, Options{APIKey: "k"}, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, okAnswer)
+	})
+	c.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	for range 2 {
+		if _, err := c.Summarize(context.Background(), summary.Request{Prompt: "p"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("log lines = %d, want 2:\n%s", len(lines), logs.String())
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(lines[1]), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"msg": "Claude call", "model": DefaultModel, "input_tokens": float64(120),
+		"output_tokens": float64(14), "calls_today": float64(2), "daily_cap": float64(DefaultDailyCap),
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("log %s = %v, want %v", k, got[k], v)
+		}
+	}
+	if strings.Contains(logs.String(), "Fresh snow") || strings.Contains(logs.String(), `"k"`) {
+		t.Error("log holds the answer text or the key")
 	}
 }
 
@@ -305,22 +409,5 @@ func TestSummarizeSendsNoOversizedPrompt(t *testing.T) {
 	}
 	if n := calls.Load(); n != 1 {
 		t.Errorf("requests = %d, want 1", n)
-	}
-}
-
-func TestDailyBudgetNeverPassesTheCapUnderConcurrentUse(t *testing.T) {
-	c := NewClient(testLogger(), Options{})
-	var sent atomic.Int32
-	var wg sync.WaitGroup
-	for range 3 * DefaultDailyRequests {
-		wg.Go(func() {
-			if c.budget.spend() == nil {
-				sent.Add(1)
-			}
-		})
-	}
-	wg.Wait()
-	if n := sent.Load(); n != DefaultDailyRequests {
-		t.Errorf("allowed = %d, want %d", n, DefaultDailyRequests)
 	}
 }

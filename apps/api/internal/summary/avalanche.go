@@ -55,6 +55,7 @@ func mapAvalanche(f *avalanche.AvalancheForecast) AvalancheSection {
 	}
 	for i, p := range f.Problems {
 		if i == MaxProblems {
+			s.ProblemsCut = true
 			break
 		}
 		s.Problems = append(s.Problems, mapProblem(p))
@@ -103,6 +104,7 @@ func mapProblem(p avalanche.AvalancheProblem) Problem {
 		Locations:  labels(p.Location, maxLocations),
 		Discussion: htmlText(p.Discussion, MaxProblemTextRunes),
 	}
+	out.LocationsCut = len(out.Locations) < len(p.Location)
 	switch {
 	case p.LikelihoodText != "":
 		out.Likelihood = label(p.LikelihoodText)

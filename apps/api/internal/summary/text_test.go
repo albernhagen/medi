@@ -55,8 +55,20 @@ func TestMapAvalanche_GivenLongTextAndManyProblems_ThenBothAreBounded(t *testing
 	if len(s.Problems) != MaxProblems {
 		t.Errorf("%d problems, want %d", len(s.Problems), MaxProblems)
 	}
+	if !s.ProblemsCut {
+		t.Error("ProblemsCut = false after problems were left out")
+	}
 	if d := s.Problems[0].Discussion; d == nil || !d.Truncated || utf8.RuneCountInString(d.Text) > MaxProblemTextRunes {
 		t.Errorf("problem discussion = %+v", d)
+	}
+}
+
+func TestMapProblem_SaysWhenLocationsWereLeftOut(t *testing.T) {
+	if p := mapProblem(avalanche.AvalancheProblem{Location: []string{"north upper", "\x00"}}); !p.LocationsCut {
+		t.Errorf("LocationsCut = false after a location was left out: %+v", p.Locations)
+	}
+	if p := mapProblem(avalanche.AvalancheProblem{Location: []string{"north upper"}}); p.LocationsCut {
+		t.Error("LocationsCut = true with every location kept")
 	}
 }
 

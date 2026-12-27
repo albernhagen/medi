@@ -72,6 +72,35 @@ func TestLoad(t *testing.T) {
 			t.Errorf("Anthropic model = %q, key read = %v", cfg.Anthropic.Model, cfg.Anthropic.APIKey == "test-key")
 		}
 	})
+	t.Run("Claude daily cap defaults to 40 and reads MEDI_ANTHROPIC_DAILYCAP", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Anthropic.DailyCap != 40 {
+			t.Errorf("DailyCap = %d, want 40", cfg.Anthropic.DailyCap)
+		}
+		viper.Reset()
+		t.Setenv("MEDI_ANTHROPIC_DAILYCAP", "12")
+		if cfg, err = Load(); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Anthropic.DailyCap != 12 {
+			t.Errorf("DailyCap = %d, want 12", cfg.Anthropic.DailyCap)
+		}
+	})
+	t.Run("MEDI_ANTHROPIC_DAILYCAP outside 1 to 40 is refused", func(t *testing.T) {
+		for _, v := range []string{"0", "-1", "41"} {
+			viper.Reset()
+			t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+			t.Setenv("MEDI_ANTHROPIC_DAILYCAP", v)
+			if _, err := Load(); err == nil {
+				t.Errorf("%s: err = nil, want a refusal", v)
+			}
+		}
+	})
 	t.Run("blank MEDI_ANTHROPIC_MODEL is refused", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
@@ -145,6 +174,28 @@ func TestLoadAuth(t *testing.T) {
 		}
 		if cfg.Auth.ProjectID != "demo-medi" || cfg.Auth.EmulatorHost != "" || cfg.Firestore.EmulatorHost != "" {
 			t.Errorf("Auth = %+v, Firestore = %+v", cfg.Auth, cfg.Firestore)
+		}
+	})
+	t.Run("refuses any other emulator variable outside local mode, naming it", func(t *testing.T) {
+		base(t)
+		t.Setenv("PUBSUB_EMULATOR_HOST", "localhost:8085")
+		t.Setenv("MEDI_APP_ENVIRONMENT", "production")
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "PUBSUB_EMULATOR_HOST") {
+			t.Errorf("err = %v, want one naming PUBSUB_EMULATOR_HOST", err)
+		}
+	})
+	t.Run("starts with another emulator variable locally", func(t *testing.T) {
+		base(t)
+		t.Setenv("PUBSUB_EMULATOR_HOST", "localhost:8085")
+		t.Setenv("MEDI_APP_ENVIRONMENT", "local")
+		if _, err := Load(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("ignores an empty emulator variable outside local mode", func(t *testing.T) {
+		if err := refuseEmulatorVars([]string{"PUBSUB_EMULATOR_HOST=", "PATH=/bin"}); err != nil {
+			t.Errorf("err = %v, want nil", err)
 		}
 	})
 	t.Run("starts with both emulators locally", func(t *testing.T) {
