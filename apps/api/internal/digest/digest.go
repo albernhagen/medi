@@ -114,6 +114,13 @@ type Conditions interface {
 	For(ctx context.Context, area Area) (Forecast, error)
 }
 
+// RegionalDiscussions reads CAIC's Regional Discussion for an area (MEDI-177, ADR-0068). The Service
+// asks it only for the owner's email and only for an area with a CAIC forecast. Nil (no
+// current discussion) or an error leaves the link in the email.
+type RegionalDiscussions interface {
+	For(ctx context.Context, area Area) (*RegionalDiscussion, error)
+}
+
 // Mailer sends one email.
 type Mailer interface {
 	Send(ctx context.Context, msg Message) error
@@ -199,6 +206,11 @@ type Options struct {
 	// MaxFailedSends stops the run after this many sends in a row fail, so a failing mail provider
 	// can't use up the day's send cap (MEDI-204). ErrAlreadySent is not a failure. 0 means no limit.
 	MaxFailedSends int
+	// CAICOwner is the one email (MEDI_CAIC_OWNEREMAIL) whose digest quotes CAIC's Regional
+	// Discussion in full; everyone else gets the link. Empty means nobody does.
+	CAICOwner string
+	// Regional reads the discussion. Nil means nobody gets it, whatever CAICOwner says.
+	Regional RegionalDiscussions
 }
 
 // ErrTooManyRecipients means the invite list is longer than MaxRecipients; nothing was sent.
@@ -244,6 +256,8 @@ type Service struct {
 	avalanche AvalancheSource
 	cutoff    time.Duration
 	maxFailed int
+	owner     string
+	regional  RegionalDiscussions
 }
 
 // NewService returns a Service over its ports.
@@ -258,7 +272,8 @@ func NewService(invites Invites, accounts Accounts, areas Areas, cond Conditions
 		opts.Cutoff = DefaultCutoff
 	}
 	return &Service{invites: invites, accounts: accounts, areas: areas, cond: cond, sent: sent, mailer: mailer, logger: logger,
-		sendCap: opts.SendCap, now: opts.Now, avalanche: opts.Avalanche, cutoff: opts.Cutoff, maxFailed: opts.MaxFailedSends}
+		sendCap: opts.SendCap, now: opts.Now, avalanche: opts.Avalanche, cutoff: opts.Cutoff, maxFailed: opts.MaxFailedSends,
+		owner: strings.ToLower(strings.TrimSpace(opts.CAICOwner)), regional: opts.Regional}
 }
 
 // Run sends one digest to each invited email with at least one saved area that has no sent record
@@ -416,7 +431,37 @@ func (s *Service) compose(ctx context.Context, email string, list []Area, missin
 	if err := ctx.Err(); err != nil {
 		return Message{}, err
 	}
+	if s.isCAICOwner(email) {
+		s.addRegional(ctx, reports, who)
+	}
 	return Compose(email, reports)
+}
+
+// isCAICOwner is true only when an owner is set, a reader is wired and the email is the owner's.
+func (s *Service) isCAICOwner(email string) bool {
+	return s.owner != "" && s.regional != nil && strings.ToLower(strings.TrimSpace(email)) == s.owner
+}
+
+// addRegional quotes CAIC's Regional Discussion in each CAIC area. The Full forecast may be shared
+// with other people's emails, so it is copied, never changed. A failure keeps the link.
+func (s *Service) addRegional(ctx context.Context, reports []AreaForecast, who slog.Attr) {
+	for i := range reports {
+		full := reports[i].Forecast.Avalanche.Full
+		if full == nil || full.RegionalDiscussionURL == "" {
+			continue
+		}
+		d, err := s.regional.For(ctx, reports[i].Area)
+		if err == nil && d == nil {
+			continue
+		}
+		if err != nil {
+			s.logger.Warn("digest: could not read the CAIC regional discussion; sending the link", who, "error", err)
+			continue
+		}
+		copied := *full
+		copied.RegionalDiscussion = d
+		reports[i].Forecast.Avalanche.Full = &copied
+	}
 }
 
 // release gives the claim back, even when the run's time is up, so the person isn't skipped for the

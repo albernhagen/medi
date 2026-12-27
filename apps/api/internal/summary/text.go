@@ -38,6 +38,11 @@ func htmlText(s string, limit int) *Text {
 	return plainText(htmlToPlain(s), limit)
 }
 
+// HTMLToText reduces an HTML fragment to cleaned plain text, with no cut.
+func HTMLToText(s string) string {
+	return cleanText(htmlToPlain(s))
+}
+
 // htmlToPlain keeps the text of an HTML fragment and drops every tag and attribute.
 func htmlToPlain(s string) string {
 	z := html.NewTokenizer(strings.NewReader(s))

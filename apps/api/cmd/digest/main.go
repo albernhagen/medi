@@ -93,6 +93,9 @@ type settings struct {
 	sendCap   int
 	cutoff    time.Duration // MEDI_DIGEST_SCHEDULE_END, as time after midnight in Denver
 	logger    *slog.Logger
+	// caicOwner and regional give CAIC's Regional Discussion to the owner's email only (MEDI-177).
+	caicOwner string
+	regional  digest.RegionalDiscussions
 }
 
 // mailerName says in the printed report where the mail went.
@@ -343,35 +346,36 @@ func newService(s settings) (runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	cond, av, err := openForecasts(s, a.client)
+	cond, av, caic, err := openForecasts(s, a.client)
 	if err != nil {
 		return nil, err
 	}
+	s.caicOwner, s.regional = caic.owner, caic.reader
 	return wire(s, a, cond, av), nil
 }
 
 // openForecasts builds the weather, avalanche and location services the way the API does. The avalanche
 // service also answers whether today's forecast is out, so both share its cache. The Open-Meteo
 // budget is the digest's daily total in Firestore, shared by every run that day (MEDI-204).
-func openForecasts(s settings, client *firestorerest.Client) (digest.Conditions, digest.AvalancheSource, error) {
+func openForecasts(s settings, client *firestorerest.Client) (digest.Conditions, digest.AvalancheSource, caicSetup, error) {
 	cfg, err := config.Load()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, caicSetup{}, err
 	}
 	var store summary.Store = firestoresummaries.New(client)
 	budget := openmeteo.NewDailyBudget(min(cfg.OpenMeteo.DailyCap, digestOpenMeteoCap), time.Now, s.logger).
 		WithSharedTotal(firestoreopenmeteo.New(client))
 	weatherSvc, err := weather.NewWeatherService(cfg, s.logger, budget)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, caicSetup{}, err
 	}
 	townSvc, err := weather.NewTownForecastService(cfg, s.logger)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, caicSetup{}, err
 	}
 	tzSvc, err := timezone.NewService()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, caicSetup{}, err
 	}
 	avalancheSvc := avalanche.NewAvalancheService(s.logger, cfg.App.UserAgent, tzSvc)
 	builder := summary.NewBuilder(summary.Sources{
@@ -387,14 +391,15 @@ func openForecasts(s settings, client *firestorerest.Client) (digest.Conditions,
 		store:  store,
 		now:    time.Now,
 		logger: s.logger,
-	}, avalancheLookup{avalancheSvc}, nil
+	}, avalancheLookup{avalancheSvc}, openCAIC(s, cfg.CAIC.OwnerEmail, cfg.App.UserAgent), nil
 }
 
 // wire builds the digest service over the adapters and the forecast sources.
 func wire(s settings, a adapters, cond digest.Conditions, av digest.AvalancheSource) runner {
 	return digest.NewService(a.invites, a.accounts, savedAreas{store: firestoreareas.New(a.client), portal: s.portal}, cond,
 		firestoresent.New(a.client, time.Now), a.mailer, s.logger,
-		digest.Options{SendCap: s.sendCap, Avalanche: av, Cutoff: s.cutoff, MaxFailedSends: a.maxFailedSends})
+		digest.Options{SendCap: s.sendCap, Avalanche: av, Cutoff: s.cutoff, MaxFailedSends: a.maxFailedSends,
+			CAICOwner: s.caicOwner, Regional: s.regional})
 }
 
 // portalOrigin reads MEDI_PUBLIC_URL, the site's address the email links to: an origin, with no path,
