@@ -37,6 +37,13 @@ func TestRegionalLookupGivesPlainText(t *testing.T) {
 	}
 }
 
+func TestRegionalLookupGivenAnExpiredDiscussionThenNone(t *testing.T) {
+	r := regionalLookup{fakeRegionalService{d: &avalanche.RegionalDiscussion{Title: "Central Mountains", Expired: true, Content: "<p>Old.</p>"}}}
+	if got, err := r.For(context.Background(), digest.Area{}); got != nil || err != nil {
+		t.Errorf("got %+v, %v; want no text and no error", got, err)
+	}
+}
+
 func TestRegionalLookupPassesErrorsOn(t *testing.T) {
 	r := regionalLookup{fakeRegionalService{err: avalanche.ErrDiscussionPaused}}
 	if _, err := r.For(context.Background(), digest.Area{}); !errors.Is(err, avalanche.ErrDiscussionPaused) {

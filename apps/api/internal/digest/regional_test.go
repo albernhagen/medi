@@ -3,6 +3,7 @@ package digest
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -120,5 +121,48 @@ func TestComposeEscapesRegionalDiscussionText(t *testing.T) {
 	msg := compose(t, AreaForecast{Area: redMountain, Forecast: fc})
 	if strings.Contains(msg.HTML, "<script>") {
 		t.Error("regional text must be escaped in HTML")
+	}
+}
+
+func withRegional(fc Forecast, title, text string) Forecast {
+	full := *fc.Avalanche.Full
+	full.RegionalDiscussion = &RegionalDiscussion{Title: title, Text: text}
+	fc.Avalanche.Full = &full
+	return fc
+}
+
+func TestComposeGivenTwoAreasInOneRegionThenTheTextIsOnce(t *testing.T) {
+	fc := withRegional(redMountainForecast(), "Southern Mountains", regionalSentence)
+	other := withRegional(redMountainForecast(), "Central Mountains", "Different words.")
+	msg := compose(t, AreaForecast{Area{Name: "A"}, fc}, AreaForecast{Area{Name: "B"}, fc}, AreaForecast{Area{Name: "C"}, other})
+	for _, part := range []string{msg.Body, msg.HTML} {
+		if n := strings.Count(part, regionalSentence); n != 1 {
+			t.Errorf("text shown %d times, want 1", n)
+		}
+		if strings.Count(part, "The same text as under A above.") != 1 || !strings.Contains(part, "Different words.") {
+			t.Errorf("want a pointer for B and its own text for C:\n%s", part)
+		}
+	}
+}
+
+func TestComposeGivenALongRegionalDiscussionThenItIsCutAndSaysSo(t *testing.T) {
+	msg := compose(t, AreaForecast{redMountain, withRegional(redMountainForecast(), "A", strings.Repeat("word ", MaxDiscussionRunes))})
+	if !strings.Contains(msg.Body, "The Regional Discussion continues on CAIC's site.") {
+		t.Error("a cut discussion should say so")
+	}
+}
+
+func TestComposeShrinksRegionalDiscussionsUntilTheEmailFits(t *testing.T) {
+	var list []AreaForecast
+	for i := range 6 {
+		list = append(list, AreaForecast{Area{Name: "Area " + strconv.Itoa(i)},
+			withRegional(longForecast(), "A", strings.Repeat("word"+strconv.Itoa(i)+" ", MaxDiscussionRunes/6))})
+	}
+	msg := compose(t, list...)
+	if n := len(msg.HTML); n >= MaxHTMLBytes {
+		t.Errorf("HTML part is %d bytes, want under %d", n, MaxHTMLBytes)
+	}
+	if strings.Count(msg.Body, "https://avalanche.state.co.us/") < 6 {
+		t.Error("every area keeps the link")
 	}
 }

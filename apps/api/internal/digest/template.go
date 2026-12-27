@@ -378,7 +378,8 @@ func render(to string, sorted []AreaForecast, limits textLimits) (Message, error
 		v.Count = "You have 1 saved area in Medi."
 	}
 	var notOut []string
-	texts := 0 // areas still to come that have a full forecast
+	regionals := map[string]string{} // each Regional Discussion's text to the first area that shows it
+	texts := 0                       // areas still to come that have a full forecast
 	for _, ar := range sorted {
 		if ar.Forecast.Avalanche.Full != nil {
 			texts++
@@ -395,6 +396,9 @@ func render(to string, sorted []AreaForecast, limits textLimits) (Message, error
 			texts--
 		}
 		v.OpenMeteo = v.OpenMeteo || len(area.Weather) > 0
+		if area.Full != nil && area.Full.Regional != nil {
+			shareRegional(area.Full.Regional, area.Name, regionals)
+		}
 		v.ECCC = v.ECCC || area.Town != nil || len(area.Alerts) > 0
 		v.Areas = append(v.Areas, area)
 		if ar.Forecast.NotOut {
@@ -694,6 +698,16 @@ func fullOf(av Avalanche, keyShownWhole bool, limit, regionalLimit int) (*fullVi
 		return nil, 0
 	}
 	return v, limit - left
+}
+
+// shareRegional replaces a Regional Discussion that an earlier area already shows with that area's name.
+func shareRegional(rv *regionalView, area string, shown map[string]string) {
+	key := strings.Join(rv.Paragraphs, "\n")
+	if first, ok := shown[key]; ok {
+		rv.Paragraphs, rv.Cut = []string{"The same text as under " + first + " above."}, ""
+		return
+	}
+	shown[key] = area
 }
 
 // timesLine says when the forecast was published and when it expires, in the area's time zone.

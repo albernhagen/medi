@@ -10,7 +10,7 @@ On a forecast page whose avalanche forecast comes from the Colorado Avalanche In
 - An expired discussion shows only that it expired, when, and the link.
 - When CAIC has asked not to be read (robots.txt, or a 401, 403 or 429), the section says Medi stopped reading CAIC's site for a day, and shows the link.
 - When the discussion fails to load, only this section says so, with the link; the rest of the avalanche forecast still shows.
-- The daily digest email (MEDI-177) quotes the full discussion, in plain text with its title and issue time, in each CAIC area of the owner's email only, plus the link. Every other recipient's email has the one line and the link, never the text. With no owner set, no email has it. If CAIC can't be read for the owner, that email keeps the link.
+- The daily digest email (MEDI-177) quotes the full discussion, in plain text with its title and issue time, in each CAIC area of the owner's email only, plus the link. Every other recipient's email has the one line and the link, never the text. With no owner set, no email has it. If CAIC can't be read for the owner, or its discussion has expired, that email keeps the link. Areas in the same region share one copy ([ADR-0102](../architecture/adr/0102-caic-discussion-in-the-owners-daily-digest.md)).
 
 ## Setup
 

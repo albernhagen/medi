@@ -26,7 +26,7 @@ func openCAIC(s settings, ownerEmail, userAgent string) caicSetup {
 }
 
 // regionalLookup adapts avalanche.RegionalDiscussionService to digest.RegionalDiscussions. The service
-// already runs the text through SanitizeHTML; this reduces it to plain text for the email.
+// already runs the text through SanitizeHTML; For reduces it to plain text for the email.
 type regionalLookup struct {
 	service avalanche.RegionalDiscussionService
 }
@@ -38,6 +38,9 @@ func (r regionalLookup) For(ctx context.Context, a digest.Area) (*digest.Regiona
 	d, err := r.service.GetRegionalDiscussion(a.Latitude, a.Longitude)
 	if err != nil {
 		return nil, err
+	}
+	if d.Expired {
+		return nil, nil // the email keeps the link, as the page does
 	}
 	return &digest.RegionalDiscussion{
 		Title:    d.Title,

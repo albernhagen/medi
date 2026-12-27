@@ -4,10 +4,10 @@ Covers `GET /avalanche/discussion`, the owner setting and the outbound calls to 
 
 ## Entry points
 
-| Entry point                                                | Who can reach it     | Authn/authz                                                                          | Note                                                                    |
-| ---------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| `GET /avalanche/discussion`                                | Signed-in callers    | Firebase ID token for an invited email (ADR-0062); the text only for the owner       | 401 without a valid sign-in; a test checks every route                  |
-| Outbound calls to `avalanche.state.co.us` (robots, `avid`) | Only the API process | HTTPS, no credentials; only for the owner, at a CAIC point, with the setting present | 15-second timeout; body caps 64 KB, 1 MB, 4 MB; at most one try an hour |
+| Entry point                                                | Who can reach it                                                                 | Authn/authz                                                                          | Note                                                                    |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `GET /avalanche/discussion`                                | Signed-in callers                                                                | Firebase ID token for an invited email (ADR-0062); the text only for the owner       | 401 without a valid sign-in; a test checks every route                  |
+| Outbound calls to `avalanche.state.co.us` (robots, `avid`) | The API process, and the digest job while it writes the owner's email (ADR-0102) | HTTPS, no credentials; only for the owner, at a CAIC point, with the setting present | 15-second timeout; body caps 64 KB, 1 MB, 4 MB; at most one try an hour |
 
 ## Credentials and settings
 
@@ -24,7 +24,7 @@ CAIC's answers: the `message` HTML, titles, times and GeoJSON.
 - The text has its own route, so the shared `GET /avalanche/forecast` answer never holds it. The route answers `Cache-Control: private, no-store`.
 - `SanitizeHTML` keeps only basic tags and http(s) links on the API; the web server parses the HTML again into React elements and never sets it as HTML.
 - The web server checks the answer's types, caps the text at 50,000 characters and drops a discussion sent with any status but `shown`.
-- Outbound load is capped by the cache: robots.txt and the outlines once a day, the text at most once an hour, a failure once an hour. A refusal or a robots.txt rule pauses every request for a day.
+- Outbound load is capped by the cache: robots.txt and the outlines once a day, the text at most once an hour, a failure once an hour. A refusal or a robots.txt rule pauses every request for a day. The digest has its own cache and pause in memory, not shared with the API: a run makes at most three requests, and the owner gets at most one digest a day.
 - A non-200 is logged by status only, with no body.
 
 ## Open risks

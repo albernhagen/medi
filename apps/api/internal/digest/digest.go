@@ -115,8 +115,8 @@ type Conditions interface {
 }
 
 // RegionalDiscussions reads CAIC's Regional Discussion for an area (MEDI-177, ADR-0068). The Service
-// asks it only for the owner's email and only for an area with a CAIC forecast. An error leaves the
-// link in the email.
+// asks it only for the owner's email and only for an area with a CAIC forecast. Nil (no
+// current discussion) or an error leaves the link in the email.
 type RegionalDiscussions interface {
 	For(ctx context.Context, area Area) (*RegionalDiscussion, error)
 }
@@ -432,7 +432,10 @@ func (s *Service) addRegional(ctx context.Context, reports []AreaForecast, who s
 			continue
 		}
 		d, err := s.regional.For(ctx, reports[i].Area)
-		if err != nil || d == nil {
+		if err == nil && d == nil {
+			continue
+		}
+		if err != nil {
 			s.logger.Warn("digest: could not read the CAIC regional discussion; sending the link", who, "error", err)
 			continue
 		}
