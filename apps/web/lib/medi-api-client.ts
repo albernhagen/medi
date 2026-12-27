@@ -1353,9 +1353,17 @@ function snowDayOf(value: unknown): ApiSnowDay | undefined {
   return { date: value.date, depth };
 }
 
+/** True when `date` is the calendar day right after `previous`; both are "2026-12-26" dates. */
+function isNextDay(previous: string, date: string): boolean {
+  const next = new Date(`${previous}T00:00:00Z`);
+  if (Number.isNaN(next.getTime())) return false;
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10) === date;
+}
+
 /**
  * The API's snow depth JSON is untrusted input. The station's link must be https on the NRCS site;
- * every day a date, in order, with a depth in inches or null. Anything else makes the whole answer
+ * every day a date, one calendar day after the one before, with a depth in inches or null. Anything else makes the whole answer
  * unreadable, so the chart never draws a guessed day. The API's `latest` is not kept: the page
  * finds the newest reading in the days it draws, so the two can't disagree.
  */
@@ -1376,8 +1384,8 @@ export function toApiSnowDepth(body: unknown): ApiSnowDepth | undefined {
   for (const item of body.days) {
     const day = snowDayOf(item);
     if (!day) return undefined;
-    // Oldest first, one entry per date.
-    if (days.length > 0 && day.date <= days[days.length - 1]!.date) return undefined;
+    // Oldest first, every calendar day once: the chart and the 7-day change count entries as days.
+    if (days.length > 0 && !isNextDay(days[days.length - 1]!.date, day.date)) return undefined;
     days.push(day);
   }
   return { station: { id, name: name.trim(), elevation, distance, url }, days };

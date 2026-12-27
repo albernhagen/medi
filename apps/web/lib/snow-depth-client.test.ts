@@ -88,6 +88,13 @@ describe("getSnowDepth", () => {
   });
 });
 
+/** `count` real calendar days in a row from `first`. */
+const daysFrom = (first: string, count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    date: new Date(Date.parse(`${first}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10),
+    depth: 1,
+  }));
+
 describe("toApiSnowDepth", () => {
   const station = body().station;
   it.each([
@@ -107,12 +114,42 @@ describe("toApiSnowDepth", () => {
         ],
       },
     ],
-    ["no days", { days: [] }],
     [
-      "too many days",
-      { days: Array.from({ length: 61 }, (_, i) => ({ date: `2026-01-${i}`, depth: 1 })) },
+      "a skipped date",
+      {
+        days: [
+          { date: "2026-12-24", depth: 43 },
+          { date: "2026-12-26", depth: 44 },
+        ],
+      },
     ],
+    [
+      "a repeated date",
+      {
+        days: [
+          { date: "2026-12-26", depth: 43 },
+          { date: "2026-12-26", depth: 44 },
+        ],
+      },
+    ],
+    [
+      "a date that isn't on the calendar",
+      {
+        days: [
+          { date: "2026-02-28", depth: 43 },
+          { date: "2026-02-29", depth: 44 },
+        ],
+      },
+    ],
+    ["no days", { days: [] }],
+    ["too many days", { days: daysFrom("2026-01-01", 61) }],
   ])("Given %s_ThenUnreadable", (_name, change) => {
     expect(toApiSnowDepth(body(change))).toBeUndefined();
+  });
+
+  it("GivenTheMostDaysInARowOverANewYear_ThenKeepsThemAll", () => {
+    const days = daysFrom("2026-12-01", 60);
+    expect(days[59]!.date).toBe("2027-01-29");
+    expect(toApiSnowDepth(body({ days }))?.days).toEqual(days);
   });
 });
