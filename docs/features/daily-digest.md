@@ -1,6 +1,6 @@
-# Daily digest (first version)
+# Daily digest
 
-A Go command sends each invited user with at least one saved area a plain-text email that lists their areas: name, place name and point. It runs only against the local stack and delivers to Mailpit, the local test inbox (MEDI-170, [ADR-0081](../architecture/adr/0081-plain-digest-command-over-smtp-to-mailpit.md)).
+A Go command sends each invited user with at least one saved area one email. For each area it shows the avalanche danger and key messages, then the AI summary, then key weather, laid out for a phone. It runs only against the local stack and delivers to Mailpit, the local test inbox (MEDI-170, [ADR-0081](../architecture/adr/0081-plain-digest-command-over-smtp-to-mailpit.md); MEDI-174, [ADR-0094](../architecture/adr/0094-digest-html-with-forecasts-and-stored-summaries.md)).
 
 ## Who gets an email
 
@@ -8,6 +8,7 @@ A Go command sends each invited user with at least one saved area a plain-text e
 - An invited user with no saved areas, or who never signed in, gets nothing.
 - A user who still has saved areas but whose email was removed from the invite list gets nothing.
 - If the account lookup, the areas read or the send fails for one person, the command logs it and goes on with the rest. It exits with code 1 when anything failed.
+- If one area's forecast can't be read, the email still goes: that area says so in one sentence. A missing or unreadable summary leaves the summary section out.
 - More than 100 invited emails stops the run before anything is sent.
 
 ## Run it
@@ -15,9 +16,12 @@ A Go command sends each invited user with at least one saved area a plain-text e
 With the local stack up (`docker compose up -d firebase-emulators mailpit`), an invited test account that has signed in and saved an area ([local-dev runbook](../runbooks/local-dev.md)), from `apps/api`:
 
 ```sh
+MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact \
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
   go run ./cmd/digest -project demo-medi
 ```
+
+The forecasts come from the same live sources as the API (Open-Meteo, avalanche.org, Avalanche Canada, NWS, Environment Canada, USGS, OpenStreetMap), so the command reads the API's settings: `MEDI_APP_USERAGENT` is required, and `MEDI_APP_ENVIRONMENT=local` lets it use the emulators. Each saved point costs one round of forecast calls per run, however many people saved it, spent from an Open-Meteo daily budget of `MEDI_OPENMETEO_DAILYCAP`. It reads stored summaries and never calls Claude.
 
 It prints, for example, `Sent 1 of 2 invited in project demo-medi to 127.0.0.1:1025; 1 had no saved areas, 0 failed.`
 
@@ -31,13 +35,50 @@ curl -s http://localhost:8025/api/v1/messages | jq '.messages[] | {To, Subject}'
 
 ## The email
 
-Subject `Your Medi areas`. The body says how many areas you have and lists them sorted by name, for example `- Alta (Alta, Utah): 40.5884, -111.6386`. Forecasts and summaries come in a later version.
+Subject `Your Medi areas`. It has an HTML part and a plain-text part with the same words; clients that can't show HTML show the text. Areas are sorted by name. Each area shows, in this order, because email clients clip long messages:
+
+1. **Avalanche danger today**: one line per elevation band, top band first, such as `3 Considerable, above treeline`, with the danger colour beside the number and word. When there is no current forecast (expired, off-season, no zone, link only, or the source failed), one sentence says so and no danger colour shows.
+2. **Key messages**: the center's bottom line (Avalanche Canada's highlights), quoted as plain text after the API's sanitizer, cut at 1,200 characters with a line saying it continues. Then the center, zone and expiry time in the area's time zone, and a link to the full forecast.
+3. **Summary**: the stored AI summary, under 24 hours old and made from the same, still current avalanche forecast. Left out when there is none.
+4. **Weather**: today and the next 2 days, such as `Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W`: the lowest and highest model, and the wind direction most models give.
+
+The footer credits Open-Meteo (CC BY 4.0) and says danger and key messages are quoted from each center.
+
+The layout follows `design.md`: white ground, ink text, 1 px rules, the five danger colours only beside a rating, Sofia Sans with system fonts as fallback, nothing smaller than 14 px. Styles are inline. No element has a fixed width over 375 px, so it fits a phone; a test checks this. The email is light only.
+
+Example, for Red Mountain Pass, Colorado (CAIC zone 2660), with made-up values from the tests:
+
+```text
+Red Mountain Pass
+Ouray County, Colorado
+
+Avalanche danger today
+3 Considerable, above treeline
+3 Considerable, near treeline
+2 Moderate, below treeline
+
+Key messages
+Wind-drifted snow is building fresh slabs on easterly slopes.
+Avoid steep slopes below ridgelines.
+CAIC, Northern San Juan. Expires Sun Dec 27, 4:00 PM MST.
+Full forecast at CAIC
+https://avalanche.state.co.us/
+
+Summary
+Snow arrives tonight, but models disagree: 2 to 9 inches by Monday.
+Written by AI from the forecasts. Read the avalanche center's forecast before you go.
+
+Weather
+Today: no snow, gusts 18 to 31 mph from SW
+Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W
+Tue Dec 29: 0.5 to 1.2 in of snow
+```
 
 ## Code
 
-- `apps/api/internal/digest`: who gets an email, and the email's text. Owns the ports.
+- `apps/api/internal/digest`: who gets an email, and the email's two parts (`template.go`). Owns the ports.
 - `apps/api/internal/digest/authaccounts`: finds the user IDs for an email in the Firebase Auth emulator.
-- `apps/api/internal/digest/smtpmail`: sends over SMTP to Mailpit.
-- `apps/api/cmd/digest`: the command; reads the invite list and saved areas through the existing Firestore adapters.
+- `apps/api/internal/digest/smtpmail`: sends over SMTP to Mailpit, as `multipart/alternative` when there is HTML.
+- `apps/api/cmd/digest`: the command; reads the invite list and saved areas through the existing Firestore adapters, and adapts `summary.Builder` and `summary.Latest` to the digest's `Conditions` port (`forecasts.go`).
 
 Security: [docs/security/daily-digest.md](../security/daily-digest.md).

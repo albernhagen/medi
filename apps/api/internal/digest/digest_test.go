@@ -48,9 +48,23 @@ func (f *fakeMailer) Send(_ context.Context, msg Message) error {
 	return nil
 }
 
+// fakeConditions returns forecasts by area name; an area in errs fails.
+type fakeConditions struct {
+	byName map[string]Forecast
+	errs   map[string]error
+}
+
+func (f fakeConditions) For(_ context.Context, a Area) (Forecast, error) {
+	return f.byName[a.Name], f.errs[a.Name]
+}
+
 func newTestService(inv Invites, acc Accounts, ar Areas, m Mailer) (*Service, *bytes.Buffer) {
+	return newTestServiceWith(inv, acc, ar, fakeConditions{}, m)
+}
+
+func newTestServiceWith(inv Invites, acc Accounts, ar Areas, c Conditions, m Mailer) (*Service, *bytes.Buffer) {
 	var logs bytes.Buffer
-	return NewService(inv, acc, ar, m, slog.New(slog.NewTextHandler(&logs, nil))), &logs
+	return NewService(inv, acc, ar, c, m, slog.New(slog.NewTextHandler(&logs, nil))), &logs
 }
 
 var alta = Area{Name: "Alta", PlaceName: "Alta, Utah", Latitude: 40.5884, Longitude: -111.6386}
@@ -203,22 +217,27 @@ func TestRunRefusesMoreThanMaxRecipients(t *testing.T) {
 	}
 }
 
-func TestComposeListsAreasSortedAndCleaned(t *testing.T) {
-	msg := Compose("a@example.com", []Area{
-		{Name: "zeta\r\nBcc: x@evil.example", PlaceName: "", Latitude: 1, Longitude: 2},
-		alta,
-	})
-	if msg.To != "a@example.com" || msg.Subject != Subject {
-		t.Fatalf("header fields %+v", msg)
+func TestRunSendsTheEmailWhenOneAreasForecastFails(t *testing.T) {
+	mailer := &fakeMailer{}
+	cond := fakeConditions{
+		byName: map[string]Forecast{"Berthoud Pass": {Summary: "Snow tonight, windy above treeline."}},
+		errs:   map[string]error{"Alta": errors.New("nac: 503")},
 	}
-	want := "Hello,\n\nYou have 2 saved areas in Medi:\n\n" +
-		"- Alta (Alta, Utah): 40.5884, -111.6386\n" +
-		"- zetaBcc: x@evil.example: 1.0000, 2.0000\n" +
-		"\nForecasts and summaries for each area will come in a later version of this email.\n"
-	if msg.Body != want {
-		t.Fatalf("body:\n%q\nwant:\n%q", msg.Body, want)
+	s, logs := newTestServiceWith(
+		fakeInvites{emails: []string{"a@example.com"}},
+		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
+		fakeAreas{byUser: map[string][]Area{"uid-a": {alta, berthoud}}},
+		cond, mailer,
+	)
+	report, err := s.Run(context.Background())
+	if err != nil || report.Sent != 1 || report.Failed != 0 {
+		t.Fatalf("report %+v, err %v; want one sent", report, err)
 	}
-	if one := Compose("a@example.com", []Area{alta}); !strings.Contains(one.Body, "You have 1 saved area in Medi:") {
-		t.Fatalf("singular body:\n%s", one.Body)
+	body := mailer.sent[0].Body
+	if !strings.Contains(body, failedLine) || !strings.Contains(body, "Snow tonight, windy above treeline.") {
+		t.Fatalf("body misses the failed note or the other area's summary:\n%s", body)
+	}
+	if !strings.Contains(logs.String(), "could not read an area's forecast") {
+		t.Fatalf("logs %q, want the failure logged", logs.String())
 	}
 }

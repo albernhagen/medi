@@ -1,0 +1,250 @@
+package digest
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/net/html"
+)
+
+func f(v float64) *float64 { return &v }
+
+// redMountain is the example area Andy asked for (MEDI-174): Red Mountain Pass, Colorado, in CAIC's
+// zone 2660. The forecast values are made up for the test.
+var redMountain = Area{Name: "Red Mountain Pass", PlaceName: "Ouray County, Colorado", Latitude: 37.8989, Longitude: -107.7128}
+
+func redMountainForecast() Forecast {
+	return Forecast{
+		Avalanche: Avalanche{
+			Center: "CAIC",
+			Zone:   "Northern San Juan",
+			URL:    "https://avalanche.state.co.us/",
+			Bands: []Band{
+				{Name: "Above treeline", Level: 3},
+				{Name: "Near treeline", Level: 3},
+				{Name: "Below treeline", Level: 2},
+			},
+			KeyMessages: "Wind-drifted snow is building fresh slabs on easterly slopes.\n\nAvoid steep slopes below ridgelines.",
+			ExpiresAt:   time.Date(2026, 12, 27, 23, 0, 0, 0, time.UTC),
+			TimeZone:    "America/Denver",
+		},
+		Summary: "Snow arrives tonight, but models disagree: 2 to 9 inches by Monday.",
+		Weather: []WeatherDay{
+			{Date: "2026-12-27", SnowLowIn: f(0), SnowHighIn: f(0), GustLowMph: f(18), GustHighMph: f(31), WindFrom: "SW"},
+			{Date: "2026-12-28", SnowLowIn: f(2.04), SnowHighIn: f(8.96), GustLowMph: f(35.4), GustHighMph: f(52.2), WindFrom: "W"},
+			{Date: "2026-12-29", SnowLowIn: f(0.5), SnowHighIn: f(1.2)},
+		},
+	}
+}
+
+func compose(t *testing.T, list ...AreaForecast) Message {
+	t.Helper()
+	msg, err := Compose("andy@example.com", list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return msg
+}
+
+// blockTag ends a line of text; inline tags such as strong and a don't.
+var blockTag = map[string]bool{"p": true, "div": true, "h1": true, "h2": true, "h3": true, "br": true, "li": true, "body": true}
+
+// visibleText is the HTML part's text with whitespace collapsed, and its link targets.
+func visibleText(t *testing.T, doc string) (string, []string) {
+	t.Helper()
+	z := html.NewTokenizer(strings.NewReader(doc))
+	var b strings.Builder
+	var hrefs []string
+	inTitle := false
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return strings.Join(strings.Fields(b.String()), " "), hrefs
+		case html.TextToken:
+			if !inTitle {
+				b.Write(z.Text())
+			}
+		case html.StartTagToken:
+			name, hasAttr := z.TagName()
+			inTitle = string(name) == "title"
+			if blockTag[string(name)] {
+				b.WriteByte(' ')
+			}
+			for hasAttr {
+				var k, v []byte
+				k, v, hasAttr = z.TagAttr()
+				if string(k) == "href" {
+					hrefs = append(hrefs, string(v))
+				}
+			}
+		case html.EndTagToken:
+			inTitle = false
+			if name, _ := z.TagName(); blockTag[string(name)] {
+				b.WriteByte(' ')
+			}
+		}
+	}
+}
+
+func TestComposeGivesBothPartsTheSameContent(t *testing.T) {
+	msg := compose(t, AreaForecast{redMountain, redMountainForecast()}, AreaForecast{berthoud, Forecast{Failed: true}})
+	if msg.HTML == "" || msg.Body == "" {
+		t.Fatal("a part is empty")
+	}
+	text, hrefs := visibleText(t, msg.HTML)
+	lines := 0
+	for _, line := range strings.Split(msg.Body, "\n") {
+		line = strings.Join(strings.Fields(line), " ")
+		switch {
+		case line == "" || strings.Trim(line, "-") == "":
+			continue
+		case strings.HasPrefix(line, "https://"):
+			found := false
+			for _, h := range hrefs {
+				found = found || h == line
+			}
+			if !found {
+				t.Errorf("link %q is not in the HTML part", line)
+			}
+		case !strings.Contains(text, line):
+			t.Errorf("line %q is not in the HTML part:\n%s", line, text)
+		}
+		lines++
+	}
+	if lines < 20 {
+		t.Fatalf("only %d lines checked:\n%s", lines, msg.Body)
+	}
+	// The other way round: each HTML paragraph's words are in the plain-text part.
+	plain := strings.Join(strings.Fields(msg.Body), " ")
+	for _, want := range []string{"3 Considerable, above treeline", "2 Moderate, below treeline", "Avoid steep slopes below ridgelines.",
+		"Today: no snow, gusts 18 to 31 mph from SW", "Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W",
+		"Tue Dec 29: 0.5 to 1.2 in of snow", "CAIC, Northern San Juan. Expires Sun Dec 27, 4:00 PM MST.", failedLine,
+		"Weather data by Open-Meteo.com, CC BY 4.0"} {
+		if !strings.Contains(plain, want) || !strings.Contains(text, want) {
+			t.Errorf("%q missing from a part", want)
+		}
+	}
+}
+
+func TestComposePutsDangerAndKeyMessagesBeforeSummaryAndWeather(t *testing.T) {
+	msg := compose(t, AreaForecast{redMountain, redMountainForecast()})
+	html, _ := visibleText(t, msg.HTML)
+	for name, part := range map[string]string{"text": msg.Body, "html": html} {
+		order := []string{"Red Mountain Pass", "Avalanche danger today", "3 Considerable", "Key messages",
+			"Wind-drifted snow", "Summary", "Snow arrives tonight", "Weather", "Today:"}
+		last := -1
+		for _, s := range order {
+			i := strings.Index(part, s)
+			if i <= last {
+				t.Fatalf("%s part: %q at %d, want after %d (order %v)", name, s, i, last, order)
+			}
+			last = i
+		}
+	}
+}
+
+func TestComposeLeavesOutAMissingSummary(t *testing.T) {
+	fc := redMountainForecast()
+	fc.Summary = ""
+	msg := compose(t, AreaForecast{redMountain, fc})
+	for name, part := range map[string]string{"text": msg.Body, "html": msg.HTML} {
+		if strings.Contains(part, "Summary") || strings.Contains(part, summaryNote) {
+			t.Errorf("%s part has a summary section:\n%s", name, part)
+		}
+		if !strings.Contains(part, "3 Considerable") || !strings.Contains(part, "Weather") {
+			t.Errorf("%s part lost the danger or the weather", name)
+		}
+	}
+}
+
+var pxWidth = regexp.MustCompile(`(?i)(?:^|[;\s])(min-width|width)\s*:\s*([0-9.]+)px`)
+
+func TestComposeHasNoFixedWidthOver375px(t *testing.T) {
+	fc := redMountainForecast()
+	fc.Avalanche.Bands = append(fc.Avalanche.Bands, Band{Name: "Glacier", Level: 5})
+	msg := compose(t, AreaForecast{redMountain, fc}, AreaForecast{alta, Forecast{}})
+	z := html.NewTokenizer(strings.NewReader(msg.HTML))
+	checked := 0
+	for {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			break
+		}
+		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
+			continue
+		}
+		name, hasAttr := z.TagName()
+		for hasAttr {
+			var k, v []byte
+			k, v, hasAttr = z.TagAttr()
+			switch string(k) {
+			case "width":
+				n, err := strconv.ParseFloat(strings.TrimSuffix(string(v), "px"), 64)
+				if err == nil && n > 375 {
+					t.Errorf("<%s width=%q> is over 375 px", name, v)
+				}
+			case "style":
+				for _, m := range pxWidth.FindAllStringSubmatch(string(v), -1) {
+					checked++
+					if n, _ := strconv.ParseFloat(m[2], 64); n > 375 {
+						t.Errorf("<%s> has %s:%spx, over 375 px", name, m[1], m[2])
+					}
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no width found: the test is not looking at the template")
+	}
+}
+
+func TestComposeSortsAndCleansAndEscapes(t *testing.T) {
+	evil := Area{Name: "zeta\r\nBcc: x@evil.example <script>alert(1)</script>", Latitude: 1, Longitude: 2}
+	fc := Forecast{Summary: "<b>bold</b>", Avalanche: Avalanche{URL: "javascript:alert(1)", KeyMessages: "a <img src=x>"}}
+	msg := compose(t, AreaForecast{evil, fc}, AreaForecast{alta, Forecast{}})
+	if msg.To != "andy@example.com" || msg.Subject != Subject {
+		t.Fatalf("header fields %+v", msg)
+	}
+	if strings.Contains(msg.Body, "\r") || !strings.Contains(msg.Body, "zetaBcc: x@evil.example") {
+		t.Fatalf("name not cleaned:\n%q", msg.Body)
+	}
+	if strings.Index(msg.Body, "Alta") > strings.Index(msg.Body, "zeta") {
+		t.Fatal("areas not sorted by name")
+	}
+	for _, bad := range []string{"<script>", "<b>bold", "<img", "javascript:"} {
+		if strings.Contains(msg.HTML, bad) {
+			t.Errorf("HTML part has %q unescaped", bad)
+		}
+	}
+	if !strings.Contains(msg.Body, "You have 2 saved areas in Medi.") {
+		t.Fatalf("count missing:\n%s", msg.Body)
+	}
+	one := compose(t, AreaForecast{alta, Forecast{}})
+	if !strings.Contains(one.Body, "You have 1 saved area in Medi.") || !strings.Contains(one.Body, "No avalanche danger rating for today.") {
+		t.Fatalf("singular body:\n%s", one.Body)
+	}
+}
+
+func TestComposeShowsANoteInsteadOfDangerWhenThereIsNoRating(t *testing.T) {
+	fc := redMountainForecast()
+	fc.Avalanche.Note = "The avalanche forecast has expired."
+	msg := compose(t, AreaForecast{redMountain, fc})
+	if !strings.Contains(msg.Body, fc.Avalanche.Note) || strings.Contains(msg.Body, "Considerable") || strings.Contains(msg.HTML, "#FF9933") {
+		t.Fatalf("want the note and no danger:\n%s", msg.Body)
+	}
+}
+
+func TestComposeCutsLongKeyMessagesAndSaysSo(t *testing.T) {
+	fc := redMountainForecast()
+	fc.Avalanche.KeyMessages = strings.Repeat("word ", MaxKeyMessageRunes) + "\nsecond paragraph"
+	msg := compose(t, AreaForecast{redMountain, fc})
+	if !strings.Contains(msg.Body, "word…") || !strings.Contains(msg.Body, cutLine) || strings.Contains(msg.Body, "second paragraph") {
+		t.Fatalf("key messages not cut:\n%s", msg.Body[:300])
+	}
+	if !strings.Contains(msg.Body, "Full forecast at CAIC") {
+		t.Fatal("no link to the full forecast")
+	}
+}

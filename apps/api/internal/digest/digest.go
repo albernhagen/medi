@@ -1,6 +1,7 @@
-// Package digest builds and sends the daily email (MEDI-170, ADR-0081). This first version is a
-// plain-text list of each invited user's saved areas, one email per invited email address with at
-// least one area.
+// Package digest builds and sends the daily email (MEDI-170, ADR-0081): one email per invited
+// email address with at least one saved area. Each area shows its avalanche danger and key
+// messages, the stored AI summary and key weather, as an HTML part and a plain-text part with the
+// same content (MEDI-174, template.go).
 //
 // It walks the invite list, not the users: for each invited email it finds the sign-in accounts
 // with that email, reads their saved areas and sends one email. A user who has areas but whose
@@ -8,7 +9,7 @@
 // lookup, areas read or send) is logged and the run goes on to the next.
 //
 // The package owns its ports and imports no other Medi package; cmd/digest adapts the invite list,
-// the saved areas store and the Firebase Auth lookup to them.
+// the saved areas store, the Firebase Auth lookup and the forecast sources to them.
 package digest
 
 import (
@@ -17,7 +18,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
-	"sort"
 	"strings"
 	"unicode"
 )
@@ -37,11 +37,14 @@ type Area struct {
 	Longitude float64
 }
 
-// Message is one plain-text email.
+// Message is one email with a plain-text part and an HTML part that carry the same content.
 type Message struct {
 	To      string
 	Subject string
-	Body    string
+	// Body is the plain-text part.
+	Body string
+	// HTML is the HTML part; empty means a plain-text email.
+	HTML string
 }
 
 // Invites lists every invited email, normalised (trimmed, lower-case).
@@ -58,6 +61,13 @@ type Accounts interface {
 // Areas lists one user's saved areas.
 type Areas interface {
 	List(ctx context.Context, userID string) ([]Area, error)
+}
+
+// Conditions gives what the digest shows for one area: avalanche danger, key messages, the stored
+// summary and key weather. An error leaves the area in the email with a sentence saying its
+// forecast could not be read.
+type Conditions interface {
+	For(ctx context.Context, area Area) (Forecast, error)
 }
 
 // Mailer sends one email.
@@ -85,13 +95,14 @@ type Service struct {
 	invites  Invites
 	accounts Accounts
 	areas    Areas
+	cond     Conditions
 	mailer   Mailer
 	logger   *slog.Logger
 }
 
 // NewService returns a Service over its ports.
-func NewService(invites Invites, accounts Accounts, areas Areas, mailer Mailer, logger *slog.Logger) *Service {
-	return &Service{invites: invites, accounts: accounts, areas: areas, mailer: mailer, logger: logger}
+func NewService(invites Invites, accounts Accounts, areas Areas, cond Conditions, mailer Mailer, logger *slog.Logger) *Service {
+	return &Service{invites: invites, accounts: accounts, areas: areas, cond: cond, mailer: mailer, logger: logger}
 }
 
 // Run sends one digest to each invited email with at least one saved area. It returns an error
@@ -123,7 +134,13 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 			report.NoAreas++
 			continue
 		}
-		if err := s.mailer.Send(ctx, Compose(email, list)); err != nil {
+		msg, err := Compose(email, s.reports(ctx, list, who))
+		if err != nil {
+			report.Failed++
+			s.logger.Error("digest: could not write the email; skipping", who, "error", err)
+			continue
+		}
+		if err := s.mailer.Send(ctx, msg); err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not send the email; going on with the rest", who, "error", err)
 			continue
@@ -132,6 +149,22 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		s.logger.Info("digest: sent", who, "areas", len(list))
 	}
 	return report, nil
+}
+
+// reports reads each area's conditions. A failure for one area is logged and that area shows a
+// sentence instead; it never stops the email.
+func (s *Service) reports(ctx context.Context, list []Area, who slog.Attr) []AreaForecast {
+	out := make([]AreaForecast, len(list))
+	for i, a := range list {
+		out[i].Area = a
+		r, err := s.cond.For(ctx, a)
+		if err != nil {
+			s.logger.Warn("digest: could not read an area's forecast; sending without it", who, "error", err)
+			r = Forecast{Failed: true}
+		}
+		out[i].Forecast = r
+	}
+	return out
 }
 
 // areasFor gathers the areas of every account with this email. Two accounts with one email (a
@@ -171,32 +204,6 @@ func unique(emails []string) []string {
 func RecipientID(email string) string {
 	sum := sha256.Sum256([]byte(email))
 	return hex.EncodeToString(sum[:6])
-}
-
-// Compose writes the digest for one person: their areas sorted by name, one per line, with the
-// place name and the point. Text from the store is stripped of control characters, so a stored
-// name can't add lines or headers.
-func Compose(to string, list []Area) Message {
-	sorted := append([]Area(nil), list...)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		return strings.ToLower(sorted[i].Name) < strings.ToLower(sorted[j].Name)
-	})
-	var b strings.Builder
-	b.WriteString("Hello,\n\n")
-	if len(sorted) == 1 {
-		b.WriteString("You have 1 saved area in Medi:\n\n")
-	} else {
-		fmt.Fprintf(&b, "You have %d saved areas in Medi:\n\n", len(sorted))
-	}
-	for _, a := range sorted {
-		fmt.Fprintf(&b, "- %s", clean(a.Name))
-		if place := clean(a.PlaceName); place != "" {
-			fmt.Fprintf(&b, " (%s)", place)
-		}
-		fmt.Fprintf(&b, ": %.4f, %.4f\n", a.Latitude, a.Longitude)
-	}
-	b.WriteString("\nForecasts and summaries for each area will come in a later version of this email.\n")
-	return Message{To: to, Subject: Subject, Body: b.String()}
 }
 
 // clean drops control characters and trims spaces.

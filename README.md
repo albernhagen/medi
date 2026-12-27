@@ -48,11 +48,12 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go run ./cmd/invite -project demo-medi ad
 
 See [docs/features/invites.md](docs/features/invites.md).
 
-Send the daily digest (one plain email per invited user with saved areas) to Mailpit, then read it at http://localhost:8025:
+Send the daily digest (one email per invited user with saved areas: avalanche danger, key messages, summary and weather) to Mailpit, then read it at http://localhost:8025:
 
 ```sh
 cd apps/api
-FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 go run ./cmd/digest -project demo-medi
+MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact \
+  FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 go run ./cmd/digest -project demo-medi
 ```
 
 See [docs/features/daily-digest.md](docs/features/daily-digest.md).
