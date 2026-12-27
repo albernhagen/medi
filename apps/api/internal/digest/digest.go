@@ -14,6 +14,13 @@
 // send fails, the run releases the claim so a later run tries again. A per-run send cap stops a
 // run that would send more than expected.
 //
+// The digest carries the avalanche forecast for the day it describes, so it waits for one (MEDI-173).
+// A forecast is ready when it is in force at noon on the digest's day in America/Denver, whenever it
+// was published: CAIC publishes about 16:30 the day before. A person whose zones are not all ready
+// gets nothing until the cutoff (07:30 by default); from the cutoff on, the run sends with a note that
+// the avalanche forecast was not out yet. A point with no zone, or a zone that is off-season, needs no
+// forecast: no wait, no note.
+//
 // The package owns its ports and imports no other Medi package; cmd/digest adapts the invite list,
 // the saved areas store, the Firebase Auth lookup, the forecast sources and the sent records to them.
 package digest
@@ -57,6 +64,10 @@ func Day(now time.Time) string {
 	return now.In(denver).Format(time.DateOnly)
 }
 
+// DefaultCutoff is the time of day, in America/Denver, after which a digest goes out without the
+// avalanche forecast when Options.Cutoff is 0.
+const DefaultCutoff = 7*time.Hour + 30*time.Minute
+
 // Subject is the subject line of every digest.
 const Subject = "Your Medi areas"
 
@@ -66,6 +77,8 @@ type Area struct {
 	PlaceName string
 	Latitude  float64
 	Longitude float64
+	// PortalURL is the area's page in the Medi portal. Empty leaves the link out.
+	PortalURL string
 }
 
 // Message is one email with a plain-text part and an HTML part that carry the same content.
@@ -124,6 +137,9 @@ var ErrAlreadySent = errors.New("the recipient already has today's email")
 
 // SentLog holds one sent record per person and day, so each person gets at most one digest a day.
 type SentLog interface {
+	// Sent reports whether the record for this email on this day exists. It only saves work: Claim
+	// decides who sends.
+	Sent(ctx context.Context, email, day string) (bool, error)
 	// Claim creates the record for this email on this day, atomically. It returns true when this
 	// call created it, and false, with no error, when the record already exists.
 	Claim(ctx context.Context, email, day string) (bool, error)
@@ -132,12 +148,54 @@ type SentLog interface {
 	Release(ctx context.Context, email, day string) error
 }
 
+// AvalancheForecast is what the digest needs to know about the forecast for one point: when it was
+// published and when it expires.
+type AvalancheForecast struct {
+	Published time.Time
+	Expires   time.Time
+}
+
+// AvalancheSource looks up the avalanche forecast for a point.
+type AvalancheSource interface {
+	// Forecast returns the forecast in force for the point now. It returns ErrNoAvalanche when no
+	// forecast is expected (no zone covers the point, or its center is off-season) and
+	// ErrAvalancheNotOut when a zone covers the point but has no current forecast. Any other error
+	// means the lookup failed.
+	Forecast(ctx context.Context, latitude, longitude float64) (AvalancheForecast, error)
+}
+
+// ErrNoAvalanche means no avalanche forecast is expected for the point: the digest is weather only.
+var ErrNoAvalanche = errors.New("no avalanche forecast is expected for this point")
+
+// ErrAvalancheNotOut means a zone covers the point but its forecast is not out.
+var ErrAvalancheNotOut = errors.New("the avalanche forecast is not out")
+
+// ValidFor reports whether a forecast is the one for day (YYYY-MM-DD, America/Denver): it was
+// published by noon that day, in Denver, and expires after it. A forecast published the evening
+// before counts; yesterday's morning forecast, still in force at dawn, does not. A zero publish
+// time is taken as published in time; a zero expiry is never valid. The noon rule fits a digest sent
+// in the morning: a forecast published in the afternoon is the next day's.
+func ValidFor(day string, f AvalancheForecast) bool {
+	d, err := time.ParseInLocation(time.DateOnly, day, denver)
+	if err != nil || f.Expires.IsZero() {
+		return false
+	}
+	noon := time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, denver)
+	return f.Expires.After(noon) && !f.Published.After(noon)
+}
+
 // Options tunes a Service. The zero value is valid.
 type Options struct {
 	// SendCap is the most emails one run tries to send; 0 means DefaultSendCap.
 	SendCap int
 	// Now gives the time that decides the digest's date; nil means time.Now.
 	Now func() time.Time
+	// Avalanche checks that each area's avalanche forecast is out before a send. Nil means no check:
+	// every digest goes out at once.
+	Avalanche AvalancheSource
+	// Cutoff is the time of day in America/Denver (time after midnight) from which a digest goes
+	// out without a missing avalanche forecast, with a note. 0 means DefaultCutoff.
+	Cutoff time.Duration
 }
 
 // ErrTooManyRecipients means the invite list is longer than MaxRecipients; nothing was sent.
@@ -153,6 +211,12 @@ type Report struct {
 	NoAreas int
 	// AlreadySent is how many invited emails already had today's digest (another run claimed it).
 	AlreadySent int
+	// Waiting is how many invited emails got no email because an avalanche forecast was not out
+	// before the cutoff. A later run sends to them.
+	Waiting int
+	// Late is how many of the sent emails went out at or after the cutoff without an avalanche
+	// forecast, with a note saying so.
+	Late int
 	// Failed is how many invited emails got no email because a step failed.
 	Failed int
 	// CapReached is true when the run stopped at the send cap with invited people left to visit. They
@@ -162,15 +226,17 @@ type Report struct {
 
 // Service runs the digest.
 type Service struct {
-	invites  Invites
-	accounts Accounts
-	areas    Areas
-	cond     Conditions
-	sent     SentLog
-	mailer   Mailer
-	logger   *slog.Logger
-	sendCap  int
-	now      func() time.Time
+	invites   Invites
+	accounts  Accounts
+	areas     Areas
+	cond      Conditions
+	sent      SentLog
+	mailer    Mailer
+	logger    *slog.Logger
+	sendCap   int
+	now       func() time.Time
+	avalanche AvalancheSource
+	cutoff    time.Duration
 }
 
 // NewService returns a Service over its ports.
@@ -181,16 +247,21 @@ func NewService(invites Invites, accounts Accounts, areas Areas, cond Conditions
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.Cutoff <= 0 {
+		opts.Cutoff = DefaultCutoff
+	}
 	return &Service{invites: invites, accounts: accounts, areas: areas, cond: cond, sent: sent, mailer: mailer, logger: logger,
-		sendCap: opts.SendCap, now: opts.Now}
+		sendCap: opts.SendCap, now: opts.Now, avalanche: opts.Avalanche, cutoff: opts.Cutoff}
 }
 
 // Run sends one digest to each invited email with at least one saved area that has no sent record
-// for today. It returns an error only when it can't start: the invite list can't be read or is over
-// MaxRecipients. A failure for one email is logged, counted in Report.Failed, and the run goes on.
+// for today, once every area's avalanche forecast for today is out or the cutoff has passed. It returns
+// an error only when it can't start: the invite list can't be read or is over MaxRecipients. A failure for one email is logged, counted in Report.Failed, and the run goes on.
 // At the send cap it logs that and stops.
 func (s *Service) Run(ctx context.Context) (Report, error) {
-	day := Day(s.now())
+	now := s.now()
+	day := Day(now)
+	pastCutoff := !now.Before(s.cutoffOn(now))
 	emails, err := s.invites.List(ctx)
 	if err != nil {
 		return Report{}, fmt.Errorf("read the invite list: %w", err)
@@ -207,6 +278,17 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		// Logs name the person by a short hash, not the email, so they can go to shared logs later.
 		who := slog.String("recipient", RecipientID(email))
+		// First, so a person who has today's email costs no forecast lookup and never counts as waiting.
+		sent, err := s.sent.Sent(ctx, email, day)
+		if err != nil {
+			report.Failed++
+			s.logger.Error("digest: could not read the sent record; skipping", who, "day", day, "error", err)
+			continue
+		}
+		if sent {
+			report.AlreadySent++
+			continue
+		}
 		list, err := s.areasFor(ctx, email)
 		if err != nil {
 			report.Failed++
@@ -215,6 +297,12 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		if len(list) == 0 {
 			report.NoAreas++
+			continue
+		}
+		missing := s.missingAvalanche(ctx, list, day, who)
+		if len(missing) > 0 && !pastCutoff {
+			report.Waiting++
+			s.logger.Info("digest: waiting for the avalanche forecast", who, "areas_missing", len(missing))
 			continue
 		}
 		if attempts >= s.sendCap {
@@ -235,7 +323,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		attempts++
 		// After the claim, so a later run asks no forecast source for someone who has today's email.
-		msg, err := s.compose(ctx, email, list, who)
+		msg, err := s.compose(ctx, email, list, missing, who)
 		if err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not write the email; releasing the claim so a later run retries", who, "error", err)
@@ -257,15 +345,55 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 			continue
 		}
 		report.Sent++
+		if len(missing) > 0 {
+			report.Late++
+			s.logger.Info("digest: sent without the avalanche forecast, past the cutoff", who, "areas", len(list), "areas_missing", len(missing))
+			continue
+		}
 		s.logger.Info("digest: sent", who, "areas", len(list))
 	}
 	return report, nil
 }
 
+// cutoffOn is the cutoff on the digest's day for the moment now, as a wall-clock time, so it stays
+// 07:30 on the days daylight saving starts or ends.
+func (s *Service) cutoffOn(now time.Time) time.Time {
+	local := now.In(denver)
+	h, m := int(s.cutoff/time.Hour), int(s.cutoff%time.Hour/time.Minute)
+	return time.Date(local.Year(), local.Month(), local.Day(), h, m, 0, 0, denver)
+}
+
+// missingAvalanche returns the indexes in list of the areas whose avalanche forecast for day is not out. An
+// area with no zone or an off-season center needs none. A failed lookup counts as not out, so the
+// run waits and, past the cutoff, says so instead of sending as if all were well.
+func (s *Service) missingAvalanche(ctx context.Context, list []Area, day string, who slog.Attr) map[int]bool {
+	if s.avalanche == nil {
+		return nil
+	}
+	missing := map[int]bool{}
+	for i, a := range list {
+		f, err := s.avalanche.Forecast(ctx, a.Latitude, a.Longitude)
+		switch {
+		case errors.Is(err, ErrNoAvalanche):
+			continue
+		case errors.Is(err, ErrAvalancheNotOut):
+		case err != nil:
+			s.logger.Warn("digest: could not look up the avalanche forecast; counting it as not out", who, "error", err)
+		case ValidFor(day, f):
+			continue
+		}
+		missing[i] = true
+	}
+	return missing
+}
+
 // compose reads the forecasts and writes the email. A run stopped meanwhile gets an error, not an
 // email whose areas all say their forecast could not be read.
-func (s *Service) compose(ctx context.Context, email string, list []Area, who slog.Attr) (Message, error) {
+func (s *Service) compose(ctx context.Context, email string, list []Area, missing map[int]bool, who slog.Attr) (Message, error) {
 	reports := s.reports(ctx, list, who)
+	for i := range reports {
+		reports[i].Forecast.NotOut = missing[i]
+	}
 	if err := ctx.Err(); err != nil {
 		return Message{}, err
 	}
