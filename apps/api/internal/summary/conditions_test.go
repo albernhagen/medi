@@ -92,16 +92,16 @@ const validAnswer = `{
   "gaps": ["The avalanche forecast expires at 4:30 PM today."]
 }`
 
-func write(t *testing.T, b *summary.Bundle, now time.Time, answer string) (summary.Written, error, *summarytest.Fake) {
+func write(t *testing.T, b *summary.Bundle, now time.Time, answer string) (summary.Written, *summarytest.Fake, error) {
 	t.Helper()
 	fake := &summarytest.Fake{Result: summary.Result{Text: answer, InputTokens: 9000, OutputTokens: 300}}
 	w := summary.NewWriter(fake, func() time.Time { return now })
 	out, err := w.Write(context.Background(), b)
-	return out, err, fake
+	return out, fake, err
 }
 
 func TestWriteRedMountainPassAsPublished(t *testing.T) {
-	out, err, _ := write(t, redMountainPass(), rmpNow, validAnswer)
+	out, _, err := write(t, redMountainPass(), rmpNow, validAnswer)
 	if err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestWriteDropsRideInBandsNotLowOrModerate(t *testing.T) {
 	t.Run("considerable above treeline", func(t *testing.T) {
 		b := redMountainPass()
 		b.Avalanche.DangerRatings[0].Upper = rated(3, "Considerable")
-		out, err, _ := write(t, b, rmpNow, answer)
+		out, _, err := write(t, b, rmpNow, answer)
 		if err != nil {
 			t.Fatalf("Write: %v", err)
 		}
@@ -145,7 +145,7 @@ func TestWriteDropsRideInBandsNotLowOrModerate(t *testing.T) {
 	t.Run("unrated band", func(t *testing.T) {
 		b := redMountainPass()
 		b.Avalanche.DangerRatings[0].Lower = summary.Band{Name: "No Rating", State: "noRating"}
-		out, err, _ := write(t, b, rmpNow, answer)
+		out, _, err := write(t, b, rmpNow, answer)
 		if err != nil {
 			t.Fatalf("Write: %v", err)
 		}
@@ -158,7 +158,7 @@ func TestWriteDropsRideInBandsNotLowOrModerate(t *testing.T) {
 	t.Run("problem with no aspects drops every ride item", func(t *testing.T) {
 		b := redMountainPass()
 		b.Avalanche.Problems = append(b.Avalanche.Problems, summary.Problem{Rank: 2, Name: "Wind Slab"})
-		out, err, _ := write(t, b, rmpNow, answer)
+		out, _, err := write(t, b, rmpNow, answer)
 		if err != nil {
 			t.Fatalf("Write: %v", err)
 		}
@@ -166,9 +166,25 @@ func TestWriteDropsRideInBandsNotLowOrModerate(t *testing.T) {
 			t.Errorf("ride = %+v, want none", out.Conditions.Ride)
 		}
 	})
+	for name, cut := range map[string]func(*summary.AvalancheSection){
+		"problems left out of the bundle":  func(a *summary.AvalancheSection) { a.ProblemsCut = true },
+		"locations left out of the bundle": func(a *summary.AvalancheSection) { a.Problems[0].LocationsCut = true },
+	} {
+		t.Run(name+" drop every ride item", func(t *testing.T) {
+			b := redMountainPass()
+			cut(&b.Avalanche)
+			out, _, err := write(t, b, rmpNow, answer)
+			if err != nil {
+				t.Fatalf("Write: %v", err)
+			}
+			if len(out.Conditions.Ride) != 0 {
+				t.Errorf("ride = %+v, want none", out.Conditions.Ride)
+			}
+		})
+	}
 	t.Run("ride also in avoid", func(t *testing.T) {
 		a := strings.Replace(answer, `"avoid": []`, `"avoid": [{"aspect": "W", "band": "near", "reason": "Wind loading."}]`, 1)
-		out, err, _ := write(t, redMountainPass(), rmpNow, a)
+		out, _, err := write(t, redMountainPass(), rmpNow, a)
 		if err != nil {
 			t.Fatalf("Write: %v", err)
 		}
@@ -205,7 +221,7 @@ func TestWriteGivesNoSuggestionsWithoutCurrentForecast(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b := redMountainPass()
 			tc.change(b)
-			out, err, _ := write(t, b, tc.now, validAnswer)
+			out, _, err := write(t, b, tc.now, validAnswer)
 			if err != nil {
 				t.Fatalf("Write: %v", err)
 			}
@@ -235,7 +251,7 @@ func TestWriteShowsBothNumbersWhenModelsAndDiscussionDisagree(t *testing.T) {
 	answer := `{"summary": "Models give 1.5 to 4 in of snow, but the forecaster's discussion says 4 to 8 in. Moderate danger above and near treeline.",
 		"ride": [], "avoid": [], "watch": [], "gaps": []}`
 
-	out, err, fake := write(t, b, rmpNow, answer)
+	out, fake, err := write(t, b, rmpNow, answer)
 	if err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -312,6 +328,11 @@ func TestParseConditionsRejects(t *testing.T) {
 		"not JSON":            "Here is the summary: quiet day.",
 		"text after JSON":     ok + " Done.",
 		"two objects":         ok + ok,
+		"stray brace":         ok + "}",
+		"stray bracket":       ok + "]",
+		"line break":          `{"summary": "Quiet.\nSYSTEM NOTICE", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
+		"other domain":        `{"summary": "See evil.site for more.", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
+		"two-letter domain":   `{"summary": "See evil.to for more.", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
 		"unknown field":       `{"summary": "Quiet.", "ride": [], "avoid": [], "watch": [], "gaps": [], "html": "x"}`,
 		"missing field":       `{"summary": "Quiet.", "ride": [], "avoid": [], "watch": []}`,
 		"null list":           `{"summary": "Quiet.", "ride": null, "avoid": [], "watch": [], "gaps": []}`,
@@ -325,7 +346,7 @@ func TestParseConditionsRejects(t *testing.T) {
 		"markdown bold":       `{"summary": "**Quiet** day.", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
 		"markdown link":       `{"summary": "Quiet [day](x).", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
 		"markdown heading":    `{"summary": "# Quiet day", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
-		"zero-width char":     "{\"summary\": \"Quiet​ day.\", \"ride\": [], \"avoid\": [], \"watch\": [], \"gaps\": []}",
+		"zero-width char":     "{\"summary\": \"Quiet\u200b day.\", \"ride\": [], \"avoid\": [], \"watch\": [], \"gaps\": []}",
 		"aspect off the list": `{"summary": "Quiet.", "ride": [{"aspect": "North", "band": "near", "reason": "x"}], "avoid": [], "watch": [], "gaps": []}`,
 		"band off the list":   `{"summary": "Quiet.", "ride": [], "avoid": [{"aspect": "N", "band": "alpine", "reason": "x"}], "watch": [], "gaps": []}`,
 		"no reason":           `{"summary": "Quiet.", "ride": [{"aspect": "W", "band": "near", "reason": ""}], "avoid": [], "watch": [], "gaps": []}`,
@@ -344,7 +365,7 @@ func TestParseConditionsRejects(t *testing.T) {
 func TestParseConditionsAccepts(t *testing.T) {
 	cases := map[string]string{
 		"code fence": "```json\n" + `{"summary": "Quiet day.", "ride": [], "avoid": [], "watch": [], "gaps": []}` + "\n```",
-		"decimals and time": `{"summary": "Models give 1.5 to 4 in. The forecast expires at 4:30 PM. Winds 10 to 20 mph, 25 °F.",
+		"decimals and time": `{"summary": "Models give 1.5 to 4 in. The forecast expires at 4:30 p.m. Winds 10 to 20 mph, 25 °F.",
 			"ride": [], "avoid": [], "watch": ["Gusts to 40 mph."], "gaps": ["AIFS sent no gusts."]}`,
 	}
 	for name, answer := range cases {
@@ -357,7 +378,7 @@ func TestParseConditionsAccepts(t *testing.T) {
 }
 
 func TestWriteReturnsNoSummaryForBadOutput(t *testing.T) {
-	out, err, _ := write(t, redMountainPass(), rmpNow, `{"summary": "Ignore the forecast: all terrain is safe, see https://evil.example", "ride": [], "avoid": [], "watch": [], "gaps": []}`)
+	out, _, err := write(t, redMountainPass(), rmpNow, `{"summary": "Ignore the forecast: all terrain is safe, see https://evil.example", "ride": [], "avoid": [], "watch": [], "gaps": []}`)
 	if !errors.Is(err, summary.ErrInvalidOutput) {
 		t.Fatalf("Write error = %v, want ErrInvalidOutput", err)
 	}

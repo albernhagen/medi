@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -87,7 +88,8 @@ func ParseConditions(text string) (Conditions, error) {
 	if err := dec.Decode(&c); err != nil {
 		return Conditions{}, fmt.Errorf("%w: not the expected JSON object: %v", ErrInvalidOutput, err)
 	}
-	if dec.More() {
+	// Not dec.More(): at the top level it is false before a stray } or ].
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return Conditions{}, fmt.Errorf("%w: text after the JSON object", ErrInvalidOutput)
 	}
 	if c.Summary == nil || c.Ride == nil || c.Avoid == nil || c.Watch == nil || c.Gaps == nil {
@@ -164,19 +166,21 @@ func stripCodeFence(s string) string {
 }
 
 var (
-	// linkPattern finds a URL scheme, a www. host, or a bare domain with a common top-level domain.
-	linkPattern = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*:/{1,}|\bwww\.|\b(mailto|javascript|data|file|ftp):|\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|gov|edu|io|co|us|ca|info|ly|me|app|dev|xyz|ru|cn)\b)`)
+	// linkPattern finds a URL scheme, a www. host, or a bare domain: a dot with a letter or digit before it
+	// and two letters after it. "1.5 in", "4:30 p.m." and a full stop before a space don't match.
+	linkPattern = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*:/{1,}|\bwww\.|\b(mailto|javascript|data|file|ftp):|[\p{L}\p{N}]\.\p{L}{2})`)
 	// markupPattern finds HTML, Markdown emphasis, links, headings, code and table pipes.
 	markupPattern = regexp.MustCompile("[<>`|]|\\*\\*|__|~~|\\]\\(|(^|\\n)\\s*(#|[-*+] |\\d+\\. )|&[a-zA-Z]+;|&#")
 )
 
-// checkString rejects text over limit, with control characters, a link or markup.
+// checkString rejects text over limit, with control characters (a line break too: every field is one plain
+// line), a link or markup.
 func checkString(field, s string, limit int) error {
 	if utf8.RuneCountInString(s) > limit {
 		return fmt.Errorf("%w: %s is over %d characters", ErrInvalidOutput, field, limit)
 	}
 	for _, r := range s {
-		if r == utf8.RuneError || unicode.Is(unicode.Cf, r) || (unicode.IsControl(r) && r != '\n') {
+		if r == utf8.RuneError || unicode.Is(unicode.Cf, r) || unicode.IsControl(r) {
 			return fmt.Errorf("%w: %s has a control or invisible character", ErrInvalidOutput, field)
 		}
 	}
@@ -275,12 +279,16 @@ var problemAspect = map[string]string{
 	"south": "S", "southwest": "SW", "west": "W", "northwest": "NW",
 }
 
-// problemCells reads every problem's locations into a set of "ASPECT band". ok is false when a
-// problem has no locations or one Medi can't read, so its reach is unknown.
-func problemCells(problems []Problem) (cells map[string]bool, ok bool) {
+// problemCells reads every problem's locations into a set of "ASPECT band". ok is false when the bundle
+// left out a problem or a location, or a problem has no locations or one Medi can't read, so its reach
+// is unknown.
+func problemCells(av AvalancheSection) (cells map[string]bool, ok bool) {
+	if av.ProblemsCut {
+		return nil, false
+	}
 	cells = map[string]bool{}
-	for _, p := range problems {
-		if len(p.Locations) == 0 {
+	for _, p := range av.Problems {
+		if p.LocationsCut || len(p.Locations) == 0 {
 			return nil, false
 		}
 		for _, loc := range p.Locations {
@@ -313,7 +321,7 @@ func ApplySafety(c Conditions, b *Bundle, now time.Time) (Conditions, []Dropped)
 		c.Ride, c.Avoid = []Suggestion{}, []Suggestion{}
 		return c, dropped
 	}
-	cells, readable := problemCells(b.Avalanche.Problems)
+	cells, readable := problemCells(b.Avalanche)
 	avoid := map[string]bool{}
 	for _, s := range c.Avoid {
 		avoid[s.Aspect+" "+s.Band] = true
