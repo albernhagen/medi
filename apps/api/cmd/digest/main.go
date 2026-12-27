@@ -20,7 +20,9 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"medi/internal/areas/firestoreareas"
@@ -105,7 +107,11 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		fmt.Fprintf(stderr, "digest: %v. Nothing was sent.\n", err)
 		return 2
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	// Cloud Run and compose stop a job with SIGTERM: finish or fail the send that is going on, and
+	// release the claim if it failed, instead of dying with the person marked as sent.
+	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(signals, timeout)
 	defer cancel()
 	report, err := service.Run(ctx)
 	if err != nil {

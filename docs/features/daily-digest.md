@@ -17,6 +17,7 @@ The job will run every 15 minutes, so it must never email anyone twice, even whe
 - Before sending, the run claims a sent record in Firestore for the person and the digest's date in America/Denver (`digestSent/{YYYY-MM-DD}_{SHA-256 of the email}`). Firestore creates a document only if none exists, so when two runs claim at once exactly one wins. The other skips that person and counts them as "already had today's".
 - If the send fails, the run deletes the record, so the next run sends to that person.
 - If the claim itself fails (Firestore down), the run skips that person rather than risk a second email.
+- On a normal stop (SIGTERM or Ctrl-C) the run finishes the send it is in, or releases its claim if that send fails, then stops. A run killed outright in the middle of a send leaves it, so that person gets no digest that day.
 - A new Denver date is a new record, so each person gets the next day's digest. Old records stay; each is a few bytes.
 - Each run tries at most `-send-cap` sends (default 25, 1 to 100). At the cap it logs `digest: send cap reached; stopping this run`, prints it, and exits with code 1. The people it didn't reach have no record, so the next run sends to them.
 
