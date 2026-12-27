@@ -20,6 +20,16 @@ type Config struct {
 	Auth      AuthConfig
 	Firestore FirestoreConfig
 	CAIC      CAICConfig
+	Anthropic AnthropicConfig
+}
+
+// AnthropicConfig sets up the Claude summarizer (MEDI-181, ADR-0075).
+type AnthropicConfig struct {
+	// APIKey is MEDI_ANTHROPIC_APIKEY, a secret. Empty, the default, means the summarizer is not
+	// configured and never makes a request. Never log or print it.
+	APIKey string
+	// Model is MEDI_ANTHROPIC_MODEL, default claude-haiku-5-5.
+	Model string
 }
 
 // CAICConfig sets who sees CAIC's full Regional Discussion (MEDI-84, ADR-0068).
@@ -99,7 +109,9 @@ func Load() (*Config, error) {
 	viper.SetDefault("openmeteo.cachettl", "1h")
 	viper.SetDefault("app.environment", "")
 	viper.SetDefault("auth.projectid", "demo-medi")
-	viper.SetDefault("caic.owneremail", "") // known key, so MEDI_CAIC_OWNEREMAIL is read
+	viper.SetDefault("caic.owneremail", "")  // known key, so MEDI_CAIC_OWNEREMAIL is read
+	viper.SetDefault("anthropic.apikey", "") // known key, so MEDI_ANTHROPIC_APIKEY is read
+	viper.SetDefault("anthropic.model", "claude-haiku-5-5")
 	// The standard Firebase name, so the API and the web server read the same setting.
 	if err := viper.BindEnv("auth.emulatorhost", "FIREBASE_AUTH_EMULATOR_HOST"); err != nil {
 		return nil, fmt.Errorf("failed to bind FIREBASE_AUTH_EMULATOR_HOST: %w", err)
@@ -150,6 +162,9 @@ func (c *Config) Validate() error {
 	if owner := strings.TrimSpace(c.CAIC.OwnerEmail); owner != "" && !strings.Contains(owner, "@") {
 		// The value is never printed: it names a person.
 		return errors.New("MEDI_CAIC_OWNEREMAIL must be an email address, or unset")
+	}
+	if strings.TrimSpace(c.Anthropic.Model) == "" {
+		return errors.New("MEDI_ANTHROPIC_MODEL must name a Claude model, such as claude-haiku-5-5, or be unset")
 	}
 	return c.validateAuth()
 }
