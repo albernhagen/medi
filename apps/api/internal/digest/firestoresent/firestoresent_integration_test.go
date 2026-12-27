@@ -63,8 +63,14 @@ func TestEmulator_GivenARelease_ThenTheNextClaimWins(t *testing.T) {
 	log := emulatorLog(t)
 	ctx := context.Background()
 	email, day := testEmail(), "2026-12-27"
+	if sent, err := log.Sent(ctx, email, day); err != nil || sent {
+		t.Fatalf("sent before the claim = %v, %v", sent, err)
+	}
 	if ok, err := log.Claim(ctx, email, day); err != nil || !ok {
 		t.Fatalf("claim = %v, %v", ok, err)
+	}
+	if sent, err := log.Sent(ctx, email, day); err != nil || !sent {
+		t.Fatalf("sent after the claim = %v, %v; want true", sent, err)
 	}
 	if ok, err := log.Claim(ctx, email, day); err != nil || ok {
 		t.Fatalf("second claim = %v, %v; want false", ok, err)

@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { parseCoordinates } from "../../lib/coordinates";
 import { savedAreasQuietly } from "../areas/load";
 import { SaveAreaSlot } from "../areas/save-area";
+import { AiSummarySlot } from "./ai-summary";
 import { AvalancheDetailsSlot, AvalancheSlot } from "./avalanche";
 import { asksAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
@@ -10,6 +11,7 @@ import { CaicDiscussionSlot } from "./caic";
 import { DiscussionSlot } from "./discussion";
 import { ForecastScreen } from "./forecast-screen";
 import {
+  loadAreaSummary,
   loadAvalanche,
   loadCaicDiscussion,
   loadDiscussion,
@@ -51,6 +53,8 @@ export const metadata: Metadata = {
 //   Probability choice turns on when they arrive (MEDI-91).
 // - The user's saved areas, asked for at the start, so the page can offer "Save this area" for a
 //   point that isn't saved (MEDI-97). When they can't be read, the page shows as before.
+// - A saved area's AI summary, under the summary sentence, asked for only once the saved areas say
+//   the point is one and the forecast is ready (MEDI-186). Any other point makes no summary call.
 export default async function ForecastPage({
   searchParams,
 }: {
@@ -73,10 +77,23 @@ export default async function ForecastPage({
   const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
     state.status === "ready" ? loadProbabilities(input.latitude, input.longitude) : undefined;
+  const now = new Date();
   return (
     <ForecastScreen
       state={state}
-      now={new Date()}
+      now={now}
+      aiSummary={
+        saved && parsed.ok && state.status === "ready" ? (
+          <AiSummarySlot
+            areas={saved}
+            point={parsed.coordinates}
+            avalanche={avalanche}
+            load={(areaId) => loadAreaSummary(input, areaId)}
+            now={now}
+            zone={zone}
+          />
+        ) : null
+      }
       saveArea={
         saved && parsed.ok ? (
           <Suspense fallback={null}>
