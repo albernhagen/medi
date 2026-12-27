@@ -1,12 +1,23 @@
 // Command digest sends the daily email (MEDI-170, ADR-0081): one email to each invited user with
 // at least one saved area. Each area shows its avalanche danger and key messages, the stored AI
-// summary and key weather, as HTML with a plain-text part (MEDI-174). This version runs only against
-// the local stack: the Firestore and Auth emulators for the data and Mailpit for the mail. The
-// forecasts come from the same live sources as the API, so it reads the API's settings too.
+// summary and key weather, as HTML with a plain-text part (MEDI-174). The forecasts come from the
+// same live sources as the API, in this process, so it reads the API's settings too; it never calls
+// the API.
 //
-//	MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact \
-//	FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
-//	  digest -project demo-medi
+// The project decides where it runs (MEDI-204, ADR-0103), and nothing can mix the two:
+//
+//   - A demo- project runs against the local stack: the Firestore and Auth emulators for the data and
+//     Mailpit for the mail. It needs both emulator settings and refuses MEDI_RESEND_APIKEY.
+//
+//     MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact \
+//     FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+//     digest -project demo-medi
+//
+//   - Any other project is the real one, as the Cloud Run job runs it: `/app/digest -project <id>`.
+//     It reads Firestore and Firebase Auth with the runtime service account's token from the metadata
+//     server and sends through Resend, at most 50 a UTC day (MEDI-203). It refuses an emulator setting,
+//     -smtp and -from, and needs MEDI_AUTH_PROJECTID (the same project), MEDI_RESEND_APIKEY,
+//     MEDI_DIGEST_FROM and an https MEDI_PUBLIC_URL. It stops after 3 failed sends in a row.
 //
 // Before each send it claims a sent record in Firestore for the person and today's date in
 // America/Denver, and skips anyone already claimed, so overlapping runs never email anyone twice
@@ -18,7 +29,8 @@
 // avalanche.org and Avalanche Canada with MEDI_APP_USERAGENT as its User-Agent.
 //
 // It prints how many emails it sent. A failure for one person is logged and the rest still get
-// theirs; the exit code is 1 when any failed or the run stopped at the send cap.
+// theirs; the exit code is 1 when any failed or the run stopped early. A bad setting sends nothing,
+// exits 2 and names the setting, never its value.
 package main
 
 import (
@@ -27,9 +39,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/mail"
 	"net/url"
 	"os"
 	"os/signal"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -40,7 +54,10 @@ import (
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/authaccounts"
+	"medi/internal/digest/firestoreopenmeteo"
+	"medi/internal/digest/firestoresends"
 	"medi/internal/digest/firestoresent"
+	"medi/internal/digest/resendmail"
 	"medi/internal/digest/smtpmail"
 	"medi/internal/firestorerest"
 	"medi/internal/location"
@@ -57,19 +74,37 @@ import (
 // under the prod job's 10 minutes, so a slow run ends by itself and gives its claim back.
 const timeout = 9 * time.Minute
 
+// maxFailedSends stops a real run after this many sends in a row fail, so a failing provider can't
+// use up the day's 50 Resend sends.
+const maxFailedSends = 3
+
 // settings is what the command was told, after its checks.
 type settings struct {
 	// portal is the portal's origin for the area links (MEDI_PUBLIC_URL).
-	portal    string
-	project   string
-	firestore string // FIRESTORE_EMULATOR_HOST
-	auth      string // FIREBASE_AUTH_EMULATOR_HOST
-	smtp      string
-	from      string
+	portal  string
+	project string
+	// real is true for a project that is not demo-: Google's Firestore and Auth, and Resend.
+	real      bool
+	firestore string // FIRESTORE_EMULATOR_HOST; demo- only
+	auth      string // FIREBASE_AUTH_EMULATOR_HOST; demo- only
+	smtp      string // Mailpit; demo- only
+	from      string // -from for demo-, MEDI_DIGEST_FROM for real
+	resendKey string // MEDI_RESEND_APIKEY; real only; never printed
 	sendCap   int
 	cutoff    time.Duration // MEDI_DIGEST_SCHEDULE_END, as time after midnight in Denver
 	logger    *slog.Logger
 }
+
+// mailerName says in the printed report where the mail went.
+func (s settings) mailerName() string {
+	if s.real {
+		return "Resend"
+	}
+	return s.smtp
+}
+
+// projectID is the form of a Google Cloud project ID.
+var projectID = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 
 // runner is what the command needs from digest.Service.
 type runner interface {
@@ -81,16 +116,19 @@ func main() {
 }
 
 const usage = `usage: digest -project demo-<id> [-smtp 127.0.0.1:1025] [-from "Medi <digest@medi.local>"] [-send-cap 25]
-needs FIRESTORE_EMULATOR_HOST, FIREBASE_AUTH_EMULATOR_HOST and MEDI_APP_USERAGENT; MEDI_DIGEST_SCHEDULE_END (HH:MM, default 07:30) is the cutoff`
+       digest -project <real project id> [-send-cap 25]
+a demo- project needs FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST; a real one needs MEDI_AUTH_PROJECTID,
+MEDI_RESEND_APIKEY, MEDI_DIGEST_FROM and MEDI_PUBLIC_URL; both need MEDI_APP_USERAGENT. MEDI_DIGEST_SCHEDULE_END
+(HH:MM, default 07:30) is the cutoff`
 
 // run is the whole command; it returns the exit code. It checks every setting before it builds
 // anything, so a bad command sends nothing.
 func run(args []string, getenv func(string) string, stdout, stderr io.Writer, open func(settings) (runner, error)) int {
 	flags := flag.NewFlagSet("digest", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	project := flags.String("project", "", "the demo- Firebase project on the emulators (required)")
-	smtpAddr := flags.String("smtp", "127.0.0.1:1025", "Mailpit's SMTP address; only a local one is allowed")
-	from := flags.String("from", "Medi <digest@medi.local>", "the sender address")
+	project := flags.String("project", "", "the Firebase project: demo-<id> on the emulators, or the real one (required)")
+	smtpAddr := flags.String("smtp", "127.0.0.1:1025", "Mailpit's SMTP address, demo- projects only; only a local one is allowed")
+	from := flags.String("from", "Medi <digest@medi.local>", "the sender address, demo- projects only (a real project reads MEDI_DIGEST_FROM)")
 	sendCap := flags.Int("send-cap", digest.DefaultSendCap, fmt.Sprintf("the most emails one run sends, 1 to %d", digest.MaxRecipients))
 	if err := flags.Parse(args); err != nil {
 		return 2
@@ -99,15 +137,20 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
+	given := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { given[f.Name] = true })
 	cutoffText := strings.TrimSpace(getenv("MEDI_DIGEST_SCHEDULE_END"))
 	if cutoffText == "" {
 		cutoffText = "07:30"
 	}
 	zone := strings.TrimSpace(getenv("MEDI_DIGEST_SCHEDULE_TIMEZONE"))
 	cutoff, cutoffErr := time.Parse("15:04", cutoffText)
-	portal, portalErr := portalOrigin(getenv("MEDI_PUBLIC_URL"))
+	projectName := strings.TrimSpace(*project)
+	real := projectName != "" && !strings.HasPrefix(projectName, "demo-")
+	portal, portalErr := portalOrigin(getenv("MEDI_PUBLIC_URL"), real)
 	s := settings{
-		project:   strings.TrimSpace(*project),
+		project:   projectName,
+		real:      real,
 		firestore: strings.TrimSpace(getenv("FIRESTORE_EMULATOR_HOST")),
 		auth:      strings.TrimSpace(getenv("FIREBASE_AUTH_EMULATOR_HOST")),
 		portal:    portal,
@@ -117,19 +160,23 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		cutoff:    time.Duration(cutoff.Hour())*time.Hour + time.Duration(cutoff.Minute())*time.Minute,
 		logger:    slog.New(slog.NewTextHandler(stderr, nil)),
 	}
-	switch {
-	case s.project == "":
+	if real {
+		s.smtp = ""
+		s.from = strings.TrimSpace(getenv("MEDI_DIGEST_FROM"))
+		s.resendKey = strings.TrimSpace(getenv("MEDI_RESEND_APIKEY"))
+	}
+	if s.project == "" {
 		fmt.Fprintln(stderr, "digest: -project is required. Nothing was sent.")
 		fmt.Fprintln(stderr, usage)
 		return 2
-	case !strings.HasPrefix(s.project, "demo-"):
-		fmt.Fprintf(stderr, "digest: %q is not a demo- project; this version only runs against the local emulators. Nothing was sent.\n", s.project)
+	}
+	if problem := modeProblem(s, given, getenv); problem != "" {
+		fmt.Fprintf(stderr, "digest: %s. Nothing was sent.\n", problem)
 		return 2
+	}
+	switch {
 	case s.sendCap < 1 || s.sendCap > digest.MaxRecipients:
 		fmt.Fprintf(stderr, "digest: -send-cap must be 1 to %d. Nothing was sent.\n", digest.MaxRecipients)
-		return 2
-	case s.firestore == "" || s.auth == "":
-		fmt.Fprintln(stderr, "digest: set FIRESTORE_EMULATOR_HOST (127.0.0.1:8081 with compose) and FIREBASE_AUTH_EMULATOR_HOST (127.0.0.1:9099). Nothing was sent.")
 		return 2
 	case strings.TrimSpace(getenv("MEDI_APP_USERAGENT")) == "":
 		fmt.Fprintln(stderr, "digest: set MEDI_APP_USERAGENT, the User-Agent for the forecast sources (a contact URL, never a personal email). Nothing was sent.")
@@ -138,10 +185,10 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		fmt.Fprintln(stderr, "digest: MEDI_DIGEST_SCHEDULE_END can't be 00:00; it is the time of day the wait for the avalanche forecast ends. Nothing was sent.")
 		return 2
 	case zone != "" && zone != digest.Zone:
-		fmt.Fprintf(stderr, "digest: MEDI_DIGEST_SCHEDULE_TIMEZONE %q must be %s: the digest's day and cutoff are read there, so in another zone the last run could come before the cutoff. Nothing was sent.\n", zone, digest.Zone)
+		fmt.Fprintf(stderr, "digest: MEDI_DIGEST_SCHEDULE_TIMEZONE must be %s: the digest's day and cutoff are read there, so in another zone the last run could come before the cutoff. Nothing was sent.\n", digest.Zone)
 		return 2
 	case cutoffErr != nil:
-		fmt.Fprintf(stderr, "digest: MEDI_DIGEST_SCHEDULE_END %q is not HH:MM. Nothing was sent.\n", cutoffText)
+		fmt.Fprintln(stderr, "digest: MEDI_DIGEST_SCHEDULE_END is not HH:MM. Nothing was sent.")
 		return 2
 	case portalErr != nil:
 		fmt.Fprintf(stderr, "digest: %v. Nothing was sent.\n", portalErr)
@@ -163,48 +210,157 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	if err != nil {
 		fmt.Fprintf(stderr, "digest: %v\n", err)
 	}
-	fmt.Fprintf(stdout, "Sent %d of %d invited in project %s to %s; %d had no saved areas, %d already had today's, %d waiting for the avalanche forecast, %d failed.\n",
-		report.Sent, report.Invited, s.project, s.smtp, report.NoAreas, report.AlreadySent, report.Waiting, report.Failed)
+	fmt.Fprintf(stdout, "Sent %d of %d invited in project %s through %s; %d had no saved areas, %d already had today's, %d waiting for the avalanche forecast, %d failed.\n",
+		report.Sent, report.Invited, s.project, s.mailerName(), report.NoAreas, report.AlreadySent, report.Waiting, report.Failed)
 	if report.Late > 0 {
 		fmt.Fprintf(stdout, "%d sent past the cutoff without an avalanche forecast, with a note.\n", report.Late)
 	}
 	if report.CapReached {
 		fmt.Fprintf(stdout, "Stopped at the send cap of %d; the next run sends to the rest.\n", s.sendCap)
 	}
-	if err != nil || report.Failed > 0 || report.CapReached {
+	if report.SendsStopped {
+		fmt.Fprintf(stdout, "Stopped after %d failed sends in a row; the people not reached count as failed, and the next run tries them.\n", maxFailedSends)
+	}
+	if err != nil || report.Failed > 0 || report.CapReached || report.SendsStopped {
 		return 1
 	}
 	return 0
 }
 
-// newService wires the real adapters: the invite list, saved areas, sent records and stored summaries
-// from the Firestore emulator, account lookups from the Auth emulator, forecasts from the live
-// sources and mail to Mailpit.
+// modeProblem checks that the settings fit the project's mode, a demo- project on the emulators and
+// Mailpit or a real one on Google and Resend, and that nothing mixes them. It returns what is wrong,
+// naming the setting but never its value, or "".
+func modeProblem(s settings, given map[string]bool, getenv func(string) string) string {
+	if !s.real {
+		switch {
+		case s.firestore == "" || s.auth == "":
+			return "set FIRESTORE_EMULATOR_HOST (127.0.0.1:8081 with compose) and FIREBASE_AUTH_EMULATOR_HOST (127.0.0.1:9099)"
+		case strings.TrimSpace(getenv("MEDI_RESEND_APIKEY")) != "":
+			return "MEDI_RESEND_APIKEY is set, but a demo- project sends only to Mailpit: unset it"
+		}
+		return ""
+	}
+	switch {
+	case !projectID.MatchString(s.project):
+		return "-project is neither a demo- project nor a Google Cloud project ID"
+	case s.firestore != "":
+		return "FIRESTORE_EMULATOR_HOST is set, but the project is a real one: unset it, or use a demo- project"
+	case s.auth != "":
+		return "FIREBASE_AUTH_EMULATOR_HOST is set, but the project is a real one: unset it, or use a demo- project"
+	case given["smtp"]:
+		return "-smtp is for Mailpit with a demo- project; a real project sends through Resend"
+	case given["from"]:
+		return "-from is for a demo- project; a real project reads MEDI_DIGEST_FROM"
+	case strings.TrimSpace(getenv("MEDI_AUTH_PROJECTID")) == "":
+		return "set MEDI_AUTH_PROJECTID, the Firebase project, to the same project as -project"
+	case strings.TrimSpace(getenv("MEDI_AUTH_PROJECTID")) != s.project:
+		return "MEDI_AUTH_PROJECTID is not the same project as -project"
+	case s.resendKey == "":
+		return "set MEDI_RESEND_APIKEY, the Resend API key"
+	case strings.ContainsAny(s.resendKey, "\r\n \t"):
+		return "MEDI_RESEND_APIKEY has a space or line break"
+	case s.from == "":
+		return "set MEDI_DIGEST_FROM, the sender, such as Medi <digest@example.com>"
+	case !oneAddress(s.from):
+		return "MEDI_DIGEST_FROM is not one email address"
+	case strings.TrimSpace(getenv("MEDI_PUBLIC_URL")) == "":
+		return "set MEDI_PUBLIC_URL, the portal's https address the email links to"
+	}
+	return ""
+}
+
+func oneAddress(v string) bool {
+	_, err := mail.ParseAddress(v)
+	return err == nil && !strings.ContainsAny(v, "\r\n")
+}
+
+// endpoints replaces the outside addresses in tests; empty means the real ones.
+type endpoints struct {
+	metadata  string // the metadata server's token URL
+	firestore string // Google's Firestore REST base, ending in /v1/
+	identity  string // Google's Identity Toolkit
+	resend    string // Resend's send URL
+}
+
+// adapters are the data and mail adapters for one project.
+type adapters struct {
+	client   *firestorerest.Client
+	invites  digest.Invites
+	accounts digest.Accounts
+	mailer   digest.Mailer
+	// maxFailedSends is digest.Options.MaxFailedSends: 3 with Resend, none with Mailpit.
+	maxFailedSends int
+}
+
+// connect builds the adapters for the project's mode: the emulators and Mailpit for a demo- project,
+// or Google's Firestore and Auth with the service account's token and Resend for a real one.
+func connect(s settings, e endpoints) (adapters, error) {
+	if !s.real {
+		// The mailer first: it refuses a non-local SMTP host before any setting is read or call made.
+		mailer, err := smtpmail.New(s.smtp, s.from, time.Now)
+		if err != nil {
+			return adapters{}, err
+		}
+		client, err := firestorerest.New(firestorerest.Options{ProjectID: s.project, EmulatorHost: s.firestore})
+		if err != nil {
+			return adapters{}, err
+		}
+		invites, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: s.project, EmulatorHost: s.firestore})
+		if err != nil {
+			return adapters{}, err
+		}
+		accounts, err := authaccounts.New(authaccounts.Options{ProjectID: s.project, EmulatorHost: s.auth})
+		if err != nil {
+			return adapters{}, err
+		}
+		return adapters{client: client, invites: invites, accounts: accounts, mailer: mailer}, nil
+	}
+	// One token source for every Google call: the runtime service account's, from the metadata server.
+	tokens := firestorerest.NewMetadataTokens(nil, e.metadata, nil)
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: s.project, Tokens: tokens, BaseURL: e.firestore})
+	if err != nil {
+		return adapters{}, err
+	}
+	invites, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: s.project, Tokens: tokens, BaseURL: e.firestore})
+	if err != nil {
+		return adapters{}, err
+	}
+	accounts, err := authaccounts.New(authaccounts.Options{ProjectID: s.project, Tokens: tokens, BaseURL: e.identity})
+	if err != nil {
+		return adapters{}, err
+	}
+	mailer, err := resendmail.New(resendmail.Options{APIKey: s.resendKey, From: s.from, Counter: firestoresends.New(client), Logger: s.logger, URL: e.resend})
+	if err != nil {
+		return adapters{}, err
+	}
+	return adapters{client: client, invites: invites, accounts: accounts, mailer: mailer, maxFailedSends: maxFailedSends}, nil
+}
+
+// newService wires the real adapters for the project, the forecasts from the live sources, and the
+// stored summaries.
 func newService(s settings) (runner, error) {
-	// The mailer first: it refuses a non-local SMTP host before any setting is read or call made.
-	mailer, err := smtpmail.New(s.smtp, s.from, time.Now)
+	a, err := connect(s, endpoints{})
 	if err != nil {
 		return nil, err
 	}
-	client, err := firestorerest.New(firestorerest.Options{ProjectID: s.project, EmulatorHost: s.firestore})
+	cond, av, err := openForecasts(s, a.client)
 	if err != nil {
 		return nil, err
 	}
-	cond, av, err := openForecasts(s, firestoresummaries.New(client))
-	if err != nil {
-		return nil, err
-	}
-	return wire(s, client, cond, av, mailer)
+	return wire(s, a, cond, av), nil
 }
 
 // openForecasts builds the weather, avalanche and location services the way the API does. The avalanche
-// service also answers whether today's forecast is out, so both share its cache.
-func openForecasts(s settings, store summary.Store) (digest.Conditions, digest.AvalancheSource, error) {
+// service also answers whether today's forecast is out, so both share its cache. The Open-Meteo
+// budget is the digest's daily total in Firestore, shared by every run that day (MEDI-204).
+func openForecasts(s settings, client *firestorerest.Client) (digest.Conditions, digest.AvalancheSource, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return nil, nil, err
 	}
-	budget := openmeteo.NewDailyBudget(min(cfg.OpenMeteo.DailyCap, digestOpenMeteoCap), time.Now, s.logger)
+	var store summary.Store = firestoresummaries.New(client)
+	budget := openmeteo.NewDailyBudget(min(cfg.OpenMeteo.DailyCap, digestOpenMeteoCap), time.Now, s.logger).
+		WithSharedTotal(firestoreopenmeteo.New(client))
 	weatherSvc, err := weather.NewWeatherService(cfg, s.logger, budget)
 	if err != nil {
 		return nil, nil, err
@@ -234,31 +390,33 @@ func openForecasts(s settings, store summary.Store) (digest.Conditions, digest.A
 	}, avalancheLookup{avalancheSvc}, nil
 }
 
-// wire builds the digest service over a Firestore client, the forecast sources and a mailer.
-func wire(s settings, client *firestorerest.Client, cond digest.Conditions, av digest.AvalancheSource, mailer digest.Mailer) (runner, error) {
-	invites, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: s.project, EmulatorHost: s.firestore})
-	if err != nil {
-		return nil, err
-	}
-	accounts, err := authaccounts.New(authaccounts.Options{ProjectID: s.project, EmulatorHost: s.auth})
-	if err != nil {
-		return nil, err
-	}
-	return digest.NewService(invites, accounts, savedAreas{store: firestoreareas.New(client), portal: s.portal}, cond, firestoresent.New(client, time.Now),
-		mailer, s.logger, digest.Options{SendCap: s.sendCap, Avalanche: av, Cutoff: s.cutoff}), nil
+// wire builds the digest service over the adapters and the forecast sources.
+func wire(s settings, a adapters, cond digest.Conditions, av digest.AvalancheSource) runner {
+	return digest.NewService(a.invites, a.accounts, savedAreas{store: firestoreareas.New(a.client), portal: s.portal}, cond,
+		firestoresent.New(a.client, time.Now), a.mailer, s.logger,
+		digest.Options{SendCap: s.sendCap, Avalanche: av, Cutoff: s.cutoff, MaxFailedSends: a.maxFailedSends})
 }
 
-// portalOrigin reads MEDI_PUBLIC_URL, the site's address the email links to. Unset means the local
-// portal, which is right only because this command runs only against a demo- project; a value that
-// is not an http or https URL is an error, so an email never carries a dead link.
-func portalOrigin(v string) (string, error) {
+// portalOrigin reads MEDI_PUBLIC_URL, the site's address the email links to: an origin, with no path,
+// query or fragment, so every link starts with it. Unset means the local portal, for a demo- project
+// only; a real project needs an https address. A bad value is an error that names the setting, not
+// the value, so an email never carries a dead link.
+func portalOrigin(v string, real bool) (string, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
+		if real {
+			return "", nil // modeProblem names the missing setting
+		}
 		return "http://localhost:3000", nil
 	}
 	u, err := url.Parse(v)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-		return "", fmt.Errorf("MEDI_PUBLIC_URL %q is not an http or https address", v)
+	switch {
+	case err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil:
+		return "", fmt.Errorf("MEDI_PUBLIC_URL is not an http or https address")
+	case u.Path != "" && u.Path != "/" || u.RawQuery != "" || u.Fragment != "":
+		return "", fmt.Errorf("MEDI_PUBLIC_URL must be the portal's address alone, with no path, query or fragment")
+	case real && u.Scheme != "https":
+		return "", fmt.Errorf("MEDI_PUBLIC_URL must be an https address for a real project")
 	}
 	return u.Scheme + "://" + u.Host, nil
 }

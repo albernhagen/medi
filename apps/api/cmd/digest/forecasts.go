@@ -22,9 +22,9 @@ const summaryMaxAge = 24 * time.Hour
 // friends. Areas past it go out with one sentence instead of a forecast.
 const maxPoints = 60
 
-// digestOpenMeteoCap is the most weighted Open-Meteo calls one run may spend, about 25 a point. The
-// count is in memory and this process is not the API's, so the digest gets a small cap of its own:
-// with the API's 8,000 a day it stays under the free tier's 10,000.
+// digestOpenMeteoCap is the most weighted Open-Meteo calls all digest runs may spend in a UTC day,
+// about 25 a point. The total is kept in Firestore (internal/digest/firestoreopenmeteo, MEDI-204), so
+// the morning's runs share it; with the API's 8,000 a day it stays under the free tier's 10,000.
 const digestOpenMeteoCap = 1500
 
 var errTooManyPoints = fmt.Errorf("more than %d distinct points in one run", maxPoints)

@@ -10,7 +10,9 @@ RUN go mod download
 COPY . .
 # Static binary: the runtime image has no libc.
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
-# The digest command and its scheduler run from this image too (compose's digest-cron service).
+# The digest command and its scheduler run from this image too: compose's digest-cron service, and the
+# prod Cloud Run job, which overrides the entrypoint with `/app/digest -project <id>` (MEDI-204). The
+# API's entrypoint stays /app/api.
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/digest ./cmd/digest \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/digestcron ./cmd/digestcron
 

@@ -1,6 +1,7 @@
 package openmeteo
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -223,5 +224,82 @@ func TestDailyBudgetShareRefusalStopsEveryCaller(t *testing.T) {
 	}
 	if err := share.Spend(1); !errors.As(err, &limit) || !limit.Refused {
 		t.Errorf("share after it was refused: got %v, want a refused DailyLimitError", err)
+	}
+}
+
+// memoryTotal is a SharedTotal in memory, standing in for the Firestore one.
+type memoryTotal struct {
+	mu   sync.Mutex
+	used map[string]float64
+	err  error
+}
+
+func (m *memoryTotal) Spend(_ context.Context, day string, cost, limit float64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
+	if m.used == nil {
+		m.used = map[string]float64{}
+	}
+	if m.used[day]+cost > limit {
+		return ErrDailyLimit
+	}
+	m.used[day] += cost
+	return nil
+}
+
+func TestDailyBudgetWithSharedTotalHoldsTheCapAcrossProcesses(t *testing.T) {
+	clock := newFakeClock(time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC))
+	total := &memoryTotal{}
+	// Two runs of the digest: each starts at 0 in memory, but they share the day's total.
+	first := NewDailyBudget(100, clock.Now, discardLogger()).WithSharedTotal(total)
+	if err := first.Spend(70); err != nil {
+		t.Fatal(err)
+	}
+	second := NewDailyBudget(100, clock.Now, discardLogger()).WithSharedTotal(total)
+	if err := second.Spend(40); !errors.Is(err, ErrDailyLimit) {
+		t.Fatalf("second run past the shared total: got %v, want ErrDailyLimit", err)
+	}
+	if got := second.Used(); got != 0 {
+		t.Errorf("second run used %v, want 0 for a refused call", got)
+	}
+	if err := second.Spend(30); err != nil {
+		t.Errorf("30 are left in the shared total: %v", err)
+	}
+	if got := total.used["2026-01-05"]; got != 100 {
+		t.Errorf("shared total %v, want 100", got)
+	}
+	clock.Advance(24 * time.Hour)
+	if err := second.Spend(40); err != nil {
+		t.Errorf("a new UTC day starts at 0: %v", err)
+	}
+	if got := total.used["2026-01-06"]; got != 40 {
+		t.Errorf("next day's shared total %v, want 40", got)
+	}
+}
+
+func TestDailyBudgetWithSharedTotalFailsClosed(t *testing.T) {
+	clock := newFakeClock(time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC))
+	b := NewDailyBudget(100, clock.Now, discardLogger()).WithSharedTotal(&memoryTotal{err: errors.New("firestore answered 503")})
+	err := b.Spend(10)
+	if err == nil || errors.Is(err, ErrDailyLimit) {
+		t.Fatalf("got %v, want a non-limit error", err)
+	}
+	if got := b.Used(); got != 0 {
+		t.Errorf("used %v, want 0: no call was made", got)
+	}
+}
+
+func TestDailyBudgetShareSpendsFromTheParentsSharedTotal(t *testing.T) {
+	clock := newFakeClock(time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC))
+	total := &memoryTotal{}
+	share := NewDailyBudget(100, clock.Now, discardLogger()).WithSharedTotal(total).Share(50, "ensemble")
+	if err := share.Spend(20); err != nil {
+		t.Fatal(err)
+	}
+	if got := total.used["2026-01-05"]; got != 20 {
+		t.Errorf("shared total %v, want 20", got)
 	}
 }

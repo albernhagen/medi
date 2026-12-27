@@ -1,6 +1,6 @@
 ---
 title: A Go command sends a plain digest per invited user through a Mailer port, to Mailpit only for now
-status: proposed; its plain-text-only email, 64 KB body cap and 5-minute run timeout superseded by ADR-0094
+status: proposed; its plain-text-only email, 64 KB body cap and 5-minute run timeout superseded by ADR-0094; its local-only, demo- project limit superseded by ADR-0103
 date: 2026-12-27
 ---
 

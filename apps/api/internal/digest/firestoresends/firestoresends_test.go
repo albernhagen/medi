@@ -35,6 +35,11 @@ type fakeFirestore struct {
 
 func newFake(t *testing.T) (*fakeFirestore, *firestoresends.Counter) {
 	t.Helper()
+	return newFakeIn(t, firestoresends.Collection)
+}
+
+func newFakeIn(t *testing.T, collection string) (*fakeFirestore, *firestoresends.Counter) {
+	t.Helper()
 	f := &fakeFirestore{counts: map[string]int{}, versions: map[string]int{}, txs: map[string]map[string]int{}}
 	server := httptest.NewServer(f)
 	t.Cleanup(server.Close)
@@ -42,7 +47,7 @@ func newFake(t *testing.T) (*fakeFirestore, *firestoresends.Counter) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return f, firestoresends.New(client)
+	return f, firestoresends.NewIn(client, collection)
 }
 
 func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -142,6 +147,29 @@ func TestTake_GivenANewDay_ThenItCountsFromOneUpToTheCap(t *testing.T) {
 	}
 	if f.commits != 3 {
 		t.Errorf("commits = %d, want 3: the refused call writes nothing", f.commits)
+	}
+}
+
+func TestAdd_GivenAnotherCollection_ThenItAddsUpToTheCapThere(t *testing.T) {
+	f, counter := newFakeIn(t, "digestOpenMeteoCalls")
+	ctx := context.Background()
+	if n, err := counter.Add(ctx, "2026-12-27", 70, 100); err != nil || n != 70 {
+		t.Fatalf("Add = %d, %v; want 70, nil", n, err)
+	}
+	if _, err := counter.Add(ctx, "2026-12-27", 40, 100); !errors.Is(err, digest.ErrDailyLimit) {
+		t.Fatalf("past the cap: err = %v, want ErrDailyLimit", err)
+	}
+	if n, err := counter.Add(ctx, "2026-12-27", 30, 100); err != nil || n != 100 {
+		t.Fatalf("up to the cap: Add = %d, %v; want 100, nil", n, err)
+	}
+	if got := f.counts[root+"digestOpenMeteoCalls/2026-12-27"]; got != 100 {
+		t.Errorf("stored count = %d, want 100", got)
+	}
+	if _, ok := f.counts[root+"digestSends/2026-12-27"]; ok {
+		t.Error("wrote to digestSends")
+	}
+	if _, err := counter.Add(ctx, "2026-12-27", 0, 100); err == nil {
+		t.Error("accepted adding 0")
 	}
 }
 
