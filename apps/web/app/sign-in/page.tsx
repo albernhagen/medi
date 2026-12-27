@@ -19,6 +19,7 @@ export default async function SignInPage({
   const me: MeAnswer = token
     ? await getMe(token, {
         baseUrl: process.env.MEDI_API_URL,
+        audience: process.env.MEDI_API_AUDIENCE,
         fetch: (url, init) => fetch(url, init),
         log: (message) => console.error(`[sign-in] ${message}`),
       })
