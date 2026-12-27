@@ -17,6 +17,13 @@ import (
 // about 100 KB), so the email keeps the start and links to the center's page for the rest.
 const MaxKeyMessageRunes = 1200
 
+// MaxDiscussionRunes caps one discussion. NWS discussions run 3,000 to 8,000 characters; the bundle
+// already cuts at 12,000.
+const MaxDiscussionRunes = 12000
+
+// MaxAlertRunes caps one alert's text.
+const MaxAlertRunes = 2000
+
 // MaxWeatherDays caps the weather lines per area.
 const MaxWeatherDays = 3
 
@@ -32,6 +39,55 @@ type Forecast struct {
 	Weather []WeatherDay
 	// WeatherNote is one sentence when there is no weather, such as "The weather source failed."
 	WeatherNote string
+	// Discussion is the NWS forecast discussion for a US area; nil for a Canadian area or when it
+	// could not be read. The email shows each office's discussion once, however many areas share it.
+	Discussion *Discussion
+	// DiscussionNote is one sentence when a US area has no discussion.
+	DiscussionNote string
+	// Town is Environment Canada's town forecast for a Canadian area; nil otherwise.
+	Town *TownForecast
+	// TownNote is one sentence when a Canadian area has no town forecast.
+	TownNote string
+	// Alerts are Environment Canada's active alerts, most severe first. AlertsNote is one sentence
+	// when they could not be read.
+	Alerts     []Alert
+	AlertsNote string
+}
+
+// Discussion is an NWS office's forecast discussion. Text is already reduced to plain text by the
+// sanitizer.
+type Discussion struct {
+	// OfficeID is the forecast office, such as "GJT"; areas with the same one share the discussion.
+	OfficeID string
+	// IssuedAt is when the office issued it; zero when unknown. TimeZone is an IANA zone to show it in.
+	IssuedAt time.Time
+	TimeZone string
+	Text     string
+}
+
+// TownForecast is Environment Canada's text forecast for the town nearest the area.
+type TownForecast struct {
+	Town       string
+	DistanceKm int
+	IssuedAt   time.Time
+	TimeZone   string
+	Periods    []TownPeriod
+}
+
+// TownPeriod is one period's text, such as "Tonight".
+type TownPeriod struct {
+	Name string
+	Text string
+}
+
+// Alert is one Environment Canada alert.
+type Alert struct {
+	// Type is warning, watch, advisory or statement.
+	Type      string
+	Name      string
+	Text      string
+	ExpiresAt time.Time
+	TimeZone  string
 }
 
 // Avalanche is the area's avalanche forecast as the digest shows it.
@@ -102,6 +158,30 @@ const (
 type view struct {
 	Count string
 	Areas []areaView
+	// Discussions holds each NWS office's discussion once, after the areas.
+	Discussions []discussionView
+}
+
+type discussionView struct {
+	Office string // "Area forecast discussion from NWS GJT"
+	Issued string // "Issued Mon Jan 2, 3:04 PM MST", or empty
+	Areas  string // "Used for: Aspen, Vail"
+	Text   []string
+	Cut    string
+}
+
+type townView struct {
+	Title   string
+	Issued  string
+	Periods []townPeriodView
+}
+
+type townPeriodView struct{ Name, Text string }
+
+type alertView struct {
+	Title   string // "Warning: Snowfall warning"
+	Text    []string
+	Expires string
 }
 
 type areaView struct {
@@ -119,6 +199,12 @@ type areaView struct {
 	SummaryNote string
 	Weather     []string
 	WeatherNote string
+	// DiscussionNote is shown in the area when its office's discussion is not available.
+	DiscussionNote string
+	Town           *townView
+	TownNote       string
+	Alerts         []alertView
+	AlertsNote     string
 }
 
 type bandView struct {
@@ -144,6 +230,7 @@ func Compose(to string, list []AreaForecast) (Message, error) {
 	for _, ar := range sorted {
 		v.Areas = append(v.Areas, areaOf(ar))
 	}
+	v.Discussions = discussionsOf(sorted)
 	var text, html bytes.Buffer
 	if err := textTemplate.Execute(&text, v); err != nil {
 		return Message{}, fmt.Errorf("render the plain-text part: %w", err)
@@ -198,6 +285,119 @@ func areaOf(ar AreaForecast) areaView {
 		if v.WeatherNote == "" {
 			v.WeatherNote = "No weather forecast came for this area."
 		}
+	}
+	for _, al := range r.Alerts {
+		v.Alerts = append(v.Alerts, alertOf(al))
+	}
+	v.AlertsNote = clean(r.AlertsNote)
+	if r.Town != nil {
+		if t := townOf(r.Town); len(t.Periods) > 0 {
+			v.Town = t
+		}
+	}
+	if v.Town == nil {
+		v.TownNote = clean(r.TownNote)
+	}
+	if r.Discussion == nil {
+		v.DiscussionNote = clean(r.DiscussionNote)
+	}
+	return v
+}
+
+// discussionsOf returns each office's discussion once, in the order the areas first use them, with the
+// names of the areas that share it. The first discussion seen for an office is the one shown.
+func discussionsOf(sorted []AreaForecast) []discussionView {
+	var out []discussionView
+	index := map[string]int{}
+	names := map[string][]string{}
+	for _, ar := range sorted {
+		d := ar.Forecast.Discussion
+		if ar.Forecast.Failed || d == nil {
+			continue
+		}
+		office := strings.ToUpper(clean(d.OfficeID))
+		area := clean(ar.Area.Name)
+		if area == "" {
+			area = fmt.Sprintf("%.4f, %.4f", ar.Area.Latitude, ar.Area.Longitude)
+		}
+		if _, ok := index[office]; ok {
+			names[office] = append(names[office], area)
+			continue
+		}
+		text, cut := paragraphs(wrapped(d.Text), MaxDiscussionRunes)
+		if len(text) == 0 {
+			continue
+		}
+		v := discussionView{Office: "Area forecast discussion from NWS " + office, Text: text}
+		if cut != "" {
+			v.Cut = "The discussion continues on the NWS site."
+		}
+		if office == "" {
+			v.Office = "Area forecast discussion from the National Weather Service"
+		}
+		v.Issued = issuedLine(d.IssuedAt, d.TimeZone)
+		index[office] = len(out)
+		names[office] = []string{area}
+		out = append(out, v)
+	}
+	for office, i := range index {
+		out[i].Areas = "Used for: " + strings.Join(names[office], ", ")
+	}
+	return out
+}
+
+// wrapped joins the hard-wrapped lines of an NWS product into paragraphs: a blank line ends one.
+func wrapped(s string) string {
+	var paras []string
+	for _, p := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n\n") {
+		if f := strings.Join(strings.Fields(p), " "); f != "" {
+			paras = append(paras, f)
+		}
+	}
+	return strings.Join(paras, "\n")
+}
+
+// issuedLine is "Issued Mon Jan 2, 3:04 PM MST", or empty when the time is unknown.
+func issuedLine(t time.Time, tz string) string {
+	if t.IsZero() {
+		return ""
+	}
+	return "Issued " + t.In(location(tz)).Format("Mon Jan 2, 3:04 PM MST")
+}
+
+func townOf(t *TownForecast) *townView {
+	v := &townView{Title: "Town forecast"}
+	if n := clean(t.Town); n != "" {
+		v.Title = "Town forecast for " + n
+		if t.DistanceKm > 0 {
+			v.Title += fmt.Sprintf(" (%d km away)", t.DistanceKm)
+		}
+	}
+	v.Issued = issuedLine(t.IssuedAt, t.TimeZone)
+	for _, p := range t.Periods {
+		if text := strings.Join(strings.Fields(clean(p.Text)), " "); text != "" {
+			v.Periods = append(v.Periods, townPeriodView{Name: clean(p.Name), Text: text})
+		}
+	}
+	return v
+}
+
+func alertOf(a Alert) alertView {
+	title := clean(a.Name)
+	if t := clean(a.Type); t != "" {
+		if title == "" {
+			title = t
+		} else {
+			title = strings.ToUpper(t[:1]) + t[1:] + ": " + title
+		}
+	}
+	if title == "" {
+		title = "Alert"
+	}
+	v := alertView{Title: title}
+	v.Text, _ = paragraphs(wrapped(a.Text), MaxAlertRunes)
+	if !a.ExpiresAt.IsZero() {
+		v.Expires = "Expires " + a.ExpiresAt.In(location(a.TimeZone)).Format("Mon Jan 2, 3:04 PM MST")
 	}
 	return v
 }
@@ -374,7 +574,59 @@ Weather
 {{- if .WeatherNote}}
 {{.WeatherNote}}
 {{- end}}
+{{- if .AlertsNote}}
+
+Alerts
+{{.AlertsNote}}
+{{- end}}
+{{- if .Alerts}}
+
+Alerts
+{{- range .Alerts}}
+{{.Title}}
+{{- range .Text}}
+{{.}}
+{{- end}}
+{{- if .Expires}}
+{{.Expires}}
+{{- end}}
+{{- end}}
+{{- end}}
+{{- with .Town}}
+
+{{.Title}}
+{{- if .Issued}}
+{{.Issued}}
+{{- end}}
+{{- range .Periods}}
+{{.Name}}: {{.Text}}
+{{- end}}
+{{- end}}
+{{- if .TownNote}}
+
+Town forecast
+{{.TownNote}}
+{{- end}}
+{{- if .DiscussionNote}}
+
+Forecast discussion
+{{.DiscussionNote}}
+{{- end}}
 {{end}}{{end}}
+{{- range .Discussions}}
+------------------------------------------------------------
+
+{{.Office}}
+{{- if .Issued}}
+{{.Issued}}
+{{- end}}
+{{.Areas}}
+{{range .Text}}
+{{.}}
+{{end}}
+{{- if .Cut}}{{.Cut}}
+{{end}}
+{{- end}}
 ------------------------------------------------------------
 
 Weather data by Open-Meteo.com, CC BY 4.0
@@ -442,6 +694,54 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 {{- if .WeatherNote}}
 <p style="margin:0;color:#4A5680">{{.WeatherNote}}</p>
 {{- end}}
+{{- if .AlertsNote}}
+<h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Alerts</h3>
+<p style="margin:0;color:#4A5680">{{.AlertsNote}}</p>
+{{- end}}
+{{- if .Alerts}}
+<h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Alerts</h3>
+{{- range .Alerts}}
+<p style="margin:0 0 4px"><strong style="font-weight:800">{{.Title}}</strong></p>
+{{- range .Text}}
+<p style="margin:0 0 8px">{{.}}</p>
+{{- end}}
+{{- if .Expires}}
+<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Expires}}</p>
+{{- end}}
+{{- end}}
+{{- end}}
+{{- with .Town}}
+<h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">{{.Title}}</h3>
+{{- if .Issued}}
+<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Issued}}</p>
+{{- end}}
+{{- range .Periods}}
+<p style="margin:0 0 8px"><strong>{{.Name}}:</strong> {{.Text}}</p>
+{{- end}}
+{{- end}}
+{{- if .TownNote}}
+<h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Town forecast</h3>
+<p style="margin:0;color:#4A5680">{{.TownNote}}</p>
+{{- end}}
+{{- if .DiscussionNote}}
+<h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Forecast discussion</h3>
+<p style="margin:0;color:#4A5680">{{.DiscussionNote}}</p>
+{{- end}}
+{{- end}}
+</div>
+{{- end}}
+{{- range .Discussions}}
+<div style="border-top:1px solid #CFD8EE;margin-top:24px;padding-top:24px">
+<h2 style="margin:0;font-size:20px;font-weight:750;line-height:1.25">{{.Office}}</h2>
+{{- if .Issued}}
+<p style="margin:4px 0 0;font-size:14px;color:#4A5680">{{.Issued}}</p>
+{{- end}}
+<p style="margin:4px 0 12px;font-size:14px;color:#4A5680">{{.Areas}}</p>
+{{- range .Text}}
+<p style="margin:0 0 8px">{{.}}</p>
+{{- end}}
+{{- if .Cut}}
+<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Cut}}</p>
 {{- end}}
 </div>
 {{- end}}

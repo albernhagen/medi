@@ -85,6 +85,12 @@ Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W
 Tue Dec 29: 0.5 to 1.2 in of snow
 ```
 
+## Forecasters' own words (MEDI-178)
+
+- A US area adds the full latest NWS area forecast discussion for its office, with its issue time in the area's time zone. Areas in the same office share one copy, shown once after the areas with a "Used for" line. A discussion past 12,000 characters is cut and says so.
+- A Canadian area adds Environment Canada's town forecast (with its issue time) and any active alerts, in place of a discussion. A failed alert read says so and points to weather.gc.ca; it never reads as "no alerts".
+- The text is the bundle's already-sanitized plain text. The HTML part escapes it again.
+
 ## Code
 
 - `apps/api/internal/digest`: who gets an email, and the email's two parts (`template.go`). Owns the ports.

@@ -145,6 +145,7 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 		}
 	}
 	fc := digest.Forecast{Avalanche: out}
+	addForecastText(&fc, b)
 	if b.Weather.Missing != "" {
 		fc.WeatherNote = "Medi could not read the weather forecast this morning."
 		return fc
@@ -220,4 +221,59 @@ func widen(low, high, v *float64) (*float64, *float64) {
 		high = v
 	}
 	return low, high
+}
+
+// addForecastText adds the forecasters' own words. A US area gets its NWS office's discussion; a
+// Canadian area gets Environment Canada's town forecast and active alerts instead. The bundle has
+// already sanitized every text.
+func addForecastText(fc *digest.Forecast, b *summary.Bundle) {
+	if b.Region == summary.RegionCanada {
+		addCanada(fc, b)
+		return
+	}
+	d := b.Discussion
+	switch {
+	case d.Missing != "" || d.Text == nil || d.Text.Text == "":
+		fc.DiscussionNote = "No forecast discussion could be read for this area."
+	default:
+		fc.Discussion = &digest.Discussion{OfficeID: d.OfficeID, TimeZone: b.TimeZone, Text: d.Text.Text}
+		if d.IssuedAt != nil {
+			fc.Discussion.IssuedAt = *d.IssuedAt
+		}
+	}
+}
+
+func addCanada(fc *digest.Forecast, b *summary.Bundle) {
+	t := b.TownForecast
+	if t.Missing != "" || len(t.Periods) == 0 {
+		fc.TownNote = "No Environment Canada town forecast could be read for this area."
+	} else {
+		tf := &digest.TownForecast{Town: t.Town, DistanceKm: t.DistanceKm, TimeZone: b.TimeZone}
+		if t.IssuedAt != nil {
+			tf.IssuedAt = *t.IssuedAt
+		}
+		for _, p := range t.Periods {
+			if p.Text != nil {
+				tf.Periods = append(tf.Periods, digest.TownPeriod{Name: p.Name, Text: p.Text.Text})
+			}
+		}
+		fc.Town = tf
+	}
+	if b.Alerts.Missing != "" {
+		fc.AlertsNote = "Medi could not read Environment Canada's alerts this morning. Check weather.gc.ca before you go."
+		return
+	}
+	for _, a := range b.Alerts.Alerts {
+		al := digest.Alert{Type: a.Type, TimeZone: b.TimeZone}
+		if a.Name != nil {
+			al.Name = a.Name.Text
+		}
+		if a.Text != nil {
+			al.Text = a.Text.Text
+		}
+		if a.ExpiresAt != nil {
+			al.ExpiresAt = *a.ExpiresAt
+		}
+		fc.Alerts = append(fc.Alerts, al)
+	}
 }
