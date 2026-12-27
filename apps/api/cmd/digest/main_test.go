@@ -48,6 +48,8 @@ func TestRunRefusesBadSettingsBeforeSending(t *testing.T) {
 		"no emulators":  {[]string{"-project", "demo-medi"}, env(nil), "FIRESTORE_EMULATOR_HOST"},
 		"no auth emu":   {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1"}), "FIREBASE_AUTH_EMULATOR_HOST"},
 		"stray command": {[]string{"-project", "demo-medi", "send"}, localEnv, "usage"},
+		"zero cap":      {[]string{"-project", "demo-medi", "-send-cap", "0"}, localEnv, "-send-cap must be 1 to 100"},
+		"cap too big":   {[]string{"-project", "demo-medi", "-send-cap", "101"}, localEnv, "-send-cap must be 1 to 100"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -80,6 +82,7 @@ func TestRunReportsAndExitsOneWhenAnyFailed(t *testing.T) {
 		"all sent":   {&fakeRunner{report: digest.Report{Invited: 2, Sent: 2}}, 0},
 		"one failed": {&fakeRunner{report: digest.Report{Invited: 2, Sent: 1, Failed: 1}}, 1},
 		"no start":   {&fakeRunner{err: errors.New("read the invite list: firestore answered 500")}, 1},
+		"cap hit":    {&fakeRunner{report: digest.Report{Invited: 3, Sent: 2, CapReached: true}}, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
@@ -91,9 +94,6 @@ func TestRunReportsAndExitsOneWhenAnyFailed(t *testing.T) {
 	}
 }
 
-// TestRunEndToEnd wires the real adapters to a fake Firestore and Auth emulator and a fake SMTP
-// server: two invited users with areas get one email each; an invited user without areas and a
-// user with areas who is no longer invited get none.
 // fakeForecasts gives every area the same forecast, so the end-to-end test makes no forecast calls.
 type fakeForecasts struct{}
 
@@ -114,10 +114,27 @@ func withFakeForecasts(s settings) (runner, error) {
 	return wire(s, client, fakeForecasts{}, mailer)
 }
 
+// TestRunEndToEnd wires the real adapters to a fake Firestore and Auth emulator and a fake SMTP
+// server: two invited users with areas get one email each; an invited user without areas and a
+// user with areas who is no longer invited get none. A second run finds the sent records and sends
+// nothing.
 func TestRunEndToEnd(t *testing.T) {
+	var mu sync.Mutex
+	claimed := map[string]bool{}
 	emulator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		const docs = "/v1/projects/demo-medi/databases/(default)/documents/"
 		switch {
+		case r.Method == http.MethodPost && r.URL.Path == docs+"digestSent":
+			mu.Lock()
+			defer mu.Unlock()
+			id := r.URL.Query().Get("documentId")
+			if claimed[id] {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(w, `{"error":{"code":409,"status":"ALREADY_EXISTS"}}`)
+				return
+			}
+			claimed[id] = true
+			_, _ = io.WriteString(w, `{}`)
 		case r.Method == http.MethodGet && r.URL.Path == docs+"invites":
 			_, _ = io.WriteString(w, `{"documents":[
 				{"name":"x/invites/1","fields":{"email":{"stringValue":"a@example.com"}}},
@@ -147,10 +164,9 @@ func TestRunEndToEnd(t *testing.T) {
 	host := strings.TrimPrefix(emulator.URL, "http://")
 	smtp := startSMTP(t)
 
+	emulators := env(map[string]string{"FIRESTORE_EMULATOR_HOST": host, "FIREBASE_AUTH_EMULATOR_HOST": host})
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, env(map[string]string{
-		"FIRESTORE_EMULATOR_HOST": host, "FIREBASE_AUTH_EMULATOR_HOST": host,
-	}), &stdout, &stderr, withFakeForecasts)
+	code := run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, withFakeForecasts)
 	if code != 0 {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}
@@ -158,8 +174,17 @@ func TestRunEndToEnd(t *testing.T) {
 	if len(got) != 2 || got[0] != "<a@example.com>" || got[1] != "<b@example.com>" {
 		t.Fatalf("recipients %v, want a and b once each", got)
 	}
-	if !strings.Contains(stdout.String(), "Sent 2 of 3 invited") || !strings.Contains(stdout.String(), "1 had no saved areas, 0 failed") {
+	if !strings.Contains(stdout.String(), "Sent 2 of 3 invited") || !strings.Contains(stdout.String(), "1 had no saved areas, 0 already had today's, 0 failed") {
 		t.Fatalf("stdout %q", stdout.String())
+	}
+
+	stdout.Reset()
+	code = run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, withFakeForecasts)
+	if code != 0 || len(smtp.recipients()) != 2 {
+		t.Fatalf("second run: code %d, recipients %v, stdout %q", code, smtp.recipients(), stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "Sent 0 of 3 invited") || !strings.Contains(stdout.String(), "2 already had today's") {
+		t.Fatalf("second run stdout %q", stdout.String())
 	}
 }
 

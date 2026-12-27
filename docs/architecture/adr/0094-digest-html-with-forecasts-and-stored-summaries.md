@@ -18,6 +18,7 @@ ADR-0081 made the daily email a plain-text list of saved areas with a 64 KB body
 - **A new port, `digest.Conditions`.** The domain still imports no other Medi package. `cmd/digest` adapts `summary.Builder` (the weather, avalanche and location services, built as the API builds them, with one Open-Meteo daily budget) and the summary `Store` to it. It builds each point once per run.
 - **Summaries are read, never written.** `summary.Latest` returns the stored summary for a bundle only when its avalanche forecast is still the bundle's and current, and it is under 24 hours old. It never calls the `Summarizer`, so the digest spends nothing on Claude. A missing or unreadable summary leaves the section out and never blocks the email.
 - **A failed forecast doesn't block the email either.** That area shows one sentence instead.
+- **Forecasts are read after the claim** (ADR-0090), so the runs every 15 minutes ask no source for people who already have today's email. A run stopped while it reads them releases the claim and sends nothing.
 - **Run timeout 15 minutes**, up from 5, for the forecast calls.
 - **Body cap 192 KB.** The cap covers both parts together. The largest digest, 25 areas with every text at its cap, is about 170 KB. The 64 KB cap of ADR-0081 is superseded.
 
