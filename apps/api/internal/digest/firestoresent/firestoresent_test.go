@@ -26,6 +26,7 @@ type fakeFirestore struct {
 	docs     map[string]map[string]any // document ID: fields
 	status   int                       // when set, every call answers it
 	answer   string                    // body sent with status
+	times    int                       // when set, status is answered only this many times
 	requests []string                  // method and full URL of each call
 }
 
@@ -49,6 +50,11 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if f.status != 0 {
 		w.WriteHeader(f.status)
 		_, _ = io.WriteString(w, f.answer)
+		if f.times > 0 {
+			if f.times--; f.times == 0 {
+				f.status = 0
+			}
+		}
 		return
 	}
 	switch {
@@ -172,6 +178,39 @@ func TestClaimAndReleaseReturnFirestoreErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Real Firestore answers 409 ABORTED to a create that meets another one still going on, so a claim
+// asks again until it knows who won.
+func TestGivenContention_WhenClaiming_ThenItAsksAgain(t *testing.T) {
+	const contention = `{"error":{"code":409,"status":"ABORTED"}}`
+	for name, taken := range map[string]bool{"free": false, "taken by the other run": true} {
+		t.Run(name, func(t *testing.T) {
+			f, log := newFake(t)
+			if taken {
+				if ok, err := log.Claim(context.Background(), "a@example.com", "2026-12-27"); err != nil || !ok {
+					t.Fatalf("first claim = %v, %v", ok, err)
+				}
+			}
+			f.requests, f.status, f.answer, f.times = nil, http.StatusConflict, contention, 2
+			ok, err := log.Claim(context.Background(), "a@example.com", "2026-12-27")
+			if err != nil || ok == taken {
+				t.Fatalf("claim = %v, %v; want %v", ok, err, !taken)
+			}
+			if len(f.requests) != 3 {
+				t.Fatalf("%d requests, want 3", len(f.requests))
+			}
+		})
+	}
+	t.Run("stops when the run's time is up", func(t *testing.T) {
+		f, log := newFake(t)
+		f.status, f.answer = http.StatusConflict, contention
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		if ok, err := log.Claim(ctx, "a@example.com", "2026-12-27"); ok || err == nil {
+			t.Fatalf("claim = %v, %v; want an error", ok, err)
+		}
+	})
 }
 
 func TestClaimRefusesABadDay(t *testing.T) {

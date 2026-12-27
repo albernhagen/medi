@@ -4,7 +4,8 @@
 //
 // Claim creates the document with createDocument, which Firestore refuses with 409 ALREADY_EXISTS
 // when it exists. That one call is the atomic claim: when two runs claim at once, exactly one
-// create succeeds. Release deletes the document. The document holds only the date and the claim
+// create succeeds. A loser can also get 409 ABORTED (contention) while the winner's create is still
+// going on; Claim then asks again, a few times. Release deletes the document. The document holds only the date and the claim
 // time; the ID carries a hash of the email, not the email. Old documents stay; each is a few bytes.
 package firestoresent
 
@@ -14,6 +15,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"time"
@@ -24,6 +26,13 @@ import (
 
 // Collection holds one document per person and digest date.
 const Collection = "digestSent"
+
+const (
+	// claimAttempts is how many times Claim asks when Firestore answers contention (409 ABORTED).
+	claimAttempts = 5
+	// retryPause is the longest wait before the first retry; it doubles for each one after.
+	retryPause = 100 * time.Millisecond
+)
 
 // Log keeps the sent records in Firestore.
 type Log struct {
@@ -61,21 +70,40 @@ func (l *Log) Claim(ctx context.Context, email, day string) (bool, error) {
 		return false, err
 	}
 	target := l.client.URL(Collection) + "?documentId=" + url.QueryEscape(DocumentID(email, day))
-	status, body, err := l.client.Do(ctx, http.MethodPost, target, map[string]any{
+	record := map[string]any{
 		"fields": map[string]any{
 			"day":       map[string]any{"stringValue": day},
 			"claimedAt": map[string]any{"timestampValue": l.now().UTC().Format(time.RFC3339Nano)},
 		},
-	})
-	switch {
-	case err != nil:
-		return false, err
-	case status == http.StatusOK:
-		return true, nil
-	case status == http.StatusConflict && !aborted(body):
-		return false, nil
-	default:
-		return false, &firestorerest.StatusError{Status: status}
+	}
+	for attempt := 1; ; attempt++ {
+		status, body, err := l.client.Do(ctx, http.MethodPost, target, record)
+		switch {
+		case err != nil:
+			return false, err
+		case status == http.StatusOK:
+			return true, nil
+		case status == http.StatusConflict && !aborted(body):
+			return false, nil
+		case status == http.StatusConflict && attempt < claimAttempts:
+			if err := pause(ctx, attempt); err != nil {
+				return false, err
+			}
+		default:
+			return false, &firestorerest.StatusError{Status: status}
+		}
+	}
+}
+
+// pause waits a random time before retry number attempt, or until ctx ends.
+func pause(ctx context.Context, attempt int) error {
+	timer := time.NewTimer(rand.N(retryPause << (attempt - 1))) //nolint:gosec // jitter, not a secret
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
 }
 
