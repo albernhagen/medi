@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -143,6 +145,10 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 		if av.ExpiresAt != nil {
 			out.ExpiresAt = *av.ExpiresAt
 		}
+		if av.PublishedAt != nil {
+			out.PublishedAt = *av.PublishedAt
+		}
+		out.Full = fullForecast(av, b.TimeZone)
 	}
 	fc := digest.Forecast{Avalanche: out}
 	fc.WeatherSource, fc.WeatherURL = weatherSource(b)
@@ -187,6 +193,154 @@ func keyMessages(av summary.AvalancheSection) string {
 		if t != nil && t.Text != "" {
 			return t.Text
 		}
+	}
+	return ""
+}
+
+// caicURL is CAIC's site. The email links CAIC's Regional Discussion there and never quotes it:
+// CAIC's terms prohibit automated reading (ADR-0068).
+const caicURL = "https://avalanche.state.co.us/"
+
+// fullForecast is every text field of a current forecast, in the center's order (MEDI-176). The
+// bundle has already sanitized each text, reduced it to plain text and cut it at its limit.
+func fullForecast(av summary.AvalancheSection, zone string) *digest.FullForecast {
+	full := &digest.FullForecast{Cut: av.ProblemsCut}
+	add := func(heading string, t *summary.Text) {
+		if t == nil || t.Text == "" {
+			return
+		}
+		full.Sections = append(full.Sections, digest.TextSection{Heading: heading, Body: t.Text})
+		full.Cut = full.Cut || t.Truncated
+	}
+	for _, d := range av.DangerRatings {
+		full.Days = append(full.Days, digest.DangerDay{Label: dayLabel(d, zone), Bands: []digest.Band{
+			{Name: "Above treeline", Level: levelOf(d.Upper)},
+			{Name: "Near treeline", Level: levelOf(d.Middle)},
+			{Name: "Below treeline", Level: levelOf(d.Lower)},
+		}})
+	}
+	add("Bottom line", av.BottomLine)
+	add("Confidence", av.Confidence)
+	for i, p := range av.Problems {
+		full.Sections = append(full.Sections, problemSection(i+1, p))
+		full.Cut = full.Cut || p.LocationsCut || (p.Discussion != nil && p.Discussion.Truncated)
+	}
+	add("Forecast discussion", av.HazardDiscussion)
+	for _, t := range av.Summaries {
+		heading := "Summary"
+		if t.Title != nil && t.Title.Text != "" {
+			heading = t.Title.Text
+		}
+		add(heading, t.Body)
+	}
+	for _, n := range av.Notices {
+		heading := "Note"
+		if n.Kind == "warning" {
+			heading = "Warning"
+		}
+		add(heading, n.Text)
+	}
+	var advice []string
+	for _, t := range av.TravelAdvice {
+		if t != nil && t.Text != "" {
+			advice = append(advice, t.Text)
+			full.Cut = full.Cut || t.Truncated
+		}
+	}
+	add("Travel advice", &summary.Text{Text: strings.Join(advice, "\n")})
+	add("Message", av.Message)
+	if av.CenterID == "CAIC" {
+		full.RegionalDiscussionURL = caicURL
+	}
+	return full
+}
+
+// dayLabel names a rated day, such as "Sun Dec 27", from its date, the center's name for it, or
+// whether it is today or tomorrow.
+func dayLabel(d summary.DangerDay, zone string) string {
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		loc = time.UTC
+	}
+	if t, err := time.ParseInLocation(time.DateOnly, d.Date, loc); err == nil {
+		return t.Format("Mon Jan 2")
+	}
+	switch {
+	case d.DayName != "":
+		return d.DayName
+	case d.ValidDay == "current":
+		return "Today"
+	case d.ValidDay == "tomorrow":
+		return "Tomorrow"
+	}
+	return "Later"
+}
+
+// problemSection is one avalanche problem: its likelihood, size and locations, then its discussion.
+func problemSection(n int, p summary.Problem) digest.TextSection {
+	s := digest.TextSection{Heading: fmt.Sprintf("Problem %d", n)}
+	if p.Name != "" {
+		s.Heading += ": " + p.Name
+	}
+	var lines []string
+	if p.Likelihood != "" {
+		lines = append(lines, "Likelihood: "+p.Likelihood+".")
+	}
+	if size := sizeOf(p.SizeMin, p.SizeMax); size != "" {
+		lines = append(lines, "Size: "+size+".")
+	}
+	if where := whereOf(p.Locations); where != "" {
+		lines = append(lines, "Where: "+where+".")
+	}
+	if p.Discussion != nil && p.Discussion.Text != "" {
+		lines = append(lines, p.Discussion.Text)
+	}
+	s.Body = strings.Join(lines, "\n")
+	return s
+}
+
+// whereOf groups "northeast upper" style locations by band, top band first, such as "N, NE above
+// treeline; NE near treeline". A location in any other form is kept as the center wrote it.
+func whereOf(locations []string) string {
+	aspects := []struct{ word, short string }{{"north", "N"}, {"northeast", "NE"}, {"east", "E"}, {"southeast", "SE"},
+		{"south", "S"}, {"southwest", "SW"}, {"west", "W"}, {"northwest", "NW"}}
+	bands := []struct{ word, name string }{{"upper", "above treeline"}, {"middle", "near treeline"}, {"lower", "below treeline"}}
+	left := make(map[string]bool, len(locations))
+	for _, l := range locations {
+		left[l] = true
+	}
+	var parts []string
+	for _, b := range bands {
+		var in []string
+		for _, a := range aspects {
+			if key := a.word + " " + b.word; left[key] {
+				in = append(in, a.short)
+				delete(left, key)
+			}
+		}
+		if len(in) > 0 {
+			parts = append(parts, strings.Join(in, ", ")+" "+b.name)
+		}
+	}
+	for _, l := range locations {
+		if left[l] {
+			parts = append(parts, l)
+			delete(left, l)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+// sizeOf is the problem's size range, such as "1 to 2.5", or "" when the center gave none.
+func sizeOf(low, high *float64) string {
+	num := func(v *float64) string { return strconv.FormatFloat(*v, 'f', -1, 64) }
+	switch {
+	case low != nil && high != nil && *low != *high:
+		return num(low) + " to " + num(high)
+	case low != nil:
+		return num(low)
+	case high != nil:
+		return num(high)
 	}
 	return ""
 }

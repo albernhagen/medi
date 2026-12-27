@@ -1,6 +1,6 @@
 # Daily digest
 
-A Go command sends each invited user with at least one saved area one email. For each area it shows the avalanche danger and key messages, then the AI summary, then key weather, laid out for a phone. It runs only against the local stack and delivers to Mailpit, the local test inbox (MEDI-170, [ADR-0081](../architecture/adr/0081-plain-digest-command-over-smtp-to-mailpit.md); MEDI-174, [ADR-0094](../architecture/adr/0094-digest-html-with-forecasts-and-stored-summaries.md)).
+A Go command sends each invited user with at least one saved area one email. For each area it shows the avalanche danger and key messages, then the AI summary, then key weather, then the avalanche center's full forecast text, laid out for a phone. It runs only against the local stack and delivers to Mailpit, the local test inbox (MEDI-170, [ADR-0081](../architecture/adr/0081-plain-digest-command-over-smtp-to-mailpit.md); MEDI-174, [ADR-0094](../architecture/adr/0094-digest-html-with-forecasts-and-stored-summaries.md)).
 
 ## Who gets an email
 
@@ -67,8 +67,19 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part with the sa
 3. **Summary**: the stored AI summary, under 24 hours old and made from the same, still current avalanche forecast. Left out when there is none.
 4. **Weather**: today and the next 2 days, such as `Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W`: the lowest and highest model, and the wind direction most models give. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one.
 5. **Open this area in Medi**: a link to the portal's forecast page for the point, built from `MEDI_PUBLIC_URL`. Unset means `http://localhost:3000`, because the command only runs against the local emulators today; a value that is not an http or https address stops the run. Only `http` and `https` links are shown.
+6. **Full avalanche forecast** (MEDI-176): every text field the API's avalanche service gives for the zone, from avalanche.org or Avalanche Canada, so you can read the whole forecast without leaving the email. See below.
 
-The avalanche center's link (CAIC, Bridger-Teton, Avalanche Canada and so on) sits with the key messages (MEDI-175). The footer credits Open-Meteo (CC BY 4.0) when at least one area shows Open-Meteo weather, and says danger and key messages are quoted from each center.
+The avalanche center's link (CAIC, Bridger-Teton, Avalanche Canada and so on) sits with the key messages (MEDI-175). The footer credits Open-Meteo (CC BY 4.0) when at least one area shows Open-Meteo weather, and says danger, key messages and forecast text are quoted from each center.
+
+### Full avalanche forecast
+
+- It shows only with a current forecast, the same rule as the danger rating. An expired, missing, off-season or link-only forecast gets no full text: the danger section's one sentence says why.
+- It starts with when the forecast was published and when it expires, in the area's time zone, such as `Published Sat Dec 26, 5:30 PM MST. Expires Sun Dec 27, 4:00 PM MST.`
+- Then, in this order, each part the center gave: danger by elevation for each day it rates, the bottom line, confidence, each problem (likelihood, size, where, then its discussion), the forecast discussion, the other summaries (such as the snowpack summary), warnings and notes, travel advice and the center's message.
+- The bottom line is left out when the key messages already quoted it whole.
+- The text is the summary bundle's: it went through the API's sanitizer, which drops script and style content and every tag, and was cut at the bundle's limits (4,000 characters a text, 1,500 a problem, 6 problems). When something was cut, a line says the center's message continues on its page.
+- For a CAIC zone, a Regional Discussion line links to https://avalanche.state.co.us/. The email never quotes CAIC's Regional Discussion, for any recipient, owner included (ADR-0068).
+- Size: Gmail clips a message over about 102 KB. Each area's full text is cut at 12,000 characters, and all areas share 36,000: each gets an even share, and what a short forecast leaves goes to the areas after it. If the HTML part would still reach 100 KB, the email tries 24,000, 12,000, 6,000, then times and ratings only, then leaves the full forecasts out. A test builds three areas with every text at its limit and checks the HTML stays under 100 KB without shrinking (about 69 KB).
 
 The layout follows `design.md`: white ground, ink text, 1 px rules, the five danger colours only beside a rating, Sofia Sans with system fonts as fallback, nothing smaller than 14 px. Styles are inline. No element has a fixed width over 375 px, so it fits a phone; a test checks this. The email is light only.
 
@@ -98,15 +109,35 @@ Weather
 Today: no snow, gusts 18 to 31 mph from SW
 Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W
 Tue Dec 29: 0.5 to 1.2 in of snow
+
+Full avalanche forecast
+Published Sat Dec 26, 5:30 PM MST. Expires Sun Dec 27, 4:00 PM MST.
+
+Danger by elevation
+Sun Dec 27
+3 Considerable, above treeline
+3 Considerable, near treeline
+2 Moderate, below treeline
+
+Problem 1: Wind Slab
+Likelihood: Likely.
+Size: 1 to 2.
+Where: NE above treeline; E near treeline.
+Strong west wind moved new snow onto lee slopes.
+
+Regional Discussion
+CAIC writes a longer Regional Discussion on its site.
+Regional Discussion at CAIC
+https://avalanche.state.co.us/
 ```
 
 ## Code
 
-- `apps/api/internal/digest`: who gets an email and when (the avalanche wait and cutoff), and the email's two parts (`template.go`). Owns the ports.
+- `apps/api/internal/digest`: who gets an email and when (the avalanche wait and cutoff), and the email's two parts (`template.go`), including the full forecast's size budget. Owns the ports.
 - `apps/api/internal/digest/authaccounts`: finds the user IDs for an email in the Firebase Auth emulator.
 - `apps/api/internal/digest/smtpmail`: sends over SMTP to Mailpit, as `multipart/alternative` when there is HTML.
 - `apps/api/internal/digest/firestoresent`: claims and releases the sent records in Firestore.
 - `apps/api/cmd/digest/avalanche.go`: adapts `internal/avalanche` to the digest's `AvalancheSource` port.
-- `apps/api/cmd/digest`: the command; reads the invite list and saved areas through the existing Firestore adapters, and adapts `summary.Builder` and `summary.Latest` to the digest's `Conditions` port (`forecasts.go`).
+- `apps/api/cmd/digest`: the command; reads the invite list and saved areas through the existing Firestore adapters, and adapts `summary.Builder` and `summary.Latest` to the digest's `Conditions` port (`forecasts.go`, which also maps the bundle's avalanche text to the full forecast).
 
 Security: [docs/security/daily-digest.md](../security/daily-digest.md).
