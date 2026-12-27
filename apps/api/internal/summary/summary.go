@@ -1,7 +1,7 @@
-// Package summary owns the port for AI-written summaries (MEDI-181, ADR-0075). Nothing calls it
-// yet: a later ticket builds the summaries on top of it. The Claude adapter lives in
-// internal/providers/anthropic; the daily call count lives in Firestore through
-// internal/summary/firestorecalls; summarytest has fakes for both.
+// Package summary owns the port for AI-written summaries (MEDI-181, ADR-0075). Writer (MEDI-182)
+// builds the prompt from a bundle, asks the summarizer and checks its answer; only cmd/summarize calls
+// it so far. The Claude adapter lives in internal/providers/anthropic; the daily call count lives in
+// Firestore through internal/summary/firestorecalls; summarytest has fakes for both.
 package summary
 
 import (

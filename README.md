@@ -68,6 +68,15 @@ MEDI_API_URL=http://localhost:8080 pnpm --filter web dev   # http://localhost:30
 
 The emulators and Mailpit only run through Compose: `docker compose up firebase-emulators mailpit`.
 
+Write one AI conditions summary by hand (needs `MEDI_ANTHROPIC_APIKEY`; each run sends one Claude request, two on a retry):
+
+```sh
+cd apps/api
+go run ./cmd/summarize -lat 37.8989 -lon -107.7128 -model claude-haiku-5-5   # -model is optional
+```
+
+See [docs/features/ai-summary.md](docs/features/ai-summary.md).
+
 ## Run the tests and checks
 
 From the repo root, covering every pnpm workspace package:

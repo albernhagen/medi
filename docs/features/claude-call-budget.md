@@ -4,7 +4,8 @@ Medi sends at most `MEDI_ANTHROPIC_DAILYCAP` requests to Claude per UTC day (def
 
 ## Product
 
-- Once the day's requests reach the cap, no summary is written until midnight UTC. The summarizer returns `summary.ErrLimitReached`, whose message says "daily limit reached", so the page can show a plain message instead of a summary. Nothing calls the summarizer yet; the ticket that adds summaries shows that message.
+- Once the day's requests reach the cap, no summary is written until midnight UTC. The summarizer returns `summary.ErrLimitReached`, whose message says "daily limit reached", so the page can show a plain message instead of a summary. No route calls the summarizer yet; the endpoint ticket (MEDI-185) connects the count and this setting, and the page shows that message.
+- `cmd/summarize`, run by hand, has its own count: one request and its retry per run, not in the day's count.
 - A retry after a failed request counts as a request.
 - A restart, a deploy or a second Cloud Run instance does not reset the count.
 - If the count can't be read or written in Firestore, Medi sends nothing and the summarizer returns `summary.ErrUnavailable`.
