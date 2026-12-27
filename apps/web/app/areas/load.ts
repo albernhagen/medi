@@ -17,6 +17,7 @@ export async function sessionToken(): Promise<string | null> {
 export function areasApi(token: string): AreasSource & GlanceSource {
   return createMediApiClient({
     baseUrl: process.env.MEDI_API_URL,
+    audience: process.env.MEDI_API_AUDIENCE,
     fetch: (url, init) => fetch(url, init),
     token,
     log: (message) => console.error(`[areas] ${message}`),

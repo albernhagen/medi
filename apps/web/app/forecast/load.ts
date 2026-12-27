@@ -11,6 +11,7 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import type { LookupInput } from "../../lib/coordinates";
 import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
+import type { SummaryResult } from "../areas/summary";
 import { forecastPath, SESSION_COOKIE, signInPath, type SignInStatus } from "../sign-in/session";
 import {
   lookUpDiscussion,
@@ -61,6 +62,7 @@ async function signedIn<T>(
     return await lookUp(
       createMediApiClient({
         baseUrl: process.env.MEDI_API_URL,
+        audience: process.env.MEDI_API_AUDIENCE,
         fetch: (url, init) => fetch(url, init),
         token,
         log: (message) => console.error(`[forecast] ${message}`),
@@ -162,6 +164,19 @@ export function loadCaicDiscussion(
 ): Promise<CaicDiscussionResult | null> {
   return signedIn(point, (api) => lookUpCaicDiscussion(state, avalanche, api)).catch(
     (error: unknown): CaicDiscussionResult => {
+      unstable_rethrow(error);
+      return { ok: false };
+    },
+  );
+}
+
+/**
+ * One saved area's AI summary (MEDI-186), asked for only once the page knows the point is a saved
+ * area. It rejects only with the redirect to sign-in: any other failure is a summary that didn't load.
+ */
+export function loadAreaSummary(point: LookupInput, areaId: string): Promise<SummaryResult> {
+  return signedIn(point, (api) => api.getAreaSummary(areaId)).catch(
+    (error: unknown): SummaryResult => {
       unstable_rethrow(error);
       return { ok: false };
     },

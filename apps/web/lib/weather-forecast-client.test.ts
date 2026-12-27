@@ -47,6 +47,15 @@ describe("getWeatherForecast", () => {
     expect(init?.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("GivenSnowDepthInTheAnswer_WhenParsed_ThenKeepsTheFeetAndNullsAsSent", async () => {
+    const { api } = client(() => json(apiBody()));
+    const result = await api.getWeatherForecast(coords);
+    if (!result.ok) throw new Error("expected a forecast");
+    const depth = (id: string) => result.forecast.hourly.models.find((m) => m.model === id)!;
+    expect(depth("GemSeamless").snowDepth[0]).toBe(0.689);
+    expect(depth("NcepNbmConus").snowDepth.every((v) => v === null)).toBe(true);
+  });
+
   it("GivenEachFailure_WhenTheApiAnswers_ThenNamesItsOwnReason", async () => {
     const cases: [Response, string][] = [
       [new Response(JSON.stringify({ code: "not_covered" }), { status: 404 }), "not_covered"],
@@ -93,6 +102,9 @@ describe("toApiForecast", () => {
       (b) => (b.hourly.models[0].snowfall[3] = "1"),
       (b) => (b.hourly.models[0].temperature = b.hourly.models[0].temperature.slice(1)),
       (b) => delete b.hourly.models[0].windGust,
+      (b) => delete b.hourly.models[0].snowDepth,
+      (b) => (b.hourly.models[2].snowDepth[0] = "0.7"),
+      (b) => (b.hourly.models[2].snowDepth = b.hourly.models[2].snowDepth.slice(1)),
       (b) => (b.daily.models[0].partial[0] = "yes"),
       (b) => (b.daily.dates[0] = "2026-2-19"),
       (b) => (b.daily.models[0].snowfall = []),

@@ -3,7 +3,9 @@ package main
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"medi/internal/auth"
 
@@ -54,4 +56,28 @@ func (app *App) requireSignIn(c *gin.Context) {
 		c.Header("WWW-Authenticate", `Bearer error="invalid_token"`)
 		c.AbortWithStatusJSON(http.StatusUnauthorized, ErrorResponse{Error: "sign in first", Code: "unauthenticated"})
 	}
+}
+
+// rateLimit answers 429 rate_limited, with Retry-After in seconds, when the signed-in user has
+// sent more requests this minute than the limit allows (MEDI-199). It runs after requireSignIn,
+// so it keys on the Firebase user ID.
+func (app *App) rateLimit(c *gin.Context) {
+	if app.limiter == nil {
+		return
+	}
+	user, ok := auth.UserFrom(c.Request.Context())
+	if !ok {
+		return
+	}
+	allowed, wait := app.limiter.Allow(user.UID)
+	if allowed {
+		return
+	}
+	secs := int((wait + time.Second - 1) / time.Second)
+	if secs < 1 {
+		secs = 1
+	}
+	c.Header("Retry-After", strconv.Itoa(secs))
+	c.Header("Cache-Control", "no-store")
+	c.AbortWithStatusJSON(http.StatusTooManyRequests, ErrorResponse{Error: "too many requests, try again shortly", Code: "rate_limited"})
 }

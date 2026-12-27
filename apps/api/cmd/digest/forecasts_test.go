@@ -1,0 +1,295 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+
+	"medi/internal/digest"
+	"medi/internal/summary"
+	"medi/internal/summary/summarytest"
+	"medi/internal/types"
+)
+
+func pf(v float64) *float64 { return &v }
+func ps(v string) *string   { return &v }
+
+// redMountainBundle is summarytest's bundle at Red Mountain Pass (CAIC zone 2660), with a bottom
+// line and one day of weather from three models.
+func redMountainBundle() *summary.Bundle {
+	b := summarytest.Bundle("sk1-red-mountain")
+	b.Avalanche.ZoneID = "2660"
+	b.Avalanche.Center = "Colorado Avalanche Information Center"
+	b.Avalanche.Zone = "Northern San Juan"
+	b.Avalanche.URL = "https://avalanche.state.co.us/"
+	b.Avalanche.BottomLine = &summary.Text{Untrusted: true, Text: "Fresh wind slabs on east-facing slopes."}
+	b.Weather = summary.WeatherSection{Source: "Open-Meteo", Days: []summary.WeatherDay{
+		{Date: "2026-12-27", Models: []summary.ModelDay{
+			{Model: "NBM", SnowIn: pf(3.1), MaxGustMph: pf(30), WindDirection: ps("W")},
+			{Model: "ECMWF", SnowIn: pf(0.7), MaxGustMph: pf(41), WindDirection: ps("SW")},
+			{Model: "GFS", SnowIn: pf(7.9), WindDirection: ps("W")},
+			{Model: "GEM", Missing: summary.MissingNoData},
+		}},
+		{Date: "2026-12-28", Missing: summary.MissingNoData},
+	}}
+	return b
+}
+
+func TestForecastFromGivenACurrentForecastThenDangerKeyMessagesAndWeather(t *testing.T) {
+	b := redMountainBundle()
+	fc := forecastFrom(b, summarytest.ContractNow)
+	av := fc.Avalanche
+	want := []digest.Band{{Name: "Above treeline", Level: 2}, {Name: "Near treeline", Level: 1}, {Name: "Below treeline", Level: 1}}
+	if av.Note != "" || len(av.Bands) != 3 || av.Bands[0] != want[0] || av.Bands[1] != want[1] || av.Bands[2] != want[2] {
+		t.Fatalf("avalanche %+v, want bands %+v", av, want)
+	}
+	if av.KeyMessages != "Fresh wind slabs on east-facing slopes." || av.Center != "Colorado Avalanche Information Center" ||
+		av.Zone != "Northern San Juan" || !av.ExpiresAt.Equal(*b.Avalanche.ExpiresAt) || av.TimeZone != "America/Denver" {
+		t.Fatalf("avalanche %+v", av)
+	}
+	if len(fc.Weather) != 2 || fc.Weather[1].Date != "2026-12-28" || fc.Weather[1].SnowHighIn != nil {
+		t.Fatalf("weather %+v, want both days, the second without data", fc.Weather)
+	}
+	d := fc.Weather[0]
+	if *d.SnowLowIn != 0.7 || *d.SnowHighIn != 7.9 || *d.GustLowMph != 30 || *d.GustHighMph != 41 || d.WindFrom != "W" {
+		t.Fatalf("day %+v", d)
+	}
+}
+
+func TestForecastFromGivenNoCurrentForecastThenOneSentenceAndNoDanger(t *testing.T) {
+	expired := redMountainBundle()
+	expired.Avalanche.Expired = true
+	missing := redMountainBundle()
+	missing.Avalanche = summary.AvalancheSection{Missing: summary.MissingOffSeason}
+	noWeather := redMountainBundle()
+	noWeather.Weather = summary.WeatherSection{Missing: summary.MissingSourceFailed}
+	cases := map[string]struct {
+		b    *summary.Bundle
+		now  time.Time
+		note string
+	}{
+		"expired flag":  {expired, summarytest.ContractNow, "The avalanche forecast has expired and the center has not published a new one yet."},
+		"past expiry":   {redMountainBundle(), summarytest.ContractNow.Add(11 * time.Hour), "The avalanche forecast has expired and the center has not published a new one yet."},
+		"off-season":    {missing, summarytest.ContractNow, "The avalanche center is off-season."},
+		"weather fails": {noWeather, summarytest.ContractNow, ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			fc := forecastFrom(c.b, c.now)
+			if fc.Avalanche.Note != c.note {
+				t.Fatalf("note %q, want %q", fc.Avalanche.Note, c.note)
+			}
+			if c.note != "" && (len(fc.Avalanche.Bands) != 0 || fc.Avalanche.KeyMessages != "") {
+				t.Fatalf("avalanche %+v, want no danger or key messages", fc.Avalanche)
+			}
+			if name == "weather fails" && (fc.WeatherNote == "" || len(fc.Weather) != 0) {
+				t.Fatalf("weather %+v / %q, want a note", fc.Weather, fc.WeatherNote)
+			}
+		})
+	}
+}
+
+func newTestForecasts(build func(types.ForecastPoint) (*summary.Bundle, error), store summary.Store) *forecasts {
+	return &forecasts{
+		locate: func(lat, lon float64) (*types.ForecastPoint, error) {
+			return &types.ForecastPoint{Coordinates: types.Coords{Latitude: lat, Longitude: lon}}, nil
+		},
+		build:  build,
+		store:  store,
+		now:    func() time.Time { return summarytest.ContractNow },
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+}
+
+var redMountainArea = digest.Area{Name: "Red Mountain Pass", Latitude: 37.8989, Longitude: -107.7128}
+
+func TestForecastsForAddsTheStoredSummaryAndBuildsEachPointOnce(t *testing.T) {
+	b := redMountainBundle()
+	c, err := summary.ParseConditions(summarytest.ValidAnswer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &summarytest.Store{}
+	if err := store.Put(context.Background(), summary.Stored{ShareKey: b.ShareKey, Conditions: c, InputHash: b.Hash,
+		MadeAt: summarytest.ContractNow.Add(-time.Hour), Forecast: summary.ForecastOf(b)}); err != nil {
+		t.Fatal(err)
+	}
+	builds := 0
+	f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { builds++; return b, nil }, store)
+	for range 2 {
+		fc, err := f.For(context.Background(), redMountainArea)
+		if err != nil || fc.Summary != c.Summary {
+			t.Fatalf("forecast %+v, %v; want the stored summary", fc, err)
+		}
+	}
+	if builds != 1 || store.Puts() != 1 {
+		t.Fatalf("builds %d, puts %d; want one build and no new summary written", builds, store.Puts())
+	}
+}
+
+func TestForecastsForGivenNoStoredSummaryOrAFailingStoreThenNoSummary(t *testing.T) {
+	for name, store := range map[string]summary.Store{
+		"nothing stored": &summarytest.Store{},
+		"store fails":    &summarytest.Store{Err: errors.New("firestore answered 503")},
+		"no store":       nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { return redMountainBundle(), nil }, store)
+			fc, err := f.For(context.Background(), redMountainArea)
+			if err != nil || fc.Summary != "" || len(fc.Avalanche.Bands) != 3 {
+				t.Fatalf("forecast %+v, %v; want danger and no summary", fc, err)
+			}
+		})
+	}
+}
+
+func TestForecastsForGivenTheSourcesFailThenAnError(t *testing.T) {
+	f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { return nil, errors.New("bad point") }, nil)
+	if _, err := f.For(context.Background(), redMountainArea); err == nil {
+		t.Fatal("err = nil, want the builder's error")
+	}
+}
+
+func TestForecastsForGivenAFailingPointTwoPeopleSavedThenItIsAskedOnce(t *testing.T) {
+	builds := 0
+	f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { builds++; return nil, errors.New("source is down") }, nil)
+	for range 2 {
+		if _, err := f.For(context.Background(), redMountainArea); err == nil {
+			t.Fatal("err = nil, want the builder's error")
+		}
+	}
+	if builds != 1 {
+		t.Fatalf("%d builds, want 1", builds)
+	}
+}
+
+func TestForecastsForGivenMoreThanMaxPointsThenTheRestAreNotAsked(t *testing.T) {
+	builds := 0
+	f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { builds++; return redMountainBundle(), nil }, nil)
+	for i := range maxPoints + 5 {
+		a := redMountainArea
+		a.Latitude += float64(i) / 1000
+		if _, err := f.For(context.Background(), a); (err != nil) != (i >= maxPoints) {
+			t.Fatalf("point %d: err = %v", i, err)
+		}
+	}
+	if builds != maxPoints {
+		t.Fatalf("%d builds, want %d", builds, maxPoints)
+	}
+	if _, err := f.For(context.Background(), redMountainArea); err != nil {
+		t.Fatalf("a point already read: %v", err)
+	}
+}
+
+func TestForecastFromGivenDaysThatStartYesterdayThenOnlyTheAreasTodayIsToday(t *testing.T) {
+	b := redMountainBundle()
+	b.Weather.Days = append([]summary.WeatherDay{{Date: "2026-12-26"}}, b.Weather.Days...)
+	fc := forecastFrom(b, summarytest.ContractNow)
+	if len(fc.Weather) != 2 || fc.Weather[0].Date != "2026-12-27" || !fc.Weather[0].Today || fc.Weather[1].Today {
+		t.Fatalf("weather %+v, want today first and marked", fc.Weather)
+	}
+}
+
+func TestForecastFromGivenAUSAreaThenTheDiscussionWithItsOffice(t *testing.T) {
+	b := redMountainBundle()
+	issued := time.Date(2026, 12, 27, 13, 0, 0, 0, time.UTC)
+	b.Region = summary.RegionUS
+	b.Discussion = summary.DiscussionSection{OfficeID: "GJT", IssuedAt: &issued, Text: &summary.Text{Text: "Full text."}}
+	fc := forecastFrom(b, time.Date(2026, 12, 27, 15, 0, 0, 0, time.UTC))
+	if fc.Discussion == nil || fc.Discussion.OfficeID != "GJT" || fc.Discussion.Text != "Full text." || !fc.Discussion.IssuedAt.Equal(issued) {
+		t.Errorf("discussion = %+v", fc.Discussion)
+	}
+	if fc.Town != nil || len(fc.Alerts) != 0 {
+		t.Error("a US area has no town forecast or alerts")
+	}
+}
+
+func TestForecastFromGivenACanadianAreaThenTownForecastAndAlertsNotADiscussion(t *testing.T) {
+	b := redMountainBundle()
+	b.Region = summary.RegionCanada
+	b.Discussion = summary.DiscussionSection{Missing: summary.MissingNotCovered}
+	b.TownForecast = summary.TownForecastSection{Town: "Whistler", DistanceKm: 4,
+		Periods: []summary.TownPeriod{{Name: "Tonight", Text: &summary.Text{Text: "Snow."}}}}
+	b.Alerts = summary.AlertsSection{Alerts: []summary.Alert{{Type: "warning", Name: &summary.Text{Text: "Snowfall warning"}, Text: &summary.Text{Text: "20 cm."}}}}
+	fc := forecastFrom(b, time.Date(2026, 12, 27, 15, 0, 0, 0, time.UTC))
+	if fc.Discussion != nil || fc.DiscussionNote != "" {
+		t.Error("a Canadian area has no NWS discussion")
+	}
+	if fc.Town == nil || fc.Town.Town != "Whistler" || len(fc.Town.Periods) != 1 {
+		t.Errorf("town = %+v", fc.Town)
+	}
+	if len(fc.Alerts) != 1 || fc.Alerts[0].Name != "Snowfall warning" {
+		t.Errorf("alerts = %+v", fc.Alerts)
+	}
+}
+
+func TestForecastFromGivenAlertsFailedThenANoteNotAnEmptyList(t *testing.T) {
+	b := redMountainBundle()
+	b.Region = summary.RegionCanada
+	b.Alerts = summary.AlertsSection{Missing: summary.MissingSourceFailed}
+	fc := forecastFrom(b, time.Date(2026, 12, 27, 15, 0, 0, 0, time.UTC))
+	if fc.AlertsNote == "" || len(fc.Alerts) != 0 {
+		t.Errorf("want an alerts note, got %+v", fc)
+	}
+}
+
+func TestForecastFromGivenTownPeriodsWithoutTextThenANote(t *testing.T) {
+	b := redMountainBundle()
+	b.Region = summary.RegionCanada
+	b.TownForecast = summary.TownForecastSection{Town: "Whistler",
+		Periods: []summary.TownPeriod{{Name: "Tonight"}, {Name: "Monday", Text: &summary.Text{Text: " \n"}}}}
+	fc := forecastFrom(b, time.Date(2026, 12, 27, 15, 0, 0, 0, time.UTC))
+	if fc.Town != nil || fc.TownNote == "" {
+		t.Errorf("town = %+v, note %q; want only a note", fc.Town, fc.TownNote)
+	}
+}
+
+func TestForecastFromGivenABlankDiscussionThenANote(t *testing.T) {
+	b := redMountainBundle()
+	b.Region = summary.RegionUS
+	b.Discussion = summary.DiscussionSection{OfficeID: "GJT", Text: &summary.Text{Text: " \n "}}
+	fc := forecastFrom(b, time.Date(2026, 12, 27, 15, 0, 0, 0, time.UTC))
+	if fc.Discussion != nil || fc.DiscussionNote == "" {
+		t.Errorf("discussion = %+v, note %q; want only a note", fc.Discussion, fc.DiscussionNote)
+	}
+}
+
+func TestWeatherSourceLinksNWSForUSAndEnvironmentCanadaForCanada(t *testing.T) {
+	us := &summary.Bundle{Region: summary.RegionUS, Point: summary.Point{Latitude: 37.9, Longitude: -107.7}}
+	name, url := weatherSource(us)
+	if name != "NWS forecast" || url != "https://forecast.weather.gov/MapClick.php?lat=37.9000&lon=-107.7000" {
+		t.Errorf("US: %q %q", name, url)
+	}
+	ca := &summary.Bundle{Region: summary.RegionCanada, Point: summary.Point{Latitude: 51, Longitude: -118.2}}
+	name, url = weatherSource(ca)
+	if name != "Environment Canada forecast" || url != "https://weather.gc.ca/en/location/index.html?coords=51.0000,-118.2000" {
+		t.Errorf("Canada: %q %q", name, url)
+	}
+}
+
+func TestPortalURLNeedsAnOrigin(t *testing.T) {
+	if got := portalURL("https://medi.example/", 37.898912, -107.5); got != "https://medi.example/forecast?latitude=37.898912&longitude=-107.5" {
+		t.Errorf("got %q", got)
+	}
+	if got := portalURL("", 1, 2); got != "" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestPortalOriginIsLocalWhenUnsetAndRefusesABadValue(t *testing.T) {
+	for in, want := range map[string]string{
+		"": "http://localhost:3000", " https://medi.example/ ": "https://medi.example", "https://medi.example/x": "https://medi.example",
+	} {
+		if got, err := portalOrigin(in); err != nil || got != want {
+			t.Errorf("%q: got %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"medi.example", "not a url", "ftp://medi.example", "https://"} {
+		if got, err := portalOrigin(in); err == nil {
+			t.Errorf("%q: got %q, want an error", in, got)
+		}
+	}
+}

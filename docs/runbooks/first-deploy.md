@@ -350,7 +350,7 @@ If it prints `ready` but `image_tag` is older than that code, [deploy a new vers
    terraform apply digest.tfplan && rm digest.tfplan
    ```
 
-3. **One run by hand.** It sends today's digest to every invited person with a saved area, so do this before you invite friends, or tell them:
+3. **One run by hand.** It sends today's digest to every invited person with a saved area. If you invited friends in step 11, tell them first, or do this step before you invite them:
 
    ```sh
    gcloud run jobs execute medi-digest --region "$REGION" --wait

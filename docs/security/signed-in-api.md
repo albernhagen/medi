@@ -19,9 +19,11 @@ Covers the API's sign-in middleware (`apps/api/cmd/api/middleware.go`, `routes.g
 - The return path must start with `/forecast?`, so it can't name another host (`//host`, `https://host`); backslashes, spaces and control characters are refused because some browsers read them as part of a host. It is at most 512 characters.
 - The web server's emulator mode and non-Secure cookie need `MEDI_APP_ENVIRONMENT=local` and no `K_SERVICE`, the API's own rule, so `FIREBASE_AUTH_EMULATOR_HOST` set by mistake on Cloud Run can't turn them on.
 - The token goes only from the Next.js server to the API in the `Authorization` header; logs never include it.
+- In prod the API is a private Cloud Run service. The web server adds its own Google identity token in `X-Serverless-Authorization` ([ADR-0086](../architecture/adr/0086-web-sends-a-google-identity-token-to-the-private-api.md)). A 401 or 403 counts as an answer about the user only with the API's own code (`unauthenticated`, `not_invited`); any other is Cloud Run refusing the web service, shown as the API being unavailable.
 
 ## Open risks
 
-| ID        | Risk                                                                                                                  | Severity | Status | Owner | Mitigation / next step                         |
-| --------- | --------------------------------------------------------------------------------------------------------------------- | -------- | ------ | ----- | ---------------------------------------------- |
-| R-MEDI-95 | A failed or forged token still costs one signature check, and the API has no rate limit, so a caller can keep it busy | low      | open   | Andy  | Add a per-client rate limit before deploy (R3) |
+| ID         | Risk                                                                                                                  | Severity | Status    | Owner | Mitigation / next step                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- | -------- | --------- | ----- | ------------------------------------------------------------------------------------------------------- |
+| R-MEDI-200 | The web server's identity token leaks and lets a caller reach the private API                                         | low      | mitigated | Andy  | Fetched and used on the server only, never logged, cached in memory; the API still needs a user's token |
+| R-MEDI-95  | A failed or forged token still costs one signature check, and the API has no rate limit, so a caller can keep it busy | low      | open      | Andy  | Add a per-client rate limit before deploy (R3)                                                          |

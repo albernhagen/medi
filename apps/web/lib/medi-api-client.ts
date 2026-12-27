@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET and POST /areas, and PATCH and DELETE /areas/{id}, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET and POST /areas, PATCH and DELETE /areas/{id}, and GET /areas/{id}/glance and /summary, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -70,7 +70,15 @@ import {
   type GlanceResult,
   type GlanceSource,
 } from "../app/areas/glance";
+import {
+  SUMMARY_STATUSES,
+  type ApiSummary,
+  type ApiSummarySuggestion,
+  type SummaryResult,
+  type SummarySource,
+} from "../app/areas/summary";
 import type { Coordinates } from "./coordinates";
+import { getIdentityToken } from "./identity-token";
 
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
 // API looks the point up, then asks Open-Meteo for five models.
@@ -124,6 +132,12 @@ export const AREA_TEXT_MAX_CHARS = 200;
 // An area's line on the dashboard (MEDI-135): the API reads the area, looks its point up, then asks
 // for the snow and wind (mostly cached) and the avalanche forecast at once.
 export const AREA_GLANCE_TIMEOUT_MS = 20_000;
+// An area's summary (MEDI-185): the API builds the sources, then waits for Claude, which has a
+// 30-second timeout and one retry of its own. The summary has its own call so the rest waits for none of it.
+export const AREA_SUMMARY_TIMEOUT_MS = 45_000;
+// The API keeps a summary to 700 characters and each reason or list item to 300; these leave room.
+export const SUMMARY_TEXT_MAX_CHARS = 2_000;
+export const SUMMARY_MAX_ITEMS = 40;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -144,6 +158,11 @@ export type MediApiClientOptions = {
   fetch: Fetch;
   /** The Firebase ID token from the session cookie, sent as `Authorization: Bearer`. */
   token?: string | undefined;
+  /**
+   * MEDI_API_AUDIENCE: when set, each call also carries a Google identity token for it in
+   * X-Serverless-Authorization (the API is a private Cloud Run service). Unset: local Compose.
+   */
+  audience?: string | undefined;
   timeoutMs?: number;
   discussionTimeoutMs?: number;
   probabilitiesTimeoutMs?: number;
@@ -164,7 +183,8 @@ export type MediApiClient = WeatherForecastSource &
   PublicReportsSource &
   CaicDiscussionSource &
   AreasSource &
-  GlanceSource;
+  GlanceSource &
+  SummarySource;
 
 /**
  * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
@@ -193,6 +213,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
   const headers: Record<string, string> = { accept: "application/json" };
   if (token) headers.authorization = `Bearer ${token}`;
   const baseUrl = options.baseUrl?.trim();
+  const audience = options.audience?.trim();
 
   /** The API URL for `path`, or undefined (logged) when MEDI_API_URL is missing or invalid. */
   function apiUrl(path: string): URL | undefined {
@@ -216,12 +237,22 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     init: { method?: string; body?: string } = {},
   ): Promise<Answer> {
     if (!url) return { kind: "none" };
+    const callHeaders: Record<string, string> =
+      init.body === undefined ? { ...headers } : { ...headers, "content-type": "application/json" };
+    if (audience) {
+      // No identity token, no call: the private API would refuse it anyway.
+      const identity = await getIdentityToken(audience, { fetch, log });
+      if (!identity) {
+        log(`${name} not sent: no identity token`);
+        return { kind: "none" };
+      }
+      callHeaders["x-serverless-authorization"] = `Bearer ${identity}`;
+    }
     let response: Response;
     try {
       response = await fetch(url.toString(), {
         method: init.method ?? "GET",
-        headers:
-          init.body === undefined ? headers : { ...headers, "content-type": "application/json" },
+        headers: callHeaders,
         ...(init.body === undefined ? {} : { body: init.body }),
         cache: "no-store",
         signal: AbortSignal.timeout(wait),
@@ -230,10 +261,11 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       log(`${name} request failed: ${error instanceof Error ? error.name : "unknown"}`);
       return { kind: "none" };
     }
-    // Every route answers 401 without a valid sign-in (ADR-0062). That is not a load failure.
-    if (response.status === 401) throw new SignedOutError();
     if (!response.ok) {
       const code = await errorCode(response);
+      // Every route answers 401 without a valid sign-in (ADR-0062). That is not a load failure. A 401
+      // without the API's own code is Cloud Run refusing the identity token, which is one.
+      if (response.status === 401 && code === "unauthenticated") throw new SignedOutError();
       if (response.status === 403 && code === "not_invited") {
         throw new SignedOutError("not-invited");
       }
@@ -536,6 +568,23 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       }
       return { ok: true, glance };
     },
+
+    async getAreaSummary(id: string): Promise<SummaryResult> {
+      const name = "area summary";
+      if (!AREA_ID.test(id)) return { ok: false };
+      const answer = await send(apiUrl(`/areas/${id}/summary`), name, AREA_SUMMARY_TIMEOUT_MS);
+      if (answer.kind === "none") return { ok: false };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false };
+      }
+      const summary = toApiSummary(answer.body);
+      if (!summary) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, summary };
+    },
   };
 }
 
@@ -599,6 +648,53 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
   const weather = glanceWeatherOf(body.weather);
   const avalanche = glanceAvalancheOf(body.avalanche);
   return weather && avalanche ? { weather, avalanche } : undefined;
+}
+
+function summaryListOf<T>(value: unknown, of: (item: unknown) => T | undefined): T[] | undefined {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > SUMMARY_MAX_ITEMS) return undefined;
+  const out: T[] = [];
+  for (const item of value) {
+    const parsed = of(item);
+    if (parsed === undefined) return undefined;
+    out.push(parsed);
+  }
+  return out;
+}
+
+function suggestionOf(value: unknown): ApiSummarySuggestion | undefined {
+  if (!isRecord(value)) return undefined;
+  const aspect = shortText(value.aspect, 4);
+  const reason = shortText(value.reason, SUMMARY_TEXT_MAX_CHARS);
+  if (!aspect || reason === undefined) return undefined;
+  if (value.band !== "below" && value.band !== "near" && value.band !== "above") return undefined;
+  return { aspect, band: value.band, reason };
+}
+
+function textList(value: unknown): string[] | undefined {
+  return summaryListOf(value, (item) => shortText(item, SUMMARY_TEXT_MAX_CHARS));
+}
+
+/** GET /areas/{id}/summary's answer, which is untrusted input: every field checked, or undefined. */
+export function toApiSummary(body: unknown): ApiSummary | undefined {
+  if (!isRecord(body) || typeof body.status !== "string") return undefined;
+  if (!(SUMMARY_STATUSES as readonly string[]).includes(body.status)) return undefined;
+  const status = body.status as ApiSummary["status"];
+  const summary = shortText(body.summary ?? "", SUMMARY_TEXT_MAX_CHARS);
+  if (summary === undefined) return undefined;
+  const suggestions = body.suggestions ?? {};
+  if (!isRecord(suggestions)) return undefined;
+  const ride = summaryListOf(suggestions.ride, suggestionOf);
+  const avoid = summaryListOf(suggestions.avoid, suggestionOf);
+  const watch = textList(body.watch);
+  const gaps = textList(body.gaps);
+  if (!ride || !avoid || !watch || !gaps) return undefined;
+  const createdAt = body.createdAt == null ? null : timeOrNull(body.createdAt);
+  if (createdAt === undefined) return undefined;
+  const forecastUrl =
+    body.forecastUrl == null || body.forecastUrl === "" ? "" : httpsUrl(body.forecastUrl);
+  if (forecastUrl === undefined) return undefined;
+  return { status, summary, ride, avoid, watch, gaps, createdAt, forecastUrl };
 }
 
 /** One area from the API, which is untrusted input: every field checked, or undefined. */
@@ -1277,6 +1373,7 @@ function hourlyModel(value: unknown, length: number): ApiHourlyModel | undefined
     "windSpeed",
     "windGust",
     "windDirection",
+    "snowDepth",
   ] as const;
   const out: Partial<ApiHourlyModel> = { model: value.model };
   for (const field of fields) {

@@ -2,13 +2,14 @@
 // so the hour picking, the x scale, the slider alignment and the readings are unit tested here.
 // Values are rounded once, here at display, never before.
 
-import { compassWord } from "./chart-geometry";
+import { compassWord, niceDomain } from "./chart-geometry";
 import {
   dayName,
   inches,
   isNoSnow,
   type HourlyForecast,
   type ModelKey,
+  type ModelSeries,
   type SnowDay,
   type Value,
 } from "./forecast";
@@ -80,6 +81,11 @@ export interface Readings {
   label: string;
   snow: { models: ModelReading[]; range: string | null; middle: string | null };
   temperature: { models: ModelReading[]; range: string | null };
+  /**
+   * Each named model's snow depth in whole inches, only the models with depth at some hour. Null
+   * when no named model has depth: the field leaves the row out.
+   */
+  depth: { models: ModelReading[] } | null;
   /** "0.02 in snow, 0.01 in rain", or null when no model has a value. */
   water: string | null;
   wind: { speed: string | null; direction: string | null; gust: string };
@@ -100,6 +106,16 @@ export function waterText(snow: Value, rain: Value): string | null {
   return parts.length > 0 ? parts.join(", ") : "0.00 in";
 }
 
+/**
+ * The named models with snow depth at some hour, in reading order. A model that sends no depth at
+ * all (NBM and AIFS today) gets no line and no reading on the snow depth row.
+ */
+export function depthModels(hourly: HourlyForecast): ModelSeries[] {
+  return NAMED_KEYS.map((key) => hourly.models.find((m) => m.key === key)).filter(
+    (m): m is ModelSeries => m !== undefined && m.hours.some((h) => h.snowDepth !== null),
+  );
+}
+
 /** Everything the reading columns show for one hour. */
 export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
   const named = NAMED_KEYS.map((key) => hourly.models.find((m) => m.key === key)).filter(
@@ -107,6 +123,7 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
   );
   const snowSpread = hourly.snowTotal[hour] ?? null;
   const tempSpread = hourly.temperature[hour] ?? null;
+  const withDepth = depthModels(hourly);
   const wind = hourly.wind[hour] ?? null;
   const gust = hourly.gust[hour] ?? null;
   const direction = hourly.direction[hour] ?? null;
@@ -127,6 +144,15 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
       }),
       range: tempSpread ? `${degrees(tempSpread.low)}–${degrees(tempSpread.high)}` : null,
     },
+    depth:
+      withDepth.length === 0
+        ? null
+        : {
+            models: withDepth.map((m) => {
+              const v = m.hours[hour]?.snowDepth ?? null;
+              return { key: m.key, name: m.name, value: v, text: v === null ? null : degrees(v) };
+            }),
+          },
     water: waterText(hourly.snowWater[hour] ?? null, hourly.rainWater[hour] ?? null),
     wind: {
       speed: wind === null ? null : degrees(wind),
@@ -194,4 +220,12 @@ export function snowTicks(top: number): number[] {
 export function snowTop(highs: number[]): number {
   const high = Math.max(0, ...highs);
   return high <= 10 ? 10 : Math.ceil(high / 2) * 2;
+}
+
+/**
+ * The snow depth row's scale: from 0 to a round number at or above the deepest model, at least
+ * 10 in, so a thin pack doesn't fill the row. Steps of 5, 10, 20, 50 or 100 in up to 200 in and past.
+ */
+export function depthDomain(highs: number[]): { domain: [number, number]; ticks: number[] } {
+  return niceDomain(0, Math.max(10, ...highs), 3);
 }

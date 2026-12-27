@@ -44,6 +44,8 @@ import {
   cardBox,
   dayRangeText,
   degrees,
+  depthDomain,
+  depthModels,
   dotOrder,
   hourAt,
   isSideways,
@@ -460,6 +462,36 @@ function WindChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast }) 
   );
 }
 
+/**
+ * Each model's snow depth, with lowest-to-highest shading under the lines. No pole: the stake's
+ * pole stays on the snow total row. The scale starts at 0.
+ */
+function DepthChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast }) {
+  const height = 128;
+  const top = 16;
+  const bottom = height - 1;
+  const { domain, ticks } = depthDomain(highsOf(hourly.snowDepth).filter((v) => v !== null));
+  const y = linearScale(domain, [bottom, top]);
+  const xs = frame.times.map((_, i) => frame.x(i));
+  const lines = depthModels(hourly).map((model) => ({
+    model,
+    values: model.hours.map((h) => h.snowDepth),
+  }));
+  return (
+    <Svg frame={frame} height={height}>
+      <Grid frame={frame} y={y} ticks={ticks.filter((t) => t > 0)} top={top} bottom={bottom} />
+      <path
+        className="range"
+        d={bandPath(xs, scaled(lowsOf(hourly.snowDepth), y), scaled(highsOf(hourly.snowDepth), y))}
+      />
+      <ModelLines frame={frame} y={y} lines={lines} />
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit=" in" />
+      <StakeLine frame={frame} top={0} bottom={height} />
+      <Dots frame={frame} y={y} lines={lines} />
+    </Svg>
+  );
+}
+
 const highsOfBands = (bands: (Band | null)[]) => bands.flatMap((b) => (b ? [b.outerHigh] : []));
 
 /**
@@ -712,7 +744,7 @@ function BandCard({ words, unit }: { words: BandWords | null; unit: string }) {
 const VIEW_STATUS: Record<ChartView, string> = {
   models: "Showing every model's line, with shading from the lowest to the highest model.",
   probability:
-    "Showing ensemble percentile bands for snow total, precipitation and wind. Temperature still shows the models.",
+    "Showing ensemble percentile bands for snow total, precipitation and wind. Temperature and snow depth still show the models.",
 };
 
 /**
@@ -1076,6 +1108,25 @@ export function SnowField({
           {card(<ModelCard models={read.snow.models} unit=" in" />)}
         </Row>
       )}
+
+      {read.depth ? (
+        <Row
+          plot={plot}
+          reading={
+            <>
+              <h3 className="row-heading">Snow depth</h3>
+              <ModelReadings models={read.depth.models} unit=" in" />
+              <p className="field-quiet">
+                Each model&apos;s estimate for its grid square, not a measurement. It can be far
+                from the depth at this point.
+              </p>
+            </>
+          }
+        >
+          <DepthChart frame={frame} hourly={hourly} />
+          {card(<ModelCard models={read.depth.models} unit=" in" />)}
+        </Row>
+      ) : null}
 
       <Row
         plot={plot}
