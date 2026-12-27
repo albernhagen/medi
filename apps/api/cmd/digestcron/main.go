@@ -33,6 +33,9 @@ import (
 // runTimeout bounds one run of the command; the digest's own limit is 5 minutes.
 const runTimeout = 6 * time.Minute
 
+// stopGrace is how long a stopped command gets to end by itself; one email takes at most 10 seconds.
+const stopGrace = 15 * time.Second
+
 // nexter is what the loop needs from digestschedule.Window.
 type nexter interface {
 	Next(after time.Time) time.Time
@@ -73,13 +76,21 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	exe := func(ctx context.Context) error {
 		ctx, cancel := context.WithTimeout(ctx, runTimeout)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-		cmd.Stdout = stdout
-		cmd.Stderr = stderr
-		return cmd.Run()
+		return runCommand(ctx, args, stdout, stderr)
 	}
 	loop(ctx, logger, w, time.Now, sleep, exe)
 	return 0
+}
+
+// runCommand runs args until it ends. When ctx ends it asks the command to stop with SIGTERM, so the
+// digest can finish the email it is sending (ADR-0090), and kills it only after stopGrace.
+func runCommand(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = stopGrace
+	return cmd.Run()
 }
 
 // sleep waits until t or until ctx ends, and reports whether t was reached.

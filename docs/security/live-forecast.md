@@ -4,10 +4,10 @@ Covers `/forecast?latitude=…&longitude=…` and the home page form that leads 
 
 ## Entry points
 
-| Entry point                           | Who can reach it                       | Authn/authz                    | Note                                                                                     |
-| ------------------------------------- | -------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------- |
-| `GET /forecast` with two query values | Anyone who can load the web portal     | None yet                       | Each value: first one only, cut to 64 characters, then checked as degrees                |
-| Outbound call to `MEDI_API_URL`       | Only the Next.js server, after a check | None (the API has no auth yet) | Only `GET /weather/forecast` with two numbers; 20-second timeout; one call per page view |
+| Entry point                           | Who can reach it                       | Authn/authz                                                                                   | Note                                                                                     |
+| ------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `GET /forecast` with two query values | Anyone who can load the web portal     | None yet                                                                                      | Each value: first one only, cut to 64 characters, then checked as degrees                |
+| Outbound call to `MEDI_API_URL`       | Only the Next.js server, after a check | The user's Firebase token; in prod also the web service's identity token (`signed-in-api.md`) | Only `GET /weather/forecast` with two numbers; 20-second timeout; one call per page view |
 
 ## Mitigations in place
 

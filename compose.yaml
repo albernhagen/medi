@@ -66,6 +66,8 @@ services:
     # The image's health check asks the API on :8080, which doesn't run in this container.
     healthcheck:
       disable: true
+    # Time for a run to finish the email it is sending (at most 15 seconds, see cmd/digestcron).
+    stop_grace_period: 20s
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

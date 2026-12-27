@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"strings"
 	"testing"
@@ -53,6 +54,31 @@ func TestLoopLogsStartAndEndOfEachRun(t *testing.T) {
 			t.Errorf("log missing %q:\n%s", want, out)
 		}
 	}
+}
+
+func TestRunCommandGivenAStop_ThenTheCommandCanFinishCleanly(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	out := &stopOnReady{stop: cancel}
+	script := `trap 'echo finished; exit 0' TERM; echo ready; while :; do sleep 0.05; done`
+	err := runCommand(ctx, []string{"sh", "-c", script}, out, io.Discard)
+	if !strings.Contains(out.buf.String(), "finished") {
+		t.Fatalf("err = %v, output %q; want the command to finish its work", err, out.buf.String())
+	}
+}
+
+// stopOnReady calls stop once the command has written "ready".
+type stopOnReady struct {
+	buf  bytes.Buffer
+	stop func()
+}
+
+func (w *stopOnReady) Write(p []byte) (int, error) {
+	n, err := w.buf.Write(p)
+	if strings.Contains(w.buf.String(), "ready") {
+		w.stop()
+	}
+	return n, err
 }
 
 func TestRunRejectsBadSchedule(t *testing.T) {
