@@ -131,6 +131,14 @@ Regional Discussion at CAIC
 https://avalanche.state.co.us/
 ```
 
+## Forecasters' own words (MEDI-178)
+
+- A US area adds the full latest NWS area forecast discussion for its office, with its issue time in the area's time zone. Areas in the same office share one copy, shown once after the areas with a "Used for" line. A discussion past 12,000 characters is cut and says so.
+- A Canadian area adds Environment Canada's town forecast (with its issue time) and any active alerts, in place of a discussion. A failed alert read says so and points to weather.gc.ca; it never reads as "no alerts". The footer then carries the credit Environment Canada's licence asks for.
+- A discussion or town forecast that comes without any text shows a sentence saying so. Cut text says where the rest is.
+- Gmail clips a long email, so when it would pass 100 KB, Compose shortens the forecasters' text in steps (`textSteps` in `template.go`): the full avalanche forecasts first, then the discussions, town forecasts and alerts. Every alert's title always stays, whatever the number of areas.
+- The text is the bundle's already-sanitized plain text. The HTML part escapes it again.
+
 ## Code
 
 - `apps/api/internal/digest`: who gets an email and when (the avalanche wait and cutoff), and the email's two parts (`template.go`), including the full forecast's size budget. Owns the ports.

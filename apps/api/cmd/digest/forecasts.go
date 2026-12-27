@@ -152,6 +152,7 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 	}
 	fc := digest.Forecast{Avalanche: out}
 	fc.WeatherSource, fc.WeatherURL = weatherSource(b)
+	addForecastText(&fc, b)
 	if b.Weather.Missing != "" {
 		fc.WeatherNote = "Medi could not read the weather forecast this morning."
 		return fc
@@ -377,6 +378,28 @@ func widen(low, high, v *float64) (*float64, *float64) {
 	return low, high
 }
 
+// townForecast is nil when the forecast is missing or none of its periods has any text.
+func townForecast(b *summary.Bundle) *digest.TownForecast {
+	t := b.TownForecast
+	if t.Missing != "" {
+		return nil
+	}
+	tf := &digest.TownForecast{Town: t.Town, DistanceKm: t.DistanceKm, TimeZone: b.TimeZone}
+	if t.IssuedAt != nil {
+		tf.IssuedAt = *t.IssuedAt
+	}
+	for _, p := range t.Periods {
+		if p.Text != nil && strings.TrimSpace(p.Text.Text) != "" {
+			tf.Periods = append(tf.Periods, digest.TownPeriod{Name: p.Name, Text: p.Text.Text})
+			tf.Cut = tf.Cut || p.Text.Truncated
+		}
+	}
+	if len(tf.Periods) == 0 {
+		return nil
+	}
+	return tf
+}
+
 // weatherSource is the weather source's own page for the point: Environment Canada for a Canadian
 // area, the NWS forecast for a US one.
 func weatherSource(b *summary.Bundle) (name, url string) {
@@ -385,4 +408,48 @@ func weatherSource(b *summary.Bundle) (name, url string) {
 		return "Environment Canada forecast", fmt.Sprintf("https://weather.gc.ca/en/location/index.html?coords=%.4f,%.4f", lat, lon)
 	}
 	return "NWS forecast", fmt.Sprintf("https://forecast.weather.gov/MapClick.php?lat=%.4f&lon=%.4f", lat, lon)
+}
+
+// addForecastText adds the forecasters' own words. A US area gets its NWS office's discussion; a
+// Canadian area gets Environment Canada's town forecast and active alerts instead. The bundle has
+// already sanitized every text.
+func addForecastText(fc *digest.Forecast, b *summary.Bundle) {
+	if b.Region == summary.RegionCanada {
+		addCanada(fc, b)
+		return
+	}
+	d := b.Discussion
+	switch {
+	case d.Missing != "" || d.Text == nil || strings.TrimSpace(d.Text.Text) == "":
+		fc.DiscussionNote = "No forecast discussion could be read for this area."
+	default:
+		fc.Discussion = &digest.Discussion{OfficeID: d.OfficeID, TimeZone: b.TimeZone, Text: d.Text.Text, Cut: d.Text.Truncated}
+		if d.IssuedAt != nil {
+			fc.Discussion.IssuedAt = *d.IssuedAt
+		}
+	}
+}
+
+func addCanada(fc *digest.Forecast, b *summary.Bundle) {
+	fc.Town = townForecast(b)
+	if fc.Town == nil {
+		fc.TownNote = "No Environment Canada town forecast could be read for this area."
+	}
+	if b.Alerts.Missing != "" {
+		fc.AlertsNote = "Medi could not read Environment Canada's alerts this morning. Check weather.gc.ca before you go."
+		return
+	}
+	for _, a := range b.Alerts.Alerts {
+		al := digest.Alert{Type: a.Type, TimeZone: b.TimeZone}
+		if a.Name != nil {
+			al.Name = a.Name.Text
+		}
+		if a.Text != nil {
+			al.Text, al.Cut = a.Text.Text, a.Text.Truncated
+		}
+		if a.ExpiresAt != nil {
+			al.ExpiresAt = *a.ExpiresAt
+		}
+		fc.Alerts = append(fc.Alerts, al)
+	}
 }
