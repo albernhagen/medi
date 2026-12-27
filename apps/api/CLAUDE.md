@@ -49,6 +49,7 @@ This is a Go backend API that aggregates weather, avalanche, and location data f
 - **Every route needs a sign-in**: add routes to the `signedIn` group in `routes.go`. Only `/ping`, `/health` and, locally, Swagger are open; a test fails for any other (ADR-0062).
 - **Firestore over REST**: adapters call `internal/firestorerest`: `internal/areas/firestoreareas` (saved areas) and `internal/auth/firestoreinvites` (the invite list behind `auth.InviteList`). Inside a transaction read with POST (`batchGet`, `runQuery`): the emulator never answers a GET with `?transaction=` (ADR-0069).
 - **Invites**: `go run ./cmd/invite -project <id> add|remove|list` changes the invite list (ADR-0066).
+- **Digest**: `go run ./cmd/digest -project demo-medi` (both emulator settings required) emails each invited user with saved areas to Mailpit through `internal/digest`'s `Mailer` port; local only for now (ADR-0081).
 - **Timezone lookup uses tzf library**: `timezone.NewService()` is a singleton that loads ~50MB of timezone polygon data via `sync.Once`.
 
 ### Testing Patterns
