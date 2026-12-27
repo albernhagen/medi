@@ -48,6 +48,38 @@ func TestLoad(t *testing.T) {
 			t.Fatalf("err = %v, want a refusal that leaves the value out", err)
 		}
 	})
+	t.Run("Claude summarizer defaults to no key and claude-haiku-5-5", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Anthropic.APIKey != "" || cfg.Anthropic.Model != "claude-haiku-5-5" {
+			t.Errorf("Anthropic model = %q, key set = %v; want claude-haiku-5-5 and no key", cfg.Anthropic.Model, cfg.Anthropic.APIKey != "")
+		}
+	})
+	t.Run("reads MEDI_ANTHROPIC_APIKEY and MEDI_ANTHROPIC_MODEL", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		t.Setenv("MEDI_ANTHROPIC_APIKEY", "test-key")
+		t.Setenv("MEDI_ANTHROPIC_MODEL", "claude-sonnet-5-5")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Anthropic.APIKey != "test-key" || cfg.Anthropic.Model != "claude-sonnet-5-5" {
+			t.Errorf("Anthropic model = %q, key read = %v", cfg.Anthropic.Model, cfg.Anthropic.APIKey == "test-key")
+		}
+	})
+	t.Run("blank MEDI_ANTHROPIC_MODEL is refused", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		t.Setenv("MEDI_ANTHROPIC_MODEL", " ")
+		if _, err := Load(); err == nil {
+			t.Fatal("err = nil, want a refusal")
+		}
+	})
 	t.Run("Open-Meteo cap and cache time default to 8000 and 1h", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
@@ -113,6 +145,28 @@ func TestLoadAuth(t *testing.T) {
 		}
 		if cfg.Auth.ProjectID != "demo-medi" || cfg.Auth.EmulatorHost != "" || cfg.Firestore.EmulatorHost != "" {
 			t.Errorf("Auth = %+v, Firestore = %+v", cfg.Auth, cfg.Firestore)
+		}
+	})
+	t.Run("refuses any other emulator variable outside local mode, naming it", func(t *testing.T) {
+		base(t)
+		t.Setenv("PUBSUB_EMULATOR_HOST", "localhost:8085")
+		t.Setenv("MEDI_APP_ENVIRONMENT", "production")
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "PUBSUB_EMULATOR_HOST") {
+			t.Errorf("err = %v, want one naming PUBSUB_EMULATOR_HOST", err)
+		}
+	})
+	t.Run("starts with another emulator variable locally", func(t *testing.T) {
+		base(t)
+		t.Setenv("PUBSUB_EMULATOR_HOST", "localhost:8085")
+		t.Setenv("MEDI_APP_ENVIRONMENT", "local")
+		if _, err := Load(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("ignores an empty emulator variable outside local mode", func(t *testing.T) {
+		if err := refuseEmulatorVars([]string{"PUBSUB_EMULATOR_HOST=", "PATH=/bin"}); err != nil {
+			t.Errorf("err = %v, want nil", err)
 		}
 	})
 	t.Run("starts with both emulators locally", func(t *testing.T) {

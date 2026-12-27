@@ -68,6 +68,15 @@ MEDI_API_URL=http://localhost:8080 pnpm --filter web dev   # http://localhost:30
 
 The emulators and Mailpit only run through Compose: `docker compose up firebase-emulators mailpit`.
 
+Write one AI conditions summary by hand (needs `MEDI_ANTHROPIC_APIKEY`; each run sends one Claude request, two on a retry):
+
+```sh
+cd apps/api
+go run ./cmd/summarize -lat 37.8989 -lon -107.7128 -model claude-haiku-5-5   # -model is optional
+```
+
+See [docs/features/ai-summary.md](docs/features/ai-summary.md).
+
 ## Run the tests and checks
 
 From the repo root, covering every pnpm workspace package:
@@ -101,6 +110,8 @@ Local settings start with `MEDI_`, except `FIREBASE_AUTH_EMULATOR_HOST`, Firebas
 | `MEDI_APP_FORECASTDAYS`       | api      | no               | `16`                                         | Days of forecast requested                                                                                                                                                                                                                                                                                                                                                         |
 | `MEDI_OPENMETEO_DAILYCAP`     | api      | no               | `8000`                                       | Weighted Open-Meteo calls allowed per UTC day, at most 10,000 ([docs/features/open-meteo-call-budget.md](docs/features/open-meteo-call-budget.md))                                                                                                                                                                                                                                 |
 | `MEDI_CAIC_OWNEREMAIL`        | api      | no               | none (off)                                   | The one sign-in email that sees CAIC's full Regional Discussion; everyone else gets a link. Unset, the API never asks CAIC's site. Never commit a real address ([docs/features/caic-regional-discussion.md](docs/features/caic-regional-discussion.md))                                                                                                                            |
+| `MEDI_ANTHROPIC_APIKEY`       | api      | no               | none (off)                                   | Claude API key for AI summaries, a secret: never commit it. Unset, the summarizer reports not configured and makes no request ([ADR-0075](docs/architecture/adr/0075-claude-summarizer-over-rest.md))                                                                                                                                                                              |
+| `MEDI_ANTHROPIC_MODEL`        | api      | no               | `claude-haiku-5-5`                           | Claude model the summarizer asks                                                                                                                                                                                                                                                                                                                                                   |
 | `MEDI_OPENMETEO_CACHETTL`     | api      | no               | `1h`                                         | How long a point's Open-Meteo answer is reused                                                                                                                                                                                                                                                                                                                                     |
 | `MEDI_API_URL`                | web      | yes, for lookups | none; compose sets `http://api:8080`         | Base URL of the API, read by the Next.js server only. Without it the forecast page shows an error                                                                                                                                                                                                                                                                                  |
 | `MEDI_AUTH_PROJECTID`         | api      | no               | `demo-medi`                                  | Firebase project ID that sign-in tokens must be made for ([docs/features/sign-in.md](docs/features/sign-in.md))                                                                                                                                                                                                                                                                    |
