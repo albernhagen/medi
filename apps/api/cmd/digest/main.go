@@ -100,6 +100,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	if cutoffText == "" {
 		cutoffText = "07:30"
 	}
+	zone := strings.TrimSpace(getenv("MEDI_DIGEST_SCHEDULE_TIMEZONE"))
 	cutoff, cutoffErr := time.Parse("15:04", cutoffText)
 	s := settings{
 		project:   strings.TrimSpace(*project),
@@ -127,6 +128,12 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		return 2
 	case strings.TrimSpace(getenv("MEDI_APP_USERAGENT")) == "":
 		fmt.Fprintln(stderr, "digest: set MEDI_APP_USERAGENT, the User-Agent for the forecast sources (a contact URL, never a personal email). Nothing was sent.")
+		return 2
+	case cutoffErr == nil && cutoff.Hour() == 0 && cutoff.Minute() == 0:
+		fmt.Fprintln(stderr, "digest: MEDI_DIGEST_SCHEDULE_END can't be 00:00; it is the time of day the wait for the avalanche forecast ends. Nothing was sent.")
+		return 2
+	case zone != "" && zone != digest.Zone:
+		fmt.Fprintf(stderr, "digest: MEDI_DIGEST_SCHEDULE_TIMEZONE %q must be %s: the digest's day and cutoff are read there, so in another zone the last run could come before the cutoff. Nothing was sent.\n", zone, digest.Zone)
 		return 2
 	case cutoffErr != nil:
 		fmt.Fprintf(stderr, "digest: MEDI_DIGEST_SCHEDULE_END %q is not HH:MM. Nothing was sent.\n", cutoffText)

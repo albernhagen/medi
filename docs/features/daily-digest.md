@@ -26,6 +26,7 @@ The job will run every 15 minutes, so it must never email anyone twice, even whe
 
 The digest carries the avalanche forecast for the day it describes, so it waits for one, but not past a cutoff (MEDI-173).
 
+- A person who already has today's sent record is skipped first: no lookup, not waiting.
 - For each saved area the run asks the avalanche service (avalanche.org, or Avalanche Canada for a Canadian point) for the current forecast.
 - A forecast is ready when it is the one for the digest's day in America/Denver: published by noon that day and expiring after noon. CAIC publishes about 16:30 the day before, so its forecast is ready at the 05:30 run. Yesterday's forecast, even if still in force at dawn, is not.
 - When every area's forecast is ready, the run sends.
@@ -33,7 +34,7 @@ The digest carries the avalanche forecast for the day it describes, so it waits 
 - From the cutoff on (07:30 Denver by default), the run sends anyway. The email starts with `The avalanche forecast was not out yet for <areas>. Check your avalanche center before you go.` The run counts these as late.
 - An area with no forecast zone, or whose center is off-season, needs no forecast: no wait and no note.
 - A lookup that fails (avalanche.org down) counts as not out: the run waits, then sends with the note.
-- The cutoff is `MEDI_DIGEST_SCHEDULE_END` (`HH:MM`, default `07:30`), the same setting as the scheduler's last run, so the last run always sends. It is read in America/Denver. The first try is the scheduler's `MEDI_DIGEST_SCHEDULE_START` (default `05:30`; [digest schedule](digest-schedule.md)).
+- The cutoff is `MEDI_DIGEST_SCHEDULE_END` (`HH:MM`, default `07:30`), the same setting as the scheduler's last run, so the last run always sends. It is read in America/Denver, `00:00` is refused, and so is any other `MEDI_DIGEST_SCHEDULE_TIMEZONE`: the last run could then come before the cutoff. The first try is the scheduler's `MEDI_DIGEST_SCHEDULE_START` (default `05:30`; [digest schedule](digest-schedule.md)).
 
 ## Run it
 

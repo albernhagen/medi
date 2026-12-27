@@ -135,6 +135,9 @@ var ErrAlreadySent = errors.New("the recipient already has today's email")
 
 // SentLog holds one sent record per person and day, so each person gets at most one digest a day.
 type SentLog interface {
+	// Sent reports whether the record for this email on this day exists. It only saves work: Claim
+	// decides who sends.
+	Sent(ctx context.Context, email, day string) (bool, error)
 	// Claim creates the record for this email on this day, atomically. It returns true when this
 	// call created it, and false, with no error, when the record already exists.
 	Claim(ctx context.Context, email, day string) (bool, error)
@@ -168,7 +171,8 @@ var ErrAvalancheNotOut = errors.New("the avalanche forecast is not out")
 // ValidFor reports whether a forecast is the one for day (YYYY-MM-DD, America/Denver): it was
 // published by noon that day, in Denver, and expires after it. A forecast published the evening
 // before counts; yesterday's morning forecast, still in force at dawn, does not. A zero publish
-// time is taken as published in time; a zero expiry is never valid.
+// time is taken as published in time; a zero expiry is never valid. The noon rule fits a digest sent
+// in the morning: a forecast published in the afternoon is the next day's.
 func ValidFor(day string, f AvalancheForecast) bool {
 	d, err := time.ParseInLocation(time.DateOnly, day, denver)
 	if err != nil || f.Expires.IsZero() {
@@ -272,6 +276,17 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		// Logs name the person by a short hash, not the email, so they can go to shared logs later.
 		who := slog.String("recipient", RecipientID(email))
+		// First, so a person who has today's email costs no forecast lookup and never counts as waiting.
+		sent, err := s.sent.Sent(ctx, email, day)
+		if err != nil {
+			report.Failed++
+			s.logger.Error("digest: could not read the sent record; skipping", who, "day", day, "error", err)
+			continue
+		}
+		if sent {
+			report.AlreadySent++
+			continue
+		}
 		list, err := s.areasFor(ctx, email)
 		if err != nil {
 			report.Failed++

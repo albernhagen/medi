@@ -6,12 +6,12 @@ With the local stack up, a `digest-cron` service runs the [digest command](daily
 
 Set any of these in your shell (or edit the defaults in `compose.yaml`), then `docker compose up -d digest-cron`. No rebuild or code change.
 
-| Variable                        | Default          | Meaning                                                                                            |
-| ------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------- |
-| `MEDI_DIGEST_SCHEDULE_START`    | `05:30`          | First run each day, `HH:MM`                                                                        |
-| `MEDI_DIGEST_SCHEDULE_END`      | `07:30`          | Last run each day, `HH:MM`; not before the start. Also the digest's cutoff, read in America/Denver |
-| `MEDI_DIGEST_SCHEDULE_INTERVAL` | `15m`            | Whole minutes, from `1m` to `24h`                                                                  |
-| `MEDI_DIGEST_SCHEDULE_TIMEZONE` | `America/Denver` | IANA zone name; daylight saving follows the zone                                                   |
+| Variable                        | Default          | Meaning                                                                                             |
+| ------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------- |
+| `MEDI_DIGEST_SCHEDULE_START`    | `05:30`          | First run each day, `HH:MM`                                                                         |
+| `MEDI_DIGEST_SCHEDULE_END`      | `07:30`          | Last run each day, `HH:MM`; not before the start. Also the digest's cutoff, read in America/Denver  |
+| `MEDI_DIGEST_SCHEDULE_INTERVAL` | `15m`            | Whole minutes, from `1m` to `24h`                                                                   |
+| `MEDI_DIGEST_SCHEDULE_TIMEZONE` | `America/Denver` | IANA zone name; daylight saving follows the zone. The digest itself only runs with `America/Denver` |
 
 A bad value stops the service at start with the reason.
 

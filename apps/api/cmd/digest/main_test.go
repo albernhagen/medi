@@ -60,6 +60,10 @@ func TestRunRefusesBadSettingsBeforeSending(t *testing.T) {
 		"zero cap":      {[]string{"-project", "demo-medi", "-send-cap", "0"}, localEnv, "-send-cap must be 1 to 100"},
 		"cap too big":   {[]string{"-project", "demo-medi", "-send-cap", "101"}, localEnv, "-send-cap must be 1 to 100"},
 		"no user agent": {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2"}), "MEDI_APP_USERAGENT"},
+		"midnight cutoff": {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2",
+			"MEDI_APP_USERAGENT": testUserAgent, "MEDI_DIGEST_SCHEDULE_END": "00:00"}), "can't be 00:00"},
+		"other zone": {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2",
+			"MEDI_APP_USERAGENT": testUserAgent, "MEDI_DIGEST_SCHEDULE_TIMEZONE": "UTC"}), "MEDI_DIGEST_SCHEDULE_TIMEZONE"},
 		"bad cutoff": {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2",
 			"MEDI_APP_USERAGENT": testUserAgent, "MEDI_DIGEST_SCHEDULE_END": "7:30am"}), "MEDI_DIGEST_SCHEDULE_END"},
 	}
@@ -181,6 +185,12 @@ func TestRunEndToEnd(t *testing.T) {
 			}
 			claimed[id] = true
 			_, _ = io.WriteString(w, `{}`)
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, docs+"digestSent/"):
+			mu.Lock()
+			defer mu.Unlock()
+			if !claimed[strings.TrimPrefix(r.URL.Path, docs+"digestSent/")] {
+				w.WriteHeader(http.StatusNotFound)
+			}
 		case r.Method == http.MethodGet && r.URL.Path == docs+"invites":
 			_, _ = io.WriteString(w, `{"documents":[
 				{"name":"x/invites/1","fields":{"email":{"stringValue":"a@example.com"}}},

@@ -81,6 +81,7 @@ func (f fakeConditions) For(_ context.Context, a Area) (Forecast, error) {
 // fakeSentLog keeps sent records in memory. Claim is atomic under its lock, as Firestore's create
 // is, so runs sharing one log behave like runs sharing one database.
 type fakeSentLog struct {
+	sentErr    error
 	mu         sync.Mutex
 	records    map[string]bool // day + " " + email
 	claimErr   error
@@ -89,6 +90,15 @@ type fakeSentLog struct {
 }
 
 func newSentLog() *fakeSentLog { return &fakeSentLog{records: map[string]bool{}} }
+
+func (f *fakeSentLog) Sent(_ context.Context, email, day string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sentErr != nil {
+		return false, f.sentErr
+	}
+	return f.records[day+" "+email], nil
+}
 
 func (f *fakeSentLog) Claim(_ context.Context, email, day string) (bool, error) {
 	f.mu.Lock()
@@ -540,6 +550,7 @@ const notOutLine = "The avalanche forecast was not out yet"
 
 // fakeAvalanche answers by area latitude. A point it doesn't know has no zone.
 type fakeAvalanche struct {
+	calls int
 	mu    sync.Mutex
 	byLat map[float64]AvalancheForecast
 	errs  map[float64]error
@@ -548,6 +559,7 @@ type fakeAvalanche struct {
 func (f *fakeAvalanche) Forecast(_ context.Context, lat, _ float64) (AvalancheForecast, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.calls++
 	if err, ok := f.errs[lat]; ok {
 		return AvalancheForecast{}, err
 	}
@@ -701,6 +713,25 @@ func TestRunGivenAWaitingRun_ThenTheNextRunSendsOnceTheForecastIsOut(t *testing.
 	r, mailer, _ := avalancheRun(t, av, denverAt(5, 45), sent)
 	if r.Sent != 1 || r.Late != 0 || len(mailer.sent) != 1 {
 		t.Fatalf("second run %+v, sent %d; want one send, not late", r, len(mailer.sent))
+	}
+}
+
+func TestRunGivenAPersonAlreadySent_ThenNoLookupIsMadeAndTheyAreNotWaiting(t *testing.T) {
+	sent := newSentLog()
+	sent.records[Day(denverAt(6, 0)())+" a@example.com"] = true
+	av := &fakeAvalanche{errs: map[float64]error{alta.Latitude: errors.New("avalanche.org answered 503")}}
+	report, mailer, _ := avalancheRun(t, av, denverAt(6, 0), sent)
+	if want := (Report{Invited: 1, AlreadySent: 1}); report != want || av.calls != 0 || len(mailer.sent) != 0 {
+		t.Fatalf("report %+v, %d lookups, %d sent; want %+v, none, none", report, av.calls, len(mailer.sent), want)
+	}
+}
+
+func TestRunGivenASentRecordItCantRead_ThenThePersonIsSkippedAndCountedFailed(t *testing.T) {
+	sent := newSentLog()
+	sent.sentErr = errors.New("firestore answered 503")
+	report, mailer, _ := avalancheRun(t, &fakeAvalanche{}, denverAt(6, 0), sent)
+	if want := (Report{Invited: 1, Failed: 1}); report != want || len(mailer.sent) != 0 {
+		t.Fatalf("report %+v, %d sent; want %+v and none", report, len(mailer.sent), want)
 	}
 }
 
