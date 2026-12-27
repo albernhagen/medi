@@ -77,6 +77,8 @@ type Area struct {
 	PlaceName string
 	Latitude  float64
 	Longitude float64
+	// PortalURL is the area's page in the Medi portal. Empty leaves the link out.
+	PortalURL string
 }
 
 // Message is one email with a plain-text part and an HTML part that carry the same content.

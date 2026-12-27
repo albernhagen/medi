@@ -30,6 +30,10 @@ type Forecast struct {
 	Summary string
 	// Weather is one entry per day, earliest first.
 	Weather []WeatherDay
+	// WeatherSource and WeatherURL name and link the weather source's own page for the area, such as
+	// "NWS forecast". Empty leaves the link out.
+	WeatherSource string
+	WeatherURL    string
 	// WeatherNote is one sentence when there is no weather, such as "The weather source failed."
 	WeatherNote string
 	// NotOut means the area's avalanche forecast for today was not out when the digest was sent, past
@@ -106,7 +110,9 @@ type view struct {
 	Count string
 	// NotOut is the note naming the areas whose avalanche forecast was not out; empty for none.
 	NotOut string
-	Areas  []areaView
+	// OpenMeteo is true when any area shows Open-Meteo weather, which needs the credit.
+	OpenMeteo bool
+	Areas     []areaView
 }
 
 type areaView struct {
@@ -124,6 +130,9 @@ type areaView struct {
 	SummaryNote string
 	Weather     []string
 	WeatherNote string
+	WeatherLink string
+	WeatherURL  string
+	PortalURL   string
 }
 
 type bandView struct {
@@ -149,6 +158,7 @@ func Compose(to string, list []AreaForecast) (Message, error) {
 	var notOut []string
 	for _, ar := range sorted {
 		a := areaOf(ar)
+		v.OpenMeteo = v.OpenMeteo || len(a.Weather) > 0
 		v.Areas = append(v.Areas, a)
 		if ar.Forecast.NotOut {
 			notOut = append(notOut, a.Name)
@@ -173,9 +183,17 @@ func areaOf(ar AreaForecast) areaView {
 	if v.Name == "" {
 		v.Name = fmt.Sprintf("%.4f, %.4f", a.Latitude, a.Longitude)
 	}
+	v.PortalURL = httpURL(a.PortalURL)
 	if r.Failed {
 		v.Failed = failedLine
 		return v
+	}
+	if u := httpURL(r.WeatherURL); u != "" {
+		v.WeatherURL = u
+		v.WeatherLink = clean(r.WeatherSource)
+		if v.WeatherLink == "" {
+			v.WeatherLink = "Weather forecast"
+		}
 	}
 	av := r.Avalanche
 	v.Note = clean(av.Note)
@@ -391,13 +409,20 @@ Weather
 {{- if .WeatherNote}}
 {{.WeatherNote}}
 {{- end}}
+{{- if .WeatherURL}}
+{{.WeatherLink}}
+{{.WeatherURL}}
+{{- end}}
+{{end}}{{if .PortalURL}}
+Open this area in Medi
+{{.PortalURL}}
 {{end}}{{end}}
 ------------------------------------------------------------
-
+{{if .OpenMeteo}}
 Weather data by Open-Meteo.com, CC BY 4.0
 ` + openMeteoURL + `
 ` + ccByURL + `
-Avalanche danger and key messages are quoted from each avalanche center.
+{{end}}Avalanche danger and key messages are quoted from each avalanche center.
 `))
 
 // Colours and sizes follow design.md: ink on a white ground, quiet text, 1 px rules, the danger
@@ -462,12 +487,20 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 {{- if .WeatherNote}}
 <p style="margin:0;color:#4A5680">{{.WeatherNote}}</p>
 {{- end}}
+{{- if .WeatherURL}}
+<p style="margin:4px 0 0;font-size:14px"><a href="{{.WeatherURL}}" style="color:#1747B5">{{.WeatherLink}}</a></p>
+{{- end}}
+{{- end}}
+{{- if .PortalURL}}
+<p style="margin:16px 0 0;font-size:14px"><a href="{{.PortalURL}}" style="color:#1747B5">Open this area in Medi</a></p>
 {{- end}}
 </div>
 {{- end}}
 <div style="border-top:1px solid #CFD8EE;margin-top:24px;padding-top:16px;font-size:14px;color:#4A5680">
-<p style="margin:0"><a href="` + openMeteoURL + `" style="color:#1747B5">Weather data by Open-Meteo.com</a>, <a href="` + ccByURL + `" style="color:#1747B5">CC BY 4.0</a></p>
-<p style="margin:4px 0 0">Avalanche danger and key messages are quoted from each avalanche center.</p>
+{{- if .OpenMeteo}}
+<p style="margin:0 0 4px"><a href="` + openMeteoURL + `" style="color:#1747B5">Weather data by Open-Meteo.com</a>, <a href="` + ccByURL + `" style="color:#1747B5">CC BY 4.0</a></p>
+{{- end}}
+<p style="margin:0">Avalanche danger and key messages are quoted from each avalanche center.</p>
 </div>
 </div>
 </body>

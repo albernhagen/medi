@@ -65,9 +65,10 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part with the sa
 1. **Avalanche danger today**: one line per elevation band, top band first, such as `3 Considerable, above treeline`, with the danger colour beside the number and word. When there is no current forecast (expired, off-season, no zone, link only, or the source failed), one sentence says so and no danger colour shows.
 2. **Key messages**: the center's bottom line (Avalanche Canada's highlights), quoted as plain text after the API's sanitizer, cut at 1,200 characters with a line saying it continues. Then the center, zone and expiry time in the area's time zone, and a link to the full forecast.
 3. **Summary**: the stored AI summary, under 24 hours old and made from the same, still current avalanche forecast. Left out when there is none.
-4. **Weather**: today and the next 2 days, such as `Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W`: the lowest and highest model, and the wind direction most models give.
+4. **Weather**: today and the next 2 days, such as `Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W`: the lowest and highest model, and the wind direction most models give. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one.
+5. **Open this area in Medi**: a link to the portal's forecast page for the point, built from `MEDI_PUBLIC_URL`. Unset means `http://localhost:3000`, because the command only runs against the local emulators today; a value that is not an http or https address stops the run. Only `http` and `https` links are shown.
 
-The footer credits Open-Meteo (CC BY 4.0) and says danger and key messages are quoted from each center.
+The avalanche center's link (CAIC, Bridger-Teton, Avalanche Canada and so on) sits with the key messages (MEDI-175). The footer credits Open-Meteo (CC BY 4.0) when at least one area shows Open-Meteo weather, and says danger and key messages are quoted from each center.
 
 The layout follows `design.md`: white ground, ink text, 1 px rules, the five danger colours only beside a rating, Sofia Sans with system fonts as fallback, nothing smaller than 14 px. Styles are inline. No element has a fixed width over 375 px, so it fits a phone; a test checks this. The email is light only.
 

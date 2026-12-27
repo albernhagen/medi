@@ -248,3 +248,52 @@ func TestComposeCutsLongKeyMessagesAndSaysSo(t *testing.T) {
 		t.Fatal("no link to the full forecast")
 	}
 }
+
+func TestComposeLinksEachAreaToItsSources(t *testing.T) {
+	area := redMountain
+	area.PortalURL = "https://medi.example/forecast?latitude=37.8989&longitude=-107.7128"
+	fc := redMountainForecast()
+	fc.WeatherSource = "NWS forecast"
+	fc.WeatherURL = "https://forecast.weather.gov/MapClick.php?lat=37.8989&lon=-107.7128"
+	msg := compose(t, AreaForecast{area, fc})
+	_, hrefs := visibleText(t, msg.HTML)
+	for _, want := range []string{"https://avalanche.state.co.us/", fc.WeatherURL, area.PortalURL} {
+		found := false
+		for _, h := range hrefs {
+			found = found || h == want
+		}
+		if !found {
+			t.Errorf("HTML part has no link to %s", want)
+		}
+		if !strings.Contains(msg.Body, want) {
+			t.Errorf("plain-text part has no link to %s", want)
+		}
+	}
+	if !strings.Contains(msg.Body, "NWS forecast") {
+		t.Error("the weather link has no label")
+	}
+}
+
+func TestComposeSkipsUnsafeSourceLinks(t *testing.T) {
+	area := redMountain
+	area.PortalURL = "javascript:alert(1)"
+	fc := redMountainForecast()
+	fc.WeatherURL = "ftp://example.com"
+	msg := compose(t, AreaForecast{area, fc})
+	if strings.Contains(msg.HTML, "javascript:") || strings.Contains(msg.HTML, "ftp://") {
+		t.Error("an unsafe link got into the HTML part")
+	}
+}
+
+func TestComposeShowsOpenMeteoCreditOnlyWithItsData(t *testing.T) {
+	with := compose(t, AreaForecast{redMountain, redMountainForecast()})
+	for name, part := range map[string]string{"text": with.Body, "html": with.HTML} {
+		if !strings.Contains(part, "Weather data by Open-Meteo.com") || !strings.Contains(part, "CC BY 4.0") {
+			t.Errorf("%s part has no Open-Meteo credit", name)
+		}
+	}
+	without := compose(t, AreaForecast{redMountain, Forecast{Failed: true}})
+	if strings.Contains(without.Body, "Open-Meteo") || strings.Contains(without.HTML, "Open-Meteo") {
+		t.Error("the credit shows although no Open-Meteo data does")
+	}
+}

@@ -58,6 +58,8 @@ func TestRunRefusesBadSettingsBeforeSending(t *testing.T) {
 		"no auth emu":   {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1"}), "FIREBASE_AUTH_EMULATOR_HOST"},
 		"stray command": {[]string{"-project", "demo-medi", "send"}, localEnv, "usage"},
 		"zero cap":      {[]string{"-project", "demo-medi", "-send-cap", "0"}, localEnv, "-send-cap must be 1 to 100"},
+		"bad address": {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2",
+			"MEDI_APP_USERAGENT": testUserAgent, "MEDI_PUBLIC_URL": "medi.example"}), "MEDI_PUBLIC_URL"},
 		"cap too big":   {[]string{"-project", "demo-medi", "-send-cap", "101"}, localEnv, "-send-cap must be 1 to 100"},
 		"no user agent": {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2"}), "MEDI_APP_USERAGENT"},
 		"midnight cutoff": {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2",
