@@ -320,6 +320,15 @@ func TestSummarizeUsesTheDefaultDailyCap(t *testing.T) {
 	}
 }
 
+func TestNewClientNeverAllowsMoreThanMaxDailyCap(t *testing.T) {
+	for given, want := range map[int]int{0: DefaultDailyCap, 12: 12, MaxDailyCap: MaxDailyCap, 5000: MaxDailyCap} {
+		c := NewClient(slog.New(slog.DiscardHandler), Options{DailyCap: given})
+		if c.dailyCap != want {
+			t.Errorf("DailyCap %d: cap = %d, want %d", given, c.dailyCap, want)
+		}
+	}
+}
+
 func TestSummarizeMakesNoRequestWhenTheCountCannotBeRead(t *testing.T) {
 	counter := &summarytest.Counter{Err: errors.New("firestore answered 503")}
 	c, calls := newTestClient(t, Options{APIKey: "k", Counter: counter}, func(w http.ResponseWriter, _ *http.Request) {

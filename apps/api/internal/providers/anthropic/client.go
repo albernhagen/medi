@@ -40,6 +40,10 @@ const DefaultMaxTokens = 1024
 // month on DefaultModel (ADR-0075, ADR-0079).
 const DefaultDailyCap = 40
 
+// MaxDailyCap is the most requests a client ever allows per UTC day, whatever Options.DailyCap says, so a
+// wiring mistake can't lift the monthly spend bound. config refuses a higher MEDI_ANTHROPIC_DAILYCAP.
+const MaxDailyCap = 40
+
 // dayLayout names a UTC day for the CallCounter.
 const dayLayout = "2006-01-02"
 
@@ -66,7 +70,7 @@ type Options struct {
 	// MaxTokens caps output tokens; 0 means DefaultMaxTokens.
 	MaxTokens int
 	// DailyCap is MEDI_ANTHROPIC_DAILYCAP: the requests allowed per UTC day, retries included; 0
-	// means DefaultDailyCap.
+	// means DefaultDailyCap, and anything above MaxDailyCap means MaxDailyCap.
 	DailyCap int
 	// Counter counts the day's requests in shared storage. Nil means not configured: Summarize
 	// makes no request.
@@ -122,6 +126,7 @@ func NewClient(logger *slog.Logger, opts Options) *Client {
 	if c.dailyCap <= 0 {
 		c.dailyCap = DefaultDailyCap
 	}
+	c.dailyCap = min(c.dailyCap, MaxDailyCap)
 	return c
 }
 
