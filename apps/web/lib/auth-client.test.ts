@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { getMe, signInOnEmulator } from "./auth-client";
+import {
+  exchangeGoogleCode,
+  getMe,
+  signInOnEmulator,
+  signInWithGoogleIdToken,
+} from "./auth-client";
 
 type Call = { url: string; init: RequestInit | undefined };
 
@@ -58,6 +63,92 @@ describe("signInOnEmulator", () => {
     expect(await signInOnEmulator("a@b.co", { emulatorHost: "bad host:x", fetch, log })).toBeNull();
     expect(calls).toHaveLength(0);
     expect(logs).toHaveLength(6);
+  });
+});
+
+describe("exchangeGoogleCode", () => {
+  const options = {
+    clientId: "cid",
+    clientSecret: "the-secret",
+    redirectUri: "https://medi.example/sign-in/callback",
+    codeVerifier: "the-verifier",
+  };
+
+  it("GivenACode_WhenExchanging_ThenPostsTheFormAndReturnsGooglesIdToken", async () => {
+    const { calls, fetch } = fakeFetch(() => json({ id_token: "g.t.s", access_token: "a" }));
+    expect(await exchangeGoogleCode("the-code", { ...options, fetch })).toBe("g.t.s");
+    expect(calls[0]!.url).toBe("https://oauth2.googleapis.com/token");
+    expect(calls[0]!.init!.method).toBe("POST");
+    expect(Object.fromEntries(new URLSearchParams(String(calls[0]!.init!.body)))).toEqual({
+      grant_type: "authorization_code",
+      code: "the-code",
+      client_id: "cid",
+      client_secret: "the-secret",
+      redirect_uri: "https://medi.example/sign-in/callback",
+      code_verifier: "the-verifier",
+    });
+  });
+
+  it("GivenAFailure_WhenExchanging_ThenReturnsNullAndLogsNoSecret", async () => {
+    const logs: string[] = [];
+    const cases = [
+      () => json({ error: "invalid_grant", error_description: "the-code is bad" }, 400),
+      () => json({ access_token: "a" }),
+      () => new Response("not json"),
+      () => Promise.reject(new Error("the-secret down")),
+    ];
+    for (const response of cases) {
+      const { fetch } = fakeFetch(response);
+      const log = (m: string) => logs.push(m);
+      expect(await exchangeGoogleCode("the-code", { ...options, fetch, log })).toBeNull();
+    }
+    expect(logs).toHaveLength(4);
+    for (const line of logs) {
+      expect(line).not.toMatch(/the-code|the-secret|the-verifier/);
+    }
+  });
+});
+
+describe("signInWithGoogleIdToken", () => {
+  it("GivenGooglesIdToken_WhenSigningIn_ThenPostsItToFirebaseWithTheNonceAndReturnsTheToken", async () => {
+    const { calls, fetch } = fakeFetch(() => json({ idToken: "f.t.s" }));
+    const token = await signInWithGoogleIdToken("g.t.s", {
+      firebaseApiKey: "web-key",
+      rawNonce: "raw",
+      requestUri: "https://medi.example/sign-in/callback",
+      fetch,
+    });
+    expect(token).toBe("f.t.s");
+    expect(calls[0]!.url).toBe(
+      "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=web-key",
+    );
+    const body = JSON.parse(String(calls[0]!.init!.body)) as Record<string, unknown>;
+    expect(body.requestUri).toBe("https://medi.example/sign-in/callback");
+    expect(body.returnSecureToken).toBe(true);
+    expect(Object.fromEntries(new URLSearchParams(String(body.postBody)))).toEqual({
+      id_token: "g.t.s",
+      providerId: "google.com",
+      nonce: "raw",
+    });
+  });
+
+  it("GivenAFailure_WhenSigningIn_ThenReturnsNullAndLogsNoTokenOrKey", async () => {
+    const logs: string[] = [];
+    for (const response of [() => json({ error: { message: "g.t.s" } }, 400), () => json({})]) {
+      const { fetch } = fakeFetch(response);
+      const token = await signInWithGoogleIdToken("g.t.s", {
+        firebaseApiKey: "web-key",
+        rawNonce: "raw",
+        requestUri: "https://medi.example/sign-in/callback",
+        fetch,
+        log: (m) => logs.push(m),
+      });
+      expect(token).toBeNull();
+    }
+    expect(logs).toEqual([
+      "firebase sign-in answered 400",
+      "firebase sign-in returned no ID token",
+    ]);
   });
 });
 

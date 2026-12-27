@@ -5,12 +5,16 @@ import {
   returnName,
   STATUS_MESSAGES,
   type MeAnswer,
+  type SignInMode,
   type SignInStatus,
 } from "./session";
 
 type FormAction = string | ((formData: FormData) => void | Promise<void>);
 
-const ALERTS: readonly SignInStatus[] = ["not-invited", "failed", "invalid-email"];
+const ALERTS: readonly SignInStatus[] = ["not-invited", "failed", "invalid-email", "google-failed"];
+
+/** Where the Google button goes: the route that starts the code flow (google/route.ts). */
+export const GOOGLE_START_PATH = "/sign-in/google";
 
 function StatusMessage({ status }: { status: SignInStatus }) {
   return (
@@ -23,15 +27,15 @@ function StatusMessage({ status }: { status: SignInStatus }) {
 export function SignInView({
   me,
   status,
-  emulator,
+  mode,
   signIn,
   signOut,
   next = null,
 }: {
   me: MeAnswer;
   status: SignInStatus | null;
-  /** Whether the server runs against the Auth emulator, the only sign-in set up so far. */
-  emulator: boolean;
+  /** How this server signs people in (session.ts signInMode): the Auth emulator, Google, or not set up. */
+  mode: SignInMode["kind"];
   signIn: FormAction;
   signOut: FormAction;
   /** The page to go back to after sign-in (session.ts returnPath), or null for the dashboard. */
@@ -72,8 +76,13 @@ export function SignInView({
           ? `Sign in to see ${returnName(next)}. Medi is invite-only: use the Google account you were invited with.`
           : "Medi is invite-only. Sign in with the Google account you were invited with."}
       </p>
-      {shown && !(invalid && emulator) && <StatusMessage status={shown} />}
-      {emulator ? (
+      {shown && !(invalid && mode === "emulator") && <StatusMessage status={shown} />}
+      {mode === "google" ? (
+        <form action={GOOGLE_START_PATH} method="get" className="lookup">
+          {next && <input type="hidden" name="next" value={next} />}
+          <button type="submit">Sign in with Google</button>
+        </form>
+      ) : mode === "emulator" ? (
         <form action={signIn} className="lookup" noValidate>
           {next && <input type="hidden" name="next" value={next} />}
           <div className="field">

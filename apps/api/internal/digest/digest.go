@@ -21,6 +21,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -67,11 +68,13 @@ type Area struct {
 	Longitude float64
 }
 
-// Message is one plain-text email.
+// Message is one email. Body is the plain-text part. HTML, when set, is the HTML part; a mailer
+// that can send only one part sends Body (smtpmail does).
 type Message struct {
 	To      string
 	Subject string
 	Body    string
+	HTML    string
 }
 
 // Invites lists every invited email, normalised (trimmed, lower-case).
@@ -94,6 +97,22 @@ type Areas interface {
 type Mailer interface {
 	Send(ctx context.Context, msg Message) error
 }
+
+// SendCounter counts the emails sent in a UTC day, across every process, so a mail provider's free
+// limit is never passed.
+type SendCounter interface {
+	// Take records one send on day (YYYY-MM-DD, UTC) if fewer than limit are recorded and returns
+	// the new count. At the limit it returns an error wrapping ErrDailyLimit. Any other error
+	// means the count could not be read or written.
+	Take(ctx context.Context, day string, limit int) (int, error)
+}
+
+// ErrDailyLimit means the day's send cap is used up.
+var ErrDailyLimit = errors.New("daily email cap reached")
+
+// ErrAlreadySent means the mail provider already has an email for this recipient today, sent or being
+// sent, so this one was not. One digest per person per day is the rule, not a failure to retry.
+var ErrAlreadySent = errors.New("the recipient already has today's email")
 
 // SentLog holds one sent record per person and day, so each person gets at most one digest a day.
 type SentLog interface {
@@ -206,7 +225,15 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 			continue
 		}
 		attempts++
-		if err := s.mailer.Send(ctx, Compose(email, list)); err != nil {
+		// A stopped run finishes the send it is in, so its result is known; the mailer has its own timeout.
+		err = s.mailer.Send(context.WithoutCancel(ctx), Compose(email, list))
+		if errors.Is(err, ErrAlreadySent) {
+			// The provider already has today's email for this person, so the claim stays.
+			report.AlreadySent++
+			s.logger.Info("digest: the provider already has today's email", who)
+			continue
+		}
+		if err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not send the email; releasing the claim so a later run retries", who, "error", err)
 			// Release even when the run's time is up, so the person isn't skipped for the day.
