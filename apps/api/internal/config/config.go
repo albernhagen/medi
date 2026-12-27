@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -144,8 +145,31 @@ func Load() (*Config, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+	if !cfg.IsLocal() {
+		if err := refuseEmulatorVars(os.Environ()); err != nil {
+			return nil, err
+		}
+	}
 
 	return &cfg, nil
+}
+
+// refuseEmulatorVars returns an error naming the first (alphabetical) *_EMULATOR_HOST variable
+// that is set to a value in environ ("KEY=value" entries). Call it only when the API is not
+// local: a deployed API that reaches an emulator loses data or accepts anyone (MEDI-194).
+func refuseEmulatorVars(environ []string) error {
+	var found []string
+	for _, kv := range environ {
+		name, val, _ := strings.Cut(kv, "=")
+		if strings.HasSuffix(name, "_EMULATOR_HOST") && strings.TrimSpace(val) != "" {
+			found = append(found, name)
+		}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	sort.Strings(found)
+	return fmt.Errorf(`%s is set, but the API is not running locally (MEDI_APP_ENVIRONMENT is not "local", or K_SERVICE is set): remove emulator settings from deployed config`, found[0])
 }
 
 // Validate rejects configuration the API cannot run with.

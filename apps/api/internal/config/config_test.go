@@ -147,6 +147,28 @@ func TestLoadAuth(t *testing.T) {
 			t.Errorf("Auth = %+v, Firestore = %+v", cfg.Auth, cfg.Firestore)
 		}
 	})
+	t.Run("refuses any other emulator variable outside local mode, naming it", func(t *testing.T) {
+		base(t)
+		t.Setenv("PUBSUB_EMULATOR_HOST", "localhost:8085")
+		t.Setenv("MEDI_APP_ENVIRONMENT", "production")
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "PUBSUB_EMULATOR_HOST") {
+			t.Errorf("err = %v, want one naming PUBSUB_EMULATOR_HOST", err)
+		}
+	})
+	t.Run("starts with another emulator variable locally", func(t *testing.T) {
+		base(t)
+		t.Setenv("PUBSUB_EMULATOR_HOST", "localhost:8085")
+		t.Setenv("MEDI_APP_ENVIRONMENT", "local")
+		if _, err := Load(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("ignores an empty emulator variable outside local mode", func(t *testing.T) {
+		if err := refuseEmulatorVars([]string{"PUBSUB_EMULATOR_HOST=", "PATH=/bin"}); err != nil {
+			t.Errorf("err = %v, want nil", err)
+		}
+	})
 	t.Run("starts with both emulators locally", func(t *testing.T) {
 		base(t)
 		t.Setenv("FIREBASE_AUTH_EMULATOR_HOST", "firebase-emulators:9099")
