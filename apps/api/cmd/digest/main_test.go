@@ -35,7 +35,16 @@ func env(vars map[string]string) func(string) string {
 	return func(k string) string { return vars[k] }
 }
 
-var localEnv = env(map[string]string{"FIRESTORE_EMULATOR_HOST": "127.0.0.1:8081", "FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099"})
+const testUserAgent = "medi-test (+https://example.com)"
+
+var localEnv = env(map[string]string{"FIRESTORE_EMULATOR_HOST": "127.0.0.1:8081", "FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099", "MEDI_APP_USERAGENT": testUserAgent})
+
+// zoneless finds no avalanche zone anywhere, so no digest waits for a forecast.
+type zoneless struct{}
+
+func (zoneless) Forecast(context.Context, float64, float64) (digest.AvalancheForecast, error) {
+	return digest.AvalancheForecast{}, digest.ErrNoAvalanche
+}
 
 func TestRunRefusesBadSettingsBeforeSending(t *testing.T) {
 	cases := map[string]struct {
@@ -50,8 +59,15 @@ func TestRunRefusesBadSettingsBeforeSending(t *testing.T) {
 		"stray command": {[]string{"-project", "demo-medi", "send"}, localEnv, "usage"},
 		"zero cap":      {[]string{"-project", "demo-medi", "-send-cap", "0"}, localEnv, "-send-cap must be 1 to 100"},
 		"bad address": {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2",
-			"MEDI_PUBLIC_URL": "medi.example"}), "MEDI_PUBLIC_URL"},
-		"cap too big": {[]string{"-project", "demo-medi", "-send-cap", "101"}, localEnv, "-send-cap must be 1 to 100"},
+			"MEDI_APP_USERAGENT": testUserAgent, "MEDI_PUBLIC_URL": "medi.example"}), "MEDI_PUBLIC_URL"},
+		"cap too big":   {[]string{"-project", "demo-medi", "-send-cap", "101"}, localEnv, "-send-cap must be 1 to 100"},
+		"no user agent": {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2"}), "MEDI_APP_USERAGENT"},
+		"midnight cutoff": {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2",
+			"MEDI_APP_USERAGENT": testUserAgent, "MEDI_DIGEST_SCHEDULE_END": "00:00"}), "can't be 00:00"},
+		"other zone": {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2",
+			"MEDI_APP_USERAGENT": testUserAgent, "MEDI_DIGEST_SCHEDULE_TIMEZONE": "UTC"}), "MEDI_DIGEST_SCHEDULE_TIMEZONE"},
+		"bad cutoff": {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2",
+			"MEDI_APP_USERAGENT": testUserAgent, "MEDI_DIGEST_SCHEDULE_END": "7:30am"}), "MEDI_DIGEST_SCHEDULE_END"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -85,6 +101,8 @@ func TestRunReportsAndExitsOneWhenAnyFailed(t *testing.T) {
 		"one failed": {&fakeRunner{report: digest.Report{Invited: 2, Sent: 1, Failed: 1}}, 1},
 		"no start":   {&fakeRunner{err: errors.New("read the invite list: firestore answered 500")}, 1},
 		"cap hit":    {&fakeRunner{report: digest.Report{Invited: 3, Sent: 2, CapReached: true}}, 1},
+		"waiting":    {&fakeRunner{report: digest.Report{Invited: 2, Sent: 1, Waiting: 1}}, 0},
+		"late":       {&fakeRunner{report: digest.Report{Invited: 1, Sent: 1, Late: 1}}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
@@ -93,6 +111,38 @@ func TestRunReportsAndExitsOneWhenAnyFailed(t *testing.T) {
 				t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 			}
 		})
+	}
+}
+
+func TestRunReadsTheCutoff(t *testing.T) {
+	for name, c := range map[string]struct {
+		end  string
+		want time.Duration
+	}{
+		"default": {"", 7*time.Hour + 30*time.Minute},
+		"set":     {"08:15", 8*time.Hour + 15*time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got settings
+			getenv := env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2",
+				"MEDI_APP_USERAGENT": testUserAgent, "MEDI_DIGEST_SCHEDULE_END": c.end})
+			code := run([]string{"-project", "demo-medi"}, getenv, io.Discard, io.Discard, func(s settings) (runner, error) {
+				got = s
+				return &fakeRunner{}, nil
+			})
+			if code != 0 || got.cutoff != c.want {
+				t.Fatalf("code %d, cutoff %v, want %v", code, got.cutoff, c.want)
+			}
+		})
+	}
+}
+
+func TestRunPrintsLateSends(t *testing.T) {
+	var stdout bytes.Buffer
+	r := &fakeRunner{report: digest.Report{Invited: 2, Sent: 2, Late: 1}}
+	run([]string{"-project", "demo-medi"}, localEnv, &stdout, io.Discard, func(settings) (runner, error) { return r, nil })
+	if !strings.Contains(stdout.String(), "1 sent past the cutoff without an avalanche forecast, with a note.") {
+		t.Fatalf("stdout %q", stdout.String())
 	}
 }
 
@@ -113,7 +163,7 @@ func withFakeForecasts(s settings) (runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	return wire(s, client, fakeForecasts{}, mailer)
+	return wire(s, client, fakeForecasts{}, zoneless{}, mailer)
 }
 
 // TestRunEndToEnd wires the real adapters to a fake Firestore and Auth emulator and a fake SMTP
@@ -137,6 +187,12 @@ func TestRunEndToEnd(t *testing.T) {
 			}
 			claimed[id] = true
 			_, _ = io.WriteString(w, `{}`)
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, docs+"digestSent/"):
+			mu.Lock()
+			defer mu.Unlock()
+			if !claimed[strings.TrimPrefix(r.URL.Path, docs+"digestSent/")] {
+				w.WriteHeader(http.StatusNotFound)
+			}
 		case r.Method == http.MethodGet && r.URL.Path == docs+"invites":
 			_, _ = io.WriteString(w, `{"documents":[
 				{"name":"x/invites/1","fields":{"email":{"stringValue":"a@example.com"}}},
@@ -166,7 +222,7 @@ func TestRunEndToEnd(t *testing.T) {
 	host := strings.TrimPrefix(emulator.URL, "http://")
 	smtp := startSMTP(t)
 
-	emulators := env(map[string]string{"FIRESTORE_EMULATOR_HOST": host, "FIREBASE_AUTH_EMULATOR_HOST": host})
+	emulators := env(map[string]string{"FIRESTORE_EMULATOR_HOST": host, "FIREBASE_AUTH_EMULATOR_HOST": host, "MEDI_APP_USERAGENT": testUserAgent})
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, withFakeForecasts)
 	if code != 0 {
@@ -176,7 +232,7 @@ func TestRunEndToEnd(t *testing.T) {
 	if len(got) != 2 || got[0] != "<a@example.com>" || got[1] != "<b@example.com>" {
 		t.Fatalf("recipients %v, want a and b once each", got)
 	}
-	if !strings.Contains(stdout.String(), "Sent 2 of 3 invited") || !strings.Contains(stdout.String(), "1 had no saved areas, 0 already had today's, 0 failed") {
+	if !strings.Contains(stdout.String(), "Sent 2 of 3 invited") || !strings.Contains(stdout.String(), "1 had no saved areas, 0 already had today's, 0 waiting for the avalanche forecast, 0 failed") {
 		t.Fatalf("stdout %q", stdout.String())
 	}
 

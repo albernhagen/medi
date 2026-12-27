@@ -58,6 +58,10 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, collectionPath+"/"):
+		if _, ok := f.docs[strings.TrimPrefix(r.URL.Path, collectionPath+"/")]; !ok {
+			w.WriteHeader(http.StatusNotFound)
+		}
 	case r.Method == http.MethodPost && r.URL.Path == collectionPath:
 		id := r.URL.Query().Get("documentId")
 		var body struct {
@@ -150,6 +154,30 @@ func TestReleaseLetsALaterClaimWin(t *testing.T) {
 	}
 	if err := log.Release(ctx, "nobody@example.com", "2026-12-27"); err != nil {
 		t.Fatalf("releasing a missing record: %v", err)
+	}
+}
+
+func TestSentReadsTheRecordWithoutChangingIt(t *testing.T) {
+	fake, log := newFake(t)
+	ctx := context.Background()
+	if sent, err := log.Sent(ctx, "a@example.com", "2026-12-27"); err != nil || sent || len(fake.docs) != 0 {
+		t.Fatalf("before the claim: %v, %v, %d records", sent, err, len(fake.docs))
+	}
+	if _, err := log.Claim(ctx, "a@example.com", "2026-12-27"); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := log.Sent(ctx, "a@example.com", "2026-12-27"); err != nil || !sent {
+		t.Fatalf("after the claim: %v, %v", sent, err)
+	}
+	if sent, err := log.Sent(ctx, "a@example.com", "2026-12-28"); err != nil || sent {
+		t.Fatalf("the next day: %v, %v", sent, err)
+	}
+	fake.status = http.StatusServiceUnavailable
+	if _, err := log.Sent(ctx, "a@example.com", "2026-12-27"); err == nil {
+		t.Fatal("want an error when Firestore answers 503")
+	}
+	if _, err := log.Sent(ctx, "a@example.com", "today"); err == nil {
+		t.Fatal("want an error for a bad day")
 	}
 }
 

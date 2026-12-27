@@ -49,6 +49,9 @@ type Forecast struct {
 	WeatherURL    string
 	// WeatherNote is one sentence when there is no weather, such as "The weather source failed."
 	WeatherNote string
+	// NotOut means the area's avalanche forecast for today was not out when the digest was sent, past
+	// the cutoff. The email names these areas in a note at the top.
+	NotOut bool
 }
 
 // Avalanche is the area's avalanche forecast as the digest shows it.
@@ -148,6 +151,8 @@ const (
 // view is what both templates render. Every string is final: cleaned, cut and worded.
 type view struct {
 	Count string
+	// NotOut is the note naming the areas whose avalanche forecast was not out; empty for none.
+	NotOut string
 	// OpenMeteo is true when any area shows Open-Meteo weather, which needs the credit.
 	OpenMeteo bool
 	Areas     []areaView
@@ -228,6 +233,7 @@ func render(to string, sorted []AreaForecast, budget int) (Message, error) {
 	if len(sorted) == 1 {
 		v.Count = "You have 1 saved area in Medi."
 	}
+	var notOut []string
 	texts := 0 // areas still to come that have a full forecast
 	for _, ar := range sorted {
 		if ar.Forecast.Avalanche.Full != nil {
@@ -246,6 +252,12 @@ func render(to string, sorted []AreaForecast, budget int) (Message, error) {
 		}
 		v.OpenMeteo = v.OpenMeteo || len(area.Weather) > 0
 		v.Areas = append(v.Areas, area)
+		if ar.Forecast.NotOut {
+			notOut = append(notOut, area.Name)
+		}
+	}
+	if len(notOut) > 0 {
+		v.NotOut = "The avalanche forecast was not out yet for " + strings.Join(notOut, ", ") + ". Check your avalanche center before you go."
 	}
 	var text, html bytes.Buffer
 	if err := textTemplate.Execute(&text, v); err != nil {
@@ -509,6 +521,10 @@ func httpURL(s string) string {
 // own line.
 var textTemplate = texttemplate.Must(texttemplate.New("text").Parse(`Your Medi areas
 {{.Count}}
+{{- if .NotOut}}
+
+{{.NotOut}}
+{{- end}}
 {{range .Areas}}
 ------------------------------------------------------------
 
@@ -620,6 +636,9 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 <div style="max-width:600px;margin:0 auto;padding:16px">
 <h1 style="margin:0;font-size:24px;font-weight:750;line-height:1.25">Your Medi areas</h1>
 <p style="margin:4px 0 0;font-size:14px;color:#4A5680">{{.Count}}</p>
+{{- if .NotOut}}
+<p style="margin:16px 0 0;font-weight:700">{{.NotOut}}</p>
+{{- end}}
 {{range .Areas}}
 <div style="border-top:1px solid #CFD8EE;margin-top:24px;padding-top:24px">
 <h2 style="margin:0;font-size:24px;font-weight:750;line-height:1.25">{{.Name}}</h2>
