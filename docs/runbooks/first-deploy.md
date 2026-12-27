@@ -1,6 +1,6 @@
 # Runbook: first deploy
 
-This guide takes Medi from an empty Google Cloud account to a running prod project, one step at a time. The $10 monthly budget goes in first, before anything that can cost money. Later tickets add their own steps below the last one here. Why it is set up this way: [ADR-0082](../architecture/adr/0082-prod-terraform-root-with-gcs-state-and-a-budget.md). Risks: [docs/security/prod-infra.md](../security/prod-infra.md).
+This guide takes Medi from an empty Google Cloud account to a running prod project, one step at a time. The $10 monthly budget goes in first, before anything that can cost money. Why it is set up this way: [ADR-0082](../architecture/adr/0082-prod-terraform-root-with-gcs-state-and-a-budget.md). Risks: [docs/security/prod-infra.md](../security/prod-infra.md).
 
 Andy runs every step by hand. Agents write the Terraform and this page, but never run `terraform apply`.
 
@@ -8,19 +8,22 @@ Andy runs every step by hand. Agents write the Terraform and this page, but neve
 
 - A GCP project for prod (for example `medi-prod-4821`), with billing linked. Region `us-central1`.
 - A Cloud Storage bucket `<project-id>-tfstate` that holds the Terraform state, with versioning on.
+- The site at https://medi.andybernhagen.com, for the Google accounts you invite, and a daily email.
 - A Terraform root, `infra/prod`, that manages the project's APIs and a billing budget: $10 a month, with email alerts at 50%, 90% and 100% of it.
 
 The budget sends alerts. It does not stop spending. Past $10 the project keeps running and keeps billing until you act (R-MEDI-193 in [prod-infra.md](../security/prod-infra.md)).
 
 ## Before you start
 
-| Need                                           | Check                                                                                                           |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| A Google account with a billing account        | `gcloud billing accounts list` shows one with `OPEN: True`. Its currency must be USD, or the budget step fails. |
-| Billing Account Administrator role on it       | You made the billing account, or its admin granted the role. Budgets need it.                                   |
-| `gcloud` CLI                                   | `gcloud version`                                                                                                |
-| Terraform, the version in `.terraform-version` | `terraform version`. `tenv tf install` reads the file and installs it.                                          |
-| A clean checkout of `main`                     | `git status` says nothing to commit.                                                                            |
+| Need                                                | Check                                                                                                           |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| A Google account with a billing account             | `gcloud billing accounts list` shows one with `OPEN: True`. Its currency must be USD, or the budget step fails. |
+| Billing Account Administrator role on it            | You made the billing account, or its admin granted the role. Budgets need it.                                   |
+| `gcloud` CLI                                        | `gcloud version`                                                                                                |
+| Terraform, the version in `.terraform-version`      | `terraform version`. `tenv tf install` reads the file and installs it.                                          |
+| Docker with buildx, and Go                          | `docker buildx version`, `go version`                                                                           |
+| Access to Cloudflare, Resend and the Claude Console | You can open all three                                                                                          |
+| A clean checkout of `main`                          | `git status` says nothing to commit.                                                                            |
 
 Set these in your shell for the rest of the guide. Pick a project ID that is free worldwide: 6 to 30 characters, lowercase letters, digits and hyphens, starting with a letter.
 
@@ -34,11 +37,17 @@ Keep the billing account ID out of the repo, issues and PRs. It goes only in you
 
 ## Costs
 
-| Item                  | Cost                                                                                        |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| Project, APIs, budget | Free                                                                                        |
-| State bucket          | Under 1 MB of Standard storage in `us-central1`; inside the free tier (5 GB a month), so $0 |
-| Steps added later     | Each later step lists its own cost. The whole project stays inside the $10 budget.          |
+| Item                         | Cost                                                                                         |
+| ---------------------------- | -------------------------------------------------------------------------------------------- |
+| Project, APIs, budget        | Free                                                                                         |
+| State bucket                 | Under 1 MB of Standard storage in `us-central1`; inside the free tier (5 GB a month), so $0  |
+| Cloud Run (web, API, digest) | $0 at this size: both services scale to zero, stop at one instance and fit the free tier     |
+| Firestore                    | $0: inside the free tier (1 GiB, 50,000 reads and 20,000 writes a day)                       |
+| Image registry               | Free up to 0.5 GB, then $0.10 per GB a month; the newest 5 of each image are kept            |
+| Secrets                      | 4 secrets with one version each: free up to 6 versions, then $0.06 a month each              |
+| Cloud Scheduler              | 3 schedules. 3 are free per billing account, then $0.10 a month each: at most $0.30          |
+| Claude                       | At most about $3 a month: 40 calls a day on claude-haiku-5-5, with a $5 limit on the account |
+| Resend, DNS, certificate     | $0                                                                                           |
 
 ## Step 1: create the project and link billing
 
@@ -109,7 +118,7 @@ terraform init -backend-config="bucket=$PROJECT_ID-tfstate" -backend-config="pre
 terraform plan -out=base.tfplan
 ```
 
-Expected plan: **6 to add, 0 to change, 0 to destroy**. The 6 are five `google_project_service` resources (the APIs from step 1) and one `google_billing_budget`. Any other count, or anything to change or destroy, means stop and find out why before you apply.
+Expected plan: **35 to add, 0 to change, 0 to destroy**. That is 13 APIs, the budget, the image registry, 4 service accounts, 3 project roles, the Firestore database with its 2 rules resources, 4 empty secrets and 6 grants to read them. None of them costs money while it is empty. Any other count, or anything to change or destroy, means stop and find out why before you apply.
 
 ```sh
 terraform apply base.tfplan
@@ -124,7 +133,7 @@ Check:
 terraform plan
 ```
 
-It ends with `No changes. Your infrastructure matches the configuration.`
+It ends with `No changes. Your infrastructure matches the configuration.` If the apply stopped with `API has not been used in project ... or it is disabled`, a new API was still turning on: wait two minutes, then plan and apply again.
 
 ```sh
 gcloud storage ls "gs://$PROJECT_ID-tfstate/prod/"
@@ -145,6 +154,204 @@ It shows `units: '10'` in `USD` and three threshold rules: `0.5`, `0.9` and `1.0
 
 Alerts go by email to the billing account's admins and users, which includes you.
 
+## Step 6: what is ready now
+
+Step 4 also made everything the site needs before it can run: the database with its rules, the image registry, the accounts and the empty secrets. Nothing is running yet. Check that the database refuses a client that isn't Medi:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' \
+  "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/invites"
+```
+
+It prints `403`.
+
+## Step 7: fill the secrets
+
+Each value goes from your clipboard straight into Secret Manager. It never touches the repo, `terraform.tfvars`, Terraform state or your shell history. On Linux, use `xclip -o -selection clipboard` or `wl-paste` in place of `pbpaste`.
+
+1. **Claude key and spend limit.** In the [Claude Console](https://platform.claude.com), open Settings, then Limits, and set a monthly spend limit of $5. Then create an API key named `medi-prod`, copy it, and run:
+
+   ```sh
+   pbpaste | tr -d '\r\n' | gcloud secrets versions add medi-anthropic-api-key --data-file=-
+   ```
+
+2. **Owner email.** Copy the address of the Google account you will sign in with. Only that account sees CAIC's full Regional Discussion. Then run:
+
+   ```sh
+   pbpaste | tr -d '\r\n' | gcloud secrets versions add medi-caic-owner-email --data-file=-
+   ```
+
+3. Clear the clipboard: `pbcopy </dev/null`.
+
+The Google client secret comes in step 10 and the Resend key in step 12.
+
+Check that each has one enabled version. This doesn't show the values:
+
+```sh
+for s in medi-anthropic-api-key medi-caic-owner-email; do
+  gcloud secrets versions list "$s" --format="value(name,state)"
+done
+```
+
+To change a value later, add a new version the same way, then deploy again (see [Deploy a new version](#deploy-a-new-version)): a running service keeps the value it started with.
+
+## Step 8: build, push and run the images
+
+You need Docker with buildx (Docker Desktop has it). From the repo root, on a clean checkout of `main`:
+
+```sh
+export IMAGE_BASE=$(terraform -chdir=infra/prod output -raw image_base)
+export TAG=$(git rev-parse --short=12 HEAD)
+gcloud auth configure-docker "$REGION-docker.pkg.dev"
+docker buildx build --platform linux/amd64 -t "$IMAGE_BASE/api:$TAG" --push apps/api
+docker buildx build --platform linux/amd64 -t "$IMAGE_BASE/web:$TAG" -f apps/web/Dockerfile --push .
+echo "image_tag = \"$TAG\""
+```
+
+Put that last line in `infra/prod/terraform.tfvars`. Then, from `infra/prod`:
+
+```sh
+terraform plan -out=run.tfplan    # expect: 3 to add, 0 to change, 0 to destroy
+terraform apply run.tfplan && rm run.tfplan
+```
+
+The 3 are the API service, the web service and the grant that lets the web service call the API.
+
+Check that the API refuses strangers and the web service answers:
+
+```sh
+curl -s -o /dev/null -w 'api %{http_code}\n' "$(terraform output -raw api_url)/health"     # api 403
+curl -s -o /dev/null -w 'web %{http_code}\n' "$(terraform output -raw web_url)/sign-in"    # web 200
+gcloud run services describe medi-api --region "$REGION" \
+  --format="value(status.conditions[0].status,spec.template.metadata.annotations['autoscaling.knative.dev/maxScale'])"   # True 1
+```
+
+## Step 9: serve it at medi.andybernhagen.com
+
+The zone `andybernhagen.com` is on Cloudflare and shared with andy-intelligence, which manages its own records. Medi manages one record, from its own Terraform root `infra/dns` with its own state ([ADR-0085](../architecture/adr/0085-private-api-behind-the-web-service-and-own-dns-record.md)).
+
+1. **Domain ownership.** `gcloud domains list-user-verified` must list `andybernhagen.com`. If it doesn't, you are on a different Google account from the one that verified it for andy-intelligence: run `gcloud domains verify andybernhagen.com` and press Verify with this account. If Search Console asks for a new TXT record, add it by hand in Cloudflare, next to the existing one.
+2. **No record yet.** `dig +short medi.andybernhagen.com CNAME` prints nothing. If it prints something, find out what made it before you go on. `dig +short CAA andybernhagen.com` prints nothing, or includes `pki.goog`.
+3. **A Cloudflare token for Medi only.** Cloudflare, My Profile, API Tokens, Create Token, template Edit zone DNS, Zone Resources: Include, Specific zone, `andybernhagen.com`. Set an expiry. Name it `medi-dns`. Keep it in the macOS keychain, never in a file:
+
+   ```sh
+   security add-generic-password -a "$USER" -s cloudflare-dns-medi -w   # paste the token at the prompt
+   ```
+
+   Cloudflare can't limit a token to one record, so this one can edit the whole zone. Read the plan below before you apply it.
+
+4. **Map the domain.** Set `map_custom_domain = true` in `infra/prod/terraform.tfvars`, then from `infra/prod`:
+
+   ```sh
+   terraform plan -out=map.tfplan    # expect: 1 to add, 0 to change, 0 to destroy
+   terraform apply map.tfplan && rm map.tfplan
+   ```
+
+   `Caller is not authorized to administer the domain` means item 1 isn't done for the account Terraform uses.
+
+5. **Add the record.** From `infra/dns`:
+
+   ```sh
+   cp terraform.tfvars.example terraform.tfvars   # set zone_id: Cloudflare, andybernhagen.com, Overview, API, Zone ID
+   git check-ignore -v terraform.tfvars           # must print the *.tfvars line
+   export CLOUDFLARE_API_TOKEN=$(security find-generic-password -s cloudflare-dns-medi -w)
+   terraform init -backend-config="bucket=$PROJECT_ID-tfstate" -backend-config="prefix=dns"
+   terraform plan -out=dns.tfplan    # expect: 1 to add, 0 to change, 0 to destroy
+   ```
+
+   The one resource is `cloudflare_dns_record.medi`. On any other plan, stop: another count means it would touch a record that isn't Medi's.
+
+   ```sh
+   terraform apply dns.tfplan && rm dns.tfplan
+   unset CLOUDFLARE_API_TOKEN
+   ```
+
+6. **Wait for the certificate**, usually about 15 minutes, up to 24 hours. Ready when this prints `200` with no TLS error:
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' https://medi.andybernhagen.com/sign-in
+   ```
+
+Never turn on Cloudflare's proxy (orange cloud) for this record: Google can't issue or renew the certificate behind it.
+
+## Step 10: turn on Google sign-in
+
+1. **Add Firebase to the project.** In the [Firebase console](https://console.firebase.google.com), choose to add Firebase to an existing Google Cloud project, pick yours, and turn Google Analytics off.
+2. **Turn on Google.** Authentication, Get started, Sign-in method, Google, Enable. Pick a support email and save. Turn on no other provider.
+3. **Allow the domain.** Authentication, Settings, Authorized domains, add `medi.andybernhagen.com`.
+4. **Set the return address.** In the Google Cloud console, open Google Auth Platform, Clients, and open the web client Firebase made (`Web client (auto created by Google Service)`). Under Authorized redirect URIs add exactly:
+
+   ```text
+   https://medi.andybernhagen.com/sign-in/callback
+   ```
+
+   On the Audience page, set the user type to External and publish the app, or only listed test users can sign in. Medi asks only for the email address, so Google needs no review.
+
+5. **Store the client secret.** Copy the client secret from the same page, then:
+
+   ```sh
+   pbpaste | tr -d '\r\n' | gcloud secrets versions add medi-google-client-secret --data-file=-
+   pbcopy </dev/null
+   ```
+
+6. **Set the two public values** in `infra/prod/terraform.tfvars`: `google_client_id` from the client's page, and `firebase_api_key` from the Firebase console (Project settings, General, Web API Key). Neither is a secret. Then from `infra/prod`:
+
+   ```sh
+   terraform plan -out=signin.tfplan    # expect: 0 to add, 1 to change, 0 to destroy
+   terraform apply signin.tfplan && rm signin.tfplan
+   ```
+
+## Step 11: invite people
+
+The list is in Firestore, and only you can change it. From `apps/api`:
+
+```sh
+export GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)   # lasts an hour
+go run ./cmd/invite -project "$PROJECT_ID" add friend@example.com
+go run ./cmd/invite -project "$PROJECT_ID" list
+go run ./cmd/invite -project "$PROJECT_ID" remove friend@example.com
+unset GOOGLE_OAUTH_ACCESS_TOKEN
+```
+
+Invite yourself first. Use the address of the Google account each person signs in with. Then send them https://medi.andybernhagen.com yourself: Medi sends no invite email.
+
+Check:
+
+- Signed in with your invited account, you see your areas page. Save an area and reload: it is still there, so the API writes to and reads from the live database.
+- Signed in with a Google account you did not invite, you see the message that it isn't invited.
+
+## Step 12: start the daily email
+
+1. **Resend key.** In Resend (the account andy-intelligence uses), open Domains and note the verified domain. Create an API key named `medi-prod` with **Sending access** only, limited to that domain. Copy it, then:
+
+   ```sh
+   pbpaste | tr -d '\r\n' | gcloud secrets versions add medi-resend-api-key --data-file=-
+   pbcopy </dev/null
+   ```
+
+2. **The job.** In `infra/prod/terraform.tfvars` set `digest_from`, for example `"Medi <digest@YOUR-VERIFIED-DOMAIN>"`. Then from `infra/prod`:
+
+   ```sh
+   terraform plan -out=digest.tfplan    # expect: 2 to add, 0 to change, 0 to destroy
+   terraform apply digest.tfplan && rm digest.tfplan
+   ```
+
+3. **One run by hand.** It sends today's digest to every invited person with a saved area, so do this before you invite friends, or tell them:
+
+   ```sh
+   gcloud run jobs execute medi-digest --region "$REGION" --wait
+   gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="medi-digest"' \
+     --limit 20 --format="value(timestamp,textPayload,jsonPayload.msg)"
+   ```
+
+   The email arrives from Medi. In Gmail, Show original says `SPF: PASS` and `DKIM: PASS`. Its links open https://medi.andybernhagen.com.
+
+4. **The schedule.** Set `digest_schedule_enabled = true` and apply again. Expect **3 to add, 0 to change, 0 to destroy**: starts every 15 minutes from 05:30 to 07:30 Denver time. Each person gets at most one email a day.
+
+## Deploy a new version
+
+Repeat step 8 from an up-to-date `main`: build and push both images, set the new `image_tag`, plan and apply. Expect **0 to add, 2 to change, 0 to destroy**, or 3 to change once the digest job exists.
+
 ## Rollback
 
 Undo the last step that went wrong. Nothing here deletes data that later steps depend on.
@@ -154,6 +361,11 @@ Undo the last step that went wrong. Nothing here deletes data that later steps d
 | A Terraform change you don't want (step 4 or later)  | Revert its commit on `main`, then `terraform plan` (check it shows only the reverse of the change) and `terraform apply`.                                                                                                                                                                                 |
 | `apply` stopped part way                             | Run `terraform plan` again. It shows what is left; fix the cause and apply. Don't edit the state by hand.                                                                                                                                                                                                 |
 | `Error acquiring the state lock` after a crash       | Make sure no other `terraform` is running, then `terraform force-unlock <LOCK_ID>` with the ID from the error.                                                                                                                                                                                            |
+| A bad version of the site (step 8 or later)          | Set `image_tag` back to the last good commit, plan (only changes, nothing to destroy) and apply. `gcloud artifacts docker tags list "$IMAGE_BASE/web"` lists the tags you can go back to.                                                                                                                 |
+| The digest sends something wrong (step 12)           | Set `digest_schedule_enabled = false` and apply: 3 to destroy, the schedules only.                                                                                                                                                                                                                        |
+| A leaked key (steps 7, 10 and 12)                    | Revoke it where it was made (Claude Console, Google Cloud, Resend or Cloudflare), add a new version to its secret, and deploy again.                                                                                                                                                                      |
+| The site must go offline now                         | `gcloud run services update medi-web --region "$REGION" --invoker-iam-check`. Everyone then gets a 403. The next apply opens it again.                                                                                                                                                                    |
+| The domain (step 9)                                  | From `infra/dns`: `terraform destroy`, 1 to destroy. That removes only Medi's record. Then set `map_custom_domain = false` and apply `infra/prod`: 1 to destroy.                                                                                                                                          |
 | The state file is damaged or wrong                   | List its versions with `gcloud storage ls -a "gs://$PROJECT_ID-tfstate/prod/default.tfstate"`, then copy the last good one back over it: `gcloud storage cp "gs://$PROJECT_ID-tfstate/prod/default.tfstate#<GENERATION>" "gs://$PROJECT_ID-tfstate/prod/default.tfstate"`. Run `terraform plan` to check. |
 | Wrong billing account linked (step 1)                | `gcloud billing projects link "$PROJECT_ID" --billing-account=<right ID>`.                                                                                                                                                                                                                                |
 | The bucket was made with the wrong settings (step 2) | Before step 4 only: `gcloud storage rm -r "gs://$PROJECT_ID-tfstate"` and redo step 2.                                                                                                                                                                                                                    |
@@ -162,8 +374,8 @@ Undo the last step that went wrong. Nothing here deletes data that later steps d
 
 This removes everything this guide made. Do it in this order: the budget lives on the billing account, not in the project, so deleting the project alone leaves the budget behind.
 
-1. From `infra/prod`: `terraform destroy`. Expected plan: **6 to destroy** (later steps add theirs). The APIs stay turned on because the project is deleted next; the budget is deleted.
+1. From `infra/dns`: `terraform destroy`, 1 to destroy (needs the Cloudflare token from step 9). Then from `infra/prod`: `terraform destroy`, 35 to destroy, plus what steps 8 to 12 added. The APIs stay turned on and the database is left in place, because the project is deleted next; the budget is deleted.
 2. Check: `gcloud billing budgets list --billing-account="$BILLING_ACCOUNT_ID"` no longer lists `medi-prod monthly`.
 3. `gcloud projects delete "$PROJECT_ID"`. This also deletes the state bucket and stops all billing for the project. Google keeps the project recoverable for 30 days (`gcloud projects undelete`); the ID can't be reused.
 4. Check: `gcloud projects describe "$PROJECT_ID" --format="value(lifecycleState)"` prints `DELETE_REQUESTED`.
-5. Remove your local copy of `infra/prod/terraform.tfvars` and `infra/prod/.terraform/`, and run `gcloud auth application-default revoke` if you no longer need the credentials.
+5. Revoke the Claude, Resend and Cloudflare keys made for Medi. Remove your local copies of `infra/prod/terraform.tfvars`, `infra/dns/terraform.tfvars`, `infra/dns/.terraform/` and `infra/prod/.terraform/`, and run `gcloud auth application-default revoke` if you no longer need the credentials.

@@ -1,29 +1,42 @@
 # Security: prod project and Terraform base
 
-Covers the prod GCP project, its Terraform state and its billing budget (MEDI-193, [ADR-0082](../architecture/adr/0082-prod-terraform-root-with-gcs-state-and-a-budget.md), [runbook](../runbooks/first-deploy.md)). Nothing serves users yet.
+Covers the prod GCP project, its Terraform state, its billing budget and what runs in it (MEDI-193, MEDI-195, MEDI-197, MEDI-198, MEDI-201, [ADR-0085](../architecture/adr/0085-private-api-behind-the-web-service-and-own-dns-record.md), [ADR-0082](../architecture/adr/0082-prod-terraform-root-with-gcs-state-and-a-budget.md), [runbook](../runbooks/first-deploy.md)). Nothing runs until Andy follows the runbook.
 
 ## Entry points
 
-| Entry point                         | Who can reach it       | Authn/authz                                                    | Note                                                     |
-| ----------------------------------- | ---------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |
-| State bucket `<project-id>-tfstate` | Project owners only    | Google IAM; uniform bucket-level access, public access blocked | Versioned; holds resource IDs and the billing account ID |
-| `terraform apply` on `infra/prod`   | Andy, from his machine | His own `gcloud` user credentials (application default)        | No CI job or agent holds cloud credentials or applies    |
+| Entry point                         | Who can reach it                              | Authn/authz                                                          | Note                                                                          |
+| ----------------------------------- | --------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| State bucket `<project-id>-tfstate` | Project owners only                           | Google IAM; uniform bucket-level access, public access blocked       | Versioned; holds resource IDs and the billing account ID                      |
+| `terraform apply` on `infra/prod`   | Andy, from his machine                        | His own `gcloud` user credentials (application default)              | No CI job or agent holds cloud credentials or applies                         |
+| `medi-web` (Cloud Run)              | Anyone on the internet                        | Google sign-in and the invite list, checked by the API on every call | The only public service; one instance at most                                 |
+| `medi-api` (Cloud Run)              | `medi-web`'s account only                     | Cloud Run IAM (403 for anyone else), then the user's Firebase token  | Never grant `allUsers` or `allAuthenticatedUsers`                             |
+| `medi-digest` (Cloud Run job)       | `medi-scheduler`'s account and project owners | Cloud Run IAM                                                        | Sends at most one email a day to each invited person; no HTTP route starts it |
+| Firestore from a client             | Anyone with the project ID                    | `firestore.rules` refuses every read and write                       | Medi's services use IAM instead                                               |
+| DNS record `medi.andybernhagen.com` | Whoever can edit the Cloudflare zone          | Andy's Cloudflare account, or a token for the zone                   | Who controls it controls sign-in to Medi                                      |
 
 ## Credentials and settings
 
 - Andy's application default credentials, from `gcloud auth application-default login`, on his machine only. They can change the project and the billing account's budgets.
 - The billing account ID is set in the gitignored `infra/prod/terraform.tfvars` and is never committed. It isn't a secret on its own, but the repo is public, so it stays out.
 - No service account or key is made for Terraform.
+- Four runtime accounts, no keys: `medi-web` (invoke the API, read the Google client secret), `medi-api` (Firestore, Claude key, owner email), `medi-digest` (the same, plus read sign-in accounts and the Resend key) and `medi-scheduler` (start the digest job).
+- Four secrets in Secret Manager: `medi-anthropic-api-key`, `medi-caic-owner-email`, `medi-resend-api-key` and `medi-google-client-secret`. Terraform makes them empty and Andy adds the values with `gcloud` from the clipboard, so no value is in the repo, `terraform.tfvars` or state.
+- A Cloudflare token for Medi, in Andy's keychain only. It can edit the whole `andybernhagen.com` zone.
 
 ## Mitigations in place
 
 - `.gitignore` covers `*.tfvars`, `*.tfstate`, `*.tfplan` and `.terraform/`; the runbook checks it with `git check-ignore` before writing the file.
 - The budget is applied in the same first `apply` as the project's APIs, before any resource that costs money.
 - State versioning lets a bad state write be rolled back.
+- Plan-only tests in `infra/prod/tests` and `infra/dns/tests` fail when the API becomes public, a service may pass one instance, a secret gets another reader, or the DNS record is proxied or not Medi's.
+- The database is protected from deletion.
 
 ## Open risks
 
-| ID           | Risk                                                                                                                                    | Likelihood | Status | Owner | Next step                                                                                                           |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------ | ----- | ------------------------------------------------------------------------------------------------------------------- |
-| R-MEDI-193   | The budget only alerts. A runaway resource or leaked key keeps billing past $10 until Andy reads the email and acts                     | low        | open   | Andy  | Decide whether a later ticket adds a hard stop (Pub/Sub alert to a function that unlinks billing at 100%)           |
-| R-MEDI-193-2 | Terraform runs on Andy's broad user credentials, so a mistaken plan can change anything in the project or the billing account's budgets | low        | open   | Andy  | Read the expected plan count before every apply (runbook); revisit with a scoped service account if CI ever applies |
+| ID           | Risk                                                                                                                                               | Likelihood | Status | Owner | Next step                                                                                                           |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------ | ----- | ------------------------------------------------------------------------------------------------------------------- |
+| R-MEDI-193   | The budget only alerts. A runaway resource or leaked key keeps billing past $10 until Andy reads the email and acts                                | low        | open   | Andy  | Decide whether a later ticket adds a hard stop (Pub/Sub alert to a function that unlinks billing at 100%)           |
+| R-MEDI-193-2 | Terraform runs on Andy's broad user credentials, so a mistaken plan can change anything in the project or the billing account's budgets            | low        | open   | Andy  | Read the expected plan count before every apply (runbook); revisit with a scoped service account if CI ever applies |
+| R-MEDI-201   | Medi's Cloudflare token can change any record in the shared zone, andy-intelligence's included. A leak or a wrong plan could take over either site | low        | open   | Andy  | Token expires, stays in the keychain and is unset after each apply; the runbook stops on any plan but 1 to add      |
+| R-MEDI-195   | `roles/datastore.user` covers the whole database, so a flaw in the API reaches every user's areas and the invite list                              | low        | open   | Andy  | Accept: Firestore IAM has no narrower grant per collection; the API checks the owner of every area                  |
+| R-MEDI-198   | The database has no backups. A bad write or delete loses saved areas and invites for good                                                          | low        | open   | Andy  | Decide whether to add a daily backup; the data is small and can be typed in again                                   |

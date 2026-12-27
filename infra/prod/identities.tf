@@ -1,0 +1,51 @@
+# Runtime identities (docs/security/prod-infra.md). No keys are made: Cloud Run gives each service
+# its account's tokens.
+#
+# | Account        | Runs             | Can                                                          |
+# | -------------- | ---------------- | ------------------------------------------------------------ |
+# | medi-web       | the web service  | invoke the API; read the Google client secret                |
+# | medi-api       | the API          | read and write Firestore; read the Claude key and owner email |
+# | medi-digest    | the digest job   | the same as the API, plus read sign-in accounts and the Resend key |
+# | medi-scheduler | Cloud Scheduler  | start the digest job                                         |
+
+resource "google_service_account" "web" {
+  account_id   = "medi-web"
+  display_name = "Runtime: web"
+  depends_on   = [module.project_env]
+}
+
+resource "google_service_account" "api" {
+  account_id   = "medi-api"
+  display_name = "Runtime: api"
+  depends_on   = [module.project_env]
+}
+
+resource "google_service_account" "digest" {
+  account_id   = "medi-digest"
+  display_name = "Runtime: digest job"
+  depends_on   = [module.project_env]
+}
+
+resource "google_service_account" "scheduler" {
+  account_id   = "medi-scheduler"
+  display_name = "Starts the digest job"
+  depends_on   = [module.project_env]
+}
+
+# Firestore has no narrower grant than the project for a single database's documents.
+resource "google_project_iam_member" "firestore" {
+  for_each = {
+    api    = google_service_account.api.email
+    digest = google_service_account.digest.email
+  }
+  project = var.project_id
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:${each.value}"
+}
+
+# The digest finds each invited email's user ID in Firebase Auth. Read only.
+resource "google_project_iam_member" "digest_reads_accounts" {
+  project = var.project_id
+  role    = "roles/firebaseauth.viewer"
+  member  = "serviceAccount:${google_service_account.digest.email}"
+}

@@ -1,3 +1,11 @@
 project_id         = "medi-prod-4821"
 billing_account_id = "XXXXXX-XXXXXX-XXXXXX"
 region             = "us-central1"
+
+# Fill these in as the runbook reaches each step.
+# image_tag               = "0123abc"
+# map_custom_domain       = true
+# google_client_id        = "1234-abc.apps.googleusercontent.com"
+# firebase_api_key        = "AIza..."
+# digest_from             = "Medi <digest@example.com>"
+# digest_schedule_enabled = true
