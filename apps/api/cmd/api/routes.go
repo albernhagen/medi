@@ -57,4 +57,6 @@ func (app *App) registerRoutes() {
 	signedIn.DELETE("/areas/:id", app.handleDeleteArea)
 	// Today's snow, wind and avalanche danger for one area, for the dashboard (MEDI-135)
 	signedIn.GET("/areas/:id/glance", app.handleGetAreaGlance)
+	// The AI summary and suggestions for one area: its own call, because Claude is slow (MEDI-185)
+	signedIn.GET("/areas/:id/summary", app.handleGetAreaSummary)
 }
