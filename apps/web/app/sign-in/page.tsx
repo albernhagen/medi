@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { getMe } from "../../lib/auth-client";
 import { signIn, signOut } from "./actions";
-import { emulatorHost, returnPath, SESSION_COOKIE, signInStatus, type MeAnswer } from "./session";
+import { returnPath, SESSION_COOKIE, signInMode, signInStatus, type MeAnswer } from "./session";
 import { SignInView } from "./sign-in-view";
 
 export const metadata: Metadata = { title: "Sign in · Medi" };
@@ -19,6 +19,7 @@ export default async function SignInPage({
   const me: MeAnswer = token
     ? await getMe(token, {
         baseUrl: process.env.MEDI_API_URL,
+        audience: process.env.MEDI_API_AUDIENCE,
         fetch: (url, init) => fetch(url, init),
         log: (message) => console.error(`[sign-in] ${message}`),
       })
@@ -27,7 +28,7 @@ export default async function SignInPage({
     <SignInView
       me={me}
       status={me.kind === "signed-in" ? null : signInStatus(params.status)}
-      emulator={Boolean(emulatorHost(process.env))}
+      mode={signInMode(process.env).kind}
       next={returnPath(params.next)}
       signIn={signIn}
       signOut={signOut}

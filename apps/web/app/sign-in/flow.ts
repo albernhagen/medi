@@ -44,11 +44,22 @@ export async function signInFlow(
 
   const token = await deps.signInOnEmulator(email, host);
   if (!token) return { session: null, location: page("failed") };
+  return keepIfInvited(token, deps, next);
+}
 
+/**
+ * Asks GET /me about a fresh Firebase ID token. Only an invited, unexpired token is kept; anything
+ * else clears the session. Shared by the emulator and Google sign-in.
+ */
+export async function keepIfInvited(
+  token: string,
+  deps: Pick<SignInDeps, "getMe" | "nowSeconds">,
+  next: string | null,
+): Promise<SignInResult> {
   const answer = afterSignIn(await deps.getMe(token));
   const maxAge = sessionSeconds(token, deps.nowSeconds);
-  if (!answer.keepSession) return { session: null, location: page(answer.status) };
-  if (maxAge === 0) return { session: null, location: page("failed") };
+  if (!answer.keepSession) return { session: null, location: signInPath(next, answer.status) };
+  if (maxAge === 0) return { session: null, location: signInPath(next, "failed") };
   return { session: { token, maxAge }, location: next ?? DASHBOARD_PATH };
 }
 

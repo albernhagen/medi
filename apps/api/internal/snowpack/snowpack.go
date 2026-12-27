@@ -1,0 +1,334 @@
+// Package snowpack answers with the snow depth measured at the nearest SNOTEL station, the USDA's
+// automatic snow stations in the mountains of the western US and Alaska (MEDI-191, ADR-0077).
+package snowpack
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"net/url"
+	"sort"
+	"sync"
+	"time"
+
+	"medi/internal/providers/snotel"
+	"medi/internal/ttlcache"
+)
+
+const (
+	// Days is how many days of depth an answer has, today included.
+	Days = 30
+	// MaxDistanceMiles is the furthest a station may be from the point, in a straight line.
+	MaxDistanceMiles = 25.0
+	// MaxStationsTried is how many stations, nearest first, are asked before giving up on readings.
+	MaxStationsTried = 3
+
+	// StationListTTL is how long the station list is reused.
+	StationListTTL = 24 * time.Hour
+	// StaleStationListRetry is how long an old station list is served after a refresh failed, before the
+	// next try.
+	StaleStationListRetry = 10 * time.Minute
+	// DepthTTL is how long one station's days are reused.
+	DepthTTL = time.Hour
+	// retryTTL is how long a failure is remembered, so a provider that is down is not asked on every request.
+	retryTTL = time.Minute
+	// MaxCachedStations bounds the depth cache, one entry per station and day. There are about 900 stations.
+	MaxCachedStations = 1000
+
+	// SourceName and SourceURL credit the data.
+	SourceName = "USDA NRCS SNOTEL"
+	SourceURL  = "https://wcc.sc.egov.usda.gov/"
+
+	stationPageURL = "https://wcc.sc.egov.usda.gov/nwcc/site"
+	earthRadiusMi  = 3958.7613
+	dateLayout     = "2006-01-02"
+	stationListKey = "stations"
+)
+
+var (
+	// ErrInvalidLatitude and ErrInvalidLongitude mean a coordinate is out of range.
+	ErrInvalidLatitude  = errors.New("latitude must be between -90 and 90")
+	ErrInvalidLongitude = errors.New("longitude must be between -180 and 180")
+	// ErrNoStation means no SNOTEL station that reports snow depth is within MaxDistanceMiles. That is normal
+	// outside the western US and Alaska.
+	ErrNoStation = errors.New("no SNOTEL station within 25 miles")
+)
+
+// Provider is the AWDB REST API. snotel.Client implements it.
+type Provider interface {
+	GetSnowDepthStations() ([]snotel.Station, error)
+	GetDailySnowDepth(triplet, begin, end string) ([]snotel.StationData, error)
+}
+
+// Service answers with measured snow depth near a point.
+type Service interface {
+	// GetSnowDepth returns ErrInvalidLatitude or ErrInvalidLongitude for coordinates out of range,
+	// ErrNoStation when no station is in range, and any other error when the provider failed.
+	GetSnowDepth(latitude, longitude float64) (*SnowDepth, error)
+}
+
+// SnowDepth is one station's measured snow depth for the last Days days.
+type SnowDepth struct {
+	Station Station
+	// Days has exactly Days entries, oldest first, ending on the station's today.
+	Days []Day
+	// Latest is the newest day with a reading, or nil when there is none.
+	Latest *Day
+	// FetchedAt is when the days came from the provider.
+	FetchedAt time.Time
+}
+
+// Station is a SNOTEL station.
+type Station struct {
+	// ID is the station number, such as 713. Triplet is its full id, such as 713:CO:SNTL.
+	ID            string
+	Triplet       string
+	Name          string
+	ElevationFt   float64
+	Latitude      float64
+	Longitude     float64
+	DistanceMiles float64
+	// URL is the station's page on the NRCS site.
+	URL string
+	// timeZone is the fixed offset the station's days are dated in.
+	timeZone *time.Location
+}
+
+// Day is one day's snow depth in inches. DepthIn is nil when there is no reading: never 0.
+type Day struct {
+	Date    string
+	DepthIn *float64
+}
+
+type service struct {
+	provider Provider
+	logger   *slog.Logger
+	now      func() time.Time
+	stations *ttlcache.Cache[stationList]
+	depths   *ttlcache.Cache[stationDays]
+
+	// lastGood is the last station list that came back, served when a refresh fails.
+	mu       sync.Mutex
+	lastGood []Station
+}
+
+type stationList struct {
+	stations []Station
+	stale    bool
+}
+
+type stationDays struct {
+	days      []Day
+	fetchedAt time.Time
+}
+
+// NewService builds the service on the real AWDB client.
+func NewService(logger *slog.Logger, userAgent string) Service {
+	return NewServiceWithProvider(snotel.NewClient(logger, userAgent), logger, time.Now)
+}
+
+// NewServiceWithProvider builds the service on any provider and clock, for tests.
+func NewServiceWithProvider(provider Provider, logger *slog.Logger, now func() time.Time) Service {
+	return &service{
+		provider: provider,
+		logger:   logger.With("component", "snowpack-service"),
+		now:      now,
+		stations: ttlcache.New[stationList](1),
+		depths:   ttlcache.New[stationDays](MaxCachedStations),
+	}
+}
+
+func (s *service) GetSnowDepth(latitude, longitude float64) (*SnowDepth, error) {
+	if math.IsNaN(latitude) || latitude < -90 || latitude > 90 {
+		return nil, fmt.Errorf("%w: got %.6f", ErrInvalidLatitude, latitude)
+	}
+	if math.IsNaN(longitude) || longitude < -180 || longitude > 180 {
+		return nil, fmt.Errorf("%w: got %.6f", ErrInvalidLongitude, longitude)
+	}
+	now := s.now()
+	list, err := s.stations.Load(stationListKey, now, s.fetchStations, func(l stationList, err error) time.Duration {
+		switch {
+		case err != nil:
+			return retryTTL
+		case l.stale:
+			return StaleStationListRetry
+		}
+		return StationListTTL
+	})
+	if err != nil {
+		return nil, err
+	}
+	near := nearest(latitude, longitude, list.stations, MaxDistanceMiles, MaxStationsTried)
+	if len(near) == 0 {
+		return nil, ErrNoStation
+	}
+
+	var first *SnowDepth
+	for _, st := range near {
+		got, err := s.depthAt(st, now)
+		if err != nil {
+			if first == nil {
+				return nil, err
+			}
+			// The nearest station answered, only without readings: a failed fallback must not hide that.
+			// depthAt has logged the failure.
+			continue
+		}
+		if got.Latest != nil {
+			return got, nil
+		}
+		if first == nil {
+			first = got
+		}
+	}
+	// No station in range had a reading: answer with the nearest, every day missing.
+	return first, nil
+}
+
+// fetchStations gets the station list. When it fails and an older list came back before, it serves that one.
+func (s *service) fetchStations() (stationList, error) {
+	raw, err := s.provider.GetSnowDepthStations()
+	if err == nil {
+		stations := mapStations(raw)
+		if len(stations) > 0 {
+			s.mu.Lock()
+			s.lastGood = stations
+			s.mu.Unlock()
+			return stationList{stations: stations}, nil
+		}
+		err = errors.New("the SNOTEL station list was empty")
+	}
+	s.mu.Lock()
+	old := s.lastGood
+	s.mu.Unlock()
+	if old != nil {
+		s.logger.Warn("failed to refresh the SNOTEL station list: serving the old one", "error", err)
+		return stationList{stations: old, stale: true}, nil
+	}
+	s.logger.Error("failed to get the SNOTEL station list", "error", err)
+	return stationList{}, fmt.Errorf("failed to get the SNOTEL station list: %w", err)
+}
+
+// depthAt returns the station's last Days days, ending on its today, from the cache or the provider.
+func (s *service) depthAt(st Station, now time.Time) (*SnowDepth, error) {
+	end := now.In(st.timeZone)
+	endDate := end.Format(dateLayout)
+	beginDate := end.AddDate(0, 0, -(Days - 1)).Format(dateLayout)
+	key := st.Triplet + "|" + endDate
+	got, err := s.depths.Load(key, now, func() (stationDays, error) {
+		data, err := s.provider.GetDailySnowDepth(st.Triplet, beginDate, endDate)
+		if err != nil {
+			s.logger.Error("failed to get SNOTEL snow depth", "station", st.Triplet, "error", err)
+			return stationDays{}, fmt.Errorf("failed to get snow depth for station %s: %w", st.Triplet, err)
+		}
+		return stationDays{days: mapDays(st.Triplet, data, end), fetchedAt: now}, nil
+	}, func(_ stationDays, err error) time.Duration {
+		if err != nil {
+			return retryTTL
+		}
+		return DepthTTL
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := &SnowDepth{Station: st, Days: got.days, FetchedAt: got.fetchedAt}
+	for i := len(got.days) - 1; i >= 0; i-- {
+		if got.days[i].DepthIn != nil {
+			latest := got.days[i]
+			out.Latest = &latest
+			break
+		}
+	}
+	return out, nil
+}
+
+// mapStations keeps SNOTEL stations with an id and a position in range.
+func mapStations(raw []snotel.Station) []Station {
+	stations := make([]Station, 0, len(raw))
+	for _, r := range raw {
+		if r.StationTriplet == "" || r.StationID == "" || r.NetworkCode != "SNTL" ||
+			math.IsNaN(r.Latitude) || r.Latitude < -90 || r.Latitude > 90 ||
+			math.IsNaN(r.Longitude) || r.Longitude < -180 || r.Longitude > 180 ||
+			(r.Latitude == 0 && r.Longitude == 0) {
+			continue
+		}
+		offset := r.DataTimeZone
+		if math.IsNaN(offset) || offset < -14 || offset > 14 {
+			offset = 0
+		}
+		stations = append(stations, Station{
+			ID:          r.StationID,
+			Triplet:     r.StationTriplet,
+			Name:        r.Name,
+			ElevationFt: r.Elevation,
+			Latitude:    r.Latitude,
+			Longitude:   r.Longitude,
+			URL:         stationPageURL + "?sitenum=" + url.QueryEscape(r.StationID),
+			timeZone:    time.FixedZone(fmt.Sprintf("UTC%+.1f", offset), int(offset*3600)),
+		})
+	}
+	return stations
+}
+
+// nearest returns at most limit stations within maxMiles of the point, nearest first, with DistanceMiles set.
+func nearest(latitude, longitude float64, stations []Station, maxMiles float64, limit int) []Station {
+	var near []Station
+	for _, st := range stations {
+		d := distanceMiles(latitude, longitude, st.Latitude, st.Longitude)
+		if d > maxMiles {
+			continue
+		}
+		st.DistanceMiles = d
+		near = append(near, st)
+	}
+	sort.SliceStable(near, func(i, j int) bool { return near[i].DistanceMiles < near[j].DistanceMiles })
+	if len(near) > limit {
+		near = near[:limit]
+	}
+	for i := range near {
+		near[i].DistanceMiles = math.Round(near[i].DistanceMiles*10) / 10
+	}
+	return near
+}
+
+// mapDays returns exactly Days days ending on end's date, oldest first. A day the provider skips, sends no
+// value for, or sends a value below 0 for is missing (nil). Values are passed on unchanged otherwise.
+func mapDays(triplet string, data []snotel.StationData, end time.Time) []Day {
+	byDate := map[string]float64{}
+	for _, sd := range data {
+		if sd.StationTriplet != triplet {
+			continue
+		}
+		for _, el := range sd.Data {
+			if el.StationElement.ElementCode != snotel.SnowDepthElement {
+				continue
+			}
+			for _, v := range el.Values {
+				if v.Value == nil || math.IsNaN(*v.Value) || math.IsInf(*v.Value, 0) || *v.Value < 0 {
+					continue
+				}
+				byDate[v.Date] = *v.Value
+			}
+		}
+	}
+	days := make([]Day, Days)
+	for i := range days {
+		date := end.AddDate(0, 0, i-(Days-1)).Format(dateLayout)
+		days[i] = Day{Date: date}
+		if v, ok := byDate[date]; ok {
+			depth := v
+			days[i].DepthIn = &depth
+		}
+	}
+	return days
+}
+
+func distanceMiles(lat1, lon1, lat2, lon2 float64) float64 {
+	rad := math.Pi / 180
+	dLat := (lat2 - lat1) * rad
+	dLon := (lon2 - lon1) * rad
+	a := math.Sin(dLat/2)*math.Sin(dLat/2) +
+		math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
+	return 2 * earthRadiusMi * math.Asin(math.Min(1, math.Sqrt(a)))
+}

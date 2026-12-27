@@ -18,9 +18,16 @@ export type MeAnswer =
   | { kind: "unavailable" };
 
 /** A one-time note in the address after a sign-in or sign-out, such as `?status=not-invited`. */
-export type SignInStatus = "not-invited" | "signed-out" | "failed" | "invalid-email";
+export type SignInStatus =
+  "not-invited" | "signed-out" | "failed" | "invalid-email" | "google-failed";
 
-const STATUSES: readonly SignInStatus[] = ["not-invited", "signed-out", "failed", "invalid-email"];
+const STATUSES: readonly SignInStatus[] = [
+  "not-invited",
+  "signed-out",
+  "failed",
+  "invalid-email",
+  "google-failed",
+];
 
 /** The status from the query string, or null for anything else. */
 export function signInStatus(value: string | string[] | undefined): SignInStatus | null {
@@ -35,6 +42,7 @@ export const STATUS_MESSAGES: Record<SignInStatus, string> = {
   "signed-out": "You're signed out.",
   failed: "Sign-in didn't work. Try again in a few minutes.",
   "invalid-email": "Enter an email address, such as friend@example.com.",
+  "google-failed": "Sign-in with Google didn't finish. Press Sign in with Google to try again.",
 };
 
 /** The typed email, trimmed and lower-cased, or null when it isn't one. */
@@ -103,6 +111,56 @@ export function isLocalServer(env: Record<string, string | undefined>): boolean 
 export function emulatorHost(env: Record<string, string | undefined>): string | undefined {
   if (!isLocalServer(env)) return undefined;
   return env.FIREBASE_AUTH_EMULATOR_HOST?.trim() || undefined;
+}
+
+/** The settings real Google sign-in needs (MEDI-202). The client secret never leaves the server. */
+export type GoogleSettings = {
+  /** The site's origin from MEDI_PUBLIC_URL, such as https://medi.andybernhagen.com. */
+  publicOrigin: string;
+  clientId: string;
+  clientSecret: string;
+  /** Firebase's web API key: it names the project and is not a secret. */
+  firebaseApiKey: string;
+};
+
+/**
+ * The Google sign-in settings, or undefined when any is missing or MEDI_PUBLIC_URL isn't an https
+ * URL (http only for localhost). The redirect URI is built from it, never from the Host header.
+ */
+export function googleSettings(
+  env: Record<string, string | undefined>,
+): GoogleSettings | undefined {
+  const publicUrl = env.MEDI_PUBLIC_URL?.trim();
+  const clientId = env.MEDI_GOOGLE_CLIENTID?.trim();
+  const clientSecret = env.MEDI_GOOGLE_CLIENTSECRET?.trim();
+  const firebaseApiKey = env.MEDI_FIREBASE_APIKEY?.trim();
+  if (!publicUrl || !clientId || !clientSecret || !firebaseApiKey) return undefined;
+  let url: URL;
+  try {
+    url = new URL(publicUrl);
+  } catch {
+    return undefined;
+  }
+  const localHttp = url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
+  if (url.protocol !== "https:" && !localHttp) return undefined;
+  return { publicOrigin: url.origin, clientId, clientSecret, firebaseApiKey };
+}
+
+/**
+ * How this server signs people in: the Auth emulator on a local server that names one (it wins,
+ * so local sign-in works as before), real Google when its settings are all set, or not at all.
+ */
+export type SignInMode =
+  | { kind: "emulator"; emulatorHost: string }
+  | { kind: "google"; settings: GoogleSettings }
+  | { kind: "none" };
+
+export function signInMode(env: Record<string, string | undefined>): SignInMode {
+  const host = emulatorHost(env);
+  if (host) return { kind: "emulator", emulatorHost: host };
+  const settings = googleSettings(env);
+  if (settings) return { kind: "google", settings };
+  return { kind: "none" };
 }
 
 /** The longest return path kept; a forecast address is well under 200 characters. */

@@ -180,3 +180,72 @@ func TestServiceGet_GivenNoAvalancheForecast_ThenOneSummaryWithoutRidesIsReused(
 		t.Errorf("calls = %d, want 1", n)
 	}
 }
+
+// storedFor puts one summary for b in a new store, made at madeAt.
+func storedFor(t *testing.T, b *summary.Bundle, madeAt time.Time) *summarytest.Store {
+	t.Helper()
+	c, err := summary.ParseConditions(summarytest.ValidAnswer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &summarytest.Store{}
+	err = store.Put(context.Background(), summary.Stored{
+		ShareKey: b.ShareKey, Conditions: c, InputHash: b.Hash, MadeAt: madeAt, Forecast: summary.ForecastOf(b),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
+func TestLatest_GivenAStoredSummaryForTheSameForecast_ThenItIsFound(t *testing.T) {
+	b := summarytest.Bundle("sk1-a")
+	now := summarytest.ContractNow
+	store := storedFor(t, b, now.Add(-2*time.Hour))
+	c, madeAt, found, err := summary.Latest(context.Background(), store, b, now, 24*time.Hour)
+	if err != nil || !found || c.Summary == "" || !madeAt.Equal(now.Add(-2*time.Hour)) {
+		t.Fatalf("got %+v, %v, %v, %v; want the stored summary", c, madeAt, found, err)
+	}
+	if store.Puts() != 1 {
+		t.Errorf("puts = %d, want only the setup's one", store.Puts())
+	}
+}
+
+func TestLatest_GivenNoUsableSummary_ThenNotFound(t *testing.T) {
+	now := summarytest.ContractNow
+	b := summarytest.Bundle("sk1-a")
+	tests := map[string]struct {
+		store summary.Store
+		b     *summary.Bundle
+		now   time.Time
+	}{
+		"nothing stored": {store: &summarytest.Store{}, b: b, now: now},
+		"too old":        {store: storedFor(t, b, now.Add(-24*time.Hour)), b: b, now: now},
+		"forecast replaced": {store: storedFor(t, b, now.Add(-time.Hour)), b: func() *summary.Bundle {
+			nb := summarytest.Bundle("sk1-a")
+			later := nb.Avalanche.PublishedAt.Add(time.Hour)
+			nb.Avalanche.PublishedAt = &later
+			return nb
+		}(), now: now},
+		"forecast expired": {store: storedFor(t, b, b.Avalanche.ExpiresAt.Add(-time.Hour)), b: b, now: *b.Avalanche.ExpiresAt},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, _, found, err := summary.Latest(context.Background(), tc.store, tc.b, tc.now, 24*time.Hour)
+			if err != nil || found {
+				t.Fatalf("found = %v, err = %v; want not found and no error", found, err)
+			}
+		})
+	}
+}
+
+func TestLatest_GivenTheStoreFailsOrNoShareKey_ThenAnError(t *testing.T) {
+	now := summarytest.ContractNow
+	if _, _, _, err := summary.Latest(context.Background(), &summarytest.Store{}, summarytest.Bundle(""), now, time.Hour); !errors.Is(err, summary.ErrNoShareKey) {
+		t.Errorf("err = %v, want ErrNoShareKey", err)
+	}
+	bad := &summarytest.Store{Err: errors.New("firestore answered 503")}
+	if _, _, _, err := summary.Latest(context.Background(), bad, summarytest.Bundle("sk1-a"), now, time.Hour); err == nil {
+		t.Error("err = nil, want the store's error")
+	}
+}

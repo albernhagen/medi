@@ -156,6 +156,85 @@ definitions:
         example: Grand Mesa
         type: string
     type: object
+  main.AreaSummaryResponse:
+    properties:
+      areaId:
+        example: q3Xk9TzP2mLwR8sVb1Yc
+        type: string
+      createdAt:
+        description: CreatedAt is when the summary was made, in UTC.
+        example: "2026-12-27T14:00:00Z"
+        type: string
+      forecastUrl:
+        description: ForecastURL links to the avalanche center's forecast; left out
+          when the area has none.
+        type: string
+      gaps:
+        items:
+          type: string
+        type: array
+      status:
+        description: |-
+          Status is ready, limit_reached (the day's Claude calls are used up; Summary is the last one when
+          its avalanche forecast is still current), unavailable (no summary could be made or its forecast
+          has expired) or not_configured (no Claude key).
+        enum:
+        - ready
+        - limit_reached
+        - unavailable
+        - not_configured
+        example: ready
+        type: string
+      suggestions:
+        $ref: '#/definitions/main.AreaSummarySuggested'
+      summary:
+        description: Summary is up to three sentences; left out when there is none
+          to show.
+        example: Light snow overnight, danger Moderate.
+        type: string
+      watch:
+        description: 'Watch and Gaps are short notes: what to watch for, and what
+          the sources did not say.'
+        items:
+          type: string
+        type: array
+    type: object
+  main.AreaSummarySuggested:
+    properties:
+      avoid:
+        items:
+          $ref: '#/definitions/main.AreaSummarySuggestion'
+        type: array
+      ride:
+        items:
+          $ref: '#/definitions/main.AreaSummarySuggestion'
+        type: array
+    type: object
+  main.AreaSummarySuggestion:
+    properties:
+      aspect:
+        enum:
+        - "N"
+        - NE
+        - E
+        - SE
+        - S
+        - SW
+        - W
+        - NW
+        example: S
+        type: string
+      band:
+        description: Band is relative to treeline.
+        enum:
+        - below
+        - near
+        - above
+        example: below
+        type: string
+      reason:
+        type: string
+    type: object
   main.AreasResponse:
     properties:
       areas:
@@ -751,6 +830,87 @@ definitions:
     properties:
       name:
         example: Mesa Lakes north
+        type: string
+    type: object
+  main.SnowDepthDay:
+    properties:
+      date:
+        example: "2026-12-26"
+        type: string
+      depth:
+        example: 44
+        type: number
+    type: object
+  main.SnowDepthResponse:
+    properties:
+      days:
+        description: Days are the last 30 days, oldest first, ending on the station's
+          today. A day with no reading is null.
+        items:
+          $ref: '#/definitions/main.SnowDepthDay'
+        type: array
+      fetchedAt:
+        example: "2026-12-27T15:00:00Z"
+        type: string
+      latest:
+        allOf:
+        - $ref: '#/definitions/main.SnowDepthDay'
+        description: Latest is the newest day with a reading; null when none of the
+          30 days has one.
+      source:
+        $ref: '#/definitions/main.SnowDepthSource'
+      station:
+        $ref: '#/definitions/main.SnowDepthStation'
+      units:
+        $ref: '#/definitions/main.SnowDepthUnits'
+    type: object
+  main.SnowDepthSource:
+    properties:
+      name:
+        example: USDA NRCS SNOTEL
+        type: string
+      url:
+        example: https://wcc.sc.egov.usda.gov/
+        type: string
+    type: object
+  main.SnowDepthStation:
+    properties:
+      distance:
+        description: Distance is from the asked point, in a straight line.
+        example: 0.5
+        type: number
+      elevation:
+        example: 11060
+        type: number
+      id:
+        example: "713"
+        type: string
+      latitude:
+        example: 37.89168
+        type: number
+      longitude:
+        example: -107.71389
+        type: number
+      name:
+        example: Red Mountain Pass
+        type: string
+      triplet:
+        example: 713:CO:SNTL
+        type: string
+      url:
+        example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713
+        type: string
+    type: object
+  main.SnowDepthUnits:
+    properties:
+      depth:
+        example: in
+        type: string
+      distance:
+        example: mi
+        type: string
+      elevation:
+        example: ft
         type: string
     type: object
   main.TownAlert:
@@ -1431,6 +1591,50 @@ paths:
       summary: Today's snow, wind and avalanche danger for a saved area
       tags:
       - areas
+  /areas/{id}/summary:
+    get:
+      description: 'For one of the signed-in user''s areas: a short summary of the
+        conditions, the aspects and elevations to ride and to avoid, when it was made
+        and the avalanche center''s forecast link. It is its own call, apart from
+        the forecast and the glance, because Claude can take several seconds. One
+        summary is shared by every area with the same point, time zone and avalanche
+        zone, and kept for hours. Status is ready, limit_reached (the day''s Claude
+        calls are used up; the last summary comes back when its avalanche forecast
+        is still current), unavailable or not_configured (no Claude key). Another
+        user''s area answers 404, like a missing one.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AreaSummaryResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no such area for this user (code not_found)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be read (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: An AI summary and suggestions for a saved area
+      tags:
+      - areas
   /avalanche/discussion:
     get:
       description: For the one account MEDI_CAIC_OWNEREMAIL names, and a point whose
@@ -1690,6 +1894,65 @@ paths:
       summary: Ping health check
       tags:
       - health
+  /snow/depth:
+    get:
+      description: The nearest active SNOTEL station that reports snow depth, at most
+        25 miles away in a straight line, and its daily snow depth in inches for the
+        last 30 days, oldest first, ending on the station's today (often not reported
+        yet). A day with no reading is null, never 0; values are not smoothed or corrected.
+        When the nearest station has no reading in the 30 days the next nearest is
+        used, trying at most 3; when none has one, the nearest comes back with every
+        day null. The station list is cached for 24 hours and each station's days
+        for 1 hour.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Latitude in decimal degrees
+        example: 37.8989
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.7128
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.SnowDepthResponse'
+        "400":
+          description: latitude or longitude missing or out of range
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no SNOTEL station within 25 miles (code no_station), normal
+            outside the western US and Alaska
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "502":
+          description: the SNOTEL source failed (code source_failed)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get the last 30 days of measured snow depth at the nearest SNOTEL station
+      tags:
+      - snow
   /weather/discussion:
     get:
       description: 'Returns the latest National Weather Service Area Forecast Discussion
