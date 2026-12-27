@@ -7,6 +7,7 @@ Every area with the same forecast point, time zone and avalanche zone (the bundl
 - Two friends with areas in the same zone see the same summary, made at the same time, from one Claude call.
 - A stored summary is reused while its inputs are unchanged. When they change, it is still reused until it is 3 hours old; after that the next request makes a new one.
 - When the avalanche forecast behind a stored summary expires or is replaced, the next request makes a new summary, even inside the 3 hours.
+- While the avalanche forecast is expired and the center has not published the next one, no summary is shown and Claude is not called.
 - When a new summary can't be made (the daily call cap, Claude failed, or its answer failed the check):
   - the last stored summary is shown with the time it was made, if its avalanche forecast is still current;
   - if that forecast expired or was replaced, no summary and no ride or avoid suggestions are shown, only an out-of-date status;
@@ -15,13 +16,13 @@ Every area with the same forecast point, time zone and avalanche zone (the bundl
 
 ## Statuses
 
-| Status        | Summary shown | Meaning                                                                                 |
-| ------------- | ------------- | --------------------------------------------------------------------------------------- |
-| `new`         | yes           | Made for this request                                                                   |
-| `stored`      | yes           | Stored; inputs unchanged or the summary is younger than 3 hours                         |
-| `last`        | yes, its time | A new one could not be made; the stored one's avalanche forecast is still current       |
-| `out_of_date` | no            | A new one could not be made and the stored one's avalanche forecast expired or replaced |
-| `none`        | no            | Nothing stored and none could be made                                                   |
+| Status        | Summary shown | Meaning                                                                               |
+| ------------- | ------------- | ------------------------------------------------------------------------------------- |
+| `new`         | yes           | Made for this request                                                                 |
+| `stored`      | yes           | Stored; inputs unchanged or the summary is younger than 3 hours                       |
+| `last`        | yes, its time | A new one could not be made; the stored one's avalanche forecast is still current     |
+| `out_of_date` | no            | The avalanche forecast is expired, or it was replaced and a new one could not be made |
+| `none`        | no            | Nothing stored and none could be made                                                 |
 
 `Answer.Cause` holds the reason a call failed, such as `summary.ErrLimitReached` for the daily cap.
 

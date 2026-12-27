@@ -195,15 +195,19 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) summary.Store) {
 	})
 
 	t.Run("once the forecast behind the stored summary is replaced or expired, no summary is served", func(t *testing.T) {
-		for name, change := range map[string]func(b *summary.Bundle, clock *testClock){
-			"replaced": func(b *summary.Bundle, _ *testClock) {
+		for name, tc := range map[string]struct {
+			change func(b *summary.Bundle, clock *testClock)
+			calls  int
+		}{
+			"replaced": {func(b *summary.Bundle, _ *testClock) {
 				p := ContractNow.Add(30 * time.Minute)
 				b.Avalanche.PublishedAt = &p
-			},
-			"expired": func(_ *summary.Bundle, clock *testClock) { clock.add(11 * time.Hour) },
-			"gone": func(b *summary.Bundle, _ *testClock) {
+			}, 2},
+			// The center has not published the next forecast: a call would be wasted.
+			"expired": {func(_ *summary.Bundle, clock *testClock) { clock.add(11 * time.Hour) }, 1},
+			"gone": {func(b *summary.Bundle, _ *testClock) {
 				b.Avalanche = summary.AvalancheSection{Missing: summary.MissingSourceFailed}
-			},
+			}, 2},
 		} {
 			t.Run(name, func(t *testing.T) {
 				fake := &Fake{Result: summary.Result{Text: ValidAnswer}}
@@ -214,13 +218,13 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) summary.Store) {
 				}
 				fake.Err = summary.ErrLimitReached
 				b := Bundle(key) // same hash, inside the minimum age
-				change(b, clock)
+				tc.change(b, clock)
 				a, err := svc.Get(context.Background(), b)
 				if err != nil || a.Status != summary.StatusOutOfDate || a.Conditions != nil || !a.MadeAt.IsZero() {
 					t.Errorf("answer = %+v, %v; want out of date with no summary", a, err)
 				}
-				if n := len(fake.Requests()); n != 2 {
-					t.Errorf("calls = %d, want 2: a stale forecast needs a new summary", n)
+				if n := len(fake.Requests()); n != tc.calls {
+					t.Errorf("calls = %d, want %d", n, tc.calls)
 				}
 			})
 		}

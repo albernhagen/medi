@@ -145,3 +145,38 @@ func TestForecastOf_GivenTheSameForecastInAnotherZone_ThenNotEqual(t *testing.T)
 		t.Error("refs for the same forecast differ")
 	}
 }
+
+func TestServiceGet_GivenAnExpiredForecastAndNothingStored_ThenOutOfDateWithoutACall(t *testing.T) {
+	fake := &summarytest.Fake{Result: summary.Result{Text: summarytest.ValidAnswer}}
+	b := summarytest.Bundle("sk1-a")
+	now := *b.Avalanche.ExpiresAt
+	store := &summarytest.Store{}
+	svc := newTestService(store, fake, &now)
+	for range 2 {
+		a, err := svc.Get(context.Background(), b)
+		if err != nil || a.Status != summary.StatusOutOfDate || a.Conditions != nil {
+			t.Fatalf("answer = %+v, %v; want out of date", a, err)
+		}
+	}
+	if n := len(fake.Requests()); n != 0 || store.Puts() != 0 {
+		t.Errorf("calls = %d, puts = %d; want none: the summary would be out of date at once", n, store.Puts())
+	}
+}
+
+// Where no avalanche forecast exists, the summary covers the weather only and has no ride items.
+func TestServiceGet_GivenNoAvalancheForecast_ThenOneSummaryWithoutRidesIsReused(t *testing.T) {
+	fake := &summarytest.Fake{Result: summary.Result{Text: summarytest.ValidAnswer}}
+	now := summarytest.ContractNow
+	svc := newTestService(&summarytest.Store{}, fake, &now)
+	b := summarytest.Bundle("sk1-a")
+	b.Avalanche = summary.AvalancheSection{Missing: summary.MissingNoZone}
+	for _, want := range []summary.Status{summary.StatusNew, summary.StatusStored} {
+		a, err := svc.Get(context.Background(), b)
+		if err != nil || a.Status != want || a.Conditions == nil || len(a.Conditions.Ride) != 0 {
+			t.Fatalf("answer = %+v, %v; want %s without ride items", a, err, want)
+		}
+	}
+	if n := len(fake.Requests()); n != 1 {
+		t.Errorf("calls = %d, want 1", n)
+	}
+}

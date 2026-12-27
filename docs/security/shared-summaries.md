@@ -21,7 +21,8 @@ No new credential and no new outbound host: the adapter uses the same Firestore 
 - A stored summary's ride and avoid items are never served once the avalanche forecast behind it expired or was replaced, including when the daily cap is reached; tests cover replaced, expired and unreadable forecasts.
 - The safety check runs again on every stored summary before it is returned.
 - Spend: at most one call per share key at a time per instance, and none while a usable summary is stored. The daily cap (ADR-0079) still bounds every call.
-- If the store can't be read, no call is made.
+- If the store can't be read, no call is made. None is made while the avalanche forecast is expired and not yet replaced.
+- If only the summary's write is refused, each request can call again, up to the daily cap; when all writes fail, the count can't be written and no call is made.
 
 ## Open risks
 

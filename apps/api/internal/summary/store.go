@@ -88,8 +88,9 @@ const (
 	// StatusLast is the last stored summary, its forecast still current, because a new one could not
 	// be made (the daily cap, or the call failed). Answer.Cause says why.
 	StatusLast Status = "last"
-	// StatusOutOfDate means the avalanche forecast behind the stored summary expired or was replaced
-	// and no new summary could be made. The Answer holds no summary and no suggestions.
+	// StatusOutOfDate means the bundle's own avalanche forecast has expired (no call is made), or the
+	// one behind the stored summary expired or was replaced and no new summary could be made. The
+	// Answer holds no summary and no suggestions.
 	StatusOutOfDate Status = "out_of_date"
 	// StatusNone means nothing is stored and no summary could be made.
 	StatusNone Status = "none"
@@ -133,13 +134,19 @@ func NewService(store Store, writer *Writer, now func() time.Time, minAge time.D
 // Get returns the summary for b. It returns the stored summary when its forecast is still the
 // bundle's and current, and its input hash matches b's or it is younger than the minimum age.
 // Otherwise it makes one call, at most one per share key at a time in this process, and stores the
-// result. When the call fails it falls back to the stored summary if its forecast is still current.
+// result. While b's own avalanche forecast is expired it makes no call and answers
+// StatusOutOfDate. When the call fails it falls back to the stored summary if its forecast is still current.
 //
 // It returns an error, and makes no call, when b has no share key or the store can't be read. On
 // ErrNotStored the Answer still holds the new summary.
 func (s *Service) Get(ctx context.Context, b *Bundle) (Answer, error) {
 	if b == nil || b.ShareKey == "" {
 		return Answer{}, ErrNoShareKey
+	}
+	if exp := b.Avalanche.ExpiresAt; exp != nil && !s.now().Before(*exp) {
+		// The center has not replaced its expired forecast yet. A summary made now would be out of
+		// date at once, so every request would make another call.
+		return Answer{Status: StatusOutOfDate}, nil
 	}
 	if a, ok, err := s.fromStore(ctx, b); err != nil || ok {
 		return a, err
