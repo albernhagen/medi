@@ -20,6 +20,10 @@ var ErrNoSummary = errors.New("no summary")
 // adapter's one retry.
 var ErrUnavailable = errors.New("summarizer unavailable")
 
+// ErrLimitReached means the adapter made no request because it would pass one of its spend limits: the
+// day's request cap, or the size cap on one prompt.
+var ErrLimitReached = errors.New("summarizer limit reached")
+
 // Request is one summary to write. Prompt is the untrusted text to summarise; System holds Medi's
 // own instructions and never includes untrusted text.
 type Request struct {
@@ -34,8 +38,8 @@ type Result struct {
 	OutputTokens int
 }
 
-// Summarizer writes one summary. It returns ErrNotConfigured, ErrNoSummary or ErrUnavailable
-// (possibly wrapped) when there is no summary to show.
+// Summarizer writes one summary. It returns ErrNotConfigured, ErrNoSummary, ErrUnavailable or
+// ErrLimitReached (possibly wrapped) when there is no summary to show.
 type Summarizer interface {
 	Summarize(ctx context.Context, req Request) (Result, error)
 }

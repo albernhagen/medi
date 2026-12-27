@@ -1,6 +1,6 @@
 // Package anthropic calls Claude's Messages API over plain REST (MEDI-181, ADR-0075). It
-// implements summary.Summarizer: one request per summary, no tools, a max_tokens cap, a timeout
-// and at most one retry.
+// implements summary.Summarizer: one request per summary, no tools, a timeout, at most one
+// retry, and caps on output tokens, prompt size and requests per UTC day.
 package anthropic
 
 import (
@@ -34,7 +34,16 @@ const DefaultModel = "claude-haiku-5-5"
 // DefaultMaxTokens caps each answer's output tokens, and so the cost of each summary.
 const DefaultMaxTokens = 1024
 
+// DefaultDailyRequests caps the requests sent per UTC day. At the size caps below it is about $3 a
+// month on DefaultModel (ADR-0075).
+const DefaultDailyRequests = 40
+
 const (
+	// effort keeps the model's thinking short: thinking is on by default and counts against
+	// max_tokens, so more of it would cut summaries off.
+	effort = "low"
+	// maxPromptBytes caps System plus Prompt, and so the input tokens of each request.
+	maxPromptBytes = 64 << 10
 	// requestTimeout bounds each try.
 	requestTimeout = 30 * time.Second
 	// retryDelay is the wait before the one retry.
@@ -51,6 +60,9 @@ type Options struct {
 	Model string
 	// MaxTokens caps output tokens; 0 means DefaultMaxTokens.
 	MaxTokens int
+	// DailyRequests caps the requests sent per UTC day, retries included; 0 means
+	// DefaultDailyRequests.
+	DailyRequests int
 	// UserAgent is MEDI_APP_USERAGENT.
 	UserAgent string
 	// BaseURL is the API's base URL; empty means BaseURL. Tests point it at a local server.
@@ -65,6 +77,7 @@ type Client struct {
 	maxTokens  int
 	baseURL    string
 	retryDelay time.Duration
+	budget     *dailyBudget
 	logger     *slog.Logger
 }
 
@@ -92,6 +105,11 @@ func NewClient(logger *slog.Logger, opts Options) *Client {
 	if c.baseURL == "" {
 		c.baseURL = BaseURL
 	}
+	dailyRequests := opts.DailyRequests
+	if dailyRequests <= 0 {
+		dailyRequests = DefaultDailyRequests
+	}
+	c.budget = &dailyBudget{limit: dailyRequests, now: time.Now}
 	return c
 }
 
@@ -102,10 +120,15 @@ func (c *Client) Configured() bool { return c.apiKey != "" }
 func (c *Client) Model() string { return c.model }
 
 // Summarize sends one Messages API request, retrying once on a network error, a timeout, a 429
-// or a 5xx. A refusal or a max_tokens stop returns the token counts with summary.ErrNoSummary.
+// or a 5xx. Every try counts against the daily cap; past it, or for a prompt over maxPromptBytes, it
+// sends nothing and returns summary.ErrLimitReached. A refusal or a max_tokens stop returns the token counts with summary.ErrNoSummary.
 func (c *Client) Summarize(ctx context.Context, req summary.Request) (summary.Result, error) {
 	if !c.Configured() {
 		return summary.Result{}, summary.ErrNotConfigured
+	}
+	if size := len(req.System) + len(req.Prompt); size > maxPromptBytes {
+		c.logger.Warn("Claude request not made: prompt too large", "bytes", size, "max_bytes", maxPromptBytes)
+		return summary.Result{}, fmt.Errorf("%w: prompt is %d bytes, over %d", summary.ErrLimitReached, size, maxPromptBytes)
 	}
 	body, err := json.Marshal(c.newRequest(req))
 	if err != nil {
@@ -131,14 +154,15 @@ func (c *Client) Summarize(ctx context.Context, req summary.Request) (summary.Re
 func (c *Client) newRequest(req summary.Request) messagesRequest {
 	// Tools is left out on purpose: the model gets no tools (ADR-0075, R1).
 	return messagesRequest{
-		Model:     c.model,
-		MaxTokens: c.maxTokens,
-		System:    req.System,
-		Messages:  []message{{Role: "user", Content: req.Prompt}},
+		Model:        c.model,
+		MaxTokens:    c.maxTokens,
+		System:       req.System,
+		Messages:     []message{{Role: "user", Content: req.Prompt}},
+		OutputConfig: outputConfig{Effort: effort},
 	}
 }
 
-// try makes one request. retry reports whether a second try may help.
+// try makes one request, if the daily cap allows it. retry reports whether a second try may help.
 func (c *Client) try(ctx context.Context, body []byte) (resp *messagesResponse, retry bool, err error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+MessagesPath, bytes.NewReader(body))
 	if err != nil {
@@ -148,6 +172,10 @@ func (c *Client) try(ctx context.Context, body []byte) (resp *messagesResponse, 
 	httpReq.Header.Set("x-api-key", c.apiKey)
 	httpReq.Header.Set("anthropic-version", APIVersion)
 
+	if err := c.budget.spend(); err != nil {
+		c.logger.Warn("Claude request not made: daily cap reached", "daily_cap", c.budget.limit)
+		return nil, false, err
+	}
 	httpResp, err := c.httpClient.Do(httpReq)
 	if err != nil {
 		// The error names the URL only; the key is in a header, never in the URL.

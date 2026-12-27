@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"medi/internal/summary"
 )
@@ -71,6 +73,9 @@ func TestSummarizeSendsOneRequestWithNoTools(t *testing.T) {
 	}
 	if _, ok := got["tool_choice"]; ok {
 		t.Error("request has a tool_choice field")
+	}
+	if cfg, _ := got["output_config"].(map[string]any); cfg["effort"] != "low" {
+		t.Errorf("output_config = %v, want effort low", got["output_config"])
 	}
 	if got["system"] != "Summarise." {
 		t.Errorf("system = %v", got["system"])
@@ -231,5 +236,91 @@ func TestSummarizeDoesNotRetryACancelledRequest(t *testing.T) {
 func TestNewClientHasATimeout(t *testing.T) {
 	if got := NewClient(testLogger(), Options{}).httpClient.Timeout; got != requestTimeout {
 		t.Errorf("Timeout = %v, want %v", got, requestTimeout)
+	}
+}
+
+func TestSummarizeSkipsThinkingBlocks(t *testing.T) {
+	answer := strings.Replace(okAnswer, `"content":[`, `"content":[{"type":"thinking","thinking":"hm","signature":"s"},`, 1)
+	c, _ := newTestClient(t, Options{APIKey: "k"}, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, answer)
+	})
+	got, err := c.Summarize(context.Background(), summary.Request{Prompt: "p"})
+	if err != nil || got.Text != "Fresh snow above 3,000 m." {
+		t.Errorf("Text = %q, err = %v", got.Text, err)
+	}
+}
+
+func TestSummarizeStopsAtTheDailyCapUntilTheNextUTCDay(t *testing.T) {
+	c, calls := newTestClient(t, Options{APIKey: "k", DailyRequests: 2}, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, okAnswer)
+	})
+	// 23:59:59 UTC, given in Denver time, whose own midnight is 7 hours later.
+	now := time.Date(2026, 12, 27, 16, 59, 59, 0, time.FixedZone("MST", -7*60*60))
+	c.budget.now = func() time.Time { return now }
+	summarize := func() error {
+		_, err := c.Summarize(context.Background(), summary.Request{Prompt: "p"})
+		return err
+	}
+
+	for range 2 {
+		if err := summarize(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := summarize(); !errors.Is(err, summary.ErrLimitReached) {
+		t.Errorf("err = %v, want ErrLimitReached", err)
+	}
+	if n := calls.Load(); n != 2 {
+		t.Errorf("requests = %d, want 2", n)
+	}
+	now = now.Add(time.Second)
+	if err := summarize(); err != nil {
+		t.Errorf("after midnight UTC: %v", err)
+	}
+}
+
+func TestSummarizeCountsTheRetryAgainstTheDailyCap(t *testing.T) {
+	c, calls := newTestClient(t, Options{APIKey: "k", DailyRequests: 1}, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	if _, err := c.Summarize(context.Background(), summary.Request{Prompt: "p"}); !errors.Is(err, summary.ErrLimitReached) {
+		t.Errorf("err = %v, want ErrLimitReached", err)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("requests = %d, want 1: the retry is over the cap", n)
+	}
+}
+
+func TestSummarizeSendsNoOversizedPrompt(t *testing.T) {
+	c, calls := newTestClient(t, Options{APIKey: "k"}, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, okAnswer)
+	})
+	req := summary.Request{System: "s", Prompt: strings.Repeat("a", maxPromptBytes-1)}
+	if _, err := c.Summarize(context.Background(), req); err != nil {
+		t.Errorf("at the cap: %v", err)
+	}
+	req.Prompt += "a"
+	if _, err := c.Summarize(context.Background(), req); !errors.Is(err, summary.ErrLimitReached) {
+		t.Errorf("over the cap: err = %v, want ErrLimitReached", err)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("requests = %d, want 1", n)
+	}
+}
+
+func TestDailyBudgetNeverPassesTheCapUnderConcurrentUse(t *testing.T) {
+	c := NewClient(testLogger(), Options{})
+	var sent atomic.Int32
+	var wg sync.WaitGroup
+	for range 3 * DefaultDailyRequests {
+		wg.Go(func() {
+			if c.budget.spend() == nil {
+				sent.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if n := sent.Load(); n != DefaultDailyRequests {
+		t.Errorf("allowed = %d, want %d", n, DefaultDailyRequests)
 	}
 }
