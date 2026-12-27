@@ -25,7 +25,7 @@ The web server shows the answer under a saved area's summary sentence (MEDI-186,
 - Every field from the API is checked again in `toApiSummary` (statuses, bands, lengths, an https `forecastUrl`), and a failed check shows "didn't load".
 - The summary, reasons, watch items and gaps are React text, never HTML, so markup that got past the API's check still shows as plain characters. A test renders an `<img onerror>` summary and finds no tag.
 - The label "Suggestion, not safety guidance" and its link text are fixed in code. The link is the API's checked https `forecastUrl`, or the page's avalanche forecast URL (http or https only).
-- When the page's avalanche forecast has expired, the screen hides the summary and suggestions even if the API sent them.
+- When the page's avalanche forecast has expired, the screen hides the summary and suggestions even if the API sent them. When the page has no avalanche forecast, it hides the ride and avoid lists.
 
 ## Credentials
 

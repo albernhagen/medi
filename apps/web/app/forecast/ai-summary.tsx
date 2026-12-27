@@ -64,6 +64,7 @@ export function AiSummary({ shown }: { shown: SummaryShown }) {
           ) : null}
           <Suggestions heading="Ride" lines={shown.ride} />
           <Suggestions heading="Avoid" lines={shown.avoid} />
+          {shown.suggestionsNote ? <p className="note">{shown.suggestionsNote}</p> : null}
           {shown.watch.length ? <p className="note">Watch: {shown.watch.join("; ")}.</p> : null}
           {shown.gaps.length ? (
             <p className="note">Gaps in the data: {shown.gaps.join("; ")}.</p>

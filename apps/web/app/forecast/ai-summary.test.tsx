@@ -9,6 +9,7 @@ import { AiSummary, AiSummarySlot, SavedAreaSummary } from "./ai-summary";
 import {
   avalancheExpired,
   LAST_SUMMARY_NOTES,
+  NO_RATINGS_NOTE,
   SUMMARY_SENTENCES,
   summaryShown,
 } from "./ai-summary-view";
@@ -85,6 +86,16 @@ describe("AiSummary on the forecast screen", () => {
       "Suggestion, not safety guidance. Read the full forecast from Colorado Avalanche Information Center.",
     );
     expect(html).toContain('<a href="https://avalanche.state.co.us/forecasts/" rel="noreferrer">');
+  });
+
+  it.each([
+    ["none", null],
+    ["a failed lookup", { ok: false, failure: "unavailable" } as AvalancheResult],
+  ])("GivenNoRatingsOnThePage_WhenShown_ThenSuggestionsAreHidden (%s)", (_, avalanche) => {
+    const { html, text } = view(ok(), avalanche);
+    expect(html).not.toContain("<h3>");
+    expect(text).toContain(NO_RATINGS_NOTE);
+    expect(view(ok({ ride: [], avoid: [] }), avalanche).text).not.toContain("only beside");
   });
 
   it("GivenNoAvalancheForecastOnThePage_WhenShown_ThenTheLabelNamesTheCenterPlainly", () => {

@@ -25,6 +25,10 @@ export const SUMMARY_SENTENCES = {
     "The avalanche forecast has expired, so there is no AI summary until the center publishes a new one.",
 } as const;
 
+/** Said in place of suggestions when the page has no center ratings to show beside them. */
+export const NO_RATINGS_NOTE =
+  "Medi shows ride and avoid suggestions only beside the avalanche center's ratings, and there are none here right now.";
+
 /** Why the summary shown is not today's newest: said under it. */
 export const LAST_SUMMARY_NOTES = {
   limit_reached: "Medi has made all of today's AI summaries, so this is the last one.",
@@ -43,6 +47,8 @@ export type SummaryShown =
       lastNote: string | null;
       ride: SuggestionLine[];
       avoid: SuggestionLine[];
+      /** Why the API's suggestions are left out, or null when nothing is. */
+      suggestionsNote: string | null;
       watch: string[];
       gaps: string[];
       label: { center: string; url: string | null };
@@ -77,6 +83,8 @@ function shownSummary(
   zone: string,
 ): SummaryShown {
   const forecast = avalanche?.ok ? avalanche.forecast : null;
+  // Suggestions show only beside the center's own ratings (docs/security/ai-summary.md).
+  const hidden = !forecast && summary.ride.length + summary.avoid.length > 0;
   const url = summary.forecastUrl || forecast?.forecastUrl || null;
   return {
     kind: "summary",
@@ -86,8 +94,9 @@ function shownSummary(
       summary.status === "limit_reached" || summary.status === "unavailable"
         ? LAST_SUMMARY_NOTES[summary.status]
         : null,
-    ride: summary.ride.map(line),
-    avoid: summary.avoid.map(line),
+    ride: forecast ? summary.ride.map(line) : [],
+    avoid: forecast ? summary.avoid.map(line) : [],
+    suggestionsNote: hidden ? NO_RATINGS_NOTE : null,
     watch: summary.watch,
     gaps: summary.gaps,
     label: { center: forecast?.center.name.trim() || ANY_CENTER, url },
@@ -96,7 +105,8 @@ function shownSummary(
 
 /**
  * The section for one answer. An expired avalanche forecast hides the summary and its suggestions,
- * whatever the API sent. A summary the API kept (at the daily limit or after a failure) shows with
+ * whatever the API sent; with no avalanche forecast on the page, only the suggestions are hidden.
+ * A summary the API kept (at the daily limit or after a failure) shows with
  * when it was made; with no summary, each status is one plain sentence.
  */
 export function summaryShown(
