@@ -1,0 +1,16 @@
+# Per-user rate limit: security notes
+
+Feature: [rate-limit.md](../features/rate-limit.md).
+
+## Risks
+
+| ID           | Risk                                                                                                                | Severity | Status    | Control                                                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------- | -------- | --------- | -------------------------------------------------------------------------------------------------------------------- |
+| R-MEDI-199   | One invited account sends enough requests to run up Claude or Open-Meteo use (R3, R-MEDI-95)                        | medium   | mitigated | 60 requests a minute per Firebase user ID, then 429 `rate_limited`; the Claude and Open-Meteo daily caps still apply |
+| R-MEDI-199-2 | Counts live in one instance's memory: a second instance or a restart gives a user a fresh allowance                 | low      | open      | Cloud Run max instances is 1; move to shared counters if that changes                                                |
+| R-MEDI-199-3 | Requests without a valid sign-in are not limited here, so the sign-in check (token and invite reads) is unprotected | low      | open      | Out of scope for MEDI-199; Cloud Run's own limits apply                                                              |
+
+## Notes
+
+- The key is the verified user ID, never a header the caller sets.
+- Memory is bounded: entries older than one window are removed, and only invited users reach the limiter.

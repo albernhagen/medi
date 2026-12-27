@@ -12,6 +12,7 @@ import (
 	"medi/internal/firestorerest"
 	"medi/internal/location"
 	"medi/internal/providers/openmeteo"
+	"medi/internal/ratelimit"
 	"medi/internal/timezone"
 	"medi/internal/weather"
 	"time"
@@ -49,6 +50,8 @@ type App struct {
 	// Empty means nobody. Never log it.
 	caicOwner string
 	cfg       *config.Config
+	// limiter caps each signed-in user's requests per minute (MEDI-199). Nil means no limit.
+	limiter *ratelimit.Limiter
 }
 
 // newAreasService keeps saved areas in the same Firestore database as the invite list: the
@@ -160,6 +163,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		avalancheService:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc),
 		reportsService:      avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc),
 		townForecastService: townSvc,
+		limiter:             ratelimit.New(cfg.RateLimit.PerMinute, time.Now),
 	}
 
 	if owner := auth.NormaliseEmail(cfg.CAIC.OwnerEmail); owner != "" {
