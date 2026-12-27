@@ -41,9 +41,9 @@ const DailyCap = 50
 // Timeout bounds one request.
 const Timeout = 10 * time.Second
 
-// MaxBodyBytes caps one message body, and MaxAnswerBytes the answer read from Resend.
+// MaxBodyBytes caps the text and HTML parts together (25 areas at their caps are about 170 KB), and MaxAnswerBytes the answer read from Resend.
 const (
-	MaxBodyBytes   = 64 << 10
+	MaxBodyBytes   = 192 << 10
 	MaxAnswerBytes = 64 << 10
 )
 
@@ -147,8 +147,8 @@ func (m *Mailer) Send(ctx context.Context, msg digest.Message) error {
 	if msg.Body == "" && msg.HTML == "" {
 		return errors.New("resendmail: the message has no body")
 	}
-	if len(msg.Body) > MaxBodyBytes || len(msg.HTML) > MaxBodyBytes {
-		return fmt.Errorf("resendmail: a body is over %d bytes", MaxBodyBytes)
+	if len(msg.Body)+len(msg.HTML) > MaxBodyBytes {
+		return fmt.Errorf("resendmail: the body is over %d bytes", MaxBodyBytes)
 	}
 	body, err := json.Marshal(payload{From: m.from, To: []string{msg.To}, Subject: msg.Subject, Text: msg.Body, HTML: msg.HTML})
 	if err != nil {

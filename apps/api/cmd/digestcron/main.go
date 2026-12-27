@@ -30,9 +30,9 @@ import (
 	"medi/internal/digestschedule"
 )
 
-// runTimeout bounds one run of the command. The digest has its own limit, 15 minutes once it reads
-// forecasts (MEDI-174), so this one only stops a run that hangs.
-const runTimeout = 16 * time.Minute
+// runTimeout bounds one run of the command. The digest stops itself after 9 minutes, so this one only
+// stops a run that hangs.
+const runTimeout = 10 * time.Minute
 
 // stopGrace is how long a stopped command gets to end by itself; one email takes at most 10 seconds.
 const stopGrace = 15 * time.Second
