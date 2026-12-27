@@ -16,6 +16,7 @@ Covers `apps/api/cmd/digest` and its adapters `internal/digest/authaccounts` and
 - **No real mail, no real data.** The command and the Auth adapter accept only `demo-` projects on the emulators, and the mailer only a local host, so this version can't email a real person or read the real project.
 - **Only invited emails get mail.** The run walks the invite list, so a removed user is never visited, even with saved areas left behind.
 - **No header injection.** The recipient and sender must parse as one address with no line break; the subject is fixed and checked; the body is quoted-printable. Area names and place names are stripped of control characters before they go in the body.
+- **Scheduled runs are bounded** (MEDI-171). The `digest-cron` service has no ports, a read-only filesystem and no capabilities, runs one command at a time with a 6-minute cap, and at most 1,440 runs a day (the 1-minute interval floor). It can only reach the emulators and Mailpit, like the command.
 - **Bounded work.** At most 100 recipients a run, a 5-minute run timeout, 5-second Firestore and Auth calls, a 10-second send and a 64 KB body.
 - **Personal data in logs.** Logs name a person by the first 12 hex digits of their email's SHA-256, not the email. A mail server's refusal text can still quote the address; that stays on the developer's terminal.
 

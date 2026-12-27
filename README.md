@@ -6,7 +6,7 @@ Medi is a personal weather and avalanche forecasting tool: a Go API and a Next.j
 
 - `apps/api`: Go API. See `apps/api/CLAUDE.md`.
 - `apps/web`: Next.js web portal (App Router, TypeScript strict).
-- `compose.yaml`: the local stack (api, web, Firebase emulators, Mailpit).
+- `compose.yaml`: the local stack (api, web, Firebase emulators, Mailpit, digest-cron).
 - `docs/runbooks/local-dev.md`: start, stop, reset and troubleshooting.
 - `docs/runbooks/first-deploy.md`: the ordered steps from an empty GCP account to the prod project, its Terraform state bucket and its $10 budget. The Terraform goes in `infra/prod` and `infra/modules/`.
 
@@ -55,7 +55,7 @@ cd apps/api
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 go run ./cmd/digest -project demo-medi
 ```
 
-See [docs/features/daily-digest.md](docs/features/daily-digest.md).
+See [docs/features/daily-digest.md](docs/features/daily-digest.md). Compose also runs it on a schedule, every 15 minutes from 05:30 to 07:30 America/Denver (`docker compose logs digest-cron`; [docs/features/digest-schedule.md](docs/features/digest-schedule.md)).
 
 Every port binds to 127.0.0.1 only. The emulators use the project ID `demo-medi`, which needs no credentials ([docs/features/local-emulators.md](docs/features/local-emulators.md)). Stop with `docker compose down`. For reset and failures see [docs/runbooks/local-dev.md](docs/runbooks/local-dev.md). Image digests: [docs/runbooks/container-base-image-digests.md](docs/runbooks/container-base-image-digests.md).
 

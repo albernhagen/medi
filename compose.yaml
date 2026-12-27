@@ -42,6 +42,32 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  # Runs the digest command on a schedule (MEDI-171, ADR-0087): every 15 minutes from 05:30 to
+  # 07:30 America/Denver by default. Change the three MEDI_DIGEST_SCHEDULE_* values (or export them
+  # in your shell) and run `docker compose up -d digest-cron`; no rebuild. Read the runs with
+  # `docker compose logs digest-cron`. Same image as api; the entrypoint is the scheduler.
+  digest-cron:
+    build:
+      context: apps/api
+    entrypoint: ["/app/digestcron", "--"]
+    command: ["/app/digest", "-project", "demo-medi", "-smtp", "mailpit:1025"]
+    environment:
+      MEDI_DIGEST_SCHEDULE_START: ${MEDI_DIGEST_SCHEDULE_START:-05:30}
+      MEDI_DIGEST_SCHEDULE_END: ${MEDI_DIGEST_SCHEDULE_END:-07:30}
+      MEDI_DIGEST_SCHEDULE_INTERVAL: ${MEDI_DIGEST_SCHEDULE_INTERVAL:-15m}
+      MEDI_DIGEST_SCHEDULE_TIMEZONE: ${MEDI_DIGEST_SCHEDULE_TIMEZONE:-America/Denver}
+      FIRESTORE_EMULATOR_HOST: firebase-emulators:8081
+      FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
+    depends_on:
+      firebase-emulators:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   web:
     build:
       context: .
