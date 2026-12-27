@@ -18,6 +18,15 @@ Covers the summary prompt, the check on Claude's answer and the `cmd/summarize` 
 
 What the check can't catch: a steered summary sentence that is plain text with no link or markup, such as a wrong danger word. The command is for Andy's own comparison runs; before users see summaries, the caller must show them beside the center's own rating, never in place of it.
 
+## On the forecast screen
+
+The web server shows the answer under a saved area's summary sentence (MEDI-186, `apps/web/app/forecast/ai-summary.tsx`). It adds no entry point: the browser never calls the API, and the Next.js server calls `GET /areas/{id}/summary` only for an area id from the user's own list.
+
+- Every field from the API is checked again in `toApiSummary` (statuses, bands, lengths, an https `forecastUrl`), and a failed check shows "didn't load".
+- The summary, reasons, watch items and gaps are React text, never HTML, so markup that got past the API's check still shows as plain characters. A test renders an `<img onerror>` summary and finds no tag.
+- The label "Suggestion, not safety guidance" and its link text are fixed in code. The link is the API's checked https `forecastUrl`, or the page's avalanche forecast URL (http or https only).
+- When the page's avalanche forecast has expired, the screen hides the summary and suggestions even if the API sent them. When the page shows no rated elevation band from the center (failed lookup, link only, text summary, no rating), it hides the ride and avoid lists.
+
 ## Credentials
 
 `cmd/summarize` reads `MEDI_ANTHROPIC_APIKEY` from the environment, as the API does, and never prints it. Model output printed to the terminal has passed the check, so it holds no control characters or escape sequences. A rejected answer's text is never printed, only the reason.

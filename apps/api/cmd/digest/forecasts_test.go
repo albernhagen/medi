@@ -192,3 +192,40 @@ func TestForecastFromGivenDaysThatStartYesterdayThenOnlyTheAreasTodayIsToday(t *
 		t.Fatalf("weather %+v, want today first and marked", fc.Weather)
 	}
 }
+
+func TestWeatherSourceLinksNWSForUSAndEnvironmentCanadaForCanada(t *testing.T) {
+	us := &summary.Bundle{Region: summary.RegionUS, Point: summary.Point{Latitude: 37.9, Longitude: -107.7}}
+	name, url := weatherSource(us)
+	if name != "NWS forecast" || url != "https://forecast.weather.gov/MapClick.php?lat=37.9000&lon=-107.7000" {
+		t.Errorf("US: %q %q", name, url)
+	}
+	ca := &summary.Bundle{Region: summary.RegionCanada, Point: summary.Point{Latitude: 51, Longitude: -118.2}}
+	name, url = weatherSource(ca)
+	if name != "Environment Canada forecast" || url != "https://weather.gc.ca/en/location/index.html?coords=51.0000,-118.2000" {
+		t.Errorf("Canada: %q %q", name, url)
+	}
+}
+
+func TestPortalURLNeedsAnOrigin(t *testing.T) {
+	if got := portalURL("https://medi.example/", 37.898912, -107.5); got != "https://medi.example/forecast?latitude=37.898912&longitude=-107.5" {
+		t.Errorf("got %q", got)
+	}
+	if got := portalURL("", 1, 2); got != "" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestPortalOriginIsLocalWhenUnsetAndRefusesABadValue(t *testing.T) {
+	for in, want := range map[string]string{
+		"": "http://localhost:3000", " https://medi.example/ ": "https://medi.example", "https://medi.example/x": "https://medi.example",
+	} {
+		if got, err := portalOrigin(in); err != nil || got != want {
+			t.Errorf("%q: got %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"medi.example", "not a url", "ftp://medi.example", "https://"} {
+		if got, err := portalOrigin(in); err == nil {
+			t.Errorf("%q: got %q, want an error", in, got)
+		}
+	}
+}

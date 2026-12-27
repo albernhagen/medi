@@ -151,6 +151,7 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 		out.Full = fullForecast(av, b.TimeZone)
 	}
 	fc := digest.Forecast{Avalanche: out}
+	fc.WeatherSource, fc.WeatherURL = weatherSource(b)
 	if b.Weather.Missing != "" {
 		fc.WeatherNote = "Medi could not read the weather forecast this morning."
 		return fc
@@ -374,4 +375,14 @@ func widen(low, high, v *float64) (*float64, *float64) {
 		high = v
 	}
 	return low, high
+}
+
+// weatherSource is the weather source's own page for the point: Environment Canada for a Canadian
+// area, the NWS forecast for a US one.
+func weatherSource(b *summary.Bundle) (name, url string) {
+	lat, lon := b.Point.Latitude, b.Point.Longitude
+	if b.Region == summary.RegionCanada {
+		return "Environment Canada forecast", fmt.Sprintf("https://weather.gc.ca/en/location/index.html?coords=%.4f,%.4f", lat, lon)
+	}
+	return "NWS forecast", fmt.Sprintf("https://forecast.weather.gov/MapClick.php?lat=%.4f&lon=%.4f", lat, lon)
 }

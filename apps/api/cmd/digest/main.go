@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -53,6 +54,8 @@ const timeout = 9 * time.Minute
 
 // settings is what the command was told, after its checks.
 type settings struct {
+	// portal is the portal's origin for the area links (MEDI_PUBLIC_URL).
+	portal    string
 	project   string
 	firestore string // FIRESTORE_EMULATOR_HOST
 	auth      string // FIREBASE_AUTH_EMULATOR_HOST
@@ -90,10 +93,12 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
+	portal, portalErr := portalOrigin(getenv("MEDI_PUBLIC_URL"))
 	s := settings{
 		project:   strings.TrimSpace(*project),
 		firestore: strings.TrimSpace(getenv("FIRESTORE_EMULATOR_HOST")),
 		auth:      strings.TrimSpace(getenv("FIREBASE_AUTH_EMULATOR_HOST")),
+		portal:    portal,
 		smtp:      strings.TrimSpace(*smtpAddr),
 		from:      strings.TrimSpace(*from),
 		sendCap:   *sendCap,
@@ -112,6 +117,9 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		return 2
 	case s.firestore == "" || s.auth == "":
 		fmt.Fprintln(stderr, "digest: set FIRESTORE_EMULATOR_HOST (127.0.0.1:8081 with compose) and FIREBASE_AUTH_EMULATOR_HOST (127.0.0.1:9099). Nothing was sent.")
+		return 2
+	case portalErr != nil:
+		fmt.Fprintf(stderr, "digest: %v. Nothing was sent.\n", portalErr)
 		return 2
 	}
 
@@ -206,6 +214,21 @@ func wire(s settings, client *firestorerest.Client, cond digest.Conditions, mail
 	if err != nil {
 		return nil, err
 	}
-	return digest.NewService(invites, accounts, savedAreas{firestoreareas.New(client)}, cond, firestoresent.New(client, time.Now),
+	return digest.NewService(invites, accounts, savedAreas{store: firestoreareas.New(client), portal: s.portal}, cond, firestoresent.New(client, time.Now),
 		mailer, s.logger, digest.Options{SendCap: s.sendCap}), nil
+}
+
+// portalOrigin reads MEDI_PUBLIC_URL, the site's address the email links to. Unset means the local
+// portal, which is right only because this command runs only against a demo- project; a value that
+// is not an http or https URL is an error, so an email never carries a dead link.
+func portalOrigin(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "http://localhost:3000", nil
+	}
+	u, err := url.Parse(v)
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return "", fmt.Errorf("MEDI_PUBLIC_URL %q is not an http or https address", v)
+	}
+	return u.Scheme + "://" + u.Host, nil
 }

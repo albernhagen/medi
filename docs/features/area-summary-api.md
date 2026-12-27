@@ -1,6 +1,6 @@
 # Area summary API
 
-`GET /areas/{id}/summary` returns the AI summary and suggestions for one of the signed-in user's saved areas (MEDI-185). No screen shows it yet.
+`GET /areas/{id}/summary` returns the AI summary and suggestions for one of the signed-in user's saved areas (MEDI-185). The forecast screen shows it for a saved area ([AI summary](ai-summary.md)).
 
 It is its own call. `/areas/{id}/glance` stays cheap (ADR-0072), so a slow Claude call never holds up the rest of the screen.
 
