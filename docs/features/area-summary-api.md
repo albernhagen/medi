@@ -29,3 +29,7 @@ The API gives one request 75 seconds, and the web server gives up after 45. When
 ## Wiring
 
 `cmd/api/app.go` builds the Claude client with the shared Firestore call counter and the configured daily cap. The web client calls it with `getAreaSummary` in `apps/web/lib/medi-api-client.ts`.
+
+## Limits
+
+The daily cap of Claude calls is shared by every user, so one person opening many areas can use it up for the day (R-MEDI-185 in [ai-summary](../security/ai-summary.md)).

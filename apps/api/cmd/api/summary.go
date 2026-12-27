@@ -124,8 +124,12 @@ func (app *App) handleGetAreaSummary(c *gin.Context) {
 		app.logger.Error("a new summary could not be stored", "error", err)
 	}
 	resp.fill(answer)
-	if resp.Status == summaryUnavailable && answer.Cause != nil && !errors.Is(answer.Cause, summary.ErrLimitReached) {
-		app.logger.Error("no summary could be made", "error", answer.Cause)
+	if resp.Status == summaryUnavailable {
+		if answer.Cause != nil {
+			app.logger.Error("no summary could be made", "error", answer.Cause)
+		} else {
+			app.logger.Info("no summary to show: the avalanche forecast has expired", "status", string(answer.Status))
+		}
 	}
 	c.JSON(http.StatusOK, resp)
 }
