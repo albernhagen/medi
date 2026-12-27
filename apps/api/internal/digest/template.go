@@ -5,6 +5,7 @@ import (
 	"fmt"
 	htmltemplate "html/template"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	texttemplate "text/template"
@@ -17,6 +18,16 @@ import (
 // about 100 KB), so the email keeps the start and links to the center's page for the rest.
 const MaxKeyMessageRunes = 1200
 
+// MaxDiscussionRunes caps one discussion. NWS discussions run 3,000 to 8,000 characters; the bundle
+// already cuts at 12,000.
+const MaxDiscussionRunes = 12000
+
+// MaxAlertRunes caps one alert's text.
+const MaxAlertRunes = 2000
+
+// MaxTownRunes caps one town forecast; the bundle already keeps at most 6 periods of 1,000 characters.
+const MaxTownRunes = 6000
+
 // MaxWeatherDays caps the weather lines per area.
 const MaxWeatherDays = 3
 
@@ -24,14 +35,30 @@ const MaxWeatherDays = 3
 const MaxFullTextRunes = 12000
 
 // MaxHTMLBytes is the HTML part's target size. Gmail clips a message over about 102 KB, hiding the
-// rest behind a link, so Compose shares less full forecast text between the areas until the HTML
-// fits, and leaves the full forecasts out when even that is too big.
+// rest behind a link, so Compose shows less of the forecasters' text until the HTML fits.
 const MaxHTMLBytes = 100_000
 
-// fullTextBudgets are the full forecast text, in runes for all areas together, that Compose tries in
-// turn. 0 keeps each full forecast's times and ratings without text; -1 leaves the sections out, which
-// is the email as it was before MEDI-176.
-var fullTextBudgets = []int{3 * MaxFullTextRunes, 2 * MaxFullTextRunes, MaxFullTextRunes, MaxFullTextRunes / 2, 0, -1}
+// textLimits caps the forecasters' own text in one email, in runes.
+type textLimits struct {
+	// Full is the full avalanche forecast text for all areas together. 0 keeps each full forecast's
+	// times and ratings without text; -1 leaves the sections out.
+	Full int
+	// Discussion caps each NWS office's discussion, Alert each alert's text, and Town each area's town
+	// forecast. At 0 the title stays, with a sentence saying where the text is.
+	Discussion, Alert, Town int
+}
+
+// textSteps are the limits Compose tries in turn until the email fits. The last step keeps the danger,
+// key messages, weather and every alert's title.
+var textSteps = []textLimits{
+	{Full: 3 * MaxFullTextRunes, Discussion: MaxDiscussionRunes, Alert: MaxAlertRunes, Town: MaxTownRunes},
+	{Full: 2 * MaxFullTextRunes, Discussion: MaxDiscussionRunes, Alert: MaxAlertRunes, Town: MaxTownRunes},
+	{Full: MaxFullTextRunes, Discussion: 8000, Alert: 1000, Town: 3000},
+	{Full: MaxFullTextRunes / 2, Discussion: 4000, Alert: 1000, Town: 2000},
+	{Full: 0, Discussion: 2000, Alert: 400, Town: 1000},
+	{Full: -1, Discussion: 1000, Alert: 200},
+	{Full: -1},
+}
 
 // Forecast is what the digest shows for one area besides its name. The zero Forecast shows nothing
 // but the area's name and a sentence that the forecast is missing.
@@ -52,6 +79,61 @@ type Forecast struct {
 	// NotOut means the area's avalanche forecast for today was not out when the digest was sent, past
 	// the cutoff. The email names these areas in a note at the top.
 	NotOut bool
+	// Discussion is the NWS forecast discussion for a US area; nil for a Canadian area or when it
+	// could not be read. The email shows each office's discussion once, however many areas share it.
+	Discussion *Discussion
+	// DiscussionNote is one sentence when a US area has no discussion.
+	DiscussionNote string
+	// Town is Environment Canada's town forecast for a Canadian area; nil otherwise.
+	Town *TownForecast
+	// TownNote is one sentence when a Canadian area has no town forecast.
+	TownNote string
+	// Alerts are Environment Canada's active alerts, most severe first. AlertsNote is one sentence
+	// when they could not be read.
+	Alerts     []Alert
+	AlertsNote string
+}
+
+// Discussion is an NWS office's forecast discussion. Text is already reduced to plain text by the
+// sanitizer.
+type Discussion struct {
+	// OfficeID is the forecast office, such as "GJT"; areas with the same one share the discussion.
+	OfficeID string
+	// IssuedAt is when the office issued it; zero when unknown. TimeZone is an IANA zone to show it in.
+	IssuedAt time.Time
+	TimeZone string
+	Text     string
+	// Cut means the text was already shortened before it got here.
+	Cut bool
+}
+
+// TownForecast is Environment Canada's text forecast for the town nearest the area.
+type TownForecast struct {
+	Town       string
+	DistanceKm int
+	IssuedAt   time.Time
+	TimeZone   string
+	Periods    []TownPeriod
+	// Cut means a period's text was already shortened.
+	Cut bool
+}
+
+// TownPeriod is one period's text, such as "Tonight".
+type TownPeriod struct {
+	Name string
+	Text string
+}
+
+// Alert is one Environment Canada alert.
+type Alert struct {
+	// Type is warning, watch, advisory or statement.
+	Type      string
+	Name      string
+	Text      string
+	ExpiresAt time.Time
+	TimeZone  string
+	// Cut means the text was already shortened.
+	Cut bool
 }
 
 // Avalanche is the area's avalanche forecast as the digest shows it.
@@ -145,6 +227,8 @@ const (
 	failedLine   = "Medi could not read this area's forecast this morning. Open Medi to see it."
 	cutLine      = "The center's message continues on its page."
 	creditLine   = "Avalanche danger, key messages and forecast text are quoted from each avalanche center."
+	ecccCredit   = "Data Source: Environment and Climate Change Canada"
+	ecccURL      = "https://eccc-msc.github.io/open-data/licence/readme_en/"
 	summaryNote  = "Written by AI from the forecasts. Read the avalanche center's forecast before you go."
 )
 
@@ -155,7 +239,35 @@ type view struct {
 	NotOut string
 	// OpenMeteo is true when any area shows Open-Meteo weather, which needs the credit.
 	OpenMeteo bool
-	Areas     []areaView
+	// ECCC is true when any area shows Environment Canada's town forecast or alerts, whose licence asks
+	// for the credit.
+	ECCC  bool
+	Areas []areaView
+	// Discussions holds each NWS office's discussion once, after the areas.
+	Discussions []discussionView
+}
+
+type discussionView struct {
+	Office string // "Area forecast discussion from NWS GJT"
+	Issued string // "Issued Mon Jan 2, 3:04 PM MST", or empty
+	Areas  string // "Used for: Aspen, Vail"
+	Text   []string
+	Cut    string
+}
+
+type townView struct {
+	Title   string
+	Issued  string
+	Periods []townPeriodView
+	Cut     string
+}
+
+type townPeriodView struct{ Name, Text string }
+
+type alertView struct {
+	Title   string // "Warning: Snowfall warning"
+	Text    []string
+	Expires string
 }
 
 type areaView struct {
@@ -173,10 +285,17 @@ type areaView struct {
 	SummaryNote string
 	Weather     []string
 	WeatherNote string
-	WeatherLink string
-	WeatherURL  string
-	PortalURL   string
-	Full        *fullView
+	// DiscussionNote is shown in the area when its office's discussion is not available.
+	DiscussionNote string
+	Town           *townView
+	TownNote       string
+	Alerts         []alertView
+	AlertsCut      string
+	AlertsNote     string
+	WeatherLink    string
+	WeatherURL     string
+	PortalURL      string
+	Full           *fullView
 }
 
 // fullView is the full forecast section, every string final.
@@ -215,9 +334,9 @@ func Compose(to string, list []AreaForecast) (Message, error) {
 		return strings.ToLower(sorted[i].Area.Name) < strings.ToLower(sorted[j].Area.Name)
 	})
 	var msg Message
-	for _, budget := range fullTextBudgets {
+	for _, limits := range textSteps {
 		var err error
-		msg, err = render(to, sorted, budget)
+		msg, err = render(to, sorted, limits)
 		if err != nil || len(msg.HTML) < MaxHTMLBytes {
 			return msg, err
 		}
@@ -225,10 +344,11 @@ func Compose(to string, list []AreaForecast) (Message, error) {
 	return msg, nil
 }
 
-// render writes both parts with at most budget runes of full forecast text for all areas; a negative
-// budget leaves the full forecasts out. Each area gets an even share of what is left, so what a short
-// forecast doesn't use goes to the areas after it and no area's text is lost to its place in the list.
-func render(to string, sorted []AreaForecast, budget int) (Message, error) {
+// render writes both parts within limits. Each area gets an even share of the full forecast text that
+// is left, so what a short forecast doesn't use goes to the areas after it and no area's text is lost to
+// its place in the list.
+func render(to string, sorted []AreaForecast, limits textLimits) (Message, error) {
+	budget := limits.Full
 	v := view{Count: fmt.Sprintf("You have %d saved areas in Medi.", len(sorted))}
 	if len(sorted) == 1 {
 		v.Count = "You have 1 saved area in Medi."
@@ -245,12 +365,13 @@ func render(to string, sorted []AreaForecast, budget int) (Message, error) {
 		if budget > 0 && texts > 0 {
 			limit = budget / texts
 		}
-		area, used := areaOf(ar, limit)
+		area, used := areaOf(ar, limit, limits)
 		budget -= used
 		if ar.Forecast.Avalanche.Full != nil {
 			texts--
 		}
 		v.OpenMeteo = v.OpenMeteo || len(area.Weather) > 0
+		v.ECCC = v.ECCC || area.Town != nil || len(area.Alerts) > 0
 		v.Areas = append(v.Areas, area)
 		if ar.Forecast.NotOut {
 			notOut = append(notOut, area.Name)
@@ -259,6 +380,7 @@ func render(to string, sorted []AreaForecast, budget int) (Message, error) {
 	if len(notOut) > 0 {
 		v.NotOut = "The avalanche forecast was not out yet for " + strings.Join(notOut, ", ") + ". Check your avalanche center before you go."
 	}
+	v.Discussions = discussionsOf(sorted, limits.Discussion)
 	var text, html bytes.Buffer
 	if err := textTemplate.Execute(&text, v); err != nil {
 		return Message{}, fmt.Errorf("render the plain-text part: %w", err)
@@ -271,7 +393,7 @@ func render(to string, sorted []AreaForecast, budget int) (Message, error) {
 
 // areaOf is one area's view and the runes of full forecast text it used, at most limit; a negative
 // limit leaves the full forecast out.
-func areaOf(ar AreaForecast, limit int) (areaView, int) {
+func areaOf(ar AreaForecast, limit int, limits textLimits) (areaView, int) {
 	a, r := ar.Area, ar.Forecast
 	v := areaView{Name: clean(a.Name), Place: clean(a.PlaceName)}
 	if v.Name == "" {
@@ -324,11 +446,168 @@ func areaOf(ar AreaForecast, limit int) (areaView, int) {
 			v.WeatherNote = "No weather forecast came for this area."
 		}
 	}
+	for _, al := range r.Alerts {
+		view, cut := alertOf(al, limits.Alert)
+		v.Alerts = append(v.Alerts, view)
+		if cut {
+			v.AlertsCut = "Some alert text is left out here. Read the alerts in full at weather.gc.ca."
+		}
+	}
+	if limits.Alert == 0 && len(v.Alerts) > 1 {
+		v.Alerts = []alertView{{Title: alertTitles(v.Alerts)}}
+	}
+	v.AlertsNote = clean(r.AlertsNote)
+	if r.Town != nil {
+		v.Town = townOf(r.Town, limits.Town)
+	}
+	if v.Town == nil {
+		v.TownNote = clean(r.TownNote)
+		if v.TownNote == "" && r.Town != nil {
+			v.TownNote = "The town forecast came without text."
+		}
+	}
+	if !hasDiscussion(r.Discussion) {
+		v.DiscussionNote = clean(r.DiscussionNote)
+		if v.DiscussionNote == "" && r.Discussion != nil {
+			v.DiscussionNote = "The forecast discussion came without text."
+		}
+	}
 	used := 0
 	if av.Full != nil && v.Note == "" && limit >= 0 {
 		v.Full, used = fullOf(av, v.Cut == "", min(MaxFullTextRunes, limit))
 	}
 	return v, used
+}
+
+// discussionsOf returns each office's discussion once, cut at limit runes, in the order the areas first
+// use them, with the names of the areas that share it. The first discussion seen for an office is the one shown.
+func discussionsOf(sorted []AreaForecast, limit int) []discussionView {
+	var out []discussionView
+	index := map[string]int{}
+	names := map[string][]string{}
+	for _, ar := range sorted {
+		d := ar.Forecast.Discussion
+		if ar.Forecast.Failed || !hasDiscussion(d) {
+			continue
+		}
+		office := strings.ToUpper(clean(d.OfficeID))
+		area := clean(ar.Area.Name)
+		if area == "" {
+			area = fmt.Sprintf("%.4f, %.4f", ar.Area.Latitude, ar.Area.Longitude)
+		}
+		if _, ok := index[office]; ok {
+			names[office] = append(names[office], area)
+			continue
+		}
+		text, cut := paragraphs(wrapped(d.Text), limit)
+		v := discussionView{Office: "Area forecast discussion from NWS " + office, Text: text}
+		if cut != "" || d.Cut {
+			v.Cut = "The discussion continues on the NWS site."
+		}
+		if office == "" {
+			v.Office = "Area forecast discussion from the National Weather Service"
+		}
+		v.Issued = issuedLine(d.IssuedAt, d.TimeZone)
+		index[office] = len(out)
+		names[office] = []string{area}
+		out = append(out, v)
+	}
+	for office, i := range index {
+		out[i].Areas = "Used for: " + strings.Join(names[office], ", ")
+	}
+	return out
+}
+
+// hasDiscussion is false for a discussion with no words, so its area shows the note instead.
+func hasDiscussion(d *Discussion) bool {
+	return d != nil && strings.TrimSpace(clean(d.Text)) != ""
+}
+
+// wrapped joins the hard-wrapped lines of an NWS product into paragraphs: a blank line ends one.
+// The product's own section marks, && and $$, are left out.
+func wrapped(s string) string {
+	var paras []string
+	for _, p := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n\n") {
+		if f := strings.Join(strings.Fields(p), " "); f != "" && f != "&&" && f != "$$" {
+			paras = append(paras, f)
+		}
+	}
+	return strings.Join(paras, "\n")
+}
+
+// issuedLine is "Issued Mon Jan 2, 3:04 PM MST", or empty when the time is unknown.
+func issuedLine(t time.Time, tz string) string {
+	if t.IsZero() {
+		return ""
+	}
+	return "Issued " + t.In(location(tz)).Format("Mon Jan 2, 3:04 PM MST")
+}
+
+// townOf is the town forecast with at most limit runes of text; nil when no period has any.
+func townOf(t *TownForecast, limit int) *townView {
+	v := &townView{Title: "Town forecast"}
+	if n := clean(t.Town); n != "" {
+		v.Title = "Town forecast for " + n
+		if t.DistanceKm > 0 {
+			v.Title += fmt.Sprintf(" (%d km away)", t.DistanceKm)
+		}
+	}
+	v.Issued = issuedLine(t.IssuedAt, t.TimeZone)
+	cut, any := t.Cut, false
+	for _, p := range t.Periods {
+		whole := strings.Join(strings.Fields(clean(p.Text)), " ")
+		if whole == "" {
+			continue
+		}
+		any = true
+		text, c := paragraphs(whole, limit)
+		cut = cut || c != ""
+		if len(text) == 0 {
+			break
+		}
+		limit -= utf8.RuneCountInString(text[0])
+		v.Periods = append(v.Periods, townPeriodView{Name: clean(p.Name), Text: text[0]})
+	}
+	if !any {
+		return nil
+	}
+	if cut {
+		v.Cut = "The town forecast continues at weather.gc.ca."
+	}
+	return v
+}
+
+// alertTitles is every different alert title on one line, for an email too big for more.
+func alertTitles(alerts []alertView) string {
+	var titles []string
+	for _, a := range alerts {
+		if !slices.Contains(titles, a.Title) {
+			titles = append(titles, a.Title)
+		}
+	}
+	return strings.Join(titles, "; ")
+}
+
+// alertOf is one alert with at most limit runes of text, and whether text was left out.
+func alertOf(a Alert, limit int) (alertView, bool) {
+	title := clean(a.Name)
+	if t := clean(a.Type); t != "" {
+		if title == "" {
+			title = t
+		} else {
+			title = strings.ToUpper(t[:1]) + t[1:] + ": " + title
+		}
+	}
+	if title == "" {
+		title = "Alert"
+	}
+	v := alertView{Title: title}
+	text, cut := paragraphs(wrapped(a.Text), limit)
+	v.Text = text
+	if !a.ExpiresAt.IsZero() {
+		v.Expires = "Expires " + a.ExpiresAt.In(location(a.TimeZone)).Format("Mon Jan 2, 3:04 PM MST")
+	}
+	return v, cut != "" || a.Cut
 }
 
 // fullOf is the full forecast section and the runes of text it used, at most limit. When the key
@@ -576,6 +855,50 @@ Weather
 {{.WeatherLink}}
 {{.WeatherURL}}
 {{- end}}
+{{- if .AlertsNote}}
+
+Alerts
+{{.AlertsNote}}
+{{- end}}
+{{- if .Alerts}}
+
+Alerts
+{{- range .Alerts}}
+{{.Title}}
+{{- range .Text}}
+{{.}}
+{{- end}}
+{{- if .Expires}}
+{{.Expires}}
+{{- end}}
+{{- end}}
+{{- if .AlertsCut}}
+{{.AlertsCut}}
+{{- end}}
+{{- end}}
+{{- with .Town}}
+
+{{.Title}}
+{{- if .Issued}}
+{{.Issued}}
+{{- end}}
+{{- range .Periods}}
+{{.Name}}: {{.Text}}
+{{- end}}
+{{- if .Cut}}
+{{.Cut}}
+{{- end}}
+{{- end}}
+{{- if .TownNote}}
+
+Town forecast
+{{.TownNote}}
+{{- end}}
+{{- if .DiscussionNote}}
+
+Forecast discussion
+{{.DiscussionNote}}
+{{- end}}
 {{end}}{{if .PortalURL}}
 Open this area in Medi
 {{.PortalURL}}
@@ -612,11 +935,27 @@ Regional Discussion at CAIC
 {{.CAICURL}}
 {{- end}}
 {{end}}{{end}}
+{{- range .Discussions}}
+------------------------------------------------------------
+
+{{.Office}}
+{{- if .Issued}}
+{{.Issued}}
+{{- end}}
+{{.Areas}}
+{{range .Text}}
+{{.}}
+{{end}}
+{{- if .Cut}}{{.Cut}}
+{{end}}
+{{- end}}
 ------------------------------------------------------------
 {{if .OpenMeteo}}
 Weather data by Open-Meteo.com, CC BY 4.0
 ` + openMeteoURL + `
 ` + ccByURL + `
+{{end}}{{if .ECCC}}` + ecccCredit + `
+` + ecccURL + `
 {{end}}` + creditLine + `
 `))
 
@@ -685,6 +1024,45 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 {{- if .WeatherURL}}
 <p style="margin:4px 0 0;font-size:14px"><a href="{{.WeatherURL}}" style="color:#1747B5">{{.WeatherLink}}</a></p>
 {{- end}}
+{{- if .AlertsNote}}
+<h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Alerts</h3>
+<p style="margin:0;color:#4A5680">{{.AlertsNote}}</p>
+{{- end}}
+{{- if .Alerts}}
+<h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Alerts</h3>
+{{- range .Alerts}}
+<p style="margin:0 0 4px"><strong style="font-weight:800">{{.Title}}</strong></p>
+{{- range .Text}}
+<p style="margin:0 0 8px">{{.}}</p>
+{{- end}}
+{{- if .Expires}}
+<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Expires}}</p>
+{{- end}}
+{{- end}}
+{{- if .AlertsCut}}
+<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.AlertsCut}}</p>
+{{- end}}
+{{- end}}
+{{- with .Town}}
+<h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">{{.Title}}</h3>
+{{- if .Issued}}
+<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Issued}}</p>
+{{- end}}
+{{- range .Periods}}
+<p style="margin:0 0 8px"><strong>{{.Name}}:</strong> {{.Text}}</p>
+{{- end}}
+{{- if .Cut}}
+<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Cut}}</p>
+{{- end}}
+{{- end}}
+{{- if .TownNote}}
+<h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Town forecast</h3>
+<p style="margin:0;color:#4A5680">{{.TownNote}}</p>
+{{- end}}
+{{- if .DiscussionNote}}
+<h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Forecast discussion</h3>
+<p style="margin:0;color:#4A5680">{{.DiscussionNote}}</p>
+{{- end}}
 {{- end}}
 {{- if .PortalURL}}
 <p style="margin:16px 0 0;font-size:14px"><a href="{{.PortalURL}}" style="color:#1747B5">Open this area in Medi</a></p>
@@ -720,9 +1098,27 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 {{- end}}
 </div>
 {{- end}}
+{{- range .Discussions}}
+<div style="border-top:1px solid #CFD8EE;margin-top:24px;padding-top:24px">
+<h2 style="margin:0;font-size:20px;font-weight:750;line-height:1.25">{{.Office}}</h2>
+{{- if .Issued}}
+<p style="margin:4px 0 0;font-size:14px;color:#4A5680">{{.Issued}}</p>
+{{- end}}
+<p style="margin:4px 0 12px;font-size:14px;color:#4A5680">{{.Areas}}</p>
+{{- range .Text}}
+<p style="margin:0 0 8px">{{.}}</p>
+{{- end}}
+{{- if .Cut}}
+<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Cut}}</p>
+{{- end}}
+</div>
+{{- end}}
 <div style="border-top:1px solid #CFD8EE;margin-top:24px;padding-top:16px;font-size:14px;color:#4A5680">
 {{- if .OpenMeteo}}
 <p style="margin:0 0 4px"><a href="` + openMeteoURL + `" style="color:#1747B5">Weather data by Open-Meteo.com</a>, <a href="` + ccByURL + `" style="color:#1747B5">CC BY 4.0</a></p>
+{{- end}}
+{{- if .ECCC}}
+<p style="margin:0 0 4px"><a href="` + ecccURL + `" style="color:#1747B5">` + ecccCredit + `</a></p>
 {{- end}}
 <p style="margin:0">` + creditLine + `</p>
 </div>

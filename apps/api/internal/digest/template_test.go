@@ -384,7 +384,7 @@ func TestComposeKeepsAThreeAreaDigestUnder100KB(t *testing.T) {
 		t.Fatalf("HTML part is %d bytes, want under 100,000", n)
 	}
 	// Three areas get their full share of text: Compose did not have to shrink it.
-	if full, err := render("andy@example.com", list, fullTextBudgets[0]); err != nil || full.HTML != msg.HTML {
+	if full, err := render("andy@example.com", list, textSteps[0]); err != nil || full.HTML != msg.HTML {
 		t.Fatalf("three areas did not get the whole budget (err %v)", err)
 	}
 	if strings.Count(msg.Body, "Full avalanche forecast") != 3 || strings.Count(msg.Body, cutLine) != 6 {
@@ -428,7 +428,7 @@ func TestComposeSharesFullTextEvenlyBetweenAreas(t *testing.T) {
 	long, short := longForecast(), redMountainForecast()
 	textOf := func(t *testing.T, limit int, list ...AreaForecast) []int {
 		t.Helper()
-		msg, err := render("a@example.com", list, limit)
+		msg, err := render("a@example.com", list, textLimits{Full: limit})
 		if err != nil {
 			t.Fatal(err)
 		}
