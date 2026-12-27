@@ -3,6 +3,8 @@
 - `invites`: the invite list of emails allowed to sign in. Written by the `invite` command, read by the API on signed-in requests (a yes is remembered 60 seconds, a no 5 seconds).
 - `users/{uid}/areas/{areaId}`: each user's saved areas (name and point), at most 25 per user. The limit is checked in a transaction.
 - `claudeCalls/{YYYY-MM-DD}`: the day's count of Claude requests, so the daily cap holds across restarts and instances.
+- `digestSent/{date}_{email hash}`: a record claimed before each digest, so each person gets at most one a day (date in America/Denver, ADR-0090).
+- `digestSends/{YYYY-MM-DD}`: the day's count of emails sent through Resend, for its daily cap (ADR-0088). Not used until the digest command sends through Resend.
 - `summaries/{shareKey}`: one stored AI summary per forecast point, time zone and avalanche zone, with a hash of its inputs. It is replaced when the inputs change and the stored one is at least 3 hours old, or sooner when its avalanche forecast expires or is replaced.
 
 **Firebase Auth** holds user accounts (its emulator today). The web server keeps the Firebase ID token in an HttpOnly cookie (`medi_session`, at most an hour).

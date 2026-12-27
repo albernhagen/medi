@@ -4,7 +4,7 @@
 - Claude: about $5 a month for summaries for about 10 users. The API sends at most `MEDI_ANTHROPIC_DAILYCAP` (40) requests a UTC day, retries included, counted in Firestore. No request goes out when the count can't be read.
 - Open-Meteo: the free non-commercial tier while Medi is invite-only: up to 10,000 calls a day, attribution required. The API caps weighted calls at `MEDI_OPENMETEO_DAILYCAP` (default 8,000) and caches answers for an hour.
 - API: at most `MEDI_RATELIMIT_PERMINUTE` (60) requests a minute per signed-in user. The count is in memory, so the API must run as one instance (ADR-0093).
-- Email must stay on a free tier (no paid Workspace). The digest sends to at most 100 recipients a run.
+- Email must stay on a free tier (no paid Workspace). The digest tries at most 25 sends a run by default and stops when more than 100 people are invited. The Resend sender stops at 50 emails a UTC day (ADR-0088).
 - Anything that can scale or spend needs an explicit cap.
 
 **Data rules**
