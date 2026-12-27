@@ -56,6 +56,8 @@ MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact \
   FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 go run ./cmd/digest -project demo-medi
 ```
 
+It looks up each area's avalanche forecast and holds a digest until that forecast is out, or until 07:30 America/Denver (`MEDI_DIGEST_SCHEDULE_END`).
+
 See [docs/features/daily-digest.md](docs/features/daily-digest.md). Compose also runs it on a schedule, every 15 minutes from 05:30 to 07:30 America/Denver (`docker compose logs digest-cron`; [docs/features/digest-schedule.md](docs/features/digest-schedule.md)).
 
 Every port binds to 127.0.0.1 only. The emulators use the project ID `demo-medi`, which needs no credentials ([docs/features/local-emulators.md](docs/features/local-emulators.md)). Stop with `docker compose down`. For reset and failures see [docs/runbooks/local-dev.md](docs/runbooks/local-dev.md). Image digests: [docs/runbooks/container-base-image-digests.md](docs/runbooks/container-base-image-digests.md).

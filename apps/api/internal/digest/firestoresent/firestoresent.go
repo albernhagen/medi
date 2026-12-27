@@ -64,6 +64,23 @@ func checkDay(day string) error {
 	return nil
 }
 
+// Sent reports whether the record exists.
+func (l *Log) Sent(ctx context.Context, email, day string) (bool, error) {
+	if err := checkDay(day); err != nil {
+		return false, err
+	}
+	status, _, err := l.client.Do(ctx, http.MethodGet, l.client.URL(Collection, DocumentID(email, day)), nil)
+	switch {
+	case err != nil:
+		return false, err
+	case status == http.StatusOK:
+		return true, nil
+	case status == http.StatusNotFound:
+		return false, nil
+	}
+	return false, &firestorerest.StatusError{Status: status}
+}
+
 // Claim creates the record. It returns false, with no error, when the record already exists.
 func (l *Log) Claim(ctx context.Context, email, day string) (bool, error) {
 	if err := checkDay(day); err != nil {
