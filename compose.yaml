@@ -63,6 +63,9 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+    # The image's health check asks the API on :8080, which doesn't run in this container.
+    healthcheck:
+      disable: true
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
