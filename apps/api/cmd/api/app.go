@@ -12,7 +12,8 @@ import (
 	"medi/internal/firestorerest"
 	"medi/internal/location"
 	"medi/internal/providers/openmeteo"
-	"medi/internal/ratelimit"	"medi/internal/snowpack"
+	"medi/internal/ratelimit"
+	"medi/internal/snowpack"
 	"medi/internal/timezone"
 	"medi/internal/weather"
 	"time"
@@ -165,7 +166,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		avalancheService:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc),
 		reportsService:      avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc),
 		townForecastService: townSvc,
-		limiter:             ratelimit.New(cfg.RateLimit.PerMinute, time.Now),		snowDepthService:    snowpack.NewService(logger, cfg.App.UserAgent),
+		limiter:             ratelimit.New(cfg.RateLimit.PerMinute, time.Now), snowDepthService: snowpack.NewService(logger, cfg.App.UserAgent),
 	}
 
 	if owner := auth.NormaliseEmail(cfg.CAIC.OwnerEmail); owner != "" {
