@@ -1,7 +1,7 @@
 // Package summary owns the port for AI-written summaries (MEDI-181, ADR-0075). Writer (MEDI-182)
 // builds the prompt from a bundle, asks the summarizer and checks its answer; only cmd/summarize calls
-// it so far. The Claude adapter lives in internal/providers/anthropic; summarytest has a fake for
-// domain tests.
+// it so far. The Claude adapter lives in internal/providers/anthropic; the daily call count lives in
+// Firestore through internal/summary/firestorecalls; summarytest has fakes for both.
 package summary
 
 import (
@@ -37,6 +37,15 @@ type Result struct {
 	Text         string
 	InputTokens  int
 	OutputTokens int
+}
+
+// CallCounter counts summarizer calls per UTC day in storage every API instance shares, so the
+// daily cap holds across restarts and instances (MEDI-183, ADR-0079).
+type CallCounter interface {
+	// Take records one call on day ("2006-01-02", UTC) if fewer than limit are recorded, and returns
+	// the day's count with it. At the limit it records nothing and returns the count with
+	// ErrLimitReached. Any other error means the count could not be read or written: make no call.
+	Take(ctx context.Context, day string, limit int) (int, error)
 }
 
 // Summarizer writes one summary. It returns ErrNotConfigured, ErrNoSummary, ErrUnavailable or

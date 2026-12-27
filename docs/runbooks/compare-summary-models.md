@@ -1,6 +1,6 @@
 # Compare AI summary models by hand
 
-Use `cmd/summarize` to judge the AI conditions summary on real days before users see it (MEDI-182). Each run sends one Claude request, two on a retry; the adapter allows 40 a day per process.
+Use `cmd/summarize` to judge the AI conditions summary on real days before users see it (MEDI-182). Each run sends one Claude request, two on a retry; a run allows no more than two. Runs need no Firestore and are not in the API's daily count.
 
 1. Set the environment (the key comes from your password manager; never paste it in a file in the repo):
 

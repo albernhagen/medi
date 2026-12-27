@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -30,7 +31,14 @@ type AnthropicConfig struct {
 	APIKey string
 	// Model is MEDI_ANTHROPIC_MODEL, default claude-haiku-5-5.
 	Model string
+	// DailyCap is MEDI_ANTHROPIC_DAILYCAP: Claude requests allowed per UTC day across every
+	// instance, retries included, counted in Firestore (MEDI-183, ADR-0079). Default 40, the most allowed.
+	DailyCap int
 }
+
+// anthropicMaxDailyCap is the highest MEDI_ANTHROPIC_DAILYCAP: about $3 a month on
+// claude-haiku-5-5 at the largest prompt, under the brief's $5 (ADR-0079).
+const anthropicMaxDailyCap = 40
 
 // CAICConfig sets who sees CAIC's full Regional Discussion (MEDI-84, ADR-0068).
 type CAICConfig struct {
@@ -112,6 +120,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("caic.owneremail", "")  // known key, so MEDI_CAIC_OWNEREMAIL is read
 	viper.SetDefault("anthropic.apikey", "") // known key, so MEDI_ANTHROPIC_APIKEY is read
 	viper.SetDefault("anthropic.model", "claude-haiku-5-5")
+	viper.SetDefault("anthropic.dailycap", anthropicMaxDailyCap)
 	// The standard Firebase name, so the API and the web server read the same setting.
 	if err := viper.BindEnv("auth.emulatorhost", "FIREBASE_AUTH_EMULATOR_HOST"); err != nil {
 		return nil, fmt.Errorf("failed to bind FIREBASE_AUTH_EMULATOR_HOST: %w", err)
@@ -144,8 +153,31 @@ func Load() (*Config, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+	if !cfg.IsLocal() {
+		if err := refuseEmulatorVars(os.Environ()); err != nil {
+			return nil, err
+		}
+	}
 
 	return &cfg, nil
+}
+
+// refuseEmulatorVars returns an error naming the first (alphabetical) *_EMULATOR_HOST variable
+// that is set to a value in environ ("KEY=value" entries). Call it only when the API is not
+// local: a deployed API that reaches an emulator loses data or accepts anyone (MEDI-194).
+func refuseEmulatorVars(environ []string) error {
+	var found []string
+	for _, kv := range environ {
+		name, val, _ := strings.Cut(kv, "=")
+		if strings.HasSuffix(name, "_EMULATOR_HOST") && strings.TrimSpace(val) != "" {
+			found = append(found, name)
+		}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	sort.Strings(found)
+	return fmt.Errorf(`%s is set, but the API is not running locally (MEDI_APP_ENVIRONMENT is not "local", or K_SERVICE is set): remove emulator settings from deployed config`, found[0])
 }
 
 // Validate rejects configuration the API cannot run with.
@@ -165,6 +197,9 @@ func (c *Config) Validate() error {
 	}
 	if strings.TrimSpace(c.Anthropic.Model) == "" {
 		return errors.New("MEDI_ANTHROPIC_MODEL must name a Claude model, such as claude-haiku-5-5, or be unset")
+	}
+	if c.Anthropic.DailyCap <= 0 || c.Anthropic.DailyCap > anthropicMaxDailyCap {
+		return fmt.Errorf("MEDI_ANTHROPIC_DAILYCAP must be from 1 to %d Claude requests a day, which keeps spend near $3 a month; got %d", anthropicMaxDailyCap, c.Anthropic.DailyCap)
 	}
 	return c.validateAuth()
 }
