@@ -4,6 +4,7 @@
 // - the Go API's GET /me, which checks that token and the invite list.
 // fetch is passed in so unit tests run without a network.
 import type { MeAnswer } from "../app/sign-in/session";
+import { getIdentityToken } from "./identity-token";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -81,10 +82,18 @@ export async function signInOnEmulator(
   return null;
 }
 
-/** Asks the API's GET /me who the token is for. `baseUrl` is MEDI_API_URL. */
+/**
+ * Asks the API's GET /me who the token is for. `baseUrl` is MEDI_API_URL; `audience` is
+ * MEDI_API_AUDIENCE, which when set adds the web service's identity token to the call.
+ */
 export async function getMe(
   token: string,
-  options: { baseUrl: string | undefined; fetch: Fetch; log?: (message: string) => void },
+  options: {
+    baseUrl: string | undefined;
+    audience?: string | undefined;
+    fetch: Fetch;
+    log?: (message: string) => void;
+  },
 ): Promise<MeAnswer> {
   const { fetch, log = () => {} } = options;
   const baseUrl = options.baseUrl?.trim();
@@ -99,10 +108,23 @@ export async function getMe(
     log("MEDI_API_URL is not a valid URL");
     return { kind: "unavailable" };
   }
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    authorization: `Bearer ${token}`,
+  };
+  const audience = options.audience?.trim();
+  if (audience) {
+    const identity = await getIdentityToken(audience, { fetch, log });
+    if (!identity) {
+      log("me not sent: no identity token");
+      return { kind: "unavailable" };
+    }
+    headers["x-serverless-authorization"] = `Bearer ${identity}`;
+  }
   let response: Response;
   try {
     response = await fetch(url.toString(), {
-      headers: { accept: "application/json", authorization: `Bearer ${token}` },
+      headers,
       cache: "no-store",
       signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
     });
@@ -110,8 +132,15 @@ export async function getMe(
     log(`me request failed: ${error instanceof Error ? error.name : "unknown"}`);
     return { kind: "unavailable" };
   }
-  if (response.status === 401) return { kind: "signed-out" };
-  if (response.status === 403) return { kind: "not-invited" };
+  if (response.status === 401 || response.status === 403) {
+    // Only the API's own codes are a verdict on the user; a 401 or 403 from Cloud Run itself (a bad
+    // identity token, or an account that may not invoke the API) is the API being unavailable.
+    const code = await errorCode(response);
+    if (response.status === 401 && code === "unauthenticated") return { kind: "signed-out" };
+    if (response.status === 403 && code === "not_invited") return { kind: "not-invited" };
+    log(`me answered ${response.status} without the API's own code`);
+    return { kind: "unavailable" };
+  }
   if (!response.ok) {
     log(`me answered ${response.status}`);
     return { kind: "unavailable" };
@@ -126,4 +155,14 @@ export async function getMe(
   }
   log("me returned a body without an email");
   return { kind: "unavailable" };
+}
+
+/** The `code` of an API error body, or undefined when there is none. */
+async function errorCode(response: Response): Promise<string | undefined> {
+  try {
+    const body = (await response.json()) as { code?: unknown } | null;
+    return typeof body?.code === "string" ? body.code : undefined;
+  } catch {
+    return undefined;
+  }
 }

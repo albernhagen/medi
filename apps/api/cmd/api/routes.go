@@ -8,8 +8,8 @@ import (
 
 // registerRoutes sets up all API endpoints. Only the health checks, and Swagger on a developer
 // machine, answer without a sign-in. Every other route goes on the `signedIn` group, behind the
-// one sign-in check (ADR-0062); TestRoutes_GivenNoToken_ThenEveryRouteButTheOpenOnesAnswers401
-// fails if a route is added outside it.
+// one sign-in check (ADR-0062) and then the per-user rate limit (ADR-0093);
+// TestRoutes_GivenNoToken_ThenEveryRouteButTheOpenOnesAnswers401 fails if a route is added outside it.
 func (app *App) registerRoutes() {
 	// Health check endpoints: Cloud Run and compose call these without a token.
 	app.router.GET("/ping", app.handlePing)
@@ -27,7 +27,7 @@ func (app *App) registerRoutes() {
 		})
 	}
 
-	signedIn := app.router.Group("/", app.requireSignIn)
+	signedIn := app.router.Group("/", app.requireSignIn, app.rateLimit)
 
 	// Sign-in: who the caller is (ADR-0059)
 	signedIn.GET("/me", app.handleGetMe)
@@ -40,6 +40,9 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/weather/probabilities", app.handleGetWeatherProbabilities)
 	signedIn.GET("/weather/discussion", app.handleGetForecastDiscussion)
 	signedIn.GET("/weather/town-forecast", app.handleGetTownForecast)
+
+	// Measured snow depth at the nearest SNOTEL station (MEDI-191)
+	signedIn.GET("/snow/depth", app.handleGetSnowDepth)
 
 	// Avalanche endpoints
 	signedIn.GET("/avalanche/forecast", app.handleGetAvalancheForecast)
