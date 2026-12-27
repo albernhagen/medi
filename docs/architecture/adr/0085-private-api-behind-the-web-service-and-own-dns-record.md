@@ -30,5 +30,6 @@ Medi goes online for about 10 invited friends, inside a $10 monthly budget. The 
 ## Consequences
 
 - A deploy is a few commands by Andy, not automatic. Deploying from CI is a later decision, because it needs a cloud identity for GitHub Actions.
+- The digest job needs `/app/digest` in the api image. Its own change adds that, so `digest_from` stays empty until an image with it is running (runbook step 12).
 - After a quiet spell the first page takes a few seconds longer, while both services start.
 - The Cloudflare token can edit the whole shared zone, because Cloudflare can't limit one to a record (R-MEDI-201).

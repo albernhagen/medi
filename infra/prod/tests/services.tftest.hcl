@@ -140,3 +140,13 @@ run "refuses_a_moving_image_tag" {
 
   expect_failures = [var.image_tag]
 }
+
+run "refuses_another_projects_name" {
+  command = plan
+
+  variables {
+    custom_domain = "mail.andybernhagen.com"
+  }
+
+  expect_failures = [var.custom_domain]
+}

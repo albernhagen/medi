@@ -36,9 +36,14 @@ variable "image_tag" {
 }
 
 variable "custom_domain" {
-  description = "The site's host name. Links, sign-in and the providers' User-Agent use it."
+  description = "The site's host name. Links, sign-in and the providers' User-Agent use it. infra/dns makes the record for it, so change both together."
   type        = string
   default     = "medi.andybernhagen.com"
+
+  validation {
+    condition     = can(regex("^medi(-[a-z0-9]+)?\\.andybernhagen\\.com$", var.custom_domain))
+    error_message = "custom_domain must be Medi's own name under andybernhagen.com."
+  }
 }
 
 variable "map_custom_domain" {

@@ -276,6 +276,12 @@ Never turn on Cloudflare's proxy (orange cloud) for this record: Google can't is
 
 ## Step 10: turn on Google sign-in
 
+The web app must know real Google sign-in first. Until this prints `ready` on `main`, stop here:
+
+```sh
+grep -rq MEDI_GOOGLE_CLIENTSECRET apps/web/app apps/web/lib && echo ready
+```
+
 1. **Add Firebase to the project.** In the [Firebase console](https://console.firebase.google.com), choose to add Firebase to an existing Google Cloud project, pick yours, and turn Google Analytics off.
 2. **Turn on Google.** Authentication, Get started, Sign-in method, Google, Enable. Pick a support email and save. Turn on no other provider.
 3. **Allow the domain.** Authentication, Settings, Authorized domains, add `medi.andybernhagen.com`.
@@ -321,6 +327,14 @@ Check:
 - Signed in with a Google account you did not invite, you see the message that it isn't invited.
 
 ## Step 12: start the daily email
+
+The job runs `/app/digest` from the api image. Check that the image you run has it, built with the prod settings. Until the code for that is on `main`, stop here: the site works without the email.
+
+```sh
+grep -q /app/digest apps/api/Dockerfile && grep -rq MEDI_RESEND_APIKEY apps/api --include='*.go' && echo ready
+```
+
+If it prints `ready` but `image_tag` is older than that code, [deploy a new version](#deploy-a-new-version) first.
 
 1. **Resend key.** In Resend (the account andy-intelligence uses), open Domains and note the verified domain. Create an API key named `medi-prod` with **Sending access** only, limited to that domain. Copy it, then:
 
