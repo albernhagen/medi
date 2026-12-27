@@ -8,8 +8,8 @@ import (
 
 // registerRoutes sets up all API endpoints. Only the health checks, and Swagger on a developer
 // machine, answer without a sign-in. Every other route goes on the `signedIn` group, behind the
-// one sign-in check (ADR-0062) and then the per-user rate limit (MEDI-199); TestRoutes_GivenNoToken_ThenEveryRouteButTheOpenOnesAnswers401
-// fails if a route is added outside it.
+// one sign-in check (ADR-0062) and then the per-user rate limit (ADR-0093);
+// TestRoutes_GivenNoToken_ThenEveryRouteButTheOpenOnesAnswers401 fails if a route is added outside it.
 func (app *App) registerRoutes() {
 	// Health check endpoints: Cloud Run and compose call these without a token.
 	app.router.GET("/ping", app.handlePing)

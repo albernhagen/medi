@@ -6,6 +6,7 @@ The API answers at most 60 requests a minute per signed-in user. This stops one 
 
 - Each signed-in user has a count of requests in a one-minute window. The window starts at that user's first request.
 - Past the limit the API answers HTTP 429 with `{"error": "...", "code": "rate_limited"}` and a `Retry-After` header in whole seconds until the window ends. The handler does not run.
+- Around a window's end a user can send up to twice the limit within a few seconds; the daily caps bound the cost ([ADR-0093](../architecture/adr/0093-per-user-rate-limit-in-memory.md)).
 - Other users are not affected. When the window ends, the user is served again.
 - `GET /health`, `GET /ping` and, on a developer machine, `/swagger` have no limit. Requests that fail sign-in are not counted: the limit sits after the sign-in check and keys on the Firebase user ID.
 - Every signed-in route shares one limit. Routes that call Claude have no lower limit yet.
