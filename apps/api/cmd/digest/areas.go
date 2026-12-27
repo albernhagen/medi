@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"strconv"
 	"strings"
 
 	"medi/internal/areas"
@@ -34,11 +34,14 @@ func (s savedAreas) List(ctx context.Context, userID string) ([]digest.Area, err
 	return out, nil
 }
 
-// portalURL is the portal's forecast page for a point; "" when there is no portal origin.
+// portalURL is the portal's forecast page for a point; "" when there is no portal origin. It keeps every
+// digit: the page matches a saved area to within about a metre, and shows the AI summary only on a match.
 func portalURL(origin string, lat, lon float64) string {
 	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
 	if origin == "" {
 		return ""
 	}
-	return fmt.Sprintf("%s/forecast?latitude=%.4f&longitude=%.4f", origin, lat, lon)
+	return origin + "/forecast?latitude=" + degrees(lat) + "&longitude=" + degrees(lon)
 }
+
+func degrees(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }

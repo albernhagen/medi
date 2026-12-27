@@ -207,13 +207,25 @@ func TestWeatherSourceLinksNWSForUSAndEnvironmentCanadaForCanada(t *testing.T) {
 }
 
 func TestPortalURLNeedsAnOrigin(t *testing.T) {
-	if got := portalURL("https://medi.example/", 1.5, 2.5); got != "https://medi.example/forecast?latitude=1.5000&longitude=2.5000" {
+	if got := portalURL("https://medi.example/", 37.898912, -107.5); got != "https://medi.example/forecast?latitude=37.898912&longitude=-107.5" {
 		t.Errorf("got %q", got)
 	}
 	if got := portalURL("", 1, 2); got != "" {
 		t.Errorf("got %q", got)
 	}
-	if got := portalOrigin("not a url"); got != "http://localhost:3000" {
-		t.Errorf("got %q", got)
+}
+
+func TestPortalOriginIsLocalWhenUnsetAndRefusesABadValue(t *testing.T) {
+	for in, want := range map[string]string{
+		"": "http://localhost:3000", " https://medi.example/ ": "https://medi.example", "https://medi.example/x": "https://medi.example",
+	} {
+		if got, err := portalOrigin(in); err != nil || got != want {
+			t.Errorf("%q: got %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"medi.example", "not a url", "ftp://medi.example", "https://"} {
+		if got, err := portalOrigin(in); err == nil {
+			t.Errorf("%q: got %q, want an error", in, got)
+		}
 	}
 }
