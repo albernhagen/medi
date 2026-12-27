@@ -1,0 +1,3 @@
+project_id         = "medi-prod-4821"
+billing_account_id = "XXXXXX-XXXXXX-XXXXXX"
+region             = "us-central1"
