@@ -1,0 +1,80 @@
+package summary
+
+import (
+	"math"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"medi/internal/avalanche"
+)
+
+func TestPlainText_GivenTextOverItsLimit_ThenItIsCutAndMarked(t *testing.T) {
+	long := strings.Repeat("é", 50)
+	got := plainText(long, 10)
+	if got == nil || !got.Untrusted || !got.Truncated || utf8.RuneCountInString(got.Text) != 10 {
+		t.Fatalf("plainText = %+v", got)
+	}
+	short := plainText("Snow tonight.", 10000)
+	if short.Truncated || short.Text != "Snow tonight." || !short.Untrusted {
+		t.Errorf("short = %+v", short)
+	}
+}
+
+func TestPlainText_EmptyIsMissing(t *testing.T) {
+	if got := plainText(" \n\t ", 100); got != nil {
+		t.Errorf("plainText = %+v, want nil", got)
+	}
+	if got := htmlText("<p> </p>", 100); got != nil {
+		t.Errorf("htmlText = %+v, want nil", got)
+	}
+}
+
+func TestHTMLText_KeepsTheTextAndDropsTagsScriptsAndControlCharacters(t *testing.T) {
+	in := `<p>Wind <strong>slabs</strong> on <a href="https://x.example">north</a> aspects.</p>` +
+		`<script>alert(1)</script><ul><li>One</li><li>Two` + "\x00\x07" + `</li></ul>`
+	got := htmlText(in, 1000)
+	want := "Wind slabs on north aspects.\n\nOne\n\nTwo"
+	if got == nil || got.Text != want {
+		t.Errorf("htmlText = %q, want %q", got.Text, want)
+	}
+}
+
+func TestMapAvalanche_GivenLongTextAndManyProblems_ThenBothAreBounded(t *testing.T) {
+	problems := make([]avalanche.AvalancheProblem, MaxProblems+3)
+	for i := range problems {
+		problems[i] = avalanche.AvalancheProblem{Name: "Wind Slab", Rank: i + 1, Discussion: strings.Repeat("a ", MaxProblemTextRunes)}
+	}
+	s := mapAvalanche(&avalanche.AvalancheForecast{
+		BottomLine: "<p>" + strings.Repeat("Considerable danger. ", 1000) + "</p>",
+		Problems:   problems,
+	})
+	if s.BottomLine == nil || !s.BottomLine.Truncated || utf8.RuneCountInString(s.BottomLine.Text) > MaxForecastTextRunes {
+		t.Errorf("BottomLine truncated=%v len=%d", s.BottomLine != nil && s.BottomLine.Truncated, utf8.RuneCountInString(s.BottomLine.Text))
+	}
+	if len(s.Problems) != MaxProblems {
+		t.Errorf("%d problems, want %d", len(s.Problems), MaxProblems)
+	}
+	if d := s.Problems[0].Discussion; d == nil || !d.Truncated || utf8.RuneCountInString(d.Text) > MaxProblemTextRunes {
+		t.Errorf("problem discussion = %+v", d)
+	}
+}
+
+func TestMeanDirection_WrapsAroundNorth(t *testing.T) {
+	x, y := 0.0, 0.0
+	for _, deg := range []float64{350, 10} {
+		x2, y2 := unit(deg)
+		x, y = x+x2, y+y2
+	}
+	if got := meanDirection(x, y); got == nil || *got != "N" {
+		t.Errorf("meanDirection = %v, want N", got)
+	}
+	if got := meanDirection(0, 0); got != nil {
+		t.Errorf("meanDirection(0,0) = %v, want nil", *got)
+	}
+}
+
+func unit(deg float64) (float64, float64) {
+	rad := deg * math.Pi / 180
+	return math.Sin(rad), math.Cos(rad)
+}

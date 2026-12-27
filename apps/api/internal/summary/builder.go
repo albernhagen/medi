@@ -1,0 +1,352 @@
+package summary
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"time"
+
+	"medi/internal/avalanche"
+	"medi/internal/timezone"
+	"medi/internal/types"
+	"medi/internal/weather"
+)
+
+// ForecastSource is the model forecast for a point. weather.Service satisfies it.
+type ForecastSource interface {
+	GetForecast(point types.ForecastPoint) (*weather.Forecast, error)
+}
+
+// DiscussionSource is the NWS forecast discussion for a point. weather.Service satisfies it.
+type DiscussionSource interface {
+	GetForecastDiscussion(latitude, longitude float64) (*weather.ForecastDiscussion, error)
+}
+
+// AvalancheSource is the avalanche forecast for a point, from avalanche.org or Avalanche Canada.
+// avalanche.Service satisfies it.
+type AvalancheSource interface {
+	GetForecast(latitude, longitude float64) (*avalanche.AvalancheForecast, error)
+}
+
+// TownForecastSource is Environment Canada's town forecast and alerts. weather.TownForecastService
+// satisfies it.
+type TownForecastSource interface {
+	GetTownForecast(latitude, longitude float64) (*weather.TownForecastReport, error)
+}
+
+// ObservationSource is the public reports near a point. avalanche.ReportsService satisfies it.
+type ObservationSource interface {
+	GetPublicReports(latitude, longitude float64) (*avalanche.PublicReports, error)
+}
+
+// Sources are the ports the builder reads. A nil source is treated as missing.
+type Sources struct {
+	Forecast     ForecastSource
+	Discussion   DiscussionSource
+	Avalanche    AvalancheSource
+	TownForecast TownForecastSource
+	Observations ObservationSource
+}
+
+// Builder gathers one area's bundle.
+type Builder struct {
+	sources Sources
+	now     func() time.Time
+}
+
+// NewBuilder returns a builder over the sources. now is the clock that decides which day is today.
+func NewBuilder(sources Sources, now func() time.Time) *Builder {
+	return &Builder{sources: sources, now: now}
+}
+
+// Build gathers the bundle for a point. It fails only for coordinates out of range: a source that fails
+// or has nothing is marked missing in its section.
+func (b *Builder) Build(point types.ForecastPoint) (*Bundle, error) {
+	lat, lon := point.Coordinates.Latitude, point.Coordinates.Longitude
+	if math.IsNaN(lat) || lat < -90 || lat > 90 {
+		return nil, avalanche.ErrInvalidLatitude
+	}
+	if math.IsNaN(lon) || lon < -180 || lon > 180 {
+		return nil, avalanche.ErrInvalidLongitude
+	}
+
+	bundle := &Bundle{
+		Version: BundleVersion,
+		Point:   roundedPoint(point),
+	}
+
+	var forecast *weather.Forecast
+	var forecastErr error
+	if b.sources.Forecast == nil {
+		forecastErr = errNoSource
+	} else {
+		forecast, forecastErr = b.sources.Forecast.GetForecast(point)
+		if forecastErr == nil && forecast == nil {
+			forecastErr = errEmpty
+		}
+	}
+
+	var avTZ string
+	bundle.Avalanche, avTZ = b.avalanche(lat, lon)
+
+	tz := point.TimeZone
+	if tz == "" && forecast != nil {
+		tz = forecast.Timezone
+	}
+	if tz == "" {
+		tz = avTZ
+	}
+	location, err := time.LoadLocation(tz)
+	if err != nil || tz == "" {
+		tz, location = "UTC", time.UTC
+	}
+	bundle.TimeZone = tz
+	bundle.Days = dayList(b.now().In(location))
+
+	if forecastErr != nil {
+		bundle.Weather = WeatherSection{Missing: missingReason(forecastErr), Days: []WeatherDay{}}
+	} else {
+		bundle.Weather = mapWeather(forecast, bundle.Days)
+	}
+
+	bundle.Region = RegionUS
+	if timezone.IsCanadian(tz) {
+		bundle.Region = RegionCanada
+	}
+
+	if bundle.Region == RegionCanada {
+		bundle.Discussion = DiscussionSection{Missing: MissingNotCovered}
+		bundle.TownForecast, bundle.Alerts = b.town(lat, lon)
+		bundle.Observations = b.observations(lat, lon)
+	} else {
+		bundle.Discussion = b.discussion(lat, lon)
+		bundle.TownForecast = TownForecastSection{Missing: MissingNotCovered, Periods: []TownPeriod{}}
+		bundle.Alerts = AlertsSection{Missing: MissingNotCovered, Alerts: []Alert{}}
+		// avalanche.org has no observations Medi reads yet.
+		bundle.Observations = ObservationsSection{Missing: MissingNoSource, Reports: []Observation{}}
+	}
+
+	bundle.ShareKey = ShareKey(point, bundle.Avalanche)
+	hash, err := ContentHash(bundle)
+	if err != nil {
+		return nil, err
+	}
+	bundle.Hash = hash
+	return bundle, nil
+}
+
+// avalanche returns the avalanche section and the forecast's own time zone, empty when it has none.
+func (b *Builder) avalanche(lat, lon float64) (AvalancheSection, string) {
+	empty := func(reason string) AvalancheSection {
+		return AvalancheSection{
+			Missing: reason, DangerRatings: []DangerDay{}, Problems: []Problem{},
+			Summaries: []TitledText{}, Notices: []NoticeText{}, TravelAdvice: []*Text{},
+		}
+	}
+	if b.sources.Avalanche == nil {
+		return empty(MissingNoSource), ""
+	}
+	f, err := b.sources.Avalanche.GetForecast(lat, lon)
+	if err == nil && f == nil {
+		err = errEmpty
+	}
+	if err != nil {
+		return empty(missingReason(err)), ""
+	}
+	return mapAvalanche(f), f.TimeZone
+}
+
+func (b *Builder) discussion(lat, lon float64) DiscussionSection {
+	if b.sources.Discussion == nil {
+		return DiscussionSection{Missing: MissingNoSource}
+	}
+	d, err := b.sources.Discussion.GetForecastDiscussion(lat, lon)
+	if err == nil && d == nil {
+		err = errEmpty
+	}
+	if err != nil {
+		return DiscussionSection{Missing: missingReason(err)}
+	}
+	s := DiscussionSection{
+		OfficeID: d.OfficeID,
+		IssuedAt: timeOrNil(d.IssuedAt),
+		Text:     plainText(d.Text, MaxDiscussionTextRunes),
+	}
+	if s.Text == nil {
+		s.Missing = MissingNoData
+	}
+	return s
+}
+
+func (b *Builder) town(lat, lon float64) (TownForecastSection, AlertsSection) {
+	town := TownForecastSection{Periods: []TownPeriod{}}
+	alerts := AlertsSection{Alerts: []Alert{}}
+	if b.sources.TownForecast == nil {
+		town.Missing, alerts.Missing = MissingNoSource, MissingNoSource
+		return town, alerts
+	}
+	r, err := b.sources.TownForecast.GetTownForecast(lat, lon)
+	if err == nil && r == nil {
+		err = errEmpty
+	}
+	if err != nil {
+		reason := missingReason(err)
+		town.Missing, alerts.Missing = reason, reason
+		return town, alerts
+	}
+
+	switch {
+	case r.TownErr != nil:
+		town.Missing = missingReason(r.TownErr)
+	case r.Town == nil:
+		town.Missing = MissingNoTown
+	default:
+		town.Town = label(r.Town.Name)
+		town.DistanceKm = int(math.Round(r.Town.DistanceKm))
+		town.IssuedAt = timeOrNil(r.Town.IssuedAt)
+		for _, p := range r.Town.Periods {
+			if len(town.Periods) == MaxTownPeriods {
+				break
+			}
+			town.Periods = append(town.Periods, TownPeriod{
+				Name:  label(p.Name),
+				Label: label(p.Label),
+				Text:  plainText(p.Text, MaxTownPeriodRunes),
+			})
+		}
+	}
+
+	if r.AlertsErr != nil {
+		alerts.Missing = missingReason(r.AlertsErr)
+	} else {
+		for _, a := range r.Alerts {
+			if len(alerts.Alerts) == MaxAlerts {
+				break
+			}
+			alerts.Alerts = append(alerts.Alerts, Alert{
+				Type:        label(a.Type),
+				Name:        plainText(a.Name, MaxShortTextRunes),
+				Text:        plainText(a.Text, MaxAlertTextRunes),
+				PublishedAt: timePtrUTC(a.PublishedAt),
+				ExpiresAt:   timePtrUTC(a.ExpiresAt),
+			})
+		}
+	}
+	return town, alerts
+}
+
+func (b *Builder) observations(lat, lon float64) ObservationsSection {
+	s := ObservationsSection{Reports: []Observation{}}
+	if b.sources.Observations == nil {
+		s.Missing = MissingNoSource
+		return s
+	}
+	r, err := b.sources.Observations.GetPublicReports(lat, lon)
+	if err == nil && r == nil {
+		err = errEmpty
+	}
+	if err != nil {
+		s.Missing = missingReason(err)
+		return s
+	}
+	s.Source = "Avalanche Canada Mountain Information Network"
+	s.Total = r.Total
+	for _, p := range r.Reports {
+		if len(s.Reports) == MaxObservations {
+			break
+		}
+		s.Reports = append(s.Reports, Observation{
+			Date:          p.Date,
+			DistanceMiles: p.DistanceMiles,
+			SawAvalanche:  p.SawAvalanche,
+			Avalanches:    len(p.Avalanches),
+			Instability:   labels(p.Instability, maxLocations),
+			Title:         plainText(p.Title, MaxShortTextRunes),
+			Comments:      plainText(p.Comments, MaxReportTextRunes),
+		})
+	}
+	return s
+}
+
+var (
+	errNoSource = errors.New("no source")
+	errEmpty    = errors.New("empty answer")
+)
+
+// missingReason turns a source's error into a fixed reason. The error's own text is never kept: it may
+// hold URLs or details that would change the hash.
+func missingReason(err error) string {
+	switch {
+	case errors.Is(err, errNoSource):
+		return MissingNoSource
+	case errors.Is(err, errEmpty):
+		return MissingNoData
+	case errors.Is(err, weather.ErrNotCovered), errors.Is(err, weather.ErrNotInCanada):
+		return MissingNotCovered
+	case errors.Is(err, weather.ErrNoTownNearby):
+		return MissingNoTown
+	case errors.Is(err, avalanche.ErrNoZone):
+		return MissingNoZone
+	case errors.Is(err, avalanche.ErrOffSeason):
+		return MissingOffSeason
+	case errors.Is(err, avalanche.ErrNoForecast):
+		return MissingNoForecast
+	default:
+		return MissingSourceFailed
+	}
+}
+
+// dayList is today and the next Days-1 days, in today's location.
+func dayList(today time.Time) []string {
+	y, m, d := today.Date()
+	days := make([]string, 0, Days)
+	for i := range Days {
+		days = append(days, time.Date(y, m, d+i, 12, 0, 0, 0, today.Location()).Format(time.DateOnly))
+	}
+	return days
+}
+
+// roundedPoint rounds the point the way the Open-Meteo cache sends it: degrees to 0.01 (about 1.1 km)
+// and elevation to the meter.
+func roundedPoint(p types.ForecastPoint) Point {
+	return Point{
+		Latitude:   math.Round(p.Coordinates.Latitude*100) / 100,
+		Longitude:  math.Round(p.Coordinates.Longitude*100) / 100,
+		ElevationM: int64(math.Round(p.Elevation.Meters)),
+	}
+}
+
+// ShareKey names the forecast point and avalanche zone, so every area with both the same shares one
+// summary. A zone that could not be had is part of the key as its reason.
+func ShareKey(point types.ForecastPoint, av AvalancheSection) string {
+	p := roundedPoint(point)
+	zone := "missing:" + av.Missing
+	if av.Missing == "" {
+		zone = av.Source + "/" + av.CenterID + "/" + av.ZoneID
+	}
+	key := fmt.Sprintf("v%d|%.2f,%.2f,%d|%s", BundleVersion, p.Latitude, p.Longitude, p.ElevationM, zone)
+	sum := sha256.Sum256([]byte(key))
+	return "sk1-" + hex.EncodeToString(sum[:16])
+}
+
+// ContentHash is the SHA-256 of the bundle's JSON with ShareKey and Hash left out.
+func ContentHash(b *Bundle) (string, error) {
+	c := *b
+	c.ShareKey, c.Hash = "", ""
+	data, err := json.Marshal(c)
+	if err != nil {
+		return "", fmt.Errorf("failed to encode the summary bundle: %w", err)
+	}
+	sum := sha256.Sum256(data)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
+func timePtrUTC(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	return timeOrNil(*t)
+}
