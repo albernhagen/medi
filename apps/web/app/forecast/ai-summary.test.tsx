@@ -13,7 +13,7 @@ import {
   SUMMARY_SENTENCES,
   summaryShown,
 } from "./ai-summary-view";
-import type { AvalancheResult } from "./avalanche-forecast";
+import type { ApiAvalancheForecast, AvalancheResult } from "./avalanche-forecast";
 import ForecastPage from "./page";
 import { sampleForecast } from "./sample";
 
@@ -48,14 +48,21 @@ const ok = (change: Partial<ApiSummary> = {}): SummaryResult => ({
   summary: summary(change),
 });
 
-const avalanche = (
-  change: { expired?: boolean; expiresAt?: string | null } = {},
-): AvalancheResult => ({
+/** One day's danger, the same level in every band; null is no rating. */
+const day = (level: number | null) => ({
+  day: "today",
+  upper: { level },
+  middle: { level },
+  lower: { level },
+});
+
+const avalanche = (change: Partial<ApiAvalancheForecast> = {}): AvalancheResult => ({
   ok: true,
   forecast: {
     ...toApiAvalancheForecast(caicForecastBody())!,
     expired: false,
     expiresAt: "2026-12-28T00:00:00Z",
+    danger: [day(2)],
     ...change,
   },
 });
@@ -91,11 +98,15 @@ describe("AiSummary on the forecast screen", () => {
   it.each([
     ["none", null],
     ["a failed lookup", { ok: false, failure: "unavailable" } as AvalancheResult],
-  ])("GivenNoRatingsOnThePage_WhenShown_ThenSuggestionsAreHidden (%s)", (_, avalanche) => {
-    const { html, text } = view(ok(), avalanche);
+    ["a link-only forecast", avalanche({ linkOnly: true, overallDanger: null })],
+    ["a text summary", avalanche({ kind: "summary" })],
+    ["no danger days", avalanche({ danger: [] })],
+    ["unrated bands", avalanche({ danger: [day(null)] })],
+  ])("GivenNoRatingsOnThePage_WhenShown_ThenSuggestionsAreHidden (%s)", (_, forecast) => {
+    const { html, text } = view(ok(), forecast);
     expect(html).not.toContain("<h3>");
     expect(text).toContain(NO_RATINGS_NOTE);
-    expect(view(ok({ ride: [], avoid: [] }), avalanche).text).not.toContain("only beside");
+    expect(view(ok({ ride: [], avoid: [] }), forecast).text).not.toContain("only beside");
   });
 
   it("GivenNoAvalancheForecastOnThePage_WhenShown_ThenTheLabelNamesTheCenterPlainly", () => {

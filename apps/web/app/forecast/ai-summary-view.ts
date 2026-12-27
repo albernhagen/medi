@@ -7,7 +7,7 @@ import type {
   SummaryBand,
   SummaryResult,
 } from "../areas/summary";
-import type { AvalancheResult } from "./avalanche-forecast";
+import { avalancheShown, type AvalancheResult } from "./avalanche-forecast";
 import { formatTime } from "./view";
 
 /** The fixed label's first sentence, built in code, never from the model's answer. */
@@ -77,6 +77,17 @@ export function avalancheExpired(avalanche: AvalancheResult | null, now: Date): 
   return Number.isFinite(at) && at <= now.getTime();
 }
 
+/**
+ * Whether the page shows the center's rating for at least one elevation band. A link-only forecast,
+ * a text summary or an unrated day has none, like a failed lookup.
+ */
+export function ratingsShown(avalanche: AvalancheResult | null): boolean {
+  const shown = avalancheShown(avalanche);
+  return (
+    shown.kind === "forecast" && (shown.first?.rows.some((row) => row.level !== null) ?? false)
+  );
+}
+
 function shownSummary(
   summary: ApiSummary,
   avalanche: AvalancheResult | null,
@@ -84,7 +95,8 @@ function shownSummary(
 ): SummaryShown {
   const forecast = avalanche?.ok ? avalanche.forecast : null;
   // Suggestions show only beside the center's own ratings (docs/security/ai-summary.md).
-  const hidden = !forecast && summary.ride.length + summary.avoid.length > 0;
+  const rated = ratingsShown(avalanche);
+  const hidden = !rated && summary.ride.length + summary.avoid.length > 0;
   const url = summary.forecastUrl || forecast?.forecastUrl || null;
   return {
     kind: "summary",
@@ -94,8 +106,8 @@ function shownSummary(
       summary.status === "limit_reached" || summary.status === "unavailable"
         ? LAST_SUMMARY_NOTES[summary.status]
         : null,
-    ride: forecast ? summary.ride.map(line) : [],
-    avoid: forecast ? summary.avoid.map(line) : [],
+    ride: rated ? summary.ride.map(line) : [],
+    avoid: rated ? summary.avoid.map(line) : [],
     suggestionsNote: hidden ? NO_RATINGS_NOTE : null,
     watch: summary.watch,
     gaps: summary.gaps,
@@ -105,7 +117,7 @@ function shownSummary(
 
 /**
  * The section for one answer. An expired avalanche forecast hides the summary and its suggestions,
- * whatever the API sent; with no avalanche forecast on the page, only the suggestions are hidden.
+ * whatever the API sent; with no center ratings on the page, only the suggestions are hidden.
  * A summary the API kept (at the daily limit or after a failure) shows with
  * when it was made; with no summary, each status is one plain sentence.
  */
