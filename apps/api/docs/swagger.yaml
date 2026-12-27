@@ -753,6 +753,87 @@ definitions:
         example: Mesa Lakes north
         type: string
     type: object
+  main.SnowDepthDay:
+    properties:
+      date:
+        example: "2026-12-26"
+        type: string
+      depth:
+        example: 44
+        type: number
+    type: object
+  main.SnowDepthResponse:
+    properties:
+      days:
+        description: Days are the last 30 days, oldest first, ending on the station's
+          today. A day with no reading is null.
+        items:
+          $ref: '#/definitions/main.SnowDepthDay'
+        type: array
+      fetchedAt:
+        example: "2026-12-27T15:00:00Z"
+        type: string
+      latest:
+        allOf:
+        - $ref: '#/definitions/main.SnowDepthDay'
+        description: Latest is the newest day with a reading; null when none of the
+          30 days has one.
+      source:
+        $ref: '#/definitions/main.SnowDepthSource'
+      station:
+        $ref: '#/definitions/main.SnowDepthStation'
+      units:
+        $ref: '#/definitions/main.SnowDepthUnits'
+    type: object
+  main.SnowDepthSource:
+    properties:
+      name:
+        example: USDA NRCS SNOTEL
+        type: string
+      url:
+        example: https://wcc.sc.egov.usda.gov/
+        type: string
+    type: object
+  main.SnowDepthStation:
+    properties:
+      distance:
+        description: Distance is from the asked point, in a straight line.
+        example: 0.5
+        type: number
+      elevation:
+        example: 11060
+        type: number
+      id:
+        example: "713"
+        type: string
+      latitude:
+        example: 37.89168
+        type: number
+      longitude:
+        example: -107.71389
+        type: number
+      name:
+        example: Red Mountain Pass
+        type: string
+      triplet:
+        example: 713:CO:SNTL
+        type: string
+      url:
+        example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713
+        type: string
+    type: object
+  main.SnowDepthUnits:
+    properties:
+      depth:
+        example: in
+        type: string
+      distance:
+        example: mi
+        type: string
+      elevation:
+        example: ft
+        type: string
+    type: object
   main.TownAlert:
     properties:
       areas:
@@ -1690,6 +1771,65 @@ paths:
       summary: Ping health check
       tags:
       - health
+  /snow/depth:
+    get:
+      description: The nearest active SNOTEL station that reports snow depth, at most
+        25 miles away in a straight line, and its daily snow depth in inches for the
+        last 30 days, oldest first, ending on the station's today (often not reported
+        yet). A day with no reading is null, never 0; values are not smoothed or corrected.
+        When the nearest station has no reading in the 30 days the next nearest is
+        used, trying at most 3; when none has one, the nearest comes back with every
+        day null. The station list is cached for 24 hours and each station's days
+        for 1 hour.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Latitude in decimal degrees
+        example: 37.8989
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.7128
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.SnowDepthResponse'
+        "400":
+          description: latitude or longitude missing or out of range
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no SNOTEL station within 25 miles (code no_station), normal
+            outside the western US and Alaska
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "502":
+          description: the SNOTEL source failed (code source_failed)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get the last 30 days of measured snow depth at the nearest SNOTEL station
+      tags:
+      - snow
   /weather/discussion:
     get:
       description: 'Returns the latest National Weather Service Area Forecast Discussion
