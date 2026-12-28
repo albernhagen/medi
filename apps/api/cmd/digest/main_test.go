@@ -236,6 +236,8 @@ func TestRunPrintsAStopAfterFailedSends(t *testing.T) {
 // fakeForecasts gives every area the same forecast, so the end-to-end test makes no forecast calls.
 type fakeForecasts struct{}
 
+func (fakeForecasts) Ready(context.Context, digest.Area) error { return nil }
+
 func (fakeForecasts) For(context.Context, digest.Area) (digest.Forecast, error) {
 	return digest.Forecast{Summary: "Snow arrives tonight."}, nil
 }

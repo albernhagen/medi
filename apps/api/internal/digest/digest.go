@@ -112,6 +112,10 @@ type Areas interface {
 // forecast could not be read.
 type Conditions interface {
 	For(ctx context.Context, area Area) (Forecast, error)
+	// Ready is the cheap first half of For: it looks up the area's point and reads no forecast. An
+	// error means For would fail too. A run asks it before the cutoff, so waiting for a failing source
+	// costs no forecast calls (MEDI-237).
+	Ready(ctx context.Context, area Area) error
 }
 
 // RegionalDiscussions reads CAIC's Regional Discussion for an area (MEDI-177, ADR-0068). The Service
@@ -341,6 +345,14 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 			s.logger.Info("digest: waiting for the avalanche forecast", who, "areas_missing", len(missing))
 			continue
 		}
+		if !pastCutoff {
+			// Before the claim, so nothing has to be given back and the other areas are not read for nothing.
+			if unready := s.unready(ctx, list, who); unready > 0 {
+				report.Waiting++
+				s.logger.Warn("digest: some areas could not be looked up; waiting for a later run", who, "areas", len(list), "areas_unread", unready)
+				continue
+			}
+		}
 		if attempts >= s.sendCap {
 			report.CapReached = true
 			s.logger.Warn("digest: send cap reached; stopping this run", "cap", s.sendCap, "sent", report.Sent)
@@ -367,12 +379,14 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 			continue
 		}
 		if unread > 0 && !pastCutoff {
-			// A source failed for a moment: an email of "could not read" lines helps nobody, and the
-			// claim would stop every later run. Give it back and wait for the next run.
-			report.Waiting++
-			attempts--
+			// The lookups worked but a forecast failed. Give the claim back, or it would stop every later
+			// run. The attempt still counts toward the send cap, which bounds the forecast reads.
 			s.logger.Warn("digest: some areas could not be read; releasing the claim and waiting for a later run", who, "areas", len(list), "areas_unread", unread)
-			s.release(ctx, email, day, who)
+			if s.release(ctx, email, day, who) {
+				report.Waiting++
+			} else {
+				report.Failed++ // the claim stays, so no later run sends today's email
+			}
 			continue
 		}
 		// A stopped run finishes the send it is in, so its result is known; the mailer has its own timeout.
@@ -438,9 +452,21 @@ func (s *Service) missingAvalanche(ctx context.Context, list []Area, day string,
 	return missing
 }
 
+// unready counts the areas whose point can't be looked up now, so their forecast could not be read.
+func (s *Service) unready(ctx context.Context, list []Area, who slog.Attr) int {
+	n := 0
+	for _, a := range list {
+		if err := s.cond.Ready(ctx, a); err != nil {
+			n++
+			s.logger.Warn("digest: could not look up an area", who, "error", err)
+		}
+	}
+	return n
+}
+
 // compose reads the forecasts and writes the email, and says how many areas could not be read. Before
-// the cutoff, with any unread, it writes nothing: the caller waits. A run stopped meanwhile gets an error, not an
-// email whose areas all say their forecast could not be read.
+// the cutoff, with any unread, it writes nothing: the caller waits. A run stopped meanwhile gets an
+// error, not an email whose areas all say their forecast could not be read.
 func (s *Service) compose(ctx context.Context, email string, list []Area, missing map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
 	reports := s.reports(ctx, list, who)
 	unread := 0
@@ -491,11 +517,13 @@ func (s *Service) addRegional(ctx context.Context, reports []AreaForecast, who s
 }
 
 // release gives the claim back, even when the run's time is up, so the person isn't skipped for the
-// day.
-func (s *Service) release(ctx context.Context, email, day string, who slog.Attr) {
+// day. False means the claim is still there.
+func (s *Service) release(ctx context.Context, email, day string, who slog.Attr) bool {
 	if err := s.sent.Release(context.WithoutCancel(ctx), email, day); err != nil {
 		s.logger.Error("digest: could not release the claim; this person gets no digest today", who, "day", day, "error", err)
+		return false
 	}
+	return true
 }
 
 // reports reads each area's conditions. A failure for one area is logged and that area shows a

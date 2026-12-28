@@ -185,6 +185,28 @@ func TestForecastsForGivenMoreThanMaxPointsThenTheRestAreNotAsked(t *testing.T) 
 	}
 }
 
+func TestForecastsReadyLooksThePointUpOnceAndReadsNoForecast(t *testing.T) {
+	for name, lookupErr := range map[string]error{"found": nil, "lookup fails": errors.New("osm: 503")} {
+		t.Run(name, func(t *testing.T) {
+			builds, lookups := 0, 0
+			f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { builds++; return redMountainBundle(), nil }, nil)
+			f.locate = func(_, _ float64) (*types.ForecastPoint, error) { lookups++; return &types.ForecastPoint{}, lookupErr }
+			if err := f.Ready(context.Background(), redMountainArea); !errors.Is(err, lookupErr) {
+				t.Fatalf("Ready = %v, want %v", err, lookupErr)
+			}
+			if builds != 0 {
+				t.Fatalf("%d builds, want none before For", builds)
+			}
+			if _, err := f.For(context.Background(), redMountainArea); !errors.Is(err, lookupErr) {
+				t.Fatalf("For = %v, want %v", err, lookupErr)
+			}
+			if lookups != 1 {
+				t.Fatalf("%d lookups, want 1", lookups)
+			}
+		})
+	}
+}
+
 func TestForecastFromGivenDaysThatStartYesterdayThenOnlyTheAreasTodayIsToday(t *testing.T) {
 	b := redMountainBundle()
 	b.Weather.Days = append([]summary.WeatherDay{{Date: "2026-12-26"}}, b.Weather.Days...)
