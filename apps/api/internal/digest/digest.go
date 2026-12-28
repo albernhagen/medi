@@ -112,6 +112,10 @@ type Areas interface {
 // forecast could not be read.
 type Conditions interface {
 	For(ctx context.Context, area Area) (Forecast, error)
+	// Ready is the cheap first half of For: it looks up the area's point and reads no forecast. An
+	// error means For would fail too. A run asks it before the cutoff, so waiting for a failing source
+	// costs no forecast calls (MEDI-237).
+	Ready(ctx context.Context, area Area) error
 }
 
 // RegionalDiscussions reads CAIC's Regional Discussion for an area (MEDI-177, ADR-0068). The Service
@@ -226,12 +230,16 @@ type Report struct {
 	NoAreas int
 	// AlreadySent is how many invited emails already had today's digest (another run claimed it).
 	AlreadySent int
-	// Waiting is how many invited emails got no email because an avalanche forecast was not out
-	// before the cutoff. A later run sends to them.
+	// Waiting is how many invited emails got no email because, before the cutoff, an avalanche
+	// forecast was not out or an area could not be read. A later run sends to them.
 	Waiting int
 	// Late is how many of the sent emails went out at or after the cutoff without an avalanche
 	// forecast, with a note saying so.
 	Late int
+	// AreasUnread is how many areas in the sent emails had a forecast Medi could not read, so the
+	// email says so for them. Before the cutoff such a person waits instead; this counts only sends
+	// at or after the cutoff.
+	AreasUnread int
 	// Failed is how many invited emails got no email because a step failed, or because the run
 	// stopped (its time ran out, or too many sends failed in a row) before it reached them.
 	Failed int
@@ -337,6 +345,14 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 			s.logger.Info("digest: waiting for the avalanche forecast", who, "areas_missing", len(missing))
 			continue
 		}
+		if !pastCutoff {
+			// Before the claim, so nothing has to be given back and the other areas are not read for nothing.
+			if unready := s.unready(ctx, list, who); unready > 0 {
+				report.Waiting++
+				s.logger.Warn("digest: some areas could not be looked up; waiting for a later run", who, "areas", len(list), "areas_unread", unready)
+				continue
+			}
+		}
 		if attempts >= s.sendCap {
 			report.CapReached = true
 			s.logger.Warn("digest: send cap reached; stopping this run", "cap", s.sendCap, "sent", report.Sent)
@@ -355,11 +371,24 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		attempts++
 		// After the claim, so a later run asks no forecast source for someone who has today's email.
-		msg, err := s.compose(ctx, email, list, missing, who)
+		msg, unread, err := s.compose(ctx, email, list, missing, pastCutoff, who)
 		if err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not write the email; releasing the claim so a later run retries", who, "error", err)
 			s.release(ctx, email, day, who)
+			continue
+		}
+		if unread > 0 && !pastCutoff {
+			// The lookups worked but a forecast failed. Give the claim back, or it would stop every later
+			// run. Nothing was sent, so the send cap doesn't count it; the forecast reads have their own
+			// limit, Conditions' cap on points a run.
+			s.logger.Warn("digest: some areas could not be read; releasing the claim and waiting for a later run", who, "areas", len(list), "areas_unread", unread)
+			if s.release(ctx, email, day, who) {
+				report.Waiting++
+				attempts--
+			} else {
+				report.Failed++ // the claim stays, so no later run sends today's email
+			}
 			continue
 		}
 		// A stopped run finishes the send it is in, so its result is known; the mailer has its own timeout.
@@ -379,6 +408,10 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		failedInARow = 0
 		report.Sent++
+		if unread > 0 {
+			report.AreasUnread += unread
+			s.logger.Warn("digest: sent past the cutoff with areas that could not be read", who, "areas", len(list), "areas_unread", unread)
+		}
 		if len(missing) > 0 {
 			report.Late++
 			s.logger.Info("digest: sent without the avalanche forecast, past the cutoff", who, "areas", len(list), "areas_missing", len(missing))
@@ -421,20 +454,41 @@ func (s *Service) missingAvalanche(ctx context.Context, list []Area, day string,
 	return missing
 }
 
-// compose reads the forecasts and writes the email. A run stopped meanwhile gets an error, not an
-// email whose areas all say their forecast could not be read.
-func (s *Service) compose(ctx context.Context, email string, list []Area, missing map[int]bool, who slog.Attr) (Message, error) {
+// unready counts the areas whose point can't be looked up now, so their forecast could not be read.
+func (s *Service) unready(ctx context.Context, list []Area, who slog.Attr) int {
+	n := 0
+	for _, a := range list {
+		if err := s.cond.Ready(ctx, a); err != nil {
+			n++
+			s.logger.Warn("digest: could not look up an area", who, "error", err)
+		}
+	}
+	return n
+}
+
+// compose reads the forecasts and writes the email, and says how many areas could not be read. Before
+// the cutoff, with any unread, it writes nothing: the caller waits. A run stopped meanwhile gets an
+// error, not an email whose areas all say their forecast could not be read.
+func (s *Service) compose(ctx context.Context, email string, list []Area, missing map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
 	reports := s.reports(ctx, list, who)
+	unread := 0
 	for i := range reports {
 		reports[i].Forecast.NotOut = missing[i]
+		if reports[i].Forecast.Failed {
+			unread++
+		}
 	}
 	if err := ctx.Err(); err != nil {
-		return Message{}, err
+		return Message{}, unread, err
+	}
+	if unread > 0 && !pastCutoff {
+		return Message{}, unread, nil // the caller waits; no email is written, no discussion read
 	}
 	if s.isCAICOwner(email) {
 		s.addRegional(ctx, reports, who)
 	}
-	return Compose(email, reports)
+	msg, err := Compose(email, reports)
+	return msg, unread, err
 }
 
 // isCAICOwner is true only when an owner is set, a reader is wired and the email is the owner's.
@@ -465,11 +519,13 @@ func (s *Service) addRegional(ctx context.Context, reports []AreaForecast, who s
 }
 
 // release gives the claim back, even when the run's time is up, so the person isn't skipped for the
-// day.
-func (s *Service) release(ctx context.Context, email, day string, who slog.Attr) {
+// day. False means the claim is still there.
+func (s *Service) release(ctx context.Context, email, day string, who slog.Attr) bool {
 	if err := s.sent.Release(context.WithoutCancel(ctx), email, day); err != nil {
 		s.logger.Error("digest: could not release the claim; this person gets no digest today", who, "day", day, "error", err)
+		return false
 	}
+	return true
 }
 
 // reports reads each area's conditions. A failure for one area is logged and that area shows a

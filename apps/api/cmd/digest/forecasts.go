@@ -47,23 +47,61 @@ type forecasts struct {
 	now    func() time.Time
 	logger *slog.Logger
 
-	mu   sync.Mutex
-	memo map[[2]float64]read
+	mu     sync.Mutex
+	memo   map[[2]float64]read
+	points map[[2]float64]located
+}
+
+// located is what looking up one point gave.
+type located struct {
+	point *types.ForecastPoint
+	err   error
+}
+
+// Ready looks up the area's point and reads no forecast. For uses the same answer.
+func (f *forecasts) Ready(ctx context.Context, a digest.Area) error {
+	_, err := f.point(ctx, a)
+	return err
+}
+
+// point looks up each point once a run, also when it failed, and at most maxPoints of them.
+func (f *forecasts) point(ctx context.Context, a digest.Area) (*types.ForecastPoint, error) {
+	key := [2]float64{a.Latitude, a.Longitude}
+	f.mu.Lock()
+	l, ok := f.points[key]
+	full := len(f.points) >= maxPoints
+	f.mu.Unlock()
+	switch {
+	case ok:
+		return l.point, l.err
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case full:
+		return nil, errTooManyPoints
+	}
+	l.point, l.err = f.locate(a.Latitude, a.Longitude)
+	if l.err != nil {
+		l.err = fmt.Errorf("look up the point: %w", l.err)
+	}
+	f.mu.Lock()
+	if f.points == nil {
+		f.points = map[[2]float64]located{}
+	}
+	f.points[key] = l
+	f.mu.Unlock()
+	return l.point, l.err
 }
 
 func (f *forecasts) For(ctx context.Context, a digest.Area) (digest.Forecast, error) {
 	key := [2]float64{a.Latitude, a.Longitude}
 	f.mu.Lock()
 	r, ok := f.memo[key]
-	full := len(f.memo) >= maxPoints
 	f.mu.Unlock()
 	switch {
 	case ok:
 		return r.forecast, r.err
 	case ctx.Err() != nil:
 		return digest.Forecast{}, ctx.Err()
-	case full:
-		return digest.Forecast{}, errTooManyPoints
 	}
 	r.forecast, r.err = f.read(ctx, a)
 	f.mu.Lock()
@@ -77,9 +115,9 @@ func (f *forecasts) For(ctx context.Context, a digest.Area) (digest.Forecast, er
 
 // read asks the sources for one point and adds the stored summary.
 func (f *forecasts) read(ctx context.Context, a digest.Area) (digest.Forecast, error) {
-	point, err := f.locate(a.Latitude, a.Longitude)
+	point, err := f.point(ctx, a)
 	if err != nil {
-		return digest.Forecast{}, fmt.Errorf("look up the point: %w", err)
+		return digest.Forecast{}, err
 	}
 	bundle, err := f.build(*point)
 	if err != nil {

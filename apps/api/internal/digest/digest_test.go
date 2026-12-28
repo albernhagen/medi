@@ -69,7 +69,11 @@ type fakeConditions struct {
 	byName map[string]Forecast
 	errs   map[string]error
 	hook   func() // runs at each read
+	// notReady fails an area's lookup, before any read.
+	notReady map[string]error
 }
+
+func (f fakeConditions) Ready(_ context.Context, a Area) error { return f.notReady[a.Name] }
 
 func (f fakeConditions) For(_ context.Context, a Area) (Forecast, error) {
 	if f.hook != nil {
@@ -834,5 +838,140 @@ func TestComposeGivenAreasWhoseForecastIsNotOut_ThenBothPartsNameThemAtTheTop(t 
 	plain, err := Compose("a@example.com", []AreaForecast{{Area: alta}})
 	if err != nil || strings.Contains(plain.Body+plain.HTML, notOutLine) {
 		t.Fatalf("err %v; a digest with every forecast has a note:\n%s", err, plain.Body)
+	}
+}
+
+// unreadService builds a service for one person with Alta and Berthoud, whose forecasts fail for the
+// names in errs, at the given time. The conditions' error map is shared, so a test can fix a source
+// between runs.
+func unreadService(now func() time.Time, errs map[string]error, mailer *fakeMailer, sent SentLog) (*Service, *bytes.Buffer) {
+	var logs bytes.Buffer
+	cond := fakeConditions{byName: map[string]Forecast{"Alta": {Summary: "Snow."}, "Berthoud Pass": {Summary: "Wind."}}, errs: errs}
+	return NewService(
+		fakeInvites{emails: []string{"a@example.com"}},
+		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
+		fakeAreas{byUser: map[string][]Area{"uid-a": {alta, berthoud}}},
+		cond, sent, mailer, slog.New(slog.NewTextHandler(&logs, nil)), Options{Now: now}), &logs
+}
+
+func TestRunGivenAnAreaUnreadBeforeTheCutoff_ThenNoEmailGoesTheClaimIsReleasedAndThePersonWaits(t *testing.T) {
+	for name, errs := range map[string]map[string]error{
+		"one area":  {"Alta": errors.New("osm: 503")},
+		"all areas": {"Alta": errors.New("osm: 503"), "Berthoud Pass": errors.New("osm: 503")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mailer, sent := &fakeMailer{}, newSentLog()
+			s, _ := unreadService(denverAt(5, 30), errs, mailer, sent)
+			report, err := s.Run(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := (Report{Invited: 1, Waiting: 1}); report != want {
+				t.Fatalf("report %+v, want %+v", report, want)
+			}
+			if len(mailer.sent) != 0 || len(sent.records) != 0 {
+				t.Fatalf("%d sent, records %v; want nothing sent and no claim kept", len(mailer.sent), sent.records)
+			}
+		})
+	}
+}
+
+func TestRunGivenASourceRecovers_ThenALaterRunSendsOnce(t *testing.T) {
+	errs := map[string]error{"Alta": errors.New("osm: 503")}
+	mailer, sent := &fakeMailer{}, newSentLog()
+	s, _ := unreadService(denverAt(5, 30), errs, mailer, sent)
+	if r, _ := s.Run(context.Background()); r.Waiting != 1 || r.Sent != 0 {
+		t.Fatalf("first run %+v, want waiting", r)
+	}
+	delete(errs, "Alta")
+	for i := 0; i < 2; i++ {
+		if _, err := s.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(mailer.sent) != 1 || strings.Contains(mailer.sent[0].Body, failedLine) {
+		t.Fatalf("%d sent; want one complete email", len(mailer.sent))
+	}
+}
+
+func TestRunGivenAnAreaUnreadPastTheCutoff_ThenItSendsTheRestAndSaysHowManyWereUnread(t *testing.T) {
+	mailer, sent := &fakeMailer{}, newSentLog()
+	s, logs := unreadService(denverAt(8, 0), map[string]error{"Alta": errors.New("osm: 503")}, mailer, sent)
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Sent != 1 || report.Waiting != 0 || report.AreasUnread != 1 || report.Failed != 0 {
+		t.Fatalf("report %+v, want one sent with one area unread", report)
+	}
+	if len(mailer.sent) != 1 || !strings.Contains(mailer.sent[0].Body, "Wind.") || !strings.Contains(mailer.sent[0].Body, failedLine) {
+		t.Fatalf("sent %+v, want the readable area and a note for the other", mailer.sent)
+	}
+	if !strings.Contains(logs.String(), "areas_unread=1") {
+		t.Fatalf("logs %q, want the unread count", logs.String())
+	}
+}
+
+func TestRunGivenAnAreaWhoseLookupFailsBeforeTheCutoff_ThenThePersonWaitsWithNoClaimAndNoForecastRead(t *testing.T) {
+	reads := 0
+	mailer, sent := &fakeMailer{}, newSentLog()
+	now := denverAt(5, 30)
+	cond := fakeConditions{
+		byName:   map[string]Forecast{"Alta": {Summary: "Snow."}, "Berthoud Pass": {Summary: "Wind."}},
+		notReady: map[string]error{"Alta": errors.New("osm: 503")},
+		hook:     func() { reads++ },
+	}
+	s := NewService(
+		fakeInvites{emails: []string{"a@example.com"}},
+		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
+		fakeAreas{byUser: map[string][]Area{"uid-a": {alta, berthoud}}},
+		cond, sent, mailer, slog.New(slog.DiscardHandler), Options{Now: func() time.Time { return now() }})
+	// A failure that lasts all morning: every run before the cutoff waits and reads no forecast.
+	for range 3 {
+		report, err := s.Run(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := (Report{Invited: 1, Waiting: 1}); report != want {
+			t.Fatalf("report %+v, want %+v", report, want)
+		}
+	}
+	if reads != 0 || sent.releases != 0 || len(sent.records) != 0 || len(mailer.sent) != 0 {
+		t.Fatalf("%d reads, %d releases, records %v, %d sent; want none", reads, sent.releases, sent.records, len(mailer.sent))
+	}
+	// At the cutoff the email goes out.
+	now = denverAt(7, 30)
+	if report, err := s.Run(context.Background()); err != nil || report.Sent != 1 {
+		t.Fatalf("report %+v, err %v; want one sent at the cutoff", report, err)
+	}
+}
+
+func TestRunGivenAnUnreadAreaAndAFailedRelease_ThenThePersonCountsAsFailedNotWaiting(t *testing.T) {
+	mailer, sent := &fakeMailer{}, newSentLog()
+	sent.releaseErr = errors.New("firestore: 503")
+	s, _ := unreadService(denverAt(5, 30), map[string]error{"Alta": errors.New("bad bundle")}, mailer, sent)
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Report{Invited: 1, Failed: 1}); report != want {
+		t.Fatalf("report %+v, want %+v", report, want)
+	}
+}
+
+func TestRunGivenAPersonWhoseReadFailsAheadOfAHealthyOne_ThenTheSendCapStillReachesTheHealthyOne(t *testing.T) {
+	mailer, sent := &fakeMailer{}, newSentLog()
+	s := NewService(
+		fakeInvites{emails: []string{"a@example.com", "b@example.com"}},
+		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}, "b@example.com": {"uid-b"}}},
+		fakeAreas{byUser: map[string][]Area{"uid-a": {alta}, "uid-b": {berthoud}}},
+		fakeConditions{byName: map[string]Forecast{"Berthoud Pass": {Summary: "Wind."}}, errs: map[string]error{"Alta": errors.New("bad bundle")}},
+		sent, mailer, slog.New(slog.DiscardHandler), Options{Now: denverAt(5, 30), SendCap: 1})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Report{Invited: 2, Sent: 1, Waiting: 1}); report != want {
+		t.Fatalf("report %+v, want %+v", report, want)
 	}
 }

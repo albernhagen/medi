@@ -147,6 +147,15 @@ func TestRunPrintsLateSends(t *testing.T) {
 	}
 }
 
+func TestRunPrintsUnreadAreas(t *testing.T) {
+	var stdout bytes.Buffer
+	r := &fakeRunner{report: digest.Report{Invited: 1, Sent: 1, AreasUnread: 2}}
+	run([]string{"-project", "demo-medi"}, localEnv, &stdout, io.Discard, func(settings) (runner, error) { return r, nil })
+	if !strings.Contains(stdout.String(), "2 areas could not be read and were sent with a note, past the cutoff.") {
+		t.Fatalf("stdout %q", stdout.String())
+	}
+}
+
 // realEnv is every setting a real project needs, as the Cloud Run job sets them.
 func realEnv(change map[string]string) func(string) string {
 	vars := map[string]string{
@@ -226,6 +235,8 @@ func TestRunPrintsAStopAfterFailedSends(t *testing.T) {
 
 // fakeForecasts gives every area the same forecast, so the end-to-end test makes no forecast calls.
 type fakeForecasts struct{}
+
+func (fakeForecasts) Ready(context.Context, digest.Area) error { return nil }
 
 func (fakeForecasts) For(context.Context, digest.Area) (digest.Forecast, error) {
 	return digest.Forecast{Summary: "Snow arrives tonight."}, nil
@@ -309,7 +320,7 @@ func TestRunEndToEnd(t *testing.T) {
 	if len(got) != 2 || got[0] != "<a@example.com>" || got[1] != "<b@example.com>" {
 		t.Fatalf("recipients %v, want a and b once each", got)
 	}
-	if !strings.Contains(stdout.String(), "Sent 2 of 3 invited in project demo-medi through ") || !strings.Contains(stdout.String(), "1 had no saved areas, 0 already had today's, 0 waiting for the avalanche forecast, 0 failed") {
+	if !strings.Contains(stdout.String(), "Sent 2 of 3 invited in project demo-medi through ") || !strings.Contains(stdout.String(), "1 had no saved areas, 0 already had today's, 0 waiting for a forecast, 0 failed") {
 		t.Fatalf("stdout %q", stdout.String())
 	}
 
