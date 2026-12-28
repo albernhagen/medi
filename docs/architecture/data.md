@@ -1,0 +1,24 @@
+**Firestore** (only the Firestore emulator today, project `demo-medi`; the prod database comes with the first deploy). The Go API reads and writes it over Firestore's REST API. `firestore.rules` deny every client, so browsers never touch it.
+
+- `invites`: the invite list of emails allowed to sign in. Written by the `invite` command, read by the API on signed-in requests (a yes is remembered 60 seconds, a no 5 seconds).
+- `users/{uid}/areas/{areaId}`: each user's saved areas (name and point), at most 25 per user. The limit is checked in a transaction.
+- `claudeCalls/{YYYY-MM-DD}`: the day's count of Claude requests, so the daily cap holds across restarts and instances.
+- `digestSent/{date}_{email hash}`: a record claimed before each digest, so each person gets at most one a day (date in America/Denver, ADR-0090).
+- `digestSends/{YYYY-MM-DD}`: the day's count of emails sent through Resend, for its daily cap (ADR-0088). Not used until the digest command sends through Resend.
+- `summaries/{shareKey}`: one stored AI summary per forecast point, time zone and avalanche zone, with a hash of its inputs. It is replaced when the inputs change and the stored one is at least 3 hours old, or sooner when its avalanche forecast expires or is replaced.
+
+**Firebase Auth** holds user accounts (its emulator today). The web server keeps the Firebase ID token in an HttpOnly cookie (`medi_session`, at most an hour).
+
+**In-memory state in the API** (lost on restart):
+
+- Location: elevation and place name per point, kept 30 days (a fallback elevation 1 hour, a failure 1 minute).
+- Open-Meteo forecast and ensemble answers, kept an hour, with stale answers served up to 6 hours. The daily Open-Meteo call count is also kept in memory.
+- Avalanche forecasts, NWS discussions, Environment Canada forecasts, Avalanche Canada public reports (refreshed at most every 30 minutes) and CAIC's Regional Discussion.
+- SNOTEL: the station list for 24 hours, one station's depth for an hour.
+- Per-user request counts for the rate limit. They are correct only with one API instance (ADR-0093).
+
+**Browser:** the light/dark choice is kept in localStorage.
+
+**Terraform state** will live in the Cloud Storage bucket `<project-id>-tfstate` (ADR-0082).
+
+Local email goes only to Mailpit, which keeps it on the developer's machine.
