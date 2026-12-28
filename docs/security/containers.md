@@ -21,7 +21,7 @@ Covers `apps/api/Dockerfile`, `apps/web/Dockerfile`, `compose.yaml` and the API'
 
 ## Open risks
 
-| ID          | Risk                                                                           | Severity | Status | Owner | Mitigation / next step                                                                     |
-| ----------- | ------------------------------------------------------------------------------ | -------- | ------ | ----- | ------------------------------------------------------------------------------------------ |
-| R-MEDI-16   | Pinned base images miss security fixes because nothing bumps the digests       | medium   | open   | Andy  | Add Dependabot's `docker` ecosystem for `apps/api` and `apps/web`; until then, the runbook |
-| R-MEDI-16-2 | The API has no auth; publishing port 8080 beyond 127.0.0.1 exposes every route | medium   | open   | Andy  | Keep the 127.0.0.1 binding; put the API behind the portal's session check before deploy    |
+| ID          | Risk                                                                           | Severity | Status    | Owner | Mitigation / next step                                                                                                                                      |
+| ----------- | ------------------------------------------------------------------------------ | -------- | --------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R-MEDI-16   | Pinned base images miss security fixes because nothing bumps the digests       | medium   | open      | Andy  | Add Dependabot's `docker` ecosystem for `apps/api` and `apps/web`; until then, the runbook                                                                  |
+| R-MEDI-16-2 | The API has no auth; publishing port 8080 beyond 127.0.0.1 exposes every route | medium   | mitigated | Andy  | 2026-12-28: every route but the health checks needs sign-in (MEDI-95). Keep the 127.0.0.1 binding: a local API accepts unsigned emulator tokens (R-MEDI-93) |

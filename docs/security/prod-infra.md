@@ -19,7 +19,7 @@ Covers the prod GCP project, its Terraform state, its billing budget and what ru
 - Andy's application default credentials, from `gcloud auth application-default login`, on his machine only. They can change the project and the billing account's budgets.
 - The billing account ID is set in the gitignored `infra/prod/terraform.tfvars` and is never committed. It isn't a secret on its own, but the repo is public, so it stays out.
 - No service account or key is made for Terraform.
-- Four runtime accounts, no keys: `medi-web` (invoke the API, read the Google client secret), `medi-api` (Firestore, Claude key, owner email), `medi-digest` (the same, plus read sign-in accounts and the Resend key) and `medi-scheduler` (start the digest job).
+- Four runtime accounts, no keys: `medi-web` (invoke the API, read the Google client secret), `medi-api` (Firestore, Claude key, owner email), `medi-digest` (the same, plus read sign-in accounts and the Resend key; it reads the Claude key without using it, R8 in the threat model) and `medi-scheduler` (start the digest job).
 - Four secrets in Secret Manager: `medi-anthropic-api-key`, `medi-caic-owner-email`, `medi-resend-api-key` and `medi-google-client-secret`. Terraform makes them empty and Andy adds the values with `gcloud` from the clipboard, so no value is in the repo, `terraform.tfvars` or state.
 - A Cloudflare token for Medi, in Andy's keychain only. It can edit the whole `andybernhagen.com` zone.
 

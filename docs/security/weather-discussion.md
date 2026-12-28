@@ -4,10 +4,10 @@ Covers `GET /weather/discussion` in the Go API (MEDI-87): `apps/api/cmd/api/disc
 
 ## Entry points
 
-| Entry point                         | Who can reach it                              | Authn/authz                    | Note                                                                 |
-| ----------------------------------- | --------------------------------------------- | ------------------------------ | -------------------------------------------------------------------- |
-| `GET /weather/discussion`           | Anyone who can reach the API (local only now) | None (the API has no auth yet) | Two numbers in; at most two outbound calls, both cached              |
-| Outbound calls to `api.weather.gov` | Only the API process                          | HTTPS, no credentials          | Point lookup and one office's text; 30-second timeout; 2 MB body cap |
+| Entry point                         | Who can reach it                         | Authn/authz                  | Note                                                                 |
+| ----------------------------------- | ---------------------------------------- | ---------------------------- | -------------------------------------------------------------------- |
+| `GET /weather/discussion`           | Signed-in, invited users (since MEDI-95) | Firebase ID token (ADR-0062) | Two numbers in; at most two outbound calls, both cached              |
+| Outbound calls to `api.weather.gov` | Only the API process                     | HTTPS, no credentials        | Point lookup and one office's text; 30-second timeout; 2 MB body cap |
 
 ## Mitigations in place
 
@@ -28,6 +28,6 @@ The Next.js server calls the route and renders the text into `/forecast` (`apps/
 
 ## Open risks
 
-| ID        | Risk                                                                                                                                                                 | Severity                 | Status | Owner | Mitigation / next step                                         |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------ | ----- | -------------------------------------------------------------- |
-| R-MEDI-87 | Each new point costs one NWS lookup, so a client that sends many different points sends NWS as many calls. NWS limits by address and User-Agent and could block Medi | low (medium once public) | open   | Andy  | Covered by R3's per-client rate limit before any public deploy |
+| ID        | Risk                                                                                                                                                                 | Severity | Status | Owner | Mitigation / next step                                                                         |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------ | ----- | ---------------------------------------------------------------------------------------------- |
+| R-MEDI-87 | Each new point costs one NWS lookup, so a client that sends many different points sends NWS as many calls. NWS limits by address and User-Agent and could block Medi | low      | open   | Andy  | Sign-in and the per-user limit of 60 a minute (MEDI-199) are in place; see R3 for what is left |

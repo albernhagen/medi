@@ -1,12 +1,12 @@
 # Security: shared summaries
 
-Covers the stored AI summaries (MEDI-184, [ADR-0084](../architecture/adr/0084-shared-summaries-by-share-key.md)): `apps/api/internal/summary/store.go` (the port and the service) and `apps/api/internal/summary/firestoresummaries` (the adapter). No route serves them yet.
+Covers the stored AI summaries (MEDI-184, [ADR-0084](../architecture/adr/0084-shared-summaries-by-share-key.md)): `apps/api/internal/summary/store.go` (the port and the service) and `apps/api/internal/summary/firestoresummaries` (the adapter). `GET /areas/{id}/summary` serves them (MEDI-185), and the digest job reads them (ADR-0094).
 
 ## Entry points
 
-| Entry point                               | Who can reach it     | Authn/authz                                                      | Note                                                                          |
-| ----------------------------------------- | -------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Firestore document `summaries/{shareKey}` | Only the API process | Cloud Run's service account; `firestore.rules` deny every client | One GET per request; one PATCH per new summary; a browser can't read or write |
+| Entry point                               | Who can reach it                           | Authn/authz                                                               | Note                                                                          |
+| ----------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Firestore document `summaries/{shareKey}` | The API process; the digest job reads only | Each one's Cloud Run service account; `firestore.rules` deny every client | One GET per request; one PATCH per new summary; a browser can't read or write |
 
 No new credential and no new outbound host: the adapter uses the same Firestore client as saved areas.
 

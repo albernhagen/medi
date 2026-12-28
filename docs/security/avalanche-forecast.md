@@ -4,10 +4,10 @@ Covers `GET /avalanche/forecast` on the Go API (MEDI-101, [ADR-0046](../architec
 
 ## Entry points
 
-| Entry point                           | Who can reach it                              | Authn/authz                    | Note                                                                             |
-| ------------------------------------- | --------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------- |
-| `GET /avalanche/forecast`             | Anyone who can reach the API (local only now) | None (the API has no auth yet) | Two numbers in; at most two outbound calls, both cached                          |
-| Outbound calls to `api.avalanche.org` | Only the API process                          | HTTPS, no credentials          | Zone map and one zone's forecast; 15-second timeout; body caps of 16 MB and 2 MB |
+| Entry point                           | Who can reach it                         | Authn/authz                  | Note                                                                             |
+| ------------------------------------- | ---------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------- |
+| `GET /avalanche/forecast`             | Signed-in, invited users (since MEDI-95) | Firebase ID token (ADR-0062) | Two numbers in; at most two outbound calls, both cached                          |
+| Outbound calls to `api.avalanche.org` | Only the API process                     | HTTPS, no credentials        | Zone map and one zone's forecast; 15-second timeout; body caps of 16 MB and 2 MB |
 
 ## Mitigations in place
 
@@ -19,6 +19,6 @@ Covers `GET /avalanche/forecast` on the Go API (MEDI-101, [ADR-0046](../architec
 
 ## Open risks
 
-| ID         | Risk                                                                                                                                                                                                              | Severity                 | Status | Owner | Mitigation / next step                              |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------ | ----- | --------------------------------------------------- |
-| R-MEDI-101 | Asking for points in every zone still makes about 100 calls every 15 minutes, or every minute while avalanche.org fails. Anyone who can reach the API can trigger this, and avalanche.org could block Medi for it | low (medium once public) | open   | Andy  | Covered by R3's rate limit before any public deploy |
+| ID         | Risk                                                                                                                                                                                                                                   | Severity | Status | Owner | Mitigation / next step                                               |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------ | ----- | -------------------------------------------------------------------- |
+| R-MEDI-101 | Asking for points in every zone still makes about 100 calls every 15 minutes, or every minute while avalanche.org fails. A signed-in user can trigger this (60 requests a minute, MEDI-199), and avalanche.org could block Medi for it | low      | open   | Andy  | Sign-in and the per-user limit are in place; see R3 for what is left |
