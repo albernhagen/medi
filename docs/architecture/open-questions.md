@@ -1,7 +1,7 @@
 From the architecture overview:
 
-- How long should the email wait for a late avalanche forecast before sending without it? To be tuned by testing.
-- How should ride/avoid suggestions be labeled so they read as suggestions, not safety guidance, and keep the center forecast's intent?
+- How long should the email wait for a late avalanche forecast before sending without it? It waits until 07:30 America/Denver for now, to be tuned by testing.
+- How should ride/avoid suggestions be labeled so they read as suggestions, not safety guidance, and keep the center forecast's intent? The current label is "Suggestion, not safety guidance", with a link to the center's forecast.
 - How does Open-Meteo count ensemble members toward the daily limit? Medi counts each member column as a model until a measured request shows otherwise (ADR-0052).
 - After CAIC, Bridger-Teton and Avalanche Canada (Rogers Pass), which avalanche centers come next, and in what order?
 
