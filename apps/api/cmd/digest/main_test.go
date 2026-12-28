@@ -147,6 +147,15 @@ func TestRunPrintsLateSends(t *testing.T) {
 	}
 }
 
+func TestRunPrintsUnreadAreas(t *testing.T) {
+	var stdout bytes.Buffer
+	r := &fakeRunner{report: digest.Report{Invited: 1, Sent: 1, AreasUnread: 2}}
+	run([]string{"-project", "demo-medi"}, localEnv, &stdout, io.Discard, func(settings) (runner, error) { return r, nil })
+	if !strings.Contains(stdout.String(), "2 areas could not be read and were sent with a note, past the cutoff.") {
+		t.Fatalf("stdout %q", stdout.String())
+	}
+}
+
 // realEnv is every setting a real project needs, as the Cloud Run job sets them.
 func realEnv(change map[string]string) func(string) string {
 	vars := map[string]string{

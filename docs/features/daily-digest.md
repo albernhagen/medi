@@ -36,6 +36,7 @@ The digest carries the avalanche forecast for the day it describes, so it waits 
 - From the cutoff on (07:30 Denver by default), the run sends anyway. The email starts with `The avalanche forecast was not out yet for <areas>. Check your avalanche center before you go.` The run counts these as late.
 - An area with no forecast zone, or whose center is off-season, needs no forecast: no wait and no note.
 - A lookup that fails (avalanche.org down) counts as not out: the run waits, then sends with the note.
+- A source that fails for a moment: the run reads each area's forecast after it takes its claim. Before the cutoff, if any area could not be read, it sends nothing, releases the claim and counts the person as waiting, so the next run tries again. From the cutoff on, it sends the areas it could read, and the email says `Medi could not read this area's forecast this morning` for the others. The run's log and closing line give the count (`2 areas could not be read and were sent with a note, past the cutoff.`).
 - The cutoff is `MEDI_DIGEST_SCHEDULE_END` (`HH:MM`, default `07:30`), the same setting as the scheduler's last run, so the last run always sends. It is read in America/Denver, `00:00` is refused, and so is any other `MEDI_DIGEST_SCHEDULE_TIMEZONE`: the last run could then come before the cutoff. The first try is the scheduler's `MEDI_DIGEST_SCHEDULE_START` (default `05:30`; [digest schedule](digest-schedule.md)).
 
 ## Run it

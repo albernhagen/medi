@@ -218,6 +218,9 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	if report.Late > 0 {
 		fmt.Fprintf(stdout, "%d sent past the cutoff without an avalanche forecast, with a note.\n", report.Late)
 	}
+	if report.AreasUnread > 0 {
+		fmt.Fprintf(stdout, "%d areas could not be read and were sent with a note, past the cutoff.\n", report.AreasUnread)
+	}
 	if report.CapReached {
 		fmt.Fprintf(stdout, "Stopped at the send cap of %d; the next run sends to the rest.\n", s.sendCap)
 	}
