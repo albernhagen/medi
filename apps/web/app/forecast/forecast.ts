@@ -40,6 +40,8 @@ export interface ApiHourlyModel {
   windSpeed: Value[];
   windGust: Value[];
   windDirection: Value[];
+  /** Snow on the ground in feet: the model's estimate for its grid square, not a measurement. */
+  snowDepth: Value[];
 }
 
 export interface ApiDailyModel {
@@ -181,6 +183,8 @@ export interface ModelHour {
   wind: Value;
   gust: Value;
   direction: Value;
+  /** Snow on the ground in inches: the model's estimate for its grid square, not a measurement. */
+  snowDepth: Value;
 }
 
 export interface ModelSeries extends ModelInfo {
@@ -201,6 +205,8 @@ export interface HourlyForecast {
   models: ModelSeries[];
   snowTotal: (Spread | null)[];
   temperature: (Spread | null)[];
+  /** Lowest to highest model snow depth, in inches. */
+  snowDepth: (Spread | null)[];
   /** Middle of all models, in inches of water. */
   snowWater: Value[];
   rainWater: Value[];
@@ -231,6 +237,11 @@ export function modelInfos(forecast: ApiForecast): ModelInfo[] {
   return forecast.models.map((m) => ({ id: m.id, name: m.name, key: modelKey(m.id) }));
 }
 
+/** Feet to inches; missing stays missing, never 0. */
+export function feetToInches(feet: Value): Value {
+  return feet === null ? null : feet * 12;
+}
+
 export function toModelSeries(forecast: ApiForecast): ModelSeries[] {
   const length = forecast.hourly.times.length;
   return modelInfos(forecast).map((model) => {
@@ -249,6 +260,7 @@ export function toModelSeries(forecast: ApiForecast): ModelSeries[] {
         wind: at(data?.windSpeed, i),
         gust: at(data?.windGust, i),
         direction: at(data?.windDirection, i),
+        snowDepth: feetToInches(at(data?.snowDepth, i)),
       };
     });
     let running: Value = 0;
@@ -297,6 +309,7 @@ export function toHourly(forecast: ApiForecast): HourlyForecast {
     models,
     snowTotal: times.map((_, i) => spread(models.map((m) => m.snowTotal[i]!))),
     temperature: times.map((_, i) => spread(each(i, (h) => h.temperature))),
+    snowDepth: times.map((_, i) => spread(each(i, (h) => h.snowDepth))),
     snowWater: times.map((_, i) => middle(each(i, (h) => h.snowWater))),
     rainWater: times.map((_, i) => middle(each(i, (h) => h.rainWater))),
     wind: times.map((_, i) => middle(each(i, (h) => h.wind))),
@@ -316,6 +329,7 @@ export function firstHours(hourly: HourlyForecast, hours: number): HourlyForecas
     })),
     snowTotal: hourly.snowTotal.slice(0, hours),
     temperature: hourly.temperature.slice(0, hours),
+    snowDepth: hourly.snowDepth.slice(0, hours),
     snowWater: hourly.snowWater.slice(0, hours),
     rainWater: hourly.rainWater.slice(0, hours),
     wind: hourly.wind.slice(0, hours),

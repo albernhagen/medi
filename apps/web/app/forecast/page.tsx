@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { parseCoordinates } from "../../lib/coordinates";
 import { savedAreasQuietly } from "../areas/load";
 import { SaveAreaSlot } from "../areas/save-area";
+import { AiSummarySlot } from "./ai-summary";
 import { AvalancheDetailsSlot, AvalancheSlot } from "./avalanche";
 import { asksAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
@@ -10,17 +11,21 @@ import { CaicDiscussionSlot } from "./caic";
 import { DiscussionSlot } from "./discussion";
 import { ForecastScreen } from "./forecast-screen";
 import {
+  loadAreaSummary,
   loadAvalanche,
   loadCaicDiscussion,
   loadDiscussion,
   loadForecast,
   loadProbabilities,
   loadPublicReports,
+  loadSnowDepth,
   loadTownForecast,
   pointInput,
   requireSession,
   type SearchParams,
 } from "./load";
+import { asksSnowDepth } from "./measured-depth";
+import { MeasuredDepthSlot } from "./measured-depth-section";
 import { AvalancheReportsSlot } from "./reports";
 import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
 import { isCanadian } from "./town-forecast";
@@ -51,6 +56,10 @@ export const metadata: Metadata = {
 //   Probability choice turns on when they arrive (MEDI-91).
 // - The user's saved areas, asked for at the start, so the page can offer "Save this area" for a
 //   point that isn't saved (MEDI-97). When they can't be read, the page shows as before.
+// - The snow depth measured at the nearest SNOTEL station, right under the snow field, only for a
+//   US point (MEDI-192). A Canadian or unknown point makes no call.
+// - A saved area's AI summary, under the summary sentence, asked for only once the saved areas say
+//   the point is one and the forecast is ready (MEDI-186). Any other point makes no summary call.
 export default async function ForecastPage({
   searchParams,
 }: {
@@ -70,13 +79,27 @@ export default async function ForecastPage({
   const avalanche = asksAvalanche(state) ? loadAvalanche(input, state) : null;
   const reports = asksReports(state) ? loadPublicReports(input, state) : null;
   const caic = avalanche ? loadCaicDiscussion(input, state, avalanche) : null;
+  const snowDepth = asksSnowDepth(state) ? loadSnowDepth(input, state) : null;
   const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
     state.status === "ready" ? loadProbabilities(input.latitude, input.longitude) : undefined;
+  const now = new Date();
   return (
     <ForecastScreen
       state={state}
-      now={new Date()}
+      now={now}
+      aiSummary={
+        saved && parsed.ok && state.status === "ready" ? (
+          <AiSummarySlot
+            areas={saved}
+            point={parsed.coordinates}
+            avalanche={avalanche}
+            load={(areaId) => loadAreaSummary(input, areaId)}
+            now={now}
+            zone={zone}
+          />
+        ) : null
+      }
       saveArea={
         saved && parsed.ok ? (
           <Suspense fallback={null}>
@@ -85,6 +108,14 @@ export default async function ForecastPage({
         ) : null
       }
       probabilities={probabilities}
+      measuredDepth={
+        snowDepth && state.status === "ready" ? (
+          <MeasuredDepthSlot
+            result={snowDepth}
+            pointElevationFeet={state.forecast.point.elevation}
+          />
+        ) : null
+      }
       alerts={<AlertsSlot result={town} zone={zone} announce={canadian} />}
       avalanche={
         avalanche ? <AvalancheSlot result={avalanche} zone={zone} canadian={canadian} /> : null

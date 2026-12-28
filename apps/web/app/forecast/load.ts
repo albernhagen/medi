@@ -11,6 +11,7 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import type { LookupInput } from "../../lib/coordinates";
 import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
+import type { SummaryResult } from "../areas/summary";
 import { forecastPath, SESSION_COOKIE, signInPath, type SignInStatus } from "../sign-in/session";
 import {
   lookUpDiscussion,
@@ -21,6 +22,7 @@ import {
 import { lookUpAvalanche, type AvalancheResult } from "./avalanche-forecast";
 import { lookUpReports, type PublicReportsResult } from "./avalanche-reports";
 import { lookUpCaicDiscussion, type CaicDiscussionResult } from "./caic-discussion";
+import { lookUpSnowDepth, type SnowDepthResult } from "./measured-depth";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
 
@@ -163,6 +165,36 @@ export function loadCaicDiscussion(
 ): Promise<CaicDiscussionResult | null> {
   return signedIn(point, (api) => lookUpCaicDiscussion(state, avalanche, api)).catch(
     (error: unknown): CaicDiscussionResult => {
+      unstable_rethrow(error);
+      return { ok: false };
+    },
+  );
+}
+
+/**
+ * The measured snow depth at the nearest SNOTEL station (MEDI-192), only for a US point. The page
+ * streams it in, so it never holds up the forecast. It rejects only with the redirect to sign-in:
+ * any other failure is a depth that didn't load.
+ */
+export function loadSnowDepth(
+  point: LookupInput,
+  state: ForecastState,
+): Promise<SnowDepthResult | null> {
+  return signedIn(point, (api) => lookUpSnowDepth(state, api)).catch(
+    (error: unknown): SnowDepthResult => {
+      unstable_rethrow(error);
+      return { ok: false, failure: "unavailable" };
+    },
+  );
+}
+
+/**
+ * One saved area's AI summary (MEDI-186), asked for only once the page knows the point is a saved
+ * area. It rejects only with the redirect to sign-in: any other failure is a summary that didn't load.
+ */
+export function loadAreaSummary(point: LookupInput, areaId: string): Promise<SummaryResult> {
+  return signedIn(point, (api) => api.getAreaSummary(areaId)).catch(
+    (error: unknown): SummaryResult => {
       unstable_rethrow(error);
       return { ok: false };
     },

@@ -63,8 +63,12 @@ describe("probability view", () => {
       expect(row(html, heading)).not.toContain('class="range"');
       expect(row(html, heading)).not.toContain('class="line model-');
     }
-    // Temperature has no probabilities, so it keeps the models.
+    // Temperature and snow depth have no probabilities, so they keep the models.
     expect(row(html, "Temperature")).toContain('class="line model-nbm"');
+    expect(html.indexOf(">Snow total<")).toBeLessThan(html.indexOf(">Snow depth<"));
+    expect(html.indexOf(">Snow depth<")).toBeLessThan(html.indexOf(">Temperature<"));
+    expect(row(html, "Snow depth")).toContain('class="line model-ecmwf"');
+    expect(row(html, "Snow depth")).not.toContain('class="band-outer"');
     expect(html).toContain('aria-label="Bands"');
     expect(html).not.toContain('aria-label="Models"');
     expect(plain(html)).toContain("10th to 90th percentile");

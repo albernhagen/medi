@@ -149,7 +149,9 @@ function FieldSlot({
 
 export function LiveForecast({
   view,
+  aiSummary,
   saveArea,
+  measuredDepth,
   alerts,
   avalanche,
   avalancheText,
@@ -158,7 +160,9 @@ export function LiveForecast({
   probabilities,
 }: {
   view: ForecastView;
+  aiSummary?: ReactNode;
   saveArea?: ReactNode;
+  measuredDepth?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
@@ -213,6 +217,7 @@ export function LiveForecast({
           <h1>{view.name}</h1>
           {view.region ? <p className="quiet">{view.region}</p> : null}
           <p className="summary">{view.summary}</p>
+          {aiSummary}
           {saveArea}
           {view.stale && view.fetched ? (
             <p className="note quiet">
@@ -233,6 +238,8 @@ export function LiveForecast({
           <FieldSlot view={view} probabilities={probabilities} />
         </div>
       </section>
+
+      {measuredDepth}
 
       <div className="forecast-wrap forecast-lower">
         {avalancheText ? (
@@ -297,11 +304,16 @@ export function LiveForecast({
  * `avalancheText` (the center's words beside the table) are the page's avalanche forecast, from
  * one call of their own. `probabilities` is the ensemble answer the snow field
  * waits for on its own. `saveArea` is the "Save this area" link under the summary (MEDI-97).
+ * `aiSummary` is a saved area's AI summary section under the summary sentence (MEDI-186); it shows
+ * only with a forecast, so the other states never ask for it. `measuredDepth` is a US point's
+ * measured snow depth section under the snow field (MEDI-192); it too shows only with a forecast.
  */
 export function ForecastScreen({
   state,
   now,
+  aiSummary = null,
   saveArea = null,
+  measuredDepth = null,
   alerts = null,
   avalanche = null,
   avalancheText = null,
@@ -311,7 +323,9 @@ export function ForecastScreen({
 }: {
   state: ForecastState;
   now: Date;
+  aiSummary?: ReactNode;
   saveArea?: ReactNode;
+  measuredDepth?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
@@ -342,7 +356,14 @@ export function ForecastScreen({
         );
       }
       return (
-        <LiveForecast view={view} saveArea={saveArea} {...streamed} probabilities={probabilities} />
+        <LiveForecast
+          view={view}
+          aiSummary={aiSummary}
+          saveArea={saveArea}
+          measuredDepth={measuredDepth}
+          {...streamed}
+          probabilities={probabilities}
+        />
       );
     }
   }

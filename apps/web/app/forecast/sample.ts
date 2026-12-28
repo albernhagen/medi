@@ -115,6 +115,7 @@ export function withRunEnding(
           windSpeed: cut(m.windSpeed),
           windGust: cut(m.windGust),
           windDirection: cut(m.windDirection),
+          snowDepth: cut(m.snowDepth),
         }
       : m,
   );
@@ -171,6 +172,7 @@ export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
       windSpeed: cut(windSpeed),
       windGust: cut(get("wind_gusts_10m")),
       windDirection: cut(windDirection),
+      snowDepth: cut(get("snow_depth")),
     };
   });
 

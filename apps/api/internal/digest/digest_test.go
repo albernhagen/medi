@@ -81,6 +81,7 @@ func (f fakeConditions) For(_ context.Context, a Area) (Forecast, error) {
 // fakeSentLog keeps sent records in memory. Claim is atomic under its lock, as Firestore's create
 // is, so runs sharing one log behave like runs sharing one database.
 type fakeSentLog struct {
+	sentErr    error
 	mu         sync.Mutex
 	records    map[string]bool // day + " " + email
 	claimErr   error
@@ -89,6 +90,15 @@ type fakeSentLog struct {
 }
 
 func newSentLog() *fakeSentLog { return &fakeSentLog{records: map[string]bool{}} }
+
+func (f *fakeSentLog) Sent(_ context.Context, email, day string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sentErr != nil {
+		return false, f.sentErr
+	}
+	return f.records[day+" "+email], nil
+}
 
 func (f *fakeSentLog) Claim(_ context.Context, email, day string) (bool, error) {
 	f.mu.Lock()
@@ -532,5 +542,238 @@ func TestRunSendsTheEmailWhenOneAreasForecastFails(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "could not read an area's forecast") {
 		t.Fatalf("logs %q, want the failure logged", logs.String())
+	}
+}
+
+// notOutLine starts the note about areas whose avalanche forecast was not out.
+const notOutLine = "The avalanche forecast was not out yet"
+
+// fakeAvalanche answers by area latitude. A point it doesn't know has no zone.
+type fakeAvalanche struct {
+	calls int
+	mu    sync.Mutex
+	byLat map[float64]AvalancheForecast
+	errs  map[float64]error
+}
+
+func (f *fakeAvalanche) Forecast(_ context.Context, lat, _ float64) (AvalancheForecast, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if err, ok := f.errs[lat]; ok {
+		return AvalancheForecast{}, err
+	}
+	if fc, ok := f.byLat[lat]; ok {
+		return fc, nil
+	}
+	return AvalancheForecast{}, ErrNoAvalanche
+}
+
+// denverAt is a moment on 2026-12-27 in Denver.
+func denverAt(hour, minute int) func() time.Time {
+	return func() time.Time { return time.Date(2026, 12, 27, hour, minute, 0, 0, denver) }
+}
+
+// caicToday is CAIC's forecast for 2026-12-27: published 16:30 the day before, expiring 16:30.
+var caicToday = AvalancheForecast{
+	Published: time.Date(2026, 12, 26, 16, 30, 0, 0, denver),
+	Expires:   time.Date(2026, 12, 27, 16, 30, 0, 0, denver),
+}
+
+// caicYesterday is the forecast for 2026-12-26, already expired at dawn on the 27th but returned
+// here to show the rule doesn't lean on the source's expired flag.
+var caicYesterday = AvalancheForecast{
+	Published: time.Date(2026, 12, 25, 16, 30, 0, 0, denver),
+	Expires:   time.Date(2026, 12, 26, 16, 30, 0, 0, denver),
+}
+
+func avalancheRun(t *testing.T, av AvalancheSource, now func() time.Time, sent SentLog) (Report, *fakeMailer, string) {
+	t.Helper()
+	mailer := &fakeMailer{}
+	s, logs := newTestServiceWith(
+		fakeInvites{emails: []string{"a@example.com"}},
+		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
+		fakeAreas{byUser: map[string][]Area{"uid-a": {alta, berthoud}}},
+		mailer, sent, Options{Now: now, Avalanche: av},
+	)
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report, mailer, logs.String()
+}
+
+func TestRunGivenEveryZoneHasTodaysForecast_ThenItSendsWithoutANote(t *testing.T) {
+	av := &fakeAvalanche{byLat: map[float64]AvalancheForecast{alta.Latitude: caicToday, berthoud.Latitude: caicToday}}
+	report, mailer, _ := avalancheRun(t, av, denverAt(5, 30), newSentLog())
+	if want := (Report{Invited: 1, Sent: 1}); report != want {
+		t.Fatalf("report %+v, want %+v", report, want)
+	}
+	if len(mailer.sent) != 1 || strings.Contains(mailer.sent[0].Body, notOutLine) {
+		t.Fatalf("sent %+v, want one email with no note", mailer.sent)
+	}
+}
+
+func TestRunGivenAForecastMissingBeforeTheCutoff_ThenItSendsNothingAndClaimsNothing(t *testing.T) {
+	for name, av := range map[string]*fakeAvalanche{
+		"not out": {byLat: map[float64]AvalancheForecast{alta.Latitude: caicToday},
+			errs: map[float64]error{berthoud.Latitude: fmt.Errorf("zone 12: %w", ErrAvalancheNotOut)}},
+		"yesterday's": {byLat: map[float64]AvalancheForecast{alta.Latitude: caicToday, berthoud.Latitude: caicYesterday}},
+		"lookup failed": {byLat: map[float64]AvalancheForecast{alta.Latitude: caicToday},
+			errs: map[float64]error{berthoud.Latitude: errors.New("avalanche.org answered 503")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sent := newSentLog()
+			report, mailer, logs := avalancheRun(t, av, denverAt(7, 29), sent)
+			if want := (Report{Invited: 1, Waiting: 1}); report != want {
+				t.Fatalf("report %+v, want %+v", report, want)
+			}
+			if len(mailer.sent) != 0 || len(sent.records) != 0 {
+				t.Fatalf("sent %+v, records %v; want nothing", mailer.sent, sent.records)
+			}
+			if !strings.Contains(logs, "waiting for the avalanche forecast") {
+				t.Fatalf("logs %q", logs)
+			}
+		})
+	}
+}
+
+func TestRunGivenTheCutoffPassedWithAForecastMissing_ThenItSendsWithANote(t *testing.T) {
+	av := &fakeAvalanche{byLat: map[float64]AvalancheForecast{alta.Latitude: caicToday},
+		errs: map[float64]error{berthoud.Latitude: ErrAvalancheNotOut}}
+	report, mailer, _ := avalancheRun(t, av, denverAt(7, 30), newSentLog())
+	if want := (Report{Invited: 1, Sent: 1, Late: 1}); report != want {
+		t.Fatalf("report %+v, want %+v", report, want)
+	}
+	if len(mailer.sent) != 1 || !strings.Contains(mailer.sent[0].Body, notOutLine+" for Berthoud Pass.") {
+		t.Fatalf("sent %+v, want one email with a note naming Berthoud Pass", mailer.sent)
+	}
+}
+
+func TestRunGivenACutoffOption_ThenItWaitsUntilThatTime(t *testing.T) {
+	av := &fakeAvalanche{errs: map[float64]error{alta.Latitude: ErrAvalancheNotOut}}
+	run := func(now func() time.Time) Report {
+		s, _ := newTestServiceWith(
+			fakeInvites{emails: []string{"a@example.com"}},
+			fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
+			fakeAreas{byUser: map[string][]Area{"uid-a": {alta}}},
+			&fakeMailer{}, newSentLog(), Options{Now: now, Avalanche: av, Cutoff: 8 * time.Hour},
+		)
+		report, err := s.Run(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	if r := run(denverAt(7, 45)); r.Waiting != 1 || r.Sent != 0 {
+		t.Fatalf("at 07:45 with an 08:00 cutoff: %+v, want waiting", r)
+	}
+	if r := run(denverAt(8, 0)); r.Sent != 1 || r.Late != 1 {
+		t.Fatalf("at 08:00 with an 08:00 cutoff: %+v, want sent late", r)
+	}
+}
+
+func TestRunGivenTheDaylightSavingDay_ThenTheCutoffIsStill0730(t *testing.T) {
+	// Clocks jump from 02:00 to 03:00 in Denver on 2027-03-14.
+	at := func(hour, minute int) func() time.Time {
+		return func() time.Time { return time.Date(2027, 3, 14, hour, minute, 0, 0, denver) }
+	}
+	av := &fakeAvalanche{errs: map[float64]error{alta.Latitude: ErrAvalancheNotOut, berthoud.Latitude: ErrAvalancheNotOut}}
+	if r, _, _ := avalancheRun(t, av, at(7, 29), newSentLog()); r.Waiting != 1 {
+		t.Fatalf("at 07:29: %+v, want waiting", r)
+	}
+	if r, _, _ := avalancheRun(t, av, at(7, 30), newSentLog()); r.Late != 1 {
+		t.Fatalf("at 07:30: %+v, want sent late", r)
+	}
+}
+
+func TestRunGivenNoZoneOrOffSeason_ThenItSendsWeatherOnlyWithoutWaitingOrANote(t *testing.T) {
+	av := &fakeAvalanche{errs: map[float64]error{
+		alta.Latitude:     ErrNoAvalanche,
+		berthoud.Latitude: fmt.Errorf("off-season: %w", ErrNoAvalanche),
+	}}
+	report, mailer, _ := avalancheRun(t, av, denverAt(5, 30), newSentLog())
+	if want := (Report{Invited: 1, Sent: 1}); report != want {
+		t.Fatalf("report %+v, want %+v", report, want)
+	}
+	if len(mailer.sent) != 1 || strings.Contains(mailer.sent[0].Body, notOutLine) {
+		t.Fatalf("sent %+v, want one email with no note", mailer.sent)
+	}
+}
+
+func TestRunGivenAWaitingRun_ThenTheNextRunSendsOnceTheForecastIsOut(t *testing.T) {
+	sent := newSentLog()
+	av := &fakeAvalanche{byLat: map[float64]AvalancheForecast{alta.Latitude: caicToday},
+		errs: map[float64]error{berthoud.Latitude: ErrAvalancheNotOut}}
+	if r, _, _ := avalancheRun(t, av, denverAt(5, 30), sent); r.Waiting != 1 {
+		t.Fatalf("first run %+v, want waiting", r)
+	}
+	delete(av.errs, berthoud.Latitude)
+	av.byLat[berthoud.Latitude] = caicToday
+	r, mailer, _ := avalancheRun(t, av, denverAt(5, 45), sent)
+	if r.Sent != 1 || r.Late != 0 || len(mailer.sent) != 1 {
+		t.Fatalf("second run %+v, sent %d; want one send, not late", r, len(mailer.sent))
+	}
+}
+
+func TestRunGivenAPersonAlreadySent_ThenNoLookupIsMadeAndTheyAreNotWaiting(t *testing.T) {
+	sent := newSentLog()
+	sent.records[Day(denverAt(6, 0)())+" a@example.com"] = true
+	av := &fakeAvalanche{errs: map[float64]error{alta.Latitude: errors.New("avalanche.org answered 503")}}
+	report, mailer, _ := avalancheRun(t, av, denverAt(6, 0), sent)
+	if want := (Report{Invited: 1, AlreadySent: 1}); report != want || av.calls != 0 || len(mailer.sent) != 0 {
+		t.Fatalf("report %+v, %d lookups, %d sent; want %+v, none, none", report, av.calls, len(mailer.sent), want)
+	}
+}
+
+func TestRunGivenASentRecordItCantRead_ThenThePersonIsSkippedAndCountedFailed(t *testing.T) {
+	sent := newSentLog()
+	sent.sentErr = errors.New("firestore answered 503")
+	report, mailer, _ := avalancheRun(t, &fakeAvalanche{}, denverAt(6, 0), sent)
+	if want := (Report{Invited: 1, Failed: 1}); report != want || len(mailer.sent) != 0 {
+		t.Fatalf("report %+v, %d sent; want %+v and none", report, len(mailer.sent), want)
+	}
+}
+
+func TestValidFor(t *testing.T) {
+	at := func(day, hour, minute int) time.Time { return time.Date(2026, 12, day, hour, minute, 0, 0, denver) }
+	cases := map[string]struct {
+		f    AvalancheForecast
+		want bool
+	}{
+		"published the evening before (fixed clock)": {caicToday, true},
+		"yesterday's": {caicYesterday, false},
+		"yesterday morning's, still in force at dawn": {AvalancheForecast{at(26, 7, 0), at(27, 7, 0)}, false},
+		"this morning's":                       {AvalancheForecast{at(27, 7, 0), at(28, 7, 0)}, true},
+		"tomorrow's, published this afternoon": {AvalancheForecast{at(27, 16, 30), at(28, 16, 30)}, false},
+		"no publish time":                      {AvalancheForecast{Expires: at(27, 16, 30)}, true},
+		"no expiry":                            {AvalancheForecast{Published: at(26, 16, 30)}, false},
+		"UTC times, same instants":             {AvalancheForecast{caicToday.Published.UTC(), caicToday.Expires.UTC()}, true},
+	}
+	for name, c := range cases {
+		if got := ValidFor("2026-12-27", c.f); got != c.want {
+			t.Errorf("%s: ValidFor = %v, want %v", name, got, c.want)
+		}
+	}
+	if ValidFor("not a day", caicToday) {
+		t.Error("a bad day is valid")
+	}
+}
+
+func TestComposeGivenAreasWhoseForecastIsNotOut_ThenBothPartsNameThemAtTheTop(t *testing.T) {
+	msg, err := Compose("a@example.com", []AreaForecast{{Area: berthoud, Forecast: Forecast{NotOut: true}}, {Area: alta, Forecast: Forecast{NotOut: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := notOutLine + " for Alta, Berthoud Pass. Check your avalanche center before you go."
+	for part, body := range map[string]string{"text": msg.Body, "html": msg.HTML} {
+		note, first := strings.Index(body, want), strings.Index(body, "Avalanche danger today")
+		if note < 0 || note > first {
+			t.Errorf("%s: note at %d, first area at %d; want the note first:\n%s", part, note, first, body)
+		}
+	}
+	plain, err := Compose("a@example.com", []AreaForecast{{Area: alta}})
+	if err != nil || strings.Contains(plain.Body+plain.HTML, notOutLine) {
+		t.Fatalf("err %v; a digest with every forecast has a note:\n%s", err, plain.Body)
 	}
 }

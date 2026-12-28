@@ -18,6 +18,7 @@ import {
   CARD_WIDTH,
   cardBox,
   dotOrder,
+  depthDomain,
 } from "./stake";
 
 const forecast = sampleForecast();
@@ -129,6 +130,52 @@ describe("readings at the stake", () => {
     expect(waterText(null, 0.013)).toBe("0.01 in rain");
     expect(waterText(0.004, 0)).toBe("0.00 in");
     expect(waterText(null, null)).toBeNull();
+  });
+});
+
+describe("snow depth", () => {
+  it("GivenTheSample_WhenRead_ThenOnlyModelsWithDepthShowInWholeInches", () => {
+    // NBM and AIFS send no depth at all, so they are left out of the row, not shown as dashes.
+    const depth = readingsAt(hourly, 35).depth!;
+    expect(depth.models.map((m) => [m.name, m.text])).toEqual([
+      ["ECMWF", "25"],
+      ["GEM", "9"],
+      ["GFS", "21"],
+    ]);
+  });
+
+  it("GivenAModelWithoutDepthAtOneHour_WhenRead_ThenItsReadingIsADashNotZero", () => {
+    const gap = {
+      ...hourly,
+      models: hourly.models.map((m) =>
+        m.key === "gem"
+          ? { ...m, hours: m.hours.map((h, i) => (i === 35 ? { ...h, snowDepth: null } : h)) }
+          : m,
+      ),
+    };
+    const gem = readingsAt(gap, 35).depth!.models.find((m) => m.key === "gem")!;
+    expect(gem.value).toBeNull();
+    expect(gem.text).toBeNull();
+    expect(readingsAt(gap, 36).depth!.models.find((m) => m.key === "gem")!.text).toBe("9");
+  });
+
+  it("GivenNoModelWithDepth_WhenRead_ThenTheRowHasNoReadings", () => {
+    const none = {
+      ...hourly,
+      models: hourly.models.map((m) => ({
+        ...m,
+        hours: m.hours.map((h) => ({ ...h, snowDepth: null })),
+      })),
+      snowDepth: hourly.snowDepth.map(() => null),
+    };
+    expect(readingsAt(none, 35).depth).toBeNull();
+  });
+
+  it("GivenADepth_WhenScaling_ThenStartsAt0WithRoundStepsUpTo200Inches", () => {
+    expect(depthDomain([])).toEqual({ domain: [0, 10], ticks: [0, 5, 10] });
+    expect(depthDomain([26.4])).toEqual({ domain: [0, 30], ticks: [0, 10, 20, 30] });
+    expect(depthDomain([88])).toEqual({ domain: [0, 100], ticks: [0, 50, 100] });
+    expect(depthDomain([200])).toEqual({ domain: [0, 200], ticks: [0, 100, 200] });
   });
 });
 

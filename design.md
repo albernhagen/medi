@@ -29,10 +29,11 @@ Sources: Overmorrow for the flat sections; SpotWX for stacking charts on one tim
 
 1. Area name, one-sentence summary and avalanche danger.
 2. The snow field (see [The snow field](#the-snow-field)).
-3. Avalanche center quote and avalanche problems.
-4. Snow by model table.
-5. Forecast discussion, in full.
-6. Footer: sources, sample note and the Open-Meteo credit.
+3. Measured snow depth, for a US point only (see [Measured snow depth](#measured-snow-depth)).
+4. Avalanche center quote and avalanche problems.
+5. Snow by model table.
+6. Forecast discussion, in full.
+7. Footer: sources, sample note and the Open-Meteo credit.
 
 **Above 1000 px**
 
@@ -160,7 +161,7 @@ The same in both themes, on the field.
 
 ### Rows
 
-- Rows share one time axis, midnight to midnight over five days, with a line at each midnight. Top to bottom: day ranges, the stake slider, snow total, temperature, water per hour, wind and gusts. Day names sit under the last row.
+- Rows share one time axis, midnight to midnight over five days, with a line at each midnight. Top to bottom: day ranges, the stake slider, snow total, snow depth (when a model has it), temperature, water per hour, wind and gusts. Day names sit under the last row.
 - One scale per row. Never put two scales on one row.
 - Units are inches, °F and mph. Write the unit once on the axis or label, not on every tick.
 - Gridlines are white at 20%.
@@ -171,6 +172,7 @@ The same in both themes, on the field.
   - A dotted line for the middle (median) of all models.
   - The four model lines on top.
   - The scale starts at 0 to 10 in and grows for bigger storms.
+- **Snow depth, 128 px tall (MEDI-190):** in both views, the same model lines, dots and stake card in the model colours, over range shading from the lowest to the highest model. No pole and no ensemble bands. The scale starts at 0 and rounds up to at least 10 in, with steps that fit up to 200 in. Readings in whole inches. A model with no depth at all has no line or reading; when no model has depth, the row is left out. One quiet line in the reading column says the depths are each model's estimate for its grid square, not a measurement.
 - **Temperature, 128 px tall:** the same model lines and range shading, and a dashed white line labelled "Freezing, 32°F".
 - **Water per hour, 84 px tall:** white bars for snow, with rain stacked on top as 45 degree white hatching. A key names both: "Snow" and "Rain".
 - **Wind and gusts, 136 px tall:** wind is a 3 px white line, gusts a 1.5 px white line, with range shading between them. Arrows above the row point the way the wind blows.
@@ -202,7 +204,18 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - Tick labels keep their field-colour rim, so they stay readable over the bands.
 - The band edges live in one place (`BANDS` in `apps/web/app/forecast/probabilities.ts`) and the colours in three tokens (`--band-outer`, `--band-inner`, `--band-middle`).
 
-**The view switch (MEDI-91):** a labelled "Chart view" control at the top of the field with two choices, Models and Probability, drawn as one segmented control. The chosen one is white with navy text; the other is outlined in field quiet text. Probability is turned off, with a sentence saying why, until its data arrives or when it fails. In Probability, the snow total, precipitation total and wind rows show bands; temperature keeps its model lines. Under the charts, a table gives each day's chance of at least 1, 6 and 12 inches with its member count, then a note that ensembles are coarse (about 25 km) and can miss local mountain effects.
+**The view switch (MEDI-91):** a labelled "Chart view" control at the top of the field with two choices, Models and Probability, drawn as one segmented control. The chosen one is white with navy text; the other is outlined in field quiet text. Probability is turned off, with a sentence saying why, until its data arrives or when it fails. In Probability, the snow total, precipitation total and wind rows show bands; temperature and snow depth keep their model lines. Under the charts, a table gives each day's chance of at least 1, 6 and 12 inches with its member count, then a note that ensembles are coarse (about 25 km) and can miss local mountain effects.
+
+### Measured snow depth
+
+**MEDI-192.** The snow depth measured at the nearest SNOTEL station (the USDA's automatic mountain snow stations), in a section on the ground right under the snow field, full width. It is the only measured snow on the page; everything in the field is a model's estimate.
+
+- Lead with the newest reading and its date at the large single reading size: "44 in on Sat, Dec 26". Under it, the change over 7 days in body text: "Up 3 in in 7 days", "Down 2 in in 7 days" or "No change in 7 days". Leave the change out when either day has no reading.
+- One quiet note names the station, its distance and elevation, and how far above or below the point it sits: "Red Mountain Pass SNOTEL, 0.5 miles away at 11,060 ft, 62 ft below this point." It says depth at the point can differ with elevation, wind and aspect, and links to the station's page.
+- **The chart, 160 px tall:** plain SVG in a box of the snow field colour. Solid white from 0 up to each day's depth, one column per day, 30 days. A day with no reading is a gap, never 0; a 2 px white line marks 0 under each day that has a reading, so a reading of 0 still shows. The scale starts at 0, rounds up to at least 10 in, and grows for a deep pack. Gridlines white at 20%; the top one carries the unit ("60 in"). Tick labels sit in a 48 px gutter right of the days, level with their gridlines, so they never cover the newest snow.
+- Date labels under the chart, a week apart, counted back from the newest day, which is always labelled. Each is centred on its day. Four fit from 360 px up; the first days get none, so no label hangs off the edge.
+- The chart is hidden from screen readers; a visually hidden table gives each day's depth, or "No reading".
+- **States, one sentence each:** loading; no station within 25 miles ("No SNOTEL snow station is within 25 miles of this point, so Medi has no measured depth here."), with no chart; the call failed; the station has no reading in 30 days, with no chart. A point outside the US has no section and makes no call.
 
 ### Small screens and credit
 

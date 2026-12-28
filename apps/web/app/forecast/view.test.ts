@@ -28,6 +28,7 @@ function sixteenDays(): ApiForecast {
           windSpeed: hours(5),
           windGust: hours(10),
           windDirection: hours(270),
+          snowDepth: hours(2),
         },
       ],
     },

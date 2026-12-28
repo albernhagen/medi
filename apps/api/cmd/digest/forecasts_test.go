@@ -192,3 +192,104 @@ func TestForecastFromGivenDaysThatStartYesterdayThenOnlyTheAreasTodayIsToday(t *
 		t.Fatalf("weather %+v, want today first and marked", fc.Weather)
 	}
 }
+
+func TestForecastFromGivenAUSAreaThenTheDiscussionWithItsOffice(t *testing.T) {
+	b := redMountainBundle()
+	issued := time.Date(2026, 12, 27, 13, 0, 0, 0, time.UTC)
+	b.Region = summary.RegionUS
+	b.Discussion = summary.DiscussionSection{OfficeID: "GJT", IssuedAt: &issued, Text: &summary.Text{Text: "Full text."}}
+	fc := forecastFrom(b, time.Date(2026, 12, 27, 15, 0, 0, 0, time.UTC))
+	if fc.Discussion == nil || fc.Discussion.OfficeID != "GJT" || fc.Discussion.Text != "Full text." || !fc.Discussion.IssuedAt.Equal(issued) {
+		t.Errorf("discussion = %+v", fc.Discussion)
+	}
+	if fc.Town != nil || len(fc.Alerts) != 0 {
+		t.Error("a US area has no town forecast or alerts")
+	}
+}
+
+func TestForecastFromGivenACanadianAreaThenTownForecastAndAlertsNotADiscussion(t *testing.T) {
+	b := redMountainBundle()
+	b.Region = summary.RegionCanada
+	b.Discussion = summary.DiscussionSection{Missing: summary.MissingNotCovered}
+	b.TownForecast = summary.TownForecastSection{Town: "Whistler", DistanceKm: 4,
+		Periods: []summary.TownPeriod{{Name: "Tonight", Text: &summary.Text{Text: "Snow."}}}}
+	b.Alerts = summary.AlertsSection{Alerts: []summary.Alert{{Type: "warning", Name: &summary.Text{Text: "Snowfall warning"}, Text: &summary.Text{Text: "20 cm."}}}}
+	fc := forecastFrom(b, time.Date(2026, 12, 27, 15, 0, 0, 0, time.UTC))
+	if fc.Discussion != nil || fc.DiscussionNote != "" {
+		t.Error("a Canadian area has no NWS discussion")
+	}
+	if fc.Town == nil || fc.Town.Town != "Whistler" || len(fc.Town.Periods) != 1 {
+		t.Errorf("town = %+v", fc.Town)
+	}
+	if len(fc.Alerts) != 1 || fc.Alerts[0].Name != "Snowfall warning" {
+		t.Errorf("alerts = %+v", fc.Alerts)
+	}
+}
+
+func TestForecastFromGivenAlertsFailedThenANoteNotAnEmptyList(t *testing.T) {
+	b := redMountainBundle()
+	b.Region = summary.RegionCanada
+	b.Alerts = summary.AlertsSection{Missing: summary.MissingSourceFailed}
+	fc := forecastFrom(b, time.Date(2026, 12, 27, 15, 0, 0, 0, time.UTC))
+	if fc.AlertsNote == "" || len(fc.Alerts) != 0 {
+		t.Errorf("want an alerts note, got %+v", fc)
+	}
+}
+
+func TestForecastFromGivenTownPeriodsWithoutTextThenANote(t *testing.T) {
+	b := redMountainBundle()
+	b.Region = summary.RegionCanada
+	b.TownForecast = summary.TownForecastSection{Town: "Whistler",
+		Periods: []summary.TownPeriod{{Name: "Tonight"}, {Name: "Monday", Text: &summary.Text{Text: " \n"}}}}
+	fc := forecastFrom(b, time.Date(2026, 12, 27, 15, 0, 0, 0, time.UTC))
+	if fc.Town != nil || fc.TownNote == "" {
+		t.Errorf("town = %+v, note %q; want only a note", fc.Town, fc.TownNote)
+	}
+}
+
+func TestForecastFromGivenABlankDiscussionThenANote(t *testing.T) {
+	b := redMountainBundle()
+	b.Region = summary.RegionUS
+	b.Discussion = summary.DiscussionSection{OfficeID: "GJT", Text: &summary.Text{Text: " \n "}}
+	fc := forecastFrom(b, time.Date(2026, 12, 27, 15, 0, 0, 0, time.UTC))
+	if fc.Discussion != nil || fc.DiscussionNote == "" {
+		t.Errorf("discussion = %+v, note %q; want only a note", fc.Discussion, fc.DiscussionNote)
+	}
+}
+
+func TestWeatherSourceLinksNWSForUSAndEnvironmentCanadaForCanada(t *testing.T) {
+	us := &summary.Bundle{Region: summary.RegionUS, Point: summary.Point{Latitude: 37.9, Longitude: -107.7}}
+	name, url := weatherSource(us)
+	if name != "NWS forecast" || url != "https://forecast.weather.gov/MapClick.php?lat=37.9000&lon=-107.7000" {
+		t.Errorf("US: %q %q", name, url)
+	}
+	ca := &summary.Bundle{Region: summary.RegionCanada, Point: summary.Point{Latitude: 51, Longitude: -118.2}}
+	name, url = weatherSource(ca)
+	if name != "Environment Canada forecast" || url != "https://weather.gc.ca/en/location/index.html?coords=51.0000,-118.2000" {
+		t.Errorf("Canada: %q %q", name, url)
+	}
+}
+
+func TestPortalURLNeedsAnOrigin(t *testing.T) {
+	if got := portalURL("https://medi.example/", 37.898912, -107.5); got != "https://medi.example/forecast?latitude=37.898912&longitude=-107.5" {
+		t.Errorf("got %q", got)
+	}
+	if got := portalURL("", 1, 2); got != "" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestPortalOriginIsLocalWhenUnsetAndRefusesABadValue(t *testing.T) {
+	for in, want := range map[string]string{
+		"": "http://localhost:3000", " https://medi.example/ ": "https://medi.example", "https://medi.example/x": "https://medi.example",
+	} {
+		if got, err := portalOrigin(in); err != nil || got != want {
+			t.Errorf("%q: got %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"medi.example", "not a url", "ftp://medi.example", "https://"} {
+		if got, err := portalOrigin(in); err == nil {
+			t.Errorf("%q: got %q, want an error", in, got)
+		}
+	}
+}

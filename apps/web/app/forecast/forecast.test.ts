@@ -49,6 +49,7 @@ function oneHour(values: Partial<Record<string, (number | null)[]>>): ApiForecas
           windSpeed: series("windSpeed"),
           windGust: series("windGust"),
           windDirection: series("windDirection"),
+          snowDepth: series("snowDepth"),
         },
       ],
     },
@@ -69,6 +70,7 @@ describe("missing model data", () => {
         wind: null,
         gust: null,
         direction: null,
+        snowDepth: null,
       });
     }
     expect(aifs.snowTotal[77]).not.toBeNull();
@@ -110,6 +112,22 @@ describe("missing model data", () => {
     ).models[0]!.hours[0]!;
     expect(nbm.rainWater).toBeCloseTo(0.15);
     expect(nbm.snowWater).toBeCloseTo(0.15);
+  });
+
+  it("GivenSnowDepthInFeet_WhenParsed_ThenEachModelHasItInInchesAndMissingStaysNull", () => {
+    // The sample's real numbers: GEM, ECMWF and GFS send depth; NBM and AIFS send only nulls.
+    expect(model("GEM").hours[0]!.snowDepth).toBeCloseTo(0.689 * 12);
+    expect(model("ECMWF").hours[0]!.snowDepth).toBeCloseTo(1.936 * 12);
+    expect(model("GFS").hours[0]!.snowDepth).toBeCloseTo(1.28 * 12);
+    expect(model("NBM").hours.every((h) => h.snowDepth === null)).toBe(true);
+    expect(model("AIFS").hours.every((h) => h.snowDepth === null)).toBe(true);
+    expect(toHourly(oneHour({ snowDepth: [0] })).models[0]!.hours[0]!.snowDepth).toBe(0);
+    expect(toHourly(oneHour({ snowDepth: [null] })).models[0]!.hours[0]!.snowDepth).toBeNull();
+  });
+
+  it("GivenSomeModelsWithDepth_WhenTakingTheSpread_ThenOnlyThoseCount", () => {
+    expect(hourly.snowDepth[0]).toEqual(spread([0.689 * 12, 1.936 * 12, 1.28 * 12]));
+    expect(firstHours(hourly, 24).snowDepth).toHaveLength(24);
   });
 
   it("GivenTheApiModelIds_WhenGrouped_ThenOnlyTheFourNamedModelsGetColours", () => {
