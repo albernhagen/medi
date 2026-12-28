@@ -1,0 +1,29 @@
+# The one database: invites, saved areas, summaries, digest records and daily counts.
+
+resource "google_firestore_database" "default" {
+  name                    = "(default)" # only the default database gets the free tier
+  location_id             = var.region
+  type                    = "FIRESTORE_NATIVE"
+  delete_protection_state = "DELETE_PROTECTION_ENABLED"
+  deletion_policy         = "ABANDON"
+
+  depends_on = [module.project_env]
+}
+
+# firestore.rules refuses every browser and mobile client. Medi's own services use IAM, which the
+# rules don't apply to.
+resource "google_firebaserules_ruleset" "firestore" {
+  source {
+    files {
+      name    = "firestore.rules"
+      content = file("${path.module}/../../firestore.rules")
+    }
+  }
+
+  depends_on = [google_firestore_database.default]
+}
+
+resource "google_firebaserules_release" "firestore" {
+  name         = "cloud.firestore"
+  ruleset_name = "projects/${var.project_id}/rulesets/${google_firebaserules_ruleset.firestore.name}"
+}

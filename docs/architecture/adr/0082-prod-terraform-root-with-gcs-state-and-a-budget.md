@@ -24,4 +24,5 @@ The brief asks for a single prod GCP project, every resource in Terraform, and a
 - A budget alerts; it doesn't stop spending. A hard stop (for example a function that unlinks billing at 100%) would need its own ticket (R-MEDI-193).
 - The project and bucket aren't in Terraform, a small exception to "every resource in Terraform". Teardown deletes the project with `gcloud`, which removes the bucket with it.
 - Later infra tickets add resources to `infra/prod` and a step to the runbook, each with its expected plan count.
-- Build agents can't write under `infra/`, so the first copy of the Terraform files is in the runbook's appendix until Andy commits them.
+- The Terraform version is pinned in `.terraform-version` and the provider in `infra/prod/.terraform.lock.hcl`. CI runs `terraform fmt`, `validate` and the plan-only tests in `infra/prod/tests`, which use a mock provider and no credentials.
+- Only Andy merges changes under `infra/`.
