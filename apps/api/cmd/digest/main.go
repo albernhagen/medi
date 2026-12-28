@@ -213,7 +213,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	if err != nil {
 		fmt.Fprintf(stderr, "digest: %v\n", err)
 	}
-	fmt.Fprintf(stdout, "Sent %d of %d invited in project %s through %s; %d had no saved areas, %d already had today's, %d waiting for the avalanche forecast, %d failed.\n",
+	fmt.Fprintf(stdout, "Sent %d of %d invited in project %s through %s; %d had no saved areas, %d already had today's, %d waiting for a forecast, %d failed.\n",
 		report.Sent, report.Invited, s.project, s.mailerName(), report.NoAreas, report.AlreadySent, report.Waiting, report.Failed)
 	if report.Late > 0 {
 		fmt.Fprintf(stdout, "%d sent past the cutoff without an avalanche forecast, with a note.\n", report.Late)

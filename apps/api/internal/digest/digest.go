@@ -230,8 +230,8 @@ type Report struct {
 	NoAreas int
 	// AlreadySent is how many invited emails already had today's digest (another run claimed it).
 	AlreadySent int
-	// Waiting is how many invited emails got no email because an avalanche forecast was not out
-	// before the cutoff. A later run sends to them.
+	// Waiting is how many invited emails got no email because, before the cutoff, an avalanche
+	// forecast was not out or an area could not be read. A later run sends to them.
 	Waiting int
 	// Late is how many of the sent emails went out at or after the cutoff without an avalanche
 	// forecast, with a note saying so.
@@ -380,10 +380,12 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		if unread > 0 && !pastCutoff {
 			// The lookups worked but a forecast failed. Give the claim back, or it would stop every later
-			// run. The attempt still counts toward the send cap, which bounds the forecast reads.
+			// run. Nothing was sent, so the send cap doesn't count it; the forecast reads have their own
+			// limit, Conditions' cap on points a run.
 			s.logger.Warn("digest: some areas could not be read; releasing the claim and waiting for a later run", who, "areas", len(list), "areas_unread", unread)
 			if s.release(ctx, email, day, who) {
 				report.Waiting++
+				attempts--
 			} else {
 				report.Failed++ // the claim stays, so no later run sends today's email
 			}

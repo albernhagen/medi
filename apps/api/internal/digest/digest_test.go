@@ -958,3 +958,20 @@ func TestRunGivenAnUnreadAreaAndAFailedRelease_ThenThePersonCountsAsFailedNotWai
 		t.Fatalf("report %+v, want %+v", report, want)
 	}
 }
+
+func TestRunGivenAPersonWhoseReadFailsAheadOfAHealthyOne_ThenTheSendCapStillReachesTheHealthyOne(t *testing.T) {
+	mailer, sent := &fakeMailer{}, newSentLog()
+	s := NewService(
+		fakeInvites{emails: []string{"a@example.com", "b@example.com"}},
+		fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}, "b@example.com": {"uid-b"}}},
+		fakeAreas{byUser: map[string][]Area{"uid-a": {alta}, "uid-b": {berthoud}}},
+		fakeConditions{byName: map[string]Forecast{"Berthoud Pass": {Summary: "Wind."}}, errs: map[string]error{"Alta": errors.New("bad bundle")}},
+		sent, mailer, slog.New(slog.DiscardHandler), Options{Now: denverAt(5, 30), SendCap: 1})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Report{Invited: 2, Sent: 1, Waiting: 1}); report != want {
+		t.Fatalf("report %+v, want %+v", report, want)
+	}
+}

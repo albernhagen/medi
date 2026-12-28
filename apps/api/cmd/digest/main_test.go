@@ -320,7 +320,7 @@ func TestRunEndToEnd(t *testing.T) {
 	if len(got) != 2 || got[0] != "<a@example.com>" || got[1] != "<b@example.com>" {
 		t.Fatalf("recipients %v, want a and b once each", got)
 	}
-	if !strings.Contains(stdout.String(), "Sent 2 of 3 invited in project demo-medi through ") || !strings.Contains(stdout.String(), "1 had no saved areas, 0 already had today's, 0 waiting for the avalanche forecast, 0 failed") {
+	if !strings.Contains(stdout.String(), "Sent 2 of 3 invited in project demo-medi through ") || !strings.Contains(stdout.String(), "1 had no saved areas, 0 already had today's, 0 waiting for a forecast, 0 failed") {
 		t.Fatalf("stdout %q", stdout.String())
 	}
 
