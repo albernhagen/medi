@@ -1,6 +1,6 @@
 # Daily digest
 
-A Go command sends each invited user with at least one saved area one email. For each area it shows the avalanche danger and key messages, then the AI summary, then key weather, then the avalanche center's full forecast text, laid out for a phone. It runs only against the local stack and delivers to Mailpit, the local test inbox (MEDI-170, [ADR-0081](../architecture/adr/0081-plain-digest-command-over-smtp-to-mailpit.md); MEDI-174, [ADR-0094](../architecture/adr/0094-digest-html-with-forecasts-and-stored-summaries.md)).
+A Go command sends each invited user with at least one saved area one email. For each area it shows the avalanche danger and key messages, then the AI summary, then key weather, then the avalanche center's full forecast text, laid out for a phone. Against a `demo-` project it runs on the local stack and delivers to Mailpit, the local test inbox; against the real project it runs as a Cloud Run job and sends through Resend (MEDI-204, [ADR-0103](../architecture/adr/0103-digest-runs-against-the-real-project-as-a-cloud-run-job.md); MEDI-170, [ADR-0081](../architecture/adr/0081-plain-digest-command-over-smtp-to-mailpit.md); MEDI-174, [ADR-0094](../architecture/adr/0094-digest-html-with-forecasts-and-stored-summaries.md)).
 
 ## Who gets an email
 
@@ -8,6 +8,8 @@ A Go command sends each invited user with at least one saved area one email. For
 - An invited user with no saved areas, or who never signed in, gets nothing.
 - A user who still has saved areas but whose email was removed from the invite list gets nothing.
 - If the account lookup, the areas read or the send fails for one person, the command logs it and goes on with the rest. It exits with code 1 when anything failed.
+- With Resend, the run stops after 3 sends fail in a row and prints `Stopped after 3 failed sends in a row`, so a failing provider can't use up the day's 50 sends. Resend's "already sent" answer is not a failure.
+- The run stops itself after 9 minutes, under the job's 10. The people it had not reached count as failed, so the printed counts add up to the invited total.
 - If one area's forecast can't be read, the email still goes: that area says so in one sentence. A missing or unreadable summary leaves the summary section out.
 - More than 100 invited emails stops the run before anything is sent.
 
@@ -46,17 +48,42 @@ MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact \
   go run ./cmd/digest -project demo-medi
 ```
 
-The forecasts come from the same live sources as the API (Open-Meteo, avalanche.org, Avalanche Canada, NWS, Environment Canada, USGS, OpenStreetMap), so the command reads the API's settings: `MEDI_APP_USERAGENT` is required, and `MEDI_APP_ENVIRONMENT=local` lets it use the emulators. Each saved point costs one round of forecast calls per run, however many people saved it, within a cap of 60 points and 1,500 weighted Open-Meteo calls a run. It reads stored summaries and never calls Claude.
+The forecasts come from the same live sources as the API (Open-Meteo, avalanche.org, Avalanche Canada, NWS, Environment Canada, USGS, OpenStreetMap), so the command reads the API's settings: `MEDI_APP_USERAGENT` is required, and `MEDI_APP_ENVIRONMENT=local` lets it use the emulators. Each saved point costs one round of forecast calls per run, however many people saved it, within a cap of 60 points a run and 1,500 weighted Open-Meteo calls a UTC day for all digest runs together. That daily total is kept in Firestore (`digestOpenMeteoCalls/{YYYY-MM-DD}`), so the morning's 9 runs share it; if it can't be read or written, no Open-Meteo call is made. It reads stored summaries and never calls Claude.
 
-It prints, for example, `Sent 1 of 2 invited in project demo-medi to 127.0.0.1:1025; 1 had no saved areas, 0 already had today's, 0 waiting for the avalanche forecast, 0 failed.` A run past the cutoff that sent without a forecast adds `1 sent past the cutoff without an avalanche forecast, with a note.` Waiting is not a failure: the exit code stays 0. Run it again the same day and it sends nothing. To send again locally, delete the `digestSent` collection in the emulator UI at http://localhost:4000/firestore.
+It prints, for example, `Sent 1 of 2 invited in project demo-medi through 127.0.0.1:1025; 1 had no saved areas, 0 already had today's, 0 waiting for the avalanche forecast, 0 failed.` A run past the cutoff that sent without a forecast adds `1 sent past the cutoff without an avalanche forecast, with a note.` Waiting is not a failure: the exit code stays 0. Run it again the same day and it sends nothing. To send again locally, delete the `digestSent` collection in the emulator UI at http://localhost:4000/firestore.
 
-Flags: `-smtp` (default `127.0.0.1:1025`; only `127.0.0.1`, `localhost`, `::1` or `mailpit` are allowed), `-from` (default `Medi <digest@medi.local>`) and `-send-cap` (default 25).
+Flags: `-smtp` (default `127.0.0.1:1025`; only `127.0.0.1`, `localhost`, `::1` or `mailpit` are allowed), `-from` (default `Medi <digest@medi.local>`) and `-send-cap` (default 25). `-smtp` and `-from` are for a `demo-` project only. A `demo-` project refuses `MEDI_RESEND_APIKEY`, so a local run never sends real mail.
 
 Check the result in Mailpit's inbox at http://localhost:8025, or its API:
 
 ```sh
 curl -s http://localhost:8025/api/v1/messages | jq '.messages[] | {To, Subject}'
 ```
+
+## In prod
+
+The prod Cloud Run job runs the same binary from the API image: `/app/digest -project <project id>`, every 15 minutes from 05:30 to 07:30 America/Denver. The job, schedule, service account and runbook steps are set up by hand, outside this repo's app code. There is no API route that starts a digest, and the command never calls the API.
+
+For a project that is not `demo-` the command:
+
+- reads Firestore (invites, saved areas, sent records, summaries, the two daily counts) and looks up Firebase Auth accounts with the job's service account token from the metadata server;
+- sends through Resend, at most 50 a UTC day ([ADR-0088](../architecture/adr/0088-resend-mailer-with-a-firestore-daily-cap.md));
+- builds every link from `MEDI_PUBLIC_URL`;
+- reads the forecasts in its own process, as the API does.
+
+Settings, all from the environment:
+
+| Setting                 | Needed for a real project | What it is                                                           |
+| ----------------------- | ------------------------- | -------------------------------------------------------------------- |
+| `MEDI_AUTH_PROJECTID`   | yes                       | The Firebase project; must be the same as `-project`                 |
+| `MEDI_RESEND_APIKEY`    | yes                       | The Resend API key (a secret)                                        |
+| `MEDI_DIGEST_FROM`      | yes                       | The sender, such as `Medi <digest@example.com>`                      |
+| `MEDI_PUBLIC_URL`       | yes                       | The portal's https address alone, no path; every link starts with it |
+| `MEDI_APP_USERAGENT`    | yes                       | The User-Agent for the forecast sources                              |
+| `MEDI_CAIC_OWNEREMAIL`  | no                        | Read as the API reads it                                             |
+| `MEDI_ANTHROPIC_APIKEY` | no                        | Not used: the digest reads stored summaries and never calls Claude   |
+
+It refuses `FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST`, `-smtp` and `-from`. A missing or bad setting sends nothing and exits 2 with a message that names the setting but not its value, such as `digest: set MEDI_DIGEST_FROM, the sender, such as Medi <digest@example.com>. Nothing was sent.` It prints `... in project <id> through Resend; ...`.
 
 ## The email
 
@@ -66,7 +93,7 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part with the sa
 2. **Key messages**: the center's bottom line (Avalanche Canada's highlights), quoted as plain text after the API's sanitizer, cut at 1,200 characters with a line saying it continues. Then the center, zone and expiry time in the area's time zone, and a link to the full forecast.
 3. **Summary**: the stored AI summary, under 24 hours old and made from the same, still current avalanche forecast. Left out when there is none.
 4. **Weather**: today and the next 2 days, such as `Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W`: the lowest and highest model, and the wind direction most models give. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one.
-5. **Open this area in Medi**: a link to the portal's forecast page for the point, built from `MEDI_PUBLIC_URL`. Unset means `http://localhost:3000`, because the command only runs against the local emulators today; a value that is not an http or https address stops the run. Only `http` and `https` links are shown.
+5. **Open this area in Medi**: a link to the portal's forecast page for the point, built from `MEDI_PUBLIC_URL`. Unset means `http://localhost:3000` for a `demo-` project; a real project needs an https address. A value that is not an http or https address, or has a path, query or fragment, stops the run. Only `http` and `https` links are shown.
 6. **Full avalanche forecast** (MEDI-176): every text field the API's avalanche service gives for the zone, from avalanche.org or Avalanche Canada, so you can read the whole forecast without leaving the email. See below.
 
 The avalanche center's link (CAIC, Bridger-Teton, Avalanche Canada and so on) sits with the key messages (MEDI-175). The footer credits Open-Meteo (CC BY 4.0) when at least one area shows Open-Meteo weather, and says danger, key messages and forecast text are quoted from each center.
@@ -142,7 +169,8 @@ https://avalanche.state.co.us/
 ## Code
 
 - `apps/api/internal/digest`: who gets an email and when (the avalanche wait and cutoff), and the email's two parts (`template.go`), including the full forecast's size budget. Owns the ports.
-- `apps/api/internal/digest/authaccounts`: finds the user IDs for an email in the Firebase Auth emulator.
+- `apps/api/internal/digest/authaccounts`: finds the user IDs for an email in Firebase Auth, or its emulator for a `demo-` project.
+- `apps/api/internal/digest/firestoreopenmeteo`: the digest's daily Open-Meteo total in Firestore.
 - `apps/api/internal/digest/smtpmail`: sends over SMTP to Mailpit, as `multipart/alternative` when there is HTML.
 - `apps/api/internal/digest/firestoresent`: claims and releases the sent records in Firestore.
 - `apps/api/cmd/digest/avalanche.go`: adapts `internal/avalanche` to the digest's `AvalancheSource` port.

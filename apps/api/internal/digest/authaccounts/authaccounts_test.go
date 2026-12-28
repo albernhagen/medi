@@ -3,6 +3,7 @@ package authaccounts
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -76,12 +77,16 @@ func TestUserIDsReturnsAnErrorForABadAnswer(t *testing.T) {
 	}
 }
 
-func TestNewOnlyAcceptsADemoProjectOnTheEmulator(t *testing.T) {
-	if _, err := New(Options{ProjectID: "medi-prod", EmulatorHost: "127.0.0.1:9099"}); err == nil {
-		t.Error("accepted a real project")
+func TestNewKeepsARealProjectAndTheEmulatorApart(t *testing.T) {
+	tokens := fakeTokens{token: "sa-token"}
+	if _, err := New(Options{ProjectID: "medi-prod", EmulatorHost: "127.0.0.1:9099", Tokens: tokens}); err == nil {
+		t.Error("accepted a real project on the emulator")
+	}
+	if _, err := New(Options{ProjectID: "medi-prod"}); err == nil {
+		t.Error("accepted a real project without a token source")
 	}
 	if _, err := New(Options{ProjectID: "demo-medi"}); err == nil {
-		t.Error("accepted no emulator host")
+		t.Error("accepted a demo- project with no emulator host")
 	}
 	a, err := New(Options{ProjectID: "demo-medi", EmulatorHost: "127.0.0.1:9099"})
 	if err != nil {
@@ -89,5 +94,53 @@ func TestNewOnlyAcceptsADemoProjectOnTheEmulator(t *testing.T) {
 	}
 	if a.lookup != "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/demo-medi/accounts:lookup" {
 		t.Fatalf("lookup URL %q", a.lookup)
+	}
+	a, err = New(Options{ProjectID: "medi-prod", Tokens: tokens})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.lookup != "https://identitytoolkit.googleapis.com/v1/projects/medi-prod/accounts:lookup" {
+		t.Fatalf("lookup URL %q", a.lookup)
+	}
+}
+
+type fakeTokens struct {
+	token string
+	err   error
+}
+
+func (f fakeTokens) Token(context.Context) (string, error) { return f.token, f.err }
+
+func TestUserIDsForARealProjectSendsTheServiceAccountToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/projects/medi-prod/accounts:lookup" {
+			t.Errorf("path %q", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer sa-token" {
+			t.Errorf("authorization %q", r.Header.Get("Authorization"))
+		}
+		_, _ = io.WriteString(w, `{"users":[{"localId":"uid-1","email":"friend@example.com"}]}`)
+	}))
+	t.Cleanup(server.Close)
+	a, err := New(Options{ProjectID: "medi-prod", Tokens: fakeTokens{token: "sa-token"}, BaseURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := a.UserIDs(context.Background(), "friend@example.com")
+	if err != nil || !reflect.DeepEqual(ids, []string{"uid-1"}) {
+		t.Fatalf("ids %v, err %v", ids, err)
+	}
+}
+
+func TestUserIDsMakesNoCallWithoutAToken(t *testing.T) {
+	called := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
+	t.Cleanup(server.Close)
+	a, err := New(Options{ProjectID: "medi-prod", Tokens: fakeTokens{err: errors.New("metadata server answered 404")}, BaseURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.UserIDs(context.Background(), "friend@example.com"); err == nil || called {
+		t.Fatalf("err %v, called %v; want an error and no call", err, called)
 	}
 }

@@ -1,6 +1,6 @@
 ---
 title: The digest sends HTML with a plain-text part, and reads forecasts and stored summaries without calling Claude
-status: proposed
+status: proposed; its per-run, in-memory Open-Meteo cap superseded by ADR-0103
 date: 2026-12-27
 ---
 

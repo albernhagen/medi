@@ -10,14 +10,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"medi/internal/digest"
-	"medi/internal/digest/smtpmail"
-	"medi/internal/firestorerest"
 )
 
 type fakeRunner struct {
@@ -52,8 +51,10 @@ func TestRunRefusesBadSettingsBeforeSending(t *testing.T) {
 		getenv func(string) string
 		want   string
 	}{
-		"no project":    {nil, localEnv, "-project is required"},
-		"real project":  {[]string{"-project", "medi-prod"}, localEnv, "not a demo- project"},
+		"no project":                    {nil, localEnv, "-project is required"},
+		"real project on the emulators": {[]string{"-project", "medi-prod"}, localEnv, "FIRESTORE_EMULATOR_HOST is set, but the project is a real one"},
+		"demo with a Resend key": {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1", "FIREBASE_AUTH_EMULATOR_HOST": "x:2",
+			"MEDI_APP_USERAGENT": testUserAgent, "MEDI_RESEND_APIKEY": "re_secret"}), "MEDI_RESEND_APIKEY is set"},
 		"no emulators":  {[]string{"-project", "demo-medi"}, env(nil), "FIRESTORE_EMULATOR_HOST"},
 		"no auth emu":   {[]string{"-project", "demo-medi"}, env(map[string]string{"FIRESTORE_EMULATOR_HOST": "x:1"}), "FIREBASE_AUTH_EMULATOR_HOST"},
 		"stray command": {[]string{"-project", "demo-medi", "send"}, localEnv, "usage"},
@@ -146,6 +147,83 @@ func TestRunPrintsLateSends(t *testing.T) {
 	}
 }
 
+// realEnv is every setting a real project needs, as the Cloud Run job sets them.
+func realEnv(change map[string]string) func(string) string {
+	vars := map[string]string{
+		"MEDI_AUTH_PROJECTID": "medi-prod", "MEDI_RESEND_APIKEY": "re_secret_key", "MEDI_DIGEST_FROM": "Medi <digest@medi.example>",
+		"MEDI_PUBLIC_URL": "https://medi.example", "MEDI_APP_USERAGENT": testUserAgent,
+	}
+	for k, v := range change {
+		vars[k] = v
+	}
+	return env(vars)
+}
+
+func TestRunRefusesABadSettingForARealProjectAndNeverPrintsItsValue(t *testing.T) {
+	prod := []string{"-project", "medi-prod"}
+	cases := map[string]struct {
+		args   []string
+		getenv func(string) string
+		want   string
+		value  string // must not appear in the output
+	}{
+		"firestore emulator": {prod, realEnv(map[string]string{"FIRESTORE_EMULATOR_HOST": "10.0.0.9:8081"}), "FIRESTORE_EMULATOR_HOST", "10.0.0.9"},
+		"auth emulator":      {prod, realEnv(map[string]string{"FIREBASE_AUTH_EMULATOR_HOST": "10.0.0.9:9099"}), "FIREBASE_AUTH_EMULATOR_HOST", "10.0.0.9"},
+		"smtp flag":          {[]string{"-project", "medi-prod", "-smtp", "127.0.0.1:1025"}, realEnv(nil), "-smtp", ""},
+		"from flag":          {[]string{"-project", "medi-prod", "-from", "x@example.com"}, realEnv(nil), "-from", ""},
+		"no project id":      {prod, realEnv(map[string]string{"MEDI_AUTH_PROJECTID": ""}), "set MEDI_AUTH_PROJECTID", ""},
+		"other project id":   {prod, realEnv(map[string]string{"MEDI_AUTH_PROJECTID": "medi-other"}), "MEDI_AUTH_PROJECTID is not the same", "medi-other"},
+		"no resend key":      {prod, realEnv(map[string]string{"MEDI_RESEND_APIKEY": ""}), "set MEDI_RESEND_APIKEY", ""},
+		"bad resend key":     {prod, realEnv(map[string]string{"MEDI_RESEND_APIKEY": "re_a b"}), "MEDI_RESEND_APIKEY has", "re_a b"},
+		"no sender":          {prod, realEnv(map[string]string{"MEDI_DIGEST_FROM": ""}), "set MEDI_DIGEST_FROM", ""},
+		"bad sender":         {prod, realEnv(map[string]string{"MEDI_DIGEST_FROM": "not-an-address"}), "MEDI_DIGEST_FROM is not", "not-an-address"},
+		"no public url":      {prod, realEnv(map[string]string{"MEDI_PUBLIC_URL": ""}), "set MEDI_PUBLIC_URL", ""},
+		"http public url":    {prod, realEnv(map[string]string{"MEDI_PUBLIC_URL": "http://medi.example"}), "MEDI_PUBLIC_URL must be an https", "medi.example"},
+		"no user agent":      {prod, realEnv(map[string]string{"MEDI_APP_USERAGENT": ""}), "MEDI_APP_USERAGENT", ""},
+		"bad project":        {[]string{"-project", "Medi_Prod"}, realEnv(nil), "-project is neither", ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			opened := false
+			code := run(c.args, c.getenv, &stdout, &stderr, func(settings) (runner, error) {
+				opened = true
+				return &fakeRunner{}, nil
+			})
+			out := stdout.String() + stderr.String()
+			if code != 2 || opened || !strings.Contains(out, c.want) || !strings.Contains(out, "Nothing was sent") {
+				t.Fatalf("code %d, opened %v, output %q", code, opened, out)
+			}
+			if c.value != "" && strings.Contains(out, c.value) {
+				t.Fatalf("the output shows the value %q: %q", c.value, out)
+			}
+			if strings.Contains(out, "re_secret_key") {
+				t.Fatalf("the output shows the Resend key: %q", out)
+			}
+		})
+	}
+}
+
+func TestRunGivenARealProject_ThenItReadsTheSettingsFromTheEnvironment(t *testing.T) {
+	var got settings
+	code := run([]string{"-project", "medi-prod"}, realEnv(nil), io.Discard, io.Discard, func(s settings) (runner, error) {
+		got = s
+		return &fakeRunner{}, nil
+	})
+	if code != 0 || !got.real || got.from != "Medi <digest@medi.example>" || got.resendKey != "re_secret_key" || got.portal != "https://medi.example" || got.smtp != "" {
+		t.Fatalf("code %d, settings %+v", code, got)
+	}
+}
+
+func TestRunPrintsAStopAfterFailedSends(t *testing.T) {
+	var stdout bytes.Buffer
+	r := &fakeRunner{report: digest.Report{Invited: 4, Failed: 4, SendsStopped: true}}
+	code := run([]string{"-project", "medi-prod"}, realEnv(nil), &stdout, io.Discard, func(settings) (runner, error) { return r, nil })
+	if code != 1 || !strings.Contains(stdout.String(), "through Resend") || !strings.Contains(stdout.String(), "Stopped after 3 failed sends in a row") {
+		t.Fatalf("code %d, stdout %q", code, stdout.String())
+	}
+}
+
 // fakeForecasts gives every area the same forecast, so the end-to-end test makes no forecast calls.
 type fakeForecasts struct{}
 
@@ -153,17 +231,16 @@ func (fakeForecasts) For(context.Context, digest.Area) (digest.Forecast, error) 
 	return digest.Forecast{Summary: "Snow arrives tonight."}, nil
 }
 
-// withFakeForecasts is newService with fakeForecasts in place of the live sources.
-func withFakeForecasts(s settings) (runner, error) {
-	mailer, err := smtpmail.New(s.smtp, s.from, time.Now)
-	if err != nil {
-		return nil, err
+// withFakeForecasts is newService with fakeForecasts in place of the live sources, and e in place of
+// the outside addresses.
+func withFakeForecasts(e endpoints) func(settings) (runner, error) {
+	return func(s settings) (runner, error) {
+		a, err := connect(s, e)
+		if err != nil {
+			return nil, err
+		}
+		return wire(s, a, fakeForecasts{}, zoneless{}), nil
 	}
-	client, err := firestorerest.New(firestorerest.Options{ProjectID: s.project, EmulatorHost: s.firestore})
-	if err != nil {
-		return nil, err
-	}
-	return wire(s, client, fakeForecasts{}, zoneless{}, mailer)
 }
 
 // TestRunEndToEnd wires the real adapters to a fake Firestore and Auth emulator and a fake SMTP
@@ -224,7 +301,7 @@ func TestRunEndToEnd(t *testing.T) {
 
 	emulators := env(map[string]string{"FIRESTORE_EMULATOR_HOST": host, "FIREBASE_AUTH_EMULATOR_HOST": host, "MEDI_APP_USERAGENT": testUserAgent})
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, withFakeForecasts)
+	code := run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, withFakeForecasts(endpoints{}))
 	if code != 0 {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}
@@ -232,12 +309,12 @@ func TestRunEndToEnd(t *testing.T) {
 	if len(got) != 2 || got[0] != "<a@example.com>" || got[1] != "<b@example.com>" {
 		t.Fatalf("recipients %v, want a and b once each", got)
 	}
-	if !strings.Contains(stdout.String(), "Sent 2 of 3 invited") || !strings.Contains(stdout.String(), "1 had no saved areas, 0 already had today's, 0 waiting for the avalanche forecast, 0 failed") {
+	if !strings.Contains(stdout.String(), "Sent 2 of 3 invited in project demo-medi through ") || !strings.Contains(stdout.String(), "1 had no saved areas, 0 already had today's, 0 waiting for the avalanche forecast, 0 failed") {
 		t.Fatalf("stdout %q", stdout.String())
 	}
 
 	stdout.Reset()
-	code = run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, withFakeForecasts)
+	code = run([]string{"-project", "demo-medi", "-smtp", smtp.addr}, emulators, &stdout, &stderr, withFakeForecasts(endpoints{}))
 	if code != 0 || len(smtp.recipients()) != 2 {
 		t.Fatalf("second run: code %d, recipients %v, stdout %q", code, smtp.recipients(), stdout.String())
 	}
@@ -313,4 +390,167 @@ func startSMTP(t *testing.T) *smtpServer {
 		}
 	}()
 	return s
+}
+
+// fakeGoogle stands in for the metadata server, Google's Firestore and Identity Toolkit, and Resend,
+// for a real project. Every Google call must carry the service account's token, and every Resend
+// call the API key.
+type fakeGoogle struct {
+	t            *testing.T
+	mu           sync.Mutex
+	claimed      map[string]bool
+	sends        int // digestSends count
+	resendStatus int // 0 answers 200
+	resendCalls  int
+	mail         []map[string]any
+	tokenCalls   int
+	// invited lists the invite list; uid-<email> is each one's account, and noareas@ has no areas.
+	invited []string
+}
+
+func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	const docs = "/v1/projects/medi-prod/databases/(default)/documents"
+	switch {
+	case r.URL.Path == "/token":
+		if r.Header.Get("Metadata-Flavor") != "Google" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		f.tokenCalls++
+		_, _ = io.WriteString(w, `{"access_token":"sa-token","expires_in":3600,"token_type":"Bearer"}`)
+		return
+	case r.URL.Path == "/emails":
+		f.resendCalls++
+		if r.Header.Get("Authorization") != "Bearer re_secret_key" {
+			f.t.Errorf("resend authorization %q", r.Header.Get("Authorization"))
+		}
+		if f.resendStatus != 0 {
+			w.WriteHeader(f.resendStatus)
+			return
+		}
+		var msg map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&msg)
+		f.mail = append(f.mail, msg)
+		_, _ = io.WriteString(w, `{"id":"email-1"}`)
+		return
+	}
+	if r.Header.Get("Authorization") != "Bearer sa-token" {
+		f.t.Errorf("%s %s: authorization %q, want the service account's token", r.Method, r.URL.Path, r.Header.Get("Authorization"))
+	}
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == docs+":beginTransaction":
+		_, _ = io.WriteString(w, `{"transaction":"tx"}`)
+	case r.Method == http.MethodPost && r.URL.Path == docs+":batchGet":
+		_, _ = io.WriteString(w, `[{"found":{"name":"x","fields":{"count":{"integerValue":"`+strconv.Itoa(f.sends)+`"}}}}]`)
+	case r.Method == http.MethodPost && r.URL.Path == docs+":commit":
+		f.sends++
+		_, _ = io.WriteString(w, `{}`)
+	case r.Method == http.MethodPost && r.URL.Path == docs+":rollback":
+		_, _ = io.WriteString(w, `{}`)
+	case r.Method == http.MethodPost && r.URL.Path == docs+"/digestSent":
+		id := r.URL.Query().Get("documentId")
+		if f.claimed[id] {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"error":{"code":409,"status":"ALREADY_EXISTS"}}`)
+			return
+		}
+		f.claimed[id] = true
+		_, _ = io.WriteString(w, `{}`)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, docs+"/digestSent/"):
+		if !f.claimed[strings.TrimPrefix(r.URL.Path, docs+"/digestSent/")] {
+			w.WriteHeader(http.StatusNotFound)
+		}
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, docs+"/digestSent/"):
+		delete(f.claimed, strings.TrimPrefix(r.URL.Path, docs+"/digestSent/"))
+		_, _ = io.WriteString(w, `{}`)
+	case r.Method == http.MethodGet && r.URL.Path == docs+"/invites":
+		var list []string
+		for i, email := range f.invited {
+			list = append(list, `{"name":"x/invites/`+strconv.Itoa(i)+`","fields":{"email":{"stringValue":"`+email+`"}}}`)
+		}
+		_, _ = io.WriteString(w, `{"documents":[`+strings.Join(list, ",")+`]}`)
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/projects/medi-prod/accounts:lookup":
+		var body struct{ Email []string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = io.WriteString(w, `{"users":[{"localId":"uid-`+body.Email[0]+`","email":"`+body.Email[0]+`"}]}`)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, docs+"/users/"):
+		uid := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, docs+"/users/"), "/areas")
+		if uid == "uid-noareas@example.com" {
+			_, _ = io.WriteString(w, `{}`)
+			return
+		}
+		area := "Area of " + strings.TrimPrefix(uid, "uid-")
+		_, _ = io.WriteString(w, `{"documents":[{"name":"x/users/`+uid+`/areas/A1","fields":{
+			"name":{"stringValue":"`+area+`"},"latitude":{"doubleValue":40.5},"longitude":{"doubleValue":-111.6},
+			"placeName":{"stringValue":"Somewhere"},"createdAt":{"timestampValue":"2026-12-01T00:00:00Z"}}}]}`)
+	default:
+		f.t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func startFakeGoogle(t *testing.T) (*fakeGoogle, endpoints) {
+	t.Helper()
+	f := &fakeGoogle{t: t, claimed: map[string]bool{}, invited: []string{"a@example.com", "b@example.com", "noareas@example.com"}}
+	server := httptest.NewServer(f)
+	t.Cleanup(server.Close)
+	return f, endpoints{metadata: server.URL + "/token", firestore: server.URL + "/v1/", identity: server.URL, resend: server.URL + "/emails"}
+}
+
+// TestRunGivenARealProject_ThenItUsesTheServiceAccountAndResendAndSendsOnceADay runs the command as
+// the Cloud Run job does, against fakes: it reads Firestore and Auth with the metadata server's token,
+// sends through Resend with links that start with MEDI_PUBLIC_URL, and a second run the same day
+// sends nothing.
+func TestRunGivenARealProject_ThenItUsesTheServiceAccountAndResendAndSendsOnceADay(t *testing.T) {
+	google, e := startFakeGoogle(t)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"-project", "medi-prod"}, realEnv(nil), &stdout, &stderr, withFakeForecasts(e))
+	if code != 0 {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Sent 2 of 3 invited in project medi-prod through Resend; 1 had no saved areas") {
+		t.Fatalf("stdout %q", stdout.String())
+	}
+	if len(google.mail) != 2 || google.sends != 2 {
+		t.Fatalf("%d emails, %d counted; want 2 and 2", len(google.mail), google.sends)
+	}
+	if google.tokenCalls != 1 {
+		t.Errorf("%d token fetches, want 1 reused for the run", google.tokenCalls)
+	}
+	for _, m := range google.mail {
+		if m["from"] != "Medi <digest@medi.example>" {
+			t.Errorf("from %v", m["from"])
+		}
+		for _, part := range []string{"text", "html"} {
+			body, _ := m[part].(string)
+			if !strings.Contains(body, "https://medi.example/forecast?latitude=40.5") || strings.Contains(body, "localhost") {
+				t.Errorf("%s part: links should start with MEDI_PUBLIC_URL:\n%s", part, body)
+			}
+		}
+	}
+
+	stdout.Reset()
+	code = run([]string{"-project", "medi-prod"}, realEnv(nil), &stdout, &stderr, withFakeForecasts(e))
+	if code != 0 || len(google.mail) != 2 || !strings.Contains(stdout.String(), "Sent 0 of 3 invited") || !strings.Contains(stdout.String(), "2 already had today's") {
+		t.Fatalf("second run: code %d, %d emails, stdout %q", code, len(google.mail), stdout.String())
+	}
+	if strings.Contains(stdout.String()+stderr.String(), "re_secret_key") || strings.Contains(stdout.String()+stderr.String(), "sa-token") {
+		t.Fatalf("a secret reached the output")
+	}
+}
+
+func TestRunGivenARealProjectAndResendFailing_ThenItStopsAfterThreeSendsInARow(t *testing.T) {
+	google, e := startFakeGoogle(t)
+	google.invited = []string{"a@example.com", "b@example.com", "c@example.com", "d@example.com", "e@example.com"}
+	google.resendStatus = http.StatusInternalServerError
+	var stdout bytes.Buffer
+	code := run([]string{"-project", "medi-prod"}, realEnv(nil), &stdout, io.Discard, withFakeForecasts(e))
+	if code != 1 || google.resendCalls != 3 || len(google.claimed) != 0 {
+		t.Fatalf("code %d, %d Resend calls, claims %v; want 3 calls and every claim given back", code, google.resendCalls, google.claimed)
+	}
+	if !strings.Contains(stdout.String(), "5 failed") || !strings.Contains(stdout.String(), "Stopped after 3 failed sends in a row") {
+		t.Fatalf("stdout %q", stdout.String())
+	}
 }

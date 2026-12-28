@@ -3,6 +3,9 @@
 // that day. It follows internal/summary/firestorecalls (ADR-0079): Take reads the day's document
 // and writes the new count in one transaction, so two processes at once can't both pass the cap.
 // A new day is a new document, which starts at zero.
+//
+// NewIn keeps the same kind of count in another collection, and Add records more than one at a time:
+// internal/digest/firestoreopenmeteo uses them for the digest's daily Open-Meteo calls (MEDI-204).
 package firestoresends
 
 import (
@@ -23,16 +26,22 @@ const Collection = "digestSends"
 
 const dayLayout = "2006-01-02"
 
-// Counter keeps the daily send count in Firestore.
+// Counter keeps a daily count in Firestore.
 type Counter struct {
-	client *firestorerest.Client
+	client     *firestorerest.Client
+	collection string
 }
 
 var _ digest.SendCounter = (*Counter)(nil)
 
-// New returns a Counter over a Firestore client.
+// New returns a Counter of sends in Collection over a Firestore client.
 func New(client *firestorerest.Client) *Counter {
-	return &Counter{client: client}
+	return NewIn(client, Collection)
+}
+
+// NewIn returns a Counter whose documents are in collection, one per UTC day.
+func NewIn(client *firestorerest.Client, collection string) *Counter {
+	return &Counter{client: client, collection: collection}
 }
 
 type document struct {
@@ -43,23 +52,33 @@ type document struct {
 
 // Take records one send on day if fewer than limit are recorded, in one Firestore transaction.
 func (c *Counter) Take(ctx context.Context, day string, limit int) (int, error) {
+	return c.Add(ctx, day, 1, limit)
+}
+
+// Add records n on day if the count stays within limit, in one Firestore transaction, and returns
+// the new count. Past the limit it records nothing and returns an error wrapping
+// digest.ErrDailyLimit.
+func (c *Counter) Add(ctx context.Context, day string, n, limit int) (int, error) {
 	if _, err := time.Parse(dayLayout, day); err != nil {
 		return 0, fmt.Errorf("firestoresends: %q is not a UTC date", day)
 	}
+	if n < 1 {
+		return 0, fmt.Errorf("firestoresends: can't add %d", n)
+	}
 	var count int
 	err := c.client.RunInTransaction(ctx, func(tx firestorerest.Tx) ([]firestorerest.Write, error) {
-		n, err := c.read(ctx, day, tx.ID)
+		have, err := c.read(ctx, day, tx.ID)
 		if err != nil {
 			return nil, err
 		}
-		count = n
-		if n >= limit {
-			return nil, fmt.Errorf("%w: %d sent on %s, the cap is %d", digest.ErrDailyLimit, n, day, limit)
+		count = have
+		if have+n > limit {
+			return nil, fmt.Errorf("%w: %d counted on %s, the cap is %d", digest.ErrDailyLimit, have, day, limit)
 		}
-		count = n + 1
+		count = have + n
 		return []firestorerest.Write{{
 			"update": map[string]any{
-				"name":   c.client.Name(Collection, day),
+				"name":   c.client.Name(c.collection, day),
 				"fields": map[string]any{"count": map[string]any{"integerValue": strconv.Itoa(count)}},
 			},
 			"updateMask": map[string]any{"fieldPaths": []string{"count"}},
@@ -75,7 +94,7 @@ func (c *Counter) Take(ctx context.Context, day string, limit int) (int, error) 
 // (batchGet): the emulator never answers a GET with the transaction in its URL (ADR-0069).
 func (c *Counter) read(ctx context.Context, day, transaction string) (int, error) {
 	status, body, err := c.client.Do(ctx, http.MethodPost, c.client.ActionURL("batchGet"), map[string]any{
-		"documents":   []string{c.client.Name(Collection, day)},
+		"documents":   []string{c.client.Name(c.collection, day)},
 		"transaction": transaction,
 	})
 	switch {

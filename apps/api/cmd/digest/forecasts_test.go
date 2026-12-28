@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -281,15 +282,30 @@ func TestPortalURLNeedsAnOrigin(t *testing.T) {
 
 func TestPortalOriginIsLocalWhenUnsetAndRefusesABadValue(t *testing.T) {
 	for in, want := range map[string]string{
-		"": "http://localhost:3000", " https://medi.example/ ": "https://medi.example", "https://medi.example/x": "https://medi.example",
+		"": "http://localhost:3000", " https://medi.example/ ": "https://medi.example", "http://localhost:3000": "http://localhost:3000",
 	} {
-		if got, err := portalOrigin(in); err != nil || got != want {
+		if got, err := portalOrigin(in, false); err != nil || got != want {
 			t.Errorf("%q: got %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"medi.example", "not a url", "ftp://medi.example", "https://"} {
-		if got, err := portalOrigin(in); err == nil {
+	// A path, query or fragment is refused: every link must start with MEDI_PUBLIC_URL.
+	for _, in := range []string{"medi.example", "not a url", "ftp://medi.example", "https://", "https://medi.example/x", "https://medi.example/?a=1", "https://u:p@medi.example"} {
+		got, err := portalOrigin(in, false)
+		if err == nil {
 			t.Errorf("%q: got %q, want an error", in, got)
+			continue
 		}
+		if !strings.Contains(err.Error(), "MEDI_PUBLIC_URL") || (in != "" && strings.Contains(err.Error(), in)) {
+			t.Errorf("%q: error %q should name the setting, not its value", in, err)
+		}
+	}
+}
+
+func TestPortalOriginForARealProjectNeedsHTTPS(t *testing.T) {
+	if got, err := portalOrigin("https://medi.example", true); err != nil || got != "https://medi.example" {
+		t.Errorf("got %q, %v", got, err)
+	}
+	if _, err := portalOrigin("http://medi.example", true); err == nil {
+		t.Error("accepted http for a real project")
 	}
 }

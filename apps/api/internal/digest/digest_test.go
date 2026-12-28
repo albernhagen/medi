@@ -413,6 +413,65 @@ func TestRunGivenAStopDuringASend_ThenThatSendFinishesAndNoOtherStarts(t *testin
 	if report.Sent != 1 || len(mailer.sent) != 1 || sent.releases != 0 {
 		t.Fatalf("report %+v, %d sent, %d releases; want one finished send", report, len(mailer.sent), sent.releases)
 	}
+	// The two people the run never reached count as failed, so the totals add up to Invited.
+	if report.Failed != 2 || report.Sent+report.Failed != report.Invited {
+		t.Fatalf("report %+v, want the 2 not reached counted as failed", report)
+	}
+}
+
+func TestRunGivenThreeSendsFailInARow_ThenItStopsAndCountsTheRestAsFailed(t *testing.T) {
+	emails := []string{"a@example.com", "b@example.com", "c@example.com", "d@example.com", "e@example.com"}
+	ids, byUser := map[string][]string{}, map[string][]Area{}
+	for _, e := range emails {
+		ids[e] = []string{"uid-" + e}
+		byUser["uid-"+e] = []Area{alta}
+	}
+	fails := map[string]bool{"a@example.com": true, "b@example.com": true, "c@example.com": true, "d@example.com": true}
+	mailer := &fakeMailer{fails: fails}
+	sent := newSentLog()
+	s, logs := newTestServiceWith(fakeInvites{emails: emails}, fakeAccounts{ids: ids}, fakeAreas{byUser: byUser}, mailer, sent, Options{Now: fixedNow, MaxFailedSends: 3})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.SendsStopped || report.Failed != 5 || report.Sent != 0 || len(mailer.sent) != 0 {
+		t.Fatalf("report %+v, %d sent; want a stop after 3 failures with all 5 counted failed", report, len(mailer.sent))
+	}
+	if sent.releases != 3 || len(sent.records) != 0 {
+		t.Fatalf("%d releases, records %v; want the 3 claims given back and none taken after", sent.releases, sent.records)
+	}
+	if !strings.Contains(logs.String(), "sends failed in a row") {
+		t.Fatalf("the stop was not logged:\n%s", logs.String())
+	}
+}
+
+func TestRunGivenASendSucceedsBetweenFailures_ThenTheCountInARowStartsAgain(t *testing.T) {
+	emails := []string{"a@example.com", "b@example.com", "c@example.com", "d@example.com", "e@example.com"}
+	ids, byUser := map[string][]string{}, map[string][]Area{}
+	for _, e := range emails {
+		ids[e] = []string{"uid-" + e}
+		byUser["uid-"+e] = []Area{alta}
+	}
+	// a and b fail, c goes, d fails; the provider already has e's: never three in a row.
+	mailer := &fakeMailer{fails: map[string]bool{"a@example.com": true, "b@example.com": true, "d@example.com": true}, have: map[string]bool{"e@example.com": true}}
+	s, _ := newTestServiceWith(fakeInvites{emails: emails}, fakeAccounts{ids: ids}, fakeAreas{byUser: byUser}, mailer, newSentLog(), Options{Now: fixedNow, MaxFailedSends: 3})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.SendsStopped || report.Sent != 1 || report.Failed != 3 || report.AlreadySent != 1 {
+		t.Fatalf("report %+v, want 1 sent, 3 failed, 1 already sent and no stop", report)
+	}
+}
+
+func TestRunGivenAnAlreadySentAnswer_ThenItIsNotAFailureInARow(t *testing.T) {
+	inv, acc, ar := threeUsers()
+	mailer := &fakeMailer{have: map[string]bool{"a@example.com": true, "b@example.com": true, "c@example.com": true}}
+	s, _ := newTestServiceWith(inv, acc, ar, mailer, newSentLog(), Options{Now: fixedNow, MaxFailedSends: 1})
+	report, err := s.Run(context.Background())
+	if err != nil || report.SendsStopped || report.AlreadySent != 3 || report.Failed != 0 {
+		t.Fatalf("report %+v, err %v; want 3 already sent and no stop", report, err)
+	}
 }
 
 func TestRunGivenTheReleaseFails_ThenItLogsAndGoesOn(t *testing.T) {

@@ -203,6 +203,9 @@ type Options struct {
 	// Cutoff is the time of day in America/Denver (time after midnight) from which a digest goes
 	// out without a missing avalanche forecast, with a note. 0 means DefaultCutoff.
 	Cutoff time.Duration
+	// MaxFailedSends stops the run after this many sends in a row fail, so a failing mail provider
+	// can't use up the day's send cap (MEDI-204). ErrAlreadySent is not a failure. 0 means no limit.
+	MaxFailedSends int
 	// CAICOwner is the one email (MEDI_CAIC_OWNEREMAIL) whose digest quotes CAIC's Regional
 	// Discussion in full; everyone else gets the link. Empty means nobody does.
 	CAICOwner string
@@ -229,8 +232,11 @@ type Report struct {
 	// Late is how many of the sent emails went out at or after the cutoff without an avalanche
 	// forecast, with a note saying so.
 	Late int
-	// Failed is how many invited emails got no email because a step failed.
+	// Failed is how many invited emails got no email because a step failed, or because the run
+	// stopped (its time ran out, or too many sends failed in a row) before it reached them.
 	Failed int
+	// SendsStopped is true when the run stopped after Options.MaxFailedSends sends in a row failed.
+	SendsStopped bool
 	// CapReached is true when the run stopped at the send cap with invited people left to visit. They
 	// have no claim, so the next run sends to them.
 	CapReached bool
@@ -249,6 +255,7 @@ type Service struct {
 	now       func() time.Time
 	avalanche AvalancheSource
 	cutoff    time.Duration
+	maxFailed int
 	owner     string
 	regional  RegionalDiscussions
 }
@@ -265,14 +272,16 @@ func NewService(invites Invites, accounts Accounts, areas Areas, cond Conditions
 		opts.Cutoff = DefaultCutoff
 	}
 	return &Service{invites: invites, accounts: accounts, areas: areas, cond: cond, sent: sent, mailer: mailer, logger: logger,
-		sendCap: opts.SendCap, now: opts.Now, avalanche: opts.Avalanche, cutoff: opts.Cutoff,
+		sendCap: opts.SendCap, now: opts.Now, avalanche: opts.Avalanche, cutoff: opts.Cutoff, maxFailed: opts.MaxFailedSends,
 		owner: strings.ToLower(strings.TrimSpace(opts.CAICOwner)), regional: opts.Regional}
 }
 
 // Run sends one digest to each invited email with at least one saved area that has no sent record
 // for today, once every area's avalanche forecast for today is out or the cutoff has passed. It returns
-// an error only when it can't start: the invite list can't be read or is over MaxRecipients. A failure for one email is logged, counted in Report.Failed, and the run goes on.
-// At the send cap it logs that and stops.
+// an error when it can't start (the invite list can't be read or is over MaxRecipients) or when ctx
+// ends; then the people it had not reached count as failed, so the report's counts add up to Invited.
+// A failure for one email is logged, counted in Report.Failed, and the run goes on. At the send cap,
+// or after Options.MaxFailedSends failed sends in a row, it logs that and stops.
 func (s *Service) Run(ctx context.Context) (Report, error) {
 	now := s.now()
 	day := Day(now)
@@ -286,10 +295,18 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 	if len(emails) > MaxRecipients {
 		return report, ErrTooManyRecipients
 	}
-	attempts := 0
-	for _, email := range emails {
+	attempts, failedInARow := 0, 0
+	for i, email := range emails {
 		if err := ctx.Err(); err != nil {
+			report.Failed += len(emails) - i
+			s.logger.Error("digest: the run's time is up; counting the people not reached as failed", "not_reached", len(emails)-i)
 			return report, err
+		}
+		if s.maxFailed > 0 && failedInARow >= s.maxFailed {
+			report.SendsStopped = true
+			report.Failed += len(emails) - i
+			s.logger.Error("digest: sends failed in a row; stopping this run", "failed_in_a_row", failedInARow, "not_reached", len(emails)-i)
+			break
 		}
 		// Logs name the person by a short hash, not the email, so they can go to shared logs later.
 		who := slog.String("recipient", RecipientID(email))
@@ -355,10 +372,12 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		if err != nil {
 			report.Failed++
+			failedInARow++
 			s.logger.Error("digest: could not send the email; releasing the claim so a later run retries", who, "error", err)
 			s.release(ctx, email, day, who)
 			continue
 		}
+		failedInARow = 0
 		report.Sent++
 		if len(missing) > 0 {
 			report.Late++
