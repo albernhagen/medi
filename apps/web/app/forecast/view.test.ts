@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { ApiForecast } from "./forecast";
 import { sampleForecast } from "./sample";
-import { buildForecastView, FIELD_DAYS, knownZone, TABLE_DAYS } from "./view";
+import {
+  buildForecastView,
+  FIELD_DAYS,
+  fullAddress,
+  headingName,
+  knownZone,
+  TABLE_DAYS,
+} from "./view";
 
 /** Sixteen days of one model, as the API returns by default. */
 function sixteenDays(): ApiForecast {
@@ -63,7 +70,7 @@ describe("buildForecastView", () => {
       new Date(0),
     );
     expect(view.name).toBe("39.11539, -107.6584");
-    expect(view.region).toBe("");
+    expect(view.address).toBe("39.11539, -107.6584");
   });
 
   it("GivenEachElevationSource_WhenBuilt_ThenOnlyTheFallbackIsApproximate", () => {
@@ -78,5 +85,44 @@ describe("buildForecastView", () => {
   it("GivenAnUnknownZone_WhenChecked_ThenFallsBackToUtc", () => {
     expect(knownZone("America/Vancouver")).toBe("America/Vancouver");
     expect(knownZone("Mars/Olympus")).toBe("UTC");
+  });
+});
+
+describe("headingName and fullAddress (MEDI-280)", () => {
+  const point = (change: Partial<ApiForecast["point"]>) => ({
+    ...sampleForecast().point,
+    ...change,
+  });
+  const pass = point({
+    name: "Million Dollar Highway, Ouray County, Colorado, United States",
+    county: "Ouray County",
+    state: "Colorado",
+    country: "United States",
+  });
+
+  it("GivenASavedArea_WhenHeaded_ThenItsSavedNameIsTheHeading", () => {
+    expect(headingName(pass, "Red Mountain Pass")).toBe("Red Mountain Pass");
+    expect(
+      buildForecastView({ ...sampleForecast(), point: pass }, new Date(0), "Red Mountain Pass")
+        .name,
+    ).toBe("Red Mountain Pass");
+  });
+
+  it("GivenAnUnsavedPoint_WhenHeaded_ThenThePlaceNameUpToItsFirstCommaIsTheHeading", () => {
+    expect(headingName(pass)).toBe("Million Dollar Highway");
+    expect(headingName(pass, null)).toBe("Million Dollar Highway");
+    expect(headingName(point({ name: "Grand Mesa" }))).toBe("Grand Mesa");
+    // No place name: the coordinates, whole, though they hold a comma.
+    expect(headingName(point({ name: "" }))).toBe("39.11539, -107.6584");
+  });
+
+  it("GivenAPlace_WhenAddressed_ThenEachPartShowsOnce", () => {
+    expect(fullAddress(pass)).toBe("Million Dollar Highway, Ouray County, Colorado, United States");
+    expect(fullAddress(point({ name: "Grand Mesa" }))).toBe(
+      "Grand Mesa, Mesa County, Colorado, United States",
+    );
+    expect(fullAddress(point({ name: "", county: "", state: "Colorado", country: "" }))).toBe(
+      "Colorado",
+    );
   });
 });

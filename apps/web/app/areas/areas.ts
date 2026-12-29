@@ -146,8 +146,11 @@ export async function addArea(input: AreaInput, source: AreasSource): Promise<Ad
  */
 export type RowOutcome = "done" | "gone" | "refused" | "unconfirmed";
 
+/** The longest id the API makes. */
+export const AREA_ID_MAX = 100;
+
 /** Ids the API makes are short and plain; anything else can't be an area and never reaches a URL. */
-export const AREA_ID = /^[A-Za-z0-9_-]{1,100}$/;
+export const AREA_ID = new RegExp(`^[A-Za-z0-9_-]{1,${AREA_ID_MAX}}$`);
 
 /** Renames an area: the name is checked as the API would, then sent. The API checks again. */
 export async function renameSaved(
@@ -212,9 +215,13 @@ export function areaCoordinates(area: Coordinates): string {
   return `${degrees.format(area.latitude)}, ${degrees.format(area.longitude)}`;
 }
 
-/** The forecast page for an area's point. */
-export function areaForecastPath(area: Coordinates): string {
-  return forecastPath({ latitude: String(area.latitude), longitude: String(area.longitude) });
+/**
+ * The forecast page for an area's point. The area's id rides along, so the page can head it with
+ * the area's saved name (MEDI-280); the page trusts the id only when the point matches too.
+ */
+export function areaForecastPath(area: { id: string } & Coordinates): string {
+  const path = forecastPath({ latitude: String(area.latitude), longitude: String(area.longitude) });
+  return `${path}&${new URLSearchParams({ area: area.id })}`;
 }
 
 /**
@@ -239,4 +246,29 @@ export function savedAt(areas: readonly ApiArea[], point: Coordinates): ApiArea 
       Math.abs(a.latitude - point.latitude) < SAME_POINT &&
       Math.abs(a.longitude - point.longitude) < SAME_POINT,
   );
+}
+
+/**
+ * The saved area a forecast page shows (MEDI-280). With an id from the link, only that area of
+ * the user's, and only when its point is the page's point; an unknown id (another user's, a
+ * deleted area) or a moved point gives none. With no id (an old link or a bookmark), the area at
+ * the page's point, if any.
+ */
+export function shownArea(
+  areas: readonly ApiArea[],
+  areaId: string | null,
+  point: Coordinates,
+): ApiArea | undefined {
+  if (areaId === null) return savedAt(areas, point);
+  const area = areas.find((a) => a.id === areaId);
+  return area && savedAt([area], point) ? area : undefined;
+}
+
+/** The saved name to head a forecast page with, or null for the place name (see shownArea). */
+export function savedNameFor(
+  result: AreasResult,
+  areaId: string | null,
+  point: Coordinates,
+): string | null {
+  return result.ok ? (shownArea(result.areas, areaId, point)?.name ?? null) : null;
 }

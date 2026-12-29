@@ -20,6 +20,8 @@ import {
   NAME_MESSAGE,
   saveAreaPath,
   savedAt,
+  savedNameFor,
+  shownArea,
   type ApiArea,
   type AreasSource,
   type CreateAreaResult,
@@ -127,13 +129,45 @@ describe("addArea", () => {
 
 describe("area links", () => {
   it("GivenAnArea_WhenLinked_ThenOpensTheForecastForItsPoint", () => {
-    expect(areaForecastPath(mesa)).toBe("/forecast?latitude=39.11539&longitude=-107.6584");
+    expect(areaForecastPath(mesa)).toBe("/forecast?latitude=39.11539&longitude=-107.6584&area=a1");
+    // The id is encoded, though the API's ids never need it.
+    expect(areaForecastPath({ ...mesa, id: "a b&c" })).toContain("&area=a+b%26c");
     expect(saveAreaPath(mesa)).toBe("/areas?latitude=39.11539&longitude=-107.6584#area-name");
   });
 
   it("GivenSavedAreas_WhenAPointIsChecked_ThenOnlyTheSamePointMatches", () => {
     expect(savedAt([mesa], { latitude: 39.11539, longitude: -107.6584 })).toBe(mesa);
     expect(savedAt([mesa], { latitude: 39.1154, longitude: -107.6584 })).toBeUndefined();
+  });
+});
+
+describe("shownArea and savedNameFor", () => {
+  const at = { latitude: 39.11539, longitude: -107.6584 };
+  const elsewhere = { latitude: 37.9, longitude: -107.71 };
+  const pass: ApiArea = { ...mesa, id: "a2", name: "Red Mountain Pass", ...elsewhere };
+
+  it("GivenTheLinksIdAndItsPoint_WhenChosen_ThenItIsTheArea", () => {
+    expect(shownArea([mesa, pass], "a2", elsewhere)).toBe(pass);
+    expect(savedNameFor({ ok: true, areas: [mesa, pass] }, "a2", elsewhere)).toBe(
+      "Red Mountain Pass",
+    );
+  });
+
+  it.each([
+    ["an unknown or another user's id", "someone-elses", at],
+    ["an id whose area is at another point", "a2", at],
+  ])("GivenTheLinkCarries %s_WhenChosen_ThenNoAreaIsShown", (_name, id, point) => {
+    expect(shownArea([mesa, pass], id, point)).toBeUndefined();
+    expect(savedNameFor({ ok: true, areas: [mesa, pass] }, id, point)).toBeNull();
+  });
+
+  it("GivenNoIdInTheLink_WhenChosen_ThenTheAreaAtThePointIsShown", () => {
+    expect(shownArea([mesa, pass], null, elsewhere)).toBe(pass);
+    expect(shownArea([mesa, pass], null, { latitude: 40, longitude: -105 })).toBeUndefined();
+  });
+
+  it("GivenTheAreasCouldntBeRead_WhenChosen_ThenThePlaceNameIsUsed", () => {
+    expect(savedNameFor({ ok: false }, "a1", at)).toBeNull();
   });
 });
 
@@ -144,7 +178,7 @@ describe("SavedAreas", () => {
       <SavedAreas result={{ ok: true, areas: [mesa, bare] }} actions={actions} />,
     );
     expect(html).toContain(
-      '<a class="area-row" href="/forecast?latitude=39.11539&amp;longitude=-107.6584"><span class="area-name">Mesa Lakes</span><span class="muted">Mesa Lake Shore Trail</span><span class="muted">39.11539, -107.6584</span></a>',
+      '<a class="area-row" href="/forecast?latitude=39.11539&amp;longitude=-107.6584&amp;area=a1"><span class="area-name">Mesa Lakes</span><span class="muted">Mesa Lake Shore Trail</span><span class="muted">39.11539, -107.6584</span></a>',
     );
     // No place: the row shows only the name and the point.
     expect(html).toContain(
