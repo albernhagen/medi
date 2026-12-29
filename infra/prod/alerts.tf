@@ -119,7 +119,8 @@ locals {
   digest_runs = "resource.type = \"cloud_run_job\" AND resource.labels.job_name = \"${google_cloud_run_v2_job.digest.name}\" AND metric.type = \"run.googleapis.com/job/completed_execution_count\""
 }
 
-# One email whether a run failed or none finished. Nine runs start each morning, and the longest
+# A run fails only when someone's email didn't go out, so one failure is worth an alert. The 2-hour
+# window keeps a morning of failures to one alert. Nine runs start each morning, and the longest
 # quiet stretch between two mornings is 22 hours.
 resource "google_monitoring_alert_policy" "digest" {
   count                 = var.digest_schedule_enabled ? 1 : 0
@@ -136,7 +137,7 @@ resource "google_monitoring_alert_policy" "digest" {
       threshold_value = 0
       duration        = "0s"
       aggregations {
-        alignment_period     = "300s"
+        alignment_period     = "7200s"
         per_series_aligner   = "ALIGN_SUM"
         cross_series_reducer = "REDUCE_SUM"
       }

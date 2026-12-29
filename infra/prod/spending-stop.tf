@@ -67,7 +67,7 @@ resource "google_project_iam_member" "spending_stop" {
 resource "google_workflows_workflow" "spending_stop" {
   name                = "spending-stop"
   region              = var.region
-  description         = "Takes medi-web offline and pauses the digest at $${var.spending_stop_usd} a month."
+  description         = format("Takes medi-web offline and pauses the digest at $%s a month.", var.spending_stop_usd)
   service_account     = google_service_account.spending_stop.id
   call_log_level      = "LOG_ERRORS_ONLY"
   deletion_protection = false

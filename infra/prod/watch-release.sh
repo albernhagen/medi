@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rolls a bad release back (ADR-0111). deploy-prod.yml runs it three times, with REGION and
 # PROJECT_ID set:
-#   save   before shipping: records what serves now, in $GITHUB_OUTPUT
+#   save   before shipping: records what serves now, in $GITHUB_OUTPUT; fails while the site is offline
 #   watch  after shipping: counts the new revisions' server errors for MINUTES (10); fails if they jump
 #   back   when anything failed: returns to what `save` recorded (API_BEFORE, WEB_BEFORE, DIGEST_BEFORE)
 set -euo pipefail
@@ -17,7 +17,17 @@ digest_image() {
     jq -r '.spec.template.spec.template.spec.containers[0].image'
 }
 
+# The spending stop scales medi-web to zero by hand, and no new revision can start until that is undone.
+stopped() {
+  gcloud run services describe medi-web --region "$REGION" --format=json |
+    jq -e '.metadata.annotations // {} | ."run.googleapis.com/scalingMode" == "manual" and ."run.googleapis.com/manualInstanceCount" == "0"' >/dev/null
+}
+
 save() {
+  if stopped; then
+    echo "::error::The site is offline, most likely by the spending stop, so nothing was deployed. See docs/runbooks/alerts.md, \"The spending stop\"."
+    return 1
+  fi
   {
     echo "api=$(serving medi-api)"
     echo "web=$(serving medi-web)"

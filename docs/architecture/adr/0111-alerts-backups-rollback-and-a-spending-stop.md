@@ -19,7 +19,7 @@ Medi is live and deploys itself ([ADR-0110](0110-deploy-from-github-actions-and-
 
 ## Rejected
 
-- **Alerts on every single error:** the forecast sources fail for a moment most days, and an alert nobody reads is no alert.
+- **Alerts on every single error:** the forecast sources fail for a moment most days, and an alert nobody reads is no alert. The morning email is the exception: a run fails only when someone's email didn't go out. Failures in one morning make one alert.
 - **Rolling back on the alerts themselves:** an outage at a forecast source would undo a good release.
 - **Point-in-time recovery:** it costs more than daily backups, and a day of saved areas is little to lose.
 
@@ -27,5 +27,6 @@ Medi is live and deploys itself ([ADR-0110](0110-deploy-from-github-actions-and-
 
 - With about 10 users, a release that breaks a page nobody opens in those 10 minutes isn't caught. The alerts are the second net.
 - A rolled-back commit is still on `main`, so it ships again with the next deploy unless someone reverts it.
+- While the site is offline at the limit, deploys stop before shipping and say why. They never turn it back on.
 - Google reports costs hours late, so a month can end somewhat above $20.
 - Alerts are free until September 2027 at the earliest, then about $1.75 a month for the five metrics they read.

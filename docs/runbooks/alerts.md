@@ -45,7 +45,7 @@ gcloud run services update medi-web --project "$PROJECT_ID" --region "$REGION" -
 for s in first middle last; do gcloud scheduler jobs resume "medi-digest-$s" --project "$PROJECT_ID" --location "$REGION"; done
 ```
 
-The first requests can fail for about a minute.
+The first requests can fail for about a minute. Deploys fail on purpose while the site is offline, so ship what was merged meanwhile: `gh workflow run deploy-prod.yml`.
 
 **Check that it works, without stopping anything:** send it a bill under the limit. The newest run returns `under the limit`.
 
