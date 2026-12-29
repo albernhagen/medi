@@ -312,9 +312,10 @@ type view struct {
 
 // rowView is one row of the overview table, every string final.
 type rowView struct {
-	// Anchor is the id of the area's short block, such as "area-1".
-	Anchor string
-	Name   string
+	// Link is where the area's name goes: its page in Medi, or with no portal address the short
+	// block below ("#area-1"). Gmail drops in-page links, so the page is the link that always works.
+	Link string
+	Name string
 	// Danger is today's highest rating, or "–" with no colour when there is none.
 	Danger bandView
 	// Snow24h, Snow3d and Snow7d are "lowest–highest" inches, such as "2–9", or "–".
@@ -628,7 +629,11 @@ const dash = "–"
 
 // rowOf is the area's row in the overview table.
 func rowOf(ar AreaForecast, area areaView) rowView {
-	r := rowView{Anchor: area.Anchor, Name: area.Name, Danger: bandView{Rating: dash},
+	link := area.PortalURL
+	if link == "" {
+		link = "#" + area.Anchor
+	}
+	r := rowView{Link: link, Name: area.Name, Danger: bandView{Rating: dash},
 		Snow24h: dash, Snow3d: dash, Snow7d: dash, Gust: dash}
 	fc := ar.Forecast
 	if fc.Failed {
@@ -1345,7 +1350,7 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 </tr>
 {{- range .Rows}}
 <tr style="border-top:1px solid #CFD8EE">
-<td style="padding:8px 4px;overflow-wrap:anywhere"><a href="#{{.Anchor}}" style="color:#1747B5;font-weight:700">{{.Name}}</a><br>{{with .Danger}}{{if .Colour}}<span aria-hidden="true" style="display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;background:{{.Colour}};{{if .Outline}}border:1px solid #B3C0E6;{{end}}"></span><strong style="font-weight:800">{{.Rating}}</strong>{{else}}<span style="color:#4A5680">{{.Rating}}</span>{{end}}{{end}}{{if .Warning}}<br><strong style="font-weight:800">{{.Warning}}</strong>{{end}}</td>
+<td style="padding:8px 4px;overflow-wrap:anywhere"><a href="{{.Link}}" style="color:#1747B5;font-weight:700">{{.Name}}</a><br>{{with .Danger}}{{if .Colour}}<span aria-hidden="true" style="display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;background:{{.Colour}};{{if .Outline}}border:1px solid #B3C0E6;{{end}}"></span><strong style="font-weight:800">{{.Rating}}</strong>{{else}}<span style="color:#4A5680">{{.Rating}}</span>{{end}}{{end}}{{if .Warning}}<br><strong style="font-weight:800">{{.Warning}}</strong>{{end}}</td>
 <td align="right" style="padding:8px 4px">{{.Snow24h}}</td>
 <td align="right" style="padding:8px 4px">{{.Snow3d}}</td>
 <td align="right" style="padding:8px 4px">{{.Snow7d}}</td>

@@ -103,9 +103,14 @@ func TestComposeOpensWithTheOverviewTable(t *testing.T) {
 		"Wolf Creek Pass\nDanger today 4 High. Snow 24 h 0–0.6, 3 days 2–9, 7 days 10–20. Gust 45 WNW. Warning.",
 		"Red Mountain Pass\nDanger today 3 Considerable. Snow 24 h 0–0.6, 3 days 2–9, 7 days 6–12. Gust 45 WNW.",
 		"Vail Pass\nDanger today –. Snow 24 h –, 3 days –, 7 days –. Gust –.")
-	// The danger colour sits beside the rating in the row, and each name links to its short block below.
+	// The danger colour sits beside the rating in the row. Each name links to the area's page in
+	// Medi, because Gmail drops in-page links; an area with no page address links to its short block.
 	row := msg.HTML[strings.Index(msg.HTML, "<table"):strings.Index(msg.HTML, "</table>")]
-	for _, want := range []string{`href="#area-1"`, `href="#area-2"`, `href="#area-3"`, "background:#E32321", "background:#FF9933"} {
+	for _, want := range []string{
+		`href="https://medi.example/forecast?latitude=37.48&amp;longitude=-106.8"`, `href="#area-2"`,
+		`href="https://medi.example/forecast?latitude=39.53&amp;longitude=-106.21"`,
+		"background:#E32321", "background:#FF9933",
+	} {
 		if !strings.Contains(row, want) {
 			t.Errorf("table lacks %s", want)
 		}
@@ -264,6 +269,11 @@ func TestComposeShortensOnlyTheFullTextToFit(t *testing.T) {
 	}
 	if !strings.Contains(msg.Body, fullLeftOut) {
 		t.Fatal("the full text is left out without a sentence saying so")
+	}
+	// The table and blocks never shrink, so with 25 full areas both parts must still fit what the
+	// mailers accept together (smtpmail.MaxBodyBytes, resendmail.MaxBodyBytes).
+	if n := len(msg.HTML) + len(msg.Body); n > 192<<10 {
+		t.Fatalf("25 areas: both parts are %d bytes, over the mailers' 192 KB", n)
 	}
 	// Every step keeps the overview and the blocks whole.
 	for i, step := range textSteps {
