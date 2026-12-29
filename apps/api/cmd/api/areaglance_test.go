@@ -12,6 +12,7 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/location"
 	"medi/internal/providers/openmeteo"
+	"medi/internal/snowpack"
 	"medi/internal/types"
 	"medi/internal/weather"
 )
@@ -28,10 +29,13 @@ func (s *stubTodayService) GetToday(types.ForecastPoint) (*weather.Today, error)
 }
 
 func sampleToday() *weather.Today {
-	gust := 34.0
+	gust, high, low, west := 34.0, 24.0, 9.0, 270
 	return &weather.Today{
 		Date: "2026-12-26", TimeZone: "America/Denver", FetchedAt: time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC),
 		Snow: &weather.ModelSpread{Low: 0.5, Middle: 1.4, High: 3.0}, GustMph: &gust,
+		Next24h: &weather.SnowRange{Low: 1, High: 3, Models: 7}, Next3d: &weather.SnowRange{Low: 4, High: 9, Models: 7},
+		Next7d:   &weather.SnowRange{Low: 6, High: 14, Models: 5},
+		PeakGust: &weather.PeakGust{Mph: 41, DirectionDeg: &west}, HighF: &high, LowF: &low,
 	}
 }
 
@@ -51,6 +55,7 @@ func newGlanceTestApp(t *testing.T, loc *stubLocationService, today *stubTodaySe
 	app.locationService = loc
 	app.todayService = today
 	app.avalancheService = aval
+	app.snowDepthService = &stubSnowDepthService{}
 	w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"name":"Mesa Lakes","latitude":39.1,"longitude":-107.6}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", w.Code, w.Body)
@@ -199,5 +204,72 @@ func TestGetAreaGlance_GivenAWarningNotice_ThenTheJSONSaysSo(t *testing.T) {
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
 			t.Errorf("notice %q: %d %s, want %s", kind, w.Code, w.Body, want)
 		}
+	}
+}
+
+func TestGetAreaGlance_GivenEverySourceAnswers_ThenTheComparisonTablesNumbers(t *testing.T) {
+	f := sampleAvalanche()
+	f.Center.Id = "avalanche-canada"
+	f.DangerRatings = []avalanche.DangerRating{
+		{ValidDay: "current", Upper: avalanche.DangerConsiderable, Middle: avalanche.DangerModerate},
+		{ValidDay: "tomorrow", Upper: avalanche.DangerHigh, Middle: avalanche.DangerConsiderable, Lower: avalanche.DangerModerate},
+	}
+	f.Problems = []avalanche.AvalancheProblem{{Name: "Wind Slab", Rank: 1}}
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()}, &stubAvalancheService{forecast: f})
+	depth, newSnow := 48.0, 4.0
+	app.snowDepthService = &stubSnowDepthService{stations: []snowpack.StationReadings{
+		{Station: snowpack.Station{Name: "Mesa Lakes", DistanceMiles: 0.8}, Date: "2026-12-26", DepthIn: &depth, NewSnow24hIn: &newSnow},
+		{Station: snowpack.Station{Name: "Further"}},
+	}}
+
+	w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d", w.Code)
+	}
+	raw := w.Body.String()
+	for _, want := range []string{
+		`"elevationFeet":10318`,
+		`"next24h":{"low":1,"high":3,"models":7}`,
+		`"next3d":{"low":4,"high":9,"models":7}`,
+		`"next7d":{"low":6,"high":14,"models":5}`,
+		`"peakGust":{"mph":41,"directionDeg":270}`,
+		`"highF":24`, `"lowF":9`,
+		`"centerShortName":"avalanche-canada"`,
+		`"today":{"above":3,"near":2,"below":null}`,
+		`"tomorrow":{"above":4,"near":3,"below":2}`,
+		`"problems":["Wind Slab"]`,
+		`"station":{"name":"Mesa Lakes","distanceMiles":0.8,"date":"2026-12-26","newSnow24hInches":4,"depthInches":48}`,
+	} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("body lacks %s:\n%s", want, raw)
+		}
+	}
+	if strings.Contains(strings.ToLower(raw), "chance") || strings.Contains(strings.ToLower(raw), "probabilit") {
+		t.Errorf("the glance has chances: %s", raw)
+	}
+}
+
+func TestGetAreaGlance_GivenValuesThatCantBeWorkedOut_ThenNullNeverZero(t *testing.T) {
+	today := sampleToday()
+	today.Next24h, today.Next3d, today.Next7d, today.PeakGust, today.HighF, today.LowF = nil, nil, nil, nil, nil, nil
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: today},
+		&stubAvalancheService{err: avalanche.ErrNoZone})
+	app.snowDepthService = &stubSnowDepthService{err: errors.New("snotel down")}
+	w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "")
+	raw := w.Body.String()
+	for _, want := range []string{
+		`"next24h":null`, `"next3d":null`, `"next7d":null`, `"peakGust":null`, `"highF":null`, `"lowF":null`,
+		`"today":null`, `"tomorrow":null`, `"problems":[]`, `"station":null`,
+	} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("body lacks %s:\n%s", want, raw)
+		}
+	}
+
+	// A point that can't be looked up has no elevation either.
+	app, id = newGlanceTestApp(t, &stubLocationService{err: errors.New("usgs down")}, &stubTodayService{today: today},
+		&stubAvalancheService{err: avalanche.ErrNoZone})
+	if w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), ""); !strings.Contains(w.Body.String(), `"elevationFeet":null`) {
+		t.Errorf("body = %s", w.Body)
 	}
 }

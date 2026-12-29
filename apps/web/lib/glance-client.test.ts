@@ -16,6 +16,7 @@ const reply = (body: unknown, status = 200) =>
 /** The API's answer as GET /areas/{id}/glance sends it. */
 const answer = {
   areaId: "a1",
+  elevationFeet: 10318,
   weather: {
     status: "ok",
     date: "2026-12-26",
@@ -24,6 +25,12 @@ const answer = {
     noSnow: false,
     modelsDisagree: true,
     gustMph: 34.2,
+    next24h: { low: 1, high: 3, models: 7 },
+    next3d: { low: 4, high: 9, models: 7 },
+    next7d: { low: 6, high: 14, models: 5 },
+    peakGust: { mph: 41, directionDeg: 270 },
+    highF: 24,
+    lowF: -3,
   },
   avalanche: {
     status: "rated",
@@ -33,8 +40,19 @@ const answer = {
     date: "2026-12-27",
     dayName: "Sunday",
     center: "Avalanche Canada",
+    centerShortName: "avalanche-canada",
     expiresAt: "2026-12-27T00:00:00Z",
     warning: true,
+    today: { above: 3, near: 2, below: null },
+    tomorrow: { above: 4, near: 3, below: 2 },
+    problems: ["Persistent Slab", "Wind Slab"],
+  },
+  station: {
+    name: "Mesa Lakes",
+    distanceMiles: 0.8,
+    date: "2026-12-26",
+    newSnow24hInches: 4,
+    depthInches: 48,
   },
   source: { name: "Open-Meteo" },
 };
@@ -45,12 +63,19 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
     expect(await client.getAreaGlance("a1")).toEqual({
       ok: true,
       glance: {
+        elevationFeet: 10318,
         weather: {
           status: "ok",
           snow: { low: 0.5, middle: 1.4, high: 3 },
           noSnow: false,
           modelsDisagree: true,
           gustMph: 34.2,
+          next24h: { low: 1, high: 3, models: 7 },
+          next3d: { low: 4, high: 9, models: 7 },
+          next7d: { low: 6, high: 14, models: 5 },
+          peakGust: { mph: 41, directionDeg: 270 },
+          highF: 24,
+          lowF: -3,
         },
         avalanche: {
           status: "rated",
@@ -59,6 +84,17 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           dayName: "Sunday",
           center: "Avalanche Canada",
           warning: true,
+          centerShortName: "avalanche-canada",
+          today: { above: 3, near: 2, below: null },
+          tomorrow: { above: 4, near: 3, below: 2 },
+          problems: ["Persistent Slab", "Wind Slab"],
+        },
+        station: {
+          name: "Mesa Lakes",
+          distanceMiles: 0.8,
+          date: "2026-12-26",
+          newSnow24hInches: 4,
+          depthInches: 48,
         },
       },
     });
@@ -114,6 +150,50 @@ describe("toApiGlance", () => {
     expect(
       toApiGlance({ ...answer, avalanche: { ...answer.avalanche, status: "spicy" } }),
     ).toBeUndefined();
+  });
+
+  it("GivenTheTablesNumbersAreNullOrLeftOut_ThenNullAndTheRowStillHasItsGlance", () => {
+    const glance = toApiGlance({
+      weather: { status: "ok", snow: null, gustMph: null, next24h: null, peakGust: null },
+      avalanche: { status: "no_zone", today: null },
+    });
+    expect(glance).toMatchObject({
+      elevationFeet: null,
+      station: null,
+      weather: {
+        next24h: null,
+        next3d: null,
+        next7d: null,
+        peakGust: null,
+        highF: null,
+        lowF: null,
+      },
+      avalanche: { centerShortName: "", today: null, tomorrow: null, problems: [] },
+    });
+  });
+
+  it.each([
+    [
+      "a range with no models",
+      { weather: { ...answer.weather, next3d: { low: 1, high: 2, models: 0 } } },
+    ],
+    [
+      "a range low above high",
+      { weather: { ...answer.weather, next7d: { low: 5, high: 2, models: 3 } } },
+    ],
+    [
+      "a gust direction off the compass",
+      { weather: { ...answer.weather, peakGust: { mph: 30, directionDeg: 400 } } },
+    ],
+    [
+      "a band off the scale",
+      { avalanche: { ...answer.avalanche, today: { above: 7, near: 1, below: 1 } } },
+    ],
+    ["problems that aren't text", { avalanche: { ...answer.avalanche, problems: [3] } }],
+    ["a station with a negative depth", { station: { ...answer.station, depthInches: -1 } }],
+    ["an elevation that isn't a number", { elevationFeet: "high" }],
+  ])("Given %s_ThenUndefined", (_name, over) => {
+    expect(toApiGlance({ ...answer, ...over })).toBeUndefined();
   });
 
   it("GivenADateButNoDayName_ThenTheDateNamesTheDay", () => {

@@ -172,3 +172,63 @@ resource "google_monitoring_alert_policy" "digest" {
     content   = "The daily email job failed or didn't run. What to do: docs/runbooks/alerts.md in the medi repo, \"The morning email\"."
   }
 }
+
+# Google sends the budget's status several times a day, also when nothing was spent, and each message
+# rehearses the stop (ADR-0129). A gap only counts after a first success, so failures have their own
+# condition. The case of `status` isn't documented, so the filters take any. Google
+# documents `!=` with a regex, RE2 syntax with its (?i), and NOT for group filters only:
+# https://docs.cloud.google.com/monitoring/api/v3/filters
+locals {
+  stop_runs      = "resource.type = \"workflows.googleapis.com/Workflow\" AND resource.labels.workflow_id = \"${google_workflows_workflow.spending_stop.name}\" AND metric.type = \"workflows.googleapis.com/finished_execution_count\""
+  stop_succeeded = "monitoring.regex.full_match(\"(?i)succeeded\")"
+}
+
+resource "google_monitoring_alert_policy" "spending_stop" {
+  display_name          = "Medi: the spending stop doesn't work"
+  combiner              = "OR"
+  severity              = "ERROR"
+  notification_channels = [google_monitoring_notification_channel.email.id]
+
+  conditions {
+    display_name = "A run failed"
+    condition_threshold {
+      filter          = "${local.stop_runs} AND metric.labels.status != ${local.stop_succeeded}"
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+      duration        = "0s"
+      aggregations {
+        alignment_period     = "300s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+      trigger {
+        count = 1
+      }
+    }
+  }
+
+  conditions {
+    display_name = "No successful run for 23 hours"
+    condition_absent {
+      filter   = "${local.stop_runs} AND metric.labels.status = ${local.stop_succeeded}"
+      duration = "82800s"
+      aggregations {
+        alignment_period     = "300s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+      trigger {
+        count = 1
+      }
+    }
+  }
+
+  alert_strategy {
+    auto_close = "86400s"
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    content   = "The site might not go offline at the spending limit. What to do: docs/runbooks/alerts.md in the medi repo, \"The spending stop\"."
+  }
+}

@@ -606,6 +606,8 @@ button:disabled {
 
   .shell-nav {
     grid-area: auto;
+    /* The header grid's "end" would shrink the fixed bar to its links' width at the right edge. */
+    justify-self: stretch;
     position: fixed;
     right: 0;
     bottom: 0;

@@ -14,7 +14,25 @@ main:
     - check_spend:
         switch:
           - condition: ${double(budget.costAmount) < limit}
-            return: '${"under the limit: " + string(budget.costAmount) + " of " + string(limit)}'
+            next: rehearse
+          - condition: true
+            next: log_start
+    # Asks Cloud Run whether this account may change the site's scaling. validateOnly changes nothing,
+    # and the change it asks about is the normal setting, so the site can't go down here. When it fails,
+    # so does this run, and an email follows (alerts.tf).
+    - rehearse:
+        call: googleapis.run.v2.projects.locations.services.patch
+        args:
+          name: ${"projects/" + project + "/locations/" + region + "/services/" + service}
+          updateMask: scaling.scalingMode
+          validateOnly: true
+          body:
+            scaling:
+              scalingMode: AUTOMATIC
+          connector_params:
+            skip_polling: true
+    - under_limit:
+        return: '${"under the limit: " + string(budget.costAmount) + " of " + string(limit) + ", and able to stop the site"}'
     - log_start:
         call: sys.log
         args:

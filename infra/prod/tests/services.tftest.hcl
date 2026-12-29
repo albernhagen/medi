@@ -178,6 +178,23 @@ run "refuses_another_projects_name" {
   expect_failures = [var.custom_domain]
 }
 
+# The rehearsal runs on the live site every few hours, so it must never change anything (ADR-0129).
+run "the_spending_stop_rehearses_without_changing_anything" {
+  command = plan
+
+  assert {
+    condition = one([
+      for s in yamldecode(google_workflows_workflow.spending_stop.source_contents).main.steps : s.rehearse.args.validateOnly && s.rehearse.args.body.scaling.scalingMode == "AUTOMATIC"
+      if can(s.rehearse)
+    ])
+    error_message = "The rehearsal must only validate, and must name the normal scaling."
+  }
+  assert {
+    condition     = length(google_monitoring_alert_policy.spending_stop.conditions) == 2
+    error_message = "Both a failed run and no run at all must send an email."
+  }
+}
+
 run "refuses_a_spending_stop_inside_the_budget" {
   command = plan
 
