@@ -15,6 +15,7 @@ import (
 	"medi/docs"
 	"medi/internal/location"
 	"medi/internal/providers/openmeteo"
+	"medi/internal/types"
 	"medi/internal/weather"
 
 	"github.com/gin-gonic/gin"
@@ -44,6 +45,13 @@ func (p *ensembleSnapshot) GetEnsemble(latitude, longitude, elevationMeters floa
 	return &resp, nil
 }
 
+// failingForecasts has no forecast, so the ensembles use the default snow ratio (ADR-0109).
+type failingForecasts struct{}
+
+func (failingForecasts) GetForecast(types.ForecastPoint) (*weather.Forecast, error) {
+	return nil, errors.New("no forecast in this test")
+}
+
 func newProbabilitiesTestApp(loc location.Service, provider weather.EnsembleProvider) *App {
 	gin.SetMode(gin.TestMode)
 	logger := slog.New(slog.DiscardHandler)
@@ -51,7 +59,7 @@ func newProbabilitiesTestApp(loc location.Service, provider weather.EnsembleProv
 		router:             gin.New(),
 		logger:             logger,
 		locationService:    loc,
-		probabilityService: weather.NewProbabilityServiceWithProvider(provider, logger),
+		probabilityService: weather.NewProbabilityServiceWithProvider(provider, failingForecasts{}, logger),
 	}
 	app.router.GET("/weather/probabilities", app.handleGetWeatherProbabilities)
 	return app
