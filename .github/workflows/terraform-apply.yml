@@ -1,0 +1,111 @@
+name: Terraform apply
+
+# Applies a merged infra change after Andy approves it (ADR-0124). `check` shows what would change and
+# stops there when nothing does. `apply` waits for the approval, plans again, and goes on only if the
+# result is what was approved. The repo is public, so only counts and resource names are printed.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infra/prod/*.tf"
+      - "infra/prod/.terraform.lock.hcl"
+      - "infra/prod/*.yaml"
+      - "infra/modules/**"
+      - "firestore.rules"
+      - ".terraform-version"
+      - ".github/workflows/terraform-apply.yml"
+  workflow_dispatch:
+
+# One at a time, never cut short.
+concurrency:
+  group: terraform-apply
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: plan
+    permissions:
+      contents: read
+      id-token: write # signs in as medi-tf-check, which can only read
+    # Skipped until infra/prod/connect-apply.sh has run.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.actor != 'dependabot[bot]' &&
+      vars.GCP_TF_APPLY_SA != ''
+    outputs:
+      needed: ${{ steps.plan.outputs.needed }}
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_TF_CHECK_SA }}
+      - id: version
+        run: echo "terraform=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.version.outputs.terraform }}
+          terraform_wrapper: false
+      - id: plan
+        env:
+          TFVARS: ${{ secrets.TFVARS }}
+          STATE_BUCKET: ${{ vars.GCP_PROJECT_ID }}-tfstate
+        run: infra/prod/plan-summary.sh check
+
+  apply:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: apply # waits here for Andy
+    permissions:
+      contents: read
+      id-token: write # signs in as medi-tf-apply
+      actions: write # sees whether a deploy is running, and starts one when settings changed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A deploy changes the services this may update.
+      - name: Wait for a running deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 40); do
+            running="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-prod.yml/runs?status=in_progress" --jq .total_count)"
+            [ "$running" != 0 ] || exit 0
+            sleep 60
+          done
+          echo "::error::A deploy has been running for 40 minutes. Nothing was applied. Run this again when it is done."
+          exit 1
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_TF_APPLY_SA }}
+      - id: version
+        run: echo "terraform=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.version.outputs.terraform }}
+          terraform_wrapper: false
+      - id: apply
+        env:
+          TFVARS: ${{ secrets.TFVARS }}
+          STATE_BUCKET: ${{ vars.GCP_PROJECT_ID }}-tfstate
+          APPROVED: ${{ needs.check.outputs.plan }}
+        run: infra/prod/plan-summary.sh apply
+      # Settings reach the services only with a deploy (ADR-0110).
+      - name: Ship changed settings
+        if: steps.apply.outputs.settings == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-prod.yml --repo "$GITHUB_REPOSITORY" --ref main
