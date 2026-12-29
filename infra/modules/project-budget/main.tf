@@ -39,6 +39,11 @@ variable "thresholds" {
   default     = [0.5, 0.9, 1.0]
 }
 
+variable "pubsub_topic" {
+  description = "Topic that also gets the budget's status, several times a day. The emails stay on."
+  type        = string
+}
+
 resource "google_billing_budget" "this" {
   billing_account = var.billing_account_id
   display_name    = var.display_name
@@ -54,6 +59,12 @@ resource "google_billing_budget" "this" {
       currency_code = "USD"
       units         = tostring(var.amount_usd)
     }
+  }
+
+  all_updates_rule {
+    pubsub_topic                   = var.pubsub_topic
+    schema_version                 = "1.0"
+    disable_default_iam_recipients = false
   }
 
   dynamic "threshold_rules" {

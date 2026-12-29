@@ -16,6 +16,7 @@ mock_provider "google" {
 variables {
   project_id         = "medi-prod-4821"
   billing_account_id = "ABCDEF-012345-6789AB"
+  alert_email        = "andy@example.com"
 }
 
 run "foundation" {
@@ -128,8 +129,8 @@ run "everything_on" {
     error_message = "The job's secrets must come from Secret Manager, not plain values."
   }
   assert {
-    condition     = length(google_cloud_scheduler_job.digest) == 3 && alltrue([for j in google_cloud_scheduler_job.digest : j.time_zone == "America/Denver"])
-    error_message = "The digest must start from 05:30 to 07:30 Denver time."
+    condition     = length(google_monitoring_alert_policy.site_down) == 1 && length(google_monitoring_alert_policy.digest) == 1 && length(google_cloud_scheduler_job.digest) == 3 && alltrue([for j in google_cloud_scheduler_job.digest : j.time_zone == "America/Denver"])
+    error_message = "The digest must start from 05:30 to 07:30 Denver time, with the site and the digest alerting."
   }
 }
 
@@ -151,4 +152,14 @@ run "refuses_another_projects_name" {
   }
 
   expect_failures = [var.custom_domain]
+}
+
+run "refuses_a_spending_stop_inside_the_budget" {
+  command = plan
+
+  variables {
+    spending_stop_usd = 5
+  }
+
+  expect_failures = [var.spending_stop_usd]
 }

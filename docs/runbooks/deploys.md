@@ -1,6 +1,6 @@
 # Runbook: deploys
 
-A merge to `main` that changes the app goes live on its own, in about 10 minutes. Nobody runs anything. Why it works this way: [ADR-0110](../architecture/adr/0110-deploy-from-github-actions-and-terraform-never-picks-the-image.md).
+A merge to `main` that changes the app goes live on its own, in about 10 minutes, and the run watches it for 10 more. Nobody runs anything. Why it works this way: [ADR-0110](../architecture/adr/0110-deploy-from-github-actions-and-terraform-never-picks-the-image.md).
 
 Watch it under Actions, [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml). Each run's summary names the old and new revisions.
 
@@ -30,7 +30,7 @@ A new version of a secret needs only that last command. Don't change settings in
 
 ## A bad release
 
-A release that doesn't start or answer never gets traffic. For one that starts but is wrong:
+A release that doesn't start or answer never gets traffic. One that starts but answers with many server errors in its first 10 minutes goes back on its own, and the run turns red: go to step 2. For anything else:
 
 1. **Go back now.** Run the rollback command from the deploy run's summary. It moves traffic to the previous revision in seconds.
 2. **Then revert the commit on `main`.** The next deploy always ships `main`, so without the revert it brings the problem back.
