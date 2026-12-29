@@ -181,6 +181,10 @@ describe("AppShell", () => {
   it("GivenAPhoneWidth_WhenStyled_ThenNavigationIsABottomBarThatCannotScrollSideways", () => {
     const phone = shellMedia(700);
     expect(phone).toMatch(/\.shell-nav \{[^}]*position: fixed;[^}]*bottom: 0;[^}]*left: 0;/);
+    // The header grid puts the links at its end (justify-self: end). A fixed bar keeps that rule, and
+    // with it shrinks to its links' width in the right corner, so the phone rule must undo it.
+    expect(css).toMatch(/\.shell-nav \{[^}]*justify-self: end;/);
+    expect(phone).toMatch(/\.shell-nav \{[^}]*justify-self: stretch;[^}]*position: fixed;/);
     expect(phone).toMatch(/\.shell-nav li \{[^}]*flex: 1 1 0;[^}]*min-width: 0;/);
     expect(phone).toMatch(/body \{[^}]*padding-bottom:/);
     expect(phone).toMatch(/\.nav-icon \{\s*display: block;/);
