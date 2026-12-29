@@ -859,8 +859,10 @@ function ChanceTable({ view }: { view: ProbabilityView }) {
         <tbody>
           {view.days.map((day) => (
             <tr key={day.date}>
+              {/* Two weeks repeat every weekday, so each row has its date (MEDI-276). */}
               <th scope="row">
                 <abbr title={day.dayName}>{day.dayName.slice(0, 3)}</abbr>
+                {dayDate(day.date).slice(3)}
               </th>
               {day.chances.map((chance, i) => (
                 <td key={thresholds[i]}>

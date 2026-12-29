@@ -123,3 +123,78 @@ func TestHTTPSOnly_RefusesARedirectToHTTP(t *testing.T) {
 		t.Errorf("https: %v", err)
 	}
 }
+
+func TestGetDailyData_AsksForEveryElementInOneRequest(t *testing.T) {
+	var query, path string
+	c := newTestClient(t, serveFile(t, "data_red_mountain_measurements.json", &query, &path))
+	data, err := c.GetDailyData("713:CO:SNTL", []string{SnowDepthElement, WaterEquivalentElement, AirTempObservedElement}, "2026-12-17", "2026-12-27")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/data" ||
+		query != "beginDate=2026-12-17&duration=DAILY&elements=SNWD%2CWTEQ%2CTOBS&endDate=2026-12-27&stationTriplets=713%3ACO%3ASNTL" {
+		t.Errorf("request = %s?%s", path, query)
+	}
+	if len(data) != 1 || len(data[0].Data) != 3 {
+		t.Fatalf("data = %+v", data)
+	}
+	units := map[string]string{}
+	for _, el := range data[0].Data {
+		units[el.StationElement.ElementCode] = el.StationElement.StoredUnitCode
+		if len(el.Values) != 10 || el.Values[9].Date != "2026-12-26" {
+			t.Errorf("%s values = %+v", el.StationElement.ElementCode, el.Values)
+		}
+	}
+	if units["SNWD"] != "in" || units["WTEQ"] != "in" || units["TOBS"] != "degF" {
+		t.Errorf("units = %v", units)
+	}
+}
+
+func TestGetDailyData_RefusesAnUnknownElementWithoutARequest(t *testing.T) {
+	c := newTestClient(t, func(http.ResponseWriter, *http.Request) { t.Error("made a request") })
+	for _, elements := range [][]string{nil, {"PREC"}, {"SNWD", "SNWD&x=1"}} {
+		if _, err := c.GetDailyData("713:CO:SNTL", elements, "2026-12-17", "2026-12-27"); !errors.Is(err, ErrInvalidElement) {
+			t.Errorf("%q: err = %v, want ErrInvalidElement", elements, err)
+		}
+	}
+}
+
+func TestGetSnowDepthStations_ReadsTheRecordedListNearRedMountainPass(t *testing.T) {
+	var query, path string
+	c := newTestClient(t, serveFile(t, "stations_red_mountain.json", &query, &path))
+	stations, err := c.GetSnowDepthStations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stations) != 6 || stations[0].StationTriplet != "713:CO:SNTL" || stations[0].Elevation != 11060 {
+		t.Errorf("stations = %+v", stations)
+	}
+}
+
+// TestGetDailyData_ReadsARecordedLiveAnswer decodes an answer recorded from the real AWDB API on 2026-12-29
+// (713:CO:SNTL, SNWD, WTEQ and TOBS, 2026-12-19 to 2026-12-29). The other sample's values are made up to
+// cover edge cases; this one pins the live shape: one entry per station with one data entry per element.
+func TestGetDailyData_ReadsARecordedLiveAnswer(t *testing.T) {
+	var query, path string
+	c := newTestClient(t, serveFile(t, "data_red_mountain_live.json", &query, &path))
+	data, err := c.GetDailyData("713:CO:SNTL", []string{SnowDepthElement, WaterEquivalentElement, AirTempObservedElement}, "2026-12-19", "2026-12-29")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) != 1 || data[0].StationTriplet != "713:CO:SNTL" || len(data[0].Data) != 3 {
+		t.Fatalf("data = %+v", data)
+	}
+	last := map[string]Value{}
+	for _, el := range data[0].Data {
+		if len(el.Values) == 0 {
+			t.Fatalf("%s has no values", el.StationElement.ElementCode)
+		}
+		last[el.StationElement.ElementCode] = el.Values[len(el.Values)-1]
+	}
+	for code, want := range map[string]float64{"SNWD": 43, "WTEQ": 11.9, "TOBS": 11.1} {
+		got := last[code]
+		if got.Date != "2026-12-28" || got.Value == nil || *got.Value != want {
+			t.Errorf("%s newest = %+v, want %v on 2026-12-28", code, got, want)
+		}
+	}
+}

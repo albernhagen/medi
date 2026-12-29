@@ -19,7 +19,11 @@ const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
 
 /** The rules inside the first `@media (max-width: <px>px)` block that styles the shell. */
 function shellMedia(px: number): string {
-  const start = css.indexOf(`@media (max-width: ${px}px) {\n  /* Room for the bottom`);
+  const marker =
+    px === 1000
+      ? "\n  .shell-bar-inner {\n    grid-template-columns"
+      : "\n  /* Room for the bottom";
+  const start = css.indexOf(`@media (max-width: ${px}px) {${marker}`);
   return css.slice(start, css.indexOf("\n}\n", start));
 }
 
@@ -96,9 +100,27 @@ describe("AppShell", () => {
     for (const path of ["/", null, "/other"]) expect(showsArea(path)).toBe(false);
   });
 
-  it("GivenNoAreaHeader_WhenNarrow_ThenTheMediNameTakesItsPlace", () => {
-    expect(css).toContain(".shell-bar-inner:has(.shell-area) .shell-brand {");
-    expect(css).not.toMatch(/\n {2}\.shell-brand \{\s*display: none/);
+  it("GivenAnyWidth_WhenStyled_ThenTheMediNameStaysAndTheAreaHeaderHasALineOfItsOwn", () => {
+    expect(css).not.toContain(".shell-brand {\n    display: none");
+    expect(css).not.toContain(":has(.shell-area) .shell-brand");
+    expect(css).toMatch(/\.shell-area \{\s*grid-area: area;/);
+    for (const media of [css, shellMedia(1000), shellMedia(700)]) {
+      expect(media).toMatch(/"area area/);
+    }
+  });
+
+  it("GivenATabletOrPhone_WhenStyled_ThenTheSearchBoxTakesTheBarsFullWidthUnderTheName", () => {
+    // Tablets reuse the 1000 px block that styles the bar; phones the 700 px one.
+    for (const media of [shellMedia(1000), shellMedia(700)]) {
+      expect(media).toMatch(/"brand \. locate[^"]*"\s*"search search search( search)?"/);
+    }
+    expect(css).toMatch(
+      /\.place-search \{\s*grid-area: search;\s*position: relative;\s*min-width: 0;/,
+    );
+    expect(css).toMatch(
+      /\.place-search-name,\s*\.place-search-detail \{\s*display: block;\s*overflow-wrap: anywhere;/,
+    );
+    expect(css).toMatch(/\.use-location button \{[^}]*white-space: nowrap;/);
   });
 
   it("GivenThePagePath_WhenNavigationRenders_ThenItShowsOnlyLiveItemsAndMarksTheCurrentOne", () => {

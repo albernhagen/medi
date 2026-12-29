@@ -121,6 +121,9 @@ describe("probability view", () => {
     const html = field(panel, "probability");
     const table = html.slice(html.indexOf('<table class="chance-table"'), html.indexOf("</table>"));
     expect(table.match(/<tr>/g)).toHaveLength(15); // the heading row and 14 days
+    // A weekday comes twice in 14 days, so each row's heading has its own date.
+    const headings = [...table.matchAll(/<th scope="row">(.*?)<\/th>/g)].map((m) => m[1]);
+    expect(new Set(headings).size).toBe(14);
     expect(table.match(/<th scope="col">/g)).toHaveLength(5);
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.chance-table \{\s*width: 100%;/);
@@ -141,9 +144,9 @@ describe("probability view", () => {
     const text = plain(table);
     expect(text).toContain("from 82 members of the GFS ensemble and ECMWF ensemble");
     expect(text).toContain("At least 1 inAt least 6 inAt least 12 inMembers");
-    expect(text).toContain("Thu81%35%&lt;1%under 1%82");
+    expect(text).toContain("Thu Feb 1981%35%&lt;1%under 1%82");
     // The last day isn't covered: dashes heard as "no data", and no members.
-    expect(text).toContain("Mon—no data—no data—no data0");
+    expect(text).toContain("Mon Feb 23—no data—no data—no data0");
     expect(plain(html)).toContain("about 25 km across, so they can miss local mountain effects");
     expect(field(ready, "models")).not.toContain("chance-table");
   });

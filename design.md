@@ -241,9 +241,17 @@ Reuse the existing components before adding one; a new one joins the shared set.
 **Navigation**
 
 - Four items: Forecast, Avalanche, Discussion, Areas.
-- Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline.
+- The header on signed-in pages, in order (MEDI-310): Medi, which opens Areas (signed out, the home page); the search box, "Search a peak, pass, town or ski area"; "Use my location"; then the page links. The area name and time sit on a line of their own under them.
+- Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline. At 1000 px and narrower the search box takes the bar's full width under the name.
 - Phone: a bottom bar on the raised colour with a 1 px rule on top, each item an icon above its label.
 - The theme switch (light, dark) sits in the footer, under every page (MEDI-290).
+
+**Search box (MEDI-310)**
+
+- An input with the shared field look, at most 448 px wide on one line with the links. Its list of places opens under it on the raised colour with a 1 px rule and the 6 px radius, no shadow.
+- Each place is a row at least 44 px tall: the name in weight 700, then its kind and region in quiet 14 px text. The highlighted row is filled in the link colour with its text in the colour on it.
+- No places, a failed search and the rate limit each show one plain sentence in the list's place, using the shared state message.
+- "Use my location" is a control drawn like the theme switch's buttons: ground colour, 1 px rule border, ink text.
 
 **Controls**
 

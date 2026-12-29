@@ -45,6 +45,8 @@ func (app *App) registerRoutes() {
 
 	// Measured snow depth at the nearest SNOTEL station (MEDI-191)
 	signedIn.GET("/snow/depth", app.handleGetSnowDepth)
+	// The SNOTEL stations near a point with their latest readings, for the station table (MEDI-285)
+	signedIn.GET("/snow/stations", app.handleGetSnowStations)
 
 	// Avalanche endpoints
 	signedIn.GET("/avalanche/forecast", app.handleGetAvalancheForecast)

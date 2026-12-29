@@ -290,17 +290,26 @@ button:disabled {
   border-bottom: 1px solid var(--rule);
 }
 
+/* A grid, so each part keeps its place at every width (MEDI-310): Medi, the search box, "Use my
+   location" and the navigation on the first line; a refused location's sentence, then the area
+   header, each on a line of their own under it. A line with nothing in it takes no room. */
 .shell-bar-inner {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(64px, auto);
+  grid-template-areas:
+    "brand search locate nav"
+    "note note note note"
+    "area area area area";
   align-items: center;
-  gap: var(--space-6);
+  column-gap: var(--space-6);
   max-width: 1240px;
-  min-height: 64px;
   margin: 0 auto;
   padding: 0 var(--space-8);
 }
 
 .shell-brand {
+  grid-area: brand;
   color: var(--ink);
   font-size: var(--text-label);
   font-weight: 800;
@@ -308,10 +317,132 @@ button:disabled {
 }
 
 .shell-area {
+  grid-area: area;
   display: flex;
   flex-direction: column;
   min-width: 0;
+  padding-bottom: var(--space-3);
   line-height: 1.25;
+}
+
+/* --- Header search box (MEDI-310): a combobox with its list of places under it, drawn flat
+   like the rest: a 1 px rule, no shadow. --- */
+
+.place-search {
+  grid-area: search;
+  position: relative;
+  min-width: 0;
+  max-width: 28rem;
+}
+
+.place-search [hidden],
+.use-location [hidden] {
+  display: none;
+}
+
+.place-search-popup {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  left: 0;
+  z-index: 30;
+  max-height: min(70vh, 32rem);
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.place-search-popup ul {
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+}
+
+.place-search-popup li {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+}
+
+.place-search-popup li:hover .place-search-name {
+  text-decoration: underline;
+}
+
+.place-search-popup li[aria-selected="true"] {
+  background: var(--link);
+  color: var(--on-link);
+}
+
+.place-search-popup li[aria-selected="true"] .place-search-detail {
+  color: var(--on-link);
+}
+
+.place-search-name,
+.place-search-detail {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.place-search-name {
+  font-weight: 700;
+}
+
+.place-search-detail {
+  color: var(--quiet);
+  font-size: var(--text-sm);
+}
+
+.place-search-popup .state-message {
+  padding: var(--space-3);
+}
+
+/* The button and its sentence each take their own place in the bar's grid. */
+.use-location {
+  display: contents;
+}
+
+.use-location button {
+  grid-area: locate;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--rule);
+  background: var(--ground);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.use-location .state-message {
+  grid-area: note;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 var(--space-3);
+}
+
+/* The results page without JavaScript (/search): the same places as links, a 1 px rule apart. */
+.search-list {
+  margin: var(--space-6) 0 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+  list-style: none;
+}
+
+.search-list li {
+  border-bottom: 1px solid var(--rule);
+}
+
+.search-list a {
+  display: block;
+  padding: var(--space-3) 0;
+  text-decoration: none;
+}
+
+.search-list a:hover .place-search-name {
+  text-decoration: underline;
+}
+
+.search-results .state-message {
+  padding: var(--space-6) 0 0;
 }
 
 .shell-area-name {
@@ -324,8 +455,9 @@ button:disabled {
 }
 
 .shell-nav {
+  grid-area: nav;
   align-self: stretch;
-  margin-left: auto;
+  justify-self: end;
 }
 
 .shell-nav ul {
@@ -412,15 +544,21 @@ button:disabled {
   outline-color: var(--footer-link);
 }
 
-/* Tablets: the top bar keeps its items on one line by dropping the brand, when the area header
-   is there to name the page, and closing up. */
+/* Tablets: the search box takes a line of its own, the bar's full width, under the name. */
 @media (max-width: 1000px) {
   .shell-bar-inner {
-    gap: var(--space-4);
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "brand . locate nav"
+      "search search search search"
+      "note note note note"
+      "area area area area";
+    column-gap: var(--space-4);
   }
 
-  .shell-bar-inner:has(.shell-area) .shell-brand {
-    display: none;
+  .place-search {
+    max-width: none;
+    padding-bottom: var(--space-3);
   }
 
   .shell-nav ul {
@@ -434,8 +572,16 @@ button:disabled {
     padding-bottom: calc(65px + env(safe-area-inset-bottom));
   }
 
+  /* The navigation leaves for the bottom bar, so the first line is Medi and "Use my location". */
   .shell-bar-inner {
-    gap: var(--space-3);
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: minmax(56px, auto);
+    grid-template-areas:
+      "brand . locate"
+      "search search search"
+      "note note note"
+      "area area area";
+    column-gap: var(--space-3);
     padding: 0 var(--space-4);
   }
 
@@ -458,6 +604,7 @@ button:disabled {
   }
 
   .shell-nav {
+    grid-area: auto;
     position: fixed;
     right: 0;
     bottom: 0;
@@ -1175,9 +1322,14 @@ button:disabled {
 
 .chance-table th,
 .chance-table td {
-  padding: 6px var(--space-2);
+  padding: 6px;
   border-bottom: 1px solid var(--field-grid);
   text-align: right;
+}
+
+/* The date and the headings each stay on one line, which fits 360 px. */
+.chance-table th {
+  white-space: nowrap;
 }
 
 .chance-table th:first-child {
