@@ -1118,6 +1118,13 @@ definitions:
         items:
           $ref: '#/definitions/main.SnowStation'
         type: array
+      unavailable:
+        description: |-
+          Unavailable has the stations in range whose readings could not be fetched this time, nearest first.
+          Empty when every station answered. A station with no reading in the last 3 days is not listed here.
+        items:
+          $ref: '#/definitions/main.UnavailableSnowStation'
+        type: array
       units:
         $ref: '#/definitions/main.SnowStationsUnits'
     type: object
@@ -1245,6 +1252,24 @@ definitions:
         type: string
       url:
         example: https://weather.gc.ca/en/location/index.html?coords=51.0,-118.2
+        type: string
+    type: object
+  main.UnavailableSnowStation:
+    properties:
+      distanceMiles:
+        example: 2.6
+        type: number
+      elevationFeet:
+        example: 9800
+        type: number
+      id:
+        example: "538"
+        type: string
+      name:
+        example: Idarado
+        type: string
+      url:
+        example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538
         type: string
     type: object
   main.WeatherDaily:
@@ -2271,8 +2296,11 @@ paths:
         the rise in depth over 24 hours, 3 days and 7 days (never below 0), snow water
         equivalent and observed air temperature. A value the station did not send
         is null, never 0. A station with no reading in the last 3 days is left out.
-        No station in range, as in Canada or the eastern US, is an empty list. The
-        station list is cached for 24 hours and each station's readings for 1 hour.
+        A station whose source call failed is left out of stations and named in unavailable;
+        when every station in range fails the answer is 502. The stations are asked
+        at the same time. No station in range, as in Canada or the eastern US, is
+        an empty list. The station list is cached for 24 hours and each station's
+        readings for 1 hour.
       parameters:
       - description: Bearer <Firebase ID token>
         in: header

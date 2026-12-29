@@ -45,6 +45,13 @@ func readings(triplet string, byElement map[string][]snotel.Value) []snotel.Stat
 	return []snotel.StationData{sd}
 }
 
+// nearby returns the stations with readings; the tests that care about failed stations call
+// GetNearbyStations themselves.
+func nearby(s Service, latitude, longitude float64) ([]StationReadings, error) {
+	got, err := s.GetNearbyStations(latitude, longitude)
+	return got.Stations, err
+}
+
 func is(t *testing.T, name string, got *float64, want float64) {
 	t.Helper()
 	if got == nil || *got != want {
@@ -69,7 +76,7 @@ func deref(p *float64) any {
 func TestGetNearbyStations_RedMountainPassFirstWithItsReadings(t *testing.T) {
 	p := recordedProvider(t)
 	s, _ := newTestService(p)
-	got, err := s.GetNearbyStations(redLat, redLon)
+	got, err := nearby(s, redLat, redLon)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +116,7 @@ func TestGetNearbyStations_AtMost3WithinFifteenMilesNearestFirst(t *testing.T) {
 		p.readings[tr] = readings(tr, fresh)
 	}
 	s, _ := newTestService(p)
-	got, err := s.GetNearbyStations(redLat, redLon)
+	got, err := nearby(s, redLat, redLon)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +136,7 @@ func TestGetNearbyStations_AtMost3WithinFifteenMilesNearestFirst(t *testing.T) {
 	}
 
 	// West of Lizard Head Pass, only it is within 15 miles; Mineral Creek, about 20 miles, is not.
-	got, err = s.GetNearbyStations(37.80, -108.10)
+	got, err = nearby(s, 37.80, -108.10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +159,7 @@ func TestGetNearbyStations_MissingElementIsNilAndAFallIsZeroNewSnow(t *testing.T
 		}),
 	}}
 	s, _ := newTestService(p)
-	got, err := s.GetNearbyStations(redLat, redLon)
+	got, err := nearby(s, redLat, redLon)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +190,7 @@ func TestGetNearbyStations_StaleStationIsLeftOut(t *testing.T) {
 		"1060:CO:SNTL": readings("1060:CO:SNTL", map[string][]snotel.Value{"SNWD": {v("2026-12-24", 41)}}),
 	}}
 	s, _ := newTestService(p)
-	got, err := s.GetNearbyStations(redLat, redLon)
+	got, err := nearby(s, redLat, redLon)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +207,7 @@ func TestGetNearbyStations_PrefersTheNewestDayWithADepth(t *testing.T) {
 		}),
 	}}
 	s, _ := newTestService(p)
-	got, err := s.GetNearbyStations(redLat, redLon)
+	got, err := nearby(s, redLat, redLon)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +223,7 @@ func TestGetNearbyStations_NoStationInRangeIsAnEmptyList(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := recordedProvider(t)
 			s, _ := newTestService(p)
-			got, err := s.GetNearbyStations(point[0], point[1])
+			got, err := nearby(s, point[0], point[1])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -233,7 +240,7 @@ func TestGetNearbyStations_NoStationInRangeIsAnEmptyList(t *testing.T) {
 func TestGetNearbyStations_SamePointWithinAnHourMakesNoNewCalls(t *testing.T) {
 	p := recordedProvider(t)
 	s, c := newTestService(p)
-	if _, err := s.GetNearbyStations(redLat, redLon); err != nil {
+	if _, err := nearby(s, redLat, redLon); err != nil {
 		t.Fatal(err)
 	}
 	stationCalls, readingCalls := p.stationCalls, len(p.readingCalls)
@@ -241,7 +248,7 @@ func TestGetNearbyStations_SamePointWithinAnHourMakesNoNewCalls(t *testing.T) {
 		t.Fatalf("first request: station calls %d, reading calls %d; want 1 and 3", stationCalls, readingCalls)
 	}
 	c.t = now.Add(59 * time.Minute)
-	if _, err := s.GetNearbyStations(redLat, redLon); err != nil {
+	if _, err := nearby(s, redLat, redLon); err != nil {
 		t.Fatal(err)
 	}
 	if p.stationCalls != 1 || len(p.readingCalls) != 3 {
@@ -249,7 +256,7 @@ func TestGetNearbyStations_SamePointWithinAnHourMakesNoNewCalls(t *testing.T) {
 	}
 	// After the hour the readings are asked again, but the station list is kept for a day.
 	c.t = now.Add(61 * time.Minute)
-	if _, err := s.GetNearbyStations(redLat, redLon); err != nil {
+	if _, err := nearby(s, redLat, redLon); err != nil {
 		t.Fatal(err)
 	}
 	if p.stationCalls != 1 || len(p.readingCalls) != 6 {
@@ -263,7 +270,7 @@ func TestGetNearbyStations_SharesTheStationListWithSnowDepth(t *testing.T) {
 	if _, err := s.GetSnowDepth(redLat, redLon); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.GetNearbyStations(redLat, redLon); err != nil {
+	if _, err := nearby(s, redLat, redLon); err != nil {
 		t.Fatal(err)
 	}
 	if p.stationCalls != 1 {
@@ -272,13 +279,23 @@ func TestGetNearbyStations_SharesTheStationListWithSnowDepth(t *testing.T) {
 }
 
 func TestGetNearbyStations_Failures(t *testing.T) {
-	t.Run("one station failing leaves it out", func(t *testing.T) {
+	t.Run("one station failing is named as unavailable and the others answer", func(t *testing.T) {
 		p := recordedProvider(t)
 		p.readingErrs = map[string]error{"538:CO:SNTL": errors.New("503")}
 		s, _ := newTestService(p)
 		got, err := s.GetNearbyStations(redLat, redLon)
-		if err != nil || len(got) != 1 || got[0].Station.ID != "713" {
-			t.Errorf("got %+v, err %v; want 713 alone", got, err)
+		if err != nil || len(got.Stations) != 1 || got.Stations[0].Station.ID != "713" {
+			t.Errorf("got %+v, err %v; want 713 alone", got.Stations, err)
+		}
+		if len(got.Unavailable) != 1 || got.Unavailable[0].ID != "538" {
+			t.Errorf("unavailable = %+v, want 538 alone", got.Unavailable)
+		}
+	})
+	t.Run("a station with no recent reading is not unavailable", func(t *testing.T) {
+		s, _ := newTestService(recordedProvider(t))
+		got, err := s.GetNearbyStations(redLat, redLon)
+		if err != nil || len(got.Unavailable) != 0 {
+			t.Errorf("unavailable = %+v, err %v; want none", got.Unavailable, err)
 		}
 	})
 	t.Run("every station failing is an error", func(t *testing.T) {
@@ -286,23 +303,46 @@ func TestGetNearbyStations_Failures(t *testing.T) {
 		p := recordedProvider(t)
 		p.readingErrs = map[string]error{"713:CO:SNTL": down, "538:CO:SNTL": down, "629:CO:SNTL": down}
 		s, _ := newTestService(p)
-		if _, err := s.GetNearbyStations(redLat, redLon); !errors.Is(err, down) {
+		if _, err := nearby(s, redLat, redLon); !errors.Is(err, down) {
 			t.Errorf("err = %v, want the provider failure", err)
 		}
 	})
 	t.Run("station list", func(t *testing.T) {
 		s, _ := newTestService(&fakeProvider{stationsErr: errors.New("timeout")})
-		if _, err := s.GetNearbyStations(redLat, redLon); err == nil {
+		if _, err := nearby(s, redLat, redLon); err == nil {
 			t.Error("want an error")
 		}
 	})
 	t.Run("coordinates", func(t *testing.T) {
 		s, _ := newTestService(recordedProvider(t))
-		if _, err := s.GetNearbyStations(91, 0); !errors.Is(err, ErrInvalidLatitude) {
+		if _, err := nearby(s, 91, 0); !errors.Is(err, ErrInvalidLatitude) {
 			t.Errorf("err = %v", err)
 		}
-		if _, err := s.GetNearbyStations(0, -181); !errors.Is(err, ErrInvalidLongitude) {
+		if _, err := nearby(s, 0, -181); !errors.Is(err, ErrInvalidLongitude) {
 			t.Errorf("err = %v", err)
 		}
 	})
+}
+
+// TestGetNearbyStations_ReadsARecordedLiveAnswer runs the real AWDB answer recorded on 2026-12-29 through the
+// service, so a change in the live shape that the hand-made sample hides would fail here.
+func TestGetNearbyStations_ReadsARecordedLiveAnswer(t *testing.T) {
+	p := recordedProvider(t)
+	p.readings["713:CO:SNTL"] = recorded[[]snotel.StationData](t, "data_red_mountain_live.json")
+	s, c := newTestService(p)
+	c.t = time.Date(2026, 12, 29, 21, 0, 0, 0, time.UTC)
+
+	got, err := nearby(s, redLat, redLon)
+	if err != nil || len(got) != 1 || got[0].Station.ID != "713" {
+		t.Fatalf("got %+v, err %v; want 713 alone", got, err)
+	}
+	r := got[0]
+	if r.Date != "2026-12-28" {
+		t.Errorf("date = %s, want 2026-12-28", r.Date)
+	}
+	is(t, "depth", r.DepthIn, 43)
+	is(t, "water", r.WaterIn, 11.9)
+	is(t, "air temperature", r.AirTempF, 11.1)
+	// The depth fell from 44 in on 2026-12-27 to 43 in: no new snow, not a negative number.
+	is(t, "24 h new snow", r.NewSnow24hIn, 0)
 }

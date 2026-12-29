@@ -34,12 +34,19 @@ func TestService_Integration(t *testing.T) {
 func TestService_Integration_NearbyStations(t *testing.T) {
 	s := NewService(slog.New(slog.NewTextHandler(os.Stderr, nil)), "medi-integration-test")
 
-	got, err := s.GetNearbyStations(37.8989, -107.7128)
+	res, err := s.GetNearbyStations(37.8989, -107.7128)
+	got := res.Stations
 	if err != nil {
 		t.Fatalf("Red Mountain Pass: %v", err)
 	}
 	if len(got) == 0 || got[0].Station.ID != "713" {
 		t.Fatalf("got %+v, want 713 first", got)
+	}
+	if got[0].DepthIn == nil {
+		t.Errorf("713 has no depth on %s: the live answer's shape may have changed", got[0].Date)
+	}
+	if len(res.Unavailable) != 0 {
+		t.Errorf("unavailable = %+v", res.Unavailable)
 	}
 	if len(got) > MaxNearbyStations {
 		t.Errorf("got %d stations", len(got))
@@ -53,7 +60,7 @@ func TestService_Integration_NearbyStations(t *testing.T) {
 		}
 	}
 
-	if got, err := s.GetNearbyStations(44.2706, -71.3033); err != nil || len(got) != 0 {
+	if got, err := s.GetNearbyStations(44.2706, -71.3033); err != nil || len(got.Stations) != 0 {
 		t.Errorf("Mount Washington: got %+v, err %v; want an empty list", got, err)
 	}
 }

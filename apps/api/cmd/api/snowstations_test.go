@@ -195,3 +195,33 @@ func TestSwagger_ListsSnowStationsWithItsResponseShape(t *testing.T) {
 		}
 	}
 }
+
+func TestHandleGetSnowStations_GivenOneStationFailed_ThenItIsNamedAsUnavailable(t *testing.T) {
+	stub := &stubSnowDepthService{
+		stations: []snowpack.StationReadings{{Station: snowpack.Station{ID: "713", Name: "Red Mountain Pass"}, Date: "2026-12-26"}},
+		unavailable: []snowpack.Station{{
+			ID: "538", Name: "Idarado", ElevationFt: 9800, DistanceMiles: 2.6, URL: "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538",
+		}},
+	}
+	w, body := getSnowStations(t, newSnowStationsTestApp(stub), "?latitude=37.8989&longitude=-107.7128")
+	if w.Code != http.StatusOK || len(body["stations"].([]any)) != 1 {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body)
+	}
+	un, ok := body["unavailable"].([]any)
+	if !ok || len(un) != 1 {
+		t.Fatalf("unavailable = %v", body["unavailable"])
+	}
+	st := un[0].(map[string]any)
+	if st["id"] != "538" || st["name"] != "Idarado" || st["elevationFeet"] != 9800.0 || st["distanceMiles"] != 2.6 ||
+		st["url"] != "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538" {
+		t.Errorf("unavailable[0] = %v", st)
+	}
+}
+
+func TestHandleGetSnowStations_GivenEveryStationAnswered_ThenUnavailableIsAnEmptyList(t *testing.T) {
+	svc, _ := recordedSnowService(t)
+	w, _ := getSnowStations(t, newSnowStationsTestApp(svc), "?latitude=37.8989&longitude=-107.7128")
+	if !strings.Contains(w.Body.String(), `"unavailable":[]`) {
+		t.Errorf("body = %s, want unavailable []", w.Body)
+	}
+}

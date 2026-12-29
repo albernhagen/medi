@@ -867,7 +867,7 @@ const docTemplate = `{
         },
         "/snow/stations": {
             "get": {
-                "description": "Up to 3 active SNOTEL stations that report snow depth, within 15 miles in a straight line, nearest first. Each has its newest day's snow depth, the rise in depth over 24 hours, 3 days and 7 days (never below 0), snow water equivalent and observed air temperature. A value the station did not send is null, never 0. A station with no reading in the last 3 days is left out. No station in range, as in Canada or the eastern US, is an empty list. The station list is cached for 24 hours and each station's readings for 1 hour.",
+                "description": "Up to 3 active SNOTEL stations that report snow depth, within 15 miles in a straight line, nearest first. Each has its newest day's snow depth, the rise in depth over 24 hours, 3 days and 7 days (never below 0), snow water equivalent and observed air temperature. A value the station did not send is null, never 0. A station with no reading in the last 3 days is left out. A station whose source call failed is left out of stations and named in unavailable; when every station in range fails the answer is 502. The stations are asked at the same time. No station in range, as in Canada or the eastern US, is an empty list. The station list is cached for 24 hours and each station's readings for 1 hour.",
                 "produces": [
                     "application/json"
                 ],
@@ -2656,6 +2656,13 @@ const docTemplate = `{
                         "$ref": "#/definitions/main.SnowStation"
                     }
                 },
+                "unavailable": {
+                    "description": "Unavailable has the stations in range whose readings could not be fetched this time, nearest first.\nEmpty when every station answered. A station with no reading in the last 3 days is not listed here.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.UnavailableSnowStation"
+                    }
+                },
                 "units": {
                     "$ref": "#/definitions/main.SnowStationsUnits"
                 }
@@ -2837,6 +2844,31 @@ const docTemplate = `{
                 "url": {
                     "type": "string",
                     "example": "https://weather.gc.ca/en/location/index.html?coords=51.0,-118.2"
+                }
+            }
+        },
+        "main.UnavailableSnowStation": {
+            "type": "object",
+            "properties": {
+                "distanceMiles": {
+                    "type": "number",
+                    "example": 2.6
+                },
+                "elevationFeet": {
+                    "type": "number",
+                    "example": 9800
+                },
+                "id": {
+                    "type": "string",
+                    "example": "538"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Idarado"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538"
                 }
             }
         },

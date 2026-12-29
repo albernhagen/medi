@@ -3,6 +3,7 @@ package snowpack
 import (
 	"fmt"
 	"math"
+	"sync"
 	"time"
 
 	"medi/internal/providers/snotel"
@@ -57,36 +58,61 @@ type stationReadings struct {
 	fetchedAt time.Time
 }
 
-func (s *service) GetNearbyStations(latitude, longitude float64) ([]StationReadings, error) {
+// NearbyStations is the answer for one point: the stations that have readings, and the ones in range whose
+// readings could not be fetched this time.
+type NearbyStations struct {
+	// Stations are the stations with a recent reading, nearest first.
+	Stations []StationReadings
+	// Unavailable are the stations in range whose source call failed, nearest first. They are named so a
+	// caller can tell "the source failed for this station" from "this station has no recent reading".
+	Unavailable []Station
+}
+
+func (s *service) GetNearbyStations(latitude, longitude float64) (NearbyStations, error) {
 	if err := checkPoint(latitude, longitude); err != nil {
-		return nil, err
+		return NearbyStations{}, err
 	}
 	now := s.now()
 	stations, err := s.stationList(now)
 	if err != nil {
-		return nil, err
+		return NearbyStations{}, err
 	}
 	near := nearest(latitude, longitude, stations, NearbyMaxDistanceMiles, MaxNearbyStations)
 
-	out := []StationReadings{}
+	// The stations are asked at the same time, so a slow source holds the request for one call's timeout,
+	// not one per station. len(near) is at most MaxNearbyStations.
+	type answer struct {
+		readings *StationReadings
+		err      error
+	}
+	answers := make([]answer, len(near))
+	var wg sync.WaitGroup
+	for i, st := range near {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// readingsAt logs a failure itself.
+			got, err := s.readingsAt(st, now)
+			answers[i] = answer{readings: got, err: err}
+		}()
+	}
+	wg.Wait()
+
+	out := NearbyStations{Stations: []StationReadings{}, Unavailable: []Station{}}
 	var firstErr error
-	failed := 0
-	for _, st := range near {
-		got, err := s.readingsAt(st, now)
-		if err != nil {
-			// readingsAt has logged the failure. The others still answer.
-			failed++
+	for i, a := range answers {
+		switch {
+		case a.err != nil:
+			out.Unavailable = append(out.Unavailable, near[i])
 			if firstErr == nil {
-				firstErr = err
+				firstErr = a.err
 			}
-			continue
-		}
-		if got != nil {
-			out = append(out, *got)
+		case a.readings != nil:
+			out.Stations = append(out.Stations, *a.readings)
 		}
 	}
-	if len(near) > 0 && failed == len(near) {
-		return nil, firstErr
+	if len(near) > 0 && len(out.Unavailable) == len(near) {
+		return NearbyStations{}, firstErr
 	}
 	return out, nil
 }

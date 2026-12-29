@@ -71,8 +71,9 @@ type Service interface {
 	// GetNearbyStations returns up to MaxNearbyStations stations within NearbyMaxDistanceMiles, nearest
 	// first, each with its latest readings. No station in range is an empty list, not an error. It returns
 	// ErrInvalidLatitude or ErrInvalidLongitude for coordinates out of range, and any other error when the
-	// station list failed or every station in range failed.
-	GetNearbyStations(latitude, longitude float64) ([]StationReadings, error)
+	// station list failed or every station in range failed. A station whose call failed while another
+	// answered is named in Unavailable. The stations are asked at the same time.
+	GetNearbyStations(latitude, longitude float64) (NearbyStations, error)
 }
 
 // SnowDepth is one station's measured snow depth for the last Days days.

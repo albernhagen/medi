@@ -28,7 +28,11 @@ One in, one out: this adds an API endpoint. Nothing is replaced: `GET /snow/dept
 | No token                                      | 401    | `{"error": "sign in first", "code": "unauthenticated"}`          |
 | The station list failed, or every station did | 502    | `{"error": "the SNOTEL source failed", "code": "source_failed"}` |
 
-When one or two of the 3 stations fail to answer, the others still come back and the failed ones are left out.
+When one or two of the 3 stations fail to answer, the others still come back. Each failed station is left out of `stations` and named in `unavailable` (id, name, elevation, distance and link), so the table can say that a station didn't answer. A station with no recent reading is not in `unavailable`. A failure is retried after 1 minute.
+
+The stations are asked at the same time, so a slow source holds a request for about one call's timeout (15 seconds), not one per station.
+
+The tests use two samples of station 713: `data_red_mountain_measurements.json` has made-up values that cover the edge cases, and `data_red_mountain_live.json` is a real answer recorded on 2026-12-29 that pins the live layout.
 
 ## Architecture
 

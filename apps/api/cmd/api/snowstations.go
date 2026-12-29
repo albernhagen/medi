@@ -14,9 +14,21 @@ import (
 // readings.
 type SnowStationsResponse struct {
 	// Stations has at most 3 entries, nearest first, all within 15 miles. Empty, not an error, when none is.
-	Stations []SnowStation     `json:"stations"`
-	Units    SnowStationsUnits `json:"units"`
-	Source   SnowDepthSource   `json:"source"`
+	Stations []SnowStation `json:"stations"`
+	// Unavailable has the stations in range whose readings could not be fetched this time, nearest first.
+	// Empty when every station answered. A station with no reading in the last 3 days is not listed here.
+	Unavailable []UnavailableSnowStation `json:"unavailable"`
+	Units       SnowStationsUnits        `json:"units"`
+	Source      SnowDepthSource          `json:"source"`
+}
+
+// UnavailableSnowStation is a nearby station whose source call failed, so it has no readings in this answer.
+type UnavailableSnowStation struct {
+	ID            string  `json:"id" example:"538"`
+	Name          string  `json:"name" example:"Idarado"`
+	ElevationFeet float64 `json:"elevationFeet" example:"9800"`
+	DistanceMiles float64 `json:"distanceMiles" example:"2.6"`
+	URL           string  `json:"url" example:"https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538"`
 }
 
 // SnowStation is one SNOTEL station and its latest daily readings. A value the station did not send is
@@ -57,7 +69,7 @@ type SnowStationsUnits struct {
 
 // handleGetSnowStations godoc
 // @Summary Get the SNOTEL stations near a point with their latest readings
-// @Description Up to 3 active SNOTEL stations that report snow depth, within 15 miles in a straight line, nearest first. Each has its newest day's snow depth, the rise in depth over 24 hours, 3 days and 7 days (never below 0), snow water equivalent and observed air temperature. A value the station did not send is null, never 0. A station with no reading in the last 3 days is left out. No station in range, as in Canada or the eastern US, is an empty list. The station list is cached for 24 hours and each station's readings for 1 hour.
+// @Description Up to 3 active SNOTEL stations that report snow depth, within 15 miles in a straight line, nearest first. Each has its newest day's snow depth, the rise in depth over 24 hours, 3 days and 7 days (never below 0), snow water equivalent and observed air temperature. A value the station did not send is null, never 0. A station with no reading in the last 3 days is left out. A station whose source call failed is left out of stations and named in unavailable; when every station in range fails the answer is 502. The stations are asked at the same time. No station in range, as in Canada or the eastern US, is an empty list. The station list is cached for 24 hours and each station's readings for 1 hour.
 // @Tags snow
 // @Produce json
 // @Param Authorization header string true "Bearer <Firebase ID token>"
@@ -89,11 +101,13 @@ func (app *App) handleGetSnowStations(c *gin.Context) {
 	c.JSON(http.StatusOK, newSnowStationsResponse(got))
 }
 
-func newSnowStationsResponse(got []snowpack.StationReadings) SnowStationsResponse {
+func newSnowStationsResponse(nearby snowpack.NearbyStations) SnowStationsResponse {
+	got := nearby.Stations
 	resp := SnowStationsResponse{
-		Stations: make([]SnowStation, len(got)),
-		Units:    SnowStationsUnits{Snow: "in", Temperature: "F", Elevation: "ft", Distance: "mi"},
-		Source:   SnowDepthSource{Name: snowpack.SourceName, URL: snowpack.SourceURL},
+		Stations:    make([]SnowStation, len(got)),
+		Unavailable: make([]UnavailableSnowStation, len(nearby.Unavailable)),
+		Units:       SnowStationsUnits{Snow: "in", Temperature: "F", Elevation: "ft", Distance: "mi"},
+		Source:      SnowDepthSource{Name: snowpack.SourceName, URL: snowpack.SourceURL},
 	}
 	for i, r := range got {
 		st := r.Station
@@ -103,6 +117,11 @@ func newSnowStationsResponse(got []snowpack.StationReadings) SnowStationsRespons
 			Date: r.Date, DepthInches: r.DepthIn,
 			NewSnow24hInches: r.NewSnow24hIn, NewSnow3dInches: r.NewSnow3dIn, NewSnow7dInches: r.NewSnow7dIn,
 			WaterInches: r.WaterIn, AirTempF: r.AirTempF, FetchedAt: r.FetchedAt.UTC(),
+		}
+	}
+	for i, st := range nearby.Unavailable {
+		resp.Unavailable[i] = UnavailableSnowStation{
+			ID: st.ID, Name: st.Name, ElevationFeet: st.ElevationFt, DistanceMiles: st.DistanceMiles, URL: st.URL,
 		}
 	}
 	return resp

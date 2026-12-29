@@ -18,14 +18,16 @@ type stubSnowDepthService struct {
 	depth    *snowpack.SnowDepth
 	stations []snowpack.StationReadings
 	err      error
+	// unavailable are the stations whose source call failed.
+	unavailable []snowpack.Station
 }
 
 func (s *stubSnowDepthService) GetSnowDepth(float64, float64) (*snowpack.SnowDepth, error) {
 	return s.depth, s.err
 }
 
-func (s *stubSnowDepthService) GetNearbyStations(float64, float64) ([]snowpack.StationReadings, error) {
-	return s.stations, s.err
+func (s *stubSnowDepthService) GetNearbyStations(float64, float64) (snowpack.NearbyStations, error) {
+	return snowpack.NearbyStations{Stations: s.stations, Unavailable: s.unavailable}, s.err
 }
 
 func getSnowDepth(t *testing.T, svc snowpack.Service, query string) (*httptest.ResponseRecorder, map[string]any) {
