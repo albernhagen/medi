@@ -78,6 +78,11 @@ export interface ApiHourlyModel {
   windDirection: Value[];
   /** Snow on the ground in feet: the model's estimate for its grid square, not a measurement. */
   snowDepth: Value[];
+  /**
+   * Height of the 0°C level in feet above sea level. Optional: a fake or an API from before it was
+   * read may leave it out, and a model without it (AIGFS) sends nulls.
+   */
+  freezingLevel?: Value[];
 }
 
 export interface ApiDailyModel {
@@ -239,6 +244,8 @@ export interface ModelHour {
   direction: Value;
   /** Snow on the ground in inches: the model's estimate for its grid square, not a measurement. */
   snowDepth: Value;
+  /** Height of the 0°C level in feet above sea level; null when the model doesn't give it. */
+  freezingLevel: Value;
 }
 
 export interface ModelSeries extends ModelInfo {
@@ -331,6 +338,7 @@ export function toModelSeries(forecast: ApiForecast): ModelSeries[] {
         gust: at(data?.windGust, i),
         direction: at(data?.windDirection, i),
         snowDepth: feetToInches(at(data?.snowDepth, i)),
+        freezingLevel: at(data?.freezingLevel, i),
       };
     });
     let running: Value = 0;
@@ -515,22 +523,6 @@ export function inches(value: number): string {
 /** True when the spread rounds to nothing: the day says "No snow". */
 export function isNoSnow(snow: Spread | null): boolean {
   return snow === null || Number(inches(snow.high)) === 0;
-}
-
-/**
- * The one-sentence summary design.md asks for: the snowiest day and how far the models agree.
- * Models "disagree" when the high is more than twice the low and over 1 inch apart.
- */
-export function summarize(days: SnowDay[]): string {
-  const withSnow = days.filter((d) => !isNoSnow(d.snow));
-  if (withSnow.length === 0) return "No model shows snow in the next few days.";
-  const best = withSnow.reduce((a, b) => (b.snow!.middle > a.snow!.middle ? b : a));
-  const { low, middle, high } = best.snow!;
-  const amounts = `${inches(low)} to ${inches(high)} inches, with ${inches(middle)} in the middle`;
-  const disagree = high - low > 1 && high > low * 2;
-  return disagree
-    ? `${best.dayName} brings the most snow, but models disagree on how much: ${amounts}.`
-    : `${best.dayName} brings the most snow, and models roughly agree: ${amounts}.`;
 }
 
 /** "NBM", "NBM and GFS", "NBM, GEM and GFS". */

@@ -115,6 +115,8 @@ describe("toApiForecast", () => {
       (b) => (b.hourly.snowRatio = b.hourly.times.map(() => "12")),
       (b) => (b.hourly.snowRatioSource = "nbm"),
       (b) => (b.hourly.snowRatioSource = ["nbm"]),
+      (b) => (b.hourly.models[0].freezingLevel = [9000]),
+      (b) => (b.hourly.models[0].freezingLevel = b.hourly.times.map(() => "9000")),
     ];
     for (const breakIt of broken) {
       const b = body();
@@ -138,6 +140,16 @@ describe("toApiForecast", () => {
     const old = toApiForecast(body())!;
     expect(old.hourly.snowRatio).toBeUndefined();
     expect(old.hourly.snowRatioSource).toBeUndefined();
+  });
+
+  it("GivenAFreezingLevel_WhenChecked_ThenKeepsItAndAModelWithoutOneStillReads", () => {
+    const b = body();
+    b.hourly.models[0].freezingLevel = b.hourly.times.map((_: string, i: number) =>
+      i === 0 ? null : 8200,
+    );
+    const parsed = toApiForecast(b)!;
+    expect(parsed.hourly.models[0]!.freezingLevel?.slice(0, 2)).toEqual([null, 8200]);
+    expect(parsed.hourly.models[1]!.freezingLevel).toBeUndefined();
   });
 
   it("GivenEachElevationSource_WhenChecked_ThenKeepsItAndCallsAMissingOneUsgs", () => {

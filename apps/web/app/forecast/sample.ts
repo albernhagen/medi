@@ -154,6 +154,7 @@ export function withRunEnding(
           windGust: cut(m.windGust),
           windDirection: cut(m.windDirection),
           snowDepth: cut(m.snowDepth),
+          ...(m.freezingLevel ? { freezingLevel: cut(m.freezingLevel) } : {}),
         }
       : m,
   );

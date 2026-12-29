@@ -42,6 +42,22 @@ type DangerGlance struct {
 	ForecastURL string
 	// Warning is true when the forecast carries a special public avalanche warning and hasn't expired.
 	Warning bool
+	// CenterShortName is the center's short name, its ID such as "CAIC"; set with CenterName.
+	CenterShortName string
+	// Today and Tomorrow are each band's danger for that day (MEDI-293); nil when the forecast has no such
+	// day or isn't a rated forecast (expired, link-only, a summary).
+	Today    *BandDangers
+	Tomorrow *BandDangers
+	// Problems are today's avalanche problem names, primary first. Empty when there is no rated forecast.
+	Problems []string
+}
+
+// BandDangers is one day's danger by elevation band. A band is DangerNone unless it is rated 1 to 5:
+// "no rating" and "early season" never become a level.
+type BandDangers struct {
+	Upper  DangerLevel // above treeline
+	Middle DangerLevel // near treeline
+	Lower  DangerLevel // below treeline
 }
 
 var dayOrder = map[string]int{"current": 0, "today": 0, "tomorrow": 1, "later": 2}
@@ -58,7 +74,7 @@ func Glance(f *AvalancheForecast, err error) DangerGlance {
 	case err != nil || f == nil:
 		return DangerGlance{Status: GlanceFailed}
 	}
-	g := DangerGlance{CenterName: f.Center.Name, ExpiresAt: f.ExpiresTime, ForecastURL: f.ForecastURL}
+	g := DangerGlance{CenterName: f.Center.Name, CenterShortName: f.Center.Id, ExpiresAt: f.ExpiresTime, ForecastURL: f.ForecastURL}
 	switch {
 	case f.Expired:
 		g.Status = GlanceExpired
@@ -79,6 +95,11 @@ func Glance(f *AvalancheForecast, err error) DangerGlance {
 	case f.Kind == KindSummary:
 		g.Status = GlanceSummary
 		return g
+	}
+
+	g.Today, g.Tomorrow = bandDangers(f.DangerRatings, "today"), bandDangers(f.DangerRatings, "tomorrow")
+	if g.Today != nil {
+		g.Problems = problemNames(f.Problems)
 	}
 
 	days := append([]DangerRating(nil), f.DangerRatings...)
@@ -110,6 +131,39 @@ func Glance(f *AvalancheForecast, err error) DangerGlance {
 		g.Status = GlanceEarlySeason
 	}
 	return g
+}
+
+// bandDangers is the bands of the first rating for day ("today" or "tomorrow"), or nil when there is none.
+func bandDangers(ratings []DangerRating, day string) *BandDangers {
+	rated := func(level DangerLevel, detail BandDetail) DangerLevel {
+		if BandState(level, detail) == StateRated && level.Rated() {
+			return level
+		}
+		return DangerNone
+	}
+	for _, d := range ratings {
+		if dayWord(d.ValidDay) == day {
+			return &BandDangers{
+				Upper:  rated(d.Upper, d.UpperDetail),
+				Middle: rated(d.Middle, d.MiddleDetail),
+				Lower:  rated(d.Lower, d.LowerDetail),
+			}
+		}
+	}
+	return nil
+}
+
+// problemNames lists the problems' names by rank, primary first, leaving out empty names.
+func problemNames(problems []AvalancheProblem) []string {
+	sorted := append([]AvalancheProblem(nil), problems...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Rank < sorted[j].Rank })
+	names := []string{}
+	for _, p := range sorted {
+		if p.Name != "" {
+			names = append(names, p.Name)
+		}
+	}
+	return names
 }
 
 func order(validDay string) int {

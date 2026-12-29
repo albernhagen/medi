@@ -264,7 +264,9 @@ export function LiveForecast({
         {avalanche}
         <section className="next-storm" aria-labelledby="next-storm-heading">
           <h2 id="next-storm-heading">Next storm</h2>
-          <p className="summary">{view.summary}</p>
+          <p className="summary">{view.storm.headline}</p>
+          {view.storm.detail ? <p className="storm-detail">{view.storm.detail}</p> : null}
+          {view.storm.more ? <p className="note quiet">{view.storm.more}</p> : null}
           {aiSummary}
         </section>
       </div>

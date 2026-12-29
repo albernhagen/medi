@@ -606,6 +606,8 @@ button:disabled {
 
   .shell-nav {
     grid-area: auto;
+    /* The header grid's "end" would shrink the fixed bar to its links' width at the right edge. */
+    justify-self: stretch;
     position: fixed;
     right: 0;
     bottom: 0;
@@ -693,6 +695,12 @@ button:disabled {
   font-size: var(--text-summary);
   font-weight: 600;
   line-height: 1.25;
+}
+
+/* The storm headline's second sentence: snow level, gust and the low after it (MEDI-297). */
+.forecast .storm-detail {
+  font-size: var(--text-label);
+  line-height: 1.4;
 }
 
 .forecast .note,

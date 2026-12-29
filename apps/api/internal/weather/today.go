@@ -22,18 +22,23 @@ type CachedForecastProvider interface {
 	CachedStale(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) *openmeteo.ForecastAPIResponse
 }
 
-// SnowWindProvider makes the small request: hourly snowfall and gusts only, for openmeteo.SnowWindDays
-// days. *openmeteo.SnowWindCachingClient implements it, spending from the shared daily budget.
-type SnowWindProvider interface {
-	GetSnowWind(latitude, longitude, elevationMeters float64, timezone string) (*openmeteo.ForecastAPIResponse, error)
-}
-
-// TodayService gives today's snow and strongest gust at a point, for a saved area's line on the dashboard
-// (MEDI-135). ErrDailyLimit (errors.Is with openmeteo.ErrDailyLimit) means the day's calls are used up and
-// nothing recent is cached.
+// TodayService gives a saved area's weather for its glance on the Areas page (MEDI-135, MEDI-293): today's
+// snow, gust, high and low, and the snow ranges for the next 24 hours, 3 days and 7 days. ErrDailyLimit
+// (errors.Is with openmeteo.ErrDailyLimit) means the glance's calls are used up and nothing recent is saved.
 type TodayService interface {
 	GetToday(point types.ForecastPoint) (*Today, error)
 }
+
+// GlanceCapShare is the part of the daily Open-Meteo cap the glance may spend on forecasts that are not
+// saved yet (ADR-0132). The forecast page keeps the rest; the ensemble has its own share.
+const GlanceCapShare = 0.25
+
+// Window lengths of the glance's snow ranges, in hours.
+const (
+	Next24Hours = 24
+	Next3Days   = 3 * 24
+	Next7Days   = 7 * 24
+)
 
 // ModelSpread is the low, middle (median) and high of the models' values.
 type ModelSpread struct {
@@ -42,19 +47,44 @@ type ModelSpread struct {
 	High   float64
 }
 
-// Today is the day's snowfall and gusts in the point's time zone, across the models.
+// SnowRange is the lowest and highest model's snow over a window, in inches, and how many models cover
+// the whole window. A model with any hour missing in the window is left out of both.
+type SnowRange struct {
+	Low    float64
+	High   float64
+	Models int
+}
+
+// PeakGust is the middle of the models' highest gusts over the next 24 hours, in mph.
+type PeakGust struct {
+	Mph float64
+	// DirectionDeg is where the wind comes from at those peaks, the mean of the models' directions, in
+	// whole degrees; nil when no model has a direction there.
+	DirectionDeg *int
+}
+
+// Today is the point's weather for a glance, in its time zone, across the models in consensus.
 type Today struct {
 	// Date is today, YYYY-MM-DD in TimeZone.
 	Date     string
 	TimeZone string
 	// FetchedAt is when the data came from Open-Meteo.
 	FetchedAt time.Time
-	// FromForecast is true when the cached full forecast was used, false for the small request.
-	FromForecast bool
-	// Snow is the day's snowfall in inches across the models that have the whole day, nil when none has.
+	// Snow is today's snowfall in inches across the models that have the whole day, nil when none has.
 	Snow *ModelSpread
-	// GustMph is the middle of those models' strongest gusts, nil when none has gusts.
+	// GustMph is the middle of those models' strongest gusts today, nil when none has gusts.
 	GustMph *float64
+	// Next24h, Next3d and Next7d are the snow ranges from the current hour; nil when no model covers the
+	// whole window.
+	Next24h *SnowRange
+	Next3d  *SnowRange
+	Next7d  *SnowRange
+	// PeakGust is over the next 24 hours; nil when no model has gusts for every hour of it.
+	PeakGust *PeakGust
+	// HighF and LowF are the middle of the models' high and low temperature today, in °F; nil when no
+	// model has the whole day.
+	HighF *float64
+	LowF  *float64
 }
 
 // NoSnow is the forecast page's rule: the high rounds to 0.0 inches. False when no model has the day.
@@ -69,39 +99,48 @@ func (t Today) ModelsDisagree() bool {
 
 type todayService struct {
 	forecasts       CachedForecastProvider
-	snowWind        SnowWindProvider
+	fetcher         ForecastProvider
 	timezoneService timezone.Service
 	forecastDays    int
 	logger          *slog.Logger
 	now             func() time.Time
 }
 
+// forecastOnly hides the client's conditions call, so a caching client over it asks only for the forecast:
+// the glance never needs the point's conditions, and they would be a second call.
+type forecastOnly struct{ next openmeteo.ForecastFetcher }
+
+func (f forecastOnly) GetForecastRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
+	return f.next.GetForecastRaw(latitude, longitude, elevationMeters, forecastDays, timezone)
+}
+
 // NewTodayService builds the service over the forecast cache the weather service uses, so a forecast
-// already fetched for the page costs nothing here. budget is the shared daily budget; store saves the
-// small request's answers too (nil keeps them in memory only).
+// already fetched for the page costs nothing here. When the page's cache has nothing fresh, the glance asks
+// for the same full forecast through its own caching client: memory, then the answers saved in store
+// (shared with the page and the digest, ADR-0115), then one call spent from GlanceCapShare of budget.
 func NewTodayService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, forecasts *openmeteo.CachingClient, store openmeteo.Store) (TodayService, error) {
 	tzSvc, err := timezone.NewService()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create timezone service: %w", err)
 	}
-	snowWind := openmeteo.NewSnowWindCachingClient(
-		openmeteo.NewClient(logger, cfg.App.UserAgent),
-		budget,
+	fetcher := openmeteo.NewCachingClient(
+		forecastOnly{next: openmeteo.NewClient(logger, cfg.App.UserAgent)},
+		budget.Share(budget.Limit()*GlanceCapShare, "glance"),
 		openmeteo.CacheOptions{TTL: cfg.OpenMeteo.CacheTTL, StaleTTL: cfg.OpenMeteo.StaleTTL, Store: store},
 		logger,
 	)
-	return NewTodayServiceWithProviders(forecasts, snowWind, tzSvc, cfg.App.ForecastDays, logger, time.Now), nil
+	return NewTodayServiceWithProviders(forecasts, fetcher, tzSvc, cfg.App.ForecastDays, logger, time.Now), nil
 }
 
 // NewTodayServiceWithProviders is NewTodayService with every dependency given. forecastDays must be the
-// weather service's, so the cache is read under the same key. A nil now is time.Now.
-func NewTodayServiceWithProviders(forecasts CachedForecastProvider, snowWind SnowWindProvider, tz timezone.Service, forecastDays int, logger *slog.Logger, now func() time.Time) TodayService {
+// weather service's, so the cache and the saved answers are read under the same key. A nil now is time.Now.
+func NewTodayServiceWithProviders(forecasts CachedForecastProvider, fetcher ForecastProvider, tz timezone.Service, forecastDays int, logger *slog.Logger, now func() time.Time) TodayService {
 	if now == nil {
 		now = time.Now
 	}
 	return &todayService{
 		forecasts:       forecasts,
-		snowWind:        snowWind,
+		fetcher:         fetcher,
 		timezoneService: tz,
 		forecastDays:    forecastDays,
 		logger:          logger.With("component", "today-service"),
@@ -109,8 +148,9 @@ func NewTodayServiceWithProviders(forecasts CachedForecastProvider, snowWind Sno
 	}
 }
 
-// GetToday uses the full forecast when it is cached and fresh. Otherwise it makes the small request, which
-// costs openmeteo.SnowWindRequestCost. When that can't be made, a full forecast up to the stale time old is used.
+// GetToday uses the page's full forecast when it is in memory and fresh. Otherwise it asks fetcher, which
+// serves a saved forecast with no call. When fetcher fails, the page's forecast up to the stale time old
+// is used.
 func (s *todayService) GetToday(point types.ForecastPoint) (*Today, error) {
 	lat, lon, elev := point.Coordinates.Latitude, point.Coordinates.Longitude, point.Elevation.Meters
 	tz, err := s.timezoneService.GetTimezone(lat, lon)
@@ -118,37 +158,44 @@ func (s *todayService) GetToday(point types.ForecastPoint) (*Today, error) {
 		return nil, fmt.Errorf("failed to determine timezone: %w", err)
 	}
 	if full := s.forecasts.Cached(lat, lon, elev, s.forecastDays, tz); full != nil {
-		return todayFrom(full, true, s.now())
+		return todayFrom(full, s.now())
 	}
-	small, err := s.snowWind.GetSnowWind(lat, lon, elev, tz)
+	full, err := s.fetcher.GetForecast(lat, lon, elev, s.forecastDays, tz)
 	if err != nil {
 		if stale := s.forecasts.CachedStale(lat, lon, elev, s.forecastDays, tz); stale != nil {
-			return todayFrom(stale, true, s.now())
+			return todayFrom(stale, s.now())
 		}
 		if errors.Is(err, openmeteo.ErrDailyLimit) {
 			s.logger.Warn("open-meteo daily limit reached", "error", err)
 		} else {
-			s.logger.Error("failed to get snow and wind", "error", err)
+			s.logger.Error("failed to get the forecast for a glance", "error", err)
 		}
-		return nil, fmt.Errorf("failed to get snow and wind: %w", err)
+		return nil, fmt.Errorf("failed to get the forecast: %w", err)
 	}
-	return todayFrom(small, false, s.now())
+	return todayFrom(full, s.now())
 }
 
-// todayFrom adds up today's hours in the answer's time zone with the code the full forecast uses for a day
-// (mapDailyForecast), so the dashboard and the forecast page agree. A model whose day is partial is left
-// out, as on the forecast page. Open-Meteo's own daily sums are never used: for some models they don't
-// match the hours.
-func todayFrom(resp *openmeteo.ForecastAPIResponse, fromForecast bool, now time.Time) (*Today, error) {
+// todayFrom adds up the answer's hours in its time zone with the code the forecast page uses
+// (mapDailyForecast), so the glance and the page agree. Only models in consensus count (ADR-0123). A model
+// whose day or window is partial is left out of it. Open-Meteo's own daily sums are never used: for some
+// models they don't match the hours.
+func todayFrom(resp *openmeteo.ForecastAPIResponse, now time.Time) (*Today, error) {
 	location, err := time.LoadLocation(resp.Timezone)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load timezone location %s: %w", resp.Timezone, err)
 	}
-	date := now.In(location).Format(time.DateOnly)
+	local := now.In(location)
+	date := local.Format(time.DateOnly)
+	hourStart := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), 0, 0, 0, location)
+	starts := make(map[int]time.Time, len(resp.Hourly.Time))
 	var hours []int
 	for i, t := range resp.Hourly.Time {
 		parsed, err := time.ParseInLocation("2006-01-02T15:04", t, location)
-		if err == nil && parsed.Format(time.DateOnly) == date {
+		if err != nil {
+			continue
+		}
+		starts[i] = parsed
+		if parsed.Format(time.DateOnly) == date {
 			hours = append(hours, i)
 		}
 	}
@@ -156,12 +203,10 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, fromForecast bool, now time.
 		return nil, fmt.Errorf("the answer has no hours for %s", date)
 	}
 
-	// Snow from water at the same hourly ratios as the forecast page (ADR-0109). The small request asks
-	// for the water and temperature too, so both answers give the same ratios.
+	// Snow from water at the same hourly ratios as the forecast page (ADR-0109).
 	columns, _, _ := snowColumns(resp)
 	day := mapDailyForecast(columns, hours)
-	var snow, gusts []float64
-	// Only models in consensus, as on the forecast page: AIGFS is left out of every spread (ADR-0123).
+	var snow, gusts, highs, lows []float64
 	for _, m := range AllModels {
 		if !m.InConsensus || day.PartialDay[m.ID] {
 			continue
@@ -172,17 +217,124 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, fromForecast bool, now time.
 		if g, ok := day.MaxWindGusts[m.ID]; ok && g.Mph >= 0 {
 			gusts = append(gusts, g.Mph)
 		}
+		if h, ok := day.HighTemperature[m.ID]; ok {
+			highs = append(highs, h.Fahrenheit)
+		}
+		if l, ok := day.LowTemperature[m.ID]; ok {
+			lows = append(lows, l.Fahrenheit)
+		}
 	}
 
-	today := &Today{Date: date, TimeZone: resp.Timezone, FetchedAt: resp.FetchedAt, FromForecast: fromForecast}
+	today := &Today{Date: date, TimeZone: resp.Timezone, FetchedAt: resp.FetchedAt}
 	if len(snow) > 0 {
 		today.Snow = &ModelSpread{Low: minFloat(snow), Middle: median(snow), High: maxFloat(snow)}
 	}
-	if len(gusts) > 0 {
-		g := median(gusts)
-		today.GustMph = &g
-	}
+	today.GustMph = medianOrNil(gusts)
+	today.HighF = medianOrNil(highs)
+	today.LowF = medianOrNil(lows)
+
+	consensus := consensusColumns(columns)
+	next24 := windowHours(starts, hourStart, Next24Hours)
+	today.Next24h = snowRange(consensus, next24)
+	today.Next3d = snowRange(consensus, windowHours(starts, hourStart, Next3Days))
+	today.Next7d = snowRange(consensus, windowHours(starts, hourStart, Next7Days))
+	today.PeakGust = peakGust(consensus, next24)
 	return today, nil
+}
+
+// consensusColumns keeps the columns of the models in consensus.
+func consensusColumns(columns []modelColumns) []modelColumns {
+	out := make([]modelColumns, 0, len(columns))
+	for _, c := range columns {
+		if modelInfo(c.model).InConsensus {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// windowHours returns the indexes of the hours that start in [from, from+n hours), or nil when the answer
+// doesn't reach that far. One hour short is allowed, for the night the clocks go back or forward.
+func windowHours(starts map[int]time.Time, from time.Time, n int) []int {
+	end := from.Add(time.Duration(n) * time.Hour)
+	var idx []int
+	for i, t := range starts {
+		if !t.Before(from) && t.Before(end) {
+			idx = append(idx, i)
+		}
+	}
+	if len(idx) < n-1 {
+		return nil
+	}
+	sort.Ints(idx)
+	return idx
+}
+
+// covered returns the column's values at every index, or false when any is missing.
+func covered(column []*float64, idx []int) ([]float64, bool) {
+	values := presentAt(column, idx)
+	return values, len(idx) > 0 && len(values) == len(idx)
+}
+
+// snowRange is the lowest and highest snow total over idx among the models with every hour of it.
+func snowRange(columns []modelColumns, idx []int) *SnowRange {
+	var totals []float64
+	for _, c := range columns {
+		if values, ok := covered(c.hourly.snowfall, idx); ok {
+			totals = append(totals, sum(values))
+		}
+	}
+	if len(totals) == 0 {
+		return nil
+	}
+	return &SnowRange{Low: minFloat(totals), High: maxFloat(totals), Models: len(totals)}
+}
+
+// peakGust is the middle of the models' highest gusts over idx, with the mean of their directions at
+// those hours. A model needs a gust for every hour.
+func peakGust(columns []modelColumns, idx []int) *PeakGust {
+	var peaks []float64
+	var x, y float64
+	directions := 0
+	for _, c := range columns {
+		if _, ok := covered(c.hourly.windGusts, idx); !ok {
+			continue
+		}
+		peakAt := idx[0]
+		for _, i := range idx {
+			if *c.hourly.windGusts[i] > *c.hourly.windGusts[peakAt] {
+				peakAt = i
+			}
+		}
+		peaks = append(peaks, *c.hourly.windGusts[peakAt])
+		if d, ok := valueAt(c.hourly.windDirection, peakAt); ok {
+			rad := float64(d) * math.Pi / 180
+			x, y = x+math.Sin(rad), y+math.Cos(rad)
+			directions++
+		}
+	}
+	if len(peaks) == 0 {
+		return nil
+	}
+	g := &PeakGust{Mph: median(peaks)}
+	if directions > 0 && math.Hypot(x, y) >= 1e-6 {
+		deg := math.Atan2(x, y) * 180 / math.Pi
+		if deg < 0 {
+			deg += 360
+		}
+		d := int(math.Round(deg)) % 360
+		g.DirectionDeg = &d
+	}
+	return g
+}
+
+// medianOrNil is the median, or nil for no values.
+func medianOrNil(values []float64) *float64 {
+	if len(values) == 0 {
+		return nil
+	}
+	m := median(values)
+	return &m
 }
 
 // median is the middle value, or the mean of the two middle ones. values must not be empty.

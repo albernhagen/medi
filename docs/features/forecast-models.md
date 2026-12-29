@@ -10,7 +10,7 @@ Medi compares eight weather models at every point, in this order: `ncep_nbm_conu
 - Since MEDI-294 every model has its own line and a chip in the model key ([model key](model-key.md)); AIGFS still never counts towards the shading.
 - Where Canada's 2.5 km HRDPS model covers the point, GEM's first 40 hours or so come from it: Open-Meteo's `gem_seamless` uses HRDPS first, then blends into the longer GEM models. The page's sources section says so when GEM is shown.
 - Values stay in inches, °F and mph for Canadian points too.
-- The dashboard's small snow and wind request keeps the five models it had before MEDI-275, as its own list.
+- The Areas page's glance reads the same eight-model forecast as the page. The small five-model snow and wind request it once made is gone (MEDI-293).
 
 ## Coverage checked on 2026-12-29
 

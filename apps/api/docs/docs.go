@@ -254,14 +254,14 @@ const docTemplate = `{
         },
         "/areas/{id}/glance": {
             "get": {
-                "description": "For one of the signed-in user's areas: today's snowfall (low, middle and high of the models) and strongest gust in the area's time zone, and the highest avalanche danger of the first rated day. Each part has its own status. The weather comes from the cached full forecast when there is one, else from a small Open-Meteo request (2 weighted calls, cached for an hour). Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust, high and low in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the peak gust in the next 24 hours with its direction; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; and the nearest SNOTEL station's new snow and depth. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "areas"
                 ],
-                "summary": "Today's snow, wind and avalanche danger for a saved area",
+                "summary": "Snow, wind, temperature, avalanche danger and the nearest station for a saved area",
                 "parameters": [
                     {
                         "type": "string",
@@ -1203,6 +1203,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "Colorado Avalanche Information Center"
                 },
+                "centerShortName": {
+                    "description": "CenterShortName is the center's short name, such as CAIC, when a forecast came back.",
+                    "type": "string",
+                    "example": "CAIC"
+                },
                 "date": {
                     "description": "Date is the rated day, YYYY-MM-DD, when the source gives one.",
                     "type": "string",
@@ -1232,6 +1237,13 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 3
                 },
+                "problems": {
+                    "description": "Problems are today's avalanche problem names, primary first; empty when there are none.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "rating": {
                     "description": "Rating is the level's word, such as considerable; empty with no level.",
                     "type": "string",
@@ -1254,10 +1266,52 @@ const docTemplate = `{
                     ],
                     "example": "rated"
                 },
+                "today": {
+                    "description": "Today and Tomorrow are each day's danger by band; null when the forecast has no such day or no\nratings (expired, link_only, summary and every status without a forecast).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceBands"
+                        }
+                    ]
+                },
+                "tomorrow": {
+                    "$ref": "#/definitions/main.AreaGlanceBands"
+                },
                 "warning": {
                     "description": "Warning is true when the center has a special public avalanche warning in effect for the zone.",
                     "type": "boolean",
                     "example": false
+                }
+            }
+        },
+        "main.AreaGlanceBands": {
+            "type": "object",
+            "properties": {
+                "above": {
+                    "type": "integer",
+                    "example": 3
+                },
+                "below": {
+                    "type": "integer",
+                    "example": 2
+                },
+                "near": {
+                    "type": "integer",
+                    "example": 3
+                }
+            }
+        },
+        "main.AreaGlanceGust": {
+            "type": "object",
+            "properties": {
+                "directionDeg": {
+                    "description": "DirectionDeg is where the wind comes from at those peaks, 0 to 359 degrees; null when unknown.",
+                    "type": "integer",
+                    "example": 270
+                },
+                "mph": {
+                    "type": "number",
+                    "example": 41
                 }
             }
         },
@@ -1271,8 +1325,21 @@ const docTemplate = `{
                 "avalanche": {
                     "$ref": "#/definitions/main.AreaGlanceAvalanche"
                 },
+                "elevationFeet": {
+                    "description": "ElevationFeet is the area's point's elevation, rounded; null when the point can't be looked up.",
+                    "type": "number",
+                    "example": 10318
+                },
                 "source": {
                     "$ref": "#/definitions/main.WeatherSource"
+                },
+                "station": {
+                    "description": "Station is the nearest SNOTEL station with a recent reading, within 15 miles; null when there is none\nor SNOTEL failed.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceStation"
+                        }
+                    ]
                 },
                 "weather": {
                     "$ref": "#/definitions/main.AreaGlanceWeather"
@@ -1296,6 +1363,52 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AreaGlanceSnowRange": {
+            "type": "object",
+            "properties": {
+                "high": {
+                    "type": "number",
+                    "example": 6.4
+                },
+                "low": {
+                    "type": "number",
+                    "example": 2.1
+                },
+                "models": {
+                    "description": "Models is how many models cover the whole window.",
+                    "type": "integer",
+                    "example": 6
+                }
+            }
+        },
+        "main.AreaGlanceStation": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "description": "Date is the station's day the readings are from, YYYY-MM-DD.",
+                    "type": "string",
+                    "example": "2026-12-26"
+                },
+                "depthInches": {
+                    "description": "DepthInches is the snow depth; null when not measured.",
+                    "type": "number",
+                    "example": 48
+                },
+                "distanceMiles": {
+                    "type": "number",
+                    "example": 0.8
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Mesa Lakes"
+                },
+                "newSnow24hInches": {
+                    "description": "NewSnow24hInches is the rise in depth over the last 24 hours, never below 0; null when not measured.",
+                    "type": "number",
+                    "example": 4
+                }
+            }
+        },
         "main.AreaGlanceWeather": {
             "type": "object",
             "properties": {
@@ -1314,15 +1427,46 @@ const docTemplate = `{
                     "type": "number",
                     "example": 34
                 },
+                "highF": {
+                    "description": "HighF and LowF are the middle of the models' high and low temperature today, in °F; null when unknown.",
+                    "type": "number",
+                    "example": 24
+                },
+                "lowF": {
+                    "type": "number",
+                    "example": 9
+                },
                 "modelsDisagree": {
                     "description": "ModelsDisagree is true when the high is more than twice the low and over 1 inch above it: show the range.",
                     "type": "boolean",
                     "example": false
                 },
+                "next24h": {
+                    "description": "Next24h, Next3d and Next7d are the snow ranges from the current hour; a model that doesn't cover the\nwhole window is left out of it. Null when no model covers it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceSnowRange"
+                        }
+                    ]
+                },
+                "next3d": {
+                    "$ref": "#/definitions/main.AreaGlanceSnowRange"
+                },
+                "next7d": {
+                    "$ref": "#/definitions/main.AreaGlanceSnowRange"
+                },
                 "noSnow": {
                     "description": "NoSnow is true when the highest model rounds to 0.0 inches.",
                     "type": "boolean",
                     "example": false
+                },
+                "peakGust": {
+                    "description": "PeakGust is over the next 24 hours; null when no model has gusts for all of it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceGust"
+                        }
+                    ]
                 },
                 "resetAt": {
                     "description": "ResetAt is when Open-Meteo calls start again, for daily_limit.",
