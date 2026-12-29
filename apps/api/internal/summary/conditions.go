@@ -194,7 +194,9 @@ func checkString(field, s string, limit int) error {
 }
 
 // countSentences counts runs of . ! or ? that end the text or are followed by a space, plus a last
-// sentence with no end mark. "1.5 in" is one sentence.
+// sentence with no end mark. "1.5 in" is one sentence. A full stop that ends an abbreviation ("4:30 p.m.
+// today", "4 in. of snow") is not an end: one before a lower-case word, or after single letters with
+// full stops. Counting too few only lets a summary run a little long; maxSummaryRunes still holds.
 func countSentences(s string) int {
 	n := 0
 	runes := []rune(strings.TrimSpace(s))
@@ -207,6 +209,9 @@ func countSentences(s string) int {
 		if ended {
 			continue
 		}
+		if r == '.' && abbreviation(runes, i) {
+			continue
+		}
 		if i == len(runes)-1 || unicode.IsSpace(runes[i+1]) {
 			n++
 			ended = true
@@ -216,6 +221,21 @@ func countSentences(s string) int {
 		n++
 	}
 	return n
+}
+
+// abbreviation reports whether the full stop at i, with text after it, ends an abbreviation.
+func abbreviation(runes []rune, i int) bool {
+	next := i + 1
+	for next < len(runes) && unicode.IsSpace(runes[next]) {
+		next++
+	}
+	if next == i+1 || next == len(runes) {
+		return false
+	}
+	if unicode.IsLower(runes[next]) {
+		return true
+	}
+	return i >= 3 && unicode.IsLetter(runes[i-1]) && runes[i-2] == '.' && unicode.IsLetter(runes[i-3])
 }
 
 func contains(list []string, v string) bool {

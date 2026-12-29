@@ -30,7 +30,7 @@ Answer with one JSON object and nothing else, in this shape:
 - summary: at most 3 sentences.
 - aspect: one of N, NE, E, SE, S, SW, W, NW.
 - band: one of below, near, above (treeline).
-- reason: one short sentence each.
+- reason: one short sentence each, at most 12 words.
 - watch: at most 2 short items to keep an eye on today.
 - gaps: short items for missing data or data that expires today; an empty list when nothing is missing.`
 

@@ -1,6 +1,6 @@
 ---
 title: Claude summaries go through a Summarizer port, with a REST adapter on Claude Haiku 5.5
-status: proposed; its in-memory daily count superseded by ADR-0079
+status: proposed; its in-memory daily count superseded by ADR-0079; its 1,024-token output limit and status-only error log superseded by ADR-0108
 date: 2026-12-27
 ---
 
