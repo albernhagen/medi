@@ -612,6 +612,64 @@ definitions:
         example: Snowpack Summary
         type: string
     type: object
+  main.AvalancheZoneFeatureResponse:
+    properties:
+      geometry:
+        $ref: '#/definitions/main.AvalancheZoneGeometryResponse'
+      id:
+        description: ID is avalanche.org's zone id.
+        example: 2690
+        type: integer
+      properties:
+        $ref: '#/definitions/main.AvalancheZonePropertiesResponse'
+      type:
+        example: Feature
+        type: string
+    type: object
+  main.AvalancheZoneGeometryResponse:
+    properties:
+      coordinates:
+        items:
+          items:
+            items:
+              items:
+                type: number
+              type: array
+            type: array
+          type: array
+        type: array
+      type:
+        example: MultiPolygon
+        type: string
+    type: object
+  main.AvalancheZonePropertiesResponse:
+    properties:
+      center:
+        description: Center is the avalanche center's name.
+        example: Colorado Avalanche Information Center
+        type: string
+      centerId:
+        example: CAIC
+        type: string
+      danger:
+        description: Danger is today's single rating for the zone, 1 (Low) to 5 (Extreme).
+          Null when the center is off-season, gave no rating, or the rating has expired.
+        example: 3
+        type: integer
+      link:
+        description: Link is the center's forecast page. Empty when avalanche.org
+          gave none.
+        example: https://avalanche.state.co.us/
+        type: string
+      validUntil:
+        description: ValidUntil is when the rating expires. Null when avalanche.org
+          gave no usable time.
+        type: string
+      zone:
+        description: Zone is the forecast zone's name.
+        example: Aspen
+        type: string
+    type: object
   main.AvalancheZoneResponse:
     properties:
       id:
@@ -621,6 +679,23 @@ definitions:
       state:
         type: string
       url:
+        type: string
+    type: object
+  main.AvalancheZonesResponse:
+    properties:
+      features:
+        items:
+          $ref: '#/definitions/main.AvalancheZoneFeatureResponse'
+        type: array
+      fetchedAt:
+        description: FetchedAt is when avalanche.org gave this copy.
+        type: string
+      stale:
+        description: Stale is true when avalanche.org failed and this copy is older
+          than 30 minutes (under 24 hours).
+        type: boolean
+      type:
+        example: FeatureCollection
         type: string
     type: object
   main.CreateAreaRequest:
@@ -1861,6 +1936,31 @@ paths:
               type: string
             type: object
       summary: Get public avalanche reports near a point
+      tags:
+      - avalanche
+  /avalanche/zones:
+    get:
+      description: Returns a GeoJSON FeatureCollection of every US avalanche forecast
+        zone on avalanche.org's map, outlines simplified to within about 200 m, each
+        with its center, zone name, today's danger (null when there is no current
+        rating) and the center's forecast page. One shared copy is refreshed at most
+        every 30 minutes. When avalanche.org fails, a copy under 24 hours old is returned
+        with stale true; otherwise 503 with code source_unavailable. Canadian zones
+        are not included.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AvalancheZonesResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get every avalanche forecast zone's outline with today's danger
       tags:
       - avalanche
   /health:
