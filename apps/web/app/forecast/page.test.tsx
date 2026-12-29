@@ -1141,12 +1141,26 @@ describe("forecast parts", () => {
     expect(leadSection([part("Synopsis"), part("KEY MESSAGES"), part("Short term")])).toBe(1);
     expect(leadSection([part("Synopsis"), part("Short term")])).toBe(0);
     expect(leadSection([])).toBe(0);
-    // One section only: no button, since nothing is left to open.
+    // One section only: its text shows and there is no button, since nothing is left to open.
     const one = renderToStaticMarkup(
       <Discussion
-        discussion={{ office: "GJT", issued: "Thu", url: "https://example.org/", sections: [] }}
+        discussion={{
+          office: "GJT",
+          issued: "Thu",
+          url: "https://example.org/",
+          sections: [
+            {
+              title: "Synopsis",
+              period: null,
+              issued: null,
+              blocks: [{ kind: "paragraph", text: "A lone section about a ridge." }],
+            },
+          ],
+        }}
       />,
     );
+    expect(one).toContain("A lone section about a ridge.");
+    expect(one).toContain("<h3>Synopsis</h3>");
     expect(one).not.toContain("<details");
   });
 });

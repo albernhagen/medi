@@ -645,16 +645,19 @@ function CenterSaysFrame({ children }: { children: ReactNode }) {
  * "What the avalanche center says": the bottom line, then the rest of the center's text behind
  * "Read the full forecast", a native <details> that works without scripts. `more` is the page's
  * other avalanche text (CAIC's Regional Discussion, Avalanche Canada's public reports), which goes
- * inside that part; with no center text to show, it shows on its own.
+ * inside that part. With no center text to show, `moreAlone` shows instead: the same text with its
+ * sections headed h2, so the page's outline never jumps from h2 to h3.
  */
 export function AvalancheDetails({
   shown,
   zone,
   more = null,
+  moreAlone = more,
 }: {
   shown: AvalancheShown;
   zone: string;
   more?: ReactNode;
+  moreAlone?: ReactNode;
 }) {
   if (shown.kind === "link_only") {
     return (
@@ -662,11 +665,11 @@ export function AvalancheDetails({
         <section className="avalanche-text" aria-label="Avalanche field reports">
           <Observations forecast={shown.forecast} />
         </section>
-        {more}
+        {moreAlone}
       </>
     );
   }
-  if (shown.kind !== "forecast" && shown.kind !== "summary") return <>{more}</>;
+  if (shown.kind !== "forecast" && shown.kind !== "summary") return <>{moreAlone}</>;
   const { forecast } = shown;
   const center = forecast.center.name;
   // Parks Canada and others sign with the center's own name: don't say it twice.
@@ -759,12 +762,21 @@ async function LiveAvalancheDetails({
   result,
   zone,
   more,
+  moreAlone,
 }: {
   result: Result;
   zone: string;
   more: ReactNode;
+  moreAlone: ReactNode;
 }) {
-  return <AvalancheDetails shown={avalancheShown(await result)} zone={zone} more={more} />;
+  return (
+    <AvalancheDetails
+      shown={avalancheShown(await result)}
+      zone={zone}
+      more={more}
+      moreAlone={moreAlone}
+    />
+  );
 }
 
 /**
@@ -775,14 +787,16 @@ export function AvalancheDetailsSlot({
   result,
   zone,
   more = null,
+  moreAlone = more,
 }: {
   result: Result;
   zone: string;
   more?: ReactNode;
+  moreAlone?: ReactNode;
 }) {
   return (
     <Suspense fallback={null}>
-      <LiveAvalancheDetails result={result} zone={zone} more={more} />
+      <LiveAvalancheDetails result={result} zone={zone} more={more} moreAlone={moreAlone} />
     </Suspense>
   );
 }

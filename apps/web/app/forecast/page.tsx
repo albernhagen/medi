@@ -106,6 +106,14 @@ export default async function ForecastPage({
   const probabilities =
     state.status === "ready" ? loadProbabilities(input.latitude, input.longitude) : undefined;
   const now = new Date();
+  // The page's other avalanche text. It sits inside the center's text when there is some; `top`
+  // is the same text shown on its own, with its sections headed one level higher (MEDI-290).
+  const otherAvalancheText = (top: boolean) => (
+    <>
+      {caic ? <CaicDiscussionSlot result={caic} zone={zone} top={top} /> : null}
+      {reports ? <AvalancheReportsSlot result={reports} top={top} /> : null}
+    </>
+  );
   return (
     <ForecastScreen
       state={state}
@@ -155,12 +163,8 @@ export default async function ForecastPage({
           <AvalancheDetailsSlot
             result={avalanche}
             zone={zone}
-            more={
-              <>
-                {caic ? <CaicDiscussionSlot result={caic} zone={zone} /> : null}
-                {reports ? <AvalancheReportsSlot result={reports} /> : null}
-              </>
-            }
+            more={otherAvalancheText(false)}
+            moreAlone={otherAvalancheText(true)}
           />
         ) : null
       }

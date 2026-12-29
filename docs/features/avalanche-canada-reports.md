@@ -4,7 +4,7 @@ A Canadian forecast page lists what backcountry users reported nearby in the las
 
 ## Product
 
-- A "Public reports nearby" section sits under the avalanche forecast, inside "Read the full forecast" (MEDI-290), only on a page whose point is in Canada. It shows once the avalanche forecast has answered, with its own loading line until the reports come; when the avalanche forecast has no text to show (no zone, a failed call), it shows on its own.
+- A "Public reports nearby" section sits under the avalanche forecast, inside "Read the full forecast" (MEDI-290), only on a page whose point is in Canada. It shows once the avalanche forecast has answered, with its own loading line until the reports come; when the avalanche forecast has no text to show (no zone, a failed call), it shows on its own. On its own it is headed one level higher (an h2, with each report an h3), so the page's outline never jumps a level; inside the center's text it is an h3 with h4 reports.
 - It says the reports come from the public, not from Avalanche Canada's forecasters, and credits and links https://avalanche.ca/min. There is no link to a single report: its public address isn't known.
 - Each report shows its date, its distance in miles, its title, the region and activities, "Avalanche seen" when there was one (with each avalanche's size, problem, aspect, elevation band and trigger in words), signs of instability in plain words ("Whumpfing", "Shooting cracks"), and the full comments with their line breaks.
 - The 5 newest show first. The rest, up to 20 in all, sit behind a "Show all" control that works without JavaScript. When more than 20 were found, a line says so and links avalanche.ca.

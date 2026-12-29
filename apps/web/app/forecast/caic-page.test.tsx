@@ -130,4 +130,16 @@ describe("ForecastPage with CAIC's Regional Discussion", () => {
     expect(urls.some((u) => u.includes("/avalanche/discussion"))).toBe(false);
     expect(caicSection(page)).toBe("");
   });
+
+  it("GivenTheAvalancheCallFails_ThenNoDiscussionCallAndNoSection", async () => {
+    // Only the avalanche forecast says a point is CAIC's, so with no forecast the Regional
+    // Discussion is never asked for and nothing is left without a heading (MEDI-290).
+    const { page, urls } = await render({
+      discussion: ownerAnswer,
+      avalanche: () => reply({ code: "source_failed" }, 502),
+    });
+    expect(urls.some((u) => u.includes("/avalanche/discussion"))).toBe(false);
+    expect(caicSection(page)).toBe("");
+    expect(page).not.toContain("What the avalanche center says");
+  });
 });
