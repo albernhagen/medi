@@ -84,7 +84,7 @@ export function avalancheExpired(avalanche: AvalancheResult | null, now: Date): 
 export function ratingsShown(avalanche: AvalancheResult | null): boolean {
   const shown = avalancheShown(avalanche);
   return (
-    shown.kind === "forecast" && (shown.first?.rows.some((row) => row.level !== null) ?? false)
+    shown.kind === "forecast" && (shown.days[0]?.rows.some((row) => row.level !== null) ?? false)
   );
 }
 
