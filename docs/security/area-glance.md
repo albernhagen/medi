@@ -7,7 +7,7 @@ Covers `GET /areas/{id}/glance` and the small Open-Meteo snow and wind request b
 | Entry point                   | Who can reach it                                    | Authn/authz                                                                       | Note                                                                                     |
 | ----------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `GET /areas/{id}/glance`      | A signed-in, invited user                           | The sign-in middleware (ADR-0062); the user ID comes only from the verified token | Reads `users/{uid}/areas/{id}` only; another user's area answers 404, like a missing one |
-| Outbound: Open-Meteo forecast | The API, when the area's full forecast isn't cached | n/a (free tier, no key)                                                           | 1 weighted call, spent from the shared daily cap first; cached an hour per point         |
+| Outbound: Open-Meteo forecast | The API, when the area's full forecast isn't cached | n/a (free tier, no key)                                                           | 2 weighted calls, spent from the shared daily cap first; cached an hour per point        |
 | Outbound: avalanche sources   | The API, on each glance                             | n/a                                                                               | The existing avalanche service and its cache (15 minutes per forecast)                   |
 
 ## Mitigations in place

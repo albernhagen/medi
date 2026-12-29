@@ -109,7 +109,7 @@ func NewTodayServiceWithProviders(forecasts CachedForecastProvider, snowWind Sno
 }
 
 // GetToday uses the full forecast when it is cached and fresh. Otherwise it makes the small request, which
-// costs one weighted call. When that can't be made, a full forecast up to openmeteo.StaleTTL old is used.
+// costs openmeteo.SnowWindRequestCost. When that can't be made, a full forecast up to openmeteo.StaleTTL old is used.
 func (s *todayService) GetToday(point types.ForecastPoint) (*Today, error) {
 	lat, lon, elev := point.Coordinates.Latitude, point.Coordinates.Longitude, point.Elevation.Meters
 	tz, err := s.timezoneService.GetTimezone(lat, lon)

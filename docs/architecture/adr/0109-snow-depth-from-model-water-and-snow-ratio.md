@@ -43,7 +43,7 @@ Andy chose on 2026-12-29: use NBM's ratio for that period, else one from tempera
 - Warm storms can show less snow than before: above about 32°F the ratio is under 7.
 - The forecast page and the probabilities can show different snow for the same model family: the ensembles' water differs from the deterministic models'. That was already true.
 - The dashboard's small request costs 2 weighted calls. Worst case across users the 8,000 calls now last about 166 different points refreshed every hour of the day, not 333.
-- A probabilities request for a point whose forecast is not cached makes a full forecast call (25 weighted calls). The forecast page asks for the forecast first, so this is rare.
+- A probabilities request for a point whose forecast is not cached makes a full forecast call (25 weighted calls). The forecast page asks for the forecast first, so this is rare. Such a client could use the half of the cap that ADR-0052 keeps for the forecast. That is accepted: only signed-in, invited users reach the route, within their request limit; the call fetches the same forecast `GET /weather/forecast` would, which the same user could ask for directly at the same cost; and its answer is cached for everyone. The total still stops at the daily cap. Using ratio 12 whenever the forecast isn't cached was rejected, because the same point would then show different chances depending on what someone opened first.
 - The ratio uses temperatures at the model's 2 m level at the point's elevation, not the cloud level where snow forms. Terrain corrections to the water amounts are out of scope.
 
 ## Alternatives considered

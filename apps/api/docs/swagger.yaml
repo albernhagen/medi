@@ -1565,7 +1565,7 @@ paths:
         middle and high of the models) and strongest gust in the area''s time zone,
         and the highest avalanche danger of the first rated day. Each part has its
         own status. The weather comes from the cached full forecast when there is
-        one, else from a small Open-Meteo request (1 weighted call, cached for an
+        one, else from a small Open-Meteo request (2 weighted calls, cached for an
         hour). Another user''s area answers 404, like a missing one.'
       parameters:
       - description: Bearer <Firebase ID token>
