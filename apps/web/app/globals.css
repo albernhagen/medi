@@ -695,6 +695,12 @@ button:disabled {
   line-height: 1.25;
 }
 
+/* The storm headline's second sentence: snow level, gust and the low after it (MEDI-297). */
+.forecast .storm-detail {
+  font-size: var(--text-label);
+  line-height: 1.4;
+}
+
 .forecast .note,
 .forecast .field-quiet,
 .forecast caption {

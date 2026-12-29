@@ -9,7 +9,6 @@ import {
   meanDirection,
   median,
   spread,
-  summarize,
   toHourly,
   toSnowDays,
   firstHours,
@@ -76,6 +75,7 @@ describe("missing model data", () => {
         gust: null,
         direction: null,
         snowDepth: null,
+        freezingLevel: null,
       });
     }
     expect(aifs.snowTotal[77]).not.toBeNull();
@@ -298,33 +298,6 @@ describe("snow by day", () => {
     expect(isNoSnow(null)).toBe(true);
     expect(isNoSnow({ low: 0, middle: 0.01, high: 0.04 })).toBe(true);
     expect(isNoSnow({ low: 0, middle: 0.1, high: 0.3 })).toBe(false);
-  });
-});
-
-describe("summarize", () => {
-  const day = (name: string, low: number, middle: number, high: number): SnowDay => ({
-    date: "2026-02-20",
-    dayName: name,
-    snow: { low, middle, high },
-    byModel: [],
-    highF: 30,
-    lowF: 10,
-  });
-
-  it("GivenAWideSpread_WhenSummarized_ThenSaysModelsDisagree", () => {
-    expect(summarize([day("Thursday", 0, 0.2, 0.5), day("Friday", 0.7, 3.1, 7.9)])).toBe(
-      "Friday brings the most snow, but models disagree on how much: 0.7 to 7.9 inches, with 3.1 in the middle.",
-    );
-  });
-
-  it("GivenANarrowSpread_WhenSummarized_ThenSaysModelsRoughlyAgree", () => {
-    expect(summarize([day("Friday", 3, 3.5, 3.8)])).toBe(
-      "Friday brings the most snow, and models roughly agree: 3.0 to 3.8 inches, with 3.5 in the middle.",
-    );
-  });
-
-  it("GivenNoSnow_WhenSummarized_ThenSaysSo", () => {
-    expect(summarize([day("Friday", 0, 0, 0)])).toBe("No model shows snow in the next few days.");
   });
 });
 
