@@ -54,26 +54,26 @@ definitions:
           no_zone, off_season, no_forecast or failed. Only rated, and link_only with the zone's map rating,
           have a level.
         enum:
-          - rated
-          - no_rating
-          - early_season
-          - summary
-          - expired
-          - link_only
-          - no_zone
-          - off_season
-          - no_forecast
-          - failed
+        - rated
+        - no_rating
+        - early_season
+        - summary
+        - expired
+        - link_only
+        - no_zone
+        - off_season
+        - no_forecast
+        - failed
         example: rated
         type: string
       today:
         allOf:
-          - $ref: "#/definitions/main.AreaGlanceBands"
+        - $ref: '#/definitions/main.AreaGlanceBands'
         description: |-
           Today and Tomorrow are each day's danger by band; null when the forecast has no such day or no
           ratings (expired, link_only, summary and every status without a forecast).
       tomorrow:
-        $ref: "#/definitions/main.AreaGlanceBands"
+        $ref: '#/definitions/main.AreaGlanceBands'
       warning:
         description: Warning is true when the center has a special public avalanche
           warning in effect for the zone.
@@ -109,22 +109,22 @@ definitions:
         example: q3Xk9TzP2mLwR8sVb1Yc
         type: string
       avalanche:
-        $ref: "#/definitions/main.AreaGlanceAvalanche"
+        $ref: '#/definitions/main.AreaGlanceAvalanche'
       elevationFeet:
         description: ElevationFeet is the area's point's elevation, rounded; null
           when the point can't be looked up.
         example: 10318
         type: number
       source:
-        $ref: "#/definitions/main.WeatherSource"
+        $ref: '#/definitions/main.WeatherSource'
       station:
         allOf:
-          - $ref: "#/definitions/main.AreaGlanceStation"
+        - $ref: '#/definitions/main.AreaGlanceStation'
         description: |-
           Station is the nearest SNOTEL station with a recent reading, within 15 miles; null when there is none
           or SNOTEL failed.
       weather:
-        $ref: "#/definitions/main.AreaGlanceWeather"
+        $ref: '#/definitions/main.AreaGlanceWeather'
     type: object
   main.AreaGlanceSnow:
     properties:
@@ -197,17 +197,17 @@ definitions:
         example: 9
         type: number
       modelsDisagree:
-        description: "ModelsDisagree is true when the high is more than twice the
-          low and over 1 inch above it: show the range."
+        description: 'ModelsDisagree is true when the high is more than twice the
+          low and over 1 inch above it: show the range.'
         example: false
         type: boolean
       next3d:
-        $ref: "#/definitions/main.AreaGlanceSnowRange"
+        $ref: '#/definitions/main.AreaGlanceSnowRange'
       next7d:
-        $ref: "#/definitions/main.AreaGlanceSnowRange"
+        $ref: '#/definitions/main.AreaGlanceSnowRange'
       next24h:
         allOf:
-          - $ref: "#/definitions/main.AreaGlanceSnowRange"
+        - $ref: '#/definitions/main.AreaGlanceSnowRange'
         description: |-
           Next24h, Next3d and Next7d are the snow ranges from the current hour; a model that doesn't cover the
           whole window is left out of it. Null when no model covers it.
@@ -217,7 +217,7 @@ definitions:
         type: boolean
       peakGust:
         allOf:
-          - $ref: "#/definitions/main.AreaGlanceGust"
+        - $ref: '#/definitions/main.AreaGlanceGust'
         description: PeakGust is over the next 24 hours; null when no model has gusts
           for all of it.
       resetAt:
@@ -226,7 +226,7 @@ definitions:
         type: string
       snow:
         allOf:
-          - $ref: "#/definitions/main.AreaGlanceSnow"
+        - $ref: '#/definitions/main.AreaGlanceSnow'
         description: Snow is today's snowfall in inches across the models with the
           whole day; null when none has it.
       status:
@@ -234,10 +234,10 @@ definitions:
           Status is ok, daily_limit (Open-Meteo's daily calls are used up and nothing recent is cached),
           not_covered or failed. Only ok has values.
         enum:
-          - ok
-          - daily_limit
-          - not_covered
-          - failed
+        - ok
+        - daily_limit
+        - not_covered
+        - failed
         example: ok
         type: string
       timeZone:
@@ -282,30 +282,30 @@ definitions:
     properties:
       aspects:
         example:
+        - "N"
+        - NE
+        - E
+        items:
+          enum:
           - "N"
           - NE
           - E
-        items:
-          enum:
-            - "N"
-            - NE
-            - E
-            - SE
-            - S
-            - SW
-            - W
-            - NW
+          - SE
+          - S
+          - SW
+          - W
+          - NW
           type: string
         type: array
       bands:
         description: Bands are relative to treeline.
         example:
-          - above
+        - above
         items:
           enum:
-            - below
-            - near
-            - above
+          - below
+          - near
+          - above
           type: string
         type: array
     type: object
@@ -332,22 +332,22 @@ definitions:
           its avalanche forecast is still current), unavailable (no summary could be made or its forecast
           has expired) or not_configured (no Claude key).
         enum:
-          - ready
-          - limit_reached
-          - unavailable
-          - not_configured
+        - ready
+        - limit_reached
+        - unavailable
+        - not_configured
         example: ready
         type: string
       suggestions:
-        $ref: "#/definitions/main.AreaSummarySuggested"
+        $ref: '#/definitions/main.AreaSummarySuggested'
       summary:
         description: Summary is up to three sentences; left out when there is none
           to show.
         example: Light snow overnight, danger Moderate.
         type: string
       watch:
-        description: "Watch and Gaps are short notes: what to watch for, and what
-          the sources did not say."
+        description: 'Watch and Gaps are short notes: what to watch for, and what
+          the sources did not say.'
         items:
           type: string
         type: array
@@ -359,18 +359,18 @@ definitions:
           Avoid has one item for each avalanche problem and each danger rating of Considerable or higher,
           built from the avalanche center's forecast.
         items:
-          $ref: "#/definitions/main.AreaSummarySuggestion"
+          $ref: '#/definitions/main.AreaSummarySuggestion'
         type: array
       ride:
         items:
-          $ref: "#/definitions/main.AreaSummarySuggestion"
+          $ref: '#/definitions/main.AreaSummarySuggestion'
         type: array
     type: object
   main.AreaSummarySuggestion:
     properties:
       places:
         items:
-          $ref: "#/definitions/main.AreaSummaryPlace"
+          $ref: '#/definitions/main.AreaSummaryPlace'
         type: array
       reason:
         type: string
@@ -389,7 +389,7 @@ definitions:
     properties:
       areas:
         items:
-          $ref: "#/definitions/main.AreaResponse"
+          $ref: '#/definitions/main.AreaResponse'
         type: array
     type: object
   main.AvalancheBandNamesResponse:
@@ -456,22 +456,22 @@ definitions:
         example: Saturday
         type: string
       lower:
-        $ref: "#/definitions/main.AvalancheDangerBandResponse"
+        $ref: '#/definitions/main.AvalancheDangerBandResponse'
       middle:
-        $ref: "#/definitions/main.AvalancheDangerBandResponse"
+        $ref: '#/definitions/main.AvalancheDangerBandResponse'
       upper:
-        $ref: "#/definitions/main.AvalancheDangerBandResponse"
+        $ref: '#/definitions/main.AvalancheDangerBandResponse'
     type: object
   main.AvalancheDiscussionResponse:
     properties:
       discussion:
         allOf:
-          - $ref: "#/definitions/main.RegionalDiscussionResponse"
+        - $ref: '#/definitions/main.RegionalDiscussionResponse'
         description: Discussion is null unless status is "shown".
       source:
         allOf:
-          - $ref: "#/definitions/main.AvalancheLinkResponse"
-        description: "Source is CAIC's site: link to it whatever the status."
+        - $ref: '#/definitions/main.AvalancheLinkResponse'
+        description: 'Source is CAIC''s site: link to it whatever the status.'
       status:
         description: |-
           Status is "shown" (discussion holds the text), "link_only" (this account sees only the link),
@@ -486,7 +486,7 @@ definitions:
         type: string
       bandNames:
         allOf:
-          - $ref: "#/definitions/main.AvalancheBandNamesResponse"
+        - $ref: '#/definitions/main.AvalancheBandNamesResponse'
         description: BandNames are the center's own names for its upper, middle and
           lower bands, such as "Alpine". Null when the center uses the default names.
       bottomLine:
@@ -494,7 +494,7 @@ definitions:
           tags and http(s) links.
         type: string
       center:
-        $ref: "#/definitions/main.AvalancheCenterResponse"
+        $ref: '#/definitions/main.AvalancheCenterResponse'
       confidence:
         description: Confidence is the forecaster's confidence in the center's words.
           Null when the center gives none.
@@ -503,7 +503,7 @@ definitions:
         description: Danger is the danger by elevation band, today and tomorrow. Empty
           when expired, for a summary, and when linkOnly is true.
         items:
-          $ref: "#/definitions/main.AvalancheDangerDayResponse"
+          $ref: '#/definitions/main.AvalancheDangerDayResponse'
         type: array
       discussion:
         description: Discussion is the full hazard discussion, as HTML with only basic
@@ -529,9 +529,9 @@ definitions:
         example: forecast
         type: string
       linkOnly:
-        description: "LinkOnly is true when the center publishes its forecast only
+        description: 'LinkOnly is true when the center publishes its forecast only
           on its own site, as Utah does. The danger, problems and text are then empty:
-          send people to forecastUrl."
+          send people to forecastUrl.'
         type: boolean
       message:
         description: Message is the center's message for a forecast that lasts a long
@@ -541,33 +541,33 @@ definitions:
         description: Notices are the center's warnings and notes. Kind "warning" is
           a special public avalanche warning.
         items:
-          $ref: "#/definitions/main.AvalancheNoticeResponse"
+          $ref: '#/definitions/main.AvalancheNoticeResponse'
         type: array
       otherForecast:
         allOf:
-          - $ref: "#/definitions/main.AvalancheLinkResponse"
+        - $ref: '#/definitions/main.AvalancheLinkResponse'
         description: OtherForecast links the other source's forecast when both cover
           the point; null otherwise.
       overallDanger:
         allOf:
-          - $ref: "#/definitions/main.AvalancheDangerBandResponse"
+        - $ref: '#/definitions/main.AvalancheDangerBandResponse'
         description: OverallDanger is the zone's single rating on avalanche.org's
           map. Given only when linkOnly is true and the forecast has not expired,
           else null.
       problems:
         items:
-          $ref: "#/definitions/main.AvalancheProblemResponse"
+          $ref: '#/definitions/main.AvalancheProblemResponse'
         type: array
       source:
         allOf:
-          - $ref: "#/definitions/main.AvalancheLinkResponse"
-        description: "Source is where Medi got the forecast: avalanche.org or Avalanche
-          Canada. Credit it with its link."
+        - $ref: '#/definitions/main.AvalancheLinkResponse'
+        description: 'Source is where Medi got the forecast: avalanche.org or Avalanche
+          Canada. Credit it with its link.'
       summaries:
         description: Summaries are the center's other texts, such as the avalanche,
           snowpack and weather summaries, each as HTML like bottomLine.
         items:
-          $ref: "#/definitions/main.AvalancheTextResponse"
+          $ref: '#/definitions/main.AvalancheTextResponse'
         type: array
       travelAdvice:
         description: TravelAdvice is the center's terrain and travel advice, one plain
@@ -576,7 +576,7 @@ definitions:
           type: string
         type: array
       zone:
-        $ref: "#/definitions/main.AvalancheZoneResponse"
+        $ref: '#/definitions/main.AvalancheZoneResponse'
     type: object
   main.AvalancheLinkResponse:
     properties:
@@ -626,7 +626,7 @@ definitions:
         description: Locations are the aspects and elevation bands where the problem
           exists.
         items:
-          $ref: "#/definitions/main.AvalancheLocationResponse"
+          $ref: '#/definitions/main.AvalancheLocationResponse'
         type: array
       name:
         example: Wind Slab
@@ -637,21 +637,21 @@ definitions:
         type: integer
       size:
         allOf:
-          - $ref: "#/definitions/main.AvalancheSizeResponse"
+        - $ref: '#/definitions/main.AvalancheSizeResponse'
         description: Size is the destructive size range; null when the center gave
           none.
     type: object
   main.AvalancheReportResponse:
     properties:
       activities:
-        description: "Activities are codes: skiing, snowmobiling, snowboarding, snowshoeing,
-          iceClimbing, mountaineering, snowbiking or other."
+        description: 'Activities are codes: skiing, snowmobiling, snowboarding, snowshoeing,
+          iceClimbing, mountaineering, snowbiking or other.'
         items:
           type: string
         type: array
       avalanches:
         items:
-          $ref: "#/definitions/main.AvalancheReportedResponse"
+          $ref: '#/definitions/main.AvalancheReportedResponse'
         type: array
       comments:
         description: Comments are plain text; line breaks are kept.
@@ -667,8 +667,8 @@ definitions:
         example: 0d6f1c2e-1111-4a5b-9c1d-000000000001
         type: string
       instability:
-        description: "Instability are codes: none, windLoading, whumpfing, shootingCracks
-          or newSnow."
+        description: 'Instability are codes: none, windLoading, whumpfing, shootingCracks
+          or newSnow.'
         items:
           type: string
         type: array
@@ -704,11 +704,11 @@ definitions:
         description: Reports are the newest 20 reports within 50 km and 7 days, newest
           first.
         items:
-          $ref: "#/definitions/main.AvalancheReportResponse"
+          $ref: '#/definitions/main.AvalancheReportResponse'
         type: array
       source:
         allOf:
-          - $ref: "#/definitions/main.AvalancheLinkResponse"
+        - $ref: '#/definitions/main.AvalancheLinkResponse'
         description: Source credits Avalanche Canada's Mountain Information Network,
           where the public posts them.
       total:
@@ -737,14 +737,14 @@ definitions:
   main.AvalancheZoneFeatureResponse:
     properties:
       geometry:
-        $ref: "#/definitions/main.AvalancheZoneGeometryResponse"
+        $ref: '#/definitions/main.AvalancheZoneGeometryResponse'
       id:
-        description: "ID is the source's own zone id, as text: avalanche.org's number
-          or Avalanche Canada's area id. Unique within one source."
+        description: 'ID is the source''s own zone id, as text: avalanche.org''s number
+          or Avalanche Canada''s area id. Unique within one source.'
         example: "2690"
         type: string
       properties:
-        $ref: "#/definitions/main.AvalancheZonePropertiesResponse"
+        $ref: '#/definitions/main.AvalancheZonePropertiesResponse'
       type:
         example: Feature
         type: string
@@ -775,10 +775,10 @@ definitions:
         example: CAIC
         type: string
       danger:
-        description: "Danger is today's single rating for the zone, 1 (Low) to 5
-          (Extreme): avalanche.org's map rating, or the highest of Avalanche Canada's
+        description: 'Danger is today''s single rating for the zone, 1 (Low) to 5
+          (Extreme): avalanche.org''s map rating, or the highest of Avalanche Canada''s
           alpine, treeline and below-treeline ratings. Null when the center is off-season,
-          gave no rating, or the rating has expired."
+          gave no rating, or the rating has expired.'
         example: 3
         type: integer
       link:
@@ -789,8 +789,8 @@ definitions:
       source:
         description: Source is the id of the source the zone came from; see sources.
         enum:
-          - avalanche-org
-          - avalanche-canada
+        - avalanche-org
+        - avalanche-canada
         example: avalanche-org
         type: string
       validUntil:
@@ -820,21 +820,21 @@ definitions:
         type: string
       id:
         enum:
-          - avalanche-org
-          - avalanche-canada
+        - avalanche-org
+        - avalanche-canada
         example: avalanche-canada
         type: string
       name:
         example: Avalanche Canada
         type: string
       status:
-        description: "Status is ok for a copy under 30 minutes old, stale for an older
+        description: 'Status is ok for a copy under 30 minutes old, stale for an older
           copy served because the source failed, and failed when the source failed
-          with no copy under 24 hours old: the map then has none of its zones."
+          with no copy under 24 hours old: the map then has none of its zones.'
         enum:
-          - ok
-          - stale
-          - failed
+        - ok
+        - stale
+        - failed
         example: ok
         type: string
       url:
@@ -845,17 +845,17 @@ definitions:
     properties:
       features:
         items:
-          $ref: "#/definitions/main.AvalancheZoneFeatureResponse"
+          $ref: '#/definitions/main.AvalancheZoneFeatureResponse'
         type: array
       fetchedAt:
         description: FetchedAt is when the oldest copy among the sources that gave
           zones was fetched.
         type: string
       sources:
-        description: "Sources has avalanche.org and Avalanche Canada: each one's
-          credit and link, and whether it answered."
+        description: 'Sources has avalanche.org and Avalanche Canada: each one''s
+          credit and link, and whether it answered.'
         items:
-          $ref: "#/definitions/main.AvalancheZoneSourceResponse"
+          $ref: '#/definitions/main.AvalancheZoneSourceResponse'
         type: array
       stale:
         description: Stale is true when a source failed and its zones here are a copy
@@ -890,7 +890,7 @@ definitions:
   main.EnvironmentCanadaSource:
     properties:
       credit:
-        example: "Data Source: Environment and Climate Change Canada"
+        example: 'Data Source: Environment and Climate Change Canada'
         type: string
       licenceUrl:
         example: https://eccc-msc.github.io/open-data/licence/readme_en
@@ -964,8 +964,8 @@ definitions:
         example: Hq2LmX8sVb1YcT9zP3kR
         type: string
       kind:
-        description: "Kind is one of: peak, pass, ski area, town, trailhead, lake,
-          other."
+        description: 'Kind is one of: peak, pass, ski area, town, trailhead, lake,
+          other.'
         example: pass
         type: string
       latitude:
@@ -984,7 +984,7 @@ definitions:
         description: Places are the shared places within 1 mile, nearest first, at
           most 5. Empty when none.
         items:
-          $ref: "#/definitions/main.NearbyPlace"
+          $ref: '#/definitions/main.NearbyPlace'
         type: array
     type: object
   main.PingResponse:
@@ -997,8 +997,8 @@ definitions:
   main.PlaceResult:
     properties:
       kind:
-        description: "Kind is one of: peak, pass, town, ski area, trailhead, lake,
-          other."
+        description: 'Kind is one of: peak, pass, town, ski area, trailhead, lake,
+          other.'
         example: pass
         type: string
       latitude:
@@ -1022,7 +1022,7 @@ definitions:
         description: Places are at most 8, best first. Empty when nothing in the US
           or Canada matches.
         items:
-          $ref: "#/definitions/main.PlaceResult"
+          $ref: '#/definitions/main.PlaceResult'
         type: array
     type: object
   main.ProbabilityChance:
@@ -1041,7 +1041,7 @@ definitions:
     properties:
       dates:
         example:
-          - "2026-12-25"
+        - "2026-12-25"
         items:
           type: string
         type: array
@@ -1055,13 +1055,13 @@ definitions:
         description: Gust is the chance the day's highest gust is at least 30 and
           50 mph, from the models that send gusts.
         items:
-          $ref: "#/definitions/main.ProbabilityChance"
+          $ref: '#/definitions/main.ProbabilityChance'
         type: array
       snow:
         description: Snow is the chance the day's snowfall is at least 1, 6 and 12
           inches.
         items:
-          $ref: "#/definitions/main.ProbabilityChance"
+          $ref: '#/definitions/main.ProbabilityChance'
         type: array
     type: object
   main.ProbabilityHourly:
@@ -1070,29 +1070,29 @@ definitions:
         description: Gust is the highest gust in the hour, from the models that send
           gusts (GFS and ECMWF) only.
         items:
-          $ref: "#/definitions/main.ProbabilitySpread"
+          $ref: '#/definitions/main.ProbabilitySpread'
         type: array
       precipitationTotal:
         description: PrecipitationTotal is the precipitation, as water, from the first
           hour to the end of this one.
         items:
-          $ref: "#/definitions/main.ProbabilitySpread"
+          $ref: '#/definitions/main.ProbabilitySpread'
         type: array
       snowTotal:
         description: SnowTotal is the snowfall from the first hour to the end of this
           one.
         items:
-          $ref: "#/definitions/main.ProbabilitySpread"
+          $ref: '#/definitions/main.ProbabilitySpread'
         type: array
     type: object
   main.ProbabilityModel:
     properties:
       daily:
         items:
-          $ref: "#/definitions/main.ProbabilityDay"
+          $ref: '#/definitions/main.ProbabilityDay'
         type: array
       hourly:
-        $ref: "#/definitions/main.ProbabilityHourly"
+        $ref: '#/definitions/main.ProbabilityHourly'
       id:
         example: EcmwfEnsemble
         type: string
@@ -1101,8 +1101,8 @@ definitions:
           Kind is how the model is made: conventional (physics) or ai (machine-learned). Left out of combined,
           which mixes both.
         enum:
-          - conventional
-          - ai
+        - conventional
+        - ai
         example: conventional
         type: string
       members:
@@ -1140,7 +1140,7 @@ definitions:
         description: Times are the start of each hour, local to the point, with their
           UTC offset (RFC 3339).
         example:
-          - "2026-12-25T00:00:00-07:00"
+        - "2026-12-25T00:00:00-07:00"
         items:
           type: string
         type: array
@@ -1148,7 +1148,7 @@ definitions:
   main.ProbabilityUnits:
     properties:
       chance:
-        example: "%"
+        example: '%'
         type: string
       precipitation:
         example: in
@@ -1199,22 +1199,22 @@ definitions:
         description: Days are the last 30 days, oldest first, ending on the station's
           today. A day with no reading is null.
         items:
-          $ref: "#/definitions/main.SnowDepthDay"
+          $ref: '#/definitions/main.SnowDepthDay'
         type: array
       fetchedAt:
         example: "2026-12-27T15:00:00Z"
         type: string
       latest:
         allOf:
-          - $ref: "#/definitions/main.SnowDepthDay"
+        - $ref: '#/definitions/main.SnowDepthDay'
         description: Latest is the newest day with a reading; null when none of the
           30 days has one.
       source:
-        $ref: "#/definitions/main.SnowDepthSource"
+        $ref: '#/definitions/main.SnowDepthSource'
       station:
-        $ref: "#/definitions/main.SnowDepthStation"
+        $ref: '#/definitions/main.SnowDepthStation'
       units:
-        $ref: "#/definitions/main.SnowDepthUnits"
+        $ref: '#/definitions/main.SnowDepthUnits'
     type: object
   main.SnowDepthSource:
     properties:
@@ -1329,22 +1329,22 @@ definitions:
   main.SnowStationsResponse:
     properties:
       source:
-        $ref: "#/definitions/main.SnowDepthSource"
+        $ref: '#/definitions/main.SnowDepthSource'
       stations:
         description: Stations has at most 3 entries, nearest first, all within 15
           miles. Empty, not an error, when none is.
         items:
-          $ref: "#/definitions/main.SnowStation"
+          $ref: '#/definitions/main.SnowStation'
         type: array
       unavailable:
         description: |-
           Unavailable has the stations in range whose readings could not be fetched this time, nearest first.
           Empty when every station answered. A station with no reading in the last 3 days is not listed here.
         items:
-          $ref: "#/definitions/main.UnavailableSnowStation"
+          $ref: '#/definitions/main.UnavailableSnowStation'
         type: array
       units:
-        $ref: "#/definitions/main.SnowStationsUnits"
+        $ref: '#/definitions/main.SnowStationsUnits'
     type: object
   main.SnowStationsUnits:
     properties:
@@ -1391,12 +1391,12 @@ definitions:
         type: string
       items:
         items:
-          $ref: "#/definitions/main.TownAlert"
+          $ref: '#/definitions/main.TownAlert'
         type: array
       status:
         enum:
-          - ok
-          - failed
+        - ok
+        - failed
         example: ok
         type: string
     type: object
@@ -1406,13 +1406,13 @@ definitions:
         type: string
       status:
         enum:
-          - ok
-          - none
-          - failed
+        - ok
+        - none
+        - failed
         example: ok
         type: string
       town:
-        $ref: "#/definitions/main.TownForecastTown"
+        $ref: '#/definitions/main.TownForecastTown'
     type: object
   main.TownForecastPeriod:
     properties:
@@ -1429,18 +1429,18 @@ definitions:
   main.TownForecastResponse:
     properties:
       alerts:
-        $ref: "#/definitions/main.TownAlertsPart"
+        $ref: '#/definitions/main.TownAlertsPart'
       mountainWeatherForecast:
-        $ref: "#/definitions/main.MountainWeatherForecast"
+        $ref: '#/definitions/main.MountainWeatherForecast'
       note:
         description: Note says what the town forecast is and is not.
         example: Town forecasts are valley forecasts for the named town, not the forecast
           for the point.
         type: string
       source:
-        $ref: "#/definitions/main.EnvironmentCanadaSource"
+        $ref: '#/definitions/main.EnvironmentCanadaSource'
       townForecast:
-        $ref: "#/definitions/main.TownForecastPart"
+        $ref: '#/definitions/main.TownForecastPart'
     type: object
   main.TownForecastTown:
     properties:
@@ -1463,7 +1463,7 @@ definitions:
         type: string
       periods:
         items:
-          $ref: "#/definitions/main.TownForecastPeriod"
+          $ref: '#/definitions/main.TownForecastPeriod'
         type: array
       region:
         example: West Columbia
@@ -1534,26 +1534,26 @@ definitions:
       dates:
         description: Dates are local to the point.
         example:
-          - "2026-02-19"
+        - "2026-02-19"
         items:
           type: string
         type: array
       models:
         items:
-          $ref: "#/definitions/main.WeatherDailyModel"
+          $ref: '#/definitions/main.WeatherDailyModel'
         type: array
       sunrise:
         description: |-
           Sunrise and Sunset are the point's, one per date, local with their UTC offset (RFC 3339); null when
           Open-Meteo did not send them.
         example:
-          - "2026-02-19T06:58:00-07:00"
+        - "2026-02-19T06:58:00-07:00"
         items:
           type: string
         type: array
       sunset:
         example:
-          - "2026-02-19T17:47:00-07:00"
+        - "2026-02-19T17:47:00-07:00"
         items:
           type: string
         type: array
@@ -1614,8 +1614,8 @@ definitions:
           ElevationSource is usgs, or open-meteo when USGS failed and the elevation is Open-Meteo's 90 m model:
           approximate, and on steep ground it can be hundreds of feet off.
         enum:
-          - usgs
-          - open-meteo
+        - usgs
+        - open-meteo
         example: usgs
         type: string
       latitude:
@@ -1638,12 +1638,12 @@ definitions:
     properties:
       conditions:
         allOf:
-          - $ref: "#/definitions/main.WeatherConditions"
+        - $ref: '#/definitions/main.WeatherConditions'
         description: |-
           Conditions is one value set for the point per hour, aligned with hourly.times. Left out when Open-Meteo
           did not send it: the models' forecast is still there.
       daily:
-        $ref: "#/definitions/main.WeatherDaily"
+        $ref: '#/definitions/main.WeatherDaily'
       fetchedAt:
         description: |-
           FetchedAt is when the data came from Open-Meteo, in UTC. It can be up to 6 hours old while the daily
@@ -1651,30 +1651,30 @@ definitions:
         example: "2026-02-19T20:00:00Z"
         type: string
       hourly:
-        $ref: "#/definitions/main.WeatherHourly"
+        $ref: '#/definitions/main.WeatherHourly'
       models:
         items:
-          $ref: "#/definitions/main.WeatherModel"
+          $ref: '#/definitions/main.WeatherModel'
         type: array
       point:
-        $ref: "#/definitions/main.WeatherForecastPoint"
+        $ref: '#/definitions/main.WeatherForecastPoint'
       source:
-        $ref: "#/definitions/main.WeatherSource"
+        $ref: '#/definitions/main.WeatherSource'
       units:
-        $ref: "#/definitions/main.WeatherUnits"
+        $ref: '#/definitions/main.WeatherUnits'
     type: object
   main.WeatherHourly:
     properties:
       models:
         items:
-          $ref: "#/definitions/main.WeatherHourlyModel"
+          $ref: '#/definitions/main.WeatherHourlyModel'
         type: array
       snowRatio:
         description: |-
           SnowRatio is the inches of snow per inch of water Medi used for each hour, one per time. Every model's
           snowfall but NBM's is its water times this ratio, in place of Open-Meteo's fixed 7; NBM keeps its own.
         example:
-          - 12
+        - 12
         items:
           type: number
         type: array
@@ -1684,19 +1684,19 @@ definitions:
           cold, wet 6-hour block), "temperature" (from the models' median temperature) or "default" (12, with
           no temperature).
         example:
-          - nbm
+        - nbm
         items:
           enum:
-            - nbm
-            - temperature
-            - default
+          - nbm
+          - temperature
+          - default
           type: string
         type: array
       times:
         description: Times are the start of each hour, local to the point, with their
           UTC offset (RFC 3339).
         example:
-          - "2026-02-19T00:00:00-07:00"
+        - "2026-02-19T00:00:00-07:00"
         items:
           type: string
         type: array
@@ -1766,12 +1766,12 @@ definitions:
         example: true
         type: boolean
       kind:
-        description: "Kind is how the model is made: blend (NBM), conventional (physics)
-          or ai (machine-learned)."
+        description: 'Kind is how the model is made: blend (NBM), conventional (physics)
+          or ai (machine-learned).'
         enum:
-          - blend
-          - conventional
-          - ai
+        - blend
+        - conventional
+        - ai
         example: blend
         type: string
       name:
@@ -1785,43 +1785,43 @@ definitions:
     properties:
       combined:
         allOf:
-          - $ref: "#/definitions/main.ProbabilityModel"
+        - $ref: '#/definitions/main.ProbabilityModel'
         description: Combined is every model's members together, each model weighted
           equally.
       daily:
-        $ref: "#/definitions/main.ProbabilityDates"
+        $ref: '#/definitions/main.ProbabilityDates'
       fetchedAt:
         description: FetchedAt is when the data came from Open-Meteo, in UTC. Left
           out when unknown.
         example: "2026-12-25T17:00:00Z"
         type: string
       hourly:
-        $ref: "#/definitions/main.ProbabilityTimes"
+        $ref: '#/definitions/main.ProbabilityTimes'
       models:
         description: |-
           Models has each ensemble with any value, conventional first, then AI. A model with no data, or whose
           request failed, is left out; the others stay.
         items:
-          $ref: "#/definitions/main.ProbabilityModel"
+          $ref: '#/definitions/main.ProbabilityModel'
         type: array
       percentiles:
-        description: "Percentiles names the percentiles in every spread, in order:
-          p10, p25, p50, p75 and p90."
+        description: 'Percentiles names the percentiles in every spread, in order:
+          p10, p25, p50, p75 and p90.'
         example:
-          - 10
-          - 25
-          - 50
-          - 75
-          - 90
+        - 10
+        - 25
+        - 50
+        - 75
+        - 90
         items:
           type: number
         type: array
       point:
-        $ref: "#/definitions/main.WeatherForecastPoint"
+        $ref: '#/definitions/main.WeatherForecastPoint'
       source:
-        $ref: "#/definitions/main.WeatherSource"
+        $ref: '#/definitions/main.WeatherSource'
       units:
-        $ref: "#/definitions/main.ProbabilityUnits"
+        $ref: '#/definitions/main.ProbabilityUnits'
     type: object
   main.WeatherSource:
     properties:
@@ -1841,7 +1841,7 @@ definitions:
   main.WeatherUnits:
     properties:
       cloudCover:
-        example: "%"
+        example: '%'
         type: string
       elevation:
         example: ft
@@ -1853,10 +1853,10 @@ definitions:
         example: in
         type: string
       precipitationProbability:
-        example: "%"
+        example: '%'
         type: string
       relativeHumidity:
-        example: "%"
+        example: '%'
         type: string
       snowDepth:
         example: ft
@@ -1900,24 +1900,24 @@ definitions:
     type: object
   types.ElevationSource:
     enum:
-      - usgs
-      - open-meteo
+    - usgs
+    - open-meteo
     type: string
     x-enum-varnames:
-      - ElevationSourceUSGS
-      - ElevationSourceOpenMeteo
+    - ElevationSourceUSGS
+    - ElevationSourceOpenMeteo
   types.ForecastPoint:
     properties:
       coordinates:
-        $ref: "#/definitions/types.Coords"
+        $ref: '#/definitions/types.Coords'
       elevation:
-        $ref: "#/definitions/types.Elevation"
+        $ref: '#/definitions/types.Elevation'
       elevationSource:
         allOf:
-          - $ref: "#/definitions/types.ElevationSource"
+        - $ref: '#/definitions/types.ElevationSource'
         example: usgs
       location:
-        $ref: "#/definitions/types.LocationInfo"
+        $ref: '#/definitions/types.LocationInfo'
       timeZone:
         example: America/Denver
         type: string
@@ -1954,32 +1954,32 @@ paths:
       description: Returns the signed-in user's saved areas, oldest first, at most
         25. The user comes only from the token.
       parameters:
-        - description: Bearer <Firebase ID token>
-          in: header
-          name: Authorization
-          required: true
-          type: string
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.AreasResponse"
+            $ref: '#/definitions/main.AreasResponse'
         "401":
           description: no valid token
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "503":
           description: the saved areas can't be read (code areas_unavailable)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
       summary: List the caller's saved areas
       tags:
-        - areas
+      - areas
     post:
       consumes:
-        - application/json
+      - application/json
       description: Saves a named point in the US or Canada for the signed-in user.
         With placeId, the area takes that shared place's name, point and elevation.
         Without it, the name is trimmed and must be 1 to 60 characters with no control
@@ -1989,227 +1989,227 @@ paths:
         place name. A user may save at most 25 areas. No route says which users saved
         a place.
       parameters:
-        - description: Bearer <Firebase ID token>
-          in: header
-          name: Authorization
-          required: true
-          type: string
-        - description: The area
-          in: body
-          name: area
-          required: true
-          schema:
-            $ref: "#/definitions/main.CreateAreaRequest"
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: The area
+        in: body
+        name: area
+        required: true
+        schema:
+          $ref: '#/definitions/main.CreateAreaRequest'
       produces:
-        - application/json
+      - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: "#/definitions/main.AreaResponse"
+            $ref: '#/definitions/main.AreaResponse'
         "400":
           description: bad body (invalid_request), name (invalid_name), coordinates
             (invalid_point), kind (invalid_kind) or an unknown placeId (place_not_found)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "401":
           description: no valid token
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "409":
           description: the user has 25 areas already (code area_limit)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "422":
           description: the point is outside the US and Canada (code not_covered)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "502":
           description: the point could not be looked up
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "503":
           description: the saved areas can't be changed (code areas_unavailable)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
       summary: Save an area
       tags:
-        - areas
+      - areas
   /areas/{id}:
     delete:
       description: Deletes one of the signed-in user's areas; the shared place stays.
         Another user's area answers 404, like a missing one.
       parameters:
-        - description: Bearer <Firebase ID token>
-          in: header
-          name: Authorization
-          required: true
-          type: string
-        - description: Area ID
-          in: path
-          name: id
-          required: true
-          type: string
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
       responses:
         "204":
           description: No Content
         "401":
           description: no valid token
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "404":
           description: no such area for this user (code not_found)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "503":
           description: the saved areas can't be changed (code areas_unavailable)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
       summary: Delete a saved area
       tags:
-        - areas
+      - areas
     patch:
       consumes:
-        - application/json
+      - application/json
       description: Changes the name of one of the signed-in user's areas; nothing
         else can change, and the shared place keeps its own name. Another user's area
         answers 404, like a missing one.
       parameters:
-        - description: Bearer <Firebase ID token>
-          in: header
-          name: Authorization
-          required: true
-          type: string
-        - description: Area ID
-          in: path
-          name: id
-          required: true
-          type: string
-        - description: The new name
-          in: body
-          name: area
-          required: true
-          schema:
-            $ref: "#/definitions/main.RenameAreaRequest"
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The new name
+        in: body
+        name: area
+        required: true
+        schema:
+          $ref: '#/definitions/main.RenameAreaRequest'
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.AreaResponse"
+            $ref: '#/definitions/main.AreaResponse'
         "400":
           description: bad body (invalid_request) or name (invalid_name)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "401":
           description: no valid token
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "404":
           description: no such area for this user (code not_found)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "503":
           description: the saved areas can't be changed (code areas_unavailable)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
       summary: Rename a saved area
       tags:
-        - areas
+      - areas
   /areas/{id}/glance:
     get:
-      description: "For one of the signed-in user's areas: its elevation; today's
+      description: 'For one of the signed-in user''s areas: its elevation; today''s
         snowfall (low, middle and high of the models), strongest gust, high and low
-        in the area's time zone; the snow range and model count for the next 24 hours,
-        3 days and 7 days, leaving out a model that doesn't cover the whole window;
+        in the area''s time zone; the snow range and model count for the next 24 hours,
+        3 days and 7 days, leaving out a model that doesn''t cover the whole window;
         the peak gust in the next 24 hours with its direction; the highest avalanche
-        danger of the first rated day, and today's and tomorrow's danger by band
-        with today's problems; and the nearest SNOTEL station's new snow and depth.
-        Each part has its own status, and a value that can't be worked out is null.
-        The weather comes from the point's full forecast: the forecast page's cache,
+        danger of the first rated day, and today''s and tomorrow''s danger by band
+        with today''s problems; and the nearest SNOTEL station''s new snow and depth.
+        Each part has its own status, and a value that can''t be worked out is null.
+        The weather comes from the point''s full forecast: the forecast page''s cache,
         else the forecast saved in Firestore, with no Open-Meteo call; only a forecast
-        not saved in the last 3 hours costs a call, from the glance's quarter of
-        the daily cap. No chances of snow. Another user's area answers 404, like
-        a missing one."
+        not saved in the last 3 hours costs a call, from the glance''s quarter of
+        the daily cap. No chances of snow. Another user''s area answers 404, like
+        a missing one.'
       parameters:
-        - description: Bearer <Firebase ID token>
-          in: header
-          name: Authorization
-          required: true
-          type: string
-        - description: Area ID
-          in: path
-          name: id
-          required: true
-          type: string
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.AreaGlanceResponse"
+            $ref: '#/definitions/main.AreaGlanceResponse'
         "401":
           description: no valid token
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "404":
           description: no such area for this user (code not_found)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "503":
           description: the saved areas can't be read (code areas_unavailable)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
       summary: Snow, wind, temperature, avalanche danger and the nearest station for
         a saved area
       tags:
-        - areas
+      - areas
   /areas/{id}/summary:
     get:
-      description: "For one of the signed-in user's areas: a short summary of the
+      description: 'For one of the signed-in user''s areas: a short summary of the
         conditions, the aspects and elevations to ride and to avoid, when it was made
-        and the avalanche center's forecast link. It is its own call, apart from
+        and the avalanche center''s forecast link. It is its own call, apart from
         the forecast and the glance, because Claude can take several seconds. One
         summary is shared by every area with the same point, time zone and avalanche
-        zone, and kept for hours. Status is ready, limit_reached (the day's Claude
+        zone, and kept for hours. Status is ready, limit_reached (the day''s Claude
         calls are used up; the last summary comes back when its avalanche forecast
         is still current), unavailable or not_configured (no Claude key). Another
-        user's area answers 404, like a missing one."
+        user''s area answers 404, like a missing one.'
       parameters:
-        - description: Bearer <Firebase ID token>
-          in: header
-          name: Authorization
-          required: true
-          type: string
-        - description: Area ID
-          in: path
-          name: id
-          required: true
-          type: string
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.AreaSummaryResponse"
+            $ref: '#/definitions/main.AreaSummaryResponse'
         "401":
           description: no valid token
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "404":
           description: no such area for this user (code not_found)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "503":
           description: the saved areas can't be read (code areas_unavailable)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
       summary: An AI summary and suggestions for a saved area
       tags:
-        - areas
+      - areas
   /avalanche/discussion:
     get:
       description: For the one account MEDI_CAIC_OWNEREMAIL names, and a point whose
@@ -2219,29 +2219,29 @@ paths:
         none or failed also come with the link only. 404 with code not_caic means
         the point's center is not CAIC.
       parameters:
-        - description: Latitude in decimal degrees
-          example: 39.11539
-          in: query
-          maximum: 90
-          minimum: -90
-          name: latitude
-          required: true
-          type: number
-        - description: Longitude in decimal degrees
-          example: -106.4453
-          in: query
-          maximum: 180
-          minimum: -180
-          name: longitude
-          required: true
-          type: number
+      - description: Latitude in decimal degrees
+        example: 39.11539
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -106.4453
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.AvalancheDiscussionResponse"
+            $ref: '#/definitions/main.AvalancheDiscussionResponse'
         "400":
           description: Bad Request
           schema:
@@ -2256,39 +2256,39 @@ paths:
             type: object
       summary: Get CAIC's Regional Discussion for a point
       tags:
-        - avalanche
+      - avalanche
   /avalanche/forecast:
     get:
-      description: "Returns the avalanche forecast for the zone that covers a point,
+      description: 'Returns the avalanche forecast for the zone that covers a point,
         from avalanche.org (US) or Avalanche Canada (Canada): danger by elevation
         band for each forecast day, problems, bottom line, discussion or summaries,
         travel advice, issue and expiry times, the source to credit and a link to
         the original. 404 with code no_zone, off_season or no_forecast means there
-        is nothing to show here; 502 with code source_failed means a source failed."
+        is nothing to show here; 502 with code source_failed means a source failed.'
       parameters:
-        - description: Latitude in decimal degrees
-          example: 39.11539
-          in: query
-          maximum: 90
-          minimum: -90
-          name: latitude
-          required: true
-          type: number
-        - description: Longitude in decimal degrees
-          example: -107.6584
-          in: query
-          maximum: 180
-          minimum: -180
-          name: longitude
-          required: true
-          type: number
+      - description: Latitude in decimal degrees
+        example: 39.11539
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.6584
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.AvalancheForecastResponse"
+            $ref: '#/definitions/main.AvalancheForecastResponse'
         "400":
           description: Bad Request
           schema:
@@ -2309,7 +2309,7 @@ paths:
             type: object
       summary: Get the avalanche forecast for a point
       tags:
-        - avalanche
+      - avalanche
   /avalanche/reports:
     get:
       description: Returns the reports members of the public posted to Avalanche Canada's
@@ -2318,29 +2318,29 @@ paths:
         A point outside Canada gets an empty list. 502 with code source_failed means
         Avalanche Canada failed.
       parameters:
-        - description: Latitude in decimal degrees
-          example: 51.3014
-          in: query
-          maximum: 90
-          minimum: -90
-          name: latitude
-          required: true
-          type: number
-        - description: Longitude in decimal degrees
-          example: -117.52
-          in: query
-          maximum: 180
-          minimum: -180
-          name: longitude
-          required: true
-          type: number
+      - description: Latitude in decimal degrees
+        example: 51.3014
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -117.52
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.AvalancheReportsResponse"
+            $ref: '#/definitions/main.AvalancheReportsResponse'
         "400":
           description: Bad Request
           schema:
@@ -2355,28 +2355,28 @@ paths:
             type: object
       summary: Get public avalanche reports near a point
       tags:
-        - avalanche
+      - avalanche
   /avalanche/zones:
     get:
-      description: "Returns a GeoJSON FeatureCollection of every US avalanche forecast
-        zone on avalanche.org's map and every Canadian forecast area from Avalanche
+      description: 'Returns a GeoJSON FeatureCollection of every US avalanche forecast
+        zone on avalanche.org''s map and every Canadian forecast area from Avalanche
         Canada, outlines simplified to within about 200 m, each with its center, zone
-        name, today's danger (null when there is no current rating) and the center's
-        forecast page. A Canadian zone's danger is the highest of its three elevation
+        name, today''s danger (null when there is no current rating) and the center''s
+        forecast page. A Canadian zone''s danger is the highest of its three elevation
         bands. Each source has one shared copy, refreshed at most every 30 minutes;
         while it is fresh the source is not asked again. When a source fails, its
         copy under 24 hours old is returned with stale true and its status stale.
-        With no such copy the other source's zones still come back and the failed
+        With no such copy the other source''s zones still come back and the failed
         one has status failed in sources. Only when neither source has zones is the
-        answer 503 with code source_unavailable. Each source's name and link are
-        in sources: show them with its zones."
+        answer 503 with code source_unavailable. Each source''s name and link are
+        in sources: show them with its zones.'
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.AvalancheZonesResponse"
+            $ref: '#/definitions/main.AvalancheZonesResponse'
         "503":
           description: Service Unavailable
           schema:
@@ -2385,51 +2385,51 @@ paths:
             type: object
       summary: Get every avalanche forecast zone's outline with today's danger
       tags:
-        - avalanche
+      - avalanche
   /health:
     get:
       description: Returns 200 while the server is up. Container healthchecks call
         it.
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.HealthResponse"
+            $ref: '#/definitions/main.HealthResponse'
       summary: Liveness check
       tags:
-        - health
+      - health
   /location/forecast-point:
     get:
       consumes:
-        - application/json
+      - application/json
       description: Retrieve comprehensive location data including coordinates, elevation,
         and location metadata for a given latitude and longitude
       parameters:
-        - description: Latitude in decimal degrees
-          example: 39.11539
-          in: query
-          maximum: 90
-          minimum: -90
-          name: latitude
-          required: true
-          type: number
-        - description: Longitude in decimal degrees
-          example: -107.6584
-          in: query
-          maximum: 180
-          minimum: -180
-          name: longitude
-          required: true
-          type: number
+      - description: Latitude in decimal degrees
+        example: 39.11539
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.6584
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/types.ForecastPoint"
+            $ref: '#/definitions/types.ForecastPoint'
         "400":
           description: Bad Request
           schema:
@@ -2450,105 +2450,105 @@ paths:
             type: object
       summary: Get forecast point data
       tags:
-        - location
+      - location
   /me:
     get:
-      description: "Returns the caller the sign-in check found: a Firebase ID token
+      description: 'Returns the caller the sign-in check found: a Firebase ID token
         (signature, issuer, audience, expiry and a verified email) for an email on
         the invite list. Every route but /health and /ping makes the same check and
-        gives the same 401, 403 and 503 answers."
+        gives the same 401, 403 and 503 answers.'
       parameters:
-        - description: Bearer <Firebase ID token>
-          in: header
-          name: Authorization
-          required: true
-          type: string
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.MeResponse"
+            $ref: '#/definitions/main.MeResponse'
         "401":
           description: no token, or one that is malformed, unsigned, expired or made
             for another project
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "403":
           description: valid token, but the email is not invited
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "503":
           description: Google's signing keys or the invite list could not be read
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
       summary: Who is signed in
       tags:
-        - auth
+      - auth
   /ping:
     get:
       description: Check if the API is running
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.PingResponse"
+            $ref: '#/definitions/main.PingResponse'
       summary: Ping health check
       tags:
-        - health
+      - health
   /places/nearby:
     get:
-      description: "The shared places within 1 mile of the point, nearest first, at
-        most 5, each with its distance in miles. Read from Medi's own store only:
+      description: 'The shared places within 1 mile of the point, nearest first, at
+        most 5, each with its distance in miles. Read from Medi''s own store only:
         no outside call. Place names are written by users and seen by every signed-in
-        user. Nothing in the answer says who saved a place."
+        user. Nothing in the answer says who saved a place.'
       parameters:
-        - description: Bearer <Firebase ID token>
-          in: header
-          name: Authorization
-          required: true
-          type: string
-        - description: Latitude in decimal degrees
-          example: 37.8986
-          in: query
-          maximum: 90
-          minimum: -90
-          name: latitude
-          required: true
-          type: number
-        - description: Longitude in decimal degrees
-          example: -107.7123
-          in: query
-          maximum: 180
-          minimum: -180
-          name: longitude
-          required: true
-          type: number
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Latitude in decimal degrees
+        example: 37.8986
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.7123
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.NearbyPlacesResponse"
+            $ref: '#/definitions/main.NearbyPlacesResponse'
         "400":
           description: a missing or out-of-range point (code invalid_point)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "401":
           description: no valid token
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "503":
           description: the shared places can't be read (code places_unavailable)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
       summary: Shared places near a point
       tags:
-        - places
+      - places
   /places/search:
     get:
       description: Places in the US and Canada whose name matches q, from Photon (OpenStreetMap
@@ -2556,24 +2556,24 @@ paths:
         and shops. A q that reads as "latitude, longitude" answers that one point
         without a search. Each normalised query is cached for 24 hours.
       parameters:
-        - description: Place name, 2 to 80 characters, or a latitude and longitude pair
-          example: red mountain pass
-          in: query
-          name: q
-          required: true
-          type: string
-        - default: 8
-          description: Most places to answer, 1 to 8 (larger asks are cut to 8)
-          in: query
-          name: limit
-          type: integer
+      - description: Place name, 2 to 80 characters, or a latitude and longitude pair
+        example: red mountain pass
+        in: query
+        name: q
+        required: true
+        type: string
+      - default: 8
+        description: Most places to answer, 1 to 8 (larger asks are cut to 8)
+        in: query
+        name: limit
+        type: integer
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.PlaceSearchResponse"
+            $ref: '#/definitions/main.PlaceSearchResponse'
         "400":
           description: Bad Request
           schema:
@@ -2588,7 +2588,7 @@ paths:
             type: object
       summary: Search places by name
       tags:
-        - places
+      - places
   /snow/depth:
     get:
       description: The nearest active SNOTEL station that reports snow depth, at most
@@ -2600,54 +2600,54 @@ paths:
         day null. The station list is cached for 24 hours and each station's days
         for 1 hour.
       parameters:
-        - description: Bearer <Firebase ID token>
-          in: header
-          name: Authorization
-          required: true
-          type: string
-        - description: Latitude in decimal degrees
-          example: 37.8989
-          in: query
-          maximum: 90
-          minimum: -90
-          name: latitude
-          required: true
-          type: number
-        - description: Longitude in decimal degrees
-          example: -107.7128
-          in: query
-          maximum: 180
-          minimum: -180
-          name: longitude
-          required: true
-          type: number
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Latitude in decimal degrees
+        example: 37.8989
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.7128
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.SnowDepthResponse"
+            $ref: '#/definitions/main.SnowDepthResponse'
         "400":
           description: latitude or longitude missing or out of range
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "401":
           description: no valid token
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "404":
           description: no SNOTEL station within 25 miles (code no_station), normal
             outside the western US and Alaska
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "502":
           description: the SNOTEL source failed (code source_failed)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
       summary: Get the last 30 days of measured snow depth at the nearest SNOTEL station
       tags:
-        - snow
+      - snow
   /snow/stations:
     get:
       description: Up to 3 active SNOTEL stations that report snow depth, within 15
@@ -2661,80 +2661,80 @@ paths:
         an empty list. The station list is cached for 24 hours and each station's
         readings for 1 hour.
       parameters:
-        - description: Bearer <Firebase ID token>
-          in: header
-          name: Authorization
-          required: true
-          type: string
-        - description: Latitude in decimal degrees
-          example: 37.8989
-          in: query
-          maximum: 90
-          minimum: -90
-          name: latitude
-          required: true
-          type: number
-        - description: Longitude in decimal degrees
-          example: -107.7128
-          in: query
-          maximum: 180
-          minimum: -180
-          name: longitude
-          required: true
-          type: number
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Latitude in decimal degrees
+        example: 37.8989
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.7128
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.SnowStationsResponse"
+            $ref: '#/definitions/main.SnowStationsResponse'
         "400":
           description: latitude or longitude missing or out of range
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "401":
           description: no valid token
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "502":
           description: the SNOTEL source failed (code source_failed)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
       summary: Get the SNOTEL stations near a point with their latest readings
       tags:
-        - snow
+      - snow
   /weather/discussion:
     get:
-      description: "Returns the latest National Weather Service Area Forecast Discussion
+      description: 'Returns the latest National Weather Service Area Forecast Discussion
         for the office that covers a US point: office id, product name, issue time,
         the whole text unchanged, and a link to the original. 404 with code not_covered
         means NWS does not cover the point (Canada, other countries); 502 with code
-        source_failed means NWS failed."
+        source_failed means NWS failed.'
       parameters:
-        - description: Latitude in decimal degrees
-          example: 39.11539
-          in: query
-          maximum: 90
-          minimum: -90
-          name: latitude
-          required: true
-          type: number
-        - description: Longitude in decimal degrees
-          example: -107.6584
-          in: query
-          maximum: 180
-          minimum: -180
-          name: longitude
-          required: true
-          type: number
+      - description: Latitude in decimal degrees
+        example: 39.11539
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.6584
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.ForecastDiscussionResponse"
+            $ref: '#/definitions/main.ForecastDiscussionResponse'
         "400":
           description: Bad Request
           schema:
@@ -2755,7 +2755,7 @@ paths:
             type: object
       summary: Get the NWS forecast discussion for a point
       tags:
-        - weather
+      - weather
   /weather/forecast:
     get:
       description: Looks up the point (elevation, place, time zone), then the forecast
@@ -2763,154 +2763,154 @@ paths:
         `units`; a missing value is null, never 0. Each call can spend Open-Meteo
         calls, up to the daily cap.
       parameters:
-        - description: Latitude in decimal degrees
-          example: 39.11539
-          in: query
-          maximum: 90
-          minimum: -90
-          name: latitude
-          required: true
-          type: number
-        - description: Longitude in decimal degrees
-          example: -107.6584
-          in: query
-          maximum: 180
-          minimum: -180
-          name: longitude
-          required: true
-          type: number
+      - description: Latitude in decimal degrees
+        example: 39.11539
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.6584
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.WeatherForecastResponse"
+            $ref: '#/definitions/main.WeatherForecastResponse'
         "400":
           description: latitude or longitude missing or out of range
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "404":
           description: the point is outside the US and Canada (code not_covered)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "502":
           description: a provider failed
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "503":
           description: the Open-Meteo daily call limit is reached (code daily_limit);
             Retry-After says when calls start again
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
       summary: Get every model's hourly and daily forecast for a point
       tags:
-        - weather
+      - weather
   /weather/probabilities:
     get:
-      description: "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS
+      description: 'Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS
         AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all
         models together (each model weighted equally): the 10th, 25th, 50th, 75th
         and 90th percentiles per hour of the running snow and precipitation totals
         and of gusts, and per local day the chance of at least 1, 6 and 12 inches
         of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts.
         Every number carries the member count behind it. When one request fails, the
-        other's models still answer. Each call can spend Open-Meteo calls, up to
-        the shared daily cap."
+        other''s models still answer. Each call can spend Open-Meteo calls, up to
+        the shared daily cap.'
       parameters:
-        - description: Latitude in decimal degrees
-          example: 39.11539
-          in: query
-          maximum: 90
-          minimum: -90
-          name: latitude
-          required: true
-          type: number
-        - description: Longitude in decimal degrees
-          example: -107.6584
-          in: query
-          maximum: 180
-          minimum: -180
-          name: longitude
-          required: true
-          type: number
+      - description: Latitude in decimal degrees
+        example: 39.11539
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.6584
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.WeatherProbabilitiesResponse"
+            $ref: '#/definitions/main.WeatherProbabilitiesResponse'
         "400":
           description: latitude or longitude missing or out of range
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "404":
           description: the point is outside the US and Canada (code not_covered)
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "502":
           description: a provider failed, or no ensemble had data
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "503":
           description: the Open-Meteo daily call limit refused both requests (code
             daily_limit); Retry-After says when calls start again
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
       summary: Get ensemble percentiles and chances of snow, precipitation and gusts
         for a point
       tags:
-        - weather
+      - weather
   /weather/town-forecast:
     get:
-      description: "For a point in Canada: the nearest Environment Canada town forecast
-        (town name, position, distance from the point, issue time, every period's
+      description: 'For a point in Canada: the nearest Environment Canada town forecast
+        (town name, position, distance from the point, issue time, every period''s
         text word for word in metric units, link to the original), the Environment
         Canada alerts whose area holds the point and have not ended or expired, a
-        link to Avalanche Canada's Mountain Weather Forecast, and the credit and
+        link to Avalanche Canada''s Mountain Weather Forecast, and the credit and
         licence. The town forecast and the alerts each have a status (ok, none, failed),
         so one failing does not hide the other; failed alerts have no items. 404 with
         code not_covered outside Canada; 502 with code source_failed when both parts
-        failed."
+        failed.'
       parameters:
-        - description: Latitude in decimal degrees
-          example: 51.3
-          in: query
-          maximum: 90
-          minimum: -90
-          name: latitude
-          required: true
-          type: number
-        - description: Longitude in decimal degrees
-          example: -117.52
-          in: query
-          maximum: 180
-          minimum: -180
-          name: longitude
-          required: true
-          type: number
+      - description: Latitude in decimal degrees
+        example: 51.3
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -117.52
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
       produces:
-        - application/json
+      - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: "#/definitions/main.TownForecastResponse"
+            $ref: '#/definitions/main.TownForecastResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
         "502":
           description: Bad Gateway
           schema:
-            $ref: "#/definitions/main.ErrorResponse"
+            $ref: '#/definitions/main.ErrorResponse'
       summary: Get the Environment Canada town forecast and alerts for a Canadian
         point
       tags:
-        - weather
+      - weather
 swagger: "2.0"
