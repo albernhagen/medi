@@ -306,7 +306,7 @@ describe("toApiProbabilities", () => {
       (b) => (b.combined.hourly.snowTotal[at(b)].p50 = "2"),
       (b) => (b.combined.hourly.snowTotal[at(b)].p10 = 99),
       (b) => (b.combined.hourly.snowTotal[at(b)].members = -1),
-      (b) => (b.combined.hourly.wind = b.combined.hourly.wind.slice(1)),
+      (b) => (b.combined.hourly.gust = b.combined.hourly.gust.slice(1)),
       (b) => delete b.combined.hourly.gust,
       (b) => (b.combined.daily[0].date = "2026-02-20"),
       (b) => (b.combined.daily[0].snow[0].chance = 101),
@@ -326,11 +326,28 @@ describe("toApiProbabilities", () => {
 
   it("GivenAnHourWithNoMembers_WhenChecked_ThenKeepsItAsAGap", () => {
     const b = probabilitiesBody();
-    b.combined.hourly.wind[0] = null;
+    b.combined.hourly.gust[0] = null;
     b.combined.daily[0].snow[0].chance = null;
     const parsed = toApiProbabilities(b)!;
-    expect(parsed.combined.hourly.wind[0]).toBeNull();
+    expect(parsed.combined.hourly.gust[0]).toBeNull();
     expect(parsed.combined.daily[0]!.snow[0]!.chance).toBeNull();
+  });
+});
+
+describe("toApiProbabilities kinds", () => {
+  it("GivenEachModelsKind_WhenChecked_ThenKeepsConventionalAndAiAndDropsAnUnknownOne", () => {
+    const b = probabilitiesBody();
+    b.models[1].kind = "ai";
+    b.models.push({ ...structuredClone(b.models[0]), id: "Next", kind: "blend" });
+    const parsed = toApiProbabilities(b)!;
+    expect(parsed.models.map((m) => m.kind)).toEqual(["conventional", "ai", undefined]);
+    expect(parsed.combined.kind).toBeUndefined();
+  });
+
+  it("GivenAnOldAnswerWithWindSpeed_WhenChecked_ThenIgnoresIt", () => {
+    const b = probabilitiesBody();
+    b.combined.hourly.wind = [];
+    expect(toApiProbabilities(b)).toBeDefined();
   });
 });
 

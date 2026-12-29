@@ -23,17 +23,24 @@ import (
 
 const probabilitiesURL = "/weather/probabilities?latitude=39.11539&longitude=-107.65840"
 
-// ensembleSnapshot answers with the ensemble fixture in internal/weather/testdata, or err when set.
+// ensembleSnapshot answers each request with its ensemble fixture in internal/weather/testdata, or err
+// when set. failing names a request that fails with err while the other answers.
 type ensembleSnapshot struct {
-	t   *testing.T
-	err error
+	t       *testing.T
+	err     error
+	failing string
 }
 
-func (p *ensembleSnapshot) GetEnsemble(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*openmeteo.EnsembleAPIResponse, error) {
-	if p.err != nil {
+var ensembleSnapshotFiles = map[string]string{
+	openmeteo.EnsembleWithGusts.Name:    "openmeteo_ensemble_response.json",
+	openmeteo.EnsembleWithoutGusts.Name: "openmeteo_ensemble_without_gusts_response.json",
+}
+
+func (p *ensembleSnapshot) GetEnsemble(request openmeteo.EnsembleRequest, latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*openmeteo.EnsembleAPIResponse, error) {
+	if p.err != nil && (p.failing == "" || p.failing == request.Name) {
 		return nil, p.err
 	}
-	raw, err := os.ReadFile("../../internal/weather/testdata/openmeteo_ensemble_response.json")
+	raw, err := os.ReadFile("../../internal/weather/testdata/" + ensembleSnapshotFiles[request.Name])
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -86,8 +93,24 @@ func TestHandleGetWeatherProbabilities_GivenCoveredPoint_WhenCalled_ThenReturnsP
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body)
 	}
-	if len(body.Models) != 3 || body.Combined.ID != "All" || body.Combined.Members != 103 {
-		t.Fatalf("models = %d, combined = %s with %d members; want 3 models and All with 103", len(body.Models), body.Combined.ID, body.Combined.Members)
+	// The fixture's AI ensembles have 3 members each, made by hand.
+	if len(body.Models) != 5 || body.Combined.ID != "All" || body.Combined.Members != 109 || body.Combined.Kind != "" {
+		t.Fatalf("models = %d, combined = %s with %d members, kind %q; want 5 models and All with 109 and no kind", len(body.Models), body.Combined.ID, body.Combined.Members, body.Combined.Kind)
+	}
+	want := []struct{ id, name, kind string }{
+		{"GfsEnsemble", "GFS ensemble", "conventional"},
+		{"EcmwfEnsemble", "ECMWF ensemble", "conventional"},
+		{"GemEnsemble", "GEM ensemble", "conventional"},
+		{"EcmwfAiEnsemble", "ECMWF AI ensemble", "ai"},
+		{"GfsAiEnsemble", "GFS AI ensemble", "ai"},
+	}
+	for i, m := range body.Models {
+		if m.ID != want[i].id || m.Name != want[i].name || m.Kind != want[i].kind {
+			t.Errorf("model %d = %s %q %s, want %+v", i, m.ID, m.Name, m.Kind, want[i])
+		}
+	}
+	if strings.Contains(w.Body.String(), `"wind"`) {
+		t.Error("the response still has wind speed")
 	}
 	if fmt.Sprint(body.Percentiles) != "[10 25 50 75 90]" {
 		t.Errorf("percentiles = %v", body.Percentiles)
@@ -97,7 +120,7 @@ func TestHandleGetWeatherProbabilities_GivenCoveredPoint_WhenCalled_ThenReturnsP
 		t.Fatalf("times = %d starting %q, want 51 local hours", n, body.Hourly.Times[0])
 	}
 	h := body.Combined.Hourly
-	for name, s := range map[string][]*ProbabilitySpread{"snowTotal": h.SnowTotal, "precipitationTotal": h.PrecipitationTotal, "wind": h.Wind, "gust": h.Gust} {
+	for name, s := range map[string][]*ProbabilitySpread{"snowTotal": h.SnowTotal, "precipitationTotal": h.PrecipitationTotal, "gust": h.Gust} {
 		if len(s) != n || s[n-1] == nil || s[n-1].Members == 0 || s[n-1].P10 > s[n-1].P90 {
 			t.Errorf("%s last hour = %+v, want percentiles with a member count", name, s[n-1])
 		}
@@ -107,8 +130,8 @@ func TestHandleGetWeatherProbabilities_GivenCoveredPoint_WhenCalled_ThenReturnsP
 		t.Fatalf("day = %+v, want 3 snow and 2 gust chances on 2026-12-25", day)
 	}
 	for i, want := range []float64{1, 6, 12} {
-		if day.Snow[i].AtLeast != want || day.Snow[i].Chance == nil || day.Snow[i].Members != 103 {
-			t.Errorf("snow chance %d = %+v, want at least %v from 103 members", i, day.Snow[i], want)
+		if day.Snow[i].AtLeast != want || day.Snow[i].Chance == nil || day.Snow[i].Members != 109 {
+			t.Errorf("snow chance %d = %+v, want at least %v from 109 members", i, day.Snow[i], want)
 		}
 	}
 	for i, want := range []float64{30, 50} {
@@ -120,10 +143,10 @@ func TestHandleGetWeatherProbabilities_GivenCoveredPoint_WhenCalled_ThenReturnsP
 	if third := body.Combined.Daily[2].Snow[0]; third.Chance != nil || third.Members != 0 {
 		t.Errorf("part day chance = %+v, want null", third)
 	}
-	// GEM has no gusts: null, never 0.
-	for _, m := range body.Models {
-		if m.ID == "GemEnsemble" && m.Hourly.Gust[0] != nil {
-			t.Errorf("GEM gust = %+v, want null", m.Hourly.Gust[0])
+	// GEM and the AI ensembles send no gusts: null, never 0.
+	for _, m := range body.Models[2:] {
+		if m.Hourly.Gust[0] != nil || m.Daily[0].Gust[0].Chance != nil {
+			t.Errorf("%s gust = %+v, chance %+v; want null", m.ID, m.Hourly.Gust[0], m.Daily[0].Gust[0])
 		}
 	}
 	if body.Units.Snowfall != "in" || body.Units.WindSpeed != "mph" || body.Units.Chance != "%" || body.Source.Name != "Open-Meteo" {
@@ -143,6 +166,23 @@ func TestHandleGetWeatherProbabilities_GivenDailyLimit_WhenCalled_ThenReturns503
 	assertError(t, w, http.StatusServiceUnavailable, "daily_limit")
 	if got := w.Header().Get("Retry-After"); got != "Sat, 26 Dec 2026 00:00:00 GMT" {
 		t.Errorf("Retry-After = %q, want the reset time", got)
+	}
+}
+
+func TestHandleGetWeatherProbabilities_GivenOneRequestRefused_WhenCalled_ThenReturnsTheOthersModels(t *testing.T) {
+	limit := &openmeteo.DailyLimitError{ResetAt: time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)}
+	app := newProbabilitiesTestApp(&stubLocationService{fp: testPoint()}, &ensembleSnapshot{t: t, err: limit, failing: openmeteo.EnsembleWithGusts.Name})
+
+	w, body := getProbabilities(t, app)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+	if len(body.Models) != 3 || body.Models[0].ID != "GemEnsemble" || body.Combined.Members != 27 {
+		t.Errorf("models = %d from %s, combined members = %d; want GEM and the AI ensembles, 27 members", len(body.Models), body.Models[0].ID, body.Combined.Members)
+	}
+	if body.Combined.Hourly.Gust[0] != nil {
+		t.Errorf("combined gust = %+v, want null: no model left sends gusts", body.Combined.Hourly.Gust[0])
 	}
 }
 

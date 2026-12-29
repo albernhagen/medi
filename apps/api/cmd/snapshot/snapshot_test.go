@@ -137,14 +137,20 @@ func TestCaptureSnapshots(t *testing.T) {
 		writeRawJSON(t, filepath.Join(root, "internal/weather/testdata/openmeteo_forecast_response.json"), body)
 	})
 
-	// --- OpenMeteo ensemble, trimmed to the first ensembleFixtureHours hours to keep the fixture small ---
+	// --- OpenMeteo ensembles, both requests, trimmed to the first ensembleFixtureHours hours to keep the fixtures small ---
 	t.Run("openmeteo_ensemble", func(t *testing.T) {
 		client := openmeteo.NewClient(logger, "medi-integration-test")
-		body, err := client.GetEnsembleRaw(39.12, -107.66, 3145, openmeteo.EnsembleForecastDays, "America/Denver")
-		if err != nil {
-			t.Fatalf("openmeteo GetEnsembleRaw: %v", err)
+		files := map[string]openmeteo.EnsembleRequest{
+			"openmeteo_ensemble_response.json":               openmeteo.EnsembleWithGusts,
+			"openmeteo_ensemble_without_gusts_response.json": openmeteo.EnsembleWithoutGusts,
 		}
-		writeRawJSON(t, filepath.Join(root, "internal/weather/testdata/openmeteo_ensemble_response.json"), trimHourly(t, body, ensembleFixtureHours))
+		for name, request := range files {
+			body, err := client.GetEnsembleRaw(request, 39.12, -107.66, 3145, openmeteo.EnsembleForecastDays, "America/Denver")
+			if err != nil {
+				t.Fatalf("openmeteo GetEnsembleRaw %s: %v", request.Name, err)
+			}
+			writeRawJSON(t, filepath.Join(root, "internal/weather/testdata", name), trimHourly(t, body, ensembleFixtureHours))
+		}
 	})
 
 	// --- NAC map layer (save raw to preserve geometry coordinates) ---
