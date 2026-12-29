@@ -2,6 +2,8 @@ package openmeteo
 
 import (
 	"container/list"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,36 +14,47 @@ import (
 )
 
 const (
-	// DefaultCacheTTL is how long a point's answer is reused before Open-Meteo is called again.
-	DefaultCacheTTL = time.Hour
-	// StaleTTL is how old an answer may be and still be served when the daily limit stops a call.
-	StaleTTL = 6 * time.Hour
+	// DefaultCacheTTL is how long a forecast answer is reused before Open-Meteo is called again. Most
+	// models run every 6 hours, so a 3-hour-old answer is rarely out of date (ADR-0115).
+	DefaultCacheTTL = 3 * time.Hour
+	// DefaultEnsembleCacheTTL is the same for an ensemble answer.
+	DefaultEnsembleCacheTTL = 6 * time.Hour
+	// DefaultStaleTTL is how old an answer may be and still be served when no call can be made: the daily
+	// limit stops it, or it fails.
+	DefaultStaleTTL = 12 * time.Hour
 	// FailurePause is how long a failed call stops new calls: for that point, or for every point when
 	// Open-Meteo answered with its minute limit. Failed calls spend the budget too, so without a pause a
 	// client that retries in a loop would use up the day's calls.
 	FailurePause = time.Minute
-	// DefaultMaxCachedPoints bounds the cache. One 16-day, 5-model answer decodes to under 1 MB.
-	DefaultMaxCachedPoints = 100
+	// DefaultMaxCachedPoints bounds the memory cache. A decoded ensemble answer is several MB, and the
+	// API runs in 512 MB; Firestore keeps the rest (ADR-0115).
+	DefaultMaxCachedPoints = 20
+	// storeKeyVersion starts every Store key. Change it when the request changes in a way the key does
+	// not show, such as its units, so no old answer is read.
+	storeKeyVersion = "v1"
 )
 
-// ForecastFetcher is the forecast call CachingClient wraps. *Client implements it, and so does
-// CachingClient, so the weather service sees the same port either way.
+// ForecastFetcher is the forecast call CachingClient wraps: the raw body, so it can be saved unchanged.
+// *Client implements it.
 type ForecastFetcher interface {
-	GetForecast(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*ForecastAPIResponse, error)
+	GetForecastRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error)
 }
 
-// CacheOptions configures a CachingClient. Zero values take the defaults above; a nil Now is time.Now.
+// CacheOptions configures a caching client. Zero values take the defaults above; a nil Now is time.Now
+// and a nil Store keeps answers in memory only.
 type CacheOptions struct {
 	TTL        time.Duration
+	StaleTTL   time.Duration
 	MaxEntries int
 	Now        func() time.Time
+	Store      Store
 }
 
-// CachingClient sits in front of Client. It reuses a point's answer for the cache time, makes one call
-// for requests for the same point that arrive together, and spends from a DailyBudget before every call.
-// When the budget stops a call, or a call fails, it serves the point's last answer if that is under
-// StaleTTL old, else returns the error: a *DailyLimitError for the daily limit. After a failure it makes
-// no new call for FailurePause.
+// CachingClient sits in front of Client. It reuses a point's answer for the cache time, from memory or
+// else from the Store, makes one call for requests for the same point that arrive together, and spends
+// from a DailyBudget before every call. When the budget stops a call, or a call fails, it serves the
+// point's last answer if that is under the stale time old, else returns the error: a *DailyLimitError
+// for the daily limit. After a failure it makes no new call for FailurePause.
 //
 // Answers are shared between callers: treat them as read-only.
 type CachingClient struct {
@@ -50,16 +63,17 @@ type CachingClient struct {
 }
 
 // pointCache holds the cache, the one-call-per-point rule, the failure pauses and the budget check that
-// CachingClient and EnsembleCachingClient share. T is the decoded answer; stamp returns a pointer to its
-// FetchedAt field.
+// every caching client shares. T is the decoded answer; stamp returns a pointer to its FetchedAt field.
 type pointCache[T any] struct {
 	budget     *DailyBudget
 	ttl        time.Duration
+	staleTTL   time.Duration
 	maxEntries int
 	now        func() time.Time
 	logger     *slog.Logger
+	store      Store
 	stamp      func(*T) *time.Time
-	what       string // names the answer in errors, such as "forecast"
+	what       string // names the answer in errors and Store keys, such as "forecast"
 
 	mu       sync.Mutex
 	entries  map[cacheKey]*list.Element // values are *cacheEntry[T]
@@ -80,19 +94,34 @@ type cacheKey struct {
 	elevM        int64 // meters, rounded
 	days         int
 	timezone     string
+	variables    string
 	models       string
 }
 
-// newCacheKey rounds the point the way every cached request is sent.
-func newCacheKey(latitude, longitude, elevationMeters float64, days int, timezone string, models []string) cacheKey {
+// newCacheKey rounds the point the way every cached request is sent. variables names every variable the
+// request asks for, so two requests for different variables never share an answer.
+func newCacheKey(latitude, longitude, elevationMeters float64, days int, timezone, variables string, models []string) cacheKey {
 	return cacheKey{
-		latE2:    int64(math.Round(latitude * 100)),
-		lonE2:    int64(math.Round(longitude * 100)),
-		elevM:    int64(math.Round(elevationMeters)),
-		days:     days,
-		timezone: timezone,
-		models:   strings.Join(models, ","),
+		latE2:     int64(math.Round(latitude * 100)),
+		lonE2:     int64(math.Round(longitude * 100)),
+		elevM:     int64(math.Round(elevationMeters)),
+		days:      days,
+		timezone:  timezone,
+		variables: variables,
+		models:    strings.Join(models, ","),
 	}
+}
+
+// requestVariables names a request's variables for a cache key.
+func requestVariables(hourly, daily []string) string {
+	return "hourly=" + strings.Join(hourly, ",") + ";daily=" + strings.Join(daily, ",")
+}
+
+// storeKey is the whole request as one string: what kind of answer, the rounded point, the days, the
+// time zone, every variable and every model. A Store adapter hashes it for a document ID.
+func (k cacheKey) storeKey(what string) string {
+	return fmt.Sprintf("%s|%s|lat=%d|lon=%d|elev=%d|days=%d|tz=%s|%s|models=%s",
+		storeKeyVersion, what, k.latE2, k.lonE2, k.elevM, k.days, k.timezone, k.variables, k.models)
 }
 
 type cacheEntry[T any] struct {
@@ -119,6 +148,9 @@ func newPointCache[T any](budget *DailyBudget, opts CacheOptions, logger *slog.L
 	if opts.TTL <= 0 {
 		opts.TTL = DefaultCacheTTL
 	}
+	if opts.StaleTTL < opts.TTL {
+		opts.StaleTTL = max(DefaultStaleTTL, opts.TTL)
+	}
 	if opts.MaxEntries <= 0 {
 		opts.MaxEntries = DefaultMaxCachedPoints
 	}
@@ -128,9 +160,11 @@ func newPointCache[T any](budget *DailyBudget, opts CacheOptions, logger *slog.L
 	return &pointCache[T]{
 		budget:     budget,
 		ttl:        opts.TTL,
+		staleTTL:   opts.StaleTTL,
 		maxEntries: opts.MaxEntries,
 		now:        opts.Now,
 		logger:     logger,
+		store:      opts.Store,
 		stamp:      stamp,
 		what:       what,
 		entries:    map[cacheKey]*list.Element{},
@@ -143,25 +177,40 @@ func newPointCache[T any](budget *DailyBudget, opts CacheOptions, logger *slog.L
 // Budget returns the daily budget this cache spends from, so a caller can check which share it was given.
 func (c *pointCache[T]) Budget() *DailyBudget { return c.budget }
 
+// StaleTTL returns how old an answer may be and still be served when no call can be made.
+func (c *pointCache[T]) StaleTTL() time.Duration { return c.staleTTL }
+
+// forecastKey is GetForecast's cache key.
+func forecastKey(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) cacheKey {
+	return newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone, requestVariables(hourlyVars, dailyVars), modelVars)
+}
+
 // GetForecast returns the forecast for the point, from the cache when it has a fresh answer. The
 // coordinates sent to Open-Meteo are the rounded ones in the cache key, so every request that shares an
 // answer asked for the same thing. The answer's FetchedAt says when it came from Open-Meteo.
 func (c *CachingClient) GetForecast(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*ForecastAPIResponse, error) {
-	key := newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone, modelVars)
-	return c.get(key, ForecastRequestCost(key.days), func() (*ForecastAPIResponse, error) {
-		return c.next.GetForecast(float64(key.latE2)/100, float64(key.lonE2)/100, float64(key.elevM), key.days, key.timezone)
+	key := forecastKey(latitude, longitude, elevationMeters, forecastDays, timezone)
+	lat, lon := float64(key.latE2)/100, float64(key.lonE2)/100
+	return c.get(key, ForecastRequestCost(key.days), func() ([]byte, error) {
+		body, err := c.next.GetForecastRaw(lat, lon, float64(key.elevM), key.days, key.timezone)
+		if err == nil {
+			logModelsWithoutValues(c.logger, body, lat, lon)
+		}
+		return body, err
 	})
 }
 
-// Cached returns the point's forecast when the cache holds one under the cache time old, else nil. It
-// never calls Open-Meteo or spends from the budget. The arguments are GetForecast's.
+// Cached returns the point's forecast when the memory cache holds one under the cache time old, else
+// nil. It never calls Open-Meteo, reads the Store or spends from the budget. The arguments are
+// GetForecast's.
 func (c *CachingClient) Cached(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) *ForecastAPIResponse {
-	return c.peek(newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone, modelVars), c.ttl)
+	return c.peek(forecastKey(latitude, longitude, elevationMeters, forecastDays, timezone), c.ttl)
 }
 
-// CachedStale is Cached for an answer up to StaleTTL old: what GetForecast serves when no call can be made.
+// CachedStale is Cached for an answer up to the stale time old: what GetForecast serves when no call can
+// be made.
 func (c *CachingClient) CachedStale(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) *ForecastAPIResponse {
-	return c.peek(newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone, modelVars), StaleTTL)
+	return c.peek(forecastKey(latitude, longitude, elevationMeters, forecastDays, timezone), c.staleTTL)
 }
 
 // peek returns key's answer when it is under maxAge old, else nil, with no call.
@@ -174,10 +223,11 @@ func (c *pointCache[T]) peek(key cacheKey, maxAge time.Duration) *T {
 	return nil
 }
 
-// get returns key's fresh answer, or waits for a call already under way, or spends cost and calls.
-func (c *pointCache[T]) get(key cacheKey, cost float64, call func() (*T, error)) (*T, error) {
+// get returns key's fresh answer from memory, or waits for a load already under way, or loads it: from
+// the Store, else by spending cost and calling.
+func (c *pointCache[T]) get(key cacheKey, cost float64, call func() ([]byte, error)) (*T, error) {
 	c.mu.Lock()
-	if e := c.lookup(key); e != nil && c.now().Sub(*c.stamp(e.resp)) < c.ttl {
+	if e := c.lookup(key); e != nil && c.fresh(e.resp) {
 		c.mu.Unlock()
 		return e.resp, nil
 	}
@@ -197,43 +247,121 @@ func (c *pointCache[T]) get(key cacheKey, cost float64, call func() (*T, error))
 		c.mu.Unlock()
 		close(running.done)
 	}()
+	if resp := c.readStore(key); resp != nil && c.fresh(resp) {
+		running.resp, running.err = resp, nil
+		return resp, nil
+	}
 	running.resp, running.err = c.fetch(key, cost, call)
 	return running.resp, running.err
 }
 
-func (c *pointCache[T]) fetch(key cacheKey, cost float64, call func() (*T, error)) (*T, error) {
+// fresh reports whether resp is under the cache time old.
+func (c *pointCache[T]) fresh(resp *T) bool {
+	return c.now().Sub(*c.stamp(resp)) < c.ttl
+}
+
+func (c *pointCache[T]) fetch(key cacheKey, cost float64, call func() ([]byte, error)) (*T, error) {
 	if err := c.pausedFor(key); err != nil {
 		return c.fallback(key, err)
 	}
 	if err := c.budget.Spend(cost); err != nil {
 		return c.fallback(key, err)
 	}
-	resp, err := call()
+	body, err := call()
 	if errors.Is(err, ErrUpstreamDailyLimit) {
 		return c.fallback(key, c.budget.Refused())
 	}
-	if err == nil && resp == nil {
-		err = fmt.Errorf("open-meteo returned no %s", c.what)
+	var resp *T
+	if err == nil {
+		resp, err = c.decode(body)
 	}
 	if err != nil {
 		c.recordFailure(key, err)
 		return c.fallback(key, err)
 	}
-	*c.stamp(resp) = c.now().UTC()
+	fetchedAt := c.now().UTC()
+	*c.stamp(resp) = fetchedAt
+
+	c.mu.Lock()
+	delete(c.failures, key)
+	c.remember(key, resp)
+	c.mu.Unlock()
+	c.writeStore(key, StoredAnswer{Body: body, FetchedAt: fetchedAt})
+	return resp, nil
+}
+
+// decode reads an Open-Meteo body into T.
+func (c *pointCache[T]) decode(body []byte) (*T, error) {
+	if len(body) == 0 {
+		return nil, fmt.Errorf("open-meteo returned no %s", c.what)
+	}
+	resp := new(T)
+	if err := json.Unmarshal(body, resp); err != nil {
+		return nil, fmt.Errorf("failed to decode %s response: %w", c.what, err)
+	}
+	return resp, nil
+}
+
+// readStore returns the Store's answer for key when it is under the stale time old, and keeps it in
+// memory unless memory has a newer one. A Store that fails, is slow or holds a bad answer gives nil; it
+// is logged and never fails the request.
+func (c *pointCache[T]) readStore(key cacheKey) *T {
+	if c.store == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), StoreReadTimeout)
+	defer cancel()
+	saved, err := c.store.Get(ctx, key.storeKey(c.what))
+	if err != nil {
+		c.logger.Warn("could not read a saved open-meteo answer", "answer", c.what, "error", err)
+		return nil
+	}
+	if saved == nil {
+		return nil
+	}
+	if age := c.now().Sub(saved.FetchedAt); age >= c.staleTTL || age < -time.Minute {
+		return nil
+	}
+	resp, err := c.decode(saved.Body)
+	if err != nil {
+		c.logger.Warn("a saved open-meteo answer does not decode", "answer", c.what, "error", err)
+		return nil
+	}
+	*c.stamp(resp) = saved.FetchedAt.UTC()
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.failures, key)
+	if e := c.lookup(key); e != nil && !c.stamp(e.resp).Before(*c.stamp(resp)) {
+		return e.resp
+	}
+	c.remember(key, resp)
+	return resp
+}
+
+// writeStore saves a new answer. A failure is logged; the answer is still served.
+func (c *pointCache[T]) writeStore(key cacheKey, answer StoredAnswer) {
+	if c.store == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), StoreWriteTimeout)
+	defer cancel()
+	if err := c.store.Put(ctx, key.storeKey(c.what), answer); err != nil {
+		c.logger.Warn("could not save the open-meteo answer", "answer", c.what, "error", err)
+	}
+}
+
+// remember puts resp in memory as key's answer, dropping the least recently used past maxEntries. The
+// caller holds mu.
+func (c *pointCache[T]) remember(key cacheKey, resp *T) {
 	if el, ok := c.entries[key]; ok {
 		el.Value.(*cacheEntry[T]).resp = resp
 		c.order.MoveToFront(el)
-		return resp, nil
+		return
 	}
 	c.entries[key] = c.order.PushFront(&cacheEntry[T]{key: key, resp: resp})
 	for c.order.Len() > c.maxEntries {
 		c.remove(c.order.Back())
 	}
-	return resp, nil
 }
 
 // pausedFor returns the last failure while it still stops calls for key, else nil.
@@ -283,7 +411,8 @@ func rateLimitPause(now time.Time, err error) (p pause, ok bool) {
 	return pause{until: until, err: err}, true
 }
 
-// fallback serves the point's last answer when it is under StaleTTL old, else returns cause.
+// fallback serves the point's last answer when it is under the stale time old, else returns cause. An
+// answer the Store held is in memory by now, so this finds it too.
 func (c *pointCache[T]) fallback(key cacheKey, cause error) (*T, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -295,15 +424,15 @@ func (c *pointCache[T]) fallback(key cacheKey, cause error) (*T, error) {
 	return nil, cause
 }
 
-// lookup returns the entry for key if it is under StaleTTL old, dropping it if it is older. The caller
-// holds mu.
+// lookup returns the entry for key if it is under the stale time old, dropping it if it is older. The
+// caller holds mu.
 func (c *pointCache[T]) lookup(key cacheKey) *cacheEntry[T] {
 	el, ok := c.entries[key]
 	if !ok {
 		return nil
 	}
 	e := el.Value.(*cacheEntry[T])
-	if c.now().Sub(*c.stamp(e.resp)) >= StaleTTL {
+	if c.now().Sub(*c.stamp(e.resp)) >= c.staleTTL {
 		c.remove(el)
 		return nil
 	}

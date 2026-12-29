@@ -3,11 +3,14 @@ package openmeteo
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeEnsembleFetcher stands in for the Open-Meteo client's ensemble call and counts calls.
@@ -17,14 +20,14 @@ type fakeEnsembleFetcher struct {
 	err   error
 }
 
-func (f *fakeEnsembleFetcher) GetEnsemble(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*EnsembleAPIResponse, error) {
+func (f *fakeEnsembleFetcher) GetEnsembleRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
 	if f.err != nil {
 		return nil, f.err
 	}
-	return &EnsembleAPIResponse{Latitude: latitude, Timezone: timezone}, nil
+	return fmt.Appendf(nil, `{"latitude":%v,"timezone":%q,"hourly":{"time":[]}}`, latitude, timezone), nil
 }
 
 func (f *fakeEnsembleFetcher) Calls() int {
@@ -110,18 +113,18 @@ func TestGetEnsemble_GivenDailyLimit429_WhenCalled_ThenReturnsUpstreamDailyLimit
 }
 
 func TestEnsembleRequestCost_CountsEveryMemberColumn(t *testing.T) {
-	// 4 variables × 103 member columns / 10 = 41.2, one 2-week block, rounded up.
-	if got := EnsembleRequestCost(7); got != 42 {
-		t.Errorf("cost = %v, want 42", got)
+	// 4 variables × 103 member columns / 10 = 41.2, and 7 days count as 14: what Open-Meteo charged.
+	if got := EnsembleRequestCost(7); math.Abs(got-41.2) > 0.01 {
+		t.Errorf("cost = %v, want 41.2", got)
 	}
 }
 
 func TestEnsembleCache_GivenSharedCapReachedByForecasts_WhenCalled_ThenDoesNotCallTheEnsembleHost(t *testing.T) {
-	forecasts, _, clock, budget := newTestCache(t, 50, CacheOptions{})
+	forecasts, _, clock, budget := newTestCache(t, 2*forecastCost, CacheOptions{})
 	ensembleHost := &fakeEnsembleFetcher{}
 	ensembles := NewEnsembleCachingClient(ensembleHost, budget, CacheOptions{Now: clock.Now}, discardLogger())
 
-	// Two forecast calls of 25 use the whole cap.
+	// Two forecast calls use the whole cap.
 	for _, lat := range []float64{39.11, 39.21} {
 		if _, err := get(forecasts, lat); err != nil {
 			t.Fatal(err)
@@ -136,12 +139,16 @@ func TestEnsembleCache_GivenSharedCapReachedByForecasts_WhenCalled_ThenDoesNotCa
 	}
 }
 
-func TestEnsembleCache_WhenCalledTwiceWithinTheHour_ThenSpendsOnceFromTheSharedBudget(t *testing.T) {
+func TestEnsembleCache_WhenCalledTwiceWithinSixHours_ThenSpendsOnceFromTheSharedBudget(t *testing.T) {
 	_, _, clock, budget := newTestCache(t, 8000, CacheOptions{})
 	ensembleHost := &fakeEnsembleFetcher{}
 	ensembles := NewEnsembleCachingClient(ensembleHost, budget, CacheOptions{Now: clock.Now}, discardLogger())
 
+	clock.Set(time.Date(2026, 12, 24, 6, 0, 0, 0, time.UTC)) // the test stays inside one UTC day
 	for i := 0; i < 2; i++ {
+		if i > 0 {
+			clock.Advance(5*time.Hour + 59*time.Minute)
+		}
 		resp, err := ensembles.GetEnsemble(39.123, -107.66, 3145, 7, "America/Denver")
 		if err != nil {
 			t.Fatal(err)
@@ -153,7 +160,14 @@ func TestEnsembleCache_WhenCalledTwiceWithinTheHour_ThenSpendsOnceFromTheSharedB
 	if ensembleHost.Calls() != 1 {
 		t.Errorf("ensemble calls = %d, want 1", ensembleHost.Calls())
 	}
-	if budget.Used() != 42 {
-		t.Errorf("weighted calls = %v, want 42", budget.Used())
+	if budget.Used() != EnsembleRequestCost(7) {
+		t.Errorf("weighted calls = %v, want %v", budget.Used(), EnsembleRequestCost(7))
+	}
+	clock.Advance(time.Minute) // now 6 hours after the call
+	if _, err := ensembles.GetEnsemble(39.123, -107.66, 3145, 7, "America/Denver"); err != nil {
+		t.Fatal(err)
+	}
+	if ensembleHost.Calls() != 2 {
+		t.Errorf("ensemble calls after 6 hours = %d, want 2", ensembleHost.Calls())
 	}
 }

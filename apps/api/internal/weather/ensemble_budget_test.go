@@ -16,7 +16,7 @@ func TestNewProbabilityService_GivenADailyBudget_WhenBuilt_ThenTheEnsembleGetsHa
 	now := func() time.Time { return time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC) }
 	budget := openmeteo.NewDailyBudget(1000, now, slog.New(slog.DiscardHandler))
 
-	svc := NewProbabilityService(&config.Config{}, slog.New(slog.DiscardHandler), budget, &stubForecastSource{})
+	svc := NewProbabilityService(&config.Config{}, slog.New(slog.DiscardHandler), budget, &stubForecastSource{}, nil)
 
 	ps, ok := svc.(*probabilityService)
 	if !ok {

@@ -37,28 +37,28 @@ func (e *DailyLimitError) Error() string {
 // Is lets errors.Is(err, ErrDailyLimit) match.
 func (e *DailyLimitError) Is(target error) bool { return target == ErrDailyLimit }
 
-// RequestCost is the weighted call count Open-Meteo charges for one request, rounded up where its
-// pricing page is unclear (ADR-0048):
+// RequestCost is the weighted call count Open-Meteo charges for one request (ADR-0115):
 //
-//	ceil( max(1, variables × models / 10) × ceil(days / 14) )
+//	max(1, variables × models / 10) × max(1, days / 14)
 //
-// The page says more than 10 variables or more than 2 weeks count as several calls. It does not say how
-// models count, so each model's variables are counted as separate variables, and every started 2-week
-// block counts in full.
+// with no rounding. It matches the X-RateLimit-Cost header Open-Meteo sent on 2026-12-29: 25 variables,
+// 5 models and 16 days cost 14.29; 14 days cost 12.5; 10 variables, 8 models and 14 days cost 8.0. An
+// ensemble counts every member as a model: 4 variables and 103 members cost 41.2 for 7 days and for 14.
 func RequestCost(variables, models, days int) float64 {
 	if models < 1 {
 		models = 1
 	}
 	variableWeight := math.Max(1, float64(variables*models)/10)
-	dayWeight := math.Max(1, math.Ceil(float64(days)/14))
-	return math.Ceil(variableWeight * dayWeight)
+	dayWeight := math.Max(1, float64(days)/14)
+	return variableWeight * dayWeight
 }
 
 // SharedTotalTimeout bounds one read and write of a SharedTotal.
 const SharedTotalTimeout = 10 * time.Second
 
 // SharedTotal keeps a budget's weighted calls for a UTC day where every process sees them, so a cap
-// holds across runs and processes (MEDI-204). The digest job uses one; the API does not.
+// holds across runs and processes (MEDI-204). The digest job and the API each use one, in their own
+// Firestore collections (ADR-0115).
 type SharedTotal interface {
 	// Spend adds cost to day's total (YYYY-MM-DD, UTC) if the total stays within limit. Past the limit
 	// it returns an error wrapping ErrDailyLimit; any other error means the total could not be read
@@ -69,7 +69,7 @@ type SharedTotal interface {
 // DailyBudget counts weighted Open-Meteo calls per UTC day and refuses a call that would pass the cap.
 // One budget is shared by every client that calls Open-Meteo (the forecast and the ensemble), because
 // they all draw on the same free-tier limit. The count lives in memory and starts at zero when the
-// process starts (ADR-0048).
+// process starts, unless WithSharedTotal keeps it in Firestore too (ADR-0048, ADR-0115).
 type DailyBudget struct {
 	limit  float64
 	now    func() time.Time

@@ -62,6 +62,7 @@ import (
 	"medi/internal/firestorerest"
 	"medi/internal/location"
 	"medi/internal/providers/openmeteo"
+	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/summary"
 	"medi/internal/summary/firestoresummaries"
 	"medi/internal/timezone"
@@ -70,7 +71,8 @@ import (
 
 // timeout bounds one run, every call included. Each person costs one Auth lookup, one areas read
 // and one send, each with its own shorter timeout; each saved point costs one round of forecast
-// calls per run (a few seconds each, uncached; maxPoints and digestOpenMeteoCap bound them). It is
+// calls per run (a few seconds each when no saved answer is fresh; maxPoints and digestOpenMeteoCap
+// bound them). It is
 // under the prod job's 10 minutes, so a slow run ends by itself and gives its claim back.
 const timeout = 9 * time.Minute
 
@@ -359,7 +361,8 @@ func newService(s settings) (runner, error) {
 
 // openForecasts builds the weather, avalanche and location services the way the API does. The avalanche
 // service also answers whether today's forecast is out, so both share its cache. The Open-Meteo
-// budget is the digest's daily total in Firestore, shared by every run that day (MEDI-204).
+// budget is the digest's daily total in Firestore, shared by every run that day (MEDI-204). Forecasts
+// are read from and saved to the same Firestore answers the API uses (ADR-0115).
 func openForecasts(s settings, client *firestorerest.Client) (digest.Conditions, digest.AvalancheSource, caicSetup, error) {
 	cfg, err := config.Load()
 	if err != nil {
@@ -368,7 +371,7 @@ func openForecasts(s settings, client *firestorerest.Client) (digest.Conditions,
 	var store summary.Store = firestoresummaries.New(client)
 	budget := openmeteo.NewDailyBudget(min(cfg.OpenMeteo.DailyCap, digestOpenMeteoCap), time.Now, s.logger).
 		WithSharedTotal(firestoreopenmeteo.New(client))
-	weatherSvc, err := weather.NewWeatherService(cfg, s.logger, budget)
+	weatherSvc, err := weather.NewWeatherService(cfg, s.logger, budget, firestoreanswers.New(client))
 	if err != nil {
 		return nil, nil, caicSetup{}, err
 	}

@@ -4,7 +4,7 @@ import { EmptyState, ErrorState, NotCoveredState } from "../../components/states
 import { PointForm } from "../point-form";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
-import type { ForecastFailure, ForecastState } from "./forecast";
+import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
 import { snowTable, startHour } from "./stake";
 import { buildForecastView, PHONE_TABLE_DAYS, type ForecastView } from "./view";
@@ -221,8 +221,8 @@ export function LiveForecast({
           {saveArea}
           {view.stale && view.fetched ? (
             <p className="note quiet">
-              This data was fetched from Open-Meteo {view.fetched.text}, more than an hour ago. Medi
-              couldn&apos;t get newer data.
+              This data was fetched from Open-Meteo {view.fetched.text}, more than{" "}
+              {FORECAST_CACHE_HOURS} hours ago. Medi couldn&apos;t get newer data.
             </p>
           ) : null}
         </header>

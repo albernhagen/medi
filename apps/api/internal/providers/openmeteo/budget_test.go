@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -49,14 +50,18 @@ func TestRequestCost(t *testing.T) {
 	}{
 		{"small request is one call", 5, 1, 7, 1},
 		{"10 variables, 14 days is one call", 10, 1, 14, 1},
-		{"15 variables is 1.5, rounded up", 15, 1, 14, 2},
+		{"15 variables is 1.5, not rounded", 15, 1, 14, 1.5},
 		{"each model's variables count", 10, 3, 14, 3},
-		{"a started 2-week block counts in full", 10, 1, 15, 2},
-		{"medi's request: 25 variables, 5 models, 16 days", 25, 5, 16, 25},
+		// The four requests measured against X-RateLimit-Cost on 2026-12-29.
+		{"25 variables, 5 models, 16 days", 25, 5, 16, 14.29},
+		{"25 variables, 5 models, 14 days", 25, 5, 14, 12.5},
+		{"10 variables, 8 models, 14 days", 10, 8, 14, 8.0},
+		{"ensemble: 4 variables, 103 members, 7 days", 4, 103, 7, 41.2},
+		{"ensemble: 4 variables, 103 members, 14 days", 4, 103, 14, 41.2},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := RequestCost(tc.variables, tc.models, tc.days); got != tc.want {
+			if got := RequestCost(tc.variables, tc.models, tc.days); math.Abs(got-tc.want) > 0.01 {
 				t.Errorf("RequestCost(%d, %d, %d) = %v, want %v", tc.variables, tc.models, tc.days, got, tc.want)
 			}
 		})
@@ -64,8 +69,8 @@ func TestRequestCost(t *testing.T) {
 }
 
 func TestForecastRequestCostCountsTheRealRequest(t *testing.T) {
-	if got := ForecastRequestCost(16); got != 25 {
-		t.Errorf("ForecastRequestCost(16) = %v, want 25 (25 variables x 5 models / 10 x 2 two-week blocks)", got)
+	if got := ForecastRequestCost(16); math.Abs(got-14.29) > 0.01 {
+		t.Errorf("ForecastRequestCost(16) = %v, want 14.29 (25 variables x 5 models / 10 x 16/14)", got)
 	}
 }
 

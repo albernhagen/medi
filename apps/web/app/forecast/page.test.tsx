@@ -610,11 +610,11 @@ describe("ForecastPage", () => {
     const whistler: ApiForecast = {
       ...forecast,
       point: { ...forecast.point, name: "Whistler", timeZone: "America/Vancouver" },
-      fetchedAt: "2026-02-19T18:00:00Z",
+      fetchedAt: "2026-02-19T16:00:00Z",
     };
     const out = plain(ready(whistler, new Date("2026-02-19T20:00:00Z")));
     expect(out).toContain(
-      "This data was fetched from Open-Meteo Thu, Feb 19, 10:00 AM PST, more than an hour ago.",
+      "This data was fetched from Open-Meteo Thu, Feb 19, 8:00 AM PST, more than 3 hours ago.",
     );
     expect(out).toContain("Times are in America/Vancouver.");
     expect(out).not.toMatch(/MST|America\/Denver/);
@@ -637,7 +637,7 @@ describe("ForecastPage", () => {
   });
 
   it("GivenFreshData_WhenRendered_ThenSaysNothingAboutItsAge", () => {
-    expect(text).not.toContain("more than an hour ago");
+    expect(text).not.toContain("hours ago");
   });
 
   it("GivenForecastData_WhenRendered_ThenCreditsOpenMeteoWithTheLicence", () => {
