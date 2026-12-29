@@ -118,7 +118,7 @@ terraform init -backend-config="bucket=$PROJECT_ID-tfstate" -backend-config="pre
 terraform plan -out=base.tfplan
 ```
 
-Expected plan: **88 to add, 0 to change, 0 to destroy**. Both services and the digest job start with a placeholder image; the first deploy (step 8) replaces it. None of them costs money while it is empty. Any other count, or anything to change or destroy, means stop and find out why before you apply.
+Expected plan: **104 to add, 0 to change, 0 to destroy**. Both services and the digest job start with a placeholder image; the first deploy (step 8) replaces it. None of them costs money while it is empty. Any other count, or anything to change or destroy, means stop and find out why before you apply.
 
 ```sh
 terraform apply base.tfplan
@@ -376,7 +376,7 @@ Undo the last step that went wrong. Nothing here deletes data that later steps d
 
 This removes everything this guide made. Do it in this order: the budget lives on the billing account, not in the project, so deleting the project alone leaves the budget behind.
 
-1. From `infra/dns`: `terraform destroy`, 1 to destroy (needs the Cloudflare token from step 9). Then from `infra/prod`: `terraform destroy`, 88 to destroy, plus what steps 9 to 12 added. The APIs stay turned on and the database is left in place, because the project is deleted next; the budget is deleted.
+1. From `infra/dns`: `terraform destroy`, 1 to destroy (needs the Cloudflare token from step 9). Then from `infra/prod`: `terraform destroy`, 104 to destroy, plus what steps 9 to 12 added. The APIs stay turned on and the database is left in place, because the project is deleted next; the budget is deleted.
 2. Check: `gcloud billing budgets list --billing-account="$BILLING_ACCOUNT_ID"` no longer lists `medi-prod monthly`.
 3. `gcloud projects delete "$PROJECT_ID"`. This also deletes the state bucket and stops all billing for the project. Google keeps the project recoverable for 30 days (`gcloud projects undelete`); the ID can't be reused.
 4. Check: `gcloud projects describe "$PROJECT_ID" --format="value(lifecycleState)"` prints `DELETE_REQUESTED`.

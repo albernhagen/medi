@@ -79,4 +79,4 @@ jobs:
         env:
           TFVARS: ${{ secrets.TFVARS }}
           STATE_BUCKET: ${{ vars.GCP_PROJECT_ID }}-tfstate
-        run: infra/prod/plan-summary.sh
+        run: infra/prod/plan-summary.sh pr

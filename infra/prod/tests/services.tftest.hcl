@@ -93,6 +93,14 @@ run "only_the_right_github_jobs_sign_in" {
     error_message = "Only a job in the plan environment may sign in as the planner."
   }
   assert {
+    condition     = endswith(google_service_account_iam_member.applier_wif.member, "/attribute.applies/yes") && google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.applies"] == "assertion.sub == 'repo:albernhagen/medi:environment:apply' && assertion.workflow_ref == 'albernhagen/medi/.github/workflows/terraform-apply.yml@refs/heads/main' ? 'yes' : 'no'"
+    error_message = "Only terraform-apply.yml on main, in the environment that waits for approval, may apply."
+  }
+  assert {
+    condition     = endswith(google_service_account_iam_member.checker_wif.member, "/attribute.workflow_ref/albernhagen/medi/.github/workflows/terraform-apply.yml@refs/heads/main")
+    error_message = "Only terraform-apply.yml on main may read everything."
+  }
+  assert {
     condition     = google_storage_bucket_iam_member.planner_reads_state.role == "roles/storage.objectViewer" && toset(keys(google_project_iam_member.planner)) == toset(["roles/browser", "roles/serviceusage.serviceUsageConsumer"])
     error_message = "The planner may only read the state and the project's name and number."
   }
