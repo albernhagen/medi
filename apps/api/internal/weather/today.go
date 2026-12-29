@@ -18,7 +18,7 @@ import (
 type CachedForecastProvider interface {
 	// Cached returns the point's forecast when it is under the cache time old, else nil.
 	Cached(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) *openmeteo.ForecastAPIResponse
-	// CachedStale returns the point's forecast when it is under openmeteo.StaleTTL old, else nil.
+	// CachedStale returns the point's forecast when it is under the cache's stale time old, else nil.
 	CachedStale(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) *openmeteo.ForecastAPIResponse
 }
 
@@ -77,8 +77,9 @@ type todayService struct {
 }
 
 // NewTodayService builds the service over the forecast cache the weather service uses, so a forecast
-// already fetched for the page costs nothing here. budget is the shared daily budget.
-func NewTodayService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, forecasts *openmeteo.CachingClient) (TodayService, error) {
+// already fetched for the page costs nothing here. budget is the shared daily budget; store saves the
+// small request's answers too (nil keeps them in memory only).
+func NewTodayService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, forecasts *openmeteo.CachingClient, store openmeteo.Store) (TodayService, error) {
 	tzSvc, err := timezone.NewService()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create timezone service: %w", err)
@@ -86,7 +87,7 @@ func NewTodayService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.
 	snowWind := openmeteo.NewSnowWindCachingClient(
 		openmeteo.NewClient(logger, cfg.App.UserAgent),
 		budget,
-		openmeteo.CacheOptions{TTL: cfg.OpenMeteo.CacheTTL},
+		openmeteo.CacheOptions{TTL: cfg.OpenMeteo.CacheTTL, StaleTTL: cfg.OpenMeteo.StaleTTL, Store: store},
 		logger,
 	)
 	return NewTodayServiceWithProviders(forecasts, snowWind, tzSvc, cfg.App.ForecastDays, logger, time.Now), nil
@@ -109,7 +110,7 @@ func NewTodayServiceWithProviders(forecasts CachedForecastProvider, snowWind Sno
 }
 
 // GetToday uses the full forecast when it is cached and fresh. Otherwise it makes the small request, which
-// costs openmeteo.SnowWindRequestCost. When that can't be made, a full forecast up to openmeteo.StaleTTL old is used.
+// costs openmeteo.SnowWindRequestCost. When that can't be made, a full forecast up to the stale time old is used.
 func (s *todayService) GetToday(point types.ForecastPoint) (*Today, error) {
 	lat, lon, elev := point.Coordinates.Latitude, point.Coordinates.Longitude, point.Elevation.Meters
 	tz, err := s.timezoneService.GetTimezone(lat, lon)
@@ -158,7 +159,7 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, fromForecast bool, now time.
 	// -1: no daily column is read, only the hours.
 	// Snow from water at the same hourly ratios as the forecast page (ADR-0109). The small request asks
 	// for the water and temperature too, so both answers give the same ratios.
-	columns, _ := snowColumns(resp)
+	columns, _, _ := snowColumns(resp)
 	day := mapDailyForecast(columns, -1, hours)
 	var snow, gusts []float64
 	for _, m := range AllModels {

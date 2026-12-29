@@ -17,7 +17,7 @@ type fakeFetcher struct {
 	lastLat float64
 }
 
-func (f *fakeFetcher) GetForecast(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*ForecastAPIResponse, error) {
+func (f *fakeFetcher) GetForecastRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
 	f.mu.Lock()
 	f.calls++
 	f.lastLat = latitude
@@ -30,7 +30,7 @@ func (f *fakeFetcher) GetForecast(latitude, longitude, elevationMeters float64, 
 	if err != nil {
 		return nil, err
 	}
-	return &ForecastAPIResponse{Latitude: latitude, Timezone: timezone}, nil
+	return fmt.Appendf(nil, `{"latitude":%v,"timezone":%q}`, latitude, timezone), nil
 }
 
 func (f *fakeFetcher) Calls() int {
@@ -60,14 +60,17 @@ func get(c *CachingClient, lat float64) (*ForecastAPIResponse, error) {
 	return c.GetForecast(lat, -107.65, 3000, 16, "America/Denver")
 }
 
-func TestCacheReusesAnAnswerWithinTheHour(t *testing.T) {
+// forecastCost is what one cached 16-day forecast spends: 25 variables x 5 models / 10 x 16/14.
+var forecastCost = ForecastRequestCost(16)
+
+func TestCacheReusesAForecastForThreeHoursByDefault(t *testing.T) {
 	c, fetcher, clock, budget := newTestCache(t, 8000, CacheOptions{})
 
 	first, err := get(c, 39.11)
 	if err != nil {
 		t.Fatal(err)
 	}
-	clock.Advance(59 * time.Minute)
+	clock.Advance(2*time.Hour + 59*time.Minute)
 	second, err := get(c, 39.111) // rounds to the same point
 	if err != nil {
 		t.Fatal(err)
@@ -78,8 +81,8 @@ func TestCacheReusesAnAnswerWithinTheHour(t *testing.T) {
 	if second != first || !second.FetchedAt.Equal(cacheStart) {
 		t.Errorf("second answer fetched at %v, want the first, fetched at %v", second.FetchedAt, cacheStart)
 	}
-	if budget.Used() != 25 {
-		t.Errorf("weighted calls = %v, want 25: a cache hit costs nothing", budget.Used())
+	if budget.Used() != forecastCost {
+		t.Errorf("weighted calls = %v, want %v: a cache hit costs nothing", budget.Used(), forecastCost)
 	}
 
 	clock.Advance(time.Minute)
@@ -87,7 +90,7 @@ func TestCacheReusesAnAnswerWithinTheHour(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fetcher.Calls() != 2 {
-		t.Errorf("Open-Meteo calls after an hour = %d, want 2", fetcher.Calls())
+		t.Errorf("Open-Meteo calls after 3 hours = %d, want 2", fetcher.Calls())
 	}
 }
 
@@ -157,8 +160,8 @@ func TestCacheMakesOneCallForRequestsThatArriveTogether(t *testing.T) {
 }
 
 func TestCacheDoesNotCallPastTheDailyCap(t *testing.T) {
-	// The cap of 50 allows two calls of 25.
-	c, fetcher, _, budget := newTestCache(t, 50, CacheOptions{})
+	// The cap allows two forecasts and not a third.
+	c, fetcher, _, budget := newTestCache(t, 2.5*forecastCost, CacheOptions{})
 	for _, lat := range []float64{39.11, 39.21} {
 		if _, err := get(c, lat); err != nil {
 			t.Fatal(err)
@@ -172,32 +175,34 @@ func TestCacheDoesNotCallPastTheDailyCap(t *testing.T) {
 	if fetcher.Calls() != 2 {
 		t.Errorf("Open-Meteo calls = %d, want 2", fetcher.Calls())
 	}
-	if budget.Used() != 50 {
-		t.Errorf("weighted calls = %v, want 50", budget.Used())
+	if budget.Used() != 2*forecastCost {
+		t.Errorf("weighted calls = %v, want %v", budget.Used(), 2*forecastCost)
 	}
 }
 
-func TestCacheServesAnAnswerUnderSixHoursOldWhenCapped(t *testing.T) {
-	c, fetcher, clock, _ := newTestCache(t, 25, CacheOptions{})
+func TestCacheServesAnAnswerUnderTwelveHoursOldWhenCapped(t *testing.T) {
+	c, fetcher, clock, _ := newTestCache(t, forecastCost, CacheOptions{})
+	start := time.Date(2026, 12, 24, 6, 0, 0, 0, time.UTC) // the test stays inside one UTC day
+	clock.Set(start)
 	if _, err := get(c, 39.11); err != nil {
 		t.Fatal(err)
 	}
 
-	clock.Advance(5*time.Hour + 59*time.Minute)
+	clock.Advance(11*time.Hour + 59*time.Minute)
 	resp, err := get(c, 39.11)
 	if err != nil {
 		t.Fatalf("err = %v, want the older answer", err)
 	}
-	if !resp.FetchedAt.Equal(cacheStart) {
-		t.Errorf("FetchedAt = %v, want %v", resp.FetchedAt, cacheStart)
+	if !resp.FetchedAt.Equal(start) {
+		t.Errorf("FetchedAt = %v, want %v", resp.FetchedAt, start)
 	}
 	if fetcher.Calls() != 1 {
 		t.Errorf("Open-Meteo calls = %d, want 1", fetcher.Calls())
 	}
 
-	clock.Advance(time.Minute) // now 6 hours old
+	clock.Advance(time.Minute) // now 12 hours old
 	if _, err := get(c, 39.11); !errors.Is(err, ErrDailyLimit) {
-		t.Errorf("err = %v, want ErrDailyLimit once the answer is 6 hours old", err)
+		t.Errorf("err = %v, want ErrDailyLimit once the answer is 12 hours old", err)
 	}
 }
 
@@ -243,7 +248,7 @@ func TestCacheServesAnOlderAnswerAfterA429(t *testing.T) {
 	if _, err := get(c, 39.11); err != nil {
 		t.Fatal(err)
 	}
-	clock.Advance(2 * time.Hour)
+	clock.Advance(4 * time.Hour)
 	fetcher.SetErr(fmt.Errorf("%w: body", ErrUpstreamDailyLimit))
 	resp, err := get(c, 39.11)
 	if err != nil || !resp.FetchedAt.Equal(cacheStart) {

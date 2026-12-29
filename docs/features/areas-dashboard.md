@@ -5,7 +5,7 @@
 ## Product
 
 - **After sign-in** without a page to go back to, the browser opens `/areas`. With one, such as a forecast (MEDI-95), it goes back there as before. A signed-out visitor who opens `/areas` goes to sign in, then back to the dashboard.
-- **The list:** one row per area, oldest first: its name, the place the API found for its point (a road, trail or peak, such as "Mesa Lake Shore Trail") when there is one, its coordinates, and today's snow, wind and avalanche danger ([area-glance.md](area-glance.md), MEDI-135). The whole row links to `/forecast?latitude=…&longitude=…`. Under the list: "3 of 25 areas."
+- **The list:** one row per area, oldest first: its name, the place the API found for its point (a road, trail or peak, such as "Mesa Lake Shore Trail") when there is one, its coordinates, and today's snow, wind and avalanche danger ([area-glance.md](area-glance.md), MEDI-135). The whole row links to `/forecast?latitude=…&longitude=…&area=<id>`, so the forecast page is headed with the area's name ([forecast heading](forecast-heading.md)). Under the list: "3 of 25 areas."
 - **No areas:** "No areas yet", with a sentence that points to the add form.
 - **The list didn't load** (API or database down): "Your areas didn't load", announced as an alert. The empty state never shows then.
 - **The add form:** a name and a latitude and longitude, checked with the home page's coordinate rules. While it saves, the button reads "Saving…" and can't be pressed again: the first lookup of a new point can take several seconds. After a save the new area is in the list, also after a reload, and the form says "Saved Mesa Lakes."

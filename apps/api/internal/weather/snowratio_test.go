@@ -41,7 +41,7 @@ func redMountainBlock() []modelColumns {
 
 func TestSnowRatios_GivenAColdNbmBlock_ThenNbmsRatioTurnsOtherModelsWaterIntoSnow(t *testing.T) {
 	columns := redMountainBlock()
-	ratios := snowRatios(columns, 6)
+	ratios, _ := snowRatios(columns, 6)
 	for i, r := range ratios {
 		if !nearly(r, 9.071/0.543, 0.01) {
 			t.Fatalf("ratio[%d] = %v, want about 16.7", i, r)
@@ -76,12 +76,34 @@ func TestSnowRatios_GivenNoUsableNbmBlock_ThenTheTemperatureRatioIsUsed(t *testi
 				{model: ModelGfsSeamless, hourly: hourlyColumns{temperature: filled(6, 25)}},
 				{model: ModelEcmwIfs, hourly: hourlyColumns{temperature: filled(6, 25)}},
 			}
-			for i, r := range snowRatios(columns, 6) {
+			ratios, _ := snowRatios(columns, 6)
+			for i, r := range ratios {
 				if !nearly(r, 13, 1e-9) {
 					t.Errorf("ratio[%d] = %v, want 13 from 25°F", i, r)
 				}
 			}
 		})
+	}
+}
+
+func TestSnowRatiosWithSources_NamesWhereEachHoursRatioCameFrom(t *testing.T) {
+	// Hours 0 to 5: a cold NBM block. Hours 6 to 11: dry, so the models' temperature. Hour 12: no temperature.
+	nbm := hourlyColumns{
+		precipitation: append(spreadOver(6, 0.543), filled(6, 0)...),
+		snowfall:      append(spreadOver(6, 9.071), filled(6, 0)...),
+		temperature:   append(append(filled(6, 18), filled(6, 30)...), nil),
+	}
+	ratios, sources := snowRatios([]modelColumns{{model: ModelNcepNbmConus, hourly: nbm}}, 13)
+	if len(sources) != 13 {
+		t.Fatalf("sources = %d, want one per hour (13)", len(sources))
+	}
+	for i, want := range map[int]SnowRatioSource{0: SnowRatioFromNbm, 5: SnowRatioFromNbm, 6: SnowRatioFromTemperature, 11: SnowRatioFromTemperature, 12: SnowRatioDefault} {
+		if sources[i] != want {
+			t.Errorf("source[%d] = %q, want %q", i, sources[i], want)
+		}
+	}
+	if ratios[12] != DefaultSnowRatio {
+		t.Errorf("ratio[12] = %v, want the default %v", ratios[12], DefaultSnowRatio)
 	}
 }
 
@@ -103,14 +125,14 @@ func TestSnowRatios_GivenTheMedianTemperatureOfTheModels_ThenItsRatioIsUsed(t *t
 		{model: ModelEcmwIfs, hourly: hourlyColumns{temperature: []*float64{nil}}},
 	}
 	// Median of 20 and 35 is 27.5; the model with no value is left out.
-	if got := snowRatios(columns, 1)[0]; !nearly(got, 11, 1e-9) {
+	if got := firstRatio(columns, 1); !nearly(got, 11, 1e-9) {
 		t.Errorf("ratio = %v, want 11", got)
 	}
 }
 
 func TestSnowRatios_GivenNoTemperature_ThenTwelveAndMissingStaysMissing(t *testing.T) {
 	columns := []modelColumns{{model: ModelGemSeamless, hourly: hourlyColumns{snowfall: []*float64{ptr(0.7), nil, ptr(0)}}}}
-	ratios := snowRatios(columns, 3)
+	ratios, _ := snowRatios(columns, 3)
 	for i, r := range ratios {
 		if r != DefaultSnowRatio {
 			t.Errorf("ratio[%d] = %v, want %v", i, r, DefaultSnowRatio)
@@ -132,13 +154,13 @@ func TestSnowRatios_GivenAnExtremeNbmRatio_ThenItIsLimitedTo5To25(t *testing.T) 
 	high := []modelColumns{{model: ModelNcepNbmConus, hourly: hourlyColumns{
 		precipitation: spreadOver(6, 0.1), snowfall: spreadOver(6, 4), temperature: filled(6, 10),
 	}}}
-	if got := snowRatios(high, 6)[0]; got != 25 {
+	if got := firstRatio(high, 6); got != 25 {
 		t.Errorf("ratio = %v, want 25", got)
 	}
 	low := []modelColumns{{model: ModelNcepNbmConus, hourly: hourlyColumns{
 		precipitation: spreadOver(6, 0.5), snowfall: spreadOver(6, 1), temperature: filled(6, 10),
 	}}}
-	if got := snowRatios(low, 6)[0]; got != 5 {
+	if got := firstRatio(low, 6); got != 5 {
 		t.Errorf("ratio = %v, want 5", got)
 	}
 }
@@ -150,7 +172,7 @@ func TestSnowRatios_SplitsHoursIntoBlocksOfSixFromTheFirstHour(t *testing.T) {
 		snowfall:      append(spreadOver(6, 9.071), filled(6, 0)...),
 		temperature:   append(filled(6, 18), filled(6, 30)...),
 	}
-	ratios := snowRatios([]modelColumns{{model: ModelNcepNbmConus, hourly: nbm}}, 12)
+	ratios, _ := snowRatios([]modelColumns{{model: ModelNcepNbmConus, hourly: nbm}}, 12)
 	if !nearly(ratios[5], 16.7, 0.01) || ratios[6] != 9 {
 		t.Errorf("ratios = %v, want about 16.7 to hour 5 and 9 from hour 6", ratios)
 	}
@@ -172,6 +194,9 @@ func TestMapForecast_GivenACachedAnswer_ThenItIsNotChangedAndSnowRatioIsSet(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got := forecast.DailyForecasts[0].HourlyForecasts[0].SnowRatioSource; got != SnowRatioFromNbm {
+		t.Errorf("hour 0's ratio source = %q, want nbm", got)
+	}
 	if *resp.Hourly.SnowfallEcmwfIfs[0] != before {
 		t.Errorf("the cached answer's snowfall changed: %v, was %v", *resp.Hourly.SnowfallEcmwfIfs[0], before)
 	}
@@ -185,4 +210,10 @@ func TestMapForecast_GivenACachedAnswer_ThenItIsNotChangedAndSnowRatioIsSet(t *t
 	if got := day.HourlyForecasts[0].SnowRatio; !nearly(got, 16.7, 0.01) {
 		t.Errorf("hour 0 snow ratio = %v, want about 16.7", got)
 	}
+}
+
+// firstRatio is the first hour's snow ratio.
+func firstRatio(columns []modelColumns, n int) float64 {
+	ratios, _ := snowRatios(columns, n)
+	return ratios[0]
 }

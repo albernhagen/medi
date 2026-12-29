@@ -16,6 +16,7 @@ mock_provider "google" {
 variables {
   project_id         = "medi-prod-4821"
   billing_account_id = "ABCDEF-012345-6789AB"
+  alert_email        = "andy@example.com"
 }
 
 run "foundation" {
@@ -24,6 +25,14 @@ run "foundation" {
   assert {
     condition     = google_firestore_database.default.delete_protection_state == "DELETE_PROTECTION_ENABLED"
     error_message = "The database must be protected from deletion."
+  }
+  assert {
+    condition = (
+      google_firestore_field.open_meteo_answers_ttl.collection == "openMeteoAnswers" &&
+      google_firestore_field.open_meteo_answers_ttl.field == "expiresAt" &&
+      length(google_firestore_field.open_meteo_answers_ttl.ttl_config) == 1
+    )
+    error_message = "Saved forecasts must be deleted after their expiresAt."
   }
   assert {
     condition     = strcontains(google_firebaserules_ruleset.firestore.source[0].files[0].content, "allow read, write: if false;")
@@ -68,7 +77,7 @@ run "services_are_capped_and_only_web_is_public" {
   }
 }
 
-run "only_the_deploy_workflow_on_main_can_deploy" {
+run "only_the_right_github_jobs_sign_in" {
   command = apply # the pool's name is known only after an apply; the provider is a mock
 
   assert {
@@ -78,6 +87,14 @@ run "only_the_deploy_workflow_on_main_can_deploy" {
   assert {
     condition     = strcontains(google_iam_workload_identity_pool_provider.github.attribute_condition, "assertion.repository_id == '1082664729'")
     error_message = "Only this repo may sign in, by its ID."
+  }
+  assert {
+    condition     = endswith(google_service_account_iam_member.planner_wif.member, "/subject/repo:albernhagen/medi:environment:plan")
+    error_message = "Only a job in the plan environment may sign in as the planner."
+  }
+  assert {
+    condition     = google_storage_bucket_iam_member.planner_reads_state.role == "roles/storage.objectViewer" && toset(keys(google_project_iam_member.planner)) == toset(["roles/browser", "roles/serviceusage.serviceUsageConsumer"])
+    error_message = "The planner may only read the state and the project's name and number."
   }
 }
 
@@ -128,8 +145,8 @@ run "everything_on" {
     error_message = "The job's secrets must come from Secret Manager, not plain values."
   }
   assert {
-    condition     = length(google_cloud_scheduler_job.digest) == 3 && alltrue([for j in google_cloud_scheduler_job.digest : j.time_zone == "America/Denver"])
-    error_message = "The digest must start from 05:30 to 07:30 Denver time."
+    condition     = length(google_monitoring_alert_policy.site_down) == 1 && length(google_monitoring_alert_policy.digest) == 1 && length(google_cloud_scheduler_job.digest) == 3 && alltrue([for j in google_cloud_scheduler_job.digest : j.time_zone == "America/Denver"])
+    error_message = "The digest must start from 05:30 to 07:30 Denver time, with the site and the digest alerting."
   }
 }
 
@@ -151,4 +168,14 @@ run "refuses_another_projects_name" {
   }
 
   expect_failures = [var.custom_domain]
+}
+
+run "refuses_a_spending_stop_inside_the_budget" {
+  command = plan
+
+  variables {
+    spending_stop_usd = 5
+  }
+
+  expect_failures = [var.spending_stop_usd]
 }

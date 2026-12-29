@@ -11,6 +11,7 @@ mock_provider "google" {
 variables {
   project_id         = "medi-prod-4821"
   billing_account_id = "ABCDEF-012345-6789AB"
+  alert_email        = "andy@example.com"
 }
 
 run "budget_is_ten_dollars_with_three_alerts" {
@@ -21,8 +22,8 @@ run "budget_is_ten_dollars_with_three_alerts" {
     error_message = "The monthly budget must be $10."
   }
   assert {
-    condition     = module.budget.thresholds == tolist([0.5, 0.9, 1])
-    error_message = "The budget must alert at 50%, 90% and 100%."
+    condition     = module.budget.thresholds == tolist([0.5, 0.9, 1, 2])
+    error_message = "The budget must alert at 50%, 90%, 100% and at the spending stop."
   }
   assert {
     condition     = module.budget.projects == toset(["projects/123456789012"])
@@ -34,8 +35,8 @@ run "turns_on_only_the_listed_apis" {
   command = plan
 
   assert {
-    condition     = length(module.project_env.services) == 15
-    error_message = "The runbook's expected plan counts 15 APIs; update it when this changes."
+    condition     = length(module.project_env.services) == 19
+    error_message = "The runbook's expected plan counts 19 APIs; update it when this changes."
   }
 }
 

@@ -48,7 +48,7 @@ type AvalancheZonePropertiesResponse struct {
 // AvalancheZoneGeometryResponse is a GeoJSON MultiPolygon: polygons of rings of [longitude, latitude] points.
 type AvalancheZoneGeometryResponse struct {
 	Type        string           `json:"type" example:"MultiPolygon"`
-	Coordinates [][][][2]float64 `json:"coordinates" swaggertype:"array,number"`
+	Coordinates [][][][2]float64 `json:"coordinates"`
 }
 
 // handleGetAvalancheZones godoc

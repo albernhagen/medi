@@ -7,7 +7,7 @@ It is its own call. `/areas/{id}/glance` stays cheap (ADR-0072), so a slow Claud
 ## Response
 
 - `status`: `ready`, `limit_reached`, `unavailable` or `not_configured`.
-- `summary`, `suggestions` (`ride` and `avoid`: aspect, elevation band, reason), `watch`, `gaps`.
+- `summary`, `suggestions` (`ride` and `avoid`: each item has `title`, `where`, `places` and `reason`), `watch`, `gaps`.
 - `createdAt`: when the summary was made, in UTC.
 - `forecastUrl`: the avalanche center's forecast page.
 

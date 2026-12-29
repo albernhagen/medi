@@ -13,14 +13,27 @@ const api = (respond: Fetch) => {
 const reply = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
 
+const ride = {
+  title: "",
+  where: "S, below treeline",
+  places: [{ aspects: ["S"], bands: ["below"] }],
+  reason: "Low danger below treeline.",
+};
+const avoid = {
+  title: "Wind Slab",
+  where: "N to E, above treeline",
+  places: [{ aspects: ["N", "NE", "E"], bands: ["above"] }],
+  reason: "Likelihood possible.",
+};
+
 /** The API's answer as GET /areas/{id}/summary sends it. */
 const answer = {
   areaId: "a1",
   status: "ready",
   summary: "Light snow overnight. Moderate danger.",
   suggestions: {
-    ride: [{ aspect: "S", band: "below", reason: "Low danger below treeline." }],
-    avoid: [{ aspect: "N", band: "above", reason: "Wind slab." }],
+    ride: [ride],
+    avoid: [avoid],
   },
   watch: ["Wind loading on ridges"],
   gaps: [],
@@ -36,8 +49,8 @@ describe("getAreaSummary (GET /areas/{id}/summary)", () => {
       summary: {
         status: "ready",
         summary: "Light snow overnight. Moderate danger.",
-        ride: [{ aspect: "S", band: "below", reason: "Low danger below treeline." }],
-        avoid: [{ aspect: "N", band: "above", reason: "Wind slab." }],
+        ride: [ride],
+        avoid: [avoid],
         watch: ["Wind loading on ridges"],
         gaps: [],
         createdAt: "2026-12-27T14:00:00Z",
@@ -78,7 +91,15 @@ describe("getAreaSummary (GET /areas/{id}/summary)", () => {
     ["an unknown status", () => reply({ ...answer, status: "sunny" })],
     [
       "a band that isn't one",
-      () => reply({ ...answer, suggestions: { ride: [{ aspect: "S", band: "x", reason: "r" }] } }),
+      () =>
+        reply({
+          ...answer,
+          suggestions: { ride: [{ ...ride, places: [{ aspects: ["S"], bands: ["x"] }] }] },
+        }),
+    ],
+    [
+      "a line with no title and no place",
+      () => reply({ ...answer, suggestions: { ride: [{ ...ride, where: "" }] } }),
     ],
     ["a link that isn't https", () => reply({ ...answer, forecastUrl: "javascript:alert(1)" })],
   ])("GivenTheApiAnswers %s_WhenAsked_ThenItDidntLoad", async (_name, respond) => {

@@ -11,11 +11,21 @@ export const SUMMARY_STATUSES = [
 export type SummaryStatus = (typeof SUMMARY_STATUSES)[number];
 
 /** Elevation bands, relative to treeline. */
-export type SummaryBand = "below" | "near" | "above";
+export const SUMMARY_BANDS = ["below", "near", "above"] as const;
+export type SummaryBand = (typeof SUMMARY_BANDS)[number];
+export const SUMMARY_ASPECTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
+export type SummaryAspect = (typeof SUMMARY_ASPECTS)[number];
 
+/** Aspects that all apply in each of the bands. */
+export type ApiSummaryPlace = { aspects: SummaryAspect[]; bands: SummaryBand[] };
+
+/** One line to ride or avoid. The API groups the places, so one avalanche problem is one line. */
 export type ApiSummarySuggestion = {
-  aspect: string;
-  band: SummaryBand;
+  /** The avalanche problem or danger rating; empty for a ride line. */
+  title: string;
+  /** The places in words, such as "N to E, above treeline"; empty when the API can't read them. */
+  where: string;
+  places: ApiSummaryPlace[];
   reason: string;
 };
 

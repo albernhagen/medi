@@ -17,6 +17,7 @@ import {
 } from "./forecast";
 import type { DiscussionView } from "./discussion";
 import { NAMED_KEYS } from "./stake";
+import { daysSpan, snowMathParagraphs, SNOW_MATH_TITLE } from "./snow-math";
 
 /**
  * Days the snow field draws. design.md sets one time axis over five days; at 360 px that is about
@@ -62,9 +63,29 @@ export function coordinatesText(point: ApiForecast["point"]): string {
   return `${degrees.format(point.latitude)}, ${degrees.format(point.longitude)}`;
 }
 
-/** The place name the API found, or the coordinates when it found none. */
-export function placeName(point: ApiForecast["point"]): string {
-  return point.name || coordinatesText(point);
+/**
+ * The page's heading (MEDI-280): a saved area's own name, or the first part of the place name,
+ * before its first comma, so a long geocoded name doesn't fill the screen. With no place name it
+ * is the coordinates, whole.
+ */
+export function headingName(point: ApiForecast["point"], savedName: string | null = null): string {
+  if (savedName) return savedName;
+  const name = point.name.trim();
+  if (!name) return coordinatesText(point);
+  return name.split(",")[0]!.trim() || name;
+}
+
+/**
+ * The full place the API found, said once: the place name's parts, then its county, state and
+ * country unless the name already has them. The coordinates when it found nothing.
+ */
+export function fullAddress(point: ApiForecast["point"]): string {
+  const parts: string[] = [];
+  for (const part of [...point.name.split(","), point.county, point.state, point.country]) {
+    const text = part.trim();
+    if (text && !parts.some((p) => p.toLowerCase() === text.toLowerCase())) parts.push(text);
+  }
+  return parts.length ? parts.join(", ") : coordinatesText(point);
 }
 
 /** When the data was fetched, in the point's zone; null when the API didn't say. */
@@ -73,7 +94,15 @@ export function fetchedTime(forecast: ApiForecast): { iso: string; text: string 
   return iso ? { iso, text: formatTime(iso, forecast.point.timeZone) } : null;
 }
 
-export function buildForecastView(forecast: ApiForecast, now: Date) {
+/**
+ * Everything the live page shows. `savedName` is the saved area's name when the page is one
+ * (MEDI-280), else null.
+ */
+export function buildForecastView(
+  forecast: ApiForecast,
+  now: Date,
+  savedName: string | null = null,
+) {
   const { point } = forecast;
   const zone = knownZone(point.timeZone);
   const all = toHourly(forecast);
@@ -86,17 +115,20 @@ export function buildForecastView(forecast: ApiForecast, now: Date) {
       fieldDays.map((d) => d.date),
     ),
   );
+  const tableDays = days.slice(0, TABLE_DAYS);
+  const tableHours = hoursOn(
+    all.times,
+    tableDays.map((d) => d.date),
+  );
   const models = modelInfos(forecast);
   const names = models.map((m) => m.name);
   const coordinates = coordinatesText(point);
-  const name = placeName(point);
-  const region = [point.county, point.state, point.country]
-    .filter((part) => part !== "" && part !== name)
-    .join(", ");
+  const name = headingName(point, savedName);
   const fetched = fetchedTime(forecast);
   return {
     name,
-    region,
+    /** The place, in full, for the quiet line under the heading. */
+    address: fullAddress(point),
     coordinates,
     elevationFeet: Math.round(point.elevation).toLocaleString("en-US"),
     /** The elevation is Open-Meteo's 90 m model, not USGS: the page says "about" and why. */
@@ -106,7 +138,17 @@ export function buildForecastView(forecast: ApiForecast, now: Date) {
     summary: summarize(fieldDays),
     hourly,
     fieldDays,
-    tableDays: days.slice(0, TABLE_DAYS),
+    tableDays,
+    /** "How snow is worked out", for the hours of the table's days (MEDI-327). */
+    snowMath: {
+      title: SNOW_MATH_TITLE,
+      paragraphs: snowMathParagraphs(
+        all.snowRatio.slice(0, tableHours),
+        all.snowRatioSource.slice(0, tableHours),
+        daysSpan(tableDays.length),
+        models.some((m) => m.key === "nbm"),
+      ),
+    },
     /** The named models that came back, for the key; the rest only count towards the shading. */
     named: NAMED_KEYS.flatMap((key) => models.filter((m) => m.key === key)),
     shading: shadingText(names),

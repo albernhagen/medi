@@ -1,7 +1,8 @@
 // The avalanche forecast on the forecast page (MEDI-102; design.md, Components): the danger block
 // beside the summary, and the center's quote, problems and discussion beside the snow by model
 // table. Server components. The drawings are plain SVG with the meaning in text beside them, so
-// they are hidden from screen readers. Danger colours appear only on a current rating, always with
+// they are hidden from screen readers; each likelihood and size bar is one image with its own
+// text alternative (MEDI-281). Danger colours appear only on a current rating, always with
 // its number and word. Both parts stream in from one API call, apart from the weather.
 import { Fragment, Suspense, type ReactNode } from "react";
 import { ErrorState } from "../../components/states";
@@ -10,6 +11,7 @@ import {
   AVALANCHE_CANADA_URL,
   AVALANCHE_ORG_URL,
   avalancheShown,
+  centerAndZone,
   dangerText,
   noRating,
   observationsLink,
@@ -21,6 +23,7 @@ import {
   type AvalancheShown,
   type Band,
   type DangerRow,
+  type StepScale,
 } from "./avalanche-forecast";
 import { hasWords, parseCenterHtml, type HtmlNode } from "./center-html";
 import { formatTime } from "./view";
@@ -353,11 +356,21 @@ export function AvalancheTop({
           <Warnings warnings={shown.warnings} center={forecast.center.name} />
           <Times forecast={forecast} zone={zone} />
           <Credit forecast={forecast} />
-          <p className="row-heading">{shown.first?.heading ?? "Danger on the forecast day"}</p>
-          <DayDanger rows={shown.first?.rows ?? null} forecast={forecast} />
-          {shown.next.map((day, i) => (
+          {shown.days.length === 0 ? (
+            <DayDanger rows={null} forecast={forecast} />
+          ) : (
+            <div className={shown.days.length > 1 ? "danger-days" : "danger-days one-day"}>
+              {shown.days.map((day, i) => (
+                <div key={i} className="danger-day">
+                  <h3 className="row-heading">{day.heading}</h3>
+                  <DayDanger rows={day.rows} forecast={forecast} />
+                </div>
+              ))}
+            </div>
+          )}
+          {shown.later.map((day, i) => (
             <p key={i} className="note">
-              {day.label}: {dangerText(day.rows)}.
+              {day.heading}: {dangerText(day.rows)}.
             </p>
           ))}
           {forecast.confidence ? (
@@ -475,14 +488,22 @@ interface SlotProps {
   result: Result;
   zone: string;
   canadian: boolean;
+  /** The page's clock, so a day reads "Today" or "Tomorrow" against the point's own date. */
+  now: Date;
 }
 
-async function LiveAvalancheTop({ result, zone, canadian }: SlotProps) {
-  return <AvalancheTop shown={avalancheShown(await result)} zone={zone} canadian={canadian} />;
+async function LiveAvalancheTop({ result, zone, canadian, now }: SlotProps) {
+  return (
+    <AvalancheTop
+      shown={avalancheShown(await result, { now, zone })}
+      zone={zone}
+      canadian={canadian}
+    />
+  );
 }
 
 /** The danger section beside the summary, with a loading line until the API answers. */
-export function AvalancheSlot({ result, zone, canadian }: SlotProps) {
+export function AvalancheSlot({ result, zone, canadian, now }: SlotProps) {
   return (
     <Suspense
       fallback={
@@ -493,24 +514,79 @@ export function AvalancheSlot({ result, zone, canadian }: SlotProps) {
         </AvalancheFrame>
       }
     >
-      <LiveAvalancheTop result={result} zone={zone} canadian={canadian} />
+      <LiveAvalancheTop result={result} zone={zone} canadian={canadian} now={now} />
+    </Suspense>
+  );
+}
+
+async function LiveCenterFact({ result }: { result: Result }) {
+  const fact = centerAndZone(await result.catch(() => null));
+  return fact ? <> · {fact}</> : null;
+}
+
+/**
+ * The center and zone in the quiet line under the heading (MEDI-280). Nothing shows until the
+ * avalanche forecast loads, or when there is none, so the line never waits for it.
+ */
+export function CenterFactSlot({ result }: { result: Result }) {
+  return (
+    <Suspense fallback={null}>
+      <LiveCenterFact result={result} />
     </Suspense>
   );
 }
 
 // --- The center's words, beside the snow by model table ---
 
+/**
+ * A five-step bar in the link colour, never a danger colour, with the center's words under it. The
+ * bar is one image to a screen reader, named "Likelihood: possible". Words that name no step show
+ * as words alone.
+ */
+function StepBar({ title, scale }: { title: string; scale: StepScale }) {
+  if (!scale.steps) {
+    return (
+      <p className="step-bar">
+        <span className="step-title quiet">{title}</span> {scale.words}
+      </p>
+    );
+  }
+  return (
+    <div className="step-bar" role="img" aria-label={scale.label}>
+      <span className="step-title quiet">{title}</span>
+      <span className="steps">
+        {scale.steps.map((on, i) => (
+          <span key={i} className={on ? "step step-on" : "step"} />
+        ))}
+      </span>
+      <span className="step-words">{scale.words}</span>
+    </div>
+  );
+}
+
+function capitalised(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function Problem({ problem, center }: { problem: AvalancheProblem; center: string }) {
-  const facts = [problem.likelihood, problem.size].filter(Boolean).join(". ");
   return (
     <li className="problem">
-      <ProblemRose problem={problem} />
-      <div>
-        <h3>{problem.name}</h3>
-        {facts ? <p>{facts}.</p> : null}
-        {problem.locationText ? (
-          <p className="visually-hidden">Where: {problem.locationText}.</p>
-        ) : null}
+      <div className="problem-head">
+        <ProblemRose problem={problem} />
+        <div className="problem-facts">
+          <h3>{problem.name}</h3>
+          {problem.locationText ? (
+            <p className="note quiet">{capitalised(problem.locationText)}.</p>
+          ) : null}
+          {problem.likelihoodScale || problem.sizeScale ? (
+            <div className="problem-bars">
+              {problem.likelihoodScale ? (
+                <StepBar title="Likelihood" scale={problem.likelihoodScale} />
+              ) : null}
+              {problem.sizeScale ? <StepBar title="Size" scale={problem.sizeScale} /> : null}
+            </div>
+          ) : null}
+        </div>
       </div>
       {hasWords(problem.discussion) ? (
         <div className="full-text center-text">
@@ -576,6 +652,11 @@ export function AvalancheDetails({ shown, zone }: { shown: AvalancheShown; zone:
               <Problem key={`${problem.rank}-${problem.name}`} problem={problem} center={center} />
             ))}
           </ul>
+          <p className="note quiet">
+            Each rose shows the compass directions of the slopes a problem is on. Each ring is an
+            elevation band: above treeline in the centre, near treeline in the middle and below
+            treeline outside.
+          </p>
         </>
       ) : null}
       {forecast.travelAdvice.length > 0 ? (

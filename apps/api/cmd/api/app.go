@@ -9,10 +9,14 @@ import (
 	"medi/internal/auth/googlekeys"
 	"medi/internal/avalanche"
 	"medi/internal/config"
+	"medi/internal/digest/firestoreopenmeteo"
 	"medi/internal/firestorerest"
 	"medi/internal/location"
+	"medi/internal/places"
 	"medi/internal/providers/anthropic"
 	"medi/internal/providers/openmeteo"
+	"medi/internal/providers/openmeteo/firestoreanswers"
+	"medi/internal/providers/photon"
 	"medi/internal/ratelimit"
 	"medi/internal/snowpack"
 	"medi/internal/summary"
@@ -32,7 +36,9 @@ type App struct {
 	router          *gin.Engine
 	logger          *slog.Logger
 	locationService location.Service
-	weatherService  weather.Service
+	// placesService serves GET /places/search from Photon, cached per query (MEDI-283, ADR-0114).
+	placesService  PlacesService
+	weatherService weather.Service
 	// todayService serves the weather part of GET /areas/{id}/glance. It reads the weather service's
 	// forecast cache and otherwise makes a small request from the same daily budget (MEDI-135).
 	todayService weather.TodayService
@@ -142,18 +148,28 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// Add middleware
 	router.Use(gin.Recovery())
 
+	fsClient, err := newFirestoreClient(cfg, logger)
+	if err != nil {
+		return nil, err
+	}
+
 	// One daily budget for every Open-Meteo call: the forecast and the ensemble share the free tier's
-	// daily limit (ADR-0048, ADR-0052).
-	budget := openmeteo.NewDailyBudget(cfg.OpenMeteo.DailyCap, time.Now, logger)
+	// daily limit (ADR-0048, ADR-0052). Its count is kept in Firestore too, so a restart keeps the day's
+	// calls; when that count can't be read or written, no call is made (ADR-0115).
+	budget := openmeteo.NewDailyBudget(cfg.OpenMeteo.DailyCap, time.Now, logger).
+		WithSharedTotal(firestoreopenmeteo.NewAPI(fsClient))
+	// Answers are saved in Firestore behind each memory cache, shared with the digest job and the next
+	// API instance (ADR-0115).
+	answers := firestoreanswers.New(fsClient)
 
 	// Initialize weather service. The today service reads the same forecast cache, so a forecast fetched
 	// for the forecast page costs the dashboard nothing.
-	forecastCache := weather.NewForecastCache(cfg, logger, budget)
+	forecastCache := weather.NewForecastCache(cfg, logger, budget, answers)
 	weatherSvc, err := weather.NewWeatherServiceWithCache(cfg, logger, forecastCache)
 	if err != nil {
 		return nil, err
 	}
-	todaySvc, err := weather.NewTodayService(cfg, logger, budget, forecastCache)
+	todaySvc, err := weather.NewTodayService(cfg, logger, budget, forecastCache, answers)
 	if err != nil {
 		return nil, err
 	}
@@ -175,17 +191,13 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	}
 
 	locationSvc := location.NewLocationService(logger, cfg.App.UserAgent, tzSvc, budget)
-	fsClient, err := newFirestoreClient(cfg, logger)
-	if err != nil {
-		return nil, err
-	}
 	areasSvc := newAreasService(fsClient, areaLocator{locations: locationSvc})
 	avalancheSvc := avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc)
 	reportsSvc := avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc)
 
 	// The ensembles take their hourly snow ratios from the point's forecast, through the same forecast
 	// cache, so the page's own forecast is normally reused (ADR-0109).
-	probabilitySvc := weather.NewProbabilityService(cfg, logger, budget, weatherSvc)
+	probabilitySvc := weather.NewProbabilityService(cfg, logger, budget, weatherSvc, answers)
 
 	app := &App{
 		meService:             meSvc,
@@ -193,6 +205,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		router:                router,
 		logger:                logger,
 		locationService:       locationSvc,
+		placesService:         places.NewService(photon.NewClient(logger, cfg.App.UserAgent), time.Now),
 		cfg:                   cfg,
 		weatherService:        weatherSvc,
 		todayService:          todaySvc,

@@ -44,18 +44,21 @@ type weatherService struct {
 }
 
 // NewWeatherService builds the forecast service. budget is the daily call budget shared with every other
-// Open-Meteo caller, such as the probability service.
-func NewWeatherService(config *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget) (Service, error) {
-	return NewWeatherServiceWithCache(config, logger, NewForecastCache(config, logger, budget))
+// Open-Meteo caller, such as the probability service. store saves answers for other processes; nil keeps
+// them in memory only.
+func NewWeatherService(config *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, store openmeteo.Store) (Service, error) {
+	return NewWeatherServiceWithCache(config, logger, NewForecastCache(config, logger, budget, store))
 }
 
 // NewForecastCache is the cached Open-Meteo forecast client. Nothing calls Open-Meteo except through it, or
-// another caching client, and the daily budget (ADR-0048). The today service reads the same cache.
-func NewForecastCache(config *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget) *openmeteo.CachingClient {
+// another caching client, and the daily budget (ADR-0048). The today service reads the same cache. store is
+// the second level behind its memory, shared with the digest and later API instances (ADR-0115); nil
+// keeps answers in memory only.
+func NewForecastCache(config *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, store openmeteo.Store) *openmeteo.CachingClient {
 	return openmeteo.NewCachingClient(
 		openmeteo.NewClient(logger, config.App.UserAgent),
 		budget,
-		openmeteo.CacheOptions{TTL: config.OpenMeteo.CacheTTL},
+		openmeteo.CacheOptions{TTL: config.OpenMeteo.CacheTTL, StaleTTL: config.OpenMeteo.StaleTTL, Store: store},
 		logger,
 	)
 }
@@ -169,7 +172,7 @@ func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primary
 	currentTime := now.In(location)
 
 	// Snowfall is snow depth from each model's water at the hour's ratio, not Open-Meteo's 7:1 (ADR-0109).
-	columns, ratios := snowColumns(apiResponse)
+	columns, ratios, ratioSources := snowColumns(apiResponse)
 
 	// Parse the hourly times once. Index of the most recent hour at or before now, and the hours of each day.
 	nowIndex := 0
@@ -202,6 +205,7 @@ func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primary
 		for _, j := range hourIndexes {
 			hf := mapHourlyForecast(columns, j, hourStarts[j])
 			hf.SnowRatio = ratios[j]
+			hf.SnowRatioSource = ratioSources[j]
 			hourlyForecasts = append(hourlyForecasts, hf)
 		}
 

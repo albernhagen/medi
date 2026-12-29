@@ -1,0 +1,82 @@
+name: Terraform plan
+
+# Shows what an infra PR would change, against the last apply (ADR-0112). Never applies: Andy does.
+# The repo is public, so only counts and resource names are printed, never a value.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra/prod/**"
+      - "infra/modules/**"
+      - "firestore.rules"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  # The secrets check refuses a PR that changes a file a job with secrets may run. Say so here instead
+  # of leaving a red check on the PR.
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    # Skipped until Andy has applied planner.tf and run connect-deploys.sh. Forks and Dependabot get
+    # no secrets.
+    if: >-
+      vars.GCP_TF_PLAN_SA != '' &&
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    outputs:
+      plan: ${{ steps.files.outputs.plan }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -n "$PR" ]; then
+            files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')"
+            if grep -qE '^(\.github/|\.mcp\.json$|\.claude/settings[^/]*\.json$|platform/actions/|scripts/(review-|git-env\.mjs$))|(^|/)CODEOWNERS$' <<<"$files"; then
+              echo "::notice title=Terraform plan::This PR also changes a workflow or agent settings, so it can't be planned here. Plan it locally."
+              echo "plan=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "plan=true" >> "$GITHUB_OUTPUT"
+
+  plan:
+    needs: scope
+    if: needs.scope.outputs.plan == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: plan
+    permissions:
+      contents: read
+      id-token: write # signs in to Google Cloud as medi-tf-plan, which can only read; no key is stored
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_TF_PLAN_SA }}
+
+      - id: version
+        run: echo "terraform=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.version.outputs.terraform }}
+          terraform_wrapper: false
+
+      - name: Plan
+        env:
+          TFVARS: ${{ secrets.TFVARS }}
+          STATE_BUCKET: ${{ vars.GCP_PROJECT_ID }}-tfstate
+        run: infra/prod/plan-summary.sh

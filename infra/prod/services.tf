@@ -161,7 +161,9 @@ resource "google_cloud_run_v2_service" "web" {
   }
 
   lifecycle {
-    ignore_changes = [template, traffic, client, client_version]
+    # scaling and launch_stage: the spending stop sets them, and an apply for something else mustn't
+    # quietly put the site back online.
+    ignore_changes = [template, traffic, client, client_version, scaling, launch_stage]
   }
 
   depends_on = [google_secret_manager_secret_iam_member.reader]

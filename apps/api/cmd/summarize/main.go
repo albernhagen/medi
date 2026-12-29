@@ -63,7 +63,7 @@ func openDeps(model string) (*deps, error) {
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	budget := openmeteo.NewDailyBudget(cfg.OpenMeteo.DailyCap, time.Now, logger)
-	weatherSvc, err := weather.NewWeatherService(cfg, logger, budget)
+	weatherSvc, err := weather.NewWeatherService(cfg, logger, budget, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -185,12 +185,6 @@ func forecastLine(b *summary.Bundle, now time.Time) string {
 	return name + ", expires " + av.ExpiresAt.In(loc).Format("2006-01-02 3:04 PM MST")
 }
 
-var bandNames = map[string]string{
-	summary.BandBelow: "below treeline",
-	summary.BandNear:  "near treeline",
-	summary.BandAbove: "above treeline",
-}
-
 func printConditions(w io.Writer, out summary.Written) {
 	c := out.Conditions
 	fmt.Fprintf(w, "\nSummary\n  %s\n", c.Summary)
@@ -199,9 +193,9 @@ func printConditions(w io.Writer, out summary.Written) {
 	printList(w, "Watch", c.Watch)
 	printList(w, "Gaps", c.Gaps)
 	if len(out.Dropped) > 0 {
-		fmt.Fprintln(w, "\nDropped by the safety check")
+		fmt.Fprintln(w, "\nLeft out of Ride by the safety check")
 		for _, d := range out.Dropped {
-			fmt.Fprintf(w, "  %s %s %s: %s\n", d.List, d.Suggestion.Aspect, bandNames[d.Suggestion.Band], d.Why)
+			fmt.Fprintf(w, "  %s %s treeline: %s\n", d.Aspect, d.Band, d.Why)
 		}
 	}
 }
@@ -212,7 +206,13 @@ func printSuggestions(w io.Writer, title string, items []summary.Suggestion) {
 		fmt.Fprintln(w, "  (none)")
 	}
 	for _, s := range items {
-		fmt.Fprintf(w, "  %s %s: %s\n", s.Aspect, bandNames[s.Band], s.Reason)
+		var parts []string
+		for _, part := range []string{s.Title, summary.Where(s.Places), s.Reason} {
+			if part != "" {
+				parts = append(parts, part)
+			}
+		}
+		fmt.Fprintf(w, "  %s\n", strings.Join(parts, ": "))
 	}
 }
 

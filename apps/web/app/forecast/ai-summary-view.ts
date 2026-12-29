@@ -1,12 +1,7 @@
 // What the forecast screen's AI summary section shows (MEDI-186), apart from React and the network.
 // The API (GET /areas/{id}/summary, MEDI-185) decides what to make and keep; this adds the screen's
 // own rules: the avalanche forecast's expiry, the fixed label and one plain sentence per state.
-import type {
-  ApiSummary,
-  ApiSummarySuggestion,
-  SummaryBand,
-  SummaryResult,
-} from "../areas/summary";
+import type { ApiSummary, ApiSummarySuggestion, SummaryResult } from "../areas/summary";
 import { avalancheShown, type AvalancheResult } from "./avalanche-forecast";
 import { formatTime } from "./view";
 
@@ -35,7 +30,8 @@ export const LAST_SUMMARY_NOTES = {
   unavailable: "Medi couldn't make a new AI summary, so this is the last one.",
 } as const;
 
-export type SuggestionLine = { place: string; reason: string };
+/** An avoid line opens with its avalanche problem; a ride line has no title. */
+export type SuggestionLine = { title: string; place: string; reason: string };
 
 export type SummaryShown =
   | {
@@ -57,14 +53,8 @@ export type SummaryShown =
   /** No Claude key on the API: the section isn't shown at all. */
   | { kind: "none" };
 
-const BAND_WORDS: Record<SummaryBand, string> = {
-  below: "below treeline",
-  near: "near treeline",
-  above: "above treeline",
-};
-
 function line(s: ApiSummarySuggestion): SuggestionLine {
-  return { place: `${s.aspect}, ${BAND_WORDS[s.band]}`, reason: s.reason };
+  return { title: s.title, place: s.where, reason: s.reason };
 }
 
 /** Whether the avalanche forecast the page read has expired, by its flag or its expiry time. */
@@ -84,7 +74,7 @@ export function avalancheExpired(avalanche: AvalancheResult | null, now: Date): 
 export function ratingsShown(avalanche: AvalancheResult | null): boolean {
   const shown = avalancheShown(avalanche);
   return (
-    shown.kind === "forecast" && (shown.first?.rows.some((row) => row.level !== null) ?? false)
+    shown.kind === "forecast" && (shown.days[0]?.rows.some((row) => row.level !== null) ?? false)
   );
 }
 

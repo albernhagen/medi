@@ -10,6 +10,13 @@ resource "google_firestore_database" "default" {
   depends_on = [module.project_env]
 }
 
+# One backup a day, kept 7 days. How to restore: docs/runbooks/alerts.md, "Restore the database".
+resource "google_firestore_backup_schedule" "daily" {
+  database  = google_firestore_database.default.name
+  retention = "604800s"
+  daily_recurrence {}
+}
+
 # firestore.rules refuses every browser and mobile client. Medi's own services use IAM, which the
 # rules don't apply to.
 resource "google_firebaserules_ruleset" "firestore" {
@@ -26,4 +33,18 @@ resource "google_firebaserules_ruleset" "firestore" {
 resource "google_firebaserules_release" "firestore" {
   name         = "cloud.firestore"
   ruleset_name = "projects/${var.project_id}/rulesets/${google_firebaserules_ruleset.firestore.name}"
+}
+
+# Firestore deletes a saved Open-Meteo answer once its expiresAt (24 hours after its fetch) has passed,
+# usually within a day of it. The names are the ones apps/api/internal/providers/openmeteo/firestoreanswers
+# writes; expiresAt must stay a Firestore Timestamp, because TTL ignores any other type. Without this, answers for places nobody opens again would stay forever.
+resource "google_firestore_field" "open_meteo_answers_ttl" {
+  database   = google_firestore_database.default.name
+  collection = "openMeteoAnswers"
+  field      = "expiresAt"
+
+  ttl_config {}
+
+  # No index: nothing queries by this field.
+  index_config {}
 }

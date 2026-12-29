@@ -125,12 +125,13 @@ const EnsembleCapShare = 0.5
 // NewProbabilityService builds the service on the ensemble caching client. budget must be the one the
 // forecast spends from: ensemble calls count toward the same daily cap, and may use at most
 // EnsembleCapShare of it (ADR-0048, ADR-0052). forecasts gives the hourly snow ratios; pass the weather
-// service built on the shared forecast cache, so the page's own forecast is normally reused.
-func NewProbabilityService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, forecasts ForecastSource) ProbabilityService {
+// service built on the shared forecast cache, so the page's own forecast is normally reused. store saves
+// ensemble answers for later API instances (nil keeps them in memory only).
+func NewProbabilityService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, forecasts ForecastSource, store openmeteo.Store) ProbabilityService {
 	provider := openmeteo.NewEnsembleCachingClient(
 		openmeteo.NewClient(logger, cfg.App.UserAgent),
 		budget.Share(budget.Limit()*EnsembleCapShare, "ensemble"),
-		openmeteo.CacheOptions{TTL: cfg.OpenMeteo.CacheTTL},
+		openmeteo.CacheOptions{TTL: cfg.OpenMeteo.EnsembleCacheTTL, StaleTTL: cfg.OpenMeteo.StaleTTL, Store: store},
 		logger,
 	)
 	return NewProbabilityServiceWithProvider(provider, forecasts, logger)

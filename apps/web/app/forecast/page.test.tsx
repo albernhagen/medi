@@ -11,7 +11,7 @@ import { discussionSections, type ApiForecast, type ForecastState } from "./fore
 import { ForecastScreen } from "./forecast-screen";
 import { loadAvalanche, loadDiscussion, loadProbabilities, loadTownForecast } from "./load";
 import { probabilityFailureText } from "./probabilities";
-import ForecastPage, { metadata } from "./page";
+import ForecastPage, { generateMetadata } from "./page";
 import {
   SAMPLE,
   sampleForecast,
@@ -20,6 +20,7 @@ import {
   withRunEnding,
 } from "./sample";
 import { readingsAt } from "./stake";
+import { LONG_NAME } from "./forecast-screen";
 import { buildForecastView, formatTime } from "./view";
 
 // The page reads the session cookie through next/headers, which needs a Next.js request. Tests set
@@ -42,6 +43,8 @@ const screen = (state: ForecastState, now = NOW) =>
 const ready = (f: ApiForecast = forecast, now = NOW) =>
   screen({ status: "ready", input, forecast: f }, now);
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
+/** A snow by model cell's snow, without the water under it. */
+const snowPart = (cell: string) => cell.split('<span class="water-cell">')[0]!;
 
 const html = ready();
 const text = plain(html);
@@ -54,7 +57,8 @@ describe("ForecastPage and its area header slot", () => {
     try {
       const searchParams = Promise.resolve(input);
       const page = renderToStaticMarkup(await ForecastPage({ searchParams }));
-      return { page: plain(page), area: await ForecastArea({ searchParams }) };
+      const { title } = await generateMetadata({ searchParams });
+      return { page: plain(page), area: await ForecastArea({ searchParams }), title };
     } finally {
       vi.unstubAllEnvs();
       vi.unstubAllGlobals();
@@ -66,17 +70,19 @@ describe("ForecastPage and its area header slot", () => {
     ["times out", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
     ["answers 502", () => Promise.resolve(new Response("{}", { status: 502 }))],
   ])("GivenTheApi %s_WhenBothRender_ThenThePageSaysSoAndTheHeaderIsEmpty", async (_name, api) => {
-    const { page, area } = await render(api);
+    const { page, area, title } = await render(api);
     expect(page).toContain("didn&#x27;t load");
     expect(area).toBeNull();
+    expect(title).toBe("Forecast | Medi");
   });
 
   it("GivenTheApiAnswers_WhenBothRender_ThenBothNameThePoint", async () => {
-    const { page, area } = await render(() =>
+    const { page, area, title } = await render(() =>
       Promise.resolve(new Response(JSON.stringify(sampleForecast()))),
     );
     expect(page).toContain("Grand Mesa");
     expect(area?.props.area.name).toBe("Grand Mesa");
+    expect(title).toBe("Grand Mesa | Medi");
   });
 });
 
@@ -485,9 +491,41 @@ describe("ForecastPage", () => {
     const headings = [...html.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
     expect(headings).toEqual(["Snow, hour by hour", "Snow by model", "Sources"]);
     expect(html).toContain("<h1>Grand Mesa</h1>");
-    expect(text).toContain("Mesa County, Colorado, United States");
+    expect(text).toContain("Grand Mesa, Mesa County, Colorado, United States");
     expect(text).toContain("models disagree on how much");
-    expect(metadata.title).toBe("Forecast | Medi");
+  });
+
+  it("GivenAForecast_WhenHeaded_ThenOneQuietLineGivesElevationCenterAndZoneThenTheFullPlace", () => {
+    expect(html).toContain(
+      '<p class="quiet head-facts">10,536 ft · Grand Mesa, Mesa County, Colorado, United States</p>',
+    );
+    const withCenter = renderToStaticMarkup(
+      <ForecastScreen
+        state={{ status: "ready", input, forecast }}
+        now={NOW}
+        centerFact={<> · Colorado Avalanche Information Center</>}
+      />,
+    );
+    expect(plain(withCenter)).toContain(
+      "10,536 ft · Colorado Avalanche Information Center · Grand Mesa, Mesa County, Colorado, United States",
+    );
+  });
+
+  it("GivenA40CharacterName_WhenShownAt360Px_ThenItGetsTheSmallerPhoneSizeSoItFitsTwoLines", () => {
+    const long = "Red Mountain Pass East Ridge Upper Bowls";
+    expect(long).toHaveLength(40);
+    const page = renderToStaticMarkup(
+      <ForecastScreen state={{ status: "ready", input, forecast }} now={NOW} savedName={long} />,
+    );
+    expect(page).toContain(`<h1 class="name-long">${long}</h1>`);
+    expect(html).toContain("<h1>Grand Mesa</h1>");
+    expect(LONG_NAME).toBe(20);
+    // 328 px of content at 360 px; 28 px Sofia Sans at weight 800 fits about 24 characters a line.
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    const phone = css.slice(css.indexOf("/* Phones, 700 px and narrower"));
+    expect(phone).toMatch(/\.forecast h1\.name-long \{\s*font-size: var\(--text-h2\);/);
+    expect(css).toMatch(/--text-h2: 1\.75rem;/);
+    expect(css).toMatch(/\.forecast h1 \{[^}]*overflow-wrap: anywhere;/);
   });
 
   it("GivenTheScreenWithoutTheDiscussionSlot_WhenRendered_ThenHasNoSampleDangerRatingOrPlaceholder", () => {
@@ -496,6 +534,17 @@ describe("ForecastPage", () => {
     expect(html).not.toMatch(/danger-/);
     expect(html).not.toContain("forecast.weather.gov");
     expect(html).not.toContain("avalanche.state.co.us");
+  });
+
+  it("GivenALiveForecast_WhenRendered_ThenTheTableHasWaterAndAMedianRowAndTheSnowMathOpensInPlace", () => {
+    // The page itself, not only stake.ts and snow-math.ts: dropping view.snowMath or the water
+    // cells from the screen fails here (MEDI-327).
+    expect(html).toMatch(/<details[^>]*>\s*<summary>How snow is worked out<\/summary>/);
+    expect(text).toContain("Snow is water times a snow ratio");
+    expect(text).toMatch(/Over the next (day|\d+ days), the (ratio came from|forecast didn)/);
+    const table = html.slice(html.indexOf(">Snow by model</h2>"));
+    expect(table).toMatch(/<th[^>]*>Median<\/th>/);
+    expect(table).toMatch(/\d\.\d\d/);
   });
 
   it("GivenTheFirstRender_WhenNoScriptHasRun_ThenTheStakeShowsFriday11PmReadings", () => {
@@ -570,7 +619,7 @@ describe("ForecastPage", () => {
     const rows: Record<string, string[]> = Object.fromEntries(
       [...html.matchAll(/<tr><th scope="row">([^<]+)<\/th>(.*?)<\/tr>/g)].map((m) => [
         m[1]!,
-        [...m[2]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(c[1]!)),
+        [...m[2]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(snowPart(c[1]!))),
       ]),
     );
     const friday = Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, v[1]]));
@@ -584,10 +633,9 @@ describe("ForecastPage", () => {
     // A run that ends early Sunday: the API marks Sunday partial, so a dash, never the partial sum.
     const ended = ready(withRunEnding(forecast, "EcmwfAifs025Single", 77));
     const aifs = ended.match(/<tr><th scope="row">AIFS<\/th>(.*?)<\/tr>/)![1]!;
-    expect([...aifs.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(c[1]!)).slice(3)).toEqual([
-      "—no data",
-      "—no data",
-    ]);
+    expect(
+      [...aifs.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(snowPart(c[1]!))).slice(3),
+    ).toEqual(["—no data", "—no data"]);
   });
 
   it("GivenAModelDayMarkedPartial_WhenRendered_ThenItsTotalIsADash", () => {
@@ -601,7 +649,7 @@ describe("ForecastPage", () => {
       },
     };
     const nbm = ready(partial).match(/<tr><th scope="row">NBM<\/th>(.*?)<\/tr>/)![1]!;
-    const cells = [...nbm.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(c[1]!));
+    const cells = [...nbm.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(snowPart(c[1]!)));
     expect(cells[1]).toBe("—no data");
     expect(cells[0]).not.toBe("—no data");
   });
@@ -610,11 +658,11 @@ describe("ForecastPage", () => {
     const whistler: ApiForecast = {
       ...forecast,
       point: { ...forecast.point, name: "Whistler", timeZone: "America/Vancouver" },
-      fetchedAt: "2026-02-19T18:00:00Z",
+      fetchedAt: "2026-02-19T16:00:00Z",
     };
     const out = plain(ready(whistler, new Date("2026-02-19T20:00:00Z")));
     expect(out).toContain(
-      "This data was fetched from Open-Meteo Thu, Feb 19, 10:00 AM PST, more than an hour ago.",
+      "This data was fetched from Open-Meteo Thu, Feb 19, 8:00 AM PST, more than 3 hours ago.",
     );
     expect(out).toContain("Times are in America/Vancouver.");
     expect(out).not.toMatch(/MST|America\/Denver/);
@@ -637,7 +685,7 @@ describe("ForecastPage", () => {
   });
 
   it("GivenFreshData_WhenRendered_ThenSaysNothingAboutItsAge", () => {
-    expect(text).not.toContain("more than an hour ago");
+    expect(text).not.toContain("hours ago");
   });
 
   it("GivenForecastData_WhenRendered_ThenCreditsOpenMeteoWithTheLicence", () => {
@@ -893,6 +941,9 @@ describe("snow field", () => {
           wind: blank(hourly.wind),
           gust: blank(hourly.gust),
           direction: blank(hourly.direction),
+          water: blank(hourly.water),
+          snowRatio: blank(hourly.snowRatio),
+          snowRatioSource: blank(hourly.snowRatioSource),
         }}
       />,
     );

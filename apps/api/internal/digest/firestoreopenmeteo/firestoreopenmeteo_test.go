@@ -122,3 +122,34 @@ func TestSpend_GivenFirestoreFails_ThenTheBudgetMakesNoCall(t *testing.T) {
 		t.Fatalf("second run: err %v, want openmeteo.ErrDailyLimit", err)
 	}
 }
+
+func TestNewAPI_GivenARestart_ThenTheDaysCountIsKeptInItsOwnCollectionAndStopsAt8000(t *testing.T) {
+	f := &fakeFirestore{counts: map[string]int{}}
+	server := httptest.NewServer(f)
+	t.Cleanup(server.Close)
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := func() time.Time { return time.Date(2026, 12, 29, 13, 0, 0, 0, time.UTC) }
+	before := openmeteo.NewDailyBudget(8000, clock, slog.New(slog.DiscardHandler)).WithSharedTotal(firestoreopenmeteo.NewAPI(client))
+	if err := before.Spend(7990); err != nil {
+		t.Fatal(err)
+	}
+	const apiDoc = "projects/demo-medi/databases/(default)/documents/apiOpenMeteoCalls/2026-12-29"
+	if got := f.counts[apiDoc]; got != 7990 {
+		t.Fatalf("stored %d under %s, want 7990", got, apiDoc)
+	}
+
+	// The API restarts: a new budget starts at 0 in memory, and the stored count still stops it.
+	after := openmeteo.NewDailyBudget(8000, clock, slog.New(slog.DiscardHandler)).WithSharedTotal(firestoreopenmeteo.NewAPI(client))
+	if err := after.Spend(14.29); !errors.Is(err, openmeteo.ErrDailyLimit) {
+		t.Fatalf("err %v, want openmeteo.ErrDailyLimit past 8000", err)
+	}
+	if err := after.Spend(10); err != nil {
+		t.Fatalf("a call that fits: %v", err)
+	}
+	if _, ok := f.counts[doc+"2026-12-29"]; ok {
+		t.Error("the API's calls were counted in the digest's collection")
+	}
+}

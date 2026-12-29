@@ -1,9 +1,10 @@
-// Package firestoreopenmeteo is the adapter for openmeteo.SharedTotal that the digest command uses
-// (MEDI-204, ADR-0103): each UTC day is the Firestore document digestOpenMeteoCalls/{YYYY-MM-DD},
-// whose integer field count is the weighted Open-Meteo calls every digest run spent that day. The
-// morning's runs each start at zero in memory; this total makes the digest's cap a daily one. It
-// reuses firestoresends' transaction, so two runs at once can't both pass the cap. firestore.rules
-// deny the collection to every client.
+// Package firestoreopenmeteo is the adapter for openmeteo.SharedTotal (MEDI-204, ADR-0103,
+// ADR-0115): each UTC day is one Firestore document {collection}/{YYYY-MM-DD}, whose integer field
+// count is the weighted Open-Meteo calls spent that day. The digest command counts in
+// digestOpenMeteoCalls (New), the API in apiOpenMeteoCalls (NewAPI). Each process starts at zero in
+// memory; this total makes the cap a daily one across digest runs and API restarts. It reuses
+// firestoresends' transaction, so two processes at once can't both pass the cap. firestore.rules
+// deny both collections to every client.
 package firestoreopenmeteo
 
 import (
@@ -18,19 +19,29 @@ import (
 	"medi/internal/providers/openmeteo"
 )
 
-// Collection holds one document per UTC day.
-const Collection = "digestOpenMeteoCalls"
+const (
+	// Collection holds the digest's documents, one per UTC day.
+	Collection = "digestOpenMeteoCalls"
+	// APICollection holds the API's documents, one per UTC day.
+	APICollection = "apiOpenMeteoCalls"
+)
 
-// Total keeps the digest's daily Open-Meteo calls in Firestore.
+// Total keeps one process kind's daily Open-Meteo calls in Firestore.
 type Total struct {
 	counter *firestoresends.Counter
+	name    string // whose calls, for errors
 }
 
 var _ openmeteo.SharedTotal = (*Total)(nil)
 
-// New returns a Total over a Firestore client.
+// New returns the digest's Total over a Firestore client.
 func New(client *firestorerest.Client) *Total {
-	return &Total{counter: firestoresends.NewIn(client, Collection)}
+	return &Total{counter: firestoresends.NewIn(client, Collection), name: "digest"}
+}
+
+// NewAPI returns the API's Total over a Firestore client.
+func NewAPI(client *firestorerest.Client) *Total {
+	return &Total{counter: firestoresends.NewIn(client, APICollection), name: "API"}
 }
 
 // Spend adds cost, rounded up to whole calls, to day's total if it stays within limit. Past the limit
@@ -42,7 +53,7 @@ func (t *Total) Spend(ctx context.Context, day string, cost, limit float64) erro
 	}
 	_, err := t.counter.Add(ctx, day, n, int(limit))
 	if errors.Is(err, digest.ErrDailyLimit) {
-		return fmt.Errorf("%w: the digest's %v weighted calls for %s are used up", openmeteo.ErrDailyLimit, limit, day)
+		return fmt.Errorf("%w: the %s's %v weighted calls for %s are used up", openmeteo.ErrDailyLimit, t.name, limit, day)
 	}
 	return err
 }

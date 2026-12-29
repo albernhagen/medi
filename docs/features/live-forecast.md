@@ -6,8 +6,8 @@
 
 - Type a latitude and longitude on the home page and press **Show forecast**. The form is a plain GET form, so the point stays in the address and the page works without JavaScript. Try `39.11539, -107.65840` (Grand Mesa).
 - `/forecast` without a point shows the same form, not a forecast. A value that is not a plain decimal, or is out of range, gets a message under its field and the API is not called.
-- Sections, in the `design.md` order: the place name, its county, state and country, and the one-sentence summary; the snow field; the snow by model table; for a US point, the NWS discussion ([its own feature](live-discussion.md)); and a footer with the source, the point's coordinates, elevation and time zone (an approximate elevation reads "about" with a note naming its source: [elevation fallback](elevation-fallback.md)), and the Open-Meteo credit ("Weather data by Open-Meteo.com", with "CC BY 4.0" linked to the licence).
-- The area header in the top bar names the point and when its data was fetched: "Mesa Lakes, Forecast as of Thu, Feb 19, 1:00 PM MST". When the data is more than an hour old (the API serves cached data for up to 6 hours while Open-Meteo fails or the daily limit is reached), a line under the summary says when it was fetched.
+- Sections, in the `design.md` order: the heading (a saved area's own name, or the place) with one quiet line of elevation, avalanche center and zone, and the full place ([forecast heading](forecast-heading.md)), and the one-sentence summary; the snow field; the snow by model table; for a US point, the NWS discussion ([its own feature](live-discussion.md)); and a footer with the source, the point's coordinates, elevation and time zone (an approximate elevation reads "about" with a note naming its source: [elevation fallback](elevation-fallback.md)), and the Open-Meteo credit ("Weather data by Open-Meteo.com", with "CC BY 4.0" linked to the licence).
+- The area header in the top bar names the point, with the same name as the heading, and when its data was fetched: "Mesa Lakes, Forecast as of Thu, Feb 19, 1:00 PM MST". When the data is more than an hour old (the API serves cached data for up to 6 hours while Open-Meteo fails or the daily limit is reached), a line under the summary says when it was fetched.
 - Every time is in the point's own time zone: the hour labels come from the API's local times, and the fetch time is written in the point's zone, never Colorado's.
 - The AI summary placeholder is left off. No sample danger rating ever sits beside live weather: a US point's avalanche forecast is live, from its own call ([avalanche forecast on the page](avalanche-forecast-page.md), MEDI-102).
 
@@ -29,7 +29,7 @@
 ### How many days
 
 - **Snow field: 5 days.** `design.md` sets one time axis over five days. At 360 px that is about 65 px a day, which keeps the day ranges ("0.7–7.9") and the midnight lines readable. More days would crowd the labels, and `design.md` asks for fewer labels, never smaller ones.
-- **Snow by model table: 7 days above 700 px, 5 at 700 px and narrower.** A week of cells and the longest row heading fit the table's column on desktop. On a 360 px phone the content is 328 px wide, which fits five days; the sixth and seventh columns are hidden there, so nothing scrolls sideways. The API returns 16 days, which fit at no width the table gets.
+- **Snow by model table: 7 days above 700 px, 5 at 700 px and narrower.** A week of cells and the longest row heading fit the table's column on desktop. On a 360 px phone the content is 328 px wide, which fits five days; the sixth and seventh columns are hidden there, so nothing scrolls sideways. The API returns 16 days, which fit at no width the table gets. Each day's water sits under its snow in the same cell, and a last row gives the median ([water and the snow math](forecast-water-and-snow-math.md)).
 
 ### Missing data
 
