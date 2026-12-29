@@ -414,7 +414,7 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
     expect(shown.title).toBe("Grand Mesa | Medi");
     // The heading and its line carry no error. (The fake API fails the AI summary, which has its
     // own message further down.)
-    const head = shown.html.slice(0, shown.html.indexOf('<p class="summary">'));
+    const head = shown.html.slice(0, shown.html.indexOf("</p>", shown.html.indexOf("head-facts")));
     expect(head).toContain("<h1>Grand Mesa</h1>");
     expect(head).not.toMatch(/role="alert"|didn|couldn/);
     expect(shown.html).toContain("Snow, hour by hour");

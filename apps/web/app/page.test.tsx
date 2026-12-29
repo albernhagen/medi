@@ -52,9 +52,11 @@ describe("RootLayout", () => {
     expect(html).toContain(`<script>${THEME_SCRIPT}</script></head>`);
     expect(html).toMatch(/<body><a class="skip-link"[^]*<header class="shell-bar">/);
     expect(html).toContain('<nav class="shell-nav" aria-label="Main">');
-    expect(html).toContain('<div class="theme-switch" role="group" aria-label="Theme">');
+    // The Light and Dark switch is in the footer, after the page, not in the top bar (MEDI-290).
+    const bar = html.slice(html.indexOf('<header class="shell-bar">'), html.indexOf("</header>"));
+    expect(bar).not.toContain("theme-switch");
     expect(html).toMatch(
-      /<div id="content" class="shell-content"><p>child<\/p><\/div><\/body><\/html>$/,
+      /<div id="content" class="shell-content"><p>child<\/p><\/div><footer class="shell-foot"><div class="shell-foot-inner"><div class="theme-switch" role="group" aria-label="Theme">[^]*<\/footer><\/body><\/html>$/,
     );
     expect(metadata.title).toBe("Medi");
     expect(html).not.toContain("shell-area");

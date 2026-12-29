@@ -4,7 +4,7 @@ On a forecast page whose avalanche forecast comes from the Colorado Avalanche In
 
 ## Product
 
-- A "Regional Discussion" section sits under the avalanche forecast's text, only for a point avalanche.org gives to CAIC. It loads on its own after the avalanche forecast; nothing shows while it loads.
+- A "Regional Discussion" section sits under the avalanche forecast's text, inside "Read the full forecast" (MEDI-290), only for a point avalanche.org gives to CAIC. It loads on its own after the avalanche forecast; nothing shows while it loads.
 - The owner's account sees the discussion word for word: its title (such as "Central Mountains"), the issue time in the point's time zone, a link to https://avalanche.state.co.us/ and the text, in the avalanche text section's style.
 - Every other account sees one line saying CAIC writes a longer Regional Discussion on its site, with the link.
 - An expired discussion shows only that it expired, when, and the link.
