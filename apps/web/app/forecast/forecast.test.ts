@@ -43,8 +43,8 @@ function oneHour(values: Partial<Record<string, (number | null)[]>>): ApiForecas
           model: "NcepNbmConus",
           temperature: series("temperature"),
           precipitation: series("precipitation"),
-          rain: series("rain"),
-          showers: series("showers"),
+          snowWater: series("snowWater"),
+          rainWater: series("rainWater"),
           snowfall: series("snowfall"),
           windSpeed: series("windSpeed"),
           windGust: series("windGust"),
@@ -107,12 +107,40 @@ describe("missing model data", () => {
     expect(parsed.direction[0]).toBeNull();
   });
 
-  it("GivenPrecipitationWithRainAndShowers_WhenParsed_ThenSplitsSnowAndRainWater", () => {
-    const nbm = toHourly(
-      oneHour({ precipitation: [0.3], rain: [0.1], showers: [0.05], temperature: [31] }),
+  it("GivenTheApisSnowAndRainWater_WhenParsed_ThenTheyAreUsedAsSent", () => {
+    // A cold ECMWF hour (MEDI-275): 0.58 in of water, all snow. Showers are no longer added as rain.
+    const hour = toHourly(
+      oneHour({ precipitation: [0.58], snowWater: [0.58], rainWater: [0], temperature: [20] }),
     ).models[0]!.hours[0]!;
-    expect(nbm.rainWater).toBeCloseTo(0.15);
-    expect(nbm.snowWater).toBeCloseTo(0.15);
+    expect(hour.snowWater).toBeCloseTo(0.58);
+    expect(hour.rainWater).toBe(0);
+  });
+
+  it("GivenAModelOutOfConsensus_WhenParsed_ThenItKeepsItsLineButNeverMovesTheSpread", () => {
+    const aigfsId = "NcepAigfs025";
+    const gfs = forecast.hourly.models.find((m) => m.model === "GfsSeamless")!;
+    const withAigfs: ApiForecast = {
+      ...forecast,
+      models: [
+        ...forecast.models,
+        { id: aigfsId, name: "AIGFS", primary: false, kind: "ai", inConsensus: false },
+      ],
+      hourly: {
+        ...forecast.hourly,
+        models: [
+          ...forecast.hourly.models,
+          {
+            ...gfs,
+            model: aigfsId,
+            temperature: gfs.temperature.map((t) => (t === null ? t : 200)),
+          },
+        ],
+      },
+    };
+    const all = toHourly(withAigfs);
+    expect(all.models.map((m) => m.name)).toContain("AIGFS");
+    expect(all.temperature).toEqual(hourly.temperature);
+    expect(all.snowTotal).toEqual(hourly.snowTotal);
   });
 
   it("GivenSnowDepthInFeet_WhenParsed_ThenEachModelHasItInInchesAndMissingStaysNull", () => {

@@ -27,7 +27,10 @@ type WeatherForecastResponse struct {
 	Models []WeatherModel       `json:"models"`
 	Units  WeatherUnits         `json:"units"`
 	Hourly WeatherHourly        `json:"hourly"`
-	Daily  WeatherDaily         `json:"daily"`
+	// Conditions is one value set for the point per hour, aligned with hourly.times. Left out when Open-Meteo
+	// did not send it: the models' forecast is still there.
+	Conditions *WeatherConditions `json:"conditions,omitempty"`
+	Daily      WeatherDaily       `json:"daily"`
 	// FetchedAt is when the data came from Open-Meteo, in UTC. It can be up to 6 hours old while the daily
 	// call limit is reached or Open-Meteo fails. Left out when unknown.
 	FetchedAt *time.Time    `json:"fetchedAt,omitempty" example:"2026-02-19T20:00:00Z"`
@@ -55,6 +58,11 @@ type WeatherModel struct {
 	ID      string `json:"id" example:"NcepNbmConus"`
 	Name    string `json:"name" example:"NBM"`
 	Primary bool   `json:"primary" example:"false"`
+	// Kind is how the model is made: blend (NBM), conventional (physics) or ai (machine-learned).
+	Kind string `json:"kind" enums:"blend,conventional,ai" example:"blend"`
+	// InConsensus is false for a model left out of every low, middle and high across models. It is still
+	// drawn as its own line and table row. False only for AIGFS.
+	InConsensus bool `json:"inConsensus" example:"true"`
 }
 
 // WeatherUnits names the unit of each kind of value.
@@ -68,6 +76,8 @@ type WeatherUnits struct {
 	CloudCover               string `json:"cloudCover" example:"%"`
 	FreezingLevel            string `json:"freezingLevel" example:"ft"`
 	PrecipitationProbability string `json:"precipitationProbability" example:"%"`
+	RelativeHumidity         string `json:"relativeHumidity" example:"%"`
+	Visibility               string `json:"visibility" example:"ft"`
 	Elevation                string `json:"elevation" example:"ft"`
 	WeatherCode              string `json:"weatherCode" example:"wmo code"`
 }
@@ -88,28 +98,45 @@ type WeatherHourly struct {
 
 // WeatherHourlyModel is one model's hourly values. null means the model has no value for that hour.
 type WeatherHourlyModel struct {
-	Model                    string     `json:"model" example:"NcepNbmConus"`
-	Temperature              []*float64 `json:"temperature"`
+	Model         string     `json:"model" example:"NcepNbmConus"`
+	Temperature   []*float64 `json:"temperature"`
+	Precipitation []*float64 `json:"precipitation"`
+	// SnowWater and RainWater split precipitation into the water that fell as snow and as rain. For NBM and
+	// RRFS rain water is the model's rain; for the others snow water is Open-Meteo's snowfall over 7.
+	SnowWater     []*float64 `json:"snowWater"`
+	RainWater     []*float64 `json:"rainWater"`
+	Snowfall      []*float64 `json:"snowfall"`
+	SnowDepth     []*float64 `json:"snowDepth"`
+	WindSpeed     []*float64 `json:"windSpeed"`
+	WindGust      []*float64 `json:"windGust"`
+	WindDirection []*float64 `json:"windDirection"`
+	CloudCover    []*int     `json:"cloudCover"`
+	FreezingLevel []*float64 `json:"freezingLevel"`
+}
+
+// WeatherConditions is one value set for the point per hour, from Open-Meteo's best match rather than each
+// model. Every array has one entry per hourly time; null means no value for that hour.
+type WeatherConditions struct {
 	ApparentTemperature      []*float64 `json:"apparentTemperature"`
-	Precipitation            []*float64 `json:"precipitation"`
-	Rain                     []*float64 `json:"rain"`
-	Showers                  []*float64 `json:"showers"`
-	Snowfall                 []*float64 `json:"snowfall"`
-	SnowDepth                []*float64 `json:"snowDepth"`
-	WindSpeed                []*float64 `json:"windSpeed"`
-	WindGust                 []*float64 `json:"windGust"`
-	WindDirection            []*float64 `json:"windDirection"`
-	CloudCover               []*int     `json:"cloudCover"`
-	FreezingLevel            []*float64 `json:"freezingLevel"`
+	RelativeHumidity         []*int     `json:"relativeHumidity"`
 	PrecipitationProbability []*int     `json:"precipitationProbability"`
+	CloudCoverLow            []*int     `json:"cloudCoverLow"`
+	CloudCoverMid            []*int     `json:"cloudCoverMid"`
+	CloudCoverHigh           []*int     `json:"cloudCoverHigh"`
+	Visibility               []*float64 `json:"visibility"`
 	WeatherCode              []*int     `json:"weatherCode"`
+	IsDay                    []*bool    `json:"isDay"`
 }
 
 // WeatherDaily holds the days and each model's values for them. Every model array has one entry per date.
 type WeatherDaily struct {
 	// Dates are local to the point.
-	Dates  []string            `json:"dates" example:"2026-02-19"`
-	Models []WeatherDailyModel `json:"models"`
+	Dates []string `json:"dates" example:"2026-02-19"`
+	// Sunrise and Sunset are the point's, one per date, local with their UTC offset (RFC 3339); null when
+	// Open-Meteo did not send them.
+	Sunrise []*string           `json:"sunrise" example:"2026-02-19T06:58:00-07:00"`
+	Sunset  []*string           `json:"sunset" example:"2026-02-19T17:47:00-07:00"`
+	Models  []WeatherDailyModel `json:"models"`
 }
 
 // WeatherDailyModel is one model's daily values, taken from its hours. null means the model has no hour
@@ -151,6 +178,8 @@ var weatherUnits = WeatherUnits{
 	CloudCover:               "%",
 	FreezingLevel:            "ft",
 	PrecipitationProbability: "%",
+	RelativeHumidity:         "%",
+	Visibility:               "ft",
 	Elevation:                "ft",
 	WeatherCode:              "wmo code",
 }
@@ -247,7 +276,7 @@ func newWeatherForecastResponse(f *weather.Forecast) WeatherForecastResponse {
 		Hourly: WeatherHourly{
 			Times: []string{}, SnowRatio: []float64{}, SnowRatioSource: []string{}, Models: []WeatherHourlyModel{},
 		},
-		Daily:  WeatherDaily{Dates: []string{}, Models: []WeatherDailyModel{}},
+		Daily:  WeatherDaily{Dates: []string{}, Sunrise: []*string{}, Sunset: []*string{}, Models: []WeatherDailyModel{}},
 		Source: openMeteoSource,
 	}
 	resp.FetchedAt = fetchedAt(f.FetchedAt)
@@ -255,6 +284,8 @@ func newWeatherForecastResponse(f *weather.Forecast) WeatherForecastResponse {
 	var hours []weather.HourlyForecast
 	for _, day := range f.DailyForecasts {
 		resp.Daily.Dates = append(resp.Daily.Dates, day.Timestamp.Format(time.DateOnly))
+		resp.Daily.Sunrise = append(resp.Daily.Sunrise, localTime(day.Sunrise))
+		resp.Daily.Sunset = append(resp.Daily.Sunset, localTime(day.Sunset))
 		for _, h := range day.HourlyForecasts {
 			resp.Hourly.Times = append(resp.Hourly.Times, h.Start.Format(time.RFC3339))
 			resp.Hourly.SnowRatio = append(resp.Hourly.SnowRatio, round2(h.SnowRatio))
@@ -269,11 +300,64 @@ func newWeatherForecastResponse(f *weather.Forecast) WeatherForecastResponse {
 		if !hourlyOK && !dailyOK {
 			continue
 		}
-		resp.Models = append(resp.Models, WeatherModel{ID: m.ID, Name: m.Name, Primary: m.ID == f.PrimaryModel})
+		resp.Models = append(resp.Models, WeatherModel{
+			ID: m.ID, Name: m.Name, Primary: m.ID == f.PrimaryModel, Kind: string(m.Kind), InConsensus: m.InConsensus,
+		})
 		resp.Hourly.Models = append(resp.Hourly.Models, hourly)
 		resp.Daily.Models = append(resp.Daily.Models, daily)
 	}
+	if f.HasConditions {
+		resp.Conditions = conditions(hours)
+	}
 	return resp
+}
+
+// localTime is t in RFC 3339 with its offset, or nil.
+func localTime(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.Format(time.RFC3339)
+	return &s
+}
+
+// conditions builds the point's arrays, one entry per hour.
+func conditions(hours []weather.HourlyForecast) *WeatherConditions {
+	n := len(hours)
+	c := &WeatherConditions{
+		ApparentTemperature:      make([]*float64, n),
+		RelativeHumidity:         make([]*int, n),
+		PrecipitationProbability: make([]*int, n),
+		CloudCoverLow:            make([]*int, n),
+		CloudCoverMid:            make([]*int, n),
+		CloudCoverHigh:           make([]*int, n),
+		Visibility:               make([]*float64, n),
+		WeatherCode:              make([]*int, n),
+		IsDay:                    make([]*bool, n),
+	}
+	pct := func(v *float64) *int {
+		if v == nil {
+			return nil
+		}
+		p := percent(*v)
+		return &p
+	}
+	for i, h := range hours {
+		pc := h.Conditions
+		if pc == nil {
+			continue
+		}
+		c.ApparentTemperature[i] = pc.ApparentTemperatureF
+		c.RelativeHumidity[i] = pct(pc.RelativeHumidity)
+		c.PrecipitationProbability[i] = pct(pc.PrecipitationProbability)
+		c.CloudCoverLow[i] = pct(pc.CloudCoverLow)
+		c.CloudCoverMid[i] = pct(pc.CloudCoverMid)
+		c.CloudCoverHigh[i] = pct(pc.CloudCoverHigh)
+		c.Visibility[i] = pc.VisibilityFt
+		c.WeatherCode[i] = pc.WeatherCode
+		c.IsDay[i] = pc.IsDay
+	}
+	return c
 }
 
 // snowRatioSource is the source's name in the response; an hour with none set used the default ratio.
@@ -317,21 +401,18 @@ func fetchedAt(t time.Time) *time.Time {
 func hourlyModel(model string, hours []weather.HourlyForecast) (WeatherHourlyModel, bool) {
 	n := len(hours)
 	s := WeatherHourlyModel{
-		Model:                    model,
-		Temperature:              make([]*float64, n),
-		ApparentTemperature:      make([]*float64, n),
-		Precipitation:            make([]*float64, n),
-		Rain:                     make([]*float64, n),
-		Showers:                  make([]*float64, n),
-		Snowfall:                 make([]*float64, n),
-		SnowDepth:                make([]*float64, n),
-		WindSpeed:                make([]*float64, n),
-		WindGust:                 make([]*float64, n),
-		WindDirection:            make([]*float64, n),
-		CloudCover:               make([]*int, n),
-		FreezingLevel:            make([]*float64, n),
-		PrecipitationProbability: make([]*int, n),
-		WeatherCode:              make([]*int, n),
+		Model:         model,
+		Temperature:   make([]*float64, n),
+		Precipitation: make([]*float64, n),
+		SnowWater:     make([]*float64, n),
+		RainWater:     make([]*float64, n),
+		Snowfall:      make([]*float64, n),
+		SnowDepth:     make([]*float64, n),
+		WindSpeed:     make([]*float64, n),
+		WindGust:      make([]*float64, n),
+		WindDirection: make([]*float64, n),
+		CloudCover:    make([]*int, n),
+		FreezingLevel: make([]*float64, n),
 	}
 	found := false
 	set := func(dst []*float64, i int, v float64, ok bool) {
@@ -350,17 +431,14 @@ func hourlyModel(model string, hours []weather.HourlyForecast) (WeatherHourlyMod
 		if t, ok := h.Temperature[model]; ok {
 			set(s.Temperature, i, t.Fahrenheit, true)
 		}
-		if t, ok := h.ApparentTemperature[model]; ok {
-			set(s.ApparentTemperature, i, t.Fahrenheit, true)
-		}
 		if p, ok := h.Precipitation[model]; ok {
 			set(s.Precipitation, i, p.Inches, true)
 		}
-		if p, ok := h.Rainfall[model]; ok {
-			set(s.Rain, i, p.Inches, true)
+		if p, ok := h.SnowWater[model]; ok {
+			set(s.SnowWater, i, p.Inches, true)
 		}
-		if p, ok := h.Showers[model]; ok {
-			set(s.Showers, i, p.Inches, true)
+		if p, ok := h.RainWater[model]; ok {
+			set(s.RainWater, i, p.Inches, true)
 		}
 		if p, ok := h.Snowfall[model]; ok {
 			set(s.Snowfall, i, p.Inches, true)
@@ -380,12 +458,6 @@ func hourlyModel(model string, hours []weather.HourlyForecast) (WeatherHourlyMod
 		}
 		if v, ok := h.FreezingLevelHeight[model]; ok {
 			set(s.FreezingLevel, i, v, true)
-		}
-		if v, ok := h.PrecipitationProbability[model]; ok {
-			setInt(s.PrecipitationProbability, i, percent(v), true)
-		}
-		if w, ok := h.Weather[model]; ok {
-			setInt(s.WeatherCode, i, w.Code, true)
 		}
 	}
 	return s, found

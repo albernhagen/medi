@@ -51,14 +51,52 @@ export interface ForecastSample {
 
 export const SAMPLE = sampleJson as unknown as ForecastSample;
 
-/** Open-Meteo's suffix for each model, and the API's id and name for it, in design.md order. */
+/**
+ * Open-Meteo's suffix for each model, and the API's id, name and kind for it. The sample was recorded
+ * before MEDI-275 added AIGFS, ICON and RRFS, so it has five; tests add the others where they need them.
+ */
 const SAMPLE_MODELS = [
-  { suffix: "ncep_nbm_conus", id: "NcepNbmConus", name: "NBM" },
-  { suffix: "ecmwf_ifs", id: "EcmwIfs", name: "ECMWF" },
-  { suffix: "gem_seamless", id: "GemSeamless", name: "GEM" },
-  { suffix: "gfs_seamless", id: "GfsSeamless", name: "GFS" },
-  { suffix: "ecmwf_aifs025_single", id: "EcmwfAifs025Single", name: "AIFS" },
-];
+  { suffix: "ncep_nbm_conus", id: "NcepNbmConus", name: "NBM", kind: "blend", ownSnow: true },
+  { suffix: "ecmwf_ifs", id: "EcmwIfs", name: "ECMWF", kind: "conventional", ownSnow: false },
+  { suffix: "gem_seamless", id: "GemSeamless", name: "GEM", kind: "conventional", ownSnow: false },
+  { suffix: "gfs_seamless", id: "GfsSeamless", name: "GFS", kind: "conventional", ownSnow: false },
+  {
+    suffix: "ecmwf_aifs025_single",
+    id: "EcmwfAifs025Single",
+    name: "AIFS",
+    kind: "ai",
+    ownSnow: false,
+  },
+] as const;
+
+/**
+ * The API's split of the hour's water (ADR-0123): for NBM, rain water is its rain and snow water the
+ * rest; for the others, snow water is Open-Meteo's snowfall over 7 and rain water the rest. Never
+ * below 0; missing when a value it needs is missing.
+ */
+function splitWater(
+  ownSnow: boolean,
+  water: Value[],
+  rain: Value[],
+  snowfall: Value[],
+): { snowWater: Value[]; rainWater: Value[] } {
+  const snowWater: Value[] = [];
+  const rainWater: Value[] = [];
+  water.forEach((p, i) => {
+    const other = ownSnow ? rain[i]! : snowfall[i]!;
+    if (p === null || other === null) {
+      snowWater.push(null);
+      rainWater.push(null);
+    } else if (ownSnow) {
+      rainWater.push(other);
+      snowWater.push(Math.max(0, p - other));
+    } else {
+      snowWater.push(other / 7);
+      rainWater.push(Math.max(0, p - other / 7));
+    }
+  });
+  return { snowWater, rainWater };
+}
 
 /**
  * Open-Meteo can pad a model past the end of its run with zeros. The
@@ -109,8 +147,8 @@ export function withRunEnding(
           ...m,
           temperature: cut(m.temperature),
           precipitation: cut(m.precipitation),
-          rain: cut(m.rain),
-          showers: cut(m.showers),
+          snowWater: cut(m.snowWater),
+          rainWater: cut(m.rainWater),
           snowfall: cut(m.snowfall),
           windSpeed: cut(m.windSpeed),
           windGust: cut(m.windGust),
@@ -162,13 +200,21 @@ export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
     const windDirection = get("wind_direction_10m");
     const last = lastHourWithData([temperature, windSpeed, windDirection]);
     const cut = (values: Value[]) => values.map((v, i) => (i > last ? null : v));
+    const precipitation = cut(get("precipitation"));
+    const snowfall = cut(get("snowfall"));
+    const { snowWater, rainWater } = splitWater(
+      m.ownSnow,
+      precipitation,
+      cut(get("rain")),
+      snowfall,
+    );
     return {
       model: m.id,
       temperature: cut(temperature),
-      precipitation: cut(get("precipitation")),
-      rain: cut(get("rain")),
-      showers: cut(get("showers")),
-      snowfall: cut(get("snowfall")),
+      precipitation,
+      snowWater,
+      rainWater,
+      snowfall,
       windSpeed: cut(windSpeed),
       windGust: cut(get("wind_gusts_10m")),
       windDirection: cut(windDirection),
@@ -191,7 +237,13 @@ export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
       countryCode: "us",
       timeZone: "America/Denver",
     },
-    models: SAMPLE_MODELS.map((m) => ({ id: m.id, name: m.name, primary: false })),
+    models: SAMPLE_MODELS.map((m) => ({
+      id: m.id,
+      name: m.name,
+      primary: false,
+      kind: m.kind,
+      inConsensus: true,
+    })),
     hourly: { times, models: hourlyModels },
     daily: { dates, models: dailyModels },
     fetchedAt: sample.asOf,

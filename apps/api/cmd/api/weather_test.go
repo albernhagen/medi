@@ -147,20 +147,17 @@ func oneDayForecast(fill func(day *weather.DailyForecast)) *weather.Forecast {
 
 func emptyHour(start time.Time) weather.HourlyForecast {
 	return weather.HourlyForecast{
-		Start:                    start,
-		End:                      start.Add(time.Hour),
-		FreezingLevelHeight:      weather.ModelValues[float64]{},
-		Weather:                  weather.ModelValues[types.Weather]{},
-		Temperature:              weather.ModelValues[types.Temperature]{},
-		ApparentTemperature:      weather.ModelValues[types.Temperature]{},
-		PrecipitationProbability: weather.ModelValues[float64]{},
-		Precipitation:            weather.ModelValues[types.Precipitation]{},
-		CloudCover:               weather.ModelValues[float64]{},
-		Wind:                     weather.ModelValues[types.Wind]{},
-		Rainfall:                 weather.ModelValues[types.Precipitation]{},
-		Showers:                  weather.ModelValues[types.Precipitation]{},
-		Snowfall:                 weather.ModelValues[types.Precipitation]{},
-		SnowDepth:                weather.ModelValues[types.SnowDepth]{},
+		Start:               start,
+		End:                 start.Add(time.Hour),
+		FreezingLevelHeight: weather.ModelValues[float64]{},
+		Temperature:         weather.ModelValues[types.Temperature]{},
+		Precipitation:       weather.ModelValues[types.Precipitation]{},
+		CloudCover:          weather.ModelValues[float64]{},
+		Wind:                weather.ModelValues[types.Wind]{},
+		Snowfall:            weather.ModelValues[types.Precipitation]{},
+		SnowDepth:           weather.ModelValues[types.SnowDepth]{},
+		SnowWater:           weather.ModelValues[types.Precipitation]{},
+		RainWater:           weather.ModelValues[types.Precipitation]{},
 	}
 }
 
@@ -245,9 +242,68 @@ func TestHandleGetWeatherForecast_GivenSnapshot_WhenCalled_ThenEveryModelWithDat
 	if countValues(aifs.WindGust) != 0 {
 		t.Errorf("AIFS has %d gusts, want none: the snapshot has no gusts for it", countValues(aifs.WindGust))
 	}
-	// The snapshot was recorded with GraphCast and NAM too; they are no longer asked for or returned.
-	if len(body.Models) != 5 {
-		t.Errorf("models = %+v, want the 5 Medi asks for", body.Models)
+	if len(body.Models) != 8 {
+		t.Errorf("models = %+v, want the 8 Medi asks for", body.Models)
+	}
+	for _, m := range body.Models {
+		wantAI := m.ID == weather.ModelEcmwfAifs025Single || m.ID == weather.ModelNcepAigfs025
+		if (m.Kind == "ai") != wantAI || m.Kind == "" {
+			t.Errorf("%s kind = %q", m.ID, m.Kind)
+		}
+		if m.InConsensus != (m.ID != weather.ModelNcepAigfs025) {
+			t.Errorf("%s inConsensus = %v, want false only for AIGFS", m.ID, m.InConsensus)
+		}
+	}
+	// The snapshot has no conditions answer: the forecast is still whole, without conditions.
+	if body.Conditions != nil {
+		t.Errorf("conditions = %+v, want none without the conditions answer", body.Conditions)
+	}
+	if len(body.Daily.Sunrise) != len(body.Daily.Dates) || countStrings(body.Daily.Sunrise) != 0 {
+		t.Errorf("sunrise = %v, want one null per date", body.Daily.Sunrise)
+	}
+}
+
+func countStrings(values []*string) int {
+	n := 0
+	for _, v := range values {
+		if v != nil {
+			n++
+		}
+	}
+	return n
+}
+
+func TestHandleGetWeatherForecast_GivenConditions_WhenCalled_ThenTheyAreSentForThePointWithSunriseAndSunset(t *testing.T) {
+	denver, _ := time.LoadLocation("America/Denver")
+	sunrise := time.Date(2026, 2, 19, 6, 58, 0, 0, denver)
+	f := oneDayForecast(func(d *weather.DailyForecast) {
+		d.Sunrise = &sunrise
+		temp, humidity, code, day := 12.5, 0.81, 73, true
+		d.HourlyForecasts[0].Temperature[weather.ModelGfsSeamless] = types.NewTemperatureFromFahrenheit(20)
+		d.HourlyForecasts[0].Conditions = &weather.PointConditions{
+			ApparentTemperatureF: &temp, RelativeHumidity: &humidity, WeatherCode: &code, IsDay: &day,
+		}
+	})
+	f.HasConditions = true
+	app := newWeatherTestApp(&stubLocationService{fp: testPoint()}, &stubWeatherService{forecast: f})
+
+	_, body := getForecast(t, app, forecastURL)
+
+	c := body.Conditions
+	if c == nil {
+		t.Fatal("conditions missing")
+	}
+	if len(c.ApparentTemperature) != len(body.Hourly.Times) {
+		t.Fatalf("conditions have %d hours, want %d", len(c.ApparentTemperature), len(body.Hourly.Times))
+	}
+	if *c.ApparentTemperature[0] != 12.5 || *c.RelativeHumidity[0] != 81 || *c.WeatherCode[0] != 73 || !*c.IsDay[0] {
+		t.Errorf("hour 0 conditions = %v %v %v %v", *c.ApparentTemperature[0], *c.RelativeHumidity[0], *c.WeatherCode[0], *c.IsDay[0])
+	}
+	if c.ApparentTemperature[1] != nil || c.Visibility[0] != nil {
+		t.Error("a missing condition is not null")
+	}
+	if body.Daily.Sunrise[0] == nil || *body.Daily.Sunrise[0] != "2026-02-19T06:58:00-07:00" || body.Daily.Sunset[0] != nil {
+		t.Errorf("sunrise %v, sunset %v", body.Daily.Sunrise, body.Daily.Sunset)
 	}
 }
 
@@ -270,7 +326,7 @@ func TestHandleGetWeatherForecast_GivenNoNbmFields_WhenCalled_ThenTheOtherFourAr
 	for _, m := range body.Models {
 		ids = append(ids, m.ID)
 	}
-	want := []string{weather.ModelEcmwIfs, weather.ModelGemSeamless, weather.ModelGfsSeamless, weather.ModelEcmwfAifs025Single}
+	want := []string{weather.ModelEcmwIfs, weather.ModelEcmwfAifs025Single, weather.ModelGfsSeamless, weather.ModelGemSeamless}
 	if fmt.Sprint(ids) != fmt.Sprint(want) {
 		t.Errorf("models = %v, want %v", ids, want)
 	}
@@ -453,8 +509,8 @@ func TestAllModels_NameEveryModel(t *testing.T) {
 		}
 		seen[m.ID] = true
 	}
-	if len(seen) != 5 {
-		t.Errorf("AllModels names %d models, want the 5 Medi asks for", len(seen))
+	if len(seen) != 8 {
+		t.Errorf("AllModels names %d models, want the 8 Medi asks for", len(seen))
 	}
 }
 

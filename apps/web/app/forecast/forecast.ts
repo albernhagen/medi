@@ -6,12 +6,20 @@ import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/
 
 export type ModelKey = "nbm" | "ecmwf" | "gem" | "gfs" | "other";
 
+/** How a model is made: a blend of others (NBM), physics (conventional) or machine-learned (ai). */
+export type ModelKind = "blend" | "conventional" | "ai";
+
 export interface ModelInfo {
   /** The API's model id, such as "NcepNbmConus". */
   id: string;
   name: string;
   /** Colour group from design.md: the four named models, or "other" (range shading only). */
   key: ModelKey;
+  /**
+   * False for a model left out of every low, middle and high across models (the shading, the
+   * headline and the median row). It still has its own table row. False only for AIGFS.
+   */
+  inConsensus: boolean;
 }
 
 /** The four models design.md names and colours, by the API's model id. Every other model is "other". */
@@ -39,8 +47,10 @@ export interface ApiHourlyModel {
   model: string;
   temperature: Value[];
   precipitation: Value[];
-  rain: Value[];
-  showers: Value[];
+  /** The hour's water that fell as snow, in inches. */
+  snowWater: Value[];
+  /** The hour's water that fell as rain, in inches. */
+  rainWater: Value[];
   snowfall: Value[];
   windSpeed: Value[];
   windGust: Value[];
@@ -75,8 +85,15 @@ export interface ApiForecast {
     /** IANA time zone, such as "America/Denver". */
     timeZone: string;
   };
-  /** The models with data, in the order design.md draws them. */
-  models: { id: string; name: string; primary: boolean }[];
+  /** The models with data, in the API's order. */
+  models: {
+    id: string;
+    name: string;
+    primary: boolean;
+    kind?: ModelKind;
+    /** Missing from an API before MEDI-275: every model counted then. */
+    inConsensus?: boolean;
+  }[];
   /**
    * Times are local to the point with their offset, such as "2026-02-19T00:00:00-07:00". snowRatio is
    * the inches of snow per inch of water the API used for each hour, and snowRatioSource where it came
@@ -259,7 +276,12 @@ function at(values: Value[] | undefined, i: number): Value {
 
 /** The models that came back, each with its colour group. */
 export function modelInfos(forecast: ApiForecast): ModelInfo[] {
-  return forecast.models.map((m) => ({ id: m.id, name: m.name, key: modelKey(m.id) }));
+  return forecast.models.map((m) => ({
+    id: m.id,
+    name: m.name,
+    key: modelKey(m.id),
+    inConsensus: m.inConsensus !== false,
+  }));
 }
 
 /** Feet to inches; missing stays missing, never 0. */
@@ -272,17 +294,14 @@ export function toModelSeries(forecast: ApiForecast): ModelSeries[] {
   return modelInfos(forecast).map((model) => {
     const data = forecast.hourly.models.find((m) => m.model === model.id);
     const hours = Array.from({ length }, (_, i): ModelHour => {
-      const p = at(data?.precipitation, i);
-      const r = at(data?.rain, i);
-      // Showers are rain too. A model that doesn't report showers adds nothing.
-      const rainWater = p === null || r === null ? null : r + (at(data?.showers, i) ?? 0);
-      const snowWater = p === null || rainWater === null ? null : Math.max(0, p - rainWater);
+      // The API splits the water into snow and rain (ADR-0123): showers are no longer added as
+      // rain, since some models count convective snow as showers.
       return {
         temperature: at(data?.temperature, i),
         snowfall: at(data?.snowfall, i),
-        water: p,
-        snowWater,
-        rainWater,
+        water: at(data?.precipitation, i),
+        snowWater: at(data?.snowWater, i),
+        rainWater: at(data?.rainWater, i),
         wind: at(data?.windSpeed, i),
         gust: at(data?.windGust, i),
         direction: at(data?.windDirection, i),
@@ -325,15 +344,21 @@ export function meanDirection(degrees: Value[]): Value {
   return ((((Math.atan2(x, y) * 180) / Math.PI) % 360) + 360) % 360;
 }
 
+/**
+ * Every model's series, and the low, middle and high across the models in consensus only: a model
+ * left out (AIGFS) keeps its own series but never moves the shading or the middle.
+ */
 export function toHourly(forecast: ApiForecast): HourlyForecast {
   const models = toModelSeries(forecast);
+  const consensus = models.filter((m) => m.inConsensus);
   const times = forecast.hourly.times;
-  const each = (i: number, pick: (h: ModelHour) => Value) => models.map((m) => pick(m.hours[i]!));
+  const each = (i: number, pick: (h: ModelHour) => Value) =>
+    consensus.map((m) => pick(m.hours[i]!));
   const middle = (values: Value[]) => spread(values)?.middle ?? null;
   return {
     times,
     models,
-    snowTotal: times.map((_, i) => spread(models.map((m) => m.snowTotal[i]!))),
+    snowTotal: times.map((_, i) => spread(consensus.map((m) => m.snowTotal[i]!))),
     temperature: times.map((_, i) => spread(each(i, (h) => h.temperature))),
     snowDepth: times.map((_, i) => spread(each(i, (h) => h.snowDepth))),
     water: times.map((_, i) => middle(each(i, (h) => h.water))),
@@ -405,7 +430,7 @@ export function toSnowDays(forecast: ApiForecast, hourly: HourlyForecast): SnowD
     return {
       date,
       dayName: dayName(date),
-      snow: spread(byModel.map((b) => b.total)),
+      snow: spread(byModel.filter((b) => b.model.inConsensus).map((b) => b.total)),
       byModel,
       highF: middles.length ? Math.max(...middles) : null,
       lowF: middles.length ? Math.min(...middles) : null,

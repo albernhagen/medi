@@ -72,7 +72,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 The daily limit must never run out (ADR-0072):
 
 1. If the area's full forecast is cached and under an hour old (the forecast page asked for it), it is used. No call, no budget spent.
-2. Otherwise the API makes the small request: only the hourly `snowfall`, `wind_gusts_10m`, `precipitation` and `temperature_2m`, 2 days, for the same five models at the same elevation. `RequestCost(4, 5, 2)` is 2 weighted calls, spent from the shared `DailyBudget` (ADR-0109 raised it from 1). Its answer is cached for 3 hours, in memory and Firestore (ADR-0115), with the same stale answers, failure pauses and one call per point as the forecast's cache.
+2. Otherwise the API makes the small request: only the hourly `snowfall`, `wind_gusts_10m`, `precipitation` and `temperature_2m`, 2 days, for its own list of five models (NBM, ECMWF, AIFS, GFS, GEM; the forecast's other three are not asked for here, MEDI-275) at the same elevation. `RequestCost(4, 5, 2)` is 2 weighted calls, spent from the shared `DailyBudget` (ADR-0109 raised it from 1). Its answer is cached for 3 hours, in memory and Firestore (ADR-0115), with the same stale answers, failure pauses and one call per point as the forecast's cache.
 3. If that call can't be made (daily limit or failure), a cached full forecast up to 12 hours old is used; else the weather part says `daily_limit` or `failed`.
 
 25 areas cost at most 50 weighted calls an hour, against 625 if each row asked for the full forecast. A point whose USGS elevation lookup fails adds 1 call an hour for Open-Meteo's elevation. When that call is refused at the limit, the answer is `daily_limit` too.
