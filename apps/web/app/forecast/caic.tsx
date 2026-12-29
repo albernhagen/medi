@@ -1,5 +1,6 @@
 // CAIC's Regional Discussion under the avalanche forecast, for a CAIC zone only (MEDI-84). Server
-// components, in the avalanche text section's style. The API sends the text to one account only;
+// components, in the avalanche text section's style, inside its "Read the full forecast" part
+// (MEDI-290), so its heading is a level below the section's. The API sends the text to one account only;
 // everyone sees the link to CAIC's site. The section streams in from its own API call, after the
 // avalanche forecast, so a failure here never hides the forecast.
 import { Suspense, type ReactNode } from "react";
@@ -13,10 +14,12 @@ type Result = Promise<CaicDiscussionResult | null>;
 
 const CAIC = "Colorado Avalanche Information Center";
 
-function CaicFrame({ children }: { children: ReactNode }) {
+function CaicFrame({ children, top }: { children: ReactNode; top: boolean }) {
+  // Inside the center's text the section sits under its h2; on its own it is the h2 (MEDI-290).
+  const Heading = top ? "h2" : "h3";
   return (
     <section className="avalanche-text" aria-labelledby="caic-discussion-heading">
-      <h2 id="caic-discussion-heading">Regional Discussion</h2>
+      <Heading id="caic-discussion-heading">Regional Discussion</Heading>
       {children}
     </section>
   );
@@ -41,12 +44,20 @@ function LinkLine() {
 }
 
 /** The Regional Discussion section: the text for the owner's account, else the link. */
-export function CaicDiscussion({ shown, zone }: { shown: CaicShown; zone: string }) {
+export function CaicDiscussion({
+  shown,
+  zone,
+  top = false,
+}: {
+  shown: CaicShown;
+  zone: string;
+  top?: boolean;
+}) {
   switch (shown.kind) {
     case "text": {
       const { discussion } = shown;
       return (
-        <CaicFrame>
+        <CaicFrame top={top}>
           <p className="note quiet">
             {discussion.title}. Word for word from the {CAIC}. Issued{" "}
             {formatTime(discussion.issuedAt, zone)}.{" "}
@@ -65,7 +76,7 @@ export function CaicDiscussion({ shown, zone }: { shown: CaicShown; zone: string
     case "expired": {
       const { discussion } = shown;
       return (
-        <CaicFrame>
+        <CaicFrame top={top}>
           <p>
             {discussion.expiresAt
               ? `CAIC's discussion (${discussion.title}) expired ${formatTime(discussion.expiresAt, zone)}, so Medi doesn't show it.`
@@ -77,13 +88,13 @@ export function CaicDiscussion({ shown, zone }: { shown: CaicShown; zone: string
     }
     case "link":
       return (
-        <CaicFrame>
+        <CaicFrame top={top}>
           <LinkLine />
         </CaicFrame>
       );
     case "paused":
       return (
-        <CaicFrame>
+        <CaicFrame top={top}>
           <p className="note quiet">
             CAIC&apos;s site refused Medi or asked automated readers to stay away, so Medi stopped
             reading it for a day.
@@ -93,7 +104,7 @@ export function CaicDiscussion({ shown, zone }: { shown: CaicShown; zone: string
       );
     case "failed":
       return (
-        <CaicFrame>
+        <CaicFrame top={top}>
           <ErrorState
             source="The Regional Discussion"
             url={CAIC_URL}
@@ -104,18 +115,34 @@ export function CaicDiscussion({ shown, zone }: { shown: CaicShown; zone: string
   }
 }
 
-async function LiveCaicDiscussion({ result, zone }: { result: Result; zone: string }) {
+async function LiveCaicDiscussion({
+  result,
+  zone,
+  top,
+}: {
+  result: Result;
+  zone: string;
+  top: boolean;
+}) {
   const answer = await result;
   // No section for a point whose forecast isn't CAIC's.
   if (answer === null) return null;
-  return <CaicDiscussion shown={caicShown(answer)} zone={zone} />;
+  return <CaicDiscussion shown={caicShown(answer)} zone={zone} top={top} />;
 }
 
 /** The Regional Discussion under the avalanche text. Nothing shows until it is known to apply. */
-export function CaicDiscussionSlot({ result, zone }: { result: Result; zone: string }) {
+export function CaicDiscussionSlot({
+  result,
+  zone,
+  top = false,
+}: {
+  result: Result;
+  zone: string;
+  top?: boolean;
+}) {
   return (
     <Suspense fallback={null}>
-      <LiveCaicDiscussion result={result} zone={zone} />
+      <LiveCaicDiscussion result={result} zone={zone} top={top} />
     </Suspense>
   );
 }

@@ -5,7 +5,8 @@ import "medi/internal/providers/openmeteo"
 // Snow depth from snow water (ADR-0109, MEDI-273). Open-Meteo's snowfall for every model but NBM, and for
 // every ensemble, is the model's snow water times a fixed 7. Medi divides by 7 to get that water back, then
 // multiplies by a ratio worked out for each hour: NBM's own ratio in a cold, wet 6-hour block, else one from
-// the models' median temperature. NBM sends its own snowfall, with its own ratio, and is never changed.
+// the models' median temperature. NBM and RRFS send their own snowfall, with their own ratios, and are never
+// changed (MEDI-275).
 const (
 	// OpenMeteoSnowRatio is the fixed inches of snow per inch of water in Open-Meteo's snowfall.
 	OpenMeteoSnowRatio = 7.0
@@ -107,11 +108,14 @@ func nbmBlockRatio(nbm *hourlyColumns, start, end int) (float64, bool) {
 	return max(minSnowRatio, min(maxSnowRatio, snow/water)), true
 }
 
-// hourTemperatureRatio is the ratio from hour i's median temperature across the models that have one, or
-// DefaultSnowRatio when none has, with the ratio's source.
+// hourTemperatureRatio is the ratio from hour i's median temperature across the models in consensus that
+// have one, or DefaultSnowRatio when none has, with the ratio's source.
 func hourTemperatureRatio(columns []modelColumns, i int) (float64, SnowRatioSource) {
 	var temperatures []float64
 	for _, c := range columns {
+		if !modelInfo(c.model).InConsensus {
+			continue
+		}
 		if t, ok := valueAt(c.hourly.temperature, i); ok {
 			temperatures = append(temperatures, t)
 		}
@@ -122,13 +126,13 @@ func hourTemperatureRatio(columns []modelColumns, i int) (float64, SnowRatioSour
 	return temperatureSnowRatio(median(temperatures)), SnowRatioFromTemperature
 }
 
-// withSnowRatios returns the columns with every model's snowfall but NBM's turned into snow at the hour's
-// ratio. It builds new snowfall columns: the answer's own, which the cache shares, are never changed.
+// withSnowRatios returns the columns with every model's snowfall but NBM's and RRFS's turned into snow at the
+// hour's ratio. It builds new snowfall columns: the answer's own, which the cache shares, are never changed.
 func withSnowRatios(columns []modelColumns, ratios []float64) []modelColumns {
 	out := make([]modelColumns, len(columns))
 	copy(out, columns)
 	for i := range out {
-		if out[i].model == ModelNcepNbmConus {
+		if modelInfo(out[i].model).OwnSnowfall {
 			continue
 		}
 		out[i].hourly.snowfall = convertSnowfall(out[i].hourly.snowfall, ratios)

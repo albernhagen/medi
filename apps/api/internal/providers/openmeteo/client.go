@@ -14,10 +14,11 @@ import (
 )
 
 // API Docs: https://open-meteo.com/en/docs
-// Sample request: https://api.open-meteo.com/v1/forecast?latitude=39.11&longitude=-107.65&daily=snowfall_water_equivalent_sum,weather_code,sunrise,sunset,wind_direction_10m_dominant&hourly=freezing_level_height,is_day,temperature_2m,weather_code,apparent_temperature,precipitation_probability,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,rain,showers,snowfall,snow_depth&models=gem_seamless,ecmwf_ifs,gfs_seamless,ncep_nbm_conus,ecmwf_aifs025_single&timezone=GMT&forecast_days=16&timeformat=iso8601&wind_speed_unit=mph&temperature_unit=fahrenheit&precipitation_unit=inch
+// Sample forecast request: https://api.open-meteo.com/v1/forecast?latitude=39.11&longitude=-107.65&hourly=temperature_2m,precipitation,rain,snowfall,wind_speed_10m,wind_direction_10m,wind_gusts_10m,freezing_level_height,cloud_cover,snow_depth&models=ncep_nbm_conus,ecmwf_ifs,ecmwf_aifs025_single,gfs_seamless,ncep_aigfs025,gem_seamless,icon_seamless,ncep_rrfs_conus&timezone=GMT&forecast_days=14&timeformat=iso8601&wind_speed_unit=mph&temperature_unit=fahrenheit&precipitation_unit=inch
+// Sample conditions request: the same without models, with hourly=apparent_temperature,relative_humidity_2m,precipitation_probability,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,weather_code,is_day&daily=sunrise,sunset
 const (
 	baseForecastURL = "https://api.open-meteo.com/v1/forecast"
-	// maxResponseBytes caps the body read. A 16-day, 5-model response is under 1 MB.
+	// maxResponseBytes caps the body read. A 14-day, 8-model response is under 1 MB.
 	maxResponseBytes = 32 << 20
 	// maxErrorBodyBytes caps the body read from a non-200 answer.
 	maxErrorBodyBytes = 4 << 10
@@ -40,39 +41,56 @@ func (e *RateLimitError) Error() string {
 	return fmt.Sprintf("fetch returned status %d: %s", http.StatusTooManyRequests, e.Body)
 }
 
-// hourlyVars, dailyVars and modelVars are the request every GetForecast sends. RequestCost counts them.
+// hourlyVars and modelVars are the forecast request (request 1) every GetForecast sends: ten hourly
+// variables for every model, no daily ones. ForecastRequestCost counts them (ADR-0123).
 var hourlyVars = []string{
-	"freezing_level_height",
-	"is_day",
 	"temperature_2m",
-	"weather_code",
-	"apparent_temperature",
-	"precipitation_probability",
 	"precipitation",
+	"rain",
+	"snowfall",
+	"wind_speed_10m",
+	"wind_direction_10m",
+	"wind_gusts_10m",
+	"freezing_level_height",
 	"cloud_cover",
+	"snow_depth",
+}
+
+// modelVars are the forecast's models, in the order the page shows them.
+var modelVars = []string{
+	"ncep_nbm_conus",
+	"ecmwf_ifs",
+	"ecmwf_aifs025_single",
+	"gfs_seamless",
+	"ncep_aigfs025",
+	"gem_seamless",
+	"icon_seamless",
+	"ncep_rrfs_conus",
+}
+
+// conditionsHourlyVars and conditionsDailyVars are the conditions request (request 2): one value set for
+// the point, with no models parameter, so Open-Meteo picks its best match. ConditionsRequestCost counts it.
+var conditionsHourlyVars = []string{
+	"apparent_temperature",
+	"relative_humidity_2m",
+	"precipitation_probability",
 	"cloud_cover_low",
 	"cloud_cover_mid",
 	"cloud_cover_high",
 	"visibility",
-	"wind_speed_10m",
-	"wind_direction_10m",
-	"wind_gusts_10m",
-	"relative_humidity_2m",
-	"rain",
-	"showers",
-	"snowfall",
-	"snow_depth",
-}
-
-var dailyVars = []string{
-	"snowfall_water_equivalent_sum",
 	"weather_code",
-	"sunrise",
-	"sunset",
-	"wind_direction_10m_dominant",
+	"is_day",
 }
 
-var modelVars = []string{
+var conditionsDailyVars = []string{"sunrise", "sunset"}
+
+// snowWindHourlyVars, snowWindModelVars and SnowWindDays are the small request GetSnowWind sends.
+// SnowWindRequestCost counts it. precipitation and temperature_2m let the weather package turn snowfall into
+// snow depth with the same ratios as the full forecast (ADR-0109). The dashboard keeps its own five models
+// (MEDI-275): the forecast's eight would double the cost of every line on it.
+var snowWindHourlyVars = []string{"snowfall", "wind_gusts_10m", "precipitation", "temperature_2m"}
+
+var snowWindModelVars = []string{
 	"gem_seamless",
 	"ecmwf_ifs",
 	"gfs_seamless",
@@ -80,26 +98,28 @@ var modelVars = []string{
 	"ecmwf_aifs025_single",
 }
 
-// snowWindHourlyVars and SnowWindDays are the small request GetSnowWind sends. SnowWindRequestCost counts it.
-// precipitation and temperature_2m let the weather package turn snowfall into snow depth with the same
-// ratios as the full forecast (ADR-0109).
-var snowWindHourlyVars = []string{"snowfall", "wind_gusts_10m", "precipitation", "temperature_2m"}
-
 // SnowWindDays is how many days GetSnowWind asks for: today and tomorrow, so today is whole in any time zone.
 const SnowWindDays = 2
 
 // SnowWindRequestCost is the weighted call count of one GetSnowWind request: 2 (4 variables × 5 models).
 func SnowWindRequestCost() float64 {
-	return RequestCost(len(snowWindHourlyVars), len(modelVars), SnowWindDays)
+	return RequestCost(len(snowWindHourlyVars), len(snowWindModelVars), SnowWindDays)
 }
 
-// modelNbm is the one model in modelVars that covers only part of the world (the US and southern Canada):
-// no values from it outside that area is normal.
-const modelNbm = "ncep_nbm_conus"
+// regionalModels cover only part of the world (the US and southern Canada): no values from them outside
+// that area is normal, so it is logged at info level.
+var regionalModels = map[string]bool{"ncep_nbm_conus": true, "ncep_rrfs_conus": true}
 
-// ForecastRequestCost is the weighted call count of one GetForecast request for forecastDays days.
+// ForecastRequestCost is the weighted call count of one GetForecast request for forecastDays days: 8.0
+// for 14 days (10 variables × 8 models).
 func ForecastRequestCost(forecastDays int) float64 {
-	return RequestCost(len(hourlyVars)+len(dailyVars), len(modelVars), forecastDays)
+	return RequestCost(len(hourlyVars), len(modelVars), forecastDays)
+}
+
+// ConditionsRequestCost is the weighted call count of one conditions request for forecastDays days: 1.1
+// for 14 days (11 variables, one value set).
+func ConditionsRequestCost(forecastDays int) float64 {
+	return RequestCost(len(conditionsHourlyVars)+len(conditionsDailyVars), 1, forecastDays)
 }
 
 type Client struct {
@@ -145,7 +165,7 @@ func (c *Client) GetForecast(latitude, longitude, elevationMeters float64, forec
 // GetForecastRaw fetches the same forecast as GetForecast and returns the response body unchanged, so a
 // fixture keeps Open-Meteo's nulls. It reads at most maxResponseBytes.
 func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
-	fullUrl, err := c.forecastURL(latitude, longitude, elevationMeters, hourlyVars, dailyVars, forecastDays, timezone)
+	fullUrl, err := c.forecastURL(latitude, longitude, elevationMeters, hourlyVars, nil, modelVars, forecastDays, timezone)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +173,18 @@ func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, fo
 	return c.fetch(fullUrl, ForecastRequestCost(forecastDays))
 }
 
-// GetSnowWind fetches only the hourly snowfall and wind gusts of every model for SnowWindDays days: the
+// GetConditionsRaw fetches the conditions request (request 2) for the point and returns the body unchanged:
+// one value set per hour for the point, and each day's sunrise and sunset.
+func (c *Client) GetConditionsRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
+	fullUrl, err := c.forecastURL(latitude, longitude, elevationMeters, conditionsHourlyVars, conditionsDailyVars, nil, forecastDays, timezone)
+	if err != nil {
+		return nil, err
+	}
+	c.logger.Debug("fetching conditions", "url", fullUrl)
+	return c.fetch(fullUrl, ConditionsRequestCost(forecastDays))
+}
+
+// GetSnowWind fetches only the hourly snowfall and wind gusts of the dashboard's models for SnowWindDays days: the
 // small request behind an area's line on the dashboard (MEDI-135). The answer has the same columns as the
 // full forecast's, so it decodes into a ForecastAPIResponse with the other columns empty. No daily
 // variables are asked for: a day's total is added up from the hours, as for the full forecast.
@@ -171,7 +202,7 @@ func (c *Client) GetSnowWind(latitude, longitude, elevationMeters float64, timez
 
 // GetSnowWindRaw fetches the same answer as GetSnowWind and returns the body unchanged, for the cache.
 func (c *Client) GetSnowWindRaw(latitude, longitude, elevationMeters float64, timezone string) ([]byte, error) {
-	fullUrl, err := c.forecastURL(latitude, longitude, elevationMeters, snowWindHourlyVars, nil, SnowWindDays, timezone)
+	fullUrl, err := c.forecastURL(latitude, longitude, elevationMeters, snowWindHourlyVars, nil, snowWindModelVars, SnowWindDays, timezone)
 	if err != nil {
 		return nil, err
 	}
@@ -179,9 +210,9 @@ func (c *Client) GetSnowWindRaw(latitude, longitude, elevationMeters float64, ti
 	return c.fetch(fullUrl, SnowWindRequestCost())
 }
 
-// forecastURL builds a forecast request for every model in modelVars, in US units. No daily variables
-// leaves the daily parameter out.
-func (c *Client) forecastURL(latitude, longitude, elevationMeters float64, hourly, daily []string, forecastDays int, timezone string) (string, error) {
+// forecastURL builds a forecast request for the given models, in US units. No daily variables leaves the
+// daily parameter out; no models leaves the models parameter out, for Open-Meteo's best match.
+func (c *Client) forecastURL(latitude, longitude, elevationMeters float64, hourly, daily, models []string, forecastDays int, timezone string) (string, error) {
 	u, err := url.Parse(c.baseURL)
 	if err != nil {
 		return "", fmt.Errorf("failed to parse base URL: %w", err)
@@ -196,7 +227,9 @@ func (c *Client) forecastURL(latitude, longitude, elevationMeters float64, hourl
 	if len(daily) > 0 {
 		q.Set("daily", strings.Join(daily, ","))
 	}
-	q.Set("models", strings.Join(modelVars, ","))
+	if len(models) > 0 {
+		q.Set("models", strings.Join(models, ","))
+	}
 
 	if timezone == "" {
 		timezone = "GMT"

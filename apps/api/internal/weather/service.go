@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"medi/internal/config"
 	"medi/internal/providers/nws"
 	"medi/internal/providers/openmeteo"
@@ -156,6 +157,8 @@ func (s *weatherService) GetForecast(forecastPoint types.ForecastPoint) (*Foreca
 // A model with no value for a time (null, an absent column or a column shorter than the time list) is left
 // out of that time's ModelValues, never reported as 0. Daily highs, lows and totals use only the hours
 // present; a day with none has no value for that model, and a day with only some is marked in PartialDay.
+// The days are the dates of the hours, in order. The point's conditions come from apiResponse.Conditions,
+// matched to the hours by time; without them the forecast is the same with no conditions.
 func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primaryModel string, apiResponse *openmeteo.ForecastAPIResponse, now time.Time) (*Forecast, error) {
 	forecast := &Forecast{
 		Timestamp:     now.UTC(),
@@ -163,6 +166,7 @@ func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primary
 		ForecastPoint: forecastPoint,
 		Timezone:      apiResponse.Timezone,
 		PrimaryModel:  primaryModel,
+		HasConditions: apiResponse.Conditions != nil,
 	}
 
 	location, err := time.LoadLocation(apiResponse.Timezone)
@@ -173,18 +177,23 @@ func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primary
 
 	// Snowfall is snow depth from each model's water at the hour's ratio, not Open-Meteo's 7:1 (ADR-0109).
 	columns, ratios, ratioSources := snowColumns(apiResponse)
+	conditions := newConditionsIndex(apiResponse.Conditions, location)
 
 	// Parse the hourly times once. Index of the most recent hour at or before now, and the hours of each day.
 	nowIndex := 0
 	hourStarts := make(map[int]time.Time, len(apiResponse.Hourly.Time))
 	hoursByDay := make(map[string][]int)
+	var days []string
 	for i, t := range apiResponse.Hourly.Time {
 		parsedTime, err := time.ParseInLocation("2006-01-02T15:04", t, location)
 		if err != nil {
 			continue
 		}
 		hourStarts[i] = parsedTime
-		day := parsedTime.Format("2006-01-02")
+		day := parsedTime.Format(time.DateOnly)
+		if _, seen := hoursByDay[day]; !seen {
+			days = append(days, day)
+		}
 		hoursByDay[day] = append(hoursByDay[day], i)
 		if !parsedTime.After(currentTime) {
 			nowIndex = i
@@ -193,25 +202,27 @@ func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primary
 
 	forecast.CurrentConditions = mapCurrentConditions(columns, nowIndex)
 
-	dailyForecasts := make([]DailyForecast, 0, len(apiResponse.Daily.Time))
-	for i, day := range apiResponse.Daily.Time {
-		dayTime, err := time.ParseInLocation("2006-01-02", day, location)
+	dailyForecasts := make([]DailyForecast, 0, len(days))
+	for _, day := range days {
+		dayTime, err := time.ParseInLocation(time.DateOnly, day, location)
 		if err != nil {
 			continue
 		}
 
-		hourIndexes := hoursByDay[dayTime.Format("2006-01-02")]
+		hourIndexes := hoursByDay[day]
 		hourlyForecasts := make([]HourlyForecast, 0, len(hourIndexes))
 		for _, j := range hourIndexes {
 			hf := mapHourlyForecast(columns, j, hourStarts[j])
 			hf.SnowRatio = ratios[j]
 			hf.SnowRatioSource = ratioSources[j]
+			hf.Conditions = conditions.hour(apiResponse.Hourly.Time[j])
 			hourlyForecasts = append(hourlyForecasts, hf)
 		}
 
-		dailyForecast := mapDailyForecast(columns, i, hourIndexes)
+		dailyForecast := mapDailyForecast(columns, hourIndexes)
 		dailyForecast.Timestamp = dayTime
 		dailyForecast.HourlyForecasts = hourlyForecasts
+		dailyForecast.Sunrise, dailyForecast.Sunset = conditions.sun(day)
 		dailyForecasts = append(dailyForecasts, dailyForecast)
 	}
 
@@ -222,98 +233,85 @@ func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primary
 
 func mapCurrentConditions(columns []modelColumns, i int) CurrentConditions {
 	cc := CurrentConditions{
-		Temperature:      ModelValues[types.Temperature]{},
-		Weather:          ModelValues[types.Weather]{},
-		Wind:             ModelValues[types.Wind]{},
-		Visibility:       ModelValues[float64]{},
-		CloudCover:       ModelValues[float64]{},
-		RelativeHumidity: ModelValues[float64]{},
-		CloudCoverLow:    ModelValues[float64]{},
-		CloudCoverMid:    ModelValues[float64]{},
-		CloudCoverHigh:   ModelValues[float64]{},
+		Temperature: ModelValues[types.Temperature]{},
+		Wind:        ModelValues[types.Wind]{},
+		CloudCover:  ModelValues[float64]{},
 	}
 	for _, c := range columns {
 		m, h := c.model, c.hourly
 		putAt(cc.Temperature, m, h.temperature, i, types.NewTemperatureFromFahrenheit)
-		putAt(cc.Weather, m, h.weatherCode, i, types.NewWeather)
 		putWind(cc.Wind, m, h, i)
-		putAt(cc.Visibility, m, h.visibility, i, identity[float64])
 		putAt(cc.CloudCover, m, h.cloudCover, i, toPercentage)
-		putAt(cc.RelativeHumidity, m, h.relativeHumidity, i, toPercentage)
-		putAt(cc.CloudCoverLow, m, h.cloudCoverLow, i, toPercentage)
-		putAt(cc.CloudCoverMid, m, h.cloudCoverMid, i, toPercentage)
-		putAt(cc.CloudCoverHigh, m, h.cloudCoverHigh, i, toPercentage)
 	}
 	return cc
 }
 
 func mapHourlyForecast(columns []modelColumns, j int, start time.Time) HourlyForecast {
 	hf := HourlyForecast{
-		Start:                    start,
-		End:                      start.Add(1 * time.Hour),
-		FreezingLevelHeight:      ModelValues[float64]{},
-		IsDay:                    ModelValues[bool]{},
-		Weather:                  ModelValues[types.Weather]{},
-		Temperature:              ModelValues[types.Temperature]{},
-		ApparentTemperature:      ModelValues[types.Temperature]{},
-		PrecipitationProbability: ModelValues[float64]{},
-		Precipitation:            ModelValues[types.Precipitation]{},
-		CloudCover:               ModelValues[float64]{},
-		CloudCoverLow:            ModelValues[float64]{},
-		CloudCoverMid:            ModelValues[float64]{},
-		CloudCoverHigh:           ModelValues[float64]{},
-		Visibility:               ModelValues[float64]{},
-		Wind:                     ModelValues[types.Wind]{},
-		RelativeHumidity:         ModelValues[float64]{},
-		Rainfall:                 ModelValues[types.Precipitation]{},
-		Showers:                  ModelValues[types.Precipitation]{},
-		Snowfall:                 ModelValues[types.Precipitation]{},
-		SnowDepth:                ModelValues[types.SnowDepth]{},
-		LiquidPrecipitation:      ModelValues[types.Precipitation]{},
+		Start:               start,
+		End:                 start.Add(1 * time.Hour),
+		FreezingLevelHeight: ModelValues[float64]{},
+		Temperature:         ModelValues[types.Temperature]{},
+		Precipitation:       ModelValues[types.Precipitation]{},
+		CloudCover:          ModelValues[float64]{},
+		Wind:                ModelValues[types.Wind]{},
+		Snowfall:            ModelValues[types.Precipitation]{},
+		SnowDepth:           ModelValues[types.SnowDepth]{},
+		SnowWater:           ModelValues[types.Precipitation]{},
+		RainWater:           ModelValues[types.Precipitation]{},
 	}
 	for _, c := range columns {
 		m, h := c.model, c.hourly
 		putAt(hf.FreezingLevelHeight, m, h.freezingLevelHeight, j, identity[float64])
-		putAt(hf.IsDay, m, h.isDay, j, func(v int) bool { return v == 1 })
-		putAt(hf.Weather, m, h.weatherCode, j, types.NewWeather)
 		putAt(hf.Temperature, m, h.temperature, j, types.NewTemperatureFromFahrenheit)
-		putAt(hf.ApparentTemperature, m, h.apparentTemperature, j, types.NewTemperatureFromFahrenheit)
-		putAt(hf.PrecipitationProbability, m, h.precipitationProbability, j, toPercentage)
 		putAt(hf.Precipitation, m, h.precipitation, j, types.NewPrecipitationFromInches)
 		putAt(hf.CloudCover, m, h.cloudCover, j, toPercentage)
-		putAt(hf.CloudCoverLow, m, h.cloudCoverLow, j, toPercentage)
-		putAt(hf.CloudCoverMid, m, h.cloudCoverMid, j, toPercentage)
-		putAt(hf.CloudCoverHigh, m, h.cloudCoverHigh, j, toPercentage)
-		putAt(hf.Visibility, m, h.visibility, j, identity[float64])
 		putWind(hf.Wind, m, h, j)
-		putAt(hf.RelativeHumidity, m, h.relativeHumidity, j, toPercentage)
-		putAt(hf.Rainfall, m, h.rain, j, types.NewPrecipitationFromInches)
-		putAt(hf.Showers, m, h.showers, j, types.NewPrecipitationFromInches)
 		putAt(hf.Snowfall, m, h.snowfall, j, types.NewPrecipitationFromInches)
 		putAt(hf.SnowDepth, m, h.snowDepth, j, types.NewSnowDepthFromFeet)
-
-		putLiquid(hf.LiquidPrecipitation, m, h, hf.Rainfall, hf.Showers)
+		if snow, rain, ok := splitWater(modelInfo(m).OwnSnowfall, h, j); ok {
+			hf.SnowWater[m] = types.NewPrecipitationFromInches(snow)
+			hf.RainWater[m] = types.NewPrecipitationFromInches(rain)
+		}
 	}
 	return hf
 }
 
-// mapDailyForecast maps day i's daily columns, and the highs, lows and totals over the day's hours.
-func mapDailyForecast(columns []modelColumns, i int, hours []int) DailyForecast {
+// splitWater splits hour j's water into snow water and rain water, in inches (ADR-0123). For NBM and RRFS,
+// which send their own snowfall, rain water is their rain and snow water the rest of the water. For every
+// other model snow water is Open-Meteo's snowfall over 7, its fixed ratio, and rain water the rest of the
+// water. Neither is ever below 0. Open-Meteo's showers are not used: in ECMWF and AIFS they include
+// convective snow, so a cold storm showed as rain. ok is false when a value needed is missing.
+func splitWater(ownSnowfall bool, h hourlyColumns, j int) (snow, rain float64, ok bool) {
+	water, ok := valueAt(h.precipitation, j)
+	if !ok {
+		return 0, 0, false
+	}
+	if ownSnowfall {
+		rain, ok := valueAt(h.rain, j)
+		if !ok {
+			return 0, 0, false
+		}
+		return max(0, water-rain), rain, true
+	}
+	snowfall, ok := valueAt(h.openMeteoSnowfall, j)
+	if !ok {
+		return 0, 0, false
+	}
+	snow = snowfall / OpenMeteoSnowRatio
+	return snow, max(0, water-snow), true
+}
+
+// mapDailyForecast maps the highs, lows and totals over the day's hours.
+func mapDailyForecast(columns []modelColumns, hours []int) DailyForecast {
 	df := DailyForecast{
-		Weather:                      ModelValues[types.Weather]{},
-		SnowfallWaterEquivalentSum:   ModelValues[float64]{},
-		Sunrise:                      ModelValues[time.Time]{},
-		Sunset:                       ModelValues[time.Time]{},
 		WindDominantDirection:        ModelValues[types.WindDirection]{},
 		HighestFreezingLevelHeightFt: ModelValues[float64]{},
 		LowestFreezingLevelHeightFt:  ModelValues[float64]{},
 		HighTemperature:              ModelValues[types.Temperature]{},
 		LowTemperature:               ModelValues[types.Temperature]{},
 		TotalPrecipitation:           ModelValues[types.Precipitation]{},
-		TotalRainfall:                ModelValues[types.Precipitation]{},
-		TotalShowers:                 ModelValues[types.Precipitation]{},
 		TotalSnowfall:                ModelValues[types.Precipitation]{},
-		TotalLiquidPrecipitation:     ModelValues[types.Precipitation]{},
 		MaxWindSpeed:                 ModelValues[types.WindSpeed]{},
 		MinWindSpeed:                 ModelValues[types.WindSpeed]{},
 		MaxWindGusts:                 ModelValues[types.WindSpeed]{},
@@ -321,13 +319,7 @@ func mapDailyForecast(columns []modelColumns, i int, hours []int) DailyForecast 
 		PartialDay:                   ModelValues[bool]{},
 	}
 	for _, c := range columns {
-		m, d, h := c.model, c.daily, c.hourly
-		putAt(df.Weather, m, d.weatherCode, i, types.NewWeather)
-		putAt(df.SnowfallWaterEquivalentSum, m, d.snowfallWaterEquivalentSum, i, identity[float64])
-		putTime(df.Sunrise, m, d.sunrise, i)
-		putTime(df.Sunset, m, d.sunset, i)
-		putAt(df.WindDominantDirection, m, d.windDirectionDominant, i, types.NewWindDirection)
-
+		m, h := c.model, c.hourly
 		putAggregate(df.HighestFreezingLevelHeightFt, m, h.freezingLevelHeight, hours, maxFloat, identity[float64])
 		putAggregate(df.LowestFreezingLevelHeightFt, m, h.freezingLevelHeight, hours, minFloat, identity[float64])
 		putAggregate(df.HighTemperature, m, h.temperature, hours, maxFloat, types.NewTemperatureFromFahrenheit)
@@ -336,12 +328,11 @@ func mapDailyForecast(columns []modelColumns, i int, hours []int) DailyForecast 
 		putAggregate(df.MinWindSpeed, m, h.windSpeed, hours, minFloat, types.NewWindSpeedFromMph)
 		putAggregate(df.MaxWindGusts, m, h.windGusts, hours, maxFloat, types.NewWindSpeedFromMph)
 		putAggregate(df.MinWindGusts, m, h.windGusts, hours, minFloat, types.NewWindSpeedFromMph)
-		putAggregate(df.TotalRainfall, m, h.rain, hours, sum, types.NewPrecipitationFromInches)
 		putAggregate(df.TotalPrecipitation, m, h.precipitation, hours, sum, types.NewPrecipitationFromInches)
-		putAggregate(df.TotalShowers, m, h.showers, hours, sum, types.NewPrecipitationFromInches)
 		putAggregate(df.TotalSnowfall, m, h.snowfall, hours, sum, types.NewPrecipitationFromInches)
-
-		putLiquid(df.TotalLiquidPrecipitation, m, h, df.TotalRainfall, df.TotalShowers)
+		if d, ok := meanWindDirection(h.windDirection, hours); ok {
+			df.WindDominantDirection[m] = types.NewWindDirection(d)
+		}
 
 		if isPartialDay(h, hours) {
 			df.PartialDay[m] = true
@@ -350,19 +341,107 @@ func mapDailyForecast(columns []modelColumns, i int, hours []int) DailyForecast 
 	return df
 }
 
-// putLiquid sets the model's liquid precipitation, rain plus showers. A model that never sends one of the two
-// (a model may send no showers) uses the other alone. When it sends both but one is missing here, the sum would be
-// too low, so the model is left out.
-func putLiquid(values ModelValues[types.Precipitation], model string, h hourlyColumns, rainfall, showers ModelValues[types.Precipitation]) {
-	rain, rainOK := rainfall[model]
-	shower, showerOK := showers[model]
-	if !rainOK && !showerOK {
-		return
+// meanWindDirection is the mean of the hours' wind directions as unit vectors, in whole degrees, so 350°
+// and 10° give 0°. ok is false when no hour has a direction or the directions cancel out.
+func meanWindDirection(column []*int, hours []int) (int, bool) {
+	var x, y float64
+	n := 0
+	for _, i := range hours {
+		d, ok := valueAt(column, i)
+		if !ok {
+			continue
+		}
+		rad := float64(d) * math.Pi / 180
+		x += math.Sin(rad)
+		y += math.Cos(rad)
+		n++
 	}
-	if (!rainOK && hasAnyValue(h.rain)) || (!showerOK && hasAnyValue(h.showers)) {
-		return
+	if n == 0 || math.Hypot(x, y) < 1e-6 {
+		return 0, false
 	}
-	values[model] = types.NewPrecipitationFromInches(rain.Inches + shower.Inches)
+	deg := math.Atan2(x, y) * 180 / math.Pi
+	if deg < 0 {
+		deg += 360
+	}
+	return int(math.Round(deg)) % 360, true
+}
+
+// conditionsIndex finds the point's conditions by local hour and date.
+type conditionsIndex struct {
+	resp     *openmeteo.ConditionsAPIResponse
+	location *time.Location
+	hours    map[string]int
+	days     map[string]int
+}
+
+// newConditionsIndex indexes resp's hours and days; a nil resp gives no conditions.
+func newConditionsIndex(resp *openmeteo.ConditionsAPIResponse, location *time.Location) conditionsIndex {
+	idx := conditionsIndex{resp: resp, location: location}
+	if resp == nil {
+		return idx
+	}
+	idx.hours = make(map[string]int, len(resp.Hourly.Time))
+	for i, t := range resp.Hourly.Time {
+		idx.hours[t] = i
+	}
+	idx.days = make(map[string]int, len(resp.Daily.Time))
+	for i, d := range resp.Daily.Time {
+		idx.days[d] = i
+	}
+	return idx
+}
+
+// hour returns the conditions for the local hour t ("2006-01-02T15:04"), or nil when there are none.
+func (c conditionsIndex) hour(t string) *PointConditions {
+	i, ok := c.hours[t]
+	if !ok {
+		return nil
+	}
+	h := &c.resp.Hourly
+	pc := &PointConditions{
+		ApparentTemperatureF:     pointerAt(h.ApparentTemperature, i, identity[float64]),
+		RelativeHumidity:         pointerAt(h.RelativeHumidity2M, i, toPercentage),
+		PrecipitationProbability: pointerAt(h.PrecipitationProbability, i, toPercentage),
+		CloudCoverLow:            pointerAt(h.CloudCoverLow, i, toPercentage),
+		CloudCoverMid:            pointerAt(h.CloudCoverMid, i, toPercentage),
+		CloudCoverHigh:           pointerAt(h.CloudCoverHigh, i, toPercentage),
+		VisibilityFt:             pointerAt(h.Visibility, i, identity[float64]),
+		WeatherCode:              pointerAt(h.WeatherCode, i, identity[int]),
+		IsDay:                    pointerAt(h.IsDay, i, func(v int) bool { return v == 1 }),
+	}
+	return pc
+}
+
+// sun returns the date's sunrise and sunset, local to the point; nil for a time that is missing or does
+// not parse.
+func (c conditionsIndex) sun(date string) (*time.Time, *time.Time) {
+	i, ok := c.days[date]
+	if !ok {
+		return nil, nil
+	}
+	return c.localTime(c.resp.Daily.Sunrise, i), c.localTime(c.resp.Daily.Sunset, i)
+}
+
+func (c conditionsIndex) localTime(column []*string, i int) *time.Time {
+	v, ok := valueAt(column, i)
+	if !ok {
+		return nil
+	}
+	t, err := time.ParseInLocation("2006-01-02T15:04", v, c.location)
+	if err != nil {
+		return nil
+	}
+	return &t
+}
+
+// pointerAt is column[i] converted, or nil when it is missing.
+func pointerAt[V, T any](column []*V, i int, convert func(V) T) *T {
+	v, ok := valueAt(column, i)
+	if !ok {
+		return nil
+	}
+	out := convert(v)
+	return &out
 }
 
 // putWind sets the model's wind when it has both speed and direction. Missing gusts are -1, as before.
@@ -379,27 +458,8 @@ func putWind(values ModelValues[types.Wind], model string, h hourlyColumns, i in
 	values[model] = types.NewWind(speed, gusts, direction)
 }
 
-// putTime sets the model's time when Open-Meteo gave one that parses.
-func putTime(values ModelValues[time.Time], model string, column []*string, i int) {
-	v, ok := valueAt(column, i)
-	if !ok {
-		return
-	}
-	if t := toTime(v); !t.IsZero() {
-		values[model] = t
-	}
-}
-
 func toPercentage(value int) float64 {
 	return float64(value) / 100.0
-}
-
-func toTime(value string) time.Time {
-	if t, err := time.Parse("2006-01-02T15:04", value); err == nil {
-		return t
-	}
-
-	return time.Time{}
 }
 
 func minFloat(value []float64) float64 {

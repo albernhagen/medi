@@ -53,7 +53,31 @@ export function FailureMessage({ failure }: { failure: ForecastFailure }) {
   }
 }
 
-/** The page frame for everything that isn't a forecast: a heading, the message and the form. */
+/**
+ * The two forecasters' sections (MEDI-290): what the avalanche center says, then what the weather
+ * office says (or, for a Canadian point, the town forecast). Each streams in on its own. When
+ * neither has anything to show the block is empty, and CSS hides it.
+ */
+function Forecasters({
+  avalancheText,
+  discussion,
+}: {
+  avalancheText: ReactNode;
+  discussion: ReactNode;
+}) {
+  if (!avalancheText && !discussion) return null;
+  return (
+    <div className="forecast-wrap forecasters">
+      {avalancheText}
+      {discussion}
+    </div>
+  );
+}
+
+/**
+ * The page frame for everything that isn't a forecast, in the forecast's order: a heading,
+ * warnings, avalanche danger, the message and form, the forecasters' words and the sources.
+ */
 function Ask({
   state,
   children,
@@ -74,26 +98,21 @@ function Ask({
   const errors = state.status === "form" ? state.errors : {};
   return (
     <main className="forecast">
-      <div className="forecast-wrap forecast-top">
+      <div className="forecast-wrap forecast-intro">
         <header className="forecast-head">
           <h1>Forecast</h1>
           {children ? null : (
             <p>Enter a latitude and longitude to see every weather model&apos;s forecast.</p>
           )}
         </header>
-        {avalanche}
       </div>
       {alerts}
+      {avalanche ? <div className="forecast-wrap forecast-top">{avalanche}</div> : null}
       {children}
-      {avalancheText ? (
-        <div className="forecast-wrap forecast-lower">
-          <div className="forecast-left">{avalancheText}</div>
-        </div>
-      ) : null}
       <div className="forecast-wrap forecast-ask">
         <PointForm input={state.input} errors={errors} />
       </div>
-      {discussion}
+      <Forecasters avalancheText={avalancheText} discussion={discussion} />
       {sources ? (
         <div className="forecast-wrap forecast-credit">
           <ul className="sources">{sources}</ul>
@@ -229,17 +248,17 @@ export function LiveForecast({
       </details>
     </section>
   );
+  // The order runs from decision to detail (MEDI-290; design.md, Layout): header, warnings, danger
+  // beside the next storm, the forecasters' words, the snow field, then the reference tables.
   return (
     <main className="forecast">
-      <div className="forecast-wrap forecast-top">
+      <div className="forecast-wrap forecast-intro">
         <header className="forecast-head">
           <h1 className={view.name.length > LONG_NAME ? "name-long" : undefined}>{view.name}</h1>
           <p className="quiet head-facts">
             {view.elevationApproximate ? "About " : ""}
             {view.elevationFeet} ft{centerFact} · {view.address}
           </p>
-          <p className="summary">{view.summary}</p>
-          {aiSummary}
           {saveArea}
           {view.stale && view.fetched ? (
             <p className="note quiet">
@@ -248,10 +267,20 @@ export function LiveForecast({
             </p>
           ) : null}
         </header>
-        {avalanche}
       </div>
 
       {alerts}
+
+      <div className="forecast-wrap forecast-top">
+        {avalanche}
+        <section className="next-storm" aria-labelledby="next-storm-heading">
+          <h2 id="next-storm-heading">Next storm</h2>
+          <p className="summary">{view.summary}</p>
+          {aiSummary}
+        </section>
+      </div>
+
+      <Forecasters avalancheText={avalancheText} discussion={discussion} />
 
       <section className="snow-field" aria-labelledby="field-heading">
         <div className="forecast-wrap">
@@ -261,20 +290,10 @@ export function LiveForecast({
         </div>
       </section>
 
-      {measuredDepth}
-
       <div className="forecast-wrap forecast-lower">
-        {avalancheText ? (
-          <>
-            <div className="forecast-left">{avalancheText}</div>
-            <div className="forecast-right">{byModel}</div>
-          </>
-        ) : (
-          byModel
-        )}
+        {byModel}
+        {measuredDepth}
       </div>
-
-      {discussion}
 
       <footer className="forecast-foot">
         <div className="forecast-wrap">
@@ -328,14 +347,15 @@ export function LiveForecast({
 /**
  * What /forecast shows for one state. Split from the page so tests render it without the API.
  * `discussion` is the NWS discussion section, or a Canadian point's town forecast, which the page
- * streams in on its own. `alerts` (above the snow field) and `sources` (a line in Sources) are the
+ * streams in on its own. `alerts` (under the header) and `sources` (a line in Sources) are the
  * Canadian page's other streamed parts. `avalanche` (the danger section beside the summary) and
- * `avalancheText` (the center's words beside the table) are the page's avalanche forecast, from
- * one call of their own. `probabilities` is the ensemble answer the snow field
- * waits for on its own. `saveArea` is the "Save this area" link under the summary (MEDI-97).
+ * `avalancheText` (the center's words, before the weather office's) are the page's avalanche
+ * forecast, from one call of their own. `probabilities` is the ensemble answer the snow field
+ * waits for on its own. `saveArea` is the "Save this area" link in the header (MEDI-97).
  * `aiSummary` is a saved area's AI summary section under the summary sentence (MEDI-186); it shows
  * only with a forecast, so the other states never ask for it. `measuredDepth` is a US point's
- * measured snow depth section under the snow field (MEDI-192); it too shows only with a forecast.
+ * measured snow depth section beside the snow by model table (MEDI-192); it too shows only with a
+ * forecast.
  * `savedName` heads the page when it is a saved area (MEDI-280); `centerFact` is the avalanche
  * center and zone streamed into the quiet line under the heading.
  */

@@ -50,14 +50,16 @@ const canadian = () => {
 async function render({
   reports,
   weather = () => reply(canadian()),
+  avalanche = () => reply(sampleCanadianAvalancheBody()),
 }: {
   reports: () => Promise<Response>;
   weather?: () => Promise<Response>;
+  avalanche?: () => Promise<Response>;
 }) {
   vi.stubEnv("MEDI_API_URL", "http://api:8080");
   const fetch = vi.fn((url: string) => {
     if (url.includes("/avalanche/reports")) return reports();
-    if (url.includes("/avalanche/forecast")) return reply(sampleCanadianAvalancheBody());
+    if (url.includes("/avalanche/forecast")) return avalanche();
     if (url.includes("/weather/forecast")) return weather();
     return reply({ code: "source_failed" }, 502);
   });
@@ -165,6 +167,33 @@ describe("ForecastPage with public reports", () => {
     expect(page).toContain("Terrain and travel advice");
     expect(plain(page)).toContain("3 - Considerable, Alpine");
   });
+
+  it("GivenACenterForecast_WhenThePageOpens_ThenTheReportsSitUnderItsHeadingOneLevelDown", async () => {
+    const { page } = await render({ reports: () => reply({ reports: [report(1)], total: 1 }) });
+    const section = reportsSection(page);
+    expect(section).toContain('<h3 id="reports-heading">Public reports nearby</h3>');
+    expect(section).toContain("<h4>Report 1</h4>");
+  });
+
+  it.each([
+    ["the avalanche call fails", () => reply({ code: "source_failed" }, 502)],
+    ["the point has no zone", () => reply({ code: "no_zone" }, 404)],
+  ])(
+    "GivenACanadianPointWhere %s_WhenThePageOpens_ThenTheReportsStillShowUnderAHeadingOfTheirOwn",
+    async (_name, avalanche) => {
+      // With no center text to sit inside, the reports show on their own (MEDI-290). They are
+      // headed h2 then, not h3, so the outline never jumps a level.
+      const { page } = await render({
+        reports: () => reply({ reports: [report(1)], total: 1 }),
+        avalanche,
+      });
+      expect(page).not.toContain("What the avalanche center says");
+      const section = reportsSection(page);
+      expect(section).toContain('<h2 id="reports-heading">Public reports nearby</h2>');
+      expect(section).toContain("<h3>Report 1</h3>");
+      expect(section).not.toMatch(/<h4/);
+    },
+  );
 
   it("GivenAUsPoint_WhenThePageOpens_ThenNoReportsCallAndNoSection", async () => {
     const reports = vi.fn(() => reply({ reports: [], total: 0 }));

@@ -74,36 +74,18 @@ func missingValuesResponse(t *testing.T) *openmeteo.ForecastAPIResponse {
 	raw := map[string]any{
 		"timezone": "America/Denver",
 		"hourly": map[string]any{
-			"time":                                   times,
-			"temperature_2m_gfs_seamless":            temperature,
-			"apparent_temperature_gfs_seamless":      temperature,
-			"freezing_level_height_gfs_seamless":     constant(3000.0),
-			"is_day_gfs_seamless":                    constant(1),
-			"weather_code_gfs_seamless":              constant(3),
-			"precipitation_probability_gfs_seamless": constant(40),
-			"precipitation_gfs_seamless":             snowfall,
-			"cloud_cover_gfs_seamless":               constant(50),
-			"cloud_cover_low_gfs_seamless":           constant(10),
-			"cloud_cover_mid_gfs_seamless":           constant(20),
-			"cloud_cover_high_gfs_seamless":          constant(30),
-			"visibility_gfs_seamless":                constant(10000.0),
-			"wind_speed_10m_gfs_seamless":            constant(5.0),
-			"wind_direction_10m_gfs_seamless":        constant(270),
-			"wind_gusts_10m_gfs_seamless":            constant(12.0),
-			"relative_humidity_2m_gfs_seamless":      constant(60),
-			"rain_gfs_seamless":                      constant(0.0),
-			"showers_gfs_seamless":                   constant(0.0),
-			"snowfall_gfs_seamless":                  snowfall,
-			"snow_depth_gfs_seamless":                constant(2.0),
-			"temperature_2m_ecmwf_aifs025_single":    aifsTemperature,
-		},
-		"daily": map[string]any{
-			"time":                      []string{"2025-01-23", "2025-01-24"},
-			"weather_code_gfs_seamless": []any{3, nil},
-			"snowfall_water_equivalent_sum_gfs_seamless": []any{0.1, nil},
-			"sunrise_gfs_seamless":                       []any{"2025-01-23T07:20", nil},
-			"sunset_gfs_seamless":                        []any{"2025-01-23T17:20", nil},
-			"wind_direction_10m_dominant_gfs_seamless":   []any{270, nil},
+			"time":                                times,
+			"temperature_2m_gfs_seamless":         temperature,
+			"freezing_level_height_gfs_seamless":  constant(3000.0),
+			"precipitation_gfs_seamless":          snowfall,
+			"cloud_cover_gfs_seamless":            constant(50),
+			"wind_speed_10m_gfs_seamless":         constant(5.0),
+			"wind_direction_10m_gfs_seamless":     constant(270),
+			"wind_gusts_10m_gfs_seamless":         constant(12.0),
+			"rain_gfs_seamless":                   constant(0.0),
+			"snowfall_gfs_seamless":               snowfall,
+			"snow_depth_gfs_seamless":             constant(2.0),
+			"temperature_2m_ecmwf_aifs025_single": aifsTemperature,
 		},
 	}
 
@@ -143,9 +125,6 @@ func TestMapForecast_NullHourIsLeftOut(t *testing.T) {
 	if temp, ok := hour1.Temperature[ModelGfsSeamless]; ok {
 		t.Errorf("hour 1 GFS temperature = %v°F, want no value for a null", temp.Fahrenheit)
 	}
-	if temp, ok := hour1.ApparentTemperature[ModelGfsSeamless]; ok {
-		t.Errorf("hour 1 GFS apparent temperature = %v°F, want no value for a null", temp.Fahrenheit)
-	}
 	if snow, ok := forecast.DailyForecasts[0].HourlyForecasts[3].Snowfall[ModelGfsSeamless]; ok {
 		t.Errorf("hour 3 GFS snowfall = %v in, want no value for a null", snow.Inches)
 	}
@@ -172,7 +151,7 @@ func TestMapForecast_RealZeroIsReported(t *testing.T) {
 
 func TestMapForecast_ModelWithNoValuesIsLeftOut(t *testing.T) {
 	forecast := mapMissingValues(t)
-	absent := []string{ModelGemSeamless, ModelEcmwIfs, ModelNcepNbmConus}
+	absent := []string{ModelGemSeamless, ModelEcmwIfs, ModelNcepNbmConus, ModelNcepRrfsConus, ModelIconSeamless, ModelNcepAigfs025}
 
 	cc := forecast.CurrentConditions
 	if _, ok := cc.Temperature[ModelGfsSeamless]; !ok {
@@ -185,18 +164,18 @@ func TestMapForecast_ModelWithNoValuesIsLeftOut(t *testing.T) {
 		if _, ok := cc.Wind[model]; ok {
 			t.Errorf("current wind has model %s, want it left out", model)
 		}
-		if _, ok := cc.Weather[model]; ok {
-			t.Errorf("current weather has model %s, want it left out", model)
-		}
 		day := forecast.DailyForecasts[0]
 		if _, ok := day.TotalSnowfall[model]; ok {
 			t.Errorf("day 1 total snowfall has model %s, want it left out", model)
 		}
-		if _, ok := day.Sunrise[model]; ok {
-			t.Errorf("day 1 sunrise has model %s, want it left out", model)
+		if _, ok := day.HourlyForecasts[0].SnowWater[model]; ok {
+			t.Errorf("hour 0 snow water has model %s, want it left out", model)
 		}
-		if _, ok := day.HourlyForecasts[0].IsDay[model]; ok {
-			t.Errorf("hour 0 is-day has model %s, want it left out", model)
+		if _, ok := day.MaxWindGusts[model]; ok {
+			t.Errorf("day 1 gusts have model %s, want them left out, never 0", model)
+		}
+		if _, ok := day.HighestFreezingLevelHeightFt[model]; ok {
+			t.Errorf("day 1 freezing level has model %s, want it left out, never 0", model)
 		}
 	}
 }
@@ -251,12 +230,13 @@ func TestMapForecast_DailyValuesUseHoursPresent(t *testing.T) {
 	if total, ok := day2.TotalSnowfall[ModelGfsSeamless]; ok {
 		t.Errorf("day 2 GFS total snowfall = %v in, want no value", total.Inches)
 	}
-	// Day 2 daily columns from Open-Meteo are null too.
-	if _, ok := day2.Weather[ModelGfsSeamless]; ok {
-		t.Error("day 2 GFS weather present, want no value for a null")
+	// No conditions were fetched: no sunrise, no point conditions.
+	if day2.Sunrise != nil || day2.HourlyForecasts[0].Conditions != nil || forecast.HasConditions {
+		t.Error("conditions present, want none without the conditions answer")
 	}
-	if _, ok := day2.Sunrise[ModelGfsSeamless]; ok {
-		t.Error("day 2 GFS sunrise present, want no value for a null")
+	// The day's main wind direction comes from the hours: 270° every hour.
+	if d, ok := day1.WindDominantDirection[ModelGfsSeamless]; !ok || d.Degrees != 270 {
+		t.Errorf("day 1 GFS main wind direction = %v (present %v), want 270°", d.Degrees, ok)
 	}
 	// Wind is present every hour on day 2, so its daily max is still computed.
 	if wind, ok := day2.MaxWindSpeed[ModelGfsSeamless]; !ok || wind.Mph != 5 {
@@ -270,7 +250,6 @@ func TestMapForecast_DailyValuesUseHoursPresent(t *testing.T) {
 
 func TestMapForecast_NoHoursDoesNotPanic(t *testing.T) {
 	apiResponse := &openmeteo.ForecastAPIResponse{Timezone: "America/Denver"}
-	apiResponse.Daily.Time = []string{"2025-01-23"}
 
 	forecast, err := mapForecastAPIResponseToForecast(types.ForecastPoint{}, ModelGfsSeamless, apiResponse, missingValuesNow)
 	if err != nil {
@@ -279,10 +258,7 @@ func TestMapForecast_NoHoursDoesNotPanic(t *testing.T) {
 	if n := len(forecast.CurrentConditions.Temperature); n != 0 {
 		t.Errorf("current temperature has %d models, want 0", n)
 	}
-	if len(forecast.DailyForecasts) != 1 {
-		t.Fatalf("DailyForecasts has %d days, want 1", len(forecast.DailyForecasts))
-	}
-	if n := len(forecast.DailyForecasts[0].TotalSnowfall); n != 0 {
-		t.Errorf("day 1 total snowfall has %d models, want 0", n)
+	if len(forecast.DailyForecasts) != 0 {
+		t.Fatalf("DailyForecasts has %d days, want none with no hours", len(forecast.DailyForecasts))
 	}
 }

@@ -156,14 +156,14 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, fromForecast bool, now time.
 		return nil, fmt.Errorf("the answer has no hours for %s", date)
 	}
 
-	// -1: no daily column is read, only the hours.
 	// Snow from water at the same hourly ratios as the forecast page (ADR-0109). The small request asks
 	// for the water and temperature too, so both answers give the same ratios.
 	columns, _, _ := snowColumns(resp)
-	day := mapDailyForecast(columns, -1, hours)
+	day := mapDailyForecast(columns, hours)
 	var snow, gusts []float64
+	// Only models in consensus, as on the forecast page: AIGFS is left out of every spread (ADR-0123).
 	for _, m := range AllModels {
-		if day.PartialDay[m.ID] {
+		if !m.InConsensus || day.PartialDay[m.ID] {
 			continue
 		}
 		if p, ok := day.TotalSnowfall[m.ID]; ok {

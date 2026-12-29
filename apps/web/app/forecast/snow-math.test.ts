@@ -100,8 +100,8 @@ describe("the stake's snow math", () => {
           {
             ...base.hourly.models.find((m) => m.model === "GfsSeamless")!,
             precipitation: Array.from({ length: n }, () => 0.1),
-            rain: Array.from({ length: n }, () => 0),
-            showers: Array.from({ length: n }, () => 0),
+            snowWater: Array.from({ length: n }, () => 0.1),
+            rainWater: Array.from({ length: n }, () => 0),
           },
         ],
       },

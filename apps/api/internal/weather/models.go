@@ -16,6 +16,21 @@ const (
 	ModelGfsSeamless        = "GfsSeamless"
 	ModelNcepNbmConus       = "NcepNbmConus"
 	ModelEcmwfAifs025Single = "EcmwfAifs025Single"
+	ModelNcepAigfs025       = "NcepAigfs025"
+	ModelIconSeamless       = "IconSeamless"
+	ModelNcepRrfsConus      = "NcepRrfsConus"
+)
+
+// ModelKind says how a model is made.
+type ModelKind string
+
+const (
+	// ModelKindBlend mixes other models' output (NBM).
+	ModelKindBlend ModelKind = "blend"
+	// ModelKindConventional solves the physics of the atmosphere.
+	ModelKindConventional ModelKind = "conventional"
+	// ModelKindAI is a machine-learned model (AIFS, AIGFS).
+	ModelKindAI ModelKind = "ai"
 )
 
 // ModelInfo names a weather model for people.
@@ -24,16 +39,37 @@ type ModelInfo struct {
 	ID string
 	// Name is the short name shown to people.
 	Name string
+	Kind ModelKind
+	// InConsensus is false for a model left out of every low, middle and high across models (the page's
+	// shading and headline, and the snow ratio's median temperature). It is still shown as its own line.
+	// AIGFS is out: against 28 SNOTEL stations in November and December 2026 it gave 33% to 250% of the
+	// measured water by site, the least consistent of the eight (ADR-0123).
+	InConsensus bool
+	// OwnSnowfall is true for a model whose snowfall comes with its own snow ratio (NBM, RRFS): Medi keeps it
+	// as sent and never converts it (ADR-0109).
+	OwnSnowfall bool
 }
 
-// AllModels lists every model the service asks Open-Meteo for, in the order design.md draws them: the four
-// named models (NBM, ECMWF, GEM, GFS) first, then the rest.
+// AllModels lists every model the service asks Open-Meteo for, in the order the page shows them.
 var AllModels = []ModelInfo{
-	{ID: ModelNcepNbmConus, Name: "NBM"},
-	{ID: ModelEcmwIfs, Name: "ECMWF"},
-	{ID: ModelGemSeamless, Name: "GEM"},
-	{ID: ModelGfsSeamless, Name: "GFS"},
-	{ID: ModelEcmwfAifs025Single, Name: "AIFS"},
+	{ID: ModelNcepNbmConus, Name: "NBM", Kind: ModelKindBlend, InConsensus: true, OwnSnowfall: true},
+	{ID: ModelEcmwIfs, Name: "ECMWF", Kind: ModelKindConventional, InConsensus: true},
+	{ID: ModelEcmwfAifs025Single, Name: "AIFS", Kind: ModelKindAI, InConsensus: true},
+	{ID: ModelGfsSeamless, Name: "GFS", Kind: ModelKindConventional, InConsensus: true},
+	{ID: ModelNcepAigfs025, Name: "AIGFS", Kind: ModelKindAI, InConsensus: false},
+	{ID: ModelGemSeamless, Name: "GEM", Kind: ModelKindConventional, InConsensus: true},
+	{ID: ModelIconSeamless, Name: "ICON", Kind: ModelKindConventional, InConsensus: true},
+	{ID: ModelNcepRrfsConus, Name: "RRFS", Kind: ModelKindConventional, InConsensus: true, OwnSnowfall: true},
+}
+
+// modelInfo returns the model's entry in AllModels; an unknown model is in consensus with no own snowfall.
+func modelInfo(id string) ModelInfo {
+	for _, m := range AllModels {
+		if m.ID == id {
+			return m
+		}
+	}
+	return ModelInfo{ID: id, Name: id, Kind: ModelKindConventional, InConsensus: true}
 }
 
 // ModelValues maps weather model names to their values
@@ -70,39 +106,47 @@ type Forecast struct {
 	PrimaryModel      string
 	CurrentConditions CurrentConditions
 	DailyForecasts    []DailyForecast
+	// HasConditions is false when the point's conditions (the second Open-Meteo request) did not come back:
+	// every hour's Conditions and every day's Sunrise and Sunset are then nil.
+	HasConditions bool
 }
 
 type CurrentConditions struct {
-	Temperature      ModelValues[types.Temperature]
-	Weather          ModelValues[types.Weather]
-	Wind             ModelValues[types.Wind]
-	Visibility       ModelValues[float64]
-	CloudCover       ModelValues[float64]
-	RelativeHumidity ModelValues[float64]
-	CloudCoverLow    ModelValues[float64]
-	CloudCoverMid    ModelValues[float64]
-	CloudCoverHigh   ModelValues[float64]
+	Temperature ModelValues[types.Temperature]
+	Wind        ModelValues[types.Wind]
+	CloudCover  ModelValues[float64]
+}
+
+// PointConditions is one hour's single value set for the point, from Open-Meteo's best match rather than
+// each model. A nil field is a value Open-Meteo did not send.
+type PointConditions struct {
+	ApparentTemperatureF     *float64
+	RelativeHumidity         *float64 // 0 to 1
+	PrecipitationProbability *float64 // 0 to 1
+	CloudCoverLow            *float64 // 0 to 1
+	CloudCoverMid            *float64 // 0 to 1
+	CloudCoverHigh           *float64 // 0 to 1
+	VisibilityFt             *float64
+	WeatherCode              *int
+	IsDay                    *bool
 }
 
 type DailyForecast struct {
 	Timestamp       time.Time
 	HourlyForecasts []HourlyForecast
 
-	Weather                    ModelValues[types.Weather]
-	SnowfallWaterEquivalentSum ModelValues[float64]
-	Sunrise                    ModelValues[time.Time]
-	Sunset                     ModelValues[time.Time]
-	WindDominantDirection      ModelValues[types.WindDirection]
+	// Sunrise and Sunset are the point's, local to it; nil when the conditions did not come back.
+	Sunrise *time.Time
+	Sunset  *time.Time
+	// WindDominantDirection is the mean of the day's hourly wind directions as unit vectors.
+	WindDominantDirection ModelValues[types.WindDirection]
 
 	HighestFreezingLevelHeightFt ModelValues[float64]
 	LowestFreezingLevelHeightFt  ModelValues[float64]
 	HighTemperature              ModelValues[types.Temperature]
 	LowTemperature               ModelValues[types.Temperature]
 	TotalPrecipitation           ModelValues[types.Precipitation]
-	TotalRainfall                ModelValues[types.Precipitation]
-	TotalShowers                 ModelValues[types.Precipitation]
 	TotalSnowfall                ModelValues[types.Precipitation]
-	TotalLiquidPrecipitation     ModelValues[types.Precipitation]
 	MaxWindSpeed                 ModelValues[types.WindSpeed]
 	MinWindSpeed                 ModelValues[types.WindSpeed]
 	MaxWindGusts                 ModelValues[types.WindSpeed]
@@ -118,29 +162,21 @@ type HourlyForecast struct {
 	Start time.Time
 	End   time.Time
 	// SnowRatio is the inches of snow per inch of water used for this hour's snowfall, for every model but
-	// NBM, whose own snowfall is kept (ADR-0109).
+	// NBM and RRFS, whose own snowfall is kept (ADR-0109).
 	SnowRatio float64
 	// SnowRatioSource says where SnowRatio came from: NBM's own ratio, the models' temperature or the default.
-	SnowRatioSource          SnowRatioSource
-	FreezingLevelHeight      ModelValues[float64]
-	IsDay                    ModelValues[bool]
-	Weather                  ModelValues[types.Weather]
-	Temperature              ModelValues[types.Temperature]
-	ApparentTemperature      ModelValues[types.Temperature]
-	PrecipitationProbability ModelValues[float64]
-	Precipitation            ModelValues[types.Precipitation]
-	CloudCover               ModelValues[float64]
-	CloudCoverLow            ModelValues[float64]
-	CloudCoverMid            ModelValues[float64]
-	CloudCoverHigh           ModelValues[float64]
-	Visibility               ModelValues[float64]
-	Wind                     ModelValues[types.Wind]
-	RelativeHumidity         ModelValues[float64]
-	Rainfall                 ModelValues[types.Precipitation]
-	Showers                  ModelValues[types.Precipitation]
-	Snowfall                 ModelValues[types.Precipitation]
-	SnowDepth                ModelValues[types.SnowDepth]
+	SnowRatioSource     SnowRatioSource
+	FreezingLevelHeight ModelValues[float64]
+	Temperature         ModelValues[types.Temperature]
+	Precipitation       ModelValues[types.Precipitation]
+	CloudCover          ModelValues[float64]
+	Wind                ModelValues[types.Wind]
+	Snowfall            ModelValues[types.Precipitation]
+	SnowDepth           ModelValues[types.SnowDepth]
+	// SnowWater and RainWater split Precipitation into the water that fell as snow and as rain (ADR-0123).
+	SnowWater ModelValues[types.Precipitation]
+	RainWater ModelValues[types.Precipitation]
 
-	// Sum of Rainfall and Showers
-	LiquidPrecipitation ModelValues[types.Precipitation]
+	// Conditions is the point's single value set for the hour; nil when it did not come back.
+	Conditions *PointConditions
 }

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import ForecastArea from "../@area/forecast/page";
 import { DangerBlock } from "./avalanche";
 import { ModelCard, SnowField, StakeCard } from "./charts";
-import { Discussion } from "./discussion";
+import { Discussion, leadSection } from "./discussion";
 import { discussionSections, type ApiForecast, type ForecastState } from "./forecast";
 import { ForecastScreen } from "./forecast-screen";
 import { loadAvalanche, loadDiscussion, loadProbabilities, loadTownForecast } from "./load";
@@ -143,14 +143,16 @@ describe("ForecastPage with the live discussion", () => {
     expect(urls).toContain(
       "http://api:8080/weather/probabilities?latitude=39.11539&longitude=-107.6584",
     );
-    // The section's place, held by its loading frame, sits between the table and the sources.
+    // The section's place, held by its loading frame, sits after the danger and the summary and
+    // before the snow field (MEDI-290).
     // The streamed text follows the page and replaces it in the browser.
-    expect(headings(page).slice(0, 6)).toEqual([
-      "Avalanche forecast",
+    expect(headings(page).slice(0, 7)).toEqual([
+      "Avalanche danger",
+      "Next storm",
+      "What the weather office says",
       "Snow, hour by hour",
-      "Measured snow depth",
       "Snow by model",
-      "Forecast discussion",
+      "Measured snow depth",
       "Sources",
     ]);
     expect(page.split('<section id="discussion"')).toHaveLength(3);
@@ -188,7 +190,7 @@ describe("ForecastPage with the live discussion", () => {
     const { page } = await render(usForecast, nws);
     expect(headings(page)).toContain("Snow by model");
     expect(plain(page)).toContain(
-      "Forecast discussionThe NWS forecast discussion didn&#x27;t loadMedi couldn&#x27;t get it",
+      "What the weather office saysThe NWS forecast discussion didn&#x27;t loadMedi couldn&#x27;t get it",
     );
     expect(page).toContain("<h1>Grand Mesa</h1>");
     expect(page).toContain(
@@ -207,7 +209,7 @@ describe("ForecastPage with the live discussion", () => {
       // forecast, so that section says it failed. MEDI-120's own tests cover it.
       const { page } = await render(() => reply(canada), nws);
       expect(page).toContain("<h1>Grand Mesa</h1>");
-      expect(page).not.toMatch(/Forecast discussion|National Weather Service/);
+      expect(page).not.toMatch(/What the weather office says|National Weather Service/);
       expect(page).toContain("Town forecast");
     }
   });
@@ -334,13 +336,12 @@ describe("ForecastPage for a Canadian point", () => {
     expect(page).toContain('href="https://www.avalanche.ca/weather/forecast"');
     // It takes the discussion's place and id, so the navigation's Discussion item opens it, and
     // is never called a discussion.
-    expect(page).toContain(
-      '<section id="discussion" class="forecast-wrap discussion town-forecast"',
-    );
-    expect(page).not.toMatch(/Forecast discussion|National Weather Service/);
+    expect(page).toContain('<section id="discussion" class="discussion town-forecast"');
+    expect(page).not.toMatch(/What the weather office says|National Weather Service/);
+    // It takes the weather office's place: after the summary, before the snow field (MEDI-290).
     const order = headings(page);
-    expect(order.indexOf("Snow by model")).toBeLessThan(order.indexOf("Town forecast"));
-    expect(order.indexOf("Town forecast")).toBeLessThan(order.indexOf("Sources"));
+    expect(order.indexOf("Next storm")).toBeLessThan(order.indexOf("Town forecast"));
+    expect(order.indexOf("Town forecast")).toBeLessThan(order.indexOf("Snow, hour by hour"));
   });
 
   it("GivenAnAlertCoversThePoint_WhenThePageOpens_ThenShowsItsNameFullTextAndExpiryAboveTheCharts", async () => {
@@ -489,10 +490,85 @@ describe("ForecastPage for a Canadian point", () => {
 describe("ForecastPage", () => {
   it("GivenALiveForecast_WhenRendered_ThenShowsTheFieldTableAndSourcesInDesignOrder", () => {
     const headings = [...html.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
-    expect(headings).toEqual(["Snow, hour by hour", "Snow by model", "Sources"]);
+    expect(headings).toEqual(["Next storm", "Snow, hour by hour", "Snow by model", "Sources"]);
     expect(html).toContain("<h1>Grand Mesa</h1>");
     expect(text).toContain("Grand Mesa, Mesa County, Colorado, United States");
     expect(text).toContain("models disagree on how much");
+  });
+
+  it("GivenEveryPart_WhenTheForecastShows_ThenTheyRunFromDecisionToDetail", () => {
+    const part = (name: string) => <section className={`part-${name}`} />;
+    const page = renderToStaticMarkup(
+      <ForecastScreen
+        state={{ status: "ready", input, forecast }}
+        now={NOW}
+        alerts={part("alerts")}
+        avalanche={part("danger")}
+        aiSummary={part("ai")}
+        avalancheText={part("center")}
+        discussion={part("office")}
+        measuredDepth={part("depth")}
+        sources={<li className="part-source" />}
+      />,
+    );
+    const marks = [
+      "<h1>",
+      "part-alerts",
+      "part-danger",
+      'id="next-storm-heading"',
+      'class="summary"',
+      "part-ai",
+      "part-center",
+      "part-office",
+      'class="snow-field"',
+      'class="by-model"',
+      "part-depth",
+      'id="sources-heading"',
+      "part-source",
+    ].map((mark) => page.indexOf(mark));
+    expect(marks.every((at) => at >= 0)).toBe(true);
+    expect([...marks].sort((a, b) => a - b)).toEqual(marks);
+    // The danger and the next storm share one row above 1000 px; the table and measured depth
+    // share another.
+    expect(page).toContain(
+      '<div class="forecast-wrap forecast-top"><section class="part-danger"></section><section class="next-storm"',
+    );
+    expect(page).toContain('<section class="part-depth"></section></div>');
+    expect(page).toContain(
+      '<div class="forecast-wrap forecasters"><section class="part-center"></section><section class="part-office"></section></div>',
+    );
+  });
+
+  it("GivenTheForecastFailed_WhenTheOtherPartsShow_ThenTheyKeepTheSameOrderAroundTheMessage", () => {
+    const part = (name: string) => <section className={`part-${name}`} />;
+    const page = renderToStaticMarkup(
+      <ForecastScreen
+        state={{ status: "failed", input, failure: "daily_limit" }}
+        now={NOW}
+        alerts={part("alerts")}
+        avalanche={part("danger")}
+        avalancheText={part("center")}
+        discussion={part("office")}
+        sources={<li className="part-source" />}
+      />,
+    );
+    const marks = [
+      "<h1>Forecast</h1>",
+      "part-alerts",
+      "part-danger",
+      "today&#x27;s weather data calls",
+      'class="forecast-wrap forecast-ask"',
+      "part-center",
+      "part-office",
+      "part-source",
+    ].map((mark) => page.indexOf(mark));
+    expect(marks.every((at) => at >= 0)).toBe(true);
+    expect([...marks].sort((a, b) => a - b)).toEqual(marks);
+    // With no forecaster to show, there is no empty block.
+    const bare = renderToStaticMarkup(
+      <ForecastScreen state={{ status: "failed", input, failure: "unavailable" }} now={NOW} />,
+    );
+    expect(bare).not.toContain("forecasters");
   });
 
   it("GivenAForecast_WhenHeaded_ThenOneQuietLineGivesElevationCenterAndZoneThenTheFullPlace", () => {
@@ -1049,9 +1125,43 @@ describe("forecast parts", () => {
         }}
       />,
     );
-    expect(out).toContain('<h2 id="discussion-heading">Forecast discussion</h2>');
+    expect(out).toContain('<h2 id="discussion-heading">What the weather office says</h2>');
     expect(plain(out)).toContain("Weaker flow has set up across the region");
     expect(out).toContain("Original discussion");
+    // The key messages show; every other section opens in place behind the button (MEDI-290).
+    const [shown = "", full = ""] = out.split('<details class="read-more">');
+    expect(shown).toContain("<h3>Key messages</h3>");
+    expect(full).toMatch(/^<summary>Read the full discussion<\/summary>/);
+    expect(full).not.toContain("<h3>Key messages</h3>");
+    expect(plain(full)).toContain("Weaker flow has set up across the region");
+  });
+
+  it("GivenADiscussionsSections_WhenOneIsPicked_ThenItIsTheKeyMessagesElseTheFirst", () => {
+    const part = (title: string) => ({ title, period: null, issued: null, blocks: [] });
+    expect(leadSection([part("Synopsis"), part("KEY MESSAGES"), part("Short term")])).toBe(1);
+    expect(leadSection([part("Synopsis"), part("Short term")])).toBe(0);
+    expect(leadSection([])).toBe(0);
+    // One section only: its text shows and there is no button, since nothing is left to open.
+    const one = renderToStaticMarkup(
+      <Discussion
+        discussion={{
+          office: "GJT",
+          issued: "Thu",
+          url: "https://example.org/",
+          sections: [
+            {
+              title: "Synopsis",
+              period: null,
+              issued: null,
+              blocks: [{ kind: "paragraph", text: "A lone section about a ridge." }],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(one).toContain("A lone section about a ridge.");
+    expect(one).toContain("<h3>Synopsis</h3>");
+    expect(one).not.toContain("<details");
   });
 });
 

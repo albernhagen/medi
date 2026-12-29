@@ -1272,6 +1272,45 @@ definitions:
         example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538
         type: string
     type: object
+  main.WeatherConditions:
+    properties:
+      apparentTemperature:
+        items:
+          type: number
+        type: array
+      cloudCoverHigh:
+        items:
+          type: integer
+        type: array
+      cloudCoverLow:
+        items:
+          type: integer
+        type: array
+      cloudCoverMid:
+        items:
+          type: integer
+        type: array
+      isDay:
+        items:
+          type: boolean
+        type: array
+      precipitationProbability:
+        items:
+          type: integer
+        type: array
+      relativeHumidity:
+        items:
+          type: integer
+        type: array
+      visibility:
+        items:
+          type: number
+        type: array
+      weatherCode:
+        items:
+          type: integer
+        type: array
+    type: object
   main.WeatherDaily:
     properties:
       dates:
@@ -1284,6 +1323,21 @@ definitions:
       models:
         items:
           $ref: '#/definitions/main.WeatherDailyModel'
+        type: array
+      sunrise:
+        description: |-
+          Sunrise and Sunset are the point's, one per date, local with their UTC offset (RFC 3339); null when
+          Open-Meteo did not send them.
+        example:
+        - "2026-02-19T06:58:00-07:00"
+        items:
+          type: string
+        type: array
+      sunset:
+        example:
+        - "2026-02-19T17:47:00-07:00"
+        items:
+          type: string
         type: array
     type: object
   main.WeatherDailyModel:
@@ -1364,6 +1418,12 @@ definitions:
     type: object
   main.WeatherForecastResponse:
     properties:
+      conditions:
+        allOf:
+        - $ref: '#/definitions/main.WeatherConditions'
+        description: |-
+          Conditions is one value set for the point per hour, aligned with hourly.times. Left out when Open-Meteo
+          did not send it: the models' forecast is still there.
       daily:
         $ref: '#/definitions/main.WeatherDaily'
       fetchedAt:
@@ -1425,10 +1485,6 @@ definitions:
     type: object
   main.WeatherHourlyModel:
     properties:
-      apparentTemperature:
-        items:
-          type: number
-        type: array
       cloudCover:
         items:
           type: integer
@@ -1444,19 +1500,18 @@ definitions:
         items:
           type: number
         type: array
-      precipitationProbability:
-        items:
-          type: integer
-        type: array
-      rain:
-        items:
-          type: number
-        type: array
-      showers:
+      rainWater:
         items:
           type: number
         type: array
       snowDepth:
+        items:
+          type: number
+        type: array
+      snowWater:
+        description: |-
+          SnowWater and RainWater split precipitation into the water that fell as snow and as rain. For NBM and
+          RRFS rain water is the model's rain; for the others snow water is Open-Meteo's snowfall over 7.
         items:
           type: number
         type: array
@@ -1467,10 +1522,6 @@ definitions:
       temperature:
         items:
           type: number
-        type: array
-      weatherCode:
-        items:
-          type: integer
         type: array
       windDirection:
         items:
@@ -1489,6 +1540,21 @@ definitions:
     properties:
       id:
         example: NcepNbmConus
+        type: string
+      inConsensus:
+        description: |-
+          InConsensus is false for a model left out of every low, middle and high across models. It is still
+          drawn as its own line and table row. False only for AIGFS.
+        example: true
+        type: boolean
+      kind:
+        description: 'Kind is how the model is made: blend (NBM), conventional (physics)
+          or ai (machine-learned).'
+        enum:
+        - blend
+        - conventional
+        - ai
+        example: blend
         type: string
       name:
         example: NBM
@@ -1570,6 +1636,9 @@ definitions:
       precipitationProbability:
         example: '%'
         type: string
+      relativeHumidity:
+        example: '%'
+        type: string
       snowDepth:
         example: ft
         type: string
@@ -1578,6 +1647,9 @@ definitions:
         type: string
       temperature:
         example: °F
+        type: string
+      visibility:
+        example: ft
         type: string
       weatherCode:
         example: wmo code

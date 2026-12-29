@@ -37,16 +37,20 @@ Andy approved a new order on 2026-12-29. `docs/product/redesign.md` has each par
 6. Snow by model table, then nearby stations and places with measured snow depth.
 7. Footer: sources, the Light and Dark switch, and the Open-Meteo credit.
 
+Built today (MEDI-290): the header, then weather warnings when there are any, then parts 2, 4, 5, 6 and 7. The "right now" line, the 14 days and the nearby stations wait for their own tickets.
+
 **Above 1000 px**
 
-- The top is two columns: the area name and summary, then a 420 px danger block, with a 64 px gap.
+- The header runs the full width: area name, the quiet line of facts, Save.
+- Then two equal columns with a 64 px gap: "Avalanche danger" on the left, with its two days of danger and its problem rows; "Next storm" on the right, with the summary sentence and then the AI summary. With no avalanche section, "Next storm" takes the whole row.
+- "What the avalanche center says", then "What the weather office says", each full width above a 1 px rule. The center's bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes, CAIC's Regional Discussion and public reports. The weather office's key messages show, or its first section when it has none, and "Read the full discussion" opens the rest in place. Each discussion section's heading sits in a 216 px column, its text beside it, at most 70 characters a line. For a Canadian point the town forecast takes the weather office's place.
 - The snow field runs the full width.
-- Below the field, two columns at 7 to 5 with a 72 px gap: quote and problems on the left, the snow by model table on the right.
-- The forecast discussion runs under both: each section's heading in a 216 px column, its text beside it, at most 70 characters a line.
+- Below the field, two columns at 7 to 5 with a 72 px gap: the snow by model table on the left, measured snow depth on the right. With no measured depth, the table takes the whole row.
+- Sources and the Open-Meteo credit, then the Light and Dark switch, in the footer.
 
 **1000 px and narrower**
 
-- One column, in the order above.
+- One column, in the order above. Side-by-side parts stack, each under a 1 px rule.
 
 **Snow field rows**
 
@@ -237,18 +241,27 @@ Reuse the existing components before adding one; a new one joins the shared set.
 **Navigation**
 
 - Four items: Forecast, Avalanche, Discussion, Areas.
-- Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline.
+- The header on signed-in pages, in order (MEDI-310): Medi, which opens Areas (signed out, the home page); the search box, "Search a peak, pass, town or ski area"; "Use my location"; then the page links. The area name and time sit on a line of their own under them.
+- Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline. At 1000 px and narrower the search box takes the bar's full width under the name.
 - Phone: a bottom bar on the raised colour with a 1 px rule on top, each item an icon above its label.
-- The theme switch (light, dark) sits at the top right on both.
+- The theme switch (light, dark) sits in the footer, under every page (MEDI-290).
+
+**Search box (MEDI-310)**
+
+- An input with the shared field look, at most 448 px wide on one line with the links. Its list of places opens under it on the raised colour with a 1 px rule and the 6 px radius, no shadow.
+- Each place is a row at least 44 px tall: the name in weight 700, then its kind and region in quiet 14 px text. The highlighted row is filled in the link colour with its text in the colour on it.
+- No places, a failed search and the rate limit each show one plain sentence in the list's place, using the shared state message.
+- "Use my location" is a control drawn like the theme switch's buttons: ground colour, 1 px rule border, ink text.
 
 **Controls**
 
+- "Read the full forecast", "Read the full discussion" and "Show all reports" are native disclosures (`<details>`), drawn as controls, so they open without JavaScript.
 - At least 44 px tall, with a 6 px corner radius and a 1 px border in the rule colour.
 - Focus: a 2 px ring in the link and focus colour (white on the field), 2 px outside the control (Medi's choice).
 
 **Danger block**
 
-- Sits at the top, beside the summary.
+- Sits in "Avalanche danger", under the header, beside "Next storm". The center and zone are one quiet line under the heading.
 - A 150 by 126 px mountain (124 px wide on phones), cut into three elevation bands, each filled with its danger colour.
 - Beside it, three rows, one per band, top band first. Each row shows the level number and word, such as "4 High", in weight 800, with the band name under it. The text is in ink on the ground, not on a coloured chip.
 - The center's own band names are used as published.
@@ -257,14 +270,16 @@ Reuse the existing components before adding one; a new one joins the shared set.
 **Avalanche center quote**
 
 - Stands in quotation marks, at the quote size. No coloured bar at the side.
-- When the center sends a longer discussion, it follows in full at body size. Notes on a problem sit under that problem.
+- Under "What the avalanche center says". When the center sends a longer discussion, it follows in full at body size behind "Read the full forecast", which opens it in place with no navigation. Notes on a problem sit there too, each under the problem's name (MEDI-290).
 
 **Forecast discussion**
 
-- Every section the office wrote, in order and word for word, under its own heading with its period and issue time. Never cut it or hide it behind a link or a button.
+- Every section the office wrote, in order and word for word, under its own heading with its period and issue time. Never cut it.
+- The key messages show first, or the first section when there are none. "Read the full discussion" opens every other section in place, with no navigation (MEDI-290, replacing the earlier rule that nothing hides behind a button).
 
 **Avalanche problem**
 
+- Problem rows sit in "Avalanche danger", under the danger blocks (MEDI-290).
 - An aspect and elevation rose: eight compass directions around three rings, with above treeline at the centre and below treeline on the outside. Affected parts are filled in the link colour; the rest are outlined in the rule colour.
 - Each problem is a row: the rose, then the problem name, where it is in words, and two five-step bars (MEDI-281). Likelihood runs Unlikely, Possible, Likely, Very likely, Certain; size runs 1 to 5. The steps the center names are filled, a range fills every step in it, and the center's words show under each bar ("Possible", "1 to 2"). Filled steps use the link colour, empty ones an outline in the rule colour: never a danger colour. Each bar has a text alternative, such as "Likelihood: possible".
 - A problem with no likelihood or size has no bar. One sentence under the problems explains the rose's rings.

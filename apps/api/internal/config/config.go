@@ -126,7 +126,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("server.ginmode", "release")
 	viper.SetDefault("log.level", "info")
 	viper.SetDefault("log.format", "text")
-	viper.SetDefault("app.forecastDays", 16)
+	viper.SetDefault("app.forecastDays", 14)
 	viper.SetDefault("app.useragent", "") // known key, so MEDI_APP_USERAGENT is read
 	viper.SetDefault("openmeteo.dailycap", 8000)
 	viper.SetDefault("openmeteo.cachettl", "3h")
