@@ -223,16 +223,15 @@ func TestStore_GivenARequestForOtherDays_ThenTheOldAnswerIsNotRead(t *testing.T)
 func TestStoreKey_GivenAChangedModelVariableOrDay_ThenTheKeyChanges(t *testing.T) {
 	base := newCacheKey(39.11, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars, nil), modelVars)
 	keys := map[string]string{
-		"base":          base.storeKey("forecast"),
-		"days":          newCacheKey(39.11, -107.65, 3000, 16, "America/Denver", requestVariables(hourlyVars, nil), modelVars).storeKey("forecast"),
-		"models":        newCacheKey(39.11, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars, nil), modelVars[:4]).storeKey("forecast"),
-		"hourly":        newCacheKey(39.11, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars[:9], nil), modelVars).storeKey("forecast"),
-		"daily":         newCacheKey(39.11, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars, []string{"sunrise"}), modelVars).storeKey("forecast"),
-		"time zone":     newCacheKey(39.11, -107.65, 3000, 14, "GMT", requestVariables(hourlyVars, nil), modelVars).storeKey("forecast"),
-		"point":         newCacheKey(39.12, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars, nil), modelVars).storeKey("forecast"),
-		"kind":          base.storeKey("ensemble"),
-		"conditions":    conditionsKey(39.11, -107.65, 3000, 14, "America/Denver").storeKey("conditions"),
-		"small request": newCacheKey(39.11, -107.65, 3000, SnowWindDays, "America/Denver", requestVariables(snowWindHourlyVars, nil), snowWindModelVars).storeKey("snowwind"),
+		"base":       base.storeKey("forecast"),
+		"days":       newCacheKey(39.11, -107.65, 3000, 16, "America/Denver", requestVariables(hourlyVars, nil), modelVars).storeKey("forecast"),
+		"models":     newCacheKey(39.11, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars, nil), modelVars[:4]).storeKey("forecast"),
+		"hourly":     newCacheKey(39.11, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars[:9], nil), modelVars).storeKey("forecast"),
+		"daily":      newCacheKey(39.11, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars, []string{"sunrise"}), modelVars).storeKey("forecast"),
+		"time zone":  newCacheKey(39.11, -107.65, 3000, 14, "GMT", requestVariables(hourlyVars, nil), modelVars).storeKey("forecast"),
+		"point":      newCacheKey(39.12, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars, nil), modelVars).storeKey("forecast"),
+		"kind":       base.storeKey("ensemble"),
+		"conditions": conditionsKey(39.11, -107.65, 3000, 14, "America/Denver").storeKey("conditions"),
 	}
 	seen := map[string]string{}
 	for name, key := range keys {
@@ -248,25 +247,21 @@ func TestStoreKey_GivenAChangedModelVariableOrDay_ThenTheKeyChanges(t *testing.T
 	}
 }
 
-func TestEnsembleAndSnowWindCaches_UseTheStoreToo(t *testing.T) {
+func TestEnsembleCache_UsesTheStoreToo(t *testing.T) {
 	clock := newFakeClock(cacheStart)
 	store := newMemoryStore()
 	budget := NewDailyBudget(8000, clock.Now, discardLogger())
 	opts := CacheOptions{Now: clock.Now, Store: store}
 
-	ensembleHost, snowHost := &fakeEnsembleFetcher{}, &fakeSnowWind{}
+	ensembleHost := &fakeEnsembleFetcher{}
 	for range 2 { // two processes
 		ensembles := NewEnsembleCachingClient(ensembleHost, budget, opts, discardLogger())
-		snow := NewSnowWindCachingClient(snowHost, budget, opts, discardLogger())
 		if _, err := ensembles.GetEnsemble(EnsembleWithGusts, 39.11, -107.65, 3000, 14, "America/Denver"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := snow.GetSnowWind(39.11, -107.65, 3000, "America/Denver"); err != nil {
-			t.Fatal(err)
-		}
 	}
-	if ensembleHost.Calls() != 1 || snowHost.calls != 1 {
-		t.Errorf("ensemble calls = %d, snow calls = %d; want 1 each", ensembleHost.Calls(), snowHost.calls)
+	if ensembleHost.Calls() != 1 {
+		t.Errorf("ensemble calls = %d, want 1", ensembleHost.Calls())
 	}
 }
 

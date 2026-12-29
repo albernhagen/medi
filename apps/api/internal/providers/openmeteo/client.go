@@ -84,28 +84,6 @@ var conditionsHourlyVars = []string{
 
 var conditionsDailyVars = []string{"sunrise", "sunset"}
 
-// snowWindHourlyVars, snowWindModelVars and SnowWindDays are the small request GetSnowWind sends.
-// SnowWindRequestCost counts it. precipitation and temperature_2m let the weather package turn snowfall into
-// snow depth with the same ratios as the full forecast (ADR-0109). The dashboard keeps its own five models
-// (MEDI-275): the forecast's eight would double the cost of every line on it.
-var snowWindHourlyVars = []string{"snowfall", "wind_gusts_10m", "precipitation", "temperature_2m"}
-
-var snowWindModelVars = []string{
-	"gem_seamless",
-	"ecmwf_ifs",
-	"gfs_seamless",
-	"ncep_nbm_conus",
-	"ecmwf_aifs025_single",
-}
-
-// SnowWindDays is how many days GetSnowWind asks for: today and tomorrow, so today is whole in any time zone.
-const SnowWindDays = 2
-
-// SnowWindRequestCost is the weighted call count of one GetSnowWind request: 2 (4 variables × 5 models).
-func SnowWindRequestCost() float64 {
-	return RequestCost(len(snowWindHourlyVars), len(snowWindModelVars), SnowWindDays)
-}
-
 // regionalModels cover only part of the world (the US and southern Canada): no values from them outside
 // that area is normal, so it is logged at info level.
 var regionalModels = map[string]bool{"ncep_nbm_conus": true, "ncep_rrfs_conus": true}
@@ -182,32 +160,6 @@ func (c *Client) GetConditionsRaw(latitude, longitude, elevationMeters float64, 
 	}
 	c.logger.Debug("fetching conditions", "url", fullUrl)
 	return c.fetch(fullUrl, ConditionsRequestCost(forecastDays))
-}
-
-// GetSnowWind fetches only the hourly snowfall and wind gusts of the dashboard's models for SnowWindDays days: the
-// small request behind an area's line on the dashboard (MEDI-135). The answer has the same columns as the
-// full forecast's, so it decodes into a ForecastAPIResponse with the other columns empty. No daily
-// variables are asked for: a day's total is added up from the hours, as for the full forecast.
-func (c *Client) GetSnowWind(latitude, longitude, elevationMeters float64, timezone string) (*ForecastAPIResponse, error) {
-	body, err := c.GetSnowWindRaw(latitude, longitude, elevationMeters, timezone)
-	if err != nil {
-		return nil, err
-	}
-	var apiResp ForecastAPIResponse
-	if err := json.Unmarshal(body, &apiResp); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
-	}
-	return &apiResp, nil
-}
-
-// GetSnowWindRaw fetches the same answer as GetSnowWind and returns the body unchanged, for the cache.
-func (c *Client) GetSnowWindRaw(latitude, longitude, elevationMeters float64, timezone string) ([]byte, error) {
-	fullUrl, err := c.forecastURL(latitude, longitude, elevationMeters, snowWindHourlyVars, nil, snowWindModelVars, SnowWindDays, timezone)
-	if err != nil {
-		return nil, err
-	}
-	c.logger.Debug("fetching snow and wind", "url", fullUrl)
-	return c.fetch(fullUrl, SnowWindRequestCost())
 }
 
 // forecastURL builds a forecast request for the given models, in US units. No daily variables leaves the
