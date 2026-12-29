@@ -51,8 +51,12 @@ import {
   dotOrder,
   hourAt,
   hourWords,
+  FREEZING_LABEL_WIDTH,
+  SCALE_LABEL_WIDTH,
   isSideways,
+  labelSide,
   midnightHours,
+  solidLabelRight,
   nowHour,
   readingsAt,
   sliderBox,
@@ -66,6 +70,8 @@ import {
 export const PHONE_PLOT_WIDTH = 328;
 /** The slider thumb's width in px; globals.css sizes the thumb from the same number. */
 export const THUMB = 24;
+/** Gap between a label and the chart edge, in px. */
+const LABEL_INSET = 4;
 const PHONE_QUERY = "(max-width: 700px)";
 
 function usePlotSize(startAsPhone: boolean) {
@@ -100,6 +106,8 @@ interface Frame {
   hour: number;
   /** The hour the reader's clock is in, or null when it is outside the forecast. */
   now: number | null;
+  /** Whether the stake's readout box is drawn over the charts (not on phones). */
+  card: boolean;
 }
 
 const named = (models: ModelSeries[]) =>
@@ -151,7 +159,7 @@ function TickLabels({
   y,
   ticks,
   unit,
-  side = "right",
+  side: preferred = "right",
 }: {
   frame: Frame;
   y: (v: number) => number;
@@ -159,13 +167,20 @@ function TickLabels({
   unit: string;
   side?: "left" | "right";
 }) {
+  const side = labelSide(
+    frame.x(frame.hour),
+    frame.width,
+    SCALE_LABEL_WIDTH,
+    preferred,
+    frame.card,
+  );
   return (
     <g>
       {ticks.map((t, i) => (
         <text
           key={t}
           className="tick"
-          x={side === "left" ? 4 : frame.width}
+          x={side === "left" ? LABEL_INSET : frame.width}
           y={y(t) - 5}
           textAnchor={side === "left" ? "start" : "end"}
         >
@@ -298,8 +313,17 @@ function SnowChart({
   const xs = frame.times.map((_, i) => frame.x(i));
   const lows = lowsOf(hourly.snowTotal);
   const lines = named(hourly.models).map((model) => ({ model, values: model.snowTotal }));
-  const lastLow = lows.findLastIndex((v) => v !== null);
-  const solidTop = lastLow < 0 ? bottom : y(lows[lastLow]!);
+  const solidHeights = lows.map((v) => (v === null ? null : bottom - y(v)));
+  const stakeX = frame.x(frame.hour);
+  const note = [
+    ...(phone ? [] : [{ text: "Every model has at least this much", width: 215 }]),
+    { text: "Every model has this", width: 125 },
+  ]
+    .map(({ text, width }) => ({
+      text,
+      right: solidLabelRight(xs, solidHeights, width, 28, stakeX),
+    }))
+    .find((n) => n.right !== null) as { text: string; right: number } | undefined;
   return (
     <Svg frame={frame} height={height}>
       <Grid frame={frame} y={y} ticks={ticks} top={top} bottom={bottom} />
@@ -315,9 +339,9 @@ function SnowChart({
           scaled(lows, y),
         )}
       />
-      {bottom - solidTop >= 24 ? (
-        <text className="solid-label" x={frame.x(lastLow) - 10} y={bottom - 12} textAnchor="end">
-          {phone ? "Every model has this" : "Every model has at least this much"}
+      {note ? (
+        <text className="solid-label" x={note.right} y={bottom - 12} textAnchor="end">
+          {note.text}
         </text>
       ) : null}
       <path
@@ -348,6 +372,9 @@ function TemperatureChart({ frame, hourly }: { frame: Frame; hourly: HourlyForec
     (t) => t % 20 === 0 && Math.abs(t - 32) >= 12,
   );
   const xs = frame.times.map((_, i) => frame.x(i));
+  const freezeLeft =
+    labelSide(frame.x(frame.hour), frame.width, FREEZING_LABEL_WIDTH, "right", frame.card) ===
+    "left";
   const lines = named(hourly.models).map((model) => ({
     model,
     values: model.hours.map((h) => h.temperature),
@@ -366,7 +393,12 @@ function TemperatureChart({ frame, hourly }: { frame: Frame; hourly: HourlyForec
       <line className="freezing" x1={0} x2={frame.width} y1={y(32)} y2={y(32)} />
       <ModelLines frame={frame} y={y} lines={lines} />
       <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit="°F" side="left" />
-      <text className="tick freezing-label" x={frame.width} y={y(32) + 16} textAnchor="end">
+      <text
+        className="tick freezing-label"
+        x={freezeLeft ? LABEL_INSET : frame.width}
+        y={y(32) + 16}
+        textAnchor={freezeLeft ? "start" : "end"}
+      >
         Freezing, 32°F
       </text>
       <StakeLine frame={frame} top={0} bottom={height} />
@@ -1032,6 +1064,7 @@ export function SnowField({
     times: hourly.times,
     hour,
     now: now === null ? null : nowHour(hourly.times, now),
+    card: !phone,
   };
   const read = readingsAt(hourly, hour);
   const words = bands

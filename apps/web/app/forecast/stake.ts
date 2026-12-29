@@ -326,3 +326,60 @@ export function snowTop(highs: number[]): number {
 export function depthDomain(highs: number[]): { domain: [number, number]; ticks: number[] } {
   return niceDomain(0, Math.max(10, ...highs), 3);
 }
+
+/** Half the stake's footprint: the pole is 8 px wide and the dots 12 px, so 7 px clears both. */
+const STAKE_CLEARANCE = 7;
+/** Widest text of a scale label ("60 mph", "10 in") and of the freezing label, in px. */
+export const SCALE_LABEL_WIDTH = 56;
+export const FREEZING_LABEL_WIDTH = 100;
+const LABEL_INSET = 4;
+
+/**
+ * Which edge a label of `labelWidth` px sits on, so neither the stake nor its card covers it. The
+ * `preferred` edge wins when it is clear; otherwise the other one; if neither is, the preferred.
+ * `card` says whether the readout box is drawn (phones show the readings above the charts).
+ */
+export function labelSide(
+  stakeX: number,
+  width: number,
+  labelWidth: number,
+  preferred: "left" | "right",
+  card: boolean,
+): "left" | "right" {
+  const blocked: [number, number][] = [[stakeX - STAKE_CLEARANCE, stakeX + STAKE_CLEARANCE]];
+  if (card) {
+    const box = cardBox(stakeX, width);
+    const left = "left" in box ? box.left : width - box.right - CARD_WIDTH;
+    blocked.push([left, left + CARD_WIDTH]);
+  }
+  const clear = (side: "left" | "right") => {
+    const from = side === "left" ? LABEL_INSET : width - LABEL_INSET - labelWidth;
+    const to = from + labelWidth;
+    return blocked.every(([a, b]) => to <= a || from >= b);
+  };
+  const other = preferred === "left" ? "right" : "left";
+  return clear(preferred) || !clear(other) ? preferred : other;
+}
+
+/**
+ * The right edge for the snow total's note, "Every model has at least this much": the rightmost
+ * spot where the solid shading under every model is `minHeight` px tall across the whole text, and
+ * the stake stays off it. `heights` is that shading's height at each `xs`. Null: no room for it.
+ */
+export function solidLabelRight(
+  xs: number[],
+  heights: (number | null)[],
+  textWidth: number,
+  minHeight: number,
+  stakeX: number,
+): number | null {
+  for (let i = xs.length - 1; i >= 0; i -= 1) {
+    const right = xs[i]! - 10;
+    const left = right - textWidth;
+    if (left < 0) break;
+    if (stakeX + STAKE_CLEARANCE > left && stakeX - STAKE_CLEARANCE < right) continue;
+    const inside = xs.flatMap((x, j) => (x >= left && x <= right ? [heights[j] ?? 0] : []));
+    if (inside.length > 0 && inside.every((h) => h >= minHeight)) return right;
+  }
+  return null;
+}
