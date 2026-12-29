@@ -18,6 +18,12 @@ The plan also says the services, the job and two grants "moved": they only lose 
 
 The script gives GitHub the project's names and starts the first deploy. If that run fails at the Google sign-in step, Google hasn't caught up with the new permissions yet: wait five minutes and re-run it.
 
+## See the plan on a PR
+
+A PR into `main` that changes `infra/prod` or `infra/modules` shows the counts and the resources that would change: open its **Terraform plan** check. It compares with the last apply, not with what is live, so still read your own plan before you apply. A PR that also changes a workflow can't be planned there.
+
+To turn it on, run `infra/prod/connect-plan.sh`, then apply, then run `infra/prod/connect-deploys.sh`. The first script copies `terraform.tfvars` to GitHub, so run it again whenever you change that file. Why it works this way: [ADR-0112](../architecture/adr/0112-show-the-terraform-plan-on-prs.md).
+
 ## Change a setting
 
 Edit the locals in `infra/prod/services.tf` or `digest.tf` and merge. Then apply, and ship it:
