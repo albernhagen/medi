@@ -27,6 +27,14 @@ run "foundation" {
     error_message = "The database must be protected from deletion."
   }
   assert {
+    condition = (
+      google_firestore_field.open_meteo_answers_ttl.collection == "openMeteoAnswers" &&
+      google_firestore_field.open_meteo_answers_ttl.field == "expiresAt" &&
+      length(google_firestore_field.open_meteo_answers_ttl.ttl_config) == 1
+    )
+    error_message = "Saved forecasts must be deleted after their expiresAt."
+  }
+  assert {
     condition     = strcontains(google_firebaserules_ruleset.firestore.source[0].files[0].content, "allow read, write: if false;")
     error_message = "The deployed rules must refuse every client."
   }
