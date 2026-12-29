@@ -1,4 +1,5 @@
-// Avalanche Canada's public reports near a Canadian point (MEDI-77), under the avalanche forecast.
+// Avalanche Canada's public reports near a Canadian point (MEDI-77), under the avalanche forecast,
+// inside its "Read the full forecast" part (MEDI-290): the section heading is an h3, each report h4.
 // Server components. Titles and comments are strangers' plain text: React renders them as text,
 // never as HTML, and CSS breaks long words so nothing scrolls sideways at 360 px. No danger colours
 // here (design.md, Colour). The section streams in from its own API call, apart from the forecast.
@@ -14,13 +15,14 @@ import {
 
 type Result = Promise<PublicReportsResult | null>;
 
-function Report({ report }: { report: ReportShown }) {
+function Report({ report, top }: { report: ReportShown; top: boolean }) {
+  const Title = top ? "h3" : "h4";
   return (
     <li className="report">
       <p className="note quiet">
         {report.day}. {report.distance}.
       </p>
-      <h3>{report.title}</h3>
+      <Title>{report.title}</Title>
       {report.context ? <p className="note quiet">{report.context}</p> : null}
       {report.sawAvalanche ? (
         <>
@@ -40,10 +42,12 @@ function Report({ report }: { report: ReportShown }) {
   );
 }
 
-function ReportsFrame({ children }: { children: ReactNode }) {
+function ReportsFrame({ children, top }: { children: ReactNode; top: boolean }) {
+  // Inside the center's text the section sits under its h2; on its own it is the h2 (MEDI-290).
+  const Heading = top ? "h2" : "h3";
   return (
     <section className="avalanche-reports" aria-labelledby="reports-heading">
-      <h2 id="reports-heading">Public reports nearby</h2>
+      <Heading id="reports-heading">Public reports nearby</Heading>
       <p className="note quiet">
         What members of the public saw in the last 7 days within 31 miles (50 km), as they posted it
         to Avalanche Canada&apos;s{" "}
@@ -58,11 +62,11 @@ function ReportsFrame({ children }: { children: ReactNode }) {
 }
 
 /** The public reports section: the newest 5, the rest behind "Show all", or why there are none. */
-export function AvalancheReports({ shown }: { shown: ReportsShown }) {
+export function AvalancheReports({ shown, top = false }: { shown: ReportsShown; top?: boolean }) {
   switch (shown.kind) {
     case "failed":
       return (
-        <ReportsFrame>
+        <ReportsFrame top={top}>
           <ErrorState
             source="Public reports"
             url={MIN_URL}
@@ -72,17 +76,17 @@ export function AvalancheReports({ shown }: { shown: ReportsShown }) {
       );
     case "none":
       return (
-        <ReportsFrame>
+        <ReportsFrame top={top}>
           <p>No one has posted a report within 31 miles in the last 7 days.</p>
         </ReportsFrame>
       );
     case "list": {
       const listed = shown.first.length + shown.rest.length;
       return (
-        <ReportsFrame>
+        <ReportsFrame top={top}>
           <ol className="report-list">
             {shown.first.map((r) => (
-              <Report key={r.id} report={r} />
+              <Report key={r.id} report={r} top={top} />
             ))}
           </ol>
           {shown.rest.length > 0 ? (
@@ -90,7 +94,7 @@ export function AvalancheReports({ shown }: { shown: ReportsShown }) {
               <summary>Show all {listed} reports</summary>
               <ol className="report-list" start={shown.first.length + 1}>
                 {shown.rest.map((r) => (
-                  <Report key={r.id} report={r} />
+                  <Report key={r.id} report={r} top={top} />
                 ))}
               </ol>
             </details>
@@ -110,23 +114,23 @@ export function AvalancheReports({ shown }: { shown: ReportsShown }) {
   }
 }
 
-async function LiveAvalancheReports({ result }: { result: Result }) {
-  return <AvalancheReports shown={reportsShown(await result)} />;
+async function LiveAvalancheReports({ result, top }: { result: Result; top: boolean }) {
+  return <AvalancheReports shown={reportsShown(await result)} top={top} />;
 }
 
 /** The public reports under the avalanche forecast, with a loading line until the API answers. */
-export function AvalancheReportsSlot({ result }: { result: Result }) {
+export function AvalancheReportsSlot({ result, top = false }: { result: Result; top?: boolean }) {
   return (
     <Suspense
       fallback={
-        <ReportsFrame>
+        <ReportsFrame top={top}>
           <p className="note quiet" role="status">
             Loading public reports.
           </p>
         </ReportsFrame>
       }
     >
-      <LiveAvalancheReports result={result} />
+      <LiveAvalancheReports result={result} top={top} />
     </Suspense>
   );
 }

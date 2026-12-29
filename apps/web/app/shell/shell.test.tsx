@@ -68,6 +68,28 @@ describe("AppShell", () => {
     expect(html).not.toContain("shell-area");
   });
 
+  it("GivenTheThemeSwitch_WhenTheShellRenders_ThenItSitsInTheFooterNotTheTopBar", () => {
+    const html = renderToStaticMarkup(
+      <AppShell nav={null} themeSwitch={<ThemeSwitchView theme="light" onChoose={() => {}} />}>
+        <main>Page</main>
+      </AppShell>,
+    );
+    const bar = html.slice(0, html.indexOf("</header>"));
+    expect(bar).not.toContain("theme-switch");
+    expect(html).toContain(
+      '<main>Page</main></div><footer class="shell-foot"><div class="shell-foot-inner"><div class="theme-switch"',
+    );
+  });
+
+  it("GivenNoThemeSwitch_WhenTheShellRenders_ThenThereIsNoFooter", () => {
+    const html = renderToStaticMarkup(
+      <AppShell nav={null} themeSwitch={null}>
+        <main>Page</main>
+      </AppShell>,
+    );
+    expect(html).not.toContain("shell-foot");
+  });
+
   it("GivenAPath_WhenMatched_ThenOnlyTheForecastPageShowsTheArea", () => {
     expect(showsArea("/forecast")).toBe(true);
     expect(showsArea("/forecast/")).toBe(true);
@@ -154,5 +176,15 @@ describe("ThemeSwitchView", () => {
     const html = renderToStaticMarkup(<ThemeSwitchView theme="dark" onChoose={vi.fn()} />);
     expect(html).toContain('<button type="button" aria-pressed="false">Light</button>');
     expect(html).toContain('<button type="button" aria-pressed="true">Dark</button>');
+  });
+
+  it("GivenTheSwitch_WhenAButtonIsPressed_ThenItChoosesThatTheme", () => {
+    const onChoose = vi.fn();
+    const group = ThemeSwitchView({ theme: "light", onChoose }) as ReactElement<{
+      children: ReactElement<{ onClick: () => void; children: string }>[];
+    }>;
+    const dark = group.props.children.find((b) => b.props.children === "Dark")!;
+    dark.props.onClick();
+    expect(onChoose).toHaveBeenCalledWith("dark");
   });
 });

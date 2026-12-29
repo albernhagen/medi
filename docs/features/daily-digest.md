@@ -150,7 +150,7 @@ Sun Dec 27
 Problem 1: Wind Slab
 Likelihood: Likely.
 Size: 1 to 2.
-Where: NE above treeline; E near treeline.
+Where: NE, above treeline; E, near treeline.
 Strong west wind moved new snow onto lee slopes.
 
 Regional Discussion

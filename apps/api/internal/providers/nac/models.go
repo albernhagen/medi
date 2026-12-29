@@ -20,8 +20,12 @@ type MapLayerFeature struct {
 }
 
 type MapLayerProperties struct {
-	Name         string `json:"name"`
-	CenterId     string `json:"center_id"`
+	Name string `json:"name"`
+	// Center is the avalanche center's name, such as "Bridgeport Avalanche Center".
+	Center   string `json:"center"`
+	CenterId string `json:"center_id"`
+	// Timezone is the zone's IANA time zone. StartDate and EndDate are local times in it, with no offset.
+	Timezone     string `json:"timezone"`
 	DangerLevel  int    `json:"danger_level"`
 	Danger       string `json:"danger"`
 	TravelAdvice string `json:"travel_advice"`
@@ -41,6 +45,8 @@ type MapLayerGeometry struct {
 	rawCoordinates json.RawMessage
 	// polygon stores coordinates as [][][2]float64 regardless of type.
 	polygon [][][2]float64
+	// polygons keeps each polygon's rings apart: the first ring is the outline, the rest are holes.
+	polygons [][][][2]float64
 }
 
 func (g *MapLayerGeometry) UnmarshalJSON(data []byte) error {
@@ -61,11 +67,13 @@ func (g *MapLayerGeometry) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("failed to unmarshal Polygon coordinates: %w", err)
 		}
 		g.polygon = coords
+		g.polygons = [][][][2]float64{coords}
 	case "MultiPolygon":
 		var multi [][][][2]float64
 		if err := json.Unmarshal(raw.Coordinates, &multi); err != nil {
 			return fmt.Errorf("failed to unmarshal MultiPolygon coordinates: %w", err)
 		}
+		g.polygons = multi
 		for _, poly := range multi {
 			g.polygon = append(g.polygon, poly...)
 		}
@@ -80,6 +88,12 @@ func (g *MapLayerGeometry) UnmarshalJSON(data []byte) error {
 // For MultiPolygon types all polygons' rings are flattened into a single slice.
 func (g *MapLayerGeometry) Coordinates() [][][2]float64 {
 	return g.polygon
+}
+
+// Polygons returns each polygon's rings, as a GeoJSON MultiPolygon holds them: one Polygon is one
+// entry. In each polygon the first ring is the outline and any others are holes.
+func (g *MapLayerGeometry) Polygons() [][][][2]float64 {
+	return g.polygons
 }
 
 // ForecastResponse is the response from the NAC forecast endpoint.

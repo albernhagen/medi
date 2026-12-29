@@ -1,6 +1,6 @@
 ---
 title: Merges to main deploy themselves, and Terraform never picks the running image
-status: proposed
+status: proposed; its applies by Andy superseded by ADR-0124
 date: 2026-12-29
 ---
 

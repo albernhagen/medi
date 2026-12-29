@@ -38,7 +38,7 @@ func redMountainForecast() Forecast {
 				},
 				Sections: []TextSection{
 					{Heading: "Bottom line", Body: "Wind-drifted snow is building fresh slabs on easterly slopes.\n\nAvoid steep slopes below ridgelines."},
-					{Heading: "Problem 1: Wind Slab", Body: "Likelihood: Likely.\nSize: 1 to 2.\nWhere: NE above treeline; E near treeline.\nStrong west wind moved new snow onto lee slopes."},
+					{Heading: "Problem 1: Wind Slab", Body: "Likelihood: Likely.\nSize: 1 to 2.\nWhere: NE, above treeline; E, near treeline.\nStrong west wind moved new snow onto lee slopes."},
 					{Heading: "Forecast discussion", Body: "A storm on Christmas left 10 inches at Red Mountain Pass."},
 				},
 				RegionalDiscussionURL: "https://avalanche.state.co.us/",
@@ -269,7 +269,7 @@ func TestComposeAddsTheFullForecastAfterTheWeather(t *testing.T) {
 		order := []string{"Weather", "Today:", "Full avalanche forecast",
 			"Published Sat Dec 26, 5:30 PM MST. Expires Sun Dec 27, 4:00 PM MST.",
 			"Danger by elevation", "Sun Dec 27", "Mon Dec 28", "4 High, above treeline", "No rating, below treeline",
-			"Problem 1: Wind Slab", "Likelihood: Likely.", "Where: NE above treeline; E near treeline.",
+			"Problem 1: Wind Slab", "Likelihood: Likely.", "Where: NE, above treeline; E, near treeline.",
 			"Strong west wind moved new snow onto lee slopes.", "Forecast discussion", "A storm on Christmas",
 			"Regional Discussion", "CAIC writes a longer Regional Discussion on its site.", "Regional Discussion at CAIC"}
 		last := -1

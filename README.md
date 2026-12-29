@@ -11,7 +11,7 @@ Medi is a personal weather and avalanche forecasting tool: a Go API and a Next.j
 - `docs/runbooks/first-deploy.md`: the ordered steps from an empty GCP account to the live site and its daily email.
 - `docs/runbooks/deploys.md`: how a merge to `main` goes live, and what to do about a bad release.
 - `docs/runbooks/alerts.md`: what each alert means, how to restore the database and how to undo the spending stop.
-- `infra/`: Terraform. `infra/prod` is the GCP project, `infra/dns` is Medi's one DNS record, `infra/modules/` is shared. Only Andy applies it.
+- `infra/`: Terraform. `infra/prod` is the GCP project, `infra/dns` is Medi's one DNS record, `infra/modules/` is shared. A merge applies `infra/prod` after Andy approves it in GitHub (`docs/runbooks/deploys.md`).
 
 ## Prerequisites
 

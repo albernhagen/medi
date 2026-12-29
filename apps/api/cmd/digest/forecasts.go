@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -325,7 +324,7 @@ func problemSection(n int, p summary.Problem) digest.TextSection {
 	if p.Likelihood != "" {
 		lines = append(lines, "Likelihood: "+p.Likelihood+".")
 	}
-	if size := sizeOf(p.SizeMin, p.SizeMax); size != "" {
+	if size := summary.SizeText(p.SizeMin, p.SizeMax); size != "" {
 		lines = append(lines, "Size: "+size+".")
 	}
 	if where := whereOf(p.Locations); where != "" {
@@ -338,50 +337,14 @@ func problemSection(n int, p summary.Problem) digest.TextSection {
 	return s
 }
 
-// whereOf groups "northeast upper" style locations by band, top band first, such as "N, NE above
-// treeline; NE near treeline". A location in any other form is kept as the center wrote it.
+// whereOf says where a problem is, such as "N to E, above treeline; S, below treeline". A location Medi
+// can't read is kept as the center wrote it.
 func whereOf(locations []string) string {
-	aspects := []struct{ word, short string }{{"north", "N"}, {"northeast", "NE"}, {"east", "E"}, {"southeast", "SE"},
-		{"south", "S"}, {"southwest", "SW"}, {"west", "W"}, {"northwest", "NW"}}
-	bands := []struct{ word, name string }{{"upper", "above treeline"}, {"middle", "near treeline"}, {"lower", "below treeline"}}
-	left := make(map[string]bool, len(locations))
-	for _, l := range locations {
-		left[l] = true
+	places, rest := summary.PlacesOf(locations)
+	if len(places) > 0 {
+		rest = append([]string{summary.Where(places)}, rest...)
 	}
-	var parts []string
-	for _, b := range bands {
-		var in []string
-		for _, a := range aspects {
-			if key := a.word + " " + b.word; left[key] {
-				in = append(in, a.short)
-				delete(left, key)
-			}
-		}
-		if len(in) > 0 {
-			parts = append(parts, strings.Join(in, ", ")+" "+b.name)
-		}
-	}
-	for _, l := range locations {
-		if left[l] {
-			parts = append(parts, l)
-			delete(left, l)
-		}
-	}
-	return strings.Join(parts, "; ")
-}
-
-// sizeOf is the problem's size range, such as "1 to 2.5", or "" when the center gave none.
-func sizeOf(low, high *float64) string {
-	num := func(v *float64) string { return strconv.FormatFloat(*v, 'f', -1, 64) }
-	switch {
-	case low != nil && high != nil && *low != *high:
-		return num(low) + " to " + num(high)
-	case low != nil:
-		return num(low)
-	case high != nil:
-		return num(high)
-	}
-	return ""
+	return strings.Join(rest, "; ")
 }
 
 // weatherDay is the lowest and highest snow total and gust across the models, and the wind

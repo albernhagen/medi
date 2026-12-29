@@ -39,9 +39,8 @@ func redMountainPass() *summary.Bundle {
 }
 
 const answer = `{"summary": "Moderate danger near and above treeline, Low below.",
-	"ride": [{"aspect": "W", "band": "near", "reason": "No listed problem on W."},
-	         {"aspect": "S", "band": "near", "reason": "Sunny."}],
-	"avoid": [{"aspect": "S", "band": "above", "reason": "Persistent Slab."}],
+	"ride": [{"aspects": ["W"], "bands": ["near"], "reason": "No listed problem on W."},
+	         {"aspects": ["S"], "bands": ["near"], "reason": "Sunny."}],
 	"watch": ["Wind-stiffened slabs."], "gaps": ["The forecast expires at 4:30 PM."]}`
 
 type opened struct {
@@ -84,11 +83,11 @@ func TestRunPrintsSummarySuggestionsAndTokens(t *testing.T) {
 		"Tokens: 8123 in, 245 out",
 		"CAIC zone 2660, expires 2026-12-27 4:30 PM MST",
 		"Moderate danger near and above treeline, Low below.",
-		"W near treeline: No listed problem on W.",
-		"S above treeline: Persistent Slab.",
+		"W, near treeline: No listed problem on W.",
+		"Persistent Slab: S, near and above treeline: Listed by the avalanche center.",
 		"Wind-stiffened slabs.",
 		"The forecast expires at 4:30 PM.",
-		"ride S near treeline: " + summary.DropProblemAspect,
+		"S near treeline: " + summary.DropProblemAspect,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output is missing %q:\n%s", want, got)

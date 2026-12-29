@@ -77,7 +77,7 @@ run "services_are_capped_and_only_web_is_public" {
   }
 }
 
-run "only_the_deploy_workflow_on_main_can_deploy" {
+run "only_the_right_github_jobs_sign_in" {
   command = apply # the pool's name is known only after an apply; the provider is a mock
 
   assert {
@@ -87,6 +87,22 @@ run "only_the_deploy_workflow_on_main_can_deploy" {
   assert {
     condition     = strcontains(google_iam_workload_identity_pool_provider.github.attribute_condition, "assertion.repository_id == '1082664729'")
     error_message = "Only this repo may sign in, by its ID."
+  }
+  assert {
+    condition     = endswith(google_service_account_iam_member.planner_wif.member, "/subject/repo:albernhagen/medi:environment:plan")
+    error_message = "Only a job in the plan environment may sign in as the planner."
+  }
+  assert {
+    condition     = endswith(google_service_account_iam_member.applier_wif.member, "/attribute.applies/yes") && google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.applies"] == "assertion.sub == 'repo:albernhagen/medi:environment:apply' && assertion.workflow_ref == 'albernhagen/medi/.github/workflows/terraform-apply.yml@refs/heads/main' ? 'yes' : 'no'"
+    error_message = "Only terraform-apply.yml on main, in the environment that waits for approval, may apply."
+  }
+  assert {
+    condition     = endswith(google_service_account_iam_member.checker_wif.member, "/attribute.workflow_ref/albernhagen/medi/.github/workflows/terraform-apply.yml@refs/heads/main")
+    error_message = "Only terraform-apply.yml on main may read everything."
+  }
+  assert {
+    condition     = google_storage_bucket_iam_member.planner_reads_state.role == "roles/storage.objectViewer" && toset(keys(google_project_iam_member.planner)) == toset(["roles/browser", "roles/serviceusage.serviceUsageConsumer"])
+    error_message = "The planner may only read the state and the project's name and number."
   }
 }
 

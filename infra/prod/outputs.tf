@@ -24,12 +24,15 @@ output "api_url" {
 }
 
 output "github_variables" {
-  description = "The repo variables deploy-prod.yml reads; infra/prod/connect-deploys.sh sets them."
+  description = "The repo variables deploy-prod.yml, terraform-plan.yml and terraform-apply.yml read; infra/prod/connect-deploys.sh sets them."
   value = {
     GCP_PROJECT_ID   = var.project_id
     GCP_REGION       = var.region
     GCP_WIF_PROVIDER = google_iam_workload_identity_pool_provider.github.name
     GCP_DEPLOYER_SA  = google_service_account.deployer.email
+    GCP_TF_PLAN_SA   = google_service_account.planner.email
+    GCP_TF_CHECK_SA  = google_service_account.checker.email
+    GCP_TF_APPLY_SA  = google_service_account.applier.email
     GCP_IMAGE_BASE   = local.image_base
   }
 }
