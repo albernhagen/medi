@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { LATITUDE_MESSAGE, LONGITUDE_MESSAGE, parseCoordinates } from "./coordinates";
+import {
+  LATITUDE_MESSAGE,
+  LONGITUDE_MESSAGE,
+  parseCoordinatePair,
+  parseCoordinates,
+} from "./coordinates";
 
 describe("parseCoordinates", () => {
   it.each([
@@ -34,4 +39,22 @@ describe("parseCoordinates", () => {
       errors: { latitude: LATITUDE_MESSAGE, longitude: LONGITUDE_MESSAGE },
     });
   });
+});
+
+describe("parseCoordinatePair", () => {
+  it.each([
+    ["39.11, -107.65", 39.11, -107.65],
+    ["39.11,-107.65", 39.11, -107.65],
+    [" 39.115 -107.658 ", 39.115, -107.658],
+    ["-90 , 180", -90, 180],
+  ])("GivenAPastedPair_WhenParsed_ThenReturnsThePoint (%s)", (text, latitude, longitude) => {
+    expect(parseCoordinatePair(text)).toEqual({ latitude, longitude });
+  });
+
+  it.each(["red mountain", "39.11", "91, -107", "39.11, -181", "39.11, -107.65, 3", "1e3, 4", ""])(
+    "GivenTextThatIsNotAPairInRange_WhenParsed_ThenReturnsNull (%s)",
+    (text) => {
+      expect(parseCoordinatePair(text)).toBeNull();
+    },
+  );
 });

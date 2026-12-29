@@ -3,7 +3,8 @@ import localFont from "next/font/local";
 import type { ReactNode } from "react";
 import { THEME_SCRIPT } from "../lib/theme";
 import "./globals.css";
-import { AppShell } from "./shell/app-shell";
+import { hasSession } from "./search/load";
+import { AppShell, ShellSearch } from "./shell/app-shell";
 
 // Sofia Sans and, for the day snow ranges only, Sofia Sans Semi Condensed (design.md, Type). Both
 // are variable fonts served by the app from app/fonts, so no page asks another site for a font.
@@ -29,8 +30,9 @@ export const metadata: Metadata = {
   description: "Mountain weather and avalanche forecasts.",
 };
 
-// `area` is the @area slot: the area header on /forecast, empty on every other page.
-export default function RootLayout({
+// `area` is the @area slot: the area header on /forecast, empty on every other page. The header's
+// search box shows only with a session cookie; signed out, it could find nothing (MEDI-310).
+export default async function RootLayout({
   children,
   area,
 }: Readonly<{ children: ReactNode; area?: ReactNode }>) {
@@ -46,7 +48,9 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>
-        <AppShell areaHeader={area}>{children}</AppShell>
+        <AppShell areaHeader={area} search={(await hasSession()) ? <ShellSearch /> : null}>
+          {children}
+        </AppShell>
       </body>
     </html>
   );

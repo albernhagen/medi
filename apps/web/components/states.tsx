@@ -77,3 +77,26 @@ export function NotCoveredState({ source, covers }: { source: string; covers: st
     </section>
   );
 }
+
+/**
+ * One plain sentence with no heading, for a small space such as the search box's list (MEDI-310).
+ * `alert` marks a failure the user should hear at once; otherwise it is information.
+ */
+export function MessageState({
+  children,
+  alert = false,
+  className,
+}: {
+  children: ReactNode;
+  alert?: boolean;
+  className?: string;
+}) {
+  return (
+    <section
+      className={className ? `state-message ${className}` : "state-message"}
+      role={alert ? "alert" : undefined}
+    >
+      <p>{children}</p>
+    </section>
+  );
+}
