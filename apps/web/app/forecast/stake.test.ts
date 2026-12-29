@@ -437,6 +437,15 @@ describe("labels at the last hour", () => {
     expect(moved).toBeGreaterThan(0);
   });
 
+  it("GivenStakeNearX130OnAWideChart_WhenFreezingLabelPrefersLeft_ThenItDoesNotLandOnTheStake", () => {
+    // Drawn at FREEZING_LEFT_X the label covers [70,170], which holds the stake; checked from
+    // LABEL_INSET it would cover [4,104] and wrongly pass.
+    expect(labelSide(130, 1000, FREEZING_LABEL_WIDTH, "left", false, FREEZING_LEFT_X)).toBe(
+      "right",
+    );
+    expect(labelSide(130, 1000, FREEZING_LABEL_WIDTH, "left", false)).toBe("left");
+  });
+
   it("GivenTheFreezingLabelOnTheLeft_WhenPlaced_ThenItStartsPastTheScaleLabel", () => {
     expect(FREEZING_LEFT_X).toBeGreaterThanOrEqual(LABEL_INSET + SCALE_LABEL_WIDTH);
   });
