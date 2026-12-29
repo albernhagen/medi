@@ -39,6 +39,9 @@ type App struct {
 	// probabilityService serves GET /weather/probabilities from the Open-Meteo ensemble.
 	probabilityService weather.ProbabilityService
 	avalancheService   avalanche.Service
+	// avalancheZonesService serves GET /avalanche/zones: one shared copy of avalanche.org's zone
+	// map, refreshed at most every 30 minutes (MEDI-284).
+	avalancheZonesService avalanche.ZonesService
 	// reportsService serves GET /avalanche/reports from Avalanche Canada's public reports (MEDI-77).
 	reportsService avalanche.ReportsService
 	// townForecastService serves GET /weather/town-forecast from Environment Canada.
@@ -185,20 +188,21 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	probabilitySvc := weather.NewProbabilityService(cfg, logger, budget, weatherSvc)
 
 	app := &App{
-		meService:           meSvc,
-		areasService:        areasSvc,
-		router:              router,
-		logger:              logger,
-		locationService:     locationSvc,
-		cfg:                 cfg,
-		weatherService:      weatherSvc,
-		todayService:        todaySvc,
-		probabilityService:  probabilitySvc,
-		avalancheService:    avalancheSvc,
-		reportsService:      reportsSvc,
-		townForecastService: townSvc,
-		limiter:             ratelimit.New(cfg.RateLimit.PerMinute, time.Now),
-		snowDepthService:    snowpack.NewService(logger, cfg.App.UserAgent),
+		meService:             meSvc,
+		areasService:          areasSvc,
+		router:                router,
+		logger:                logger,
+		locationService:       locationSvc,
+		cfg:                   cfg,
+		weatherService:        weatherSvc,
+		todayService:          todaySvc,
+		probabilityService:    probabilitySvc,
+		avalancheService:      avalancheSvc,
+		avalancheZonesService: avalanche.NewZonesService(logger, cfg.App.UserAgent),
+		reportsService:        reportsSvc,
+		townForecastService:   townSvc,
+		limiter:               ratelimit.New(cfg.RateLimit.PerMinute, time.Now),
+		snowDepthService:      snowpack.NewService(logger, cfg.App.UserAgent),
 	}
 
 	if owner := auth.NormaliseEmail(cfg.CAIC.OwnerEmail); owner != "" {

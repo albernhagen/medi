@@ -549,6 +549,35 @@ const docTemplate = `{
                 }
             }
         },
+        "/avalanche/zones": {
+            "get": {
+                "description": "Returns a GeoJSON FeatureCollection of every US avalanche forecast zone on avalanche.org's map, outlines simplified to within about 200 m, each with its center, zone name, today's danger (null when there is no current rating) and the center's forecast page. One shared copy is refreshed at most every 30 minutes. When avalanche.org fails, a copy under 24 hours old is returned with stale true; otherwise 503 with code source_unavailable. Canadian zones are not included.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "avalanche"
+                ],
+                "summary": "Get every avalanche forecast zone's outline with today's danger",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AvalancheZonesResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/health": {
             "get": {
                 "description": "Returns 200 while the server is up. Container healthchecks call it.",
@@ -1787,6 +1816,74 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AvalancheZoneFeatureResponse": {
+            "type": "object",
+            "properties": {
+                "geometry": {
+                    "$ref": "#/definitions/main.AvalancheZoneGeometryResponse"
+                },
+                "id": {
+                    "description": "ID is avalanche.org's zone id.",
+                    "type": "integer",
+                    "example": 2690
+                },
+                "properties": {
+                    "$ref": "#/definitions/main.AvalancheZonePropertiesResponse"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "Feature"
+                }
+            }
+        },
+        "main.AvalancheZoneGeometryResponse": {
+            "type": "object",
+            "properties": {
+                "coordinates": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "type": {
+                    "type": "string",
+                    "example": "MultiPolygon"
+                }
+            }
+        },
+        "main.AvalancheZonePropertiesResponse": {
+            "type": "object",
+            "properties": {
+                "center": {
+                    "description": "Center is the avalanche center's name.",
+                    "type": "string",
+                    "example": "Colorado Avalanche Information Center"
+                },
+                "centerId": {
+                    "type": "string",
+                    "example": "CAIC"
+                },
+                "danger": {
+                    "description": "Danger is today's single rating for the zone, 1 (Low) to 5 (Extreme). Null when the center is off-season, gave no rating, or the rating has expired.",
+                    "type": "integer",
+                    "example": 3
+                },
+                "link": {
+                    "description": "Link is the center's forecast page. Empty when avalanche.org gave none.",
+                    "type": "string",
+                    "example": "https://avalanche.state.co.us/"
+                },
+                "validUntil": {
+                    "description": "ValidUntil is when the rating expires. Null when avalanche.org gave no usable time.",
+                    "type": "string"
+                },
+                "zone": {
+                    "description": "Zone is the forecast zone's name.",
+                    "type": "string",
+                    "example": "Aspen"
+                }
+            }
+        },
         "main.AvalancheZoneResponse": {
             "type": "object",
             "properties": {
@@ -1801,6 +1898,29 @@ const docTemplate = `{
                 },
                 "url": {
                     "type": "string"
+                }
+            }
+        },
+        "main.AvalancheZonesResponse": {
+            "type": "object",
+            "properties": {
+                "features": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AvalancheZoneFeatureResponse"
+                    }
+                },
+                "fetchedAt": {
+                    "description": "FetchedAt is when avalanche.org gave this copy.",
+                    "type": "string"
+                },
+                "stale": {
+                    "description": "Stale is true when avalanche.org failed and this copy is older than 30 minutes (under 24 hours).",
+                    "type": "boolean"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "FeatureCollection"
                 }
             }
         },
