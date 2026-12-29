@@ -14,7 +14,7 @@
 - Two extra members sit beside `features`: `stale` (true when avalanche.org failed and this is an older copy) and `fetchedAt` (when avalanche.org gave this copy).
 - Outlines are simplified on the server. Every original point stays within 150 m of the new outline, and points are rounded to 4 decimal places (about 11 m), so no point moves more than about 160 m. avalanche.org's 1 MB answer becomes about 150 KB (93 zones in the recorded sample).
 - Danger is checked against each zone's expiry time on every request, so a copy that is still fresh never shows a rating that has expired since.
-- Canadian zones are not included. Avalanche Canada's client has only a point-forecast call; outlines would need a new kind of request (follow-up ticket).
+- Canadian zones are not included yet (MEDI-352). Avalanche Canada's client has only point-forecast and public-report calls. Its forecast areas and products need recorded answers before the adapter is written: run `go test -tags integration -run 'TestCaptureSnapshots/avcan' ./cmd/snapshot/` from `apps/api` on a machine that can reach `api.avalanche.ca`. It saves both answers to `apps/api/internal/providers/avcan/testdata/`.
 
 ## Answers
 
