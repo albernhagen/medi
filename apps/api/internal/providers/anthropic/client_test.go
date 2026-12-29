@@ -411,3 +411,32 @@ func TestSummarizeSendsNoOversizedPrompt(t *testing.T) {
 		t.Errorf("requests = %d, want 1", n)
 	}
 }
+
+func TestSummarizeLogsWhyClaudeRefusedInFixedWords(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status       int
+		answer, want string
+	}{
+		"no credit": {400, `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}`,
+			"invalid_request_error: the Claude account has no credit left"},
+		"bad key":      {401, `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key SECRET-TEXT"}}`, "authentication_error"},
+		"unknown type": {400, `{"type":"error","error":{"type":"SECRET-TEXT","message":"SECRET-TEXT"}}`, "unknown"},
+		"not JSON":     {403, `<html>SECRET-TEXT</html>`, "unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := refusalReason([]byte(tc.answer)); got != tc.want {
+				t.Errorf("reason = %q, want %q", got, tc.want)
+			}
+			var logs bytes.Buffer
+			c, _ := newTestClient(t, Options{APIKey: "k"}, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.answer))
+			})
+			c.logger = slog.New(slog.NewTextHandler(&logs, nil))
+			_, _ = c.Summarize(context.Background(), summary.Request{System: "s", Prompt: "p"})
+			if !strings.Contains(logs.String(), "reason=") || strings.Contains(logs.String(), "SECRET-TEXT") {
+				t.Errorf("log = %q", logs.String())
+			}
+		})
+	}
+}

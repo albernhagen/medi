@@ -6,12 +6,12 @@ Covers the outbound call to Claude's Messages API and its key (MEDI-181, [ADR-00
 
 | Entry point                                   | Who can reach it     | Authn/authz                                                      | Note                                                                                                                                                         |
 | --------------------------------------------- | -------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Outbound `POST api.anthropic.com/v1/messages` | Only the API process | HTTPS; `x-api-key` header                                        | No tools; `max_tokens` 1,024; 30-second timeout; at most one retry; 1 MB answer cap; 64 KB prompt cap; at most 40 requests per UTC day, counted in Firestore |
+| Outbound `POST api.anthropic.com/v1/messages` | Only the API process | HTTPS; `x-api-key` header                                        | No tools; `max_tokens` 3,072; 30-second timeout; at most one retry; 1 MB answer cap; 64 KB prompt cap; at most 40 requests per UTC day, counted in Firestore |
 | Firestore document `claudeCalls/{YYYY-MM-DD}` | Only the API process | Cloud Run's service account; `firestore.rules` deny every client | Read and written in one transaction before each request; a browser can't read or change it                                                                   |
 
 ## Credentials and settings
 
-`MEDI_ANTHROPIC_APIKEY` is a secret. In the cloud it belongs in GCP Secret Manager, passed to Cloud Run as an environment variable; never in the repo, `config.yaml` or logs. Unset, the adapter makes no request. The adapter sends it only as a header; errors name the URL and status, never the key or the answer body. `MEDI_ANTHROPIC_MODEL` and `MEDI_ANTHROPIC_DAILYCAP` (1 to 40, default 40; startup refuses anything else) are not secret.
+`MEDI_ANTHROPIC_APIKEY` is a secret. In the cloud it belongs in GCP Secret Manager, passed to Cloud Run as an environment variable; never in the repo, `config.yaml` or logs. Unset, the adapter makes no request. The adapter sends it only as a header; errors name the URL and status, and the log adds a reason in fixed words, never the key or the answer body. `MEDI_ANTHROPIC_MODEL` and `MEDI_ANTHROPIC_DAILYCAP` (1 to 40, default 40; startup refuses anything else) are not secret.
 
 ## What is untrusted
 
@@ -23,7 +23,7 @@ Covers the outbound call to Claude's Messages API and its key (MEDI-181, [ADR-00
 - The request has no `tools` field, so the model cannot call anything; a test checks it.
 - A refusal, a `max_tokens` cut-off or any other stop reason but `end_turn` and `stop_sequence` gives no summary.
 - One retry at most, only on a network error, a timeout, a 429 or a 5xx, so a failure costs at most two requests.
-- At most `MEDI_ANTHROPIC_DAILYCAP` (40) requests per UTC day, retries included, and 64 KB of prompt each: about $3 a month on the default model. Past either cap nothing is sent. The day's count is the Firestore document `claudeCalls/{YYYY-MM-DD}`, read and written in one transaction before each try, so a restart or a second instance doesn't reset it. If Firestore can't be read, nothing is sent. Without a counter the client reports not configured. Tests cover the cap, the new count at midnight UTC, the retry, a failed read and calls at once (with a fake Firestore, and against the emulator under `-tags integration`).
+- At most `MEDI_ANTHROPIC_DAILYCAP` (40) requests per UTC day, retries included, and 64 KB of prompt each: at most about $4.30 a month on the default model. Past either cap nothing is sent. The day's count is the Firestore document `claudeCalls/{YYYY-MM-DD}`, read and written in one transaction before each try, so a restart or a second instance doesn't reset it. If Firestore can't be read, nothing is sent. Without a counter the client reports not configured. Tests cover the cap, the new count at midnight UTC, the retry, a failed read and calls at once (with a fake Firestore, and against the emulator under `-tags integration`).
 - Each answered request logs the model, input and output tokens and the day's count, so spend can be checked from the logs. The line never holds the prompt, the answer or the key.
 
 ## Open risks

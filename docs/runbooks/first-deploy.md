@@ -37,17 +37,17 @@ Keep the billing account ID out of the repo, issues and PRs. It goes only in you
 
 ## Costs
 
-| Item                         | Cost                                                                                         |
-| ---------------------------- | -------------------------------------------------------------------------------------------- |
-| Project, APIs, budget        | Free                                                                                         |
-| State bucket                 | Under 1 MB of Standard storage in `us-central1`; inside the free tier (5 GB a month), so $0  |
-| Cloud Run (web, API, digest) | $0 at this size: both services scale to zero, stop at one instance and fit the free tier     |
-| Firestore                    | $0: inside the free tier (1 GiB, 50,000 reads and 20,000 writes a day)                       |
-| Image registry               | Free up to 0.5 GB, then $0.10 per GB a month; the newest 5 of each image are kept            |
-| Secrets                      | 4 secrets with one version each: free up to 6 versions, then $0.06 a month each              |
-| Cloud Scheduler              | 3 schedules. 3 are free per billing account, then $0.10 a month each: at most $0.30          |
-| Claude                       | At most about $3 a month: 40 calls a day on claude-haiku-5-5, with a $5 limit on the account |
-| Resend, DNS, certificate     | $0                                                                                           |
+| Item                         | Cost                                                                                            |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| Project, APIs, budget        | Free                                                                                            |
+| State bucket                 | Under 1 MB of Standard storage in `us-central1`; inside the free tier (5 GB a month), so $0     |
+| Cloud Run (web, API, digest) | $0 at this size: both services scale to zero, stop at one instance and fit the free tier        |
+| Firestore                    | $0: inside the free tier (1 GiB, 50,000 reads and 20,000 writes a day)                          |
+| Image registry               | Free up to 0.5 GB, then $0.10 per GB a month; the newest 5 of each image are kept               |
+| Secrets                      | 4 secrets with one version each: free up to 6 versions, then $0.06 a month each                 |
+| Cloud Scheduler              | 3 schedules. 3 are free per billing account, then $0.10 a month each: at most $0.30             |
+| Claude                       | At most about $4.30 a month: 40 calls a day on claude-haiku-5-5, with a $5 limit on the account |
+| Resend, DNS, certificate     | $0                                                                                              |
 
 ## Step 1: create the project and link billing
 

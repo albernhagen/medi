@@ -33,11 +33,13 @@ const APIVersion = "2023-06-01"
 // DefaultModel is used when MEDI_ANTHROPIC_MODEL is unset.
 const DefaultModel = "claude-haiku-5-5"
 
-// DefaultMaxTokens caps each answer's output tokens, and so the cost of each summary.
-const DefaultMaxTokens = 1024
+// DefaultMaxTokens caps each answer's output tokens, thinking included, and so the cost of each
+// summary. An answer that names every aspect of a problem in two bands is about 1,000 tokens before
+// any thinking, and one cut off at the cap is thrown away whole (ADR-0108).
+const DefaultMaxTokens = 3072
 
-// DefaultDailyCap caps the requests sent per UTC day. At the size caps below it is about $3 a
-// month on DefaultModel (ADR-0075, ADR-0079).
+// DefaultDailyCap caps the requests sent per UTC day. At the size caps below it is at most about $4.30 a
+// month on DefaultModel (ADR-0079, ADR-0108).
 const DefaultDailyCap = 40
 
 // MaxDailyCap is the most requests a client ever allows per UTC day, whatever Options.DailyCap says, so a
@@ -57,7 +59,7 @@ const (
 	requestTimeout = 30 * time.Second
 	// retryDelay is the wait before the one retry.
 	retryDelay = 2 * time.Second
-	// maxResponseBytes caps an answer; a 1,024-token summary is a few KB.
+	// maxResponseBytes caps an answer; a 3,072-token summary is a few KB.
 	maxResponseBytes = 1 << 20
 )
 
@@ -207,9 +209,9 @@ func (c *Client) try(ctx context.Context, body []byte) (resp *messagesResponse, 
 	defer func() { _ = httpResp.Body.Close() }()
 
 	if httpResp.StatusCode != http.StatusOK {
-		// Log the status only: the body is the provider's text, not ours.
-		_, _ = io.Copy(io.Discard, io.LimitReader(httpResp.Body, maxResponseBytes))
-		c.logger.Warn("Claude answered with an error", "status", httpResp.StatusCode, "model", c.model, "calls_today", count)
+		// A body that can't be read only loses the reason; the status still counts.
+		answer, _ := io.ReadAll(io.LimitReader(httpResp.Body, maxResponseBytes))
+		c.logger.Warn("Claude answered with an error", "status", httpResp.StatusCode, "reason", refusalReason(answer), "model", c.model, "calls_today", count)
 		retry = httpResp.StatusCode == http.StatusTooManyRequests || httpResp.StatusCode >= 500
 		return nil, retry, fmt.Errorf("%w: status %d", summary.ErrUnavailable, httpResp.StatusCode)
 	}
@@ -229,6 +231,32 @@ func (c *Client) try(ctx context.Context, body []byte) (resp *messagesResponse, 
 		"output_tokens", out.Usage.OutputTokens, "stop_reason", out.StopReason,
 		"calls_today", count, "daily_cap", c.dailyCap)
 	return &out, false, nil
+}
+
+// knownErrorTypes are the error types the Messages API documents.
+var knownErrorTypes = map[string]bool{
+	"invalid_request_error": true, "authentication_error": true, "billing_error": true,
+	"permission_error": true, "not_found_error": true, "conflict_error": true, "request_too_large": true,
+	"rate_limit_error": true, "api_error": true, "timeout_error": true, "overloaded_error": true,
+}
+
+// refusalReason says why Claude refused a request, for the log. It is built only from fixed text: the
+// answer's own message is the provider's text, so it is never logged. An answer it doesn't know is
+// "unknown".
+func refusalReason(answer []byte) string {
+	var body struct {
+		Error struct {
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(answer, &body); err != nil || !knownErrorTypes[body.Error.Type] {
+		return "unknown"
+	}
+	if strings.Contains(strings.ToLower(body.Error.Message), "credit balance is too low") {
+		return body.Error.Type + ": the Claude account has no credit left"
+	}
+	return body.Error.Type
 }
 
 // take records one request against today's count (UTC) and returns the count with it. Past the
