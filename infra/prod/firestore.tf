@@ -36,7 +36,8 @@ resource "google_firebaserules_release" "firestore" {
 }
 
 # Firestore deletes a saved Open-Meteo answer once its expiresAt (24 hours after its fetch) has passed,
-# usually within a day of it. Without this, answers for places nobody opens again would stay forever.
+# usually within a day of it. The names are the ones apps/api/internal/providers/openmeteo/firestoreanswers
+# writes; expiresAt must stay a Firestore Timestamp, because TTL ignores any other type. Without this, answers for places nobody opens again would stay forever.
 resource "google_firestore_field" "open_meteo_answers_ttl" {
   database   = google_firestore_database.default.name
   collection = "openMeteoAnswers"
