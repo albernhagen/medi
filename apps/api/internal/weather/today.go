@@ -109,7 +109,7 @@ func NewTodayServiceWithProviders(forecasts CachedForecastProvider, snowWind Sno
 }
 
 // GetToday uses the full forecast when it is cached and fresh. Otherwise it makes the small request, which
-// costs one weighted call. When that can't be made, a full forecast up to openmeteo.StaleTTL old is used.
+// costs openmeteo.SnowWindRequestCost. When that can't be made, a full forecast up to openmeteo.StaleTTL old is used.
 func (s *todayService) GetToday(point types.ForecastPoint) (*Today, error) {
 	lat, lon, elev := point.Coordinates.Latitude, point.Coordinates.Longitude, point.Elevation.Meters
 	tz, err := s.timezoneService.GetTimezone(lat, lon)
@@ -156,7 +156,10 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, fromForecast bool, now time.
 	}
 
 	// -1: no daily column is read, only the hours.
-	day := mapDailyForecast(columnsByModel(resp), -1, hours)
+	// Snow from water at the same hourly ratios as the forecast page (ADR-0109). The small request asks
+	// for the water and temperature too, so both answers give the same ratios.
+	columns, _ := snowColumns(resp)
+	day := mapDailyForecast(columns, -1, hours)
 	var snow, gusts []float64
 	for _, m := range AllModels {
 		if day.PartialDay[m.ID] {

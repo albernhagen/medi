@@ -3,6 +3,7 @@ package weather
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/types"
 	"testing"
@@ -233,9 +234,11 @@ func TestMapForecast_DailyValuesUseHoursPresent(t *testing.T) {
 	if !ok || low.Fahrenheit != 0 {
 		t.Errorf("day 1 GFS low = %v (present %v), want 0°F", low.Fahrenheit, ok)
 	}
+	// Open-Meteo's 0.5 in at hours 4 and 5 is 7:1 snow, turned into snow at each hour's ratio (ADR-0109).
+	want := 0.5 / OpenMeteoSnowRatio * (day1.HourlyForecasts[4].SnowRatio + day1.HourlyForecasts[5].SnowRatio)
 	total, ok := day1.TotalSnowfall[ModelGfsSeamless]
-	if !ok || total.Inches != 1.0 {
-		t.Errorf("day 1 GFS total snowfall = %v (present %v), want 1.0 in", total.Inches, ok)
+	if !ok || math.Abs(total.Inches-want) > 1e-9 {
+		t.Errorf("day 1 GFS total snowfall = %v (present %v), want %v in", total.Inches, ok, want)
 	}
 
 	// Day 2 GFS temperature and snowfall are all null: no value, not 0 or -1.

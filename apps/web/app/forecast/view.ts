@@ -113,6 +113,8 @@ export function buildForecastView(forecast: ApiForecast, now: Date) {
     modelList: listWords(names),
     /** GEM came back: the sources say where its first hours come from (MEDI-74). */
     hasGem: models.some((m) => m.key === "gem"),
+    /** NBM came back: the sources say its snow ratio sets the others' snow in cold storms (MEDI-273). */
+    hasNbm: models.some((m) => m.key === "nbm"),
     fetched,
     stale: isStale(forecast.fetchedAt, now),
     source: forecast.source,

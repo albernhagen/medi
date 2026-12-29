@@ -1143,6 +1143,15 @@ definitions:
         items:
           $ref: '#/definitions/main.WeatherHourlyModel'
         type: array
+      snowRatio:
+        description: |-
+          SnowRatio is the inches of snow per inch of water Medi used for each hour, one per time. Every model's
+          snowfall but NBM's is its water times this ratio, in place of Open-Meteo's fixed 7; NBM keeps its own.
+        example:
+        - 12
+        items:
+          type: number
+        type: array
       times:
         description: Times are the start of each hour, local to the point, with their
           UTC offset (RFC 3339).
@@ -1556,7 +1565,7 @@ paths:
         middle and high of the models) and strongest gust in the area''s time zone,
         and the highest avalanche danger of the first rated day. Each part has its
         own status. The weather comes from the cached full forecast when there is
-        one, else from a small Open-Meteo request (1 weighted call, cached for an
+        one, else from a small Open-Meteo request (2 weighted calls, cached for an
         hour). Another user''s area answers 404, like a missing one.'
       parameters:
       - description: Bearer <Firebase ID token>

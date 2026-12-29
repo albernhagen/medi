@@ -27,13 +27,15 @@ Sources: Overmorrow for the flat sections; SpotWX for stacking charts on one tim
 
 **Order, on every width**
 
-1. Area name, one-sentence summary and avalanche danger.
-2. The snow field (see [The snow field](#the-snow-field)).
-3. Measured snow depth, for a US point only (see [Measured snow depth](#measured-snow-depth)).
-4. Avalanche center quote and avalanche problems.
-5. Snow by model table.
-6. Forecast discussion, in full.
-7. Footer: sources, sample note and the Open-Meteo credit.
+Andy approved a new order on 2026-12-29. `docs/product/redesign.md` has each part in full. Until a redesign ticket rebuilds a part, that part keeps its old place.
+
+1. Area name, one quiet line of facts, and the "right now" line.
+2. Avalanche danger with its problems, beside the next storm headline and the AI summary.
+3. 14 days, day by day.
+4. What the avalanche center says and what the weather office says, each opening in full in place.
+5. The snow field, hour by hour (see [The snow field](#the-snow-field)).
+6. Snow by model table, then nearby stations and places with measured snow depth.
+7. Footer: sources, the Light and Dark switch, and the Open-Meteo credit.
 
 **Above 1000 px**
 
