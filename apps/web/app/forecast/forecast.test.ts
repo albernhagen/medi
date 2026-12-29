@@ -270,9 +270,10 @@ describe("model wording", () => {
 describe("data age", () => {
   const now = new Date("2026-02-19T20:00:00Z");
 
-  it("GivenDataFetchedOverAnHourAgo_WhenChecked_ThenItIsStale", () => {
-    expect(isStale("2026-02-19T18:59:00Z", now)).toBe(true);
-    expect(isStale("2026-02-19T19:30:00Z", now)).toBe(false);
+  it("GivenDataFetchedOverThreeHoursAgo_WhenChecked_ThenItIsStale", () => {
+    expect(isStale("2026-02-19T16:59:00Z", now)).toBe(true);
+    expect(isStale("2026-02-19T17:00:00Z", now)).toBe(false);
+    expect(isStale("2026-02-19T18:00:00Z", now)).toBe(false);
     expect(isStale(null, now)).toBe(false);
     expect(isStale("not a time", now)).toBe(false);
   });

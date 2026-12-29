@@ -1,15 +1,25 @@
 // The area header for /forecast: the live point's name and when its data was fetched. The root
-// layout can't read the query string, so this slot does, and shares the page's API answer.
+// layout can't read the query string, so this slot does, and shares the page's API answers.
 import { AreaHeader } from "../../shell/area-header";
 import { shellArea } from "../../shell/app-shell";
-import { loadForecast, pointInput, type SearchParams } from "../../forecast/load";
+import {
+  areaIdInput,
+  loadForecast,
+  loadSavedName,
+  pointInput,
+  type SearchParams,
+} from "../../forecast/load";
 
 export default async function ForecastArea({
   searchParams,
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  const input = pointInput(await searchParams);
+  const params = await searchParams;
+  const input = pointInput(params);
   const state = await loadForecast(input.latitude, input.longitude);
-  return state.status === "ready" ? <AreaHeader area={shellArea(state.forecast)} /> : null;
+  if (state.status !== "ready") return null;
+  // The same name as the page's heading: a saved area's own name, or the place (MEDI-280).
+  const saved = await loadSavedName(input.latitude, input.longitude, areaIdInput(params));
+  return <AreaHeader area={shellArea(state.forecast, saved)} />;
 }

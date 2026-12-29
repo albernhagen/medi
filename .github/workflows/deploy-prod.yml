@@ -2,7 +2,8 @@ name: Deploy
 
 # Every merge to main that changes the app goes live on its own (ADR-0110): build both images, then
 # ship the API, the digest job and the web app, in that order. Each service gets a new revision with
-# no traffic first; it takes over only if it starts and answers. Terraform never picks the image.
+# no traffic first; it takes over only if it starts and answers. If server errors jump in the next 10
+# minutes, it goes back (ADR-0111). Terraform never picks the image.
 # Not named deploy.yml: Andy Intelligence owns that name, for projects with one service.
 # After a settings change in infra/prod: terraform apply, then run this by hand.
 on:
@@ -42,6 +43,7 @@ jobs:
     env:
       REGION: ${{ vars.GCP_REGION }}
       IMAGE_BASE: ${{ vars.GCP_IMAGE_BASE }}
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,6 +84,10 @@ jobs:
           cache-from: type=gha,scope=web
           cache-to: type=gha,scope=web,mode=max
 
+      # What serves now, to go back to.
+      - id: before
+        run: infra/prod/watch-release.sh save
+
       # The API first: the new web app may need it. Cloud Run checks /health before the revision
       # counts as started. From outside, 403 is right: only the web app may call the API.
       - uses: albernhagen/andy-intelligence/platform/actions/cloud-run-safe-deploy@782efb04573cead95155f26a1d2cfee79e47976e # main
@@ -107,3 +113,16 @@ jobs:
           smoke-checks: |
             / 200
             /sign-in 200
+
+      # Ten minutes of real traffic. A release that starts fine can still fail for users.
+      - name: Watch for server errors
+        run: infra/prod/watch-release.sh watch
+
+      # Also when only the web app failed: the old web app goes back to the API it was built for.
+      - name: Go back to the previous release
+        if: failure() && steps.before.outcome == 'success'
+        env:
+          API_BEFORE: ${{ steps.before.outputs.api }}
+          WEB_BEFORE: ${{ steps.before.outputs.web }}
+          DIGEST_BEFORE: ${{ steps.before.outputs.digest }}
+        run: infra/prod/watch-release.sh back

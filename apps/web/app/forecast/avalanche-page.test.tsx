@@ -82,14 +82,18 @@ describe("ForecastPage with the avalanche forecast", () => {
     expect(urls).toContain(
       "http://api:8080/avalanche/forecast?latitude=39.11539&longitude=-107.6584",
     );
-    // The danger block, in the center's ratings, top band first, with tomorrow in words.
+    // The danger block: two days side by side, each headed with its date, in the center's
+    // ratings, top band first.
     const top = dangerSection(page);
     expect(top).toContain("Colorado Avalanche Information Center</h2>");
+    expect(top).toContain('<div class="danger-days"><div class="danger-day">');
     expect(plain(top)).toContain(
-      "4 High, Above treeline4 High, Near treeline3 Considerable, Below treeline",
+      "Fri Feb 204 High, Above treeline4 High, Near treeline3 Considerable, Below treeline" +
+        "Sat Feb 213 Considerable, Above treeline3 Considerable, Near treeline3 Considerable, Below treeline",
     );
+    expect(top.match(/class="danger-mountain"/g)).toHaveLength(2);
     expect(top).toMatch(/class="band danger-4"/);
-    expect(plain(top)).toContain("Next day: 3 Considerable above, near and below treeline.");
+    expect(plain(top)).not.toContain("forecast day");
     // Issue and expiry times in the point's zone, beside the danger, and the original.
     expect(plain(top)).toContain(
       "Issued Thu, Feb 19, 4:30 PM MST. Expires Fri, Feb 20, 4:30 PM MST.",
@@ -101,7 +105,11 @@ describe("ForecastPage with the avalanche forecast", () => {
     );
     expect(page).toContain('<blockquote class="quote center-text"><p>The Avalanche Warning');
     expect(text).toContain("Persistent Slab");
-    expect(text).toContain("Very likely. Size 1 to 2.");
+    expect(text).toContain(
+      "North, northeast, east, northwest above treeline; north, northeast, east, northwest near treeline",
+    );
+    expect(page).toContain('role="img" aria-label="Likelihood: very likely"');
+    expect(text).toContain("Each ring is an elevation band: above treeline in the centre");
     expect(text).toContain("Weak snow.");
     expect(page).toContain(
       "<p>A weak <strong>base</strong>.</p><ul><li>Avoid steep slopes</li></ul>",
@@ -235,8 +243,10 @@ describe("ForecastPage with the avalanche forecast", () => {
       })),
     );
     const top = dangerSection(page);
-    expect(plain(top)).toContain("No ratingThe center gave no danger rating for this day.");
-    expect(plain(top)).toContain("Next day: No rating.");
+    expect(plain(top)).toContain(
+      "Fri Feb 20No ratingThe center gave no danger rating for this day." +
+        "Sat Feb 21No ratingThe center gave no danger rating for this day.",
+    );
     expect(top).not.toMatch(DANGER_COLOUR);
   });
 
@@ -297,22 +307,31 @@ describe("ForecastPage with the avalanche forecast", () => {
     const words = plain(top);
     // The warning comes before the ratings.
     expect(words.indexOf("Special public avalanche warning")).toBeLessThan(
-      words.indexOf("Danger for Saturday"),
+      words.indexOf("Sat Dec 26"),
     );
+    expect(words.indexOf("Sat Dec 26")).toBeGreaterThan(-1);
     expect(words).toContain("3 - Considerable, Alpine");
     expect(words).toContain("Early Season, Treeline");
     expect(words).toContain("Spring, Below Treeline");
     expect(words).toContain("Issued by Parks Canada, through Avalanche Canada.");
-    expect(words).toContain("Monday: No Rating alpine, 1 - Low treeline, 1 - Low below treeline.");
+    // Monday is the next day the center rates: the second pyramid.
+    expect(words).toContain("Mon Dec 28No Rating, Alpine1 - Low, Treeline1 - Low, Below Treeline");
     expect(words).toContain("Confidence: Moderate.");
     expect(top).toContain('href="https://avalanche.ca/"');
     // Only the rated band has a danger colour.
-    expect(top.match(/danger-[1-5]/g)).toEqual(["danger-3"]);
+    expect(top.match(/danger-[1-5]/g)).toEqual(["danger-3", "danger-1", "danger-1"]);
     expect(top).toContain('class="quiet zone-name"');
     expect(page).toContain("Terrain and travel advice");
     expect(page).toContain("Avoid avalanche terrain.");
     expect(page).toContain("<h3>Snowpack Summary</h3>");
     expect(page).toContain("Very likely to likely");
+    // The range fills the likely and very likely steps.
+    expect(page).toContain(
+      '<div class="step-bar" role="img" aria-label="Likelihood: very likely to likely">' +
+        '<span class="step-title quiet">Likelihood</span><span class="steps">' +
+        '<span class="step"></span><span class="step"></span><span class="step step-on"></span>' +
+        '<span class="step step-on"></span><span class="step"></span></span>',
+    );
   });
 
   it("GivenACanadianPoint_WhenItsForecastFails_ThenTheSectionLinksAvalancheCanada", async () => {
@@ -353,6 +372,88 @@ describe("ForecastPage with the avalanche forecast", () => {
     const nav = renderToStaticMarkup(<NavView current="forecast" hasAvalanche hasDiscussion />);
     expect(nav).toContain('<a href="#avalanche">');
     expect(plain(nav)).toBe("ForecastAvalancheDiscussionAreas");
+  });
+
+  it("GivenACaicProblemRatedPossibleSize1To2_WhenShown_ThenFillsTheSecondLikelihoodStepAndSizes1And2", async () => {
+    const { page } = await render(avalanche());
+    const start = page.indexOf("<h3>Wind Slab</h3>");
+    const wind = page.slice(start, page.indexOf("</li>", start));
+    const off = '<span class="step"></span>';
+    const on = '<span class="step step-on"></span>';
+    expect(wind).toContain(
+      '<div class="step-bar" role="img" aria-label="Likelihood: possible">' +
+        '<span class="step-title quiet">Likelihood</span>' +
+        `<span class="steps">${off}${on}${off}${off}${off}</span>` +
+        '<span class="step-words">Possible</span></div>',
+    );
+    expect(wind).toContain(
+      '<div class="step-bar" role="img" aria-label="Size: 1 to 2">' +
+        '<span class="step-title quiet">Size</span>' +
+        `<span class="steps">${on}${on}${off}${off}${off}</span>` +
+        '<span class="step-words">1 to 2</span></div>',
+    );
+    // Bars use the link colour, never a danger colour.
+    expect(wind).not.toMatch(DANGER_COLOUR);
+  });
+
+  it("GivenTheClockOnTheForecastDay_WhenThePageOpens_ThenTheDaysReadTodayAndTomorrow", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-02-20T15:00:00Z"));
+    try {
+      const { page } = await render(avalanche());
+      const words = plain(dangerSection(page));
+      expect(words).toContain("Today, Fri Feb 20");
+      expect(words).toContain("Tomorrow, Sat Feb 21");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("GivenOneRatedDay_WhenShown_ThenShowsOnePyramid", async () => {
+    const { page } = await render(avalanche((b) => ({ ...b, danger: b.danger.slice(0, 1) })));
+    const top = dangerSection(page);
+    expect(top).toContain('<div class="danger-days one-day">');
+    expect(top.match(/class="danger-mountain"/g)).toHaveLength(1);
+  });
+
+  it("GivenZonesWithNoProblemData_WhenShown_ThenShowNoBarsAndKeepTheirTextAndLink", async () => {
+    const linkOnly = await render(
+      avalanche((b) => ({ ...b, linkOnly: true, problems: [], danger: [] })),
+    );
+    expect(linkOnly.page).not.toContain("step-bar");
+    expect(linkOnly.text).toContain("Read the full forecast");
+    const summary = await render(
+      avalanche((b) => ({
+        ...b,
+        kind: "summary",
+        danger: [],
+        problems: [],
+        discussion: "<p>Thin cover.</p>",
+      })),
+    );
+    expect(summary.page).not.toContain("step-bar");
+    expect(summary.text).toContain("Thin cover.");
+    // A problem with no likelihood or size has its rose and name, and no empty bar.
+    const bare = await render(
+      avalanche((b) => ({
+        ...b,
+        problems: b.problems.map((p) => ({ ...p, likelihood: null, size: null })),
+      })),
+    );
+    expect(bare.text).toContain("Persistent Slab");
+    expect(bare.page).not.toContain("step-bar");
+  });
+
+  it("GivenTwoDays_WhenTheScreenIs700PxOrNarrower_ThenTheyStack", () => {
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    expect(css).toMatch(
+      /\.danger-days \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/,
+    );
+    const phone = css.slice(css.indexOf("@media (max-width: 700px)"));
+    expect(phone).toMatch(/\.danger-days \{\s*grid-template-columns: minmax\(0, 1fr\);/);
+    // The bars use the link colour, which has a light and a dark value.
+    expect(css).toMatch(/\.step-on \{[^}]*background: var\(--link\);/);
+    expect(css).not.toMatch(/\.step[^{]*\{[^}]*--danger/);
   });
 
   it("GivenA360PxScreen_WhenTheCentersTextIsWide_ThenOnlyATableScrollsSideways", () => {

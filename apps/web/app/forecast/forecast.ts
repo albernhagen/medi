@@ -467,13 +467,21 @@ export function shadingText(names: string[]): string {
 }
 
 /**
- * Whether the data is old enough to say when it was fetched: over an hour before `now`. Unknown
- * age (no fetch time) is not called old, because there is nothing honest to show.
+ * How long the API reuses a forecast before asking Open-Meteo again (MEDI_OPENMETEO_CACHETTL's default,
+ * ADR-0115). A forecast younger than this is normal, not old.
+ */
+export const FORECAST_CACHE_HOURS = 3;
+
+/**
+ * Whether the data is old enough to say when it was fetched: over the normal cache time before
+ * `now`. Unknown age (no fetch time) is not called old, because there is nothing honest to show.
  */
 export function isStale(fetchedAt: string | null, now: Date): boolean {
   if (fetchedAt === null) return false;
   const fetched = Date.parse(fetchedAt);
-  return Number.isFinite(fetched) && now.getTime() - fetched > 60 * 60 * 1000;
+  return (
+    Number.isFinite(fetched) && now.getTime() - fetched > FORECAST_CACHE_HOURS * 60 * 60 * 1000
+  );
 }
 
 // --- NWS discussion ---
