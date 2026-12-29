@@ -23,7 +23,7 @@ A saved area's summary was remade whenever its inputs changed and it was 3 hours
 - **The email's "Where:" lines** use the same wording.
 - **A stored summary lasts 6 hours** when its inputs change (`DefaultMinAge`), up from 3. It ends sooner when the center replaces its forecast, or when a new day starts in the area's time zone, since "today" would then be wrong.
 - **The share key leaves the elevation out.** Its prefix is now `sk2-`, so summaries in the old shape are never read.
-- **A failed call is remembered for 15 minutes** per share key, in memory, and no other call is made for that key in that time.
+- **A failed call is remembered for 15 minutes** per share key, in memory, and no other call is made for that key in that time. A request that ended early, the daily cap and an unreadable call count are not remembered.
 
 ## Consequences
 

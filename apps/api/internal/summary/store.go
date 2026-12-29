@@ -178,7 +178,7 @@ func (s *Service) Get(ctx context.Context, b *Bundle) (Answer, error) {
 	}
 	written, werr := s.writer.Write(ctx, b)
 	if werr != nil {
-		if !errors.Is(werr, ErrLimitReached) && !errors.Is(werr, ErrNotConfigured) { // neither sent a call
+		if ctx.Err() == nil && callFailed(werr) {
 			s.failed.add(b.ShareKey, werr, s.now().Add(failureWait))
 		}
 		return s.fallback(stored, found, b, werr), nil
@@ -217,6 +217,12 @@ func (s *Service) reuse(stored Stored, found bool, b *Bundle) (Answer, bool) {
 		return Answer{}, false
 	}
 	return s.serve(stored, b, StatusStored, nil), true
+}
+
+// callFailed reports whether err is about a call that was sent. The other errors cost nothing, so the
+// next request may try at once.
+func callFailed(err error) bool {
+	return !errors.Is(err, ErrLimitReached) && !errors.Is(err, ErrNotConfigured) && !errors.Is(err, ErrNoCallCount)
 }
 
 // madeToday reports whether the summary was made on the bundle's first day, in its time zone. Yesterday's

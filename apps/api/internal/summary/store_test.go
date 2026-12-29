@@ -315,3 +315,40 @@ func TestServiceGet_GivenAListedProblem_ThenAvoidIsServedButNotStored(t *testing
 		t.Errorf("stored avoid = %+v, want none", store.last.Conditions.Avoid)
 	}
 }
+
+func TestServiceGet_GivenNoCallWasSentOrTheRequestEnded_ThenTheNextRequestCallsAgain(t *testing.T) {
+	cases := map[string]struct {
+		endRequest bool
+		err        error
+	}{
+		"the request ended":        {true, summary.ErrUnavailable},
+		"the count can't be read":  {false, errors.Join(summary.ErrUnavailable, summary.ErrNoCallCount)},
+		"the daily cap is reached": {false, summary.ErrLimitReached},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			fail := true
+			s := summarizerFunc(func(context.Context, summary.Request) (summary.Result, error) {
+				if fail {
+					if tc.endRequest {
+						cancel()
+					}
+					return summary.Result{}, tc.err
+				}
+				return summary.Result{Text: summarytest.ValidAnswer}, nil
+			})
+			now := func() time.Time { return summarytest.ContractNow }
+			svc := summary.NewService(&summarytest.Store{}, summary.NewWriter(s, now), now, 0)
+			if a, err := svc.Get(ctx, summarytest.Bundle("sk1-a")); err != nil || a.Status != summary.StatusNone {
+				t.Fatalf("answer = %+v, %v; want none", a, err)
+			}
+			fail = false
+			a, err := svc.Get(context.Background(), summarytest.Bundle("sk1-a"))
+			if err != nil || a.Status != summary.StatusNew {
+				t.Errorf("answer = %+v, %v; want a new summary at once", a, err)
+			}
+		})
+	}
+}
