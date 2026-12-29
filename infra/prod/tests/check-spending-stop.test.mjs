@@ -51,6 +51,19 @@ test("a failed run fails the check", () => {
   expect(stdout).toContain("didn't succeed");
 });
 
+test("a run in progress is neither good nor bad", () => {
+  const { status, stdout } = run("ACTIVE");
+  expect(status).toBe(0);
+  expect(stdout).toContain("right now");
+});
+
+test("an unknown result fails the check and isn't printed", () => {
+  const { status, stdout } = run("SUCCEEDED", '"3.21"');
+  expect(status).toBe(1);
+  expect(stdout).not.toContain("offline");
+  expect(stdout).not.toContain("3.21");
+});
+
 test("no run at all fails the check", () => {
   const { status, stdout } = run();
   expect(status).toBe(1);

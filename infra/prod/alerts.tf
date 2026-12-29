@@ -175,7 +175,9 @@ resource "google_monitoring_alert_policy" "digest" {
 
 # Google sends the budget's status several times a day, also when nothing was spent, and each message
 # rehearses the stop (ADR-0129). A gap only counts after a first success, so failures have their own
-# condition. The case of `status` isn't documented, so the filters take any.
+# condition. The case of `status` isn't documented, so the filters take any. Google
+# documents `!=` with a regex, RE2 syntax with its (?i), and NOT for group filters only:
+# https://docs.cloud.google.com/monitoring/api/v3/filters
 locals {
   stop_runs      = "resource.type = \"workflows.googleapis.com/Workflow\" AND resource.labels.workflow_id = \"${google_workflows_workflow.spending_stop.name}\" AND metric.type = \"workflows.googleapis.com/finished_execution_count\""
   stop_succeeded = "monitoring.regex.full_match(\"(?i)succeeded\")"

@@ -12,12 +12,21 @@ if [ "$(jq length <<<"$runs")" = 0 ]; then
 fi
 newest="$(jq -r '.[0].name' <<<"$runs")"
 run="$(gcloud workflows executions describe "$newest" --format=json)"
-if [ "$(jq -r .state <<<"$run")" != SUCCEEDED ]; then
+state="$(jq -r .state <<<"$run")"
+if [ "$state" = ACTIVE ] || [ "$state" = QUEUED ]; then
+  echo "::notice title=Spending stop::A budget message is being handled right now. Run this again in a minute."
+  exit 0
+fi
+if [ "$state" != SUCCEEDED ]; then
   echo "::warning title=Spending stop::The last run didn't succeed. See docs/runbooks/alerts.md."
   exit 1
 fi
 case "$(jq -r .result <<<"$run")" in
   *"able to stop the site"*) echo "::notice title=Spending stop::The last budget message reached it, and it is able to stop the site." ;;
   *"under the limit"*) echo "::notice title=Spending stop::The last budget message reached it, and the bill is under the limit." ;;
-  *) echo "::warning title=Spending stop::The bill is over the limit: the site was taken offline." ;;
+  *"over the limit"*) echo "::warning title=Spending stop::The bill is over the limit: the site was taken offline." ;;
+  *)
+    echo "::warning title=Spending stop::The last run returned something this script doesn't know."
+    exit 1
+    ;;
 esac
