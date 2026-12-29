@@ -488,6 +488,19 @@ describe("ForecastPage for a Canadian point", () => {
 });
 
 describe("ForecastPage", () => {
+  it("GivenALiveForecast_WhenRendered_ThenTheNextStormShowsItsHeadlineThenItsDetails", () => {
+    const { storm } = buildForecastView(forecast, NOW);
+    const section = html.split('<section class="next-storm"')[1]!.split("</section>")[0]!;
+    const lines = [...section.matchAll(/<p class="([^"]+)">([^<]*)<\/p>/g)].map((m) => [
+      m[1],
+      m[2]!.replaceAll("&#x27;", "'"),
+    ]);
+    expect(lines[0]).toEqual(["summary", storm.headline]);
+    if (storm.detail) expect(lines).toContainEqual(["storm-detail", storm.detail]);
+    if (storm.more) expect(lines).toContainEqual(["note quiet", storm.more]);
+    expect(storm.headline).not.toContain("brings the most snow");
+  });
+
   it("GivenALiveForecast_WhenRendered_ThenShowsTheFieldTableAndSourcesInDesignOrder", () => {
     const headings = [...html.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
     expect(headings).toEqual(["Next storm", "Snow, hour by hour", "Snow by model", "Sources"]);

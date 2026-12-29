@@ -7,7 +7,6 @@ import {
   isStale,
   listWords,
   modelInfos,
-  summarize,
   toHourly,
   toSnowDays,
   discussionSections,
@@ -16,6 +15,7 @@ import {
 } from "./forecast";
 import type { DiscussionView } from "./discussion";
 import { daysSpan, snowMathParagraphs, SNOW_MATH_TITLE } from "./snow-math";
+import { stormHeadline } from "./storm";
 
 /**
  * Days the snow field draws. design.md sets one time axis over five days; at 360 px that is about
@@ -134,7 +134,11 @@ export function buildForecastView(
     elevationApproximate: point.elevationSource === "open-meteo",
     timeZone: zone,
     hasData: models.length > 0 && hourly.times.length > 0,
-    summary: summarize(fieldDays),
+    /**
+     * The next storm over the next 14 days, from every hour the API sent (MEDI-297): the headline,
+     * the detail sentence, and the quiet line about smaller snow before it and the storm after.
+     */
+    storm: stormHeadline(all, point.elevation, now),
     hourly,
     fieldDays,
     tableDays,
