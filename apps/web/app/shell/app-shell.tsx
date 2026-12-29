@@ -29,7 +29,7 @@ export function ShellSearch() {
 }
 
 /**
- * The frame around every page: a top bar with Medi's name (it opens Areas), the search box and
+ * The frame around every page: a top bar with Medi's name (it opens Areas; signed out, the home page), the search box and
  * "Use my location" on signed-in pages (MEDI-310), the navigation, and the area header (filled by
  * the root layout's `area` slot on /forecast, empty elsewhere) on a line of its own; and a footer
  * with the theme switch (MEDI-290). On phones the search box takes the bar's full width under the
@@ -55,7 +55,7 @@ export function AppShell({
       </a>
       <header className="shell-bar">
         <div className="shell-bar-inner">
-          <a className="shell-brand" href={DASHBOARD_PATH}>
+          <a className="shell-brand" href={search ? DASHBOARD_PATH : "/"}>
             Medi
           </a>
           {search}

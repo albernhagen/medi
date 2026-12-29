@@ -6,13 +6,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, type FormEvent, type KeyboardEvent } from "react";
 import { MessageState } from "../../components/states";
 import { parseCoordinatePair } from "../../lib/coordinates";
-import { searchFromBrowser, type BoxSearchResult } from "../../lib/places-client";
-import { announcement, enterTarget, moveActive } from "../search/combobox";
+import { searchFromBrowser } from "../../lib/places-client";
+import { keyStep, startTypedSearch, submitHref } from "../search/box";
+import { announcement } from "../search/combobox";
 import {
   MAX_QUERY_CHARS,
   placeDetail,
   placeHref,
-  pointHref,
   SEARCH_DELAY_MS,
   searchable,
   searchMessage,
@@ -144,27 +144,18 @@ export function PlaceSearch() {
 
   useEffect(() => {
     if (!searchable(query)) return;
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      const result: BoxSearchResult = await searchFromBrowser(
-        (url, init) => fetch(url, init),
-        query,
-        controller.signal,
-      );
-      if (controller.signal.aborted) return;
-      if (!result.ok && result.failure === "signed_out") {
-        window.location.assign("/sign-in");
-        return;
-      }
-      setAnswer({ query, result });
-      setActive(-1);
-      // Open only while the user is still in the box; a later focus opens it.
-      setOpen(document.activeElement === document.getElementById(`${id}-input`));
-    }, SEARCH_DELAY_MS);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
+    return startTypedSearch({
+      query,
+      delayMs: SEARCH_DELAY_MS,
+      search: (q, signal) => searchFromBrowser((url, init) => fetch(url, init), q, signal),
+      onSignedOut: () => window.location.assign("/sign-in"),
+      onAnswer: (result) => {
+        setAnswer({ query, result });
+        setActive(-1);
+        // Open only while the user is still in the box; a later focus opens it.
+        setOpen(document.activeElement === document.getElementById(`${id}-input`));
+      },
+    });
   }, [query, id]);
 
   function go(href: string) {
@@ -172,40 +163,22 @@ export function PlaceSearch() {
     router.push(href);
   }
 
+  // The list counts as open only while it shows the answer for what is typed.
+  const list = { open: open && current !== null, active };
+
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    const key = event.key;
-    if (key === "Escape") {
-      if (open) {
-        event.preventDefault();
-        setOpen(false);
-        setActive(-1);
-      }
-      return;
-    }
-    if (key !== "ArrowDown" && key !== "ArrowUp") return;
-    if (!current || places.length === 0) return;
+    const step = keyStep(list, event.key, places.length);
+    if (!step.handled) return;
     event.preventDefault();
-    if (!open) {
-      setOpen(true);
-      setActive(key === "ArrowDown" ? 0 : places.length - 1);
-      return;
-    }
-    setActive(moveActive(active, places.length, key));
+    setOpen(step.state.open);
+    setActive(step.state.active);
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
-    const point = parseCoordinatePair(value);
-    if (point) {
-      event.preventDefault();
-      go(pointHref(point));
-      return;
-    }
-    const target = enterTarget(open ? active : -1, places);
-    if (target) {
-      event.preventDefault();
-      go(placeHref(target));
-    }
-    // Otherwise the form submits to the results page, which says what happened.
+    const href = submitHref(parseCoordinatePair(value), list, places);
+    if (href === null) return; // The form submits to the results page, which says what happened.
+    event.preventDefault();
+    go(href);
   }
 
   return (
@@ -213,7 +186,7 @@ export function PlaceSearch() {
       id={id}
       value={value}
       answer={current}
-      open={open && current !== null}
+      open={list.open}
       active={active}
       onChange={(next) => {
         setValue(next);

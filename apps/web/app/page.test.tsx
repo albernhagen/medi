@@ -83,7 +83,8 @@ describe("RootLayout", () => {
         area: <p className="shell-area">Grand Mesa</p>,
       }),
     );
-    expect(html).toMatch(/<a class="shell-brand" href="\/areas">Medi<\/a><nav /);
+    // Signed out, Medi goes home: /areas would only bounce a visitor to sign-in.
+    expect(html).toMatch(/<a class="shell-brand" href="\/">Medi<\/a><nav /);
     expect(html).toMatch(/<\/nav><p class="shell-area">Grand Mesa[^]*<\/header>/);
   });
 

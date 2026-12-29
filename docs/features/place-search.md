@@ -33,7 +33,7 @@
 
 ### Product
 
-- Every signed-in page's header has, in this order: Medi (it opens Areas), the search box ("Search a peak, pass, town or ski area"), "Use my location", then the page links. Signed out, the box and the button don't show.
+- Every signed-in page's header has, in this order: Medi (it opens Areas; signed out it opens the home page), the search box ("Search a peak, pass, town or ski area"), "Use my location", then the page links. Signed out, the box and the button don't show.
 - Above 1000 px they share one line. At 1000 px and narrower the search box takes the header's full width under the name; on a phone (700 px and narrower) the page links stay in the bottom bar. The forecast's area name and time sit on a line of their own under these. Nothing scrolls sideways at 360 px.
 - Typing 2 or more characters lists up to 8 places about 300 ms after the last key, each with its name, kind and region, such as "Red Mountain Pass" and "pass, San Juan County, Colorado, United States".
 - Keyboard: Down and Up move through the places (and open the list again after Escape), Enter opens the highlighted place, or the first with none highlighted, and Escape closes the list. A screen reader hears how many places were found and each highlighted place (the WAI-ARIA combobox pattern).
@@ -57,3 +57,9 @@ To check it, run the Compose stack, sign in, type "red mountain" in the header a
 - `app/shell/place-search.tsx` and `app/shell/use-my-location.tsx`: client components, each with a view drawn from state alone. The root layout shows them only with a session cookie. Messages use `MessageState` from `components/states.tsx`.
 - Tests: `app/search/places.test.ts`, `app/search/search.test.tsx`, `app/shell/place-search.test.tsx`, `lib/places-client.test.ts`, `lib/coordinates.test.ts`, the header order in `app/page.test.tsx` and the layout rules in `app/shell/shell.test.tsx`.
 - Security: [header search box](../security/place-search-box.md).
+
+## Enter and Escape in the box
+
+- Enter opens a place only while the list is open: the highlighted one, or with none the first.
+- After Escape closes the list, Enter sends the form to the results page (/search), so it never opens a place the user can't see.
+- The rules are plain functions in `apps/web/app/search/box.ts` (typing pause, dropped search, signed-out redirect, keys), tested in `box.test.ts`.

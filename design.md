@@ -241,7 +241,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 **Navigation**
 
 - Four items: Forecast, Avalanche, Discussion, Areas.
-- The header on signed-in pages, in order (MEDI-310): Medi, which opens Areas; the search box, "Search a peak, pass, town or ski area"; "Use my location"; then the page links. The area name and time sit on a line of their own under them.
+- The header on signed-in pages, in order (MEDI-310): Medi, which opens Areas (signed out, the home page); the search box, "Search a peak, pass, town or ski area"; "Use my location"; then the page links. The area name and time sit on a line of their own under them.
 - Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline. At 1000 px and narrower the search box takes the bar's full width under the name.
 - Phone: a bottom bar on the raised colour with a 1 px rule on top, each item an icon above its label.
 - The theme switch (light, dark) sits in the footer, under every page (MEDI-290).
