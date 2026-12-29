@@ -134,9 +134,8 @@ describe("AreasPage", () => {
       SAVE_IDLE,
       form({ name: "Mesa", latitude: "39.1", longitude: "-107.6" }),
     );
-    const message = state.status === "failed" ? state.message : "";
-    expect(message).toContain("couldn't confirm");
-    expect(message).not.toContain("wasn't saved");
+    // Unconfirmed, not failed: the form then drops its button and never says it wasn't saved.
+    expect(state).toEqual({ status: "unconfirmed" });
     expect(revalidated).toEqual(["/areas"]);
   });
 

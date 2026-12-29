@@ -7,7 +7,6 @@ import { revalidatePath } from "next/cache";
 import { DASHBOARD_PATH, forecastPath } from "../sign-in/session";
 import {
   areaInput,
-  CREATE_MESSAGES,
   deleteSaved,
   renameSaved,
   saveArea,
@@ -28,8 +27,7 @@ export async function saveAreaAction(
   const state = await withAreas((api) => saveArea(input, api), forecastPath(input));
   // The Areas page shows the new area next time. It is read again too when no answer came back,
   // because the API may have saved the area.
-  const unconfirmed = state.status === "failed" && state.message === CREATE_MESSAGES.unavailable;
-  if (state.status === "saved" || unconfirmed) revalidatePath(DASHBOARD_PATH);
+  if (state.status === "saved" || state.status === "unconfirmed") revalidatePath(DASHBOARD_PATH);
   return state;
 }
 

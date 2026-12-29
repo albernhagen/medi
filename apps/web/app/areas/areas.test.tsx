@@ -88,7 +88,12 @@ describe("saveArea", () => {
     ]);
   });
 
-  it.each(["not_covered", "invalid_point", "invalid_name", "area_limit", "unavailable"] as const)(
+  it("GivenNoClearAnswer_WhenSaved_ThenItIsUnconfirmedNotFailed", async () => {
+    const state = await saveArea(posted, source({ ok: false, failure: "unavailable" }));
+    expect(state).toEqual({ status: "unconfirmed" });
+  });
+
+  it.each(["not_covered", "invalid_point", "invalid_name", "area_limit"] as const)(
     "GivenTheApiRefuses %s_WhenSaved_ThenSaysWhy",
     async (failure) => {
       const state = await saveArea(posted, source({ ok: false, failure }));
@@ -336,6 +341,14 @@ describe("SaveAreaFormView", () => {
     expect(html).toContain('<button type="submit" disabled="">Saving…</button>');
     expect(html).toContain('aria-busy="true"');
     expect(plain(html)).toContain("A new point can take a few seconds.");
+  });
+
+  it("GivenAnUnconfirmedSave_WhenRendered_ThenTheButtonGoesAndTheAreasPageIsLinked", () => {
+    const html = view({ status: "unconfirmed" });
+    expect(html).not.toContain("<button");
+    expect(html).toContain('role="alert"');
+    expect(plain(html)).toContain("confirm that this area was saved");
+    expect(html).toContain('<a href="/areas">Open your Areas page</a>');
   });
 
   it("GivenAFailedSave_WhenRendered_ThenSaysWhyAndKeepsTheButtonToTryAgain", () => {

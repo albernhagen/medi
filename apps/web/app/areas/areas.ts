@@ -61,7 +61,7 @@ export const CREATE_MESSAGES: Record<CreateAreaFailure, string> = {
   invalid_point: "Medi couldn't read this point. Search for the place again.",
   // The API may have saved it after the wait ran out, so this doesn't say that it wasn't.
   unavailable:
-    "Medi couldn't confirm that this area was saved. If it isn't on your Areas page, try again in a few minutes.",
+    "Medi couldn't confirm that this area was saved. If it isn't on your Areas page, open this forecast again in a few minutes and save it.",
 };
 
 /** What "Save this area" posts: the place's name and the point, as text. */
@@ -69,7 +69,12 @@ export type AreaInput = { name: string } & LookupInput;
 
 /** What came of "Save this area" (MEDI-311): nothing yet, the saved area's name, or why not. */
 export type SaveAreaState =
-  { status: "idle" } | { status: "saved"; name: string } | { status: "failed"; message: string };
+  | { status: "idle" }
+  | { status: "saved"; name: string }
+  // No clear answer came back, so the area may have been saved: the button goes, so a second
+  // press can't save the same point twice.
+  | { status: "unconfirmed" }
+  | { status: "failed"; message: string };
 
 export const SAVE_IDLE: SaveAreaState = { status: "idle" };
 
@@ -115,6 +120,7 @@ export async function saveArea(input: AreaInput, source: AreasSource): Promise<S
   const name = placeAreaName(input.name, point.coordinates);
   const result = await source.createArea({ name, ...point.coordinates });
   if (result.ok) return { status: "saved", name: result.area.name };
+  if (result.failure === "unavailable") return { status: "unconfirmed" };
   return { status: "failed", message: CREATE_MESSAGES[result.failure] };
 }
 

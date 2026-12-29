@@ -3,9 +3,11 @@
 // its place, through a server action. It posts a form, so it also works without JavaScript. While
 // the API saves, the button says so and can't be pressed again, so one press saves one area. A
 // failed save says why and keeps the button. Once saved, it links to the Areas page to rename it.
+// When no clear answer came back the area may be saved, so the button goes and the Areas page link
+// takes its place: a second press could save the same point twice.
 import { useActionState } from "react";
 import { DASHBOARD_PATH } from "../sign-in/session";
-import { SAVE_IDLE, type SaveAreaState } from "./areas";
+import { CREATE_MESSAGES, SAVE_IDLE, type SaveAreaState } from "./areas";
 
 type Action = (state: SaveAreaState, form: FormData) => Promise<SaveAreaState>;
 
@@ -24,12 +26,13 @@ export function SaveAreaFormView({
   fields: SaveAreaFields;
 }) {
   const saved = state.status === "saved";
+  const unconfirmed = state.status === "unconfirmed";
   return (
     <form action={action} className="save-area" aria-busy={pending || undefined}>
       <input type="hidden" name="name" value={fields.name} />
       <input type="hidden" name="latitude" value={fields.latitude} />
       <input type="hidden" name="longitude" value={fields.longitude} />
-      {saved ? null : (
+      {saved || unconfirmed ? null : (
         <button type="submit" disabled={pending}>
           {pending ? "Saving…" : "Save this area"}
         </button>
@@ -37,6 +40,11 @@ export function SaveAreaFormView({
       {state.status === "failed" && !pending ? (
         <p className="error" role="alert">
           {state.message}
+        </p>
+      ) : null}
+      {unconfirmed && !pending ? (
+        <p className="error" role="alert">
+          {CREATE_MESSAGES.unavailable} <a href={DASHBOARD_PATH}>Open your Areas page</a>.
         </p>
       ) : null}
       <p className="quiet" role="status">
