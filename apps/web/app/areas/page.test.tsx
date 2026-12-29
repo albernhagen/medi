@@ -393,23 +393,30 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
   });
 
   it.each([
-    ["an unknown or another user's id", { ...point, area: "not-mine" }],
-    ["an id whose area is at another point", { latitude: "39.3", longitude: "-107.6", area: "a1" }],
-    ["an id that can't be one", { ...point, area: "../a1" }],
-  ])(
-    "GivenTheLinkCarries %s_WhenTheForecastOpens_ThenThePlaceHeadsItWithNoError",
-    async (_n, params) => {
-      await save("Red Mountain Pass");
-      const shown = await opened(params);
-      expect(shown.heading).toBe("Grand Mesa");
-      expect(shown.header).toBe("Grand Mesa");
-      expect(shown.title).toBe("Grand Mesa | Medi");
-      // The heading and its line carry no error. (The fake API fails the AI summary, which has its
-      // own message further down.)
-      const head = shown.html.slice(0, shown.html.indexOf('<p class="summary">'));
-      expect(head).toContain("<h1>Grand Mesa</h1>");
-      expect(head).not.toMatch(/role="alert"|didn|couldn/);
-      expect(shown.html).toContain("Snow, hour by hour");
-    },
-  );
+    ["an unknown or another user's id", "not-mine"],
+    ["an id that can't be one", "../a1"],
+  ])("GivenTheLinkCarries %s_WhenItsPointIsSaved_ThenTheSavedNameStillShows", async (_n, area) => {
+    // The point decides, as it does for the AI summary and "Save this area", so the heading
+    // never disagrees with them.
+    await save("Red Mountain Pass");
+    const shown = await opened({ ...point, area });
+    expect(shown.heading).toBe("Red Mountain Pass");
+    expect(shown.header).toBe("Red Mountain Pass");
+    expect(shown.title).toBe("Red Mountain Pass | Medi");
+    expect(shown.html).not.toContain("Save this area");
+  });
+
+  it("GivenTheLinkCarriesAnIdWhoseAreaIsAtAnotherPoint_WhenTheForecastOpens_ThenThePlaceHeadsItWithNoError", async () => {
+    await save("Red Mountain Pass");
+    const shown = await opened({ latitude: "39.3", longitude: "-107.6", area: "a1" });
+    expect(shown.heading).toBe("Grand Mesa");
+    expect(shown.header).toBe("Grand Mesa");
+    expect(shown.title).toBe("Grand Mesa | Medi");
+    // The heading and its line carry no error. (The fake API fails the AI summary, which has its
+    // own message further down.)
+    const head = shown.html.slice(0, shown.html.indexOf('<p class="summary">'));
+    expect(head).toContain("<h1>Grand Mesa</h1>");
+    expect(head).not.toMatch(/role="alert"|didn|couldn/);
+    expect(shown.html).toContain("Snow, hour by hour");
+  });
 });

@@ -249,19 +249,19 @@ export function savedAt(areas: readonly ApiArea[], point: Coordinates): ApiArea 
 }
 
 /**
- * The saved area a forecast page shows (MEDI-280). With an id from the link, only that area of
- * the user's, and only when its point is the page's point; an unknown id (another user's, a
- * deleted area) or a moved point gives none. With no id (an old link or a bookmark), the area at
- * the page's point, if any.
+ * The saved area a forecast page shows (MEDI-280). The page's point decides whether it is a saved
+ * area, the same way the AI summary and "Save this area" decide, so the heading never disagrees
+ * with them. The link's id only picks between two areas saved at the same point. An id that isn't
+ * one of the user's areas at this point (another user's, a deleted area, a moved point) is
+ * ignored: the area at the page's point shows, if any.
  */
 export function shownArea(
   areas: readonly ApiArea[],
   areaId: string | null,
   point: Coordinates,
 ): ApiArea | undefined {
-  if (areaId === null) return savedAt(areas, point);
-  const area = areas.find((a) => a.id === areaId);
-  return area && savedAt([area], point) ? area : undefined;
+  const named = areaId === null ? undefined : areas.find((a) => a.id === areaId);
+  return named && savedAt([named], point) ? named : savedAt(areas, point);
 }
 
 /** The saved name to head a forecast page with, or null for the place name (see shownArea). */

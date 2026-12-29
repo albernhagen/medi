@@ -75,9 +75,9 @@ export async function generateMetadata({
 //   point that isn't saved (MEDI-97). When they can't be read, the page shows as before.
 // - The snow depth measured at the nearest SNOTEL station, right under the snow field, only for a
 //   US point (MEDI-192). A Canadian or unknown point makes no call.
-// - The heading: a saved area's own name, when the link's area id (or, with no id, the point) is
-//   one of the user's areas at this point; else the place (MEDI-280). The saved areas are read
-//   alongside the forecast, so the name costs no extra wait in most cases.
+// - The heading: a saved area's own name, when the point is one of the user's areas; else the
+//   place (MEDI-280). The link's area id only picks between two areas at one point. The saved
+//   areas are read alongside the forecast, so the name costs no extra wait in most cases.
 // - A saved area's AI summary, under the summary sentence, asked for only once the saved areas say
 //   the point is one and the forecast is ready (MEDI-186). Any other point makes no summary call.
 export default async function ForecastPage({

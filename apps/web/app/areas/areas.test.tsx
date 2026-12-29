@@ -154,11 +154,22 @@ describe("shownArea and savedNameFor", () => {
   });
 
   it.each([
-    ["an unknown or another user's id", "someone-elses", at],
-    ["an id whose area is at another point", "a2", at],
-  ])("GivenTheLinkCarries %s_WhenChosen_ThenNoAreaIsShown", (_name, id, point) => {
-    expect(shownArea([mesa, pass], id, point)).toBeUndefined();
-    expect(savedNameFor({ ok: true, areas: [mesa, pass] }, id, point)).toBeNull();
+    ["an unknown or another user's id", "someone-elses"],
+    ["an id whose area is at another point", "a2"],
+  ])("GivenTheLinkCarries %s_WhenChosen_ThenTheAreaAtThePointIsShown", (_name, id) => {
+    expect(shownArea([mesa, pass], id, at)).toBe(mesa);
+    expect(savedNameFor({ ok: true, areas: [mesa, pass] }, id, at)).toBe(mesa.name);
+  });
+
+  it("GivenAnIdAndAPointThatIsntSaved_WhenChosen_ThenNoAreaIsShown", () => {
+    const unsaved = { latitude: 40, longitude: -105 };
+    expect(shownArea([mesa, pass], "a2", unsaved)).toBeUndefined();
+    expect(savedNameFor({ ok: true, areas: [mesa, pass] }, "someone-elses", unsaved)).toBeNull();
+  });
+
+  it("GivenTwoAreasAtOnePoint_WhenTheLinkNamesOne_ThenThatOneIsShown", () => {
+    const twin: ApiArea = { ...mesa, id: "a3", name: "Mesa, north side" };
+    expect(shownArea([mesa, twin], "a3", at)).toBe(twin);
   });
 
   it("GivenNoIdInTheLink_WhenChosen_ThenTheAreaAtThePointIsShown", () => {
