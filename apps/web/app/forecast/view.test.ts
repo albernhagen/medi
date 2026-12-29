@@ -59,8 +59,7 @@ describe("buildForecastView", () => {
     expect(view.hourly.times).toHaveLength(FIELD_DAYS * 24);
     expect(view.hourly.times.at(-1)).toBe("2026-03-05T23:00:00-07:00");
     expect(view.tableDays).toHaveLength(TABLE_DAYS);
-    expect(view.named.map((m) => m.name)).toEqual(["NBM"]);
-    expect(view.shading).toBe("Shading and dotted line: NBM only.");
+    expect(view.hourly.models.map((m) => m.name)).toEqual(["NBM"]);
   });
 
   it("GivenNoPlaceName_WhenBuilt_ThenNamesThePointByItsCoordinates", () => {

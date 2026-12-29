@@ -17,8 +17,12 @@ import {
   isStale,
   listWords,
   lookUpForecast,
+  guessKind,
+  kindOf,
+  modelInfos,
   modelKey,
   shadingText,
+  showOnly,
   type ApiForecast,
   type ForecastResult,
   type SnowDay,
@@ -159,9 +163,50 @@ describe("missing model data", () => {
     expect(firstHours(hourly, 24).snowDepth).toHaveLength(24);
   });
 
-  it("GivenTheApiModelIds_WhenGrouped_ThenOnlyTheFourNamedModelsGetColours", () => {
-    expect(hourly.models.map((m) => m.key)).toEqual(["nbm", "ecmwf", "gem", "gfs", "other"]);
+  it("GivenTheApiModelIds_WhenGrouped_ThenEachOfTheEightGetsItsOwnLineStyle", () => {
+    expect(hourly.models.map((m) => m.key)).toEqual(["nbm", "ecmwf", "gem", "gfs", "aifs"]);
+    expect(
+      [
+        "NcepNbmConus",
+        "EcmwIfs",
+        "EcmwfAifs025Single",
+        "GfsSeamless",
+        "NcepAigfs025",
+        "GemSeamless",
+        "IconSeamless",
+        "NcepRrfsConus",
+      ].map(modelKey),
+    ).toEqual(["nbm", "ecmwf", "aifs", "gfs", "aigfs", "gem", "icon", "rrfs"]);
     expect(modelKey("SomeNewModel")).toBe("other");
+  });
+
+  it("GivenNoKindFromAnOlderApi_WhenParsed_ThenTheKindIsGuessedFromTheModel", () => {
+    const kinds = ["blend", "conventional", "conventional", "conventional", "ai"];
+    expect(hourly.models.map((m) => m.kind)).toEqual(kinds);
+    const old: ApiForecast = {
+      ...forecast,
+      models: forecast.models.map((m) => ({ id: m.id, name: m.name, primary: m.primary })),
+    };
+    expect(modelInfos(old).map((m) => m.kind)).toEqual(kinds);
+    expect(guessKind("other")).toBe("conventional");
+    // A kind Medi doesn't know falls back to the guess, so the model still gets a chip.
+    expect(kindOf("ensemble", "aifs")).toBe("ai");
+    expect(kindOf("blend", "other")).toBe("blend");
+  });
+
+  it("GivenSomeLinesOff_WhenShown_ThenTheShadingFollowsTheLinesStillOn", () => {
+    const shown = showOnly(hourly, new Set(["NcepNbmConus"]));
+    expect(shown.models.map((m) => m.name)).toEqual(["ECMWF", "GEM", "GFS", "AIFS"]);
+    const i = 47;
+    expect(shown.snowTotal[i]).toEqual(spread(shown.models.map((m) => m.snowTotal[i]!)));
+    expect(shown.snowTotal[i]!.high).toBeLessThan(hourly.snowTotal[i]!.high);
+    expect(shown.temperature[i]).toEqual(spread(shown.models.map((m) => m.hours[i]!.temperature)));
+    // Water and wind have no model lines, so they keep every model.
+    expect(shown.water).toBe(hourly.water);
+    expect(showOnly(hourly, new Set())).toBe(hourly);
+    const none = showOnly(hourly, new Set(hourly.models.map((m) => m.id)));
+    expect(none.models).toEqual([]);
+    expect(none.snowTotal.every((s) => s === null)).toBe(true);
   });
 });
 

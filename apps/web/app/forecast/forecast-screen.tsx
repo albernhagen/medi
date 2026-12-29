@@ -150,17 +150,6 @@ function FieldSlot({
     hourly: view.hourly,
     days: view.fieldDays,
     start: startHour(view.hourly.times, view.fieldDays),
-    modelKey: (
-      <ul className="model-key" aria-label="Models">
-        {view.named.map((model) => (
-          <li key={model.id}>
-            <span className={`swatch model-${model.key}`} aria-hidden="true" />
-            {model.name}
-          </li>
-        ))}
-        <li className="field-quiet">{view.shading}</li>
-      </ul>
-    ),
   };
   if (!probabilities) return <SnowField {...field} />;
   // A rejected promise would reach the browser as an error, so it becomes a failed panel here.

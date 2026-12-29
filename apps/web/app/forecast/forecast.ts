@@ -4,7 +4,9 @@
 
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 
-export type ModelKey = "nbm" | "ecmwf" | "gem" | "gfs" | "other";
+/** A model's line style on the charts (design.md: Model colours); "other" for a model Medi doesn't know. */
+export type ModelKey =
+  "nbm" | "ecmwf" | "aifs" | "gfs" | "aigfs" | "gem" | "icon" | "rrfs" | "other";
 
 /** How a model is made: a blend of others (NBM), physics (conventional) or machine-learned (ai). */
 export type ModelKind = "blend" | "conventional" | "ai";
@@ -13,8 +15,10 @@ export interface ModelInfo {
   /** The API's model id, such as "NcepNbmConus". */
   id: string;
   name: string;
-  /** Colour group from design.md: the four named models, or "other" (range shading only). */
+  /** Line style from design.md, one per model; "other" for a model Medi doesn't know. */
   key: ModelKey;
+  /** How the model is made, for the key's groups. The API's, else Medi's own guess from the id. */
+  kind: ModelKind;
   /**
    * False for a model left out of every low, middle and high across models (the shading, the
    * headline and the median row). It still has its own table row. False only for AIGFS.
@@ -22,16 +26,33 @@ export interface ModelInfo {
   inConsensus: boolean;
 }
 
-/** The four models design.md names and colours, by the API's model id. Every other model is "other". */
+/** The eight models design.md gives a line style, by the API's model id. Any other is "other". */
 const NAMED_MODELS: Record<string, ModelKey> = {
   NcepNbmConus: "nbm",
   EcmwIfs: "ecmwf",
-  GemSeamless: "gem",
+  EcmwfAifs025Single: "aifs",
   GfsSeamless: "gfs",
+  NcepAigfs025: "aigfs",
+  GemSeamless: "gem",
+  IconSeamless: "icon",
+  NcepRrfsConus: "rrfs",
 };
 
 export function modelKey(id: string): ModelKey {
   return NAMED_MODELS[id] ?? "other";
+}
+
+const KINDS: readonly string[] = ["blend", "conventional", "ai"] satisfies ModelKind[];
+
+/** The API's kind when it is one Medi knows, else a guess from the model, so every model has a chip. */
+export function kindOf(sent: unknown, key: ModelKey): ModelKind {
+  return typeof sent === "string" && KINDS.includes(sent) ? (sent as ModelKind) : guessKind(key);
+}
+
+/** A model's kind when an API from before MEDI-275 doesn't send one. */
+export function guessKind(key: ModelKey): ModelKind {
+  if (key === "nbm") return "blend";
+  return key === "aifs" || key === "aigfs" ? "ai" : "conventional";
 }
 
 export type Value = number | null;
@@ -276,12 +297,16 @@ function at(values: Value[] | undefined, i: number): Value {
 
 /** The models that came back, each with its colour group. */
 export function modelInfos(forecast: ApiForecast): ModelInfo[] {
-  return forecast.models.map((m) => ({
-    id: m.id,
-    name: m.name,
-    key: modelKey(m.id),
-    inConsensus: m.inConsensus !== false,
-  }));
+  return forecast.models.map((m) => {
+    const key = modelKey(m.id);
+    return {
+      id: m.id,
+      name: m.name,
+      key,
+      kind: kindOf(m.kind, key),
+      inConsensus: m.inConsensus !== false,
+    };
+  });
 }
 
 /** Feet to inches; missing stays missing, never 0. */
@@ -358,9 +383,7 @@ export function toHourly(forecast: ApiForecast): HourlyForecast {
   return {
     times,
     models,
-    snowTotal: times.map((_, i) => spread(consensus.map((m) => m.snowTotal[i]!))),
-    temperature: times.map((_, i) => spread(each(i, (h) => h.temperature))),
-    snowDepth: times.map((_, i) => spread(each(i, (h) => h.snowDepth))),
+    ...shadingOver(times.length, consensus),
     water: times.map((_, i) => middle(each(i, (h) => h.water))),
     snowWater: times.map((_, i) => middle(each(i, (h) => h.snowWater))),
     rainWater: times.map((_, i) => middle(each(i, (h) => h.rainWater))),
@@ -369,6 +392,38 @@ export function toHourly(forecast: ApiForecast): HourlyForecast {
     direction: times.map((_, i) => meanDirection(each(i, (h) => h.direction))),
     snowRatio: times.map((_, i) => at(forecast.hourly.snowRatio, i)),
     snowRatioSource: times.map((_, i) => forecast.hourly.snowRatioSource?.[i] ?? null),
+  };
+}
+
+/** The low, middle and high the lines' shading draws, across the given models. */
+function shadingOver(
+  hours: number,
+  models: ModelSeries[],
+): Pick<HourlyForecast, "snowTotal" | "temperature" | "snowDepth"> {
+  const each = (i: number, pick: (h: ModelHour) => Value) => models.map((m) => pick(m.hours[i]!));
+  const range = Array.from({ length: hours }, (_, i) => i);
+  return {
+    snowTotal: range.map((i) => spread(models.map((m) => m.snowTotal[i] ?? null))),
+    temperature: range.map((i) => spread(each(i, (h) => h.temperature))),
+    snowDepth: range.map((i) => spread(each(i, (h) => h.snowDepth))),
+  };
+}
+
+/**
+ * The forecast with only the models whose lines are on (MEDI-294). The snow total, temperature and
+ * snow depth shading, and the snow total's middle, follow those lines, still from models in
+ * consensus only. Water and wind are one middle line with no model lines, so they keep every model.
+ */
+export function showOnly(hourly: HourlyForecast, hidden: ReadonlySet<string>): HourlyForecast {
+  if (hidden.size === 0) return hourly;
+  const models = hourly.models.filter((m) => !hidden.has(m.id));
+  return {
+    ...hourly,
+    models,
+    ...shadingOver(
+      hourly.times.length,
+      models.filter((m) => m.inConsensus),
+    ),
   };
 }
 

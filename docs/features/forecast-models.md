@@ -7,7 +7,7 @@ Medi compares eight weather models at every point, in this order: `ncep_nbm_conu
 - The forecast page and `GET /weather/forecast` show the models that sent values for the point. A model that doesn't cover the point has no line or key entry; at White Pass, BC, that is NBM and RRFS.
 - Each model has a `kind`: `blend` (NBM), `conventional` (ECMWF, GFS, GEM, ICON, RRFS) or `ai` (AIFS, AIGFS).
 - Each model has an `inConsensus` flag. It is false only for AIGFS: against 28 SNOTEL stations in November and December 2026 it gave 33% to 250% of the measured water by site, the least consistent of the eight. AIGFS keeps its own table row, but never moves a low, middle or high across models: the page's shading, middle line, headline and median row, and the snow ratio's median temperature, use only models in consensus.
-- The page's colours stay as `design.md` sets them: NBM, ECMWF, GEM and GFS have lines; the other four count towards the shading only (AIGFS not even that) and appear in the snow table.
+- Since MEDI-294 every model has its own line and a chip in the model key ([model key](model-key.md)); AIGFS still never counts towards the shading.
 - Where Canada's 2.5 km HRDPS model covers the point, GEM's first 40 hours or so come from it: Open-Meteo's `gem_seamless` uses HRDPS first, then blends into the longer GEM models. The page's sources section says so when GEM is shown.
 - Values stay in inches, °F and mph for Canadian points too.
 - The dashboard's small snow and wind request keeps the five models it had before MEDI-275, as its own list.

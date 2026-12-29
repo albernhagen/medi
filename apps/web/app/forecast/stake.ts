@@ -16,9 +16,6 @@ import {
   type Value,
 } from "./forecast";
 
-/** The four named models, in the order the readings list them. */
-export const NAMED_KEYS = ["nbm", "ecmwf", "gem", "gfs"] as const;
-
 /**
  * The hour the stake starts at: the last hour of the day with the most snow (the largest middle
  * across models). Hour 0 when no day has snow.
@@ -134,6 +131,8 @@ export function thumbCentre(hour: number, width: number, hours: number, thumb: n
 }
 
 export interface ModelReading {
+  /** The API's model id. */
+  id: string;
   key: ModelKey;
   name: string;
   value: Value;
@@ -148,8 +147,8 @@ export interface Readings {
   snowMath: string | null;
   temperature: { models: ModelReading[]; range: string | null };
   /**
-   * Each named model's snow depth in whole inches, only the models with depth at some hour. Null
-   * when no named model has depth: the field leaves the row out.
+   * Each model's snow depth in whole inches, only the models with depth at some hour. Null when no
+   * model has depth: the field leaves the row out.
    */
   depth: { models: ModelReading[] } | null;
   /** "0.02 in snow, 0.01 in rain", or null when no model has a value. */
@@ -173,20 +172,27 @@ export function waterText(snow: Value, rain: Value): string | null {
 }
 
 /**
- * The named models with snow depth at some hour, in reading order. A model that sends no depth at
- * all (NBM and AIFS today) gets no line and no reading on the snow depth row.
+ * The models with snow depth at some hour, in the API's order. A model that sends no depth at all
+ * (NBM and AIFS today) gets no line and no reading on the snow depth row.
  */
 export function depthModels(hourly: HourlyForecast): ModelSeries[] {
-  return NAMED_KEYS.map((key) => hourly.models.find((m) => m.key === key)).filter(
-    (m): m is ModelSeries => m !== undefined && m.hours.some((h) => h.snowDepth !== null),
-  );
+  return hourly.models.filter((m) => m.hours.some((h) => h.snowDepth !== null));
 }
 
-/** Everything the reading columns show for one hour. */
+const reading = (m: ModelSeries, value: Value, text: (v: number) => string): ModelReading => ({
+  id: m.id,
+  key: m.key,
+  name: m.name,
+  value,
+  text: value === null ? null : text(value),
+});
+
+/**
+ * Everything the reading columns show for one hour, for the models in `hourly`: pass it through
+ * showOnly first and the readings list only the lines that are on.
+ */
 export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
-  const named = NAMED_KEYS.map((key) => hourly.models.find((m) => m.key === key)).filter(
-    (m) => m !== undefined,
-  );
+  const named = hourly.models;
   const snowSpread = hourly.snowTotal[hour] ?? null;
   const tempSpread = hourly.temperature[hour] ?? null;
   const withDepth = depthModels(hourly);
@@ -196,10 +202,7 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
   return {
     label: hourLabel(hourly.times[hour] ?? ""),
     snow: {
-      models: named.map((m) => {
-        const v = m.snowTotal[hour] ?? null;
-        return { key: m.key, name: m.name, value: v, text: v === null ? null : inches(v) };
-      }),
+      models: named.map((m) => reading(m, m.snowTotal[hour] ?? null, inches)),
       range: snowSpread ? `${inches(snowSpread.low)}–${inches(snowSpread.high)}` : null,
       middle: snowSpread ? inches(snowSpread.middle) : null,
     },
@@ -210,20 +213,14 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
       hourly.snowRatio[hour] ?? null,
     ),
     temperature: {
-      models: named.map((m) => {
-        const v = m.hours[hour]?.temperature ?? null;
-        return { key: m.key, name: m.name, value: v, text: v === null ? null : degrees(v) };
-      }),
+      models: named.map((m) => reading(m, m.hours[hour]?.temperature ?? null, degrees)),
       range: tempSpread ? `${degrees(tempSpread.low)}–${degrees(tempSpread.high)}` : null,
     },
     depth:
       withDepth.length === 0
         ? null
         : {
-            models: withDepth.map((m) => {
-              const v = m.hours[hour]?.snowDepth ?? null;
-              return { key: m.key, name: m.name, value: v, text: v === null ? null : degrees(v) };
-            }),
+            models: withDepth.map((m) => reading(m, m.hours[hour]?.snowDepth ?? null, degrees)),
           },
     water: waterText(hourly.snowWater[hour] ?? null, hourly.rainWater[hour] ?? null),
     wind: {

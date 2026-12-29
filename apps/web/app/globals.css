@@ -26,6 +26,7 @@
   --model-ecmwf: #6fbcff;
   --model-gem: #7df5c0;
   --model-gfs: #ff74bd;
+  --model-icon: #d4b0ff;
 
   /* Ensemble percentile bands on the field (MEDI-91, design.md: Ensemble percentiles). The band
      edges are BANDS in app/forecast/probabilities.ts; change both together. */
@@ -830,7 +831,7 @@ button:disabled {
   font-size: var(--text-sm);
 }
 
-.model-key li,
+ul.model-key li,
 .water-key li {
   display: inline-flex;
   align-items: center;
@@ -860,6 +861,160 @@ button:disabled {
 .model-gfs {
   stroke: var(--model-gfs);
   background: var(--model-gfs);
+}
+/* Lines only: since MEDI-294 every model's key and readings draw a line sample, not a swatch.
+   RRFS is white and dotted; the AI models take the colour of the model they learn from, dashed.
+   A model Medi doesn't know is drawn in quiet text. */
+.model-icon {
+  stroke: var(--model-icon);
+}
+.model-rrfs {
+  stroke: var(--model-nbm);
+}
+.model-aifs {
+  stroke: var(--model-ecmwf);
+}
+.model-aigfs {
+  stroke: var(--model-gfs);
+}
+.model-other {
+  stroke: var(--on-field-quiet);
+}
+
+/* The model key (MEDI-294): chips grouped as Blend, Conventional and AI. Each chip is two buttons,
+   both at least 44 px tall and wide, and the chips wrap so nothing scrolls sideways at 360 px. */
+.model-key[role="group"] {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.key-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+}
+
+.key-group {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.forecast .key-label {
+  margin: 0;
+  color: var(--on-field-quiet);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.key-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--field-grid);
+  border-radius: var(--radius);
+}
+
+.chip button {
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--on-field);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chip-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0 var(--space-2);
+}
+
+.chip-name {
+  font-weight: 700;
+}
+
+.chip-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.chip .chip-about {
+  min-width: 44px;
+  border-left: 1px solid var(--field-grid);
+}
+
+.chip-about span {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
+  font-weight: 700;
+  font-style: italic;
+  line-height: 1;
+}
+
+/* A line that is off: its chip goes quiet and its sample is crossed out by fading, never hidden. */
+.chip-off .chip-toggle {
+  color: var(--on-field-quiet);
+  text-decoration: line-through;
+}
+
+.chip-off .line-sample {
+  opacity: 0.35;
+}
+
+.line-sample {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.model-card {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 36rem;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--stake-navy);
+  color: var(--on-field);
+}
+
+.forecast .model-card h4 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.model-card p {
+  margin: 0;
+}
+
+.model-card-facts {
+  font-weight: 700;
+}
+
+.model-card-close {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--on-field);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--on-field);
+  font: inherit;
+  cursor: pointer;
 }
 
 .snow-swatch {
@@ -1140,14 +1295,34 @@ button:disabled {
   stroke-linecap: round;
 }
 
-.plot .line {
+.plot .line,
+.line-sample .line {
   fill: none;
   stroke-width: 2;
   stroke-linejoin: round;
 }
 
-.plot .line.model-nbm {
+.plot .line.model-nbm,
+.line-sample .line.model-nbm {
   stroke-width: 3;
+}
+
+/* RRFS: short square dots, closer than the round dots of the middle line. */
+.plot .line.model-rrfs,
+.line-sample .line.model-rrfs {
+  stroke-dasharray: 2 3;
+}
+
+.plot .line.model-aifs,
+.plot .line.model-aigfs,
+.line-sample .line.model-aifs,
+.line-sample .line.model-aigfs {
+  stroke-dasharray: 6 4;
+}
+
+/* "<name> ends", where a model's run stops on the snow total chart. */
+.plot .end-label {
+  fill: var(--on-field);
 }
 
 .plot .freezing {
@@ -1190,6 +1365,21 @@ button:disabled {
 }
 .plot .dot.model-gfs {
   fill: var(--model-gfs);
+}
+.plot .dot.model-icon {
+  fill: var(--model-icon);
+}
+.plot .dot.model-rrfs {
+  fill: var(--model-nbm);
+}
+.plot .dot.model-aifs {
+  fill: var(--model-ecmwf);
+}
+.plot .dot.model-aigfs {
+  fill: var(--model-gfs);
+}
+.plot .dot.model-other {
+  fill: var(--on-field-quiet);
 }
 
 /* Percentile bands: no outline on their edges. The median is navy over a white rim, so it shows on
@@ -1982,7 +2172,7 @@ button:disabled {
 
   .model-readings li {
     display: grid;
-    grid-template-columns: 12px minmax(0, 1fr);
+    grid-template-columns: 24px minmax(0, 1fr);
     column-gap: 6px;
     row-gap: 0;
     font-size: var(--text-sm);

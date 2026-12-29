@@ -20,6 +20,8 @@ import { bandPath, linearScale, linePath, markStep, niceDomain } from "./chart-g
 import {
   isNoSnow,
   listWords,
+  shadingText,
+  showOnly,
   type HourlyForecast,
   type ModelSeries,
   type SnowDay,
@@ -38,9 +40,10 @@ import {
   type BandWords,
   type ProbabilityView,
 } from "./probabilities";
+import { LineSample, ModelKey } from "./model-key";
+import { endHour, endLabels, hiddenAfterLoad, toggleAndKeep } from "./model-lines";
 import {
   CARD_WIDTH,
-  NAMED_KEYS,
   cardBox,
   dayCells,
   dayDate,
@@ -73,8 +76,16 @@ import {
 export const PHONE_PLOT_WIDTH = 328;
 /** The slider thumb's width in px; globals.css sizes the thumb from the same number. */
 export const THUMB = 24;
-/** Gap between a label and the chart edge, in px. */
 const PHONE_QUERY = "(max-width: 700px)";
+
+/** The browser's localStorage, or null on the server or when reading it throws. */
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
 
 function usePlotSize(startAsPhone: boolean) {
   const ref = useRef<HTMLDivElement>(null);
@@ -111,11 +122,6 @@ interface Frame {
   /** Whether the stake's readout box is drawn over the charts (not on phones). */
   card: boolean;
 }
-
-const named = (models: ModelSeries[]) =>
-  NAMED_KEYS.map((key) => models.find((m) => m.key === key)).filter(
-    (m): m is ModelSeries => m !== undefined,
-  );
 
 function Svg({ frame, height, children }: { frame: Frame; height: number; children: ReactNode }) {
   return (
@@ -258,7 +264,7 @@ function ModelLines({
   y: (v: number) => number;
   lines: { model: ModelSeries; values: Value[] }[];
 }) {
-  // NBM is drawn last, on top of the others.
+  // The API's first model, NBM, is drawn last, on top of the others.
   return (
     <g>
       {[...lines].reverse().map(({ model, values }) => (
@@ -314,7 +320,7 @@ function SnowChart({
   const ticks = snowTicks(domainTop);
   const xs = frame.times.map((_, i) => frame.x(i));
   const lows = lowsOf(hourly.snowTotal);
-  const lines = named(hourly.models).map((model) => ({ model, values: model.snowTotal }));
+  const lines = hourly.models.map((model) => ({ model, values: model.snowTotal }));
   const solidHeights = lows.map((v) => (v === null ? null : bottom - y(v)));
   const stakeX = frame.x(frame.hour);
   const note = SOLID_NOTES.slice(phone ? 1 : 0)
@@ -323,6 +329,16 @@ function SnowChart({
       right: solidLabelRight(xs, solidHeights, width, 28, stakeX),
     }))
     .find((n) => n.right !== null) as { text: string; right: number } | undefined;
+  const ends = endLabels(
+    lines.flatMap(({ model, values }) => {
+      const end = endHour(values);
+      return end === null
+        ? []
+        : [{ id: model.id, name: model.name, x: frame.x(end), y: y(values[end]!) }];
+    }),
+    frame.width,
+    top,
+  );
   return (
     <Svg frame={frame} height={height}>
       <Grid frame={frame} y={y} ticks={ticks} top={top} bottom={bottom} />
@@ -348,6 +364,13 @@ function SnowChart({
         d={linePath(hourly.snowTotal.map((s, i) => [xs[i]!, s ? y(s.middle) : null]))}
       />
       <ModelLines frame={frame} y={y} lines={lines} />
+      <g>
+        {ends.map((end) => (
+          <text key={end.id} className="tick end-label" x={end.x} y={end.y} textAnchor={end.anchor}>
+            {end.text}
+          </text>
+        ))}
+      </g>
       <TickLabels frame={frame} y={y} ticks={ticks} unit=" in" />
       <StakeLine frame={frame} top={phone ? 0 : -16} bottom={top} />
       <Pole frame={frame} y={y} top={domainTop} />
@@ -374,7 +397,7 @@ function TemperatureChart({ frame, hourly }: { frame: Frame; hourly: HourlyForec
   const freezeLeft =
     labelSide(frame.x(frame.hour), frame.width, FREEZING_LABEL_WIDTH, "right", frame.card) ===
     "left";
-  const lines = named(hourly.models).map((model) => ({
+  const lines = hourly.models.map((model) => ({
     model,
     values: model.hours.map((h) => h.temperature),
   }));
@@ -691,8 +714,8 @@ function ModelReadings({ models, unit = "" }: { models: ModelReading[]; unit?: s
   return (
     <ul className="model-readings">
       {models.map((m) => (
-        <li key={m.key}>
-          <span className={`swatch model-${m.key}`} aria-hidden="true" />
+        <li key={m.id}>
+          <LineSample modelKey={m.key} />
           <span className="model-name">{m.name}</span>{" "}
           <span className="stake-value">
             <Shown text={m.text} unit={unit} />
@@ -729,8 +752,8 @@ export function ModelCard({ models, unit }: { models: ModelReading[]; unit: stri
   return (
     <ul>
       {dotOrder(models).map((m) => (
-        <li key={m.key}>
-          <span className={`swatch model-${m.key}`} />
+        <li key={m.id}>
+          <LineSample modelKey={m.key} />
           <span className="model-name">{m.name}</span>
           <strong>{m.text === null ? "—" : `${m.text}${unit}`}</strong>
         </li>
@@ -1023,7 +1046,7 @@ export function SnowField({
   start,
   startAsPhone = true,
   probabilities,
-  modelKey = null,
+  startHidden = [],
   startView = "models",
   startNow = null,
 }: {
@@ -1034,8 +1057,11 @@ export function SnowField({
   startAsPhone?: boolean;
   /** The probability view. Without it the field has no view switch. */
   probabilities?: ProbabilityPanel | undefined;
-  /** The models' key, shown with the models view. */
-  modelKey?: ReactNode;
+  /**
+   * The ids of the models whose lines are off on the first render. After it, the reader's own
+   * stored choice wins when the device holds one, even "every line on". Only tests pass this.
+   */
+  startHidden?: string[];
   /** The view of the first render. Probability only shows once its data is ready. */
   startView?: ChartView;
   /**
@@ -1053,6 +1079,17 @@ export function SnowField({
     const timer = setInterval(tick, 60_000);
     return () => clearInterval(timer);
   }, []);
+  const [hidden, setHidden] = useState<string[]>(startHidden);
+  const [openCard, setOpenCard] = useState<string | null>(null);
+  // After the first render, the reader's stored choice replaces the starting one (model-lines.ts
+  // holds the rule, so it is tested without a browser).
+  useEffect(() => {
+    setHidden((started) => hiddenAfterLoad(started, storage()));
+  }, []);
+  const toggleLine = (id: string) => setHidden(toggleAndKeep(hidden, id, storage()));
+  const hiddenSet = new Set(hidden);
+  const shown = showOnly(hourly, hiddenSet);
+  const someHidden = shown.models.length < hourly.models.length;
   const [chosen, setChosen] = useState<ChartView>(startView);
   const bands = probabilities?.status === "ready" ? probabilities.view : null;
   const view: ChartView = bands ? chosen : "models";
@@ -1067,7 +1104,7 @@ export function SnowField({
     now: now === null ? null : nowHour(hourly.times, now),
     card: !phone,
   };
-  const read = readingsAt(hourly, hour);
+  const read = readingsAt(shown, hour);
   const words = bands
     ? {
         snow: snowWords(bands.snowTotal[hour] ?? null),
@@ -1122,7 +1159,18 @@ export function SnowField({
   return (
     <div className="field-board">
       {probabilities ? <ViewSwitch view={view} panel={probabilities} onChange={setChosen} /> : null}
-      {banded ? <BandKey /> : modelKey}
+      {banded ? <BandKey /> : null}
+      <ModelKey
+        models={hourly.models}
+        hidden={hiddenSet}
+        hour={hour}
+        open={openCard}
+        shading={
+          banded ? "" : shadingText(shown.models.filter((m) => m.inConsensus).map((m) => m.name))
+        }
+        onToggle={toggleLine}
+        onOpen={setOpenCard}
+      />
       <Row
         className="row-days"
         reading={
@@ -1188,8 +1236,8 @@ export function SnowField({
                 <h3 className="row-heading">Snow total</h3>
                 <ModelReadings models={read.snow.models} unit=" in" />
                 <p className="field-quiet">
-                  All models <Shown text={read.snow.range} />, middle{" "}
-                  <Shown text={read.snow.middle} /> (dotted)
+                  {someHidden ? "Models shown" : "All models"} <Shown text={read.snow.range} />,
+                  middle <Shown text={read.snow.middle} /> (dotted)
                 </p>
                 {read.snowMath ? (
                   <p className="field-quiet snow-math-line">{read.snowMath}</p>
@@ -1197,7 +1245,7 @@ export function SnowField({
               </>
             }
           >
-            <SnowChart frame={frame} hourly={hourly} phone={phone} />
+            <SnowChart frame={frame} hourly={shown} phone={phone} />
             {card(<ModelCard models={read.snow.models} unit=" in" />)}
           </Row>
         )}
@@ -1216,7 +1264,7 @@ export function SnowField({
               </>
             }
           >
-            <DepthChart frame={frame} hourly={hourly} />
+            <DepthChart frame={frame} hourly={shown} />
             {card(<ModelCard models={read.depth.models} unit=" in" />)}
           </Row>
         ) : null}
@@ -1228,12 +1276,13 @@ export function SnowField({
               <h3 className="row-heading">Temperature</h3>
               <ModelReadings models={read.temperature.models} unit="°F" />
               <p className="field-quiet">
-                All models <Shown text={read.temperature.range} unit="°F" />
+                {someHidden ? "Models shown" : "All models"}{" "}
+                <Shown text={read.temperature.range} unit="°F" />
               </p>
             </>
           }
         >
-          <TemperatureChart frame={frame} hourly={hourly} />
+          <TemperatureChart frame={frame} hourly={shown} />
           {card(<ModelCard models={read.temperature.models} unit="°F" />)}
         </Row>
 
