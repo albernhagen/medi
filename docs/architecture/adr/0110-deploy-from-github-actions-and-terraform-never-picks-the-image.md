@@ -1,0 +1,34 @@
+---
+title: Merges to main deploy themselves, and Terraform never picks the running image
+status: proposed
+date: 2026-12-29
+---
+
+# ADR-0110: Merges to main deploy themselves, and Terraform never picks the running image
+
+## Context
+
+[ADR-0085](0085-private-api-behind-the-web-service-and-own-dns-record.md) had Andy build and push images by hand and set `image_tag` in `terraform.tfvars`. Two things went wrong on 2026-12-29. Every release needed Andy, and an apply with a stale or empty `image_tag` changed or removed the running services. Andy asked for automatic deploys and for applies that never overwrite the deployed image.
+
+## Decision
+
+This replaces ADR-0085's "images are built and pushed by hand" and its `image_tag` switch. The rest of ADR-0085 stands.
+
+- **`deploy-prod.yml` deploys every merge to `main` that changes the app.** It builds both images, then ships the API, the digest job and the web app. Each service gets a new revision without traffic, which takes over only if it starts and answers. It uses Andy Intelligence's `cloud-run-safe-deploy` action.
+- **Terraform ignores the services' and the job's whole template,** not only the image. Terraform sends the whole template with any update, so a plan made before a deploy and applied after it would put the old image back.
+- **Settings still live in Terraform.** It writes each service's settings to a Secret Manager secret, and each deploy ships them with its image. A settings change goes live with the next deploy.
+- **No stored key.** GitHub Actions signs in through Workload Identity Federation as `medi-deploy`. Only `deploy-prod.yml` on `main` of this repo can do that. The account can push images, update the two services and the job, and read those settings. It can't change IAM, read the app's secrets or reach Firestore.
+- **Andy still runs every `terraform apply`.**
+
+## Rejected
+
+- **Andy Intelligence's `cloud-run` deploy kind:** it ships one image to one service. Medi has two images, two services and a job. Its deploy action is reused.
+- **Ignoring only the image in Terraform:** it leaves the stale-plan case above open.
+- **Terraform in CI with the new tag:** the deployer would need rights over IAM, secrets and billing.
+
+## Consequences
+
+- A setting changed in Terraform does nothing until a deploy runs.
+- The API ships before the web app, so an API change must keep working with the previous web app for a few minutes.
+- If the web app fails its checks, the new API stays live with the old web app until a fix or a rollback.
+- Database changes need the same care: nothing here migrates or rolls back data.

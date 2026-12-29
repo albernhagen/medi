@@ -1,0 +1,38 @@
+# Runbook: deploys
+
+A merge to `main` that changes the app goes live on its own, in about 10 minutes. Nobody runs anything. Why it works this way: [ADR-0110](../architecture/adr/0110-deploy-from-github-actions-and-terraform-never-picks-the-image.md).
+
+Watch it under Actions, [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml). Each run's summary names the old and new revisions.
+
+## Turn it on (once)
+
+On an up-to-date `main`, from `infra/prod`:
+
+```sh
+terraform plan -out=deploys.tfplan   # expect: 22 to add, 1 to change, 0 to destroy
+terraform apply deploys.tfplan && rm deploys.tfplan
+./connect-deploys.sh
+```
+
+The plan also says the services, the job and two grants "moved": they only lose a `[0]` in their name. If it wants to destroy anything, or to change a Cloud Run service or job, stop. A leftover `image_tag` in `terraform.tfvars` gives a warning: delete the line.
+
+The script gives GitHub the project's names and starts the first deploy. If that run fails at the Google sign-in step, Google hasn't caught up with the new permissions yet: wait five minutes and re-run it.
+
+## Change a setting
+
+Edit the locals in `infra/prod/services.tf` or `digest.tf` and merge. Then apply, and ship it:
+
+```sh
+gh workflow run deploy-prod.yml
+```
+
+A new version of a secret needs only that last command.
+
+## A bad release
+
+A release that doesn't start or answer never gets traffic. For one that starts but is wrong:
+
+1. **Go back now.** Run the rollback command from the deploy run's summary. It moves traffic to the previous revision in seconds.
+2. **Then revert the commit on `main`.** The next deploy always ships `main`, so without the revert it brings the problem back.
+
+The digest job has no revisions. The revert's deploy fixes it; to stop it sooner, pause its three schedules in Cloud Scheduler.
