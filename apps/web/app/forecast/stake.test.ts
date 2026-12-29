@@ -409,18 +409,23 @@ describe("labels at the last hour", () => {
       [328, false],
       [1000, true],
     ] as const) {
-      for (const labelWidth of [SCALE_LABEL_WIDTH, FREEZING_LABEL_WIDTH]) {
+      // Each label with the spot it is drawn at on the left edge: the freezing label starts
+      // past the scale's label, so its check must use that span, not the edge's.
+      for (const [labelWidth, leftX] of [
+        [SCALE_LABEL_WIDTH, LABEL_INSET],
+        [FREEZING_LABEL_WIDTH, FREEZING_LEFT_X],
+      ] as const) {
         for (let h = 0; h < hours; h += 1) {
           const x = xAt(h, width, hours);
           const covered = coveredSpans(x, width, card);
-          const side = labelSide(x, width, labelWidth, "right", card);
+          const side = labelSide(x, width, labelWidth, "right", card, leftX);
           const free = (["left", "right"] as const).filter(
-            (s) => !overlaps(labelSpan(s, width, labelWidth), covered),
+            (s) => !overlaps(labelSpan(s, width, labelWidth, leftX), covered),
           );
           // While either edge is free, the chosen one is free: a labelSide that ignored the stake
           // or the card (always "right") fails here at the last hours.
           if (free.length > 0) {
-            expect(overlaps(labelSpan(side, width, labelWidth), covered)).toBe(false);
+            expect(overlaps(labelSpan(side, width, labelWidth, leftX), covered)).toBe(false);
           }
           // The preferred edge is kept whenever it is free.
           if (free.includes("right")) expect(side).toBe("right");

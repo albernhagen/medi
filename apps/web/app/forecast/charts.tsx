@@ -395,8 +395,14 @@ function TemperatureChart({ frame, hourly }: { frame: Frame; hourly: HourlyForec
   );
   const xs = frame.times.map((_, i) => frame.x(i));
   const freezeLeft =
-    labelSide(frame.x(frame.hour), frame.width, FREEZING_LABEL_WIDTH, "right", frame.card) ===
-    "left";
+    labelSide(
+      frame.x(frame.hour),
+      frame.width,
+      FREEZING_LABEL_WIDTH,
+      "right",
+      frame.card,
+      FREEZING_LEFT_X,
+    ) === "left";
   const lines = hourly.models.map((model) => ({
     model,
     values: model.hours.map((h) => h.temperature),

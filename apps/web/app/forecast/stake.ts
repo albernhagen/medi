@@ -358,13 +358,17 @@ export function coveredSpans(stakeX: number, width: number, card: boolean): [num
   return spans;
 }
 
-/** The span a label of `labelWidth` px takes on an edge. */
+/**
+ * The span a label of `labelWidth` px takes on an edge. `leftX` is where it starts on the left
+ * edge, for a label drawn further in than LABEL_INSET.
+ */
 export function labelSpan(
   side: "left" | "right",
   width: number,
   labelWidth: number,
+  leftX = LABEL_INSET,
 ): [number, number] {
-  const from = side === "left" ? LABEL_INSET : width - LABEL_INSET - labelWidth;
+  const from = side === "left" ? leftX : width - LABEL_INSET - labelWidth;
   return [from, from + labelWidth];
 }
 
@@ -372,6 +376,7 @@ export function labelSpan(
  * Which edge a label of `labelWidth` px sits on, so neither the stake nor its card covers it. The
  * `preferred` edge wins when it is clear; otherwise the other one; if neither is, the preferred.
  * `card` says whether the readout box is drawn (phones show the readings above the charts).
+ * `leftX` is where the label is drawn on the left edge, so the span checked is the span drawn.
  */
 export function labelSide(
   stakeX: number,
@@ -379,10 +384,11 @@ export function labelSide(
   labelWidth: number,
   preferred: "left" | "right",
   card: boolean,
+  leftX = LABEL_INSET,
 ): "left" | "right" {
   const blocked = coveredSpans(stakeX, width, card);
   const clear = (side: "left" | "right") => {
-    const [from, to] = labelSpan(side, width, labelWidth);
+    const [from, to] = labelSpan(side, width, labelWidth, leftX);
     return blocked.every(([a, b]) => to <= a || from >= b);
   };
   const other = preferred === "left" ? "right" : "left";
