@@ -11,7 +11,7 @@ Andy runs every step by hand. Agents write the Terraform and this page, but neve
 - The site at https://medi.andybernhagen.com, for the Google accounts you invite, and a daily email.
 - A Terraform root, `infra/prod`, that manages the project's APIs and a billing budget: $10 a month, with email alerts at 50%, 90% and 100% of it.
 
-The budget sends alerts. It does not stop spending. Past $10 the project keeps running and keeps billing until you act (R-MEDI-193 in [prod-infra.md](../security/prod-infra.md)).
+The budget sends alerts. At $20 in a month the site goes offline until you turn it back on (R-MEDI-193 in [prod-infra.md](../security/prod-infra.md)).
 
 ## Before you start
 
@@ -43,8 +43,8 @@ Keep the billing account ID out of the repo, issues and PRs. It goes only in you
 | State bucket                 | Under 1 MB of Standard storage in `us-central1`; inside the free tier (5 GB a month), so $0     |
 | Cloud Run (web, API, digest) | $0 at this size: both services scale to zero, stop at one instance and fit the free tier        |
 | Firestore                    | $0: inside the free tier (1 GiB, 50,000 reads and 20,000 writes a day)                          |
-| Image registry               | Free up to 0.5 GB, then $0.10 per GB a month; the newest 5 of each image are kept               |
-| Secrets                      | 4 secrets with one version each: free up to 6 versions, then $0.06 a month each                 |
+| Image registry               | Free up to 0.5 GB, then $0.10 per GB a month; the newest 10 of each image are kept              |
+| Secrets                      | 7 secrets with one version each: free up to 6 versions, then $0.06 a month each                 |
 | Cloud Scheduler              | 3 schedules. 3 are free per billing account, then $0.10 a month each: at most $0.30             |
 | Claude                       | At most about $4.30 a month: 40 calls a day on claude-haiku-5-5, with a $5 limit on the account |
 | Resend, DNS, certificate     | $0                                                                                              |
@@ -99,7 +99,7 @@ cd infra/prod
 cp terraform.tfvars.example terraform.tfvars
 ```
 
-Fill in `project_id` and `billing_account_id` with the values from your shell. Leave `region` as `us-central1`.
+Fill in `project_id` and `billing_account_id` with the values from your shell, and `alert_email` with the address alerts should go to. Leave `region` as `us-central1`.
 
 Check that git ignores it:
 
@@ -118,7 +118,7 @@ terraform init -backend-config="bucket=$PROJECT_ID-tfstate" -backend-config="pre
 terraform plan -out=base.tfplan
 ```
 
-Expected plan: **35 to add, 0 to change, 0 to destroy**. That is 13 APIs, the budget, the image registry, 4 service accounts, 3 project roles, the Firestore database with its 2 rules resources, 4 empty secrets and 6 grants to read them. None of them costs money while it is empty. Any other count, or anything to change or destroy, means stop and find out why before you apply.
+Expected plan: **83 to add, 0 to change, 0 to destroy**. Both services and the digest job start with a placeholder image; the first deploy (step 8) replaces it. None of them costs money while it is empty. Any other count, or anything to change or destroy, means stop and find out why before you apply.
 
 ```sh
 terraform apply base.tfplan
@@ -195,27 +195,13 @@ done
 
 To change a value later, add a new version the same way, then deploy again (see [Deploy a new version](#deploy-a-new-version)): a running service keeps the value it started with.
 
-## Step 8: build, push and run the images
-
-You need Docker with buildx (Docker Desktop has it). From the repo root, on a clean checkout of `main`:
+## Step 8: turn on deploys
 
 ```sh
-export IMAGE_BASE=$(terraform -chdir=infra/prod output -raw image_base)
-export TAG=$(git rev-parse --short=12 HEAD)
-gcloud auth configure-docker "$REGION-docker.pkg.dev"
-docker buildx build --platform linux/amd64 -t "$IMAGE_BASE/api:$TAG" --push apps/api
-docker buildx build --platform linux/amd64 -t "$IMAGE_BASE/web:$TAG" -f apps/web/Dockerfile --push .
-echo "image_tag = \"$TAG\""
+infra/prod/connect-deploys.sh   # from the repo root
 ```
 
-Put that last line in `infra/prod/terraform.tfvars`. Then, from `infra/prod`:
-
-```sh
-terraform plan -out=run.tfplan    # expect: 3 to add, 0 to change, 0 to destroy
-terraform apply run.tfplan && rm run.tfplan
-```
-
-The 3 are the API service, the web service and the grant that lets the web service call the API.
+It tells GitHub where to deploy and starts the first one. From then on every merge to `main` deploys itself: see [deploys.md](deploys.md). Go on when the run is green.
 
 Check that the API refuses strangers and the web service answers:
 
@@ -303,8 +289,9 @@ grep -rq MEDI_GOOGLE_CLIENTSECRET apps/web/app apps/web/lib && echo ready
 6. **Set the two public values** in `infra/prod/terraform.tfvars`: `google_client_id` from the client's page, and `firebase_api_key` from the Firebase console (Project settings, General, Web API Key). Neither is a secret. Then from `infra/prod`:
 
    ```sh
-   terraform plan -out=signin.tfplan    # expect: 0 to add, 1 to change, 0 to destroy
+   terraform plan -out=signin.tfplan    # only medi-web-runtime-settings changes
    terraform apply signin.tfplan && rm signin.tfplan
+   gh workflow run deploy-prod.yml
    ```
 
 ## Step 11: invite people
@@ -334,7 +321,7 @@ The job runs `/app/digest` from the api image. Check that the image you run has 
 grep -q /app/digest apps/api/Dockerfile && grep -rq MEDI_RESEND_APIKEY apps/api --include='*.go' && echo ready
 ```
 
-If it prints `ready` but `image_tag` is older than that code, [deploy a new version](#deploy-a-new-version) first.
+Every merge deploys, so the running image has it too.
 
 1. **Resend key.** In Resend (the account andy-intelligence uses), open Domains and note the verified domain. Create an API key named `medi-prod` with **Sending access** only, limited to that domain. Copy it, then:
 
@@ -343,11 +330,12 @@ If it prints `ready` but `image_tag` is older than that code, [deploy a new vers
    pbcopy </dev/null
    ```
 
-2. **The job.** In `infra/prod/terraform.tfvars` set `digest_from`, for example `"Medi <digest@YOUR-VERIFIED-DOMAIN>"`. Then from `infra/prod`:
+2. **The sender.** In `infra/prod/terraform.tfvars` set `digest_from`, for example `"Medi <digest@YOUR-VERIFIED-DOMAIN>"`. Then from `infra/prod`:
 
    ```sh
-   terraform plan -out=digest.tfplan    # expect: 2 to add, 0 to change, 0 to destroy
+   terraform plan -out=digest.tfplan    # only medi-digest-runtime-settings changes
    terraform apply digest.tfplan && rm digest.tfplan
+   gh workflow run deploy-prod.yml      # wait until it is green
    ```
 
 3. **One run by hand.** It sends today's digest to every invited person with a saved area. If you invited friends in step 11, tell them first, or do this step before you invite them:
@@ -364,7 +352,7 @@ If it prints `ready` but `image_tag` is older than that code, [deploy a new vers
 
 ## Deploy a new version
 
-Repeat step 8 from an up-to-date `main`: build and push both images, set the new `image_tag`, plan and apply. Expect **0 to add, 2 to change, 0 to destroy**, or 3 to change once the digest job exists.
+Merge to `main`. To deploy without a merge, for example after changing a secret: `gh workflow run deploy-prod.yml`. More in [deploys.md](deploys.md).
 
 ## Rollback
 
@@ -375,7 +363,7 @@ Undo the last step that went wrong. Nothing here deletes data that later steps d
 | A Terraform change you don't want (step 4 or later)  | Revert its commit on `main`, then `terraform plan` (check it shows only the reverse of the change) and `terraform apply`.                                                                                                                                                                                 |
 | `apply` stopped part way                             | Run `terraform plan` again. It shows what is left; fix the cause and apply. Don't edit the state by hand.                                                                                                                                                                                                 |
 | `Error acquiring the state lock` after a crash       | Make sure no other `terraform` is running, then `terraform force-unlock <LOCK_ID>` with the ID from the error.                                                                                                                                                                                            |
-| A bad version of the site (step 8 or later)          | Set `image_tag` back to the last good commit, plan (only changes, nothing to destroy) and apply. `gcloud artifacts docker tags list "$IMAGE_BASE/web"` lists the tags you can go back to.                                                                                                                 |
+| A bad version of the site (step 8 or later)          | See [A bad release](deploys.md#a-bad-release).                                                                                                                                                                                                                                                            |
 | The digest sends something wrong (step 12)           | Set `digest_schedule_enabled = false` and apply: 3 to destroy, the schedules only.                                                                                                                                                                                                                        |
 | A leaked key (steps 7, 10 and 12)                    | Revoke it where it was made (Claude Console, Google Cloud, Resend or Cloudflare), add a new version to its secret, and deploy again.                                                                                                                                                                      |
 | The site must go offline now                         | `gcloud run services update medi-web --region "$REGION" --invoker-iam-check`. Everyone then gets a 403. The next apply opens it again.                                                                                                                                                                    |
@@ -388,7 +376,7 @@ Undo the last step that went wrong. Nothing here deletes data that later steps d
 
 This removes everything this guide made. Do it in this order: the budget lives on the billing account, not in the project, so deleting the project alone leaves the budget behind.
 
-1. From `infra/dns`: `terraform destroy`, 1 to destroy (needs the Cloudflare token from step 9). Then from `infra/prod`: `terraform destroy`, 35 to destroy, plus what steps 8 to 12 added. The APIs stay turned on and the database is left in place, because the project is deleted next; the budget is deleted.
+1. From `infra/dns`: `terraform destroy`, 1 to destroy (needs the Cloudflare token from step 9). Then from `infra/prod`: `terraform destroy`, 83 to destroy, plus what steps 9 to 12 added. The APIs stay turned on and the database is left in place, because the project is deleted next; the budget is deleted.
 2. Check: `gcloud billing budgets list --billing-account="$BILLING_ACCOUNT_ID"` no longer lists `medi-prod monthly`.
 3. `gcloud projects delete "$PROJECT_ID"`. This also deletes the state bucket and stops all billing for the project. Google keeps the project recoverable for 30 days (`gcloud projects undelete`); the ID can't be reused.
 4. Check: `gcloud projects describe "$PROJECT_ID" --format="value(lifecycleState)"` prints `DELETE_REQUESTED`.

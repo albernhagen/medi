@@ -145,7 +145,9 @@ export default async function ForecastPage({
       }
       alerts={<AlertsSlot result={town} zone={zone} announce={canadian} />}
       avalanche={
-        avalanche ? <AvalancheSlot result={avalanche} zone={zone} canadian={canadian} /> : null
+        avalanche ? (
+          <AvalancheSlot result={avalanche} zone={zone} canadian={canadian} now={now} />
+        ) : null
       }
       avalancheText={
         avalanche ? (

@@ -7,9 +7,11 @@ import {
   dangerLabel,
   dangerRows,
   dangerText,
+  likelihoodSteps,
   likelihoodWords,
   lookUpAvalanche,
   observationsLink,
+  sizeSteps,
   sizeWords,
   toProblems,
   zoneName,
@@ -90,7 +92,70 @@ describe("problems", () => {
     const [p] = toProblems([
       { name: "Loose Wet", rank: 1, likelihood: null, size: null, locations: [], discussion: "" },
     ]);
-    expect(p).toMatchObject({ likelihood: null, size: null, locationText: "" });
+    expect(p).toMatchObject({
+      likelihood: null,
+      size: null,
+      likelihoodScale: null,
+      sizeScale: null,
+      locationText: "",
+    });
+  });
+
+  it("GivenAPossibleSize1To2Problem_WhenMapped_ThenFillsTheSecondLikelihoodStepAndSizes1And2", () => {
+    const [p] = toProblems([
+      {
+        name: "Wind Slab",
+        rank: 1,
+        likelihood: "possible",
+        size: { min: 1, max: 2 },
+        locations: [],
+        discussion: "",
+      },
+    ]);
+    expect(p!.likelihoodScale).toEqual({
+      words: "Possible",
+      steps: [false, true, false, false, false],
+      label: "Likelihood: possible",
+    });
+    expect(p!.sizeScale).toEqual({
+      words: "1 to 2",
+      steps: [true, true, false, false, false],
+      label: "Size: 1 to 2",
+    });
+  });
+
+  it("GivenALikelihoodRangeInWords_WhenMapped_ThenFillsEveryStepInTheRange", () => {
+    expect(likelihoodSteps("Very likely to likely")).toEqual([false, false, true, true, false]);
+    expect(likelihoodSteps("Unlikely to possible")).toEqual([true, true, false, false, false]);
+    expect(likelihoodSteps("veryLikely")).toEqual([false, false, false, true, false]);
+    expect(likelihoodSteps("Almost certain")).toEqual([false, false, false, false, true]);
+    expect(likelihoodSteps("Spotty")).toBeNull();
+    const [p] = toProblems([
+      {
+        name: "Persistent Slab",
+        rank: 1,
+        likelihood: null,
+        likelihoodText: "Very likely to likely",
+        size: { min: 1, max: 3.5 },
+        locations: [],
+        discussion: "",
+      },
+    ]);
+    expect(p!.likelihoodScale).toMatchObject({
+      words: "Very likely to likely",
+      label: "Likelihood: very likely to likely",
+    });
+    expect(p!.sizeScale).toEqual({
+      words: "1 to 3.5",
+      steps: [true, true, true, true, false],
+      label: "Size: 1 to 3.5",
+    });
+  });
+
+  it("GivenSizesOutsideTheScale_WhenMapped_ThenHasNoSizeSteps", () => {
+    expect(sizeSteps({ min: 2, max: 2 })).toEqual([false, true, false, false, false]);
+    expect(sizeSteps({ min: 0, max: 2 })).toBeNull();
+    expect(sizeSteps({ min: 4, max: 6 })).toBeNull();
   });
 
   it("GivenProblemsOutOfOrder_WhenMapped_ThenThePrimaryComesFirst", () => {
@@ -100,38 +165,67 @@ describe("problems", () => {
 });
 
 describe("avalancheShown", () => {
-  it("GivenACurrentForecast_WhenShown_ThenHasTodayAndTomorrow", () => {
+  it("GivenACurrentForecast_WhenShown_ThenHasTwoDaysHeadedWithTheirDates", () => {
+    // CAIC's sample: issued Thu Feb 19 4:30 PM MST, expires Fri Feb 20 4:30 PM MST.
     const shown = avalancheShown(ok());
     expect(shown.kind).toBe("forecast");
     if (shown.kind !== "forecast") return;
-    expect(shown.first!.heading).toBe("Danger on the forecast day");
-    expect(shown.first!.rows.map((r) => r.level)).toEqual([4, 4, 3]);
-    expect(shown.next.map((d) => [d.label, d.rows.map((r) => r.level)])).toEqual([
-      ["Next day", [3, 3, 3]],
+    expect(shown.days.map((d) => [d.heading, d.rows.map((r) => r.level)])).toEqual([
+      ["Fri Feb 20", [4, 4, 3]],
+      ["Sat Feb 21", [3, 3, 3]],
     ]);
+    expect(shown.later).toEqual([]);
   });
 
-  it("GivenAForecastIssuedInTheEvening_WhenShown_ThenTomorrowsRatingIsTheLargeOneUnderItsOwnName", () => {
+  it("GivenTheClock_WhenShown_ThenTheDaysReadTodayAndTomorrowInThePointsZone", () => {
+    const shown = avalancheShown(ok(), {
+      now: new Date("2026-02-20T08:00:00Z"),
+      zone: "America/Denver",
+    });
+    if (shown.kind !== "forecast") throw new Error(shown.kind);
+    expect(shown.days.map((d) => d.heading)).toEqual(["Today, Fri Feb 20", "Tomorrow, Sat Feb 21"]);
+    // The evening before, CAIC's forecast is already for tomorrow.
+    const evening = avalancheShown(ok(), {
+      now: new Date("2026-02-20T01:00:00Z"),
+      zone: "America/Denver",
+    });
+    if (evening.kind !== "forecast") throw new Error(evening.kind);
+    expect(evening.days[0]!.heading).toBe("Tomorrow, Fri Feb 20");
+    expect(evening.days.map((d) => d.heading).join()).not.toContain("forecast day");
+  });
+
+  it("GivenAForecastIssuedInTheEvening_WhenShown_ThenEachDayIsHeadedWithItsOwnDate", () => {
     // Avalanche Canada issues at 4 PM for the days from tomorrow on.
-    const day = (name: string, label: string, level: number) => {
+    const day = (name: string, date: string, label: string, level: number) => {
       const band = { level, state: "rated" as const, display: null };
-      return { day: name, date: null, label, upper: band, middle: band, lower: band };
+      return { day: name, date, label, upper: band, middle: band, lower: band };
     };
     const shown = avalancheShown(
       ok(
         forecast({
           danger: [
-            day("tomorrow", "Saturday", 3),
-            day("later", "Sunday", 4),
-            day("later", "Monday", 2),
+            day("tomorrow", "2026-12-26", "Saturday", 3),
+            day("later", "2026-12-27", "Sunday", 4),
+            day("later", "2026-12-28", "Monday", 2),
           ],
         }),
       ),
+      { now: new Date("2026-12-26T00:30:00Z"), zone: "America/Vancouver" },
     );
     if (shown.kind !== "forecast") throw new Error(shown.kind);
-    expect(shown.first!.heading).toBe("Danger for Saturday");
-    expect(shown.first!.rows[0]!.level).toBe(3);
-    expect(shown.next.map((d) => d.label)).toEqual(["Sunday", "Monday"]);
+    expect(shown.days.map((d) => d.heading)).toEqual(["Tomorrow, Sat Dec 26", "Sun Dec 27"]);
+    expect(shown.days[0]!.rows[0]!.level).toBe(3);
+    expect(shown.later.map((d) => d.heading)).toEqual(["Mon Dec 28"]);
+  });
+
+  it("GivenOneDayOnly_WhenShown_ThenThereIsOneDay", () => {
+    const shown = avalancheShown(ok(forecast({ danger: [day(2, 2, 1)] })));
+    if (shown.kind !== "forecast") throw new Error(shown.kind);
+    expect(shown.days).toHaveLength(1);
+    // A date that isn't a real day is ignored: the forecast's own date heads it.
+    const bad = avalancheShown(ok(forecast({ danger: [{ ...day(2, 2, 1), date: "2026-02-30" }] })));
+    if (bad.kind !== "forecast") throw new Error(bad.kind);
+    expect(bad.days[0]!.heading).toBe("Fri Feb 20");
   });
 
   it("GivenAnExpiredForecast_WhenShown_ThenItIsOnlyExpiredWhateverElseItHas", () => {
@@ -158,8 +252,8 @@ describe("avalancheShown", () => {
   it("GivenAForecastWithNoDays_WhenShown_ThenThereIsNoFirstDay", () => {
     expect(avalancheShown(ok(forecast({ danger: [] })))).toMatchObject({
       kind: "forecast",
-      first: null,
-      next: [],
+      days: [],
+      later: [],
     });
   });
 

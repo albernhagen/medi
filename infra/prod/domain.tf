@@ -2,7 +2,7 @@
 # Google issues the certificate once that record exists.
 
 resource "google_cloud_run_domain_mapping" "web" {
-  count    = local.deployed && var.map_custom_domain ? 1 : 0
+  count    = var.map_custom_domain ? 1 : 0
   name     = var.custom_domain
   location = var.region
 
@@ -11,6 +11,6 @@ resource "google_cloud_run_domain_mapping" "web" {
   }
 
   spec {
-    route_name = google_cloud_run_v2_service.web[0].name
+    route_name = google_cloud_run_v2_service.web.name
   }
 }

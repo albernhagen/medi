@@ -236,6 +236,62 @@ export const ASPECTS = [
 ] as const;
 export type Aspect = (typeof ASPECTS)[number];
 
+/** A five-step bar: which steps are filled, the words under it and what a screen reader hears. */
+export interface StepScale {
+  /** The words under the bar, such as "Possible" or "1 to 2". */
+  words: string;
+  /** Five steps, lowest first; null when the words name no step Medi knows, so no bar shows. */
+  steps: boolean[] | null;
+  /** The bar's text alternative, such as "Likelihood: possible". */
+  label: string;
+}
+
+/** The likelihood bar's five steps, lowest first: Unlikely, Possible, Likely, Very likely, Certain. */
+const LIKELIHOOD_INDEX: Record<string, number> = {
+  unlikely: 0,
+  possible: 1,
+  likely: 2,
+  "very likely": 3,
+  "almost certain": 4,
+  certain: 4,
+};
+
+function fill(low: number, high: number): boolean[] {
+  return [0, 1, 2, 3, 4].map((i) => i >= low && i <= high);
+}
+
+/**
+ * The likelihood steps the center names, filled from the lowest to the highest: "possible" fills
+ * the second step, and Avalanche Canada's "Very likely to likely" fills the third and fourth.
+ * Null when the words name no step.
+ */
+export function likelihoodSteps(words: string): boolean[] | null {
+  const spaced = words.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  const found = [
+    ...spaced.matchAll(/\b(almost certain|certain|very likely|unlikely|likely|possible)\b/g),
+  ].map((m) => LIKELIHOOD_INDEX[m[1]!]!);
+  if (found.length === 0) return null;
+  return fill(Math.min(...found), Math.max(...found));
+}
+
+/** "1 to 1.5", or "2" when both ends are the same. */
+export function sizeRange(size: { min: number; max: number }): string {
+  const low = Math.min(size.min, size.max);
+  const high = Math.max(size.min, size.max);
+  return low === high ? `${low}` : `${low} to ${high}`;
+}
+
+/**
+ * The size steps, 1 to 5, filled from the smallest size to the largest. A half size such as 1.5
+ * fills the steps on both sides of it. Null when a size is outside 1 to 5.
+ */
+export function sizeSteps(size: { min: number; max: number }): boolean[] | null {
+  const low = Math.floor(Math.min(size.min, size.max));
+  const high = Math.ceil(Math.max(size.min, size.max));
+  if (!Number.isFinite(low) || !Number.isFinite(high) || low < 1 || high > 5) return null;
+  return fill(low - 1, high - 1);
+}
+
 export interface AvalancheProblem {
   rank: number;
   name: string;
@@ -243,6 +299,10 @@ export interface AvalancheProblem {
   likelihood: string | null;
   /** "Size 1 to 1.5", or null when the center gave none. */
   size: string | null;
+  /** The likelihood bar, or null when the center gave no likelihood. */
+  likelihoodScale: StepScale | null;
+  /** The size bar, or null when the center gave no size. */
+  sizeScale: StepScale | null;
   /** "north upper" style keys, as the API sends them. */
   locations: Set<string>;
   /** Plain list for screen readers, such as "north, northeast above treeline". */
@@ -259,9 +319,7 @@ export function likelihoodWords(likelihood: string): string {
 
 /** "Size 1 to 1.5", or "Size 2" when both ends are the same. */
 export function sizeWords(size: { min: number; max: number }): string {
-  const low = Math.min(size.min, size.max);
-  const high = Math.max(size.min, size.max);
-  return low === high ? `Size ${low}` : `Size ${low} to ${high}`;
+  return `Size ${sizeRange(size)}`;
 }
 
 /** The problems, primary first, in the center's words. */
@@ -276,11 +334,28 @@ export function toProblems(problems: ApiAvalancheProblem[]): AvalancheProblem[] 
           return aspects.length ? `${aspects.join(", ")} ${BAND_NAMES[band].toLowerCase()}` : "";
         })
         .filter(Boolean);
+      const likelihood = p.likelihood
+        ? likelihoodWords(p.likelihood)
+        : p.likelihoodText?.trim() || null;
       return {
         rank: p.rank,
         name: p.name,
-        likelihood: p.likelihood ? likelihoodWords(p.likelihood) : p.likelihoodText?.trim() || null,
+        likelihood,
         size: p.size ? sizeWords(p.size) : null,
+        likelihoodScale: likelihood
+          ? {
+              words: likelihood,
+              steps: likelihoodSteps(likelihood),
+              label: `Likelihood: ${likelihood.toLowerCase()}`,
+            }
+          : null,
+        sizeScale: p.size
+          ? {
+              words: sizeRange(p.size),
+              steps: sizeSteps(p.size),
+              label: `Size: ${sizeRange(p.size)}`,
+            }
+          : null,
         locations,
         locationText: parts.join("; "),
         discussion: p.discussion,
@@ -316,17 +391,91 @@ export function centerAndZone(result: AvalancheResult | null): string | null {
   return [center, zone].filter(Boolean).join(", ") || null;
 }
 
+/** One day's danger under its heading, such as "Today, Tue Dec 29". */
+export interface DangerDayShown {
+  heading: string;
+  rows: DangerRow[];
+}
+
+/** The clock the day headings are read against: now, and the point's time zone. */
+export interface DayClock {
+  now: Date;
+  zone: string;
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The calendar date of a moment in a time zone, YYYY-MM-DD, or null for a bad time or zone. */
+export function dateIn(at: Date, zone: string): string | null {
+  if (!Number.isFinite(at.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(at);
+    const part = (type: string) => parts.find((p) => p.type === type)?.value;
+    return `${part("year")}-${part("month")}-${part("day")}`;
+  } catch {
+    return null;
+  }
+}
+
+function addDays(date: string, days: number): string {
+  const at = new Date(`${date}T12:00:00Z`);
+  at.setUTCDate(at.getUTCDate() + days);
+  return at.toISOString().slice(0, 10);
+}
+
+/**
+ * The date of an avalanche.org forecast's own day, which its answer doesn't give: the date halfway
+ * between its issue and expiry times, in the point's zone. Colorado issues at 4:30 PM for the next
+ * day and a morning center for the same day; both land on the day they forecast.
+ */
+export function forecastDate(forecast: ApiAvalancheForecast, zone: string): string | null {
+  if (!forecast.expiresAt) return null;
+  const start = Date.parse(forecast.issuedAt);
+  const end = Date.parse(forecast.expiresAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  return dateIn(new Date((start + end) / 2), zone);
+}
+
+/** "Tue Dec 29" for a YYYY-MM-DD date. */
+export function dateWords(date: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  }).formatToParts(new Date(`${date}T12:00:00Z`));
+  const part = (type: string) => parts.find((p) => p.type === type)?.value;
+  return `${part("weekday")} ${part("month")} ${part("day")}`;
+}
+
+/**
+ * A day's heading: "Today, Tue Dec 29", "Tomorrow, Wed Dec 30", or "Thu Dec 31" further on. With no
+ * date, the center's name for the day, or "Next day" and "Later".
+ */
+export function dayHeading(date: string | null, fallback: string, today: string | null): string {
+  if (!date) return fallback;
+  const words = dateWords(date);
+  if (date === today) return `Today, ${words}`;
+  if (today && date === addDays(today, 1)) return `Tomorrow, ${words}`;
+  return words;
+}
+
 export type AvalancheShown =
   | {
       kind: "forecast";
       forecast: ApiAvalancheForecast;
       /**
-       * The forecast's first day, shown large. A forecast issued in the evening starts tomorrow, so a
-       * dated day is headed by its name. Null when it sent no day.
+       * The first two days, drawn side by side. A forecast issued in the evening starts tomorrow, so
+       * each day is headed with its own date. Empty when it sent no day.
        */
-      first: { heading: string; rows: DangerRow[] } | null;
-      /** The days after it, one line each. */
-      next: { label: string; rows: DangerRow[] }[];
+      days: DangerDayShown[];
+      /** Any days after those two, one line each. */
+      later: DangerDayShown[];
       /** The special public avalanche warnings, shown above the ratings. HTML. */
       warnings: string[];
     }
@@ -340,9 +489,13 @@ export type AvalancheShown =
 
 /**
  * What the avalanche section shows. An expired forecast is only that it expired, with no rating
- * and none of its old text, whatever else the answer has.
+ * and none of its old text, whatever else the answer has. With a clock, a day's heading says
+ * "Today" or "Tomorrow"; without one it has only the date.
  */
-export function avalancheShown(result: AvalancheResult | null): AvalancheShown {
+export function avalancheShown(
+  result: AvalancheResult | null,
+  clock: DayClock | null = null,
+): AvalancheShown {
   if (!result) return { kind: "failed" };
   if (!result.ok) {
     return result.failure === "unavailable" ? { kind: "failed" } : { kind: result.failure };
@@ -364,31 +517,36 @@ export function avalancheShown(result: AvalancheResult | null): AvalancheShown {
     };
   }
   if (forecast.kind === "summary") return { kind: "summary", forecast };
-  // avalanche.org's days have no date: "today" is the forecast day and "tomorrow" the next one.
+  // avalanche.org's days have no date: "today" is the forecast's own day and "tomorrow" the next
+  // one. Avalanche Canada dates each day.
+  const zone = clock?.zone ?? "UTC";
+  const today = clock ? dateIn(clock.now, zone) : null;
+  const own = forecastDate(forecast, zone);
   const order = ["today", "tomorrow", "later"];
   const days = forecast.danger
     .filter((d) => order.includes(d.day))
     .sort((a, b) => order.indexOf(a.day) - order.indexOf(b.day))
-    .map((d) => ({
-      name: d.label?.trim() || d.date || null,
-      day: d.day,
-      rows: dangerRows(d, forecast.bandNames),
-    }));
-  const [firstDay, ...rest] = days;
+    .map((d, i) => {
+      const dated =
+        d.date && DATE.test(d.date) && dateIn(new Date(`${d.date}T12:00:00Z`), "UTC") === d.date
+          ? d.date
+          : null;
+      const date =
+        dated ??
+        (own && d.day === "today" ? own : own && d.day === "tomorrow" ? addDays(own, 1) : null);
+      const fallback =
+        d.label?.trim() || (i === 0 ? "First day" : d.day === "later" ? "Later" : "Next day");
+      return {
+        heading: dayHeading(date, fallback, today),
+        rows: dangerRows(d, forecast.bandNames),
+      };
+    });
   const warnings = forecast.notices.filter((n) => n.kind === "warning").map((n) => n.content);
   return {
     kind: "forecast",
     forecast,
-    first: firstDay
-      ? {
-          heading: firstDay.name ? `Danger for ${firstDay.name}` : "Danger on the forecast day",
-          rows: firstDay.rows,
-        }
-      : null,
-    next: rest.map((d) => ({
-      label: d.name ?? (d.day === "tomorrow" ? "Next day" : "Later"),
-      rows: d.rows,
-    })),
+    days: days.slice(0, 2),
+    later: days.slice(2),
     warnings,
   };
 }
