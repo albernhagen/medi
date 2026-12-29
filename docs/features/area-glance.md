@@ -4,6 +4,8 @@ Each row on `/areas` shows today's snow, strongest gust and avalanche danger for
 
 One in, one out: nothing is replaced. The rows gain one line, and the API gains one route.
 
+The glance also carries the numbers the Areas page's comparison table and the email's overview table will show (MEDI-293, `docs/product/redesign.md`, "Areas page"): the area's elevation, snow ranges for the next 24 hours, 3 days and 7 days, the peak gust and the high and low, danger by band for today and tomorrow with today's problems, and the nearest SNOTEL station. The rows don't show them yet; the tables are their own tickets. It never carries chances of snow: they cost about five times a forecast. MEDI-293 replaces the glance's small Open-Meteo request with the saved full forecast ([ADR-0132](../architecture/adr/0132-area-glance-reads-the-saved-forecast.md)).
+
 ## Product
 
 - **The line:** under the coordinates, two short lines:
@@ -25,6 +27,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 ```json
 {
   "areaId": "q3Xk9TzP2mLwR8sVb1Yc",
+  "elevationFeet": 10318,
   "weather": {
     "status": "ok",
     "date": "2026-12-26",
@@ -33,7 +36,13 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
     "snow": { "low": 0.5, "middle": 1.4, "high": 3.0 },
     "noSnow": false,
     "modelsDisagree": true,
-    "gustMph": 34
+    "gustMph": 34,
+    "next24h": { "low": 1.0, "high": 3.0, "models": 7 },
+    "next3d": { "low": 4.0, "high": 9.0, "models": 7 },
+    "next7d": { "low": 6.0, "high": 14.0, "models": 5 },
+    "peakGust": { "mph": 41, "directionDeg": 270 },
+    "highF": 24,
+    "lowF": 9
   },
   "avalanche": {
     "status": "rated",
@@ -42,10 +51,21 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
     "day": "tomorrow",
     "date": "2026-12-27",
     "dayName": "Saturday",
-    "center": "Avalanche Canada",
+    "center": "Colorado Avalanche Information Center",
+    "centerShortName": "CAIC",
     "expiresAt": "2026-12-27T00:00:00Z",
     "warning": false,
-    "forecastUrl": "https://avalanche.ca/forecasts/..."
+    "forecastUrl": "https://avalanche.state.co.us/...",
+    "today": { "above": 3, "near": 3, "below": 2 },
+    "tomorrow": { "above": 3, "near": 2, "below": null },
+    "problems": ["Persistent Slab", "Wind Slab"]
+  },
+  "station": {
+    "name": "Mesa Lakes",
+    "distanceMiles": 0.8,
+    "date": "2026-12-26",
+    "newSnow24hInches": 4,
+    "depthInches": 48
   },
   "source": {
     "name": "Open-Meteo",
@@ -57,34 +77,39 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 ```
 
 - `weather.status` is `ok`, `daily_limit` (with `resetAt`), `not_covered` or `failed`. Only `ok` has values.
-- `avalanche.status` is `rated`, `no_rating`, `early_season`, `summary`, `expired`, `link_only`, `no_zone`, `off_season`, `no_forecast` or `failed`. Only `rated`, and `link_only` with the zone's map rating, have a `level`.
+- `avalanche.status` is `rated`, `no_rating`, `early_season`, `summary`, `expired`, `link_only`, `no_zone`, `off_season`, `no_forecast` or `failed`. Only `rated`, and `link_only` with the zone's map rating, have a `level`. `link_only` keeps the "whole zone" case: one `level` and no bands.
+- A value that can't be worked out is `null`, never 0: `elevationFeet` when the point can't be looked up; each window, `peakGust`, `highF` and `lowF` when no model covers it; `today` and `tomorrow` when the forecast has no such day or no ratings; a band with no rating (including early season); `station` when no SNOTEL station within 15 miles has a reading in the last 3 days, or SNOTEL fails; the station's `newSnow24hInches` and `depthInches` when it didn't measure them. `problems` is `[]` with none.
+- There are no chances (probabilities) in the answer.
 
 ### How today's snow and wind are worked out
 
 - **Today** is the date in the area's time zone (the offline time zone lookup), the same zone the forecast page uses.
 - **Each model's day** is added up from its hours with the code the full forecast uses for a day (`mapDailyForecast` in `apps/api/internal/weather/service.go`): the sum of the hourly snowfall and the strongest hourly gust. A model whose day is partial (values for only some hours) is left out, as on the forecast page. Open-Meteo's own `daily` sums are never asked for: on 2026-12-26 at Snoqualmie, `ecmwf_aifs025_single` gave 0.90 inches from the hours against 0.52 from `daily`.
-- **Snow depth:** each model's hourly snowfall is worked out from its water with the same hourly snow ratio as the forecast page ([ADR-0109](../architecture/adr/0109-snow-depth-from-model-water-and-snow-ratio.md)), so the line and the page give the same snow for today. The small request asks for each model's `precipitation` and `temperature_2m` for this, and starts at the same local midnight as the full forecast, so its 6-hour ratio blocks line up.
-- **Across models:** snow is the low, middle (median) and high of the models with the whole day. Gusts are the middle of those models' strongest gusts. AIFS has no gusts (its column is all nulls, unit `"undefined"`), and NBM has no values outside its area: both are normal and leave the model out, never 0.
-- With the small request, a model's day is partial only by its snowfall and gust hours; with the cached full forecast, by every column the forecast page checks.
+- **Snow depth:** each model's hourly snowfall is worked out from its water with the same hourly snow ratio as the forecast page ([ADR-0109](../architecture/adr/0109-snow-depth-from-model-water-and-snow-ratio.md)), so the line and the page give the same snow for today. It is the same full forecast the page reads.
+- **Across models:** only models in consensus count (AIGFS is out, ADR-0123). Today's snow is the low, middle (median) and high of the models with the whole day. Gusts, the high and the low are the middle of those models' values. AIFS has no gusts (its column is all nulls, unit `"undefined"`), and NBM has no values outside its area: both are normal and leave the model out, never 0.
+- **Windows:** the next 24 hours, 3 days and 7 days start at the current hour in the area's time zone. A model counts in a window only when it has snowfall for every hour of it, so a model that stops after 4 days is in the 3-day range and out of the 7-day one. `models` is how many counted. A window the forecast doesn't reach at all is null.
+- **Peak gust:** each model with a gust for every hour of the next 24 gives its highest one; `mph` is the middle of those, and `directionDeg` the mean of the models' wind directions at their peaks (where the wind comes from).
+- **Station:** the nearest of the stations `GET /snow/stations` lists ([snow stations](snow-stations.md)), with its own caches.
 
 ### Open-Meteo calls
 
-The daily limit must never run out (ADR-0072):
+The daily limit must never run out ([ADR-0132](../architecture/adr/0132-area-glance-reads-the-saved-forecast.md)):
 
-1. If the area's full forecast is cached and under an hour old (the forecast page asked for it), it is used. No call, no budget spent.
-2. Otherwise the API makes the small request: only the hourly `snowfall`, `wind_gusts_10m`, `precipitation` and `temperature_2m`, 2 days, for its own list of five models (NBM, ECMWF, AIFS, GFS, GEM; the forecast's other three are not asked for here, MEDI-275) at the same elevation. `RequestCost(4, 5, 2)` is 2 weighted calls, spent from the shared `DailyBudget` (ADR-0109 raised it from 1). Its answer is cached for 3 hours, in memory and Firestore (ADR-0115), with the same stale answers, failure pauses and one call per point as the forecast's cache.
-3. If that call can't be made (daily limit or failure), a cached full forecast up to 12 hours old is used; else the weather part says `daily_limit` or `failed`.
+1. If the area's full forecast is in the forecast page's memory cache and fresh, it is used. No call.
+2. Otherwise the glance's own caching client is asked for the same full forecast, under the same key: its memory, then the forecast saved in Firestore by the page, the digest or another API instance (ADR-0115). No call when one was saved in the last 3 hours.
+3. Only when nothing is saved does it call Open-Meteo, for the forecast request alone (never the conditions request), spending from its own share of the daily budget: a quarter of `MEDI_OPENMETEO_DAILYCAP`. The answer is saved, so the page then reuses it.
+4. If that call can't be made (the share is used up, or a failure), a cached full forecast up to 12 hours old is used; else the weather part says `daily_limit` or `failed`.
 
-25 areas cost at most 50 weighted calls an hour, against 625 if each row asked for the full forecast. A point whose USGS elevation lookup fails adds 1 call an hour for Open-Meteo's elevation. When that call is refused at the limit, the answer is `daily_limit` too.
+A forecast costs about 9 weighted calls (10 variables, 8 models, 16 days). A point whose USGS elevation lookup fails adds 1 call for Open-Meteo's elevation. When that call is refused at the limit, the answer is `daily_limit` too.
 
 ## Architecture
 
-- **API domain:** `internal/weather/today.go` (`TodayService`: the cache check, the small request and the day's totals) and `internal/avalanche/glance.go` (`Glance`: the highest rating of the first rated day, and the status of every answer without one). Both have unit tests with fakes and a fixed clock.
-- **API adapters:** `internal/providers/openmeteo` gains `Client.GetSnowWind`, `SnowWindCachingClient` (its own cache, the shared budget) and `CachingClient.Cached` and `CachedStale`, which read the forecast cache without a call. `cmd/api/app.go` builds one forecast cache and gives it to both the weather service and the today service.
+- **API domain:** `internal/weather/today.go` (`TodayService`: the cache check, the glance's own forecast client, the day's totals, the windows, the peak gust and the high and low) and `internal/avalanche/glance.go` (`Glance`: the highest rating of the first rated day, each day's bands, the problems, and the status of every answer without one). Both have unit tests with fakes and a fixed clock.
+- **API adapters:** `internal/providers/openmeteo`'s `CachingClient`, twice: the page's, read with `Cached` and `CachedStale` (no call), and the glance's, built in `weather.NewTodayService` over the client's forecast call alone, with a quarter of the shared budget and the same Firestore store. `cmd/api/app.go` builds the page's forecast cache and gives it to both services. `Client.GetSnowWind` and `SnowWindCachingClient` have no caller since MEDI-293.
 - **Saved areas:** the `areas.Store` port gains `Get` (one document read, another user's area is not found), with the Firestore adapter and the in-memory fake.
-- **API entry point:** `cmd/api/areaglance.go` reads the area, then asks for the weather and the avalanche danger at once and answers both.
+- **API entry point:** `cmd/api/areaglance.go` reads the area, then asks for the weather, the avalanche danger and the nearest station at once and answers all three.
 - **Web domain:** `app/areas/glance.ts` turns the answer into words (`weatherText`, `dangerLine`) and decides whether to show the daily-limit sentence. No React or network code.
-- **Web adapter:** `getAreaGlance` in `lib/medi-api-client.ts` (20-second timeout). The answer is untrusted: every field is checked; a negative amount, a low above the high, an unknown status or an odd shape counts as not loaded, and a level off the scale is no level.
+- **Web adapter:** `getAreaGlance` in `lib/medi-api-client.ts` (20-second timeout). The answer is untrusted: every field is checked; a negative amount, a low above the high, an unknown status or an odd shape counts as not loaded, and a level off the scale is no level. A table field the API leaves out or sends as null is null; one that is there but malformed (a range with no models, a band off the scale, a direction past 359) counts as not loaded.
 - **Web entry point:** `app/areas/page.tsx` asks for every area's line at once after reading the list. `app/areas/area-glance.tsx` renders each line on the server inside its own Suspense boundary and passes it into the client rows (`area-rows.tsx`), so the browser never calls the API (ADR-0032). The daily-limit sentence has its own boundary and waits for every line, holding up nothing else.
-- **Rename and delete** refresh the page, so every row's line is asked for again; each answer then comes from the API's caches (the forecast, small request and avalanche caches, and the location lookup), not from Open-Meteo.
-- Tests: `internal/weather/today_test.go`, `internal/avalanche/glance_test.go`, `internal/providers/openmeteo/snowwind_test.go`, `cmd/api/areaglance_test.go`, the areas store tests; `app/areas/glance.test.ts`, `lib/glance-client.test.ts`, and the page tests in `app/areas/page.test.tsx`.
+- **Rename and delete** refresh the page, so every row's line is asked for again; each answer then comes from the API's caches (the two forecast caches, the avalanche and station caches, and the location lookup), not from Open-Meteo.
+- Tests: `internal/weather/today_test.go`, `internal/avalanche/glance_test.go`, `cmd/api/areaglance_test.go`, the areas store tests; `app/areas/glance.test.ts`, `lib/glance-client.test.ts`, and the page tests in `app/areas/page.test.tsx`.

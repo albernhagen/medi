@@ -6,6 +6,11 @@ definitions:
         description: Center is the avalanche center's name, when a forecast came back.
         example: Colorado Avalanche Information Center
         type: string
+      centerShortName:
+        description: CenterShortName is the center's short name, such as CAIC, when
+          a forecast came back.
+        example: CAIC
+        type: string
       date:
         description: Date is the rated day, YYYY-MM-DD, when the source gives one.
         example: "2026-12-26"
@@ -32,6 +37,12 @@ definitions:
         description: Level is 1 (Low) to 5 (Extreme), or null.
         example: 3
         type: integer
+      problems:
+        description: Problems are today's avalanche problem names, primary first;
+          empty when there are none.
+        items:
+          type: string
+        type: array
       rating:
         description: Rating is the level's word, such as considerable; empty with
           no level.
@@ -55,11 +66,42 @@ definitions:
         - failed
         example: rated
         type: string
+      today:
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceBands'
+        description: |-
+          Today and Tomorrow are each day's danger by band; null when the forecast has no such day or no
+          ratings (expired, link_only, summary and every status without a forecast).
+      tomorrow:
+        $ref: '#/definitions/main.AreaGlanceBands'
       warning:
         description: Warning is true when the center has a special public avalanche
           warning in effect for the zone.
         example: false
         type: boolean
+    type: object
+  main.AreaGlanceBands:
+    properties:
+      above:
+        example: 3
+        type: integer
+      below:
+        example: 2
+        type: integer
+      near:
+        example: 3
+        type: integer
+    type: object
+  main.AreaGlanceGust:
+    properties:
+      directionDeg:
+        description: DirectionDeg is where the wind comes from at those peaks, 0 to
+          359 degrees; null when unknown.
+        example: 270
+        type: integer
+      mph:
+        example: 41
+        type: number
     type: object
   main.AreaGlanceResponse:
     properties:
@@ -68,8 +110,19 @@ definitions:
         type: string
       avalanche:
         $ref: '#/definitions/main.AreaGlanceAvalanche'
+      elevationFeet:
+        description: ElevationFeet is the area's point's elevation, rounded; null
+          when the point can't be looked up.
+        example: 10318
+        type: number
       source:
         $ref: '#/definitions/main.WeatherSource'
+      station:
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceStation'
+        description: |-
+          Station is the nearest SNOTEL station with a recent reading, within 15 miles; null when there is none
+          or SNOTEL failed.
       weather:
         $ref: '#/definitions/main.AreaGlanceWeather'
     type: object
@@ -83,6 +136,41 @@ definitions:
         type: number
       middle:
         example: 2.4
+        type: number
+    type: object
+  main.AreaGlanceSnowRange:
+    properties:
+      high:
+        example: 6.4
+        type: number
+      low:
+        example: 2.1
+        type: number
+      models:
+        description: Models is how many models cover the whole window.
+        example: 6
+        type: integer
+    type: object
+  main.AreaGlanceStation:
+    properties:
+      date:
+        description: Date is the station's day the readings are from, YYYY-MM-DD.
+        example: "2026-12-26"
+        type: string
+      depthInches:
+        description: DepthInches is the snow depth; null when not measured.
+        example: 48
+        type: number
+      distanceMiles:
+        example: 0.8
+        type: number
+      name:
+        example: Mesa Lakes
+        type: string
+      newSnow24hInches:
+        description: NewSnow24hInches is the rise in depth over the last 24 hours,
+          never below 0; null when not measured.
+        example: 4
         type: number
     type: object
   main.AreaGlanceWeather:
@@ -100,15 +188,38 @@ definitions:
           when no model has gusts.
         example: 34
         type: number
+      highF:
+        description: HighF and LowF are the middle of the models' high and low temperature
+          today, in °F; null when unknown.
+        example: 24
+        type: number
+      lowF:
+        example: 9
+        type: number
       modelsDisagree:
         description: 'ModelsDisagree is true when the high is more than twice the
           low and over 1 inch above it: show the range.'
         example: false
         type: boolean
+      next3d:
+        $ref: '#/definitions/main.AreaGlanceSnowRange'
+      next7d:
+        $ref: '#/definitions/main.AreaGlanceSnowRange'
+      next24h:
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceSnowRange'
+        description: |-
+          Next24h, Next3d and Next7d are the snow ranges from the current hour; a model that doesn't cover the
+          whole window is left out of it. Null when no model covers it.
       noSnow:
         description: NoSnow is true when the highest model rounds to 0.0 inches.
         example: false
         type: boolean
+      peakGust:
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceGust'
+        description: PeakGust is over the next 24 hours; null when no model has gusts
+          for all of it.
       resetAt:
         description: ResetAt is when Open-Meteo calls start again, for daily_limit.
         example: "2026-12-27T00:00:00Z"
@@ -1940,12 +2051,19 @@ paths:
       - areas
   /areas/{id}/glance:
     get:
-      description: 'For one of the signed-in user''s areas: today''s snowfall (low,
-        middle and high of the models) and strongest gust in the area''s time zone,
-        and the highest avalanche danger of the first rated day. Each part has its
-        own status. The weather comes from the cached full forecast when there is
-        one, else from a small Open-Meteo request (2 weighted calls, cached for an
-        hour). Another user''s area answers 404, like a missing one.'
+      description: 'For one of the signed-in user''s areas: its elevation; today''s
+        snowfall (low, middle and high of the models), strongest gust, high and low
+        in the area''s time zone; the snow range and model count for the next 24 hours,
+        3 days and 7 days, leaving out a model that doesn''t cover the whole window;
+        the peak gust in the next 24 hours with its direction; the highest avalanche
+        danger of the first rated day, and today''s and tomorrow''s danger by band
+        with today''s problems; and the nearest SNOTEL station''s new snow and depth.
+        Each part has its own status, and a value that can''t be worked out is null.
+        The weather comes from the point''s full forecast: the forecast page''s cache,
+        else the forecast saved in Firestore, with no Open-Meteo call; only a forecast
+        not saved in the last 3 hours costs a call, from the glance''s quarter of
+        the daily cap. No chances of snow. Another user''s area answers 404, like
+        a missing one.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -1976,7 +2094,8 @@ paths:
           description: the saved areas can't be read (code areas_unavailable)
           schema:
             $ref: '#/definitions/main.ErrorResponse'
-      summary: Today's snow, wind and avalanche danger for a saved area
+      summary: Snow, wind, temperature, avalanche danger and the nearest station for
+        a saved area
       tags:
       - areas
   /areas/{id}/summary:

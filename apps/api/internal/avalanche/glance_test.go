@@ -94,3 +94,38 @@ func TestGlance_GivenAWarning_ThenWarningUnlessExpired(t *testing.T) {
 		t.Errorf("expired: %+v", g)
 	}
 }
+
+func TestGlance_GivenTodayAndTomorrow_ThenEachDaysBandsAndTodaysProblems(t *testing.T) {
+	f := ratedForecast(
+		DangerRating{ValidDay: "current", Upper: DangerConsiderable, Middle: DangerModerate, Lower: DangerNone,
+			LowerDetail: BandDetail{State: StateEarlySeason}},
+		DangerRating{ValidDay: "tomorrow", Upper: DangerHigh, Middle: DangerConsiderable, Lower: DangerModerate},
+	)
+	f.Center.Id = "CAIC"
+	f.Problems = []AvalancheProblem{{Name: "Wind Slab", Rank: 2}, {Name: "Persistent Slab", Rank: 1}}
+	g := Glance(f, nil)
+	if g.CenterShortName != "CAIC" {
+		t.Errorf("short name = %q", g.CenterShortName)
+	}
+	if g.Today == nil || *g.Today != (BandDangers{Upper: DangerConsiderable, Middle: DangerModerate, Lower: DangerNone}) {
+		t.Errorf("today = %+v", g.Today)
+	}
+	if g.Tomorrow == nil || *g.Tomorrow != (BandDangers{Upper: DangerHigh, Middle: DangerConsiderable, Lower: DangerModerate}) {
+		t.Errorf("tomorrow = %+v", g.Tomorrow)
+	}
+	if fmt.Sprint(g.Problems) != "[Persistent Slab Wind Slab]" {
+		t.Errorf("problems = %v, want the primary first", g.Problems)
+	}
+}
+
+func TestGlance_GivenAnEveningForecastOrALinkOnlyOne_ThenNoBandsForMissingDays(t *testing.T) {
+	g := Glance(ratedForecast(DangerRating{ValidDay: "tomorrow", Upper: DangerHigh}), nil)
+	if g.Today != nil || g.Tomorrow == nil || len(g.Problems) != 0 {
+		t.Errorf("today = %+v, tomorrow = %+v, problems = %v", g.Today, g.Tomorrow, g.Problems)
+	}
+	link := &AvalancheForecast{LinkOnly: true, OverallDanger: DangerModerate}
+	g = Glance(link, nil)
+	if g.Status != GlanceLinkOnly || g.Level != DangerModerate || g.Today != nil || g.Tomorrow != nil {
+		t.Errorf("link-only glance = %+v, want the whole zone's level and no bands", g)
+	}
+}

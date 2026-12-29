@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"sync"
 	"time"
@@ -23,13 +24,56 @@ const (
 	glanceWeatherFailed     = "failed"
 )
 
-// AreaGlanceResponse is the body of GET /areas/{id}/glance: today's snow and wind and the avalanche
-// danger for one saved area. Each part has its own status, so one failing never hides the other.
+// AreaGlanceResponse is the body of GET /areas/{id}/glance: one saved area's snow, wind and temperature,
+// avalanche danger and nearest SNOTEL station, for the Areas page's row and table. Each part has its own
+// status, so one failing never hides the other. A value that can't be worked out is null, never 0. It has
+// no chances of snow: those cost about five times a forecast.
 type AreaGlanceResponse struct {
-	AreaID    string              `json:"areaId" example:"q3Xk9TzP2mLwR8sVb1Yc"`
-	Weather   AreaGlanceWeather   `json:"weather"`
-	Avalanche AreaGlanceAvalanche `json:"avalanche"`
-	Source    WeatherSource       `json:"source"`
+	AreaID string `json:"areaId" example:"q3Xk9TzP2mLwR8sVb1Yc"`
+	// ElevationFeet is the area's point's elevation, rounded; null when the point can't be looked up.
+	ElevationFeet *float64            `json:"elevationFeet" example:"10318"`
+	Weather       AreaGlanceWeather   `json:"weather"`
+	Avalanche     AreaGlanceAvalanche `json:"avalanche"`
+	// Station is the nearest SNOTEL station with a recent reading, within 15 miles; null when there is none
+	// or SNOTEL failed.
+	Station *AreaGlanceStation `json:"station"`
+	Source  WeatherSource      `json:"source"`
+}
+
+// AreaGlanceStation is the nearest SNOTEL station's latest measured snow.
+type AreaGlanceStation struct {
+	Name          string  `json:"name" example:"Mesa Lakes"`
+	DistanceMiles float64 `json:"distanceMiles" example:"0.8"`
+	// Date is the station's day the readings are from, YYYY-MM-DD.
+	Date string `json:"date" example:"2026-12-26"`
+	// NewSnow24hInches is the rise in depth over the last 24 hours, never below 0; null when not measured.
+	NewSnow24hInches *float64 `json:"newSnow24hInches" example:"4"`
+	// DepthInches is the snow depth; null when not measured.
+	DepthInches *float64 `json:"depthInches" example:"48"`
+}
+
+// AreaGlanceSnowRange is the lowest and highest model's snow over a window, in inches, from the models that
+// cover the whole window.
+type AreaGlanceSnowRange struct {
+	Low  float64 `json:"low" example:"2.1"`
+	High float64 `json:"high" example:"6.4"`
+	// Models is how many models cover the whole window.
+	Models int `json:"models" example:"6"`
+}
+
+// AreaGlanceGust is the middle of the models' highest gusts over the next 24 hours.
+type AreaGlanceGust struct {
+	Mph float64 `json:"mph" example:"41"`
+	// DirectionDeg is where the wind comes from at those peaks, 0 to 359 degrees; null when unknown.
+	DirectionDeg *int `json:"directionDeg" example:"270"`
+}
+
+// AreaGlanceBands is one day's danger by elevation band: 1 (Low) to 5 (Extreme), or null for a band with
+// no rating (including early season).
+type AreaGlanceBands struct {
+	Above *int `json:"above" example:"3"`
+	Near  *int `json:"near" example:"3"`
+	Below *int `json:"below" example:"2"`
 }
 
 // AreaGlanceWeather is today's snowfall and strongest gust, in the area's time zone.
@@ -52,6 +96,16 @@ type AreaGlanceWeather struct {
 	GustMph *float64 `json:"gustMph" example:"34"`
 	// ResetAt is when Open-Meteo calls start again, for daily_limit.
 	ResetAt *time.Time `json:"resetAt,omitempty" example:"2026-12-27T00:00:00Z"`
+	// Next24h, Next3d and Next7d are the snow ranges from the current hour; a model that doesn't cover the
+	// whole window is left out of it. Null when no model covers it.
+	Next24h *AreaGlanceSnowRange `json:"next24h"`
+	Next3d  *AreaGlanceSnowRange `json:"next3d"`
+	Next7d  *AreaGlanceSnowRange `json:"next7d"`
+	// PeakGust is over the next 24 hours; null when no model has gusts for all of it.
+	PeakGust *AreaGlanceGust `json:"peakGust"`
+	// HighF and LowF are the middle of the models' high and low temperature today, in °F; null when unknown.
+	HighF *float64 `json:"highF" example:"24"`
+	LowF  *float64 `json:"lowF" example:"9"`
 }
 
 // AreaGlanceSnow is the low, middle (median) and high of the models' snowfall, in inches.
@@ -79,6 +133,14 @@ type AreaGlanceAvalanche struct {
 	DayName string `json:"dayName,omitempty" example:"Saturday"`
 	// Center is the avalanche center's name, when a forecast came back.
 	Center string `json:"center,omitempty" example:"Colorado Avalanche Information Center"`
+	// CenterShortName is the center's short name, such as CAIC, when a forecast came back.
+	CenterShortName string `json:"centerShortName,omitempty" example:"CAIC"`
+	// Today and Tomorrow are each day's danger by band; null when the forecast has no such day or no
+	// ratings (expired, link_only, summary and every status without a forecast).
+	Today    *AreaGlanceBands `json:"today"`
+	Tomorrow *AreaGlanceBands `json:"tomorrow"`
+	// Problems are today's avalanche problem names, primary first; empty when there are none.
+	Problems []string `json:"problems"`
 	// ExpiresAt is when the center says the forecast stops being valid; left out when unknown.
 	ExpiresAt *time.Time `json:"expiresAt,omitempty" example:"2026-12-27T00:00:00Z"`
 	// Warning is true when the center has a special public avalanche warning in effect for the zone.
@@ -88,8 +150,8 @@ type AreaGlanceAvalanche struct {
 }
 
 // handleGetAreaGlance godoc
-// @Summary      Today's snow, wind and avalanche danger for a saved area
-// @Description  For one of the signed-in user's areas: today's snowfall (low, middle and high of the models) and strongest gust in the area's time zone, and the highest avalanche danger of the first rated day. Each part has its own status. The weather comes from the cached full forecast when there is one, else from a small Open-Meteo request (2 weighted calls, cached for an hour). Another user's area answers 404, like a missing one.
+// @Summary      Snow, wind, temperature, avalanche danger and the nearest station for a saved area
+// @Description  For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust, high and low in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the peak gust in the next 24 hours with its direction; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; and the nearest SNOTEL station's new snow and depth. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
@@ -112,10 +174,14 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 
 	resp := AreaGlanceResponse{AreaID: area.ID, Source: openMeteoSource}
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		resp.Weather = app.glanceWeather(area)
+		resp.Weather, resp.ElevationFeet = app.glanceWeather(area)
+	}()
+	go func() {
+		defer wg.Done()
+		resp.Station = app.glanceStation(area)
 	}()
 	go func() {
 		defer wg.Done()
@@ -129,28 +195,51 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// glanceWeather looks the area's point up (cached) and reads today's snow and wind.
-func (app *App) glanceWeather(area areas.Area) AreaGlanceWeather {
+// glanceWeather looks the area's point up (cached) and reads its weather. The elevation is nil when the
+// point can't be looked up.
+func (app *App) glanceWeather(area areas.Area) (AreaGlanceWeather, *float64) {
 	point, err := app.locationService.GetForecastPoint(area.Latitude, area.Longitude)
 	switch {
 	case errors.Is(err, location.ErrNotCovered):
-		return AreaGlanceWeather{Status: glanceWeatherNotCovered}
+		return AreaGlanceWeather{Status: glanceWeatherNotCovered}, nil
 	case errors.Is(err, openmeteo.ErrDailyLimit):
 		// USGS failed and the fallback elevation call was refused at the limit.
-		return newGlanceDailyLimit(err)
+		return newGlanceDailyLimit(err), nil
 	case err != nil || point == nil:
 		app.logger.Error("failed to look up the point of a saved area", "error", err)
-		return AreaGlanceWeather{Status: glanceWeatherFailed}
+		return AreaGlanceWeather{Status: glanceWeatherFailed}, nil
 	}
+	elevation := math.Round(point.Elevation.Feet)
 	today, err := app.todayService.GetToday(*point)
 	if errors.Is(err, openmeteo.ErrDailyLimit) {
-		return newGlanceDailyLimit(err)
+		return newGlanceDailyLimit(err), &elevation
 	}
 	if err != nil {
-		app.logger.Error("failed to get today's snow and wind for a saved area", "error", err)
-		return AreaGlanceWeather{Status: glanceWeatherFailed}
+		app.logger.Error("failed to get the weather for a saved area", "error", err)
+		return AreaGlanceWeather{Status: glanceWeatherFailed}, &elevation
 	}
-	return newAreaGlanceWeather(today)
+	return newAreaGlanceWeather(today), &elevation
+}
+
+// glanceStation is the nearest SNOTEL station with a recent reading, or nil when there is none or SNOTEL
+// failed.
+func (app *App) glanceStation(area areas.Area) *AreaGlanceStation {
+	if app.snowDepthService == nil {
+		return nil
+	}
+	nearby, err := app.snowDepthService.GetNearbyStations(area.Latitude, area.Longitude)
+	if err != nil {
+		app.logger.Warn("failed to get the nearest snow station for a saved area", "error", err)
+		return nil
+	}
+	if len(nearby.Stations) == 0 {
+		return nil
+	}
+	r := nearby.Stations[0]
+	return &AreaGlanceStation{
+		Name: r.Station.Name, DistanceMiles: r.Station.DistanceMiles, Date: r.Date,
+		NewSnow24hInches: r.NewSnow24hIn, DepthInches: r.DepthIn,
+	}
 }
 
 func newGlanceDailyLimit(err error) AreaGlanceWeather {
@@ -172,22 +261,58 @@ func newAreaGlanceWeather(t *weather.Today) AreaGlanceWeather {
 		NoSnow:         t.NoSnow(),
 		ModelsDisagree: t.ModelsDisagree(),
 		GustMph:        t.GustMph,
+		Next24h:        newAreaGlanceSnowRange(t.Next24h),
+		Next3d:         newAreaGlanceSnowRange(t.Next3d),
+		Next7d:         newAreaGlanceSnowRange(t.Next7d),
+		HighF:          t.HighF,
+		LowF:           t.LowF,
 	}
 	if t.Snow != nil {
 		w.Snow = &AreaGlanceSnow{Low: t.Snow.Low, Middle: t.Snow.Middle, High: t.Snow.High}
 	}
+	if t.PeakGust != nil {
+		w.PeakGust = &AreaGlanceGust{Mph: t.PeakGust.Mph, DirectionDeg: t.PeakGust.DirectionDeg}
+	}
 	return w
+}
+
+func newAreaGlanceSnowRange(r *weather.SnowRange) *AreaGlanceSnowRange {
+	if r == nil {
+		return nil
+	}
+	return &AreaGlanceSnowRange{Low: r.Low, High: r.High, Models: r.Models}
+}
+
+func newAreaGlanceBands(b *avalanche.BandDangers) *AreaGlanceBands {
+	if b == nil {
+		return nil
+	}
+	level := func(l avalanche.DangerLevel) *int {
+		if !l.Rated() {
+			return nil
+		}
+		n := int(l)
+		return &n
+	}
+	return &AreaGlanceBands{Above: level(b.Upper), Near: level(b.Middle), Below: level(b.Lower)}
 }
 
 func newAreaGlanceAvalanche(g avalanche.DangerGlance) AreaGlanceAvalanche {
 	a := AreaGlanceAvalanche{
-		Status:      string(g.Status),
-		Day:         g.ValidDay,
-		Date:        g.Date,
-		DayName:     g.DayName,
-		Center:      g.CenterName,
-		ForecastURL: g.ForecastURL,
-		Warning:     g.Warning,
+		Status:          string(g.Status),
+		Day:             g.ValidDay,
+		Date:            g.Date,
+		DayName:         g.DayName,
+		Center:          g.CenterName,
+		CenterShortName: g.CenterShortName,
+		ForecastURL:     g.ForecastURL,
+		Warning:         g.Warning,
+		Today:           newAreaGlanceBands(g.Today),
+		Tomorrow:        newAreaGlanceBands(g.Tomorrow),
+		Problems:        g.Problems,
+	}
+	if a.Problems == nil {
+		a.Problems = []string{}
 	}
 	if g.Level.Rated() {
 		level := int(g.Level)

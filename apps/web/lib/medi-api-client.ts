@@ -74,8 +74,11 @@ import type {
 import {
   AVALANCHE_STATUSES,
   type ApiGlance,
+  type ApiBandDangers,
   type ApiGlanceAvalanche,
+  type ApiGlanceStation,
   type ApiGlanceWeather,
+  type ApiSnowRange,
   type GlanceResult,
   type GlanceSource,
 } from "../app/areas/glance";
@@ -686,13 +689,122 @@ function glanceWeatherOf(value: unknown): ApiGlanceWeather | undefined {
   } else if (value.snow != null) return undefined;
   const gustMph = value.gustMph == null ? null : amount(value.gustMph);
   if (gustMph === undefined) return undefined;
+  const next24h = nullable(value.next24h, snowRangeOf);
+  const next3d = nullable(value.next3d, snowRangeOf);
+  const next7d = nullable(value.next7d, snowRangeOf);
+  const peakGust = nullable(value.peakGust, peakGustOf);
+  const highF = nullable(value.highF, temperature);
+  const lowF = nullable(value.lowF, temperature);
+  if (
+    next24h === undefined ||
+    next3d === undefined ||
+    next7d === undefined ||
+    peakGust === undefined ||
+    highF === undefined ||
+    lowF === undefined
+  ) {
+    return undefined;
+  }
   return {
     status,
     snow,
     noSnow: value.noSnow === true,
     modelsDisagree: value.modelsDisagree === true,
     gustMph,
+    next24h,
+    next3d,
+    next7d,
+    peakGust,
+    highF,
+    lowF,
   };
+}
+
+/**
+ * Null for a value the API left out or sent as null (an older API, or one it couldn't work out), else
+ * the value checked by `of`: undefined when it is there but malformed.
+ */
+function nullable<T>(value: unknown, of: (v: unknown) => T | undefined): T | null | undefined {
+  return value === undefined || value === null ? null : of(value);
+}
+
+/** A temperature in °F that a forecast can hold. */
+function temperature(value: unknown): number | undefined {
+  const n = finite(value);
+  return n !== undefined && n > -150 && n < 150 ? n : undefined;
+}
+
+/** How many models back a range: a whole number from 1 to 20. */
+function modelCount(value: unknown): number | undefined {
+  const n = finite(value);
+  return n !== undefined && Number.isInteger(n) && n >= 1 && n <= 20 ? n : undefined;
+}
+
+function snowRangeOf(value: unknown): ApiSnowRange | undefined {
+  if (!isRecord(value)) return undefined;
+  const low = amount(value.low);
+  const high = amount(value.high);
+  const models = modelCount(value.models);
+  if (low === undefined || high === undefined || models === undefined || low > high)
+    return undefined;
+  return { low, high, models };
+}
+
+function peakGustOf(value: unknown): ApiGlanceWeather["peakGust"] | undefined {
+  if (!isRecord(value)) return undefined;
+  const mph = amount(value.mph);
+  const directionDeg = nullable(value.directionDeg, (v) => {
+    const n = finite(v);
+    return n !== undefined && Number.isInteger(n) && n >= 0 && n < 360 ? n : undefined;
+  });
+  if (mph === undefined || directionDeg === undefined) return undefined;
+  return { mph, directionDeg };
+}
+
+function bandDangersOf(value: unknown): ApiBandDangers | undefined {
+  if (!isRecord(value)) return undefined;
+  const band = (v: unknown) =>
+    nullable(v, (x) => {
+      const n = finite(x);
+      return n !== undefined && Number.isInteger(n) && n >= 1 && n <= 5 ? n : undefined;
+    });
+  const above = band(value.above);
+  const near = band(value.near);
+  const below = band(value.below);
+  if (above === undefined || near === undefined || below === undefined) return undefined;
+  return { above, near, below };
+}
+
+/** Today's problem names: at most 10, each short text. Missing is an empty list. */
+function problemNamesOf(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > 10) return undefined;
+  const names: string[] = [];
+  for (const item of value) {
+    const name = shortText(item, 100);
+    if (name === undefined) return undefined;
+    names.push(name);
+  }
+  return names;
+}
+
+function glanceStationOf(value: unknown): ApiGlanceStation | undefined {
+  if (!isRecord(value)) return undefined;
+  const name = shortText(value.name, AREA_TEXT_MAX_CHARS);
+  const distanceMiles = amount(value.distanceMiles);
+  const date = shortText(value.date ?? "", 20);
+  const newSnow24hInches = nullable(value.newSnow24hInches, amount);
+  const depthInches = nullable(value.depthInches, amount);
+  if (
+    name === undefined ||
+    distanceMiles === undefined ||
+    date === undefined ||
+    newSnow24hInches === undefined ||
+    depthInches === undefined
+  ) {
+    return undefined;
+  }
+  return { name, distanceMiles, date, newSnow24hInches, depthInches };
 }
 
 function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
@@ -704,6 +816,10 @@ function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
     return undefined;
   }
   const level = finite(value.level);
+  const today = nullable(value.today, bandDangersOf);
+  const tomorrow = nullable(value.tomorrow, bandDangersOf);
+  const problems = problemNamesOf(value.problems);
+  if (today === undefined || tomorrow === undefined || problems === undefined) return undefined;
   return {
     status: value.status as ApiGlanceAvalanche["status"],
     level:
@@ -712,6 +828,10 @@ function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
     dayName: shortText(value.dayName ?? "", 40) || shortText(value.date ?? "", 20) || "",
     center: shortText(value.center ?? "", AREA_TEXT_MAX_CHARS) ?? "",
     warning: value.warning === true,
+    centerShortName: shortText(value.centerShortName ?? "", 40) ?? "",
+    today,
+    tomorrow,
+    problems,
   };
 }
 
@@ -720,7 +840,11 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
   if (!isRecord(body)) return undefined;
   const weather = glanceWeatherOf(body.weather);
   const avalanche = glanceAvalancheOf(body.avalanche);
-  return weather && avalanche ? { weather, avalanche } : undefined;
+  const elevationFeet = nullable(body.elevationFeet, finite);
+  const station = nullable(body.station, glanceStationOf);
+  if (!weather || !avalanche || elevationFeet === undefined || station === undefined)
+    return undefined;
+  return { elevationFeet, weather, avalanche, station };
 }
 
 function summaryListOf<T>(value: unknown, of: (item: unknown) => T | undefined): T[] | undefined {

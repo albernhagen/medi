@@ -1,6 +1,31 @@
 // Each saved area's line on the dashboard (MEDI-135): today's snow, wind and avalanche danger from the
 // API's GET /areas/{id}/glance, turned into words. Pure functions only: no React, no fetch, no clock.
 // The API adds up the models' hours and applies the forecast page's snow rules; this only words them.
+// The glance also carries the comparison table's numbers (MEDI-293); the row uses only today's.
+
+/** The lowest and highest model's snow over a window, in inches, and how many models cover all of it. */
+export interface ApiSnowRange {
+  low: number;
+  high: number;
+  models: number;
+}
+
+/** One day's danger by elevation band: 1 to 5, or null for a band with no rating. */
+export interface ApiBandDangers {
+  above: number | null;
+  near: number | null;
+  below: number | null;
+}
+
+/** The nearest SNOTEL station's latest measured snow. */
+export interface ApiGlanceStation {
+  name: string;
+  distanceMiles: number;
+  /** The station's day the readings are from, YYYY-MM-DD. */
+  date: string;
+  newSnow24hInches: number | null;
+  depthInches: number | null;
+}
 
 /** The weather part of the API's answer. Only "ok" has values. */
 export interface ApiGlanceWeather {
@@ -10,6 +35,15 @@ export interface ApiGlanceWeather {
   noSnow: boolean;
   modelsDisagree: boolean;
   gustMph: number | null;
+  /** Snow from the current hour; null when no model covers the whole window. */
+  next24h: ApiSnowRange | null;
+  next3d: ApiSnowRange | null;
+  next7d: ApiSnowRange | null;
+  /** The middle of the models' highest gusts in the next 24 hours, with where it comes from in degrees. */
+  peakGust: { mph: number; directionDeg: number | null } | null;
+  /** Today's high and low, the middle of the models, in °F. */
+  highF: number | null;
+  lowF: number | null;
 }
 
 export const AVALANCHE_STATUSES = [
@@ -40,11 +74,22 @@ export interface ApiGlanceAvalanche {
   center: string;
   /** Whether a special public avalanche warning is in effect; the forecast page has its text. */
   warning: boolean;
+  /** The center's short name, such as "CAIC"; "" when no forecast came back. */
+  centerShortName: string;
+  /** Each day's danger by band; null when the forecast has no such day or no ratings. */
+  today: ApiBandDangers | null;
+  tomorrow: ApiBandDangers | null;
+  /** Today's avalanche problem names, primary first. */
+  problems: string[];
 }
 
 export interface ApiGlance {
+  /** The area's elevation in feet; null when its point couldn't be looked up. */
+  elevationFeet: number | null;
   weather: ApiGlanceWeather;
   avalanche: ApiGlanceAvalanche;
+  /** The nearest SNOTEL station with a recent reading; null when there is none. */
+  station: ApiGlanceStation | null;
 }
 
 /** The glance, or nothing when the API couldn't be read for this area. */

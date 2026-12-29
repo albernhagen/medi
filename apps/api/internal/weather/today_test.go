@@ -1,6 +1,8 @@
 package weather
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,13 +32,14 @@ func (f *fakeForecastCache) CachedStale(_, _, _ float64, _ int, _ string) *openm
 	return f.stale
 }
 
-type fakeSnowWind struct {
+// fakeFetcher stands in for the glance's own caching client: memory, the saved answers, then a call.
+type fakeFetcher struct {
 	resp  *openmeteo.ForecastAPIResponse
 	err   error
 	calls int
 }
 
-func (f *fakeSnowWind) GetSnowWind(_, _, _ float64, _ string) (*openmeteo.ForecastAPIResponse, error) {
+func (f *fakeFetcher) GetForecast(_, _, _ float64, _ int, _ string) (*openmeteo.ForecastAPIResponse, error) {
 	f.calls++
 	return f.resp, f.err
 }
@@ -76,22 +79,22 @@ func snowWindAnswer() *openmeteo.ForecastAPIResponse {
 
 var todayNow = time.Date(2026, 12, 26, 18, 0, 0, 0, time.UTC) // 11:00 in Denver
 
-func newTestToday(cache *fakeForecastCache, small *fakeSnowWind) TodayService {
-	return NewTodayServiceWithProviders(cache, small, fixedTimezone("America/Denver"), 16,
+func newTestToday(cache *fakeForecastCache, fetcher *fakeFetcher) TodayService {
+	return NewTodayServiceWithProviders(cache, fetcher, fixedTimezone("America/Denver"), 16,
 		slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return todayNow })
 }
 
 var todayPoint = types.ForecastPoint{Coordinates: types.Coords{Latitude: 39.1, Longitude: -107.6}}
 
-func TestGetToday_GivenNoCachedForecast_ThenTheSmallRequestIsAddedUpPerModelLeavingOutPartialDays(t *testing.T) {
-	small := &fakeSnowWind{resp: snowWindAnswer()}
+func TestGetToday_GivenNothingInThePagesCache_ThenTheGlancesForecastIsAddedUpPerModelLeavingOutPartialDays(t *testing.T) {
+	small := &fakeFetcher{resp: snowWindAnswer()}
 	cache := &fakeForecastCache{}
 	today, err := newTestToday(cache, small).GetToday(todayPoint)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if small.calls != 1 || today.FromForecast {
-		t.Errorf("calls = %d, fromForecast = %v; want the small request", small.calls, today.FromForecast)
+	if small.calls != 1 {
+		t.Errorf("calls = %d, want the glance's forecast once", small.calls)
 	}
 	if cache.days != 16 || cache.timezone != "America/Denver" {
 		t.Errorf("cache read with %d days in %q, want the forecast's 16 in the point's zone", cache.days, cache.timezone)
@@ -112,23 +115,23 @@ func TestGetToday_GivenNoCachedForecast_ThenTheSmallRequestIsAddedUpPerModelLeav
 }
 
 func TestGetToday_GivenTheFullForecastIsCached_ThenNoOpenMeteoCall(t *testing.T) {
-	small := &fakeSnowWind{err: errors.New("must not be called")}
+	small := &fakeFetcher{err: errors.New("must not be called")}
 	today, err := newTestToday(&fakeForecastCache{fresh: snowWindAnswer()}, small).GetToday(todayPoint)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if small.calls != 0 || !today.FromForecast || today.Snow == nil {
+	if small.calls != 0 || today.Snow == nil {
 		t.Errorf("calls = %d, today = %+v", small.calls, today)
 	}
 }
 
 func TestGetToday_GivenTheDailyLimit_ThenAStaleForecastOrTheDailyLimitError(t *testing.T) {
 	limit := &openmeteo.DailyLimitError{ResetAt: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)}
-	today, err := newTestToday(&fakeForecastCache{stale: snowWindAnswer()}, &fakeSnowWind{err: limit}).GetToday(todayPoint)
-	if err != nil || !today.FromForecast {
+	today, err := newTestToday(&fakeForecastCache{stale: snowWindAnswer()}, &fakeFetcher{err: limit}).GetToday(todayPoint)
+	if err != nil || today == nil {
 		t.Errorf("with a stale forecast: today = %+v, err = %v", today, err)
 	}
-	_, err = newTestToday(&fakeForecastCache{}, &fakeSnowWind{err: limit}).GetToday(todayPoint)
+	_, err = newTestToday(&fakeForecastCache{}, &fakeFetcher{err: limit}).GetToday(todayPoint)
 	if !errors.Is(err, openmeteo.ErrDailyLimit) {
 		t.Errorf("err = %v, want ErrDailyLimit", err)
 	}
@@ -136,7 +139,7 @@ func TestGetToday_GivenTheDailyLimit_ThenAStaleForecastOrTheDailyLimitError(t *t
 
 func TestGetToday_GivenLateEveningInUTC_ThenTodayIsThePointsDate(t *testing.T) {
 	// 03:00 UTC on the 27th is 20:00 on the 26th in Denver.
-	svc := NewTodayServiceWithProviders(&fakeForecastCache{}, &fakeSnowWind{resp: snowWindAnswer()}, fixedTimezone("America/Denver"), 16,
+	svc := NewTodayServiceWithProviders(&fakeForecastCache{}, &fakeFetcher{resp: snowWindAnswer()}, fixedTimezone("America/Denver"), 16,
 		slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return time.Date(2026, 12, 27, 3, 0, 0, 0, time.UTC) })
 	today, err := svc.GetToday(todayPoint)
 	if err != nil || today.Date != "2026-12-26" {
@@ -150,7 +153,7 @@ func TestGetToday_GivenNoModelHasValues_ThenNoSnowOrGustButNotNoSnow(t *testing.
 	empty := make([]*float64, 48)
 	h.SnowfallGemSeamless, h.SnowfallEcmwfIfs, h.SnowfallGfsSeamless, h.SnowfallEcmwfAifs025Single = empty, empty, empty, empty
 	h.WindGusts10MGemSeamless, h.WindGusts10MEcmwfIfs, h.WindGusts10MGfsSeamless = empty, empty, empty
-	today, err := newTestToday(&fakeForecastCache{}, &fakeSnowWind{resp: r}).GetToday(todayPoint)
+	today, err := newTestToday(&fakeForecastCache{}, &fakeFetcher{resp: r}).GetToday(todayPoint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +201,7 @@ func coldStormAnswer(days int) *openmeteo.ForecastAPIResponse {
 }
 
 func TestGetToday_GivenTheSameSampleData_ThenTheAreaListAndTheForecastPageGiveTheSameSnow(t *testing.T) {
-	today, err := newTestToday(&fakeForecastCache{}, &fakeSnowWind{resp: coldStormAnswer(2)}).GetToday(todayPoint)
+	today, err := newTestToday(&fakeForecastCache{}, &fakeFetcher{resp: coldStormAnswer(2)}).GetToday(todayPoint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,5 +222,154 @@ func TestGetToday_GivenTheSameSampleData_ThenTheAreaListAndTheForecastPageGiveTh
 	// The cold block uses NBM's 1.5 / 0.09 ratio, so the totals are not Open-Meteo's 7:1.
 	if near(forecast.DailyForecasts[0].TotalSnowfall[ModelGemSeamless].Inches, 0.35*24) {
 		t.Error("GEM's snow is still Open-Meteo's 7:1")
+	}
+}
+
+// windowAnswer is 8 days in Denver from midnight on 2026-12-26, with no temperature (every ratio 12): GEM
+// 0.1 in an hour of Open-Meteo snow for all 8 days, ECMWF 0.05 for the first 4 days only, GFS 0.2 with one
+// hour missing tomorrow, AIGFS 1.0 (never in a range) and NBM nothing.
+func windowAnswer() *openmeteo.ForecastAPIResponse {
+	const n = 8 * 24
+	r := &openmeteo.ForecastAPIResponse{Timezone: "America/Denver", FetchedAt: time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC)}
+	start := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < n; i++ {
+		r.Hourly.Time = append(r.Hourly.Time, start.Add(time.Duration(i)*time.Hour).Format("2006-01-02T15:04"))
+	}
+	h := &r.Hourly
+	h.SnowfallGemSeamless, h.WindGusts10MGemSeamless = hours(n, 0.1), hours(n, 30)
+	h.SnowfallEcmwfIfs, h.WindGusts10MEcmwfIfs = append(hours(96, 0.05), make([]*float64, n-96)...), hours(n, 40)
+	h.SnowfallGfsSeamless = hours(n, 0.2)
+	h.SnowfallGfsSeamless[30] = nil
+	h.SnowfallNcepAigfs025, h.WindGusts10MNcepAigfs025 = hours(n, 1.0), hours(n, 99)
+	// GEM's peak in the next 24 hours is 60 mph from the west at 20:00; ECMWF's first 40 is from the north.
+	*h.WindGusts10MGemSeamless[20] = 60
+	h.WindDirection10MGemSeamless = make([]*int, n)
+	west, north := 270, 0
+	h.WindDirection10MGemSeamless[20] = &west
+	h.WindDirection10MEcmwfIfs = make([]*int, n)
+	h.WindDirection10MEcmwfIfs[11] = &north
+	return r
+}
+
+func TestGetToday_GivenModelsThatStopPartway_ThenEachWindowCountsOnlyTheModelsThatCoverIt(t *testing.T) {
+	today, err := newTestToday(&fakeForecastCache{}, &fakeFetcher{resp: windowAnswer()}).GetToday(todayPoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := DefaultSnowRatio / OpenMeteoSnowRatio
+	for _, tc := range []struct {
+		name      string
+		got       *SnowRange
+		low, high float64
+		models    int
+	}{
+		// From 11:00 on the 26th. GFS misses an hour tomorrow, so it is out of every window; ECMWF stops
+		// after 4 days, so it is out of the 7 days; AIGFS is never in a range.
+		{"24 hours", today.Next24h, 24 * 0.05 * k, 24 * 0.1 * k, 2},
+		{"3 days", today.Next3d, 72 * 0.05 * k, 72 * 0.1 * k, 2},
+		{"7 days", today.Next7d, 168 * 0.1 * k, 168 * 0.1 * k, 1},
+	} {
+		if tc.got == nil || !near(tc.got.Low, tc.low) || !near(tc.got.High, tc.high) || tc.got.Models != tc.models {
+			t.Errorf("%s = %+v, want %v to %v from %d models", tc.name, tc.got, tc.low, tc.high, tc.models)
+		}
+	}
+	// The middle of GEM's 60 and ECMWF's 40, from between the west and the north.
+	if today.PeakGust == nil || today.PeakGust.Mph != 50 || today.PeakGust.DirectionDeg == nil || *today.PeakGust.DirectionDeg != 315 {
+		t.Errorf("peak gust = %+v", today.PeakGust)
+	}
+	// No temperature at all: no high or low, never 0.
+	if today.HighF != nil || today.LowF != nil {
+		t.Errorf("high = %v, low = %v; want nil", today.HighF, today.LowF)
+	}
+}
+
+func TestGetToday_GivenTheAnswerEndsBeforeAWindow_ThenThatWindowIsNil(t *testing.T) {
+	today, err := newTestToday(&fakeForecastCache{}, &fakeFetcher{resp: snowWindAnswer()}).GetToday(todayPoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two days of hours: the next 24 hours fit, 3 and 7 days don't.
+	if today.Next24h == nil || today.Next3d != nil || today.Next7d != nil {
+		t.Errorf("24h = %+v, 3d = %+v, 7d = %+v", today.Next24h, today.Next3d, today.Next7d)
+	}
+	// AIFS has no gusts; GEM 90 (at 06:00 tomorrow, inside the 24 hours), ECMWF 40, GFS 50. No directions.
+	if today.PeakGust == nil || today.PeakGust.Mph != 50 || today.PeakGust.DirectionDeg != nil {
+		t.Errorf("peak gust = %+v, want 50 with no direction", today.PeakGust)
+	}
+}
+
+func TestGetToday_GivenTemperatures_ThenTodaysHighAndLowAreTheMiddleOfTheModels(t *testing.T) {
+	r := coldStormAnswer(2)
+	// GEM 26 all day with one hour at 34; ECMWF 26; NBM 15 to 26.
+	*r.Hourly.Temperature2MGemSeamless[14] = 34
+	today, err := newTestToday(&fakeForecastCache{}, &fakeFetcher{resp: r}).GetToday(todayPoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if today.HighF == nil || *today.HighF != 26 || today.LowF == nil || *today.LowF != 26 {
+		t.Errorf("high = %v, low = %v; want 26 and 26", today.HighF, today.LowF)
+	}
+}
+
+// pageFetcher stands in for Open-Meteo behind a real caching client, counting calls.
+type pageFetcher struct {
+	body  []byte
+	calls int
+}
+
+func (f *pageFetcher) GetForecastRaw(_, _, _ float64, _ int, _ string) ([]byte, error) {
+	f.calls++
+	return f.body, nil
+}
+
+// savedAnswers is a Store in memory, standing in for Firestore.
+type savedAnswers struct {
+	answers map[string]openmeteo.StoredAnswer
+}
+
+func (s *savedAnswers) Get(_ context.Context, key string) (*openmeteo.StoredAnswer, error) {
+	if a, ok := s.answers[key]; ok {
+		return &a, nil
+	}
+	return nil, nil
+}
+
+func (s *savedAnswers) Put(_ context.Context, key string, answer openmeteo.StoredAnswer) error {
+	s.answers[key] = answer
+	return nil
+}
+
+func TestGetToday_GivenTheForecastIsSaved_ThenNoOpenMeteoCall(t *testing.T) {
+	body, err := json.Marshal(windowAnswer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &savedAnswers{answers: map[string]openmeteo.StoredAnswer{}}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	clock := func() time.Time { return todayNow }
+	opts := openmeteo.CacheOptions{Store: store, Now: clock}
+	budget := openmeteo.NewDailyBudget(1000, clock, logger)
+	// The digest or another API instance saved the point's forecast.
+	other := &pageFetcher{body: body}
+	if _, err := openmeteo.NewCachingClient(other, budget, opts, logger).GetForecast(39.1, -107.6, 0, 16, "America/Denver"); err != nil {
+		t.Fatal(err)
+	}
+
+	glanceHost := &pageFetcher{body: body}
+	glance := openmeteo.NewCachingClient(forecastOnly{next: glanceHost}, budget.Share(250, "glance"), opts, logger)
+	svc := NewTodayServiceWithProviders(&fakeForecastCache{}, glance, fixedTimezone("America/Denver"), 16, logger, clock)
+	today, err := svc.GetToday(todayPoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if glanceHost.calls != 0 || today.Next7d == nil {
+		t.Errorf("glance calls = %d, 7 days = %+v; want the saved forecast and no call", glanceHost.calls, today.Next7d)
+	}
+}
+
+func TestForecastOnly_HidesTheConditionsCall(t *testing.T) {
+	var f openmeteo.ForecastFetcher = forecastOnly{next: openmeteo.NewClient(slog.New(slog.NewTextHandler(io.Discard, nil)), "test")}
+	if _, ok := f.(openmeteo.ConditionsFetcher); ok {
+		t.Error("forecastOnly still makes the conditions call")
 	}
 }
