@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET and POST /areas, PATCH and DELETE /areas/{id}, and GET /areas/{id}/glance and /summary, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, and GET /places/search, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -88,6 +88,7 @@ import {
   type SummaryResult,
   type SummarySource,
 } from "../app/areas/summary";
+import { toPlaces, type PlaceSearchResult, type PlaceSearchSource } from "../app/search/places";
 import type { Coordinates } from "./coordinates";
 import { getIdentityToken } from "./identity-token";
 
@@ -156,6 +157,9 @@ export const AREA_SUMMARY_TIMEOUT_MS = 45_000;
 // The API keeps a summary to 700 characters and each reason or list item to 300; these leave room.
 export const SUMMARY_TEXT_MAX_CHARS = 2_000;
 export const SUMMARY_MAX_ITEMS = 40;
+// Place search (MEDI-310): the API gives Photon 3 seconds, so 5 leaves room and still answers a
+// typing user quickly.
+export const PLACES_TIMEOUT_MS = 5_000;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -204,7 +208,8 @@ export type MediApiClient = WeatherForecastSource &
   SnowDepthSource &
   AreasSource &
   GlanceSource &
-  SummarySource;
+  SummarySource &
+  PlaceSearchSource;
 
 /**
  * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
@@ -591,6 +596,30 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return { ok: false, failure: "unavailable" };
       }
       return { ok: true };
+    },
+
+    async searchPlaces(query: string): Promise<PlaceSearchResult> {
+      const name = "place search";
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const url = apiUrl("/places/search");
+      url?.searchParams.set("q", query);
+      const answer = await send(url, name, PLACES_TIMEOUT_MS);
+      if (answer.kind === "none") return unavailable;
+      // 429 rate_limited: the per-user limit. 503 search_unavailable, 400 invalid_query and anything
+      // else: the search didn't work.
+      if (answer.kind === "error") {
+        if (answer.status === 429 && answer.code === "rate_limited") {
+          return { ok: false, failure: "rate_limited" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return unavailable;
+      }
+      const places = toPlaces(answer.body);
+      if (!places) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, places };
     },
 
     async getAreaGlance(id: string): Promise<GlanceResult> {
