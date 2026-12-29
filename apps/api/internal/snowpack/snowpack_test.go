@@ -42,6 +42,23 @@ type fakeProvider struct {
 	dataCalls    []string
 	lastBegin    string
 	lastEnd      string
+
+	// readings answers GetDailyData: the whole answer by triplet. readingErrs fails single stations.
+	readings     map[string][]snotel.StationData
+	readingErrs  map[string]error
+	readingCalls []string
+	lastElements []string
+}
+
+func (f *fakeProvider) GetDailyData(triplet string, elements []string, begin, end string) ([]snotel.StationData, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.readingCalls = append(f.readingCalls, triplet)
+	f.lastBegin, f.lastEnd, f.lastElements = begin, end, elements
+	if err := f.readingErrs[triplet]; err != nil {
+		return nil, err
+	}
+	return f.readings[triplet], nil
 }
 
 func (f *fakeProvider) GetSnowDepthStations() ([]snotel.Station, error) {

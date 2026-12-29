@@ -35,7 +35,7 @@ import {
   chanceText,
   snowWords,
   waterWords,
-  windWords,
+  gustWords,
   type Band,
   type BandWords,
   type ProbabilityView,
@@ -883,8 +883,10 @@ function ChanceTable({ view }: { view: ProbabilityView }) {
         <tbody>
           {view.days.map((day) => (
             <tr key={day.date}>
+              {/* Two weeks repeat every weekday, so each row has its date (MEDI-276). */}
               <th scope="row">
                 <abbr title={day.dayName}>{day.dayName.slice(0, 3)}</abbr>
+                {dayDate(day.date).slice(3)}
               </th>
               {day.chances.map((chance, i) => (
                 <td key={thresholds[i]}>
@@ -1079,8 +1081,7 @@ export function SnowField({
     ? {
         snow: snowWords(bands.snowTotal[hour] ?? null),
         water: waterWords(bands.precipitationTotal[hour] ?? null),
-        wind: windWords(bands.wind[hour] ?? null),
-        gust: windWords(bands.gust[hour] ?? null),
+        gust: gustWords(bands.gust[hour] ?? null),
       }
     : null;
   const box = sliderBox(width, hours, THUMB);
@@ -1305,17 +1306,19 @@ export function SnowField({
             plot={plot}
             reading={
               <>
-                <h3 className="row-heading">Wind</h3>
-                <BandReading words={words.wind} unit=" mph" />
+                <h3 className="row-heading">Gusts</h3>
+                <BandReading words={words.gust} unit=" mph" />
                 <p className="field-quiet">
-                  {read.wind.direction ? `From the ${read.wind.direction}` : "Direction not given"},{" "}
-                  {words.gust ? `gusts likely ${words.gust.likely} mph` : "gusts not given"}
+                  {read.wind.direction
+                    ? `Wind from the ${read.wind.direction}.`
+                    : "Direction not given."}{" "}
+                  Only the GFS and ECMWF ensembles send gusts.
                 </p>
               </>
             }
           >
-            <BandWindChart frame={frame} bands={bands.wind} direction={hourly.direction} />
-            {card(<BandCard words={words.wind} unit=" mph" />)}
+            <BandWindChart frame={frame} bands={bands.gust} direction={hourly.direction} />
+            {card(<BandCard words={words.gust} unit=" mph" />)}
           </Row>
         ) : (
           <Row

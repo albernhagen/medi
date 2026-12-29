@@ -50,10 +50,10 @@ const streamed = async (node: ReactNode) => {
 };
 
 describe("probability view", () => {
-  it("GivenReadyProbabilities_WhenProbabilityIsPicked_ThenSnowPrecipitationAndWindDrawBothBandsAndTheMedian", () => {
+  it("GivenReadyProbabilities_WhenProbabilityIsPicked_ThenSnowPrecipitationAndGustsDrawBothBandsAndTheMedian", () => {
     expect(ready.status).toBe("ready");
     const html = field(ready, "probability");
-    for (const heading of ["Snow total", "Precipitation total", "Wind"]) {
+    for (const heading of ["Snow total", "Precipitation total", "Gusts"]) {
       const marks = ['class="band-outer"', 'class="band-inner"', 'class="band-middle"'].map(
         (mark) => row(html, heading).indexOf(mark),
       );
@@ -99,6 +99,38 @@ describe("probability view", () => {
     expect(without).not.toContain("view-switch");
   });
 
+  it("GivenReadyProbabilities_WhenProbabilityIsPicked_ThenTheWindRowReadsTheGustBandsAndSaysGusts", () => {
+    const html = field(ready, "probability", false);
+    const gusts = plain(row(html, "Gusts"));
+    const band = ready.status === "ready" ? ready.view.gust[35]! : null;
+    expect(gusts).toContain(
+      `Likely ${Math.round(band!.innerLow)} to ${Math.round(band!.innerHigh)} mph`,
+    );
+    expect(gusts).toContain("Only the GFS and ECMWF ensembles send gusts.");
+    expect(html).not.toContain(">Wind and gusts<");
+    expect(html).not.toContain(">Wind<");
+  });
+
+  it("Given14DaysOfChances_WhenProbabilityIsPicked_ThenTheTableListsEachDayInFiveColumns", () => {
+    const p = structuredClone(sampleProbabilities(forecast));
+    const first = new Date(`${p.dates[0]}T12:00:00Z`);
+    const dates = Array.from({ length: 14 }, (_, d) =>
+      new Date(first.getTime() + d * 86_400_000).toISOString().slice(0, 10),
+    );
+    const day = p.combined.daily[0]!;
+    p.combined.daily = dates.map((date) => ({ ...day, date }));
+    const panel = probabilityPanel({ ok: true, probabilities: p }, view.hourly.times);
+    const html = field(panel, "probability");
+    const table = html.slice(html.indexOf('<table class="chance-table"'), html.indexOf("</table>"));
+    expect(table.match(/<tr>/g)).toHaveLength(15); // the heading row and 14 days
+    // A weekday comes twice in 14 days, so each row's heading has its own date.
+    const headings = [...table.matchAll(/<th scope="row">(.*?)<\/th>/g)].map((m) => m[1]);
+    expect(new Set(headings).size).toBe(14);
+    expect(table.match(/<th scope="col">/g)).toHaveLength(5);
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.chance-table \{\s*width: 100%;/);
+  });
+
   it("GivenTheSwitch_WhenRendered_ThenItIsALabelledRadioGroupThatSaysTheChosenView", () => {
     const html = field(ready, "probability");
     expect(html).toMatch(/<fieldset class="view-switch"><legend class="row-heading">Chart view</);
@@ -114,9 +146,9 @@ describe("probability view", () => {
     const text = plain(table);
     expect(text).toContain("from 82 members of the GFS ensemble and ECMWF ensemble");
     expect(text).toContain("At least 1 inAt least 6 inAt least 12 inMembers");
-    expect(text).toContain("Thu81%35%&lt;1%under 1%82");
+    expect(text).toContain("Thu Feb 1981%35%&lt;1%under 1%82");
     // The last day isn't covered: dashes heard as "no data", and no members.
-    expect(text).toContain("Mon—no data—no data—no data0");
+    expect(text).toContain("Mon Feb 23—no data—no data—no data0");
     expect(plain(html)).toContain("about 25 km across, so they can miss local mountain effects");
     expect(field(ready, "models")).not.toContain("chance-table");
   });

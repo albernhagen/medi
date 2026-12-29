@@ -62,7 +62,7 @@ func TestGetZones_GivenSample_ThenEveryZoneHasNamesLinkAndOutline(t *testing.T) 
 	rated := 0
 	for _, z := range m.Zones {
 		if z.Center == "" || z.Zone == "" || z.Link == "" || len(z.Polygons) == 0 {
-			t.Errorf("zone %d is missing a field: %+v", z.ID, z)
+			t.Errorf("zone %s is missing a field: %+v", z.ID, z)
 		}
 		if z.Danger.Rated() {
 			rated++
@@ -83,7 +83,7 @@ func TestGetZones_GivenBridgeport_ThenValidUntilIsReadInTheZonesTimeZone(t *test
 	// Bridgeport (id 3004) ends 2026-02-20T14:30:00 America/Los_Angeles, which is 22:30 UTC.
 	want := time.Date(2026, 2, 20, 22, 30, 0, 0, time.UTC)
 	for _, z := range m.Zones {
-		if z.ID == 3004 {
+		if z.ID == "3004" {
 			if !z.ValidUntil.Equal(want) {
 				t.Errorf("ValidUntil = %v, want %v", z.ValidUntil, want)
 			}
@@ -161,7 +161,7 @@ func TestGetZones_GivenRatingsExpiredInAStaleCopy_ThenDangerIsNone(t *testing.T)
 	}
 	for _, z := range m.Zones {
 		if z.Danger != DangerNone {
-			t.Fatalf("zone %d still rated %v after its expiry", z.ID, z.Danger)
+			t.Fatalf("zone %s still rated %v after its expiry", z.ID, z.Danger)
 		}
 	}
 }
