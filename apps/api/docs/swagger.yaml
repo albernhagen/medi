@@ -156,6 +156,37 @@ definitions:
         example: Grand Mesa
         type: string
     type: object
+  main.AreaSummaryPlace:
+    properties:
+      aspects:
+        example:
+        - "N"
+        - NE
+        - E
+        items:
+          enum:
+          - "N"
+          - NE
+          - E
+          - SE
+          - S
+          - SW
+          - W
+          - NW
+          type: string
+        type: array
+      bands:
+        description: Bands are relative to treeline.
+        example:
+        - above
+        items:
+          enum:
+          - below
+          - near
+          - above
+          type: string
+        type: array
+    type: object
   main.AreaSummaryResponse:
     properties:
       areaId:
@@ -202,6 +233,9 @@ definitions:
   main.AreaSummarySuggested:
     properties:
       avoid:
+        description: |-
+          Avoid has one item for each avalanche problem and each danger rating of Considerable or higher,
+          built from the avalanche center's forecast.
         items:
           $ref: '#/definitions/main.AreaSummarySuggestion'
         type: array
@@ -212,27 +246,21 @@ definitions:
     type: object
   main.AreaSummarySuggestion:
     properties:
-      aspect:
-        enum:
-        - "N"
-        - NE
-        - E
-        - SE
-        - S
-        - SW
-        - W
-        - NW
-        example: S
-        type: string
-      band:
-        description: Band is relative to treeline.
-        enum:
-        - below
-        - near
-        - above
-        example: below
-        type: string
+      places:
+        items:
+          $ref: '#/definitions/main.AreaSummaryPlace'
+        type: array
       reason:
+        type: string
+      title:
+        description: Title is the avalanche problem or danger rating of an avoid item;
+          empty for ride items.
+        example: Wind Slab
+        type: string
+      where:
+        description: Where is the places in words; empty when Medi can read none of
+          a problem's locations.
+        example: N to E, above treeline
         type: string
     type: object
   main.AreasResponse:

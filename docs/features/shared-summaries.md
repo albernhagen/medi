@@ -1,13 +1,15 @@
 # Shared summaries
 
-Every area with the same forecast point, time zone and avalanche zone (the bundle's share key) gets the same AI summary, stored once in Firestore. Medi calls Claude only when no usable summary is stored. Decision: [ADR-0084](../architecture/adr/0084-shared-summaries-by-share-key.md). No route serves it yet; the summary endpoint (MEDI-185) wires it into `cmd/api`.
+Every area with the same forecast point, time zone and avalanche zone (the bundle's share key) gets the same AI summary, stored once in Firestore. Medi calls Claude only when no usable summary is stored. Decision: [ADR-0084](../architecture/adr/0084-shared-summaries-by-share-key.md). The minimum age and share key below: [ADR-0110](../architecture/adr/0110-avoid-list-in-code-and-fewer-summary-calls.md).
 
 ## Product
 
 - Two friends with areas in the same zone see the same summary, made at the same time, from one Claude call.
-- A stored summary is reused while its inputs are unchanged. When they change, it is still reused until it is 3 hours old; after that the next request makes a new one.
-- When the avalanche forecast behind a stored summary expires or is replaced, the next request makes a new summary, even inside the 3 hours.
+- A stored summary is reused while its inputs are unchanged. When they change, it is still reused until it is 6 hours old or a new day starts in the area's time zone; after that the next request makes a new one.
+- When the avalanche forecast behind a stored summary expires or is replaced, the next request makes a new summary, even inside the 6 hours.
 - While the avalanche forecast is expired and the center has not published the next one, no summary is shown and Claude is not called.
+- After a failed call, no other call is made for that area's share key for 15 minutes.
+- The avoid list is never stored: it is built from the center's latest forecast each time.
 - When a new summary can't be made (the daily call cap, Claude failed, or its answer failed the check):
   - the last stored summary is shown with the time it was made, if its avalanche forecast is still current;
   - if that forecast expired or was replaced, no summary and no ride or avoid suggestions are shown, only an out-of-date status;
@@ -19,7 +21,7 @@ Every area with the same forecast point, time zone and avalanche zone (the bundl
 | Status        | Summary shown | Meaning                                                                               |
 | ------------- | ------------- | ------------------------------------------------------------------------------------- |
 | `new`         | yes           | Made for this request                                                                 |
-| `stored`      | yes           | Stored; inputs unchanged or the summary is younger than 3 hours                       |
+| `stored`      | yes           | Stored; inputs unchanged or the summary is from today and under 6 hours old           |
 | `last`        | yes, its time | A new one could not be made; the stored one's avalanche forecast is still current     |
 | `out_of_date` | no            | The avalanche forecast is expired, or it was replaced and a new one could not be made |
 | `none`        | no            | Nothing stored and none could be made                                                 |

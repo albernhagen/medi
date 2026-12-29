@@ -4,14 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
 )
 
-// DefaultMinAge is how long a stored summary is kept when its inputs change (MEDI-184, ADR-0084).
-// A newer bundle within this time gets the stored summary, so a busy morning makes few calls.
-const DefaultMinAge = 3 * time.Hour
+// DefaultMinAge is how long a stored summary is kept when its inputs change (MEDI-184, ADR-0110): the
+// weather models run every few hours, and each run changes the inputs. A new day or a new avalanche
+// forecast ends it sooner.
+const DefaultMinAge = 6 * time.Hour
+
+// failureWait is how long the service waits after a call that made no summary before it calls again for
+// the same share key.
+const failureWait = 15 * time.Minute
 
 // ForecastRef names the avalanche forecast a summary was made from: its source, center, zone,
 // kind and times. A different ref for the same share key means the forecast was replaced.
@@ -82,8 +88,8 @@ type Status string
 const (
 	// StatusNew is a summary made for this request.
 	StatusNew Status = "new"
-	// StatusStored is the stored summary: its inputs are the same, or it is younger than the
-	// minimum age.
+	// StatusStored is the stored summary: its inputs are the same, or it was made today and is younger
+	// than the minimum age.
 	StatusStored Status = "stored"
 	// StatusLast is the last stored summary, its forecast still current, because a new one could not
 	// be made (the daily cap, or the call failed). Answer.Cause says why.
@@ -121,6 +127,7 @@ type Service struct {
 	now    func() time.Time
 	minAge time.Duration
 	locks  keyLocks
+	failed failures
 }
 
 // NewService returns a Service. A minAge of 0 or less means DefaultMinAge.
@@ -132,10 +139,12 @@ func NewService(store Store, writer *Writer, now func() time.Time, minAge time.D
 }
 
 // Get returns the summary for b. It returns the stored summary when its forecast is still the
-// bundle's and current, and its input hash matches b's or it is younger than the minimum age.
+// bundle's and current, and its input hash matches b's or it was made today and is younger than the
+// minimum age.
 // Otherwise it makes one call, at most one per share key at a time in this process, and stores the
 // result. While b's own avalanche forecast is expired it makes no call and answers
-// StatusOutOfDate. When the call fails it falls back to the stored summary if its forecast is still current.
+// StatusOutOfDate. When the call fails it falls back to the stored summary if its forecast is still current,
+// and makes no other call for that key for failureWait.
 //
 // It returns an error, and makes no call, when b has no share key or the store can't be read. On
 // ErrNotStored the Answer still holds the new summary.
@@ -164,8 +173,14 @@ func (s *Service) Get(ctx context.Context, b *Bundle) (Answer, error) {
 	if a, ok := s.reuse(stored, found, b); ok {
 		return a, nil
 	}
+	if cause := s.failed.recent(b.ShareKey, s.now()); cause != nil {
+		return s.fallback(stored, found, b, cause), nil
+	}
 	written, werr := s.writer.Write(ctx, b)
 	if werr != nil {
+		if !errors.Is(werr, ErrLimitReached) && !errors.Is(werr, ErrNotConfigured) { // neither sent a call
+			s.failed.add(b.ShareKey, werr, s.now().Add(failureWait))
+		}
 		return s.fallback(stored, found, b, werr), nil
 	}
 	made := Stored{
@@ -176,7 +191,8 @@ func (s *Service) Get(ctx context.Context, b *Bundle) (Answer, error) {
 		MadeAt:   s.now().UTC().Truncate(time.Second),
 		Forecast: ForecastOf(b),
 	}
-	answer := Answer{Status: StatusNew, Conditions: &made.Conditions, MadeAt: made.MadeAt}
+	answer := s.serve(made, b, StatusNew, nil)
+	made.Conditions.Avoid = nil // built from the center's forecast each time a summary is served
 	if err := s.store.Put(ctx, made); err != nil {
 		return answer, fmt.Errorf("%w: %v", ErrNotStored, err)
 	}
@@ -197,10 +213,20 @@ func (s *Service) reuse(stored Stored, found bool, b *Bundle) (Answer, bool) {
 	if !found || !s.forecastCurrent(stored, b) {
 		return Answer{}, false
 	}
-	if stored.InputHash != b.Hash && s.now().Sub(stored.MadeAt) >= s.minAge {
+	if stored.InputHash != b.Hash && (s.now().Sub(stored.MadeAt) >= s.minAge || !madeToday(stored, b)) {
 		return Answer{}, false
 	}
 	return s.serve(stored, b, StatusStored, nil), true
+}
+
+// madeToday reports whether the summary was made on the bundle's first day, in its time zone. Yesterday's
+// summary says "today" about the wrong day.
+func madeToday(stored Stored, b *Bundle) bool {
+	loc, err := time.LoadLocation(b.TimeZone)
+	if err != nil || len(b.Days) == 0 {
+		return true
+	}
+	return stored.MadeAt.In(loc).Format(time.DateOnly) == b.Days[0]
 }
 
 // fallback is the answer when no new summary could be made.
@@ -251,7 +277,7 @@ func Latest(ctx context.Context, store Store, b *Bundle, now time.Time, maxAge t
 }
 
 // serve runs the safety check again against the bundle at the current time, so a band whose
-// rating no longer allows riding is never suggested.
+// rating no longer allows riding is never suggested and the avoid list is the center's latest.
 func (s *Service) serve(stored Stored, b *Bundle, status Status, cause error) Answer {
 	c, _ := ApplySafety(copyConditions(stored.Conditions), b, s.now())
 	return Answer{Status: status, Conditions: &c, MadeAt: stored.MadeAt, Cause: cause}
@@ -259,10 +285,39 @@ func (s *Service) serve(stored Stored, b *Bundle, status Status, cause error) An
 
 func copyConditions(c Conditions) Conditions {
 	c.Ride = slices.Clone(c.Ride)
-	c.Avoid = slices.Clone(c.Avoid)
 	c.Watch = slices.Clone(c.Watch)
 	c.Gaps = slices.Clone(c.Gaps)
 	return c
+}
+
+// failures remembers, per share key, a call that made no summary and until when not to call again. It is
+// kept in memory: a restart tries again at once.
+type failures struct {
+	mu sync.Mutex
+	m  map[string]failure
+}
+
+type failure struct {
+	cause error
+	until time.Time
+}
+
+func (f *failures) add(key string, cause error, until time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.m == nil {
+		f.m = map[string]failure{}
+	}
+	f.m[key] = failure{cause: cause, until: until}
+}
+
+// recent returns why the last call for key failed, or nil when it may be tried again. Entries whose
+// time is up are removed.
+func (f *failures) recent(key string, now time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	maps.DeleteFunc(f.m, func(_ string, v failure) bool { return !now.Before(v.until) })
+	return f.m[key].cause
 }
 
 // keyLocks holds one lock per share key while anyone holds or waits for it.

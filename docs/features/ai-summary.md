@@ -9,7 +9,8 @@ One in, one out: the section adds no screen, navigation link, setting, store or 
 For one point, the summary has:
 
 - **summary**: at most 3 sentences.
-- **ride** and **avoid**: each item is an aspect (N, NE, E, SE, S, SW, W, NW), a band (below, near or above treeline) and a one-sentence reason.
+- **ride**: up to a few items Claude suggests, each a set of aspects and bands (below, near or above treeline) with one short reason.
+- **avoid**: built in code from the center's forecast, not by Claude: one line for each danger rating of Considerable or higher, then one for each listed problem, such as "Wind Slab: N to E, above treeline. Likelihood possible, size 1 to 2." ([ADR-0110](../architecture/adr/0110-avoid-list-in-code-and-fewer-summary-calls.md))
 - **watch**: up to 2 things to keep an eye on today.
 - **gaps**: data that is missing or expires before the day is over.
 
@@ -18,16 +19,18 @@ When the weather models and the forecaster's discussion disagree on snow or wind
 The avalanche center's ratings and problems decide the suggestions, in code:
 
 - No ride or avoid items at all without a current avalanche forecast: expired (by its flag or its expiry time at the moment of reading), off-season, no zone, link only, summary only, or no rating for today.
-- A ride item is dropped when its band today is not rated Low or Moderate (Considerable or higher, or unrated), when a listed problem names its aspect in that band, when it is also in avoid, or when a problem lists no aspects Medi can read.
+- An aspect and band is taken out of a ride item when the band today is not rated Low or Moderate (Considerable or higher, or unrated), when a listed problem names the aspect in that band, or when a problem lists no aspects Medi can read. If part of an item goes, a fixed reason replaces Claude's.
 
-Red Mountain Pass as published on 2026-12-27 (Moderate above and near treeline, Low below; Persistent Slab on NW, N, NE, E, SE and S above and near treeline): a ride item for W near treeline stays, one for S near treeline is dropped.
+Places are grouped without losing or adding an aspect or band. Bands with the same aspects are joined; bands that differ stay apart ("N to E, above treeline; NE, near treeline"). Three or four aspects in a row read as a range, five or more as "all aspects except SW and W". A problem whose locations Medi can't fully read says so and points to the center's forecast.
+
+Red Mountain Pass as published on 2026-12-27 (Moderate above and near treeline, Low below; Persistent Slab on NW, N, NE, E, SE and S above and near treeline): a ride item for W near treeline stays, one for S near treeline is dropped. Its avoid list is one line: "Persistent Slab: all aspects except SW and W, near and above treeline. Likelihood possible, size 1 to 2."
 
 ## On the forecast screen
 
 A new section, "AI summary", sits under the sentence Medi builds in code at the top of the forecast. That sentence stays as it is, so the screen still says what matters when there is no AI summary. The section is plain text above a 1 px rule: no card and no warning colours.
 
 - **Only for a saved area.** The section waits for the saved areas the page already asks for. For a point that isn't one of them, or when they can't be read, it shows nothing and makes no summary request. It also shows nothing when the weather forecast didn't load.
-- **Ready:** the summary, when it was made (in the area's time zone), the Ride and Avoid lists (aspect, band and reason), a "Watch:" line and the gaps in one plain line ("Gaps in the data: ...").
+- **Ready:** the summary, when it was made (in the area's time zone), the Ride and Avoid lists (one line for each group of slopes, with the reason), a "Watch:" line and the gaps in one plain line ("Gaps in the data: ...").
 - **The label**, fixed in code: "Suggestion, not safety guidance. Read the full forecast from {center}", linked to the center's forecast. The center's name comes from the page's avalanche forecast; without one it reads "the avalanche center".
 - **No avalanche ratings on the page** (the lookup failed, or the center gives only a link, a text summary or no rating): the summary shows, the Ride and Avoid lists don't, and one sentence says why. Suggestions never show without the center's own ratings.
 - **Expired avalanche forecast:** when the page's avalanche forecast has expired, by its flag or its expiry time, the summary and suggestions are hidden and one sentence says why, whatever the API sent.
@@ -54,6 +57,8 @@ It prints the model, the point, whether the avalanche forecast is current, the i
 All of it is in `apps/api/internal/summary`, the domain package:
 
 - `prompt.go`: `SystemPrompt` and `NewRequest`. The bundle ([summary input bundle](summary-input-bundle.md)) goes in the user message as compact JSON between `<source_data>` and `</source_data>`, after one line with Medi's clock in the area's time zone.
+- `place.go`: groups aspects and bands and writes them in words. The daily email's "Where:" lines use it too.
+- `avoid.go`: builds the avoid list from the danger ratings and problems.
 - `conditions.go`: `ParseConditions` (shape, lists, limits, no links or markup), `ApplySafety` and `CurrentDanger` (the rules above), and `Writer`, which runs the three in order over the `Summarizer` port.
 
 On the web server, in `apps/web/app/forecast`:

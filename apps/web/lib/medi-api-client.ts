@@ -77,8 +77,11 @@ import {
   type GlanceSource,
 } from "../app/areas/glance";
 import {
+  SUMMARY_ASPECTS,
+  SUMMARY_BANDS,
   SUMMARY_STATUSES,
   type ApiSummary,
+  type ApiSummaryPlace,
   type ApiSummarySuggestion,
   type SummaryResult,
   type SummarySource,
@@ -700,13 +703,29 @@ function summaryListOf<T>(value: unknown, of: (item: unknown) => T | undefined):
   return out;
 }
 
+function oneOrMoreOf<T extends string>(value: unknown, allowed: readonly T[]): T[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > allowed.length)
+    return undefined;
+  const known = (item: unknown): item is T => (allowed as readonly unknown[]).includes(item);
+  return value.every(known) ? value : undefined;
+}
+
+function placeOf(value: unknown): ApiSummaryPlace | undefined {
+  if (!isRecord(value)) return undefined;
+  const aspects = oneOrMoreOf(value.aspects, SUMMARY_ASPECTS);
+  const bands = oneOrMoreOf(value.bands, SUMMARY_BANDS);
+  return aspects && bands ? { aspects, bands } : undefined;
+}
+
 function suggestionOf(value: unknown): ApiSummarySuggestion | undefined {
   if (!isRecord(value)) return undefined;
-  const aspect = shortText(value.aspect, 4);
+  const title = shortText(value.title, SUMMARY_TEXT_MAX_CHARS);
+  const where = shortText(value.where, SUMMARY_TEXT_MAX_CHARS);
   const reason = shortText(value.reason, SUMMARY_TEXT_MAX_CHARS);
-  if (!aspect || reason === undefined) return undefined;
-  if (value.band !== "below" && value.band !== "near" && value.band !== "above") return undefined;
-  return { aspect, band: value.band, reason };
+  const places = summaryListOf(value.places, placeOf);
+  if (title === undefined || where === undefined || reason === undefined || !places)
+    return undefined;
+  return title || where ? { title, where, places, reason } : undefined;
 }
 
 function textList(value: unknown): string[] | undefined {

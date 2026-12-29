@@ -32,7 +32,16 @@ function Suggestions({ heading, lines }: { heading: string; lines: SuggestionLin
       <ul>
         {lines.map((s, i) => (
           <li key={i}>
-            <strong>{s.place}</strong>: {s.reason}
+            {s.title ? (
+              <>
+                <strong>{s.title}</strong>: {s.place ? `${s.place}. ` : null}
+                {s.reason}
+              </>
+            ) : (
+              <>
+                <strong>{s.place}</strong>: {s.reason}
+              </>
+            )}
           </li>
         ))}
       </ul>

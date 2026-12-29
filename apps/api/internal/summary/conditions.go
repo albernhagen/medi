@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -31,7 +32,7 @@ const (
 	MaxSummarySentences = 3
 	MaxWatch            = 2
 	MaxGaps             = 8
-	maxSuggestions      = 24 // 8 aspects × 3 bands
+	maxRide             = 6
 	maxSummaryRunes     = 700
 	maxItemRunes        = 300
 )
@@ -40,33 +41,40 @@ const (
 type Conditions struct {
 	Summary string       `json:"summary"`
 	Ride    []Suggestion `json:"ride"`
-	Avoid   []Suggestion `json:"avoid"`
-	Watch   []string     `json:"watch"`
-	Gaps    []string     `json:"gaps"`
+	// Avoid is worked out from the avalanche center's own forecast by ApplySafety each time a summary is
+	// served. Claude doesn't write it and it is never stored.
+	Avoid []Suggestion `json:"-"`
+	Watch []string     `json:"watch"`
+	Gaps  []string     `json:"gaps"`
 }
 
-// Suggestion is one aspect and band to ride or avoid, with the model's reason.
+// Suggestion is one line to ride or avoid: where, and why.
 type Suggestion struct {
-	Aspect string `json:"aspect"`
-	Band   string `json:"band"`
-	Reason string `json:"reason"`
+	// Title is the problem or danger rating an avoid item is about; empty for ride items.
+	Title string `json:"title,omitempty"`
+	// Places is empty only for an avoid item with no location Medi can read.
+	Places []Place `json:"places"`
+	Reason string  `json:"reason"`
 }
 
-// Dropped is a suggestion the safety check removed, and why.
+// Dropped is one aspect and band the safety check took out of the ride list, and why.
 type Dropped struct {
-	List       string     `json:"list"` // "ride" or "avoid"
-	Suggestion Suggestion `json:"suggestion"`
-	Why        string     `json:"why"`
+	Aspect string
+	Band   string
+	Why    string
 }
 
-// Reasons a suggestion is dropped.
+// Reasons a ride place is dropped.
 const (
 	DropNoCurrentForecast = "no current avalanche forecast"
 	DropBandNotLowMod     = "band is not rated Low or Moderate"
 	DropProblemAspect     = "a listed avalanche problem names this aspect in this band"
 	DropProblemUnknown    = "a listed avalanche problem gives no aspects Medi can read"
-	DropAlsoAvoid         = "the same aspect and band is in avoid"
 )
+
+// reasonPartRide replaces the model's reason once the safety check took part of a ride item out: the
+// model's words may be about the part that is gone.
+const reasonPartRide = "Rated Low or Moderate today, with no listed problem here."
 
 // ErrInvalidOutput means the model's answer failed the check, so there is no summary to show.
 var ErrInvalidOutput = errors.New("summary output failed the check")
@@ -79,11 +87,10 @@ func ParseConditions(text string) (Conditions, error) {
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var c struct {
-		Summary *string       `json:"summary"`
-		Ride    *[]Suggestion `json:"ride"`
-		Avoid   *[]Suggestion `json:"avoid"`
-		Watch   *[]string     `json:"watch"`
-		Gaps    *[]string     `json:"gaps"`
+		Summary *string     `json:"summary"`
+		Ride    *[]rideItem `json:"ride"`
+		Watch   *[]string   `json:"watch"`
+		Gaps    *[]string   `json:"gaps"`
 	}
 	if err := dec.Decode(&c); err != nil {
 		return Conditions{}, fmt.Errorf("%w: not the expected JSON object: %v", ErrInvalidOutput, err)
@@ -92,10 +99,10 @@ func ParseConditions(text string) (Conditions, error) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return Conditions{}, fmt.Errorf("%w: text after the JSON object", ErrInvalidOutput)
 	}
-	if c.Summary == nil || c.Ride == nil || c.Avoid == nil || c.Watch == nil || c.Gaps == nil {
+	if c.Summary == nil || c.Ride == nil || c.Watch == nil || c.Gaps == nil {
 		return Conditions{}, fmt.Errorf("%w: a field is missing or null", ErrInvalidOutput)
 	}
-	out := Conditions{Summary: strings.TrimSpace(*c.Summary), Ride: *c.Ride, Avoid: *c.Avoid, Watch: *c.Watch, Gaps: *c.Gaps}
+	out := Conditions{Summary: strings.TrimSpace(*c.Summary), Ride: []Suggestion{}, Watch: *c.Watch, Gaps: *c.Gaps}
 
 	if out.Summary == "" {
 		return Conditions{}, fmt.Errorf("%w: empty summary", ErrInvalidOutput)
@@ -106,29 +113,15 @@ func ParseConditions(text string) (Conditions, error) {
 	if n := countSentences(out.Summary); n > MaxSummarySentences {
 		return Conditions{}, fmt.Errorf("%w: summary has %d sentences, over %d", ErrInvalidOutput, n, MaxSummarySentences)
 	}
-	for _, list := range []struct {
-		name  string
-		items []Suggestion
-	}{{"ride", out.Ride}, {"avoid", out.Avoid}} {
-		if len(list.items) > maxSuggestions {
-			return Conditions{}, fmt.Errorf("%w: %s has %d items, over %d", ErrInvalidOutput, list.name, len(list.items), maxSuggestions)
+	if len(*c.Ride) > maxRide {
+		return Conditions{}, fmt.Errorf("%w: ride has %d items, over %d", ErrInvalidOutput, len(*c.Ride), maxRide)
+	}
+	for _, item := range *c.Ride {
+		s, err := item.suggestion()
+		if err != nil {
+			return Conditions{}, err
 		}
-		for i := range list.items {
-			s := &list.items[i]
-			s.Reason = strings.TrimSpace(s.Reason)
-			if !contains(Aspects, s.Aspect) {
-				return Conditions{}, fmt.Errorf("%w: %s aspect %q is not in the list", ErrInvalidOutput, list.name, s.Aspect)
-			}
-			if !contains(Bands, s.Band) {
-				return Conditions{}, fmt.Errorf("%w: %s band %q is not in the list", ErrInvalidOutput, list.name, s.Band)
-			}
-			if s.Reason == "" {
-				return Conditions{}, fmt.Errorf("%w: %s item has no reason", ErrInvalidOutput, list.name)
-			}
-			if err := checkString(list.name+" reason", s.Reason, maxItemRunes); err != nil {
-				return Conditions{}, err
-			}
-		}
+		out.Ride = append(out.Ride, s)
 	}
 	if len(out.Watch) > MaxWatch {
 		return Conditions{}, fmt.Errorf("%w: %d watch items, over %d", ErrInvalidOutput, len(out.Watch), MaxWatch)
@@ -152,6 +145,42 @@ func ParseConditions(text string) (Conditions, error) {
 		}
 	}
 	return out, nil
+}
+
+// rideItem is one ride item as the model writes it.
+type rideItem struct {
+	Aspects []string `json:"aspects"`
+	Bands   []string `json:"bands"`
+	Reason  string   `json:"reason"`
+}
+
+// suggestion checks the item against the fixed lists. Repeats are merged.
+func (r rideItem) suggestion() (Suggestion, error) {
+	if len(r.Aspects) == 0 || len(r.Bands) == 0 {
+		return Suggestion{}, fmt.Errorf("%w: ride item names no aspect or no band", ErrInvalidOutput)
+	}
+	for _, a := range r.Aspects {
+		if !slices.Contains(Aspects, a) {
+			return Suggestion{}, fmt.Errorf("%w: ride aspect %q is not in the list", ErrInvalidOutput, a)
+		}
+	}
+	for _, b := range r.Bands {
+		if !slices.Contains(Bands, b) {
+			return Suggestion{}, fmt.Errorf("%w: ride band %q is not in the list", ErrInvalidOutput, b)
+		}
+	}
+	reason := strings.TrimSpace(r.Reason)
+	if reason == "" {
+		return Suggestion{}, fmt.Errorf("%w: ride item has no reason", ErrInvalidOutput)
+	}
+	if err := checkString("ride reason", reason, maxItemRunes); err != nil {
+		return Suggestion{}, err
+	}
+	set := map[cell]bool{}
+	for _, c := range (Place{Aspects: r.Aspects, Bands: r.Bands}).cells() {
+		set[c] = true
+	}
+	return Suggestion{Places: placesOf(set), Reason: reason}, nil
 }
 
 // stripCodeFence removes one Markdown code fence around the whole answer, which models often add.
@@ -238,15 +267,6 @@ func abbreviation(runes []rune, i int) bool {
 	return i >= 3 && unicode.IsLetter(runes[i-1]) && runes[i-2] == '.' && unicode.IsLetter(runes[i-3])
 }
 
-func contains(list []string, v string) bool {
-	for _, s := range list {
-		if s == v {
-			return true
-		}
-	}
-	return false
-}
-
 // CurrentDanger returns today's danger ratings when the bundle has a current avalanche forecast at
 // now: a full forecast (not link only, not a summary, not off-season or missing), not expired, with an
 // expiry time still ahead and a rating for today. Anything else has no current forecast.
@@ -299,77 +319,75 @@ var problemAspect = map[string]string{
 	"south": "S", "southwest": "SW", "west": "W", "northwest": "NW",
 }
 
-// problemCells reads every problem's locations into a set of "ASPECT band". ok is false when the bundle
-// left out a problem or a location, or a problem has no locations or one Medi can't read, so its reach
-// is unknown.
-func problemCells(av AvalancheSection) (cells map[string]bool, ok bool) {
+// problemCells is every aspect and band a listed problem names. ok is false when the bundle left out a
+// problem or a location, or a problem has no locations or one Medi can't read, so its reach is unknown.
+func problemCells(av AvalancheSection) (cells map[cell]bool, ok bool) {
 	if av.ProblemsCut {
 		return nil, false
 	}
-	cells = map[string]bool{}
+	cells = map[cell]bool{}
 	for _, p := range av.Problems {
-		if p.LocationsCut || len(p.Locations) == 0 {
+		places, rest := PlacesOf(p.Locations)
+		if p.LocationsCut || len(places) == 0 || len(rest) > 0 {
 			return nil, false
 		}
-		for _, loc := range p.Locations {
-			aspect, band, found := strings.Cut(strings.ToLower(strings.TrimSpace(loc)), " ")
-			a, okA := problemAspect[aspect]
-			bd, okB := problemBand[strings.TrimSpace(band)]
-			if !found || !okA || !okB {
-				return nil, false
+		for _, place := range places {
+			for _, c := range place.cells() {
+				cells[c] = true
 			}
-			cells[a+" "+bd] = true
 		}
 	}
 	return cells, true
 }
 
-// ApplySafety drops what Medi must not show. Without a current forecast it drops every ride and avoid
-// item. Otherwise it drops a ride item whose band today is not rated Low or Moderate, whose aspect a
-// listed problem names in that band, or that is also in avoid; and every ride item when a problem's
-// reach can't be read. Avoid items stay.
+// ApplySafety drops what Medi must not show and builds the avoid list from the bundle's avalanche
+// forecast. Without a current forecast both lists are empty. Otherwise it takes out of each ride item
+// every aspect and band whose band today is not rated Low or Moderate or that a listed problem names,
+// and drops every ride item when a problem's reach can't be read. What is left of an item keeps its
+// place; its reason becomes a fixed one.
 func ApplySafety(c Conditions, b *Bundle, now time.Time) (Conditions, []Dropped) {
 	var dropped []Dropped
 	danger, current := CurrentDanger(b, now)
-	if !current {
-		for _, s := range c.Ride {
-			dropped = append(dropped, Dropped{List: "ride", Suggestion: s, Why: DropNoCurrentForecast})
+	problems, readable := problemCells(b.Avalanche)
+	why := func(at cell) string {
+		rating := bandOf(danger, at.band)
+		switch {
+		case !current:
+			return DropNoCurrentForecast
+		case rating.State != "rated" || rating.Level < 1 || rating.Level > 2:
+			return DropBandNotLowMod
+		case !readable:
+			return DropProblemUnknown
+		case problems[at]:
+			return DropProblemAspect
 		}
-		for _, s := range c.Avoid {
-			dropped = append(dropped, Dropped{List: "avoid", Suggestion: s, Why: DropNoCurrentForecast})
-		}
-		c.Ride, c.Avoid = []Suggestion{}, []Suggestion{}
-		return c, dropped
-	}
-	cells, readable := problemCells(b.Avalanche)
-	avoid := map[string]bool{}
-	for _, s := range c.Avoid {
-		avoid[s.Aspect+" "+s.Band] = true
+		return ""
 	}
 	ride := make([]Suggestion, 0, len(c.Ride))
 	for _, s := range c.Ride {
-		key := s.Aspect + " " + s.Band
-		rating := bandOf(danger, s.Band)
-		why := ""
-		switch {
-		case rating.State != "rated" || rating.Level < 1 || rating.Level > 2:
-			why = DropBandNotLowMod
-		case !readable:
-			why = DropProblemUnknown
-		case cells[key]:
-			why = DropProblemAspect
-		case avoid[key]:
-			why = DropAlsoAvoid
+		left, lost := map[cell]bool{}, false
+		for _, p := range s.Places {
+			for _, at := range p.cells() {
+				if w := why(at); w != "" {
+					dropped = append(dropped, Dropped{Aspect: at.aspect, Band: at.band, Why: w})
+					lost = true
+					continue
+				}
+				left[at] = true
+			}
 		}
-		if why != "" {
-			dropped = append(dropped, Dropped{List: "ride", Suggestion: s, Why: why})
+		if len(left) == 0 {
 			continue
+		}
+		s.Places = placesOf(left)
+		if lost {
+			s.Reason = reasonPartRide
 		}
 		ride = append(ride, s)
 	}
-	c.Ride = ride
-	if c.Avoid == nil {
-		c.Avoid = []Suggestion{}
+	c.Ride, c.Avoid = ride, []Suggestion{}
+	if current {
+		c.Avoid = avoidOf(danger, b.Avalanche)
 	}
 	return c, dropped
 }

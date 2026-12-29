@@ -35,8 +35,22 @@ const plain = (html: string) =>
 const summary = (change: Partial<ApiSummary> = {}): ApiSummary => ({
   status: "ready",
   summary: "Light snow overnight. Moderate danger above treeline.",
-  ride: [{ aspect: "W", band: "near", reason: "No listed problem on west slopes." }],
-  avoid: [{ aspect: "N", band: "above", reason: "Persistent slab on north slopes." }],
+  ride: [
+    {
+      title: "",
+      where: "W, near treeline",
+      places: [{ aspects: ["W"], bands: ["near"] }],
+      reason: "No listed problem on west slopes.",
+    },
+  ],
+  avoid: [
+    {
+      title: "Persistent Slab",
+      where: "all aspects except SW and W, near and above treeline",
+      places: [{ aspects: ["N", "NE", "E", "SE", "S", "NW"], bands: ["near", "above"] }],
+      reason: "Likelihood possible, size 1 to 2.",
+    },
+  ],
   watch: ["Wind loading on ridges"],
   gaps: ["No gusts from GFS", "The avalanche forecast ends at 6 PM"],
   createdAt: "2026-12-27T14:00:00Z",
@@ -83,8 +97,17 @@ describe("AiSummary on the forecast screen", () => {
     expect(text).toContain("Ride");
     expect(text).toContain("W, near treeline: No listed problem on west slopes.");
     expect(text).toContain("Avoid");
-    expect(text).toContain("N, above treeline: Persistent slab on north slopes.");
+    expect(text).toContain(
+      "Persistent Slab: all aspects except SW and W, near and above treeline. Likelihood possible, size 1 to 2.",
+    );
     expect(text).toContain("Watch: Wind loading on ridges.");
+  });
+
+  it("GivenAProblemWithNoReadablePlace_WhenShown_ThenItsNameAndTheReason", () => {
+    const { text } = view(
+      ok({ avoid: [{ title: "Wind Slab", where: "", places: [], reason: "See its forecast." }] }),
+    );
+    expect(text).toContain("Wind Slab: See its forecast.");
   });
 
   it("GivenSuggestions_WhenShown_ThenTheFixedLabelLinksToTheCentersForecast", () => {
@@ -131,7 +154,7 @@ describe("AiSummary on the forecast screen", () => {
     const { text } = view(ok(), avalanche(change));
     expect(text).toContain(SUMMARY_SENTENCES.expired);
     expect(text).not.toContain("Light snow");
-    expect(text).not.toContain("treeline:");
+    expect(text).not.toContain("near treeline");
     expect(text).not.toContain("Suggestion, not safety guidance");
   });
 

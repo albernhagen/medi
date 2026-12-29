@@ -94,8 +94,8 @@ func TestServiceGet_GivenAStoredSummary_ThenTheSafetyCheckRunsAgainOnTodaysRatin
 	if err != nil || a.Status != summary.StatusStored {
 		t.Fatalf("answer = %+v, %v; want stored", a, err)
 	}
-	if len(a.Conditions.Ride) != 0 || len(a.Conditions.Avoid) != 1 {
-		t.Errorf("conditions = %+v, want no ride and the one avoid item", a.Conditions)
+	if len(a.Conditions.Ride) != 0 || len(a.Conditions.Avoid) != 1 || a.Conditions.Avoid[0].Title != "Wind Slab" {
+		t.Errorf("conditions = %+v, want no ride and the problem in avoid", a.Conditions)
 	}
 	if n := len(fake.Requests()); n != 1 {
 		t.Errorf("calls = %d, want 1", n)
@@ -247,5 +247,71 @@ func TestLatest_GivenTheStoreFailsOrNoShareKey_ThenAnError(t *testing.T) {
 	bad := &summarytest.Store{Err: errors.New("firestore answered 503")}
 	if _, _, _, err := summary.Latest(context.Background(), bad, summarytest.Bundle("sk1-a"), now, time.Hour); err == nil {
 		t.Error("err = nil, want the store's error")
+	}
+}
+
+func TestServiceGet_GivenACallFailed_ThenNoOtherCallForThatKeyFor15Minutes(t *testing.T) {
+	fake := &summarytest.Fake{Err: summary.ErrUnavailable}
+	now := summarytest.ContractNow
+	svc := newTestService(&summarytest.Store{}, fake, &now)
+	get := func(key string, want summary.Status, wantCalls int) {
+		t.Helper()
+		a, err := svc.Get(context.Background(), summarytest.Bundle(key))
+		if err != nil || a.Status != want || (want == summary.StatusNone && !errors.Is(a.Cause, summary.ErrUnavailable)) {
+			t.Fatalf("answer = %+v, %v; want %s", a, err, want)
+		}
+		if n := len(fake.Requests()); n != wantCalls {
+			t.Fatalf("calls = %d, want %d", n, wantCalls)
+		}
+	}
+	get("sk1-a", summary.StatusNone, 1)
+	now = now.Add(14 * time.Minute)
+	get("sk1-a", summary.StatusNone, 1)
+	get("sk1-b", summary.StatusNone, 2) // another place is not held up
+	now = now.Add(time.Minute)
+	fake.Err, fake.Result = nil, summary.Result{Text: summarytest.ValidAnswer}
+	get("sk1-a", summary.StatusNew, 3)
+}
+
+func TestServiceGet_GivenANewDay_ThenANewSummaryInsideTheMinimumAge(t *testing.T) {
+	fake := &summarytest.Fake{Result: summary.Result{Text: summarytest.ValidAnswer}}
+	b := summarytest.Bundle("sk1-a")
+	expires := summarytest.ContractNow.Add(48 * time.Hour)
+	b.Avalanche.ExpiresAt = &expires
+	now := time.Date(2026, 12, 28, 6, 30, 0, 0, time.UTC) // 11:30 PM on 12-27 in Denver
+	store := storedFor(t, b, now)
+	svc := newTestService(store, fake, &now)
+	now = now.Add(time.Hour)
+	b.Days = []string{"2026-12-28", "2026-12-29", "2026-12-30"}
+	b.Hash = "sha256:nextday"
+	a, err := svc.Get(context.Background(), b)
+	if err != nil || a.Status != summary.StatusNew || len(fake.Requests()) != 1 {
+		t.Fatalf("answer = %+v, %v, %d calls; want a new summary", a, err, len(fake.Requests()))
+	}
+}
+
+// putRecorder keeps the last summary the service stored.
+type putRecorder struct {
+	summarytest.Store
+	last summary.Stored
+}
+
+func (p *putRecorder) Put(ctx context.Context, s summary.Stored) error {
+	p.last = s
+	return p.Store.Put(ctx, s)
+}
+
+func TestServiceGet_GivenAListedProblem_ThenAvoidIsServedButNotStored(t *testing.T) {
+	fake := &summarytest.Fake{Result: summary.Result{Text: summarytest.ValidAnswer}}
+	now := summarytest.ContractNow
+	store := &putRecorder{}
+	b := summarytest.Bundle("sk1-a")
+	b.Avalanche.Problems = []summary.Problem{{Rank: 1, Name: "Wind Slab", Locations: []string{"north upper"}}}
+	a, err := newTestService(store, fake, &now).Get(context.Background(), b)
+	if err != nil || len(a.Conditions.Avoid) != 1 {
+		t.Fatalf("answer = %+v, %v; want one avoid item", a, err)
+	}
+	if store.last.Conditions.Avoid != nil {
+		t.Errorf("stored avoid = %+v, want none", store.last.Conditions.Avoid)
 	}
 }

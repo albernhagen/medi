@@ -1,6 +1,6 @@
 # Security: shared summaries
 
-Covers the stored AI summaries (MEDI-184, [ADR-0084](../architecture/adr/0084-shared-summaries-by-share-key.md)): `apps/api/internal/summary/store.go` (the port and the service) and `apps/api/internal/summary/firestoresummaries` (the adapter). No route serves them yet.
+Covers the stored AI summaries (MEDI-184, [ADR-0084](../architecture/adr/0084-shared-summaries-by-share-key.md)): `apps/api/internal/summary/store.go` (the port and the service) and `apps/api/internal/summary/firestoresummaries` (the adapter).
 
 ## Entry points
 
@@ -14,13 +14,14 @@ No new credential and no new outbound host: the adapter uses the same Firestore 
 
 - The stored summary is Claude's answer, after `ParseConditions` and `ApplySafety` checked it. It is display text only.
 - A stored document is read back as data: strict JSON decoding, no unknown fields, every field required.
-- The share key is a SHA-256 prefix the builder makes (`sk1-…`); the adapter refuses any key that is not a valid document ID before calling Firestore.
+- The share key is a SHA-256 prefix the builder makes (`sk2-…`); the adapter refuses any key that is not a valid document ID before calling Firestore.
 
 ## Mitigations in place
 
 - A stored summary's ride and avoid items are never served once the avalanche forecast behind it expired or was replaced, including when the daily cap is reached; tests cover replaced, expired and unreadable forecasts.
 - The safety check runs again on every stored summary before it is returned.
 - Spend: at most one call per share key at a time per instance, and none while a usable summary is stored. The daily cap (ADR-0079) still bounds every call.
+- A failed call is not repeated for the same share key for 15 minutes (in memory, per instance).
 - If the store can't be read, no call is made. None is made while the avalanche forecast is expired and not yet replaced.
 - If only the summary's write is refused, each request can call again, up to the daily cap; when all writes fail, the count can't be written and no call is made.
 

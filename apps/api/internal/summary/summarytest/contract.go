@@ -17,10 +17,9 @@ import (
 // ContractNow is the fixed clock the contract suite starts from: 06:00 in Denver.
 var ContractNow = time.Date(2026, 12, 27, 13, 0, 0, 0, time.UTC)
 
-// ValidAnswer is a model answer that passes the check, with one ride and one avoid item.
+// ValidAnswer is a model answer that passes the check, with one ride item.
 const ValidAnswer = `{"summary": "Low danger near treeline today. Light wind.", ` +
-	`"ride": [{"aspect": "W", "band": "near", "reason": "Rated Low with no listed problem."}], ` +
-	`"avoid": [{"aspect": "N", "band": "above", "reason": "Rated Moderate above treeline."}], ` +
+	`"ride": [{"aspects": ["W"], "bands": ["near"], "reason": "Rated Low with no listed problem."}], ` +
 	`"watch": ["Wind later in the day."], "gaps": []}`
 
 // Bundle is a small bundle for key with a current avalanche forecast at ContractNow: published an
@@ -82,7 +81,7 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) summary.Store) {
 			}
 		}
 		second := first
-		second.Conditions = summary.Conditions{Summary: "Second.", Ride: []summary.Suggestion{}, Avoid: []summary.Suggestion{}, Watch: []string{}, Gaps: []string{"No forecast."}}
+		second.Conditions = summary.Conditions{Summary: "Second.", Ride: []summary.Suggestion{}, Watch: []string{}, Gaps: []string{"No forecast."}}
 		second.InputHash = "sha256:second"
 		second.MadeAt = first.MadeAt.Add(4 * time.Hour)
 		second.Forecast = summary.ForecastRef{Missing: summary.MissingNoForecast}
@@ -157,12 +156,10 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) summary.Store) {
 		}
 		get("sha256:first", summary.StatusNew, 1)
 		clock.add(5 * time.Hour)
-		get("sha256:first", summary.StatusStored, 1) // unchanged, however old
-		get("sha256:second", summary.StatusNew, 2)   // changed and older than 3 hours
-		clock.add(2 * time.Hour)
-		get("sha256:third", summary.StatusStored, 2) // changed but 2 hours old
+		get("sha256:first", summary.StatusStored, 1)  // unchanged, however old
+		get("sha256:second", summary.StatusStored, 1) // changed but 5 hours old
 		clock.add(time.Hour)
-		get("sha256:third", summary.StatusNew, 3) // 3 hours old now
+		get("sha256:second", summary.StatusNew, 2) // 6 hours old now
 	})
 
 	t.Run("when the call fails or the cap refuses it, the stored summary comes back unchanged with its time", func(t *testing.T) {
@@ -177,7 +174,7 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) summary.Store) {
 					t.Fatal(err)
 				}
 				before, _, _ := store.Get(context.Background(), key)
-				clock.add(4 * time.Hour)
+				clock.add(7 * time.Hour)
 				fake.Err = cause
 				b := Bundle(key)
 				b.Hash = "sha256:changed"
@@ -248,8 +245,7 @@ func sampleStored(key string) summary.Stored {
 		ShareKey: key,
 		Conditions: summary.Conditions{
 			Summary: "Low danger near treeline today.",
-			Ride:    []summary.Suggestion{{Aspect: "W", Band: "near", Reason: "Rated Low."}},
-			Avoid:   []summary.Suggestion{{Aspect: "N", Band: "above", Reason: "Rated Moderate."}},
+			Ride:    []summary.Suggestion{{Places: []summary.Place{{Aspects: []string{"W"}, Bands: []string{"near"}}}, Reason: "Rated Low."}},
 			Watch:   []string{"Wind later."},
 			Gaps:    []string{},
 		},

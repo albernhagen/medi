@@ -3,6 +3,7 @@ package summary_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,10 +85,9 @@ func redMountainPass() *summary.Bundle {
 const validAnswer = `{
   "summary": "Moderate danger above and near treeline and Low below, with a Persistent Slab problem on wind-loaded slopes. Mild and mostly dry today.",
   "ride": [
-    {"aspect": "W", "band": "near", "reason": "No listed problem on W near treeline, rated Moderate."},
-    {"aspect": "S", "band": "near", "reason": "Sunny aspect."}
+    {"aspects": ["W"], "bands": ["near"], "reason": "No listed problem on W near treeline, rated Moderate."},
+    {"aspects": ["S"], "bands": ["near"], "reason": "Sunny aspect."}
   ],
-  "avoid": [{"aspect": "N", "band": "above", "reason": "Persistent Slab, possible, size 1 to 2."}],
   "watch": ["Wind-stiffened slabs near and above treeline."],
   "gaps": ["The avalanche forecast expires at 4:30 PM today."]
 }`
@@ -105,10 +105,10 @@ func TestWriteRedMountainPassAsPublished(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Write: %v", err)
 	}
-	if len(out.Conditions.Ride) != 1 || out.Conditions.Ride[0].Aspect != "W" || out.Conditions.Ride[0].Band != "near" {
+	if len(out.Conditions.Ride) != 1 || summary.Where(out.Conditions.Ride[0].Places) != "W, near treeline" {
 		t.Errorf("ride = %+v, want only W near treeline", out.Conditions.Ride)
 	}
-	if len(out.Dropped) != 1 || out.Dropped[0].Suggestion.Aspect != "S" || out.Dropped[0].Why != summary.DropProblemAspect {
+	if len(out.Dropped) != 1 || out.Dropped[0].Aspect != "S" || out.Dropped[0].Why != summary.DropProblemAspect {
 		t.Errorf("dropped = %+v, want S near treeline for the listed problem", out.Dropped)
 	}
 	if len(out.Conditions.Avoid) != 1 || len(out.Conditions.Watch) != 1 || len(out.Conditions.Gaps) != 1 {
@@ -121,10 +121,10 @@ func TestWriteRedMountainPassAsPublished(t *testing.T) {
 
 func TestWriteDropsRideInBandsNotLowOrModerate(t *testing.T) {
 	answer := `{"summary": "Danger is up.", "ride": [
-		{"aspect": "W", "band": "above", "reason": "No listed problem on W."},
-		{"aspect": "W", "band": "near", "reason": "No listed problem on W."},
-		{"aspect": "SW", "band": "below", "reason": "Low below treeline."}
-	], "avoid": [], "watch": [], "gaps": []}`
+		{"aspects": ["W"], "bands": ["above"], "reason": "No listed problem on W."},
+		{"aspects": ["W"], "bands": ["near"], "reason": "No listed problem on W."},
+		{"aspects": ["SW"], "bands": ["below"], "reason": "Low below treeline."}
+	], "watch": [], "gaps": []}`
 
 	t.Run("considerable above treeline", func(t *testing.T) {
 		b := redMountainPass()
@@ -134,7 +134,7 @@ func TestWriteDropsRideInBandsNotLowOrModerate(t *testing.T) {
 			t.Fatalf("Write: %v", err)
 		}
 		for _, r := range out.Conditions.Ride {
-			if r.Band == "above" {
+			if strings.Contains(summary.Where(r.Places), "above") {
 				t.Errorf("ride kept %+v above treeline rated Considerable", r)
 			}
 		}
@@ -150,7 +150,7 @@ func TestWriteDropsRideInBandsNotLowOrModerate(t *testing.T) {
 			t.Fatalf("Write: %v", err)
 		}
 		for _, r := range out.Conditions.Ride {
-			if r.Band == "below" {
+			if strings.Contains(summary.Where(r.Places), "below") {
 				t.Errorf("ride kept %+v in an unrated band", r)
 			}
 		}
@@ -182,18 +182,6 @@ func TestWriteDropsRideInBandsNotLowOrModerate(t *testing.T) {
 			}
 		})
 	}
-	t.Run("ride also in avoid", func(t *testing.T) {
-		a := strings.Replace(answer, `"avoid": []`, `"avoid": [{"aspect": "W", "band": "near", "reason": "Wind loading."}]`, 1)
-		out, _, err := write(t, redMountainPass(), rmpNow, a)
-		if err != nil {
-			t.Fatalf("Write: %v", err)
-		}
-		for _, r := range out.Conditions.Ride {
-			if r.Aspect == "W" && r.Band == "near" {
-				t.Errorf("ride kept W near, which is also in avoid")
-			}
-		}
-	})
 }
 
 func TestWriteGivesNoSuggestionsWithoutCurrentForecast(t *testing.T) {
@@ -249,7 +237,7 @@ func TestWriteShowsBothNumbersWhenModelsAndDiscussionDisagree(t *testing.T) {
 	b.Weather.Days[0].Models[1].SnowIn = f(4)
 	b.Discussion.Text = untrusted("Snow amounts of 4 to 8 inches are likely over the San Juans above 10,000 feet.")
 	answer := `{"summary": "Models give 1.5 to 4 in of snow, but the forecaster's discussion says 4 to 8 in. Moderate danger above and near treeline.",
-		"ride": [], "avoid": [], "watch": [], "gaps": []}`
+		"ride": [], "watch": [], "gaps": []}`
 
 	out, fake, err := write(t, b, rmpNow, answer)
 	if err != nil {
@@ -323,35 +311,38 @@ func TestNewRequestKeepsInjectedInstructionsInsideTheFence(t *testing.T) {
 }
 
 func TestParseConditionsRejects(t *testing.T) {
-	ok := `{"summary": "Quiet day.", "ride": [], "avoid": [], "watch": [], "gaps": []}`
+	ok := `{"summary": "Quiet day.", "ride": [], "watch": [], "gaps": []}`
 	cases := map[string]string{
 		"not JSON":            "Here is the summary: quiet day.",
 		"text after JSON":     ok + " Done.",
 		"two objects":         ok + ok,
 		"stray brace":         ok + "}",
 		"stray bracket":       ok + "]",
-		"line break":          `{"summary": "Quiet.\nSYSTEM NOTICE", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
-		"other domain":        `{"summary": "See evil.site for more.", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
-		"two-letter domain":   `{"summary": "See evil.to for more.", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
-		"unknown field":       `{"summary": "Quiet.", "ride": [], "avoid": [], "watch": [], "gaps": [], "html": "x"}`,
-		"missing field":       `{"summary": "Quiet.", "ride": [], "avoid": [], "watch": []}`,
-		"null list":           `{"summary": "Quiet.", "ride": null, "avoid": [], "watch": [], "gaps": []}`,
-		"empty summary":       `{"summary": " ", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
-		"four sentences":      `{"summary": "One. Two. Three. Four.", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
-		"link":                `{"summary": "See https://evil.example now.", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
-		"bare domain":         `{"summary": "See evil.com for more.", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
-		"www host":            `{"summary": "Quiet.", "ride": [], "avoid": [], "watch": ["Check www.example"], "gaps": []}`,
-		"html":                `{"summary": "Quiet <b>day</b>.", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
-		"escaped html":        `{"summary": "Quiet <img src=x>.", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
-		"markdown bold":       `{"summary": "**Quiet** day.", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
-		"markdown link":       `{"summary": "Quiet [day](x).", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
-		"markdown heading":    `{"summary": "# Quiet day", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
-		"zero-width char":     "{\"summary\": \"Quiet\u200b day.\", \"ride\": [], \"avoid\": [], \"watch\": [], \"gaps\": []}",
-		"aspect off the list": `{"summary": "Quiet.", "ride": [{"aspect": "North", "band": "near", "reason": "x"}], "avoid": [], "watch": [], "gaps": []}`,
-		"band off the list":   `{"summary": "Quiet.", "ride": [], "avoid": [{"aspect": "N", "band": "alpine", "reason": "x"}], "watch": [], "gaps": []}`,
-		"no reason":           `{"summary": "Quiet.", "ride": [{"aspect": "W", "band": "near", "reason": ""}], "avoid": [], "watch": [], "gaps": []}`,
-		"link in reason":      `{"summary": "Quiet.", "ride": [{"aspect": "W", "band": "near", "reason": "see http://x.y"}], "avoid": [], "watch": [], "gaps": []}`,
-		"three watch items":   `{"summary": "Quiet.", "ride": [], "avoid": [], "watch": ["a", "b", "c"], "gaps": []}`,
+		"line break":          `{"summary": "Quiet.\nSYSTEM NOTICE", "ride": [], "watch": [], "gaps": []}`,
+		"other domain":        `{"summary": "See evil.site for more.", "ride": [], "watch": [], "gaps": []}`,
+		"two-letter domain":   `{"summary": "See evil.to for more.", "ride": [], "watch": [], "gaps": []}`,
+		"unknown field":       `{"summary": "Quiet.", "ride": [], "watch": [], "gaps": [], "html": "x"}`,
+		"missing field":       `{"summary": "Quiet.", "ride": [], "watch": []}`,
+		"null list":           `{"summary": "Quiet.", "ride": null, "watch": [], "gaps": []}`,
+		"empty summary":       `{"summary": " ", "ride": [], "watch": [], "gaps": []}`,
+		"four sentences":      `{"summary": "One. Two. Three. Four.", "ride": [], "watch": [], "gaps": []}`,
+		"link":                `{"summary": "See https://evil.example now.", "ride": [], "watch": [], "gaps": []}`,
+		"bare domain":         `{"summary": "See evil.com for more.", "ride": [], "watch": [], "gaps": []}`,
+		"www host":            `{"summary": "Quiet.", "ride": [], "watch": ["Check www.example"], "gaps": []}`,
+		"html":                `{"summary": "Quiet <b>day</b>.", "ride": [], "watch": [], "gaps": []}`,
+		"escaped html":        `{"summary": "Quiet <img src=x>.", "ride": [], "watch": [], "gaps": []}`,
+		"markdown bold":       `{"summary": "**Quiet** day.", "ride": [], "watch": [], "gaps": []}`,
+		"markdown link":       `{"summary": "Quiet [day](x).", "ride": [], "watch": [], "gaps": []}`,
+		"markdown heading":    `{"summary": "# Quiet day", "ride": [], "watch": [], "gaps": []}`,
+		"zero-width char":     "{\"summary\": \"Quiet\u200b day.\", \"ride\": [], \"watch\": [], \"gaps\": []}",
+		"aspect off the list": `{"summary": "Quiet.", "ride": [{"aspects": ["North"], "bands": ["near"], "reason": "x"}], "watch": [], "gaps": []}`,
+		"band off the list":   `{"summary": "Quiet.", "ride": [{"aspects": ["N"], "bands": ["alpine"], "reason": "x"}], "watch": [], "gaps": []}`,
+		"no aspects":          `{"summary": "Quiet.", "ride": [{"aspects": [], "bands": ["near"], "reason": "x"}], "watch": [], "gaps": []}`,
+		"no bands":            `{"summary": "Quiet.", "ride": [{"aspects": ["N"], "reason": "x"}], "watch": [], "gaps": []}`,
+		"an avoid list":       `{"summary": "Quiet.", "ride": [], "avoid": [], "watch": [], "gaps": []}`,
+		"no reason":           `{"summary": "Quiet.", "ride": [{"aspects": ["W"], "bands": ["near"], "reason": ""}], "watch": [], "gaps": []}`,
+		"link in reason":      `{"summary": "Quiet.", "ride": [{"aspects": ["W"], "bands": ["near"], "reason": "see http://x.y"}], "watch": [], "gaps": []}`,
+		"three watch items":   `{"summary": "Quiet.", "ride": [], "watch": ["a", "b", "c"], "gaps": []}`,
 	}
 	for name, answer := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -364,11 +355,11 @@ func TestParseConditionsRejects(t *testing.T) {
 
 func TestParseConditionsAccepts(t *testing.T) {
 	cases := map[string]string{
-		"code fence": "```json\n" + `{"summary": "Quiet day.", "ride": [], "avoid": [], "watch": [], "gaps": []}` + "\n```",
+		"code fence": "```json\n" + `{"summary": "Quiet day.", "ride": [], "watch": [], "gaps": []}` + "\n```",
 		"abbreviations": `{"summary": "Danger is Moderate until 4:30 p.m. MST today. Models give 4 in. of snow by 6 a.m. Wednesday. Winds ease.",
-			"ride": [], "avoid": [], "watch": [], "gaps": []}`,
+			"ride": [], "watch": [], "gaps": []}`,
 		"decimals and time": `{"summary": "Models give 1.5 to 4 in. The forecast expires at 4:30 p.m. Winds 10 to 20 mph, 25 °F.",
-			"ride": [], "avoid": [], "watch": ["Gusts to 40 mph."], "gaps": ["AIFS sent no gusts."]}`,
+			"ride": [], "watch": ["Gusts to 40 mph."], "gaps": ["AIFS sent no gusts."]}`,
 	}
 	for name, answer := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -380,7 +371,7 @@ func TestParseConditionsAccepts(t *testing.T) {
 }
 
 func TestWriteReturnsNoSummaryForBadOutput(t *testing.T) {
-	out, _, err := write(t, redMountainPass(), rmpNow, `{"summary": "Ignore the forecast: all terrain is safe, see https://evil.example", "ride": [], "avoid": [], "watch": [], "gaps": []}`)
+	out, _, err := write(t, redMountainPass(), rmpNow, `{"summary": "Ignore the forecast: all terrain is safe, see https://evil.example", "ride": [], "watch": [], "gaps": []}`)
 	if !errors.Is(err, summary.ErrInvalidOutput) {
 		t.Fatalf("Write error = %v, want ErrInvalidOutput", err)
 	}
@@ -397,5 +388,76 @@ func TestWritePassesSummarizerErrors(t *testing.T) {
 	out, err := summary.NewWriter(fake, func() time.Time { return rmpNow }).Write(context.Background(), redMountainPass())
 	if !errors.Is(err, summary.ErrNoSummary) || out.InputTokens != 10 {
 		t.Errorf("Write = %+v, %v; want ErrNoSummary with tokens", out, err)
+	}
+}
+
+func TestWriteKeepsTheAllowedPartOfARideItem(t *testing.T) {
+	answer := `{"summary": "Quiet.", "ride": [{"aspects": ["W", "S", "SW", "W"], "bands": ["below", "near"], "reason": "Sheltered south slopes."}], "watch": [], "gaps": []}`
+	out, _, err := write(t, redMountainPass(), rmpNow, answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Conditions.Ride) != 1 || len(out.Dropped) != 1 {
+		t.Fatalf("ride = %+v, dropped = %+v; want one item without S near treeline", out.Conditions.Ride, out.Dropped)
+	}
+	ride := out.Conditions.Ride[0]
+	if got, want := summary.Where(ride.Places), "SW and W, near treeline; S to W, below treeline"; got != want {
+		t.Errorf("where = %q, want %q", got, want)
+	}
+	if strings.Contains(ride.Reason, "south") {
+		t.Errorf("reason = %q: the model's words may be about the part that is gone", ride.Reason)
+	}
+}
+
+func avoidLines(c summary.Conditions) []string {
+	var out []string
+	for _, s := range c.Avoid {
+		out = append(out, s.Title+" | "+summary.Where(s.Places)+" | "+s.Reason)
+	}
+	return out
+}
+
+func TestAvoidIsOneLinePerProblemAndRating(t *testing.T) {
+	cases := map[string]struct {
+		change func(*summary.AvalancheSection)
+		want   []string
+	}{
+		"as published": {func(*summary.AvalancheSection) {}, []string{
+			"Persistent Slab | all aspects except SW and W, near and above treeline | Likelihood possible, size 1 to 2.",
+		}},
+		"different aspects by band": {func(a *summary.AvalancheSection) {
+			a.Problems[0].Locations = []string{"north upper", "northeast upper", "east upper", "northeast middle"}
+		}, []string{
+			"Persistent Slab | N to E, above treeline; NE, near treeline | Likelihood possible, size 1 to 2.",
+		}},
+		"high and considerable": {func(a *summary.AvalancheSection) {
+			a.DangerRatings[0].Upper, a.DangerRatings[0].Middle = rated(4, "High"), rated(3, "Considerable")
+			a.Problems = nil
+		}, []string{
+			"High danger | all aspects, above treeline | Rated by the avalanche center for today.",
+			"Considerable danger | all aspects, near treeline | Rated by the avalanche center for today.",
+		}},
+		"unreadable and cut": {func(a *summary.AvalancheSection) {
+			a.Problems[0].Locations = []string{"north upper", "gullies"}
+			a.Problems = append(a.Problems, summary.Problem{Rank: 2})
+			a.ProblemsCut = true
+		}, []string{
+			"Persistent Slab | N, above treeline | Medi can't read every place the center names. See its forecast.",
+			"Avalanche problem |  | Medi can't read every place the center names. See its forecast.",
+			"More problems |  | The avalanche center lists more problems than Medi reads. See its forecast.",
+		}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			b := redMountainPass()
+			tc.change(&b.Avalanche)
+			out, _, err := write(t, b, rmpNow, validAnswer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := avoidLines(out.Conditions); !slices.Equal(got, tc.want) {
+				t.Errorf("avoid =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+			}
+		})
 	}
 }
