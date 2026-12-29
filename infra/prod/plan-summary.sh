@@ -28,7 +28,8 @@ fi
 
 # "No changes." can still come with outputs that change, which print as neither line.
 summary="$(grep -m1 -E '^(Plan:|No changes\.)' "$out" || echo "Only outputs change.")"
-changes="$(sed -nE 's/^  # (.+ (will|must) be .+)$/\1/p; s/^  # (.+ has moved to .+)$/\1/p' "$out")"
+# A name can hold a key, such as an address in google_x.a["me@example.com"].
+changes="$(sed -nE 's/"[^"]*@[^"]*"/"..."/g; s/^  # (.+ (will|must) be .+)$/\1/p; s/^  # (.+ has moved to .+)$/\1/p' "$out")"
 
 echo "::notice title=Terraform plan::$summary"
 echo "${changes:-}"

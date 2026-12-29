@@ -40,6 +40,8 @@ test("prints the counts and the names, never a value", () => {
       ~ email = "old@example.com" -> "me@example.com"
     }
   # google_x.b must be replaced
+  # google_x.d["me@example.com"] will be created
+  # google_x.e["web"] will be destroyed
   # google_x.c[0] has moved to google_x.c
 
 Plan: 1 to add, 1 to change, 1 to destroy.
@@ -49,6 +51,8 @@ Plan: 1 to add, 1 to change, 1 to destroy.
     "::notice title=Terraform plan::Plan: 1 to add, 1 to change, 1 to destroy.",
     "google_x.a will be updated in-place",
     "google_x.b must be replaced",
+    'google_x.d["..."] will be created',
+    'google_x.e["web"] will be destroyed',
     "google_x.c[0] has moved to google_x.c",
   ]);
   expect(existsSync(join(dir, "terraform.tfvars"))).toBe(false);
@@ -56,6 +60,12 @@ Plan: 1 to add, 1 to change, 1 to destroy.
 
 test("says so when nothing changes", () => {
   expect(run("No changes. Your infrastructure matches.\n").stdout).toContain("::No changes.");
+});
+
+test("a plan that changes only outputs says so", () => {
+  const { status, stdout } = run('Changes to Outputs:\n  + a = "secret"\n');
+  expect(status).toBe(0);
+  expect(stdout.trim()).toBe("::notice title=Terraform plan::Only outputs change.");
 });
 
 test("a failed plan prints the headline without what it quotes", () => {
