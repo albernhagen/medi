@@ -94,7 +94,7 @@ describe("stormHeadline", () => {
       "6 to 11 in from Friday evening to Sunday morning, heaviest Saturday afternoon.",
     );
     expect(storm.detail).toBe(
-      "Snow level stays below 8,000 ft, gusts reach 45 mph from the southwest and the low after it is 2°F.",
+      "Freezing level stays below 8,000 ft, gusts reach 45 mph from the southwest and the low after it is 2°F.",
     );
     expect(storm.more).toBeNull();
   });
@@ -187,9 +187,38 @@ describe("stormHeadline", () => {
     );
   });
 
-  it("GivenAFreezingLevelAboveThePoint_WhenWritten_ThenSaysRainMayReachIt", () => {
+  it("GivenAFreezingLevelAboveThePoint_WhenWritten_ThenSaysWhenItRisesAboveIt", () => {
     const storm = headlineOf(weekendStorm({ freezing: (i) => (i >= at(2, 14) ? 10000 : 7000) }));
-    expect(storm.detail).toMatch(/^Rain may reach this elevation on Saturday afternoon, gusts/);
+    expect(storm.detail).toMatch(
+      /^Freezing level rises above this elevation on Saturday afternoon, gusts/,
+    );
+  });
+
+  it("GivenAFreezingLevelJustAboveThePoint_WhenWritten_ThenNamesTheFreezingLevelNotRain", () => {
+    const storm = headlineOf(weekendStorm({ freezing: () => ELEVATION + 100 }));
+    expect(storm.detail).toMatch(/^Freezing level rises above this elevation on Friday evening,/);
+    expect(storm.detail).not.toMatch(/rain|snow level/i);
+  });
+
+  it("GivenAFreezingLevelBelowThePoint_WhenWritten_ThenSaysItStaysBelow", () => {
+    expect(headlineOf(weekendStorm()).detail).toMatch(/^Freezing level stays below 8,000 ft,/);
+  });
+
+  it("GivenAStormStillGoingWhenTheFourteenDaysEnd_WhenWritten_ThenGivesNoEnd", () => {
+    // Snow from day 13 at noon to day 15: the 14 days from Thursday noon end partway through it.
+    const models = RATES.map(() => ({ snow: (i: number) => (i >= at(13, 12) ? 0.2 : 0) }));
+    const storm = headlineOf(models, nowAt(0, 12));
+    expect(storm.headline).toMatch(
+      /^About 5 in from Wednesday afternoon \(Jan 20\), still snowing when the 14 days end/,
+    );
+  });
+
+  it("GivenAStormThatEndsAtTheFourteenDayLimit_WhenFound_ThenItDoesNotGoOn", () => {
+    const models = RATES.map(() => ({
+      snow: (i: number) => (between(at(13, 12), at(14, 11))(i) ? 0.2 : 0),
+    }));
+    const [storm] = findStorms(toHourly(forecast(models)), nowAt(0, 12));
+    expect(storm?.goesOn).toBe(false);
   });
 
   it("GivenNoModelWithAFreezingLevel_WhenWritten_ThenTheDetailLeavesItOut", () => {

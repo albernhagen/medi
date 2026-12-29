@@ -26,6 +26,8 @@ export interface Storm {
   end: number;
   /** It is snowing in the current hour. */
   underWay: boolean;
+  /** The 14 days end while it is still snowing, so `end` and the totals stop at that limit. */
+  goesOn: boolean;
   /** Lowest, middle and highest model snow total over the storm's hours, in inches. */
   low: number;
   middle: number;
@@ -43,7 +45,7 @@ export interface Storm {
 export interface StormHeadline {
   /** The storm's total, timing and heaviest period, or "No storm in the next 14 days." */
   headline: string;
-  /** Snow level or rain, peak gust and the low after the storm; null with no storm. */
+  /** Freezing level, peak gust and the low after the storm; null with no storm. */
   detail: string | null;
   /** The smaller snowfall before the storm and the next storm after it; null when neither. */
   more: string | null;
@@ -89,7 +91,13 @@ function sumOver(values: (number | null)[]): number | null {
 }
 
 /** The storm's numbers from the models in consensus, for its hours from `start` to `end`. */
-function measure(models: ModelSeries[], start: number, end: number, underWay: boolean): Storm {
+function measure(
+  models: ModelSeries[],
+  start: number,
+  end: number,
+  underWay: boolean,
+  goesOn: boolean,
+): Storm {
   const hours = Array.from({ length: end - start + 1 }, (_, k) => start + k);
   const snowOf = (m: ModelSeries) => sumOver(hours.map((i) => m.hours[i]?.snowfall ?? null));
   // A model that ends mid-storm has a total that is too low, so the range uses only the models with
@@ -131,6 +139,7 @@ function measure(models: ModelSeries[], start: number, end: number, underWay: bo
     start,
     end,
     underWay,
+    goesOn,
     low: Math.min(...safe),
     middle: median(safe),
     high: Math.max(...safe),
@@ -152,12 +161,20 @@ export function findStorms(hourly: HourlyForecast, now: Date): Storm[] {
   const limit = now.getTime() + STORM_DAYS * 24 * HOUR_MS;
   const until = hourly.times.findIndex((t) => Date.parse(t) >= limit);
   const storms: Storm[] = [];
-  for (const [first, last] of snowyRuns(models, until < 0 ? hourly.times.length : until)) {
+  const stop = until < 0 ? hourly.times.length : until;
+  // Snow in the hours just past the limit joins a storm that reaches the limit's last hours.
+  const snowsPast = (last: number) => {
+    for (let i = stop; i < hourly.times.length && i - last - 1 <= STORM_GAP_HOURS; i++) {
+      if (isSnowyHour(models, i)) return true;
+    }
+    return false;
+  };
+  for (const [first, last] of snowyRuns(models, stop)) {
     if (last < from) continue;
     // A storm paused at the current hour counts from its next snowy hour.
     let start = Math.max(first, from);
     while (!isSnowyHour(models, start)) start++;
-    storms.push(measure(models, start, last, current >= 0 && start === current));
+    storms.push(measure(models, start, last, current >= 0 && start === current, snowsPast(last)));
   }
   return storms;
 }
@@ -244,9 +261,20 @@ function writer(hourly: HourlyForecast, now: Date) {
   const today = hourly.times[current]?.slice(0, 10) ?? "";
   const at = (i: number) => dayPart(hourly.times[i]!, today);
   const part = (i: number) => words(at(i));
-  /** "from Friday evening to Sunday morning", "Friday evening", or "now through Sunday morning". */
-  const when = (storm: Storm) =>
-    storm.underWay ? `now through ${part(storm.end)}` : spanWords(at(storm.start), at(storm.end));
+  /**
+   * "from Friday evening to Sunday morning", "Friday evening", or "now through Sunday morning". A
+   * storm the 14 days cut short gives no end: "from Friday evening, still snowing when the 14 days
+   * end".
+   */
+  const when = (storm: Storm) => {
+    if (storm.goesOn) {
+      const from = storm.underWay ? "now" : `from ${part(storm.start)}`;
+      return `${from}, still snowing when the ${STORM_DAYS} days end`;
+    }
+    return storm.underWay
+      ? `now through ${part(storm.end)}`
+      : spanWords(at(storm.start), at(storm.end));
+  };
   /** ", 3 of 6 models reach it" when fewer than all do. */
   const reach = (storm: Storm) =>
     storm.reached > 0 && storm.reached < storm.models
@@ -265,7 +293,8 @@ function detailSentence(
   const hours = Array.from({ length: storm.end - storm.start + 1 }, (_, k) => storm.start + k);
   const parts: string[] = [];
 
-  // The highest freezing level any model gives in each hour, against the point's elevation.
+  // The highest freezing level any model gives in each hour, against the point's elevation. It is
+  // named as the freezing level, not a snow level or rain: snow often falls some way below it.
   const levels = hours.map((i) => {
     const present = models
       .map((m) => m.hours[i]?.freezingLevel ?? null)
@@ -274,14 +303,14 @@ function detailSentence(
   });
   const highest = levels.filter((v): v is number => v !== null);
   if (highest.length) {
-    const reaches = levels.findIndex((v) => v !== null && v >= elevationFeet);
+    const reaches = levels.findIndex((v) => v !== null && v > elevationFeet);
     if (reaches >= 0) {
-      parts.push(`rain may reach this elevation on ${part(hours[reaches]!)}`);
+      parts.push(`freezing level rises above this elevation on ${part(hours[reaches]!)}`);
     } else {
       const top = Math.max(...highest);
       const rounded = Math.ceil(top / 500) * 500;
       const feet = rounded < elevationFeet ? rounded : Math.ceil(top / 100) * 100;
-      parts.push(`snow level stays below ${feet.toLocaleString("en-US")} ft`);
+      parts.push(`freezing level stays below ${feet.toLocaleString("en-US")} ft`);
     }
   }
 
@@ -309,7 +338,7 @@ function detailSentence(
 
 /**
  * The three lines about the next storm: the first storm with a model total of 1 in or more in the
- * next 14 days. The detail sentence adds snow level, gust and the low after it; the quiet line, any
+ * next 14 days. The detail sentence adds the freezing level, gust and the low after it; the quiet line, any
  * smaller snowfall before it and the next storm after it.
  */
 export function stormHeadline(
@@ -333,9 +362,12 @@ export function stormHeadline(
   const start = part(storm.start);
   const end = part(storm.end);
   const heavy = part(storm.heaviest);
-  const timing = storm.underWay
-    ? `Snowing now: ${rangeWords(storm)} through ${end}`
-    : capitalize(`${rangeWords(storm)} ${when(storm)}`);
+  const timing =
+    storm.underWay && !storm.goesOn
+      ? `Snowing now: ${rangeWords(storm)} through ${end}`
+      : storm.underWay
+        ? `Snowing now: ${rangeWords(storm)} in the next ${STORM_DAYS} days, still snowing when they end`
+        : capitalize(`${rangeWords(storm)} ${when(storm)}`);
   const heaviest = heavy === start && heavy === end ? "" : `, heaviest ${heavy}`;
   const disagree = storm.disagree ? ", but the models disagree on how much" : "";
 

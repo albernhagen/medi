@@ -1,6 +1,6 @@
 # Storm headline
 
-The forecast page's "Next storm" section describes the next storm as a whole: its total, when it starts and ends, its heaviest period, then snow level, wind and the cold after it (MEDI-297). Andy said the old headline "feels like it's missing some detail": it named only the snowiest single day in the next five, so a storm across Saturday and Sunday was cut in half.
+The forecast page's "Next storm" section describes the next storm as a whole: its total, when it starts and ends, its heaviest period, then the freezing level, wind and the cold after it (MEDI-297). Andy said the old headline "feels like it's missing some detail": it named only the snowiest single day in the next five, so a storm across Saturday and Sunday was cut in half.
 
 ## Product
 
@@ -8,9 +8,11 @@ The forecast page's "Next storm" section describes the next storm as a whole: it
 - **The headline storm** is the first one in the next 14 days whose highest model total is 1 in or more. Smaller ones are only "snow".
 - **Headline**, at the summary sentence size: the total as lowest to highest model, the start and end as a weekday and part of the day, and the heaviest 6 hours: "6 to 11 in from Friday evening to Sunday morning, heaviest Saturday afternoon." Morning is 5 to 11 AM, afternoon 12 to 4 PM, evening 5 to 9 PM, overnight 10 PM to 4 AM, named for the evening before. A day a week or more away adds its date: "Sunday morning (Jan 17)".
 - A storm already falling in the current hour starts "Snowing now:" and counts only the hours still to come: "Snowing now: 6 to 11 in through Sunday morning, heaviest Saturday afternoon."
+- A storm still snowing when the 14 days end is cut there, and the headline says so and gives no end: "About 5 in from Wednesday afternoon (Jan 20), still snowing when the 14 days end." Its total covers only the hours inside the 14 days. Snow within six hours past the limit counts as the same storm going on.
+- The current hour counts whole, even late in it: the models give one value an hour, so "Snowing now" holds until the hour turns.
 - The range uses only models with a value for every hour of the storm, since a model that stops mid-storm has a total that is too low.
 - **Disagreement:** the headline adds "but the models disagree on how much" only when the models' water over the storm (rain included) differs by more than half of the middle value. Snow that differs only through the snow ratio is not disagreement.
-- **Detail sentence**, 18 px: the freezing level against the point's elevation when a model gives it ("snow level stays below 8,000 ft", or "rain may reach this elevation on Saturday afternoon" from the first hour any model's freezing level reaches the point), the highest middle gust and the way the wind blows from then, and the coldest middle temperature in the 24 hours after the storm.
+- **Detail sentence**, 18 px: the freezing level against the point's elevation when a model gives it ("freezing level stays below 8,000 ft", or "freezing level rises above this elevation on Saturday afternoon" from the first hour any model's freezing level is above the point). It is named as the freezing level, never as a snow level or as rain: snow often falls several hundred feet below it, and Medi does not work out a snow level, the highest middle gust and the way the wind blows from then, and the coldest middle temperature in the 24 hours after the storm.
 - **Quiet line:** any smaller snowfall before the storm ("Before it: about 0.3 in Thursday overnight.") and the next storm after it, each with its range, and ", 2 of 5 models reach it" when fewer than all the models run that far.
 - **No storm** of 1 in or more in 14 days: "No storm in the next 14 days." with "Next snow: ..." in the quiet line when there is a smaller snowfall.
 - All times are the point's own: the API sends local times with their offset, and the words are read from them.
