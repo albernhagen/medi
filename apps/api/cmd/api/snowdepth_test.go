@@ -15,12 +15,17 @@ import (
 )
 
 type stubSnowDepthService struct {
-	depth *snowpack.SnowDepth
-	err   error
+	depth    *snowpack.SnowDepth
+	stations []snowpack.StationReadings
+	err      error
 }
 
 func (s *stubSnowDepthService) GetSnowDepth(float64, float64) (*snowpack.SnowDepth, error) {
 	return s.depth, s.err
+}
+
+func (s *stubSnowDepthService) GetNearbyStations(float64, float64) ([]snowpack.StationReadings, error) {
+	return s.stations, s.err
 }
 
 func getSnowDepth(t *testing.T, svc snowpack.Service, query string) (*httptest.ResponseRecorder, map[string]any) {

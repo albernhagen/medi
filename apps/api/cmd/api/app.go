@@ -52,7 +52,8 @@ type App struct {
 	reportsService avalanche.ReportsService
 	// townForecastService serves GET /weather/town-forecast from Environment Canada.
 	townForecastService weather.TownForecastService
-	// snowDepthService serves GET /snow/depth from the nearest SNOTEL station (MEDI-191, ADR-0077).
+	// snowDepthService serves GET /snow/depth from the nearest SNOTEL station (MEDI-191, ADR-0077) and
+	// GET /snow/stations from the stations near a point (MEDI-285), sharing one cached station list.
 	snowDepthService snowpack.Service
 	// meService checks every signed-in route: a verified Firebase ID token for an email on the
 	// Firestore invite list (ADR-0059, ADR-0066).

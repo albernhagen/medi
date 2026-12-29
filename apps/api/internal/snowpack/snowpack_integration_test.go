@@ -29,3 +29,31 @@ func TestService_Integration(t *testing.T) {
 		t.Errorf("Mount Washington: err = %v, want ErrNoStation", err)
 	}
 }
+
+// TestService_Integration_NearbyStations asks the real AWDB REST API for the stations near Red Mountain Pass.
+func TestService_Integration_NearbyStations(t *testing.T) {
+	s := NewService(slog.New(slog.NewTextHandler(os.Stderr, nil)), "medi-integration-test")
+
+	got, err := s.GetNearbyStations(37.8989, -107.7128)
+	if err != nil {
+		t.Fatalf("Red Mountain Pass: %v", err)
+	}
+	if len(got) == 0 || got[0].Station.ID != "713" {
+		t.Fatalf("got %+v, want 713 first", got)
+	}
+	if len(got) > MaxNearbyStations {
+		t.Errorf("got %d stations", len(got))
+	}
+	for _, r := range got {
+		t.Logf("%s %s at %.1f mi on %s: depth %v, 24h %v, 3d %v, 7d %v, water %v, air %v", r.Station.ID, r.Station.Name,
+			r.Station.DistanceMiles, r.Date, deref(r.DepthIn), deref(r.NewSnow24hIn), deref(r.NewSnow3dIn), deref(r.NewSnow7dIn),
+			deref(r.WaterIn), deref(r.AirTempF))
+		if r.Station.DistanceMiles > NearbyMaxDistanceMiles {
+			t.Errorf("%s is %.1f miles away", r.Station.ID, r.Station.DistanceMiles)
+		}
+	}
+
+	if got, err := s.GetNearbyStations(44.2706, -71.3033); err != nil || len(got) != 0 {
+		t.Errorf("Mount Washington: got %+v, err %v; want an empty list", got, err)
+	}
+}

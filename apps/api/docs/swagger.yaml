@@ -1047,6 +1047,95 @@ definitions:
         example: ft
         type: string
     type: object
+  main.SnowStation:
+    properties:
+      airTempF:
+        description: AirTempF is the observed air temperature.
+        example: 14
+        type: number
+      date:
+        description: Date is the station's day the readings are from, at most 3 days
+          before its today.
+        example: "2026-12-26"
+        type: string
+      depthInches:
+        description: DepthInches is the snow depth.
+        example: 48
+        type: number
+      distanceMiles:
+        description: DistanceMiles is from the asked point, in a straight line, to
+          one decimal.
+        example: 0.5
+        type: number
+      elevationFeet:
+        example: 11060
+        type: number
+      fetchedAt:
+        example: "2026-12-27T15:00:00Z"
+        type: string
+      id:
+        example: "713"
+        type: string
+      latitude:
+        example: 37.89168
+        type: number
+      longitude:
+        example: -107.71389
+        type: number
+      name:
+        example: Red Mountain Pass
+        type: string
+      newSnow3dInches:
+        description: NewSnow3dInches is the rise in depth from 3 days before Date,
+          never below 0.
+        example: 5
+        type: number
+      newSnow7dInches:
+        description: NewSnow7dInches is the rise in depth from 7 days before Date,
+          never below 0.
+        example: 5
+        type: number
+      newSnow24hInches:
+        description: NewSnow24hInches is the rise in depth from the day before Date,
+          never below 0.
+        example: 4
+        type: number
+      url:
+        example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713
+        type: string
+      waterInches:
+        description: WaterInches is the snow water equivalent.
+        example: 12.4
+        type: number
+    type: object
+  main.SnowStationsResponse:
+    properties:
+      source:
+        $ref: '#/definitions/main.SnowDepthSource'
+      stations:
+        description: Stations has at most 3 entries, nearest first, all within 15
+          miles. Empty, not an error, when none is.
+        items:
+          $ref: '#/definitions/main.SnowStation'
+        type: array
+      units:
+        $ref: '#/definitions/main.SnowStationsUnits'
+    type: object
+  main.SnowStationsUnits:
+    properties:
+      distance:
+        example: mi
+        type: string
+      elevation:
+        example: ft
+        type: string
+      snow:
+        example: in
+        type: string
+      temperature:
+        example: F
+        type: string
+    type: object
   main.TownAlert:
     properties:
       areas:
@@ -2173,6 +2262,59 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: Get the last 30 days of measured snow depth at the nearest SNOTEL station
+      tags:
+      - snow
+  /snow/stations:
+    get:
+      description: Up to 3 active SNOTEL stations that report snow depth, within 15
+        miles in a straight line, nearest first. Each has its newest day's snow depth,
+        the rise in depth over 24 hours, 3 days and 7 days (never below 0), snow water
+        equivalent and observed air temperature. A value the station did not send
+        is null, never 0. A station with no reading in the last 3 days is left out.
+        No station in range, as in Canada or the eastern US, is an empty list. The
+        station list is cached for 24 hours and each station's readings for 1 hour.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Latitude in decimal degrees
+        example: 37.8989
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.7128
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.SnowStationsResponse'
+        "400":
+          description: latitude or longitude missing or out of range
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "502":
+          description: the SNOTEL source failed (code source_failed)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get the SNOTEL stations near a point with their latest readings
       tags:
       - snow
   /weather/discussion:

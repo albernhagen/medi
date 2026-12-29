@@ -123,3 +123,50 @@ func TestHTTPSOnly_RefusesARedirectToHTTP(t *testing.T) {
 		t.Errorf("https: %v", err)
 	}
 }
+
+func TestGetDailyData_AsksForEveryElementInOneRequest(t *testing.T) {
+	var query, path string
+	c := newTestClient(t, serveFile(t, "data_red_mountain_measurements.json", &query, &path))
+	data, err := c.GetDailyData("713:CO:SNTL", []string{SnowDepthElement, WaterEquivalentElement, AirTempObservedElement}, "2026-12-17", "2026-12-27")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/data" ||
+		query != "beginDate=2026-12-17&duration=DAILY&elements=SNWD%2CWTEQ%2CTOBS&endDate=2026-12-27&stationTriplets=713%3ACO%3ASNTL" {
+		t.Errorf("request = %s?%s", path, query)
+	}
+	if len(data) != 1 || len(data[0].Data) != 3 {
+		t.Fatalf("data = %+v", data)
+	}
+	units := map[string]string{}
+	for _, el := range data[0].Data {
+		units[el.StationElement.ElementCode] = el.StationElement.StoredUnitCode
+		if len(el.Values) != 10 || el.Values[9].Date != "2026-12-26" {
+			t.Errorf("%s values = %+v", el.StationElement.ElementCode, el.Values)
+		}
+	}
+	if units["SNWD"] != "in" || units["WTEQ"] != "in" || units["TOBS"] != "degF" {
+		t.Errorf("units = %v", units)
+	}
+}
+
+func TestGetDailyData_RefusesAnUnknownElementWithoutARequest(t *testing.T) {
+	c := newTestClient(t, func(http.ResponseWriter, *http.Request) { t.Error("made a request") })
+	for _, elements := range [][]string{nil, {"PREC"}, {"SNWD", "SNWD&x=1"}} {
+		if _, err := c.GetDailyData("713:CO:SNTL", elements, "2026-12-17", "2026-12-27"); !errors.Is(err, ErrInvalidElement) {
+			t.Errorf("%q: err = %v, want ErrInvalidElement", elements, err)
+		}
+	}
+}
+
+func TestGetSnowDepthStations_ReadsTheRecordedListNearRedMountainPass(t *testing.T) {
+	var query, path string
+	c := newTestClient(t, serveFile(t, "stations_red_mountain.json", &query, &path))
+	stations, err := c.GetSnowDepthStations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stations) != 6 || stations[0].StationTriplet != "713:CO:SNTL" || stations[0].Elevation != 11060 {
+		t.Errorf("stations = %+v", stations)
+	}
+}
