@@ -250,7 +250,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - A 150 by 126 px mountain (124 px wide on phones), cut into three elevation bands, each filled with its danger colour.
 - Beside it, three rows, one per band, top band first. Each row shows the level number and word, such as "4 High", in weight 800, with the band name under it. The text is in ink on the ground, not on a coloured chip.
 - The center's own band names are used as published.
-- One line under it gives tomorrow's rating, in words.
+- Two days side by side, the forecast's first day and the next, stacked at 700 px and narrower. Each has its own mountain and rows, headed with the day and date, such as "Today, Tue Dec 29" (MEDI-281). In a narrow column the rows sit under the mountain. One day only when the center rates one; any later day is one line in words.
 
 **Avalanche center quote**
 
@@ -264,7 +264,8 @@ Reuse the existing components before adding one; a new one joins the shared set.
 **Avalanche problem**
 
 - An aspect and elevation rose: eight compass directions around three rings, with above treeline at the centre and below treeline on the outside. Affected parts are filled in the link colour; the rest are outlined in the rule colour.
-- Beside it: the problem name, likelihood and size, in the center's words.
+- Each problem is a row: the rose, then the problem name, where it is in words, and two five-step bars (MEDI-281). Likelihood runs Unlikely, Possible, Likely, Very likely, Certain; size runs 1 to 5. The steps the center names are filled, a range fills every step in it, and the center's words show under each bar ("Possible", "1 to 2"). Filled steps use the link colour, empty ones an outline in the rule colour: never a danger colour. Each bar has a text alternative, such as "Likelihood: possible".
+- A problem with no likelihood or size has no bar. One sentence under the problems explains the rose's rings.
 
 **Snow by model table**
 
