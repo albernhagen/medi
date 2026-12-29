@@ -167,6 +167,7 @@ export function LiveForecast({
   aiSummary,
   saveArea,
   measuredDepth,
+  accuracy,
   alerts,
   avalanche,
   avalancheText,
@@ -179,6 +180,7 @@ export function LiveForecast({
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
   measuredDepth?: ReactNode;
+  accuracy?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
@@ -282,6 +284,7 @@ export function LiveForecast({
       <div className="forecast-wrap forecast-lower">
         {byModel}
         {measuredDepth}
+        {accuracy}
       </div>
 
       <footer className="forecast-foot">
@@ -344,7 +347,8 @@ export function LiveForecast({
  * `aiSummary` is a saved area's AI summary section under the summary sentence (MEDI-186); it shows
  * only with a forecast, so the other states never ask for it. `measuredDepth` is a US point's
  * measured snow depth section beside the snow by model table (MEDI-192); it too shows only with a
- * forecast.
+ * forecast. `accuracy` is a US point's forecast accuracy table under them (MEDI-346), also only
+ * with a forecast.
  * `savedName` heads the page when it is a saved area (MEDI-280); `centerFact` is the avalanche
  * center and zone streamed into the quiet line under the heading.
  */
@@ -356,6 +360,7 @@ export function ForecastScreen({
   aiSummary = null,
   saveArea = null,
   measuredDepth = null,
+  accuracy = null,
   alerts = null,
   avalanche = null,
   avalancheText = null,
@@ -370,6 +375,7 @@ export function ForecastScreen({
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
   measuredDepth?: ReactNode;
+  accuracy?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
@@ -406,6 +412,7 @@ export function ForecastScreen({
           aiSummary={aiSummary}
           saveArea={saveArea}
           measuredDepth={measuredDepth}
+          accuracy={accuracy}
           {...streamed}
           probabilities={probabilities}
         />

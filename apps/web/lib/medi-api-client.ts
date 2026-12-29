@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, and GET /places/search, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, and GET /places/search, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -61,6 +61,13 @@ import type {
   SnowDepthResult,
   SnowDepthSource,
 } from "../app/forecast/measured-depth";
+import {
+  ACCURACY_PERIOD_DAYS,
+  type AccuracyResult,
+  type ApiForecastAccuracy,
+  type ApiModelScore,
+  type ForecastAccuracySource,
+} from "../app/forecast/forecast-accuracy";
 import { AREA_ID } from "../app/areas/areas";
 import type {
   ApiArea,
@@ -145,6 +152,13 @@ export const SNOW_DEPTH_TIMEOUT_MS = 15_000;
 export const SNOW_DEPTH_MAX_DAYS = 60;
 // The deepest SNOTEL readings are a few hundred inches; more is not a reading.
 export const SNOW_DEPTH_MAX_INCHES = 1_000;
+// The forecast accuracy's own cap (MEDI-346): the API reads the nearest station and its stored
+// scores. The page shows the rest of the forecast while it waits.
+export const ACCURACY_TIMEOUT_MS = 15_000;
+// Eight models today; more than this is not the API's answer.
+export const ACCURACY_MAX_MODELS = 20;
+// A day's water gap is a few tenths of an inch; more than this is not a score.
+export const ACCURACY_MAX_INCHES = 100;
 // The saved areas' caps (MEDI-97): the list is one Firestore read. A new area waits for the
 // point's location lookup, which can take several seconds the first time.
 export const AREAS_TIMEOUT_MS = 10_000;
@@ -198,6 +212,7 @@ export type MediApiClientOptions = {
   reportsTimeoutMs?: number;
   caicDiscussionTimeoutMs?: number;
   snowDepthTimeoutMs?: number;
+  accuracyTimeoutMs?: number;
   areasTimeoutMs?: number;
   createAreaTimeoutMs?: number;
   log?: (message: string) => void;
@@ -211,6 +226,7 @@ export type MediApiClient = WeatherForecastSource &
   PublicReportsSource &
   CaicDiscussionSource &
   SnowDepthSource &
+  ForecastAccuracySource &
   AreasSource &
   GlanceSource &
   SummarySource &
@@ -236,6 +252,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     reportsTimeoutMs = REPORTS_TIMEOUT_MS,
     caicDiscussionTimeoutMs = CAIC_DISCUSSION_TIMEOUT_MS,
     snowDepthTimeoutMs = SNOW_DEPTH_TIMEOUT_MS,
+    accuracyTimeoutMs = ACCURACY_TIMEOUT_MS,
     areasTimeoutMs = AREAS_TIMEOUT_MS,
     createAreaTimeoutMs = CREATE_AREA_TIMEOUT_MS,
     log = () => {},
@@ -506,6 +523,36 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return unavailable;
       }
       return { ok: true, depth };
+    },
+
+    async getForecastAccuracy(coordinates: Coordinates): Promise<AccuracyResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "forecast accuracy";
+      const answer = await get("/weather/accuracy", coordinates, name, accuracyTimeoutMs);
+      if (answer.kind === "none") return unavailable;
+      // 404 {"code":"no_station"}: no SNOTEL station within 25 miles. 404
+      // {"code":"not_enough_data"}: too few scored days. A 404 with no code is the router's own: the
+      // API doesn't have the route yet, so the page leaves the section out. Anything else:
+      // "unavailable".
+      if (answer.kind === "error") {
+        if (answer.status === 404) {
+          if (answer.code === "no_station" || answer.code === "not_enough_data") {
+            return { ok: false, failure: answer.code };
+          }
+          if (answer.code === undefined) {
+            log(`${name} route not found`);
+            return { ok: false, failure: "no_route" };
+          }
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return unavailable;
+      }
+      const accuracy = toApiForecastAccuracy(answer.body);
+      if (!accuracy) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, accuracy };
     },
 
     async listAreas(): Promise<AreasResult> {
@@ -1566,6 +1613,70 @@ export function toApiSnowDepth(body: unknown): ApiSnowDepth | undefined {
     days.push(day);
   }
   return { station: { id, name: name.trim(), elevation, distance, url }, days };
+}
+
+/** Whole days from `from` to `to`, or undefined when either isn't a date. */
+function daysBetween(from: string, to: string): number | undefined {
+  if (!LOCAL_DATE.test(from) || !LOCAL_DATE.test(to)) return undefined;
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  if (Number.isNaN(start) || Number.isNaN(end)) return undefined;
+  // A real calendar day only: Date.parse rolls "2026-02-30" over to March.
+  if (new Date(start).toISOString().slice(0, 10) !== from) return undefined;
+  if (new Date(end).toISOString().slice(0, 10) !== to) return undefined;
+  return Math.round((end - start) / 86_400_000);
+}
+
+function modelScoreOf(value: unknown, periodDays: number): ApiModelScore | undefined {
+  if (!isRecord(value)) return undefined;
+  const model = shortText(value.model, 100);
+  const name = shortText(value.name, 60)?.trim();
+  const days = finite(value.days);
+  const meanError = finite(value.meanError);
+  const meanAbsoluteError = amount(value.meanAbsoluteError);
+  if (!model || !name || days === undefined || meanError === undefined) return undefined;
+  if (meanAbsoluteError === undefined || meanAbsoluteError > ACCURACY_MAX_INCHES) return undefined;
+  if (Math.abs(meanError) > ACCURACY_MAX_INCHES) return undefined;
+  if (!Number.isInteger(days) || days < 0 || days > periodDays) return undefined;
+  return { model, name, days, meanError, meanAbsoluteError };
+}
+
+/**
+ * The API's forecast accuracy JSON is untrusted input. The station is checked like the snow
+ * depth's: its link https on the NRCS site. The period is two real dates, oldest first, at most
+ * 60 days and a day of slack; each model's scored days fit in it, each model appears once, and the
+ * gaps are finite inches. One odd field makes the whole answer unreadable, so the table never
+ * shows a guessed score.
+ */
+export function toApiForecastAccuracy(body: unknown): ApiForecastAccuracy | undefined {
+  if (!isRecord(body) || !isRecord(body.station) || !Array.isArray(body.models)) return undefined;
+  const { station } = body;
+  const id = shortText(station.id, 40);
+  const stationName = shortText(station.name, 200)?.trim();
+  const elevation = finite(station.elevation);
+  const distance = amount(station.distance);
+  const url = httpsUrl(station.url);
+  if (!id || !stationName || elevation === undefined || distance === undefined || !url) {
+    return undefined;
+  }
+  if (new URL(url).hostname !== "wcc.sc.egov.usda.gov") return undefined;
+  const from = text(body.from);
+  const to = text(body.to);
+  const span = daysBetween(from, to);
+  if (span === undefined || span < 0 || span + 1 > ACCURACY_PERIOD_DAYS + 1) return undefined;
+  if (body.models.length > ACCURACY_MAX_MODELS) return undefined;
+  const models: ApiModelScore[] = [];
+  for (const item of body.models) {
+    const score = modelScoreOf(item, span + 1);
+    if (!score || models.some((m) => m.model === score.model)) return undefined;
+    models.push(score);
+  }
+  return {
+    station: { id, name: stationName, elevation, distance, url },
+    from,
+    to,
+    models,
+  };
 }
 
 /** The `code` of an API error body, or undefined when there is none. */

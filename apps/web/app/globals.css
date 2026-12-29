@@ -793,6 +793,13 @@ button:disabled {
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
     column-gap: 72px;
   }
+
+  /* Forecast accuracy (MEDI-346): its own full-width row under the two columns, above a rule. */
+  .forecast-lower > .forecast-accuracy {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--rule);
+    padding-top: var(--space-8);
+  }
 }
 
 @media (max-width: 1000px) {
@@ -1910,8 +1917,14 @@ ul.model-key li,
 }
 
 .depth-latest p,
-.measured-depth > p {
+.measured-depth > p,
+.forecast-accuracy > p {
   margin: 0;
+}
+
+/* Forecast accuracy (MEDI-346): the explanation at reading width, the table like snow by model. */
+.forecast-accuracy > p {
+  max-width: 70ch;
 }
 
 .depth-field {
