@@ -16,11 +16,7 @@ const HEADING_ID = "measured-depth-heading";
 
 export function MeasuredDepthFrame({ children }: { children: ReactNode }) {
   return (
-    <section
-      id="measured-depth"
-      className="forecast-wrap measured-depth"
-      aria-labelledby={HEADING_ID}
-    >
+    <section id="measured-depth" className="measured-depth" aria-labelledby={HEADING_ID}>
       <h2 id={HEADING_ID}>Measured snow depth</h2>
       {children}
     </section>

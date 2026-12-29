@@ -63,18 +63,19 @@ export async function generateMetadata({
 //   it doesn't cover is asked about too. A US point never calls the route.
 // - The avalanche forecast from avalanche.org or Avalanche Canada (MEDI-102, MEDI-76). It
 //   is asked for even when the weather forecast failed, so it still shows at the daily limit. The
-//   danger section sits beside the summary; the center's words beside the snow by model table.
-// - Avalanche Canada's public reports nearby, only for a Canadian point, under the center's words
-//   (MEDI-77). A US point never calls the route.
-// - CAIC's Regional Discussion, under the center's words, only once the avalanche forecast says
+//   danger section sits beside the summary; the center's words come next, before the weather
+//   office's, with the rest of the text behind "Read the full forecast" (MEDI-290).
+// - Avalanche Canada's public reports nearby, only for a Canadian point, inside the center's full
+//   text (MEDI-77). A US point never calls the route. They show once the avalanche forecast is in.
+// - CAIC's Regional Discussion, inside the center's full text, only once the avalanche forecast says
 //   the point is CAIC's (MEDI-84). The API sends its text to one account; the rest get the link.
 // - The ensemble probabilities, only with a forecast to draw them on, because that call costs about
 //   42 of the day's Open-Meteo calls. The snow field shows the models view at once, and its
 //   Probability choice turns on when they arrive (MEDI-91).
 // - The user's saved areas, asked for at the start, so the page can offer "Save this area" for a
 //   point that isn't saved (MEDI-97). When they can't be read, the page shows as before.
-// - The snow depth measured at the nearest SNOTEL station, right under the snow field, only for a
-//   US point (MEDI-192). A Canadian or unknown point makes no call.
+// - The snow depth measured at the nearest SNOTEL station, beside the snow by model table, only
+//   for a US point (MEDI-192). A Canadian or unknown point makes no call.
 // - The heading: a saved area's own name, when the point is one of the user's areas; else the
 //   place (MEDI-280). The link's area id only picks between two areas at one point. The saved
 //   areas are read alongside the forecast, so the name costs no extra wait in most cases.
@@ -151,11 +152,16 @@ export default async function ForecastPage({
       }
       avalancheText={
         avalanche ? (
-          <>
-            <AvalancheDetailsSlot result={avalanche} zone={zone} />
-            {caic ? <CaicDiscussionSlot result={caic} zone={zone} /> : null}
-            {reports ? <AvalancheReportsSlot result={reports} /> : null}
-          </>
+          <AvalancheDetailsSlot
+            result={avalanche}
+            zone={zone}
+            more={
+              <>
+                {caic ? <CaicDiscussionSlot result={caic} zone={zone} /> : null}
+                {reports ? <AvalancheReportsSlot result={reports} /> : null}
+              </>
+            }
+          />
         ) : null
       }
       discussion={

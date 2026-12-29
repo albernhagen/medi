@@ -114,7 +114,7 @@ describe("ForecastPage with CAIC's Regional Discussion", () => {
   it("GivenTheDiscussionFails_ThenTheRestOfTheAvalancheForecastStillShows", async () => {
     const { page, text } = await render({ discussion: () => reply({}, 502) });
     expect(plain(caicSection(page))).toContain("Regional Discussion didn't load");
-    expect(text).toContain("Avalanche forecast");
+    expect(text).toContain("Avalanche danger");
     expect(text).toContain(sampleAvalancheBody().center.name);
   });
 

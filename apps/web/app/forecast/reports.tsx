@@ -1,4 +1,5 @@
-// Avalanche Canada's public reports near a Canadian point (MEDI-77), under the avalanche forecast.
+// Avalanche Canada's public reports near a Canadian point (MEDI-77), under the avalanche forecast,
+// inside its "Read the full forecast" part (MEDI-290): the section heading is an h3, each report h4.
 // Server components. Titles and comments are strangers' plain text: React renders them as text,
 // never as HTML, and CSS breaks long words so nothing scrolls sideways at 360 px. No danger colours
 // here (design.md, Colour). The section streams in from its own API call, apart from the forecast.
@@ -20,7 +21,7 @@ function Report({ report }: { report: ReportShown }) {
       <p className="note quiet">
         {report.day}. {report.distance}.
       </p>
-      <h3>{report.title}</h3>
+      <h4>{report.title}</h4>
       {report.context ? <p className="note quiet">{report.context}</p> : null}
       {report.sawAvalanche ? (
         <>
@@ -43,7 +44,7 @@ function Report({ report }: { report: ReportShown }) {
 function ReportsFrame({ children }: { children: ReactNode }) {
   return (
     <section className="avalanche-reports" aria-labelledby="reports-heading">
-      <h2 id="reports-heading">Public reports nearby</h2>
+      <h3 id="reports-heading">Public reports nearby</h3>
       <p className="note quiet">
         What members of the public saw in the last 7 days within 31 miles (50 km), as they posted it
         to Avalanche Canada&apos;s{" "}

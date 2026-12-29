@@ -1,5 +1,6 @@
 // CAIC's Regional Discussion under the avalanche forecast, for a CAIC zone only (MEDI-84). Server
-// components, in the avalanche text section's style. The API sends the text to one account only;
+// components, in the avalanche text section's style, inside its "Read the full forecast" part
+// (MEDI-290), so its heading is a level below the section's. The API sends the text to one account only;
 // everyone sees the link to CAIC's site. The section streams in from its own API call, after the
 // avalanche forecast, so a failure here never hides the forecast.
 import { Suspense, type ReactNode } from "react";
@@ -16,7 +17,7 @@ const CAIC = "Colorado Avalanche Information Center";
 function CaicFrame({ children }: { children: ReactNode }) {
   return (
     <section className="avalanche-text" aria-labelledby="caic-discussion-heading">
-      <h2 id="caic-discussion-heading">Regional Discussion</h2>
+      <h3 id="caic-discussion-heading">Regional Discussion</h3>
       {children}
     </section>
   );

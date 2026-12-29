@@ -1,6 +1,8 @@
-// The NWS forecast discussion, every section word for word (design.md, Forecast discussion).
-// The live page streams it in on its own (MEDI-90): the forecast shows while it loads, and a
-// failure shows in this section only.
+// The NWS forecast discussion, every section word for word (design.md, Forecast discussion), under
+// "What the weather office says" (MEDI-290). The key messages show, or the first section when there
+// are none; the rest opens in place behind "Read the full discussion", a native <details>, so it
+// works without scripts. The live page streams it in on its own (MEDI-90): the forecast shows while
+// it loads, and a failure shows in this section only.
 import { Suspense, type ReactNode } from "react";
 import { ErrorState } from "../../components/states";
 import {
@@ -44,18 +46,40 @@ function Block({ block, title }: { block: DiscussionBlock; title: string }) {
 /** The section's frame: its id is what the Discussion navigation item opens. */
 export function DiscussionFrame({ children }: { children: ReactNode }) {
   return (
-    <section
-      id="discussion"
-      className="forecast-wrap discussion"
-      aria-labelledby="discussion-heading"
-    >
-      <h2 id="discussion-heading">Forecast discussion</h2>
+    <section id="discussion" className="discussion" aria-labelledby="discussion-heading">
+      <h2 id="discussion-heading">What the weather office says</h2>
       {children}
     </section>
   );
 }
 
+/** The section that shows before "Read the full discussion": the key messages, else the first. */
+export function leadSection(sections: DiscussionSection[]): number {
+  const key = sections.findIndex((s) => s.title.trim().toLowerCase() === "key messages");
+  return key === -1 ? 0 : key;
+}
+
+function Part({ section }: { section: DiscussionSection }) {
+  return (
+    <div className="discussion-part">
+      <div>
+        <h3>{section.title}</h3>
+        {section.period ? <p className="note quiet">{section.period}</p> : null}
+        {section.issued ? <p className="note quiet">{section.issued}</p> : null}
+      </div>
+      <div className="full-text">
+        {section.blocks.map((block, k) => (
+          <Block key={k} block={block} title={section.title} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function DiscussionText({ discussion }: { discussion: DiscussionView }) {
+  const lead = leadSection(discussion.sections);
+  const shown = discussion.sections[lead];
+  const rest = discussion.sections.filter((_, i) => i !== lead);
   return (
     <>
       <p className="note quiet">
@@ -65,20 +89,17 @@ export function DiscussionText({ discussion }: { discussion: DiscussionView }) {
           Original discussion
         </a>
       </p>
-      {discussion.sections.map((section, i) => (
-        <div key={i} className="discussion-part">
-          <div>
-            <h3>{section.title}</h3>
-            {section.period ? <p className="note quiet">{section.period}</p> : null}
-            {section.issued ? <p className="note quiet">{section.issued}</p> : null}
-          </div>
-          <div className="full-text">
-            {section.blocks.map((block, k) => (
-              <Block key={k} block={block} title={section.title} />
+      {shown ? <Part section={shown} /> : null}
+      {rest.length > 0 ? (
+        <details className="read-more">
+          <summary>Read the full discussion</summary>
+          <div className="read-more-body">
+            {rest.map((section, i) => (
+              <Part key={i} section={section} />
             ))}
           </div>
-        </div>
-      ))}
+        </details>
+      ) : null}
     </>
   );
 }

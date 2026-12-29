@@ -1,7 +1,8 @@
-// The avalanche forecast on the forecast page (MEDI-102; design.md, Components): the danger block
-// beside the summary, and the center's quote, problems and discussion beside the snow by model
-// table. Server components. The drawings are plain SVG with the meaning in text beside them, so
-// they are hidden from screen readers; each likelihood and size bar is one image with its own
+// The avalanche forecast on the forecast page (MEDI-102; design.md, Components): "Avalanche danger",
+// with the danger blocks and problem rows, beside the summary; and "What the avalanche center says",
+// its bottom line with the rest behind "Read the full forecast" (MEDI-290). Server components.
+// The drawings are plain SVG with the meaning in text beside them, so they are hidden from screen
+// readers; each likelihood and size bar is one image with its own
 // text alternative (MEDI-281). Danger colours appear only on a current rating, always with
 // its number and word. Both parts stream in from one API call, apart from the weather.
 import { Fragment, Suspense, type ReactNode } from "react";
@@ -201,19 +202,13 @@ export function CenterText({ html, label }: { html: string; label: string }) {
   );
 }
 
-// --- The danger section, beside the summary ---
+// --- The danger section, beside the summary ("Next storm") ---
 
 /** The section's frame: its id is what the Avalanche navigation item opens. */
-export function AvalancheFrame({
-  heading = "Avalanche forecast",
-  children,
-}: {
-  heading?: string;
-  children: ReactNode;
-}) {
+export function AvalancheFrame({ children }: { children: ReactNode }) {
   return (
     <section id="avalanche" className="danger" aria-labelledby="avalanche-heading">
-      <h2 id="avalanche-heading">{heading}</h2>
+      <h2 id="avalanche-heading">Avalanche danger</h2>
       {children}
     </section>
   );
@@ -232,15 +227,21 @@ function Times({ forecast, zone }: { forecast: ApiAvalancheForecast; zone: strin
   );
 }
 
+/** The center that issued the forecast, and its zone when the forecast names one. */
 function ZoneLine({ forecast }: { forecast: ApiAvalancheForecast }) {
   const name = zoneName(forecast);
   // Some Canadian zone names are 100+ characters joined by hyphens: they wrap anywhere.
-  return name ? <p className="quiet zone-name">{name}</p> : null;
+  return (
+    <p className="quiet zone-name">
+      {forecast.center.name}
+      {name ? ` · ${name}` : null}
+    </p>
+  );
 }
 
 /**
  * Credit for an Avalanche Canada forecast: Avalanche Canada and the agency that issued it, as its
- * data sharing policy asks. avalanche.org's forecasts credit their center in the heading.
+ * data sharing policy asks. avalanche.org's forecasts credit their center in the zone line.
  */
 function Credit({ forecast }: { forecast: ApiAvalancheForecast }) {
   if (forecast.source.name === "avalanche.org") return null;
@@ -351,7 +352,7 @@ export function AvalancheTop({
     case "forecast": {
       const { forecast } = shown;
       return (
-        <AvalancheFrame heading={forecast.center.name}>
+        <AvalancheFrame>
           <ZoneLine forecast={forecast} />
           <Warnings warnings={shown.warnings} center={forecast.center.name} />
           <Times forecast={forecast} zone={zone} />
@@ -376,6 +377,7 @@ export function AvalancheTop({
           {forecast.confidence ? (
             <p className="note quiet">Confidence: {forecast.confidence}.</p>
           ) : null}
+          <Problems forecast={forecast} />
           <OtherForecast forecast={forecast} />
         </AvalancheFrame>
       );
@@ -383,7 +385,7 @@ export function AvalancheTop({
     case "link_only": {
       const { forecast } = shown;
       return (
-        <AvalancheFrame heading={forecast.center.name}>
+        <AvalancheFrame>
           <ZoneLine forecast={forecast} />
           <Times forecast={forecast} zone={zone} />
           <p className="row-heading">The zone&apos;s single rating</p>
@@ -402,20 +404,21 @@ export function AvalancheTop({
     case "summary": {
       const { forecast } = shown;
       return (
-        <AvalancheFrame heading={forecast.center.name}>
+        <AvalancheFrame>
           <ZoneLine forecast={forecast} />
           <Times forecast={forecast} zone={zone} />
           <p>
             {forecast.center.name} published a summary and gave no danger ratings. Its full text is
-            below.
+            under &ldquo;What the avalanche center says&rdquo;, below.
           </p>
+          <Problems forecast={forecast} />
         </AvalancheFrame>
       );
     }
     case "expired": {
       const { forecast } = shown;
       return (
-        <AvalancheFrame heading={forecast.center.name}>
+        <AvalancheFrame>
           <ZoneLine forecast={forecast} />
           <p>
             {forecast.expiresAt
@@ -536,7 +539,7 @@ export function CenterFactSlot({ result }: { result: Result }) {
   );
 }
 
-// --- The center's words, beside the snow by model table ---
+// --- The problem rows, and the center's words under "What the avalanche center says" ---
 
 /**
  * A five-step bar in the link colour, never a danger colour, with the center's words under it. The
@@ -568,7 +571,8 @@ function capitalised(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function Problem({ problem, center }: { problem: AvalancheProblem; center: string }) {
+/** One problem's row: its rose, name, where it is and two bars. Its notes are in the full text. */
+function ProblemRow({ problem }: { problem: AvalancheProblem }) {
   return (
     <li className="problem">
       <div className="problem-head">
@@ -588,12 +592,28 @@ function Problem({ problem, center }: { problem: AvalancheProblem; center: strin
           ) : null}
         </div>
       </div>
-      {hasWords(problem.discussion) ? (
-        <div className="full-text center-text">
-          <CenterText html={problem.discussion} label={`${center} ${problem.name}`} />
-        </div>
-      ) : null}
     </li>
+  );
+}
+
+/** The problem rows in the danger section, under the danger blocks. */
+function Problems({ forecast }: { forecast: ApiAvalancheForecast }) {
+  const problems = toProblems(forecast.problems);
+  if (problems.length === 0) return null;
+  return (
+    <>
+      <h3 className="row-heading">Avalanche problems</h3>
+      <ul className="problem-list">
+        {problems.map((problem) => (
+          <ProblemRow key={`${problem.rank}-${problem.name}`} problem={problem} />
+        ))}
+      </ul>
+      <p className="note quiet">
+        Each rose shows the compass directions of the slopes a problem is on. Each ring is an
+        elevation band: above treeline in the centre, near treeline in the middle and below treeline
+        outside.
+      </p>
+    </>
   );
 }
 
@@ -611,24 +631,49 @@ function Observations({ forecast }: { forecast: ApiAvalancheForecast }) {
   );
 }
 
-/** The quote, problems and full discussion of a current forecast or summary. */
-export function AvalancheDetails({ shown, zone }: { shown: AvalancheShown; zone: string }) {
+/** The section's heading; its id is not a navigation target, the danger section's is. */
+function CenterSaysFrame({ children }: { children: ReactNode }) {
+  return (
+    <section className="avalanche-text" aria-labelledby="avalanche-text-heading">
+      <h2 id="avalanche-text-heading">What the avalanche center says</h2>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * "What the avalanche center says": the bottom line, then the rest of the center's text behind
+ * "Read the full forecast", a native <details> that works without scripts. `more` is the page's
+ * other avalanche text (CAIC's Regional Discussion, Avalanche Canada's public reports), which goes
+ * inside that part; with no center text to show, it shows on its own.
+ */
+export function AvalancheDetails({
+  shown,
+  zone,
+  more = null,
+}: {
+  shown: AvalancheShown;
+  zone: string;
+  more?: ReactNode;
+}) {
   if (shown.kind === "link_only") {
     return (
-      <section className="avalanche-text" aria-label="Avalanche field reports">
-        <Observations forecast={shown.forecast} />
-      </section>
+      <>
+        <section className="avalanche-text" aria-label="Avalanche field reports">
+          <Observations forecast={shown.forecast} />
+        </section>
+        {more}
+      </>
     );
   }
-  if (shown.kind !== "forecast" && shown.kind !== "summary") return null;
+  if (shown.kind !== "forecast" && shown.kind !== "summary") return <>{more}</>;
   const { forecast } = shown;
   const center = forecast.center.name;
   // Parks Canada and others sign with the center's own name: don't say it twice.
   const author = forecast.author.trim();
-  const problems = toProblems(forecast.problems);
+  const notes = toProblems(forecast.problems).filter((p) => hasWords(p.discussion));
   return (
-    <section className="avalanche-text" aria-labelledby="avalanche-text-heading">
-      <h2 id="avalanche-text-heading">Avalanche forecast</h2>
+    <CenterSaysFrame>
       <p className="note quiet">
         Word for word from {center}
         {author && author !== center ? `, by ${author}` : ""}. Issued{" "}
@@ -643,81 +688,101 @@ export function AvalancheDetails({ shown, zone }: { shown: AvalancheShown; zone:
         <blockquote className="quote center-text">
           <CenterText html={forecast.bottomLine} label={`${center} bottom line`} />
         </blockquote>
-      ) : null}
-      {problems.length > 0 ? (
-        <>
-          <h3 className="row-heading">Avalanche problems</h3>
-          <ul className="problem-list">
-            {problems.map((problem) => (
-              <Problem key={`${problem.rank}-${problem.name}`} problem={problem} center={center} />
-            ))}
-          </ul>
-          <p className="note quiet">
-            Each rose shows the compass directions of the slopes a problem is on. Each ring is an
-            elevation band: above treeline in the centre, near treeline in the middle and below
-            treeline outside.
-          </p>
-        </>
-      ) : null}
-      {forecast.travelAdvice.length > 0 ? (
-        <>
-          <h3 className="row-heading">Terrain and travel advice</h3>
-          <ul className="travel-advice">
-            {forecast.travelAdvice.map((advice, i) => (
-              <li key={i}>{advice}</li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-      {forecast.summaries
-        .filter((t) => hasWords(t.content))
-        .map((t, i) => (
-          <div key={i} className="full-text center-text">
-            <h3>{t.title || "Summary"}</h3>
-            <CenterText html={t.content} label={`${center} ${t.title}`} />
-          </div>
-        ))}
-      {forecast.notices
-        .filter((n) => n.kind === "info" && hasWords(n.content))
-        .map((n, i) => (
-          <div key={i} className="note center-text">
-            <CenterText html={n.content} label={`${center} note`} />
-          </div>
-        ))}
-      {shown.kind === "forecast" && forecast.danger.length > 0 && hasWords(forecast.message) ? (
-        <div className="full-text center-text">
-          <h3>Message</h3>
-          <CenterText html={forecast.message} label={`${center} message`} />
-        </div>
-      ) : null}
-      {hasWords(forecast.discussion) ? (
-        <div className="full-text center-text">
-          <h3>Discussion</h3>
-          <CenterText html={forecast.discussion} label={`${center} discussion`} />
-        </div>
-      ) : forecast.summaries.length > 0 ? null : (
-        <p>
-          {center}&apos;s full discussion is on its site.{" "}
-          <a href={forecast.forecastUrl} rel="noreferrer">
-            Read it there
-          </a>
-          .
+      ) : (
+        <p className="note quiet">
+          {center} sent no bottom line. Its text is in the full forecast.
         </p>
       )}
-      <Observations forecast={forecast} />
-    </section>
+      <details className="read-more">
+        <summary>Read the full forecast</summary>
+        <div className="read-more-body">
+          {forecast.travelAdvice.length > 0 ? (
+            <div className="full-text">
+              <h3>Terrain and travel advice</h3>
+              <ul className="travel-advice">
+                {forecast.travelAdvice.map((advice, i) => (
+                  <li key={i}>{advice}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {forecast.summaries
+            .filter((t) => hasWords(t.content))
+            .map((t, i) => (
+              <div key={i} className="full-text center-text">
+                <h3>{t.title || "Summary"}</h3>
+                <CenterText html={t.content} label={`${center} ${t.title}`} />
+              </div>
+            ))}
+          {forecast.notices
+            .filter((n) => n.kind === "info" && hasWords(n.content))
+            .map((n, i) => (
+              <div key={i} className="note center-text">
+                <CenterText html={n.content} label={`${center} note`} />
+              </div>
+            ))}
+          {shown.kind === "forecast" && forecast.danger.length > 0 && hasWords(forecast.message) ? (
+            <div className="full-text center-text">
+              <h3>Message</h3>
+              <CenterText html={forecast.message} label={`${center} message`} />
+            </div>
+          ) : null}
+          {notes.map((problem) => (
+            <div key={`${problem.rank}-${problem.name}`} className="full-text center-text">
+              <h3>{problem.name}</h3>
+              <CenterText html={problem.discussion} label={`${center} ${problem.name}`} />
+            </div>
+          ))}
+          {hasWords(forecast.discussion) ? (
+            <div className="full-text center-text">
+              <h3>Discussion</h3>
+              <CenterText html={forecast.discussion} label={`${center} discussion`} />
+            </div>
+          ) : forecast.summaries.length > 0 ? null : (
+            <p>
+              {center}&apos;s full discussion is on its site.{" "}
+              <a href={forecast.forecastUrl} rel="noreferrer">
+                Read it there
+              </a>
+              .
+            </p>
+          )}
+          <Observations forecast={forecast} />
+          {more}
+        </div>
+      </details>
+    </CenterSaysFrame>
   );
 }
 
-async function LiveAvalancheDetails({ result, zone }: { result: Result; zone: string }) {
-  return <AvalancheDetails shown={avalancheShown(await result)} zone={zone} />;
+async function LiveAvalancheDetails({
+  result,
+  zone,
+  more,
+}: {
+  result: Result;
+  zone: string;
+  more: ReactNode;
+}) {
+  return <AvalancheDetails shown={avalancheShown(await result)} zone={zone} more={more} />;
 }
 
-/** The center's words beside the table. Nothing shows while it loads: the danger section says so. */
-export function AvalancheDetailsSlot({ result, zone }: { result: Result; zone: string }) {
+/**
+ * "What the avalanche center says". Nothing shows while it loads: the danger section says so.
+ * `more` keeps its own loading and error states; it shows once the forecast says where it goes.
+ */
+export function AvalancheDetailsSlot({
+  result,
+  zone,
+  more = null,
+}: {
+  result: Result;
+  zone: string;
+  more?: ReactNode;
+}) {
   return (
     <Suspense fallback={null}>
-      <LiveAvalancheDetails result={result} zone={zone} />
+      <LiveAvalancheDetails result={result} zone={zone} more={more} />
     </Suspense>
   );
 }

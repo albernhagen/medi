@@ -17,8 +17,9 @@ export function shellArea(forecast: ApiForecast, savedName: string | null = null
 
 /**
  * The frame around every page: a top bar with the area header (filled by the root layout's `area`
- * slot on /forecast, empty elsewhere), navigation and theme switch.
- * On phones the navigation moves to a bar at the bottom of the screen (design.md, Navigation).
+ * slot on /forecast, empty elsewhere) and navigation, and a footer with the theme switch
+ * (MEDI-290). On phones the navigation moves to a bar at the bottom of the screen (design.md,
+ * Navigation).
  */
 export function AppShell({
   areaHeader = null,
@@ -43,12 +44,16 @@ export function AppShell({
           </a>
           {areaHeader}
           {nav}
-          {themeSwitch}
         </div>
       </header>
       <div id="content" className="shell-content">
         {children}
       </div>
+      {themeSwitch ? (
+        <footer className="shell-foot">
+          <div className="shell-foot-inner">{themeSwitch}</div>
+        </footer>
+      ) : null}
     </>
   );
 }
