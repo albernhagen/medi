@@ -499,7 +499,8 @@ describe("ForecastPage", () => {
   });
 
   it("GivenTheFirstRender_WhenNoScriptHasRun_ThenTheStakeShowsFriday11PmReadings", () => {
-    expect(html).toMatch(/<input[^>]*type="range"[^>]*aria-valuetext="Friday 11 PM"/);
+    expect(html).toMatch(/<input[^>]*type="range"[^>]*aria-valuetext="Friday, February 20, 11 PM"/);
+    expect(text).toContain("Fri Feb 20, 11 PM");
     expect(html).toMatch(/<input[^>]*value="47"/);
     expect(html).toMatch(/<label class="row-heading" for="[^"]+">Snow stake hour<\/label>/);
     for (const reading of ["NBM 8.5", "ECMWF 4.6", "GEM 3.5", "GFS 3.1"]) {
@@ -790,9 +791,9 @@ describe("snow field", () => {
     expect(cards(35, true)).toEqual([]);
     const [snow, depth, temperature, water, wind, ...rest] = cards(35, false);
     expect(rest).toEqual([]);
-    expect(depth).toEqual(["Friday 11 AM", "ECMWF", "25 in", "GFS", "21 in", "GEM", "9 in"]);
+    expect(depth).toEqual(["Fri Feb 20, 11 AM", "ECMWF", "25 in", "GFS", "21 in", "GEM", "9 in"]);
     expect(snow).toEqual([
-      "Friday 11 AM",
+      "Fri Feb 20, 11 AM",
       "NBM",
       "5.8 in",
       "ECMWF",
@@ -803,8 +804,62 @@ describe("snow field", () => {
       "1.7 in",
     ]);
     expect(temperature).toHaveLength(9);
-    expect(water).toEqual(["Friday 11 AM", "0.02 in snow"]);
-    expect(wind).toEqual(["Friday 11 AM", "Wind 5 mph", "Gusts 21"]);
+    expect(water).toEqual(["Fri Feb 20, 11 AM", "0.02 in snow"]);
+    expect(wind).toEqual(["Fri Feb 20, 11 AM", "Wind 5 mph", "Gusts 21"]);
+  });
+
+  it("GivenAClockInsideTheForecast_WhenDrawn_ThenEveryChartMarksEachMidnightAndTheCurrentHour", () => {
+    const hour = 30;
+    const field = (startNow?: number) =>
+      renderToStaticMarkup(
+        <SnowField
+          hourly={view.hourly}
+          days={view.fieldDays}
+          start={47}
+          startAsPhone={false}
+          startNow={startNow}
+        />,
+      );
+    const out = field(Date.parse(view.hourly.times[hour]!) + 10 * 60 * 1000);
+    const charts = out
+      .split("<svg")
+      .slice(1)
+      .filter((svg) => svg.includes('class="grid'));
+    expect(charts).toHaveLength(5);
+    // Before measuring, a chart is the 328 px phone width: hour 30 of 120 is at 82 px.
+    for (const chart of charts) {
+      expect(chart.match(/class="grid midnight"/g)).toHaveLength(4);
+      expect(chart).toMatch(/<line class="now-line" x1="82" x2="82"/);
+    }
+    // The server doesn't know the reader's clock, so its render has no current-hour line.
+    expect(field()).not.toContain("now-line");
+  });
+
+  it("GivenTheSample_WhenDrawn_ThenTheStickyStakeRowHasADatedBandOneCellPerDay", () => {
+    const out = renderToStaticMarkup(
+      <SnowField hourly={view.hourly} days={view.fieldDays} start={47} startAsPhone={false} />,
+    );
+    const row = out.slice(out.indexOf('class="field-row row-slider'), out.indexOf(">Snow total<"));
+    expect(row).toContain('class="stake-slider"');
+    expect(row).toContain("Fri Feb 20, 11 PM");
+    const cells = [...row.matchAll(/<li style="flex-basis:([\d.]+)%">(.*?)<\/li>/g)].map((m) => [
+      m[1],
+      plain(m[2]!).replace(/\s+/g, " "),
+    ]);
+    expect(cells).toEqual([
+      ["20", "Thu Feb 19"],
+      ["20", "Fri Feb 20"],
+      ["20", "Sat Feb 21"],
+      ["20", "Sun Feb 22"],
+      ["20", "Mon Feb 23"],
+    ]);
+    // Every hourly chart sits in the same block as the stake row, so the row sticks while they
+    // scroll past and lets go after the last one.
+    const hours = out.slice(out.indexOf('class="field-hours"'));
+    expect(hours).toContain(">Wind and gusts<");
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.row-slider \{\s*position: sticky;\s*top: 0;/);
+    expect(css).toMatch(/\.day-band li \{[^}]*min-width: 0;[^}]*overflow: hidden;/);
   });
 
   it("GivenNoModelHasAnyValue_WhenDrawn_ThenShowsDashesAndNoBrokenShapes", () => {

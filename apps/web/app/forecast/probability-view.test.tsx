@@ -84,7 +84,7 @@ describe("probability view", () => {
     expect(text).toContain(`median ${words(band!.middle)} in. 82 members.`);
     // The card beside the stake says the same.
     const card = field(ready, "probability", false).split('<div class="stake-card"')[1]!;
-    expect(plain(card)).toContain("Friday 11 AMLikely");
+    expect(plain(card)).toContain("Fri Feb 20, 11 AMLikely");
   });
 
   it("GivenModelsIsPicked_WhenDrawn_ThenTheChartsAreAsTheyWereWithNoBands", () => {
