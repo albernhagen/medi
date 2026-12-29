@@ -24,14 +24,19 @@ export interface ApiChance {
   members: number;
 }
 
+/** How an ensemble is made: physics, or machine-learned. */
+export type EnsembleKind = "conventional" | "ai";
+
 export interface ApiProbabilityModel {
   id: string;
   name: string;
+  /** Set on each model; combined mixes both kinds and has none. */
+  kind?: EnsembleKind;
   members: number;
   hourly: {
     snowTotal: (ApiSpread | null)[];
     precipitationTotal: (ApiSpread | null)[];
-    wind: (ApiSpread | null)[];
+    /** Only from the ensembles that send gusts (GFS and ECMWF). */
     gust: (ApiSpread | null)[];
   };
   daily: { date: string; snow: ApiChance[] }[];
@@ -106,7 +111,6 @@ export interface ProbabilityView {
   /** One per hour of the snow field, lined up by local time; null when no member has a value. */
   snowTotal: (Band | null)[];
   precipitationTotal: (Band | null)[];
-  wind: (Band | null)[];
   gust: (Band | null)[];
   days: ChanceDay[];
   /** The ensembles behind the combined numbers, such as "GFS ensemble". */
@@ -161,7 +165,6 @@ export function toProbabilityView(api: ApiProbabilities, times: string[]): Proba
   return {
     snowTotal: line(combined.hourly.snowTotal),
     precipitationTotal: line(combined.hourly.precipitationTotal),
-    wind: line(combined.hourly.wind),
     gust: line(combined.hourly.gust),
     days,
     modelNames: api.models.map((m) => m.name),
@@ -191,7 +194,7 @@ export function bandWords(band: Band | null, format: (v: number) => string): Ban
 
 export const snowWords = (band: Band | null) => bandWords(band, inches);
 export const waterWords = (band: Band | null) => bandWords(band, (v) => v.toFixed(2));
-export const windWords = (band: Band | null) => bandWords(band, (v) => String(Math.round(v)));
+export const gustWords = (band: Band | null) => bandWords(band, (v) => String(Math.round(v)));
 
 /**
  * "35%", or "<1%" for a chance that rounds to 0 but isn't 0 (short, so the table fits 360 px;

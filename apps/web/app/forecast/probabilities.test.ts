@@ -6,7 +6,7 @@ import {
   probabilityFailureText,
   snowWords,
   toProbabilityView,
-  windWords,
+  gustWords,
   type ApiProbabilities,
 } from "./probabilities";
 import { sampleForecast, sampleProbabilities } from "./sample";
@@ -52,8 +52,8 @@ describe("toProbabilityView", () => {
     expect(view.snowTotal[9]).not.toBeNull();
     expect(view.snowTotal[10]).toBeNull();
     const empty = structuredClone(api);
-    empty.combined.hourly.wind[3] = { p10: 0, p25: 0, p50: 0, p75: 0, p90: 0, members: 0 };
-    expect(toProbabilityView(empty, times)!.wind[3]).toBeNull();
+    empty.combined.hourly.gust[3] = { p10: 0, p25: 0, p50: 0, p75: 0, p90: 0, members: 0 };
+    expect(toProbabilityView(empty, times)!.gust[3]).toBeNull();
   });
 
   it("GivenEachDay_WhenLinedUp_ThenTakesTheChanceOf1612InchesAndTheMembers", () => {
@@ -93,7 +93,7 @@ describe("band words", () => {
       middle: "5.0",
       members: 82,
     });
-    expect(windWords(band)?.likely).toBe("3 to 7");
+    expect(gustWords(band)?.likely).toBe("3 to 7");
   });
 
   it("GivenABandThatRoundsToOneValue_WhenRead_ThenSaysItOnce", () => {
