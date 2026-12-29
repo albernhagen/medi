@@ -245,12 +245,46 @@ describe("snow by day and by model", () => {
       GEM: "3.3",
       GFS: "3.1",
       AIFS: "2.3",
+      Median: "3.3",
     });
     // A run that ends early Sunday: a dash, never 0.
     const ended = withRunEnding(forecast, "EcmwfAifs025Single", 77);
     const aifs = snowTable(toSnowDays(ended, toHourly(ended))).find((r) => r.name === "AIFS")!;
     expect(aifs.cells.slice(3)).toEqual([null, null]);
     expect(snowTable([])).toEqual([]);
+  });
+
+  it("GivenADay_WhenTabled_ThenEachModelHasItsWaterForTheSameHoursAndAMedianRow", () => {
+    const table = snowTable(days);
+    const friday = days[1]!;
+    const fridayHours = hourly.times.flatMap((t, i) => (t.startsWith(friday.date) ? [i] : []));
+    const nbm = hourly.models.find((m) => m.name === "NBM")!;
+    const nbmWater = fridayHours.reduce((sum, i) => sum + nbm.hours[i]!.water!, 0);
+    expect(table.find((r) => r.name === "NBM")!.water[1]).toBe(nbmWater.toFixed(2));
+    const median = table.at(-1)!;
+    expect(median.key).toBe("median");
+    expect(median.name).toBe("Median");
+    const waters = table.slice(0, -1).map((r) => Number(r.water[1]));
+    expect(waters.every((w) => w >= 0)).toBe(true);
+    expect(median.water[1]).toMatch(/^\d+\.\d{2}$/);
+  });
+
+  it("GivenAModelWithNoWaterForAnHour_WhenTabled_ThenItsWaterIsADashNotZero", () => {
+    const gap: typeof forecast = {
+      ...forecast,
+      hourly: {
+        ...forecast.hourly,
+        models: forecast.hourly.models.map((m) =>
+          m.model === "GfsSeamless"
+            ? { ...m, precipitation: m.precipitation.map((v, i) => (i === 30 ? null : v)) }
+            : m,
+        ),
+      },
+    };
+    const gfs = snowTable(toSnowDays(gap, toHourly(gap))).find((r) => r.name === "GFS")!;
+    // Hour 30 is on the second day.
+    expect(gfs.water[1]).toBeNull();
+    expect(gfs.water[0]).not.toBeNull();
   });
 
   it("GivenADay_WhenItsRangeIsWritten_ThenSaysTheRangeNoSnowOrNoData", () => {

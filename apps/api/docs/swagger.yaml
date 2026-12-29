@@ -1152,6 +1152,20 @@ definitions:
         items:
           type: number
         type: array
+      snowRatioSource:
+        description: |-
+          SnowRatioSource says where each hour's snowRatio came from, one per time: "nbm" (NBM's own ratio for a
+          cold, wet 6-hour block), "temperature" (from the models' median temperature) or "default" (12, with
+          no temperature).
+        example:
+        - nbm
+        items:
+          enum:
+          - nbm
+          - temperature
+          - default
+          type: string
+        type: array
       times:
         description: Times are the start of each hour, local to the point, with their
           UTC offset (RFC 3339).

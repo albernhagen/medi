@@ -28,6 +28,11 @@ export function modelKey(id: string): ModelKey {
 
 export type Value = number | null;
 
+/** Where an hour's snow ratio came from: NBM's own, the models' temperature, or the default. */
+export type SnowRatioSource = "nbm" | "temperature" | "default";
+
+export const SNOW_RATIO_SOURCES: readonly SnowRatioSource[] = ["nbm", "temperature", "default"];
+
 // --- The API's answer (GET /weather/forecast), only the fields the page uses ---
 
 export interface ApiHourlyModel {
@@ -72,8 +77,17 @@ export interface ApiForecast {
   };
   /** The models with data, in the order design.md draws them. */
   models: { id: string; name: string; primary: boolean }[];
-  /** Times are local to the point with their offset, such as "2026-02-19T00:00:00-07:00". */
-  hourly: { times: string[]; models: ApiHourlyModel[] };
+  /**
+   * Times are local to the point with their offset, such as "2026-02-19T00:00:00-07:00". snowRatio is
+   * the inches of snow per inch of water the API used for each hour, and snowRatioSource where it came
+   * from (ADR-0109). An API from before MEDI-327 sends no source; both are optional so it still reads.
+   */
+  hourly: {
+    times: string[];
+    models: ApiHourlyModel[];
+    snowRatio?: Value[];
+    snowRatioSource?: (SnowRatioSource | null)[];
+  };
   /** Dates are local to the point, such as "2026-02-19". */
   daily: { dates: string[]; models: ApiDailyModel[] };
   /** When the data came from Open-Meteo (ISO, UTC), or null when the API didn't say. */
@@ -178,6 +192,8 @@ export function discussionShown(
 export interface ModelHour {
   temperature: Value;
   snowfall: Value;
+  /** All the hour's water in inches, rain included: the API's precipitation. */
+  water: Value;
   snowWater: Value;
   rainWater: Value;
   wind: Value;
@@ -207,6 +223,8 @@ export interface HourlyForecast {
   temperature: (Spread | null)[];
   /** Lowest to highest model snow depth, in inches. */
   snowDepth: (Spread | null)[];
+  /** Middle of all models' water, rain included, in inches. */
+  water: Value[];
   /** Middle of all models, in inches of water. */
   snowWater: Value[];
   rainWater: Value[];
@@ -214,6 +232,10 @@ export interface HourlyForecast {
   gust: Value[];
   /** Degrees the wind blows from, averaged as a vector across models. */
   direction: Value[];
+  /** Inches of snow per inch of water used for each hour; null when the API didn't say. */
+  snowRatio: Value[];
+  /** Where each hour's ratio came from; null when the API didn't say. */
+  snowRatioSource: (SnowRatioSource | null)[];
 }
 
 export interface SnowDay {
@@ -221,8 +243,11 @@ export interface SnowDay {
   dayName: string;
   /** Null when no model has a full day of data. */
   snow: Spread | null;
-  /** Each model's total for the day; null when the API marks the day partial or has no total. */
-  byModel: { model: ModelInfo; total: Value }[];
+  /**
+   * Each model's total for the day; null when the API marks the day partial or has no total. water
+   * is the model's water over the same hours, rain included; null when any hour has no value.
+   */
+  byModel: { model: ModelInfo; total: Value; water: Value }[];
   highF: Value;
   lowF: Value;
 }
@@ -255,6 +280,7 @@ export function toModelSeries(forecast: ApiForecast): ModelSeries[] {
       return {
         temperature: at(data?.temperature, i),
         snowfall: at(data?.snowfall, i),
+        water: p,
         snowWater,
         rainWater,
         wind: at(data?.windSpeed, i),
@@ -310,11 +336,14 @@ export function toHourly(forecast: ApiForecast): HourlyForecast {
     snowTotal: times.map((_, i) => spread(models.map((m) => m.snowTotal[i]!))),
     temperature: times.map((_, i) => spread(each(i, (h) => h.temperature))),
     snowDepth: times.map((_, i) => spread(each(i, (h) => h.snowDepth))),
+    water: times.map((_, i) => middle(each(i, (h) => h.water))),
     snowWater: times.map((_, i) => middle(each(i, (h) => h.snowWater))),
     rainWater: times.map((_, i) => middle(each(i, (h) => h.rainWater))),
     wind: times.map((_, i) => middle(each(i, (h) => h.wind))),
     gust: times.map((_, i) => middle(each(i, (h) => h.gust))),
     direction: times.map((_, i) => meanDirection(each(i, (h) => h.direction))),
+    snowRatio: times.map((_, i) => at(forecast.hourly.snowRatio, i)),
+    snowRatioSource: times.map((_, i) => forecast.hourly.snowRatioSource?.[i] ?? null),
   };
 }
 
@@ -330,11 +359,14 @@ export function firstHours(hourly: HourlyForecast, hours: number): HourlyForecas
     snowTotal: hourly.snowTotal.slice(0, hours),
     temperature: hourly.temperature.slice(0, hours),
     snowDepth: hourly.snowDepth.slice(0, hours),
+    water: hourly.water.slice(0, hours),
     snowWater: hourly.snowWater.slice(0, hours),
     rainWater: hourly.rainWater.slice(0, hours),
     wind: hourly.wind.slice(0, hours),
     gust: hourly.gust.slice(0, hours),
     direction: hourly.direction.slice(0, hours),
+    snowRatio: hourly.snowRatio.slice(0, hours),
+    snowRatioSource: hourly.snowRatioSource.slice(0, hours),
   };
 }
 
@@ -360,10 +392,12 @@ export function dayName(date: string): string {
 export function toSnowDays(forecast: ApiForecast, hourly: HourlyForecast): SnowDay[] {
   const models = modelInfos(forecast);
   return forecast.daily.dates.map((date, d) => {
+    const hours = hourly.times.flatMap((t, i) => (t.startsWith(date) ? [i] : []));
     const byModel = models.map((model) => {
       const data = forecast.daily.models.find((m) => m.model === model.id);
       const total = data === undefined || data.partial[d] === true ? null : at(data.snowfall, d);
-      return { model, total };
+      const series = hourly.models.find((m) => m.id === model.id);
+      return { model, total, water: series ? waterOver(series, hours) : null };
     });
     const middles = hourly.times
       .map((t, i) => (t.startsWith(date) ? hourly.temperature[i]?.middle : undefined))
@@ -377,6 +411,21 @@ export function toSnowDays(forecast: ApiForecast, hourly: HourlyForecast): SnowD
       lowF: middles.length ? Math.min(...middles) : null,
     };
   });
+}
+
+/**
+ * A model's water over the given hours, rain included. Null, never 0, when there are no hours or any
+ * hour has no value: a sum with a gap is too low to show.
+ */
+export function waterOver(series: ModelSeries, hours: number[]): Value {
+  if (hours.length === 0) return null;
+  let total = 0;
+  for (const i of hours) {
+    const w = series.hours[i]?.water ?? null;
+    if (w === null) return null;
+    total += w;
+  }
+  return total;
 }
 
 export function inches(value: number): string {

@@ -10,9 +10,11 @@ import type {
   DiscussionResult,
   ForecastDiscussionSource,
   ForecastResult,
+  SnowRatioSource,
   Value,
   WeatherForecastSource,
 } from "../app/forecast/forecast";
+import { SNOW_RATIO_SOURCES } from "../app/forecast/forecast";
 import type {
   ApiChance,
   ApiProbabilities,
@@ -1470,6 +1472,14 @@ function hourlyModel(value: unknown, length: number): ApiHourlyModel | undefined
   return out as ApiHourlyModel;
 }
 
+/** One known ratio source per hour, or null for an unknown value; undefined when it isn't a list. */
+function ratioSources(value: unknown, length: number): (SnowRatioSource | null)[] | undefined {
+  if (!Array.isArray(value) || value.length !== length) return undefined;
+  return value.map((v) =>
+    SNOW_RATIO_SOURCES.includes(v as SnowRatioSource) ? (v as SnowRatioSource) : null,
+  );
+}
+
 function dailyModel(value: unknown, length: number): ApiDailyModel | undefined {
   if (!isRecord(value) || typeof value.model !== "string") return undefined;
   const partial = flags(value.partial, length);
@@ -1508,6 +1518,17 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
   if (!times || !times.every((t) => LOCAL_TIME.test(t))) return undefined;
   if (!dates || !dates.every((d) => LOCAL_DATE.test(d))) return undefined;
 
+  // The snow ratio and its source are optional (an older API sends no source), but a value that is
+  // there must be one per hour, like every other series.
+  const snowRatio =
+    hourly.snowRatio === undefined ? undefined : values(hourly.snowRatio, times.length);
+  const snowRatioSource =
+    hourly.snowRatioSource === undefined
+      ? undefined
+      : ratioSources(hourly.snowRatioSource, times.length);
+  if (hourly.snowRatio !== undefined && !snowRatio) return undefined;
+  if (hourly.snowRatioSource !== undefined && !snowRatioSource) return undefined;
+
   const modelList: ApiForecast["models"] = [];
   for (const m of models) {
     if (!isRecord(m) || typeof m.id !== "string" || typeof m.name !== "string") return undefined;
@@ -1545,7 +1566,12 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
       timeZone: point.timeZone,
     },
     models: modelList,
-    hourly: { times, models: hourlyModels },
+    hourly: {
+      times,
+      models: hourlyModels,
+      ...(snowRatio ? { snowRatio } : {}),
+      ...(snowRatioSource ? { snowRatioSource } : {}),
+    },
     daily: { dates, models: dailyModels },
     fetchedAt: fetched ? fetchedAt : null,
     source: {

@@ -99,6 +99,13 @@ Every chart has darker columns for night, a line at each midnight, a dotted line
 
 AI models use the colour of the model they learn from, with a dashed line. Past about day 5 the models step every 3 to 6 hours, and a note under the key says later days read as blocks.
 
+**Water and the snow math.** Andy asked on 2026-12-29 to see the water in the forecast and how Medi turns it into snow (MEDI-327).
+
+- The Snow by model table shows each model's water, rain included, in inches to two decimals, beside its snow for the same hours, with a median row. A model with no water for an hour shows a dash, never 0.
+- The stake's reading on the snow chart adds the hour's water and snow ratio: "0.21 in water × 14 = 2.9 in snow". When part of the water is rain the sum wouldn't add up, so it says "0.30 in water, part rain" instead.
+- "How snow is worked out" opens in place under the table: snow = water × snow ratio; colder snow is lighter, so its ratio is higher; where the ratio for the hours shown came from (NBM's own or temperature) and its range; that NBM's snow is NBM's own; and that water includes rain.
+- All of its words live in one file, `apps/web/app/forecast/snow-math.ts`, driven by the API's `hourly.snowRatio` and `hourly.snowRatioSource`. A change to the method needs only that file and the API.
+
 **Station table.** Up to three SNOTEL stations within 15 miles, nearest first: name, elevation, distance, depth, new snow over 24 hours, 3 days and 7 days, water content and air temperature. Each opens its 30-day depth chart.
 
 ## Daily email

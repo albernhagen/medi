@@ -85,6 +85,27 @@ func TestSnowRatios_GivenNoUsableNbmBlock_ThenTheTemperatureRatioIsUsed(t *testi
 	}
 }
 
+func TestSnowRatiosWithSources_NamesWhereEachHoursRatioCameFrom(t *testing.T) {
+	// Hours 0 to 5: a cold NBM block. Hours 6 to 11: dry, so the models' temperature. Hour 12: no temperature.
+	nbm := hourlyColumns{
+		precipitation: append(spreadOver(6, 0.543), filled(6, 0)...),
+		snowfall:      append(spreadOver(6, 9.071), filled(6, 0)...),
+		temperature:   append(append(filled(6, 18), filled(6, 30)...), nil),
+	}
+	ratios, sources := snowRatiosWithSources([]modelColumns{{model: ModelNcepNbmConus, hourly: nbm}}, 13)
+	if len(sources) != 13 {
+		t.Fatalf("sources = %d, want one per hour (13)", len(sources))
+	}
+	for i, want := range map[int]SnowRatioSource{0: SnowRatioFromNbm, 5: SnowRatioFromNbm, 6: SnowRatioFromTemperature, 11: SnowRatioFromTemperature, 12: SnowRatioDefault} {
+		if sources[i] != want {
+			t.Errorf("source[%d] = %q, want %q", i, sources[i], want)
+		}
+	}
+	if ratios[12] != DefaultSnowRatio {
+		t.Errorf("ratio[12] = %v, want the default %v", ratios[12], DefaultSnowRatio)
+	}
+}
+
 func TestTemperatureSnowRatio_FollowsStraightLinesBetweenThePoints(t *testing.T) {
 	cases := []struct{ fahrenheit, want float64 }{
 		{10, 15}, {20, 15}, {25, 13}, {27.5, 11}, {30, 9}, {32, 7.5}, {34, 6}, {40, 6},
@@ -171,6 +192,9 @@ func TestMapForecast_GivenACachedAnswer_ThenItIsNotChangedAndSnowRatioIsSet(t *t
 	forecast, err := mapForecastAPIResponseToForecast(types.ForecastPoint{}, ModelGfsSeamless, resp, time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := forecast.DailyForecasts[0].HourlyForecasts[0].SnowRatioSource; got != SnowRatioFromNbm {
+		t.Errorf("hour 0's ratio source = %q, want nbm", got)
 	}
 	if *resp.Hourly.SnowfallEcmwfIfs[0] != before {
 		t.Errorf("the cached answer's snowfall changed: %v, was %v", *resp.Hourly.SnowfallEcmwfIfs[0], before)

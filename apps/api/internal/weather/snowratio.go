@@ -46,9 +46,28 @@ func temperatureSnowRatio(fahrenheit float64) float64 {
 	return last.ratio
 }
 
+// SnowRatioSource says where an hour's snow ratio came from.
+type SnowRatioSource string
+
+const (
+	// SnowRatioFromNbm is NBM's own ratio for a cold, wet 6-hour block.
+	SnowRatioFromNbm SnowRatioSource = "nbm"
+	// SnowRatioFromTemperature is the ratio from the models' median temperature for the hour.
+	SnowRatioFromTemperature SnowRatioSource = "temperature"
+	// SnowRatioDefault is DefaultSnowRatio, for an hour with no temperature and no usable NBM ratio.
+	SnowRatioDefault SnowRatioSource = "default"
+)
+
 // snowRatios returns one ratio per hour for the answer's n hours, from its models' columns.
 func snowRatios(columns []modelColumns, n int) []float64 {
+	ratios, _ := snowRatiosWithSources(columns, n)
+	return ratios
+}
+
+// snowRatiosWithSources returns one ratio per hour for the answer's n hours, and where each came from.
+func snowRatiosWithSources(columns []modelColumns, n int) ([]float64, []SnowRatioSource) {
 	ratios := make([]float64, n)
+	sources := make([]SnowRatioSource, n)
 	var nbm *hourlyColumns
 	for i := range columns {
 		if columns[i].model == ModelNcepNbmConus {
@@ -59,15 +78,15 @@ func snowRatios(columns []modelColumns, n int) []float64 {
 		end := min(start+snowRatioBlockHours, n)
 		if ratio, ok := nbmBlockRatio(nbm, start, end); ok {
 			for i := start; i < end; i++ {
-				ratios[i] = ratio
+				ratios[i], sources[i] = ratio, SnowRatioFromNbm
 			}
 			continue
 		}
 		for i := start; i < end; i++ {
-			ratios[i] = hourTemperatureRatio(columns, i)
+			ratios[i], sources[i] = hourTemperatureRatio(columns, i)
 		}
 	}
-	return ratios
+	return ratios, sources
 }
 
 // nbmBlockRatio is NBM's summed snowfall over its summed water for hours start to end, limited to 5 to 25.
@@ -94,8 +113,8 @@ func nbmBlockRatio(nbm *hourlyColumns, start, end int) (float64, bool) {
 }
 
 // hourTemperatureRatio is the ratio from hour i's median temperature across the models that have one, or
-// DefaultSnowRatio when none has.
-func hourTemperatureRatio(columns []modelColumns, i int) float64 {
+// DefaultSnowRatio when none has, with the ratio's source.
+func hourTemperatureRatio(columns []modelColumns, i int) (float64, SnowRatioSource) {
 	var temperatures []float64
 	for _, c := range columns {
 		if t, ok := valueAt(c.hourly.temperature, i); ok {
@@ -103,9 +122,9 @@ func hourTemperatureRatio(columns []modelColumns, i int) float64 {
 		}
 	}
 	if len(temperatures) == 0 {
-		return DefaultSnowRatio
+		return DefaultSnowRatio, SnowRatioDefault
 	}
-	return temperatureSnowRatio(median(temperatures))
+	return temperatureSnowRatio(median(temperatures)), SnowRatioFromTemperature
 }
 
 // withSnowRatios returns the columns with every model's snowfall but NBM's turned into snow at the hour's
@@ -143,9 +162,10 @@ func convertSnowfall(column []*float64, ratios []float64) []*float64 {
 	return out
 }
 
-// snowColumns is columnsByModel with snow worked out from each model's water, and the hourly ratios used.
-func snowColumns(r *openmeteo.ForecastAPIResponse) ([]modelColumns, []float64) {
+// snowColumns is columnsByModel with snow worked out from each model's water, the hourly ratios used and
+// where each ratio came from. It reads only the answer already fetched.
+func snowColumns(r *openmeteo.ForecastAPIResponse) ([]modelColumns, []float64, []SnowRatioSource) {
 	columns := columnsByModel(r)
-	ratios := snowRatios(columns, len(r.Hourly.Time))
-	return withSnowRatios(columns, ratios), ratios
+	ratios, sources := snowRatiosWithSources(columns, len(r.Hourly.Time))
+	return withSnowRatios(columns, ratios), ratios, sources
 }

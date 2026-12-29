@@ -3,10 +3,12 @@
 // Values are rounded once, here at display, never before.
 
 import { compassWord, niceDomain } from "./chart-geometry";
+import { stakeMathText } from "./snow-math";
 import {
   dayName,
   inches,
   isNoSnow,
+  spread,
   type HourlyForecast,
   type ModelKey,
   type ModelSeries,
@@ -142,6 +144,8 @@ export interface ModelReading {
 export interface Readings {
   label: string;
   snow: { models: ModelReading[]; range: string | null; middle: string | null };
+  /** The hour's water times its snow ratio, or that part of it is rain; null when dry or missing. */
+  snowMath: string | null;
   temperature: { models: ModelReading[]; range: string | null };
   /**
    * Each named model's snow depth in whole inches, only the models with depth at some hour. Null
@@ -199,6 +203,12 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
       range: snowSpread ? `${inches(snowSpread.low)}–${inches(snowSpread.high)}` : null,
       middle: snowSpread ? inches(snowSpread.middle) : null,
     },
+    snowMath: stakeMathText(
+      hourly.water[hour] ?? null,
+      hourly.snowWater[hour] ?? null,
+      hourly.rainWater[hour] ?? null,
+      hourly.snowRatio[hour] ?? null,
+    ),
     temperature: {
       models: named.map((m) => {
         const v = m.hours[hour]?.temperature ?? null;
@@ -248,23 +258,42 @@ export function dayRangeText(day: SnowDay): string {
 }
 
 export interface TableRow {
-  key: ModelKey;
+  key: ModelKey | "median";
   name: string;
   /** One cell per day: rounded inches, or null for a dash. */
   cells: (string | null)[];
+  /** The same day's water in inches to two decimals, rain included, or null for a dash. */
+  water: (string | null)[];
 }
 
-/** The snow by model table: every model by day, each total rounded once. */
+const water2 = (value: Value) => (value === null ? null : value.toFixed(2));
+
+/**
+ * The snow by model table: every model by day, each total rounded once, with its water over the same
+ * hours. A last row gives the median of the models that have a value.
+ */
 export function snowTable(days: SnowDay[]): TableRow[] {
   const first = days[0]?.byModel ?? [];
-  return first.map(({ model }) => ({
-    key: model.key,
-    name: model.name,
-    cells: days.map((d) => {
-      const total = d.byModel.find((b) => b.model.id === model.id)?.total ?? null;
-      return total === null ? null : inches(total);
-    }),
-  }));
+  const rows: TableRow[] = first.map(({ model }) => {
+    const of = (d: SnowDay) => d.byModel.find((b) => b.model.id === model.id);
+    return {
+      key: model.key,
+      name: model.name,
+      cells: days.map((d) => {
+        const total = of(d)?.total ?? null;
+        return total === null ? null : inches(total);
+      }),
+      water: days.map((d) => water2(of(d)?.water ?? null)),
+    };
+  });
+  if (rows.length === 0) return rows;
+  rows.push({
+    key: "median",
+    name: "Median",
+    cells: days.map((d) => (d.snow === null ? null : inches(d.snow.middle))),
+    water: days.map((d) => water2(spread(d.byModel.map((b) => b.water))?.middle ?? null)),
+  });
+  return rows;
 }
 
 /** Whether a finger has moved far enough, and more across than down, to be moving the stake. */
