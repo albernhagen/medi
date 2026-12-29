@@ -1,4 +1,4 @@
-// Package resendmail is the adapter for digest.Mailer over Resend's REST API (MEDI-203, ADR-0088).
+// Package resendmail is the adapter for digest.Mailer over Resend's REST API (MEDI-203, ADR-0088, ADR-0107).
 // It posts to https://api.resend.com/emails with no SDK, a timeout, a bounded answer and no
 // redirects (a redirect would carry the API key to another host).
 //
@@ -206,11 +206,10 @@ var knownNames = map[string]bool{
 }
 
 // knownReasons turn a phrase in Resend's message into our own words. One name, validation_error, covers
-// most refusals, so the name alone doesn't say what to fix.
+// most refusals, so the name alone doesn't say what to fix. The phrases are from the same page.
 var knownReasons = []struct{ phrase, reason string }{
 	{"domain is not verified", "the sender's domain is not verified in Resend; check MEDI_DIGEST_FROM"},
-	{"not authorized to send emails from", "the API key may not send from the sender's domain"},
-	{"testing emails", "without a verified domain, Resend only mails the account's owner"},
+	{"you can only send testing emails to your own email address", "without a verified domain, Resend only mails the account's owner"},
 	{"api key is invalid", "the API key is not valid"},
 	{"api key is not active", "the API key is not active"},
 }
