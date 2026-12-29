@@ -1,6 +1,7 @@
 # Who deploys (ADR-0110): GitHub Actions, as medi-deploy, with a short-lived token and no key. Only
-# deploy-prod.yml on main of this one repo can become it. It ships images and the settings below;
-# it can't change IAM, read the app's secrets or touch the database.
+# deploy-prod.yml on main of this one repo can become it. It can't change IAM or run Terraform. It
+# has no grant on the app's secrets or database, but it can run any image as the accounts that do,
+# so guard it like them (R-MEDI-DEPLOY).
 
 resource "google_iam_workload_identity_pool" "github" {
   workload_identity_pool_id = "github"

@@ -107,8 +107,3 @@ jobs:
           smoke-checks: |
             / 200
             /sign-in 200
-
-      - name: Check the live site
-        run: >-
-          curl -fsS --retry 5 --retry-all-errors --max-time 20 -o /dev/null
-          https://medi.andybernhagen.com/sign-in

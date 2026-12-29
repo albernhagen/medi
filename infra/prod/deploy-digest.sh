@@ -27,4 +27,7 @@ flags=(
   "--cpu=$(get .cpu)"
   "--memory=$(get .memory)"
 )
+if [ "$(jq -r '.env.MEDI_DIGEST_FROM // ""' <<<"$settings")" = "" ]; then
+  echo "::warning::digest_from is not set in terraform.tfvars, so a digest run would fail."
+fi
 gcloud run jobs update medi-digest "${flags[@]}" --quiet

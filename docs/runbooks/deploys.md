@@ -26,7 +26,7 @@ Edit the locals in `infra/prod/services.tf` or `digest.tf` and merge. Then apply
 gh workflow run deploy-prod.yml
 ```
 
-A new version of a secret needs only that last command.
+A new version of a secret needs only that last command. Don't change settings in the Google Cloud console: the next deploy overwrites them.
 
 ## A bad release
 
