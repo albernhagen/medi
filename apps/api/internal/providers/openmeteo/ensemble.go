@@ -11,41 +11,67 @@ import (
 )
 
 // API Docs: https://open-meteo.com/en/docs/ensemble-api
-// Sample request: https://ensemble-api.open-meteo.com/v1/ensemble?latitude=39.12&longitude=-107.66&hourly=snowfall,precipitation,wind_speed_10m,wind_gusts_10m&models=gfs025,ecmwf_ifs025,gem_global&forecast_days=7&timezone=America%2FDenver&timeformat=iso8601&wind_speed_unit=mph&precipitation_unit=inch
+// Sample request: https://ensemble-api.open-meteo.com/v1/ensemble?latitude=39.12&longitude=-107.66&hourly=snowfall,precipitation,wind_gusts_10m&models=gfs_seamless,ecmwf_ifs025&forecast_days=14&timezone=America%2FDenver&timeformat=iso8601&wind_speed_unit=mph&precipitation_unit=inch
 const baseEnsembleURL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 
 // Ensemble variables Medi asks for. Each is a key prefix in the response.
 const (
 	EnsembleSnowfall      = "snowfall"
 	EnsemblePrecipitation = "precipitation"
-	EnsembleWindSpeed     = "wind_speed_10m"
 	EnsembleWindGusts     = "wind_gusts_10m"
 )
 
 // Ensemble model keys as they appear in the response. They differ from the names in the request.
 const (
-	EnsembleKeyGFS   = "ncep_gefs025"
-	EnsembleKeyECMWF = "ecmwf_ifs025_ensemble"
-	EnsembleKeyGEM   = "gem_global_ensemble"
+	EnsembleKeyGFS     = "ncep_gefs_seamless"
+	EnsembleKeyECMWF   = "ecmwf_ifs025_ensemble"
+	EnsembleKeyGEM     = "gem_global_ensemble"
+	EnsembleKeyECMWFAI = "ecmwf_aifs025_ensemble"
+	EnsembleKeyGFSAI   = "ncep_aigefs025"
 )
 
-var ensembleHourlyVars = []string{EnsembleSnowfall, EnsemblePrecipitation, EnsembleWindSpeed, EnsembleWindGusts}
-
-// ensembleModelVars are the request's model names: GFS (gfs025), ECMWF (ecmwf_ifs025) and GEM (gem_global).
-var ensembleModelVars = []string{"gfs025", "ecmwf_ifs025", "gem_global"}
-
-// ensembleMemberColumns is the columns each variable has across the three models: the control run plus
-// 30 GFS, 50 ECMWF and 20 GEM members.
-const ensembleMemberColumns = 31 + 51 + 21
-
-// EnsembleForecastDays is how many days Medi asks the ensemble for.
-const EnsembleForecastDays = 7
-
-// EnsembleRequestCost is the weighted call count of one GetEnsemble request for days days. Open-Meteo does
-// not say how members count, so it errs high: each member column counts as its own model (ADR-0052).
-func EnsembleRequestCost(days int) float64 {
-	return RequestCost(len(ensembleHourlyVars), ensembleMemberColumns, days)
+// EnsembleRequest is one ensemble request's variables and models. Medi makes two (ADR-0130): the models
+// that send gusts, and the models that don't, so no request pays for a variable a model leaves empty.
+type EnsembleRequest struct {
+	// Name says which request it is in logs and saved answers.
+	Name string
+	// Variables and Models are the request's hourly variables and model names.
+	Variables []string
+	Models    []string
+	// MemberColumns is the columns each variable has across the models, control runs included.
+	MemberColumns int
 }
+
+// Cost is the weighted call count of the request for days days. Open-Meteo counts each member column as
+// its own model (ADR-0052, ADR-0115).
+func (r EnsembleRequest) Cost(days int) float64 {
+	return RequestCost(len(r.Variables), r.MemberColumns, days)
+}
+
+var (
+	// EnsembleWithGusts is GFS (gfs_seamless: the 0.25 degree GEFS for 10 days, then the 0.5 degree one)
+	// and ECMWF: the control run plus 30 and 50 members. 3 × 82 / 10 = 24.6 weighted calls for 14 days.
+	EnsembleWithGusts = EnsembleRequest{
+		Name:          "with-gusts",
+		Variables:     []string{EnsembleSnowfall, EnsemblePrecipitation, EnsembleWindGusts},
+		Models:        []string{"gfs_seamless", "ecmwf_ifs025"},
+		MemberColumns: 31 + 51,
+	}
+	// EnsembleWithoutGusts is GEM and the ECMWF and GFS AI ensembles, none of which send gusts: the control
+	// run plus 20, 50 and 30 members. 2 × 103 / 10 = 20.6 weighted calls for 14 days.
+	EnsembleWithoutGusts = EnsembleRequest{
+		Name:          "without-gusts",
+		Variables:     []string{EnsembleSnowfall, EnsemblePrecipitation},
+		Models:        []string{"gem_global", "ecmwf_aifs025", "ncep_aigefs025"},
+		MemberColumns: 21 + 51 + 31,
+	}
+	// EnsembleRequests are the requests one set of probabilities makes.
+	EnsembleRequests = []EnsembleRequest{EnsembleWithGusts, EnsembleWithoutGusts}
+)
+
+// EnsembleForecastDays is how many days Medi asks the ensembles for: as far as the forecast goes, at the
+// same cost as 7 days.
+const EnsembleForecastDays = 14
 
 // EnsembleAPIResponse is the Open-Meteo ensemble response.
 type EnsembleAPIResponse struct {
@@ -60,7 +86,7 @@ type EnsembleAPIResponse struct {
 }
 
 // EnsembleHourly holds the hourly times and every value column by its key, such as
-// "snowfall_member01_ncep_gefs025". A nil element is a null: no value, not 0.
+// "snowfall_member01_ncep_gefs_seamless". A nil element is a null: no value, not 0.
 type EnsembleHourly struct {
 	Time    []string
 	Columns map[string][]*float64
@@ -117,10 +143,10 @@ func (r *EnsembleAPIResponse) Members(variable, modelKey string) map[int][]*floa
 	return members
 }
 
-// GetEnsemble fetches the ensemble forecast for the point: snowfall, precipitation, wind and gusts from
-// every GFS, ECMWF and GEM member, hourly, in inches and mph.
-func (c *Client) GetEnsemble(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*EnsembleAPIResponse, error) {
-	body, err := c.GetEnsembleRaw(latitude, longitude, elevationMeters, forecastDays, timezone)
+// GetEnsemble fetches one ensemble request for the point: its variables from every member of its models,
+// hourly, in inches and mph.
+func (c *Client) GetEnsemble(request EnsembleRequest, latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*EnsembleAPIResponse, error) {
+	body, err := c.GetEnsembleRaw(request, latitude, longitude, elevationMeters, forecastDays, timezone)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +158,7 @@ func (c *Client) GetEnsemble(latitude, longitude, elevationMeters float64, forec
 }
 
 // GetEnsembleRaw fetches the same answer as GetEnsemble and returns the body unchanged, for fixtures.
-func (c *Client) GetEnsembleRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
+func (c *Client) GetEnsembleRaw(request EnsembleRequest, latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
 	u, err := url.Parse(c.ensembleURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse ensemble URL: %w", err)
@@ -144,8 +170,8 @@ func (c *Client) GetEnsembleRaw(latitude, longitude, elevationMeters float64, fo
 	q.Set("latitude", fmt.Sprintf("%f", latitude))
 	q.Set("longitude", fmt.Sprintf("%f", longitude))
 	q.Set("elevation", fmt.Sprintf("%f", elevationMeters))
-	q.Set("hourly", strings.Join(ensembleHourlyVars, ","))
-	q.Set("models", strings.Join(ensembleModelVars, ","))
+	q.Set("hourly", strings.Join(request.Variables, ","))
+	q.Set("models", strings.Join(request.Models, ","))
 	q.Set("timezone", timezone)
 	q.Set("forecast_days", strconv.Itoa(forecastDays))
 	q.Set("timeformat", "iso8601")
@@ -154,13 +180,13 @@ func (c *Client) GetEnsembleRaw(latitude, longitude, elevationMeters float64, fo
 	u.RawQuery = q.Encode()
 
 	fullUrl := u.String()
-	c.logger.Debug("fetching ensemble", "url", fullUrl)
-	return c.fetch(fullUrl, EnsembleRequestCost(forecastDays))
+	c.logger.Debug("fetching ensemble", "request", request.Name, "url", fullUrl)
+	return c.fetch(fullUrl, request.Cost(forecastDays))
 }
 
 // EnsembleFetcher is the raw ensemble call EnsembleCachingClient wraps. *Client implements it.
 type EnsembleFetcher interface {
-	GetEnsembleRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error)
+	GetEnsembleRaw(request EnsembleRequest, latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error)
 }
 
 // EnsembleCachingClient is CachingClient for the ensemble host: the same cache rules, and it spends from
@@ -185,11 +211,12 @@ func NewEnsembleCachingClient(next EnsembleFetcher, budget *DailyBudget, opts Ca
 	}
 }
 
-// GetEnsemble returns the ensemble for the point, from the cache when it has a fresh answer. It sends the
-// rounded point, like CachingClient.
-func (c *EnsembleCachingClient) GetEnsemble(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*EnsembleAPIResponse, error) {
-	key := newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone, requestVariables(ensembleHourlyVars, nil), ensembleModelVars)
-	return c.get(key, EnsembleRequestCost(key.days), func() ([]byte, error) {
-		return c.next.GetEnsembleRaw(float64(key.latE2)/100, float64(key.lonE2)/100, float64(key.elevM), key.days, key.timezone)
+// GetEnsemble returns one ensemble request's answer for the point, from the cache when it has a fresh
+// answer. It sends the rounded point, like CachingClient. Each request has its own cache entry and saved
+// answer, since its variables and models are in the key.
+func (c *EnsembleCachingClient) GetEnsemble(request EnsembleRequest, latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*EnsembleAPIResponse, error) {
+	key := newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone, requestVariables(request.Variables, nil), request.Models)
+	return c.get(key, request.Cost(key.days), func() ([]byte, error) {
+		return c.next.GetEnsembleRaw(request, float64(key.latE2)/100, float64(key.lonE2)/100, float64(key.elevM), key.days, key.timezone)
 	})
 }

@@ -1002,14 +1002,14 @@ const docTemplate = `{
         },
         "/weather/probabilities": {
             "get": {
-                "description": "Looks up the point, then the GFS, ECMWF and GEM ensembles for 7 days. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals, wind and gust, and per local day the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Every number carries the member count behind it. Each call can spend Open-Meteo calls, up to the shared daily cap.",
+                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "weather"
                 ],
-                "summary": "Get ensemble percentiles and chances of snow, precipitation and wind for a point",
+                "summary": "Get ensemble percentiles and chances of snow, precipitation and gusts for a point",
                 "parameters": [
                     {
                         "maximum": 90,
@@ -1058,7 +1058,7 @@ const docTemplate = `{
                         }
                     },
                     "503": {
-                        "description": "the Open-Meteo daily call limit is reached (code daily_limit); Retry-After says when calls start again",
+                        "description": "the Open-Meteo daily call limit refused both requests (code daily_limit); Retry-After says when calls start again",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -2217,7 +2217,7 @@ const docTemplate = `{
                     "example": "2026-12-25"
                 },
                 "gust": {
-                    "description": "Gust is the chance the day's highest gust is at least 30 and 50 mph.",
+                    "description": "Gust is the chance the day's highest gust is at least 30 and 50 mph, from the models that send gusts.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.ProbabilityChance"
@@ -2236,7 +2236,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "gust": {
-                    "description": "Gust is the highest gust in the hour.",
+                    "description": "Gust is the highest gust in the hour, from the models that send gusts (GFS and ECMWF) only.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.ProbabilitySpread"
@@ -2251,13 +2251,6 @@ const docTemplate = `{
                 },
                 "snowTotal": {
                     "description": "SnowTotal is the snowfall from the first hour to the end of this one.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/main.ProbabilitySpread"
-                    }
-                },
-                "wind": {
-                    "description": "Wind is the hour's wind speed.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.ProbabilitySpread"
@@ -2280,6 +2273,15 @@ const docTemplate = `{
                 "id": {
                     "type": "string",
                     "example": "EcmwfEnsemble"
+                },
+                "kind": {
+                    "description": "Kind is how the model is made: conventional (physics) or ai (machine-learned). Left out of combined,\nwhich mixes both.",
+                    "type": "string",
+                    "enum": [
+                        "conventional",
+                        "ai"
+                    ],
+                    "example": "conventional"
                 },
                 "members": {
                     "description": "Members is how many members, control run included, had any value.",
@@ -2352,6 +2354,7 @@ const docTemplate = `{
                     "example": "in"
                 },
                 "windSpeed": {
+                    "description": "WindSpeed is the unit of the gusts.",
                     "type": "string",
                     "example": "mph"
                 }
@@ -3078,7 +3081,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/main.ProbabilityTimes"
                 },
                 "models": {
-                    "description": "Models has each ensemble with any value. A model with no data is left out; the others stay.",
+                    "description": "Models has each ensemble with any value, conventional first, then AI. A model with no data, or whose\nrequest failed, is left out; the others stay.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.ProbabilityModel"

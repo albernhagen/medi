@@ -51,10 +51,10 @@ const streamed = async (node: ReactNode) => {
 };
 
 describe("probability view", () => {
-  it("GivenReadyProbabilities_WhenProbabilityIsPicked_ThenSnowPrecipitationAndWindDrawBothBandsAndTheMedian", () => {
+  it("GivenReadyProbabilities_WhenProbabilityIsPicked_ThenSnowPrecipitationAndGustsDrawBothBandsAndTheMedian", () => {
     expect(ready.status).toBe("ready");
     const html = field(ready, "probability");
-    for (const heading of ["Snow total", "Precipitation total", "Wind"]) {
+    for (const heading of ["Snow total", "Precipitation total", "Gusts"]) {
       const marks = ['class="band-outer"', 'class="band-inner"', 'class="band-middle"'].map(
         (mark) => row(html, heading).indexOf(mark),
       );
@@ -95,6 +95,35 @@ describe("probability view", () => {
       without.slice(without.indexOf('<div class="field-row')),
     );
     expect(without).not.toContain("view-switch");
+  });
+
+  it("GivenReadyProbabilities_WhenProbabilityIsPicked_ThenTheWindRowReadsTheGustBandsAndSaysGusts", () => {
+    const html = field(ready, "probability", false);
+    const gusts = plain(row(html, "Gusts"));
+    const band = ready.status === "ready" ? ready.view.gust[35]! : null;
+    expect(gusts).toContain(
+      `Likely ${Math.round(band!.innerLow)} to ${Math.round(band!.innerHigh)} mph`,
+    );
+    expect(gusts).toContain("Only the GFS and ECMWF ensembles send gusts.");
+    expect(html).not.toContain(">Wind and gusts<");
+    expect(html).not.toContain(">Wind<");
+  });
+
+  it("Given14DaysOfChances_WhenProbabilityIsPicked_ThenTheTableListsEachDayInFiveColumns", () => {
+    const p = structuredClone(sampleProbabilities(forecast));
+    const first = new Date(`${p.dates[0]}T12:00:00Z`);
+    const dates = Array.from({ length: 14 }, (_, d) =>
+      new Date(first.getTime() + d * 86_400_000).toISOString().slice(0, 10),
+    );
+    const day = p.combined.daily[0]!;
+    p.combined.daily = dates.map((date) => ({ ...day, date }));
+    const panel = probabilityPanel({ ok: true, probabilities: p }, view.hourly.times);
+    const html = field(panel, "probability");
+    const table = html.slice(html.indexOf('<table class="chance-table"'), html.indexOf("</table>"));
+    expect(table.match(/<tr>/g)).toHaveLength(15); // the heading row and 14 days
+    expect(table.match(/<th scope="col">/g)).toHaveLength(5);
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.chance-table \{\s*width: 100%;/);
   });
 
   it("GivenTheSwitch_WhenRendered_ThenItIsALabelledRadioGroupThatSaysTheChosenView", () => {

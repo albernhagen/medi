@@ -9,29 +9,37 @@ import (
 	"medi/internal/providers/openmeteo"
 	"medi/internal/types"
 	"sort"
+	"sync"
 	"time"
 )
 
 // Ensemble model IDs. EnsembleAll is every model's members together, each model weighted equally.
 const (
-	EnsembleGFS   = "GfsEnsemble"
-	EnsembleECMWF = "EcmwfEnsemble"
-	EnsembleGEM   = "GemEnsemble"
-	EnsembleAll   = "All"
+	EnsembleGFS     = "GfsEnsemble"
+	EnsembleECMWF   = "EcmwfEnsemble"
+	EnsembleGEM     = "GemEnsemble"
+	EnsembleECMWFAI = "EcmwfAiEnsemble"
+	EnsembleGFSAI   = "GfsAiEnsemble"
+	EnsembleAll     = "All"
 )
 
-// EnsembleModels lists the ensembles Medi asks Open-Meteo for, in the order they are returned.
+// EnsembleModels lists the ensembles Medi asks Open-Meteo for, in the order they are returned:
+// conventional first, then AI (ADR-0130).
 var EnsembleModels = []ModelInfo{
-	{ID: EnsembleGFS, Name: "GFS ensemble"},
-	{ID: EnsembleECMWF, Name: "ECMWF ensemble"},
-	{ID: EnsembleGEM, Name: "GEM ensemble"},
+	{ID: EnsembleGFS, Name: "GFS ensemble", Kind: ModelKindConventional},
+	{ID: EnsembleECMWF, Name: "ECMWF ensemble", Kind: ModelKindConventional},
+	{ID: EnsembleGEM, Name: "GEM ensemble", Kind: ModelKindConventional},
+	{ID: EnsembleECMWFAI, Name: "ECMWF AI ensemble", Kind: ModelKindAI},
+	{ID: EnsembleGFSAI, Name: "GFS AI ensemble", Kind: ModelKindAI},
 }
 
 // ensembleKeys maps each model ID to its key in Open-Meteo's response.
 var ensembleKeys = map[string]string{
-	EnsembleGFS:   openmeteo.EnsembleKeyGFS,
-	EnsembleECMWF: openmeteo.EnsembleKeyECMWF,
-	EnsembleGEM:   openmeteo.EnsembleKeyGEM,
+	EnsembleGFS:     openmeteo.EnsembleKeyGFS,
+	EnsembleECMWF:   openmeteo.EnsembleKeyECMWF,
+	EnsembleGEM:     openmeteo.EnsembleKeyGEM,
+	EnsembleECMWFAI: openmeteo.EnsembleKeyECMWFAI,
+	EnsembleGFSAI:   openmeteo.EnsembleKeyGFSAI,
 }
 
 // Percentiles are the percentiles returned for each hour, in order (ADR-0052).
@@ -47,9 +55,9 @@ var (
 // ErrNoEnsembleData means Open-Meteo answered but no ensemble model had a value.
 var ErrNoEnsembleData = errors.New("no ensemble model has data for this point")
 
-// EnsembleProvider fetches the ensemble forecast for a point.
+// EnsembleProvider fetches one ensemble request for a point.
 type EnsembleProvider interface {
-	GetEnsemble(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*openmeteo.EnsembleAPIResponse, error)
+	GetEnsemble(request openmeteo.EnsembleRequest, latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*openmeteo.EnsembleAPIResponse, error)
 }
 
 // ProbabilityService turns ensemble members into percentiles and chances.
@@ -61,12 +69,14 @@ type ProbabilityService interface {
 type Probabilities struct {
 	ForecastPoint types.ForecastPoint
 	Timezone      string
-	FetchedAt     time.Time
+	// FetchedAt is when the oldest answer behind these numbers came from Open-Meteo.
+	FetchedAt time.Time
 	// Hours are the start of each hour, local to the point. Every Spread slice has one entry per hour.
 	Hours []time.Time
 	// Days are local midnights. Every DayChances slice has one entry per day.
 	Days []time.Time
-	// Models has each model with any value, in EnsembleModels order.
+	// Models has each model with any value, in EnsembleModels order. A model whose request failed is left
+	// out; the others stay.
 	Models []ModelProbabilities
 	// Combined is every model's members together, each model weighted equally.
 	Combined ModelProbabilities
@@ -75,14 +85,15 @@ type Probabilities struct {
 // ModelProbabilities is one model's percentiles and chances, or all models' for EnsembleAll.
 type ModelProbabilities struct {
 	Model string
+	// Kind is the model's kind; empty for EnsembleAll, which mixes them.
+	Kind ModelKind
 	// Members is how many members (control run included) had any value.
 	Members int
 	// SnowTotal and PrecipitationTotal are running totals from the first hour, in inches, worked out inside
 	// each member before percentiles are taken.
 	SnowTotal          []Spread
 	PrecipitationTotal []Spread
-	// Wind and Gust are the hour's values in mph.
-	Wind []Spread
+	// Gust is the hour's highest gust in mph, from the models that send gusts only.
 	Gust []Spread
 	Days []DayChances
 }
@@ -97,7 +108,7 @@ type Spread struct {
 // DayChances gives the chance of each threshold on one local day.
 type DayChances struct {
 	SnowAtLeast []Chance // one per SnowThresholdsInches entry, from each member's day total
-	GustAtLeast []Chance // one per GustThresholdsMph entry, from each member's highest gust
+	GustAtLeast []Chance // one per GustThresholdsMph entry, from each member's highest gust; models without gusts are left out
 }
 
 // Chance is the share of members, 0 to 1, that reach a threshold. Members is how many members fully cover
@@ -142,23 +153,118 @@ func NewProbabilityServiceWithProvider(provider EnsembleProvider, forecasts Fore
 	return &probabilityService{provider: provider, forecasts: forecasts, logger: logger.With("component", "probability-service")}
 }
 
+// GetProbabilities makes both ensemble requests at once (ADR-0130). When one fails or is refused, it
+// answers with the other's models. It fails only when both do, with the daily limit only when both were
+// refused.
 func (s *probabilityService) GetProbabilities(point types.ForecastPoint) (*Probabilities, error) {
-	resp, err := s.provider.GetEnsemble(
-		point.Coordinates.Latitude,
-		point.Coordinates.Longitude,
-		point.Elevation.Meters,
-		openmeteo.EnsembleForecastDays,
-		point.TimeZone,
-	)
-	if errors.Is(err, openmeteo.ErrDailyLimit) {
-		s.logger.Warn("open-meteo daily limit reached", "error", err)
-		return nil, fmt.Errorf("failed to get ensemble: %w", err)
+	requests := openmeteo.EnsembleRequests
+	answers := make([]*openmeteo.EnsembleAPIResponse, len(requests))
+	errs := make([]error, len(requests))
+	var wg sync.WaitGroup
+	for i, request := range requests {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			answers[i], errs[i] = s.provider.GetEnsemble(
+				request,
+				point.Coordinates.Latitude,
+				point.Coordinates.Longitude,
+				point.Elevation.Meters,
+				openmeteo.EnsembleForecastDays,
+				point.TimeZone,
+			)
+		}()
 	}
-	if err != nil {
-		s.logger.Error("failed to get ensemble from provider", "error", err)
-		return nil, fmt.Errorf("failed to get ensemble: %w", err)
+	wg.Wait()
+
+	var got []*openmeteo.EnsembleAPIResponse
+	var limited, failed error
+	for i, err := range errs {
+		switch {
+		case errors.Is(err, openmeteo.ErrDailyLimit):
+			s.logger.Warn("open-meteo daily limit reached", "request", requests[i].Name, "error", err)
+			limited = err
+		case err != nil:
+			s.logger.Error("failed to get ensemble from provider", "request", requests[i].Name, "error", err)
+			failed = err
+		case answers[i] != nil:
+			got = append(got, answers[i])
+		}
 	}
-	return computeProbabilities(point, resp, s.snowRatios(point))
+	if len(got) == 0 {
+		if failed != nil {
+			// The daily limit is named only when every request was refused, so this is not a 503.
+			return nil, fmt.Errorf("failed to get ensemble: %w", failed)
+		}
+		if limited != nil {
+			return nil, fmt.Errorf("failed to get ensemble: %w", limited)
+		}
+		return nil, ErrNoEnsembleData
+	}
+	return computeProbabilities(point, mergeEnsembles(got), s.snowRatios(point))
+}
+
+// mergeEnsembles puts the answers' columns on one hourly time list. That is the list of the answer that
+// starts latest, so running totals start at an hour every answer has (an older answer, served stale, may
+// start a day earlier); of answers that start together, the longest, so a model that runs further keeps its
+// hours. Another answer's columns are lined up by time; an hour it lacks is no value. The cached answers are
+// never changed. FetchedAt is the oldest answer's.
+func mergeEnsembles(answers []*openmeteo.EnsembleAPIResponse) *openmeteo.EnsembleAPIResponse {
+	first := func(a *openmeteo.EnsembleAPIResponse) string {
+		if len(a.Hourly.Time) == 0 {
+			return ""
+		}
+		return a.Hourly.Time[0]
+	}
+	base := answers[0]
+	for _, a := range answers[1:] {
+		// Times are local "2006-01-02T15:04" in the one time zone both requests ask for, so they sort as text.
+		later := first(a) > first(base)
+		if later || (first(a) == first(base) && len(a.Hourly.Time) > len(base.Hourly.Time)) {
+			base = a
+		}
+	}
+	if len(answers) == 1 {
+		return base
+	}
+	merged := *base
+	merged.Hourly = openmeteo.EnsembleHourly{Time: base.Hourly.Time, Columns: map[string][]*float64{}}
+	index := make(map[string]int, len(base.Hourly.Time))
+	for i, t := range base.Hourly.Time {
+		index[t] = i
+	}
+	for _, a := range answers {
+		if !a.FetchedAt.IsZero() && (merged.FetchedAt.IsZero() || a.FetchedAt.Before(merged.FetchedAt)) {
+			merged.FetchedAt = a.FetchedAt
+		}
+		same := sameTimes(a.Hourly.Time, base.Hourly.Time)
+		for key, column := range a.Hourly.Columns {
+			if same {
+				merged.Hourly.Columns[key] = column
+				continue
+			}
+			lined := make([]*float64, len(base.Hourly.Time))
+			for i, t := range a.Hourly.Time {
+				if j, ok := index[t]; ok && i < len(column) {
+					lined[j] = column[i]
+				}
+			}
+			merged.Hourly.Columns[key] = lined
+		}
+	}
+	return &merged
+}
+
+func sameTimes(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // snowRatios returns the full forecast's snow ratio for each hour, keyed by the hour's start in Unix
@@ -181,8 +287,8 @@ func (s *probabilityService) snowRatios(point types.ForecastPoint) map[int64]flo
 
 // memberSeries is one member's values worked out before any percentile is taken. A nil element is no value.
 type memberSeries struct {
-	snowTotal, precipTotal, wind, gust []*float64
-	daySnow, dayGust                   []*float64
+	snowTotal, precipTotal, gust []*float64
+	daySnow, dayGust             []*float64
 }
 
 // computeProbabilities works out each member's running totals, day totals and day highest gusts, then
@@ -241,7 +347,9 @@ func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPI
 			continue // a model with no values is left out, never counted as 0
 		}
 		perModel = append(perModel, members)
-		result.Models = append(result.Models, summarize(m.ID, [][]memberSeries{members}, n, len(days)))
+		mp := summarize(m.ID, [][]memberSeries{members}, n, len(days))
+		mp.Kind = m.Kind
+		result.Models = append(result.Models, mp)
 	}
 	if len(perModel) == 0 {
 		return nil, ErrNoEnsembleData
@@ -258,10 +366,9 @@ func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, dayHou
 		snow[k] = convertSnowfall(column, hourRatios)
 	}
 	precip := resp.Members(openmeteo.EnsemblePrecipitation, key)
-	wind := resp.Members(openmeteo.EnsembleWindSpeed, key)
 	gust := resp.Members(openmeteo.EnsembleWindGusts, key)
 	numbers := map[int]bool{}
-	for _, columns := range []map[int][]*float64{snow, precip, wind, gust} {
+	for _, columns := range []map[int][]*float64{snow, precip, gust} {
 		for k := range columns {
 			numbers[k] = true
 		}
@@ -277,10 +384,9 @@ func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, dayHou
 		s := memberSeries{
 			snowTotal:   runningTotal(snow[k], n),
 			precipTotal: runningTotal(precip[k], n),
-			wind:        padded(wind[k], n),
 			gust:        padded(gust[k], n),
 		}
-		if !anyValue(s.snowTotal) && !anyValue(s.precipTotal) && !anyValue(s.wind) && !anyValue(s.gust) {
+		if !anyValue(s.snowTotal) && !anyValue(s.precipTotal) && !anyValue(s.gust) {
 			continue
 		}
 		snowHourly := padded(snow[k], n)
@@ -305,7 +411,6 @@ func summarize(model string, groups [][]memberSeries, n, days int) ModelProbabil
 		Model:              model,
 		SnowTotal:          make([]Spread, n),
 		PrecipitationTotal: make([]Spread, n),
-		Wind:               make([]Spread, n),
 		Gust:               make([]Spread, n),
 		Days:               make([]DayChances, days),
 	}
@@ -328,7 +433,6 @@ func summarize(model string, groups [][]memberSeries, n, days int) ModelProbabil
 	for i := 0; i < n; i++ {
 		mp.SnowTotal[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.snowTotal }))
 		mp.PrecipitationTotal[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.precipTotal }))
-		mp.Wind[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.wind }))
 		mp.Gust[i] = spread(pick(i, func(m memberSeries) []*float64 { return m.gust }))
 	}
 	for d := 0; d < days; d++ {

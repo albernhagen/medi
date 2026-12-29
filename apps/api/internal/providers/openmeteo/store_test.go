@@ -258,7 +258,7 @@ func TestEnsembleAndSnowWindCaches_UseTheStoreToo(t *testing.T) {
 	for range 2 { // two processes
 		ensembles := NewEnsembleCachingClient(ensembleHost, budget, opts, discardLogger())
 		snow := NewSnowWindCachingClient(snowHost, budget, opts, discardLogger())
-		if _, err := ensembles.GetEnsemble(39.11, -107.65, 3000, 7, "America/Denver"); err != nil {
+		if _, err := ensembles.GetEnsemble(EnsembleWithGusts, 39.11, -107.65, 3000, 14, "America/Denver"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := snow.GetSnowWind(39.11, -107.65, 3000, "America/Denver"); err != nil {
