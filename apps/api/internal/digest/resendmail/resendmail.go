@@ -1,4 +1,4 @@
-// Package resendmail is the adapter for digest.Mailer over Resend's REST API (MEDI-203, ADR-0088).
+// Package resendmail is the adapter for digest.Mailer over Resend's REST API (MEDI-203, ADR-0088, ADR-0107).
 // It posts to https://api.resend.com/emails with no SDK, a timeout, a bounded answer and no
 // redirects (a redirect would carry the API key to another host).
 //
@@ -9,8 +9,9 @@
 // Each request carries an Idempotency-Key made from a hash of the recipient and the date in Denver, so one
 // person gets at most one digest a day, whatever its content. Resend answers a second request with the
 // same content as it answered the first, and one with other content with 409, which Send returns as
-// digest.ErrAlreadySent. Errors carry the HTTP status only: never the
-// key, the address or Resend's answer text, which can quote the address.
+// digest.ErrAlreadySent. Errors carry the HTTP status, plus
+// Resend's error name and a reason when this package knows them (see refusal): never the key, the
+// address or Resend's answer text, which can quote the address.
 package resendmail
 
 import (
@@ -183,12 +184,59 @@ func (m *Mailer) Send(ctx context.Context, msg digest.Message) error {
 		return errors.New("resendmail: the request failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxAnswerBytes))
+	// A body that can't be read only loses the reason; the status still counts.
+	answer, _ := io.ReadAll(io.LimitReader(resp.Body, MaxAnswerBytes))
 	if resp.StatusCode == http.StatusConflict {
 		return fmt.Errorf("resendmail: Resend answered 409: %w", digest.ErrAlreadySent)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("resendmail: Resend answered %d", resp.StatusCode)
+		return fmt.Errorf("resendmail: Resend answered %d%s", resp.StatusCode, refusal(answer))
 	}
 	return nil
+}
+
+// knownNames are the error names Resend documents for a send
+// (https://resend.com/docs/api-reference/errors). Any other name is left out of the error.
+var knownNames = map[string]bool{
+	"application_error": true, "daily_quota_exceeded": true, "invalid_idempotency_key": true,
+	"invalid_parameter": true, "invalid_permission": true, "method_not_allowed": true,
+	"missing_api_key": true, "missing_required_field": true, "monthly_quota_exceeded": true,
+	"not_found": true, "rate_limit_exceeded": true, "restricted_api_key": true,
+	"service_unavailable": true, "suspended_api_key": true, "validation_error": true,
+}
+
+// knownReasons turn a phrase in Resend's message into our own words. One name, validation_error, covers
+// most refusals, so the name alone doesn't say what to fix. The phrases are from the same page.
+var knownReasons = []struct{ phrase, reason string }{
+	{"domain is not verified", "the sender's domain is not verified in Resend; check MEDI_DIGEST_FROM"},
+	{"you can only send testing emails to your own email address", "without a verified domain, Resend only mails the account's owner"},
+	{"api key is invalid", "the API key is not valid"},
+	{"api key is not active", "the API key is not active"},
+}
+
+// refusal says why Resend refused, as " (name: reason)", or "" when the answer isn't one it knows. It
+// is built only from the fixed text above, so nothing Resend quotes back can reach a log.
+func refusal(answer []byte) string {
+	var body struct {
+		Name    string `json:"name"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(answer, &body); err != nil {
+		return ""
+	}
+	var parts []string
+	if knownNames[body.Name] {
+		parts = append(parts, body.Name)
+	}
+	message := strings.ToLower(body.Message)
+	for _, k := range knownReasons {
+		if strings.Contains(message, k.phrase) {
+			parts = append(parts, k.reason)
+			break
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(parts, ": ") + ")"
 }

@@ -1,6 +1,6 @@
 ---
 title: Digests go through Resend over REST, capped at 50 emails a UTC day in Firestore
-status: proposed
+status: proposed; its status-only errors superseded by ADR-0107
 date: 2026-12-27
 ---
 
