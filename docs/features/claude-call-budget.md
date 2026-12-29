@@ -1,6 +1,6 @@
 # Claude daily call cap and cost log
 
-Medi sends at most `MEDI_ANTHROPIC_DAILYCAP` requests to Claude per UTC day (default 40), across every API instance and restart. That keeps Claude spend near $3 a month on `claude-haiku-5-5`, under the brief's $5. Decision: [ADR-0079](../architecture/adr/0079-claude-daily-cap-in-firestore.md), which replaces the in-memory count of [ADR-0075](../architecture/adr/0075-claude-summarizer-over-rest.md).
+Medi sends at most `MEDI_ANTHROPIC_DAILYCAP` requests to Claude per UTC day (default 40), across every API instance and restart. That keeps Claude spend at most about $4.30 a month on `claude-haiku-5-5`, under the brief's $5 (output limit: [ADR-0108](../architecture/adr/0108-more-room-for-the-claude-answer.md)). Decision: [ADR-0079](../architecture/adr/0079-claude-daily-cap-in-firestore.md), which replaces the in-memory count of [ADR-0075](../architecture/adr/0075-claude-summarizer-over-rest.md).
 
 ## Product
 
@@ -39,7 +39,7 @@ Cost per request is `input_tokens` times the model's input price plus `output_to
 
 Other lines:
 
-- `msg="Claude answered with an error"` (warn): `status`, `model`, `calls_today`. Claude billed no tokens.
+- `msg="Claude answered with an error"` (warn): `status`, `reason`, `model`, `calls_today`. `reason` is Anthropic's error type in fixed words, and says when the account has no credit left. Claude billed no tokens.
 - `msg="Claude request not made: daily limit reached"` (warn): `calls_today`, `daily_cap`.
 - `msg="Claude request not made: the daily call count could not be read"` (error): the Firestore error, without its URL.
 

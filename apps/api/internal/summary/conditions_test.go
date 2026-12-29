@@ -365,6 +365,8 @@ func TestParseConditionsRejects(t *testing.T) {
 func TestParseConditionsAccepts(t *testing.T) {
 	cases := map[string]string{
 		"code fence": "```json\n" + `{"summary": "Quiet day.", "ride": [], "avoid": [], "watch": [], "gaps": []}` + "\n```",
+		"abbreviations": `{"summary": "Danger is Moderate until 4:30 p.m. MST today. Models give 4 in. of snow by 6 a.m. Wednesday. Winds ease.",
+			"ride": [], "avoid": [], "watch": [], "gaps": []}`,
 		"decimals and time": `{"summary": "Models give 1.5 to 4 in. The forecast expires at 4:30 p.m. Winds 10 to 20 mph, 25 °F.",
 			"ride": [], "avoid": [], "watch": ["Gusts to 40 mph."], "gaps": ["AIFS sent no gusts."]}`,
 	}

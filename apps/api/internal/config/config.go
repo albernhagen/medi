@@ -44,7 +44,7 @@ type AnthropicConfig struct {
 	DailyCap int
 }
 
-// anthropicMaxDailyCap is the highest MEDI_ANTHROPIC_DAILYCAP: about $3 a month on
+// anthropicMaxDailyCap is the highest MEDI_ANTHROPIC_DAILYCAP: at most about $4.30 a month on
 // claude-haiku-5-5 at the largest prompt, under the brief's $5 (ADR-0079).
 const anthropicMaxDailyCap = 40
 
@@ -208,7 +208,7 @@ func (c *Config) Validate() error {
 		return errors.New("MEDI_ANTHROPIC_MODEL must name a Claude model, such as claude-haiku-5-5, or be unset")
 	}
 	if c.Anthropic.DailyCap <= 0 || c.Anthropic.DailyCap > anthropicMaxDailyCap {
-		return fmt.Errorf("MEDI_ANTHROPIC_DAILYCAP must be from 1 to %d Claude requests a day, which keeps spend near $3 a month; got %d", anthropicMaxDailyCap, c.Anthropic.DailyCap)
+		return fmt.Errorf("MEDI_ANTHROPIC_DAILYCAP must be from 1 to %d Claude requests a day, which keeps spend under $5 a month; got %d", anthropicMaxDailyCap, c.Anthropic.DailyCap)
 	}
 	if c.RateLimit.PerMinute <= 0 {
 		return fmt.Errorf("MEDI_RATELIMIT_PERMINUTE must be above 0 requests a minute; got %d", c.RateLimit.PerMinute)
