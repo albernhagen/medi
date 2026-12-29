@@ -1,6 +1,6 @@
 ---
 title: Cache Open-Meteo forecasts and cap weighted calls per UTC day
-status: proposed
+status: proposed; its 1-hour cache, 6-hour stale answers, 100 cached points, in-memory count and rounded-up cost formula superseded by ADR-0115
 date: 2026-12-25
 ---
 

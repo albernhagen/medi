@@ -11,7 +11,7 @@
 - **Snowfall is snow depth worked out by Medi** ([ADR-0109](../architecture/adr/0109-snow-depth-from-model-water-and-snow-ratio.md)). Open-Meteo's snowfall assumes 7 inches of snow per inch of water for every model but NBM. Medi takes each model's snow water back out (`snowfall / 7`) and multiplies it by the hour's snow ratio: NBM's own ratio in a cold, wet 6-hour block (at most 28°F, at least 0.05 in of water, limited to 5 to 25), else one from the models' median temperature (15 at 20°F or colder, 13 at 25°F, 9 at 30°F, 6 at 34°F or warmer, straight lines between), else 12. NBM's own snowfall is kept. `hourly.snowRatio` has the ratio used for each hour, one number per entry in `hourly.times`. Daily snowfall adds up these hours.
 - `daily.dates` are local dates. For each model and day: high, low, snowfall, precipitation, maximum wind and maximum gust, and `partial`, true when the model has values for only some of the day's hours (its totals are too low to show as the day's).
 - A missing value is `null`, never 0. A model that doesn't report gusts (AIFS) has `null` gusts.
-- `fetchedAt` says when the data came from Open-Meteo; it can be up to 6 hours old while the daily call limit is reached or Open-Meteo fails. `source` holds the credit line Open-Meteo's licence asks for: name, link and licence (CC BY 4.0).
+- `fetchedAt` says when the data came from Open-Meteo; it can be up to 12 hours old while the daily call limit is reached or Open-Meteo fails. `source` holds the credit line Open-Meteo's licence asks for: name, link and licence (CC BY 4.0).
 
 ## Errors
 

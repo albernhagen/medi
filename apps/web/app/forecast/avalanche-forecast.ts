@@ -380,6 +380,17 @@ export function zoneName(forecast: ApiAvalancheForecast): string | null {
   return name;
 }
 
+/**
+ * The center and zone for the quiet line under the page's heading (MEDI-280), such as "Colorado
+ * Avalanche Information Center, Grand Mesa"; null until a forecast has loaded, or with none.
+ */
+export function centerAndZone(result: AvalancheResult | null): string | null {
+  if (!result?.ok) return null;
+  const center = result.forecast.center.name.trim();
+  const zone = zoneName(result.forecast);
+  return [center, zone].filter(Boolean).join(", ") || null;
+}
+
 /** One day's danger under its heading, such as "Today, Tue Dec 29". */
 export interface DangerDayShown {
   heading: string;

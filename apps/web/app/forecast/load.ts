@@ -9,8 +9,10 @@
 import { cookies } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { cache } from "react";
-import type { LookupInput } from "../../lib/coordinates";
+import { parseCoordinates, type LookupInput } from "../../lib/coordinates";
 import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
+import { AREA_ID_MAX, savedNameFor, type AreasResult } from "../areas/areas";
+import { savedAreasQuietly } from "../areas/load";
 import type { SummaryResult } from "../areas/summary";
 import { forecastPath, SESSION_COOKIE, signInPath, type SignInStatus } from "../sign-in/session";
 import {
@@ -37,6 +39,36 @@ export function pointInput(params: SearchParams): LookupInput {
   };
   return { latitude: first("latitude"), longitude: first("longitude") };
 }
+
+/**
+ * The saved area's id from the link (`area`, MEDI-280), or null when there is none. It is only
+ * compared with the user's own areas' ids, so anything that isn't one (another user's, or text
+ * that can't be an id) matches nothing and the page shows the place name. It is cut one past the
+ * longest id, so a long value can't be cut down into a real one.
+ */
+export function areaIdInput(params: SearchParams): string | null {
+  const value = params.area;
+  const text = Array.isArray(value) ? value[0] : value;
+  return typeof text === "string" && text !== "" ? text.slice(0, AREA_ID_MAX + 1) : null;
+}
+
+/**
+ * The user's saved areas, read once per request for the page, its title and its area header.
+ * It never rejects: when they can't be read, the page shows as it would for an unsaved point.
+ */
+export const loadSavedAreas = cache((): Promise<AreasResult> => savedAreasQuietly());
+
+/**
+ * The saved name to head the page with (MEDI-280), or null for the place name: the user's area
+ * the link names, or with no id the one at the point (see shownArea).
+ */
+export const loadSavedName = cache(
+  async (latitude: string, longitude: string, areaId: string | null): Promise<string | null> => {
+    const parsed = parseCoordinates({ latitude, longitude });
+    if (!parsed.ok) return null;
+    return savedNameFor(await loadSavedAreas(), areaId, parsed.coordinates);
+  },
+);
 
 /** The session cookie's token, read once per request; null when signed out. */
 const sessionToken = cache(

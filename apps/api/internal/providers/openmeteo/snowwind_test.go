@@ -1,6 +1,7 @@
 package openmeteo
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -64,14 +65,14 @@ type fakeSnowWind struct {
 	calls int
 }
 
-func (f *fakeSnowWind) GetSnowWind(latitude, longitude, elevationMeters float64, timezone string) (*ForecastAPIResponse, error) {
+func (f *fakeSnowWind) GetSnowWindRaw(latitude, longitude, elevationMeters float64, timezone string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
-	return &ForecastAPIResponse{Latitude: latitude, Timezone: timezone}, nil
+	return fmt.Appendf(nil, `{"latitude":%v,"timezone":%q}`, latitude, timezone), nil
 }
 
-func TestSnowWindCache_GivenTwoAsksInAnHour_ThenOneCallThatSpendsTwo(t *testing.T) {
+func TestSnowWindCache_GivenTwoAsksInThreeHours_ThenOneCallThatSpendsTwo(t *testing.T) {
 	clock := newFakeClock(cacheStart)
 	budget := NewDailyBudget(8000, clock.Now, discardLogger())
 	fetcher := &fakeSnowWind{}
@@ -80,7 +81,7 @@ func TestSnowWindCache_GivenTwoAsksInAnHour_ThenOneCallThatSpendsTwo(t *testing.
 	if _, err := c.GetSnowWind(39.11, -107.65, 3000, "America/Denver"); err != nil {
 		t.Fatal(err)
 	}
-	clock.Advance(59 * time.Minute)
+	clock.Advance(2*time.Hour + 59*time.Minute)
 	if _, err := c.GetSnowWind(39.111, -107.65, 3000, "America/Denver"); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func TestSnowWindCache_GivenTwoAsksInAnHour_ThenOneCallThatSpendsTwo(t *testing.
 	clock.Advance(2 * time.Minute)
 	_, _ = c.GetSnowWind(39.11, -107.65, 3000, "America/Denver")
 	if fetcher.calls != 2 || budget.Used() != 4 {
-		t.Errorf("after the hour: calls = %d, used = %v; want 2 and 4", fetcher.calls, budget.Used())
+		t.Errorf("after the cache time: calls = %d, used = %v; want 2 and 4", fetcher.calls, budget.Used())
 	}
 }
 
@@ -116,7 +117,7 @@ func TestCached_GivenAForecastInTheCache_ThenItIsReturnedWithoutACallOrSpending(
 		t.Fatal(err)
 	}
 	used := budget.Used()
-	clock.Advance(30 * time.Minute)
+	clock.Advance(2*time.Hour + 30*time.Minute)
 	if got := c.Cached(39.111, -107.65, 3000, 16, "America/Denver"); got != first {
 		t.Errorf("Cached = %v, want the first answer", got)
 	}

@@ -63,7 +63,7 @@ func openDeps(model string) (*deps, error) {
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	budget := openmeteo.NewDailyBudget(cfg.OpenMeteo.DailyCap, time.Now, logger)
-	weatherSvc, err := weather.NewWeatherService(cfg, logger, budget)
+	weatherSvc, err := weather.NewWeatherService(cfg, logger, budget, nil)
 	if err != nil {
 		return nil, err
 	}
