@@ -2,6 +2,7 @@ package weather
 
 import (
 	"encoding/json"
+	"math"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/types"
 	"os"
@@ -31,35 +32,47 @@ func TestMapForecast_PartialDayIsMarked(t *testing.T) {
 	}
 }
 
-func TestMapForecast_LiquidPrecipitation(t *testing.T) {
-	inch := func(v float64) *float64 { return &v }
+func TestMapForecast_SnowAndRainWater(t *testing.T) {
+	inch := func(v float64) []*float64 { return []*float64{&v} }
 	tests := []struct {
-		name          string
-		rain, showers []*float64
-		want          float64
-		wantOK        bool
+		name               string
+		model              string
+		h                  hourlyColumns
+		wantSnow, wantRain float64
+		wantOK             bool
 	}{
-		{"both", []*float64{inch(0.2)}, []*float64{inch(0.1)}, 0.3, true},
-		{"model never sends showers", []*float64{inch(0.2)}, []*float64{nil, nil}, 0.2, true},
-		{"model has no showers column", []*float64{inch(0.2)}, nil, 0.2, true},
-		{"showers missing this hour only", []*float64{inch(0.2)}, []*float64{nil, inch(0.1)}, 0, false},
-		{"neither", nil, nil, 0, false},
+		// 2027-01-02 at Red Mountain Pass, about 20°F: ECMWF had 0.58 in of water, 4.06 in of Open-Meteo
+		// snowfall and 0.12 in of showers that the page drew as rain. Showers are not read any more.
+		{"cold ECMWF hour is all snow", ModelEcmwIfs,
+			hourlyColumns{precipitation: inch(0.58), openMeteoSnowfall: inch(4.06), rain: inch(0)}, 0.58, 0, true},
+		{"mixed GFS hour", ModelGfsSeamless,
+			hourlyColumns{precipitation: inch(0.3), openMeteoSnowfall: inch(0.7)}, 0.1, 0.2, true},
+		{"rain never below 0", ModelIconSeamless,
+			hourlyColumns{precipitation: inch(0.1), openMeteoSnowfall: inch(1.4)}, 0.2, 0, true},
+		{"RRFS uses its rain", ModelNcepRrfsConus,
+			hourlyColumns{precipitation: inch(0.3), rain: inch(0.1), openMeteoSnowfall: inch(5)}, 0.2, 0.1, true},
+		{"NBM snow never below 0", ModelNcepNbmConus,
+			hourlyColumns{precipitation: inch(0.1), rain: inch(0.2)}, 0, 0.2, true},
+		{"no water", ModelGfsSeamless, hourlyColumns{openMeteoSnowfall: inch(1)}, 0, 0, false},
+		{"NBM without rain", ModelNcepNbmConus, hourlyColumns{precipitation: inch(0.1)}, 0, 0, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			columns := []modelColumns{{model: ModelEcmwfAifs025Single, hourly: hourlyColumns{rain: tt.rain, showers: tt.showers}}}
-			got, ok := mapHourlyForecast(columns, 0, missingValuesNow).LiquidPrecipitation[ModelEcmwfAifs025Single]
-			if ok != tt.wantOK || got.Inches < tt.want-1e-9 || got.Inches > tt.want+1e-9 {
-				t.Errorf("hourly liquid = %v (present %v), want %v (present %v)", got.Inches, ok, tt.want, tt.wantOK)
+			hf := mapHourlyForecast([]modelColumns{{model: tt.model, hourly: tt.h}}, 0, missingValuesNow)
+			snow, snowOK := hf.SnowWater[tt.model]
+			rain, rainOK := hf.RainWater[tt.model]
+			if snowOK != tt.wantOK || rainOK != tt.wantOK ||
+				math.Abs(snow.Inches-tt.wantSnow) > 1e-9 || math.Abs(rain.Inches-tt.wantRain) > 1e-9 {
+				t.Errorf("snow water %v (present %v), rain water %v (present %v); want %v and %v (present %v)",
+					snow.Inches, snowOK, rain.Inches, rainOK, tt.wantSnow, tt.wantRain, tt.wantOK)
 			}
 		})
 	}
 }
 
-// The committed Grand Mesa sample was recorded when Medi still asked for GraphCast and NAM (MEDI-74 dropped
-// them). It still reads: their columns are ignored, and the five models left map from their own columns, so
-// a Colorado point gets the same values for them as before.
-func TestMapForecast_RecordedSampleWithDroppedModelsMapsTheFiveLeft(t *testing.T) {
+// The recorded Grand Mesa sample, extended by hand to the eight models (MEDI-275): every model maps from
+// its own columns, and a model with no value at an hour is left out.
+func TestMapForecast_RecordedSampleMapsEveryModelFromItsOwnColumns(t *testing.T) {
 	data, err := os.ReadFile("testdata/openmeteo_forecast_response.json")
 	if err != nil {
 		t.Fatal(err)
@@ -69,9 +82,6 @@ func TestMapForecast_RecordedSampleWithDroppedModelsMapsTheFiveLeft(t *testing.T
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		t.Fatal(err)
-	}
-	if raw.Hourly["temperature_2m_ncep_nam_conus"] == nil || raw.Hourly["temperature_2m_gfs_graphcast025"] == nil {
-		t.Fatal("sample has no NAM or GraphCast column: this test no longer checks that old recordings still read")
 	}
 	var response openmeteo.ForecastAPIResponse
 	if err := json.Unmarshal(data, &response); err != nil {
@@ -83,15 +93,18 @@ func TestMapForecast_RecordedSampleWithDroppedModelsMapsTheFiveLeft(t *testing.T
 	}
 
 	hour0 := forecast.DailyForecasts[0].HourlyForecasts[0]
-	if len(hour0.Temperature) != 5 {
-		t.Errorf("hour 0 has temperatures for %d models (%v), want the 5 Medi asks for", len(hour0.Temperature), hour0.Temperature.Models())
+	if len(hour0.Temperature) != 8 {
+		t.Errorf("hour 0 has temperatures for %d models (%v), want 8", len(hour0.Temperature), hour0.Temperature.Models())
 	}
 	suffix := map[string]string{
-		ModelGemSeamless:        "gem_seamless",
-		ModelEcmwIfs:            "ecmwf_ifs",
-		ModelGfsSeamless:        "gfs_seamless",
 		ModelNcepNbmConus:       "ncep_nbm_conus",
+		ModelEcmwIfs:            "ecmwf_ifs",
 		ModelEcmwfAifs025Single: "ecmwf_aifs025_single",
+		ModelGfsSeamless:        "gfs_seamless",
+		ModelNcepAigfs025:       "ncep_aigfs025",
+		ModelGemSeamless:        "gem_seamless",
+		ModelIconSeamless:       "icon_seamless",
+		ModelNcepRrfsConus:      "ncep_rrfs_conus",
 	}
 	for model, s := range suffix {
 		var column []*float64
@@ -103,5 +116,9 @@ func TestMapForecast_RecordedSampleWithDroppedModelsMapsTheFiveLeft(t *testing.T
 		if want == nil || !ok || got.Fahrenheit != *want {
 			t.Errorf("hour 0 %s temperature = %v (present %v), want %v from its own column", model, got.Fahrenheit, ok, want)
 		}
+	}
+	// RRFS has 90 hours: nothing on day 5.
+	if _, ok := forecast.DailyForecasts[4].HourlyForecasts[0].Temperature[ModelNcepRrfsConus]; ok {
+		t.Error("RRFS temperature on day 5, want none past its 90 hours")
 	}
 }

@@ -4,7 +4,7 @@ The AI summary will read one bundle per area: the weather models, the avalanche 
 
 ## What is in it
 
-- **Weather** (Open-Meteo): for each of the 5 models and each day, the day's snowfall, highest gust and dominant wind direction, and four 6-hour blocks (00:00, 06:00, 12:00, 18:00 local) of snowfall, highest gust and mean wind direction. A model day or block whose snowfall covers only some of its hours is marked `partial`, as its total is too low.
+- **Weather** (Open-Meteo): for each of the 8 models and each day, the day's snowfall, highest gust and main wind direction (the mean of its hourly directions as unit vectors), and four 6-hour blocks (00:00, 06:00, 12:00, 18:00 local) of snowfall, highest gust and mean wind direction. A model day or block whose snowfall covers only some of its hours is marked `partial`, as its total is too low.
 - **Avalanche** (avalanche.org, or Avalanche Canada for a Canadian point): danger by band with the day each rating is for (`date`, `validDay`), publish and expiry times, problems, the bottom line, discussion, summaries, notices and travel advice.
 - **Discussion** (US): the NWS office's Area Forecast Discussion.
 - **Town forecast and alerts** (Canada): Environment Canada's nearest town forecast and the alerts that hold the point.

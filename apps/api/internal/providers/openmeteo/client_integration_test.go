@@ -82,18 +82,6 @@ func TestForecastClient_GetForecast_Integration(t *testing.T) {
 		t.Error("No GFS Seamless temperature data")
 	}
 
-	// Check daily data
-	if len(resp.Daily.Time) == 0 {
-		t.Fatal("No daily time data")
-	}
-
-	t.Logf("Daily forecast contains %d days", len(resp.Daily.Time))
-	if len(resp.Daily.SunriseGfsSeamless) > 0 && len(resp.Daily.SunsetGfsSeamless) > 0 {
-		t.Logf("Day 1 - Sunrise: %v, Sunset: %v",
-			orNull(resp.Daily.SunriseGfsSeamless[0]),
-			orNull(resp.Daily.SunsetGfsSeamless[0]))
-	}
-
 	t.Log("✓ API call successful, response structure valid")
 }
 

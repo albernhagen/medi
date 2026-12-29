@@ -8,7 +8,7 @@ Medi compares 5 weather models for a point ([forecast models](forecast-models.md
 - A real 0 from Open-Meteo (0°F, no snow) is still shown as 0.
 - If a model has no values at all for a point (for example NBM in northern BC, where Open-Meteo leaves its fields out), the other models still come back and the request does not fail. The API logs it: NBM at info level, any other model as one warning per Open-Meteo answer.
 - Daily highs, lows and totals use only the hours a model has. A day with no hours for a model has no high, low or total for it. A day with only some hours is marked partial (`PartialDay`), so a page never shows its total as the whole day's.
-- Liquid precipitation is rain plus showers. A model that never sends one of them uses the other alone.
+- Snow water and rain water need the hour's precipitation and, for NBM and RRFS, their rain, or for the others their snowfall. Without them both are left out (ADR-0123).
 
 ## How it works
 

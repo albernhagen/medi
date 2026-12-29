@@ -7,6 +7,7 @@ import type {
   ApiDiscussion,
   ApiForecast,
   ApiHourlyModel,
+  ModelKind,
   DiscussionResult,
   ForecastDiscussionSource,
   ForecastResult,
@@ -1448,6 +1449,7 @@ function httpsUrl(value: unknown): string | undefined {
 }
 
 const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const MODEL_KINDS: readonly ModelKind[] = ["blend", "conventional", "ai"];
 const LOCAL_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function hourlyModel(value: unknown, length: number): ApiHourlyModel | undefined {
@@ -1455,8 +1457,8 @@ function hourlyModel(value: unknown, length: number): ApiHourlyModel | undefined
   const fields = [
     "temperature",
     "precipitation",
-    "rain",
-    "showers",
+    "snowWater",
+    "rainWater",
     "snowfall",
     "windSpeed",
     "windGust",
@@ -1532,7 +1534,15 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
   const modelList: ApiForecast["models"] = [];
   for (const m of models) {
     if (!isRecord(m) || typeof m.id !== "string" || typeof m.name !== "string") return undefined;
-    modelList.push({ id: m.id, name: m.name, primary: m.primary === true });
+    const kind = MODEL_KINDS.find((k) => k === m.kind);
+    modelList.push({
+      id: m.id,
+      name: m.name,
+      primary: m.primary === true,
+      ...(kind ? { kind } : {}),
+      // Only an explicit false leaves a model out of the spreads; an older API sends nothing.
+      inConsensus: m.inConsensus !== false,
+    });
   }
   const hourlyModels: ApiHourlyModel[] = [];
   for (const m of hourly.models) {

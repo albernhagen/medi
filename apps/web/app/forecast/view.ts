@@ -121,7 +121,8 @@ export function buildForecastView(
     tableDays.map((d) => d.date),
   );
   const models = modelInfos(forecast);
-  const names = models.map((m) => m.name);
+  // The shading and the middle use only the models in consensus, so the key names only them.
+  const names = models.filter((m) => m.inConsensus).map((m) => m.name);
   const coordinates = coordinatesText(point);
   const name = headingName(point, savedName);
   const fetched = fetchedTime(forecast);

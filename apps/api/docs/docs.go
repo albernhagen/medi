@@ -2498,6 +2498,65 @@ const docTemplate = `{
                 }
             }
         },
+        "main.WeatherConditions": {
+            "type": "object",
+            "properties": {
+                "apparentTemperature": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "cloudCoverHigh": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "cloudCoverLow": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "cloudCoverMid": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "isDay": {
+                    "type": "array",
+                    "items": {
+                        "type": "boolean"
+                    }
+                },
+                "precipitationProbability": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "relativeHumidity": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "visibility": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "weatherCode": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
         "main.WeatherDaily": {
             "type": "object",
             "properties": {
@@ -2516,6 +2575,25 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/main.WeatherDailyModel"
                     }
+                },
+                "sunrise": {
+                    "description": "Sunrise and Sunset are the point's, one per date, local with their UTC offset (RFC 3339); null when\nOpen-Meteo did not send them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "2026-02-19T06:58:00-07:00"
+                    ]
+                },
+                "sunset": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "2026-02-19T17:47:00-07:00"
+                    ]
                 }
             }
         },
@@ -2624,6 +2702,14 @@ const docTemplate = `{
         "main.WeatherForecastResponse": {
             "type": "object",
             "properties": {
+                "conditions": {
+                    "description": "Conditions is one value set for the point per hour, aligned with hourly.times. Left out when Open-Meteo\ndid not send it: the models' forecast is still there.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.WeatherConditions"
+                        }
+                    ]
+                },
                 "daily": {
                     "$ref": "#/definitions/main.WeatherDaily"
                 },
@@ -2701,12 +2787,6 @@ const docTemplate = `{
         "main.WeatherHourlyModel": {
             "type": "object",
             "properties": {
-                "apparentTemperature": {
-                    "type": "array",
-                    "items": {
-                        "type": "number"
-                    }
-                },
                 "cloudCover": {
                     "type": "array",
                     "items": {
@@ -2729,25 +2809,20 @@ const docTemplate = `{
                         "type": "number"
                     }
                 },
-                "precipitationProbability": {
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    }
-                },
-                "rain": {
-                    "type": "array",
-                    "items": {
-                        "type": "number"
-                    }
-                },
-                "showers": {
+                "rainWater": {
                     "type": "array",
                     "items": {
                         "type": "number"
                     }
                 },
                 "snowDepth": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "snowWater": {
+                    "description": "SnowWater and RainWater split precipitation into the water that fell as snow and as rain. For NBM and\nRRFS rain water is the model's rain; for the others snow water is Open-Meteo's snowfall over 7.",
                     "type": "array",
                     "items": {
                         "type": "number"
@@ -2763,12 +2838,6 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "number"
-                    }
-                },
-                "weatherCode": {
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
                     }
                 },
                 "windDirection": {
@@ -2797,6 +2866,21 @@ const docTemplate = `{
                 "id": {
                     "type": "string",
                     "example": "NcepNbmConus"
+                },
+                "inConsensus": {
+                    "description": "InConsensus is false for a model left out of every low, middle and high across models. It is still\ndrawn as its own line and table row. False only for AIGFS.",
+                    "type": "boolean",
+                    "example": true
+                },
+                "kind": {
+                    "description": "Kind is how the model is made: blend (NBM), conventional (physics) or ai (machine-learned).",
+                    "type": "string",
+                    "enum": [
+                        "blend",
+                        "conventional",
+                        "ai"
+                    ],
+                    "example": "blend"
                 },
                 "name": {
                     "type": "string",
@@ -2906,6 +2990,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "%"
                 },
+                "relativeHumidity": {
+                    "type": "string",
+                    "example": "%"
+                },
                 "snowDepth": {
                     "type": "string",
                     "example": "ft"
@@ -2917,6 +3005,10 @@ const docTemplate = `{
                 "temperature": {
                     "type": "string",
                     "example": "°F"
+                },
+                "visibility": {
+                    "type": "string",
+                    "example": "ft"
                 },
                 "weatherCode": {
                     "type": "string",

@@ -183,7 +183,6 @@ func TestMapForecast_GivenACachedAnswer_ThenItIsNotChangedAndSnowRatioIsSet(t *t
 	for i := 0; i < 24; i++ {
 		resp.Hourly.Time = append(resp.Hourly.Time, time.Date(2027, 1, 2, i, 0, 0, 0, time.UTC).Format("2006-01-02T15:04"))
 	}
-	resp.Daily.Time = []string{"2027-01-02"}
 	resp.Hourly.PrecipitationNcepNbmConus = spreadOver(24, 0.543*4)
 	resp.Hourly.SnowfallNcepNbmConus = spreadOver(24, 9.071*4)
 	resp.Hourly.Temperature2MNcepNbmConus = filled(24, 18)

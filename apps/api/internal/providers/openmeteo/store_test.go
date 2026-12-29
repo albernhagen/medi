@@ -221,17 +221,18 @@ func TestStore_GivenARequestForOtherDays_ThenTheOldAnswerIsNotRead(t *testing.T)
 }
 
 func TestStoreKey_GivenAChangedModelVariableOrDay_ThenTheKeyChanges(t *testing.T) {
-	base := newCacheKey(39.11, -107.65, 3000, 16, "America/Denver", requestVariables(hourlyVars, dailyVars), modelVars)
+	base := newCacheKey(39.11, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars, nil), modelVars)
 	keys := map[string]string{
 		"base":          base.storeKey("forecast"),
-		"days":          newCacheKey(39.11, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars, dailyVars), modelVars).storeKey("forecast"),
-		"models":        newCacheKey(39.11, -107.65, 3000, 16, "America/Denver", requestVariables(hourlyVars, dailyVars), modelVars[:4]).storeKey("forecast"),
-		"hourly":        newCacheKey(39.11, -107.65, 3000, 16, "America/Denver", requestVariables(hourlyVars[:19], dailyVars), modelVars).storeKey("forecast"),
-		"daily":         newCacheKey(39.11, -107.65, 3000, 16, "America/Denver", requestVariables(hourlyVars, dailyVars[:4]), modelVars).storeKey("forecast"),
-		"time zone":     newCacheKey(39.11, -107.65, 3000, 16, "GMT", requestVariables(hourlyVars, dailyVars), modelVars).storeKey("forecast"),
-		"point":         newCacheKey(39.12, -107.65, 3000, 16, "America/Denver", requestVariables(hourlyVars, dailyVars), modelVars).storeKey("forecast"),
+		"days":          newCacheKey(39.11, -107.65, 3000, 16, "America/Denver", requestVariables(hourlyVars, nil), modelVars).storeKey("forecast"),
+		"models":        newCacheKey(39.11, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars, nil), modelVars[:4]).storeKey("forecast"),
+		"hourly":        newCacheKey(39.11, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars[:9], nil), modelVars).storeKey("forecast"),
+		"daily":         newCacheKey(39.11, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars, []string{"sunrise"}), modelVars).storeKey("forecast"),
+		"time zone":     newCacheKey(39.11, -107.65, 3000, 14, "GMT", requestVariables(hourlyVars, nil), modelVars).storeKey("forecast"),
+		"point":         newCacheKey(39.12, -107.65, 3000, 14, "America/Denver", requestVariables(hourlyVars, nil), modelVars).storeKey("forecast"),
 		"kind":          base.storeKey("ensemble"),
-		"small request": newCacheKey(39.11, -107.65, 3000, SnowWindDays, "America/Denver", requestVariables(snowWindHourlyVars, nil), modelVars).storeKey("snowwind"),
+		"conditions":    conditionsKey(39.11, -107.65, 3000, 14, "America/Denver").storeKey("conditions"),
+		"small request": newCacheKey(39.11, -107.65, 3000, SnowWindDays, "America/Denver", requestVariables(snowWindHourlyVars, nil), snowWindModelVars).storeKey("snowwind"),
 	}
 	seen := map[string]string{}
 	for name, key := range keys {
@@ -240,7 +241,7 @@ func TestStoreKey_GivenAChangedModelVariableOrDay_ThenTheKeyChanges(t *testing.T
 		}
 		seen[key] = name
 	}
-	for _, part := range append(append([]string{}, hourlyVars...), append(dailyVars, modelVars...)...) {
+	for _, part := range append(append([]string{}, hourlyVars...), modelVars...) {
 		if !strings.Contains(keys["base"], part) {
 			t.Errorf("key %q does not name %s", keys["base"], part)
 		}

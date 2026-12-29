@@ -52,8 +52,8 @@ func attr(r slog.Record, key string) string {
 	return v
 }
 
-// A White Pass, BC answer: NBM's fields are absent (outside its area), AIFS has only nulls (as GraphCast did
-// once its runs stopped), and the other three have values.
+// A White Pass, BC answer: NBM's and RRFS's fields are absent (outside their areas), AIFS has only nulls (as
+// GraphCast did once its runs stopped), and the other five have values.
 const whitePassBody = `{
 	"timezone": "America/Whitehorse",
 	"hourly": {
@@ -61,6 +61,8 @@ const whitePassBody = `{
 		"temperature_2m_gem_seamless": [10.1, 10.4],
 		"temperature_2m_ecmwf_ifs": [null, 9.8],
 		"temperature_2m_gfs_seamless": [11.0, 11.2],
+		"temperature_2m_ncep_aigfs025": [11.5, 11.9],
+		"temperature_2m_icon_seamless": [10.8, null],
 		"temperature_2m_ecmwf_aifs025_single": [null, null],
 		"wind_gusts_10m_ecmwf_aifs025_single": []
 	},
@@ -75,7 +77,7 @@ func TestModelsWithoutValues_ListsAbsentAndAllNullModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"ncep_nbm_conus", "ecmwf_aifs025_single"}
+	want := []string{"ncep_nbm_conus", "ecmwf_aifs025_single", "ncep_rrfs_conus"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("modelsWithoutValues = %v, want %v", got, want)
 	}
@@ -94,7 +96,7 @@ func TestModelsWithoutValues_CountsADailyValue(t *testing.T) {
 	}
 }
 
-func TestGetForecast_LogsOneWarningNamingADeadModelAndNbmAtInfo(t *testing.T) {
+func TestGetForecast_LogsOneWarningNamingADeadModelAndNbmAndRrfsAtInfo(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(whitePassBody))
 	}))
@@ -117,17 +119,15 @@ func TestGetForecast_LogsOneWarningNamingADeadModelAndNbmAtInfo(t *testing.T) {
 		t.Fatalf("got %d warnings, want 1", len(warnings))
 	}
 	if got := attr(warnings[0], "models"); got != "ecmwf_aifs025_single" {
-		t.Errorf("warning names %q, want only ecmwf_aifs025_single (NBM is not a warning)", got)
+		t.Errorf("warning names %q, want only ecmwf_aifs025_single (NBM and RRFS are not warnings)", got)
 	}
 
-	var nbmInfo bool
+	info := map[string]bool{}
 	for _, r := range h.atLevel(slog.LevelInfo) {
-		if attr(r, "model") == "ncep_nbm_conus" {
-			nbmInfo = true
-		}
+		info[attr(r, "model")] = true
 	}
-	if !nbmInfo {
-		t.Error("no info record for NBM, want one")
+	if !info["ncep_nbm_conus"] || !info["ncep_rrfs_conus"] {
+		t.Errorf("info records for %v, want NBM and RRFS", info)
 	}
 }
 
@@ -154,7 +154,7 @@ func TestGetForecast_LogsNothingWhenEveryModelHasValues(t *testing.T) {
 	}
 }
 
-func TestGetForecast_AsksForTheFiveModelsOnly(t *testing.T) {
+func TestGetForecast_AsksForTheEightModelsOnly(t *testing.T) {
 	var models string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		models = r.URL.Query().Get("models")
@@ -167,11 +167,11 @@ func TestGetForecast_AsksForTheFiveModelsOnly(t *testing.T) {
 	if _, err := c.GetForecast(39.11, -107.65, 3000, 10, ""); err != nil {
 		t.Fatalf("GetForecast: %v", err)
 	}
-	want := "gem_seamless,ecmwf_ifs,gfs_seamless,ncep_nbm_conus,ecmwf_aifs025_single"
+	want := "ncep_nbm_conus,ecmwf_ifs,ecmwf_aifs025_single,gfs_seamless,ncep_aigfs025,gem_seamless,icon_seamless,ncep_rrfs_conus"
 	if models != want {
 		t.Errorf("models = %q, want %q", models, want)
 	}
-	if strings.Contains(models, "graphcast") || strings.Contains(models, "nam") {
-		t.Errorf("models = %q, want no GraphCast or NAM", models)
+	if strings.Contains(models, "graphcast") || strings.Contains(models, "nam") || strings.Contains(models, "ukmo") {
+		t.Errorf("models = %q, want no GraphCast, NAM or UKMO", models)
 	}
 }

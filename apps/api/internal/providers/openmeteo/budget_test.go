@@ -69,8 +69,8 @@ func TestRequestCost(t *testing.T) {
 }
 
 func TestForecastRequestCostCountsTheRealRequest(t *testing.T) {
-	if got := ForecastRequestCost(16); math.Abs(got-14.29) > 0.01 {
-		t.Errorf("ForecastRequestCost(16) = %v, want 14.29 (25 variables x 5 models / 10 x 16/14)", got)
+	if got := ForecastRequestCost(14); math.Abs(got-8.0) > 1e-9 {
+		t.Errorf("ForecastRequestCost(14) = %v, want 8.0 (10 variables x 8 models / 10)", got)
 	}
 }
 

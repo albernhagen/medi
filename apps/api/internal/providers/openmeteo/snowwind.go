@@ -29,7 +29,7 @@ func NewSnowWindCachingClient(next SnowWindFetcher, budget *DailyBudget, opts Ca
 // GetSnowWind returns the point's snow and wind, from the cache when it has a fresh answer, else from one
 // call that spends SnowWindRequestCost. Like GetForecast, it sends the rounded point of the cache key.
 func (c *SnowWindCachingClient) GetSnowWind(latitude, longitude, elevationMeters float64, timezone string) (*ForecastAPIResponse, error) {
-	key := newCacheKey(latitude, longitude, elevationMeters, SnowWindDays, timezone, requestVariables(snowWindHourlyVars, nil), modelVars)
+	key := newCacheKey(latitude, longitude, elevationMeters, SnowWindDays, timezone, requestVariables(snowWindHourlyVars, nil), snowWindModelVars)
 	return c.get(key, SnowWindRequestCost(), func() ([]byte, error) {
 		return c.next.GetSnowWindRaw(float64(key.latE2)/100, float64(key.lonE2)/100, float64(key.elevM), key.timezone)
 	})

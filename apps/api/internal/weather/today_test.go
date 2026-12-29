@@ -187,9 +187,6 @@ func coldStormAnswer(days int) *openmeteo.ForecastAPIResponse {
 	for i := 0; i < n; i++ {
 		r.Hourly.Time = append(r.Hourly.Time, time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC).Add(time.Duration(i)*time.Hour).Format("2006-01-02T15:04"))
 	}
-	for d := 0; d < days; d++ {
-		r.Daily.Time = append(r.Daily.Time, time.Date(2026, 12, 26+d, 0, 0, 0, 0, time.UTC).Format(time.DateOnly))
-	}
 	h := &r.Hourly
 	h.SnowfallGemSeamless, h.PrecipitationGemSeamless, h.Temperature2MGemSeamless = hours(n, 0.35), hours(n, 0.05), hours(n, 26)
 	h.SnowfallEcmwfIfs, h.PrecipitationEcmwfIfs, h.Temperature2MEcmwfIfs = hours(n, 0.7), hours(n, 0.1), hours(n, 26)

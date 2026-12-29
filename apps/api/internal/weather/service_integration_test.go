@@ -13,7 +13,7 @@ import (
 
 func TestMapForecastAPIResponseToForecast_Integration(t *testing.T) {
 	// Real OpenMeteo API request for Aspen, Colorado
-	url := "https://api.open-meteo.com/v1/forecast?daily=snowfall_water_equivalent_sum%2Cweather_code%2Csunrise%2Csunset%2Cwind_direction_10m_dominant&elevation=4352.000000&forecast_days=16&hourly=freezing_level_height%2Cis_day%2Ctemperature_2m%2Cweather_code%2Capparent_temperature%2Cprecipitation_probability%2Cprecipitation%2Ccloud_cover%2Ccloud_cover_low%2Ccloud_cover_mid%2Ccloud_cover_high%2Cvisibility%2Cwind_speed_10m%2Cwind_direction_10m%2Cwind_gusts_10m%2Crelative_humidity_2m%2Crain%2Cshowers%2Csnowfall%2Csnow_depth&latitude=39.115390&longitude=-107.658400&models=gem_seamless%2Cecmwf_ifs%2Cgfs_seamless%2Cncep_nbm_conus%2Cecmwf_aifs025_single&precipitation_unit=inch&temperature_unit=fahrenheit&timeformat=iso8601&timezone=America%2FDenver&wind_speed_unit=mph"
+	url := "https://api.open-meteo.com/v1/forecast?elevation=4352.000000&forecast_days=14&hourly=temperature_2m%2Cprecipitation%2Crain%2Csnowfall%2Cwind_speed_10m%2Cwind_direction_10m%2Cwind_gusts_10m%2Cfreezing_level_height%2Ccloud_cover%2Csnow_depth&latitude=39.115390&longitude=-107.658400&models=ncep_nbm_conus%2Cecmwf_ifs%2Cecmwf_aifs025_single%2Cgfs_seamless%2Cncep_aigfs025%2Cgem_seamless%2Cicon_seamless%2Cncep_rrfs_conus&precipitation_unit=inch&temperature_unit=fahrenheit&timeformat=iso8601&timezone=America%2FDenver&wind_speed_unit=mph"
 
 	// Make HTTP request
 	resp, err := http.Get(url)
@@ -92,62 +92,24 @@ func TestMapForecastAPIResponseToForecast_Integration(t *testing.T) {
 	}
 
 	// Validate daily forecasts
-	if len(forecast.DailyForecasts) != 16 {
-		t.Errorf("Expected 16 daily forecasts, got %d", len(forecast.DailyForecasts))
+	if len(forecast.DailyForecasts) != 14 {
+		t.Errorf("Expected 14 daily forecasts, got %d", len(forecast.DailyForecasts))
 	}
 
 	// Validate first daily forecast
 	if len(forecast.DailyForecasts) > 0 {
 		firstDay := forecast.DailyForecasts[0]
 
-		// Should have weather data for GFS model
-		gfsDailyWeather, ok := firstDay.Weather.GetForModel(ModelGfsSeamless)
-		if !ok {
-			t.Error("GFS model not found in daily weather map")
-		} else {
-			// Weather code should be valid (0-99)
-			if gfsDailyWeather.Code < 0 || gfsDailyWeather.Code > 99 {
-				t.Errorf("GFS daily weather code %d seems invalid", gfsDailyWeather.Code)
-			}
-			t.Logf("First day GFS weather code: %d (%s)", gfsDailyWeather.Code, gfsDailyWeather.Description)
-		}
-
-		// Should have snowfall data
-		gfsSnowfall, ok := firstDay.SnowfallWaterEquivalentSum.GetForModel(ModelGfsSeamless)
-		if !ok {
-			t.Error("GFS model not found in snowfall map")
-		} else {
-			// Snowfall should be non-negative
-			if gfsSnowfall < 0 {
-				t.Errorf("GFS snowfall %v should be non-negative", gfsSnowfall)
-			}
-			t.Logf("First day GFS snowfall water equivalent: %.2f inches", gfsSnowfall)
-		}
-
-		// Validate sunrise/sunset
-		gfsSunrise, ok := firstDay.Sunrise.GetForModel(ModelGfsSeamless)
-		if !ok {
-			t.Error("GFS model not found in sunrise map")
-		} else if gfsSunrise.IsZero() {
-			t.Error("GFS sunrise time is zero")
-		} else {
-			t.Logf("First day sunrise: %s", gfsSunrise.Format("15:04"))
-		}
-
-		gfsSunset, ok := firstDay.Sunset.GetForModel(ModelGfsSeamless)
-		if !ok {
-			t.Error("GFS model not found in sunset map")
-		} else if gfsSunset.IsZero() {
-			t.Error("GFS sunset time is zero")
-		} else {
-			t.Logf("First day sunset: %s", gfsSunset.Format("15:04"))
+		// The service in this test has no conditions call: no sunrise.
+		if firstDay.Sunrise != nil {
+			t.Error("sunrise set without the conditions answer")
 		}
 	}
 
 	// Validate we have multiple models
 	modelCount := len(forecast.CurrentConditions.Temperature)
-	if modelCount != 5 {
-		t.Errorf("Expected 5 models in temperature map, got %d", modelCount)
+	if modelCount < 6 {
+		t.Errorf("Expected at least 6 of the 8 models in temperature map (NBM and RRFS cover only part of the world), got %d", modelCount)
 	}
 
 	t.Logf("Successfully mapped forecast with %d daily forecasts and %d models",
