@@ -10,6 +10,9 @@ import {
   keyGroups,
   parseHidden,
   readHidden,
+  storedChoice,
+  hiddenAfterLoad,
+  toggleAndKeep,
   toggled,
   writeHidden,
   type HiddenStore,
@@ -130,6 +133,42 @@ describe("lines kept on the device", () => {
     writeHidden(s, ["EcmwIfs", "NcepRrfsConus"]);
     expect(s.data.get(HIDDEN_KEY)).toBe('["EcmwIfs","NcepRrfsConus"]');
     expect(readHidden(s)).toEqual(["EcmwIfs", "NcepRrfsConus"]);
+  });
+
+  it("GivenAStoredChoice_WhenThePageLoads_ThenItReplacesWhatThePageStartedWith", () => {
+    const s = store();
+    writeHidden(s, ["EcmwIfs"]);
+    expect(hiddenAfterLoad([], s)).toEqual(["EcmwIfs"]);
+    expect(hiddenAfterLoad(["NcepRrfsConus"], s)).toEqual(["EcmwIfs"]);
+  });
+
+  it("GivenTheReaderTurnedEveryLineBackOn_WhenThePageLoads_ThenNoLineIsOff", () => {
+    // An empty stored list is a choice: it must win over a non-empty start.
+    const s = store();
+    writeHidden(s, []);
+    expect(storedChoice(s)).toEqual([]);
+    expect(hiddenAfterLoad(["EcmwIfs"], s)).toEqual([]);
+  });
+
+  it("GivenNothingStored_WhenThePageLoads_ThenTheStartStands", () => {
+    expect(storedChoice(store())).toBeNull();
+    expect(hiddenAfterLoad(["EcmwIfs"], store())).toEqual(["EcmwIfs"]);
+    expect(hiddenAfterLoad(["EcmwIfs"], null)).toEqual(["EcmwIfs"]);
+    expect(hiddenAfterLoad(["EcmwIfs"], store(true))).toEqual(["EcmwIfs"]);
+  });
+
+  it("GivenAChipPress_WhenKept_ThenTheNewChoiceIsWrittenAndReadBackOnTheNextLoad", () => {
+    const s = store();
+    const off = toggleAndKeep([], "EcmwIfs", s);
+    expect(off).toEqual(["EcmwIfs"]);
+    expect(s.data.get(HIDDEN_KEY)).toBe('["EcmwIfs"]');
+    expect(hiddenAfterLoad([], s)).toEqual(["EcmwIfs"]);
+    const on = toggleAndKeep(off, "EcmwIfs", s);
+    expect(on).toEqual([]);
+    expect(s.data.get(HIDDEN_KEY)).toBe("[]");
+    expect(hiddenAfterLoad(["EcmwIfs"], s)).toEqual([]);
+    // With storage off the choice still changes on this page.
+    expect(toggleAndKeep([], "EcmwIfs", store(true))).toEqual(["EcmwIfs"]);
   });
 
   it("GivenNoStorageOrABadValue_WhenRead_ThenEveryLineIsOnAndNothingThrows", () => {

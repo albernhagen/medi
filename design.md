@@ -178,7 +178,7 @@ The same in both themes, on the field.
 
 - A chip is two buttons, each at least 44 px tall. The first shows the line's colour and dash, the model's name and its snow total at the stake, or "ended" past the model's last hour. Pressing it hides or shows that model's line on every chart (`aria-pressed`); a hidden line's chip goes quiet and struck through.
 - The second, "About <name>", opens a card under the key: the name, then kind, grid and range ("Blend, 2.5 km grid, 11 days."), then one or two sentences on what the model is. One card is open at a time; Escape or Close shuts it. The card is navy `#0D1B45` with white text, like the stake card.
-- The shading, the middle line and the "every model has this" fill follow the lines that are on, from models in consensus only. The readings beside each chart list only the lines that are on.
+- The shading, the middle line and the "every model has this" fill follow the lines that are on, from models in consensus only. The readings beside each chart list only the lines that are on. The "Snow by day" row, the headline and the snow by model table always use every model: turning a line off changes what the charts draw, not the forecast.
 - Which lines are off is kept on the device (localStorage), and every line is on when it can't be read.
 - The chips wrap, so the key never scrolls sideways at 360 px. In the probability view the band key shows above it, since temperature and snow depth still draw model lines.
 

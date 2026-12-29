@@ -41,7 +41,7 @@ import {
   type ProbabilityView,
 } from "./probabilities";
 import { LineSample, ModelKey } from "./model-key";
-import { endHour, endLabels, readHidden, toggled, writeHidden } from "./model-lines";
+import { endHour, endLabels, hiddenAfterLoad, toggleAndKeep } from "./model-lines";
 import {
   CARD_WIDTH,
   cardBox,
@@ -1028,8 +1028,8 @@ export function SnowField({
   /** The probability view. Without it the field has no view switch. */
   probabilities?: ProbabilityPanel | undefined;
   /**
-   * The ids of the models whose lines are off on the first render. After it, the field reads the
-   * reader's own choice from the device.
+   * The ids of the models whose lines are off on the first render. After it, the reader's own
+   * stored choice wins when the device holds one, even "every line on". Only tests pass this.
    */
   startHidden?: string[];
   /** The view of the first render. Probability only shows once its data is ready. */
@@ -1051,15 +1051,12 @@ export function SnowField({
   }, []);
   const [hidden, setHidden] = useState<string[]>(startHidden);
   const [openCard, setOpenCard] = useState<string | null>(null);
+  // After the first render, the reader's stored choice replaces the starting one (model-lines.ts
+  // holds the rule, so it is tested without a browser).
   useEffect(() => {
-    const stored = readHidden(storage());
-    if (stored.length > 0) setHidden(stored);
+    setHidden((started) => hiddenAfterLoad(started, storage()));
   }, []);
-  const toggleLine = (id: string) => {
-    const next = toggled(hidden, id);
-    setHidden(next);
-    writeHidden(storage(), next);
-  };
+  const toggleLine = (id: string) => setHidden(toggleAndKeep(hidden, id, storage()));
   const hiddenSet = new Set(hidden);
   const shown = showOnly(hourly, hiddenSet);
   const someHidden = shown.models.length < hourly.models.length;

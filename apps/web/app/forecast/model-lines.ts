@@ -178,3 +178,35 @@ export function writeHidden(store: HiddenStore | null, hidden: readonly string[]
     // Nothing to do: the lines stay as chosen on this page.
   }
 }
+
+/**
+ * The reader's own stored choice, or null when the device holds none (the key was never written,
+ * or storage is missing or throws). An empty list is a choice: every line is on.
+ */
+export function storedChoice(store: HiddenStore | null): string[] | null {
+  try {
+    const stored = store?.getItem(HIDDEN_KEY) ?? null;
+    return stored === null ? null : parseHidden(stored);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The lines that are off once the device has been read: the reader's stored choice when there is
+ * one, even an empty one, and otherwise what the page started with.
+ */
+export function hiddenAfterLoad(started: readonly string[], store: HiddenStore | null): string[] {
+  return storedChoice(store) ?? [...started];
+}
+
+/** A chip press: the ids with `id` switched, kept on the device for the next visit. */
+export function toggleAndKeep(
+  hidden: readonly string[],
+  id: string,
+  store: HiddenStore | null,
+): string[] {
+  const next = toggled(hidden, id);
+  writeHidden(store, next);
+  return next;
+}

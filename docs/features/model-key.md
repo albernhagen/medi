@@ -10,8 +10,8 @@ On the forecast page's snow field, the model key is a row of chips, one per weat
 - Every model has its own line on every chart it has data for. The AI models are dashed in the colour of the model they learn from, RRFS is white and dotted, and ICON has a new light violet. Colours and contrast are in `design.md` (Model colours).
 - A line stops where its model's data stops, with a "<name> ends" label on the snow total chart. It never drops to zero.
 - The shading, the middle line and the "every model has this" fill follow the lines that are on, still from models in consensus only, so AIGFS never moves them. Water and wind have no model lines and keep every model.
-- The readings beside each chart list only the lines that are on, and say "Models shown" instead of "All models" when any line is off.
-- Which lines are off is kept in the browser's localStorage under `medi.hiddenModels`. When storage can't be read or written, every line starts on and the choice lasts until the page closes.
+- The readings beside each chart list only the lines that are on, and say "Models shown" instead of "All models" when any line is off. The "Snow by day" row, the headline and the snow by model table always use every model: turning a line off changes what the charts draw, not the forecast.
+- Which lines are off is kept in the browser's localStorage under `medi.hiddenModels`. When storage can't be read or written, every line starts on and the choice lasts until the page closes. A stored choice always wins on load, even "every line on". The rules are `hiddenAfterLoad` and `toggleAndKeep` in `model-lines.ts`, tested there with a fake store; the component's effect only calls them.
 
 One in, one out: the chips replace the old key, a list of four coloured names and the shading note.
 
