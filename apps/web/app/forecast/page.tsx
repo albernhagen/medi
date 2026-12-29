@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { parseCoordinates } from "../../lib/coordinates";
-import { savedAreasQuietly } from "../areas/load";
+import { savedNameFor } from "../areas/areas";
 import { SaveAreaSlot } from "../areas/save-area";
 import { AiSummarySlot } from "./ai-summary";
-import { AvalancheDetailsSlot, AvalancheSlot } from "./avalanche";
+import { AvalancheDetailsSlot, AvalancheSlot, CenterFactSlot } from "./avalanche";
 import { asksAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
 import { CaicDiscussionSlot } from "./caic";
 import { DiscussionSlot } from "./discussion";
 import { ForecastScreen } from "./forecast-screen";
 import {
+  areaIdInput,
   loadAreaSummary,
   loadAvalanche,
   loadCaicDiscussion,
@@ -18,6 +19,8 @@ import {
   loadForecast,
   loadProbabilities,
   loadPublicReports,
+  loadSavedAreas,
+  loadSavedName,
   loadSnowDepth,
   loadTownForecast,
   pointInput,
@@ -29,12 +32,26 @@ import { MeasuredDepthSlot } from "./measured-depth-section";
 import { AvalancheReportsSlot } from "./reports";
 import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
 import { isCanadian } from "./town-forecast";
-import { knownZone } from "./view";
+import { headingName, knownZone } from "./view";
 
-export const metadata: Metadata = {
-  title: "Forecast | Medi",
-  description: "Every weather model's snow forecast for a point you enter, from Open-Meteo.",
-};
+const DESCRIPTION = "Every weather model's snow forecast for a point you enter, from Open-Meteo.";
+
+/**
+ * The browser title names what the heading names (MEDI-280): a saved area's own name, or the
+ * place. Both calls are shared with the page within the request.
+ */
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}): Promise<Metadata> {
+  const params = await searchParams;
+  const input = pointInput(params);
+  const state = await loadForecast(input.latitude, input.longitude);
+  if (state.status !== "ready") return { title: "Forecast | Medi", description: DESCRIPTION };
+  const saved = await loadSavedName(input.latitude, input.longitude, areaIdInput(params));
+  return { title: `${headingName(state.forecast.point, saved)} | Medi`, description: DESCRIPTION };
+}
 
 // The point comes from the address (/forecast?latitude=..&longitude=..), so every request renders
 // on the server from the API's answer. A signed-out visitor goes to /sign-in first (ADR-0062). The browser never calls the API (ADR-0032). The forecast is
@@ -58,6 +75,9 @@ export const metadata: Metadata = {
 //   point that isn't saved (MEDI-97). When they can't be read, the page shows as before.
 // - The snow depth measured at the nearest SNOTEL station, right under the snow field, only for a
 //   US point (MEDI-192). A Canadian or unknown point makes no call.
+// - The heading: a saved area's own name, when the point is one of the user's areas; else the
+//   place (MEDI-280). The link's area id only picks between two areas at one point. The saved
+//   areas are read alongside the forecast, so the name costs no extra wait in most cases.
 // - A saved area's AI summary, under the summary sentence, asked for only once the saved areas say
 //   the point is one and the forecast is ready (MEDI-186). Any other point makes no summary call.
 export default async function ForecastPage({
@@ -65,11 +85,12 @@ export default async function ForecastPage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  const input = pointInput(await searchParams);
+  const params = await searchParams;
+  const input = pointInput(params);
   // Signed out: go to sign-in, and back to this point after (ADR-0062).
   await requireSession(input);
   const parsed = parseCoordinates(input);
-  const saved = parsed.ok ? savedAreasQuietly() : null;
+  const saved = parsed.ok ? loadSavedAreas() : null;
   const state = await loadForecast(input.latitude, input.longitude);
   const canadian = isCanadian(state);
   const discussion = canadian
@@ -88,6 +109,12 @@ export default async function ForecastPage({
     <ForecastScreen
       state={state}
       now={now}
+      savedName={
+        saved && parsed.ok
+          ? savedNameFor(await saved, areaIdInput(params), parsed.coordinates)
+          : null
+      }
+      centerFact={avalanche ? <CenterFactSlot result={avalanche} /> : null}
       aiSummary={
         saved && parsed.ok && state.status === "ready" ? (
           <AiSummarySlot

@@ -494,6 +494,13 @@ button:disabled {
 .forecast h1 {
   font-size: var(--text-hero);
   margin: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* The quiet line under the heading: elevation, avalanche center and zone, the full place. */
+.forecast .head-facts {
+  margin-top: calc(-1 * var(--space-2));
 }
 
 .forecast h2 {
@@ -1709,6 +1716,11 @@ button:disabled {
 
   .forecast h1 {
     font-size: var(--text-xl);
+  }
+
+  /* A long name (over 20 characters) is smaller, so 40 characters fit two lines at 360 px. */
+  .forecast h1.name-long {
+    font-size: var(--text-h2);
   }
 
   .forecast .summary {

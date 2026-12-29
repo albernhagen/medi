@@ -11,6 +11,7 @@ import {
   AVALANCHE_CANADA_URL,
   AVALANCHE_ORG_URL,
   avalancheShown,
+  centerAndZone,
   dangerText,
   noRating,
   observationsLink,
@@ -514,6 +515,23 @@ export function AvalancheSlot({ result, zone, canadian, now }: SlotProps) {
       }
     >
       <LiveAvalancheTop result={result} zone={zone} canadian={canadian} now={now} />
+    </Suspense>
+  );
+}
+
+async function LiveCenterFact({ result }: { result: Result }) {
+  const fact = centerAndZone(await result.catch(() => null));
+  return fact ? <> · {fact}</> : null;
+}
+
+/**
+ * The center and zone in the quiet line under the heading (MEDI-280). Nothing shows until the
+ * avalanche forecast loads, or when there is none, so the line never waits for it.
+ */
+export function CenterFactSlot({ result }: { result: Result }) {
+  return (
+    <Suspense fallback={null}>
+      <LiveCenterFact result={result} />
     </Suspense>
   );
 }

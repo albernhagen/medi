@@ -155,13 +155,12 @@ func (c *Client) GetEnsembleRaw(latitude, longitude, elevationMeters float64, fo
 
 	fullUrl := u.String()
 	c.logger.Debug("fetching ensemble", "url", fullUrl)
-	return c.fetch(fullUrl)
+	return c.fetch(fullUrl, EnsembleRequestCost(forecastDays))
 }
 
-// EnsembleFetcher is the ensemble call EnsembleCachingClient wraps. *Client implements it, and so does
-// EnsembleCachingClient.
+// EnsembleFetcher is the raw ensemble call EnsembleCachingClient wraps. *Client implements it.
 type EnsembleFetcher interface {
-	GetEnsemble(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*EnsembleAPIResponse, error)
+	GetEnsembleRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error)
 }
 
 // EnsembleCachingClient is CachingClient for the ensemble host: the same cache rules, and it spends from
@@ -174,8 +173,11 @@ type EnsembleCachingClient struct {
 }
 
 // NewEnsembleCachingClient wraps next. budget must be a share of the one the forecast's
-// CachingClient spends from.
+// CachingClient spends from. A zero opts.TTL is DefaultEnsembleCacheTTL.
 func NewEnsembleCachingClient(next EnsembleFetcher, budget *DailyBudget, opts CacheOptions, logger *slog.Logger) *EnsembleCachingClient {
+	if opts.TTL <= 0 {
+		opts.TTL = DefaultEnsembleCacheTTL
+	}
 	return &EnsembleCachingClient{
 		pointCache: newPointCache(budget, opts, logger.With("component", "openmeteo-ensemble-cache"), "ensemble",
 			func(r *EnsembleAPIResponse) *time.Time { return &r.FetchedAt }),
@@ -186,8 +188,8 @@ func NewEnsembleCachingClient(next EnsembleFetcher, budget *DailyBudget, opts Ca
 // GetEnsemble returns the ensemble for the point, from the cache when it has a fresh answer. It sends the
 // rounded point, like CachingClient.
 func (c *EnsembleCachingClient) GetEnsemble(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*EnsembleAPIResponse, error) {
-	key := newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone, ensembleModelVars)
-	return c.get(key, EnsembleRequestCost(key.days), func() (*EnsembleAPIResponse, error) {
-		return c.next.GetEnsemble(float64(key.latE2)/100, float64(key.lonE2)/100, float64(key.elevM), key.days, key.timezone)
+	key := newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone, requestVariables(ensembleHourlyVars, nil), ensembleModelVars)
+	return c.get(key, EnsembleRequestCost(key.days), func() ([]byte, error) {
+		return c.next.GetEnsembleRaw(float64(key.latE2)/100, float64(key.lonE2)/100, float64(key.elevM), key.days, key.timezone)
 	})
 }

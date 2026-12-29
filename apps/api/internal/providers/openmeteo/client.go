@@ -150,7 +150,7 @@ func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, fo
 		return nil, err
 	}
 	c.logger.Debug("fetching forecast", "url", fullUrl)
-	return c.fetch(fullUrl)
+	return c.fetch(fullUrl, ForecastRequestCost(forecastDays))
 }
 
 // GetSnowWind fetches only the hourly snowfall and wind gusts of every model for SnowWindDays days: the
@@ -158,12 +158,7 @@ func (c *Client) GetForecastRaw(latitude, longitude, elevationMeters float64, fo
 // full forecast's, so it decodes into a ForecastAPIResponse with the other columns empty. No daily
 // variables are asked for: a day's total is added up from the hours, as for the full forecast.
 func (c *Client) GetSnowWind(latitude, longitude, elevationMeters float64, timezone string) (*ForecastAPIResponse, error) {
-	fullUrl, err := c.forecastURL(latitude, longitude, elevationMeters, snowWindHourlyVars, nil, SnowWindDays, timezone)
-	if err != nil {
-		return nil, err
-	}
-	c.logger.Debug("fetching snow and wind", "url", fullUrl)
-	body, err := c.fetch(fullUrl)
+	body, err := c.GetSnowWindRaw(latitude, longitude, elevationMeters, timezone)
 	if err != nil {
 		return nil, err
 	}
@@ -172,6 +167,16 @@ func (c *Client) GetSnowWind(latitude, longitude, elevationMeters float64, timez
 		return nil, fmt.Errorf("failed to decode response: %w", err)
 	}
 	return &apiResp, nil
+}
+
+// GetSnowWindRaw fetches the same answer as GetSnowWind and returns the body unchanged, for the cache.
+func (c *Client) GetSnowWindRaw(latitude, longitude, elevationMeters float64, timezone string) ([]byte, error) {
+	fullUrl, err := c.forecastURL(latitude, longitude, elevationMeters, snowWindHourlyVars, nil, SnowWindDays, timezone)
+	if err != nil {
+		return nil, err
+	}
+	c.logger.Debug("fetching snow and wind", "url", fullUrl)
+	return c.fetch(fullUrl, SnowWindRequestCost())
 }
 
 // forecastURL builds a forecast request for every model in modelVars, in US units. No daily variables
@@ -209,19 +214,34 @@ func (c *Client) forecastURL(latitude, longitude, elevationMeters float64, hourl
 
 // fetch GETs fullURL and returns the body of a 200, or the error for any other answer: a daily-limit 429
 // wraps ErrUpstreamDailyLimit, another 429 is a *RateLimitError. It reads at most maxResponseBytes.
-func (c *Client) fetch(fullUrl string) ([]byte, error) {
-	return fetchWith(c.httpClient, fullUrl)
+// estimate is what Medi counts for the call; it is logged beside the cost Open-Meteo says it charged.
+func (c *Client) fetch(fullUrl string, estimate float64) ([]byte, error) {
+	body, charged, err := fetchWith(c.httpClient, fullUrl)
+	if charged != "" {
+		c.logger.Info("open-meteo call cost", "estimated", estimate, "charged", charged)
+	}
+	return body, err
 }
 
-// fetchWith is fetch through a client with its own timeout.
-func fetchWith(httpClient *http.Client, fullUrl string) ([]byte, error) {
+// costHeader is the response header in which Open-Meteo says what a call cost, in weighted calls.
+const costHeader = "X-RateLimit-Cost"
+
+// fetchWith is fetch through a client with its own timeout. charged is the costHeader value, empty
+// when Open-Meteo sent none.
+func fetchWith(httpClient *http.Client, fullUrl string) (body []byte, charged string, err error) {
 	resp, err := httpClient.Get(fullUrl)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch: %w", err)
+		return nil, "", fmt.Errorf("failed to fetch: %w", err)
 	}
 	defer func(Body io.ReadCloser) {
 		_ = Body.Close()
 	}(resp.Body)
+	body, err = readAnswer(resp)
+	return body, resp.Header.Get(costHeader), err
+}
+
+// readAnswer returns the body of a 200 answer, or the error for any other.
+func readAnswer(resp *http.Response) ([]byte, error) {
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))

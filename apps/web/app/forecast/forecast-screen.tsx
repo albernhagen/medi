@@ -4,10 +4,16 @@ import { EmptyState, ErrorState, NotCoveredState } from "../../components/states
 import { PointForm } from "../point-form";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
-import type { ForecastFailure, ForecastState } from "./forecast";
+import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
 import { snowTable, startHour } from "./stake";
 import { buildForecastView, PHONE_TABLE_DAYS, type ForecastView } from "./view";
+
+/**
+ * Headings longer than this get a smaller size on phones, so a 40-character name fits two lines
+ * at 360 px (MEDI-280). Shorter ones keep design.md's area name size.
+ */
+export const LONG_NAME = 20;
 
 const OPEN_METEO_URL = "https://open-meteo.com/";
 const FORECAST_SOURCE = "The weather forecast";
@@ -149,6 +155,7 @@ function FieldSlot({
 
 export function LiveForecast({
   view,
+  centerFact,
   aiSummary,
   saveArea,
   measuredDepth,
@@ -160,6 +167,7 @@ export function LiveForecast({
   probabilities,
 }: {
   view: ForecastView;
+  centerFact?: ReactNode;
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
   measuredDepth?: ReactNode;
@@ -214,15 +222,18 @@ export function LiveForecast({
     <main className="forecast">
       <div className="forecast-wrap forecast-top">
         <header className="forecast-head">
-          <h1>{view.name}</h1>
-          {view.region ? <p className="quiet">{view.region}</p> : null}
+          <h1 className={view.name.length > LONG_NAME ? "name-long" : undefined}>{view.name}</h1>
+          <p className="quiet head-facts">
+            {view.elevationApproximate ? "About " : ""}
+            {view.elevationFeet} ft{centerFact} · {view.address}
+          </p>
           <p className="summary">{view.summary}</p>
           {aiSummary}
           {saveArea}
           {view.stale && view.fetched ? (
             <p className="note quiet">
-              This data was fetched from Open-Meteo {view.fetched.text}, more than an hour ago. Medi
-              couldn&apos;t get newer data.
+              This data was fetched from Open-Meteo {view.fetched.text}, more than{" "}
+              {FORECAST_CACHE_HOURS} hours ago. Medi couldn&apos;t get newer data.
             </p>
           ) : null}
         </header>
@@ -314,10 +325,14 @@ export function LiveForecast({
  * `aiSummary` is a saved area's AI summary section under the summary sentence (MEDI-186); it shows
  * only with a forecast, so the other states never ask for it. `measuredDepth` is a US point's
  * measured snow depth section under the snow field (MEDI-192); it too shows only with a forecast.
+ * `savedName` heads the page when it is a saved area (MEDI-280); `centerFact` is the avalanche
+ * center and zone streamed into the quiet line under the heading.
  */
 export function ForecastScreen({
   state,
   now,
+  savedName = null,
+  centerFact = null,
   aiSummary = null,
   saveArea = null,
   measuredDepth = null,
@@ -330,6 +345,8 @@ export function ForecastScreen({
 }: {
   state: ForecastState;
   now: Date;
+  savedName?: string | null;
+  centerFact?: ReactNode;
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
   measuredDepth?: ReactNode;
@@ -351,7 +368,7 @@ export function ForecastScreen({
         </Ask>
       );
     case "ready": {
-      const view = buildForecastView(state.forecast, now);
+      const view = buildForecastView(state.forecast, now, savedName);
       if (!view.hasData) {
         return (
           <Ask state={state} {...streamed}>
@@ -365,6 +382,7 @@ export function ForecastScreen({
       return (
         <LiveForecast
           view={view}
+          centerFact={centerFact}
           aiSummary={aiSummary}
           saveArea={saveArea}
           measuredDepth={measuredDepth}
