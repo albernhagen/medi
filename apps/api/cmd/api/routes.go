@@ -34,6 +34,8 @@ func (app *App) registerRoutes() {
 
 	// Location endpoints
 	signedIn.GET("/location/forecast-point", app.handleGetForecastPoint)
+	// Place search by name, for the search box (MEDI-283, ADR-0114)
+	signedIn.GET("/places/search", app.handleSearchPlaces)
 
 	// Weather endpoints
 	signedIn.GET("/weather/forecast", app.handleGetWeatherForecast)

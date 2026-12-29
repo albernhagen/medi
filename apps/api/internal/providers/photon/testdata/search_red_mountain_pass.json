@@ -1,0 +1,212 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-107.7123, 37.8986] },
+      "properties": {
+        "osm_type": "N",
+        "osm_id": 358755613,
+        "osm_key": "mountain_pass",
+        "osm_value": "yes",
+        "type": "other",
+        "name": "Red Mountain Pass",
+        "county": "San Juan County",
+        "state": "Colorado",
+        "country": "United States",
+        "countrycode": "US",
+        "extent": null
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-107.7128, 37.8951] },
+      "properties": {
+        "osm_type": "W",
+        "osm_id": 16578392,
+        "osm_key": "highway",
+        "osm_value": "primary",
+        "type": "street",
+        "name": "Red Mountain Pass Road",
+        "city": "Silverton",
+        "county": "San Juan County",
+        "state": "Colorado",
+        "country": "United States",
+        "countrycode": "US",
+        "extent": [-107.7201, 37.9012, -107.7055, 37.8899]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-107.7187, 37.9124] },
+      "properties": {
+        "osm_type": "N",
+        "osm_id": 358755740,
+        "osm_key": "natural",
+        "osm_value": "peak",
+        "type": "other",
+        "name": "Red Mountain No 3",
+        "county": "Ouray County",
+        "state": "Colorado",
+        "country": "United States",
+        "countrycode": "US"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-117.8197, 49.1033] },
+      "properties": {
+        "osm_type": "W",
+        "osm_id": 47221839,
+        "osm_key": "landuse",
+        "osm_value": "winter_sports",
+        "type": "other",
+        "name": "RED Mountain Resort",
+        "county": "Regional District of Kootenay Boundary",
+        "state": "British Columbia",
+        "country": "Canada",
+        "countrycode": "CA"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-99.1478, 19.4212] },
+      "properties": {
+        "osm_type": "N",
+        "osm_id": 991002201,
+        "osm_key": "natural",
+        "osm_value": "peak",
+        "type": "other",
+        "name": "Cerro Colorado",
+        "state": "Ciudad de México",
+        "country": "Mexico",
+        "countrycode": "MX"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-107.7062, 37.8889] },
+      "properties": {
+        "osm_type": "N",
+        "osm_id": 5123345511,
+        "osm_key": "highway",
+        "osm_value": "trailhead",
+        "type": "other",
+        "name": "Red Mountain Pass Trailhead",
+        "county": "San Juan County",
+        "state": "Colorado",
+        "country": "United States",
+        "countrycode": "US"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-107.6721, 38.0228] },
+      "properties": {
+        "osm_type": "N",
+        "osm_id": 6120034417,
+        "osm_key": "shop",
+        "osm_value": "outdoor",
+        "type": "house",
+        "name": "Red Mountain Pass Outfitters",
+        "housenumber": "520",
+        "street": "Main Street",
+        "city": "Ouray",
+        "county": "Ouray County",
+        "state": "Colorado",
+        "country": "United States",
+        "countrycode": "US"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-107.6712, 38.0228] },
+      "properties": {
+        "osm_type": "R",
+        "osm_id": 112441,
+        "osm_key": "place",
+        "osm_value": "town",
+        "type": "city",
+        "name": "Ouray",
+        "county": "Ouray County",
+        "state": "Colorado",
+        "country": "United States",
+        "countrycode": "US"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-107.7343, 37.9301] },
+      "properties": {
+        "osm_type": "W",
+        "osm_id": 201833412,
+        "osm_key": "natural",
+        "osm_value": "water",
+        "type": "other",
+        "name": "Red Mountain Lake",
+        "county": "Ouray County",
+        "state": "Colorado",
+        "country": "United States",
+        "countrycode": "US"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-107.7101, 37.9054] },
+      "properties": {
+        "osm_type": "N",
+        "osm_id": 4411873001,
+        "osm_key": "historic",
+        "osm_value": "mine",
+        "type": "other",
+        "name": "Red Mountain Mine",
+        "county": "Ouray County",
+        "state": "Colorado",
+        "country": "United States",
+        "countrycode": "US"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-111.0912, 45.2833] },
+      "properties": {
+        "osm_type": "N",
+        "osm_id": 358101122,
+        "osm_key": "natural",
+        "osm_value": "saddle",
+        "type": "other",
+        "name": "Red Mountain Saddle",
+        "county": "Gallatin County",
+        "state": "Montana",
+        "country": "United States",
+        "countrycode": "US"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-111.9041, 33.5562] },
+      "properties": {
+        "osm_type": "W",
+        "osm_id": 25587221,
+        "osm_key": "highway",
+        "osm_value": "residential",
+        "type": "street",
+        "name": "Red Mountain Pass Drive",
+        "county": "Maricopa County",
+        "state": "Arizona",
+        "country": "United States",
+        "countrycode": "US"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point" },
+      "properties": {
+        "osm_key": "natural",
+        "osm_value": "peak",
+        "name": "No Coordinates Peak",
+        "countrycode": "US"
+      }
+    }
+  ]
+}

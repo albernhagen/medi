@@ -11,8 +11,10 @@ import (
 	"medi/internal/config"
 	"medi/internal/firestorerest"
 	"medi/internal/location"
+	"medi/internal/places"
 	"medi/internal/providers/anthropic"
 	"medi/internal/providers/openmeteo"
+	"medi/internal/providers/photon"
 	"medi/internal/ratelimit"
 	"medi/internal/snowpack"
 	"medi/internal/summary"
@@ -32,7 +34,9 @@ type App struct {
 	router          *gin.Engine
 	logger          *slog.Logger
 	locationService location.Service
-	weatherService  weather.Service
+	// placesService serves GET /places/search from Photon, cached per query (MEDI-283, ADR-0114).
+	placesService  PlacesService
+	weatherService weather.Service
 	// todayService serves the weather part of GET /areas/{id}/glance. It reads the weather service's
 	// forecast cache and otherwise makes a small request from the same daily budget (MEDI-135).
 	todayService weather.TodayService
@@ -186,6 +190,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		router:              router,
 		logger:              logger,
 		locationService:     locationSvc,
+		placesService:       places.NewService(photon.NewClient(logger, cfg.App.UserAgent), time.Now),
 		cfg:                 cfg,
 		weatherService:      weatherSvc,
 		todayService:        todaySvc,

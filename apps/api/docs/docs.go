@@ -708,6 +708,61 @@ const docTemplate = `{
                 }
             }
         },
+        "/places/search": {
+            "get": {
+                "description": "Places in the US and Canada whose name matches q, from Photon (OpenStreetMap data). Peaks, passes, ski areas, towns, trailheads and lakes come before streets and shops. A q that reads as \"latitude, longitude\" answers that one point without a search. Each normalised query is cached for 24 hours.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "places"
+                ],
+                "summary": "Search places by name",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "example": "red mountain pass",
+                        "description": "Place name, 2 to 80 characters, or a latitude and longitude pair",
+                        "name": "q",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 8,
+                        "description": "Most places to answer, 1 to 8 (larger asks are cut to 8)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.PlaceSearchResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/snow/depth": {
             "get": {
                 "description": "The nearest active SNOTEL station that reports snow depth, at most 25 miles away in a straight line, and its daily snow depth in inches for the last 30 days, oldest first, ending on the station's today (often not reported yet). A day with no reading is null, never 0; values are not smoothed or corrected. When the nearest station has no reading in the 30 days the next nearest is used, trying at most 3; when none has one, the nearest comes back with every day null. The station list is cached for 24 hours and each station's days for 1 hour.",
@@ -1918,6 +1973,45 @@ const docTemplate = `{
                     "description": "Response message",
                     "type": "string",
                     "example": "pong"
+                }
+            }
+        },
+        "main.PlaceResult": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "description": "Kind is one of: peak, pass, town, ski area, trailhead, lake, other.",
+                    "type": "string",
+                    "example": "pass"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 37.8986
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.7123
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Red Mountain Pass"
+                },
+                "region": {
+                    "description": "Region is the county or district, state or province, and country; empty for typed coordinates.",
+                    "type": "string",
+                    "example": "San Juan County, Colorado, United States"
+                }
+            }
+        },
+        "main.PlaceSearchResponse": {
+            "type": "object",
+            "properties": {
+                "places": {
+                    "description": "Places are at most 8, best first. Empty when nothing in the US or Canada matches.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.PlaceResult"
+                    }
                 }
             }
         },

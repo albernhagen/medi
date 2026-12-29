@@ -1,0 +1,287 @@
+// Package places finds places in the US and Canada by name, for the search box that replaces the latitude
+// and longitude fields (MEDI-283, ADR-0114). It owns the Provider port; the Photon adapter in
+// internal/providers/photon implements it.
+package places
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"medi/internal/ttlcache"
+)
+
+const (
+	// MinQueryLength and MaxQueryLength bound the query, in characters, after spaces are collapsed.
+	MinQueryLength = 2
+	MaxQueryLength = 80
+	// MaxResults is the most places one answer holds.
+	MaxResults = 8
+	// ProviderLimit is how many candidates the provider is asked for. More than MaxResults, because
+	// places outside the US and Canada are dropped and streets and shops are ranked last.
+	ProviderLimit = 20
+
+	// CacheTTL is how long an answer for one normalised query is reused.
+	CacheTTL = 24 * time.Hour
+	// failureTTL is how long a provider failure is remembered, so a provider that is down is not asked on
+	// every keystroke.
+	failureTTL = 30 * time.Second
+	// MaxCachedQueries bounds the cache. Each entry is at most MaxResults places.
+	MaxCachedQueries = 1000
+)
+
+// Kinds, in plain words.
+const (
+	KindPeak      = "peak"
+	KindPass      = "pass"
+	KindTown      = "town"
+	KindSkiArea   = "ski area"
+	KindTrailhead = "trailhead"
+	KindLake      = "lake"
+	KindOther     = "other"
+)
+
+var (
+	// ErrInvalidQuery means the query is too short, too long or not text. No outside call is made.
+	ErrInvalidQuery = fmt.Errorf("q must be %d to %d characters", MinQueryLength, MaxQueryLength)
+	// ErrUnavailable means the search provider failed or timed out.
+	ErrUnavailable = errors.New("place search is unavailable")
+)
+
+// Candidate is one place as the provider found it, before Medi filters and ranks it. The adapter fills
+// it from the provider's answer; every field is untrusted text or a number.
+type Candidate struct {
+	Name string
+	// OSMKey and OSMValue are the OpenStreetMap tag that describes the place, such as natural and peak.
+	OSMKey   string
+	OSMValue string
+	County   string
+	State    string
+	Country  string
+	// CountryCode is the two-letter ISO code, such as US.
+	CountryCode string
+	Latitude    float64
+	Longitude   float64
+}
+
+// Provider searches places by name. photon.Client implements it.
+type Provider interface {
+	// Search returns up to limit candidates for query, most relevant first.
+	Search(query string, limit int) ([]Candidate, error)
+}
+
+// Place is one search answer.
+type Place struct {
+	Name string
+	// Kind is one of the Kind constants.
+	Kind string
+	// Region is the county or district, state or province, and country, comma separated; empty for a
+	// point typed as coordinates.
+	Region    string
+	Latitude  float64
+	Longitude float64
+}
+
+// Service finds places by name.
+type Service struct {
+	provider Provider
+	now      func() time.Time
+	cache    *ttlcache.Cache[[]Place]
+}
+
+// NewService returns a service that asks provider and caches each normalised query for CacheTTL.
+func NewService(provider Provider, now func() time.Time) *Service {
+	return &Service{provider: provider, now: now, cache: ttlcache.New[[]Place](MaxCachedQueries)}
+}
+
+// Search returns at most limit places, and never more than MaxResults, for query. A limit below 1 means
+// MaxResults. It returns ErrInvalidQuery for a query out of bounds and ErrUnavailable when the provider
+// failed. A query that reads as a latitude and longitude answers that one point without an outside call.
+func (s *Service) Search(query string, limit int) ([]Place, error) {
+	if limit < 1 || limit > MaxResults {
+		limit = MaxResults
+	}
+	q, err := Normalise(query)
+	if err != nil {
+		return nil, err
+	}
+	if p, ok := parsePoint(q); ok {
+		return []Place{p}, nil
+	}
+	found, err := s.cache.Load(q, s.now(), func() ([]Place, error) {
+		candidates, err := s.provider.Search(q, ProviderLimit)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		return rank(candidates), nil
+	}, func(_ []Place, err error) time.Duration {
+		if err != nil {
+			return failureTTL
+		}
+		return CacheTTL
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(found) > limit {
+		found = found[:limit]
+	}
+	// A copy, so a caller can't change the cached answer.
+	return append([]Place(nil), found...), nil
+}
+
+// Normalise lowercases query and collapses its spaces, so "Red  Mountain" and "red mountain" share one
+// cache entry and one outside call. It returns ErrInvalidQuery when the result is out of bounds.
+func Normalise(query string) (string, error) {
+	if !utf8.ValidString(query) {
+		return "", ErrInvalidQuery
+	}
+	q := strings.Join(strings.Fields(strings.ToLower(query)), " ")
+	if n := utf8.RuneCountInString(q); n < MinQueryLength || n > MaxQueryLength {
+		return "", ErrInvalidQuery
+	}
+	return q, nil
+}
+
+// pointPattern is two decimal numbers separated by a comma, spaces or both, such as "39.1, -107.6".
+var pointPattern = regexp.MustCompile(`^([-+]?\d{1,3}(?:\.\d+)?)\s*[,\s]\s*([-+]?\d{1,3}(?:\.\d+)?)$`)
+
+// parsePoint reads q as latitude then longitude. Numbers out of range are not a point; they are searched
+// as text.
+func parsePoint(q string) (Place, bool) {
+	m := pointPattern.FindStringSubmatch(q)
+	if m == nil {
+		return Place{}, false
+	}
+	lat, err1 := strconv.ParseFloat(m[1], 64)
+	lon, err2 := strconv.ParseFloat(m[2], 64)
+	if err1 != nil || err2 != nil || lat < -90 || lat > 90 || lon < -180 || lon > 180 {
+		return Place{}, false
+	}
+	return Place{
+		Name:      strconv.FormatFloat(lat, 'f', -1, 64) + ", " + strconv.FormatFloat(lon, 'f', -1, 64),
+		Kind:      KindOther,
+		Latitude:  lat,
+		Longitude: lon,
+	}, true
+}
+
+// rank keeps the named candidates in the US and Canada with usable coordinates, and orders them by tier:
+// peaks, passes, ski areas, towns, trailheads and lakes first, then other places, then streets and shops.
+// Within a tier the provider's order is kept. At most MaxResults come back.
+func rank(candidates []Candidate) []Place {
+	type ranked struct {
+		place Place
+		tier  int
+	}
+	var kept []ranked
+	for _, c := range candidates {
+		name := strings.TrimSpace(c.Name)
+		if name == "" || !isCovered(c.CountryCode) || !validCoordinates(c.Latitude, c.Longitude) {
+			continue
+		}
+		kind := KindOf(c.OSMKey, c.OSMValue)
+		tier := 0
+		switch {
+		case kind != KindOther:
+		case isStreetOrShop(c.OSMKey):
+			tier = 2
+		default:
+			tier = 1
+		}
+		kept = append(kept, ranked{tier: tier, place: Place{
+			Name:      name,
+			Kind:      kind,
+			Region:    region(c),
+			Latitude:  c.Latitude,
+			Longitude: c.Longitude,
+		}})
+	}
+	sort.SliceStable(kept, func(i, j int) bool { return kept[i].tier < kept[j].tier })
+	places := make([]Place, 0, min(len(kept), MaxResults))
+	for _, r := range kept {
+		if len(places) == MaxResults {
+			break
+		}
+		places = append(places, r.place)
+	}
+	return places
+}
+
+// KindOf names an OpenStreetMap tag in plain words.
+func KindOf(key, value string) string {
+	switch key {
+	case "natural":
+		switch value {
+		case "peak", "volcano", "hill":
+			return KindPeak
+		case "saddle":
+			return KindPass
+		case "water":
+			return KindLake
+		}
+	case "mountain_pass":
+		return KindPass
+	case "highway":
+		if value == "trailhead" {
+			return KindTrailhead
+		}
+	case "water":
+		if value == "lake" || value == "reservoir" || value == "pond" {
+			return KindLake
+		}
+	case "landuse":
+		if value == "winter_sports" {
+			return KindSkiArea
+		}
+		if value == "reservoir" {
+			return KindLake
+		}
+	case "leisure":
+		if value == "ski_resort" {
+			return KindSkiArea
+		}
+	case "place":
+		switch value {
+		case "city", "town", "village", "hamlet", "municipality":
+			return KindTown
+		}
+	}
+	return KindOther
+}
+
+// isStreetOrShop is true for the tags ranked last: roads (a trailhead is named before this is asked),
+// shops and other businesses and buildings.
+func isStreetOrShop(key string) bool {
+	switch key {
+	case "highway", "shop", "amenity", "building", "office", "craft":
+		return true
+	}
+	return false
+}
+
+// region joins the county or district, state or province, and country, leaving out empty parts.
+func region(c Candidate) string {
+	var parts []string
+	for _, p := range []string{c.County, c.State, c.Country} {
+		if p = strings.TrimSpace(p); p != "" {
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// isCovered is true for the US and Canada, the only countries Medi covers.
+func isCovered(countryCode string) bool {
+	return strings.EqualFold(countryCode, "us") || strings.EqualFold(countryCode, "ca")
+}
+
+func validCoordinates(lat, lon float64) bool {
+	return !math.IsNaN(lat) && !math.IsNaN(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180
+}
