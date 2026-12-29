@@ -43,6 +43,8 @@ const screen = (state: ForecastState, now = NOW) =>
 const ready = (f: ApiForecast = forecast, now = NOW) =>
   screen({ status: "ready", input, forecast: f }, now);
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
+/** A snow by model cell's snow, without the water under it. */
+const snowPart = (cell: string) => cell.split('<span class="water-cell">')[0]!;
 
 const html = ready();
 const text = plain(html);
@@ -534,6 +536,17 @@ describe("ForecastPage", () => {
     expect(html).not.toContain("avalanche.state.co.us");
   });
 
+  it("GivenALiveForecast_WhenRendered_ThenTheTableHasWaterAndAMedianRowAndTheSnowMathOpensInPlace", () => {
+    // The page itself, not only stake.ts and snow-math.ts: dropping view.snowMath or the water
+    // cells from the screen fails here (MEDI-327).
+    expect(html).toMatch(/<details[^>]*>\s*<summary>How snow is worked out<\/summary>/);
+    expect(text).toContain("Snow is water times a snow ratio");
+    expect(text).toMatch(/Over the next (day|\d+ days), the (ratio came from|forecast didn)/);
+    const table = html.slice(html.indexOf(">Snow by model</h2>"));
+    expect(table).toMatch(/<th[^>]*>Median<\/th>/);
+    expect(table).toMatch(/\d\.\d\d/);
+  });
+
   it("GivenTheFirstRender_WhenNoScriptHasRun_ThenTheStakeShowsFriday11PmReadings", () => {
     expect(html).toMatch(/<input[^>]*type="range"[^>]*aria-valuetext="Friday, February 20, 11 PM"/);
     expect(text).toContain("Fri Feb 20, 11 PM");
@@ -606,7 +619,7 @@ describe("ForecastPage", () => {
     const rows: Record<string, string[]> = Object.fromEntries(
       [...html.matchAll(/<tr><th scope="row">([^<]+)<\/th>(.*?)<\/tr>/g)].map((m) => [
         m[1]!,
-        [...m[2]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(c[1]!)),
+        [...m[2]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(snowPart(c[1]!))),
       ]),
     );
     const friday = Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, v[1]]));
@@ -620,10 +633,9 @@ describe("ForecastPage", () => {
     // A run that ends early Sunday: the API marks Sunday partial, so a dash, never the partial sum.
     const ended = ready(withRunEnding(forecast, "EcmwfAifs025Single", 77));
     const aifs = ended.match(/<tr><th scope="row">AIFS<\/th>(.*?)<\/tr>/)![1]!;
-    expect([...aifs.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(c[1]!)).slice(3)).toEqual([
-      "—no data",
-      "—no data",
-    ]);
+    expect(
+      [...aifs.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(snowPart(c[1]!))).slice(3),
+    ).toEqual(["—no data", "—no data"]);
   });
 
   it("GivenAModelDayMarkedPartial_WhenRendered_ThenItsTotalIsADash", () => {
@@ -637,7 +649,7 @@ describe("ForecastPage", () => {
       },
     };
     const nbm = ready(partial).match(/<tr><th scope="row">NBM<\/th>(.*?)<\/tr>/)![1]!;
-    const cells = [...nbm.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(c[1]!));
+    const cells = [...nbm.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(snowPart(c[1]!)));
     expect(cells[1]).toBe("—no data");
     expect(cells[0]).not.toBe("—no data");
   });
@@ -929,6 +941,9 @@ describe("snow field", () => {
           wind: blank(hourly.wind),
           gust: blank(hourly.gust),
           direction: blank(hourly.direction),
+          water: blank(hourly.water),
+          snowRatio: blank(hourly.snowRatio),
+          snowRatioSource: blank(hourly.snowRatioSource),
         }}
       />,
     );

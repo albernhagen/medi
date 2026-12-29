@@ -111,6 +111,10 @@ describe("toApiForecast", () => {
       (b) => (b.source.url = "javascript:alert(1)"),
       (b) => (b.source.licenceUrl = "http://creativecommons.org/"),
       (b) => (b.models = {}),
+      (b) => (b.hourly.snowRatio = [12]),
+      (b) => (b.hourly.snowRatio = b.hourly.times.map(() => "12")),
+      (b) => (b.hourly.snowRatioSource = "nbm"),
+      (b) => (b.hourly.snowRatioSource = ["nbm"]),
     ];
     for (const breakIt of broken) {
       const b = body();
@@ -119,6 +123,21 @@ describe("toApiForecast", () => {
     }
     expect(toApiForecast(null)).toBeUndefined();
     expect(toApiForecast([])).toBeUndefined();
+  });
+
+  it("GivenTheSnowRatioAndItsSource_WhenChecked_ThenKeepsThemAndAnUnknownSourceIsNull", () => {
+    const b = body();
+    b.hourly.snowRatio = b.hourly.times.map(() => 14.2);
+    b.hourly.snowRatioSource = b.hourly.times.map((_: string, i: number) =>
+      i === 0 ? "nbm" : i === 1 ? "made-up" : "temperature",
+    );
+    const parsed = toApiForecast(b)!;
+    expect(parsed.hourly.snowRatio?.[0]).toBe(14.2);
+    expect(parsed.hourly.snowRatioSource?.slice(0, 3)).toEqual(["nbm", null, "temperature"]);
+    // An API from before MEDI-327 sends neither: the answer still reads.
+    const old = toApiForecast(body())!;
+    expect(old.hourly.snowRatio).toBeUndefined();
+    expect(old.hourly.snowRatioSource).toBeUndefined();
   });
 
   it("GivenEachElevationSource_WhenChecked_ThenKeepsItAndCallsAMissingOneUsgs", () => {

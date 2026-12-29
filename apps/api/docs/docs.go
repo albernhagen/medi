@@ -2577,6 +2577,21 @@ const docTemplate = `{
                         12
                     ]
                 },
+                "snowRatioSource": {
+                    "description": "SnowRatioSource says where each hour's snowRatio came from, one per time: \"nbm\" (NBM's own ratio for a\ncold, wet 6-hour block), \"temperature\" (from the models' median temperature) or \"default\" (12, with\nno temperature).",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "nbm",
+                            "temperature",
+                            "default"
+                        ]
+                    },
+                    "example": [
+                        "nbm"
+                    ]
+                },
                 "times": {
                     "description": "Times are the start of each hour, local to the point, with their UTC offset (RFC 3339).",
                     "type": "array",

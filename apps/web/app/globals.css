@@ -1655,6 +1655,39 @@ button:disabled {
   text-decoration: none;
 }
 
+/* Each day's water sits under its snow, smaller and quieter, so a week still fits 328 px (MEDI-327). */
+.snow-table .water-cell {
+  display: block;
+  color: var(--quiet);
+  font-size: var(--text-sm);
+}
+
+.snow-table .median-row th,
+.snow-table .median-row td {
+  font-weight: 700;
+}
+
+/* "How snow is worked out": a native disclosure drawn like "Show all", opening in place. */
+.snow-math {
+  margin-top: var(--space-4);
+}
+
+.snow-math > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.snow-math > p {
+  margin-top: var(--space-2);
+  max-width: 65ch;
+}
+
 /* Footer */
 
 .forecast-foot {
