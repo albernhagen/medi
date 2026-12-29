@@ -42,7 +42,7 @@ func (c *Client) GetElevation(latitude, longitude float64) (float64, error) {
 	u.RawQuery = q.Encode()
 
 	c.logger.Debug("fetching elevation", "url", u.String())
-	body, err := fetchWith(c.elevationHTTPClient, u.String())
+	body, _, err := fetchWith(c.elevationHTTPClient, u.String())
 	if err != nil {
 		return 0, err
 	}

@@ -16,7 +16,7 @@ Covers `/forecast?latitude=…&longitude=…` and the home page form that leads 
 - The API's JSON is untrusted. `toApiForecast` keeps only the fields the page shows and rejects the whole answer on any wrong type or length, so the page never draws half a forecast. The source and licence links must be `https:` URLs, so the footer can't carry a `javascript:` link. React escapes all text.
 - An unknown time zone from the API falls back to UTC instead of throwing.
 - Errors show fixed sentences. Server logs get only the HTTP status or error name, never the body.
-- The page and its header share one call through React's `cache`, and the API caches each point for an hour and caps Open-Meteo calls per day (ADR-0048).
+- The page and its header share one call through React's `cache`, and the API caches each point for 3 hours, in memory and Firestore (ADR-0115), and caps Open-Meteo calls per day (ADR-0048).
 
 ## Open risks
 

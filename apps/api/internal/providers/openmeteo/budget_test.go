@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -49,14 +50,18 @@ func TestRequestCost(t *testing.T) {
 	}{
 		{"small request is one call", 5, 1, 7, 1},
 		{"10 variables, 14 days is one call", 10, 1, 14, 1},
-		{"15 variables is 1.5, rounded up", 15, 1, 14, 2},
+		{"15 variables is 1.5, not rounded", 15, 1, 14, 1.5},
 		{"each model's variables count", 10, 3, 14, 3},
-		{"a started 2-week block counts in full", 10, 1, 15, 2},
-		{"medi's request: 25 variables, 5 models, 16 days", 25, 5, 16, 25},
+		// The four requests measured against X-RateLimit-Cost on 2026-12-29.
+		{"25 variables, 5 models, 16 days", 25, 5, 16, 14.29},
+		{"25 variables, 5 models, 14 days", 25, 5, 14, 12.5},
+		{"10 variables, 8 models, 14 days", 10, 8, 14, 8.0},
+		{"ensemble: 4 variables, 103 members, 7 days", 4, 103, 7, 41.2},
+		{"ensemble: 4 variables, 103 members, 14 days", 4, 103, 14, 41.2},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := RequestCost(tc.variables, tc.models, tc.days); got != tc.want {
+			if got := RequestCost(tc.variables, tc.models, tc.days); math.Abs(got-tc.want) > 0.01 {
 				t.Errorf("RequestCost(%d, %d, %d) = %v, want %v", tc.variables, tc.models, tc.days, got, tc.want)
 			}
 		})
@@ -64,8 +69,8 @@ func TestRequestCost(t *testing.T) {
 }
 
 func TestForecastRequestCostCountsTheRealRequest(t *testing.T) {
-	if got := ForecastRequestCost(16); got != 25 {
-		t.Errorf("ForecastRequestCost(16) = %v, want 25 (25 variables x 5 models / 10 x 2 two-week blocks)", got)
+	if got := ForecastRequestCost(16); math.Abs(got-14.29) > 0.01 {
+		t.Errorf("ForecastRequestCost(16) = %v, want 14.29 (25 variables x 5 models / 10 x 16/14)", got)
 	}
 }
 
@@ -301,5 +306,50 @@ func TestDailyBudgetShareSpendsFromTheParentsSharedTotal(t *testing.T) {
 	}
 	if got := total.used["2026-01-05"]; got != 20 {
 		t.Errorf("shared total %v, want 20", got)
+	}
+}
+
+// slowTotal is a SharedTotal whose Spend waits until release is closed, like a slow Firestore.
+type slowTotal struct {
+	started chan struct{}
+	release chan struct{}
+	err     error
+}
+
+func (s *slowTotal) Spend(context.Context, string, float64, float64) error {
+	s.started <- struct{}{}
+	<-s.release
+	return s.err
+}
+
+func TestDailyBudgetSlowSharedTotalHoldsUpNoOtherCall(t *testing.T) {
+	clock := newFakeClock(time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC))
+	total := &slowTotal{started: make(chan struct{}, 3), release: make(chan struct{}), err: errors.New("firestore timed out")}
+	b := NewDailyBudget(100, clock.Now, discardLogger()).WithSharedTotal(total)
+
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- b.Spend(40) }()
+	}
+	// Both calls reach the shared total together: neither waits for the other.
+	for range 2 {
+		select {
+		case <-total.started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a call waited for another call's shared total")
+		}
+	}
+	// The 80 they reserved count against the cap while they wait.
+	if err := b.Spend(40); !errors.Is(err, ErrDailyLimit) {
+		t.Errorf("a third call past the cap: got %v, want ErrDailyLimit", err)
+	}
+	close(total.release)
+	for range 2 {
+		if err := <-results; err == nil || errors.Is(err, ErrDailyLimit) {
+			t.Errorf("got %v, want the shared total's error", err)
+		}
+	}
+	if got := b.Used(); got != 0 {
+		t.Errorf("used %v, want 0: both reservations are given back", got)
 	}
 }

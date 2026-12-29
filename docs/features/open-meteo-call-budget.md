@@ -1,32 +1,40 @@
 # Open-Meteo cache and daily call cap
 
-Medi stays inside Open-Meteo's free tier of 10,000 calls a day. Looking at the same point again within an hour reuses the last answer, and Medi stops calling at 8,000 weighted calls a day. Decision: [ADR-0048](../architecture/adr/0048-open-meteo-cache-and-daily-call-cap.md).
+Medi stays inside Open-Meteo's free tier of 10,000 calls a day. A point's forecast is fetched once and reused by everyone for 3 hours (ensembles for 6), even after the API restarts, and Medi stops calling at 8,000 weighted calls a day. Decisions: [ADR-0048](../architecture/adr/0048-open-meteo-cache-and-daily-call-cap.md), [ADR-0115](../architecture/adr/0115-open-meteo-answers-and-daily-count-in-firestore.md).
 
 ## Product
 
-- A point asked for twice within an hour makes one Open-Meteo call. Points within about 1 km and the same elevation (to the meter) share an answer.
-- Two requests for the same point at the same moment make one call.
-- Each call counts as its weighted cost, not as 1: Medi's 16-day, 5-model request counts as 25, and its 7-day ensemble request ([weather probabilities](weather-probabilities.md)) as 42. Both spend from the same cap, and ensemble calls may use at most half of it, so they can't stop the forecast.
+- A point asked for twice within 3 hours makes one Open-Meteo call, whoever asks: two users, the forecast page and the area list, or the API and the morning email. Points within about 1 km and the same elevation (to the meter) share an answer. Ensembles are reused for 6 hours. After midnight at the point, the first request makes a new call, so the first day shown is always today.
+- Answers are saved in Firestore, so this holds when the API restarts between two requests.
+- Two requests for the same point at the same moment in one process make one call.
+- Each call counts as its weighted cost, not as 1: `max(1, variables × models / 10) × max(1, days / 14)`, matching what Open-Meteo charges. Medi's 16-day, 5-model request counts as 14.29, and its 7-day ensemble request ([weather probabilities](weather-probabilities.md)) as 41.2. Both spend from the same cap, and ensemble calls may use at most half of it, so they can't stop the forecast.
 - An elevation lookup when USGS fails ([elevation fallback](elevation-fallback.md)) counts as 1 and spends from the same cap.
-- A dashboard row's snow and wind ([today's conditions](area-glance.md)) uses the point's cached forecast when there is one, at no cost; else a small request (hourly snowfall, gusts, precipitation and temperature, 2 days) that counts as 2, from the same cap, cached for an hour in its own `SnowWindCachingClient`.
+- A dashboard row's snow and wind ([today's conditions](area-glance.md)) uses the point's cached forecast when there is one, at no cost; else a small request (hourly snowfall, gusts, precipitation and temperature, 2 days) that counts as 2, from the same cap, cached for 3 hours in its own `SnowWindCachingClient` and saved in Firestore too.
   It asks for the water and temperature so its snow uses the same snow ratios as the forecast page ([ADR-0109](../architecture/adr/0109-snow-depth-from-model-water-and-snow-ratio.md)).
-- The weather probabilities take their snow ratios from the point's full forecast through the forecast cache. The page has just asked for that forecast, so this normally costs nothing; when it isn't cached it costs one forecast call (25).
-- Once the day's weighted calls would pass the cap, Medi makes no more calls until midnight UTC. The same happens after Open-Meteo answers that its daily limit is used up.
-- While capped, a point fetched in the last 6 hours still gets that answer, with the time it was fetched. A point with no such answer gets a "daily limit reached" error, not a general failure.
-- After a failed call, that point waits 1 minute before Medi calls again. After Open-Meteo's minute or hour limit, every point waits: 1 minute, or until the next hour starts. A point fetched in the last 6 hours still gets that answer.
-- The count lives in memory: it starts at zero when the API restarts.
+- The weather probabilities take their snow ratios from the point's full forecast through the forecast cache. The page has just asked for that forecast, so this normally costs nothing; when it isn't cached it costs one forecast call (14.29).
+- Once the day's weighted calls would pass the cap, Medi makes no more calls until midnight UTC. The same happens after Open-Meteo answers that its daily limit is used up. The API's count is kept in Firestore, so a restart doesn't start it again at zero. When that count can't be read or written, no call is made.
+- While capped, or when a call fails, a point fetched in the last 12 hours still gets that answer, with the time it was fetched. A point with no such answer gets a "daily limit reached" error, not a general failure.
+- After a failed call, that point waits 1 minute before Medi calls again. After Open-Meteo's minute or hour limit, every point waits: 1 minute, or until the next hour starts.
+- If Firestore is down or slow, forecasts still load: a saved answer read or write gives up after 1 second each.
+- The forecast page says when its data was fetched only when it is older than 3 hours.
 
 ## Settings
 
-| Variable                  | Default | Meaning                                               |
-| ------------------------- | ------- | ----------------------------------------------------- |
-| `MEDI_OPENMETEO_DAILYCAP` | `8000`  | Weighted calls allowed per UTC day; above 0, ≤ 10,000 |
-| `MEDI_OPENMETEO_CACHETTL` | `1h`    | How long a point's answer is reused (a Go duration)   |
+| Variable                          | Default | Meaning                                                                     |
+| --------------------------------- | ------- | --------------------------------------------------------------------------- |
+| `MEDI_OPENMETEO_DAILYCAP`         | `8000`  | Weighted calls allowed per UTC day; above 0, ≤ 10,000                       |
+| `MEDI_OPENMETEO_CACHETTL`         | `3h`    | How long a forecast (and the snow and wind request) is reused (Go duration) |
+| `MEDI_OPENMETEO_ENSEMBLECACHETTL` | `6h`    | How long an ensemble is reused                                              |
+| `MEDI_OPENMETEO_STALETTL`         | `12h`   | Oldest answer served when a call is refused or fails; ≥ both cache times    |
+
+The web page's note uses 3 hours (`FORECAST_CACHE_HOURS` in `apps/web/app/forecast/forecast.ts`); change it with `MEDI_OPENMETEO_CACHETTL`.
 
 ## How it works
 
-- `internal/providers/openmeteo/cache.go`: `CachingClient` wraps the Open-Meteo client behind the weather service's `ForecastProvider` port. It holds up to 100 points, least recently used dropped first, and sets `FetchedAt` on each answer. Its rules live in a shared core that `EnsembleCachingClient` (`ensemble.go`) also uses, with its own 100 points.
-- `internal/providers/openmeteo/budget.go`: `DailyBudget` counts weighted calls per UTC day. `apps/api/cmd/api/app.go` builds one and gives it to the forecast caching client and the snow and wind caching client whole and to the ensemble caching client as a share of half (`Share`, `weather.EnsembleCapShare`). `RequestCost` holds the cost formula. Each counted call logs `weighted_calls_today` at info level.
+- `internal/providers/openmeteo/cache.go`: `CachingClient` wraps the Open-Meteo client's raw forecast call behind the weather service's `ForecastProvider` port. Its rules live in a shared core that `EnsembleCachingClient` (`ensemble.go`) and `SnowWindCachingClient` (`snowwind.go`) also use. Each holds up to 20 answers in memory, least recently used dropped first, and sets `FetchedAt` on each answer.
+- `internal/providers/openmeteo/store.go`: the `Store` port. The core reads it after memory and before Open-Meteo, and writes each new raw body to it. The key names the whole request: point, days, time zone, every variable and every model.
+- `internal/providers/openmeteo/firestoreanswers`: the Firestore adapter. One document per request in `openMeteoAnswers`, its ID the SHA-256 of the key, holding the gzipped body, `fetchedAt` and `expiresAt` (24 hours later, for a TTL policy).
+- `internal/providers/openmeteo/budget.go`: `DailyBudget` counts weighted calls per UTC day. `apps/api/cmd/api/app.go` builds one, backs it with `firestoreopenmeteo.NewAPI` (collection `apiOpenMeteoCalls`), and gives it to the forecast and snow and wind caching clients whole and to the ensemble caching client as a share of half (`Share`, `weather.EnsembleCapShare`). The digest has its own, in `digestOpenMeteoCalls`. `RequestCost` holds the cost formula. Each counted call logs `weighted_calls_today` at info level, and the client logs `X-RateLimit-Cost` beside its estimate.
 - `internal/providers/openmeteo/client.go` turns Open-Meteo's daily-limit 429 into `ErrUpstreamDailyLimit`.
 - Callers check `errors.Is(err, openmeteo.ErrDailyLimit)`; `weather.Forecast.FetchedAt` says how old the data is.
-- Tests: `cache_failure_test.go` (the waits after a failure), `cache_test.go` (reuse within the hour, one call for simultaneous requests, the cap, older answers, the 429, the size bound) and `budget_test.go` (cost formula, cap, midnight UTC reset with a fake clock, the 429 from the client).
+- Tests: `cache_failure_test.go` (the waits after a failure), `cache_test.go` (reuse for 3 hours, one call for simultaneous requests, the cap, older answers, the 429, the size bound), `store_test.go` (reuse across processes, the store's timeouts and failures, keys that change with the request), `budget_test.go` (cost formula against the four measured requests, cap, midnight UTC reset with a fake clock), `firestoreanswers_test.go` and `firestoreopenmeteo_test.go` (the API's count across a restart).

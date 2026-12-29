@@ -13,7 +13,7 @@ Covers `GET /areas/{id}/glance` and the small Open-Meteo snow and wind request b
 ## Mitigations in place
 
 - **No cross-user access.** The area is read with the token's user ID and the path's area ID only. An area ID that isn't 20 letters and digits is 404 without a Firestore call; the web server sends only plain IDs.
-- **Bounded spend.** Each Open-Meteo call spends from the one `DailyBudget` before it is made and is cached for an hour per point, with one call per point at a time and a pause after a failure. A user's 25 areas cost at most 50 weighted calls an hour (2 per small request, ADR-0109), and an area whose forecast is cached costs none.
+- **Bounded spend.** Each Open-Meteo call spends from the one `DailyBudget` before it is made and is cached for 3 hours per point (in memory and Firestore, ADR-0115), with one call per point at a time and a pause after a failure. A user's 25 areas cost at most 50 weighted calls every 3 hours (2 per small request, ADR-0109), and an area whose forecast is cached costs none.
 - **Errors without personal data.** The handler logs errors without the user ID, the area name or its coordinates.
 - **Untrusted answers on the web server.** The web server checks every field of the answer; an odd one counts as not loaded, and a danger level off the 1 to 5 scale is no level.
 
