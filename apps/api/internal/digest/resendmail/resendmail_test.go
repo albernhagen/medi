@@ -178,6 +178,32 @@ func TestSend_GivenResendAnswersAnError_ThenAnErrorWithoutKeyOrAddress(t *testin
 	}
 }
 
+func TestSend_GivenResendRefuses_ThenTheErrorSaysWhyInOurOwnWords(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status       int
+		answer, want string
+	}{
+		"unverified domain": {403, `{"statusCode":403,"name":"validation_error","message":"The mail.example.com domain is not verified. Please, add and verify your domain."}`,
+			"resendmail: Resend answered 403 (validation_error: the sender's domain is not verified in Resend; check MEDI_DIGEST_FROM)"},
+		"testing only": {403, `{"name":"validation_error","message":"You can only send testing emails to your own email address (` + addr + `)."}`,
+			"resendmail: Resend answered 403 (validation_error: without a verified domain, Resend only mails the account's owner)"},
+		"name only": {429, `{"name":"daily_quota_exceeded","message":"You have exceeded your daily email sending quota."}`,
+			"resendmail: Resend answered 429 (daily_quota_exceeded)"},
+		"unknown name and message": {400, `{"name":"` + addr + `","message":"no ` + key + ` for ` + addr + `"}`, "resendmail: Resend answered 400"},
+		"not JSON":                 {502, `<html>` + addr + `</html>`, "resendmail: Resend answered 502"},
+		"empty":                    {500, ``, "resendmail: Resend answered 500"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.status, f.answer = tc.status, tc.answer
+			err := f.mailer.Send(context.Background(), digest.Message{To: addr, Subject: "Hi", Body: "text"})
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 // Resend answers 409 when a key is used again with another body.
 func TestSend_GivenAnotherBodyForTheSamePersonAndDay_ThenAlreadySent(t *testing.T) {
 	f := newFixture(t)
