@@ -24,7 +24,10 @@ beforeEach(() => {
     `#!/usr/bin/env bash
 case "$1" in
   plan) echo "$*" > "$STUB/flags"; cat "$STUB/plan"; exit "$RC" ;;
-  apply) touch "$STUB/applied"; echo "Apply complete! Resources: 1 added, 0 changed, 0 destroyed." ;;
+  apply)
+    touch "$STUB/applied"
+    if [ -n "\${APPLY_FAILS:-}" ]; then printf '│ Error: Bad "hunter2"\\n│   hunter2\\n'; exit 1; fi
+    echo "Apply complete! Resources: 1 added, 0 changed, 0 destroyed." ;;
 esac
 `,
   );
@@ -121,6 +124,21 @@ test("check hands on the plan to approve, and never applies", () => {
   expect(applied()).toBe(false);
 });
 
+test("the summary to approve points out changes to who can do what", () => {
+  const summary = join(dir, "summary");
+  run(
+    "  # google_project_iam_member.applier will be created\n  # google_x.a will be created\n",
+    0,
+    "check",
+    {
+      GITHUB_STEP_SUMMARY: summary,
+    },
+  );
+  expect(readFileSync(summary, "utf8")).toMatch(
+    /who can do what.*approve: google_project_iam_member\.applier\n$/,
+  );
+});
+
 test("check needs no approval when nothing changes", () => {
   run("No changes. Your infrastructure matches.\n", 0, "check");
   expect(output()).toContain("needed=false");
@@ -147,4 +165,25 @@ test.each([
 ])("apply stops with %s", (_, env) => {
   expect(run(plan, 0, "apply", env).status).toBe(1);
   expect(applied()).toBe(false);
+});
+
+test("apply starts no deploy when no settings changed", () => {
+  const other = "  # google_x.a will be created\nPlan: 1 to add, 0 to change, 0 to destroy.\n";
+  const APPROVED = "Plan: 1 to add, 0 to change, 0 to destroy.\ngoogle_x.a will be created";
+  expect(run(other, 0, "apply", { APPROVED }).status).toBe(0);
+  expect(applied()).toBe(true);
+  expect(existsSync(join(dir, "output"))).toBe(false);
+});
+
+test("a failed apply starts no deploy and prints only the headline", () => {
+  const { status, stdout } = run(plan, 0, "apply", { APPROVED: approved, APPLY_FAILS: "1" });
+  expect(status).toBe(1);
+  expect(stdout).toContain('::error::Error: Bad "..."');
+  expect(stdout).not.toContain("hunter2");
+  expect(existsSync(join(dir, "output"))).toBe(false);
+});
+
+test("a failed check hands on nothing to approve", () => {
+  expect(run('│ Error: Bad "hunter2"\n', 1, "check").status).toBe(1);
+  expect(existsSync(join(dir, "output"))).toBe(false);
 });

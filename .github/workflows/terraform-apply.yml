@@ -27,6 +27,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The secrets check opens this to main's own commits, as it does to PRs (ADR-0112).
     environment: plan
     permissions:
       contents: read

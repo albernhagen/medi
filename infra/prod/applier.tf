@@ -75,14 +75,5 @@ resource "google_storage_bucket_iam_member" "applier_writes_state" {
   member = "serviceAccount:${google_service_account.applier.email}"
 }
 
-# The budget sits on the billing account, not in the project.
-resource "google_billing_account_iam_member" "terraform" {
-  for_each = {
-    check       = { role = "roles/billing.viewer", email = google_service_account.checker.email }
-    apply_reads = { role = "roles/billing.viewer", email = google_service_account.applier.email }
-    apply       = { role = "roles/billing.costsManager", email = google_service_account.applier.email }
-  }
-  billing_account_id = var.billing_account_id
-  role               = each.value.role
-  member             = "serviceAccount:${each.value.email}"
-}
+# The budget sits on the billing account, not in the project. Only a billing administrator can grant
+# roles there, which no account here should be, so connect-apply.sh grants them instead of Terraform.

@@ -30,4 +30,5 @@ This replaces "Andy runs every `terraform apply`" in ADR-0110 and [ADR-0112](011
 
 - Whoever controls Andy's GitHub account can now change everything in the project. Before, that took Andy's Google account.
 - Andy approves counts and names, not values. The values are in the PR.
+- The three grants on the billing account are outside Terraform. Granting them takes a billing administrator, and no account in GitHub should be one. `connect-apply.sh` makes them.
 - `infra/dns`, one record at Cloudflare, is still applied from a laptop. It has no reason to change.

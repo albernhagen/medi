@@ -42,6 +42,8 @@ summary="$(grep -m1 -E '^(Plan:|No changes\.)' "$out" || echo "Only outputs chan
 # A name can hold a key, such as an address in google_x.a["me@example.com"].
 changes="$(sed -nE 's/"[^"]*@[^"]*"/"..."/g; s/^  # (.+ (will|must) be .+)$/\1/p; s/^  # (.+ has moved to .+)$/\1/p' "$out")"
 plan="$summary"$'\n'"$changes"
+# Grants, roles and sign-in rules, by resource name.
+access="$(grep -oE '^[^ ]*(_iam_|_workload_identity_)[^ ]*' <<<"$changes" || true)"
 
 echo "::notice title=Terraform plan::$summary"
 echo "${changes:-}"
@@ -54,6 +56,10 @@ echo "${changes:-}"
     echo '```text'
     echo "$changes"
     echo '```'
+  fi
+  if [ -n "$access" ]; then
+    echo
+    echo "**This changes who can do what in Google Cloud.** Read those lines in the PR before you approve: ${access//$'\n'/, }"
   fi
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
