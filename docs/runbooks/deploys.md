@@ -6,23 +6,26 @@ Watch it under Actions, [Deploy](https://github.com/albernhagen/medi/actions/wor
 
 ## Turn it on (once)
 
-On an up-to-date `main`, from `infra/prod`:
+On an up-to-date `main`, first add `alert_email = "you@example.com"` to `infra/prod/terraform.tfvars`. Then, from `infra/prod`:
 
 ```sh
-terraform plan -out=deploys.tfplan   # expect: 22 to add, 1 to change, 0 to destroy
+./connect-plan.sh                    # copies terraform.tfvars to a GitHub secret
+terraform plan -out=deploys.tfplan   # expect: 52 to add, 2 to change, 0 to destroy
 terraform apply deploys.tfplan && rm deploys.tfplan
 ./connect-deploys.sh
 ```
 
+That count covers deploys, alerts, backups, the spending stop, plans on PRs and the saved forecasts' expiry, all in one apply. The two changes are the image registry and the budget.
+
 The plan also says the services, the job and two grants "moved": they only lose a `[0]` in their name. If it wants to destroy anything, or to change a Cloud Run service or job, stop. A leftover `image_tag` in `terraform.tfvars` gives a warning: delete the line.
 
-The script gives GitHub the project's names and starts the first deploy. If that run fails at the Google sign-in step, Google hasn't caught up with the new permissions yet: wait five minutes and re-run it.
+`connect-deploys.sh` gives GitHub the project's names and starts the first deploy. If that run fails at the Google sign-in step, Google hasn't caught up with the new permissions yet: wait five minutes and re-run it.
 
 ## See the plan on a PR
 
 A PR into `main` that changes `infra/prod` or `infra/modules` shows the counts and the resources that would change: open its **Terraform plan** check. It compares with the last apply, not with what is live, so still read your own plan before you apply. A PR that also changes a workflow can't be planned there.
 
-To turn it on, run `infra/prod/connect-plan.sh`, then apply, then run `infra/prod/connect-deploys.sh`. The first script copies `terraform.tfvars` to GitHub, so run it again whenever you change that file. Why it works this way: [ADR-0112](../architecture/adr/0112-show-the-terraform-plan-on-prs.md).
+It plans with GitHub's copy of `terraform.tfvars`, so run `infra/prod/connect-plan.sh` again whenever you change that file. Why it works this way: [ADR-0112](../architecture/adr/0112-show-the-terraform-plan-on-prs.md).
 
 ## Change a setting
 
