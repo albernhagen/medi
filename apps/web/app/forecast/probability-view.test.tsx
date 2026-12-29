@@ -34,7 +34,6 @@ const field = (
       startAsPhone={phone}
       probabilities={panel}
       startView={startView}
-      modelKey={<ul aria-label="Models" />}
     />,
   );
 
@@ -70,7 +69,10 @@ describe("probability view", () => {
     expect(row(html, "Snow depth")).toContain('class="line model-ecmwf"');
     expect(row(html, "Snow depth")).not.toContain('class="band-outer"');
     expect(html).toContain('aria-label="Bands"');
-    expect(html).not.toContain('aria-label="Models"');
+    // The model key stays, since temperature and snow depth still draw lines, but says nothing
+    // about the models' shading, which the banded charts don't draw.
+    expect(html).toContain('aria-label="Models"');
+    expect(plain(html)).not.toContain("Shading: lowest to highest");
     expect(plain(html)).toContain("10th to 90th percentile");
     expect(plain(html)).toContain("25th to 75th percentile");
   });

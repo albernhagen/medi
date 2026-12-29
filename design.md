@@ -153,19 +153,34 @@ Model comparison is the heart of the forecast. The snow field is a full-width ba
 
 The same in both themes, on the field.
 
-| Model | Colour    | Line |
-| ----- | --------- | ---- |
-| NBM   | `#FFFFFF` | 3 px |
-| ECMWF | `#6FBCFF` | 2 px |
-| GEM   | `#7DF5C0` | 2 px |
-| GFS   | `#FF74BD` | 2 px |
+| Model | Token           | Colour    | Line                       |
+| ----- | --------------- | --------- | -------------------------- |
+| NBM   | `--model-nbm`   | `#FFFFFF` | 3 px, solid                |
+| ECMWF | `--model-ecmwf` | `#6FBCFF` | 2 px, solid                |
+| GEM   | `--model-gem`   | `#7DF5C0` | 2 px, solid                |
+| GFS   | `--model-gfs`   | `#FF74BD` | 2 px, solid                |
+| ICON  | `--model-icon`  | `#D4B0FF` | 2 px, solid                |
+| RRFS  | `--model-nbm`   | `#FFFFFF` | 2 px, dotted (2 on, 3 off) |
+| AIFS  | `--model-ecmwf` | `#6FBCFF` | 2 px, dashed (6 on, 4 off) |
+| AIGFS | `--model-gfs`   | `#FF74BD` | 2 px, dashed (6 on, 4 off) |
 
-- Four named models. Every other model only counts towards the range shading and has no line, colour or legend entry.
+- **MEDI-294:** every model gets its own line on every chart it has data for. Each AI model takes the colour of the model it learns from, dashed. ICON's light violet is the one new token. A model Medi doesn't know is drawn in field quiet text.
 - Model lines are only drawn on the field, never on the ground colour.
-- A model keeps its colour on every chart. Never reuse a danger colour here.
-- Colour is never the only cue: each model's value is written as text in the reading column beside its chart.
-- Contrast on the field (light and dark): ECMWF 4.0 and 4.6 to 1, GEM 6.0 and 7.0 to 1, GFS 3.3 and 3.8 to 1.
-- **Known limit:** over range shading, GFS drops to 2.5 and 2.8 to 1, under the 3:1 WCAG asks of graphics. That is why its value is always also written as text beside the chart.
+- A model keeps its colour and dash on every chart. Never reuse a danger colour here.
+- Colour is never the only cue: each model's value is written as text in the reading column beside its chart, and the key names each line.
+- Contrast on the field (light and dark): NBM and RRFS 8.1 and 9.3 to 1, ECMWF and AIFS 4.0 and 4.6 to 1, GEM 6.0 and 7.0 to 1, GFS and AIGFS 3.3 and 3.8 to 1, ICON 4.4 and 5.1 to 1 (3.3 and 3.7 over range shading).
+- **Known limit:** over range shading, GFS and AIGFS drop to 2.5 and 2.8 to 1, under the 3:1 WCAG asks of graphics. That is why their values are always also written as text beside the chart.
+- **Known limit:** RRFS's white dots look like the middle line's. The middle's dots are round and 5 px apart; RRFS's are square and 3 px apart, and the key and readings name it.
+
+### Model key
+
+**MEDI-294.** Above the charts, one chip per model the forecast returned, under three labels: Blend, Conventional and AI.
+
+- A chip is two buttons, each at least 44 px tall. The first shows the line's colour and dash, the model's name and its snow total at the stake, or "ended" past the model's last hour. Pressing it hides or shows that model's line on every chart (`aria-pressed`); a hidden line's chip goes quiet and struck through.
+- The second, "About <name>", opens a card under the key: the name, then kind, grid and range ("Blend, 2.5 km grid, 11 days."), then one or two sentences on what the model is. One card is open at a time; Escape or Close shuts it. The card is navy `#0D1B45` with white text, like the stake card.
+- The shading, the middle line and the "every model has this" fill follow the lines that are on, from models in consensus only. The readings beside each chart list only the lines that are on.
+- Which lines are off is kept on the device (localStorage), and every line is on when it can't be read.
+- The chips wrap, so the key never scrolls sideways at 360 px. In the probability view the band key shows above it, since temperature and snow depth still draw model lines.
 
 ### Rows
 
@@ -178,7 +193,7 @@ The same in both themes, on the field.
   - Solid white from zero up to the lowest model, labelled "Every model has at least this much" ("Every model has this" on phones).
   - Range shading from the lowest to the highest model.
   - A dotted line for the middle (median) of all models.
-  - The four model lines on top.
+  - A line per model on top. A line stops where its model's data stops, with a small "<name> ends" label there; it never drops to zero.
   - The scale starts at 0 to 10 in and grows for bigger storms.
 - **Snow depth, 128 px tall (MEDI-190):** in both views, the same model lines, dots and stake card in the model colours, over range shading from the lowest to the highest model. No pole and no ensemble bands. The scale starts at 0 and rounds up to at least 10 in, with steps that fit up to 200 in. Readings in whole inches. A model with no depth at all has no line or reading; when no model has depth, the row is left out. One quiet line in the reading column says the depths are each model's estimate for its grid square, not a measurement.
 - **Temperature, 128 px tall:** the same model lines and range shading, and a dashed white line labelled "Freezing, 32°F".
@@ -228,7 +243,7 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 ### Small screens and credit
 
 - Nothing scrolls sideways: charts take the column width. If labels do not fit, show fewer of them, never smaller ones.
-- At 360 px, the same four named models show.
+- At 360 px, the same models show as on a wide screen, their readings four to a row.
 - Attribution: "Weather data by Open-Meteo.com", linked to Open-Meteo, with "CC BY 4.0" linked to the licence, sits once in the page footer. It is not repeated on each chart.
 - Charts are plain SVG. Every chart has its values in text (see Accessibility).
 

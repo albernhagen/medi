@@ -143,7 +143,13 @@ describe("readings at the stake", () => {
 
   it("GivenFriday11Pm_WhenRead_ThenSnowTotalsMatchTheModels", () => {
     expect(read.label).toBe("Fri Feb 20, 11 PM");
-    expect(values(read.snow.models)).toEqual({ NBM: "8.5", ECMWF: "4.6", GEM: "3.5", GFS: "3.1" });
+    expect(values(read.snow.models)).toEqual({
+      NBM: "8.5",
+      ECMWF: "4.6",
+      GEM: "3.5",
+      GFS: "3.1",
+      AIFS: "3.0",
+    });
     expect(read.snow.range).toBe("3.0–8.5");
     expect(read.snow.middle).toBe("3.5");
   });
@@ -154,12 +160,13 @@ describe("readings at the stake", () => {
       ECMWF: "35",
       GEM: "33",
       GFS: "29",
+      AIFS: "30",
     });
     expect(read.water).toBe("0.00 in");
     expect(read.wind).toEqual({ speed: "5", direction: "northwest", gust: "gusts 11" });
   });
 
-  it("GivenTheLastHour_WhenRead_ThenNamedModelsWithValuesStayAndMissingOnesAreNull", () => {
+  it("GivenTheLastHour_WhenRead_ThenModelsWithValuesStayAndMissingOnesAreNull", () => {
     const last = hourly.times.length - 1;
     const end = readingsAt(hourly, last);
     expect(end.snow.models.every((m) => m.text !== null)).toBe(true);
@@ -174,7 +181,7 @@ describe("readings at the stake", () => {
       snowTotal: hourly.snowTotal.map(() => null),
     };
     const missing = readingsAt(blank, start);
-    expect(missing.snow.models.map((m) => m.text)).toEqual([null, null, null, null]);
+    expect(missing.snow.models.map((m) => m.text)).toEqual([null, null, null, null, null]);
     expect(missing.snow.range).toBeNull();
     expect(missing.water).toBeNull();
     expect(missing.wind).toEqual({ speed: null, direction: null, gust: "gusts not given" });
@@ -341,6 +348,7 @@ describe("touch and ticks", () => {
 describe("stake card", () => {
   it("GivenReadings_WhenOrdered_ThenHighestFirstAndMissingLast", () => {
     const reading = (name: string, value: number | null) => ({
+      id: name,
       key: "nbm" as const,
       name,
       value,
