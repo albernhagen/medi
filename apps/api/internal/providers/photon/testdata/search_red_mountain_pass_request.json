@@ -1,0 +1,11 @@
+{
+  "method": "GET",
+  "url": "https://photon.komoot.io/api/",
+  "query": {
+    "q": "red mountain pass",
+    "limit": "20",
+    "lang": "en",
+    "bbox": "-180,14,-50,84"
+  },
+  "note": "Written by hand in the shape Photon answers (GeoJSON features with osm_key, osm_value, county, state, country and countrycode; coordinates longitude first). Build sandboxes can't reach Photon; refresh from the live API when one can."
+}

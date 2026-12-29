@@ -679,6 +679,37 @@ definitions:
         example: pong
         type: string
     type: object
+  main.PlaceResult:
+    properties:
+      kind:
+        description: 'Kind is one of: peak, pass, town, ski area, trailhead, lake,
+          other.'
+        example: pass
+        type: string
+      latitude:
+        example: 37.8986
+        type: number
+      longitude:
+        example: -107.7123
+        type: number
+      name:
+        example: Red Mountain Pass
+        type: string
+      region:
+        description: Region is the county or district, state or province, and country;
+          empty for typed coordinates.
+        example: San Juan County, Colorado, United States
+        type: string
+    type: object
+  main.PlaceSearchResponse:
+    properties:
+      places:
+        description: Places are at most 8, best first. Empty when nothing in the US
+          or Canada matches.
+        items:
+          $ref: '#/definitions/main.PlaceResult'
+        type: array
+    type: object
   main.ProbabilityChance:
     properties:
       atLeast:
@@ -1917,6 +1948,46 @@ paths:
       summary: Ping health check
       tags:
       - health
+  /places/search:
+    get:
+      description: Places in the US and Canada whose name matches q, from Photon (OpenStreetMap
+        data). Peaks, passes, ski areas, towns, trailheads and lakes come before streets
+        and shops. A q that reads as "latitude, longitude" answers that one point
+        without a search. Each normalised query is cached for 24 hours.
+      parameters:
+      - description: Place name, 2 to 80 characters, or a latitude and longitude pair
+        example: red mountain pass
+        in: query
+        name: q
+        required: true
+        type: string
+      - default: 8
+        description: Most places to answer, 1 to 8 (larger asks are cut to 8)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.PlaceSearchResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Search places by name
+      tags:
+      - places
   /snow/depth:
     get:
       description: The nearest active SNOTEL station that reports snow depth, at most
