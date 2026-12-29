@@ -89,18 +89,9 @@ func (r registryPlaces) Get(ctx context.Context, placeID string) (areas.Place, e
 	return toAreaPlace(p), nil
 }
 
-// Create makes a shared place from a new area.
-func (r registryPlaces) Create(ctx context.Context, name, kind string, latitude, longitude, elevationFeet float64) (areas.Place, error) {
-	p, err := r.registry.Create(ctx, name, kind, latitude, longitude, elevationFeet)
-	if err != nil {
-		return areas.Place{}, err
-	}
-	return toAreaPlace(p), nil
-}
-
-// AtPoint finds or makes the shared place at an old area's point.
-func (r registryPlaces) AtPoint(ctx context.Context, name string, latitude, longitude, elevationFeet float64) (areas.Place, error) {
-	p, err := r.registry.AtPoint(ctx, name, latitude, longitude, elevationFeet)
+// AtPoint finds or makes the shared place at an area's point.
+func (r registryPlaces) AtPoint(ctx context.Context, name, kind string, latitude, longitude, elevationFeet float64) (areas.Place, error) {
+	p, err := r.registry.AtPoint(ctx, name, kind, latitude, longitude, elevationFeet)
 	if err != nil {
 		return areas.Place{}, err
 	}
@@ -243,7 +234,7 @@ func (app *App) handleListAreas(c *gin.Context) {
 
 // handleCreateArea godoc
 // @Summary      Save an area
-// @Description  Saves a named point in the US or Canada for the signed-in user. With placeId, the area takes that shared place's name, point and elevation. Without it, the name is trimmed and must be 1 to 60 characters with no control characters, and a new shared place is made from the name, kind and point (place names are seen by every signed-in user). The point is looked up (cached) for its place name. A user may save at most 25 areas. No route says which users saved a place.
+// @Description  Saves a named point in the US or Canada for the signed-in user. With placeId, the area takes that shared place's name, point and elevation. Without it, the name is trimmed and must be 1 to 60 characters with no control characters, and the area is linked to the shared place at its point, or a new one made from the name, kind and point when none is there (place names are seen by every signed-in user). The point is looked up (cached) for its place name. A user may save at most 25 areas. No route says which users saved a place.
 // @Tags         areas
 // @Accept       json
 // @Produce      json

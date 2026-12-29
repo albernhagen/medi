@@ -159,18 +159,8 @@ func (p *Places) Get(_ context.Context, placeID string) (areas.Place, error) {
 	return place, nil
 }
 
-// Create saves a new place.
-func (p *Places) Create(_ context.Context, name, kind string, latitude, longitude, elevationFeet float64) (areas.Place, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.Err != nil {
-		return areas.Place{}, p.Err
-	}
-	return p.add(areas.Place{Name: name, Latitude: latitude, Longitude: longitude, ElevationFeet: elevationFeet}, kind), nil
-}
-
 // AtPoint returns a place at the same point, or creates one.
-func (p *Places) AtPoint(_ context.Context, name string, latitude, longitude, elevationFeet float64) (areas.Place, error) {
+func (p *Places) AtPoint(_ context.Context, name, kind string, latitude, longitude, elevationFeet float64) (areas.Place, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.Err != nil {
@@ -181,5 +171,8 @@ func (p *Places) AtPoint(_ context.Context, name string, latitude, longitude, el
 			return place, nil
 		}
 	}
-	return p.add(areas.Place{Name: name, Latitude: latitude, Longitude: longitude, ElevationFeet: elevationFeet}, "other"), nil
+	if kind == "" {
+		kind = "other"
+	}
+	return p.add(areas.Place{Name: name, Latitude: latitude, Longitude: longitude, ElevationFeet: elevationFeet}, kind), nil
 }

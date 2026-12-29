@@ -237,9 +237,9 @@ func (s *Service) Create(ctx context.Context, name, kind string, latitude, longi
 }
 
 // AtPoint returns the nearest place within SamePointMiles of the point, or creates one with the
-// name and elevation given and kind other. Two calls at once for a new point can both create one;
+// name, kind and elevation given. Two calls at once for a new point can both create one;
 // both places stay valid.
-func (s *Service) AtPoint(ctx context.Context, name string, latitude, longitude, elevationFeet float64) (Place, error) {
+func (s *Service) AtPoint(ctx context.Context, name, kind string, latitude, longitude, elevationFeet float64) (Place, error) {
 	same, err := s.within(ctx, latitude, longitude, SamePointMiles, 1)
 	if err != nil {
 		return Place{}, err
@@ -247,5 +247,5 @@ func (s *Service) AtPoint(ctx context.Context, name string, latitude, longitude,
 	if len(same) > 0 {
 		return same[0].Place, nil
 	}
-	return s.Create(ctx, name, KindOther, latitude, longitude, elevationFeet)
+	return s.Create(ctx, name, kind, latitude, longitude, elevationFeet)
 }

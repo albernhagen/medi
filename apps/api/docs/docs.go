@@ -59,7 +59,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Saves a named point in the US or Canada for the signed-in user. With placeId, the area takes that shared place's name, point and elevation. Without it, the name is trimmed and must be 1 to 60 characters with no control characters, and a new shared place is made from the name, kind and point (place names are seen by every signed-in user). The point is looked up (cached) for its place name. A user may save at most 25 areas. No route says which users saved a place.",
+                "description": "Saves a named point in the US or Canada for the signed-in user. With placeId, the area takes that shared place's name, point and elevation. Without it, the name is trimmed and must be 1 to 60 characters with no control characters, and the area is linked to the shared place at its point, or a new one made from the name, kind and point when none is there (place names are seen by every signed-in user). The point is looked up (cached) for its place name. A user may save at most 25 areas. No route says which users saved a place.",
                 "consumes": [
                     "application/json"
                 ],

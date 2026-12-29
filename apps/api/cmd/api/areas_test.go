@@ -348,7 +348,7 @@ func TestPatchAndDeleteAreas_GivenAnAreaOnASharedPlace_ThenThePlaceIsUnchanged(t
 	}
 }
 
-func TestGetAreas_GivenAnAreaSavedBeforePlaces_ThenItIsLinkedToAPlaceAtTheSamePoint(t *testing.T) {
+func TestGetAreas_GivenAnAreaSavedBeforePlaces_ThenItIsLinkedToAPlaceNamedByTheLookup(t *testing.T) {
 	app, store, places := newAreasTestAppWithPlaces(t)
 	store.Users["uid-1"] = map[string]areas.Area{
 		"A0000000000000000001": {ID: "A0000000000000000001", Name: "Old area", Latitude: 39, Longitude: -107, CreatedAt: meNow},
@@ -360,7 +360,7 @@ func TestGetAreas_GivenAnAreaSavedBeforePlaces_ThenItIsLinkedToAPlaceAtTheSamePo
 	}
 	got := body.Areas[0]
 	p, ok := places.Places[got.PlaceID]
-	if !ok || p.Name != "Old area" || p.Latitude != 39 || p.Longitude != -107 || got.ElevationFeet != 10000 {
+	if !ok || p.Name != "Grand Mesa" || got.Name != "Old area" || p.Latitude != 39 || p.Longitude != -107 || got.ElevationFeet != 10000 {
 		t.Errorf("area = %+v, place = %+v", got, p)
 	}
 	if store.Users["uid-1"]["A0000000000000000001"].PlaceID != got.PlaceID {

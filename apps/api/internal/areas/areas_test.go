@@ -333,7 +333,7 @@ func TestRenameAndDelete_GivenAnAreaOnASharedPlace_ThenThePlaceIsUnchanged(t *te
 	}
 }
 
-func TestListAndGet_GivenAnAreaSavedBeforePlaces_ThenItIsLinkedToAPlaceAtTheSamePoint(t *testing.T) {
+func TestListAndGet_GivenAnAreaSavedBeforePlaces_ThenItIsLinkedToAPlaceNamedByTheLookup(t *testing.T) {
 	svc, store, places, _ := newServiceWithPlaces()
 	ctx := context.Background()
 	existing := places.Add(areas.Place{Name: "Grand Mesa top", Latitude: 39.05, Longitude: -108.0, ElevationFeet: 10800})
@@ -349,8 +349,12 @@ func TestListAndGet_GivenAnAreaSavedBeforePlaces_ThenItIsLinkedToAPlaceAtTheSame
 		t.Errorf("first area = %+v, want linked to %s", list[0], existing.ID)
 	}
 	made, ok := places.Places[list[1].PlaceID]
-	if !ok || made.Name != "Old two" || made.Latitude != 39.2 || made.Longitude != -107.9 {
+	// The user's own name for an old area is never shared: the place takes the lookup's name.
+	if !ok || made.Name != "Grand Mesa" || made.Latitude != 39.2 || made.Longitude != -107.9 {
 		t.Errorf("second area = %+v, place %+v", list[1], made)
+	}
+	if list[1].Name != "Old two" {
+		t.Errorf("the area's own name changed: %+v", list[1])
 	}
 	if store.Users["uid-1"]["A0000000000000000002"].PlaceID != made.ID {
 		t.Error("the link was not saved")
@@ -370,6 +374,61 @@ func TestList_GivenThePlacesFailForAnOldArea_ThenTheAreaIsAnsweredUnlinked(t *te
 	list, err := svc.List(context.Background(), "uid-1")
 	if err != nil || len(list) != 1 || list[0].PlaceID != "" {
 		t.Errorf("list = %+v, %v", list, err)
+	}
+}
+
+// limitRaceStore is a store whose Create loses the race for the last free slot.
+type limitRaceStore struct{ areas.Store }
+
+func (limitRaceStore) Create(context.Context, string, areas.Area, int) (areas.Area, error) {
+	return areas.Area{}, areas.ErrLimitReached
+}
+
+func TestCreate_GivenTheStoreRefusesTheSave_ThenNoSharedPlaceIsMade(t *testing.T) {
+	_, store, places, locator := newServiceWithPlaces()
+	svc := areas.NewService(limitRaceStore{store}, places, locator, func() time.Time { return testNow })
+	_, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Mesa Lakes", Kind: "lake", Latitude: 39.1, Longitude: -107.6})
+	if !errors.Is(err, areas.ErrLimitReached) || len(places.Places) != 0 {
+		t.Errorf("err = %v, places = %+v", err, places.Places)
+	}
+}
+
+func TestCreate_GivenTheSamePointSavedAgain_ThenNoSecondPlaceIsMade(t *testing.T) {
+	svc, _, places, _ := newServiceWithPlaces()
+	ctx := context.Background()
+	first, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: "Mesa Lakes", Kind: "lake", Latitude: 39.1, Longitude: -107.6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Delete(ctx, "uid-1", first.ID); err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: "My lake", Latitude: 39.1, Longitude: -107.6})
+	if err != nil || second.PlaceID != first.PlaceID || len(places.Places) != 1 || second.Name != "My lake" {
+		t.Errorf("second = %+v, %v, places = %+v", second, err, places.Places)
+	}
+}
+
+func TestCreate_GivenThePlacesFail_ThenTheAreaIsSavedUnlinked(t *testing.T) {
+	svc, store, places, _ := newServiceWithPlaces()
+	places.Err = errors.New("firestore down")
+	a, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Mesa Lakes", Latitude: 39.1, Longitude: -107.6})
+	if err != nil || a.PlaceID != "" || len(store.Users["uid-1"]) != 1 {
+		t.Errorf("area = %+v, %v, saved = %+v", a, err, store.Users["uid-1"])
+	}
+}
+
+func TestPublicName_GivenALookupName_ThenItIsCutAtACommaToFit(t *testing.T) {
+	long := "Million Dollar Highway, Ouray County, Colorado, United States"
+	for _, c := range []struct{ in, want string }{
+		{"Grand Mesa", "Grand Mesa"},
+		{long, "Million Dollar Highway, Ouray County, Colorado"},
+		{"", "39.1000, -107.6000"},
+		{strings.Repeat("x", areas.MaxNameRunes+1) + ", Colorado", "39.1000, -107.6000"},
+	} {
+		if got := areas.PublicName(c.in, 39.1, -107.6); got != c.want {
+			t.Errorf("PublicName(%q) = %q, want %q", c.in, got, c.want)
+		}
 	}
 }
 

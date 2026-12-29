@@ -117,7 +117,7 @@ func TestCreate_GivenABadNameKindOrPoint_ThenAnErrorAndNothingSaved(t *testing.T
 func TestAtPoint_GivenAPlaceAtTheSamePoint_ThenItIsReused(t *testing.T) {
 	svc, store := newService()
 	existing := store.Add(placeregistry.Place{Name: "Red Mountain Pass", Kind: "pass", Latitude: 37.8986, Longitude: -107.7123})
-	got, err := svc.AtPoint(context.Background(), "My pass", 37.8986, -107.7123, 0)
+	got, err := svc.AtPoint(context.Background(), "My pass", "", 37.8986, -107.7123, 0)
 	if err != nil || got.ID != existing.ID || store.Creates != 0 {
 		t.Errorf("got %+v, %v; creates %d", got, err, store.Creates)
 	}
@@ -126,7 +126,7 @@ func TestAtPoint_GivenAPlaceAtTheSamePoint_ThenItIsReused(t *testing.T) {
 func TestAtPoint_GivenOnlyAPlaceTwentyMetresAway_ThenANewPlaceIsMade(t *testing.T) {
 	svc, store := newService()
 	store.Add(placeregistry.Place{Name: "nearby", Latitude: milesNorth(37.8986, 0.0125), Longitude: -107.7123})
-	got, err := svc.AtPoint(context.Background(), "Old area", 37.8986, -107.7123, 9000)
+	got, err := svc.AtPoint(context.Background(), "Old area", "", 37.8986, -107.7123, 9000)
 	if err != nil || got.Name != "Old area" || got.ElevationFeet != 9000 || store.Creates != 1 {
 		t.Errorf("got %+v, %v; creates %d", got, err, store.Creates)
 	}

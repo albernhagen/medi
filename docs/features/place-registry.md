@@ -31,10 +31,10 @@ Every route needs a valid sign-in token, and counts toward the per-user rate lim
 - It reads only Medi's own store: no outside call.
 - Nothing in the answer, and no route, says which users saved a place.
 
-To save an area on a place, send `POST /areas` with `{"placeId": "..."}` (see [saved-areas.md](saved-areas.md)). The area takes the place's name, point and elevation. Without `placeId`, the API makes a new place from the area's name, point and `kind` (peak, pass, ski area, town, trailhead, lake or other, the default). An unknown `placeId` is 400 `place_not_found` and saves nothing.
+To save an area on a place, send `POST /areas` with `{"placeId": "..."}` (see [saved-areas.md](saved-areas.md)). The area takes the place's name, point and elevation. Without `placeId`, the API saves the area first, then links it to the place within about a metre of its point, or makes a new place from the area's name, point and `kind` (peak, pass, ski area, town, trailhead, lake or other, the default). So a save that is refused makes no place, and saving the same point twice makes one place. When the place can't be made, the area is still saved and the next read links it. An unknown `placeId` is 400 `place_not_found` and saves nothing.
 
 - A user renaming their area changes only their area's name, never the place's. Deleting an area leaves the place.
-- An area saved before shared places existed is linked the first time it is read: to a place within about a metre of its point, or to a new one made from it. One list links at most 5 such areas, so the first read stays quick; the rest are linked on the next reads.
+- An area saved before shared places existed is linked the first time it is read: to a place within about a metre of its point, or to a new one named by the location lookup ("Million Dollar Highway, Ouray County, Colorado"), never by the area's own name: the user typed that name before names were shared. One list links at most 5 such areas, so the first read stays quick; the rest are linked on the next reads.
 - Place names are 1 to 60 characters, with control characters and text-direction marks stripped. Every signed-in user can see them.
 
 ## Architecture
