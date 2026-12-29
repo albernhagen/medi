@@ -63,7 +63,8 @@ func compose(t *testing.T, list ...AreaForecast) Message {
 }
 
 // blockTag ends a line of text; inline tags such as strong and a don't.
-var blockTag = map[string]bool{"p": true, "div": true, "h1": true, "h2": true, "h3": true, "h4": true, "br": true, "li": true, "body": true}
+var blockTag = map[string]bool{"p": true, "div": true, "h1": true, "h2": true, "h3": true, "h4": true, "br": true, "li": true, "body": true,
+	"table": true, "tr": true, "td": true, "th": true}
 
 // visibleText is the HTML part's text with whitespace collapsed, and its link targets.
 func visibleText(t *testing.T, doc string) (string, []string) {
@@ -114,6 +115,9 @@ func TestComposeGivesBothPartsTheSameContent(t *testing.T) {
 		switch {
 		case line == "" || strings.Trim(line, "-") == "":
 			continue
+		case strings.HasPrefix(line, "Danger today "):
+			// An overview row: one line here, table cells in the HTML part (TestComposeOpensWithTheOverviewTable).
+			continue
 		case strings.HasPrefix(line, "https://"):
 			found := false
 			for _, h := range hrefs {
@@ -142,20 +146,27 @@ func TestComposeGivesBothPartsTheSameContent(t *testing.T) {
 	}
 }
 
-func TestComposePutsDangerAndKeyMessagesBeforeSummaryAndWeather(t *testing.T) {
-	msg := compose(t, AreaForecast{redMountain, redMountainForecast()})
+// inOrder fails unless each of order is in part after the one before it.
+func inOrder(t *testing.T, name, part string, order ...string) {
+	t.Helper()
+	last := -1
+	for _, s := range order {
+		i := strings.Index(part[last+1:], s)
+		if i < 0 {
+			t.Fatalf("%s part: %q missing after %d (order %v):\n%s", name, s, last, order, part)
+		}
+		last += 1 + i
+	}
+}
+
+func TestComposePutsDangerAndBottomLineBeforeSummaryAndWeather(t *testing.T) {
+	fc := redMountainForecast()
+	fc.Avalanche.Problems = []Problem{{Name: "Wind Slab", Likelihood: "Likely", SizeMin: f(1), SizeMax: f(2)}}
+	msg := compose(t, AreaForecast{redMountain, fc})
 	html, _ := visibleText(t, msg.HTML)
 	for name, part := range map[string]string{"text": msg.Body, "html": html} {
-		order := []string{"Red Mountain Pass", "Avalanche danger today", "3 Considerable", "Key messages",
-			"Wind-drifted snow", "Summary", "Snow arrives tonight", "Weather", "Today:"}
-		last := -1
-		for _, s := range order {
-			i := strings.Index(part, s)
-			if i <= last {
-				t.Fatalf("%s part: %q at %d, want after %d (order %v)", name, s, i, last, order)
-			}
-			last = i
-		}
+		inOrder(t, name, part, overviewTitle, "Red Mountain Pass", "Red Mountain Pass", "Avalanche danger today", "3 Considerable", "Bottom line",
+			"Wind-drifted snow", "Problems", "Wind Slab: likely, small to large (size 1 to 2)", "Summary", "Snow arrives tonight", "Weather", "Today:")
 	}
 }
 
@@ -266,7 +277,7 @@ func TestComposeAddsTheFullForecastAfterTheWeather(t *testing.T) {
 	msg := compose(t, AreaForecast{redMountain, redMountainForecast()})
 	html, hrefs := visibleText(t, msg.HTML)
 	for name, part := range map[string]string{"text": strings.Join(strings.Fields(msg.Body), " "), "html": html} {
-		order := []string{"Weather", "Today:", "Full avalanche forecast",
+		order := []string{"Weather", "Today:", "Full forecasts", "Full avalanche forecast",
 			"Published Sat Dec 26, 5:30 PM MST. Expires Sun Dec 27, 4:00 PM MST.",
 			"Danger by elevation", "Sun Dec 27", "Mon Dec 28", "4 High, above treeline", "No rating, below treeline",
 			"Problem 1: Wind Slab", "Likelihood: Likely.", "Where: NE, above treeline; E, near treeline.",
@@ -280,8 +291,9 @@ func TestComposeAddsTheFullForecastAfterTheWeather(t *testing.T) {
 			}
 			last += 1 + i
 		}
-		// The key messages were quoted whole, so the bottom line is not repeated.
-		if strings.Contains(part, "Bottom line") || strings.Count(part, "Avoid steep slopes below ridgelines.") != 1 {
+		// The key messages were quoted whole in the short block, so the full text does not repeat them.
+		_, full, _ := strings.Cut(part, "Full forecasts")
+		if strings.Contains(full, "Bottom line") || strings.Count(part, "Avoid steep slopes below ridgelines.") != 1 {
 			t.Errorf("%s part repeats the bottom line:\n%s", name, part)
 		}
 		if !strings.Contains(part, creditLine) {
@@ -305,7 +317,8 @@ func TestComposeRepeatsTheBottomLineWhenKeyMessagesWereCut(t *testing.T) {
 	fc.Avalanche.KeyMessages = long
 	fc.Avalanche.Full.Sections[0].Body = long
 	msg := compose(t, AreaForecast{redMountain, fc})
-	if !strings.Contains(msg.Body, "Bottom line") || !strings.Contains(msg.Body, "end of the bottom line") {
+	_, full, _ := strings.Cut(msg.Body, "Full forecasts")
+	if !strings.Contains(full, "Bottom line") || !strings.Contains(full, "end of the bottom line") {
 		t.Fatalf("the full bottom line is missing:\n%s", msg.Body)
 	}
 }
@@ -415,8 +428,8 @@ func TestComposeLeavesOutFullForecastsWhenTheEmailIsTooBigWithoutThem(t *testing
 		list = append(list, AreaForecast{Area{Name: "Area " + strconv.Itoa(i)}, fc})
 	}
 	msg := compose(t, list...)
-	if strings.Contains(msg.Body, "Full avalanche forecast") {
-		t.Fatal("25 areas at their limits still carry full forecasts")
+	if strings.Contains(msg.Body, "Full avalanche forecast") || !strings.Contains(msg.Body, fullLeftOut) {
+		t.Fatal("25 areas at their limits still carry full forecasts, or don't say they are left out")
 	}
 	// The mailers refuse a body over 192 KB (smtpmail.MaxBodyBytes, resendmail.MaxBodyBytes).
 	if n := len(msg.HTML) + len(msg.Body); n > 192<<10 {

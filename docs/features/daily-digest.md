@@ -1,6 +1,6 @@
 # Daily digest
 
-A Go command sends each invited user with at least one saved area one email. For each area it shows the avalanche danger and key messages, then the AI summary, then key weather, then the avalanche center's full forecast text, laid out for a phone. Against a `demo-` project it runs on the local stack and delivers to Mailpit, the local test inbox; against the real project it runs as a Cloud Run job and sends through Resend (MEDI-204, [ADR-0103](../architecture/adr/0103-digest-runs-against-the-real-project-as-a-cloud-run-job.md); MEDI-170, [ADR-0081](../architecture/adr/0081-plain-digest-command-over-smtp-to-mailpit.md); MEDI-174, [ADR-0094](../architecture/adr/0094-digest-html-with-forecasts-and-stored-summaries.md)).
+A Go command sends each invited user with at least one saved area one email. It opens with a table of all the user's areas, then a short block per area, then every area's full forecast text, laid out for a phone (MEDI-305). Against a `demo-` project it runs on the local stack and delivers to Mailpit, the local test inbox; against the real project it runs as a Cloud Run job and sends through Resend (MEDI-204, [ADR-0103](../architecture/adr/0103-digest-runs-against-the-real-project-as-a-cloud-run-job.md); MEDI-170, [ADR-0081](../architecture/adr/0081-plain-digest-command-over-smtp-to-mailpit.md); MEDI-174, [ADR-0094](../architecture/adr/0094-digest-html-with-forecasts-and-stored-summaries.md)).
 
 ## Who gets an email
 
@@ -88,32 +88,54 @@ It refuses `FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST`, `-smtp` and
 
 ## The email
 
-Subject `Your Medi areas`. It has an HTML part and a plain-text part with the same words; clients that can't show HTML show the text. A digest sent past the cutoff without an avalanche forecast starts with the note above. Areas are sorted by name. Each area shows, in this order, because email clients clip long messages:
+Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the same order and with the same words; clients that can't show HTML show the text. Its first screen answers "where is it good and where is it dangerous" (MEDI-305, `docs/product/redesign.md`, "Daily email"). In this order:
 
-1. **Avalanche danger today**: one line per elevation band, top band first, such as `3 Considerable, above treeline`, with the danger colour beside the number and word. When there is no current forecast (expired, off-season, no zone, link only, or the source failed), one sentence says so and no danger colour shows.
-2. **Key messages**: the center's bottom line (Avalanche Canada's highlights), quoted as plain text after the API's sanitizer, cut at 1,200 characters with a line saying it continues. Then the center, zone and expiry time in the area's time zone, and a link to the full forecast.
-3. **Summary**: the stored AI summary, under 24 hours old and made from the same, still current avalanche forecast. Left out when there is none.
-4. **Weather**: today and the next 2 days, such as `Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W`: the lowest and highest model, and the wind direction most models give. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one.
-5. **Open this area in Medi**: a link to the portal's forecast page for the point, built from `MEDI_PUBLIC_URL`. Unset means `http://localhost:3000` for a `demo-` project; a real project needs an https address. A value that is not an http or https address, or has a path, query or fragment, stops the run. Only `http` and `https` links are shown.
-6. **Full avalanche forecast** (MEDI-176): every text field the API's avalanche service gives for the zone, from avalanche.org or Avalanche Canada, so you can read the whole forecast without leaving the email. See below.
+1. **Overview table**, one row per area, the most 7-day snow first (the highest model's total, then the lowest's, then the name; an area with no 7-day snow, or whose forecast failed, comes last). Each row has the area's name, a link to its short block further down; today's highest danger as number and word with its colour, or `–` when there is no current rating (off-season, expired, no zone); snow for the next 24 hours, 3 days and 7 days as lowest to highest model in inches, such as `2–9`; the peak gust over the next 24 hours in mph with its direction, such as `45 WNW`; and `Warning` when the avalanche center attached a warning to a current forecast or Environment Canada has a warning out. A missing value is `–`. In the plain-text part each row is two lines, such as `Danger today 3 Considerable. Snow 24 h 0–0.6, 3 days 2–9, 7 days 6–12. Gust 45 WNW.` A row reads on its own where a mail app ignores the in-email link.
+2. The note naming areas whose avalanche forecast was not out yet, when the digest went past the cutoff without one.
+3. **One short block per area**, in the table's order:
+   - **Avalanche danger today**: one line per elevation band, top band first, such as `3 Considerable, above treeline`, with the danger colour beside the number and word. This is the only place the block states danger. With no current forecast (expired, off-season, no zone, link only, or the source failed), one sentence says so and no colour shows.
+   - **Bottom line**: the center's bottom line (Avalanche Canada's highlights), quoted as plain text after the API's sanitizer, cut at 1,200 characters with a line saying it continues.
+   - **Problems**: each problem with its likelihood and size in words, such as `Wind Slab: likely, small to large (size 1 to 2)`. Size 1 is small, 2 large, 3 very large, 4 and 5 historic; a half size takes the word above it.
+   - The center, zone and expiry time in the area's time zone, and a link to the center's forecast.
+   - **Summary**: the stored AI summary, under 24 hours old and made from the same, still current avalanche forecast. Left out when there is none.
+   - **Weather**: today and the next 2 days, one line each, such as `Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W`: the lowest and highest model, and the wind direction most models give. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one.
+   - **Alerts**: every Environment Canada alert's title on one line, or a sentence when they could not be read. Their text is in the full forecasts.
+   - **Open in Medi**: a link to the portal's forecast page for the point, built from `MEDI_PUBLIC_URL`. Unset means `http://localhost:3000` for a `demo-` project; a real project needs an https address. A value that is not an http or https address, or has a path, query or fragment, stops the run. Only `http` and `https` links are shown.
+4. **See all areas on the map**: a link to the portal's Areas page.
+5. **Full forecasts**: for each area that has any, its full avalanche forecast (below), its Environment Canada alerts and town forecast, and any note that its discussion is missing; then each NWS office's discussion once (MEDI-178, below). Andy keeps the full text in the email (2025-12-25 decision, MEDI-8).
 
-The avalanche center's link (CAIC, Bridger-Teton, Avalanche Canada and so on) sits with the key messages (MEDI-175). The footer credits Open-Meteo (CC BY 4.0) when at least one area shows Open-Meteo weather, and says danger, key messages and forecast text are quoted from each center.
+The footer credits Open-Meteo (CC BY 4.0) when at least one area shows Open-Meteo weather, and says danger, key messages and forecast text are quoted from each center.
+
+The table's snow and gust are the [area glance](area-glance.md)'s numbers (MEDI-293). The command builds the same today service the API's Areas page uses, over the forecast cache its weather service fills, and asks it after the area's summary bundle, so it reads the forecast just fetched and costs no Open-Meteo call. Only when that forecast failed does the glance try its own call, from a quarter of the digest's daily cap. When the glance fails, the row shows dashes and the email still goes.
 
 ### Full avalanche forecast
 
-- It shows only with a current forecast, the same rule as the danger rating. An expired, missing, off-season or link-only forecast gets no full text: the danger section's one sentence says why.
+- It shows only with a current forecast, the same rule as the danger rating. An expired, missing, off-season or link-only forecast gets no full text: the short block's one sentence says why.
 - It starts with when the forecast was published and when it expires, in the area's time zone, such as `Published Sat Dec 26, 5:30 PM MST. Expires Sun Dec 27, 4:00 PM MST.`
 - Then, in this order, each part the center gave: danger by elevation for each day it rates, the bottom line, confidence, each problem (likelihood, size, where, then its discussion), the forecast discussion, the other summaries (such as the snowpack summary), warnings and notes, travel advice and the center's message.
-- The bottom line is left out when the key messages already quoted it whole.
+- The bottom line is left out when the short block already quoted it whole.
 - The text is the summary bundle's: it went through the API's sanitizer, which drops script and style content and every tag, and was cut at the bundle's limits (4,000 characters a text, 1,500 a problem, 6 problems). When something was cut, a line says the center's message continues on its page.
-- For a CAIC zone, a Regional Discussion line links to https://avalanche.state.co.us/. The email never quotes CAIC's Regional Discussion, for any recipient, owner included (ADR-0068).
-- Size: Gmail clips a message over about 102 KB. Each area's full text is cut at 12,000 characters, and all areas share 36,000: each gets an even share, and what a short forecast leaves goes to the areas after it. If the HTML part would still reach 100 KB, the email tries 24,000, 12,000, 6,000, then times and ratings only, then leaves the full forecasts out. A test builds three areas with every text at its limit and checks the HTML stays under 100 KB without shrinking (about 69 KB).
+- For a CAIC zone, a Regional Discussion line links to https://avalanche.state.co.us/. Only the owner's email (`MEDI_CAIC_OWNEREMAIL`) quotes CAIC's Regional Discussion itself (ADR-0068, MEDI-177).
+- Size: Gmail clips a message over about 102 KB. Each area's full text is cut at 12,000 characters, and all areas share 36,000: each gets an even share, and what a short forecast leaves goes to the areas after it. If the HTML part would still reach 100 KB, the email tries 24,000, 12,000, 6,000, then times and ratings only, then leaves the full avalanche forecasts out, and last leaves the whole "Full forecasts" section out with one sentence saying so. Every step shortens only that section: the overview table and the short blocks always stay whole, and a test checks each step keeps them byte for byte. A test builds three areas with every text at its limit and checks the HTML stays under 100 KB without shrinking. With 25 areas at their limits the table and the blocks alone pass 100 KB, so Gmail may clip the end; both parts stay under the mailers' 192 KB.
 
 The layout follows `design.md`: white ground, ink text, 1 px rules, the five danger colours only beside a rating, Sofia Sans with system fonts as fallback, nothing smaller than 14 px. Styles are inline. No element has a fixed width over 375 px, so it fits a phone; a test checks this. The email is light only.
 
-Example, for Red Mountain Pass, Colorado (CAIC zone 2660), with made-up values from the tests:
+The overview is an HTML table with inline styles and the `width` attribute, which Gmail, Apple Mail and Outlook keep. It has five columns (area with danger and warning, 24 h, 3 days, 7 days, gust) at 14 px. Snow shows in whole inches, or tenths under 1 inch, so each cell is short, and every cell can wrap: names anywhere, ranges after the dash. A test can't open a mail app, so it estimates each column's narrowest width from its longest word at 0.6 em a character and checks the columns fit the 288 px a 320 px screen leaves inside the email's padding (about 275 px). Outlook on Windows draws no rule between rows.
+
+Example plain-text part, for Red Mountain Pass, Colorado (CAIC zone 2660), with made-up values from the tests:
 
 ```text
+Your Medi areas
+You have 1 saved area in Medi.
+
+Overview, most snow in 7 days first
+Snow in inches for the next 24 hours, 3 days and 7 days, lowest to highest model. Peak gust in mph over the next 24 hours.
+
+Red Mountain Pass
+Danger today 3 Considerable. Snow 24 h 0–0.6, 3 days 2–9, 7 days 6–12. Gust 45 WNW.
+
+------------------------------------------------------------
+
 Red Mountain Pass
 Ouray County, Colorado
 
@@ -122,9 +144,13 @@ Avalanche danger today
 3 Considerable, near treeline
 2 Moderate, below treeline
 
-Key messages
+Bottom line
 Wind-drifted snow is building fresh slabs on easterly slopes.
 Avoid steep slopes below ridgelines.
+
+Problems
+Wind Slab: likely, small to large (size 1 to 2)
+
 CAIC, Northern San Juan. Expires Sun Dec 27, 4:00 PM MST.
 Full forecast at CAIC
 https://avalanche.state.co.us/
@@ -137,6 +163,20 @@ Weather
 Today: no snow, gusts 18 to 31 mph from SW
 Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W
 Tue Dec 29: 0.5 to 1.2 in of snow
+
+Open in Medi
+https://medi.example/forecast?latitude=37.8989&longitude=-107.7128
+
+------------------------------------------------------------
+
+See all areas on the map
+https://medi.example/areas
+
+------------------------------------------------------------
+
+Full forecasts
+
+Red Mountain Pass
 
 Full avalanche forecast
 Published Sat Dec 26, 5:30 PM MST. Expires Sun Dec 27, 4:00 PM MST.
@@ -161,20 +201,20 @@ https://avalanche.state.co.us/
 
 ## Forecasters' own words (MEDI-178)
 
-- A US area adds the full latest NWS area forecast discussion for its office, with its issue time in the area's time zone. Areas in the same office share one copy, shown once after the areas with a "Used for" line. A discussion past 12,000 characters is cut and says so.
-- A Canadian area adds Environment Canada's town forecast (with its issue time) and any active alerts, in place of a discussion. A failed alert read says so and points to weather.gc.ca; it never reads as "no alerts". The footer then carries the credit Environment Canada's licence asks for.
+- A US area adds the full latest NWS area forecast discussion for its office, with its issue time in the area's time zone. Areas in the same office share one copy, shown once at the end of the full forecasts with a "Used for" line. A discussion past 12,000 characters is cut and says so.
+- A Canadian area adds Environment Canada's town forecast (with its issue time) and any active alerts to the full forecasts, in place of a discussion; its short block carries the alerts' titles. A failed alert read says so and points to weather.gc.ca; it never reads as "no alerts". The footer then carries the credit Environment Canada's licence asks for.
 - A discussion or town forecast that comes without any text shows a sentence saying so. Cut text says where the rest is.
-- Gmail clips a long email, so when it would pass 100 KB, Compose shortens the forecasters' text in steps (`textSteps` in `template.go`): the full avalanche forecasts first, then the discussions, town forecasts and alerts. Every alert's title always stays, whatever the number of areas.
+- Gmail clips a long email, so when it would pass 100 KB, Compose shortens the forecasters' text in steps (`textSteps` in `template.go`): the full avalanche forecasts first, then the discussions, town forecasts and alerts, then the whole section. Every alert's title always stays in the short blocks, whatever the number of areas.
 - The text is the bundle's already-sanitized plain text. The HTML part escapes it again.
 
 ## Code
 
-- `apps/api/internal/digest`: who gets an email and when (the avalanche wait and cutoff), and the email's two parts (`template.go`), including the full forecast's size budget. Owns the ports.
+- `apps/api/internal/digest`: who gets an email and when (the avalanche wait and cutoff), and the email's two parts (`template.go`): the overview table, the short blocks, the full text and its size budget. Owns the ports.
 - `apps/api/internal/digest/authaccounts`: finds the user IDs for an email in Firebase Auth, or its emulator for a `demo-` project.
 - `apps/api/internal/digest/firestoreopenmeteo`: the digest's daily Open-Meteo total in Firestore.
 - `apps/api/internal/digest/smtpmail`: sends over SMTP to Mailpit, as `multipart/alternative` when there is HTML.
 - `apps/api/internal/digest/firestoresent`: claims and releases the sent records in Firestore.
 - `apps/api/cmd/digest/avalanche.go`: adapts `internal/avalanche` to the digest's `AvalancheSource` port.
-- `apps/api/cmd/digest`: the command; reads the invite list and saved areas through the existing Firestore adapters, and adapts `summary.Builder` and `summary.Latest` to the digest's `Conditions` port (`forecasts.go`, which also maps the bundle's avalanche text to the full forecast).
+- `apps/api/cmd/digest`: the command; reads the invite list and saved areas through the existing Firestore adapters, and adapts `summary.Builder` and `summary.Latest` to the digest's `Conditions` port (`forecasts.go`, which also maps the bundle's avalanche text to the full forecast and the problems, and the area glance to the overview table's snow and gust).
 
 Security: [docs/security/daily-digest.md](../security/daily-digest.md).
