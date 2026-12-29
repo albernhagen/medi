@@ -22,6 +22,10 @@ import {
   xAt,
   CARD_WIDTH,
   cardBox,
+  FREEZING_LABEL_WIDTH,
+  SCALE_LABEL_WIDTH,
+  labelSide,
+  solidLabelRight,
   dotOrder,
   depthDomain,
 } from "./stake";
@@ -359,5 +363,67 @@ describe("stake card", () => {
         expect(left + CARD_WIDTH).toBeLessThanOrEqual(width);
       }
     }
+  });
+});
+
+describe("labels at the last hour", () => {
+  const hours = 168;
+  const last = (width: number) => xAt(hours - 1, width, hours);
+
+  it("GivenStakeAtLastHourOn1280_WhenPlacingScaleLabels_ThenTheyMoveToTheLeftEdgeClearOfTheCard", () => {
+    const width = 1280;
+    const side = labelSide(last(width), width, SCALE_LABEL_WIDTH, "right", true);
+    expect(side).toBe("left");
+    const box = cardBox(last(width), width);
+    const cardLeft = "left" in box ? box.left : width - box.right - CARD_WIDTH;
+    expect(4 + SCALE_LABEL_WIDTH).toBeLessThanOrEqual(cardLeft);
+  });
+
+  it("GivenStakeAtLastHourOn360_WhenPlacingFreezingLabel_ThenItMovesLeftOfTheDots", () => {
+    expect(labelSide(last(328), 328, FREEZING_LABEL_WIDTH, "right", false)).toBe("left");
+  });
+
+  it("GivenStakeMidChart_WhenPlacingScaleLabels_ThenTheyKeepTheirSide", () => {
+    expect(labelSide(100, 328, SCALE_LABEL_WIDTH, "right", false)).toBe("right");
+    expect(labelSide(100, 328, SCALE_LABEL_WIDTH, "left", false)).toBe("left");
+  });
+
+  it("GivenStakeAtEveryHour_WhenPlacingLabels_ThenNothingCoversThem", () => {
+    for (const [width, card] of [
+      [328, false],
+      [1000, true],
+    ] as const) {
+      for (let h = 0; h < hours; h += 1) {
+        const x = xAt(h, width, hours);
+        const side = labelSide(x, width, SCALE_LABEL_WIDTH, "right", card);
+        const from = side === "left" ? 4 : width - 4 - SCALE_LABEL_WIDTH;
+        // The stake never lands on a label when the other edge is free.
+        if (labelSide(x, width, SCALE_LABEL_WIDTH, side, card) === side) {
+          expect(from).toBeGreaterThanOrEqual(0);
+          expect(from + SCALE_LABEL_WIDTH).toBeLessThanOrEqual(width);
+        }
+      }
+    }
+  });
+
+  it("GivenStakeAtLastHour_WhenPlacingTheSolidNote_ThenItClearsTheStakeAndStaysTallEnough", () => {
+    const width = 1280;
+    const xs = Array.from({ length: hours }, (_, i) => xAt(i, width, hours));
+    // Shading grows to the right, so the note must slide right until it is tall enough.
+    const heights = xs.map((_, i) => (i < 100 ? 10 : 60));
+    const stake = last(width);
+    const right = solidLabelRight(xs, heights, 215, 28, stake);
+    expect(right).not.toBeNull();
+    expect(right! + 0).toBeLessThan(stake - 7);
+    const left = right! - 215;
+    xs.forEach((x, j) => {
+      if (x >= left && x <= right!) expect(heights[j]).toBeGreaterThanOrEqual(28);
+    });
+  });
+
+  it("GivenShadingTooShortEverywhere_WhenPlacingTheSolidNote_ThenThereIsNone", () => {
+    const xs = [0, 100, 200, 300];
+    expect(solidLabelRight(xs, [5, 5, 5, 5], 80, 28, 300)).toBeNull();
+    expect(solidLabelRight(xs, [null, null, null, null], 80, 28, 300)).toBeNull();
   });
 });
