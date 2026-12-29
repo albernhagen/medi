@@ -1,6 +1,6 @@
 ---
 title: The dashboard's line per area reads the forecast cache, else makes a one-call Open-Meteo request
-status: proposed
+status: proposed; its small request's variables, 1-call cost and 25-calls-an-hour cap superseded by ADR-0109
 date: 2026-12-26
 ---
 

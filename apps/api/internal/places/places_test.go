@@ -2,6 +2,7 @@ package places
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -240,5 +241,30 @@ func TestKindOf(t *testing.T) {
 		if got := KindOf(in[0], in[1]); got != want {
 			t.Errorf("KindOf(%s, %s) = %q, want %q", in[0], in[1], got, want)
 		}
+	}
+}
+
+func TestSearch_GivenTheDaysOutsideCallsAreSpent_ThenUnavailableWithoutACallUntilTheNextUTCDay(t *testing.T) {
+	p := &fakeProvider{candidates: []Candidate{peak("Red Mountain", "US")}}
+	now := fixedNow
+	svc := NewService(p, clockAt(&now))
+	for i := range MaxProviderCallsPerDay {
+		if _, err := svc.Search(fmt.Sprintf("peak %d", i), 0); err != nil {
+			t.Fatalf("query %d: %v", i, err)
+		}
+	}
+	if _, err := svc.Search("one more new query", 0); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("error = %v, want ErrUnavailable once the day's calls are spent", err)
+	}
+	if p.calls != MaxProviderCallsPerDay {
+		t.Fatalf("provider called %d times, want %d", p.calls, MaxProviderCallsPerDay)
+	}
+	// A cached answer still comes back at the cap.
+	if _, err := svc.Search("peak 1999", 0); err != nil {
+		t.Errorf("a cached query at the cap: %v", err)
+	}
+	now = time.Date(2026, 12, 30, 0, 0, 1, 0, time.UTC)
+	if _, err := svc.Search("a new day's query", 0); err != nil {
+		t.Errorf("after midnight UTC: %v", err)
 	}
 }

@@ -42,13 +42,18 @@ import {
   CARD_WIDTH,
   NAMED_KEYS,
   cardBox,
+  dayCells,
+  dayDate,
   dayRangeText,
   degrees,
   depthDomain,
   depthModels,
   dotOrder,
   hourAt,
+  hourWords,
   isSideways,
+  midnightHours,
+  nowHour,
   readingsAt,
   sliderBox,
   snowTicks,
@@ -93,6 +98,8 @@ interface Frame {
   x: (hour: number) => number;
   times: string[];
   hour: number;
+  /** The hour the reader's clock is in, or null when it is outside the forecast. */
+  now: number | null;
 }
 
 const named = (models: ModelSeries[]) =>
@@ -113,7 +120,7 @@ function Svg({ frame, height, children }: { frame: Frame; height: number; childr
   );
 }
 
-/** Gridlines at the ticks and a line at each midnight. */
+/** Gridlines at the ticks, a line at each midnight and a dotted line at the current hour. */
 function Grid({
   frame,
   y,
@@ -133,6 +140,7 @@ function Grid({
         <line key={t} className="grid" x1={0} x2={frame.width} y1={y(t)} y2={y(t)} />
       ))}
       <Midnights frame={frame} top={top} bottom={bottom} />
+      <NowLine frame={frame} top={top} bottom={bottom} />
     </g>
   );
 }
@@ -172,13 +180,24 @@ function TickLabels({
 function Midnights({ frame, top, bottom }: { frame: Frame; top: number; bottom: number }) {
   return (
     <g>
-      {frame.times.map((time, i) =>
-        time.endsWith("T00:00") && i > 0 ? (
-          <line key={time} className="grid" x1={frame.x(i)} x2={frame.x(i)} y1={top} y2={bottom} />
-        ) : null,
-      )}
+      {midnightHours(frame.times).map((i) => (
+        <line
+          key={i}
+          className="grid midnight"
+          x1={frame.x(i)}
+          x2={frame.x(i)}
+          y1={top}
+          y2={bottom}
+        />
+      ))}
     </g>
   );
+}
+
+function NowLine({ frame, top, bottom }: { frame: Frame; top: number; bottom: number }) {
+  if (frame.now === null) return null;
+  const x = frame.x(frame.now);
+  return <line className="now-line" x1={x} x2={x} y1={top} y2={bottom} />;
 }
 
 function StakeLine({ frame, top, bottom }: { frame: Frame; top: number; bottom: number }) {
@@ -928,6 +947,26 @@ function DayRanges({ days, hours, times }: { days: SnowDay[]; hours: number; tim
   );
 }
 
+/**
+ * One cell per local date, as wide as that date's hours on the charts' time scale, so each cell's
+ * left edge is the charts' midnight line. Hidden from screen readers: the slider says the date.
+ */
+export function DayBand({ times }: { times: string[] }) {
+  const hours = times.length;
+  return (
+    <ol className="day-band" aria-hidden="true">
+      {dayCells(times).map((cell) => {
+        const [weekday, month, day] = dayDate(cell.date).split(" ");
+        return (
+          <li key={cell.date} style={{ flexBasis: `${(cell.count / hours) * 100}%` }}>
+            <span>{weekday}</span> <span>{`${month} ${day}`}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function DayNames({ frame, days }: { frame: Frame; days: SnowDay[] }) {
   return (
     <Svg frame={frame} height={24}>
@@ -953,6 +992,7 @@ export function SnowField({
   probabilities,
   modelKey = null,
   startView = "models",
+  startNow = null,
 }: {
   hourly: HourlyForecast;
   days: SnowDay[];
@@ -965,9 +1005,21 @@ export function SnowField({
   modelKey?: ReactNode;
   /** The view of the first render. Probability only shows once its data is ready. */
   startView?: ChartView;
+  /**
+   * The clock for the first render, in milliseconds since 1970. Without it the current-hour line
+   * waits for the browser's clock, so the server's and the browser's first render match.
+   */
+  startNow?: number | null | undefined;
 }) {
   const { ref, width, phone } = usePlotSize(startAsPhone);
   const [hour, setHour] = useState(start);
+  const [now, setNow] = useState<number | null>(startNow);
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = setInterval(tick, 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const [chosen, setChosen] = useState<ChartView>(startView);
   const bands = probabilities?.status === "ready" ? probabilities.view : null;
   const view: ChartView = bands ? chosen : "models";
@@ -979,6 +1031,7 @@ export function SnowField({
     x: (i) => xAt(i, width, hours),
     times: hourly.times,
     hour,
+    now: now === null ? null : nowHour(hourly.times, now),
   };
   const read = readingsAt(hourly, hour);
   const words = bands
@@ -1049,188 +1102,195 @@ export function SnowField({
         <DayRanges days={days} hours={hours} times={hourly.times} />
       </Row>
 
-      <Row
-        className="row-slider"
-        plotRef={ref}
-        reading={
-          <>
-            <label className="row-heading" htmlFor={sliderId}>
-              Snow stake hour
-            </label>
-            <p className="large-reading">{read.label}</p>
-          </>
-        }
-      >
-        <input
-          id={sliderId}
-          className="stake-slider"
-          type="range"
-          min={0}
-          max={hours - 1}
-          step={1}
-          value={hour}
-          aria-valuetext={read.label}
-          onChange={(e) => setHour(Number(e.currentTarget.value))}
-          style={
-            { marginLeft: box.left, width: box.width, "--thumb": `${THUMB}px` } as CSSProperties
-          }
-        />
-      </Row>
-
-      {banded ? (
+      {/* The hourly charts. The stake row sticks to the top of the screen while they scroll past,
+          and lets go after the last one. */}
+      <div className="field-hours">
         <Row
-          plot={plot}
+          className="row-slider"
+          plotRef={ref}
           reading={
             <>
-              <h3 className="row-heading">Snow total</h3>
-              <BandReading words={words.snow} unit=" in" />
+              <label className="row-heading" htmlFor={sliderId}>
+                Snow stake hour
+              </label>
+              <p className="large-reading">{read.label}</p>
             </>
           }
         >
-          <BandSnowChart frame={frame} bands={bands.snowTotal} phone={phone} />
-          {card(<BandCard words={words.snow} unit=" in" />)}
+          <input
+            id={sliderId}
+            className="stake-slider"
+            type="range"
+            min={0}
+            max={hours - 1}
+            step={1}
+            value={hour}
+            aria-valuetext={hourWords(hourly.times[hour] ?? "")}
+            onChange={(e) => setHour(Number(e.currentTarget.value))}
+            style={
+              { marginLeft: box.left, width: box.width, "--thumb": `${THUMB}px` } as CSSProperties
+            }
+          />
+          <DayBand times={hourly.times} />
         </Row>
-      ) : (
+
+        {banded ? (
+          <Row
+            plot={plot}
+            reading={
+              <>
+                <h3 className="row-heading">Snow total</h3>
+                <BandReading words={words.snow} unit=" in" />
+              </>
+            }
+          >
+            <BandSnowChart frame={frame} bands={bands.snowTotal} phone={phone} />
+            {card(<BandCard words={words.snow} unit=" in" />)}
+          </Row>
+        ) : (
+          <Row
+            plot={plot}
+            reading={
+              <>
+                <h3 className="row-heading">Snow total</h3>
+                <ModelReadings models={read.snow.models} unit=" in" />
+                <p className="field-quiet">
+                  All models <Shown text={read.snow.range} />, middle{" "}
+                  <Shown text={read.snow.middle} /> (dotted)
+                </p>
+              </>
+            }
+          >
+            <SnowChart frame={frame} hourly={hourly} phone={phone} />
+            {card(<ModelCard models={read.snow.models} unit=" in" />)}
+          </Row>
+        )}
+
+        {read.depth ? (
+          <Row
+            plot={plot}
+            reading={
+              <>
+                <h3 className="row-heading">Snow depth</h3>
+                <ModelReadings models={read.depth.models} unit=" in" />
+                <p className="field-quiet">
+                  Each model&apos;s estimate for its grid square, not a measurement. It can be far
+                  from the depth at this point.
+                </p>
+              </>
+            }
+          >
+            <DepthChart frame={frame} hourly={hourly} />
+            {card(<ModelCard models={read.depth.models} unit=" in" />)}
+          </Row>
+        ) : null}
+
         <Row
           plot={plot}
           reading={
             <>
-              <h3 className="row-heading">Snow total</h3>
-              <ModelReadings models={read.snow.models} unit=" in" />
+              <h3 className="row-heading">Temperature</h3>
+              <ModelReadings models={read.temperature.models} unit="°F" />
               <p className="field-quiet">
-                All models <Shown text={read.snow.range} />, middle{" "}
-                <Shown text={read.snow.middle} /> (dotted)
+                All models <Shown text={read.temperature.range} unit="°F" />
               </p>
             </>
           }
         >
-          <SnowChart frame={frame} hourly={hourly} phone={phone} />
-          {card(<ModelCard models={read.snow.models} unit=" in" />)}
+          <TemperatureChart frame={frame} hourly={hourly} />
+          {card(<ModelCard models={read.temperature.models} unit="°F" />)}
         </Row>
-      )}
 
-      {read.depth ? (
-        <Row
-          plot={plot}
-          reading={
-            <>
-              <h3 className="row-heading">Snow depth</h3>
-              <ModelReadings models={read.depth.models} unit=" in" />
-              <p className="field-quiet">
-                Each model&apos;s estimate for its grid square, not a measurement. It can be far
-                from the depth at this point.
-              </p>
-            </>
-          }
-        >
-          <DepthChart frame={frame} hourly={hourly} />
-          {card(<ModelCard models={read.depth.models} unit=" in" />)}
-        </Row>
-      ) : null}
+        {banded ? (
+          <Row
+            plot={plot}
+            reading={
+              <>
+                <h3 className="row-heading">Precipitation total</h3>
+                <BandReading words={words.water} unit=" in" />
+                <p className="field-quiet">Rain and snow as water, from the first hour.</p>
+              </>
+            }
+          >
+            <BandWaterChart frame={frame} bands={bands.precipitationTotal} />
+            {card(<BandCard words={words.water} unit=" in" />)}
+          </Row>
+        ) : (
+          <Row
+            plot={plot}
+            reading={
+              <>
+                <h3 className="row-heading">Water per hour</h3>
+                <p className="large-reading">
+                  <Shown text={read.water} />
+                </p>
+                <ul className="water-key field-quiet" aria-label="Key">
+                  <li>
+                    <span className="swatch snow-swatch" aria-hidden="true" />
+                    Snow
+                  </li>
+                  <li>
+                    <span className="swatch rain-swatch" aria-hidden="true" />
+                    Rain
+                  </li>
+                </ul>
+              </>
+            }
+          >
+            <WaterChart frame={frame} hourly={hourly} />
+            {card(
+              (read.water ?? "—").split(", ").map((part) => <strong key={part}>{part}</strong>),
+            )}
+          </Row>
+        )}
 
-      <Row
-        plot={plot}
-        reading={
-          <>
-            <h3 className="row-heading">Temperature</h3>
-            <ModelReadings models={read.temperature.models} unit="°F" />
-            <p className="field-quiet">
-              All models <Shown text={read.temperature.range} unit="°F" />
-            </p>
-          </>
-        }
-      >
-        <TemperatureChart frame={frame} hourly={hourly} />
-        {card(<ModelCard models={read.temperature.models} unit="°F" />)}
-      </Row>
+        {banded ? (
+          <Row
+            plot={plot}
+            reading={
+              <>
+                <h3 className="row-heading">Wind</h3>
+                <BandReading words={words.wind} unit=" mph" />
+                <p className="field-quiet">
+                  {read.wind.direction ? `From the ${read.wind.direction}` : "Direction not given"},{" "}
+                  {words.gust ? `gusts likely ${words.gust.likely} mph` : "gusts not given"}
+                </p>
+              </>
+            }
+          >
+            <BandWindChart frame={frame} bands={bands.wind} direction={hourly.direction} />
+            {card(<BandCard words={words.wind} unit=" mph" />)}
+          </Row>
+        ) : (
+          <Row
+            plot={plot}
+            reading={
+              <>
+                <h3 className="row-heading">Wind and gusts</h3>
+                <p className="large-reading">
+                  <Shown text={read.wind.speed} unit=" mph" />
+                </p>
+                <p className="field-quiet">
+                  {read.wind.direction ? `From the ${read.wind.direction}` : "Direction not given"},{" "}
+                  {read.wind.gust}
+                </p>
+              </>
+            }
+          >
+            <WindChart frame={frame} hourly={hourly} />
+            {card(
+              <>
+                <strong>{read.wind.speed === null ? "—" : `Wind ${read.wind.speed} mph`}</strong>
+                <p>{read.wind.gust.replace(/^g/, "G")}</p>
+              </>,
+            )}
+          </Row>
+        )}
 
-      {banded ? (
-        <Row
-          plot={plot}
-          reading={
-            <>
-              <h3 className="row-heading">Precipitation total</h3>
-              <BandReading words={words.water} unit=" in" />
-              <p className="field-quiet">Rain and snow as water, from the first hour.</p>
-            </>
-          }
-        >
-          <BandWaterChart frame={frame} bands={bands.precipitationTotal} />
-          {card(<BandCard words={words.water} unit=" in" />)}
+        <Row className="row-day-names" plot={plot} reading={null}>
+          <DayNames frame={frame} days={days} />
         </Row>
-      ) : (
-        <Row
-          plot={plot}
-          reading={
-            <>
-              <h3 className="row-heading">Water per hour</h3>
-              <p className="large-reading">
-                <Shown text={read.water} />
-              </p>
-              <ul className="water-key field-quiet" aria-label="Key">
-                <li>
-                  <span className="swatch snow-swatch" aria-hidden="true" />
-                  Snow
-                </li>
-                <li>
-                  <span className="swatch rain-swatch" aria-hidden="true" />
-                  Rain
-                </li>
-              </ul>
-            </>
-          }
-        >
-          <WaterChart frame={frame} hourly={hourly} />
-          {card((read.water ?? "—").split(", ").map((part) => <strong key={part}>{part}</strong>))}
-        </Row>
-      )}
-
-      {banded ? (
-        <Row
-          plot={plot}
-          reading={
-            <>
-              <h3 className="row-heading">Wind</h3>
-              <BandReading words={words.wind} unit=" mph" />
-              <p className="field-quiet">
-                {read.wind.direction ? `From the ${read.wind.direction}` : "Direction not given"},{" "}
-                {words.gust ? `gusts likely ${words.gust.likely} mph` : "gusts not given"}
-              </p>
-            </>
-          }
-        >
-          <BandWindChart frame={frame} bands={bands.wind} direction={hourly.direction} />
-          {card(<BandCard words={words.wind} unit=" mph" />)}
-        </Row>
-      ) : (
-        <Row
-          plot={plot}
-          reading={
-            <>
-              <h3 className="row-heading">Wind and gusts</h3>
-              <p className="large-reading">
-                <Shown text={read.wind.speed} unit=" mph" />
-              </p>
-              <p className="field-quiet">
-                {read.wind.direction ? `From the ${read.wind.direction}` : "Direction not given"},{" "}
-                {read.wind.gust}
-              </p>
-            </>
-          }
-        >
-          <WindChart frame={frame} hourly={hourly} />
-          {card(
-            <>
-              <strong>{read.wind.speed === null ? "—" : `Wind ${read.wind.speed} mph`}</strong>
-              <p>{read.wind.gust.replace(/^g/, "G")}</p>
-            </>,
-          )}
-        </Row>
-      )}
-
-      <Row className="row-day-names" plot={plot} reading={null}>
-        <DayNames frame={frame} days={days} />
-      </Row>
+      </div>
 
       {banded ? <ChanceTable view={bands} /> : null}
     </div>

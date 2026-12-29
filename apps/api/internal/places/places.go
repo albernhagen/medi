@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -34,6 +35,10 @@ const (
 	failureTTL = 30 * time.Second
 	// MaxCachedQueries bounds the cache. Each entry is at most MaxResults places.
 	MaxCachedQueries = 1000
+	// MaxProviderCallsPerDay caps the outside calls of one API process in a UTC day, across every user.
+	// The provider is a free public service with a fair-use rule, so many users, or one user varying the
+	// text, must not be able to get Medi blocked. About ten users searching as they type stay far below it.
+	MaxProviderCallsPerDay = 2000
 )
 
 // Kinds, in plain words.
@@ -50,8 +55,9 @@ const (
 var (
 	// ErrInvalidQuery means the query is too short, too long or not text. No outside call is made.
 	ErrInvalidQuery = fmt.Errorf("q must be %d to %d characters", MinQueryLength, MaxQueryLength)
-	// ErrUnavailable means the search provider failed or timed out.
+	// ErrUnavailable means the search provider failed or timed out, or the day's outside calls are spent.
 	ErrUnavailable = errors.New("place search is unavailable")
+	errDailyCap    = errors.New("the day's place search calls are spent")
 )
 
 // Candidate is one place as the provider found it, before Medi filters and ranks it. The adapter fills
@@ -93,6 +99,24 @@ type Service struct {
 	provider Provider
 	now      func() time.Time
 	cache    *ttlcache.Cache[[]Place]
+
+	mu       sync.Mutex
+	callsDay string
+	calls    int
+}
+
+// spend counts one outside call against the UTC day's cap and reports whether it may be made.
+func (s *Service) spend() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if day := s.now().UTC().Format(time.DateOnly); day != s.callsDay {
+		s.callsDay, s.calls = day, 0
+	}
+	if s.calls >= MaxProviderCallsPerDay {
+		return false
+	}
+	s.calls++
+	return true
 }
 
 // NewService returns a service that asks provider and caches each normalised query for CacheTTL.
@@ -102,7 +126,9 @@ func NewService(provider Provider, now func() time.Time) *Service {
 
 // Search returns at most limit places, and never more than MaxResults, for query. A limit below 1 means
 // MaxResults. It returns ErrInvalidQuery for a query out of bounds and ErrUnavailable when the provider
-// failed. A query that reads as a latitude and longitude answers that one point without an outside call.
+// failed or MaxProviderCallsPerDay is spent. A query that reads as a latitude and longitude answers that
+// one point without an outside call; that point is not checked against the US and Canada, because the
+// forecast routes decide what they cover.
 func (s *Service) Search(query string, limit int) ([]Place, error) {
 	if limit < 1 || limit > MaxResults {
 		limit = MaxResults
@@ -115,6 +141,9 @@ func (s *Service) Search(query string, limit int) ([]Place, error) {
 		return []Place{p}, nil
 	}
 	found, err := s.cache.Load(q, s.now(), func() ([]Place, error) {
+		if !s.spend() {
+			return nil, fmt.Errorf("%w: %w", ErrUnavailable, errDailyCap)
+		}
 		candidates, err := s.provider.Search(q, ProviderLimit)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)

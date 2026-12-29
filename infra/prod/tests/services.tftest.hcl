@@ -1,6 +1,11 @@
 # Plan-only tests of each runbook stage: a mock provider, no credentials, nothing is created.
 
 mock_provider "google" {
+  mock_resource "google_service_account" {
+    defaults = {
+      name = "projects/medi-prod-4821/serviceAccounts/mock@medi-prod-4821.iam.gserviceaccount.com"
+    }
+  }
   mock_data "google_project" {
     defaults = {
       number = "123456789012"
@@ -13,14 +18,9 @@ variables {
   billing_account_id = "ABCDEF-012345-6789AB"
 }
 
-# Step 6.
-run "foundation_runs_nothing" {
+run "foundation" {
   command = plan
 
-  assert {
-    condition     = length(google_cloud_run_v2_service.api) + length(google_cloud_run_v2_service.web) + length(google_cloud_run_v2_job.digest) == 0
-    error_message = "Nothing may run before image_tag is set."
-  }
   assert {
     condition     = google_firestore_database.default.delete_protection_state == "DELETE_PROTECTION_ENABLED"
     error_message = "The database must be protected from deletion."
@@ -37,45 +37,65 @@ run "foundation_runs_nothing" {
     ])
     error_message = "Each secret may be read only by the accounts that use it."
   }
+  assert {
+    condition     = length(google_cloud_run_domain_mapping.web) == 0 && length(google_cloud_scheduler_job.digest) == 0
+    error_message = "The domain and the schedule come in later steps."
+  }
 }
 
-# Step 8.
 run "services_are_capped_and_only_web_is_public" {
   command = plan
 
-  variables {
-    image_tag = "0123abc"
-  }
-
   assert {
-    condition = alltrue([
-      for s in [google_cloud_run_v2_service.api[0], google_cloud_run_v2_service.web[0]] :
-      s.template[0].scaling[0].max_instance_count == 1 && s.template[0].scaling[0].min_instance_count == 0
-    ])
+    condition     = alltrue([for s in [local.api_settings, local.web_settings] : s.maxInstances == 1 && s.minInstances == 0])
     error_message = "Both services must scale to zero and stop at one instance."
   }
   assert {
-    condition     = google_cloud_run_v2_service.api[0].invoker_iam_disabled == false && google_cloud_run_v2_service.web[0].invoker_iam_disabled == true
+    condition     = google_cloud_run_v2_service.api.invoker_iam_disabled == false && google_cloud_run_v2_service.web.invoker_iam_disabled == true
     error_message = "Only the web service may be public."
   }
   assert {
-    condition     = google_cloud_run_v2_service_iam_member.web_invokes_api[0].role == "roles/run.invoker"
+    condition     = google_cloud_run_v2_service_iam_member.web_invokes_api.role == "roles/run.invoker"
     error_message = "The web service's account must be able to invoke the API."
   }
   assert {
-    condition = alltrue([
-      for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env :
-      length(e.value_source) == 1 if contains(["MEDI_ANTHROPIC_APIKEY", "MEDI_CAIC_OWNEREMAIL"], e.name)
-    ])
+    condition     = toset(keys(local.api_settings.secrets)) == toset(["MEDI_ANTHROPIC_APIKEY", "MEDI_CAIC_OWNEREMAIL"])
     error_message = "The API's secrets must come from Secret Manager, not plain values."
   }
   assert {
-    condition     = !contains([for e in google_cloud_run_v2_service.web[0].template[0].containers[0].env : e.name], "MEDI_GOOGLE_CLIENTSECRET")
+    condition     = length(local.web_settings.secrets) == 0
     error_message = "The web service must not name a secret that has no value yet."
   }
+}
+
+run "only_the_deploy_workflow_on_main_can_deploy" {
+  command = apply # the pool's name is known only after an apply; the provider is a mock
+
   assert {
-    condition     = length(google_cloud_run_domain_mapping.web) == 0 && length(google_cloud_run_v2_job.digest) == 0
-    error_message = "The domain and the digest come in later steps."
+    condition     = endswith(google_service_account_iam_member.deployer_wif.member, "/attribute.workflow_ref/albernhagen/medi/.github/workflows/deploy-prod.yml@refs/heads/main")
+    error_message = "Only deploy-prod.yml on main may sign in as the deployer."
+  }
+  assert {
+    condition     = strcontains(google_iam_workload_identity_pool_provider.github.attribute_condition, "assertion.repository_id == '1082664729'")
+    error_message = "Only this repo may sign in, by its ID."
+  }
+}
+
+# A new setting must never bring the image back under Terraform (ADR-0110).
+run "a_setting_change_leaves_the_running_revision_alone" {
+  command = plan
+
+  variables {
+    custom_domain = "medi-next.andybernhagen.com"
+  }
+
+  assert {
+    condition     = strcontains(nonsensitive(google_secret_manager_secret_version.runtime_settings["medi-api"].secret_data), "medi-next")
+    error_message = "The next deploy must get the new setting."
+  }
+  assert {
+    condition     = google_cloud_run_v2_service.api.template[0].containers[0].image == "us-docker.pkg.dev/cloudrun/container/hello"
+    error_message = "Terraform must not touch the API's template."
   }
 }
 
@@ -84,7 +104,6 @@ run "everything_on" {
   command = plan
 
   variables {
-    image_tag               = "0123abc"
     map_custom_domain       = true
     google_client_id        = "1234-abc.apps.googleusercontent.com"
     firebase_api_key        = "test-key"
@@ -97,18 +116,15 @@ run "everything_on" {
     error_message = "The site must be served at medi.andybernhagen.com."
   }
   assert {
-    condition     = contains([for e in google_cloud_run_v2_service.web[0].template[0].containers[0].env : e.name], "MEDI_GOOGLE_CLIENTSECRET")
+    condition     = local.web_settings.secrets["MEDI_GOOGLE_CLIENTSECRET"] == "medi-google-client-secret:latest"
     error_message = "Sign-in needs the OAuth client secret."
   }
   assert {
-    condition     = google_cloud_run_v2_job.digest[0].template[0].template[0].max_retries == 0 && google_cloud_run_v2_job.digest[0].template[0].template[0].timeout == "600s"
+    condition     = local.digest_settings.maxRetries == 0 && local.digest_settings.timeout == "600s"
     error_message = "A digest run must not retry or outlast the 15 minutes to the next one."
   }
   assert {
-    condition = alltrue([
-      for e in google_cloud_run_v2_job.digest[0].template[0].template[0].containers[0].env :
-      length(e.value_source) == 1 if contains(["MEDI_ANTHROPIC_APIKEY", "MEDI_CAIC_OWNEREMAIL", "MEDI_RESEND_APIKEY"], e.name)
-    ])
+    condition     = toset(keys(local.digest_settings.secrets)) == toset(["MEDI_ANTHROPIC_APIKEY", "MEDI_CAIC_OWNEREMAIL", "MEDI_RESEND_APIKEY"])
     error_message = "The job's secrets must come from Secret Manager, not plain values."
   }
   assert {
@@ -117,28 +133,14 @@ run "everything_on" {
   }
 }
 
-run "digest_waits_for_the_schedule_switch" {
+run "refuses_a_schedule_without_a_sender" {
   command = plan
 
   variables {
-    image_tag   = "0123abc"
-    digest_from = "Medi <digest@example.com>"
+    digest_schedule_enabled = true
   }
 
-  assert {
-    condition     = length(google_cloud_run_v2_job.digest) == 1 && length(google_cloud_scheduler_job.digest) == 0
-    error_message = "The job must be runnable by hand before it runs on a schedule."
-  }
-}
-
-run "refuses_a_moving_image_tag" {
-  command = plan
-
-  variables {
-    image_tag = "latest"
-  }
-
-  expect_failures = [var.image_tag]
+  expect_failures = [var.digest_schedule_enabled]
 }
 
 run "refuses_another_projects_name" {

@@ -184,6 +184,10 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	avalancheSvc := avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc)
 	reportsSvc := avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc)
 
+	// The ensembles take their hourly snow ratios from the point's forecast, through the same forecast
+	// cache, so the page's own forecast is normally reused (ADR-0109).
+	probabilitySvc := weather.NewProbabilityService(cfg, logger, budget, weatherSvc)
+
 	app := &App{
 		meService:           meSvc,
 		areasService:        areasSvc,
@@ -194,7 +198,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		cfg:                 cfg,
 		weatherService:      weatherSvc,
 		todayService:        todaySvc,
-		probabilityService:  weather.NewProbabilityService(cfg, logger, budget),
+		probabilityService:  probabilitySvc,
 		avalancheService:    avalancheSvc,
 		reportsService:      reportsSvc,
 		townForecastService: townSvc,

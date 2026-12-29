@@ -75,8 +75,11 @@ type WeatherUnits struct {
 // WeatherHourly holds the hours and each model's values for them. Every model array has one entry per time.
 type WeatherHourly struct {
 	// Times are the start of each hour, local to the point, with their UTC offset (RFC 3339).
-	Times  []string             `json:"times" example:"2026-02-19T00:00:00-07:00"`
-	Models []WeatherHourlyModel `json:"models"`
+	Times []string `json:"times" example:"2026-02-19T00:00:00-07:00"`
+	// SnowRatio is the inches of snow per inch of water Medi used for each hour, one per time. Every model's
+	// snowfall but NBM's is its water times this ratio, in place of Open-Meteo's fixed 7; NBM keeps its own.
+	SnowRatio []float64            `json:"snowRatio" example:"12"`
+	Models    []WeatherHourlyModel `json:"models"`
 }
 
 // WeatherHourlyModel is one model's hourly values. null means the model has no value for that hour.
@@ -237,7 +240,7 @@ func newWeatherForecastResponse(f *weather.Forecast) WeatherForecastResponse {
 		Point:  newWeatherForecastPoint(f.ForecastPoint, f.Timezone),
 		Models: []WeatherModel{},
 		Units:  weatherUnits,
-		Hourly: WeatherHourly{Times: []string{}, Models: []WeatherHourlyModel{}},
+		Hourly: WeatherHourly{Times: []string{}, SnowRatio: []float64{}, Models: []WeatherHourlyModel{}},
 		Daily:  WeatherDaily{Dates: []string{}, Models: []WeatherDailyModel{}},
 		Source: openMeteoSource,
 	}
@@ -248,6 +251,7 @@ func newWeatherForecastResponse(f *weather.Forecast) WeatherForecastResponse {
 		resp.Daily.Dates = append(resp.Daily.Dates, day.Timestamp.Format(time.DateOnly))
 		for _, h := range day.HourlyForecasts {
 			resp.Hourly.Times = append(resp.Hourly.Times, h.Start.Format(time.RFC3339))
+			resp.Hourly.SnowRatio = append(resp.Hourly.SnowRatio, round2(h.SnowRatio))
 			hours = append(hours, h)
 		}
 	}
