@@ -78,6 +78,8 @@ Sizes as desktop / phone (phone is 700 px and narrower). One number means the sa
 | Reading at the stake   | 17        | 700    |                                       |
 | Large single reading   | 26 / 22   | 750    |                                       |
 
+- An area name over 20 characters is 28 px on phones instead of 44, so a 40-character name fits on two lines at 360 px (MEDI-280).
+
 ## Colour
 
 Source: Overmorrow for the few colours with one accent; the avalanche danger scale and the avalanche.org API for the danger colours.

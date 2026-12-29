@@ -3,6 +3,7 @@ import { toApiAvalancheForecast } from "../../lib/medi-api-client";
 import {
   asksAvalanche,
   avalancheShown,
+  centerAndZone,
   dangerLabel,
   dangerRows,
   dangerText,
@@ -283,6 +284,20 @@ describe("links and names", () => {
     expect(zoneName(forecast({ zone: { name: "Snoqualmie Pass", url: null } }))).toBe(
       "Snoqualmie Pass",
     );
+  });
+
+  it("GivenEachResult_WhenTheHeadingLineAsks_ThenNamesTheCenterAndZoneOnlyOnceOneLoaded", () => {
+    const center = { id: "NWAC", name: "Northwest Avalanche Center", url: null };
+    const zone = { name: "Snoqualmie Pass", url: null };
+    expect(centerAndZone(ok(forecast({ center, zone })))).toBe(
+      "Northwest Avalanche Center, Snoqualmie Pass",
+    );
+    const caic = { id: "CAIC", name: "Colorado Avalanche Information Center", url: null };
+    expect(
+      centerAndZone(ok(forecast({ center: caic, zone: { name: "CAIC zone", url: null } }))),
+    ).toBe("Colorado Avalanche Information Center");
+    expect(centerAndZone({ ok: false, failure: "no_zone" })).toBeNull();
+    expect(centerAndZone(null)).toBeNull();
   });
 });
 

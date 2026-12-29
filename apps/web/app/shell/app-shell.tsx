@@ -1,15 +1,15 @@
 import type { ReactNode } from "react";
 import type { ApiForecast } from "../forecast/forecast";
-import { fetchedTime, placeName } from "../forecast/view";
+import { fetchedTime, headingName } from "../forecast/view";
 import type { ShellArea } from "./area-header";
 import { Nav } from "./nav";
 import { ThemeSwitch } from "./theme-switch";
 
 /** The area header for a live forecast: the point's name and when its data was fetched. */
-export function shellArea(forecast: ApiForecast): ShellArea {
+export function shellArea(forecast: ApiForecast, savedName: string | null = null): ShellArea {
   const fetched = fetchedTime(forecast);
   return {
-    name: placeName(forecast.point),
+    name: headingName(forecast.point, savedName),
     asOf: fetched?.iso ?? null,
     asOfText: fetched?.text ?? null,
   };
