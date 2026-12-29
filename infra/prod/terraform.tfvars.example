@@ -1,5 +1,6 @@
 project_id         = "medi-prod-4821"
 billing_account_id = "XXXXXX-XXXXXX-XXXXXX"
+alert_email        = "you@example.com"
 region             = "us-central1"
 
 # Fill these in as the runbook reaches each step.
