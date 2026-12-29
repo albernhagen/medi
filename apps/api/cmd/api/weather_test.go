@@ -196,6 +196,14 @@ func TestHandleGetWeatherForecast_GivenSnapshot_WhenCalled_ThenEveryModelWithDat
 	if len(body.Hourly.Times) == 0 || !strings.HasSuffix(body.Hourly.Times[0], "-07:00") {
 		t.Errorf("first hour = %v, want a time with its UTC offset", body.Hourly.Times)
 	}
+	if len(body.Hourly.SnowRatio) != len(body.Hourly.Times) {
+		t.Errorf("snowRatio has %d entries, want one per time (%d)", len(body.Hourly.SnowRatio), len(body.Hourly.Times))
+	}
+	for i, r := range body.Hourly.SnowRatio {
+		if r < 5 || r > 25 {
+			t.Errorf("snowRatio[%d] = %v, want 5 to 25", i, r)
+		}
+	}
 	if len(body.Daily.Dates) == 0 || body.Daily.Dates[0] != "2026-02-19" {
 		t.Errorf("dates = %v, want to start on 2026-02-19", body.Daily.Dates)
 	}
@@ -417,7 +425,7 @@ func TestHandleGetWeatherForecast_GivenProviderFailure_WhenCalled_ThenReturns502
 
 func TestSwagger_ListsWeatherForecastWithItsResponseShape(t *testing.T) {
 	doc := docs.SwaggerInfo.ReadDoc()
-	for _, want := range []string{`"/weather/forecast"`, `"main.WeatherForecastResponse"`, `"main.WeatherHourlyModel"`, `"windGust"`, `"partial"`} {
+	for _, want := range []string{`"/weather/forecast"`, `"main.WeatherForecastResponse"`, `"main.WeatherHourlyModel"`, `"windGust"`, `"partial"`, `"snowRatio"`} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("swagger has no %s", want)
 		}

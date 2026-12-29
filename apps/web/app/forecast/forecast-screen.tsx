@@ -267,6 +267,13 @@ export function LiveForecast({
                 ? " Where Canada's 2.5 km HRDPS model covers the point, GEM's first 40 hours or so come from it."
                 : null}
             </li>
+            <li>
+              Snow: Medi works out each model&apos;s snow depth from its water, using{" "}
+              {view.hasNbm
+                ? "NBM's snow ratio in cold storms or one from the temperature"
+                : "a snow ratio from the temperature"}
+              , because Open-Meteo assumes 7 inches of snow to 1 of water.
+            </li>
             {sources}
           </ul>
           <p className="foot-quiet">

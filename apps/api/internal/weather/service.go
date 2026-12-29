@@ -168,7 +168,8 @@ func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primary
 	}
 	currentTime := now.In(location)
 
-	columns := columnsByModel(apiResponse)
+	// Snowfall is snow depth from each model's water at the hour's ratio, not Open-Meteo's 7:1 (ADR-0109).
+	columns, ratios := snowColumns(apiResponse)
 
 	// Parse the hourly times once. Index of the most recent hour at or before now, and the hours of each day.
 	nowIndex := 0
@@ -199,7 +200,9 @@ func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primary
 		hourIndexes := hoursByDay[dayTime.Format("2006-01-02")]
 		hourlyForecasts := make([]HourlyForecast, 0, len(hourIndexes))
 		for _, j := range hourIndexes {
-			hourlyForecasts = append(hourlyForecasts, mapHourlyForecast(columns, j, hourStarts[j]))
+			hf := mapHourlyForecast(columns, j, hourStarts[j])
+			hf.SnowRatio = ratios[j]
+			hourlyForecasts = append(hourlyForecasts, hf)
 		}
 
 		dailyForecast := mapDailyForecast(columns, i, hourIndexes)

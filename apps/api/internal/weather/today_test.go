@@ -96,9 +96,11 @@ func TestGetToday_GivenNoCachedForecast_ThenTheSmallRequestIsAddedUpPerModelLeav
 	if cache.days != 16 || cache.timezone != "America/Denver" {
 		t.Errorf("cache read with %d days in %q, want the forecast's 16 in the point's zone", cache.days, cache.timezone)
 	}
-	// GEM 2.4, ECMWF 1.2, AIFS 2.4; GFS is partial and NBM has nothing.
-	if today.Snow == nil || !near(today.Snow.Low, 1.2) || !near(today.Snow.Middle, 2.4) || !near(today.Snow.High, 2.4) {
-		t.Errorf("snow = %+v, want 1.2, 2.4, 2.4", today.Snow)
+	// GEM 2.4, ECMWF 1.2, AIFS 2.4 of Open-Meteo's 7:1 snow; GFS is partial and NBM has nothing. With no
+	// temperature every hour's ratio is 12 (ADR-0109).
+	k := DefaultSnowRatio / OpenMeteoSnowRatio
+	if today.Snow == nil || !near(today.Snow.Low, 1.2*k) || !near(today.Snow.Middle, 2.4*k) || !near(today.Snow.High, 2.4*k) {
+		t.Errorf("snow = %+v, want %v, %v, %v", today.Snow, 1.2*k, 2.4*k, 2.4*k)
 	}
 	// GEM 30 and ECMWF 40; AIFS has no gusts, GFS is partial, tomorrow's 90 doesn't count.
 	if today.GustMph == nil || *today.GustMph != 35 {
@@ -174,5 +176,51 @@ func TestToday_NoSnowAndModelsDisagree_FollowTheForecastPagesRules(t *testing.T)
 				t.Errorf("noSnow = %v, disagree = %v", today.NoSnow(), today.ModelsDisagree())
 			}
 		})
+	}
+}
+
+// coldStormAnswer is days days in Denver from midnight on 2026-12-26 with water, Open-Meteo snow and
+// temperature: a cold NBM block from 06:00 to 12:00, the rest at 26°F.
+func coldStormAnswer(days int) *openmeteo.ForecastAPIResponse {
+	n := days * 24
+	r := &openmeteo.ForecastAPIResponse{Timezone: "America/Denver"}
+	for i := 0; i < n; i++ {
+		r.Hourly.Time = append(r.Hourly.Time, time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC).Add(time.Duration(i)*time.Hour).Format("2006-01-02T15:04"))
+	}
+	for d := 0; d < days; d++ {
+		r.Daily.Time = append(r.Daily.Time, time.Date(2026, 12, 26+d, 0, 0, 0, 0, time.UTC).Format(time.DateOnly))
+	}
+	h := &r.Hourly
+	h.SnowfallGemSeamless, h.PrecipitationGemSeamless, h.Temperature2MGemSeamless = hours(n, 0.35), hours(n, 0.05), hours(n, 26)
+	h.SnowfallEcmwfIfs, h.PrecipitationEcmwfIfs, h.Temperature2MEcmwfIfs = hours(n, 0.7), hours(n, 0.1), hours(n, 26)
+	h.SnowfallNcepNbmConus, h.PrecipitationNcepNbmConus, h.Temperature2MNcepNbmConus = hours(n, 0), hours(n, 0), hours(n, 26)
+	for i := 6; i < 12; i++ {
+		*h.SnowfallNcepNbmConus[i], *h.PrecipitationNcepNbmConus[i], *h.Temperature2MNcepNbmConus[i] = 1.5, 0.09, 15
+	}
+	return r
+}
+
+func TestGetToday_GivenTheSameSampleData_ThenTheAreaListAndTheForecastPageGiveTheSameSnow(t *testing.T) {
+	today, err := newTestToday(&fakeForecastCache{}, &fakeSnowWind{resp: coldStormAnswer(2)}).GetToday(todayPoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forecast, err := mapForecastAPIResponseToForecast(todayPoint, ModelGfsSeamless, coldStormAnswer(16), todayNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page []float64
+	for _, m := range AllModels {
+		if p, ok := forecast.DailyForecasts[0].TotalSnowfall[m.ID]; ok {
+			page = append(page, p.Inches)
+		}
+	}
+	want := ModelSpread{Low: minFloat(page), Middle: median(page), High: maxFloat(page)}
+	if today.Snow == nil || !near(today.Snow.Low, want.Low) || !near(today.Snow.Middle, want.Middle) || !near(today.Snow.High, want.High) {
+		t.Errorf("area list snow = %+v, forecast page = %+v", today.Snow, want)
+	}
+	// The cold block uses NBM's 1.5 / 0.09 ratio, so the totals are not Open-Meteo's 7:1.
+	if near(forecast.DailyForecasts[0].TotalSnowfall[ModelGemSeamless].Inches, 0.35*24) {
+		t.Error("GEM's snow is still Open-Meteo's 7:1")
 	}
 }

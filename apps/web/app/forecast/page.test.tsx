@@ -526,6 +526,15 @@ describe("ForecastPage", () => {
     expect(plain(ready(withoutModels(forecast, "GemSeamless")))).not.toContain("HRDPS");
   });
 
+  it("GivenTheSources_WhenRead_ThenTheySayHowSnowDepthIsWorkedOut", () => {
+    expect(text).toContain(
+      "Snow: Medi works out each model&#x27;s snow depth from its water, using NBM&#x27;s snow ratio in cold storms or one from the temperature, because Open-Meteo assumes 7 inches of snow to 1 of water.",
+    );
+    expect(plain(ready(withoutModels(forecast, "NcepNbmConus")))).toContain(
+      "using a snow ratio from the temperature, because Open-Meteo assumes 7 inches of snow to 1 of water.",
+    );
+  });
+
   it("GivenNoNbmFields_WhenRendered_ThenThereIsNoNbmLineOrKeyEntry", () => {
     // White Pass, BC: NBM doesn't cover the point, so the API sends the other four models only.
     const whitePass = withoutModels(forecast, "NcepNbmConus");

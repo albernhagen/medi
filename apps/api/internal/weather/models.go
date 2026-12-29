@@ -115,8 +115,11 @@ type DailyForecast struct {
 
 // TODO openmeteo precip note: Some variables like precipitation are calculated from the preceding hour as an average or sum.
 type HourlyForecast struct {
-	Start                    time.Time
-	End                      time.Time
+	Start time.Time
+	End   time.Time
+	// SnowRatio is the inches of snow per inch of water used for this hour's snowfall, for every model but
+	// NBM, whose own snowfall is kept (ADR-0109).
+	SnowRatio                float64
 	FreezingLevelHeight      ModelValues[float64]
 	IsDay                    ModelValues[bool]
 	Weather                  ModelValues[types.Weather]

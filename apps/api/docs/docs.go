@@ -2567,6 +2567,16 @@ const docTemplate = `{
                         "$ref": "#/definitions/main.WeatherHourlyModel"
                     }
                 },
+                "snowRatio": {
+                    "description": "SnowRatio is the inches of snow per inch of water Medi used for each hour, one per time. Every model's\nsnowfall but NBM's is its water times this ratio, in place of Open-Meteo's fixed 7; NBM keeps its own.",
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    },
+                    "example": [
+                        12
+                    ]
+                },
                 "times": {
                     "description": "Times are the start of each hour, local to the point, with their UTC offset (RFC 3339).",
                     "type": "array",
