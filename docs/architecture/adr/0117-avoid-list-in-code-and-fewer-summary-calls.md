@@ -4,7 +4,7 @@ status: proposed
 date: 2026-12-29
 ---
 
-# ADR-0110: The avoid list is built in code from the center's forecast, and stored summaries last longer
+# ADR-0117: The avoid list is built in code from the center's forecast, and stored summaries last longer
 
 This replaces the minimum age and the share key's elevation in [ADR-0084](0084-shared-summaries-by-share-key.md) and [ADR-0074](0074-summary-input-bundle.md), and the avoid list in the answer Claude gives. The rest of both stands.
 

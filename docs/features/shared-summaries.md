@@ -1,6 +1,6 @@
 # Shared summaries
 
-Every area with the same forecast point, time zone and avalanche zone (the bundle's share key) gets the same AI summary, stored once in Firestore. Medi calls Claude only when no usable summary is stored. Decision: [ADR-0084](../architecture/adr/0084-shared-summaries-by-share-key.md). The minimum age and share key below: [ADR-0110](../architecture/adr/0110-avoid-list-in-code-and-fewer-summary-calls.md).
+Every area with the same forecast point, time zone and avalanche zone (the bundle's share key) gets the same AI summary, stored once in Firestore. Medi calls Claude only when no usable summary is stored. Decision: [ADR-0084](../architecture/adr/0084-shared-summaries-by-share-key.md). The minimum age and share key below: [ADR-0117](../architecture/adr/0117-avoid-list-in-code-and-fewer-summary-calls.md).
 
 ## Product
 

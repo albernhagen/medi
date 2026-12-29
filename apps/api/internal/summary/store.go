@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// DefaultMinAge is how long a stored summary is kept when its inputs change (MEDI-184, ADR-0110): the
+// DefaultMinAge is how long a stored summary is kept when its inputs change (MEDI-184, ADR-0117): the
 // weather models run every few hours, and each run changes the inputs. A new day or a new avalanche
 // forecast ends it sooner.
 const DefaultMinAge = 6 * time.Hour

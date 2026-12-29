@@ -10,7 +10,7 @@ For one point, the summary has:
 
 - **summary**: at most 3 sentences.
 - **ride**: up to a few items Claude suggests, each a set of aspects and bands (below, near or above treeline) with one short reason.
-- **avoid**: built in code from the center's forecast, not by Claude: one line for each danger rating of Considerable or higher, then one for each listed problem, such as "Wind Slab: N to E, above treeline. Likelihood possible, size 1 to 2." ([ADR-0110](../architecture/adr/0110-avoid-list-in-code-and-fewer-summary-calls.md))
+- **avoid**: built in code from the center's forecast, not by Claude: one line for each danger rating of Considerable or higher, then one for each listed problem, such as "Wind Slab: N to E, above treeline. Likelihood possible, size 1 to 2." ([ADR-0117](../architecture/adr/0117-avoid-list-in-code-and-fewer-summary-calls.md))
 - **watch**: up to 2 things to keep an eye on today.
 - **gaps**: data that is missing or expires before the day is over.
 
