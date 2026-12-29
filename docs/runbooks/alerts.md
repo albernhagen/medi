@@ -32,13 +32,7 @@ If the month is still above the limit, raise the default of `spending_stop_usd` 
 
 The first requests can fail for about a minute.
 
-**Check that it works, without stopping anything:** send it a bill under the limit. In [Pub/Sub](https://console.cloud.google.com/cloudpubsub/topic/list), open `budget-status`, then **Messages**, **Publish message**, with this body:
-
-```json
-{ "costAmount": 1, "budgetAmount": 10 }
-```
-
-In [Workflows](https://console.cloud.google.com/workflows), `spending-stop` then has a new execution that returns `under the limit`.
+**It checks itself.** Google sends the budget's status several times a day. Each time, the workflow asks Cloud Run whether it may change the site's scaling, without changing anything. If that fails, or hasn't happened for 23 hours, you get the email "the spending stop doesn't work": open `spending-stop` in [Workflows](https://console.cloud.google.com/workflows) and read the last failed execution. Each [Terraform apply](https://github.com/albernhagen/medi/actions/workflows/terraform-apply.yml) run also shows the last results. To look at any other time, press **Run workflow** there; it changes nothing without your approval.
 
 ## Restore the database
 
