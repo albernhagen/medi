@@ -10,6 +10,13 @@ resource "google_firestore_database" "default" {
   depends_on = [module.project_env]
 }
 
+# One backup a day, kept 7 days. How to restore: docs/runbooks/alerts.md, "Restore the database".
+resource "google_firestore_backup_schedule" "daily" {
+  database  = google_firestore_database.default.name
+  retention = "604800s"
+  daily_recurrence {}
+}
+
 # firestore.rules refuses every browser and mobile client. Medi's own services use IAM, which the
 # rules don't apply to.
 resource "google_firebaserules_ruleset" "firestore" {
