@@ -1,0 +1,31 @@
+# Security: shared places
+
+Covers `GET /places/nearby`, the `placeId` and `kind` fields of `POST /areas`, the linking of old areas on read, and the shared Firestore collection `places` (MEDI-347, [ADR-0135](../architecture/adr/0135-shared-place-registry.md)).
+
+**Place names are visible to every signed-in user.** A place's name is what the first user to save that point typed. Any other invited user who asks `GET /places/nearby` near that point sees it, and sees it again as their area's name if they pick the place.
+
+## Entry points
+
+| Entry point                      | Who can reach it           | Authn/authz                                                              | Note                                                                                              |
+| -------------------------------- | -------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `GET /places/nearby`             | A signed-in, invited user  | The sign-in middleware (ADR-0062) and the per-user rate limit (ADR-0093) | Reads only Firestore; no outside call. At most 200 documents read and 5 places answered a request |
+| `POST /areas` with `placeId`     | A signed-in, invited user  | Same; the area is written under the caller's own `users/{uid}`           | The place ID must be 20 letters and digits, else 400 without a Firestore call                     |
+| `POST /areas` without `placeId`  | A signed-in, invited user  | Same                                                                     | Writes one shared place, after the 25-area limit and the location lookup pass                     |
+| Outbound: Firestore `places`     | The API only               | Cloud Run service account token; emulator: admin `owner`                 | Same client, timeout and answer cap as the saved areas (`saved-areas.md`)                         |
+| Firestore `places` from a client | Anyone with the project ID | `firestore.rules`: deny every read and write                             | `firestoreplaces_test.go` fails if a rule opens `places` or the deny-all rule changes             |
+
+## Mitigations in place
+
+- **No record of who saved a place.** A place document holds no user ID, email or count of savers. The nearby answer carries only the place's own fields, and no route lists the areas on a place. A user can still learn that someone saved a point near them; that is the feature.
+- **Bounded user text.** Place names are 1 to 60 characters after control characters (newlines, tabs, NUL) and text-direction marks (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C) are stripped, so a name can't break a log line or show text in a reversed order. The web portal must still render names as text, never as HTML.
+- **Bounded reads and writes.** A nearby search reads at most 200 places. A user creates at most one place a saved area, so at most 25 at a time, and creating more means deleting areas in a loop, which the per-user rate limit slows (60 requests a minute).
+- **Unknown place saves nothing.** A `placeId` that names no place answers 400 `place_not_found` before the limit check, the lookup or any write.
+- **Renames stay private.** A rename changes only the caller's area document; the shared place is never written after it is made.
+- **Errors without personal data.** The handlers log the store's error, never the point, the name or the user ID.
+
+## Open risks
+
+| ID           | Risk                                                                                                                                                                                          | Severity | Status | Owner | Mitigation / next step                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------ | ----- | ------------------------------------------------------------------------------------------------------------- |
+| R-MEDI-347   | An invited user can name a place with rude or misleading text that other invited users then see near that point                                                                               | low      | open   | Andy  | Medi is invite-only; deleting and renaming shared places is a later ticket (out of scope here)                |
+| R-MEDI-347-2 | Places only grow: creating and deleting areas in a loop adds a place each time, and two reads of an old area at once can make two places at one point. A full band past 200 would hide places | low      | open   | Andy  | Per-user rate limit; merging and deleting places is a later ticket; a geohash field if the list nears the cap |

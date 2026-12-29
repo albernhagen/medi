@@ -10,6 +10,7 @@ import (
 	"medi/internal/areas"
 	"medi/internal/auth"
 	"medi/internal/location"
+	"medi/internal/placeregistry"
 	"medi/internal/types"
 
 	"github.com/gin-gonic/gin"
@@ -27,13 +28,15 @@ const (
 	errorCodeInvalidUser    = "invalid_user"
 	errorCodeAreasDown      = "areas_unavailable"
 	errorCodeInvalidRequest = "invalid_request"
+	errorCodeInvalidKind    = "invalid_kind"
+	errorCodePlaceNotFound  = "place_not_found"
 )
 
 // AreasService is what the areas routes need; *areas.Service satisfies it.
 type AreasService interface {
 	List(ctx context.Context, userID string) ([]areas.Area, error)
 	Get(ctx context.Context, userID, areaID string) (areas.Area, error)
-	Create(ctx context.Context, userID, name string, latitude, longitude float64) (areas.Area, error)
+	Create(ctx context.Context, userID string, area areas.NewArea) (areas.Area, error)
 	Rename(ctx context.Context, userID, areaID, name string) (areas.Area, error)
 	Delete(ctx context.Context, userID, areaID string) error
 }
@@ -49,20 +52,59 @@ type areaLocator struct {
 	locations forecastPointLookup
 }
 
-// PlaceName looks the point up and returns the location service's name for it.
-func (l areaLocator) PlaceName(latitude, longitude float64) (string, error) {
+// Lookup looks the point up and returns the location service's name and elevation for it.
+func (l areaLocator) Lookup(latitude, longitude float64) (areas.Lookup, error) {
 	point, err := l.locations.GetForecastPoint(latitude, longitude)
 	switch {
 	case errors.Is(err, location.ErrInvalidLatitude) || errors.Is(err, location.ErrInvalidLongitude):
-		return "", fmt.Errorf("%w: %v", areas.ErrInvalidPoint, err)
+		return areas.Lookup{}, fmt.Errorf("%w: %v", areas.ErrInvalidPoint, err)
 	case errors.Is(err, location.ErrNotCovered):
-		return "", areas.ErrNotCovered
+		return areas.Lookup{}, areas.ErrNotCovered
 	case err != nil:
-		return "", err
+		return areas.Lookup{}, err
 	case point == nil:
-		return "", errors.New("location service gave no point")
+		return areas.Lookup{}, errors.New("location service gave no point")
 	}
-	return point.Location.Name, nil
+	return areas.Lookup{PlaceName: point.Location.Name, ElevationFeet: point.Elevation.Feet}, nil
+}
+
+// registryPlaces adapts the shared place registry to the areas.Places port (MEDI-347, ADR-0135).
+type registryPlaces struct {
+	registry *placeregistry.Service
+}
+
+func toAreaPlace(p placeregistry.Place) areas.Place {
+	return areas.Place{ID: p.ID, Name: p.Name, Latitude: p.Latitude, Longitude: p.Longitude, ElevationFeet: p.ElevationFeet}
+}
+
+// Get returns a shared place; an unknown ID is areas.ErrPlaceNotFound.
+func (r registryPlaces) Get(ctx context.Context, placeID string) (areas.Place, error) {
+	p, err := r.registry.Get(ctx, placeID)
+	if errors.Is(err, placeregistry.ErrNotFound) {
+		return areas.Place{}, areas.ErrPlaceNotFound
+	}
+	if err != nil {
+		return areas.Place{}, err
+	}
+	return toAreaPlace(p), nil
+}
+
+// Create makes a shared place from a new area.
+func (r registryPlaces) Create(ctx context.Context, name, kind string, latitude, longitude, elevationFeet float64) (areas.Place, error) {
+	p, err := r.registry.Create(ctx, name, kind, latitude, longitude, elevationFeet)
+	if err != nil {
+		return areas.Place{}, err
+	}
+	return toAreaPlace(p), nil
+}
+
+// AtPoint finds or makes the shared place at an old area's point.
+func (r registryPlaces) AtPoint(ctx context.Context, name string, latitude, longitude, elevationFeet float64) (areas.Place, error) {
+	p, err := r.registry.AtPoint(ctx, name, latitude, longitude, elevationFeet)
+	if err != nil {
+		return areas.Place{}, err
+	}
+	return toAreaPlace(p), nil
 }
 
 // AreaResponse is one saved area.
@@ -72,8 +114,13 @@ type AreaResponse struct {
 	Latitude  float64 `json:"latitude" example:"39.11539"`
 	Longitude float64 `json:"longitude" example:"-107.6584"`
 	// PlaceName is the name the location service gave the point when the area was saved.
-	PlaceName string    `json:"placeName" example:"Grand Mesa"`
-	CreatedAt time.Time `json:"createdAt" example:"2026-12-26T09:00:00Z"`
+	PlaceName string `json:"placeName" example:"Grand Mesa"`
+	// PlaceID is the shared place the area points at (MEDI-347). Empty only when an area saved
+	// before shared places could not be linked on this read; the next read tries again.
+	PlaceID string `json:"placeId" example:"Hq2LmX8sVb1YcT9zP3kR"`
+	// ElevationFeet is the shared place's elevation; 0 until the area is linked.
+	ElevationFeet float64   `json:"elevationFeet" example:"11018"`
+	CreatedAt     time.Time `json:"createdAt" example:"2026-12-26T09:00:00Z"`
 }
 
 // AreasResponse is the body of GET /areas: the caller's areas, oldest first.
@@ -81,12 +128,19 @@ type AreasResponse struct {
 	Areas []AreaResponse `json:"areas"`
 }
 
-// CreateAreaRequest is the body of POST /areas. Latitude and longitude are pointers so a missing
-// one is refused but 0 is accepted.
+// CreateAreaRequest is the body of POST /areas. With placeId, the area takes that shared place's
+// name, point and elevation, and the other fields are ignored. Without it, name, latitude and
+// longitude are required and a new shared place is made from them. Latitude and longitude are
+// pointers so a missing one is refused but 0 is accepted.
 type CreateAreaRequest struct {
 	Name      string   `json:"name" example:"Mesa Lakes"`
 	Latitude  *float64 `json:"latitude" example:"39.11539"`
 	Longitude *float64 `json:"longitude" example:"-107.6584"`
+	// PlaceID is a shared place from GET /places/nearby to reuse.
+	PlaceID string `json:"placeId" example:"Hq2LmX8sVb1YcT9zP3kR"`
+	// Kind is the new place's kind: peak, pass, ski area, town, trailhead, lake or other (the
+	// default). Ignored with placeId.
+	Kind string `json:"kind" example:"lake"`
 }
 
 // RenameAreaRequest is the body of PATCH /areas/{id}.
@@ -96,12 +150,14 @@ type RenameAreaRequest struct {
 
 func newAreaResponse(a areas.Area) AreaResponse {
 	return AreaResponse{
-		ID:        a.ID,
-		Name:      a.Name,
-		Latitude:  a.Latitude,
-		Longitude: a.Longitude,
-		PlaceName: a.PlaceName,
-		CreatedAt: a.CreatedAt.UTC(),
+		ID:            a.ID,
+		Name:          a.Name,
+		Latitude:      a.Latitude,
+		Longitude:     a.Longitude,
+		PlaceName:     a.PlaceName,
+		PlaceID:       a.PlaceID,
+		ElevationFeet: a.ElevationFeet,
+		CreatedAt:     a.CreatedAt.UTC(),
 	}
 }
 
@@ -138,6 +194,12 @@ func (app *App) writeAreasError(c *gin.Context, err error) {
 		c.JSON(http.StatusUnprocessableEntity, ErrorResponse{Error: areas.ErrNotCovered.Error(), Code: errorCodeNotCovered})
 	case errors.Is(err, areas.ErrLimitReached):
 		c.JSON(http.StatusConflict, ErrorResponse{Error: "you have the most saved areas allowed; delete one first", Code: errorCodeAreaLimit})
+	case errors.Is(err, areas.ErrPlaceNotFound):
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrPlaceNotFound.Error(), Code: errorCodePlaceNotFound})
+	case errors.Is(err, placeregistry.ErrInvalidKind):
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: placeregistry.ErrInvalidKind.Error(), Code: errorCodeInvalidKind})
+	case errors.Is(err, placeregistry.ErrInvalidName):
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidName.Error(), Code: errorCodeInvalidName})
 	case errors.Is(err, areas.ErrNotFound):
 		c.JSON(http.StatusNotFound, ErrorResponse{Error: areas.ErrNotFound.Error(), Code: errorCodeAreaNotFound})
 	case errors.Is(err, areas.ErrInvalidUser):
@@ -181,14 +243,14 @@ func (app *App) handleListAreas(c *gin.Context) {
 
 // handleCreateArea godoc
 // @Summary      Save an area
-// @Description  Saves a named point in the US or Canada for the signed-in user. The name is trimmed and must be 1 to 60 characters with no control characters. The point is looked up (cached) for its place name. A user may save at most 25 areas.
+// @Description  Saves a named point in the US or Canada for the signed-in user. With placeId, the area takes that shared place's name, point and elevation. Without it, the name is trimmed and must be 1 to 60 characters with no control characters, and a new shared place is made from the name, kind and point (place names are seen by every signed-in user). The point is looked up (cached) for its place name. A user may save at most 25 areas. No route says which users saved a place.
 // @Tags         areas
 // @Accept       json
 // @Produce      json
 // @Param        Authorization  header    string             true  "Bearer <Firebase ID token>"
 // @Param        area           body      CreateAreaRequest  true  "The area"
 // @Success      201            {object}  AreaResponse
-// @Failure      400            {object}  ErrorResponse  "bad body (invalid_request), name (invalid_name) or coordinates (invalid_point)"
+// @Failure      400            {object}  ErrorResponse  "bad body (invalid_request), name (invalid_name), coordinates (invalid_point), kind (invalid_kind) or an unknown placeId (place_not_found)"
 // @Failure      401            {object}  ErrorResponse  "no valid token"
 // @Failure      409            {object}  ErrorResponse  "the user has 25 areas already (code area_limit)"
 // @Failure      422            {object}  ErrorResponse  "the point is outside the US and Canada (code not_covered)"
@@ -204,21 +266,30 @@ func (app *App) handleCreateArea(c *gin.Context) {
 	if !bindAreaBody(c, &input) {
 		return
 	}
-	if input.Latitude == nil || input.Longitude == nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "latitude and longitude are required", Code: errorCodeInvalidPoint})
-		return
+	area := areas.NewArea{Name: input.Name, PlaceID: input.PlaceID}
+	if input.PlaceID == "" {
+		if input.Latitude == nil || input.Longitude == nil {
+			c.JSON(http.StatusBadRequest, ErrorResponse{Error: "latitude and longitude are required", Code: errorCodeInvalidPoint})
+			return
+		}
+		kind, err := placeregistry.NormaliseKind(input.Kind)
+		if err != nil {
+			app.writeAreasError(c, err)
+			return
+		}
+		area.Kind, area.Latitude, area.Longitude = kind, *input.Latitude, *input.Longitude
 	}
-	area, err := app.areasService.Create(c.Request.Context(), user.UID, input.Name, *input.Latitude, *input.Longitude)
+	created, err := app.areasService.Create(c.Request.Context(), user.UID, area)
 	if err != nil {
 		app.writeAreasError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, newAreaResponse(area))
+	c.JSON(http.StatusCreated, newAreaResponse(created))
 }
 
 // handleRenameArea godoc
 // @Summary      Rename a saved area
-// @Description  Changes the name of one of the signed-in user's areas; nothing else can change. Another user's area answers 404, like a missing one.
+// @Description  Changes the name of one of the signed-in user's areas; nothing else can change, and the shared place keeps its own name. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Accept       json
 // @Produce      json
@@ -254,7 +325,7 @@ func (app *App) handleRenameArea(c *gin.Context) {
 
 // handleDeleteArea godoc
 // @Summary      Delete a saved area
-// @Description  Deletes one of the signed-in user's areas. Another user's area answers 404, like a missing one.
+// @Description  Deletes one of the signed-in user's areas; the shared place stays. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
 // @Param        id             path      string  true  "Area ID"

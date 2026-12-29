@@ -59,7 +59,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Saves a named point in the US or Canada for the signed-in user. The name is trimmed and must be 1 to 60 characters with no control characters. The point is looked up (cached) for its place name. A user may save at most 25 areas.",
+                "description": "Saves a named point in the US or Canada for the signed-in user. With placeId, the area takes that shared place's name, point and elevation. Without it, the name is trimmed and must be 1 to 60 characters with no control characters, and a new shared place is made from the name, kind and point (place names are seen by every signed-in user). The point is looked up (cached) for its place name. A user may save at most 25 areas. No route says which users saved a place.",
                 "consumes": [
                     "application/json"
                 ],
@@ -96,7 +96,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "bad body (invalid_request), name (invalid_name) or coordinates (invalid_point)",
+                        "description": "bad body (invalid_request), name (invalid_name), coordinates (invalid_point), kind (invalid_kind) or an unknown placeId (place_not_found)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -136,7 +136,7 @@ const docTemplate = `{
         },
         "/areas/{id}": {
             "delete": {
-                "description": "Deletes one of the signed-in user's areas. Another user's area answers 404, like a missing one.",
+                "description": "Deletes one of the signed-in user's areas; the shared place stays. Another user's area answers 404, like a missing one.",
                 "tags": [
                     "areas"
                 ],
@@ -182,7 +182,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Changes the name of one of the signed-in user's areas; nothing else can change. Another user's area answers 404, like a missing one.",
+                "description": "Changes the name of one of the signed-in user's areas; nothing else can change, and the shared place keeps its own name. Another user's area answers 404, like a missing one.",
                 "consumes": [
                     "application/json"
                 ],
@@ -732,6 +732,73 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/main.PingResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/places/nearby": {
+            "get": {
+                "description": "The shared places within 1 mile of the point, nearest first, at most 5, each with its distance in miles. Read from Medi's own store only: no outside call. Place names are written by users and seen by every signed-in user. Nothing in the answer says who saved a place.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "places"
+                ],
+                "summary": "Shared places near a point",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 37.8986,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.7123,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.NearbyPlacesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "a missing or out-of-range point (code invalid_point)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the shared places can't be read (code places_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
                         }
                     }
                 }
@@ -1505,6 +1572,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "2026-12-26T09:00:00Z"
                 },
+                "elevationFeet": {
+                    "description": "ElevationFeet is the shared place's elevation; 0 until the area is linked.",
+                    "type": "number",
+                    "example": 11018
+                },
                 "id": {
                     "type": "string",
                     "example": "q3Xk9TzP2mLwR8sVb1Yc"
@@ -1520,6 +1592,11 @@ const docTemplate = `{
                 "name": {
                     "type": "string",
                     "example": "Mesa Lakes"
+                },
+                "placeId": {
+                    "description": "PlaceID is the shared place the area points at (MEDI-347). Empty only when an area saved\nbefore shared places could not be linked on this read; the next read tries again.",
+                    "type": "string",
+                    "example": "Hq2LmX8sVb1YcT9zP3kR"
                 },
                 "placeName": {
                     "description": "PlaceName is the name the location service gave the point when the area was saved.",
@@ -2287,6 +2364,11 @@ const docTemplate = `{
         "main.CreateAreaRequest": {
             "type": "object",
             "properties": {
+                "kind": {
+                    "description": "Kind is the new place's kind: peak, pass, ski area, town, trailhead, lake or other (the\ndefault). Ignored with placeId.",
+                    "type": "string",
+                    "example": "lake"
+                },
                 "latitude": {
                     "type": "number",
                     "example": 39.11539
@@ -2298,6 +2380,11 @@ const docTemplate = `{
                 "name": {
                     "type": "string",
                     "example": "Mesa Lakes"
+                },
+                "placeId": {
+                    "description": "PlaceID is a shared place from GET /places/nearby to reuse.",
+                    "type": "string",
+                    "example": "Hq2LmX8sVb1YcT9zP3kR"
                 }
             }
         },
@@ -2388,6 +2475,52 @@ const docTemplate = `{
                 "url": {
                     "type": "string",
                     "example": "https://www.avalanche.ca/weather/forecast"
+                }
+            }
+        },
+        "main.NearbyPlace": {
+            "type": "object",
+            "properties": {
+                "distanceMiles": {
+                    "type": "number",
+                    "example": 0.31
+                },
+                "elevationFeet": {
+                    "type": "number",
+                    "example": 11018
+                },
+                "id": {
+                    "type": "string",
+                    "example": "Hq2LmX8sVb1YcT9zP3kR"
+                },
+                "kind": {
+                    "description": "Kind is one of: peak, pass, ski area, town, trailhead, lake, other.",
+                    "type": "string",
+                    "example": "pass"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 37.8986
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.7123
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Red Mountain Pass"
+                }
+            }
+        },
+        "main.NearbyPlacesResponse": {
+            "type": "object",
+            "properties": {
+                "places": {
+                    "description": "Places are the shared places within 1 mile, nearest first, at most 5. Empty when none.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.NearbyPlace"
+                    }
                 }
             }
         },

@@ -249,6 +249,11 @@ definitions:
       createdAt:
         example: "2026-12-26T09:00:00Z"
         type: string
+      elevationFeet:
+        description: ElevationFeet is the shared place's elevation; 0 until the area
+          is linked.
+        example: 11018
+        type: number
       id:
         example: q3Xk9TzP2mLwR8sVb1Yc
         type: string
@@ -260,6 +265,12 @@ definitions:
         type: number
       name:
         example: Mesa Lakes
+        type: string
+      placeId:
+        description: |-
+          PlaceID is the shared place the area points at (MEDI-347). Empty only when an area saved
+          before shared places could not be linked on this read; the next read tries again.
+        example: Hq2LmX8sVb1YcT9zP3kR
         type: string
       placeName:
         description: PlaceName is the name the location service gave the point when
@@ -856,6 +867,12 @@ definitions:
     type: object
   main.CreateAreaRequest:
     properties:
+      kind:
+        description: |-
+          Kind is the new place's kind: peak, pass, ski area, town, trailhead, lake or other (the
+          default). Ignored with placeId.
+        example: lake
+        type: string
       latitude:
         example: 39.11539
         type: number
@@ -864,6 +881,10 @@ definitions:
         type: number
       name:
         example: Mesa Lakes
+        type: string
+      placeId:
+        description: PlaceID is a shared place from GET /places/nearby to reuse.
+        example: Hq2LmX8sVb1YcT9zP3kR
         type: string
     type: object
   main.EnvironmentCanadaSource:
@@ -930,6 +951,41 @@ definitions:
       url:
         example: https://www.avalanche.ca/weather/forecast
         type: string
+    type: object
+  main.NearbyPlace:
+    properties:
+      distanceMiles:
+        example: 0.31
+        type: number
+      elevationFeet:
+        example: 11018
+        type: number
+      id:
+        example: Hq2LmX8sVb1YcT9zP3kR
+        type: string
+      kind:
+        description: 'Kind is one of: peak, pass, ski area, town, trailhead, lake,
+          other.'
+        example: pass
+        type: string
+      latitude:
+        example: 37.8986
+        type: number
+      longitude:
+        example: -107.7123
+        type: number
+      name:
+        example: Red Mountain Pass
+        type: string
+    type: object
+  main.NearbyPlacesResponse:
+    properties:
+      places:
+        description: Places are the shared places within 1 mile, nearest first, at
+          most 5. Empty when none.
+        items:
+          $ref: '#/definitions/main.NearbyPlace'
+        type: array
     type: object
   main.PingResponse:
     properties:
@@ -1925,9 +1981,12 @@ paths:
       consumes:
       - application/json
       description: Saves a named point in the US or Canada for the signed-in user.
-        The name is trimmed and must be 1 to 60 characters with no control characters.
-        The point is looked up (cached) for its place name. A user may save at most
-        25 areas.
+        With placeId, the area takes that shared place's name, point and elevation.
+        Without it, the name is trimmed and must be 1 to 60 characters with no control
+        characters, and a new shared place is made from the name, kind and point (place
+        names are seen by every signed-in user). The point is looked up (cached) for
+        its place name. A user may save at most 25 areas. No route says which users
+        saved a place.
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -1948,8 +2007,8 @@ paths:
           schema:
             $ref: '#/definitions/main.AreaResponse'
         "400":
-          description: bad body (invalid_request), name (invalid_name) or coordinates
-            (invalid_point)
+          description: bad body (invalid_request), name (invalid_name), coordinates
+            (invalid_point), kind (invalid_kind) or an unknown placeId (place_not_found)
           schema:
             $ref: '#/definitions/main.ErrorResponse'
         "401":
@@ -1977,8 +2036,8 @@ paths:
       - areas
   /areas/{id}:
     delete:
-      description: Deletes one of the signed-in user's areas. Another user's area
-        answers 404, like a missing one.
+      description: Deletes one of the signed-in user's areas; the shared place stays.
+        Another user's area answers 404, like a missing one.
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -2012,7 +2071,8 @@ paths:
       consumes:
       - application/json
       description: Changes the name of one of the signed-in user's areas; nothing
-        else can change. Another user's area answers 404, like a missing one.
+        else can change, and the shared place keeps its own name. Another user's area
+        answers 404, like a missing one.
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -2438,6 +2498,56 @@ paths:
       summary: Ping health check
       tags:
       - health
+  /places/nearby:
+    get:
+      description: 'The shared places within 1 mile of the point, nearest first, at
+        most 5, each with its distance in miles. Read from Medi''s own store only:
+        no outside call. Place names are written by users and seen by every signed-in
+        user. Nothing in the answer says who saved a place.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Latitude in decimal degrees
+        example: 37.8986
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.7123
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.NearbyPlacesResponse'
+        "400":
+          description: a missing or out-of-range point (code invalid_point)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the shared places can't be read (code places_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Shared places near a point
+      tags:
+      - places
   /places/search:
     get:
       description: Places in the US and Canada whose name matches q, from Photon (OpenStreetMap
