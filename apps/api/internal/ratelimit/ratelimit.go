@@ -1,5 +1,6 @@
-// Package ratelimit counts requests per key in fixed windows, in memory. It is correct only for
-// one API instance, which is how Cloud Run is set (max instances 1, MEDI-199).
+// Package ratelimit counts requests per key in fixed windows, in memory. Each API instance counts on
+// its own and allows its share of the limit (PerInstance), so the limit holds across instances with no
+// shared storage (MEDI-278, ADR-0140).
 package ratelimit
 
 import (
@@ -13,6 +14,16 @@ const Window = time.Minute
 type entry struct {
 	count   int
 	resetAt time.Time
+}
+
+// PerInstance returns how many requests one instance allows per window so that maxInstances
+// instances together allow at most limit: limit divided by maxInstances, rounded down, and never
+// below 1. A maxInstances below 1 counts as 1.
+func PerInstance(limit, maxInstances int) int {
+	if maxInstances < 1 {
+		maxInstances = 1
+	}
+	return max(1, limit/maxInstances)
 }
 
 // Limiter allows at most limit requests per key in each window.

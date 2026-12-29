@@ -28,9 +28,16 @@ type Config struct {
 // RateLimitConfig sets the per-user request limit (MEDI-199).
 type RateLimitConfig struct {
 	// PerMinute is MEDI_RATELIMIT_PERMINUTE: requests one signed-in user may send in a minute.
-	// Default 60.
+	// Default 60, for the whole API however many instances run.
 	PerMinute int
+	// MaxInstances is MEDI_RATELIMIT_MAXINSTANCES: the most API instances that may run at once.
+	// Each instance allows PerMinute / MaxInstances, so together they allow at most PerMinute
+	// (MEDI-278, ADR-0140). Default 3. Keep it at or above Cloud Run's maximum instances.
+	MaxInstances int
 }
+
+// rateLimitMaxInstances is the highest MEDI_RATELIMIT_MAXINSTANCES.
+const rateLimitMaxInstances = 100
 
 // AnthropicConfig sets up the Claude summarizer (MEDI-181, ADR-0075).
 type AnthropicConfig struct {
@@ -139,6 +146,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("anthropic.model", "claude-haiku-5-5")
 	viper.SetDefault("anthropic.dailycap", anthropicMaxDailyCap)
 	viper.SetDefault("ratelimit.perminute", 60)
+	viper.SetDefault("ratelimit.maxinstances", 3)
 	// The standard Firebase name, so the API and the web server read the same setting.
 	if err := viper.BindEnv("auth.emulatorhost", "FIREBASE_AUTH_EMULATOR_HOST"); err != nil {
 		return nil, fmt.Errorf("failed to bind FIREBASE_AUTH_EMULATOR_HOST: %w", err)
@@ -227,6 +235,12 @@ func (c *Config) Validate() error {
 	}
 	if c.RateLimit.PerMinute <= 0 {
 		return fmt.Errorf("MEDI_RATELIMIT_PERMINUTE must be above 0 requests a minute; got %d", c.RateLimit.PerMinute)
+	}
+	if c.RateLimit.MaxInstances < 1 || c.RateLimit.MaxInstances > rateLimitMaxInstances {
+		return fmt.Errorf("MEDI_RATELIMIT_MAXINSTANCES must be from 1 to %d API instances; got %d", rateLimitMaxInstances, c.RateLimit.MaxInstances)
+	}
+	if c.RateLimit.PerMinute < c.RateLimit.MaxInstances {
+		return fmt.Errorf("MEDI_RATELIMIT_PERMINUTE (%d) must be at least MEDI_RATELIMIT_MAXINSTANCES (%d), so each instance allows at least 1 request a minute", c.RateLimit.PerMinute, c.RateLimit.MaxInstances)
 	}
 	return c.validateAuth()
 }
