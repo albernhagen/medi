@@ -9,16 +9,27 @@ output "budget_name" {
 }
 
 output "image_base" {
-  description = "Where to push images: <image_base>/api:<tag> and <image_base>/web:<tag>."
+  description = "Where deploys push images: <image_base>/api and <image_base>/web."
   value       = local.image_base
 }
 
 output "web_url" {
-  description = "The web service's own URL; null until image_tag is set."
-  value       = one(google_cloud_run_v2_service.web[*].uri)
+  description = "The web service's own URL."
+  value       = google_cloud_run_v2_service.web.uri
 }
 
 output "api_url" {
-  description = "The private API's URL; null until image_tag is set."
-  value       = one(google_cloud_run_v2_service.api[*].uri)
+  description = "The private API's URL."
+  value       = google_cloud_run_v2_service.api.uri
+}
+
+output "github_variables" {
+  description = "The repo variables deploy-prod.yml reads; infra/prod/connect-deploys.sh sets them."
+  value = {
+    GCP_PROJECT_ID   = var.project_id
+    GCP_REGION       = var.region
+    GCP_WIF_PROVIDER = google_iam_workload_identity_pool_provider.github.name
+    GCP_DEPLOYER_SA  = google_service_account.deployer.email
+    GCP_IMAGE_BASE   = local.image_base
+  }
 }

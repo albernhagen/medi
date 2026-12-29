@@ -1,0 +1,128 @@
+name: Deploy
+
+# Every merge to main that changes the app goes live on its own (ADR-0110): build both images, then
+# ship the API, the digest job and the web app, in that order. Each service gets a new revision with
+# no traffic first; it takes over only if it starts and answers. If server errors jump in the next 10
+# minutes, it goes back (ADR-0111). Terraform never picks the image.
+# Not named deploy.yml: Andy Intelligence owns that name, for projects with one service.
+# After a settings change in infra/prod: terraform apply, then run this by hand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "!apps/**/*.md"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig*.json"
+      - "infra/prod/deploy-digest.sh"
+      - ".github/workflows/deploy-prod.yml"
+  workflow_dispatch:
+
+# One at a time, never cut short. When several merges wait, only the newest runs; it has them all.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write # signs in to Google Cloud as medi-deploy; no key is stored
+    # Skipped until infra/prod/connect-deploys.sh has set the variables. Dependabot's own runs get no
+    # id-token; the next merge ships its change.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.actor != 'dependabot[bot]' &&
+      vars.GCP_WIF_PROVIDER != ''
+    env:
+      REGION: ${{ vars.GCP_REGION }}
+      IMAGE_BASE: ${{ vars.GCP_IMAGE_BASE }}
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Let Docker push to the image registry
+        run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Both images build before anything ships, so a broken build changes nothing.
+      - id: api-image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: apps/api
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_BASE }}/api:${{ github.sha }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - id: web-image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_BASE }}/web:${{ github.sha }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+      # What serves now, to go back to.
+      - id: before
+        run: infra/prod/watch-release.sh save
+
+      # The API first: the new web app may need it. Cloud Run checks /health before the revision
+      # counts as started. From outside, 403 is right: only the web app may call the API.
+      - uses: albernhagen/andy-intelligence/platform/actions/cloud-run-safe-deploy@782efb04573cead95155f26a1d2cfee79e47976e # main
+        with:
+          service: medi-api
+          region: ${{ env.REGION }}
+          image: ${{ env.IMAGE_BASE }}/api@${{ steps.api-image.outputs.digest }}
+          settings-secret: medi-api-runtime-settings
+          smoke-checks: /health 403
+
+      # Same image as the API. Changing the job doesn't start it.
+      - name: Update the digest job
+        env:
+          IMAGE: ${{ env.IMAGE_BASE }}/api@${{ steps.api-image.outputs.digest }}
+        run: infra/prod/deploy-digest.sh
+
+      - uses: albernhagen/andy-intelligence/platform/actions/cloud-run-safe-deploy@782efb04573cead95155f26a1d2cfee79e47976e # main
+        with:
+          service: medi-web
+          region: ${{ env.REGION }}
+          image: ${{ env.IMAGE_BASE }}/web@${{ steps.web-image.outputs.digest }}
+          settings-secret: medi-web-runtime-settings
+          smoke-checks: |
+            / 200
+            /sign-in 200
+
+      # Ten minutes of real traffic. A release that starts fine can still fail for users.
+      - name: Watch for server errors
+        run: infra/prod/watch-release.sh watch
+
+      # Also when only the web app failed: the old web app goes back to the API it was built for.
+      - name: Go back to the previous release
+        if: failure() && steps.before.outcome == 'success'
+        env:
+          API_BEFORE: ${{ steps.before.outputs.api }}
+          WEB_BEFORE: ${{ steps.before.outputs.web }}
+          DIGEST_BEFORE: ${{ steps.before.outputs.digest }}
+        run: infra/prod/watch-release.sh back

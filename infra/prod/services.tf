@@ -1,15 +1,65 @@
-# The two Cloud Run services. They exist only once image_tag is set (runbook step 8), because
-# Cloud Run needs an image. Both scale to zero and never past one instance.
+# The two Cloud Run services. Both scale to zero and never past one instance.
+#
+# Terraform makes each service with a placeholder image, then ignores its template and traffic: only
+# deploy-prod.yml ships an image or a revision (ADR-0110). Ignoring just the image isn't enough.
+# Terraform sends the whole template with any update, so applying a plan made before a deploy would
+# put the old image back. Change a setting in the locals below, never in a template.
 
 locals {
-  public_url = "https://${var.custom_domain}"
-  deployed   = var.image_tag != ""
+  public_url        = "https://${var.custom_domain}"
+  placeholder_image = "us-docker.pkg.dev/cloudrun/container/hello"
   # Real sign-in is on once Andy has made the OAuth client (runbook step 10).
   sign_in = var.google_client_id != "" && var.firebase_api_key != ""
+
+  api_settings = {
+    version        = 1
+    serviceAccount = google_service_account.api.email
+    timeout        = "120s"
+    concurrency    = 40
+    minInstances   = 0
+    maxInstances   = 1 # the Open-Meteo cap and the rate limit are counted in memory
+    cpu            = "1"
+    memory         = "512Mi"
+    cpuIdle        = true
+    env = {
+      MEDI_AUTH_PROJECTID = var.project_id
+      MEDI_APP_USERAGENT  = local.public_url
+      MEDI_LOG_FORMAT     = "json"
+    }
+    secrets = {
+      MEDI_ANTHROPIC_APIKEY = "${google_secret_manager_secret.this["medi-anthropic-api-key"].secret_id}:latest"
+      MEDI_CAIC_OWNEREMAIL  = "${google_secret_manager_secret.this["medi-caic-owner-email"].secret_id}:latest"
+    }
+    publicEnv = ["MEDI_APP_USERAGENT", "MEDI_LOG_FORMAT"]
+  }
+
+  web_settings = {
+    version        = 1
+    serviceAccount = google_service_account.web.email
+    timeout        = "120s"
+    concurrency    = 80
+    minInstances   = 0
+    maxInstances   = 1
+    cpu            = "1"
+    memory         = "512Mi"
+    cpuIdle        = true
+    env = merge({
+      HOSTNAME          = "0.0.0.0" # Next.js listens on this address
+      MEDI_PUBLIC_URL   = local.public_url
+      MEDI_API_URL      = google_cloud_run_v2_service.api.uri
+      MEDI_API_AUDIENCE = google_cloud_run_v2_service.api.uri
+      }, local.sign_in ? {
+      MEDI_GOOGLE_CLIENTID = var.google_client_id
+      MEDI_FIREBASE_APIKEY = var.firebase_api_key
+    } : {})
+    secrets = local.sign_in ? {
+      MEDI_GOOGLE_CLIENTSECRET = "${google_secret_manager_secret.this["medi-google-client-secret"].secret_id}:latest"
+    } : {}
+    publicEnv = ["HOSTNAME", "MEDI_PUBLIC_URL"]
+  }
 }
 
 resource "google_cloud_run_v2_service" "api" {
-  count               = local.deployed ? 1 : 0
   name                = "medi-api"
   location            = var.region
   deletion_protection = false # nothing is stored here; the data is in Firestore
@@ -18,29 +68,30 @@ resource "google_cloud_run_v2_service" "api" {
   ingress              = "INGRESS_TRAFFIC_ALL"
   invoker_iam_disabled = false
 
+  # Used once, to make the service. The port, startup probe and CPU boost stay as made here: a
+  # deploy doesn't set them.
   template {
-    service_account                  = google_service_account.api.email
-    timeout                          = "120s"
-    max_instance_request_concurrency = 40
+    service_account                  = local.api_settings.serviceAccount
+    timeout                          = local.api_settings.timeout
+    max_instance_request_concurrency = local.api_settings.concurrency
 
-    # One instance: the Open-Meteo cap and the rate limit are counted in memory.
     scaling {
-      min_instance_count = 0
-      max_instance_count = 1
+      min_instance_count = local.api_settings.minInstances
+      max_instance_count = local.api_settings.maxInstances
     }
 
     containers {
-      image = "${local.image_base}/api:${var.image_tag}"
+      image = local.placeholder_image
 
       ports {
         container_port = 8080
       }
       resources {
         limits = {
-          cpu    = "1"
-          memory = "512Mi"
+          cpu    = local.api_settings.cpu
+          memory = local.api_settings.memory
         }
-        cpu_idle          = true
+        cpu_idle          = local.api_settings.cpuIdle
         startup_cpu_boost = true
       }
       startup_probe {
@@ -51,38 +102,11 @@ resource "google_cloud_run_v2_service" "api" {
         timeout_seconds   = 3
         failure_threshold = 12
       }
-
-      env {
-        name  = "MEDI_AUTH_PROJECTID"
-        value = var.project_id
-      }
-      env {
-        name  = "MEDI_APP_USERAGENT"
-        value = local.public_url
-      }
-      env {
-        name  = "MEDI_LOG_FORMAT"
-        value = "json"
-      }
-      env {
-        name = "MEDI_ANTHROPIC_APIKEY"
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.this["medi-anthropic-api-key"].secret_id
-            version = "latest"
-          }
-        }
-      }
-      env {
-        name = "MEDI_CAIC_OWNEREMAIL"
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.this["medi-caic-owner-email"].secret_id
-            version = "latest"
-          }
-        }
-      }
     }
+  }
+
+  lifecycle {
+    ignore_changes = [template, traffic, client, client_version]
   }
 
   depends_on = [
@@ -93,15 +117,13 @@ resource "google_cloud_run_v2_service" "api" {
 
 # The only invoker. Never allUsers or allAuthenticatedUsers.
 resource "google_cloud_run_v2_service_iam_member" "web_invokes_api" {
-  count    = local.deployed ? 1 : 0
-  name     = google_cloud_run_v2_service.api[0].name
-  location = google_cloud_run_v2_service.api[0].location
+  name     = google_cloud_run_v2_service.api.name
+  location = google_cloud_run_v2_service.api.location
   role     = "roles/run.invoker"
   member   = "serviceAccount:${google_service_account.web.email}"
 }
 
 resource "google_cloud_run_v2_service" "web" {
-  count               = local.deployed ? 1 : 0
   name                = "medi-web"
   location            = var.region
   deletion_protection = false
@@ -110,70 +132,38 @@ resource "google_cloud_run_v2_service" "web" {
   ingress              = "INGRESS_TRAFFIC_ALL"
   invoker_iam_disabled = true
 
+  # Used once, to make the service, as in the API above.
   template {
-    service_account                  = google_service_account.web.email
-    timeout                          = "120s"
-    max_instance_request_concurrency = 80
+    service_account                  = local.web_settings.serviceAccount
+    timeout                          = local.web_settings.timeout
+    max_instance_request_concurrency = local.web_settings.concurrency
 
     scaling {
-      min_instance_count = 0
-      max_instance_count = 1
+      min_instance_count = local.web_settings.minInstances
+      max_instance_count = local.web_settings.maxInstances
     }
 
     containers {
-      image = "${local.image_base}/web:${var.image_tag}"
+      image = local.placeholder_image
 
       ports {
         container_port = 3000
       }
       resources {
         limits = {
-          cpu    = "1"
-          memory = "512Mi"
+          cpu    = local.web_settings.cpu
+          memory = local.web_settings.memory
         }
-        cpu_idle          = true
+        cpu_idle          = local.web_settings.cpuIdle
         startup_cpu_boost = true
       }
-
-      env {
-        name  = "HOSTNAME" # Next.js listens on this address
-        value = "0.0.0.0"
-      }
-      env {
-        name  = "MEDI_PUBLIC_URL"
-        value = local.public_url
-      }
-      env {
-        name  = "MEDI_API_URL"
-        value = google_cloud_run_v2_service.api[0].uri
-      }
-      env {
-        name  = "MEDI_API_AUDIENCE"
-        value = google_cloud_run_v2_service.api[0].uri
-      }
-      dynamic "env" {
-        for_each = local.sign_in ? {
-          MEDI_GOOGLE_CLIENTID = var.google_client_id
-          MEDI_FIREBASE_APIKEY = var.firebase_api_key
-        } : {}
-        content {
-          name  = env.key
-          value = env.value
-        }
-      }
-      dynamic "env" {
-        for_each = local.sign_in ? ["medi-google-client-secret"] : []
-        content {
-          name = "MEDI_GOOGLE_CLIENTSECRET"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.this[env.value].secret_id
-              version = "latest"
-            }
-          }
-        }
-      }
     }
+  }
+
+  lifecycle {
+    # scaling and launch_stage: the spending stop sets them, and an apply for something else mustn't
+    # quietly put the site back online.
+    ignore_changes = [template, traffic, client, client_version, scaling, launch_stage]
   }
 
   depends_on = [google_secret_manager_secret_iam_member.reader]
