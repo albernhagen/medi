@@ -1,5 +1,5 @@
-# Images Andy builds and pushes by hand (runbook step 8). Old ones are deleted, so storage stays
-# near the 0.5 GB free tier.
+# Images deploy-prod.yml pushes on each merge. Old ones are deleted, so storage stays at a few GB
+# at most ($0.10 per GB a month past 0.5 GB).
 
 resource "google_artifact_registry_repository" "images" {
   location               = var.region
@@ -8,19 +8,19 @@ resource "google_artifact_registry_repository" "images" {
   description            = "Medi's api and web images"
   cleanup_policy_dry_run = false
 
-  # The newest 5 of each image stay whatever their age: Cloud Run needs the image to start.
+  # The newest 10 of each image stay whatever their age: Cloud Run needs the image to start.
   cleanup_policies {
     id     = "keep-recent"
     action = "KEEP"
     most_recent_versions {
-      keep_count = 5
+      keep_count = 10
     }
   }
   cleanup_policies {
     id     = "delete-old"
     action = "DELETE"
     condition {
-      older_than = "2592000s" # 30 days
+      older_than = "604800s" # 7 days
     }
   }
 

@@ -7,6 +7,8 @@
 # | medi-api       | the API          | read and write Firestore; read the Claude key and owner email |
 # | medi-digest    | the digest job   | the same as the API, plus read sign-in accounts and the Resend key |
 # | medi-scheduler | Cloud Scheduler  | start the digest job                                         |
+#
+# medi-deploy, which GitHub Actions uses, is in deployer.tf.
 
 resource "google_service_account" "web" {
   account_id   = "medi-web"

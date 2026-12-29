@@ -1,0 +1,116 @@
+# Redesign: places, comparison and a decision-first forecast
+
+The plan every redesign ticket builds from. Andy reviewed the mock and said to build it on 2026-12-29. Where a ticket and this file disagree, the ticket wins and the PR updates this file. `design.md` still sets type, colour and components; this file sets what each screen holds and in what order.
+
+## Decisions
+
+| Question                       | Answer                                                                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Forecast page order            | Danger and the storm headline first, then 14 days by day, the forecasters' words, hourly charts, reference tables                    |
+| Map                            | A real pannable map. The browser may load map tiles from named tile hosts. It still calls no other outside service                   |
+| Search suggestions as you type | Photon, the free OpenStreetMap search service, called by Medi's API. Nominatim's usage policy bars as-you-type search                |
+| Chances                        | One chart: chance bands behind, model lines on top, each can be hidden                                                               |
+| Email map                      | A link to the Areas map. No map picture yet                                                                                          |
+| Forecast length                | 14 days, as a day-by-day strip and as hourly charts showing 3, 7 or 14 days                                                          |
+| Snow stations                  | Nearby SNOTEL stations (the US government's automated mountain snow sensors) with depth, new snow, water content and air temperature |
+
+## Rules for every screen
+
+- A place is found by name or on the map. No screen asks for a latitude and longitude. A pasted pair still works in the search box.
+- A saved area always shows under the name its owner gave it. The geocoded address is one quiet line.
+- Danger colours are only for avalanche danger ratings, including zones on a map. Snow amounts and chances use the link blue or white on the snow field.
+- A range across models is written lowest to highest, "6 to 11 in" in sentences and "6–11" in tables.
+- Every day or chart that not all models reach says how many models back it. A model's line ends with a label where its data ends. It never drops to zero.
+- A map never asks for a forecast while it pans, or for each marker. A forecast loads when a place is opened.
+- Chances stay off the Areas table. They cost about five times a forecast in Open-Meteo calls.
+- Charts stay plain SVG with no chart library. The map is the one place a library is used.
+- Each piece works at 360 px wide with no sideways page scroll, in light and dark.
+
+## Header, on every page
+
+1. Medi, which links to Areas.
+2. A search box: "Search a peak, pass, town or ski area". Results list the name, what and where it is, its elevation, and its avalanche center with today's danger. Choosing one opens its forecast.
+3. "Use my location".
+4. Areas and Forecast links. On a phone these stay in the bottom bar.
+
+The Light and Dark switch moves to the footer. A signed-in visit to `/` opens Areas.
+
+## Areas page
+
+Top to bottom:
+
+1. Heading, the fetch time and the count of areas.
+2. One sentence naming where the most snow falls this week and any avalanche warning.
+3. The map and the comparison table, side by side above 1000 px, map first below that.
+
+**Map.** Avalanche zones shaded by today's highest danger, with the five-level key under it. A pin for each saved area, labelled with its name and 7-day snow range. Choosing a pin marks its row, and choosing a row marks its pin. A click elsewhere drops a pin that shows the name, elevation and zone, with Open and Save.
+
+**Table.** One row per area. Any column sorts. The default is most 7-day snow first.
+
+| Column          | Holds                                                                                                           |
+| --------------- | --------------------------------------------------------------------------------------------------------------- |
+| Area            | Saved name as a link, elevation, avalanche center, "Avalanche warning" when one is in effect                    |
+| Danger          | The three-band danger mark for today and for tomorrow, today's rating in words, tomorrow's rating, the problems |
+| Last 24 h       | New snow measured at the nearest SNOTEL station, or a dash where there is none                                  |
+| Next 24 h       | Snow, lowest to highest model                                                                                   |
+| 3 days          | Snow, lowest to highest model                                                                                   |
+| 7 days          | Snow, lowest to highest model, with a bar of the range against the snowiest area                                |
+| Peak gust, temp | Highest gust in the next 24 hours with its direction, then the day's high and low                               |
+
+At 760 px and narrower the table keeps Area and shows one group at a time, chosen with three buttons: Snow, Safety, Wind. Rename and Delete move off the row into the area's own page.
+
+## Forecast page
+
+Top to bottom:
+
+1. **Header.** Saved name, or the place name for an unsaved point. One quiet line: elevation, avalanche center and zone, address. Fetch time. Save, or Rename and Delete.
+2. **Right now.** One line from the current hour: temperature, feels-like, wind and gusts, sky, and the nearest station's depth and 24-hour new snow.
+3. **Warnings**, when there are any.
+4. **Avalanche danger** and **Next storm**, side by side above 1000 px.
+   - Danger: today and tomorrow as two pyramids, each headed with its day and date. Then each avalanche problem as a row: an aspect and elevation rose, a five-step likelihood bar from Unlikely to Certain, a five-step size bar from 1 to 5, the name and where it is. A range fills a span of steps.
+   - Next storm: the storm headline, a supporting sentence on snow level, wind and temperature, a line on what comes before and after, then the AI summary.
+5. **14 days, day by day.** A card per day: weekday and date, snow range with a bar, sky, high and low, peak gust, and "N of M models". Choosing a day moves the hourly charts to it.
+6. **What the avalanche center says** and **What the weather office says.** The bottom line and the key messages show. "Read the full forecast" and "Read the full discussion" open the rest in place.
+7. **Hour by hour**, on the snow field. See below.
+8. **Snow by model** table, then **Nearby stations and places**: a small map of the point, its zone, SNOTEL stations and nearby named places, a station table, and nearby places with Save.
+9. Sources.
+
+**Storm headline.** A storm is a run of hours in which most models have snow. The headline gives its total as a range, when it starts and ends, and its heaviest period: "6 to 11 in from Friday evening to Sunday morning, heaviest Saturday afternoon." With no storm in 14 days it says so and gives the next chance. It says models disagree only when their water differs, not their snow ratio.
+
+**Hour by hour.** In this order:
+
+1. A choice of 3, 7 or 14 days. A phone opens on 3.
+2. The model key. One chip per model, grouped as Blend, Conventional and AI. A chip shows the line's colour and dash and the model's snow total at the stake. Pressing it hides or shows the line. Its info button opens a card: name, kind, grid size, how far it runs, one or two sentences on what it is good at.
+3. Two checkboxes, "Model lines" and "Chance bands from", and a choice of ensemble: all together, or each one. A key in plain words: "8 in 10 runs fall in the wide band. Half fall in the bright band."
+4. The stake's date and hour, its slider, and a band of days with dates. This block sticks to the top of the screen while the charts scroll.
+5. Chance of 1, 6 and 12 inches for each day, as a number over a small bar.
+6. Chart groups that open and close. Each header shows the reading at the stake when closed. Open at first: Snow total, Snowfall per 6 hours, Temperature, Freezing level, Wind gusts. Closed at first: Sky. The choice is remembered on the device.
+
+Every chart has darker columns for night, a line at each midnight, a dotted line at the current hour and the stake line.
+
+| Chart                | Draws                                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| Snow total           | Chance bands, a line per model, an "ends" label where a model stops                                   |
+| Snowfall per 6 hours | A pale bar to the highest model and a bright bar to the lowest. Reading adds water and the snow ratio |
+| Temperature          | A line per model, feels-like as a dotted line, a dashed line at 32°F                                  |
+| Freezing level       | A line per model that has it, a dashed line at the point's elevation                                  |
+| Wind gusts           | A gust line per model that has gusts, the wind speed as one thick line, direction at the stake        |
+| Sky                  | Three rows of cells for cloud at high, middle and low levels                                          |
+
+AI models use the colour of the model they learn from, with a dashed line. Past about day 5 the models step every 3 to 6 hours, and a note under the key says later days read as blocks.
+
+**Station table.** Up to three SNOTEL stations within 15 miles, nearest first: name, elevation, distance, depth, new snow over 24 hours, 3 days and 7 days, water content and air temperature. Each opens its 30-day depth chart.
+
+## Daily email
+
+1. A table with a row per area: danger today, snow for the next 24 hours, 3 days and 7 days, peak gust, and any warning.
+2. A short block per area: bottom line, problems with likelihood and size, three days of weather, and a link into Medi.
+3. A link to the Areas map.
+4. The full avalanche forecast and discussion text for each area, at the end.
+
+## Build order
+
+1. Read the page faster: saved name as title, page order, time axis, avalanche problem charts.
+2. After the data tickets for snow ratio, models and ensembles: storm headline, model key, chances in one chart, 14-day strip, added charts, the "right now" line.
+3. Places: search, the Areas table, the maps, stations.
+4. Email.

@@ -24,15 +24,16 @@ variable "region" {
   default     = "us-central1"
 }
 
-variable "image_tag" {
-  description = "Tag of the api and web images to run, the commit they were built from (runbook step 8). Empty: no services yet."
+variable "github_repository" {
+  description = "The only repo whose main can deploy, as owner/name."
   type        = string
-  default     = ""
+  default     = "albernhagen/medi"
+}
 
-  validation {
-    condition     = can(regex("^([0-9a-f]{7,40})?$", var.image_tag))
-    error_message = "image_tag must be a git commit, 7 to 40 hex digits, or empty."
-  }
+variable "github_repository_id" {
+  description = "That repo's numeric ID (gh api repos/<owner>/<name> --jq .id)."
+  type        = string
+  default     = "1082664729"
 }
 
 variable "custom_domain" {
@@ -70,7 +71,7 @@ variable "firebase_api_key" {
 }
 
 variable "digest_from" {
-  description = "Sender of the daily email, such as Medi <digest@example.com>, on a domain verified in Resend (runbook step 12). Empty: no digest job."
+  description = "Sender of the daily email, such as Medi <digest@example.com>, on a domain verified in Resend (runbook step 12). The digest can't send without it."
   type        = string
   default     = ""
 }
@@ -79,4 +80,9 @@ variable "digest_schedule_enabled" {
   description = "Start the digest job every morning. Turn on after a manual run worked (runbook step 12)."
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.digest_schedule_enabled || var.digest_from != ""
+    error_message = "Set digest_from before digest_schedule_enabled: the digest can't send without a sender."
+  }
 }
