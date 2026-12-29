@@ -14,11 +14,13 @@ module "project_env" {
     "firebaserules.googleapis.com",
     "firestore.googleapis.com",
     "iam.googleapis.com",
+    "iamcredentials.googleapis.com",  # deploys' short-lived tokens
     "identitytoolkit.googleapis.com", # Google sign-in and the digest's account lookup
     "run.googleapis.com",
     "secretmanager.googleapis.com",
     "serviceusage.googleapis.com",
     "storage.googleapis.com",
+    "sts.googleapis.com", # deploys sign in from GitHub
   ]
 }
 

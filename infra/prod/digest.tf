@@ -1,8 +1,33 @@
-# The daily email: the api image's digest command as a Cloud Run job. It exists once digest_from is
-# set (runbook step 12), and runs on a schedule only when digest_schedule_enabled is true.
+# The daily email: the api image's digest command as a Cloud Run job. It runs on a schedule only when
+# digest_schedule_enabled is true (runbook step 12). As with the services, Terraform ignores its
+# template and deploy-prod.yml ships its image and settings.
 
 locals {
-  digest = local.deployed && var.digest_from != ""
+  digest_settings = {
+    version        = 1
+    serviceAccount = google_service_account.digest.email
+    # Under the 15 minutes between starts, so two runs never overlap.
+    timeout    = "600s"
+    maxRetries = 0
+    cpu        = "1"
+    memory     = "512Mi"
+    command    = "/app/digest"
+    args       = ["-project", var.project_id]
+    env = {
+      MEDI_AUTH_PROJECTID = var.project_id
+      MEDI_APP_USERAGENT  = local.public_url
+      MEDI_LOG_FORMAT     = "json"
+      MEDI_PUBLIC_URL     = local.public_url
+      MEDI_DIGEST_FROM    = var.digest_from
+    }
+    # The Resend key has a value only once there is a sender (runbook step 12).
+    secrets = merge({
+      MEDI_ANTHROPIC_APIKEY = "${google_secret_manager_secret.this["medi-anthropic-api-key"].secret_id}:latest"
+      MEDI_CAIC_OWNEREMAIL  = "${google_secret_manager_secret.this["medi-caic-owner-email"].secret_id}:latest"
+      }, var.digest_from == "" ? {} : {
+      MEDI_RESEND_APIKEY = "${google_secret_manager_secret.this["medi-resend-api-key"].secret_id}:latest"
+    })
+  }
 
   # Every 15 minutes from 05:30 to 07:30. Cron can't say that in one line. The command sends each
   # person at most one email a day, so later runs only send what an earlier run left out.
@@ -14,64 +39,34 @@ locals {
 }
 
 resource "google_cloud_run_v2_job" "digest" {
-  count               = local.digest ? 1 : 0
   name                = "medi-digest"
   location            = var.region
   deletion_protection = false
 
+  # Used once, to make the job.
   template {
     parallelism = 1
     task_count  = 1
 
     template {
-      service_account = google_service_account.digest.email
-      # Under the 15 minutes between starts, so two runs never overlap.
-      timeout     = "600s"
-      max_retries = 0
+      service_account = local.digest_settings.serviceAccount
+      timeout         = local.digest_settings.timeout
+      max_retries     = local.digest_settings.maxRetries
 
       containers {
-        image   = "${local.image_base}/api:${var.image_tag}"
-        command = ["/app/digest"]
-        args    = ["-project", var.project_id]
-
+        image = local.placeholder_image
         resources {
           limits = {
-            cpu    = "1"
-            memory = "512Mi"
-          }
-        }
-
-        dynamic "env" {
-          for_each = {
-            MEDI_AUTH_PROJECTID = var.project_id
-            MEDI_APP_USERAGENT  = local.public_url
-            MEDI_LOG_FORMAT     = "json"
-            MEDI_PUBLIC_URL     = local.public_url
-            MEDI_DIGEST_FROM    = var.digest_from
-          }
-          content {
-            name  = env.key
-            value = env.value
-          }
-        }
-        dynamic "env" {
-          for_each = {
-            MEDI_ANTHROPIC_APIKEY = "medi-anthropic-api-key"
-            MEDI_CAIC_OWNEREMAIL  = "medi-caic-owner-email"
-            MEDI_RESEND_APIKEY    = "medi-resend-api-key"
-          }
-          content {
-            name = env.key
-            value_source {
-              secret_key_ref {
-                secret  = google_secret_manager_secret.this[env.value].secret_id
-                version = "latest"
-              }
-            }
+            cpu    = local.digest_settings.cpu
+            memory = local.digest_settings.memory
           }
         }
       }
     }
+  }
+
+  lifecycle {
+    ignore_changes = [template, client, client_version]
   }
 
   depends_on = [
@@ -82,15 +77,14 @@ resource "google_cloud_run_v2_job" "digest" {
 }
 
 resource "google_cloud_run_v2_job_iam_member" "scheduler_runs_digest" {
-  count    = local.digest ? 1 : 0
-  name     = google_cloud_run_v2_job.digest[0].name
-  location = google_cloud_run_v2_job.digest[0].location
+  name     = google_cloud_run_v2_job.digest.name
+  location = google_cloud_run_v2_job.digest.location
   role     = "roles/run.invoker"
   member   = "serviceAccount:${google_service_account.scheduler.email}"
 }
 
 resource "google_cloud_scheduler_job" "digest" {
-  for_each = local.digest && var.digest_schedule_enabled ? local.digest_schedules : {}
+  for_each = var.digest_schedule_enabled ? local.digest_schedules : {}
 
   name             = "medi-digest-${each.key}"
   description      = "Starts the daily digest job"
@@ -99,13 +93,12 @@ resource "google_cloud_scheduler_job" "digest" {
   time_zone        = "America/Denver"
   attempt_deadline = "60s"
 
-  retry_config {
-    retry_count = 0 # the next run is 15 minutes away
-  }
+  # No retry_config: Google's default is no retries, which is right with the next run 15 minutes away.
+  # Writing 0 out shows as a change on every plan, because Google never returns it.
 
   http_target {
     http_method = "POST"
-    uri         = "https://run.googleapis.com/v2/${google_cloud_run_v2_job.digest[0].id}:run"
+    uri         = "https://run.googleapis.com/v2/${google_cloud_run_v2_job.digest.id}:run"
     oauth_token {
       service_account_email = google_service_account.scheduler.email
     }
