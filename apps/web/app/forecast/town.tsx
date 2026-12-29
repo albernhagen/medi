@@ -27,7 +27,7 @@ export function TownForecastFrame({ children }: { children: ReactNode }) {
   return (
     <section
       id="discussion"
-      className="forecast-wrap discussion town-forecast"
+      className="discussion town-forecast"
       aria-labelledby="town-forecast-heading"
     >
       <h2 id="town-forecast-heading">Town forecast</h2>

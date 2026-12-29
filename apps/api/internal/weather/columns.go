@@ -7,203 +7,154 @@ import "medi/internal/providers/openmeteo"
 type modelColumns struct {
 	model  string
 	hourly hourlyColumns
-	daily  dailyColumns
 }
 
 type hourlyColumns struct {
-	freezingLevelHeight      []*float64
-	isDay                    []*int
-	temperature              []*float64
-	weatherCode              []*int
-	apparentTemperature      []*float64
-	precipitationProbability []*int
-	precipitation            []*float64
-	cloudCover               []*int
-	cloudCoverLow            []*int
-	cloudCoverMid            []*int
-	cloudCoverHigh           []*int
-	visibility               []*float64
-	windSpeed                []*float64
-	windDirection            []*int
-	windGusts                []*float64
-	relativeHumidity         []*int
-	rain                     []*float64
-	showers                  []*float64
-	snowfall                 []*float64
-	snowDepth                []*float64
+	temperature   []*float64
+	precipitation []*float64
+	rain          []*float64
+	// snowfall is snow at the hour's ratio once snowColumns has run; openMeteoSnowfall keeps Open-Meteo's own
+	// column, which for every model but NBM and RRFS is the model's snow water times 7.
+	snowfall            []*float64
+	openMeteoSnowfall   []*float64
+	windSpeed           []*float64
+	windDirection       []*int
+	windGusts           []*float64
+	freezingLevelHeight []*float64
+	cloudCover          []*int
+	snowDepth           []*float64
 }
 
-type dailyColumns struct {
-	snowfallWaterEquivalentSum []*float64
-	weatherCode                []*int
-	sunrise                    []*string
-	sunset                     []*string
-	windDirectionDominant      []*int
-}
-
-// columnsByModel lists every requested model's columns, in a fixed order.
+// columnsByModel lists every requested model's columns, in AllModels order.
 func columnsByModel(r *openmeteo.ForecastAPIResponse) []modelColumns {
 	h := &r.Hourly
-	d := &r.Daily
 	return []modelColumns{
 		{
-			model: ModelGemSeamless,
+			model: ModelNcepNbmConus,
 			hourly: hourlyColumns{
-				freezingLevelHeight:      h.FreezingLevelHeightGemSeamless,
-				isDay:                    h.IsDayGemSeamless,
-				temperature:              h.Temperature2MGemSeamless,
-				weatherCode:              h.WeatherCodeGemSeamless,
-				apparentTemperature:      h.ApparentTemperatureGemSeamless,
-				precipitationProbability: h.PrecipitationProbabilityGemSeamless,
-				precipitation:            h.PrecipitationGemSeamless,
-				cloudCover:               h.CloudCoverGemSeamless,
-				cloudCoverLow:            h.CloudCoverLowGemSeamless,
-				cloudCoverMid:            h.CloudCoverMidGemSeamless,
-				cloudCoverHigh:           h.CloudCoverHighGemSeamless,
-				visibility:               h.VisibilityGemSeamless,
-				windSpeed:                h.WindSpeed10MGemSeamless,
-				windDirection:            h.WindDirection10MGemSeamless,
-				windGusts:                h.WindGusts10MGemSeamless,
-				relativeHumidity:         h.RelativeHumidity2MGemSeamless,
-				rain:                     h.RainGemSeamless,
-				showers:                  h.ShowersGemSeamless,
-				snowfall:                 h.SnowfallGemSeamless,
-				snowDepth:                h.SnowDepthGemSeamless,
-			},
-			daily: dailyColumns{
-				snowfallWaterEquivalentSum: d.SnowfallWaterEquivalentSumGemSeamless,
-				weatherCode:                d.WeatherCodeGemSeamless,
-				sunrise:                    d.SunriseGemSeamless,
-				sunset:                     d.SunsetGemSeamless,
-				windDirectionDominant:      d.WindDirection10MDominantGemSeamless,
+				temperature:         h.Temperature2MNcepNbmConus,
+				precipitation:       h.PrecipitationNcepNbmConus,
+				rain:                h.RainNcepNbmConus,
+				snowfall:            h.SnowfallNcepNbmConus,
+				windSpeed:           h.WindSpeed10MNcepNbmConus,
+				windDirection:       h.WindDirection10MNcepNbmConus,
+				windGusts:           h.WindGusts10MNcepNbmConus,
+				freezingLevelHeight: h.FreezingLevelHeightNcepNbmConus,
+				cloudCover:          h.CloudCoverNcepNbmConus,
+				snowDepth:           h.SnowDepthNcepNbmConus,
+				openMeteoSnowfall:   h.SnowfallNcepNbmConus,
 			},
 		},
 		{
 			model: ModelEcmwIfs,
 			hourly: hourlyColumns{
-				freezingLevelHeight:      h.FreezingLevelHeightEcmwfIfs,
-				isDay:                    h.IsDayEcmwfIfs,
-				temperature:              h.Temperature2MEcmwfIfs,
-				weatherCode:              h.WeatherCodeEcmwfIfs,
-				apparentTemperature:      h.ApparentTemperatureEcmwfIfs,
-				precipitationProbability: h.PrecipitationProbabilityEcmwfIfs,
-				precipitation:            h.PrecipitationEcmwfIfs,
-				cloudCover:               h.CloudCoverEcmwfIfs,
-				cloudCoverLow:            h.CloudCoverLowEcmwfIfs,
-				cloudCoverMid:            h.CloudCoverMidEcmwfIfs,
-				cloudCoverHigh:           h.CloudCoverHighEcmwfIfs,
-				visibility:               h.VisibilityEcmwfIfs,
-				windSpeed:                h.WindSpeed10MEcmwfIfs,
-				windDirection:            h.WindDirection10MEcmwfIfs,
-				windGusts:                h.WindGusts10MEcmwfIfs,
-				relativeHumidity:         h.RelativeHumidity2MEcmwfIfs,
-				rain:                     h.RainEcmwfIfs,
-				showers:                  h.ShowersEcmwfIfs,
-				snowfall:                 h.SnowfallEcmwfIfs,
-				snowDepth:                h.SnowDepthEcmwfIfs,
-			},
-			daily: dailyColumns{
-				snowfallWaterEquivalentSum: d.SnowfallWaterEquivalentSumEcmwfIfs,
-				weatherCode:                d.WeatherCodeEcmwfIfs,
-				sunrise:                    d.SunriseEcmwfIfs,
-				sunset:                     d.SunsetEcmwfIfs,
-				windDirectionDominant:      d.WindDirection10MDominantEcmwfIfs,
-			},
-		},
-		{
-			model: ModelGfsSeamless,
-			hourly: hourlyColumns{
-				freezingLevelHeight:      h.FreezingLevelHeightGfsSeamless,
-				isDay:                    h.IsDayGfsSeamless,
-				temperature:              h.Temperature2MGfsSeamless,
-				weatherCode:              h.WeatherCodeGfsSeamless,
-				apparentTemperature:      h.ApparentTemperatureGfsSeamless,
-				precipitationProbability: h.PrecipitationProbabilityGfsSeamless,
-				precipitation:            h.PrecipitationGfsSeamless,
-				cloudCover:               h.CloudCoverGfsSeamless,
-				cloudCoverLow:            h.CloudCoverLowGfsSeamless,
-				cloudCoverMid:            h.CloudCoverMidGfsSeamless,
-				cloudCoverHigh:           h.CloudCoverHighGfsSeamless,
-				visibility:               h.VisibilityGfsSeamless,
-				windSpeed:                h.WindSpeed10MGfsSeamless,
-				windDirection:            h.WindDirection10MGfsSeamless,
-				windGusts:                h.WindGusts10MGfsSeamless,
-				relativeHumidity:         h.RelativeHumidity2MGfsSeamless,
-				rain:                     h.RainGfsSeamless,
-				showers:                  h.ShowersGfsSeamless,
-				snowfall:                 h.SnowfallGfsSeamless,
-				snowDepth:                h.SnowDepthGfsSeamless,
-			},
-			daily: dailyColumns{
-				snowfallWaterEquivalentSum: d.SnowfallWaterEquivalentSumGfsSeamless,
-				weatherCode:                d.WeatherCodeGfsSeamless,
-				sunrise:                    d.SunriseGfsSeamless,
-				sunset:                     d.SunsetGfsSeamless,
-				windDirectionDominant:      d.WindDirection10MDominantGfsSeamless,
-			},
-		},
-		{
-			model: ModelNcepNbmConus,
-			hourly: hourlyColumns{
-				freezingLevelHeight:      h.FreezingLevelHeightNcepNbmConus,
-				isDay:                    h.IsDayNcepNbmConus,
-				temperature:              h.Temperature2MNcepNbmConus,
-				weatherCode:              h.WeatherCodeNcepNbmConus,
-				apparentTemperature:      h.ApparentTemperatureNcepNbmConus,
-				precipitationProbability: h.PrecipitationProbabilityNcepNbmConus,
-				precipitation:            h.PrecipitationNcepNbmConus,
-				cloudCover:               h.CloudCoverNcepNbmConus,
-				cloudCoverLow:            h.CloudCoverLowNcepNbmConus,
-				cloudCoverMid:            h.CloudCoverMidNcepNbmConus,
-				cloudCoverHigh:           h.CloudCoverHighNcepNbmConus,
-				visibility:               h.VisibilityNcepNbmConus,
-				windSpeed:                h.WindSpeed10MNcepNbmConus,
-				windDirection:            h.WindDirection10MNcepNbmConus,
-				windGusts:                h.WindGusts10MNcepNbmConus,
-				relativeHumidity:         h.RelativeHumidity2MNcepNbmConus,
-				rain:                     h.RainNcepNbmConus,
-				showers:                  h.ShowersNcepNbmConus,
-				snowfall:                 h.SnowfallNcepNbmConus,
-				snowDepth:                h.SnowDepthNcepNbmConus,
-			},
-			daily: dailyColumns{
-				snowfallWaterEquivalentSum: d.SnowfallWaterEquivalentSumNcepNbmConus,
-				weatherCode:                d.WeatherCodeNcepNbmConus,
-				sunrise:                    d.SunriseNcepNbmConus,
-				sunset:                     d.SunsetNcepNbmConus,
-				windDirectionDominant:      d.WindDirection10MDominantNcepNbmConus,
+				temperature:         h.Temperature2MEcmwfIfs,
+				precipitation:       h.PrecipitationEcmwfIfs,
+				rain:                h.RainEcmwfIfs,
+				snowfall:            h.SnowfallEcmwfIfs,
+				windSpeed:           h.WindSpeed10MEcmwfIfs,
+				windDirection:       h.WindDirection10MEcmwfIfs,
+				windGusts:           h.WindGusts10MEcmwfIfs,
+				freezingLevelHeight: h.FreezingLevelHeightEcmwfIfs,
+				cloudCover:          h.CloudCoverEcmwfIfs,
+				snowDepth:           h.SnowDepthEcmwfIfs,
+				openMeteoSnowfall:   h.SnowfallEcmwfIfs,
 			},
 		},
 		{
 			model: ModelEcmwfAifs025Single,
 			hourly: hourlyColumns{
-				freezingLevelHeight:      h.FreezingLevelHeightEcmwfAifs025Single,
-				isDay:                    h.IsDayEcmwfAifs025Single,
-				temperature:              h.Temperature2MEcmwfAifs025Single,
-				weatherCode:              h.WeatherCodeEcmwfAifs025Single,
-				apparentTemperature:      h.ApparentTemperatureEcmwfAifs025Single,
-				precipitationProbability: h.PrecipitationProbabilityEcmwfAifs025Single,
-				precipitation:            h.PrecipitationEcmwfAifs025Single,
-				cloudCover:               h.CloudCoverEcmwfAifs025Single,
-				cloudCoverLow:            h.CloudCoverLowEcmwfAifs025Single,
-				cloudCoverMid:            h.CloudCoverMidEcmwfAifs025Single,
-				cloudCoverHigh:           h.CloudCoverHighEcmwfAifs025Single,
-				visibility:               h.VisibilityEcmwfAifs025Single,
-				windSpeed:                h.WindSpeed10MEcmwfAifs025Single,
-				windDirection:            h.WindDirection10MEcmwfAifs025Single,
-				windGusts:                h.WindGusts10MEcmwfAifs025Single,
-				relativeHumidity:         h.RelativeHumidity2MEcmwfAifs025Single,
-				rain:                     h.RainEcmwfAifs025Single,
-				showers:                  h.ShowersEcmwfAifs025Single,
-				snowfall:                 h.SnowfallEcmwfAifs025Single,
-				snowDepth:                h.SnowDepthEcmwfAifs025Single,
+				temperature:         h.Temperature2MEcmwfAifs025Single,
+				precipitation:       h.PrecipitationEcmwfAifs025Single,
+				rain:                h.RainEcmwfAifs025Single,
+				snowfall:            h.SnowfallEcmwfAifs025Single,
+				windSpeed:           h.WindSpeed10MEcmwfAifs025Single,
+				windDirection:       h.WindDirection10MEcmwfAifs025Single,
+				windGusts:           h.WindGusts10MEcmwfAifs025Single,
+				freezingLevelHeight: h.FreezingLevelHeightEcmwfAifs025Single,
+				cloudCover:          h.CloudCoverEcmwfAifs025Single,
+				snowDepth:           h.SnowDepthEcmwfAifs025Single,
+				openMeteoSnowfall:   h.SnowfallEcmwfAifs025Single,
 			},
-			daily: dailyColumns{
-				snowfallWaterEquivalentSum: d.SnowfallWaterEquivalentSumEcmwfAifs025Single,
-				weatherCode:                d.WeatherCodeEcmwfAifs025Single,
-				sunrise:                    d.SunriseEcmwfAifs025Single,
-				sunset:                     d.SunsetEcmwfAifs025Single,
-				windDirectionDominant:      d.WindDirection10MDominantEcmwfAifs025Single,
+		},
+		{
+			model: ModelGfsSeamless,
+			hourly: hourlyColumns{
+				temperature:         h.Temperature2MGfsSeamless,
+				precipitation:       h.PrecipitationGfsSeamless,
+				rain:                h.RainGfsSeamless,
+				snowfall:            h.SnowfallGfsSeamless,
+				windSpeed:           h.WindSpeed10MGfsSeamless,
+				windDirection:       h.WindDirection10MGfsSeamless,
+				windGusts:           h.WindGusts10MGfsSeamless,
+				freezingLevelHeight: h.FreezingLevelHeightGfsSeamless,
+				cloudCover:          h.CloudCoverGfsSeamless,
+				snowDepth:           h.SnowDepthGfsSeamless,
+				openMeteoSnowfall:   h.SnowfallGfsSeamless,
+			},
+		},
+		{
+			model: ModelNcepAigfs025,
+			hourly: hourlyColumns{
+				temperature:         h.Temperature2MNcepAigfs025,
+				precipitation:       h.PrecipitationNcepAigfs025,
+				rain:                h.RainNcepAigfs025,
+				snowfall:            h.SnowfallNcepAigfs025,
+				windSpeed:           h.WindSpeed10MNcepAigfs025,
+				windDirection:       h.WindDirection10MNcepAigfs025,
+				windGusts:           h.WindGusts10MNcepAigfs025,
+				freezingLevelHeight: h.FreezingLevelHeightNcepAigfs025,
+				cloudCover:          h.CloudCoverNcepAigfs025,
+				snowDepth:           h.SnowDepthNcepAigfs025,
+				openMeteoSnowfall:   h.SnowfallNcepAigfs025,
+			},
+		},
+		{
+			model: ModelGemSeamless,
+			hourly: hourlyColumns{
+				temperature:         h.Temperature2MGemSeamless,
+				precipitation:       h.PrecipitationGemSeamless,
+				rain:                h.RainGemSeamless,
+				snowfall:            h.SnowfallGemSeamless,
+				windSpeed:           h.WindSpeed10MGemSeamless,
+				windDirection:       h.WindDirection10MGemSeamless,
+				windGusts:           h.WindGusts10MGemSeamless,
+				freezingLevelHeight: h.FreezingLevelHeightGemSeamless,
+				cloudCover:          h.CloudCoverGemSeamless,
+				snowDepth:           h.SnowDepthGemSeamless,
+				openMeteoSnowfall:   h.SnowfallGemSeamless,
+			},
+		},
+		{
+			model: ModelIconSeamless,
+			hourly: hourlyColumns{
+				temperature:         h.Temperature2MIconSeamless,
+				precipitation:       h.PrecipitationIconSeamless,
+				rain:                h.RainIconSeamless,
+				snowfall:            h.SnowfallIconSeamless,
+				windSpeed:           h.WindSpeed10MIconSeamless,
+				windDirection:       h.WindDirection10MIconSeamless,
+				windGusts:           h.WindGusts10MIconSeamless,
+				freezingLevelHeight: h.FreezingLevelHeightIconSeamless,
+				cloudCover:          h.CloudCoverIconSeamless,
+				snowDepth:           h.SnowDepthIconSeamless,
+				openMeteoSnowfall:   h.SnowfallIconSeamless,
+			},
+		},
+		{
+			model: ModelNcepRrfsConus,
+			hourly: hourlyColumns{
+				temperature:         h.Temperature2MNcepRrfsConus,
+				precipitation:       h.PrecipitationNcepRrfsConus,
+				rain:                h.RainNcepRrfsConus,
+				snowfall:            h.SnowfallNcepRrfsConus,
+				windSpeed:           h.WindSpeed10MNcepRrfsConus,
+				windDirection:       h.WindDirection10MNcepRrfsConus,
+				windGusts:           h.WindGusts10MNcepRrfsConus,
+				freezingLevelHeight: h.FreezingLevelHeightNcepRrfsConus,
+				cloudCover:          h.CloudCoverNcepRrfsConus,
+				snowDepth:           h.SnowDepthNcepRrfsConus,
+				openMeteoSnowfall:   h.SnowfallNcepRrfsConus,
 			},
 		},
 	}
@@ -260,7 +211,7 @@ func hasAnyValue[T any](column []*T) bool {
 // daily high, low or total. A total over part of a day is too low, so callers must not show it as a full day's.
 func isPartialDay(h hourlyColumns, hours []int) bool {
 	for _, column := range [][]*float64{
-		h.freezingLevelHeight, h.temperature, h.windSpeed, h.windGusts, h.precipitation, h.rain, h.showers, h.snowfall,
+		h.freezingLevelHeight, h.temperature, h.windSpeed, h.windGusts, h.precipitation, h.rain, h.snowfall,
 	} {
 		if n := len(presentAt(column, hours)); n > 0 && n < len(hours) {
 			return true

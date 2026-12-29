@@ -1,44 +1,44 @@
 # Forecast models
 
-Medi asks Open-Meteo for five weather models at every point: `gem_seamless` (GEM), `ecmwf_ifs` (ECMWF), `gfs_seamless` (GFS), `ncep_nbm_conus` (NBM) and `ecmwf_aifs025_single` (AIFS). Until MEDI-74 it also asked for `gfs_graphcast025` (GraphCast) and `ncep_nam_conus` (NAM); both had stopped sending values, so they were dropped and nothing replaced them.
+Medi compares eight weather models at every point, in this order: `ncep_nbm_conus` (NBM), `ecmwf_ifs` (ECMWF), `ecmwf_aifs025_single` (AIFS, ECMWF's AI model), `gfs_seamless` (GFS), `ncep_aigfs025` (AIGFS, NOAA's AI model), `gem_seamless` (GEM), `icon_seamless` (ICON) and `ncep_rrfs_conus` (RRFS). MEDI-275 added AIGFS, ICON and RRFS and moved the point's single-value fields to a second, smaller request (ADR-0123).
 
 ## Product
 
-- The forecast page and `GET /weather/forecast` show the models that sent values for the point. A model that doesn't cover the point has no line or key entry; at White Pass, BC, that is NBM, so the page shows four models.
-- Where Canada's 2.5 km HRDPS model covers the point, GEM's first 40 hours or so come from it: Open-Meteo's `gem_seamless` uses HRDPS first, then blends into the longer GEM models. The page's sources section says so when GEM is shown. HRDPS is not asked for as a model of its own, because it would repeat GEM.
+- The forecast page and `GET /weather/forecast` show the models that sent values for the point. A model that doesn't cover the point has no line or key entry; at White Pass, BC, that is NBM and RRFS.
+- Each model has a `kind`: `blend` (NBM), `conventional` (ECMWF, GFS, GEM, ICON, RRFS) or `ai` (AIFS, AIGFS).
+- Each model has an `inConsensus` flag. It is false only for AIGFS: against 28 SNOTEL stations in November and December 2026 it gave 33% to 250% of the measured water by site, the least consistent of the eight. AIGFS keeps its own table row, but never moves a low, middle or high across models: the page's shading, middle line, headline and median row, and the snow ratio's median temperature, use only models in consensus.
+- The page's colours stay as `design.md` sets them: NBM, ECMWF, GEM and GFS have lines; the other four count towards the shading only (AIGFS not even that) and appear in the snow table.
+- Where Canada's 2.5 km HRDPS model covers the point, GEM's first 40 hours or so come from it: Open-Meteo's `gem_seamless` uses HRDPS first, then blends into the longer GEM models. The page's sources section says so when GEM is shown.
 - Values stay in inches, °F and mph for Canadian points too.
+- The dashboard's small snow and wind request keeps the five models it had before MEDI-275, as its own list.
 
-## Coverage checked on 2026-12-26
+## Coverage checked on 2026-12-29
 
-Hours with a temperature, out of 240 requested:
+Hours with a temperature at Red Mountain Pass, out of 336 requested: NBM 270, ECMWF, AIFS, GFS and AIGFS 336, GEM 246, ICON 174, RRFS 90. AIFS and AIGFS send no gusts. Only GFS, ICON and RRFS send a freezing level. RRFS sends nothing at Rogers Pass, BC. A missing gust, freezing level or hour is left out, never 0.
 
-| Model                           | Rogers Pass | Whistler | Banff | White Pass, BC (59.71, -135.05) | Grand Mesa  |
-| ------------------------------- | ----------- | -------- | ----- | ------------------------------- | ----------- |
-| gem_seamless                    | 229         | 229      | 229   | 229                             | 229         |
-| ecmwf_ifs                       | 240         | 240      | 240   | 240                             | 240         |
-| gfs_seamless                    | 240         | 240      | 240   | 240                             | 240         |
-| ecmwf_aifs025_single (no gusts) | 240         | 240      | 240   | 240                             | 240         |
-| ncep_nbm_conus                  | 240         | 240      | 240   | not covered                     | 240         |
-| ncep_nam_conus (dropped)        | not covered | 0        | 0     | not covered                     | 0           |
-| gfs_graphcast025 (dropped)      | 0           | 0        | 0     | 0                               | 0           |
-| gem_hrdps_continental           | 43          | 43       | 43    | 43                              | not covered |
+## Cut, and why
 
-- NAM's last run in Open-Meteo's metadata is 2026-11-03 06:00 UTC. GraphCast's is 2026-05-05 00:00 UTC, with no values in the last 60 days.
-- `gem_seamless` equals `gem_hrdps_continental` for the first 40 hours at the four Canadian points (temperature, snowfall and gusts). HRDPS also covers the northern US (Snoqualmie, Glacier, the Tetons, Mount Washington) but not Grand Mesa, Berthoud Pass or Salt Lake.
-- When several models are asked for, Open-Meteo leaves an uncovered model's fields out and still answers 200, so Medi doesn't choose models by location.
+- HRRR: already GFS's first two days (`gfs_seamless`). NAM is retired and GraphCast sends nothing.
+- UKMO: 6 days, no freezing level or snow depth. JMA, CMA and Météo-France: coarse or short.
+- `showers`, every daily variable except sunrise and sunset, and per-model copies of fields that only need one value. 14 days instead of 16.
 
 ## Cost
 
-One forecast request asks for 25 variables per model over 16 days. With five models it costs 25 weighted calls (25 x 5 / 10, times 2 two-week blocks), down from 35 with seven ([call budget](open-meteo-call-budget.md)).
+Two requests per point, from the same cache, saved answers and daily budget ([call budget](open-meteo-call-budget.md)):
+
+- Request 1, every model: 10 hourly variables, 8 models, 14 days, 8.0 weighted calls (10 x 8 / 10).
+- Request 2, the point's conditions: no `models` parameter, 9 hourly and 2 daily variables, 14 days, 1.1 weighted calls.
+
+Together 9.1, down from 14.29 for the old single request (25 variables, 5 models, 16 days).
 
 ## Noticing the next dead model
 
-After each answer from Open-Meteo (not each cache hit), the API checks which requested models sent no value at all in any hourly or daily column. It logs one warning naming them (`open-meteo sent no values for some requested models`, field `models`). NBM missing is normal outside its area and is logged at info level instead.
+After each answer from Open-Meteo (not each cache hit), the API checks which requested models sent no value at all. It logs one warning naming them (`open-meteo sent no values for some requested models`, field `models`). NBM and RRFS missing is normal outside their areas and is logged at info level instead.
 
 ## How it works
 
-- `apps/api/internal/providers/openmeteo/client.go`: `modelVars`, the one model list. `ForecastRequestCost` counts it.
-- `apps/api/internal/providers/openmeteo/model_values.go`: `modelsWithoutValues` and the log lines, called from `Client.GetForecast`.
-- `apps/api/internal/weather/models.go` (`AllModels`) and `columns.go`: the same five models, their names and their columns.
-- Recorded test data from before MEDI-74 still holds GraphCast and NAM columns; they are ignored when read.
-- Tests: `openmeteo/model_values_test.go` (the five models asked for, the log lines), `openmeteo/budget_test.go` (the cost), `weather/ensemble_budget_test.go` (the ensemble gets half the daily budget), `weather/service_partial_day_test.go` (the recorded sample maps the five models), `cmd/api/weather_test.go` (a point with no NBM) and `apps/web/app/forecast/page.test.tsx` (no NBM on the page, the HRDPS sentence).
+- `apps/api/internal/providers/openmeteo/client.go`: `modelVars` and `hourlyVars` (request 1), `conditionsHourlyVars` and `conditionsDailyVars` (request 2), `snowWindModelVars` (the dashboard). `ForecastRequestCost` and `ConditionsRequestCost` count them.
+- `apps/api/internal/providers/openmeteo/cache.go`: `CachingClient.GetForecast` makes request 1, then request 2, and adds the second to a copy of the first. When only request 2 fails, the forecast is returned without conditions.
+- `apps/api/internal/weather/models.go` (`AllModels`: name, kind, consensus, own snowfall) and `columns.go`: the eight models and their columns.
+- Recorded test data (`weather/testdata/openmeteo_forecast_response.json`) was extended by hand: AIGFS from GFS with no gusts or freezing level, ICON from GEM for 174 hours, RRFS from NBM for 90 hours, then null.
+- Tests: `openmeteo/models_test.go` (the exact requests and costs), `openmeteo/conditions_test.go` (both requests, request 2 failing), `openmeteo/model_values_test.go` (the log lines), `weather/service_partial_day_test.go` (the water split and the recorded sample), `cmd/api/weather_test.go` (kinds, consensus, conditions, sunrise) and `apps/web/app/forecast/forecast.test.ts` (consensus on the page).

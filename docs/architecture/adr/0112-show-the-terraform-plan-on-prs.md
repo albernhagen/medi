@@ -1,6 +1,6 @@
 ---
 title: Infra PRs show their Terraform plan, made by an account that can only read
-status: proposed
+status: proposed; its applies by Andy superseded by ADR-0124
 date: 2026-12-29
 ---
 

@@ -64,6 +64,12 @@ async function render(
   }
 }
 
+/** "What the avalanche center says", from the finished stream, up to the CAIC or reports part. */
+const centerSection = (page: string) => {
+  const start = page.lastIndexOf('aria-labelledby="avalanche-text-heading"');
+  return page.slice(start, page.indexOf("</details>", start));
+};
+
 /** The danger section beside the summary, from the finished stream. */
 const dangerSection = (page: string) => {
   const start = page.lastIndexOf('<section id="avalanche"');
@@ -72,7 +78,7 @@ const dangerSection = (page: string) => {
 
 describe("ForecastPage with the avalanche forecast", () => {
   it("GivenAUsPointInAZone_WhenThePageOpens_ThenShowsDangerProblemsTextTimesAndLinks", async () => {
-    const { page, text, urls } = await render(
+    const { page, urls } = await render(
       avalanche((b) => ({
         ...b,
         discussion: "<p>A weak <strong>base</strong>.</p><ul><li>Avoid steep slopes</li></ul>",
@@ -85,7 +91,9 @@ describe("ForecastPage with the avalanche forecast", () => {
     // The danger block: two days side by side, each headed with its date, in the center's
     // ratings, top band first.
     const top = dangerSection(page);
-    expect(top).toContain("Colorado Avalanche Information Center</h2>");
+    expect(top).toContain(
+      '<h2 id="avalanche-heading">Avalanche danger</h2><p class="quiet zone-name">Colorado Avalanche Information Center<!-- --> · Grand Mesa</p>',
+    );
     expect(top).toContain('<div class="danger-days"><div class="danger-day">');
     expect(plain(top)).toContain(
       "Fri Feb 204 High, Above treeline4 High, Near treeline3 Considerable, Below treeline" +
@@ -99,29 +107,33 @@ describe("ForecastPage with the avalanche forecast", () => {
       "Issued Thu, Feb 19, 4:30 PM MST. Expires Fri, Feb 20, 4:30 PM MST.",
     );
     expect(top).toContain('href="https://avalanche.state.co.us/?lat=39.11539&amp;lng=-107.6584"');
-    // The center's words: the quote, the problems with their notes, the whole discussion.
-    expect(text).toContain(
-      "Word for word from Colorado Avalanche Information Center, by Ben Pritchett.",
-    );
-    expect(page).toContain('<blockquote class="quote center-text"><p>The Avalanche Warning');
-    expect(text).toContain("Persistent Slab");
-    expect(text).toContain(
+    // The problem rows sit in the danger section, under the danger blocks (MEDI-290).
+    expect(plain(top)).toContain("Persistent Slab");
+    expect(plain(top)).toContain(
       "North, northeast, east, northwest above treeline; north, northeast, east, northwest near treeline",
     );
-    expect(page).toContain('role="img" aria-label="Likelihood: very likely"');
-    expect(text).toContain("Each ring is an elevation band: above treeline in the centre");
-    expect(text).toContain("Weak snow.");
-    expect(page).toContain(
+    expect(top).toContain('role="img" aria-label="Likelihood: very likely"');
+    expect(plain(top)).toContain("Each ring is an elevation band: above treeline in the centre");
+    expect(plain(top)).not.toContain("Weak snow.");
+    // What the avalanche center says: the bottom line shows; the problem notes, the whole
+    // discussion and the field reports link are in place behind "Read the full forecast".
+    const words = centerSection(page);
+    expect(words).toContain('<h2 id="avalanche-text-heading">What the avalanche center says</h2>');
+    expect(plain(words)).toContain(
+      "Word for word from Colorado Avalanche Information Center, by Ben Pritchett.",
+    );
+    const [shown = "", full = ""] = words.split('<details class="read-more">');
+    expect(shown).toContain('<blockquote class="quote center-text"><p>The Avalanche Warning');
+    expect(full).toMatch(/^<summary>Read the full forecast<\/summary>/);
+    expect(plain(full)).toContain("Persistent SlabWeak snow.");
+    expect(full).toContain(
       "<p>A weak <strong>base</strong>.</p><ul><li>Avoid steep slopes</li></ul>",
     );
-    // CAIC's field reports page, under the forecast.
-    expect(page).toContain('href="https://avalanche.state.co.us/observations/view-field-reports"');
-    // The center's words stream into the column beside the snow by model table.
-    expect(page).toContain('<div class="forecast-left"><!--$?--><template');
-    expect(page).toContain('<div class="forecast-right"><section class="by-model"');
-    expect(page).toContain(
-      '<section class="avalanche-text" aria-labelledby="avalanche-text-heading">',
-    );
+    expect(full).toContain('href="https://avalanche.state.co.us/observations/view-field-reports"');
+    // It streams into the forecasters' block, after the danger and before the snow field.
+    const block = page.indexOf('<div class="forecast-wrap forecasters">');
+    expect(block).toBeGreaterThan(page.indexOf('<div class="forecast-wrap forecast-top">'));
+    expect(block).toBeLessThan(page.indexOf('<section class="snow-field"'));
   });
 
   it("GivenScriptsAndEventHandlersInTheText_WhenShown_ThenNoneReachesThePage", async () => {
@@ -464,8 +476,7 @@ describe("ForecastPage with the avalanche forecast", () => {
     );
     expect(css).toMatch(/\.problem \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
     expect(css).toMatch(/\.problem-list \{\s*grid-template-columns: minmax\(0, 1fr\);/);
-    expect(css).toMatch(
-      /\.forecast-left:empty,\s*\.forecast-lower:has\(> \.forecast-left:only-child:empty\) \{\s*display: none;/,
-    );
+    // With nothing from either forecaster, their block takes no room.
+    expect(css).toMatch(/\.forecasters:empty \{\s*display: none;/);
   });
 });

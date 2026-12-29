@@ -34,10 +34,16 @@ const (
 	storeKeyVersion = "v1"
 )
 
-// ForecastFetcher is the forecast call CachingClient wraps: the raw body, so it can be saved unchanged.
-// *Client implements it.
+// ForecastFetcher is the forecast call CachingClient wraps (request 1, every model's values): the raw body,
+// so it can be saved unchanged. *Client implements it.
 type ForecastFetcher interface {
 	GetForecastRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error)
+}
+
+// ConditionsFetcher is the conditions call (request 2, one value set for the point). A ForecastFetcher
+// that also implements it, as *Client does, gets its conditions added to every forecast.
+type ConditionsFetcher interface {
+	GetConditionsRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error)
 }
 
 // CacheOptions configures a caching client. Zero values take the defaults above; a nil Now is time.Now
@@ -57,9 +63,15 @@ type CacheOptions struct {
 // for the daily limit. After a failure it makes no new call for FailurePause.
 //
 // Answers are shared between callers: treat them as read-only.
+//
+// GetForecast makes the forecast request and then, when next is also a ConditionsFetcher, the conditions
+// request, each with its own cache entry, stored answer and cost from the same budget. When only the
+// conditions request fails, the forecast is still returned, without conditions (MEDI-275).
 type CachingClient struct {
 	*pointCache[ForecastAPIResponse]
-	next ForecastFetcher
+	conditions     *pointCache[ConditionsAPIResponse]
+	next           ForecastFetcher
+	conditionsNext ConditionsFetcher // nil when next has no conditions call
 }
 
 // pointCache holds the cache, the one-call-per-point rule, the failure pauses and the budget check that
@@ -137,11 +149,15 @@ type inflightCall[T any] struct {
 
 // NewCachingClient wraps next. budget is shared with every other Open-Meteo caller.
 func NewCachingClient(next ForecastFetcher, budget *DailyBudget, opts CacheOptions, logger *slog.Logger) *CachingClient {
-	return &CachingClient{
+	c := &CachingClient{
 		pointCache: newPointCache(budget, opts, logger.With("component", "openmeteo-cache"), "forecast",
 			func(r *ForecastAPIResponse) *time.Time { return &r.FetchedAt }),
+		conditions: newPointCache(budget, opts, logger.With("component", "openmeteo-conditions-cache"), "conditions",
+			func(r *ConditionsAPIResponse) *time.Time { return &r.FetchedAt }),
 		next: next,
 	}
+	c.conditionsNext, _ = next.(ConditionsFetcher)
+	return c
 }
 
 func newPointCache[T any](budget *DailyBudget, opts CacheOptions, logger *slog.Logger, what string, stamp func(*T) *time.Time) *pointCache[T] {
@@ -182,22 +198,46 @@ func (c *pointCache[T]) StaleTTL() time.Duration { return c.staleTTL }
 
 // forecastKey is GetForecast's cache key.
 func forecastKey(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) cacheKey {
-	return newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone, requestVariables(hourlyVars, dailyVars), modelVars)
+	return newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone, requestVariables(hourlyVars, nil), modelVars)
+}
+
+// conditionsKey is the conditions request's cache key: the same point, no models.
+func conditionsKey(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) cacheKey {
+	return newCacheKey(latitude, longitude, elevationMeters, forecastDays, timezone,
+		requestVariables(conditionsHourlyVars, conditionsDailyVars), nil)
 }
 
 // GetForecast returns the forecast for the point, from the cache when it has a fresh answer. The
 // coordinates sent to Open-Meteo are the rounded ones in the cache key, so every request that shares an
 // answer asked for the same thing. The answer's FetchedAt says when it came from Open-Meteo.
+//
+// With a ConditionsFetcher, the answer is a copy of the cached one with Conditions set from the conditions
+// request, or nil when that request failed: the forecast does not depend on it.
 func (c *CachingClient) GetForecast(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*ForecastAPIResponse, error) {
 	key := forecastKey(latitude, longitude, elevationMeters, forecastDays, timezone)
 	lat, lon := float64(key.latE2)/100, float64(key.lonE2)/100
-	return c.get(key, ForecastRequestCost(key.days), func() ([]byte, error) {
+	forecast, err := c.get(key, ForecastRequestCost(key.days), func() ([]byte, error) {
 		body, err := c.next.GetForecastRaw(lat, lon, float64(key.elevM), key.days, key.timezone)
 		if err == nil {
 			logModelsWithoutValues(c.logger, body, lat, lon)
 		}
 		return body, err
 	})
+	if err != nil || c.conditionsNext == nil {
+		return forecast, err
+	}
+	ckey := conditionsKey(latitude, longitude, elevationMeters, forecastDays, timezone)
+	conditions, err := c.conditions.get(ckey, ConditionsRequestCost(ckey.days), func() ([]byte, error) {
+		return c.conditionsNext.GetConditionsRaw(lat, lon, float64(ckey.elevM), ckey.days, ckey.timezone)
+	})
+	if err != nil {
+		c.logger.Warn("no conditions for the point; the forecast is sent without them", "error", err)
+		conditions = nil
+	}
+	// A shallow copy: the cached answer is shared and never changed.
+	out := *forecast
+	out.Conditions = conditions
+	return &out, nil
 }
 
 // Cached returns the point's forecast when the memory cache holds a fresh one, else nil. It never calls Open-Meteo, reads the Store or spends from the budget. The arguments are

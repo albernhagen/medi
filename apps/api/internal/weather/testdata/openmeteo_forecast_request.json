@@ -5,9 +5,8 @@
     "latitude": "39.115390",
     "longitude": "-107.658400",
     "elevation": "836.218800",
-    "hourly": "freezing_level_height,is_day,temperature_2m,weather_code,apparent_temperature,precipitation_probability,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,rain,showers,snowfall,snow_depth",
-    "daily": "snowfall_water_equivalent_sum,weather_code,sunrise,sunset,wind_direction_10m_dominant",
-    "models": "gem_seamless,ecmwf_ifs,gfs_seamless,ncep_nbm_conus,gfs_graphcast025,ecmwf_aifs025_single,ncep_nam_conus",
+    "hourly": "temperature_2m,precipitation,rain,snowfall,wind_speed_10m,wind_direction_10m,wind_gusts_10m,freezing_level_height,cloud_cover,snow_depth",
+    "models": "ncep_nbm_conus,ecmwf_ifs,ecmwf_aifs025_single,gfs_seamless,ncep_aigfs025,gem_seamless,icon_seamless,ncep_rrfs_conus",
     "timezone": "America/Denver",
     "forecast_days": "16",
     "timeformat": "iso8601",
@@ -17,5 +16,5 @@
   },
   "headers": {},
   "body": null,
-  "notes": "Open-Meteo multi-model weather forecast for Aspen, CO. Elevation is in meters (2743.5 ft * 0.3048). No authentication required."
+  "notes": "Open-Meteo multi-model weather forecast (request 1). The response was recorded with five models on 2026-02-19 and extended by hand for MEDI-275: AIGFS from GFS with no gusts or freezing level, ICON from GEM for 174 hours, RRFS from NBM for 90 hours, then null; freezing level kept only for GFS, ICON and RRFS, and no AIFS gusts, as the live API sent on 2026-12-29. Still 16 days long; the API now asks for 14. No authentication required."
 }

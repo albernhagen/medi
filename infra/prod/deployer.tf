@@ -18,6 +18,8 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   attribute_mapping = {
     "google.subject"         = "assertion.sub"
     "attribute.workflow_ref" = "assertion.workflow_ref"
+    # Both at once, so neither another workflow nor a job without the approval can apply (applier.tf).
+    "attribute.applies" = "assertion.sub == 'repo:${var.github_repository}:environment:apply' && assertion.workflow_ref == '${local.apply_workflow}' ? 'yes' : 'no'"
   }
 
   # The ID pins it against a deleted and re-created repo of the same name.

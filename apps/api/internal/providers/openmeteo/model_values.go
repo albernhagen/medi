@@ -64,8 +64,8 @@ func columnHasValue(raw json.RawMessage) bool {
 }
 
 // logModelsWithoutValues logs, once per answer from Open-Meteo, the models that sent no value at all, so a
-// model that stops running is noticed. NBM missing is normal outside its area, so it is logged at info level;
-// any other model is a warning.
+// model that stops running is noticed. NBM missing is normal outside its area, so it is logged at info level,
+// so is RRFS; any other model is a warning.
 func logModelsWithoutValues(logger *slog.Logger, body []byte, latitude, longitude float64) {
 	missing, err := modelsWithoutValues(body)
 	if err != nil {
@@ -73,8 +73,8 @@ func logModelsWithoutValues(logger *slog.Logger, body []byte, latitude, longitud
 	}
 	var dead []string
 	for _, model := range missing {
-		if model == modelNbm {
-			logger.Info("open-meteo sent no values for NBM: the point is outside its area",
+		if regionalModels[model] {
+			logger.Info("open-meteo sent no values for a regional model: the point is outside its area",
 				"model", model, "latitude", latitude, "longitude", longitude)
 			continue
 		}

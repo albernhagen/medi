@@ -36,3 +36,17 @@ export function parseCoordinates(
     },
   };
 }
+
+// A pasted pair: two plain decimals split by a comma, spaces, or both, such as "39.11, -107.65".
+const PAIR = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(?:,\s*|\s+)([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*$/;
+
+/**
+ * The point in a latitude and longitude pair typed or pasted into the search box, or null when the
+ * text is not one, or a number is out of range (then the text is searched as a place name).
+ */
+export function parseCoordinatePair(text: string): Coordinates | null {
+  const match = PAIR.exec(text);
+  if (!match) return null;
+  const parsed = parseCoordinates({ latitude: match[1]!, longitude: match[2]! });
+  return parsed.ok ? parsed.coordinates : null;
+}

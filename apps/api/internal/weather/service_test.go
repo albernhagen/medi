@@ -6,7 +6,6 @@ import (
 	"medi/internal/types"
 	"os"
 	"testing"
-	"time"
 )
 
 func TestToPercentage(t *testing.T) {
@@ -47,57 +46,6 @@ func TestToPercentage(t *testing.T) {
 			result := toPercentage(tt.input)
 			if result != tt.expected {
 				t.Errorf("toPercentage(%d) = %v, want %v", tt.input, result, tt.expected)
-			}
-		})
-	}
-}
-
-func TestToTime(t *testing.T) {
-	tests := []struct {
-		name      string
-		input     string
-		expectNil bool
-	}{
-		{
-			name:      "valid time",
-			input:     "2025-01-15T10:30",
-			expectNil: false,
-		},
-		{
-			name:      "invalid format",
-			input:     "not a time",
-			expectNil: true,
-		},
-		{
-			name:      "empty string",
-			input:     "",
-			expectNil: true,
-		},
-		{
-			name:      "different format",
-			input:     "2025-01-15 10:30:00",
-			expectNil: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := toTime(tt.input)
-
-			if tt.expectNil {
-				if !result.IsZero() {
-					t.Errorf("toTime(%q) expected zero time, got %v", tt.input, result)
-				}
-			} else {
-				if result.IsZero() {
-					t.Errorf("toTime(%q) expected non-zero time, got zero", tt.input)
-				}
-
-				// Verify the parsed time matches input
-				expected, _ := time.Parse("2006-01-02T15:04", tt.input)
-				if !result.Equal(expected) {
-					t.Errorf("toTime(%q) = %v, want %v", tt.input, result, expected)
-				}
 			}
 		})
 	}
@@ -290,8 +238,8 @@ func TestMapForecastAPIResponseToForecast(t *testing.T) {
 	}
 
 	// Verify current conditions were mapped (should have 5 models)
-	if len(forecast.CurrentConditions.Temperature) != 5 {
-		t.Errorf("CurrentConditions.Temperature has %d models, want 5", len(forecast.CurrentConditions.Temperature))
+	if len(forecast.CurrentConditions.Temperature) != 8 {
+		t.Errorf("CurrentConditions.Temperature has %d models, want 8", len(forecast.CurrentConditions.Temperature))
 	}
 
 	// Verify temperature mapping for GFS model (values from real API will vary)
@@ -327,47 +275,13 @@ func TestMapForecastAPIResponseToForecast(t *testing.T) {
 	if len(forecast.DailyForecasts) > 0 {
 		firstDay := forecast.DailyForecasts[0]
 
-		// Should have weather data for GFS model
-		gfsDailyWeather, ok := firstDay.Weather.GetForModel(ModelGfsSeamless)
-		if !ok {
-			t.Error("GFS model not found in daily weather map")
-		} else {
-			// Weather code should be valid (0-99)
-			if gfsDailyWeather.Code < 0 || gfsDailyWeather.Code > 99 {
-				t.Errorf("GFS daily weather code %d seems invalid", gfsDailyWeather.Code)
-			}
-			t.Logf("First day GFS weather code: %d (%s)", gfsDailyWeather.Code, gfsDailyWeather.Description)
+		// The day's main wind direction is worked out from the hours.
+		if d, ok := firstDay.WindDominantDirection.GetForModel(ModelGfsSeamless); !ok || d.Degrees < 0 || d.Degrees >= 360 {
+			t.Errorf("GFS main wind direction = %v (present %v), want 0 to 359", d.Degrees, ok)
 		}
-
-		// Should have snowfall data
-		gfsSnowfall, ok := firstDay.SnowfallWaterEquivalentSum.GetForModel(ModelGfsSeamless)
-		if !ok {
-			t.Error("GFS model not found in snowfall map")
-		} else {
-			// Snowfall should be non-negative
-			if gfsSnowfall < 0 {
-				t.Errorf("GFS snowfall %v should be non-negative", gfsSnowfall)
-			}
-			t.Logf("First day GFS snowfall water equivalent: %.2f inches", gfsSnowfall)
-		}
-
-		// Validate sunrise/sunset
-		gfsSunrise, ok := firstDay.Sunrise.GetForModel(ModelGfsSeamless)
-		if !ok {
-			t.Error("GFS model not found in sunrise map")
-		} else if gfsSunrise.IsZero() {
-			t.Error("GFS sunrise time is zero")
-		} else {
-			t.Logf("First day sunrise: %s", gfsSunrise.Format("15:04"))
-		}
-
-		gfsSunset, ok := firstDay.Sunset.GetForModel(ModelGfsSeamless)
-		if !ok {
-			t.Error("GFS model not found in sunset map")
-		} else if gfsSunset.IsZero() {
-			t.Error("GFS sunset time is zero")
-		} else {
-			t.Logf("First day sunset: %s", gfsSunset.Format("15:04"))
+		// The fixture has no conditions answer: no sunrise or sunset.
+		if firstDay.Sunrise != nil || firstDay.Sunset != nil {
+			t.Error("sunrise or sunset set without the conditions answer")
 		}
 	}
 
@@ -436,18 +350,15 @@ func TestMapForecastAPIResponseToForecast_AspenSnapshot(t *testing.T) {
 		t.Fatalf("mapForecastAPIResponseToForecast error: %v", err)
 	}
 
-	// All 5 models should have current conditions
-	if len(forecast.CurrentConditions.Temperature) != 5 {
-		t.Errorf("CurrentConditions.Temperature has %d models, want 5", len(forecast.CurrentConditions.Temperature))
+	// All 8 models have current conditions at the snapshot's hour (RRFS's 90 hours include it).
+	if len(forecast.CurrentConditions.Temperature) != 8 {
+		t.Errorf("CurrentConditions.Temperature has %d models, want 8", len(forecast.CurrentConditions.Temperature))
 	}
-	if len(forecast.CurrentConditions.Weather) != 5 {
-		t.Errorf("CurrentConditions.Weather has %d models, want 5", len(forecast.CurrentConditions.Weather))
+	if len(forecast.CurrentConditions.Wind) != 8 {
+		t.Errorf("CurrentConditions.Wind has %d models, want 8", len(forecast.CurrentConditions.Wind))
 	}
-	if len(forecast.CurrentConditions.Wind) != 5 {
-		t.Errorf("CurrentConditions.Wind has %d models, want 5", len(forecast.CurrentConditions.Wind))
-	}
-	if len(forecast.CurrentConditions.CloudCover) != 5 {
-		t.Errorf("CurrentConditions.CloudCover has %d models, want 5", len(forecast.CurrentConditions.CloudCover))
+	if len(forecast.CurrentConditions.CloudCover) != 8 {
+		t.Errorf("CurrentConditions.CloudCover has %d models, want 8", len(forecast.CurrentConditions.CloudCover))
 	}
 
 	// Validate temperature ranges are reasonable for all models
@@ -471,27 +382,18 @@ func TestMapForecastAPIResponseToForecast_AspenSnapshot(t *testing.T) {
 	if len(forecast.DailyForecasts) > 0 {
 		day := forecast.DailyForecasts[0]
 
-		// Check sunrise/sunset for GFS
-		sunrise, ok := day.Sunrise.GetForModel(ModelGfsSeamless)
-		if !ok {
-			t.Error("No GFS sunrise data")
-		} else if sunrise.IsZero() {
-			t.Error("GFS sunrise is zero")
+		// No AIFS or AIGFS gusts and no ECMWF freezing level: left out, never 0.
+		for _, model := range []string{ModelEcmwfAifs025Single, ModelNcepAigfs025} {
+			if g, ok := day.MaxWindGusts[model]; ok {
+				t.Errorf("%s gusts = %v, want none", model, g.Mph)
+			}
 		}
-
-		sunset, ok := day.Sunset.GetForModel(ModelGfsSeamless)
-		if !ok {
-			t.Error("No GFS sunset data")
-		} else if sunset.IsZero() {
-			t.Error("GFS sunset is zero")
+		if f, ok := day.HighestFreezingLevelHeightFt[ModelEcmwIfs]; ok {
+			t.Errorf("ECMWF freezing level = %v, want none", f)
 		}
-
-		// Snowfall water equivalent should be non-negative
-		swe, ok := day.SnowfallWaterEquivalentSum.GetForModel(ModelGfsSeamless)
-		if !ok {
-			t.Error("No GFS snowfall water equivalent data")
-		} else if swe < 0 {
-			t.Errorf("GFS snowfall water equivalent = %f, should be >= 0", swe)
+		swe := 0.0
+		for _, h := range day.HourlyForecasts {
+			swe += h.SnowWater[ModelGfsSeamless].Inches
 		}
 
 		// High/low temps should make sense
