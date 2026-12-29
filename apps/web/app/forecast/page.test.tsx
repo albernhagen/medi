@@ -570,7 +570,6 @@ describe("ForecastPage", () => {
       "part-alerts",
       "part-danger",
       "today&#x27;s weather data calls",
-      'class="forecast-wrap forecast-ask"',
       "part-center",
       "part-office",
       "part-source",
@@ -822,7 +821,7 @@ describe("other states", () => {
   const failed = (failure: "not_covered" | "daily_limit" | "unavailable") =>
     plain(screen({ status: "failed", input, failure }));
 
-  it("GivenEachFailure_WhenRendered_ThenShowsADifferentMessageAndTheForm", () => {
+  it("GivenEachFailure_WhenRendered_ThenShowsADifferentMessageAndNoCoordinateForm", () => {
     const notCovered = failed("not_covered");
     const limit = failed("daily_limit");
     const down = failed("unavailable");
@@ -837,26 +836,32 @@ describe("other states", () => {
     );
     expect(new Set([notCovered, limit, down]).size).toBe(3);
     for (const out of [notCovered, limit, down]) {
-      expect(out).toContain("Show forecast");
+      expect(out).not.toMatch(/Show forecast|Latitude|Longitude/);
       expect(out).not.toMatch(/Grand Mesa|sample/i);
     }
   });
 
-  it("GivenNoPoint_WhenRendered_ThenShowsTheFormNotTheSample", () => {
+  it("GivenNoPoint_WhenRendered_ThenPointsToTheHeaderSearchWithNoCoordinateForm", () => {
     const out = screen({ status: "form", input: { latitude: "", longitude: "" }, errors: {} });
-    expect(out).toMatch(/<form [^>]*action="\/forecast" method="get"/);
-    expect(plain(out)).not.toMatch(/Grand Mesa|sample|Snow by model/i);
+    expect(out).not.toContain("<form");
+    expect(out).not.toContain("<input");
+    expect(plain(out)).toContain("Find a place");
+    expect(plain(out)).toContain(
+      "Search for a peak, pass, town or ski area at the top of the page, or press Use my location.",
+    );
+    expect(plain(out)).not.toMatch(/Grand Mesa|sample|Snow by model|latitude and longitude to/i);
   });
 
-  it("GivenABadPoint_WhenRendered_ThenTheFormShowsTheErrorAndKeepsTheInput", () => {
+  it("GivenABadPointInTheLink_WhenRendered_ThenSaysSoAndPointsToTheHeaderSearch", () => {
     const out = screen({
       status: "form",
       input: { latitude: "91", longitude: "-107" },
       errors: { latitude: "Enter a latitude from -90 to 90, for example 39.115." },
     });
-    expect(out).toContain('value="91"');
-    expect(out).toContain('aria-invalid="true"');
-    expect(plain(out)).toContain("Enter a latitude from -90 to 90");
+    expect(out).not.toContain("<input");
+    expect(plain(out)).toContain("This link has no valid point");
+    expect(plain(out)).toContain("at the top of the page");
+    expect(plain(out)).not.toContain("Enter a latitude");
   });
 
   it("GivenNoModelHasData_WhenRendered_ThenShowsTheEmptyState", () => {
@@ -871,11 +876,12 @@ describe("other states", () => {
     expect(out).toContain("No weather model has data for this point right now.");
   });
 
-  it("GivenNoPointInTheAddress_WhenThePageRenders_ThenShowsTheFormWithoutCallingTheApi", async () => {
+  it("GivenNoPointInTheAddress_WhenThePageRenders_ThenPointsToTheSearchWithoutCallingTheApi", async () => {
     const page = await ForecastPage({ searchParams: Promise.resolve({ latitude: ["", "x"] }) });
     const out = renderToStaticMarkup(page);
     expect(out).toContain("<h1>Forecast</h1>");
-    expect(out).toMatch(/<form [^>]*action="\/forecast" method="get"/);
+    expect(out).toContain("Find a place");
+    expect(out).not.toContain("<form");
   });
 });
 

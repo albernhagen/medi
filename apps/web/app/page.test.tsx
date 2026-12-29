@@ -1,10 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { LATITUDE_MESSAGE } from "../lib/coordinates";
 import { THEME_SCRIPT } from "../lib/theme";
 import RootLayout, { metadata } from "./layout";
 import Home from "./page";
-import { PointForm } from "./point-form";
 
 // next/font only works inside the Next.js compiler; outside it the loader is an empty module.
 vi.mock("next/font/local", () => ({
@@ -21,36 +19,31 @@ vi.mock("next/headers", () => ({
       name === "medi_session" && session.token ? { name, value: session.token } : undefined,
   }),
 }));
-vi.mock("next/navigation", () => ({
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
   usePathname: () => "/",
   useRouter: () => ({ push: () => {} }),
 }));
 
-describe("Home", () => {
-  it("GivenFirstVisit_WhenRendered_ThenTheFormLeadsToTheForecastPage", () => {
-    const html = renderToStaticMarkup(<Home />);
-    expect(html).toContain("<h1>Medi</h1>");
-    expect(html).toMatch(/<form [^>]*action="\/forecast" method="get"/);
-    expect(html).toContain('<label for="latitude">Latitude</label>');
-    expect(html).toContain('<label for="longitude">Longitude</label>');
-    expect(html).toContain('name="latitude"');
-    expect(html).toContain('name="longitude"');
-    expect(html).toContain('<button type="submit">Show forecast</button>');
-  });
-});
+/** Where a Next.js redirect() error sends the browser. */
+const redirectTarget = (error: unknown) =>
+  String((error as { digest?: unknown }).digest ?? "").split(";")[2];
 
-describe("PointForm", () => {
-  it("GivenInvalidInput_WhenRendered_ThenShowsTheFieldMessageAndMarksTheField", () => {
-    const html = renderToStaticMarkup(
-      <PointForm
-        input={{ latitude: "abc", longitude: "10" }}
-        errors={{ latitude: LATITUDE_MESSAGE }}
-      />,
-    );
-    expect(html).toContain(`<p id="latitude-error" class="error">${LATITUDE_MESSAGE}</p>`);
-    expect(html).toContain('aria-invalid="true" aria-describedby="latitude-error"');
-    expect(html).not.toContain("longitude-error");
-    expect(html).toContain('value="abc"');
+describe("Home", () => {
+  it("GivenASignedOutVisitor_WhenRendered_ThenLinksToSignInWithNoCoordinateForm", async () => {
+    session.token = "";
+    const html = renderToStaticMarkup(await Home());
+    expect(html).toContain("<h1>Medi</h1>");
+    expect(html).toContain('<a href="/sign-in">Sign in</a>');
+    expect(html).not.toContain("<form");
+    expect(html).not.toContain("<input");
+    expect(html).not.toMatch(/latitude|longitude/i);
+  });
+
+  it("GivenASignedInUser_WhenVisitingHome_ThenGoesToTheAreasPage", async () => {
+    session.token = "token-1";
+    const error = await Home().catch((e: unknown) => e);
+    expect(redirectTarget(error)).toBe("/areas");
   });
 });
 

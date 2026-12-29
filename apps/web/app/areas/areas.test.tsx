@@ -2,10 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { LATITUDE_MESSAGE } from "../../lib/coordinates";
-import { AddAreaFormView } from "./add-area-form";
 import {
-  addArea,
   areaForecastPath,
   deleteMessage,
   deleteSaved,
@@ -16,9 +13,10 @@ import {
   areaInput,
   checkName,
   CREATE_MESSAGES,
-  initialAddState,
   NAME_MESSAGE,
-  saveAreaPath,
+  placeAreaName,
+  SAVE_IDLE,
+  saveArea,
   savedAt,
   savedNameFor,
   shownArea,
@@ -29,7 +27,8 @@ import {
 import { AreasView, SavedAreas } from "./areas-view";
 import type { AreasResult } from "./areas";
 import type { RowActions } from "./area-rows";
-import { SaveAreaLink } from "./save-area";
+import { SaveArea } from "./save-area";
+import { SaveAreaFormView } from "./save-area-form";
 
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
 
@@ -64,49 +63,54 @@ function source(result: CreateAreaResult): AreasSource & { calls: unknown[] } {
 
 const actions: RowActions = { rename: async () => "done", remove: async () => "done" };
 
-const typed = { name: "  Mesa Lakes ", latitude: "39.11539", longitude: "-107.6584" };
+const posted = { name: "Mesa Lakes", latitude: "39.11539", longitude: "-107.6584" };
 
-describe("addArea", () => {
-  it("GivenANameAndPoint_WhenAdded_ThenSendsTheTrimmedNameAndClearsTheForm", async () => {
+describe("saveArea", () => {
+  it("GivenAPlaceAndPoint_WhenSaved_ThenSendsThePlaceNameAndThePointInOneCall", async () => {
     const api = source({ ok: true, area: mesa });
-    const state = await addArea(typed, api);
+    const state = await saveArea(posted, api);
     expect(api.calls).toEqual([{ name: "Mesa Lakes", latitude: 39.11539, longitude: -107.6584 }]);
-    expect(state).toEqual({
-      input: { name: "", latitude: "", longitude: "" },
-      errors: {},
-      message: null,
-      saved: "Mesa Lakes",
-    });
+    expect(state).toEqual({ status: "saved", name: "Mesa Lakes" });
   });
 
-  it("GivenABadNameOrPoint_WhenAdded_ThenKeepsWhatWasTypedAndCallsNoApi", async () => {
+  it("GivenABadPoint_WhenSaved_ThenSaysWhyAndCallsNoApi", async () => {
     const api = source({ ok: true, area: mesa });
-    const input = { name: "  ", latitude: "91", longitude: "-107.6584" };
-    const state = await addArea(input, api);
+    const state = await saveArea({ ...posted, latitude: "91" }, api);
     expect(api.calls).toEqual([]);
-    expect(state.input).toBe(input);
-    expect(state.errors).toEqual({ name: NAME_MESSAGE, latitude: LATITUDE_MESSAGE });
+    expect(state).toEqual({ status: "failed", message: CREATE_MESSAGES.invalid_point });
   });
 
-  it.each([
-    ["not_covered", { point: CREATE_MESSAGES.not_covered }, null],
-    ["invalid_point", { point: CREATE_MESSAGES.invalid_point }, null],
-    ["invalid_name", { name: NAME_MESSAGE }, null],
-    ["area_limit", {}, CREATE_MESSAGES.area_limit],
-    ["unavailable", {}, CREATE_MESSAGES.unavailable],
-  ] as const)(
-    "GivenTheApiRefuses %s_WhenAdded_ThenKeepsWhatWasTypedAndSaysWhy",
-    async (failure, errors, message) => {
-      const state = await addArea(typed, source({ ok: false, failure }));
-      expect(state).toEqual({ input: typed, errors, message, saved: null });
+  it("GivenNoUsableName_WhenSaved_ThenTheAreaIsNamedByItsPoint", async () => {
+    const api = source({ ok: true, area: mesa });
+    await saveArea({ ...posted, name: " \n " }, api);
+    expect(api.calls).toEqual([
+      { name: "39.11539, -107.6584", latitude: 39.11539, longitude: -107.6584 },
+    ]);
+  });
+
+  it.each(["not_covered", "invalid_point", "invalid_name", "area_limit", "unavailable"] as const)(
+    "GivenTheApiRefuses %s_WhenSaved_ThenSaysWhy",
+    async (failure) => {
+      const state = await saveArea(posted, source({ ok: false, failure }));
+      expect(state).toEqual({ status: "failed", message: CREATE_MESSAGES[failure] });
     },
   );
 
-  it("GivenEachRefusal_ThenItsSentenceSaysWhyInPlainWords", () => {
+  it("GivenEachRefusal_ThenItsSentenceSaysWhyInPlainWordsWithNoCoordinateForm", () => {
     expect(CREATE_MESSAGES.not_covered).toContain("US and Canada");
     expect(CREATE_MESSAGES.area_limit).toContain("25 areas");
-    expect(NAME_MESSAGE).toContain("1 to 60 characters");
     expect(CREATE_MESSAGES.unavailable).toContain("couldn't confirm");
+    for (const text of Object.values(CREATE_MESSAGES)) {
+      expect(text).not.toMatch(/latitude|longitude|Enter a point/i);
+    }
+  });
+
+  it("GivenAPlaceName_WhenNamed_ThenItIsTrimmedAndCutTo60Characters", () => {
+    const at = { latitude: 39.11539, longitude: -107.6584 };
+    expect(placeAreaName("  Grand Mesa ", at)).toBe("Grand Mesa");
+    expect(placeAreaName("é".repeat(70), at)).toBe("é".repeat(60));
+    expect(placeAreaName("", at)).toBe("39.11539, -107.6584");
+    expect(placeAreaName("Mesa\u0007", at)).toBe("39.11539, -107.6584");
   });
 
   it("GivenNames_WhenChecked_ThenOnly1To60PrintableCharactersPass", () => {
@@ -116,6 +120,7 @@ describe("addArea", () => {
     expect(checkName("")).toBeNull();
     expect(checkName("Mesa\nLakes")).toBeNull();
     expect(checkName("Mesa\tLakes")).toBeNull();
+    expect(NAME_MESSAGE).toContain("1 to 60 characters");
   });
 
   it("GivenAPostedForm_WhenRead_ThenTakesTextOnlyAndCutsIt", () => {
@@ -132,7 +137,6 @@ describe("area links", () => {
     expect(areaForecastPath(mesa)).toBe("/forecast?latitude=39.11539&longitude=-107.6584&area=a1");
     // The id is encoded, though the API's ids never need it.
     expect(areaForecastPath({ ...mesa, id: "a b&c" })).toContain("&area=a+b%26c");
-    expect(saveAreaPath(mesa)).toBe("/areas?latitude=39.11539&longitude=-107.6584#area-name");
   });
 
   it("GivenSavedAreas_WhenAPointIsChecked_ThenOnlyTheSamePointMatches", () => {
@@ -199,12 +203,15 @@ describe("SavedAreas", () => {
     expect(html).not.toContain("No areas yet");
   });
 
-  it("GivenNoAreas_WhenRendered_ThenTheEmptyStatePromptsToAddOne", () => {
+  it("GivenNoAreas_WhenRendered_ThenTheEmptyStateSaysToSearchForAPlace", () => {
     const text = plain(
       renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [] }} actions={actions} />),
     );
     expect(text).toContain("No areas yet");
-    expect(text).toContain("Add your first one below");
+    expect(text).toContain(
+      "Search for a place at the top of the page, then press Save this area on its forecast.",
+    );
+    expect(text).not.toMatch(/latitude|longitude/i);
   });
 
   it("GivenAnyResult_WhenRendered_ThenTheStatusLineIsThereToAnnounceADelete", () => {
@@ -224,14 +231,13 @@ describe("SavedAreas", () => {
     expect(html).not.toContain("No areas yet");
   });
 
-  it("GivenTheDashboard_WhenRendered_ThenTheAddFormHasItsOwnAnchoredSection", () => {
+  it("GivenTheDashboard_WhenRendered_ThenHasItsHeadingAndNoAddForm", () => {
     const html = renderToStaticMarkup(
-      <AreasView result={{ ok: true, areas: [] }} form={<form />} actions={actions} />,
+      <AreasView result={{ ok: true, areas: [mesa] }} actions={actions} />,
     );
     expect(html).toContain('<h1 id="areas-heading" tabindex="-1">Areas</h1>');
-    expect(html).toContain('id="add-area"');
-    expect(html).toContain('<h2 id="add-area-heading">Add an area</h2>');
-    expect(html).toContain('<h1 id="areas-heading" tabindex="-1">Areas</h1>');
+    expect(html).not.toContain("add-area");
+    expect(html).not.toContain('name="latitude"');
   });
 
   it("GivenAreas_WhenRendered_ThenButtonsSitBesideTheLinkAndNameTheirArea", () => {
@@ -311,89 +317,82 @@ describe("renameSaved and deleteSaved", () => {
   });
 });
 
-describe("AddAreaFormView", () => {
-  const view = (state = initialAddState(), pending = false) =>
-    renderToStaticMarkup(<AddAreaFormView state={state} action="/x" pending={pending} />);
+describe("SaveAreaFormView", () => {
+  const fields = { name: "Grand Mesa", latitude: "39.2", longitude: "-107.6" };
+  const view = (state = SAVE_IDLE, pending = false) =>
+    renderToStaticMarkup(
+      <SaveAreaFormView state={state} action="/x" pending={pending} fields={fields} />,
+    );
 
-  it("GivenAFreshForm_WhenRendered_ThenHasALabelledNameAndPointAndAnAddButton", () => {
+  it("GivenAPointThatIsntSaved_WhenRendered_ThenOneButtonPostsThePlaceNameAndPoint", () => {
     const html = view();
-    expect(html).toContain('<label for="area-name">Name</label>');
-    expect(html).toContain('<label for="area-latitude">Latitude</label>');
-    expect(html).toContain('<label for="area-longitude">Longitude</label>');
-    expect(html).toContain('maxLength="60"');
-    expect(html).toContain('<button type="submit">Add area</button>');
-    expect(html).not.toContain('class="error"');
-  });
-
-  it("GivenAPointFilledIn_WhenRendered_ThenTheFieldsHoldIt", () => {
-    const html = view(initialAddState({ name: "", latitude: "39.1", longitude: "-107.6" }));
-    expect(html).toContain('value="39.1"');
-    expect(html).toContain('value="-107.6"');
-  });
-
-  it("GivenARefusedArea_WhenRendered_ThenKeepsWhatWasTypedAndShowsTheReasonByTheField", () => {
-    const html = view({
-      input: typed,
-      errors: { point: CREATE_MESSAGES.not_covered },
-      message: null,
-      saved: null,
-    });
-    expect(html).toContain('value="  Mesa Lakes "');
-    expect(html).toContain('value="39.11539"');
-    expect(html).toMatch(/id="area-latitude"[^>]*aria-invalid="true"[^>]*area-point-error/);
-    expect(html).toContain(`<p id="area-point-error" class="error add-area-wide">`);
-    expect(plain(html)).toContain("Medi covers the US and Canada only.");
-  });
-
-  it("GivenAFormWideRefusal_WhenRendered_ThenItIsAnAlert", () => {
-    const html = view({ ...initialAddState(typed), message: CREATE_MESSAGES.area_limit });
-    expect(html).toContain('role="alert"');
-    expect(plain(html)).toContain("You have 25 areas");
+    expect(html).toBe(
+      '<form class="save-area" action="/x"><input type="hidden" name="name" value="Grand Mesa"/><input type="hidden" name="latitude" value="39.2"/><input type="hidden" name="longitude" value="-107.6"/><button type="submit">Save this area</button><p class="quiet" role="status"></p></form>',
+    );
   });
 
   it("GivenASaveInProgress_WhenRendered_ThenTheButtonSaysSoAndCantBePressedAgain", () => {
-    const html = view(initialAddState(typed), true);
+    const html = view(SAVE_IDLE, true);
     expect(html).toContain('<button type="submit" disabled="">Saving…</button>');
     expect(html).toContain('aria-busy="true"');
     expect(plain(html)).toContain("A new point can take a few seconds.");
   });
 
-  it("GivenASavedArea_WhenRendered_ThenSaysSo", () => {
-    const html = view({ ...initialAddState(), saved: "Mesa Lakes" });
-    expect(html).toMatch(/role="status">Saved Mesa Lakes.<\/p>/);
+  it("GivenAFailedSave_WhenRendered_ThenSaysWhyAndKeepsTheButtonToTryAgain", () => {
+    const html = view({ status: "failed", message: CREATE_MESSAGES.area_limit });
+    expect(html).toContain(`<p class="error" role="alert">${CREATE_MESSAGES.area_limit}</p>`);
+    expect(html).toContain('<button type="submit">Save this area</button>');
+    // Trying again hides the old reason while the new try runs.
+    expect(view({ status: "failed", message: CREATE_MESSAGES.area_limit }, true)).not.toContain(
+      'role="alert"',
+    );
+  });
+
+  it("GivenASavedArea_WhenRendered_ThenSaysSoAndLinksToTheAreasPageToRenameIt", () => {
+    const html = view({ status: "saved", name: "Grand Mesa" });
+    expect(html).not.toContain("<button");
+    expect(html).toContain(
+      '<p class="quiet" role="status">Saved as Grand Mesa. Rename it on your <a href="/areas">Areas page</a>.</p>',
+    );
   });
 });
 
-describe("SaveAreaLink", () => {
+describe("SaveArea", () => {
   const point = { latitude: 39.2, longitude: -107.6 };
-  it("GivenAPointThatIsntSaved_WhenRendered_ThenOffersToSaveItWithThePointFilledIn", () => {
+  it("GivenAPointThatIsntSaved_WhenRendered_ThenOffersToSaveItUnderThePlaceName", () => {
     const html = renderToStaticMarkup(
-      <SaveAreaLink result={{ ok: true, areas: [mesa] }} point={point} />,
+      <SaveArea result={{ ok: true, areas: [mesa] }} point={point} place="Grand Mesa" />,
     );
-    expect(html).toBe(
-      '<p class="save-area"><a href="/areas?latitude=39.2&amp;longitude=-107.6#area-name">Save this area</a></p>',
-    );
+    expect(html).toContain('<input type="hidden" name="name" value="Grand Mesa"/>');
+    expect(html).toContain('<input type="hidden" name="latitude" value="39.2"/>');
+    expect(html).toContain('<button type="submit">Save this area</button>');
   });
 
   it("GivenASavedPointOrUnreadableAreas_WhenRendered_ThenShowsNothing", () => {
     const saved = { latitude: mesa.latitude, longitude: mesa.longitude };
     expect(
-      renderToStaticMarkup(<SaveAreaLink result={{ ok: true, areas: [mesa] }} point={saved} />),
+      renderToStaticMarkup(
+        <SaveArea result={{ ok: true, areas: [mesa] }} point={saved} place="Grand Mesa" />,
+      ),
     ).toBe("");
-    expect(renderToStaticMarkup(<SaveAreaLink result={{ ok: false }} point={point} />)).toBe("");
+    expect(
+      renderToStaticMarkup(<SaveArea result={{ ok: false }} point={point} place="Grand Mesa" />),
+    ).toBe("");
   });
 });
 
 describe("dashboard at 360 px", () => {
   const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
-  it("GivenA60CharacterName_WhenStyled_ThenRowsAndFormWrapInsteadOfScrolling", () => {
+  it("GivenA60CharacterName_WhenStyled_ThenRowsAndSaveAreaWrapInsteadOfScrolling", () => {
     expect(css).toMatch(/\.area-row \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
     expect(css).toMatch(/\.area-list li \{[^}]*min-width: 0;/);
     expect(css).toMatch(/\.area-actions \{[^}]*flex-wrap: wrap;/);
     expect(css).toMatch(
       /\.area-edit,\n\.area-confirm \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/,
     );
-    expect(css).toMatch(/\.add-area \.field,\n\.add-area p \{[^}]*overflow-wrap: anywhere;/);
+    expect(css).toMatch(/\.save-area \{[^}]*min-width: 0;/);
+    expect(css).toMatch(/\.save-area p \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
+    expect(css).not.toContain(".add-area");
   });
 
   it("GivenTodaysConditions_WhenStyled_ThenTheLineAndTheNoticeWrapAndTheLineKeepsItsSpace", () => {

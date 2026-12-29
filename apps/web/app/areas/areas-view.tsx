@@ -17,8 +17,8 @@ function NoRows({ failed }: { failed: boolean }) {
   }
   return (
     <EmptyState heading="No areas yet">
-      An area is a place you want a forecast for. Add your first one below: give it a name and its
-      latitude and longitude.
+      An area is a place you want a forecast for. Search for a place at the top of the page, then
+      press Save this area on its forecast.
     </EmptyState>
   );
 }
@@ -55,16 +55,14 @@ export function SavedAreas({
   );
 }
 
-/** The dashboard page: the saved areas, then the add form. */
+/** The dashboard page: the saved areas. */
 export function AreasView({
   result,
-  form,
   actions,
   glances,
   notice,
 }: {
   result: AreasResult;
-  form: ReactNode;
   actions: RowActions;
   glances?: Readonly<Record<string, ReactNode>> | undefined;
   notice?: ReactNode;
@@ -75,10 +73,6 @@ export function AreasView({
         Areas
       </h1>
       <SavedAreas result={result} actions={actions} glances={glances} notice={notice} />
-      <section className="add-area-section" id="add-area" aria-labelledby="add-area-heading">
-        <h2 id="add-area-heading">Add an area</h2>
-        {form}
-      </section>
     </main>
   );
 }

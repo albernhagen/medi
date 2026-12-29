@@ -1,15 +1,31 @@
-// The forecast page's "Save this area" (MEDI-97): a link to the dashboard's add form with the point
-// filled in, shown only when the point isn't saved yet. When the saved areas can't be read it shows
-// nothing, so the forecast page looks as it did before.
+// The forecast page's "Save this area" (MEDI-97, one step since MEDI-311): a button that saves the
+// point named after its place, shown only when the point isn't saved yet. When the saved areas
+// can't be read it shows nothing, so the forecast page looks as it did before.
 import type { Coordinates } from "../../lib/coordinates";
-import { savedAt, saveAreaPath, type AreasResult } from "./areas";
+import { saveAreaAction } from "./actions";
+import { placeAreaName, savedAt, type AreasResult } from "./areas";
+import { SaveAreaForm } from "./save-area-form";
 
-export function SaveAreaLink({ result, point }: { result: AreasResult; point: Coordinates }) {
+export function SaveArea({
+  result,
+  point,
+  place,
+}: {
+  result: AreasResult;
+  point: Coordinates;
+  /** The name the forecast page heads the point with. */
+  place: string;
+}) {
   if (!result.ok || savedAt(result.areas, point)) return null;
   return (
-    <p className="save-area">
-      <a href={saveAreaPath(point)}>Save this area</a>
-    </p>
+    <SaveAreaForm
+      action={saveAreaAction}
+      fields={{
+        name: placeAreaName(place, point),
+        latitude: String(point.latitude),
+        longitude: String(point.longitude),
+      }}
+    />
   );
 }
 
@@ -17,9 +33,11 @@ export function SaveAreaLink({ result, point }: { result: AreasResult; point: Co
 export async function SaveAreaSlot({
   result,
   point,
+  place,
 }: {
   result: Promise<AreasResult>;
   point: Coordinates;
+  place: string;
 }) {
-  return <SaveAreaLink result={await result} point={point} />;
+  return <SaveArea result={await result} point={point} place={place} />;
 }

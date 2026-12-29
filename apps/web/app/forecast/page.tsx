@@ -34,7 +34,7 @@ import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
 import { isCanadian } from "./town-forecast";
 import { headingName, knownZone } from "./view";
 
-const DESCRIPTION = "Every weather model's snow forecast for a point you enter, from Open-Meteo.";
+const DESCRIPTION = "Every weather model's snow forecast for a place, from Open-Meteo.";
 
 /**
  * The browser title names what the heading names (MEDI-280): a saved area's own name, or the
@@ -73,7 +73,8 @@ export async function generateMetadata({
 //   42 of the day's Open-Meteo calls. The snow field shows the models view at once, and its
 //   Probability choice turns on when they arrive (MEDI-91).
 // - The user's saved areas, asked for at the start, so the page can offer "Save this area" for a
-//   point that isn't saved (MEDI-97). When they can't be read, the page shows as before.
+//   point that isn't saved (MEDI-97). It saves in one step, named after the place the heading
+//   shows (MEDI-311). When the areas can't be read, the page shows as before.
 // - The snow depth measured at the nearest SNOTEL station, beside the snow by model table, only
 //   for a US point (MEDI-192). A Canadian or unknown point makes no call.
 // - The heading: a saved area's own name, when the point is one of the user's areas; else the
@@ -137,9 +138,13 @@ export default async function ForecastPage({
         ) : null
       }
       saveArea={
-        saved && parsed.ok ? (
+        saved && parsed.ok && state.status === "ready" ? (
           <Suspense fallback={null}>
-            <SaveAreaSlot result={saved} point={parsed.coordinates} />
+            <SaveAreaSlot
+              result={saved}
+              point={parsed.coordinates}
+              place={headingName(state.forecast.point)}
+            />
           </Suspense>
         ) : null
       }

@@ -1,30 +1,35 @@
 "use server";
-// Entry point: the dashboard's add form action (MEDI-97) and the rows' rename and delete
-// (MEDI-98). They run on the Next.js server, which
-// passes the session's token to the API's POST /areas; the browser never calls the API
-// (ADR-0032). Next.js checks each action's Origin header against the host.
+// Entry point: the forecast page's "Save this area" (MEDI-311) and the Areas rows' rename and
+// delete (MEDI-98). They run on the Next.js server, which passes the session's token to the API's
+// POST, PATCH and DELETE /areas routes; the browser never calls the API (ADR-0032). Next.js checks
+// each action's Origin header against the host.
 import { revalidatePath } from "next/cache";
-import { DASHBOARD_PATH } from "../sign-in/session";
+import { DASHBOARD_PATH, forecastPath } from "../sign-in/session";
 import {
-  addArea,
   areaInput,
   CREATE_MESSAGES,
   deleteSaved,
   renameSaved,
-  type AddAreaState,
+  saveArea,
   type RowOutcome,
+  type SaveAreaState,
 } from "./areas";
 import { withAreas } from "./load";
 
-export async function addAreaAction(
-  _previous: AddAreaState,
+/**
+ * Saves the forecast page's point in one step, named after its place. A signed-out visitor goes
+ * to sign in and back to the same forecast.
+ */
+export async function saveAreaAction(
+  _previous: SaveAreaState,
   form: FormData,
-): Promise<AddAreaState> {
+): Promise<SaveAreaState> {
   const input = areaInput(form);
-  const state = await withAreas((api) => addArea(input, api));
-  // The list on the same page shows the new area once the action answers. It is read again too when
-  // no answer came back, because the API may have saved the area.
-  if (state.saved || state.message === CREATE_MESSAGES.unavailable) revalidatePath(DASHBOARD_PATH);
+  const state = await withAreas((api) => saveArea(input, api), forecastPath(input));
+  // The Areas page shows the new area next time. It is read again too when no answer came back,
+  // because the API may have saved the area.
+  const unconfirmed = state.status === "failed" && state.message === CREATE_MESSAGES.unavailable;
+  if (state.status === "saved" || unconfirmed) revalidatePath(DASHBOARD_PATH);
   return state;
 }
 

@@ -1,11 +1,17 @@
-import { PointForm } from "./point-form";
+// The home page. Signed in, it goes straight to the Areas page, where Medi starts (MEDI-311).
+// Signed out, it says what Medi is and links to sign-in; there is no latitude and longitude form.
+import { redirect } from "next/navigation";
+import { sessionToken } from "./areas/load";
+import { DASHBOARD_PATH } from "./sign-in/session";
 
-export default function Home() {
+export default async function Home() {
+  if (await sessionToken()) redirect(DASHBOARD_PATH);
   return (
     <main>
       <h1>Medi</h1>
-      <p className="muted">Enter a latitude and longitude to see the forecast for that point.</p>
-      <PointForm />
+      <p className="muted">
+        Every weather model&apos;s snow forecast and the avalanche forecast for the places you ski.
+      </p>
       <p className="muted">
         Invited? <a href="/sign-in">Sign in</a>.
       </p>
