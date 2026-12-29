@@ -329,7 +329,7 @@ func TestBuild_GivenTwoPointsWithTheSameForecastPointAndZone_ThenTheyShareAKeyAn
 	again := build(t, sources, aspen, usNow)
 
 	near := aspen
-	// Rounds to the same 0.01 degree point and meter of elevation.
+	// Rounds to the same 0.01 degree point.
 	near.Coordinates.Latitude += 0.003
 	near.Elevation.Meters += 0.3
 	b := build(t, sources, near, usNow)
@@ -339,6 +339,13 @@ func TestBuild_GivenTwoPointsWithTheSameForecastPointAndZone_ThenTheyShareAKeyAn
 	}
 	if a.Hash != again.Hash || a.Hash != b.Hash {
 		t.Errorf("hashes differ for the same inputs: %q %q %q", a.Hash, again.Hash, b.Hash)
+	}
+
+	// The same place with the elevation another source gives.
+	other := aspen
+	other.Elevation.Meters += 12
+	if c := build(t, sources, other, usNow); c.ShareKey != a.ShareKey {
+		t.Errorf("another source's elevation gave the same place a second share key")
 	}
 
 	far := aspen

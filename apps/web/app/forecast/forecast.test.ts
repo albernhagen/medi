@@ -65,6 +65,7 @@ describe("missing model data", () => {
       expect(hour).toEqual({
         temperature: null,
         snowfall: null,
+        water: null,
         snowWater: null,
         rainWater: null,
         wind: null,

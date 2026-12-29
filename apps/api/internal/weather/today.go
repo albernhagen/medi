@@ -159,7 +159,7 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, fromForecast bool, now time.
 	// -1: no daily column is read, only the hours.
 	// Snow from water at the same hourly ratios as the forecast page (ADR-0109). The small request asks
 	// for the water and temperature too, so both answers give the same ratios.
-	columns, _ := snowColumns(resp)
+	columns, _, _ := snowColumns(resp)
 	day := mapDailyForecast(columns, -1, hours)
 	var snow, gusts []float64
 	for _, m := range AllModels {

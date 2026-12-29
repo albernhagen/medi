@@ -325,16 +325,17 @@ func roundedPoint(p types.ForecastPoint) Point {
 }
 
 // ShareKey names the forecast point, its time zone and its avalanche zone, so every area with all three
-// the same shares one summary. A zone that could not be had is part of the key as its reason.
+// the same shares one summary. The elevation is left out: it comes from USGS or, when USGS is slow, from
+// Open-Meteo, and the two differ by a few meters, which would give one place two summaries. A zone that could not be had is part of the key as its reason.
 func ShareKey(b *Bundle) string {
 	p, av := b.Point, b.Avalanche
 	zone := "missing:" + av.Missing
 	if av.Missing == "" {
 		zone = av.Source + "/" + av.CenterID + "/" + av.ZoneID
 	}
-	key := fmt.Sprintf("v%d|%.2f,%.2f,%d|%s|%s", BundleVersion, p.Latitude, p.Longitude, p.ElevationM, b.TimeZone, zone)
+	key := fmt.Sprintf("v%d|%.2f,%.2f|%s|%s", BundleVersion, p.Latitude, p.Longitude, b.TimeZone, zone)
 	sum := sha256.Sum256([]byte(key))
-	return "sk1-" + hex.EncodeToString(sum[:16])
+	return "sk2-" + hex.EncodeToString(sum[:16])
 }
 
 // ContentHash is the SHA-256 of the bundle's JSON with ShareKey and Hash left out.

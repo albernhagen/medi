@@ -97,7 +97,7 @@ func TestStoreContract_FirestoreAdapterOnAFake(t *testing.T) {
 func TestPut_GivenASummary_ThenOneDocumentWithItsFourFields(t *testing.T) {
 	f, store := newFake(t)
 	st := summary.Stored{ShareKey: "sk1-a", InputHash: "sha256:x", MadeAt: summarytest.ContractNow,
-		Conditions: summary.Conditions{Summary: "Calm.", Ride: []summary.Suggestion{}, Avoid: []summary.Suggestion{}, Watch: []string{}, Gaps: []string{}}}
+		Conditions: summary.Conditions{Summary: "Calm.", Ride: []summary.Suggestion{}, Watch: []string{}, Gaps: []string{}}}
 	if err := store.Put(context.Background(), st); err != nil {
 		t.Fatal(err)
 	}

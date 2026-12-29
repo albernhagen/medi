@@ -17,6 +17,7 @@ import {
 } from "./forecast";
 import type { DiscussionView } from "./discussion";
 import { NAMED_KEYS } from "./stake";
+import { daysSpan, snowMathParagraphs, SNOW_MATH_TITLE } from "./snow-math";
 
 /**
  * Days the snow field draws. design.md sets one time axis over five days; at 360 px that is about
@@ -114,6 +115,11 @@ export function buildForecastView(
       fieldDays.map((d) => d.date),
     ),
   );
+  const tableDays = days.slice(0, TABLE_DAYS);
+  const tableHours = hoursOn(
+    all.times,
+    tableDays.map((d) => d.date),
+  );
   const models = modelInfos(forecast);
   const names = models.map((m) => m.name);
   const coordinates = coordinatesText(point);
@@ -132,7 +138,17 @@ export function buildForecastView(
     summary: summarize(fieldDays),
     hourly,
     fieldDays,
-    tableDays: days.slice(0, TABLE_DAYS),
+    tableDays,
+    /** "How snow is worked out", for the hours of the table's days (MEDI-327). */
+    snowMath: {
+      title: SNOW_MATH_TITLE,
+      paragraphs: snowMathParagraphs(
+        all.snowRatio.slice(0, tableHours),
+        all.snowRatioSource.slice(0, tableHours),
+        daysSpan(tableDays.length),
+        models.some((m) => m.key === "nbm"),
+      ),
+    },
     /** The named models that came back, for the key; the rest only count towards the shading. */
     named: NAMED_KEYS.flatMap((key) => models.filter((m) => m.key === key)),
     shading: shadingText(names),

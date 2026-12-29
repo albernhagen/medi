@@ -1158,6 +1158,9 @@ export function SnowField({
                   All models <Shown text={read.snow.range} />, middle{" "}
                   <Shown text={read.snow.middle} /> (dotted)
                 </p>
+                {read.snowMath ? (
+                  <p className="field-quiet snow-math-line">{read.snowMath}</p>
+                ) : null}
               </>
             }
           >

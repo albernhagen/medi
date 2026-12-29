@@ -40,10 +40,12 @@ func (s *stubWeatherService) GetForecast(point types.ForecastPoint) (*weather.Fo
 type snapshotProvider struct {
 	t             *testing.T
 	gotElevationM float64
+	calls         int
 }
 
 func (p *snapshotProvider) GetForecast(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*openmeteo.ForecastAPIResponse, error) {
 	p.gotElevationM = elevationMeters
+	p.calls++
 	raw, err := os.ReadFile("../../internal/weather/testdata/openmeteo_forecast_response.json")
 	if err != nil {
 		p.t.Fatal(err)
@@ -203,6 +205,17 @@ func TestHandleGetWeatherForecast_GivenSnapshot_WhenCalled_ThenEveryModelWithDat
 		if r < 5 || r > 25 {
 			t.Errorf("snowRatio[%d] = %v, want 5 to 25", i, r)
 		}
+	}
+	if len(body.Hourly.SnowRatioSource) != len(body.Hourly.Times) {
+		t.Errorf("snowRatioSource has %d entries, want one per time (%d)", len(body.Hourly.SnowRatioSource), len(body.Hourly.Times))
+	}
+	for i, s := range body.Hourly.SnowRatioSource {
+		if s != "nbm" && s != "temperature" && s != "default" {
+			t.Errorf("snowRatioSource[%d] = %q, want nbm, temperature or default", i, s)
+		}
+	}
+	if provider.calls != 1 {
+		t.Errorf("Open-Meteo calls = %d, want 1: the ratio's source comes from the same answer", provider.calls)
 	}
 	if len(body.Daily.Dates) == 0 || body.Daily.Dates[0] != "2026-02-19" {
 		t.Errorf("dates = %v, want to start on 2026-02-19", body.Daily.Dates)
@@ -425,7 +438,7 @@ func TestHandleGetWeatherForecast_GivenProviderFailure_WhenCalled_ThenReturns502
 
 func TestSwagger_ListsWeatherForecastWithItsResponseShape(t *testing.T) {
 	doc := docs.SwaggerInfo.ReadDoc()
-	for _, want := range []string{`"/weather/forecast"`, `"main.WeatherForecastResponse"`, `"main.WeatherHourlyModel"`, `"windGust"`, `"partial"`, `"snowRatio"`} {
+	for _, want := range []string{`"/weather/forecast"`, `"main.WeatherForecastResponse"`, `"main.WeatherHourlyModel"`, `"windGust"`, `"partial"`, `"snowRatio"`, `"snowRatioSource"`} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("swagger has no %s", want)
 		}

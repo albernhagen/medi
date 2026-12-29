@@ -156,6 +156,37 @@ definitions:
         example: Grand Mesa
         type: string
     type: object
+  main.AreaSummaryPlace:
+    properties:
+      aspects:
+        example:
+        - "N"
+        - NE
+        - E
+        items:
+          enum:
+          - "N"
+          - NE
+          - E
+          - SE
+          - S
+          - SW
+          - W
+          - NW
+          type: string
+        type: array
+      bands:
+        description: Bands are relative to treeline.
+        example:
+        - above
+        items:
+          enum:
+          - below
+          - near
+          - above
+          type: string
+        type: array
+    type: object
   main.AreaSummaryResponse:
     properties:
       areaId:
@@ -202,6 +233,9 @@ definitions:
   main.AreaSummarySuggested:
     properties:
       avoid:
+        description: |-
+          Avoid has one item for each avalanche problem and each danger rating of Considerable or higher,
+          built from the avalanche center's forecast.
         items:
           $ref: '#/definitions/main.AreaSummarySuggestion'
         type: array
@@ -212,27 +246,21 @@ definitions:
     type: object
   main.AreaSummarySuggestion:
     properties:
-      aspect:
-        enum:
-        - "N"
-        - NE
-        - E
-        - SE
-        - S
-        - SW
-        - W
-        - NW
-        example: S
-        type: string
-      band:
-        description: Band is relative to treeline.
-        enum:
-        - below
-        - near
-        - above
-        example: below
-        type: string
+      places:
+        items:
+          $ref: '#/definitions/main.AreaSummaryPlace'
+        type: array
       reason:
+        type: string
+      title:
+        description: Title is the avalanche problem or danger rating of an avoid item;
+          empty for ride items.
+        example: Wind Slab
+        type: string
+      where:
+        description: Where is the places in words; empty when Medi can read none of
+          a problem's locations.
+        example: N to E, above treeline
         type: string
     type: object
   main.AreasResponse:
@@ -678,6 +706,37 @@ definitions:
         description: Response message
         example: pong
         type: string
+    type: object
+  main.PlaceResult:
+    properties:
+      kind:
+        description: 'Kind is one of: peak, pass, town, ski area, trailhead, lake,
+          other.'
+        example: pass
+        type: string
+      latitude:
+        example: 37.8986
+        type: number
+      longitude:
+        example: -107.7123
+        type: number
+      name:
+        example: Red Mountain Pass
+        type: string
+      region:
+        description: Region is the county or district, state or province, and country;
+          empty for typed coordinates.
+        example: San Juan County, Colorado, United States
+        type: string
+    type: object
+  main.PlaceSearchResponse:
+    properties:
+      places:
+        description: Places are at most 8, best first. Empty when nothing in the US
+          or Canada matches.
+        items:
+          $ref: '#/definitions/main.PlaceResult'
+        type: array
     type: object
   main.ProbabilityChance:
     properties:
@@ -1151,6 +1210,20 @@ definitions:
         - 12
         items:
           type: number
+        type: array
+      snowRatioSource:
+        description: |-
+          SnowRatioSource says where each hour's snowRatio came from, one per time: "nbm" (NBM's own ratio for a
+          cold, wet 6-hour block), "temperature" (from the models' median temperature) or "default" (12, with
+          no temperature).
+        example:
+        - nbm
+        items:
+          enum:
+          - nbm
+          - temperature
+          - default
+          type: string
         type: array
       times:
         description: Times are the start of each hour, local to the point, with their
@@ -1903,6 +1976,46 @@ paths:
       summary: Ping health check
       tags:
       - health
+  /places/search:
+    get:
+      description: Places in the US and Canada whose name matches q, from Photon (OpenStreetMap
+        data). Peaks, passes, ski areas, towns, trailheads and lakes come before streets
+        and shops. A q that reads as "latitude, longitude" answers that one point
+        without a search. Each normalised query is cached for 24 hours.
+      parameters:
+      - description: Place name, 2 to 80 characters, or a latitude and longitude pair
+        example: red mountain pass
+        in: query
+        name: q
+        required: true
+        type: string
+      - default: 8
+        description: Most places to answer, 1 to 8 (larger asks are cut to 8)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.PlaceSearchResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Search places by name
+      tags:
+      - places
   /snow/depth:
     get:
       description: The nearest active SNOTEL station that reports snow depth, at most

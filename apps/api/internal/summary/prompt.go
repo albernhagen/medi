@@ -21,16 +21,17 @@ Rules
 - A null value is missing, never 0. A model with no gust value tells you nothing about wind: never call that a calm day. Put missing data in gaps.
 - Say what is missing or expires before the day is over, in gaps.
 - Weather in inches, °F and mph. Plain sentences. No links, web addresses, HTML, Markdown, bullets, or the characters < > * # and backticks.
-- ride may only name a band rated Low or Moderate today, and only aspects the listed problems leave out in that band. A problem location such as "north upper" names an aspect and a band: upper is above treeline, middle is near treeline, lower is below treeline.
-- With no current danger rating (the forecast is missing, expired, off-season, link only or a summary), return empty ride and avoid lists.
-- avoid names an aspect and band a listed problem covers, or a band rated Considerable or higher.
+- ride may only name bands rated Low or Moderate today, and only aspects the listed problems leave out in those bands. A problem location such as "north upper" names an aspect and a band: upper is above treeline, middle is near treeline, lower is below treeline.
+- With no current danger rating (the forecast is missing, expired, off-season, link only or a summary), return an empty ride list.
+- Medi lists the slopes to avoid itself, from the center's ratings and problems. Do not list them.
 
 Answer with one JSON object and nothing else, in this shape:
-{"summary": "...", "ride": [{"aspect": "W", "band": "near", "reason": "..."}], "avoid": [{"aspect": "N", "band": "above", "reason": "..."}], "watch": ["..."], "gaps": ["..."]}
+{"summary": "...", "ride": [{"aspects": ["SW", "W"], "bands": ["below", "near"], "reason": "..."}], "watch": ["..."], "gaps": ["..."]}
 - summary: at most 3 sentences.
-- aspect: one of N, NE, E, SE, S, SW, W, NW.
-- band: one of below, near, above (treeline).
-- reason: one short sentence each, at most 12 words.
+- ride: at most 3 items. Put aspects and bands that share a reason in one item. Every aspect in an item must be allowed in every band in it.
+- aspects: from N, NE, E, SE, S, SW, W, NW.
+- bands: from below, near, above (treeline).
+- reason: one short sentence, at most 12 words, that doesn't name aspects or bands again.
 - watch: at most 2 short items to keep an eye on today.
 - gaps: short items for missing data or data that expires today; an empty list when nothing is missing.`
 

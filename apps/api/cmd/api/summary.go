@@ -54,16 +54,27 @@ type AreaSummaryResponse struct {
 
 // AreaSummarySuggested holds the aspects and elevation bands to ride and to avoid.
 type AreaSummarySuggested struct {
-	Ride  []AreaSummarySuggestion `json:"ride"`
+	Ride []AreaSummarySuggestion `json:"ride"`
+	// Avoid has one item for each avalanche problem and each danger rating of Considerable or higher,
+	// built from the avalanche center's forecast.
 	Avoid []AreaSummarySuggestion `json:"avoid"`
 }
 
-// AreaSummarySuggestion is one aspect and elevation band, with the reason.
+// AreaSummarySuggestion is one line to ride or avoid: where, and the reason.
 type AreaSummarySuggestion struct {
-	Aspect string `json:"aspect" example:"S" enums:"N,NE,E,SE,S,SW,W,NW"`
-	// Band is relative to treeline.
-	Band   string `json:"band" example:"below" enums:"below,near,above"`
-	Reason string `json:"reason"`
+	// Title is the avalanche problem or danger rating of an avoid item; empty for ride items.
+	Title string `json:"title" example:"Wind Slab"`
+	// Where is the places in words; empty when Medi can read none of a problem's locations.
+	Where  string             `json:"where" example:"N to E, above treeline"`
+	Places []AreaSummaryPlace `json:"places"`
+	Reason string             `json:"reason"`
+}
+
+// AreaSummaryPlace is a set of aspects that all apply in each of the elevation bands.
+type AreaSummaryPlace struct {
+	Aspects []string `json:"aspects" example:"N,NE,E" enums:"N,NE,E,SE,S,SW,W,NW"`
+	// Bands are relative to treeline.
+	Bands []string `json:"bands" example:"above" enums:"below,near,above"`
 }
 
 // handleGetAreaSummary godoc
@@ -162,7 +173,11 @@ func (r *AreaSummaryResponse) fill(a summary.Answer) {
 func suggestionsOf(in []summary.Suggestion) []AreaSummarySuggestion {
 	out := make([]AreaSummarySuggestion, 0, len(in))
 	for _, s := range in {
-		out = append(out, AreaSummarySuggestion{Aspect: s.Aspect, Band: s.Band, Reason: s.Reason})
+		places := make([]AreaSummaryPlace, 0, len(s.Places))
+		for _, p := range s.Places {
+			places = append(places, AreaSummaryPlace{Aspects: p.Aspects, Bands: p.Bands})
+		}
+		out = append(out, AreaSummarySuggestion{Title: s.Title, Where: summary.Where(s.Places), Places: places, Reason: s.Reason})
 	}
 	return out
 }

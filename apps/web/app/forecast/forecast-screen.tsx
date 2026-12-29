@@ -203,7 +203,8 @@ export function LiveForecast({
       <h2 id="by-model-heading">Snow by model</h2>
       <table className="snow-table">
         <caption className="note quiet">
-          Each model&apos;s snow by day, in inches. A dash means the model has no full day of data.
+          Each model&apos;s snow by day, in inches, with its water below it: rain and snow as water,
+          in inches. A dash means the model has no full day of data.
         </caption>
         <thead>
           <tr>
@@ -221,7 +222,7 @@ export function LiveForecast({
         </thead>
         <tbody>
           {table.map((row) => (
-            <tr key={row.name}>
+            <tr key={row.name} className={row.key === "median" ? "median-row" : undefined}>
               <th scope="row">{row.name}</th>
               {row.cells.map((cell, i) => (
                 <td
@@ -229,12 +230,22 @@ export function LiveForecast({
                   className={i >= PHONE_TABLE_DAYS ? "day-late" : undefined}
                 >
                   <Cell text={cell} />
+                  <span className="water-cell">
+                    <span className="visually-hidden">Water </span>
+                    <Cell text={row.water[i] ?? null} />
+                  </span>
                 </td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
+      <details className="snow-math">
+        <summary>{view.snowMath.title}</summary>
+        {view.snowMath.paragraphs.map((text) => (
+          <p key={text}>{text}</p>
+        ))}
+      </details>
     </section>
   );
   // The order runs from decision to detail (MEDI-290; design.md, Layout): header, warnings, danger
