@@ -40,7 +40,8 @@ type App struct {
 	placesService  PlacesService
 	weatherService weather.Service
 	// todayService serves the weather part of GET /areas/{id}/glance. It reads the weather service's
-	// forecast cache and otherwise makes a small request from the same daily budget (MEDI-135).
+	// forecast cache, else the forecast saved in Firestore, and only then calls Open-Meteo from its quarter
+	// of the daily budget (MEDI-293, ADR-0132).
 	todayService weather.TodayService
 	// probabilityService serves GET /weather/probabilities from the Open-Meteo ensemble.
 	probabilityService weather.ProbabilityService
@@ -163,8 +164,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// API instance (ADR-0115).
 	answers := firestoreanswers.New(fsClient)
 
-	// Initialize weather service. The today service reads the same forecast cache, so a forecast fetched
-	// for the forecast page costs the dashboard nothing.
+	// Initialize weather service. The today service reads the same forecast cache and the same saved
+	// answers, so a forecast fetched for the forecast page or the digest costs the Areas page nothing.
 	forecastCache := weather.NewForecastCache(cfg, logger, budget, answers)
 	weatherSvc, err := weather.NewWeatherServiceWithCache(cfg, logger, forecastCache)
 	if err != nil {

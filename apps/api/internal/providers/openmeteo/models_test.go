@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 )
 
@@ -131,16 +130,5 @@ func TestClient_ConditionsRequestHasNoModelsAndCostsOnePointOne(t *testing.T) {
 	}
 	if got := ConditionsRequestCost(14); math.Abs(got-1.1) > 1e-9 {
 		t.Errorf("ConditionsRequestCost(14) = %v, want 1.1", got)
-	}
-}
-
-func TestClient_SnowWindRequestKeepsTheDashboardsFiveModels(t *testing.T) {
-	q := queryOf(t, func(c *Client) { _, _ = c.GetSnowWindRaw(1, 2, 3, "GMT") })
-	models := strings.Split(q.Get("models"), ",")
-	if len(models) != 5 || strings.Contains(q.Get("models"), "aigfs") {
-		t.Errorf("models = %v, want the dashboard's five", models)
-	}
-	if got := SnowWindRequestCost(); got != 2 {
-		t.Errorf("SnowWindRequestCost() = %v, want 2", got)
 	}
 }

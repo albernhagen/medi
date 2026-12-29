@@ -14,6 +14,12 @@ const weather = (over: Partial<ApiGlanceWeather> = {}): ApiGlanceWeather => ({
   noSnow: false,
   modelsDisagree: false,
   gustMph: 34.4,
+  next24h: null,
+  next3d: null,
+  next7d: null,
+  peakGust: null,
+  highF: null,
+  lowF: null,
   ...over,
 });
 
@@ -24,6 +30,10 @@ const avalanche = (over: Partial<ApiGlanceAvalanche> = {}): ApiGlanceAvalanche =
   dayName: "",
   center: "CAIC",
   warning: false,
+  centerShortName: "CAIC",
+  today: null,
+  tomorrow: null,
+  problems: [],
   ...over,
 });
 
@@ -111,7 +121,12 @@ describe("dangerLine", () => {
 describe("reachedDailyLimit", () => {
   const ok = (status: ApiGlanceWeather["status"]): GlanceResult => ({
     ok: true,
-    glance: { weather: weather({ status }), avalanche: avalanche() },
+    glance: {
+      elevationFeet: null,
+      weather: weather({ status }),
+      avalanche: avalanche(),
+      station: null,
+    },
   });
 
   it("GivenAnyAreaAtTheLimit_ThenTrue", () => {
