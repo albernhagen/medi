@@ -1038,28 +1038,28 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 <meta name="color-scheme" content="light">
 <title>Your Medi areas</title>
 </head>
-<body style="margin:0;padding:0;background:#FFFFFF;color:#0D1B45;font-family:'Sofia Sans',system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums">
+<body style="margin:0;padding:0;background:#FFFFFF;color:#0A0A0A;font-family:'Sofia Sans',system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums">
 <div style="max-width:600px;margin:0 auto;padding:16px">
 <h1 style="margin:0;font-size:24px;font-weight:750;line-height:1.25">Your Medi areas</h1>
-<p style="margin:4px 0 0;font-size:14px;color:#4A5680">{{.Count}}</p>
+<p style="margin:4px 0 0;font-size:14px;color:#55575C">{{.Count}}</p>
 {{- if .NotOut}}
 <p style="margin:16px 0 0;font-weight:700">{{.NotOut}}</p>
 {{- end}}
 {{range .Areas}}
-<div style="border-top:1px solid #CFD8EE;margin-top:24px;padding-top:24px">
+<div style="border-top:1px solid #D5D6DA;margin-top:24px;padding-top:24px">
 <h2 style="margin:0;font-size:24px;font-weight:750;line-height:1.25">{{.Name}}</h2>
 {{- if .Place}}
-<p style="margin:4px 0 0;font-size:14px;color:#4A5680">{{.Place}}</p>
+<p style="margin:4px 0 0;font-size:14px;color:#55575C">{{.Place}}</p>
 {{- end}}
 {{- if .Failed}}
 <p style="margin:16px 0 0">{{.Failed}}</p>
 {{- else}}
 <h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Avalanche danger today</h3>
 {{- if .Note}}
-<p style="margin:0;color:#4A5680">{{.Note}}</p>
+<p style="margin:0;color:#55575C">{{.Note}}</p>
 {{- end}}
 {{- range .Bands}}
-<p style="margin:0 0 4px">{{if .Colour}}<span aria-hidden="true" style="display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border-radius:2px;background:{{.Colour}};{{if .Outline}}border:1px solid #B3C0E6;{{end}}"></span><strong style="font-weight:800">{{.Rating}}</strong>{{else}}<span style="color:#4A5680">{{.Rating}}</span>{{end}}, {{.Name}}</p>
+<p style="margin:0 0 4px">{{if .Colour}}<span aria-hidden="true" style="display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border-radius:2px;background:{{.Colour}};{{if .Outline}}border:1px solid #B3C0E6;{{end}}"></span><strong style="font-weight:800">{{.Rating}}</strong>{{else}}<span style="color:#55575C">{{.Rating}}</span>{{end}}, {{.Name}}</p>
 {{- end}}
 {{- if .Quote}}
 <h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Key messages</h3>
@@ -1067,11 +1067,11 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 <p style="margin:0 0 8px;font-size:18px">{{.}}</p>
 {{- end}}
 {{- if .Cut}}
-<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Cut}}</p>
+<p style="margin:0 0 8px;font-size:14px;color:#55575C">{{.Cut}}</p>
 {{- end}}
 {{- end}}
 {{- if .Source}}
-<p style="margin:8px 0 0;font-size:14px;color:#4A5680">{{.Source}}</p>
+<p style="margin:8px 0 0;font-size:14px;color:#55575C">{{.Source}}</p>
 {{- end}}
 {{- if .URL}}
 <p style="margin:4px 0 0;font-size:14px"><a href="{{.URL}}" style="color:#1747B5">{{.LinkText}}</a></p>
@@ -1079,21 +1079,21 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 {{- if .Summary}}
 <h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Summary</h3>
 <p style="margin:0;font-size:18px;font-weight:600;line-height:1.35">{{.Summary}}</p>
-<p style="margin:4px 0 0;font-size:14px;color:#4A5680">{{.SummaryNote}}</p>
+<p style="margin:4px 0 0;font-size:14px;color:#55575C">{{.SummaryNote}}</p>
 {{- end}}
 <h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Weather</h3>
 {{- range .Weather}}
 <p style="margin:0 0 4px">{{.}}</p>
 {{- end}}
 {{- if .WeatherNote}}
-<p style="margin:0;color:#4A5680">{{.WeatherNote}}</p>
+<p style="margin:0;color:#55575C">{{.WeatherNote}}</p>
 {{- end}}
 {{- if .WeatherURL}}
 <p style="margin:4px 0 0;font-size:14px"><a href="{{.WeatherURL}}" style="color:#1747B5">{{.WeatherLink}}</a></p>
 {{- end}}
 {{- if .AlertsNote}}
 <h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Alerts</h3>
-<p style="margin:0;color:#4A5680">{{.AlertsNote}}</p>
+<p style="margin:0;color:#55575C">{{.AlertsNote}}</p>
 {{- end}}
 {{- if .Alerts}}
 <h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Alerts</h3>
@@ -1103,32 +1103,32 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 <p style="margin:0 0 8px">{{.}}</p>
 {{- end}}
 {{- if .Expires}}
-<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Expires}}</p>
+<p style="margin:0 0 8px;font-size:14px;color:#55575C">{{.Expires}}</p>
 {{- end}}
 {{- end}}
 {{- if .AlertsCut}}
-<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.AlertsCut}}</p>
+<p style="margin:0 0 8px;font-size:14px;color:#55575C">{{.AlertsCut}}</p>
 {{- end}}
 {{- end}}
 {{- with .Town}}
 <h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">{{.Title}}</h3>
 {{- if .Issued}}
-<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Issued}}</p>
+<p style="margin:0 0 8px;font-size:14px;color:#55575C">{{.Issued}}</p>
 {{- end}}
 {{- range .Periods}}
 <p style="margin:0 0 8px"><strong>{{.Name}}:</strong> {{.Text}}</p>
 {{- end}}
 {{- if .Cut}}
-<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Cut}}</p>
+<p style="margin:0 0 8px;font-size:14px;color:#55575C">{{.Cut}}</p>
 {{- end}}
 {{- end}}
 {{- if .TownNote}}
 <h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Town forecast</h3>
-<p style="margin:0;color:#4A5680">{{.TownNote}}</p>
+<p style="margin:0;color:#55575C">{{.TownNote}}</p>
 {{- end}}
 {{- if .DiscussionNote}}
 <h3 style="margin:16px 0 8px;font-size:18px;font-weight:700">Forecast discussion</h3>
-<p style="margin:0;color:#4A5680">{{.DiscussionNote}}</p>
+<p style="margin:0;color:#55575C">{{.DiscussionNote}}</p>
 {{- end}}
 {{- end}}
 {{- if .PortalURL}}
@@ -1137,14 +1137,14 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 {{- with .Full}}
 <h3 style="margin:24px 0 8px;font-size:18px;font-weight:700">Full avalanche forecast</h3>
 {{- if .Times}}
-<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Times}}</p>
+<p style="margin:0 0 8px;font-size:14px;color:#55575C">{{.Times}}</p>
 {{- end}}
 {{- if .Days}}
 <h4 style="margin:16px 0 4px;font-size:16px;font-weight:700">Danger by elevation</h4>
 {{- range .Days}}
 <p style="margin:8px 0 4px;font-weight:600">{{.Label}}</p>
 {{- range .Bands}}
-<p style="margin:0 0 4px">{{if .Colour}}<span aria-hidden="true" style="display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border-radius:2px;background:{{.Colour}};{{if .Outline}}border:1px solid #B3C0E6;{{end}}"></span><strong style="font-weight:800">{{.Rating}}</strong>{{else}}<span style="color:#4A5680">{{.Rating}}</span>{{end}}, {{.Name}}</p>
+<p style="margin:0 0 4px">{{if .Colour}}<span aria-hidden="true" style="display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border-radius:2px;background:{{.Colour}};{{if .Outline}}border:1px solid #B3C0E6;{{end}}"></span><strong style="font-weight:800">{{.Rating}}</strong>{{else}}<span style="color:#55575C">{{.Rating}}</span>{{end}}, {{.Name}}</p>
 {{- end}}
 {{- end}}
 {{- end}}
@@ -1155,18 +1155,18 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 {{- end}}
 {{- end}}
 {{- if .Cut}}
-<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Cut}}</p>
+<p style="margin:0 0 8px;font-size:14px;color:#55575C">{{.Cut}}</p>
 {{- end}}
 {{- if .Regional}}
 <h4 style="margin:16px 0 4px;font-size:16px;font-weight:700">Regional Discussion{{if .Regional.Title}}: {{.Regional.Title}}{{end}}</h4>
 {{- if .Regional.Issued}}
-<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Regional.Issued}}</p>
+<p style="margin:0 0 8px;font-size:14px;color:#55575C">{{.Regional.Issued}}</p>
 {{- end}}
 {{- range .Regional.Paragraphs}}
 <p style="margin:0 0 8px">{{.}}</p>
 {{- end}}
 {{- if .Regional.Cut}}
-<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Regional.Cut}}</p>
+<p style="margin:0 0 8px;font-size:14px;color:#55575C">{{.Regional.Cut}}</p>
 {{- end}}
 {{- if .CAICURL}}
 <p style="margin:4px 0 0;font-size:14px"><a href="{{.CAICURL}}" style="color:#1747B5">Regional Discussion at CAIC</a></p>
@@ -1180,21 +1180,21 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 </div>
 {{- end}}
 {{- range .Discussions}}
-<div style="border-top:1px solid #CFD8EE;margin-top:24px;padding-top:24px">
+<div style="border-top:1px solid #D5D6DA;margin-top:24px;padding-top:24px">
 <h2 style="margin:0;font-size:20px;font-weight:750;line-height:1.25">{{.Office}}</h2>
 {{- if .Issued}}
-<p style="margin:4px 0 0;font-size:14px;color:#4A5680">{{.Issued}}</p>
+<p style="margin:4px 0 0;font-size:14px;color:#55575C">{{.Issued}}</p>
 {{- end}}
-<p style="margin:4px 0 12px;font-size:14px;color:#4A5680">{{.Areas}}</p>
+<p style="margin:4px 0 12px;font-size:14px;color:#55575C">{{.Areas}}</p>
 {{- range .Text}}
 <p style="margin:0 0 8px">{{.}}</p>
 {{- end}}
 {{- if .Cut}}
-<p style="margin:0 0 8px;font-size:14px;color:#4A5680">{{.Cut}}</p>
+<p style="margin:0 0 8px;font-size:14px;color:#55575C">{{.Cut}}</p>
 {{- end}}
 </div>
 {{- end}}
-<div style="border-top:1px solid #CFD8EE;margin-top:24px;padding-top:16px;font-size:14px;color:#4A5680">
+<div style="border-top:1px solid #D5D6DA;margin-top:24px;padding-top:16px;font-size:14px;color:#55575C">
 {{- if .OpenMeteo}}
 <p style="margin:0 0 4px"><a href="` + openMeteoURL + `" style="color:#1747B5">Weather data by Open-Meteo.com</a>, <a href="` + ccByURL + `" style="color:#1747B5">CC BY 4.0</a></p>
 {{- end}}

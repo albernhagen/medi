@@ -225,7 +225,7 @@ describe("probability view", () => {
       const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
       return (hi! + 0.05) / (lo! + 0.05);
     };
-    for (const field of ["#1747b5", "#173f9f"]) {
+    for (const field of ["#17181b", "#1f2124"]) {
       expect(contrast(token("band-outer"), field)).toBeGreaterThanOrEqual(3);
       expect(contrast(token("band-inner"), field)).toBeGreaterThanOrEqual(3);
     }

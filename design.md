@@ -2,7 +2,7 @@
 
 How Medi's screens look and behave. Agents follow it on every ticket that changes a UI; when a ticket contradicts it, an interactive session asks and an unattended build records the conflict as a deviation. The project owner edits this file: the andy-intelligence baseline writes it once and never overwrites it.
 
-Andy chose this look on 2026-12-25, after comparing two versions of the forecast screen. It replaces the look approved on 2026-12-24. The values below come from the version Andy chose. Where this file says "Medi's choice", that version did not set a value and the rule was picked to match the rest.
+Andy chose this look on 2026-12-25, after comparing two versions of the forecast screen. It replaces the look approved on 2026-12-24. On 2026-12-29 Andy asked for the logo and styling to come from the clean Medi logos: the palette went from navy and cobalt to black, white and neutral greys. The other values below come from the version Andy chose. Where this file says "Medi's choice", that version did not set a value and the rule was picked to match the rest.
 
 ## Where the ideas come from
 
@@ -57,6 +57,15 @@ Built today (MEDI-290): the header, then weather warnings when there are any, th
 - Each row is a reading column and the chart. The reading column is 216 px wide, and 176 px from 701 to 1000 px.
 - At 700 px and narrower, the reading sits above its chart, with the four model readings side by side.
 
+## Logo
+
+Source: the clean Medi logos Andy supplied (`apps/web/app/brand/`), and the black plate Andy uses for the project.
+
+- **Wordmark:** three slanted bars running into MEDI. In the top bar, 22 px tall, in ink on the ground. It replaces the word "Medi" as the link home.
+- **Plate:** the wordmark in white on a black tile with a white outline, the same in both themes. At most 320 px wide, above the heading on the sign-in and home pages.
+- **Icon:** the bars and the M in white on a black tile (`apps/web/app/icon.svg`).
+- Black and white only. Never recolour, stretch, outline or retype it, and don't use the slanted bars as decoration elsewhere.
+
 ## Type
 
 Source: Overmorrow's single typeface and few sizes.
@@ -86,7 +95,7 @@ Sizes as desktop / phone (phone is 700 px and narrower). One number means the sa
 
 ## Colour
 
-Source: Overmorrow for the few colours with one accent; the avalanche danger scale and the avalanche.org API for the danger colours.
+Source: the logo for black, white and greys; Overmorrow for the few colours with one accent; the avalanche danger scale and the avalanche.org API for the danger colours.
 
 Colours are named tokens (CSS variables), never hard-coded per component. Each token has a light and a dark value.
 
@@ -94,12 +103,12 @@ Colours are named tokens (CSS variables), never hard-coded per component. Each t
 
 | Token                              | Light     | Dark      |
 | ---------------------------------- | --------- | --------- |
-| Ground (page background)           | `#FFFFFF` | `#0A1434` |
-| Ink (main text)                    | `#0D1B45` | `#EEF3FF` |
-| Quiet text                         | `#4A5680` | `#B3C0E6` |
-| Rule                               | `#CFD8EE` | `#2A3970` |
+| Ground (page background)           | `#FFFFFF` | `#0C0D0E` |
+| Ink (main text)                    | `#0A0A0A` | `#F4F4F5` |
+| Quiet text                         | `#55575C` | `#B6B8BE` |
+| Rule                               | `#D5D6DA` | `#35373C` |
 | Link, focus and rose fill          | `#1747B5` | `#9CC9FF` |
-| Raised (phone navigation bar), New | `#FFFFFF` | `#101D45` |
+| Raised (phone navigation bar), New | `#FFFFFF` | `#18191C` |
 
 - **New (Medi's choice):** the raised colour for the phone navigation bar, with a 1 px rule on top so it reads apart from the ground in light, where both are white.
 
@@ -107,20 +116,20 @@ Colours are named tokens (CSS variables), never hard-coded per component. Each t
 
 | Token                            | Light     | Dark      |
 | -------------------------------- | --------- | --------- |
-| Snow field (the full-width band) | `#1747B5` | `#173F9F` |
-| Footer                           | `#0D1B45` | `#060D24` |
+| Snow field (the full-width band) | `#17181B` | `#1F2124` |
+| Footer                           | `#0A0A0A` | `#000000` |
 
-- Footer text is white, footer quiet text `#C3CFEF`, footer links `#B9D6FF`, in both themes.
-- On the field, in both themes: text white, quiet text `#D5E1FF`, gridlines white at 20%, range shading white at 12%, focus ring white.
+- Footer text is white, footer quiet text `#C4C6CC`, footer links `#B9D6FF`, in both themes.
+- On the field, in both themes: text white, quiet text `#D2D4D9`, gridlines white at 20%, range shading white at 12%, focus ring white.
 
 **Measured contrast** (WCAG formula, light and dark):
 
-- Ink on ground: 16.7 and 16.3 to 1.
-- Quiet text on ground: 7.2 and 10.0 to 1.
-- Link on ground: 8.1 and 10.5 to 1.
-- White on the field: 8.1 and 9.3 to 1.
-- Quiet text on the field: 6.2 and 7.1 to 1; over range shading 4.6 and 5.2 to 1.
-- Footer quiet text on the light footer: 10.7 to 1.
+- Ink on ground: 19.8 and 17.7 to 1.
+- Quiet text on ground: 7.2 and 9.8 to 1.
+- Link on ground: 8.1 and 11.3 to 1.
+- White on the field: 17.8 and 16.1 to 1.
+- Quiet text on the field: 12.0 and 10.9 to 1; over range shading 8.4 and 7.5 to 1.
+- Footer quiet text on the light footer: 11.6 to 1.
 
 There are no separate success or warning colours. Errors use ink text with a plain sentence (see States), so that red and orange stay with danger ratings (Medi's choice).
 
@@ -130,15 +139,15 @@ The five levels of the North American Public Avalanche Danger Scale. The colours
 
 | Level | Word         | Colour    | Text on it      |
 | ----- | ------------ | --------- | --------------- |
-| 1     | Low          | `#55B64F` | Ink `#0D1B45`   |
-| 2     | Moderate     | `#F4E500` | Ink `#0D1B45`   |
-| 3     | Considerable | `#FF9933` | Ink `#0D1B45`   |
+| 1     | Low          | `#55B64F` | Ink `#0A0A0A`   |
+| 2     | Moderate     | `#F4E500` | Ink `#0A0A0A`   |
+| 3     | Considerable | `#FF9933` | Ink `#0A0A0A`   |
 | 4     | High         | `#E32321` | White `#FFFFFF` |
 | 5     | Extreme      | `#000000` | White `#FFFFFF` |
 
 - These are the colours the avalanche.org map-layer API returns. Levels 1 to 4 are in Medi's sample (`apps/api/internal/avalanche/testdata/nac_map_layer_response.json`); Extreme was read from the API for 2021-01-27 and 2021-02-17.
-- Text on each colour meets 4.5:1: 6.5, 12.7, 7.8, 4.6 and 21.0 to 1 for levels 1 to 5.
-- On dark, Extreme is almost the ground colour (1.2:1), so it gets a 1 px outline in dark quiet text `#B3C0E6` (Medi's choice of outline colour; 11.6:1 against the swatch).
+- Text on each colour meets 4.5:1: 7.7, 15.1, 9.3, 4.6 and 21.0 to 1 for levels 1 to 5.
+- On dark, Extreme is almost the ground colour (1.1:1), so it gets a 1 px outline in dark quiet text `#B6B8BE` (Medi's choice of outline colour; 10.6:1 against the swatch).
 - Danger colours are used only for danger ratings. Never use them for anything else, such as errors, temperatures or snow amounts.
 - A danger colour always appears with the level number and the word, such as "3 Considerable". Colour is never the only cue.
 - "No rating" (the API's level -1) shows the words "No rating" in quiet text with no danger colour (Medi's choice).
@@ -168,8 +177,7 @@ The same in both themes, on the field.
 - Model lines are only drawn on the field, never on the ground colour.
 - A model keeps its colour and dash on every chart. Never reuse a danger colour here.
 - Colour is never the only cue: each model's value is written as text in the reading column beside its chart, and the key names each line.
-- Contrast on the field (light and dark): NBM and RRFS 8.1 and 9.3 to 1, ECMWF and AIFS 4.0 and 4.6 to 1, GEM 6.0 and 7.0 to 1, GFS and AIGFS 3.3 and 3.8 to 1, ICON 4.4 and 5.1 to 1 (3.3 and 3.7 over range shading).
-- **Known limit:** over range shading, GFS and AIGFS drop to 2.5 and 2.8 to 1, under the 3:1 WCAG asks of graphics. That is why their values are always also written as text beside the chart.
+- Contrast on the field (light and dark): NBM and RRFS 17.8 and 16.1 to 1, ECMWF and AIFS 8.7 and 7.9 to 1, GEM 13.3 and 12.1 to 1, GFS and AIGFS 7.2 and 6.5 to 1, ICON 9.7 and 8.8 to 1 (6.8 and 6.0 over range shading). Over range shading the lowest is GFS and AIGFS, 5.0 and 4.5 to 1.
 - **Known limit:** RRFS's white dots look like the middle line's. The middle's dots are round and 5 px apart; RRFS's are square and 3 px apart, and the key and readings name it.
 
 ### Model key
@@ -177,7 +185,7 @@ The same in both themes, on the field.
 **MEDI-294.** Above the charts, one chip per model the forecast returned, under three labels: Blend, Conventional and AI.
 
 - A chip is two buttons, each at least 44 px tall. The first shows the line's colour and dash, the model's name and its snow total at the stake, or "ended" past the model's last hour. Pressing it hides or shows that model's line on every chart (`aria-pressed`); a hidden line's chip goes quiet and struck through.
-- The second, "About <name>", opens a card under the key: the name, then kind, grid and range ("Blend, 2.5 km grid, 11 days."), then one or two sentences on what the model is. One card is open at a time; Escape or Close shuts it. The card is navy `#0D1B45` with white text, like the stake card.
+- The second, "About <name>", opens a card under the key: the name, then kind, grid and range ("Blend, 2.5 km grid, 11 days."), then one or two sentences on what the model is. One card is open at a time; Escape or Close shuts it. The card is black `#0A0A0A` with a 1 px outline in field quiet text, with white text, like the stake card.
 - The shading, the middle line and the "every model has this" fill follow the lines that are on, from models in consensus only. The readings beside each chart list only the lines that are on. The "Snow by day" row, the headline and the snow by model table always use every model: turning a line off changes what the charts draw, not the forecast.
 - Which lines are off is kept on the device (localStorage), and every line is on when it can't be read.
 - The chips wrap, so the key never scrolls sideways at 360 px. In the probability view the band key shows above it, since temperature and snow depth still draw model lines.
@@ -202,10 +210,10 @@ The same in both themes, on the field.
 
 ### Snow stake
 
-- A pole on the snow total chart, marked every inch in navy and white. It continues as a 2 px white line through the other rows.
-- A dot in each model's colour, with a navy outline, marks that model's value on the stake.
+- A pole on the snow total chart, marked every inch in black and white. It continues as a 2 px white line through the other rows.
+- A dot in each model's colour, with a black outline, marks that model's value on the stake.
 - The stake moves with a labelled slider, by dragging on the charts, by hovering with a mouse, and with the keyboard. The slider thumb lines up with the stake.
-- **Stake card:** above 700 px, each chart shows its values in a small card 14 px from the stake: the hour, then each model's colour, name and value, highest first. Navy `#0D1B45` with white 14 px text and a 6 px radius. It flips to the left of the stake near the right edge, and always stays inside its chart. Phones have no card, because the readings sit right above each chart.
+- **Stake card:** above 700 px, each chart shows its values in a small card 14 px from the stake: the hour, then each model's colour, name and value, highest first. Black `#0A0A0A` with a 1 px outline in field quiet text, with white 14 px text and a 6 px radius. It flips to the left of the stake near the right edge, and always stays inside its chart. Phones have no card, because the readings sit right above each chart.
 - The readings beside each chart always show the hour under the stake.
 - It starts at the hour the snow is mostly done: 11 PM Friday in the sample. **New (Medi's choice):** the general rule is the last hour of the day with the most snow.
 - For screen readers, the slider announces the day and hour, and the readings are text, so the drawings are hidden from screen readers.
@@ -220,14 +228,14 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 | ----------- | --------- | --------------------------------------------- |
 | Band outer  | `#80A8F2` | 10th to 90th percentile                       |
 | Band inner  | `#D2E1FC` | 25th to 75th percentile                       |
-| Band middle | `#0D1B45` | The median, a 3 px line over a white 6 px rim |
+| Band middle | `#0A0A0A` | The median, a 3 px line over a white 6 px rim |
 
-- Contrast on the field (light and dark): outer 3.4 and 3.9 to 1, inner 6.1 and 7.1 to 1. Inner on outer is 1.8 to 1, so the two bands differ by lightness, and their edges are always also written as text.
-- The median is navy, 7.0 to 1 on the outer band and 12.6 to 1 on the inner. Its white rim keeps it visible on the bare field, where navy alone is 2.1 and 1.8 to 1.
+- Contrast on the field (light and dark): outer 7.4 and 6.8 to 1, inner 13.5 and 12.2 to 1. Inner on outer is 1.8 to 1, so the two bands differ by lightness, and their edges are always also written as text.
+- The median is black, 8.3 to 1 on the outer band and 15.0 to 1 on the inner. Its white rim keeps it visible on the bare field, where black alone is 1.1 and 1.2 to 1.
 - Tick labels keep their field-colour rim, so they stay readable over the bands.
 - The band edges live in one place (`BANDS` in `apps/web/app/forecast/probabilities.ts`) and the colours in three tokens (`--band-outer`, `--band-inner`, `--band-middle`).
 
-**The view switch (MEDI-91):** a labelled "Chart view" control at the top of the field with two choices, Models and Probability, drawn as one segmented control. The chosen one is white with navy text; the other is outlined in field quiet text. Probability is turned off, with a sentence saying why, until its data arrives or when it fails. In Probability, the snow total, precipitation total and wind rows show bands; temperature and snow depth keep their model lines. Under the charts, a table gives each day's chance of at least 1, 6 and 12 inches with its member count, then a note that ensembles are coarse (about 25 km) and can miss local mountain effects.
+**The view switch (MEDI-91):** a labelled "Chart view" control at the top of the field with two choices, Models and Probability, drawn as one segmented control. The chosen one is white with black text; the other is outlined in field quiet text. Probability is turned off, with a sentence saying why, until its data arrives or when it fails. In Probability, the snow total, precipitation total and wind rows show bands; temperature and snow depth keep their model lines. Under the charts, a table gives each day's chance of at least 1, 6 and 12 inches with its member count, then a note that ensembles are coarse (about 25 km) and can miss local mountain effects.
 
 ### Measured snow depth
 
@@ -256,7 +264,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 **Navigation**
 
 - Four items: Forecast, Avalanche, Discussion, Areas.
-- The header on signed-in pages, in order (MEDI-310): Medi, which opens Areas (signed out, the home page); the search box, "Search a peak, pass, town or ski area"; "Use my location"; then the page links. The area name and time sit on a line of their own under them.
+- The header on signed-in pages, in order (MEDI-310): the Medi wordmark, which opens Areas (signed out, the home page); the search box, "Search a peak, pass, town or ski area"; "Use my location"; then the page links. The area name and time sit on a line of their own under them.
 - Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline. At 1000 px and narrower the search box takes the bar's full width under the name.
 - Phone: a bottom bar on the raised colour with a 1 px rule on top, each item an icon above its label.
 - The theme switch (light, dark) sits in the footer, under every page (MEDI-290).
