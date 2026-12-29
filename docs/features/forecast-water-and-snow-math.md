@@ -13,7 +13,7 @@ One in, one out: this adds one API field (`hourly.snowRatioSource`) and no scree
 
 ## Architecture
 
-- API: `apps/api/internal/weather/snowratio.go` returns a source beside each hour's ratio (`snowRatiosWithSources`); `HourlyForecast.SnowRatioSource` carries it, and `apps/api/cmd/api/weather.go` writes `hourly.snowRatioSource`, one string per time. It reads the answer already fetched: no new Open-Meteo call or field. See [weather forecast API](weather-forecast-api.md).
+- API: `apps/api/internal/weather/snowratio.go` returns a source beside each hour's ratio (`snowRatios`); `HourlyForecast.SnowRatioSource` carries it, and `apps/api/cmd/api/weather.go` writes `hourly.snowRatioSource`, one string per time. It reads the answer already fetched: no new Open-Meteo call or field. See [weather forecast API](weather-forecast-api.md).
 - Web: `apps/web/lib/medi-api-client.ts` checks both arrays are one per hour; an unknown source becomes null. `apps/web/app/forecast/forecast.ts` adds each model's hourly water, the median water, and the ratio and source per hour, and each model's water per day (`waterOver`). `stake.ts` builds the table's water cells, the median row and the stake line.
 - Every sentence of the explanation and the stake line is in `apps/web/app/forecast/snow-math.ts`. A change of method needs only that file and the API.
 - Tests: `apps/api/internal/weather/snowratio_test.go`, `apps/api/cmd/api/weather_test.go` (one Open-Meteo call per answer), `apps/web/app/forecast/snow-math.test.ts`, `stake.test.ts` and `lib/weather-forecast-client.test.ts`.
