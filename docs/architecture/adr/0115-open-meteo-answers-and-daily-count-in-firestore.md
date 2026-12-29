@@ -38,5 +38,4 @@ Open-Meteo sends what a call cost in the `X-RateLimit-Cost` response header. Mea
 - The API and the digest can both miss the store for the same point at the same moment and make two calls. One load per key holds only within a process.
 - `Cached` and `CachedStale`, which the dashboard uses to reuse a full forecast, read memory only.
 - Saved answers stay in Firestore until the TTL policy deletes them. Without the policy they pile up at one document per point and kind, overwritten in place.
-- `apps/api/CLAUDE.md` still says the API's budget stays in memory. Only Andy merges that file, so MEDI-325 corrects it.
 - The digest's and the API's caps add up to 9,500 a day, under the free tier's 10,000.

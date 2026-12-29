@@ -18,6 +18,27 @@ variable "billing_account_id" {
   }
 }
 
+variable "alert_email" {
+  description = "Where alerts go. Keep it in terraform.tfvars only."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email))
+    error_message = "alert_email must be one email address."
+  }
+}
+
+variable "spending_stop_usd" {
+  description = "The site goes offline when a month's bill reaches this many dollars."
+  type        = number
+  default     = 20
+
+  validation {
+    condition     = var.spending_stop_usd > 10
+    error_message = "spending_stop_usd must be above the $10 budget."
+  }
+}
+
 variable "region" {
   description = "Default region for regional resources."
   type        = string
