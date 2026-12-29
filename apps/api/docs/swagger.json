@@ -545,7 +545,7 @@
         },
         "/avalanche/zones": {
             "get": {
-                "description": "Returns a GeoJSON FeatureCollection of every US avalanche forecast zone on avalanche.org's map, outlines simplified to within about 200 m, each with its center, zone name, today's danger (null when there is no current rating) and the center's forecast page. One shared copy is refreshed at most every 30 minutes. When avalanche.org fails, a copy under 24 hours old is returned with stale true; otherwise 503 with code source_unavailable. Canadian zones are not included.",
+                "description": "Returns a GeoJSON FeatureCollection of every US avalanche forecast zone on avalanche.org's map and every Canadian forecast area from Avalanche Canada, outlines simplified to within about 200 m, each with its center, zone name, today's danger (null when there is no current rating) and the center's forecast page. A Canadian zone's danger is the highest of its three elevation bands. Each source has one shared copy, refreshed at most every 30 minutes; while it is fresh the source is not asked again. When a source fails, its copy under 24 hours old is returned with stale true and its status stale. With no such copy the other source's zones still come back and the failed one has status failed in sources. Only when neither source has zones is the answer 503 with code source_unavailable. Each source's name and link are in sources: show them with its zones.",
                 "produces": [
                     "application/json"
                 ],
@@ -1906,9 +1906,9 @@
                     "$ref": "#/definitions/main.AvalancheZoneGeometryResponse"
                 },
                 "id": {
-                    "description": "ID is avalanche.org's zone id.",
-                    "type": "integer",
-                    "example": 2690
+                    "description": "ID is the source's own zone id, as text: avalanche.org's number or Avalanche Canada's area id. Unique within one source.",
+                    "type": "string",
+                    "example": "2690"
                 },
                 "properties": {
                     "$ref": "#/definitions/main.AvalancheZonePropertiesResponse"
@@ -1956,17 +1956,26 @@
                     "example": "CAIC"
                 },
                 "danger": {
-                    "description": "Danger is today's single rating for the zone, 1 (Low) to 5 (Extreme). Null when the center is off-season, gave no rating, or the rating has expired.",
+                    "description": "Danger is today's single rating for the zone, 1 (Low) to 5 (Extreme): avalanche.org's map rating, or the highest of Avalanche Canada's alpine, treeline and below-treeline ratings. Null when the center is off-season, gave no rating, or the rating has expired.",
                     "type": "integer",
                     "example": 3
                 },
                 "link": {
-                    "description": "Link is the center's forecast page. Empty when avalanche.org gave none.",
+                    "description": "Link is the center's forecast page. Empty when avalanche.org gave none; a Canadian zone always has one.",
                     "type": "string",
                     "example": "https://avalanche.state.co.us/"
                 },
+                "source": {
+                    "description": "Source is the id of the source the zone came from; see sources.",
+                    "type": "string",
+                    "enum": [
+                        "avalanche-org",
+                        "avalanche-canada"
+                    ],
+                    "example": "avalanche-org"
+                },
                 "validUntil": {
-                    "description": "ValidUntil is when the rating expires. Null when avalanche.org gave no usable time.",
+                    "description": "ValidUntil is when the rating expires. Null when the source gave no usable time.",
                     "type": "string"
                 },
                 "zone": {
@@ -1993,6 +2002,41 @@
                 }
             }
         },
+        "main.AvalancheZoneSourceResponse": {
+            "type": "object",
+            "properties": {
+                "fetchedAt": {
+                    "description": "FetchedAt is when this source's copy was fetched. Null when failed.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "enum": [
+                        "avalanche-org",
+                        "avalanche-canada"
+                    ],
+                    "example": "avalanche-canada"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Avalanche Canada"
+                },
+                "status": {
+                    "description": "Status is ok for a copy under 30 minutes old, stale for an older copy served because the source failed, and failed when the source failed with no copy under 24 hours old: the map then has none of its zones.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "stale",
+                        "failed"
+                    ],
+                    "example": "ok"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://avalanche.ca/"
+                }
+            }
+        },
         "main.AvalancheZonesResponse": {
             "type": "object",
             "properties": {
@@ -2003,11 +2047,18 @@
                     }
                 },
                 "fetchedAt": {
-                    "description": "FetchedAt is when avalanche.org gave this copy.",
+                    "description": "FetchedAt is when the oldest copy among the sources that gave zones was fetched.",
                     "type": "string"
                 },
+                "sources": {
+                    "description": "Sources has avalanche.org and Avalanche Canada: each one's credit and link, and whether it answered.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AvalancheZoneSourceResponse"
+                    }
+                },
                 "stale": {
-                    "description": "Stale is true when avalanche.org failed and this copy is older than 30 minutes (under 24 hours).",
+                    "description": "Stale is true when a source failed and its zones here are a copy older than 30 minutes (under 24 hours).",
                     "type": "boolean"
                 },
                 "type": {

@@ -171,3 +171,91 @@ func TestGetSubmissions_ReadsAspectAndTriggerAsAListATextOrNull(t *testing.T) {
 		t.Errorf("avalanches = %+v", a)
 	}
 }
+
+// serveRecorded answers every request with a recorded answer and notes the path.
+func serveRecorded(t *testing.T, file string, path *string) *Client {
+	t.Helper()
+	body, err := os.ReadFile("../../avalanche/testdata/" + file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*path = r.URL.Path
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	c := NewClient(quietLogger(), "medi-test")
+	c.baseURL = srv.URL
+	return c
+}
+
+// The answer was recorded from api.avalanche.ca on 2026-12-29: 25 areas, all MultiPolygons.
+func TestGetForecastAreas_GivenTheRecordedAnswer_ThenEveryAreaHasAnIDAndAnOutline(t *testing.T) {
+	var path string
+	got, err := serveRecorded(t, "avcan_areas_response.json", &path).GetForecastAreas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/forecasts/en/areas" || len(got.Features) != 25 {
+		t.Fatalf("path=%q areas=%d", path, len(got.Features))
+	}
+	for _, f := range got.Features {
+		polygons := f.Geometry.Polygons()
+		if f.ID == "" || len(polygons) == 0 || len(polygons[0]) == 0 || len(polygons[0][0]) < 4 {
+			t.Errorf("area %q has no id or outline", f.ID)
+		}
+	}
+	// Kananaskis's first point, [longitude, latitude].
+	first := got.Features[0]
+	if first.ID != "d15dff296f550c29a26e3203191d60ed0a36eeda9361320a324047b0850d77ea" ||
+		first.Geometry.Polygons()[0][0][0] != [2]float64{-115.4685, 51.1237} {
+		t.Errorf("first area = %q, first point %v", first.ID, first.Geometry.Polygons()[0][0][0])
+	}
+}
+
+func TestGetForecastProducts_GivenTheRecordedAnswer_ThenEveryForecastNamesItsArea(t *testing.T) {
+	var path string
+	got, err := serveRecorded(t, "avcan_products_response.json", &path).GetForecastProducts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/forecasts/en/products" || len(got) != 25 {
+		t.Fatalf("path=%q products=%d", path, len(got))
+	}
+	for _, p := range got {
+		if p.Area.ID == "" || p.Report.Title == "" || p.Report.ValidUntil.IsZero() || len(p.Report.DangerRatings) != 3 || p.Owner.Display == "" {
+			t.Errorf("product %q: area %q, title %q, %d days", p.ID, p.Area.ID, p.Report.Title, len(p.Report.DangerRatings))
+		}
+	}
+}
+
+func TestAreaGeometry_ReadsAPolygonAndDropsAPointsHeight(t *testing.T) {
+	var g AreaGeometry
+	if err := json.Unmarshal([]byte(`{"type":"Polygon","coordinates":[[[-117.5,51.3,1900],[-117.4,51.3,1900],[-117.4,51.2,1900],[-117.5,51.3,1900]]]}`), &g); err != nil {
+		t.Fatal(err)
+	}
+	if p := g.Polygons(); len(p) != 1 || len(p[0]) != 1 || p[0][0][0] != [2]float64{-117.5, 51.3} {
+		t.Errorf("polygons = %v", p)
+	}
+	if err := json.Unmarshal([]byte(`{"type":"Point","coordinates":[-117.5,51.3]}`), &g); err != nil || g.Polygons() != nil {
+		t.Errorf("a point: err %v, polygons %v", err, g.Polygons())
+	}
+	if err := json.Unmarshal([]byte(`{"type":"Polygon","coordinates":[[[-117.5]]]}`), &g); err == nil {
+		t.Error("a point with one number should be an error")
+	}
+}
+
+func TestGetForecastAreasAndProducts_GivenAnErrorStatus_ThenAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	c := NewClient(quietLogger(), "medi-test")
+	c.baseURL = srv.URL
+	if _, err := c.GetForecastAreas(); err == nil {
+		t.Error("areas: want an error")
+	}
+	if _, err := c.GetForecastProducts(); err == nil {
+		t.Error("products: want an error")
+	}
+}

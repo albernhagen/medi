@@ -175,6 +175,18 @@ func TestCaptureSnapshots(t *testing.T) {
 		saveRawJSON(t, filepath.Join(root, "internal/avalanche/testdata/nac_forecast_response.json"), url)
 	})
 
+	// --- Avalanche Canada forecast areas (outlines) and forecast products (danger ratings), for the
+	// zones route's Canadian zones (MEDI-352). Saved raw: the adapter and the zones tests read them. Both
+	// paths answered 200 with these layouts when the samples were recorded on 2026-12-29.
+	t.Run("avcan_areas", func(t *testing.T) {
+		saveRawJSON(t, filepath.Join(root, "internal/avalanche/testdata/avcan_areas_response.json"),
+			"https://api.avalanche.ca/forecasts/en/areas")
+	})
+	t.Run("avcan_products", func(t *testing.T) {
+		saveRawJSON(t, filepath.Join(root, "internal/avalanche/testdata/avcan_products_response.json"),
+			"https://api.avalanche.ca/forecasts/en/products")
+	})
+
 	// --- USGS elevation ---
 	t.Run("usgs_elevation", func(t *testing.T) {
 		client := usgs.NewClient(logger, "medi-integration-test")
