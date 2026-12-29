@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import { toHourly, toSnowDays, type SnowDay } from "./forecast";
 import { sampleForecast, withRunEnding } from "./sample";
 import {
+  dayCells,
+  dayDate,
   dayRangeText,
   hourAt,
   hourLabel,
+  hourWords,
   isSideways,
+  midnightHours,
+  nowHour,
   readingsAt,
   sliderBox,
   snowTable,
@@ -38,7 +43,7 @@ const day = (snow: SnowDay["snow"]): SnowDay => ({
 describe("stake start", () => {
   it("GivenTheSample_WhenPickingTheStartHour_ThenItIsFriday11Pm", () => {
     expect(hourly.times[start]).toBe("2026-02-20T23:00:00-07:00");
-    expect(hourLabel(hourly.times[start]!)).toBe("Friday 11 PM");
+    expect(hourLabel(hourly.times[start]!)).toBe("Fri Feb 20, 11 PM");
   });
 
   it("GivenNoDayWithSnow_WhenPickingTheStartHour_ThenItIsTheFirstHour", () => {
@@ -47,9 +52,60 @@ describe("stake start", () => {
   });
 
   it("GivenMidnightAndNoon_WhenLabelled_ThenReads12AmAnd12Pm", () => {
-    expect(hourLabel("2026-02-19T00:00")).toBe("Thursday 12 AM");
-    expect(hourLabel("2026-02-19T12:00")).toBe("Thursday 12 PM");
-    expect(hourLabel("2026-02-19T09:00")).toBe("Thursday 9 AM");
+    expect(hourLabel("2026-02-19T00:00")).toBe("Thu Feb 19, 12 AM");
+    expect(hourLabel("2026-02-19T12:00")).toBe("Thu Feb 19, 12 PM");
+    expect(hourLabel("2026-02-19T09:00")).toBe("Thu Feb 19, 9 AM");
+  });
+
+  it("GivenAnHour_WhenLabelled_ThenReadsWeekdayDateAndHour", () => {
+    expect(hourLabel("2026-12-30T23:00:00-07:00")).toBe("Wed Dec 30, 11 PM");
+    expect(hourLabel("2027-01-01T01:00:00-07:00")).toBe("Fri Jan 1, 1 AM");
+    expect(hourWords("2026-12-30T23:00:00-07:00")).toBe("Wednesday, December 30, 11 PM");
+  });
+});
+
+describe("the time axis", () => {
+  const times = [
+    "2026-12-29T22:00:00-07:00",
+    "2026-12-29T23:00:00-07:00",
+    "2026-12-30T00:00:00-07:00",
+    "2026-12-30T01:00:00-07:00",
+    "2026-12-30T02:00:00-07:00",
+    "2026-12-31T00:00:00-07:00",
+  ];
+
+  it("GivenADate_WhenNamed_ThenReadsShortWeekdayMonthAndDay", () => {
+    expect(dayDate("2026-12-30")).toBe("Wed Dec 30");
+    expect(dayDate("2026-02-01")).toBe("Sun Feb 1");
+  });
+
+  it("GivenHoursOverThreeDates_WhenSplitIntoDays_ThenEachCellStartsAtItsFirstHour", () => {
+    expect(dayCells(times)).toEqual([
+      { date: "2026-12-29", first: 0, count: 2 },
+      { date: "2026-12-30", first: 2, count: 3 },
+      { date: "2026-12-31", first: 5, count: 1 },
+    ]);
+    expect(dayCells([])).toEqual([]);
+  });
+
+  it("GivenTheSample_WhenSplitIntoDays_ThenEachCellStartsWhereAMidnightLineIs", () => {
+    const cells = dayCells(hourly.times);
+    expect(cells).toHaveLength(5);
+    expect(cells.slice(1).map((c) => c.first)).toEqual(midnightHours(hourly.times));
+    expect(cells.every((c) => c.count === 24)).toBe(true);
+  });
+
+  it("GivenTimesWithAnOffset_WhenFindingMidnights_ThenSkipsTheLeftEdge", () => {
+    expect(midnightHours(times)).toEqual([2, 5]);
+    expect(midnightHours(["2026-12-30T00:00"])).toEqual([]);
+  });
+
+  it("GivenAClock_WhenFindingTheCurrentHour_ThenReadsEachTimesOffset", () => {
+    // 01:30 on Dec 30 at -07:00 is 08:30 UTC.
+    expect(nowHour(times, Date.parse("2026-12-30T08:30:00Z"))).toBe(3);
+    expect(nowHour(times, Date.parse("2026-12-30T07:00:00Z"))).toBe(2);
+    expect(nowHour(times, Date.parse("2026-12-29T04:00:00Z"))).toBeNull();
+    expect(nowHour(times, Date.parse("2027-01-05T00:00:00Z"))).toBeNull();
   });
 });
 
@@ -86,7 +142,7 @@ describe("readings at the stake", () => {
     Object.fromEntries(models.map((m) => [m.name, m.text]));
 
   it("GivenFriday11Pm_WhenRead_ThenSnowTotalsMatchTheModels", () => {
-    expect(read.label).toBe("Friday 11 PM");
+    expect(read.label).toBe("Fri Feb 20, 11 PM");
     expect(values(read.snow.models)).toEqual({ NBM: "8.5", ECMWF: "4.6", GEM: "3.5", GFS: "3.1" });
     expect(read.snow.range).toBe("3.0–8.5");
     expect(read.snow.middle).toBe("3.5");

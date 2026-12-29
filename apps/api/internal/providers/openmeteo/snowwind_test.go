@@ -18,7 +18,7 @@ const snowWindBody = `{"latitude":47.42,"longitude":-121.41,"timezone":"America/
 "snowfall_gem_seamless":[0.1,0.2],"wind_gusts_10m_gem_seamless":[20.5,31.2],
 "snowfall_ecmwf_aifs025_single":[0.3,0.0],"wind_gusts_10m_ecmwf_aifs025_single":[null,null]}}`
 
-func TestGetSnowWind_GivenTheLiveShape_ThenItAsksOnlyForHourlySnowAndGustsAndDecodesTheColumns(t *testing.T) {
+func TestGetSnowWind_GivenTheLiveShape_ThenItAsksForHourlySnowGustsWaterAndTemperatureAndDecodesTheColumns(t *testing.T) {
 	var query url.Values
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query = r.URL.Query()
@@ -32,7 +32,7 @@ func TestGetSnowWind_GivenTheLiveShape_ThenItAsksOnlyForHourlySnowAndGustsAndDec
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := query.Get("hourly"); got != "snowfall,wind_gusts_10m" {
+	if got := query.Get("hourly"); got != "snowfall,wind_gusts_10m,precipitation,temperature_2m" {
 		t.Errorf("hourly = %q", got)
 	}
 	if query.Has("daily") {
@@ -53,9 +53,9 @@ func TestGetSnowWind_GivenTheLiveShape_ThenItAsksOnlyForHourlySnowAndGustsAndDec
 	}
 }
 
-func TestSnowWindRequestCost_IsOneWeightedCall(t *testing.T) {
-	if got := SnowWindRequestCost(); got != 1 {
-		t.Errorf("cost = %v, want 1", got)
+func TestSnowWindRequestCost_IsTwoWeightedCalls(t *testing.T) {
+	if got := SnowWindRequestCost(); got != 2 {
+		t.Errorf("cost = %v, want 2", got)
 	}
 }
 
@@ -71,7 +71,7 @@ func (f *fakeSnowWind) GetSnowWind(latitude, longitude, elevationMeters float64,
 	return &ForecastAPIResponse{Latitude: latitude, Timezone: timezone}, nil
 }
 
-func TestSnowWindCache_GivenTwoAsksInAnHour_ThenOneCallThatSpendsOne(t *testing.T) {
+func TestSnowWindCache_GivenTwoAsksInAnHour_ThenOneCallThatSpendsTwo(t *testing.T) {
 	clock := newFakeClock(cacheStart)
 	budget := NewDailyBudget(8000, clock.Now, discardLogger())
 	fetcher := &fakeSnowWind{}
@@ -84,13 +84,13 @@ func TestSnowWindCache_GivenTwoAsksInAnHour_ThenOneCallThatSpendsOne(t *testing.
 	if _, err := c.GetSnowWind(39.111, -107.65, 3000, "America/Denver"); err != nil {
 		t.Fatal(err)
 	}
-	if fetcher.calls != 1 || budget.Used() != 1 {
-		t.Errorf("calls = %d, used = %v; want 1 and 1", fetcher.calls, budget.Used())
+	if fetcher.calls != 1 || budget.Used() != 2 {
+		t.Errorf("calls = %d, used = %v; want 1 and 2", fetcher.calls, budget.Used())
 	}
 	clock.Advance(2 * time.Minute)
 	_, _ = c.GetSnowWind(39.11, -107.65, 3000, "America/Denver")
-	if fetcher.calls != 2 || budget.Used() != 2 {
-		t.Errorf("after the hour: calls = %d, used = %v; want 2 and 2", fetcher.calls, budget.Used())
+	if fetcher.calls != 2 || budget.Used() != 4 {
+		t.Errorf("after the hour: calls = %d, used = %v; want 2 and 4", fetcher.calls, budget.Used())
 	}
 }
 

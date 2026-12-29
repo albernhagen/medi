@@ -107,9 +107,16 @@ type Chance struct {
 	Members     int
 }
 
+// ForecastSource gives the point's full forecast, whose hours carry the snow ratios the ensembles use
+// (ADR-0109). The weather Service implements it, over the shared forecast cache.
+type ForecastSource interface {
+	GetForecast(point types.ForecastPoint) (*Forecast, error)
+}
+
 type probabilityService struct {
-	provider EnsembleProvider
-	logger   *slog.Logger
+	provider  EnsembleProvider
+	forecasts ForecastSource
+	logger    *slog.Logger
 }
 
 // EnsembleCapShare is the part of the daily cap ensemble calls may use. The forecast always keeps the rest.
@@ -117,20 +124,21 @@ const EnsembleCapShare = 0.5
 
 // NewProbabilityService builds the service on the ensemble caching client. budget must be the one the
 // forecast spends from: ensemble calls count toward the same daily cap, and may use at most
-// EnsembleCapShare of it (ADR-0048, ADR-0052).
-func NewProbabilityService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget) ProbabilityService {
+// EnsembleCapShare of it (ADR-0048, ADR-0052). forecasts gives the hourly snow ratios; pass the weather
+// service built on the shared forecast cache, so the page's own forecast is normally reused.
+func NewProbabilityService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, forecasts ForecastSource) ProbabilityService {
 	provider := openmeteo.NewEnsembleCachingClient(
 		openmeteo.NewClient(logger, cfg.App.UserAgent),
 		budget.Share(budget.Limit()*EnsembleCapShare, "ensemble"),
 		openmeteo.CacheOptions{TTL: cfg.OpenMeteo.CacheTTL},
 		logger,
 	)
-	return NewProbabilityServiceWithProvider(provider, logger)
+	return NewProbabilityServiceWithProvider(provider, forecasts, logger)
 }
 
-// NewProbabilityServiceWithProvider builds the service on any EnsembleProvider.
-func NewProbabilityServiceWithProvider(provider EnsembleProvider, logger *slog.Logger) ProbabilityService {
-	return &probabilityService{provider: provider, logger: logger.With("component", "probability-service")}
+// NewProbabilityServiceWithProvider builds the service on any EnsembleProvider and ForecastSource.
+func NewProbabilityServiceWithProvider(provider EnsembleProvider, forecasts ForecastSource, logger *slog.Logger) ProbabilityService {
+	return &probabilityService{provider: provider, forecasts: forecasts, logger: logger.With("component", "probability-service")}
 }
 
 func (s *probabilityService) GetProbabilities(point types.ForecastPoint) (*Probabilities, error) {
@@ -149,7 +157,25 @@ func (s *probabilityService) GetProbabilities(point types.ForecastPoint) (*Proba
 		s.logger.Error("failed to get ensemble from provider", "error", err)
 		return nil, fmt.Errorf("failed to get ensemble: %w", err)
 	}
-	return computeProbabilities(point, resp)
+	return computeProbabilities(point, resp, s.snowRatios(point))
+}
+
+// snowRatios returns the full forecast's snow ratio for each hour, keyed by the hour's start in Unix
+// seconds. When the forecast fails it logs a warning and returns nil: the chances still answer, with
+// DefaultSnowRatio for every hour.
+func (s *probabilityService) snowRatios(point types.ForecastPoint) map[int64]float64 {
+	forecast, err := s.forecasts.GetForecast(point)
+	if err != nil {
+		s.logger.Warn("no forecast for snow ratios; using the default ratio", "ratio", DefaultSnowRatio, "error", err)
+		return nil
+	}
+	ratios := map[int64]float64{}
+	for _, day := range forecast.DailyForecasts {
+		for _, h := range day.HourlyForecasts {
+			ratios[h.Start.Unix()] = h.SnowRatio
+		}
+	}
+	return ratios
 }
 
 // memberSeries is one member's values worked out before any percentile is taken. A nil element is no value.
@@ -160,7 +186,9 @@ type memberSeries struct {
 
 // computeProbabilities works out each member's running totals, day totals and day highest gusts, then
 // takes percentiles and chances across members. Percentiles of hourly values are never added up.
-func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPIResponse) (*Probabilities, error) {
+// snowRatios maps an hour's start in Unix seconds to its snow ratio; an hour it lacks uses DefaultSnowRatio.
+// Each member's Open-Meteo 7:1 snowfall is turned into snow at those ratios first (ADR-0109).
+func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPIResponse, snowRatios map[int64]float64) (*Probabilities, error) {
 	location, err := time.LoadLocation(resp.Timezone)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load timezone location %s: %w", resp.Timezone, err)
@@ -183,6 +211,13 @@ func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPI
 		}
 		dayHours[len(dayHours)-1] = append(dayHours[len(dayHours)-1], i)
 	}
+	hourRatios := make([]float64, n)
+	for i, h := range hours {
+		hourRatios[i] = DefaultSnowRatio
+		if r, ok := snowRatios[h.Unix()]; ok {
+			hourRatios[i] = r
+		}
+	}
 	// A day is covered only when the time list has every hour of it (23 or 25 on a clock change).
 	covered := make([]bool, len(days))
 	for d, midnight := range days {
@@ -200,7 +235,7 @@ func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPI
 
 	var perModel [][]memberSeries
 	for _, m := range EnsembleModels {
-		members := modelMembers(resp, ensembleKeys[m.ID], n, dayHours, covered)
+		members := modelMembers(resp, ensembleKeys[m.ID], n, dayHours, covered, hourRatios)
 		if len(members) == 0 {
 			continue // a model with no values is left out, never counted as 0
 		}
@@ -214,9 +249,13 @@ func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPI
 	return result, nil
 }
 
-// modelMembers builds the series of each member of one model that has any value.
-func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, dayHours [][]int, covered []bool) []memberSeries {
-	snow := resp.Members(openmeteo.EnsembleSnowfall, key)
+// modelMembers builds the series of each member of one model that has any value. Snowfall is turned into
+// snow at hourRatios in new columns; the cached answer is never changed.
+func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, dayHours [][]int, covered []bool, hourRatios []float64) []memberSeries {
+	snow := map[int][]*float64{}
+	for k, column := range resp.Members(openmeteo.EnsembleSnowfall, key) {
+		snow[k] = convertSnowfall(column, hourRatios)
+	}
 	precip := resp.Members(openmeteo.EnsemblePrecipitation, key)
 	wind := resp.Members(openmeteo.EnsembleWindSpeed, key)
 	gust := resp.Members(openmeteo.EnsembleWindGusts, key)

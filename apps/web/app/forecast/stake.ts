@@ -29,11 +29,73 @@ export function startHour(times: string[], days: SnowDay[]): number {
   return Math.max(0, last);
 }
 
-/** "2026-02-20T23:00" reads "Friday 11 PM". */
-export function hourLabel(time: string): string {
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+const monthOf = (date: string) => MONTHS[Number(date.slice(5, 7)) - 1] ?? "";
+
+/** "2026-12-30" reads "Wed Dec 30": the day band's cell and the start of the stake reading. */
+export function dayDate(date: string): string {
+  return `${dayName(date).slice(0, 3)} ${monthOf(date).slice(0, 3)} ${Number(date.slice(8, 10))}`;
+}
+
+const clockHour = (time: string) => {
   const hour = Number(time.slice(11, 13));
-  const twelve = hour % 12 === 0 ? 12 : hour % 12;
-  return `${dayName(time.slice(0, 10))} ${twelve} ${hour < 12 ? "AM" : "PM"}`;
+  return `${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? "AM" : "PM"}`;
+};
+
+/** "2026-12-30T23:00" reads "Wed Dec 30, 11 PM". */
+export function hourLabel(time: string): string {
+  return `${dayDate(time.slice(0, 10))}, ${clockHour(time)}`;
+}
+
+/** The same hour in whole words for screen readers: "Wednesday, December 30, 11 PM". */
+export function hourWords(time: string): string {
+  const date = time.slice(0, 10);
+  return `${dayName(date)}, ${monthOf(date)} ${Number(date.slice(8, 10))}, ${clockHour(time)}`;
+}
+
+/** One cell per local date, in order: the first hour it starts at and how many hours it has. */
+export function dayCells(times: string[]): { date: string; first: number; count: number }[] {
+  const cells: { date: string; first: number; count: number }[] = [];
+  times.forEach((time, i) => {
+    const date = time.slice(0, 10);
+    const last = cells.at(-1);
+    if (last?.date === date) last.count += 1;
+    else cells.push({ date, first: i, count: 1 });
+  });
+  return cells;
+}
+
+/** The hours that start at local midnight, past the first hour (the chart's left edge). */
+export function midnightHours(times: string[]): number[] {
+  return times.flatMap((time, i) => (i > 0 && time.slice(11, 13) === "00" ? [i] : []));
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * The hour `now` (milliseconds since 1970) falls in, read from each time's own offset, such as
+ * "2026-12-30T23:00:00-07:00". Null when now is outside the forecast or a time has no date.
+ */
+export function nowHour(times: string[], now: number): number | null {
+  const i = times.findIndex((time) => {
+    const start = Date.parse(time);
+    return start <= now && now < start + HOUR_MS;
+  });
+  return i < 0 ? null : i;
 }
 
 /** The one x scale every row shares: hour divided by the number of hours, times the width. */
