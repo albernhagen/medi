@@ -268,3 +268,29 @@ func TestEnsembleAndSnowWindCaches_UseTheStoreToo(t *testing.T) {
 		t.Errorf("ensemble calls = %d, snow calls = %d; want 1 each", ensembleHost.Calls(), snowHost.calls)
 	}
 }
+
+func TestStore_GivenAnAnswerFromBeforeThePointsMidnight_ThenANewCallIsMadeAndItIsStillTheFallback(t *testing.T) {
+	// 23:00 on the 24th in Denver: the answer's first day is the 24th.
+	clock := newFakeClock(time.Date(2026, 12, 25, 6, 0, 0, 0, time.UTC))
+	store := newMemoryStore()
+	c, host, _ := process(clock, store)
+	if _, err := get(c, 39.11); err != nil {
+		t.Fatal(err)
+	}
+
+	clock.Advance(59 * time.Minute) // still the 24th
+	if _, err := get(c, 39.11); err != nil || host.Calls() != 1 {
+		t.Fatalf("before midnight: calls = %d, err = %v, want 1 call", host.Calls(), err)
+	}
+	clock.Advance(2 * time.Minute) // 00:01 on the 25th, 61 minutes old
+	if c.Cached(39.11, -107.65, 3000, 16, "America/Denver") != nil {
+		t.Error("Cached returned yesterday's answer as fresh")
+	}
+	if c.CachedStale(39.11, -107.65, 3000, 16, "America/Denver") == nil {
+		t.Error("yesterday's answer is no longer the fallback")
+	}
+	restarted, restartedHost, _ := process(clock, store)
+	if _, err := get(restarted, 39.11); err != nil || restartedHost.Calls() != 1 {
+		t.Errorf("after midnight: calls = %d, err = %v, want a new call", restartedHost.Calls(), err)
+	}
+}

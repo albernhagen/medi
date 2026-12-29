@@ -4,7 +4,7 @@ Medi stays inside Open-Meteo's free tier of 10,000 calls a day. A point's foreca
 
 ## Product
 
-- A point asked for twice within 3 hours makes one Open-Meteo call, whoever asks: two users, the forecast page and the area list, or the API and the morning email. Points within about 1 km and the same elevation (to the meter) share an answer. Ensembles are reused for 6 hours.
+- A point asked for twice within 3 hours makes one Open-Meteo call, whoever asks: two users, the forecast page and the area list, or the API and the morning email. Points within about 1 km and the same elevation (to the meter) share an answer. Ensembles are reused for 6 hours. After midnight at the point, the first request makes a new call, so the first day shown is always today.
 - Answers are saved in Firestore, so this holds when the API restarts between two requests.
 - Two requests for the same point at the same moment in one process make one call.
 - Each call counts as its weighted cost, not as 1: `max(1, variables × models / 10) × max(1, days / 14)`, matching what Open-Meteo charges. Medi's 16-day, 5-model request counts as 14.29, and its 7-day ensemble request ([weather probabilities](weather-probabilities.md)) as 41.2. Both spend from the same cap, and ensemble calls may use at most half of it, so they can't stop the forecast.

@@ -308,3 +308,48 @@ func TestDailyBudgetShareSpendsFromTheParentsSharedTotal(t *testing.T) {
 		t.Errorf("shared total %v, want 20", got)
 	}
 }
+
+// slowTotal is a SharedTotal whose Spend waits until release is closed, like a slow Firestore.
+type slowTotal struct {
+	started chan struct{}
+	release chan struct{}
+	err     error
+}
+
+func (s *slowTotal) Spend(context.Context, string, float64, float64) error {
+	s.started <- struct{}{}
+	<-s.release
+	return s.err
+}
+
+func TestDailyBudgetSlowSharedTotalHoldsUpNoOtherCall(t *testing.T) {
+	clock := newFakeClock(time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC))
+	total := &slowTotal{started: make(chan struct{}, 3), release: make(chan struct{}), err: errors.New("firestore timed out")}
+	b := NewDailyBudget(100, clock.Now, discardLogger()).WithSharedTotal(total)
+
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- b.Spend(40) }()
+	}
+	// Both calls reach the shared total together: neither waits for the other.
+	for range 2 {
+		select {
+		case <-total.started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a call waited for another call's shared total")
+		}
+	}
+	// The 80 they reserved count against the cap while they wait.
+	if err := b.Spend(40); !errors.Is(err, ErrDailyLimit) {
+		t.Errorf("a third call past the cap: got %v, want ErrDailyLimit", err)
+	}
+	close(total.release)
+	for range 2 {
+		if err := <-results; err == nil || errors.Is(err, ErrDailyLimit) {
+			t.Errorf("got %v, want the shared total's error", err)
+		}
+	}
+	if got := b.Used(); got != 0 {
+		t.Errorf("used %v, want 0: both reservations are given back", got)
+	}
+}

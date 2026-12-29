@@ -144,7 +144,7 @@ func TestEnsembleCache_WhenCalledTwiceWithinSixHours_ThenSpendsOnceFromTheShared
 	ensembleHost := &fakeEnsembleFetcher{}
 	ensembles := NewEnsembleCachingClient(ensembleHost, budget, CacheOptions{Now: clock.Now}, discardLogger())
 
-	clock.Set(time.Date(2026, 12, 24, 6, 0, 0, 0, time.UTC)) // the test stays inside one UTC day
+	clock.Set(time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)) // the test stays inside one UTC and one Denver day
 	for i := 0; i < 2; i++ {
 		if i > 0 {
 			clock.Advance(5*time.Hour + 59*time.Minute)

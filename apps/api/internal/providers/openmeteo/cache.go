@@ -200,24 +200,25 @@ func (c *CachingClient) GetForecast(latitude, longitude, elevationMeters float64
 	})
 }
 
-// Cached returns the point's forecast when the memory cache holds one under the cache time old, else
-// nil. It never calls Open-Meteo, reads the Store or spends from the budget. The arguments are
+// Cached returns the point's forecast when the memory cache holds a fresh one, else nil. It never calls Open-Meteo, reads the Store or spends from the budget. The arguments are
 // GetForecast's.
 func (c *CachingClient) Cached(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) *ForecastAPIResponse {
-	return c.peek(forecastKey(latitude, longitude, elevationMeters, forecastDays, timezone), c.ttl)
+	key := forecastKey(latitude, longitude, elevationMeters, forecastDays, timezone)
+	return c.peek(key, func(r *ForecastAPIResponse) bool { return c.fresh(key, r) })
 }
 
 // CachedStale is Cached for an answer up to the stale time old: what GetForecast serves when no call can
 // be made.
 func (c *CachingClient) CachedStale(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) *ForecastAPIResponse {
-	return c.peek(forecastKey(latitude, longitude, elevationMeters, forecastDays, timezone), c.staleTTL)
+	return c.peek(forecastKey(latitude, longitude, elevationMeters, forecastDays, timezone),
+		func(*ForecastAPIResponse) bool { return true })
 }
 
-// peek returns key's answer when it is under maxAge old, else nil, with no call.
-func (c *pointCache[T]) peek(key cacheKey, maxAge time.Duration) *T {
+// peek returns key's answer when it is under the stale time old and ok accepts it, else nil, with no call.
+func (c *pointCache[T]) peek(key cacheKey, ok func(*T) bool) *T {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if e := c.lookup(key); e != nil && c.now().Sub(*c.stamp(e.resp)) < maxAge {
+	if e := c.lookup(key); e != nil && ok(e.resp) {
 		return e.resp
 	}
 	return nil
@@ -227,7 +228,7 @@ func (c *pointCache[T]) peek(key cacheKey, maxAge time.Duration) *T {
 // the Store, else by spending cost and calling.
 func (c *pointCache[T]) get(key cacheKey, cost float64, call func() ([]byte, error)) (*T, error) {
 	c.mu.Lock()
-	if e := c.lookup(key); e != nil && c.fresh(e.resp) {
+	if e := c.lookup(key); e != nil && c.fresh(key, e.resp) {
 		c.mu.Unlock()
 		return e.resp, nil
 	}
@@ -247,7 +248,7 @@ func (c *pointCache[T]) get(key cacheKey, cost float64, call func() ([]byte, err
 		c.mu.Unlock()
 		close(running.done)
 	}()
-	if resp := c.readStore(key); resp != nil && c.fresh(resp) {
+	if resp := c.readStore(key); resp != nil && c.fresh(key, resp) {
 		running.resp, running.err = resp, nil
 		return resp, nil
 	}
@@ -255,9 +256,18 @@ func (c *pointCache[T]) get(key cacheKey, cost float64, call func() ([]byte, err
 	return running.resp, running.err
 }
 
-// fresh reports whether resp is under the cache time old.
-func (c *pointCache[T]) fresh(resp *T) bool {
-	return c.now().Sub(*c.stamp(resp)) < c.ttl
+// fresh reports whether resp is under the cache time old and was fetched on the point's current day. An
+// answer starts at the local midnight before its fetch, so one from yesterday would show yesterday first.
+func (c *pointCache[T]) fresh(key cacheKey, resp *T) bool {
+	now, fetched := c.now(), *c.stamp(resp)
+	if now.Sub(fetched) >= c.ttl {
+		return false
+	}
+	zone, err := time.LoadLocation(key.timezone)
+	if err != nil {
+		return true // the age still bounds it
+	}
+	return now.In(zone).Format(time.DateOnly) == fetched.In(zone).Format(time.DateOnly)
 }
 
 func (c *pointCache[T]) fetch(key cacheKey, cost float64, call func() ([]byte, error)) (*T, error) {

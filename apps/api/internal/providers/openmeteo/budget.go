@@ -53,8 +53,8 @@ func RequestCost(variables, models, days int) float64 {
 	return variableWeight * dayWeight
 }
 
-// SharedTotalTimeout bounds one read and write of a SharedTotal.
-const SharedTotalTimeout = 10 * time.Second
+// SharedTotalTimeout bounds one read and write of a SharedTotal, retries included.
+const SharedTotalTimeout = 5 * time.Second
 
 // SharedTotal keeps a budget's weighted calls for a UTC day where every process sees them, so a cap
 // holds across runs and processes (MEDI-204). The digest job and the API each use one, in their own
@@ -111,43 +111,66 @@ func (b *DailyBudget) Limit() float64 { return b.limit }
 
 // Spend records cost weighted calls before a call is made. It returns a *DailyLimitError, and records
 // nothing, when the call would pass the cap or Open-Meteo has refused today.
+//
+// The cost is reserved first and given back when the shared total or the parent refuses it, so mu is
+// never held across a network call: a slow shared total delays only the call that waits for it, and calls
+// made together still can't pass the cap.
 func (b *DailyBudget) Spend(cost float64) error {
+	day, err := b.reserve(cost)
+	if err != nil {
+		return err
+	}
+	if b.shared != nil {
+		err = b.spendShared(day, cost)
+	}
+	if err == nil && b.parent != nil {
+		err = b.parent.Spend(cost)
+	}
+	if err != nil {
+		b.release(day, cost)
+		return err
+	}
+	b.logger.Info("open-meteo weighted calls used today",
+		"weighted_calls_today", b.Used(), "cost", cost, "daily_cap", b.limit)
+	return nil
+}
+
+// reserve counts cost against today and returns the day it was counted on, or refuses it.
+func (b *DailyBudget) reserve(cost float64) (time.Time, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.rollover()
 	if b.refused {
-		return b.limitError(true)
+		return b.day, b.limitError(true)
 	}
 	if b.used+cost > b.limit {
 		b.logger.Warn("open-meteo daily cap reached, call not made",
 			"weighted_calls_today", b.used, "cost", cost, "daily_cap", b.limit)
-		return b.limitError(false)
-	}
-	if b.shared != nil {
-		if err := b.spendShared(cost); err != nil {
-			return err
-		}
-	}
-	if b.parent != nil {
-		if err := b.parent.Spend(cost); err != nil {
-			return err
-		}
+		return b.day, b.limitError(false)
 	}
 	b.used += cost
-	b.logger.Info("open-meteo weighted calls used today",
-		"weighted_calls_today", b.used, "cost", cost, "daily_cap", b.limit)
-	return nil
+	return b.day, nil
 }
 
-// spendShared spends cost from the shared total. The caller holds mu, so calls wait for each other.
-func (b *DailyBudget) spendShared(cost float64) error {
+// release gives back a cost reserved on day. A new day has already started again at zero.
+func (b *DailyBudget) release(day time.Time, cost float64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.rollover()
+	if b.day.Equal(day) {
+		b.used = max(0, b.used-cost)
+	}
+}
+
+// spendShared spends cost from the shared total for day. The caller must not hold mu.
+func (b *DailyBudget) spendShared(day time.Time, cost float64) error {
 	ctx, cancel := context.WithTimeout(context.Background(), SharedTotalTimeout)
 	defer cancel()
-	err := b.shared.Spend(ctx, b.day.Format(time.DateOnly), cost, b.limit)
+	err := b.shared.Spend(ctx, day.Format(time.DateOnly), cost, b.limit)
 	switch {
 	case errors.Is(err, ErrDailyLimit):
 		b.logger.Warn("open-meteo shared daily cap reached, call not made", "cost", cost, "daily_cap", b.limit)
-		return b.limitError(false)
+		return &DailyLimitError{ResetAt: day.AddDate(0, 0, 1)}
 	case err != nil:
 		b.logger.Warn("open-meteo shared daily count could not be read or written, call not made", "error", err)
 		return fmt.Errorf("open-meteo: the shared daily count could not be read or written, so no call was made: %w", err)
