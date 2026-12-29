@@ -48,8 +48,8 @@ var summaryMadeAt = time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC)
 func sampleConditions() *summary.Conditions {
 	return &summary.Conditions{
 		Summary: "Light snow overnight.",
-		Ride:    []summary.Suggestion{{Aspect: "S", Band: summary.BandBelow, Reason: "Low danger."}},
-		Avoid:   []summary.Suggestion{{Aspect: "N", Band: summary.BandAbove, Reason: "Wind slab."}},
+		Ride:    []summary.Suggestion{{Places: []summary.Place{{Aspects: []string{"S"}, Bands: []string{summary.BandBelow}}}, Reason: "Low danger."}},
+		Avoid:   []summary.Suggestion{{Title: "Wind Slab", Places: []summary.Place{{Aspects: []string{"N", "NE", "E"}, Bands: []string{summary.BandAbove}}}, Reason: "Size 1."}},
 		Watch:   []string{"Wind loading"},
 		Gaps:    []string{},
 	}
@@ -90,7 +90,9 @@ func TestGetAreaSummary_GivenASummary_ThenItsTextSuggestionsTimeAndForecastLinkW
 			t.Fatalf("%s: code = %d, body = %+v", status, code, body)
 		}
 		if body.Summary != "Light snow overnight." || body.Suggestions == nil || len(body.Suggestions.Ride) != 1 ||
-			body.Suggestions.Ride[0].Aspect != "S" || body.Suggestions.Avoid[0].Band != "above" || len(body.Watch) != 1 {
+			body.Suggestions.Ride[0].Where != "S, below treeline" ||
+			body.Suggestions.Avoid[0].Where != "N to E, above treeline" || body.Suggestions.Avoid[0].Title != "Wind Slab" ||
+			len(body.Suggestions.Avoid[0].Places[0].Aspects) != 3 || len(body.Watch) != 1 {
 			t.Errorf("%s: body = %+v", status, body)
 		}
 		if body.CreatedAt == nil || !body.CreatedAt.Equal(summaryMadeAt) || body.ForecastURL != centerURL {

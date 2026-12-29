@@ -273,7 +273,7 @@ func (c *Client) take(ctx context.Context) (int, error) {
 			summary.ErrLimitReached, count, next.Format(time.RFC3339))
 	case err != nil:
 		c.logger.Error("Claude request not made: the daily call count could not be read", "error", err)
-		return 0, fmt.Errorf("%w: daily call count: %v", summary.ErrUnavailable, err)
+		return 0, fmt.Errorf("%w: %w: %v", summary.ErrUnavailable, summary.ErrNoCallCount, err)
 	}
 	return count, nil
 }

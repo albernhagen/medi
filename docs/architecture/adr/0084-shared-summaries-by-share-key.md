@@ -1,6 +1,6 @@
 ---
 title: One stored summary per share key, in Firestore, with a minimum age and a forecast check
-status: proposed
+status: proposed; its 3-hour minimum age and stored avoid list superseded by ADR-0117
 date: 2026-12-27
 ---
 

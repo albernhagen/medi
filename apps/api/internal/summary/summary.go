@@ -23,6 +23,10 @@ var ErrNoSummary = errors.New("no summary")
 // adapter's one retry.
 var ErrUnavailable = errors.New("summarizer unavailable")
 
+// ErrNoCallCount comes with ErrUnavailable when the day's call count could not be read or written, so no
+// request was sent.
+var ErrNoCallCount = errors.New("daily call count unavailable")
+
 // ErrLimitReached means the adapter made no request because it would pass one of its spend limits: the
 // day's request cap, or the size cap on one prompt.
 var ErrLimitReached = errors.New("summarizer limit reached")

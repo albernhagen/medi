@@ -1288,6 +1288,47 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AreaSummaryPlace": {
+            "type": "object",
+            "properties": {
+                "aspects": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "N",
+                            "NE",
+                            "E",
+                            "SE",
+                            "S",
+                            "SW",
+                            "W",
+                            "NW"
+                        ]
+                    },
+                    "example": [
+                        "N",
+                        "NE",
+                        "E"
+                    ]
+                },
+                "bands": {
+                    "description": "Bands are relative to treeline.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "below",
+                            "near",
+                            "above"
+                        ]
+                    },
+                    "example": [
+                        "above"
+                    ]
+                }
+            }
+        },
         "main.AreaSummaryResponse": {
             "type": "object",
             "properties": {
@@ -1342,6 +1383,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "avoid": {
+                    "description": "Avoid has one item for each avalanche problem and each danger rating of Considerable or higher,\nbuilt from the avalanche center's forecast.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.AreaSummarySuggestion"
@@ -1358,32 +1400,24 @@ const docTemplate = `{
         "main.AreaSummarySuggestion": {
             "type": "object",
             "properties": {
-                "aspect": {
-                    "type": "string",
-                    "enum": [
-                        "N",
-                        "NE",
-                        "E",
-                        "SE",
-                        "S",
-                        "SW",
-                        "W",
-                        "NW"
-                    ],
-                    "example": "S"
-                },
-                "band": {
-                    "description": "Band is relative to treeline.",
-                    "type": "string",
-                    "enum": [
-                        "below",
-                        "near",
-                        "above"
-                    ],
-                    "example": "below"
+                "places": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaSummaryPlace"
+                    }
                 },
                 "reason": {
                     "type": "string"
+                },
+                "title": {
+                    "description": "Title is the avalanche problem or danger rating of an avoid item; empty for ride items.",
+                    "type": "string",
+                    "example": "Wind Slab"
+                },
+                "where": {
+                    "description": "Where is the places in words; empty when Medi can read none of a problem's locations.",
+                    "type": "string",
+                    "example": "N to E, above treeline"
                 }
             }
         },
