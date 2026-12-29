@@ -79,6 +79,14 @@ resource "google_service_account_iam_member" "deployer_acts_as" {
   member             = "serviceAccount:${google_service_account.deployer.email}"
 }
 
+# After a deploy it watches the new revisions' error counts and goes back if they jump
+# (watch-release.sh). Metrics have no narrower grant than the project; read only.
+resource "google_project_iam_member" "deployer_reads_metrics" {
+  project = var.project_id
+  role    = "roles/monitoring.viewer"
+  member  = "serviceAccount:${google_service_account.deployer.email}"
+}
+
 # ── Runtime settings ────────────────────────────────────────────────────────
 # Terraform owns these settings but never the running revision: it writes them here, and each deploy
 # ships them together with its image. The format is cloud-run-safe-deploy's (andy-intelligence).

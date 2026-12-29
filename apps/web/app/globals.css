@@ -494,6 +494,13 @@ button:disabled {
 .forecast h1 {
   font-size: var(--text-hero);
   margin: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* The quiet line under the heading: elevation, avalanche center and zone, the full place. */
+.forecast .head-facts {
+  margin-top: calc(-1 * var(--space-2));
 }
 
 .forecast h2 {
@@ -1354,10 +1361,36 @@ button:disabled {
   align-content: start;
 }
 
-.problem-list {
+/* Today's and tomorrow's danger side by side (MEDI-281); one column on phones, below. In the
+   420 px column the band rows wrap under each mountain. */
+.danger-days {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-6);
+}
+
+.danger-days.one-day {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.danger-day {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  min-width: 0;
+}
+
+.danger-day .danger-rows {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* One problem a row: its rose, then its name, where it is and two bars. The facts drop under the
+   rose when the row is too narrow for both. */
+.problem-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-8);
 }
 
 .problem {
@@ -1365,6 +1398,67 @@ button:disabled {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   align-content: start;
+}
+
+.problem-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-6);
+}
+
+.problem-head > svg {
+  flex: none;
+}
+
+.problem-facts {
+  display: grid;
+  flex: 1 1 200px;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.problem-facts h3,
+.problem-facts p {
+  margin: 0;
+}
+
+.problem-bars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+}
+
+/* Likelihood and size: five steps in the link colour, never a danger colour (design.md). */
+.step-bar {
+  display: grid;
+  flex: 1 1 120px;
+  gap: var(--space-1);
+  max-width: 220px;
+  min-width: 0;
+  margin: 0;
+}
+
+.step-title {
+  font-size: var(--text-sm);
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.step {
+  height: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+}
+
+.step-on {
+  border-color: var(--link);
+  background: var(--link);
 }
 
 .problem svg text {
@@ -1624,6 +1718,11 @@ button:disabled {
     font-size: var(--text-xl);
   }
 
+  /* A long name (over 20 characters) is smaller, so 40 characters fit two lines at 360 px. */
+  .forecast h1.name-long {
+    font-size: var(--text-h2);
+  }
+
   .forecast .summary {
     font-size: var(--text-summary-sm);
   }
@@ -1662,6 +1761,11 @@ button:disabled {
 
   /* One problem a row, so its rose and the center's notes on it fit a 360 px screen. */
   .problem-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Today's and tomorrow's danger stack at 700 px and narrower. */
+  .danger-days {
     grid-template-columns: minmax(0, 1fr);
   }
 

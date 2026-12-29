@@ -133,34 +133,40 @@ func TestLoad(t *testing.T) {
 			t.Fatal("err = nil, want a refusal")
 		}
 	})
-	t.Run("Open-Meteo cap and cache time default to 8000 and 1h", func(t *testing.T) {
+	t.Run("Open-Meteo cap and cache times default to 8000, 3h, 6h and 12h", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
 		cfg, err := Load()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.OpenMeteo.DailyCap != 8000 || cfg.OpenMeteo.CacheTTL != time.Hour {
-			t.Errorf("OpenMeteo = %+v, want cap 8000 and 1h", cfg.OpenMeteo)
+		om := cfg.OpenMeteo
+		if om.DailyCap != 8000 || om.CacheTTL != 3*time.Hour || om.EnsembleCacheTTL != 6*time.Hour || om.StaleTTL != 12*time.Hour {
+			t.Errorf("OpenMeteo = %+v, want cap 8000, 3h, 6h and 12h", om)
 		}
 	})
-	t.Run("reads MEDI_OPENMETEO_DAILYCAP and MEDI_OPENMETEO_CACHETTL", func(t *testing.T) {
+	t.Run("reads MEDI_OPENMETEO_DAILYCAP and the cache times", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
 		t.Setenv("MEDI_OPENMETEO_DAILYCAP", "500")
 		t.Setenv("MEDI_OPENMETEO_CACHETTL", "30m")
+		t.Setenv("MEDI_OPENMETEO_ENSEMBLECACHETTL", "2h")
+		t.Setenv("MEDI_OPENMETEO_STALETTL", "4h")
 		cfg, err := Load()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.OpenMeteo.DailyCap != 500 || cfg.OpenMeteo.CacheTTL != 30*time.Minute {
-			t.Errorf("OpenMeteo = %+v, want cap 500 and 30m", cfg.OpenMeteo)
+		om := cfg.OpenMeteo
+		if om.DailyCap != 500 || om.CacheTTL != 30*time.Minute || om.EnsembleCacheTTL != 2*time.Hour || om.StaleTTL != 4*time.Hour {
+			t.Errorf("OpenMeteo = %+v, want cap 500, 30m, 2h and 4h", om)
 		}
 	})
 	for name, tc := range map[string]struct{ key, val string }{
-		"cap is 0":            {"MEDI_OPENMETEO_DAILYCAP", "0"},
-		"cap passes the tier": {"MEDI_OPENMETEO_DAILYCAP", "10001"},
-		"cache time is 0":     {"MEDI_OPENMETEO_CACHETTL", "0s"},
+		"cap is 0":                           {"MEDI_OPENMETEO_DAILYCAP", "0"},
+		"cap passes the tier":                {"MEDI_OPENMETEO_DAILYCAP", "10001"},
+		"cache time is 0":                    {"MEDI_OPENMETEO_CACHETTL", "0s"},
+		"ensemble cache time is 0":           {"MEDI_OPENMETEO_ENSEMBLECACHETTL", "0s"},
+		"stale time is under the ensemble's": {"MEDI_OPENMETEO_STALETTL", "5h"},
 	} {
 		t.Run("fails when "+name, func(t *testing.T) {
 			viper.Reset()

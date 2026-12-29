@@ -74,8 +74,15 @@ type AuthConfig struct {
 
 // OpenMeteoConfig bounds Medi's use of the Open-Meteo free tier (ADR-0048).
 type OpenMeteoConfig struct {
-	DailyCap float64       // Weighted calls allowed per UTC day; the free tier allows 10,000
-	CacheTTL time.Duration // How long a point's answer is reused
+	DailyCap float64 // Weighted calls allowed per UTC day; the free tier allows 10,000
+	// CacheTTL is how long a point's forecast (and the dashboard's snow and wind) is reused:
+	// MEDI_OPENMETEO_CACHETTL, 3h by default (ADR-0115).
+	CacheTTL time.Duration
+	// EnsembleCacheTTL is how long a point's ensemble is reused: MEDI_OPENMETEO_ENSEMBLECACHETTL, 6h.
+	EnsembleCacheTTL time.Duration
+	// StaleTTL is how old a saved answer may be and still be served when a call is refused or fails:
+	// MEDI_OPENMETEO_STALETTL, 12h. It must be at least both cache times.
+	StaleTTL time.Duration
 }
 
 // openMeteoFreeDailyLimit is the free tier's weighted calls per day.
@@ -122,7 +129,9 @@ func Load() (*Config, error) {
 	viper.SetDefault("app.forecastDays", 16)
 	viper.SetDefault("app.useragent", "") // known key, so MEDI_APP_USERAGENT is read
 	viper.SetDefault("openmeteo.dailycap", 8000)
-	viper.SetDefault("openmeteo.cachettl", "1h")
+	viper.SetDefault("openmeteo.cachettl", "3h")
+	viper.SetDefault("openmeteo.ensemblecachettl", "6h")
+	viper.SetDefault("openmeteo.stalettl", "12h")
 	viper.SetDefault("app.environment", "")
 	viper.SetDefault("auth.projectid", "demo-medi")
 	viper.SetDefault("caic.owneremail", "")  // known key, so MEDI_CAIC_OWNEREMAIL is read
@@ -198,7 +207,13 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("MEDI_OPENMETEO_DAILYCAP must be above 0 and at most %d, the free tier's daily limit; got %v", openMeteoFreeDailyLimit, c.OpenMeteo.DailyCap)
 	}
 	if c.OpenMeteo.CacheTTL <= 0 {
-		return fmt.Errorf("MEDI_OPENMETEO_CACHETTL must be a positive duration such as 1h; got %v", c.OpenMeteo.CacheTTL)
+		return fmt.Errorf("MEDI_OPENMETEO_CACHETTL must be a positive duration such as 3h; got %v", c.OpenMeteo.CacheTTL)
+	}
+	if c.OpenMeteo.EnsembleCacheTTL <= 0 {
+		return fmt.Errorf("MEDI_OPENMETEO_ENSEMBLECACHETTL must be a positive duration such as 6h; got %v", c.OpenMeteo.EnsembleCacheTTL)
+	}
+	if c.OpenMeteo.StaleTTL < c.OpenMeteo.CacheTTL || c.OpenMeteo.StaleTTL < c.OpenMeteo.EnsembleCacheTTL {
+		return fmt.Errorf("MEDI_OPENMETEO_STALETTL must be at least both cache times, such as 12h; got %v", c.OpenMeteo.StaleTTL)
 	}
 	if owner := strings.TrimSpace(c.CAIC.OwnerEmail); owner != "" && !strings.Contains(owner, "@") {
 		// The value is never printed: it names a person.

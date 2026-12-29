@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ForecastPage from "../forecast/page";
+import ForecastArea from "../@area/forecast/page";
+import ForecastPage, { generateMetadata } from "../forecast/page";
 import { sampleForecast } from "../forecast/sample";
 import { addAreaAction, deleteAreaAction, renameAreaAction } from "./actions";
 import { initialAddState } from "./areas";
@@ -105,7 +106,9 @@ describe("AreasPage", () => {
     expect(state.saved).toBe("Mesa Lakes");
     expect(revalidated).toEqual(["/areas"]);
     const html = await open();
-    expect(html).toContain('href="/forecast?latitude=39.11539&amp;longitude=-107.6584"');
+    expect(html).toContain(
+      'href="/forecast?latitude=39.11539&amp;longitude=-107.6584&amp;area=a1"',
+    );
     expect(plain(html)).toContain("Mesa Lakes");
     expect(plain(html)).not.toContain("No areas yet");
   });
@@ -349,5 +352,71 @@ describe("ForecastPage and Save this area", () => {
     const html = await forecastPage();
     expect(html).not.toContain("Save this area");
     expect(html).toContain("Snow, hour by hour");
+  });
+});
+
+describe("ForecastPage heading for a saved area (MEDI-280)", () => {
+  // The fake API's forecast is always Grand Mesa's sample, whatever the point; the saved area's
+  // point is what the link must match.
+  const point = { latitude: "39.2", longitude: "-107.6" };
+  const opened = async (params: Record<string, string>) => {
+    const searchParams = Promise.resolve(params);
+    const { prelude } = await prerender(await ForecastPage({ searchParams }));
+    const html = await new Response(prelude).text();
+    const area = await ForecastArea({ searchParams });
+    const meta = await generateMetadata({ searchParams });
+    return {
+      html,
+      heading: /<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1],
+      header: area?.props.area.name as string | undefined,
+      title: meta.title,
+    };
+  };
+  const save = (name: string, at = point) =>
+    addAreaAction(initialAddState(), form({ name, ...at }));
+
+  it("GivenASavedAreaOpenedFromTheAreasPage_WhenTheForecastOpens_ThenItsNameHeadsThePageAndTitle", async () => {
+    await save("Red Mountain Pass");
+    const shown = await opened({ ...point, area: "a1" });
+    expect(shown.heading).toBe("Red Mountain Pass");
+    expect(shown.header).toBe("Red Mountain Pass");
+    expect(shown.title).toBe("Red Mountain Pass | Medi");
+    // The place stays, once, in the quiet line under the heading.
+    expect(
+      plain(shown.html).split("Grand Mesa, Mesa County, Colorado, United States"),
+    ).toHaveLength(2);
+  });
+
+  it("GivenAnOldLinkWithNoId_WhenItsPointIsSaved_ThenTheSavedNameStillShows", async () => {
+    await save("Red Mountain Pass");
+    expect((await opened(point)).heading).toBe("Red Mountain Pass");
+  });
+
+  it.each([
+    ["an unknown or another user's id", "not-mine"],
+    ["an id that can't be one", "../a1"],
+  ])("GivenTheLinkCarries %s_WhenItsPointIsSaved_ThenTheSavedNameStillShows", async (_n, area) => {
+    // The point decides, as it does for the AI summary and "Save this area", so the heading
+    // never disagrees with them.
+    await save("Red Mountain Pass");
+    const shown = await opened({ ...point, area });
+    expect(shown.heading).toBe("Red Mountain Pass");
+    expect(shown.header).toBe("Red Mountain Pass");
+    expect(shown.title).toBe("Red Mountain Pass | Medi");
+    expect(shown.html).not.toContain("Save this area");
+  });
+
+  it("GivenTheLinkCarriesAnIdWhoseAreaIsAtAnotherPoint_WhenTheForecastOpens_ThenThePlaceHeadsItWithNoError", async () => {
+    await save("Red Mountain Pass");
+    const shown = await opened({ latitude: "39.3", longitude: "-107.6", area: "a1" });
+    expect(shown.heading).toBe("Grand Mesa");
+    expect(shown.header).toBe("Grand Mesa");
+    expect(shown.title).toBe("Grand Mesa | Medi");
+    // The heading and its line carry no error. (The fake API fails the AI summary, which has its
+    // own message further down.)
+    const head = shown.html.slice(0, shown.html.indexOf('<p class="summary">'));
+    expect(head).toContain("<h1>Grand Mesa</h1>");
+    expect(head).not.toMatch(/role="alert"|didn|couldn/);
+    expect(shown.html).toContain("Snow, hour by hour");
   });
 });
