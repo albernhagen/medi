@@ -52,6 +52,9 @@ import {
   hourAt,
   hourWords,
   FREEZING_LABEL_WIDTH,
+  FREEZING_LEFT_X,
+  LABEL_INSET,
+  SOLID_NOTES,
   SCALE_LABEL_WIDTH,
   isSideways,
   labelSide,
@@ -71,7 +74,6 @@ export const PHONE_PLOT_WIDTH = 328;
 /** The slider thumb's width in px; globals.css sizes the thumb from the same number. */
 export const THUMB = 24;
 /** Gap between a label and the chart edge, in px. */
-const LABEL_INSET = 4;
 const PHONE_QUERY = "(max-width: 700px)";
 
 function usePlotSize(startAsPhone: boolean) {
@@ -315,10 +317,7 @@ function SnowChart({
   const lines = named(hourly.models).map((model) => ({ model, values: model.snowTotal }));
   const solidHeights = lows.map((v) => (v === null ? null : bottom - y(v)));
   const stakeX = frame.x(frame.hour);
-  const note = [
-    ...(phone ? [] : [{ text: "Every model has at least this much", width: 215 }]),
-    { text: "Every model has this", width: 125 },
-  ]
+  const note = SOLID_NOTES.slice(phone ? 1 : 0)
     .map(({ text, width }) => ({
       text,
       right: solidLabelRight(xs, solidHeights, width, 28, stakeX),
@@ -395,7 +394,7 @@ function TemperatureChart({ frame, hourly }: { frame: Frame; hourly: HourlyForec
       <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit="°F" side="left" />
       <text
         className="tick freezing-label"
-        x={freezeLeft ? LABEL_INSET : frame.width}
+        x={freezeLeft ? FREEZING_LEFT_X : frame.width}
         y={y(32) + 16}
         textAnchor={freezeLeft ? "start" : "end"}
       >

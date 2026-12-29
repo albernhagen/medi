@@ -25,6 +25,11 @@ import {
   FREEZING_LABEL_WIDTH,
   SCALE_LABEL_WIDTH,
   labelSide,
+  labelSpan,
+  coveredSpans,
+  FREEZING_LEFT_X,
+  LABEL_INSET,
+  SOLID_NOTES,
   solidLabelRight,
   dotOrder,
   depthDomain,
@@ -388,22 +393,49 @@ describe("labels at the last hour", () => {
     expect(labelSide(100, 328, SCALE_LABEL_WIDTH, "left", false)).toBe("left");
   });
 
-  it("GivenStakeAtEveryHour_WhenPlacingLabels_ThenNothingCoversThem", () => {
+  it("GivenStakeAtEveryHour_WhenPlacingLabels_ThenNothingCoversThemWhileAnEdgeIsFree", () => {
+    const overlaps = (span: [number, number], covered: [number, number][]) =>
+      covered.some(([a, b]) => span[1] > a && span[0] < b);
+    let moved = 0;
     for (const [width, card] of [
       [328, false],
       [1000, true],
     ] as const) {
-      for (let h = 0; h < hours; h += 1) {
-        const x = xAt(h, width, hours);
-        const side = labelSide(x, width, SCALE_LABEL_WIDTH, "right", card);
-        const from = side === "left" ? 4 : width - 4 - SCALE_LABEL_WIDTH;
-        // The stake never lands on a label when the other edge is free.
-        if (labelSide(x, width, SCALE_LABEL_WIDTH, side, card) === side) {
-          expect(from).toBeGreaterThanOrEqual(0);
-          expect(from + SCALE_LABEL_WIDTH).toBeLessThanOrEqual(width);
+      for (const labelWidth of [SCALE_LABEL_WIDTH, FREEZING_LABEL_WIDTH]) {
+        for (let h = 0; h < hours; h += 1) {
+          const x = xAt(h, width, hours);
+          const covered = coveredSpans(x, width, card);
+          const side = labelSide(x, width, labelWidth, "right", card);
+          const free = (["left", "right"] as const).filter(
+            (s) => !overlaps(labelSpan(s, width, labelWidth), covered),
+          );
+          // While either edge is free, the chosen one is free: a labelSide that ignored the stake
+          // or the card (always "right") fails here at the last hours.
+          if (free.length > 0) {
+            expect(overlaps(labelSpan(side, width, labelWidth), covered)).toBe(false);
+          }
+          // The preferred edge is kept whenever it is free.
+          if (free.includes("right")) expect(side).toBe("right");
+          else if (side === "left") moved += 1;
         }
       }
     }
+    // The label really does move at some hours, so the check above is not empty.
+    expect(moved).toBeGreaterThan(0);
+  });
+
+  it("GivenTheFreezingLabelOnTheLeft_WhenPlaced_ThenItStartsPastTheScaleLabel", () => {
+    expect(FREEZING_LEFT_X).toBeGreaterThanOrEqual(LABEL_INSET + SCALE_LABEL_WIDTH);
+  });
+
+  it("GivenTheSolidNotes_WhenReworded_ThenTheirMeasuredWidthsMustBeUpdated", () => {
+    // Widths are measured text widths. A new wording needs a new measurement (see stake.ts).
+    expect(SOLID_NOTES).toEqual([
+      { text: "Every model has at least this much", width: 215 },
+      { text: "Every model has this", width: 128 },
+    ]);
+    // 14 px text is never narrower than about 5.5 px a character.
+    for (const note of SOLID_NOTES) expect(note.width).toBeGreaterThan(note.text.length * 5.5);
   });
 
   it("GivenStakeAtLastHour_WhenPlacingTheSolidNote_ThenItClearsTheStakeAndStaysTallEnough", () => {
