@@ -1322,9 +1322,14 @@ button:disabled {
 
 .chance-table th,
 .chance-table td {
-  padding: 6px var(--space-2);
+  padding: 6px;
   border-bottom: 1px solid var(--field-grid);
   text-align: right;
+}
+
+/* The date and the headings each stay on one line, which fits 360 px. */
+.chance-table th {
+  white-space: nowrap;
 }
 
 .chance-table th:first-child {

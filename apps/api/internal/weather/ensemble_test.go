@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,9 +15,15 @@ import (
 	"medi/internal/types"
 )
 
-func loadEnsembleFixture(t *testing.T) *openmeteo.EnsembleAPIResponse {
+// ensembleFixtures are the recorded answers to each ensemble request, by request name.
+var ensembleFixtures = map[string]string{
+	openmeteo.EnsembleWithGusts.Name:    "testdata/openmeteo_ensemble_response.json",
+	openmeteo.EnsembleWithoutGusts.Name: "testdata/openmeteo_ensemble_without_gusts_response.json",
+}
+
+func loadEnsembleAnswer(t *testing.T, request openmeteo.EnsembleRequest) *openmeteo.EnsembleAPIResponse {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/openmeteo_ensemble_response.json")
+	raw, err := os.ReadFile(ensembleFixtures[request.Name])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,6 +32,15 @@ func loadEnsembleFixture(t *testing.T) *openmeteo.EnsembleAPIResponse {
 		t.Fatal(err)
 	}
 	return &resp
+}
+
+// loadEnsembleFixture is both recorded answers merged, as the service merges them.
+func loadEnsembleFixture(t *testing.T) *openmeteo.EnsembleAPIResponse {
+	t.Helper()
+	return mergeEnsembles([]*openmeteo.EnsembleAPIResponse{
+		loadEnsembleAnswer(t, openmeteo.EnsembleWithGusts),
+		loadEnsembleAnswer(t, openmeteo.EnsembleWithoutGusts),
+	})
 }
 
 // ensembleResponse builds a response from hourly times starting at local midnight on 2026-12-25 and
@@ -103,17 +119,27 @@ func TestComputeProbabilities_GivenFixture_WhenComputed_ThenEveryModelHasFivePer
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Models) != 3 {
-		t.Fatalf("models = %d, want GFS, ECMWF and GEM", len(p.Models))
+	if len(p.Models) != 5 {
+		t.Fatalf("models = %d, want GFS, ECMWF, GEM, ECMWF AI and GFS AI", len(p.Models))
 	}
-	wantMembers := map[string]int{EnsembleGFS: 31, EnsembleECMWF: 51, EnsembleGEM: 21}
+	// The AI ensembles in the fixture are made by hand with the control run and 2 members each.
+	wantMembers := map[string]int{EnsembleGFS: 31, EnsembleECMWF: 51, EnsembleGEM: 21, EnsembleECMWFAI: 3, EnsembleGFSAI: 3}
+	wantKinds := []ModelKind{ModelKindConventional, ModelKindConventional, ModelKindConventional, ModelKindAI, ModelKindAI}
+	for i, m := range p.Models {
+		if m.Model != EnsembleModels[i].ID || m.Kind != wantKinds[i] {
+			t.Errorf("model %d = %s (%s), want %s (%s)", i, m.Model, m.Kind, EnsembleModels[i].ID, wantKinds[i])
+		}
+	}
+	if p.Combined.Kind != "" {
+		t.Errorf("combined kind = %q, want none: it mixes both kinds", p.Combined.Kind)
+	}
 	for id, want := range wantMembers {
 		m := modelByID(t, p, id)
 		if m.Members != want {
 			t.Errorf("%s members = %d, want %d", id, m.Members, want)
 		}
 		last := len(p.Hours) - 1
-		for name, s := range map[string]Spread{"snow total": m.SnowTotal[last], "precipitation total": m.PrecipitationTotal[last], "wind": m.Wind[last]} {
+		for name, s := range map[string]Spread{"snow total": m.SnowTotal[last], "precipitation total": m.PrecipitationTotal[last]} {
 			if s.Members != want || len(s.Values) != 5 {
 				t.Errorf("%s %s = %+v, want 5 percentiles from %d members", id, name, s, want)
 			}
@@ -124,12 +150,18 @@ func TestComputeProbabilities_GivenFixture_WhenComputed_ThenEveryModelHasFivePer
 			}
 		}
 	}
-	if p.Combined.Members != 103 {
-		t.Errorf("combined members = %d, want 103", p.Combined.Members)
+	if p.Combined.Members != 109 {
+		t.Errorf("combined members = %d, want 109", p.Combined.Members)
 	}
-	// GEM sends gusts as all null: its gusts are left out, never counted as 0.
-	if s := modelByID(t, p, EnsembleGEM).Gust[0]; s.Members != 0 {
-		t.Errorf("GEM gust = %+v, want no value", s)
+	// GEM and the AI ensembles send no gusts: their gusts are left out, never counted as 0.
+	for _, id := range []string{EnsembleGEM, EnsembleECMWFAI, EnsembleGFSAI} {
+		m := modelByID(t, p, id)
+		if s := m.Gust[0]; s.Members != 0 || s.Values != nil {
+			t.Errorf("%s gust = %+v, want no value", id, s)
+		}
+		if ch := m.Days[0].GustAtLeast[0]; ch.Members != 0 {
+			t.Errorf("%s gust chance = %+v, want none", id, ch)
+		}
 	}
 	if s := p.Combined.Gust[0]; s.Members != 82 {
 		t.Errorf("combined gust members = %d, want 82 (GFS and ECMWF)", s.Members)
@@ -149,13 +181,13 @@ func TestComputeProbabilities_GivenFixture_WhenComputed_ThenEachDayHasChancesAnd
 		t.Fatalf("day 2 has %d snow and %d gust chances, want 3 and 2", len(day.SnowAtLeast), len(day.GustAtLeast))
 	}
 	for _, ch := range day.SnowAtLeast {
-		if ch.Members != 103 || ch.Probability < 0 || ch.Probability > 1 {
-			t.Errorf("day 2 snow chance = %+v, want 0 to 1 from 103 members", ch)
+		if ch.Members != 109 || ch.Probability < 0 || ch.Probability > 1 {
+			t.Errorf("day 2 snow chance = %+v, want 0 to 1 from 109 members", ch)
 		}
 	}
 	for _, ch := range day.GustAtLeast {
 		if ch.Members != 82 {
-			t.Errorf("day 2 gust chance members = %d, want 82", ch.Members)
+			t.Errorf("day 2 gust chance members = %d, want 82: GFS and ECMWF only", ch.Members)
 		}
 	}
 	if !(day.SnowAtLeast[0].Probability >= day.SnowAtLeast[1].Probability && day.SnowAtLeast[1].Probability >= day.SnowAtLeast[2].Probability) {
@@ -291,14 +323,30 @@ func TestChance_GivenASumFloatingPointPutsJustUnderTheThreshold_WhenCounted_Then
 	}
 }
 
+// stubEnsembleProvider answers each request with answers[request.Name] or errs[request.Name], else resp
+// and err. It records each request's name and days.
 type stubEnsembleProvider struct {
-	resp *openmeteo.EnsembleAPIResponse
-	err  error
-	days int
+	resp    *openmeteo.EnsembleAPIResponse
+	err     error
+	answers map[string]*openmeteo.EnsembleAPIResponse
+	errs    map[string]error
+
+	mu       sync.Mutex
+	days     []int
+	requests []string
 }
 
-func (s *stubEnsembleProvider) GetEnsemble(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*openmeteo.EnsembleAPIResponse, error) {
-	s.days = forecastDays
+func (s *stubEnsembleProvider) GetEnsemble(request openmeteo.EnsembleRequest, latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*openmeteo.EnsembleAPIResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.days = append(s.days, forecastDays)
+	s.requests = append(s.requests, request.Name)
+	if err, ok := s.errs[request.Name]; ok {
+		return nil, err
+	}
+	if resp, ok := s.answers[request.Name]; ok {
+		return resp, nil
+	}
 	return s.resp, s.err
 }
 
@@ -310,14 +358,165 @@ func TestProbabilityService_GivenDailyLimit_WhenCalled_ThenTheErrorIsTheDailyLim
 	}
 }
 
-func TestProbabilityService_WhenCalled_ThenAsksForSevenDays(t *testing.T) {
-	provider := &stubEnsembleProvider{resp: loadEnsembleFixture(t)}
+func TestProbabilityService_WhenCalled_ThenMakesBothRequestsFor14Days(t *testing.T) {
+	provider := &stubEnsembleProvider{answers: map[string]*openmeteo.EnsembleAPIResponse{
+		openmeteo.EnsembleWithGusts.Name:    loadEnsembleAnswer(t, openmeteo.EnsembleWithGusts),
+		openmeteo.EnsembleWithoutGusts.Name: loadEnsembleAnswer(t, openmeteo.EnsembleWithoutGusts),
+	}}
 	svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, slog.New(slog.DiscardHandler))
-	if _, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"}); err != nil {
+	p, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if provider.days != 7 {
-		t.Errorf("days = %d, want 7", provider.days)
+	if len(provider.requests) != 2 || fmt.Sprint(provider.days) != "[14 14]" {
+		t.Errorf("requests = %v for days %v, want both requests for 14 days", provider.requests, provider.days)
+	}
+	if len(p.Models) != 5 || p.Combined.Members != 109 {
+		t.Errorf("models = %d, combined members = %d; want 5 and 109", len(p.Models), p.Combined.Members)
+	}
+}
+
+func TestProbabilityService_GivenOneRequestFailsOrIsRefused_ThenAnswersWithTheOthersModels(t *testing.T) {
+	cases := []struct {
+		name   string
+		failed openmeteo.EnsembleRequest
+		err    error
+		want   []string
+	}{
+		{"without gusts refused", openmeteo.EnsembleWithoutGusts, &openmeteo.DailyLimitError{}, []string{EnsembleGFS, EnsembleECMWF}},
+		{"with gusts failed", openmeteo.EnsembleWithGusts, errors.New("down"), []string{EnsembleGEM, EnsembleECMWFAI, EnsembleGFSAI}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := &stubEnsembleProvider{
+				answers: map[string]*openmeteo.EnsembleAPIResponse{
+					openmeteo.EnsembleWithGusts.Name:    loadEnsembleAnswer(t, openmeteo.EnsembleWithGusts),
+					openmeteo.EnsembleWithoutGusts.Name: loadEnsembleAnswer(t, openmeteo.EnsembleWithoutGusts),
+				},
+				errs: map[string]error{tc.failed.Name: tc.err},
+			}
+			svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, slog.New(slog.DiscardHandler))
+			p, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"})
+			if err != nil {
+				t.Fatalf("err = %v, want the other request's models", err)
+			}
+			var got []string
+			members := 0
+			for _, m := range p.Models {
+				got = append(got, m.Model)
+				members += m.Members
+			}
+			if fmt.Sprint(got) != fmt.Sprint(tc.want) || p.Combined.Members != members {
+				t.Errorf("models = %v, combined members = %d; want %v and %d", got, p.Combined.Members, tc.want, members)
+			}
+		})
+	}
+}
+
+func TestProbabilityService_GivenBothRequestsFail_ThenTheDailyLimitOnlyWhenBothWereRefused(t *testing.T) {
+	limit := &openmeteo.DailyLimitError{}
+	cases := []struct {
+		name      string
+		errs      map[string]error
+		wantLimit bool
+	}{
+		{"both refused", map[string]error{openmeteo.EnsembleWithGusts.Name: limit, openmeteo.EnsembleWithoutGusts.Name: limit}, true},
+		{"one refused, one failed", map[string]error{openmeteo.EnsembleWithGusts.Name: limit, openmeteo.EnsembleWithoutGusts.Name: errors.New("down")}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := NewProbabilityServiceWithProvider(&stubEnsembleProvider{errs: tc.errs}, &stubForecastSource{}, slog.New(slog.DiscardHandler))
+			_, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"})
+			if err == nil || errors.Is(err, openmeteo.ErrDailyLimit) != tc.wantLimit {
+				t.Errorf("err = %v, want an error that is the daily limit: %v", err, tc.wantLimit)
+			}
+		})
+	}
+}
+
+func TestProbabilityService_GivenFullAnswersFor14Days_ThenEveryHourHasASpreadAndEveryDayAChance(t *testing.T) {
+	// 14 local days from midnight on 2026-12-25 in Denver, which has no clock change then: 336 hours.
+	const hours = 14 * 24
+	withGusts := ensembleResponse(hours, map[string][]*float64{
+		memberKey("snowfall", 0, openmeteo.EnsembleKeyGFS):       constant(hours, 0.1),
+		memberKey("wind_gusts_10m", 0, openmeteo.EnsembleKeyGFS): constant(hours, 40),
+		memberKey("snowfall", 0, openmeteo.EnsembleKeyECMWF):     constant(hours, 0.2),
+	})
+	withoutGusts := ensembleResponse(hours, map[string][]*float64{
+		memberKey("snowfall", 0, openmeteo.EnsembleKeyGEM):     constant(hours, 0.1),
+		memberKey("snowfall", 0, openmeteo.EnsembleKeyECMWFAI): constant(hours, 0.3),
+		memberKey("snowfall", 0, openmeteo.EnsembleKeyGFSAI):   constant(hours, 0.4),
+	})
+	provider := &stubEnsembleProvider{answers: map[string]*openmeteo.EnsembleAPIResponse{
+		openmeteo.EnsembleWithGusts.Name:    withGusts,
+		openmeteo.EnsembleWithoutGusts.Name: withoutGusts,
+	}}
+	svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, slog.New(slog.DiscardHandler))
+	p, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Hours) != hours || len(p.Days) != 14 || len(p.Models) != 5 {
+		t.Fatalf("hours = %d, days = %d, models = %d; want %d, 14 and 5", len(p.Hours), len(p.Days), len(p.Models), hours)
+	}
+	for i := range p.Hours {
+		if p.Combined.SnowTotal[i].Members != 5 {
+			t.Fatalf("hour %d snow total members = %d, want 5", i, p.Combined.SnowTotal[i].Members)
+		}
+	}
+	for d := range p.Days {
+		if ch := p.Combined.Days[d].SnowAtLeast[0]; ch.Members != 5 {
+			t.Errorf("day %d snow chance = %+v, want 5 members", d+1, ch)
+		}
+		// Only GFS sends gusts: the chance is GFS's alone, 1, not diluted by the 4 models without them.
+		if ch := p.Combined.Days[d].GustAtLeast[0]; ch.Members != 1 || !near(ch.Probability, 1) {
+			t.Errorf("day %d gust chance = %+v, want 1 from 1 member", d+1, ch)
+		}
+	}
+}
+
+func TestMergeEnsembles_GivenAnAnswerThatEndsEarlier_ThenItsColumnsLineUpByTimeOnTheLongerList(t *testing.T) {
+	long := ensembleResponse(4, map[string][]*float64{"snowfall_ncep_gefs_seamless": values(1, 2, 3, 4)})
+	short := ensembleResponse(4, nil)
+	short.Hourly.Time = []string{long.Hourly.Time[0], long.Hourly.Time[1]}
+	short.Hourly.Columns = map[string][]*float64{"snowfall_gem_global_ensemble": values(20, 30)}
+	long.FetchedAt = time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	short.FetchedAt = time.Date(2026, 12, 25, 11, 0, 0, 0, time.UTC)
+
+	merged := mergeEnsembles([]*openmeteo.EnsembleAPIResponse{short, long})
+
+	if len(merged.Hourly.Time) != 4 || !merged.FetchedAt.Equal(short.FetchedAt) {
+		t.Fatalf("times = %v, fetched %v; want the 4 hours and the older answer's time", merged.Hourly.Time, merged.FetchedAt)
+	}
+	gem := merged.Hourly.Columns["snowfall_gem_global_ensemble"]
+	if *gem[0] != 20 || *gem[1] != 30 || gem[2] != nil || gem[3] != nil {
+		t.Errorf("GEM column = %v, want 20, 30, then no value", gem)
+	}
+	if len(short.Hourly.Columns["snowfall_gem_global_ensemble"]) != 2 {
+		t.Error("the cached answer changed")
+	}
+}
+
+func TestMergeEnsembles_GivenAnOlderAnswerThatStartsADayEarlier_ThenTotalsStartAtTheNewerAnswersFirstHour(t *testing.T) {
+	// A stale answer from the day before starts 24 hours earlier than a fresh one of the same length.
+	stale := ensembleResponse(48, map[string][]*float64{memberKey("snowfall", 0, openmeteo.EnsembleKeyGEM): constant(48, 0.7)})
+	fresh := ensembleResponse(48, map[string][]*float64{memberKey("snowfall", 0, openmeteo.EnsembleKeyGFS): constant(48, 0.7)})
+	fresh.Hourly.Time = append(append([]string{}, stale.Hourly.Time[24:]...), ensembleResponse(72, nil).Hourly.Time[48:]...)
+
+	p, err := computeAtSevenToOne(t, mergeEnsembles([]*openmeteo.EnsembleAPIResponse{stale, fresh}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Hours[0].Day() != 26 || len(p.Models) != 2 {
+		t.Fatalf("first hour = %v, models = %d; want the 26th and both models", p.Hours[0], len(p.Models))
+	}
+	gem := modelByID(t, p, EnsembleGEM)
+	if !near(gem.SnowTotal[23].Values[2], 24*0.7) || gem.SnowTotal[24].Members != 0 {
+		t.Errorf("GEM totals = %v at hour 23, %d members at hour 24; want 16.8 from the 26th, then none past its run",
+			gem.SnowTotal[23].Values, gem.SnowTotal[24].Members)
+	}
+	if ch := gem.Days[1].SnowAtLeast[0]; ch.Members != 0 {
+		t.Errorf("GEM chance on the 27th = %+v, want none: its answer ends on the 26th", ch)
 	}
 }
 

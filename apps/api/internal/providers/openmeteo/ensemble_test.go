@@ -15,15 +15,17 @@ import (
 
 // fakeEnsembleFetcher stands in for the Open-Meteo client's ensemble call and counts calls.
 type fakeEnsembleFetcher struct {
-	mu    sync.Mutex
-	calls int
-	err   error
+	mu       sync.Mutex
+	calls    int
+	requests []string
+	err      error
 }
 
-func (f *fakeEnsembleFetcher) GetEnsembleRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
+func (f *fakeEnsembleFetcher) GetEnsembleRaw(request EnsembleRequest, latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
+	f.requests = append(f.requests, request.Name)
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -39,11 +41,12 @@ func (f *fakeEnsembleFetcher) Calls() int {
 func TestEnsembleHourly_GivenMemberKeys_WhenDecoded_ThenMembersAreFoundByKeyPattern(t *testing.T) {
 	body := `{"timezone":"America/Denver","hourly":{
 		"time":["2026-12-25T00:00","2026-12-25T01:00"],
-		"snowfall_ncep_gefs025":[0.1,0.2],
-		"snowfall_member02_ncep_gefs025":[0.5,null],
-		"snowfall_member01_ncep_gefs025":[0.3,0.4],
+		"snowfall_ncep_gefs_seamless":[0.1,0.2],
+		"snowfall_member02_ncep_gefs_seamless":[0.5,null],
+		"snowfall_member01_ncep_gefs_seamless":[0.3,0.4],
 		"snowfall_ecmwf_ifs025_ensemble":[9,9],
-		"wind_speed_10m_member01_ncep_gefs025":[10,12]}}`
+		"snowfall_member01_ecmwf_aifs025_ensemble":[7,7],
+		"wind_gusts_10m_member01_ncep_gefs_seamless":[10,12]}}`
 	var resp EnsembleAPIResponse
 	if err := json.Unmarshal([]byte(body), &resp); err != nil {
 		t.Fatal(err)
@@ -64,35 +67,51 @@ func TestEnsembleHourly_GivenMemberKeys_WhenDecoded_ThenMembersAreFoundByKeyPatt
 	if got := resp.Members(EnsembleSnowfall, EnsembleKeyGEM); len(got) != 0 {
 		t.Errorf("GEM has %d members, want none", len(got))
 	}
-	if got := resp.Members(EnsembleWindSpeed, EnsembleKeyGFS); len(got) != 1 || got[1] == nil {
-		t.Errorf("GFS wind members = %v, want member 1 only", got)
+	if got := resp.Members(EnsembleWindGusts, EnsembleKeyGFS); len(got) != 1 || got[1] == nil {
+		t.Errorf("GFS gust members = %v, want member 1 only", got)
+	}
+	// The ECMWF and ECMWF AI keys differ by one letter: neither picks up the other's columns.
+	if got := resp.Members(EnsembleSnowfall, EnsembleKeyECMWF); len(got) != 1 || *got[0][0] != 9 {
+		t.Errorf("ECMWF snowfall members = %v, want the control only", got)
+	}
+	if got := resp.Members(EnsembleSnowfall, EnsembleKeyECMWFAI); len(got) != 1 || *got[1][0] != 7 {
+		t.Errorf("ECMWF AI snowfall members = %v, want member 1 only", got)
 	}
 }
 
-func TestGetEnsemble_WhenCalled_ThenAsksForFourVariablesFromThreeModelsInUSUnits(t *testing.T) {
-	var got url.Values
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.URL.Query()
-		_, _ = w.Write([]byte(`{"timezone":"America/Denver","hourly":{"time":[]}}`))
-	}))
-	defer srv.Close()
-	c := NewClient(discardLogger(), "medi-test")
-	c.ensembleURL = srv.URL
+func TestGetEnsemble_WhenCalled_ThenEachRequestAsksForItsOwnVariablesAndModelsFor14DaysInUSUnits(t *testing.T) {
+	cases := []struct {
+		request        EnsembleRequest
+		hourly, models string
+	}{
+		{EnsembleWithGusts, "snowfall,precipitation,wind_gusts_10m", "gfs_seamless,ecmwf_ifs025"},
+		{EnsembleWithoutGusts, "snowfall,precipitation", "gem_global,ecmwf_aifs025,ncep_aigefs025"},
+	}
+	for _, tc := range cases {
+		var got url.Values
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = r.URL.Query()
+			_, _ = w.Write([]byte(`{"timezone":"America/Denver","hourly":{"time":[]}}`))
+		}))
+		c := NewClient(discardLogger(), "medi-test")
+		c.ensembleURL = srv.URL
 
-	if _, err := c.GetEnsemble(39.12, -107.66, 3145, EnsembleForecastDays, "America/Denver"); err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]string{
-		"hourly":             "snowfall,precipitation,wind_speed_10m,wind_gusts_10m",
-		"models":             "gfs025,ecmwf_ifs025,gem_global",
-		"forecast_days":      "7",
-		"timezone":           "America/Denver",
-		"wind_speed_unit":    "mph",
-		"precipitation_unit": "inch",
-	}
-	for k, v := range want {
-		if got.Get(k) != v {
-			t.Errorf("%s = %q, want %q", k, got.Get(k), v)
+		if _, err := c.GetEnsemble(tc.request, 39.12, -107.66, 3145, EnsembleForecastDays, "America/Denver"); err != nil {
+			t.Fatal(err)
+		}
+		srv.Close()
+		want := map[string]string{
+			"hourly":             tc.hourly,
+			"models":             tc.models,
+			"forecast_days":      "14",
+			"timezone":           "America/Denver",
+			"wind_speed_unit":    "mph",
+			"precipitation_unit": "inch",
+		}
+		for k, v := range want {
+			if got.Get(k) != v {
+				t.Errorf("%s: %s = %q, want %q", tc.request.Name, k, got.Get(k), v)
+			}
 		}
 	}
 }
@@ -106,16 +125,19 @@ func TestGetEnsemble_GivenDailyLimit429_WhenCalled_ThenReturnsUpstreamDailyLimit
 	c := NewClient(discardLogger(), "medi-test")
 	c.ensembleURL = srv.URL
 
-	_, err := c.GetEnsemble(39.12, -107.66, 3145, 7, "America/Denver")
+	_, err := c.GetEnsemble(EnsembleWithGusts, 39.12, -107.66, 3145, 14, "America/Denver")
 	if !errors.Is(err, ErrUpstreamDailyLimit) {
 		t.Errorf("err = %v, want ErrUpstreamDailyLimit", err)
 	}
 }
 
-func TestEnsembleRequestCost_CountsEveryMemberColumn(t *testing.T) {
-	// 4 variables × 103 member columns / 10 = 41.2, and 7 days count as 14: what Open-Meteo charged.
-	if got := EnsembleRequestCost(7); math.Abs(got-41.2) > 0.01 {
-		t.Errorf("cost = %v, want 41.2", got)
+func TestEnsembleRequestCost_CountsEveryMemberColumnAnd14DaysAsOne(t *testing.T) {
+	// 3 variables × 82 member columns / 10 = 24.6, and 2 × 103 / 10 = 20.6. 14 days count as 1.
+	if got := EnsembleWithGusts.Cost(14); math.Abs(got-24.6) > 1e-9 {
+		t.Errorf("with gusts cost = %v, want 24.6", got)
+	}
+	if got := EnsembleWithoutGusts.Cost(14); math.Abs(got-20.6) > 1e-9 {
+		t.Errorf("without gusts cost = %v, want 20.6", got)
 	}
 }
 
@@ -130,7 +152,7 @@ func TestEnsembleCache_GivenSharedCapReachedByForecasts_WhenCalled_ThenDoesNotCa
 			t.Fatal(err)
 		}
 	}
-	_, err := ensembles.GetEnsemble(39.12, -107.66, 3145, 7, "America/Denver")
+	_, err := ensembles.GetEnsemble(EnsembleWithGusts, 39.12, -107.66, 3145, 14, "America/Denver")
 	if !errors.Is(err, ErrDailyLimit) {
 		t.Fatalf("err = %v, want ErrDailyLimit", err)
 	}
@@ -149,7 +171,7 @@ func TestEnsembleCache_WhenCalledTwiceWithinSixHours_ThenSpendsOnceFromTheShared
 		if i > 0 {
 			clock.Advance(5*time.Hour + 59*time.Minute)
 		}
-		resp, err := ensembles.GetEnsemble(39.123, -107.66, 3145, 7, "America/Denver")
+		resp, err := ensembles.GetEnsemble(EnsembleWithGusts, 39.123, -107.66, 3145, 14, "America/Denver")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -160,14 +182,35 @@ func TestEnsembleCache_WhenCalledTwiceWithinSixHours_ThenSpendsOnceFromTheShared
 	if ensembleHost.Calls() != 1 {
 		t.Errorf("ensemble calls = %d, want 1", ensembleHost.Calls())
 	}
-	if budget.Used() != EnsembleRequestCost(7) {
-		t.Errorf("weighted calls = %v, want %v", budget.Used(), EnsembleRequestCost(7))
+	if budget.Used() != EnsembleWithGusts.Cost(14) {
+		t.Errorf("weighted calls = %v, want %v", budget.Used(), EnsembleWithGusts.Cost(14))
 	}
 	clock.Advance(time.Minute) // now 6 hours after the call
-	if _, err := ensembles.GetEnsemble(39.123, -107.66, 3145, 7, "America/Denver"); err != nil {
+	if _, err := ensembles.GetEnsemble(EnsembleWithGusts, 39.123, -107.66, 3145, 14, "America/Denver"); err != nil {
 		t.Fatal(err)
 	}
 	if ensembleHost.Calls() != 2 {
 		t.Errorf("ensemble calls after 6 hours = %d, want 2", ensembleHost.Calls())
+	}
+}
+
+func TestEnsembleCache_GivenBothRequests_ThenEachHasItsOwnEntryAndCountsItsOwnCost(t *testing.T) {
+	_, _, clock, budget := newTestCache(t, 8000, CacheOptions{})
+	ensembleHost := &fakeEnsembleFetcher{}
+	ensembles := NewEnsembleCachingClient(ensembleHost, budget, CacheOptions{Now: clock.Now}, discardLogger())
+
+	clock.Set(time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC))
+	for range 2 {
+		for _, request := range EnsembleRequests {
+			if _, err := ensembles.GetEnsemble(request, 39.12, -107.66, 3145, 14, "America/Denver"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if fmt.Sprint(ensembleHost.requests) != "[with-gusts without-gusts]" {
+		t.Errorf("requests = %v, want each once", ensembleHost.requests)
+	}
+	if got := budget.Used(); math.Abs(got-45.2) > 1e-9 {
+		t.Errorf("weighted calls = %v, want 24.6 + 20.6 = 45.2", got)
 	}
 }

@@ -271,9 +271,15 @@ export function sampleProbabilities(forecast: ApiForecast = sampleForecast()): A
     p90: high,
     members,
   });
-  const model = (id: string, name: string, members: number): ApiProbabilityModel => ({
+  const model = (
+    id: string,
+    name: string,
+    members: number,
+    kind?: ApiProbabilityModel["kind"],
+  ): ApiProbabilityModel => ({
     id,
     name,
+    ...(kind ? { kind } : {}),
     members,
     hourly: {
       snowTotal: hourly.snowTotal.map((s) =>
@@ -282,7 +288,6 @@ export function sampleProbabilities(forecast: ApiForecast = sampleForecast()): A
       precipitationTotal: hourly.snowTotal.map((s) =>
         s ? spreadOf(s.low / 10, s.middle / 10, s.high / 10, members) : null,
       ),
-      wind: hourly.wind.map((w) => (w === null ? null : spreadOf(w * 0.6, w, w * 1.5, members))),
       gust: hourly.gust.map((g) => (g === null ? null : spreadOf(g * 0.6, g, g * 1.5, members))),
     },
     daily: forecast.daily.dates.map((date, d) => ({
@@ -301,8 +306,8 @@ export function sampleProbabilities(forecast: ApiForecast = sampleForecast()): A
     times: forecast.hourly.times,
     dates: forecast.daily.dates,
     models: [
-      model("GfsEnsemble", "GFS ensemble", 31),
-      model("EcmwfEnsemble", "ECMWF ensemble", 51),
+      model("GfsEnsemble", "GFS ensemble", 31, "conventional"),
+      model("EcmwfEnsemble", "ECMWF ensemble", 51, "conventional"),
     ],
     combined: model("All", "All models", 82),
   };

@@ -13,7 +13,7 @@ import (
 )
 
 // WeatherProbabilitiesResponse is the body of GET /weather/probabilities: ensemble percentiles per hour
-// and chances per local day, for each model and for all models together. Totals are worked out inside
+// and chances per local day, for each model and for all models together, for 14 days. Totals are worked out inside
 // each member before percentiles are taken. A value with no members behind it is null.
 type WeatherProbabilitiesResponse struct {
 	Point WeatherForecastPoint `json:"point"`
@@ -22,7 +22,8 @@ type WeatherProbabilitiesResponse struct {
 	Percentiles []float64        `json:"percentiles" example:"10,25,50,75,90"`
 	Hourly      ProbabilityTimes `json:"hourly"`
 	Daily       ProbabilityDates `json:"daily"`
-	// Models has each ensemble with any value. A model with no data is left out; the others stay.
+	// Models has each ensemble with any value, conventional first, then AI. A model with no data, or whose
+	// request failed, is left out; the others stay.
 	Models []ProbabilityModel `json:"models"`
 	// Combined is every model's members together, each model weighted equally.
 	Combined ProbabilityModel `json:"combined"`
@@ -46,14 +47,18 @@ type ProbabilityDates struct {
 type ProbabilityUnits struct {
 	Snowfall      string `json:"snowfall" example:"in"`
 	Precipitation string `json:"precipitation" example:"in"`
-	WindSpeed     string `json:"windSpeed" example:"mph"`
-	Chance        string `json:"chance" example:"%"`
+	// WindSpeed is the unit of the gusts.
+	WindSpeed string `json:"windSpeed" example:"mph"`
+	Chance    string `json:"chance" example:"%"`
 }
 
 // ProbabilityModel is one ensemble's percentiles and chances, or all ensembles' for id "All".
 type ProbabilityModel struct {
 	ID   string `json:"id" example:"EcmwfEnsemble"`
 	Name string `json:"name" example:"ECMWF ensemble"`
+	// Kind is how the model is made: conventional (physics) or ai (machine-learned). Left out of combined,
+	// which mixes both.
+	Kind string `json:"kind,omitempty" enums:"conventional,ai" example:"conventional"`
 	// Members is how many members, control run included, had any value.
 	Members int               `json:"members" example:"51"`
 	Hourly  ProbabilityHourly `json:"hourly"`
@@ -66,9 +71,7 @@ type ProbabilityHourly struct {
 	SnowTotal []*ProbabilitySpread `json:"snowTotal"`
 	// PrecipitationTotal is the precipitation, as water, from the first hour to the end of this one.
 	PrecipitationTotal []*ProbabilitySpread `json:"precipitationTotal"`
-	// Wind is the hour's wind speed.
-	Wind []*ProbabilitySpread `json:"wind"`
-	// Gust is the highest gust in the hour.
+	// Gust is the highest gust in the hour, from the models that send gusts (GFS and ECMWF) only.
 	Gust []*ProbabilitySpread `json:"gust"`
 }
 
@@ -87,7 +90,7 @@ type ProbabilityDay struct {
 	Date string `json:"date" example:"2026-12-25"`
 	// Snow is the chance the day's snowfall is at least 1, 6 and 12 inches.
 	Snow []ProbabilityChance `json:"snow"`
-	// Gust is the chance the day's highest gust is at least 30 and 50 mph.
+	// Gust is the chance the day's highest gust is at least 30 and 50 mph, from the models that send gusts.
 	Gust []ProbabilityChance `json:"gust"`
 }
 
@@ -102,8 +105,8 @@ type ProbabilityChance struct {
 var probabilityUnits = ProbabilityUnits{Snowfall: "in", Precipitation: "in", WindSpeed: "mph", Chance: "%"}
 
 // handleGetWeatherProbabilities godoc
-// @Summary Get ensemble percentiles and chances of snow, precipitation and wind for a point
-// @Description Looks up the point, then the GFS, ECMWF and GEM ensembles for 7 days. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals, wind and gust, and per local day the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Every number carries the member count behind it. Each call can spend Open-Meteo calls, up to the shared daily cap.
+// @Summary Get ensemble percentiles and chances of snow, precipitation and gusts for a point
+// @Description Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap.
 // @Tags weather
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
@@ -112,7 +115,7 @@ var probabilityUnits = ProbabilityUnits{Snowfall: "in", Precipitation: "in", Win
 // @Failure 400 {object} ErrorResponse "latitude or longitude missing or out of range"
 // @Failure 404 {object} ErrorResponse "the point is outside the US and Canada (code not_covered)"
 // @Failure 502 {object} ErrorResponse "a provider failed, or no ensemble had data"
-// @Failure 503 {object} ErrorResponse "the Open-Meteo daily call limit is reached (code daily_limit); Retry-After says when calls start again"
+// @Failure 503 {object} ErrorResponse "the Open-Meteo daily call limit refused both requests (code daily_limit); Retry-After says when calls start again"
 // @Router /weather/probabilities [get]
 func (app *App) handleGetWeatherProbabilities(c *gin.Context) {
 	var input GetForecastPointInput
@@ -175,11 +178,11 @@ func newProbabilityModel(m weather.ModelProbabilities, name string, dates []stri
 	out := ProbabilityModel{
 		ID:      m.Model,
 		Name:    name,
+		Kind:    string(m.Kind),
 		Members: m.Members,
 		Hourly: ProbabilityHourly{
 			SnowTotal:          spreads(m.SnowTotal),
 			PrecipitationTotal: spreads(m.PrecipitationTotal),
-			Wind:               spreads(m.Wind),
 			Gust:               spreads(m.Gust),
 		},
 		Daily: make([]ProbabilityDay, len(m.Days)),

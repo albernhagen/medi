@@ -101,10 +101,11 @@ import { getIdentityToken } from "./identity-token";
 export const FORECAST_TIMEOUT_MS = 20_000;
 // The discussion's own cap: the API asks NWS for the point's office, then for its latest text.
 export const DISCUSSION_TIMEOUT_MS = 15_000;
-// The probabilities' own cap: the API looks the point up, then asks Open-Meteo for three
-// ensembles. The page shows the models view while it waits.
+// The probabilities' own cap: the API looks the point up, then makes two Open-Meteo ensemble
+// requests at once, for five ensembles. The page shows the models view while it waits.
 export const PROBABILITIES_TIMEOUT_MS = 20_000;
-// Seven days of hours is 168; a day that changes the clock adds one. More is not this answer.
+// Fourteen days of hours is 336; a day that changes the clock adds one. More than 16 days is not
+// this answer.
 export const PROBABILITIES_MAX_HOURS = 24 * 16;
 // NWS discussions are a few tens of kB; the API reads at most 2 MB from NWS. Anything longer is
 // not a discussion.
@@ -1446,9 +1447,8 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
   if (daily.length !== dates.length) return undefined;
   const snowTotal = spreadsOf(hourly.snowTotal, hours);
   const precipitationTotal = spreadsOf(hourly.precipitationTotal, hours);
-  const wind = spreadsOf(hourly.wind, hours);
   const gust = spreadsOf(hourly.gust, hours);
-  if (!snowTotal || !precipitationTotal || !wind || !gust) return undefined;
+  if (!snowTotal || !precipitationTotal || !gust) return undefined;
   const days: ApiProbabilityModel["daily"] = [];
   for (const [i, day] of daily.entries()) {
     if (!isRecord(day) || day.date !== dates[i] || !Array.isArray(day.snow)) return undefined;
@@ -1464,9 +1464,11 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
     id: value.id,
     name: value.name,
     members,
-    hourly: { snowTotal, precipitationTotal, wind, gust },
+    hourly: { snowTotal, precipitationTotal, gust },
     daily: days,
   };
+  // A kind the page doesn't know is left out rather than failing the answer.
+  if (value.kind === "conventional" || value.kind === "ai") model.kind = value.kind;
   return model;
 }
 
