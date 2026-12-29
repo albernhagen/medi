@@ -60,6 +60,13 @@ jobs:
           TFVARS: ${{ secrets.TFVARS }}
           STATE_BUCKET: ${{ vars.GCP_PROJECT_ID }}-tfstate
         run: infra/prod/plan-summary.sh check
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      # ADR-0129. Never holds back an apply: it may be the one that repairs the stop.
+      - name: Show that the spending stop works
+        continue-on-error: true
+        env:
+          REGION: ${{ vars.GCP_REGION }}
+        run: infra/prod/check-spending-stop.sh
 
   apply:
     needs: check
