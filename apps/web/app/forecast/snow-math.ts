@@ -9,11 +9,17 @@ export const SNOW_MATH_TITLE = "How snow is worked out";
 /** Water rounded to hundredths, as the page shows it. */
 const water2 = (value: number) => value.toFixed(2);
 
+/** A ratio to one decimal, without a trailing ".0": 14.4, 12. */
+const ratio1 = (value: number) => String(Number(value.toFixed(1)));
+
 /**
- * The line under the snow chart's reading for the stake's hour, from the middle of the models.
- * "0.21 in water × 14 = 2.9 in snow". When part of the water is rain, the sum would not add up, so
- * it says "0.30 in water, part rain" (or "all rain") instead. Null when the hour is dry or the water
- * is missing: a missing value is never shown as 0.
+ * The line under the snow chart's reading for the stake's hour: a worked example from the middle of
+ * the models' water. "0.21 in × 14.4 = 3.0 in of snow". The ratio is shown to one decimal and the
+ * sum is worked from the two numbers shown, so the line always adds up. It can still differ a little
+ * from the middle snow in the reading above, which is the middle of each model's own snow (NBM's is
+ * its own, not water times this ratio), so the line names what it starts from. When part of the
+ * water is rain the sum would not add up, so it says "0.30 in, part rain" (or "all rain") instead.
+ * Null when the hour is dry or the water is missing: a missing value is never shown as 0.
  */
 export function stakeMathText(
   water: Value,
@@ -23,16 +29,15 @@ export function stakeMathText(
 ): string | null {
   if (water === null || Number(water2(water)) === 0) return null;
   const w = water2(water);
-  const prefix = "This hour, middle of the models: ";
+  const prefix = "This hour's water, middle of the models: ";
   if (rainWater !== null && Number(water2(rainWater)) > 0) {
     const allRain = snowWater !== null && Number(water2(snowWater)) === 0;
-    return `${prefix}${w} in water, ${allRain ? "all" : "part"} rain`;
+    return `${prefix}${w} in, ${allRain ? "all" : "part"} rain`;
   }
   // With no ratio, or no rain value to show the water is all snow, the sum can't be checked.
-  if (ratio === null || rainWater === null) return `${prefix}${w} in water`;
-  // The sum uses the numbers it shows, so it always adds up.
-  const r = Math.round(ratio);
-  return `${prefix}${w} in water × ${r} = ${(Number(w) * r).toFixed(1)} in snow`;
+  if (ratio === null || rainWater === null) return `${prefix}${w} in`;
+  const r = ratio1(ratio);
+  return `${prefix}${w} in × ${r} = ${(Number(w) * Number(r)).toFixed(1)} in of snow`;
 }
 
 const SOURCE_WORDS: Record<SnowRatioSource, string> = {

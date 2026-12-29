@@ -269,6 +269,29 @@ describe("snow by day and by model", () => {
     expect(median.water[1]).toMatch(/^\d+\.\d{2}$/);
   });
 
+  it("GivenAModelWithWaterButNoSnowTotal_WhenTabled_ThenTheMedianWaterLeavesItOutLikeTheMedianSnow", () => {
+    // A partial day: one model's snow total is missing but its water is complete. The Median row's
+    // snow leaves that model out, so its water must too, or the two cells describe different models.
+    const friday = days[1]!;
+    const withGap = days.map((d, i) =>
+      i !== 1
+        ? d
+        : {
+            ...d,
+            byModel: d.byModel.map((b, k) => (k === 0 ? { ...b, total: null, water: 99 } : b)),
+          },
+    );
+    const median = snowTable(withGap).at(-1)!;
+    const rest = friday.byModel
+      .slice(1)
+      .map((b) => b.water)
+      .filter((w): w is number => w !== null)
+      .sort((a, b) => a - b);
+    const mid = rest.length / 2;
+    const expected = rest.length % 2 ? rest[Math.floor(mid)]! : (rest[mid - 1]! + rest[mid]!) / 2;
+    expect(median.water[1]).toBe(expected.toFixed(2));
+  });
+
   it("GivenAModelWithNoWaterForAnHour_WhenTabled_ThenItsWaterIsADashNotZero", () => {
     const gap: typeof forecast = {
       ...forecast,

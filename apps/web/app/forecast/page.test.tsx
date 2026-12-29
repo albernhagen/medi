@@ -536,6 +536,17 @@ describe("ForecastPage", () => {
     expect(html).not.toContain("avalanche.state.co.us");
   });
 
+  it("GivenALiveForecast_WhenRendered_ThenTheTableHasWaterAndAMedianRowAndTheSnowMathOpensInPlace", () => {
+    // The page itself, not only stake.ts and snow-math.ts: dropping view.snowMath or the water
+    // cells from the screen fails here (MEDI-327).
+    expect(html).toMatch(/<details[^>]*>\s*<summary>How snow is worked out<\/summary>/);
+    expect(text).toContain("Snow is water times a snow ratio");
+    expect(text).toMatch(/Over the next (day|\d+ days), the (ratio came from|forecast didn)/);
+    const table = html.slice(html.indexOf(">Snow by model</h2>"));
+    expect(table).toMatch(/<th[^>]*>Median<\/th>/);
+    expect(table).toMatch(/\d\.\d\d/);
+  });
+
   it("GivenTheFirstRender_WhenNoScriptHasRun_ThenTheStakeShowsFriday11PmReadings", () => {
     expect(html).toMatch(/<input[^>]*type="range"[^>]*aria-valuetext="Friday, February 20, 11 PM"/);
     expect(text).toContain("Fri Feb 20, 11 PM");

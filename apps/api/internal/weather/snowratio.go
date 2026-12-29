@@ -58,14 +58,9 @@ const (
 	SnowRatioDefault SnowRatioSource = "default"
 )
 
-// snowRatios returns one ratio per hour for the answer's n hours, from its models' columns.
-func snowRatios(columns []modelColumns, n int) []float64 {
-	ratios, _ := snowRatiosWithSources(columns, n)
-	return ratios
-}
-
-// snowRatiosWithSources returns one ratio per hour for the answer's n hours, and where each came from.
-func snowRatiosWithSources(columns []modelColumns, n int) ([]float64, []SnowRatioSource) {
+// snowRatios returns one ratio per hour for the answer's n hours, from its models' columns, and where
+// each came from.
+func snowRatios(columns []modelColumns, n int) ([]float64, []SnowRatioSource) {
 	ratios := make([]float64, n)
 	sources := make([]SnowRatioSource, n)
 	var nbm *hourlyColumns
@@ -166,6 +161,6 @@ func convertSnowfall(column []*float64, ratios []float64) []*float64 {
 // where each ratio came from. It reads only the answer already fetched.
 func snowColumns(r *openmeteo.ForecastAPIResponse) ([]modelColumns, []float64, []SnowRatioSource) {
 	columns := columnsByModel(r)
-	ratios, sources := snowRatiosWithSources(columns, len(r.Hourly.Time))
+	ratios, sources := snowRatios(columns, len(r.Hourly.Time))
 	return withSnowRatios(columns, ratios), ratios, sources
 }

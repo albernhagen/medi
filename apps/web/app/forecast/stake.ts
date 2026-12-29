@@ -270,7 +270,8 @@ const water2 = (value: Value) => (value === null ? null : value.toFixed(2));
 
 /**
  * The snow by model table: every model by day, each total rounded once, with its water over the same
- * hours. A last row gives the median of the models that have a value.
+ * hours. A last row gives the median of the models that have a snow total that day, and the median
+ * water of those same models, so the row's two numbers describe one set of models.
  */
 export function snowTable(days: SnowDay[]): TableRow[] {
   const first = days[0]?.byModel ?? [];
@@ -291,7 +292,9 @@ export function snowTable(days: SnowDay[]): TableRow[] {
     key: "median",
     name: "Median",
     cells: days.map((d) => (d.snow === null ? null : inches(d.snow.middle))),
-    water: days.map((d) => water2(spread(d.byModel.map((b) => b.water))?.middle ?? null)),
+    water: days.map((d) =>
+      water2(spread(d.byModel.filter((b) => b.total !== null).map((b) => b.water))?.middle ?? null),
+    ),
   });
   return rows;
 }
