@@ -685,9 +685,11 @@ describe("ForecastPage", () => {
     expect(out).toContain("Shading: lowest to highest of NBM, GFS and AIFS.");
     expect(out).toContain("Open-Meteo: NBM, GFS and AIFS hourly forecasts.");
     expect(out).not.toMatch(/ECMWF|GEM|HRDPS|seven/);
-    const key = ready(fewer).match(/<ul class="model-key"[^>]*>(.*?)<\/ul>/)![1]!;
+    const html = ready(fewer);
+    const key = html.slice(html.indexOf('aria-label="Models"'), html.indexOf(">Snow by day<"));
     expect(key).toContain("model-nbm");
     expect(key).toContain("model-gfs");
+    expect(key).toContain("model-aifs");
     expect(key).not.toMatch(/model-(ecmwf|gem|other)/);
   });
 
@@ -871,11 +873,14 @@ describe("snow field", () => {
     const out = renderToStaticMarkup(
       <SnowField hourly={view.hourly} days={view.fieldDays} start={47} />,
     );
-    const snow = out.slice(out.indexOf(">Snow total<"), out.indexOf(">Temperature<"));
+    // From the snow chart itself: the readings beside it draw small line samples too.
+    const chart = out.indexOf('<div class="plot', out.indexOf(">Snow total<"));
+    const snow = out.slice(chart, out.indexOf(">Temperature<"));
     const order = [
       'class="range"',
       'class="solid"',
       'class="middle"',
+      'class="line model-aifs"',
       'class="line model-gfs"',
       'class="line model-gem"',
       'class="line model-ecmwf"',
@@ -897,7 +902,9 @@ describe("snow field", () => {
         </StakeCard>,
       );
     const out = draw(47);
-    expect(out.split(/<[^>]*>/).join("")).toBe("Friday 11 PMECMWF35°FGEM33°FNBM32°FGFS29°F");
+    expect(out.split(/<[^>]*>/).join("")).toBe(
+      "Friday 11 PMECMWF35°FGEM33°FNBM32°FAIFS30°FGFS29°F",
+    );
     expect(out).toMatch(/^<div class="stake-card" aria-hidden="true"/);
     expect(out).toContain("left:484px");
     expect(draw(95)).toContain("right:64px");
@@ -933,10 +940,12 @@ describe("snow field", () => {
       "3.2 in",
       "GFS",
       "2.2 in",
+      "AIFS",
+      "2.2 in",
       "GEM",
       "1.7 in",
     ]);
-    expect(temperature).toHaveLength(9);
+    expect(temperature).toHaveLength(11);
     expect(water).toEqual(["Fri Feb 20, 11 AM", "0.02 in snow"]);
     expect(wind).toEqual(["Fri Feb 20, 11 AM", "Wind 5 mph", "Gusts 21"]);
   });

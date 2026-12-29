@@ -7,7 +7,6 @@ import {
   isStale,
   listWords,
   modelInfos,
-  shadingText,
   summarize,
   toHourly,
   toSnowDays,
@@ -16,7 +15,6 @@ import {
   type ApiForecast,
 } from "./forecast";
 import type { DiscussionView } from "./discussion";
-import { NAMED_KEYS } from "./stake";
 import { daysSpan, snowMathParagraphs, SNOW_MATH_TITLE } from "./snow-math";
 
 /**
@@ -121,7 +119,7 @@ export function buildForecastView(
     tableDays.map((d) => d.date),
   );
   const models = modelInfos(forecast);
-  // The shading and the middle use only the models in consensus, so the key names only them.
+  // The sources name the models in consensus, the ones the shading and the middle use.
   const names = models.filter((m) => m.inConsensus).map((m) => m.name);
   const coordinates = coordinatesText(point);
   const name = headingName(point, savedName);
@@ -150,9 +148,6 @@ export function buildForecastView(
         models.some((m) => m.key === "nbm"),
       ),
     },
-    /** The named models that came back, for the key; the rest only count towards the shading. */
-    named: NAMED_KEYS.flatMap((key) => models.filter((m) => m.key === key)),
-    shading: shadingText(names),
     modelList: listWords(names),
     /** GEM came back: the sources say where its first hours come from (MEDI-74). */
     hasGem: models.some((m) => m.key === "gem"),
