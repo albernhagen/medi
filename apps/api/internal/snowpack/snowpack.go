@@ -59,6 +59,8 @@ var (
 type Provider interface {
 	GetSnowDepthStations() ([]snotel.Station, error)
 	GetDailySnowDepth(triplet, begin, end string) ([]snotel.StationData, error)
+	// GetDailyData returns one station's daily values of several elements in one call.
+	GetDailyData(triplet string, elements []string, begin, end string) ([]snotel.StationData, error)
 }
 
 // Service answers with measured snow depth near a point.
@@ -66,6 +68,12 @@ type Service interface {
 	// GetSnowDepth returns ErrInvalidLatitude or ErrInvalidLongitude for coordinates out of range,
 	// ErrNoStation when no station is in range, and any other error when the provider failed.
 	GetSnowDepth(latitude, longitude float64) (*SnowDepth, error)
+	// GetNearbyStations returns up to MaxNearbyStations stations within NearbyMaxDistanceMiles, nearest
+	// first, each with its latest readings. No station in range is an empty list, not an error. It returns
+	// ErrInvalidLatitude or ErrInvalidLongitude for coordinates out of range, and any other error when the
+	// station list failed or every station in range failed. A station whose call failed while another
+	// answered is named in Unavailable. The stations are asked at the same time.
+	GetNearbyStations(latitude, longitude float64) (NearbyStations, error)
 }
 
 // SnowDepth is one station's measured snow depth for the last Days days.
@@ -107,6 +115,7 @@ type service struct {
 	now      func() time.Time
 	stations *ttlcache.Cache[stationList]
 	depths   *ttlcache.Cache[stationDays]
+	readings *ttlcache.Cache[stationReadings]
 
 	// lastGood is the last station list that came back, served when a refresh fails.
 	mu       sync.Mutex
@@ -136,17 +145,23 @@ func NewServiceWithProvider(provider Provider, logger *slog.Logger, now func() t
 		now:      now,
 		stations: ttlcache.New[stationList](1),
 		depths:   ttlcache.New[stationDays](MaxCachedStations),
+		readings: ttlcache.New[stationReadings](MaxCachedStations),
 	}
 }
 
-func (s *service) GetSnowDepth(latitude, longitude float64) (*SnowDepth, error) {
+// checkPoint returns ErrInvalidLatitude or ErrInvalidLongitude for a coordinate out of range or NaN.
+func checkPoint(latitude, longitude float64) error {
 	if math.IsNaN(latitude) || latitude < -90 || latitude > 90 {
-		return nil, fmt.Errorf("%w: got %.6f", ErrInvalidLatitude, latitude)
+		return fmt.Errorf("%w: got %.6f", ErrInvalidLatitude, latitude)
 	}
 	if math.IsNaN(longitude) || longitude < -180 || longitude > 180 {
-		return nil, fmt.Errorf("%w: got %.6f", ErrInvalidLongitude, longitude)
+		return fmt.Errorf("%w: got %.6f", ErrInvalidLongitude, longitude)
 	}
-	now := s.now()
+	return nil
+}
+
+// stationList returns the station list from the cache, or the provider once a day.
+func (s *service) stationList(now time.Time) ([]Station, error) {
 	list, err := s.stations.Load(stationListKey, now, s.fetchStations, func(l stationList, err error) time.Duration {
 		switch {
 		case err != nil:
@@ -156,10 +171,19 @@ func (s *service) GetSnowDepth(latitude, longitude float64) (*SnowDepth, error) 
 		}
 		return StationListTTL
 	})
+	return list.stations, err
+}
+
+func (s *service) GetSnowDepth(latitude, longitude float64) (*SnowDepth, error) {
+	if err := checkPoint(latitude, longitude); err != nil {
+		return nil, err
+	}
+	now := s.now()
+	stations, err := s.stationList(now)
 	if err != nil {
 		return nil, err
 	}
-	near := nearest(latitude, longitude, list.stations, MaxDistanceMiles, MaxStationsTried)
+	near := nearest(latitude, longitude, stations, MaxDistanceMiles, MaxStationsTried)
 	if len(near) == 0 {
 		return nil, ErrNoStation
 	}

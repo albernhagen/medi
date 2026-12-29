@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 
 	"medi/internal/providers/httpclient"
@@ -23,11 +24,21 @@ const (
 	Timeout = 15 * time.Second
 	// maxStationsBytes caps the station list body. It is about 400 KB.
 	maxStationsBytes = 8 << 20
-	// maxDataBytes caps one station's daily values. 30 days is about 2 KB.
+	// maxDataBytes caps one station's daily values. 30 days of one element is about 2 KB.
 	maxDataBytes = 1 << 20
 	// SnowDepthElement is AWDB's element code for snow depth, in inches.
 	SnowDepthElement = "SNWD"
+	// WaterEquivalentElement is AWDB's element code for snow water equivalent, in inches.
+	WaterEquivalentElement = "WTEQ"
+	// AirTempObservedElement is AWDB's element code for the observed air temperature, in degrees F.
+	AirTempObservedElement = "TOBS"
 )
+
+// allowedElements are the element codes the client asks for. Any other is refused without a request.
+var allowedElements = map[string]bool{SnowDepthElement: true, WaterEquivalentElement: true, AirTempObservedElement: true}
+
+// ErrInvalidElement means an element code is not one the client asks for; no request is made.
+var ErrInvalidElement = errors.New("not a known SNOTEL element")
 
 // tripletPattern is a SNOTEL station triplet, such as 713:CO:SNTL.
 var tripletPattern = regexp.MustCompile(`^[0-9A-Za-z]{1,12}:[A-Z]{2}:SNTL$`)
@@ -65,12 +76,27 @@ func (c *Client) GetSnowDepthStations() ([]Station, error) {
 
 // GetDailySnowDepth returns one station's daily snow depth from begin to end, both YYYY-MM-DD and included.
 func (c *Client) GetDailySnowDepth(triplet, begin, end string) ([]StationData, error) {
+	return c.GetDailyData(triplet, []string{SnowDepthElement}, begin, end)
+}
+
+// GetDailyData returns one station's daily values of the given elements from begin to end, both YYYY-MM-DD
+// and included, in one request. Elements must be SnowDepthElement, WaterEquivalentElement or
+// AirTempObservedElement.
+func (c *Client) GetDailyData(triplet string, elements []string, begin, end string) ([]StationData, error) {
 	if !tripletPattern.MatchString(triplet) {
 		return nil, fmt.Errorf("%w: %q", ErrInvalidTriplet, triplet)
 	}
+	if len(elements) == 0 {
+		return nil, fmt.Errorf("%w: none given", ErrInvalidElement)
+	}
+	for _, el := range elements {
+		if !allowedElements[el] {
+			return nil, fmt.Errorf("%w: %q", ErrInvalidElement, el)
+		}
+	}
 	q := url.Values{}
 	q.Set("stationTriplets", triplet)
-	q.Set("elements", SnowDepthElement)
+	q.Set("elements", strings.Join(elements, ","))
 	q.Set("duration", "DAILY")
 	q.Set("beginDate", begin)
 	q.Set("endDate", end)

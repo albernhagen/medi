@@ -44,3 +44,21 @@ func TestClient_Integration(t *testing.T) {
 		t.Logf("%s in %s: %d values", el.StationElement.ElementCode, el.StationElement.StoredUnitCode, len(el.Values))
 	}
 }
+
+// TestClient_Integration_DailyData asks for Red Mountain Pass's last 11 days of depth, water and air
+// temperature in one call, and logs the answer so the recorded sample can be refreshed.
+func TestClient_Integration_DailyData(t *testing.T) {
+	client := NewClient(slog.New(slog.NewTextHandler(os.Stderr, nil)), "medi-integration-test")
+	end := time.Now().UTC()
+	data, err := client.GetDailyData("713:CO:SNTL", []string{SnowDepthElement, WaterEquivalentElement, AirTempObservedElement},
+		end.AddDate(0, 0, -10).Format("2006-01-02"), end.Format("2006-01-02"))
+	if err != nil {
+		t.Fatalf("GetDailyData: %v", err)
+	}
+	if len(data) != 1 || data[0].StationTriplet != "713:CO:SNTL" {
+		t.Fatalf("data = %+v", data)
+	}
+	for _, el := range data[0].Data {
+		t.Logf("%s in %s: %d values", el.StationElement.ElementCode, el.StationElement.StoredUnitCode, len(el.Values))
+	}
+}
