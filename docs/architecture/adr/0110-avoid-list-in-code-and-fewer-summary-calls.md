@@ -30,6 +30,6 @@ A saved area's summary was remade whenever its inputs changed and it was 3 hours
 - An area opened all day costs at most a call every 6 hours, plus one for a new day and one for each new avalanche forecast.
 - The weather in a summary can be up to 6 hours old. The avoid list, the safety check and the rest of the forecast page use the latest data.
 - Claude can no longer add a slope to avoid that the center doesn't name, such as one with fresh wind loading. That belongs in the watch list.
-- Two saved points within about 1 km and with different elevations share a summary. The bundle has no temperatures, so the elevation changes little in it.
+- Two saved points within about 1 km and with different elevations share a summary. Its snow amounts are those of the point asked about first, since the snow ratio follows the temperature at the point's elevation ([ADR-0109](0109-snow-depth-from-model-water-and-snow-ratio.md)). The forecast page always uses the exact point.
 - The first view of each area after the deploy makes one new summary. The old documents (`sk1-...`) stay in Firestore, a few kilobytes each, and nothing reads them. Rolling back reads them again.
 - While only one of the API and the web app is on the new version, the summary section says it didn't load.

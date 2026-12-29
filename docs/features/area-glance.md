@@ -63,6 +63,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 
 - **Today** is the date in the area's time zone (the offline time zone lookup), the same zone the forecast page uses.
 - **Each model's day** is added up from its hours with the code the full forecast uses for a day (`mapDailyForecast` in `apps/api/internal/weather/service.go`): the sum of the hourly snowfall and the strongest hourly gust. A model whose day is partial (values for only some hours) is left out, as on the forecast page. Open-Meteo's own `daily` sums are never asked for: on 2026-12-26 at Snoqualmie, `ecmwf_aifs025_single` gave 0.90 inches from the hours against 0.52 from `daily`.
+- **Snow depth:** each model's hourly snowfall is worked out from its water with the same hourly snow ratio as the forecast page ([ADR-0109](../architecture/adr/0109-snow-depth-from-model-water-and-snow-ratio.md)), so the line and the page give the same snow for today. The small request asks for each model's `precipitation` and `temperature_2m` for this, and starts at the same local midnight as the full forecast, so its 6-hour ratio blocks line up.
 - **Across models:** snow is the low, middle (median) and high of the models with the whole day. Gusts are the middle of those models' strongest gusts. AIFS has no gusts (its column is all nulls, unit `"undefined"`), and NBM has no values outside its area: both are normal and leave the model out, never 0.
 - With the small request, a model's day is partial only by its snowfall and gust hours; with the cached full forecast, by every column the forecast page checks.
 
@@ -71,10 +72,10 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 The daily limit must never run out (ADR-0072):
 
 1. If the area's full forecast is cached and under an hour old (the forecast page asked for it), it is used. No call, no budget spent.
-2. Otherwise the API makes the small request: only the hourly `snowfall` and `wind_gusts_10m`, 2 days, for the same five models at the same elevation. `RequestCost(2, 5, 2)` is 1 weighted call, spent from the shared `DailyBudget`. Its answer is cached for an hour, with the same stale answers, failure pauses and one call per point as the forecast's cache.
+2. Otherwise the API makes the small request: only the hourly `snowfall`, `wind_gusts_10m`, `precipitation` and `temperature_2m`, 2 days, for the same five models at the same elevation. `RequestCost(4, 5, 2)` is 2 weighted calls, spent from the shared `DailyBudget` (ADR-0109 raised it from 1). Its answer is cached for an hour, with the same stale answers, failure pauses and one call per point as the forecast's cache.
 3. If that call can't be made (daily limit or failure), a cached full forecast up to 6 hours old is used; else the weather part says `daily_limit` or `failed`.
 
-25 areas cost at most 25 weighted calls an hour, against 625 if each row asked for the full forecast. A point whose USGS elevation lookup fails adds 1 call an hour for Open-Meteo's elevation. When that call is refused at the limit, the answer is `daily_limit` too.
+25 areas cost at most 50 weighted calls an hour, against 625 if each row asked for the full forecast. A point whose USGS elevation lookup fails adds 1 call an hour for Open-Meteo's elevation. When that call is refused at the limit, the answer is `daily_limit` too.
 
 ## Architecture
 

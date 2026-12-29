@@ -89,7 +89,7 @@ type AreaGlanceAvalanche struct {
 
 // handleGetAreaGlance godoc
 // @Summary      Today's snow, wind and avalanche danger for a saved area
-// @Description  For one of the signed-in user's areas: today's snowfall (low, middle and high of the models) and strongest gust in the area's time zone, and the highest avalanche danger of the first rated day. Each part has its own status. The weather comes from the cached full forecast when there is one, else from a small Open-Meteo request (1 weighted call, cached for an hour). Another user's area answers 404, like a missing one.
+// @Description  For one of the signed-in user's areas: today's snowfall (low, middle and high of the models) and strongest gust in the area's time zone, and the highest avalanche danger of the first rated day. Each part has its own status. The weather comes from the cached full forecast when there is one, else from a small Open-Meteo request (2 weighted calls, cached for an hour). Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"

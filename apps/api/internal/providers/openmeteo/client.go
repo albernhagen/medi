@@ -81,12 +81,14 @@ var modelVars = []string{
 }
 
 // snowWindHourlyVars and SnowWindDays are the small request GetSnowWind sends. SnowWindRequestCost counts it.
-var snowWindHourlyVars = []string{"snowfall", "wind_gusts_10m"}
+// precipitation and temperature_2m let the weather package turn snowfall into snow depth with the same
+// ratios as the full forecast (ADR-0109).
+var snowWindHourlyVars = []string{"snowfall", "wind_gusts_10m", "precipitation", "temperature_2m"}
 
 // SnowWindDays is how many days GetSnowWind asks for: today and tomorrow, so today is whole in any time zone.
 const SnowWindDays = 2
 
-// SnowWindRequestCost is the weighted call count of one GetSnowWind request: 1.
+// SnowWindRequestCost is the weighted call count of one GetSnowWind request: 2 (4 variables × 5 models).
 func SnowWindRequestCost() float64 {
 	return RequestCost(len(snowWindHourlyVars), len(modelVars), SnowWindDays)
 }

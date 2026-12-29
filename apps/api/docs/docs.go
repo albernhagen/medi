@@ -254,7 +254,7 @@ const docTemplate = `{
         },
         "/areas/{id}/glance": {
             "get": {
-                "description": "For one of the signed-in user's areas: today's snowfall (low, middle and high of the models) and strongest gust in the area's time zone, and the highest avalanche danger of the first rated day. Each part has its own status. The weather comes from the cached full forecast when there is one, else from a small Open-Meteo request (1 weighted call, cached for an hour). Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: today's snowfall (low, middle and high of the models) and strongest gust in the area's time zone, and the highest avalanche danger of the first rated day. Each part has its own status. The weather comes from the cached full forecast when there is one, else from a small Open-Meteo request (2 weighted calls, cached for an hour). Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
@@ -2600,6 +2600,16 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/main.WeatherHourlyModel"
                     }
+                },
+                "snowRatio": {
+                    "description": "SnowRatio is the inches of snow per inch of water Medi used for each hour, one per time. Every model's\nsnowfall but NBM's is its water times this ratio, in place of Open-Meteo's fixed 7; NBM keeps its own.",
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    },
+                    "example": [
+                        12
+                    ]
                 },
                 "times": {
                     "description": "Times are the start of each hour, local to the point, with their UTC offset (RFC 3339).",
