@@ -37,6 +37,8 @@ import { asksSnowDepth } from "./measured-depth";
 import { MeasuredDepthSlot } from "./measured-depth-section";
 import { StationSentenceSlot } from "./right-now-view";
 import { AvalancheReportsSlot } from "./reports";
+import { avalancheLinks, caicLinks, discussionLinks, stationLinks, townLinks } from "./sources";
+import { SourceLineSlot } from "./sources-view";
 import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
 import { isCanadian } from "./town-forecast";
 import { headingName, knownZone } from "./view";
@@ -225,7 +227,28 @@ export default async function ForecastPage({
           <TownForecastSlot result={town} zone={zone} announce={canadian} />
         </>
       }
-      sources={<TownSourceSlot result={town} />}
+      sources={
+        <>
+          <SourceLineSlot
+            lead="Weather office"
+            links={discussion.then((result) => discussionLinks(state, result))}
+          />
+          <SourceLineSlot lead="Town forecast" links={town.then(townLinks)} />
+          <TownSourceSlot result={town} />
+          {avalanche ? (
+            <SourceLineSlot lead="Avalanche forecast" links={avalanche.then(avalancheLinks)} />
+          ) : null}
+          {caic ? <SourceLineSlot lead="Regional Discussion" links={caic.then(caicLinks)} /> : null}
+          {snowDepth || accuracy ? (
+            <SourceLineSlot
+              lead="Measured snow"
+              links={Promise.all([snowDepth, accuracy]).then(([depth, scored]) =>
+                stationLinks(depth, scored),
+              )}
+            />
+          ) : null}
+        </>
+      }
     />
   );
 }

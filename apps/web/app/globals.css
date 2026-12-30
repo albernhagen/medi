@@ -2483,6 +2483,17 @@ button:disabled {
   gap: var(--space-2);
 }
 
+/* Outside forecasters under the sources (MEDI-425): a small heading in the footer's size. */
+.more-forecasts {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.more-forecasts h3 {
+  margin: 0;
+  font-size: inherit;
+}
+
 /* The credit under quoted text on a page with no forecast, and so no footer. */
 .forecast-credit {
   padding-bottom: var(--space-10);

@@ -486,7 +486,7 @@ describe("ForecastPage for a Canadian point", () => {
   it("GivenEnvironmentCanadaText_WhenShown_ThenSourcesHasTheCreditLineAndLicenceLink", async () => {
     const { page, text } = await render(town);
     expect(text).toContain(
-      "Data Source: Environment and Climate Change Canada (licence): the town forecast and weather alerts, quoted unchanged.",
+      "Data Source: Environment and Climate Change Canada (open data licence, eccc-msc.github.io): the town forecast and weather alerts, quoted unchanged.",
     );
     expect(page).toContain('href="https://eccc-msc.github.io/open-data/licence/readme_en"');
     expect(text).not.toMatch(/official|endorse/i);
