@@ -187,39 +187,29 @@ func TestComposeShortBlockStatesDangerOnceAndLinksToMedi(t *testing.T) {
 	if !strings.Contains(strings.Join(hrefs, " "), list[1].Area.PortalURL) {
 		t.Errorf("short block does not link to the forecast page: %v", hrefs)
 	}
-	// The danger by elevation stays in the full text at the end.
-	_, full, _ := strings.Cut(msg.Body, "Full forecasts")
-	if !strings.Contains(full, "Danger by elevation") {
-		t.Error("the full text lost its danger by elevation")
-	}
 }
 
-func TestComposePutsTheAreasLinkThenTheFullTextAtTheEnd(t *testing.T) {
+func TestComposePutsTheBlocksThenTheQuietAreasThenTheAreasLink(t *testing.T) {
 	list := threeAreas()
 	list[1].Forecast.Discussion = disc("GJT", "Snow tonight.")
 	list[2].Forecast.Town = &TownForecast{Town: "Pagosa Springs", Periods: []TownPeriod{{Name: "Tonight", Text: "Snow."}}}
 	list[2].Forecast.Alerts = []Alert{{Type: "warning", Name: "snowfall warning", Text: "Up to 30 cm."}}
+	list = append(list, AreaForecast{Area{Name: "Alta"}, quietForecast()})
 	msg := compose(t, list...)
 	html, hrefs := visibleText(t, msg.HTML)
 	for name, part := range map[string]string{"text": msg.Body, "html": html} {
 		inOrder(t, name, part, overviewTitle, "Wolf Creek Pass", "Bottom line", "Alerts", "Warning: snowfall warning", "Open in Medi",
 			"Red Mountain Pass", "Bottom line", "Vail Pass", "The avalanche center is off-season.",
-			"See all areas on the map", "Full forecasts",
-			"Wolf Creek Pass", "Full avalanche forecast", "Danger by elevation", "Alerts", "Warning: snowfall warning", "Up to 30 cm.",
-			"Town forecast for Pagosa Springs", "Red Mountain Pass", "Full avalanche forecast",
-			"Area forecast discussion from NWS GJT", "Snow tonight.", creditLine)
-		// The alert's text is only in the full text; the short block has its title.
-		if strings.Count(part, "Up to 30 cm.") != 1 {
-			t.Errorf("%s part: the alert text shows more than once", name)
+			"Quiet today: Alta.", quietRule, "See all areas on the map", creditLine)
+		// Only the alert's title shows; its text and the discussion are in Medi.
+		for _, gone := range []string{"Up to 30 cm.", "Snow tonight.", "Pagosa Springs"} {
+			if strings.Contains(part, gone) {
+				t.Errorf("%s part: %q shows", name, gone)
+			}
 		}
 	}
 	if !strings.Contains(strings.Join(hrefs, " "), "https://medi.example/areas") || !strings.Contains(msg.Body, "See all areas on the map\nhttps://medi.example/areas") {
 		t.Errorf("no link to the Areas page: %v", hrefs)
-	}
-	// Vail Pass has no full text, so the section has no heading for it.
-	_, full, _ := strings.Cut(msg.Body, "Full forecasts")
-	if strings.Contains(full, "Vail Pass") {
-		t.Errorf("an area with no full text has a heading in the full text:\n%s", full)
 	}
 }
 
@@ -227,63 +217,6 @@ func TestComposeLeavesOutTheAreasLinkWithoutAPortal(t *testing.T) {
 	msg := compose(t, AreaForecast{redMountain, redMountainForecast()})
 	if strings.Contains(msg.Body, "See all areas on the map") || strings.Contains(msg.HTML, "See all areas on the map") {
 		t.Fatal("an Areas link with no portal address")
-	}
-}
-
-// overviewAndBlocks is the HTML part up to the full text: what Compose never shortens.
-func overviewAndBlocks(t *testing.T, msg Message) string {
-	t.Helper()
-	i := strings.Index(msg.HTML, ">Full forecasts<")
-	if i < 0 {
-		// A step with nothing left in the full text has no section; the footer follows the blocks.
-		i = strings.Index(msg.HTML, creditLine)
-	}
-	if i < 0 {
-		t.Fatal("no full text section and no footer")
-	}
-	return msg.HTML[:strings.LastIndex(msg.HTML[:i], "</div>")]
-}
-
-func TestComposeShortensOnlyTheFullTextToFit(t *testing.T) {
-	var list []AreaForecast
-	for i := range 25 {
-		fc := longForecast()
-		fc.Outlook = outlook(float64(i))
-		fc.Avalanche.Problems = []Problem{{Name: "Wind Slab", Likelihood: "Likely", SizeMin: f(1), SizeMax: f(2)}}
-		list = append(list, AreaForecast{Area{Name: "Area " + strconv.Itoa(i)}, fc})
-	}
-	sortByWeekSnow(list)
-	whole, err := render("a@example.com", list, textSteps[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(whole.HTML) < MaxHTMLBytes {
-		t.Fatalf("the test needs an email over %d bytes, got %d", MaxHTMLBytes, len(whole.HTML))
-	}
-	msg := compose(t, list...)
-	if got, want := overviewAndBlocks(t, msg), overviewAndBlocks(t, whole); got != want {
-		t.Fatal("Compose shortened the overview table or a short block to fit")
-	}
-	if rows := tableRows(t, msg.HTML); len(rows) != 26 {
-		t.Fatalf("%d table rows, want a header and 25", len(rows))
-	}
-	if !strings.Contains(msg.Body, fullLeftOut) {
-		t.Fatal("the full text is left out without a sentence saying so")
-	}
-	// The table and blocks never shrink, so with 25 full areas both parts must still fit what the
-	// mailers accept together (smtpmail.MaxBodyBytes, resendmail.MaxBodyBytes).
-	if n := len(msg.HTML) + len(msg.Body); n > 192<<10 {
-		t.Fatalf("25 areas: both parts are %d bytes, over the mailers' 192 KB", n)
-	}
-	// Every step keeps the overview and the blocks whole.
-	for i, step := range textSteps {
-		m, err := render("a@example.com", list, step)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if overviewAndBlocks(t, m) != overviewAndBlocks(t, whole) {
-			t.Errorf("step %d changes the overview or a short block", i)
-		}
 	}
 }
 

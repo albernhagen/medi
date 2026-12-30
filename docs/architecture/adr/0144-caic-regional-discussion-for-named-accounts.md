@@ -1,6 +1,6 @@
 ---
 title: CAIC's Regional Discussion is shown to a few named accounts
-status: accepted
+status: accepted; its digest part superseded by ADR-0191
 date: 2026-12-30
 ---
 
