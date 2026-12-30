@@ -15,9 +15,10 @@ func TestDetect_GivenAPNGOrAnSVG_ThenItsType(t *testing.T) {
 		data []byte
 		want string
 	}{
-		"png":                    {brandingtest.PlaceholderPNG, branding.TypePNG},
-		"bare svg":               {brandingtest.PlaceholderSVG, branding.TypeSVG},
-		"svg with a declaration": {[]byte("\xef\xbb\xbf<?xml version=\"1.0\"?>\n<!-- a note -->\n<!DOCTYPE svg>\n<svg>\n</svg>"), branding.TypeSVG},
+		"png":                              {brandingtest.PlaceholderPNG, branding.TypePNG},
+		"bare svg":                         {brandingtest.PlaceholderSVG, branding.TypeSVG},
+		"svg with a declaration":           {[]byte("\xef\xbb\xbf<?xml version=\"1.0\"?>\n<!-- a note -->\n<!DOCTYPE svg>\n<svg>\n</svg>"), branding.TypeSVG},
+		"svg with entities in its doctype": {[]byte("<!DOCTYPE svg PUBLIC \"x\" \"y\" [\n<!ENTITY a \"b\">\n]>\n<svg/>"), branding.TypeSVG},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := branding.Detect(tc.data)
@@ -30,13 +31,15 @@ func TestDetect_GivenAPNGOrAnSVG_ThenItsType(t *testing.T) {
 
 func TestDetect_GivenAnythingElse_ThenErrNotImage(t *testing.T) {
 	for name, data := range map[string][]byte{
-		"empty":            nil,
-		"html":             []byte("<html><svg></svg></html>"),
-		"svg-like element": []byte("<svgx></svgx>"),
-		"jpeg":             {0xff, 0xd8, 0xff, 0xe0},
-		"gif":              []byte("GIF89a"),
-		"unclosed comment": []byte("<!-- <svg>"),
-		"not utf-8":        []byte("<svg>\xff</svg>"),
+		"empty":                       nil,
+		"doctype subset left open":    []byte("<!DOCTYPE svg [<!ENTITY a \"b\"><svg/>"),
+		"html after a doctype subset": []byte("<!DOCTYPE svg [<!ENTITY a \"b\">]><html/>"),
+		"html":                        []byte("<html><svg></svg></html>"),
+		"svg-like element":            []byte("<svgx></svgx>"),
+		"jpeg":                        {0xff, 0xd8, 0xff, 0xe0},
+		"gif":                         []byte("GIF89a"),
+		"unclosed comment":            []byte("<!-- <svg>"),
+		"not utf-8":                   []byte("<svg>\xff</svg>"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := branding.Detect(data); !errors.Is(err, branding.ErrNotImage) {

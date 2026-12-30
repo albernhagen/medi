@@ -24,7 +24,7 @@ This adds a per-user setting, a new kind of stored data (an uploaded file) and a
 
 ## Consequences
 
-- One more Firestore read pair (the user's field, then whether the artwork exists) on every signed-in page, and one artwork read when the switch is on.
+- One more Firestore read pair (the user's field, then whether the artwork exists) on every signed-in page, and, with the switch on, two more for the artwork (the switch again, then the file). The account's own browser keeps the artwork for five minutes (`private, max-age=300`, `vary: cookie`), so it is read at most about 12 times an hour per browser, not on every page; a replaced file can take five minutes to show. The volume is capped by the API's per-user rate limit (ADR-0093), which counts every one of these calls. Medi is invite only, so 100 page views in a day by one person is about 200 small reads, against Firestore's 50,000 free reads a day.
 - Whoever takes over the owner's Google account can replace the artwork that switched-on accounts see. The file still only ever shows as an image.
 - Turning the switch off doesn't delete anything; the artwork stays until the owner replaces it. There is no delete route.
 - Tests use plain placeholder images; the real artwork exists only in prod's database.

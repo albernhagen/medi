@@ -154,7 +154,7 @@ func isSVG(data []byte) bool {
 		case bytes.HasPrefix(rest, []byte("<!--")):
 			rest = after(rest, "-->")
 		case bytes.HasPrefix(rest, []byte("<!DOCTYPE")):
-			rest = after(rest, ">")
+			rest = afterDoctype(rest)
 		default:
 			if !bytes.HasPrefix(rest, []byte("<svg")) || len(rest) < 5 {
 				return false
@@ -166,6 +166,20 @@ func isSVG(data []byte) bool {
 			return false
 		}
 	}
+}
+
+// afterDoctype returns what follows the doctype at the start of b. Drawing programs export one with
+// an internal subset, `<!DOCTYPE svg [ <!ENTITY ...> ]>`, whose own ">" don't end it.
+func afterDoctype(b []byte) []byte {
+	end, subset := bytes.IndexByte(b, '>'), bytes.IndexByte(b, '[')
+	if subset < 0 || end < subset {
+		return after(b, ">")
+	}
+	rest := after(b[subset:], "]")
+	if rest == nil {
+		return nil
+	}
+	return after(rest, ">")
 }
 
 // after returns what follows the first end in b, or nil when there is none.

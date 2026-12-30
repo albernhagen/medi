@@ -4,7 +4,7 @@
 import { SignedOutError } from "../../../lib/medi-api-client";
 import { sessionToken } from "../../areas/load";
 import { logoApi } from "../../settings/load";
-import { ARTWORK_HEADERS } from "../../settings/logo-settings";
+import { ARTWORK_CACHE_HEADERS, ARTWORK_HEADERS } from "../../settings/logo-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,7 @@ export async function GET(): Promise<Response> {
     if (!logo.ok) return notFound();
     return new Response(logo.body, {
       status: 200,
-      headers: { ...ARTWORK_HEADERS, "content-type": logo.contentType },
+      headers: { ...ARTWORK_HEADERS, ...ARTWORK_CACHE_HEADERS, "content-type": logo.contentType },
     });
   } catch (error) {
     if (error instanceof SignedOutError) return notFound();

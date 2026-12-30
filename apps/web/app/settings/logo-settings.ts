@@ -14,6 +14,16 @@ export const ARTWORK_HEADERS = {
   "cache-control": "private, no-store",
 } as const;
 
+/**
+ * For the artwork itself, not a refusal: the account's own browser keeps it for five minutes, so
+ * moving between pages doesn't read it from the database each time. `vary: cookie` drops the copy
+ * when the session changes, and `private` keeps it out of shared caches.
+ */
+export const ARTWORK_CACHE_HEADERS = {
+  "cache-control": "private, max-age=300",
+  vary: "cookie",
+} as const;
+
 /** The API's cap on the artwork: 256 KiB. */
 export const MAX_LOGO_BYTES = 256 * 1024;
 
