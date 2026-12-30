@@ -24,7 +24,7 @@ This replaces ADR-0070's consequence that the home page's coordinate form stays.
 
 ## Consequences
 
-- One press saves one area. The button is disabled while the save runs and stays after a failure so the user can try again; with no clear answer from the API, the area may have been saved, and the message says to check the Areas page.
+- One press saves one area. The button is disabled while the save runs and stays after a refused save so the user can try again. With no clear answer from the API the area may have been saved, so the button goes and the message links to the Areas page: a second press could save the same point twice.
 - The name and point arrive from the browser in hidden fields. They are as untrusted as the typed values were: the web server cuts and checks them, and the API checks them again.
 - `/areas?latitude=…&longitude=…` no longer fills anything in. Old links to it open the Areas page as usual.
 - A point can be saved only after its forecast has loaded, since the name comes from the forecast's place.
