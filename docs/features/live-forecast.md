@@ -29,8 +29,8 @@
 
 ### How many days
 
-- **Snow field: 5 days.** `design.md` sets one time axis over five days. At 360 px that is about 65 px a day, which keeps the day ranges ("0.7–7.9") and the midnight lines readable. More days would crowd the labels, and `design.md` asks for fewer labels, never smaller ones.
-- **Snow by model table: 7 days above 700 px, 5 at 700 px and narrower.** A week of cells and the longest row heading fit the table's column on desktop. On a 360 px phone the content is 328 px wide, which fits five days; the sixth and seventh columns are hidden there, so nothing scrolls sideways. The API returns 16 days, which fit at no width the table gets. Each day's water sits under its snow in the same cell, and a last row gives the median ([water and the snow math](forecast-water-and-snow-math.md)).
+- **Snow field: 3, 7 or 14 days, the reader's choice** (MEDI-301, [hourly charts](hourly-charts.md)). The page sends every hour of the first 14 days, and the field draws the chosen range's first hours. With no saved choice it is 7 days above 700 px and 3 at 700 px and narrower.
+- **Snow by model table: 7 days above 700 px, 5 at 700 px and narrower.** A week of cells and the longest row heading fit the table's column on desktop. On a 360 px phone the content is 328 px wide, which fits five days; the sixth and seventh columns are hidden there, so nothing scrolls sideways. The API returns 16 days, which fit at no width the table gets. Each day's water sits under its snow in the same cell, and a last row gives the average ([water and the snow math](forecast-water-and-snow-math.md)).
 
 ### Missing data
 

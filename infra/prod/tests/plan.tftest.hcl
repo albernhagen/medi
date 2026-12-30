@@ -35,8 +35,8 @@ run "turns_on_only_the_listed_apis" {
   command = plan
 
   assert {
-    condition     = length(module.project_env.services) == 19
-    error_message = "The runbook's expected plan counts 19 APIs; update it when this changes."
+    condition     = length(module.project_env.services) == 21
+    error_message = "The runbook's expected plan counts 21 APIs; update it when this changes."
   }
 }
 

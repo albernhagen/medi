@@ -6,7 +6,7 @@
 // If the count can't be read or written, or the cap is used up, nothing is sent. A send that fails
 // after the count was taken still uses its count; the cap errs on the side of fewer emails.
 //
-// Each request carries an Idempotency-Key made from a hash of the recipient and the date in Denver, so one
+// Each digest request carries an Idempotency-Key made from a hash of the recipient and the date in Denver, so one
 // person gets at most one digest a day, whatever its content. Resend answers a second request with the
 // same content as it answered the first, and one with other content with 409, which Send returns as
 // digest.ErrAlreadySent. Errors carry the HTTP status, plus
@@ -60,6 +60,10 @@ type Options struct {
 	Logger *slog.Logger
 	// Now gives the time; nil is time.Now.
 	Now func() time.Time
+	// Key makes each request's Idempotency-Key from the recipient and the time. Nil is the digest's
+	// one email per person and day (IdempotencyKey). Another kind of email needs its own, or it would
+	// use up the recipient's digest for that day (WelcomeKey).
+	Key func(to string, now time.Time) string
 	// URL replaces Endpoint, for tests.
 	URL string
 	// HTTPClient makes the call; nil gets one with Timeout and no redirects.
@@ -73,6 +77,7 @@ type Mailer struct {
 	counter digest.SendCounter
 	logger  *slog.Logger
 	now     func() time.Time
+	idemKey func(to string, now time.Time) string
 	url     string
 	http    *http.Client
 }
@@ -93,12 +98,17 @@ func New(opts Options) (*Mailer, error) {
 	if err := checkAddress(opts.From); err != nil {
 		return nil, fmt.Errorf("resendmail: the sender: %w", err)
 	}
-	m := &Mailer{key: opts.APIKey, from: opts.From, counter: opts.Counter, logger: opts.Logger, now: opts.Now, url: opts.URL, http: opts.HTTPClient}
+	m := &Mailer{key: opts.APIKey, from: opts.From, counter: opts.Counter, logger: opts.Logger, now: opts.Now, idemKey: opts.Key, url: opts.URL, http: opts.HTTPClient}
 	if m.logger == nil {
 		m.logger = slog.New(slog.DiscardHandler)
 	}
 	if m.now == nil {
 		m.now = time.Now
+	}
+	if m.idemKey == nil {
+		// The digest's own day, not the UTC one: a run on a Denver evening is already the next UTC day,
+		// and its key would block the next morning's email.
+		m.idemKey = func(to string, now time.Time) string { return IdempotencyKey(to, digest.Day(now)) }
 	}
 	if m.url == "" {
 		m.url = Endpoint
@@ -137,6 +147,14 @@ func IdempotencyKey(to, day string) string {
 	return "medi-digest-" + hex.EncodeToString(sum[:16])
 }
 
+// WelcomeKey is the Options.Key for the invite welcome email (MEDI-362, ADR-0149): one email per
+// recipient and minute, so a double press sends once and "Send again" a minute later still sends. Its
+// prefix differs from the digest's, so a welcome never blocks that day's digest.
+func WelcomeKey(to string, now time.Time) string {
+	sum := sha256.Sum256([]byte("medi-welcome\n" + strings.ToLower(strings.TrimSpace(to)) + "\n" + now.UTC().Format("2006-01-02T15:04")))
+	return "medi-welcome-" + hex.EncodeToString(sum[:16])
+}
+
 // Send takes one send from the daily count, then posts the message once.
 func (m *Mailer) Send(ctx context.Context, msg digest.Message) error {
 	if err := checkAddress(msg.To); err != nil {
@@ -159,7 +177,7 @@ func (m *Mailer) Send(ctx context.Context, msg digest.Message) error {
 	day := now.UTC().Format(time.DateOnly)
 	if _, err := m.counter.Take(ctx, day, DailyCap); err != nil {
 		if errors.Is(err, digest.ErrDailyLimit) {
-			m.logger.Warn("digest: daily email cap reached; not sending", "cap", DailyCap, "day", day)
+			m.logger.Warn("daily email cap reached; not sending", "cap", DailyCap, "day", day)
 			return fmt.Errorf("resendmail: the cap of %d emails a day is used up: %w", DailyCap, digest.ErrDailyLimit)
 		}
 		return errors.New("resendmail: not sending: the daily count could not be read or written")
@@ -172,9 +190,7 @@ func (m *Mailer) Send(ctx context.Context, msg digest.Message) error {
 	}
 	req.Header.Set("Authorization", "Bearer "+m.key)
 	req.Header.Set("Content-Type", "application/json")
-	// The digest's own day, not the UTC one: a run on a Denver evening is already the next UTC day, and
-	// its key would block the next morning's email.
-	req.Header.Set("Idempotency-Key", IdempotencyKey(msg.To, digest.Day(now)))
+	req.Header.Set("Idempotency-Key", m.idemKey(msg.To, now))
 	resp, err := m.http.Do(req)
 	if err != nil {
 		// A transport error can quote the URL and so on; say only what kind it was.

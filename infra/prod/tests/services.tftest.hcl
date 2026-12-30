@@ -42,7 +42,8 @@ run "foundation" {
     condition = toset(keys(google_secret_manager_secret_iam_member.reader)) == toset([
       "medi-anthropic-api-key/api", "medi-anthropic-api-key/digest",
       "medi-caic-owner-email/api", "medi-caic-owner-email/digest",
-      "medi-resend-api-key/digest", "medi-google-client-secret/web",
+      "medi-resend-api-key/api", "medi-resend-api-key/digest", "medi-google-client-secret/web",
+      "medi-gemini-api-key/video-forecast", "medi-youtube-api-key/video-forecast",
     ])
     error_message = "Each secret may be read only by the accounts that use it."
   }
@@ -72,8 +73,33 @@ run "services_are_capped_and_only_web_is_public" {
     error_message = "The API's secrets must come from Secret Manager, not plain values."
   }
   assert {
+    condition     = local.api_settings.env["MEDI_OWNEREMAIL"] == "andy@example.com" && !contains(local.api_settings.publicEnv, "MEDI_OWNEREMAIL")
+    error_message = "The owner is alert_email unless owner_email says otherwise, and a deploy must not print it."
+  }
+  assert {
+    condition     = !contains(keys(local.api_settings.env), "MEDI_DIGEST_FROM")
+    error_message = "Without a sender the API must not send welcome emails."
+  }
+  assert {
     condition     = length(local.web_settings.secrets) == 0
     error_message = "The web service must not name a secret that has no value yet."
+  }
+}
+
+run "the_video_job_is_bounded_and_reads_only_its_keys" {
+  command = plan
+
+  assert {
+    condition     = local.video_forecast_settings.maxRetries == 0 && local.video_forecast_settings.timeout == "600s" && google_cloud_scheduler_job.video_forecast.time_zone == "America/Denver"
+    error_message = "A video run must not retry or outlast 10 minutes, and must follow Denver time."
+  }
+  assert {
+    condition     = toset(keys(local.video_forecast_settings.secrets)) == toset(["MEDI_GEMINI_APIKEY", "MEDI_YOUTUBE_APIKEY"])
+    error_message = "The job's keys must come from Secret Manager, and it needs no others."
+  }
+  assert {
+    condition     = google_apikeys_key.youtube.restrictions[0].api_targets[*].service == tolist(["youtube.googleapis.com"])
+    error_message = "The YouTube key must work for the YouTube Data API only."
   }
 }
 
@@ -150,6 +176,16 @@ run "everything_on" {
     firebase_api_key        = "test-key"
     digest_from             = "Medi <digest@example.com>"
     digest_schedule_enabled = true
+    owner_email             = "owner@example.com"
+  }
+
+  assert {
+    condition = (
+      local.api_settings.secrets["MEDI_RESEND_APIKEY"] == "medi-resend-api-key:latest" &&
+      local.api_settings.env["MEDI_DIGEST_FROM"] == "Medi <digest@example.com>" &&
+      local.api_settings.env["MEDI_OWNEREMAIL"] == "owner@example.com"
+    )
+    error_message = "The API needs the owner, and the key and sender for welcome emails."
   }
 
   assert {

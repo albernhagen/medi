@@ -170,7 +170,7 @@ func TestGetDailyData_AsksForTheDaysMeasuredPrecipitation(t *testing.T) {
 
 func TestGetDailyData_RefusesAnUnknownElementWithoutARequest(t *testing.T) {
 	c := newTestClient(t, func(http.ResponseWriter, *http.Request) { t.Error("made a request") })
-	for _, elements := range [][]string{nil, {"PREC"}, {"SNWD", "SNWD&x=1"}} {
+	for _, elements := range [][]string{nil, {"PRES"}, {"SNWD", "SNWD&x=1"}} {
 		if _, err := c.GetDailyData("713:CO:SNTL", elements, "2026-12-17", "2026-12-27"); !errors.Is(err, ErrInvalidElement) {
 			t.Errorf("%q: err = %v, want ErrInvalidElement", elements, err)
 		}

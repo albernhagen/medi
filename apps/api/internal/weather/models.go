@@ -109,6 +109,9 @@ type Forecast struct {
 	// HasConditions is false when the point's conditions (the second Open-Meteo request) did not come back:
 	// every hour's Conditions and every day's Sunrise and Sunset are then nil.
 	HasConditions bool
+	// Derived is set when the forecast was worked out at another elevation from the one at the point's own
+	// (MEDI-348); ForecastPoint then carries the other elevation. Nil for a forecast as fetched.
+	Derived *DerivedElevation
 }
 
 type CurrentConditions struct {

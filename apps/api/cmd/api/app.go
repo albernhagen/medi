@@ -9,10 +9,15 @@ import (
 	"medi/internal/auth/googlekeys"
 	"medi/internal/avalanche"
 	"medi/internal/config"
+	"medi/internal/digest"
 	"medi/internal/digest/firestoreopenmeteo"
+	"medi/internal/digest/firestoresends"
+	"medi/internal/digest/resendmail"
+	"medi/internal/digest/smtpmail"
 	"medi/internal/firestorerest"
 	"medi/internal/forecastscore"
 	"medi/internal/forecastscore/sources"
+	"medi/internal/invites"
 	"medi/internal/location"
 	"medi/internal/placeregistry"
 	"medi/internal/placeregistry/firestoreplaces"
@@ -85,6 +90,11 @@ type App struct {
 	// summaryBundles gathers one area's sources for the summary.
 	summaryBundles SummaryBundler
 	cfg            *config.Config
+	// ownerEmail is MEDI_OWNEREMAIL, normalised: the one account that manages the invite list
+	// (ADR-0149). Empty means nobody. Never log it.
+	ownerEmail string
+	// invitesService lists and changes the invite list and sends the welcome email (MEDI-362).
+	invitesService InvitesService
 	// limiter caps each signed-in user's requests per minute (MEDI-199). Nil means no limit.
 	limiter *ratelimit.Limiter
 }
@@ -127,9 +137,8 @@ func newSummaryClient(cfg *config.Config, logger *slog.Logger, counter summary.C
 }
 
 // newMeService checks signed tokens against Google's keys, or, only when config allowed the Auth
-// emulator (local, demo- project), the emulator's unsigned tokens. The invite list is the Firestore
-// emulator when config allowed it, else Firestore with Cloud Run's service account token.
-func newMeService(cfg *config.Config, logger *slog.Logger, now func() time.Time) (*auth.Service, error) {
+// emulator (local, demo- project), the emulator's unsigned tokens.
+func newMeService(cfg *config.Config, logger *slog.Logger, invites auth.InviteList, now func() time.Time) (*auth.Service, error) {
 	opts := auth.VerifierOptions{ProjectID: cfg.Auth.ProjectID, Now: now}
 	if cfg.Auth.EmulatorHost != "" {
 		logger.Warn("accepting unsigned Firebase Auth emulator tokens: local use only", "project", cfg.Auth.ProjectID)
@@ -141,6 +150,12 @@ func newMeService(cfg *config.Config, logger *slog.Logger, now func() time.Time)
 	if err != nil {
 		return nil, err
 	}
+	return auth.NewService(verifier, invites, now), nil
+}
+
+// newInviteStore is the invite list: the Firestore emulator when config allowed it, else Firestore
+// with Cloud Run's service account token.
+func newInviteStore(cfg *config.Config, logger *slog.Logger) (*firestoreinvites.Store, error) {
 	storeOpts := firestoreinvites.Options{ProjectID: cfg.Auth.ProjectID}
 	if cfg.Firestore.EmulatorHost != "" {
 		logger.Warn("reading the invite list from the Firestore emulator: local use only", "project", cfg.Auth.ProjectID)
@@ -148,11 +163,35 @@ func newMeService(cfg *config.Config, logger *slog.Logger, now func() time.Time)
 	} else {
 		storeOpts.Tokens = firestoreinvites.NewMetadataTokens(nil, "", nil)
 	}
-	invites, err := firestoreinvites.New(storeOpts)
-	if err != nil {
-		return nil, err
+	return firestoreinvites.New(storeOpts)
+}
+
+// welcomeSends is the Firestore collection that counts welcome emails, one document per UTC day.
+const welcomeSends = "welcomeSends"
+
+// newWelcomeMailer sends the welcome email: through Resend, within the counter's daily caps, or to a local Mailpit. It is nil when a setting is missing or wrong: an invite still works,
+// and the invites page says that no email was sent.
+func newWelcomeMailer(cfg *config.Config, logger *slog.Logger, counter digest.SendCounter) invites.Mailer {
+	if cfg.Invites.SMTPAddr != "" {
+		mailer, err := smtpmail.New(cfg.Invites.SMTPAddr, "Medi <digest@medi.local>", time.Now)
+		if err != nil {
+			logger.Error("welcome emails are off: MEDI_SMTP_ADDR is not a local Mailpit", "error", err)
+			return nil
+		}
+		return mailer
 	}
-	return auth.NewService(verifier, invites, now), nil
+	if cfg.Invites.ResendAPIKey == "" || cfg.Invites.From == "" || cfg.Invites.PublicURL == "" {
+		logger.Warn("welcome emails are off: they need MEDI_RESEND_APIKEY, MEDI_DIGEST_FROM and MEDI_PUBLIC_URL")
+		return nil
+	}
+	mailer, err := resendmail.New(resendmail.Options{
+		APIKey: cfg.Invites.ResendAPIKey, From: cfg.Invites.From, Counter: counter, Logger: logger, Key: resendmail.WelcomeKey,
+	})
+	if err != nil {
+		logger.Error("welcome emails are off: the mailer refused its settings", "error", err)
+		return nil
+	}
+	return mailer
 }
 
 // NewApp creates a new application with injected dependencies
@@ -203,7 +242,11 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
-	meSvc, err := newMeService(cfg, logger, time.Now)
+	inviteStore, err := newInviteStore(cfg, logger)
+	if err != nil {
+		return nil, err
+	}
+	meSvc, err := newMeService(cfg, logger, inviteStore, time.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -247,6 +290,13 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		reportsService:        reportsSvc,
 		townForecastService:   townSvc,
 		limiter:               ratelimit.New(ratelimit.PerInstance(cfg.RateLimit.PerMinute, cfg.RateLimit.MaxInstances), time.Now),
+		ownerEmail:            auth.NormaliseEmail(cfg.Invites.OwnerEmail),
+		invitesService: invites.NewService(invites.Options{
+			Store:     inviteStore,
+			Mailer:    newWelcomeMailer(cfg, logger, invites.NewSendCounter(firestoresends.NewIn(fsClient, welcomeSends), firestoresends.New(fsClient))),
+			PublicURL: cfg.Invites.PublicURL,
+			Logger:    logger,
+		}),
 		snowDepthService:      snowDepthSvc,
 		forecastScoresService: scoresSvc,
 	}

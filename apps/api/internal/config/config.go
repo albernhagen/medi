@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"medi/internal/auth"
 
 	"github.com/spf13/viper"
 )
@@ -22,8 +25,47 @@ type Config struct {
 	Firestore FirestoreConfig
 	CAIC      CAICConfig
 	Anthropic AnthropicConfig
+	Gemini    GeminiConfig
+	YouTube   YouTubeConfig
 	RateLimit RateLimitConfig
+	Invites   InvitesConfig
 }
+
+// InvitesConfig sets who manages the invite list on the site and how the welcome email is sent
+// (MEDI-362, ADR-0149).
+type InvitesConfig struct {
+	// OwnerEmail is MEDI_OWNEREMAIL: the one account that may see and change the invite list. Empty,
+	// the default, means nobody may. Never log it.
+	OwnerEmail string
+	// ResendAPIKey is MEDI_RESEND_APIKEY, a secret, and From is MEDI_DIGEST_FROM, the daily email's
+	// sender. Without both, and PublicURL, invites work but no welcome email is sent.
+	ResendAPIKey string
+	From         string
+	// PublicURL is MEDI_PUBLIC_URL, the site's address, which the welcome email links to.
+	PublicURL string
+	// SMTPAddr is MEDI_SMTP_ADDR (host:port), a local Mailpit that gets the welcome email instead of
+	// Resend. Validate allows it only on a developer machine.
+	SMTPAddr string
+}
+
+// GeminiConfig sets up the video transcript command, cmd/videoforecast (MEDI-420, ADR-0146).
+type GeminiConfig struct {
+	// APIKey is MEDI_GEMINI_APIKEY, a secret. Empty, the default, means the feature is off: the
+	// command logs that and exits without a request. Never log or print it.
+	APIKey string
+	// Model is MEDI_GEMINI_MODEL, default gemini-3.8-flash.
+	Model string
+}
+
+// YouTubeConfig sets how the video transcript command reads the YouTube Data API (MEDI-420).
+type YouTubeConfig struct {
+	// APIKey is MEDI_YOUTUBE_APIKEY, a secret: a Google Cloud API key allowed only the YouTube Data
+	// API. The Gemini key does not work there. Required when MEDI_GEMINI_APIKEY is set. Never log it.
+	APIKey string
+}
+
+// geminiModel is the form of a Gemini model ID; it becomes part of the request path.
+var geminiModel = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,63}$`)
 
 // RateLimitConfig sets the per-user request limit (MEDI-199).
 type RateLimitConfig struct {
@@ -161,6 +203,9 @@ func Load() (*Config, error) {
 	viper.SetDefault("anthropic.apikey", "") // known key, so MEDI_ANTHROPIC_APIKEY is read
 	viper.SetDefault("anthropic.model", "claude-haiku-5-5")
 	viper.SetDefault("anthropic.dailycap", anthropicMaxDailyCap)
+	viper.SetDefault("gemini.apikey", "") // known key, so MEDI_GEMINI_APIKEY is read
+	viper.SetDefault("gemini.model", "gemini-3.8-flash")
+	viper.SetDefault("youtube.apikey", "") // known key, so MEDI_YOUTUBE_APIKEY is read
 	viper.SetDefault("ratelimit.perminute", 60)
 	// 1 matches Cloud Run's maximum for the API in infra/prod/services.tf, so a user keeps the
 	// whole limit. Raise both in the same change.
@@ -171,6 +216,19 @@ func Load() (*Config, error) {
 	}
 	if err := viper.BindEnv("firestore.emulatorhost", "FIRESTORE_EMULATOR_HOST"); err != nil {
 		return nil, fmt.Errorf("failed to bind FIRESTORE_EMULATOR_HOST: %w", err)
+	}
+
+	// Settings the web server and the digest read under the same names.
+	for key, name := range map[string]string{
+		"invites.owneremail":   "MEDI_OWNEREMAIL",
+		"invites.resendapikey": "MEDI_RESEND_APIKEY",
+		"invites.from":         "MEDI_DIGEST_FROM",
+		"invites.publicurl":    "MEDI_PUBLIC_URL",
+		"invites.smtpaddr":     "MEDI_SMTP_ADDR",
+	} {
+		if err := viper.BindEnv(key, name); err != nil {
+			return nil, fmt.Errorf("failed to bind %s: %w", name, err)
+		}
 	}
 
 	// Read from environment variables
@@ -252,11 +310,31 @@ func (c *Config) Validate() error {
 			return errors.New("MEDI_CAIC_OWNEREMAIL must be email addresses separated by commas, or unset")
 		}
 	}
+	// The values are never printed: the owner's address names a person.
+	if owner := strings.TrimSpace(c.Invites.OwnerEmail); owner != "" {
+		if _, err := auth.CheckEmail(owner); err != nil {
+			return errors.New("MEDI_OWNEREMAIL must be one email address, or unset")
+		}
+	}
+	if strings.TrimSpace(c.Invites.SMTPAddr) != "" && !c.IsLocal() {
+		return errors.New(`MEDI_SMTP_ADDR is set, but the API is not running locally (MEDI_APP_ENVIRONMENT is not "local", or K_SERVICE is set): it is for a local test mailbox only`)
+	}
 	if strings.TrimSpace(c.Anthropic.Model) == "" {
 		return errors.New("MEDI_ANTHROPIC_MODEL must name a Claude model, such as claude-haiku-5-5, or be unset")
 	}
 	if c.Anthropic.DailyCap <= 0 || c.Anthropic.DailyCap > anthropicMaxDailyCap {
 		return fmt.Errorf("MEDI_ANTHROPIC_DAILYCAP must be from 1 to %d Claude requests a day, which keeps spend under $5 a month; got %d", anthropicMaxDailyCap, c.Anthropic.DailyCap)
+	}
+	if !geminiModel.MatchString(c.Gemini.Model) {
+		return errors.New("MEDI_GEMINI_MODEL must name a Gemini model, such as gemini-3.8-flash, or be unset")
+	}
+	// The keys go in request headers; one with a space or line break was pasted wrong. The values
+	// are never printed.
+	if strings.ContainsAny(c.Gemini.APIKey, " \t\r\n") {
+		return errors.New("MEDI_GEMINI_APIKEY has a space or line break")
+	}
+	if strings.ContainsAny(c.YouTube.APIKey, " \t\r\n") {
+		return errors.New("MEDI_YOUTUBE_APIKEY has a space or line break")
 	}
 	if c.RateLimit.PerMinute <= 0 {
 		return fmt.Errorf("MEDI_RATELIMIT_PERMINUTE must be above 0 requests a minute; got %d", c.RateLimit.PerMinute)

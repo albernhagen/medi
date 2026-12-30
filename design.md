@@ -131,6 +131,7 @@ Colours are named tokens (CSS variables), never hard-coded per component. Each t
 
 - Footer text is white, footer quiet text `#C4C6CC`, footer links `#B9D6FF`, in both themes.
 - On the field, in both themes: text white, quiet text `#D2D4D9`, gridlines white at 20%, range shading white at 12%, focus ring white.
+- **Night (MEDI-301, Medi's choice):** `--field-night`, black at 50% over the field, so `#0C0C0E` in light and `#101112` in dark. It marks sunset to sunrise on the hourly charts, behind the data.
 
 **Measured contrast** (WCAG formula, light and dark):
 
@@ -139,6 +140,7 @@ Colours are named tokens (CSS variables), never hard-coded per component. Each t
 - Link on ground: 8.1 and 11.3 to 1.
 - White on the field: 17.8 and 16.1 to 1.
 - Quiet text on the field: 12.0 and 10.9 to 1; over range shading 8.4 and 7.5 to 1.
+- Over night: white 19.5 and 18.9 to 1, quiet text 13.2 and 12.7 to 1, the dimmest model line (GFS) 7.9 and 7.6 to 1, all well over the 3:1 lines need. Night against the bare field is 1.1 and 1.2 to 1: a quiet column, never the only cue for the hour, which the stake reading writes.
 - Footer quiet text on the light footer: 11.6 to 1.
 
 There are no separate success or warning colours. Errors use ink text with a plain sentence (see States), so that red and orange stay with danger ratings (Medi's choice).
@@ -202,7 +204,12 @@ The same in both themes, on the field.
 
 ### Rows
 
-- Rows share one time axis, midnight to midnight over five days, with a line at each midnight. Top to bottom: the stake slider, the chance of snow by day (once the chances load), snow total, snow depth (when a model has it), temperature, water per hour, wind and gusts. Day names sit under the last row.
+- The section heading is "Hour by hour" (MEDI-301). Beside it, a three-way choice: 3 days, 7 days, 14 days. Each option is at least 44 px tall, 14 px bold, with a 1 px outline in field quiet text; the chosen one is white with field-colour text. The group has the 6 px radius at its ends and wraps under the heading at 360 px. With no saved choice it is 7 days above 700 px and 3 days at 700 px and narrower; the choice is kept on the device (localStorage). A range longer than the data shows every day there is.
+- Rows share one time axis, midnight to midnight over the chosen days, with a line at each midnight. Top to bottom: the stake slider, the chance of snow by day (once the chances load), snow total, snow depth (when a model has it), temperature, water per hour, wind and gusts. Day names sit under the last row. The time scale, the day band, the slider and every chart follow the range. A stake past the end of a newly chosen range moves to its last hour.
+- At 14 days the day band writes two letters and the date, "Tu 29", with 1 px padding, so each cell fits about 23 px at 360 px at the usual 14 px size. Cells never scroll sideways: each keeps its share of the width and clips.
+- **Night:** every chart has a column in `--field-night` from each sunset to the next sunrise, and before the first sunrise, drawn first so the gridlines and data sit over it. A date with no sunrise or sunset has no column rather than a guessed one.
+- Under the model key, one quiet sentence: "Past about day 5 the models step every 3 to 6 hours, so later days read as blocks, not exact hours."
+- **Chart groups:** each chart is a group whose header is one button (`aria-expanded`), at least 44 px tall, across the reading column: the chart's name at row heading size, its reading at the stake, a short quiet note, and a chevron (down open, right closed). Closed, only the header shows, so the reading stays in view. All open at first; which are closed is kept on the device.
 - One scale per row. Never put two scales on one row.
 - Units are inches, °F and mph. Write the unit once on the axis or label, not on every tick: the top tick reads "10″". Readings beside the charts carry the unit on each value ("NBM 8.5″").
 - Gridlines are white at 20%.

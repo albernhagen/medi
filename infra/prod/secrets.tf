@@ -1,13 +1,15 @@
-# Empty secrets only. Andy adds each value from the clipboard (runbook step 7), so no value passes
-# through Terraform or its state.
+# Empty secrets. Andy adds each value from the clipboard (runbook step 7), so no value passes through
+# Terraform or its state. Two are filled another way: see "Keys" in video-forecast.tf.
 
 locals {
   # Which accounts read each secret; nothing gets a project-wide accessor role.
   secret_readers = {
     "medi-anthropic-api-key"    = { api = google_service_account.api.email, digest = google_service_account.digest.email }
     "medi-caic-owner-email"     = { api = google_service_account.api.email, digest = google_service_account.digest.email }
-    "medi-resend-api-key"       = { digest = google_service_account.digest.email }
+    "medi-resend-api-key"       = { api = google_service_account.api.email, digest = google_service_account.digest.email }
     "medi-google-client-secret" = { web = google_service_account.web.email }
+    "medi-gemini-api-key"       = { video-forecast = google_service_account.video_forecast.email }
+    "medi-youtube-api-key"      = { video-forecast = google_service_account.video_forecast.email }
   }
   secret_grants = merge([
     for secret, readers in local.secret_readers : {

@@ -100,6 +100,22 @@ func (s *Store) LinkPlace(_ context.Context, userID, areaID, placeID string, ele
 	return a, nil
 }
 
+// SetElevations replaces the elevations of the user's area.
+func (s *Store) SetElevations(_ context.Context, userID, areaID string, elevations []areas.Elevation) (areas.Area, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err != nil {
+		return areas.Area{}, s.Err
+	}
+	a, ok := s.Users[userID][areaID]
+	if !ok {
+		return areas.Area{}, areas.ErrNotFound
+	}
+	a.Elevations = append([]areas.Elevation(nil), elevations...)
+	s.Users[userID][areaID] = a
+	return a, nil
+}
+
 // Delete removes the user's area.
 func (s *Store) Delete(_ context.Context, userID, areaID string) error {
 	s.mu.Lock()

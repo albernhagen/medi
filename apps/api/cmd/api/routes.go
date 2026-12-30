@@ -32,6 +32,14 @@ func (app *App) registerRoutes() {
 	// Sign-in: who the caller is (ADR-0059)
 	signedIn.GET("/me", app.handleGetMe)
 
+	// The invite list, for the owner only (MEDI-362, ADR-0149). An email never goes in an address, so
+	// removing one is a POST with a body.
+	ownerOnly := signedIn.Group("/invites", app.requireOwner)
+	ownerOnly.GET("", app.handleListInvites)
+	ownerOnly.POST("", app.handleInvite)
+	ownerOnly.POST("/welcome", app.handleSendWelcome)
+	ownerOnly.POST("/remove", app.handleRemoveInvite)
+
 	// Location endpoints
 	signedIn.GET("/location/forecast-point", app.handleGetForecastPoint)
 	// Place search by name, for the search box (MEDI-283, ADR-0114)
@@ -63,6 +71,9 @@ func (app *App) registerRoutes() {
 	signedIn.POST("/areas", app.handleCreateArea)
 	signedIn.PATCH("/areas/:id", app.handleRenameArea)
 	signedIn.DELETE("/areas/:id", app.handleDeleteArea)
+	// Elevations followed at an area (MEDI-348, ADR-0161)
+	signedIn.PUT("/areas/:id/elevations", app.handleSetAreaElevations)
+	signedIn.GET("/areas/:id/elevations/suggested", app.handleGetSuggestedElevations)
 	// Today's snow, wind and avalanche danger for one area, for the dashboard (MEDI-135)
 	signedIn.GET("/areas/:id/glance", app.handleGetAreaGlance)
 	// The AI summary and suggestions for one area: its own call, because Claude is slow (MEDI-185)

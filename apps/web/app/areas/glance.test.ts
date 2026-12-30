@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   dangerLine,
   reachedDailyLimit,
-  weatherText,
   type ApiGlanceAvalanche,
   type ApiGlanceWeather,
   type GlanceResult,
@@ -35,38 +34,6 @@ const avalanche = (over: Partial<ApiGlanceAvalanche> = {}): ApiGlanceAvalanche =
   tomorrow: null,
   problems: [],
   ...over,
-});
-
-describe("weatherText", () => {
-  it("GivenModelsThatAgree_ThenTheMiddleAndTheGust", () => {
-    expect(weatherText(weather())).toBe("Snow today 1.4″, gusts 34 mph");
-  });
-
-  it("GivenModelsThatDisagree_ThenTheRange", () => {
-    const text = weatherText(
-      weather({ snow: { low: 0.5, middle: 1.4, high: 3 }, modelsDisagree: true }),
-    );
-    expect(text).toBe("Snow today 0.5–3.0″, models disagree, gusts 34 mph");
-  });
-
-  it("GivenNoSnow_ThenSaysNoSnow", () => {
-    expect(weatherText(weather({ noSnow: true, gustMph: null }))).toBe("No snow today");
-  });
-
-  it("GivenNoModelWithAllOfToday_ThenSaysSoAndNeverZero", () => {
-    expect(weatherText(weather({ snow: null }))).toBe(
-      "Snow: no model has all of today, gusts 34 mph",
-    );
-  });
-
-  it("GivenTheDailyLimit_ThenNothingInTheRow", () => {
-    expect(weatherText(weather({ status: "daily_limit", snow: null }))).toBeNull();
-  });
-
-  it("GivenAFailureOrNoCoverage_ThenSaysWhich", () => {
-    expect(weatherText(weather({ status: "failed" }))).toBe("Today's snow and wind didn't load.");
-    expect(weatherText(weather({ status: "not_covered" }))).toContain("No weather forecast");
-  });
 });
 
 describe("dangerLine", () => {

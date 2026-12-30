@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -267,7 +268,7 @@ func TestCreateThenList_GivenAnArea_ThenItIsStoredUnderTheUserAndReadBack(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0] != created {
+	if len(list) != 1 || !reflect.DeepEqual(list[0], created) {
 		t.Errorf("list = %+v, want %+v", list, created)
 	}
 	if f.badReads != 0 {
@@ -378,7 +379,7 @@ func TestRename_GivenAnArea_ThenOnlyItsNameChanges(t *testing.T) {
 	}
 	want := created
 	want.Name = "New"
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
@@ -393,7 +394,7 @@ func TestCreate_GivenAPlace_ThenThePlaceIDAndElevationAreReadBack(t *testing.T) 
 		t.Fatal(err)
 	}
 	got, err := store.Get(ctx, "uid-1", created.ID)
-	if err != nil || got != created || got.PlaceID != a.PlaceID || got.ElevationFeet != 11018 {
+	if err != nil || !reflect.DeepEqual(got, created) || got.PlaceID != a.PlaceID || got.ElevationFeet != 11018 {
 		t.Errorf("got %+v, %v; want %+v", got, err, created)
 	}
 }
@@ -411,7 +412,7 @@ func TestLinkPlace_GivenAnAreaWithNoPlace_ThenOnlyThePlaceAndElevationChange(t *
 	}
 	want := created
 	want.PlaceID, want.ElevationFeet = "P0000000000000000001", 9800
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	if _, err := store.LinkPlace(ctx, "uid-2", created.ID, "P0000000000000000001", 9800); !errors.Is(err, areas.ErrNotFound) {
@@ -470,7 +471,7 @@ func TestGet_GivenTheOwnerAnotherUserOrAMissingArea_ThenTheAreaOrErrNotFound(t *
 	ctx := context.Background()
 	created, _ := store.Create(ctx, "uid-1", newArea("Mine", 0), areas.MaxAreas)
 	got, err := store.Get(ctx, "uid-1", created.ID)
-	if err != nil || got != created {
+	if err != nil || !reflect.DeepEqual(got, created) {
 		t.Errorf("owner: got %+v, %v; want %+v", got, err, created)
 	}
 	for _, id := range []string{created.ID, "AAAAAAAAAAAAAAAAAAAA"} {
@@ -480,5 +481,46 @@ func TestGet_GivenTheOwnerAnotherUserOrAMissingArea_ThenTheAreaOrErrNotFound(t *
 	}
 	if _, err := store.Get(ctx, "a/b", created.ID); !errors.Is(err, areas.ErrInvalidUser) {
 		t.Errorf("bad user: %v", err)
+	}
+}
+
+func TestCreate_GivenElevations_ThenTheyAreReadBackInOrder(t *testing.T) {
+	_, store := newFake(t)
+	ctx := context.Background()
+	a := newArea("Red Mountain Pass", 0)
+	a.PlaceID, a.ElevationFeet = "P0000000000000000001", 11018
+	a.Elevations = []areas.Elevation{{Label: "Pass", Feet: 11018}, {Label: "Skin top", Feet: 12518}}
+	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Get(ctx, "uid-1", created.ID)
+	if err != nil || !reflect.DeepEqual(got.Elevations, a.Elevations) {
+		t.Errorf("elevations = %+v, %v; want %+v", got.Elevations, err, a.Elevations)
+	}
+}
+
+func TestSetElevations_GivenAnArea_ThenOnlyTheElevationsChange(t *testing.T) {
+	_, store := newFake(t)
+	ctx := context.Background()
+	a := newArea("Red Mountain Pass", 0)
+	a.PlaceID, a.ElevationFeet = "P0000000000000000001", 11018
+	created, _ := store.Create(ctx, "uid-1", a, areas.MaxAreas)
+	list := []areas.Elevation{{Label: "Pass", Feet: 11018}, {Label: "Top", Feet: 12518}, {Label: "Trailhead", Feet: 9800}}
+	got, err := store.SetElevations(ctx, "uid-1", created.ID, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := created
+	want.Elevations = list
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	read, err := store.Get(ctx, "uid-1", created.ID)
+	if err != nil || !reflect.DeepEqual(read, want) {
+		t.Errorf("read back %+v, %v; want %+v", read, err, want)
+	}
+	if _, err := store.SetElevations(ctx, "uid-2", created.ID, list); !errors.Is(err, areas.ErrNotFound) {
+		t.Errorf("another user's set: %v", err)
 	}
 }

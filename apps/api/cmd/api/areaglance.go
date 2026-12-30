@@ -108,7 +108,8 @@ type AreaGlanceWeather struct {
 	LowF  *float64 `json:"lowF" example:"9"`
 }
 
-// AreaGlanceSnow is the low, middle (median) and high of the models' snowfall, in inches.
+// AreaGlanceSnow is the low, middle and high of the models' snowfall, in inches. The middle is the average of the
+// models in consensus; the low and high are the lowest and highest model.
 type AreaGlanceSnow struct {
 	Low    float64 `json:"low" example:"1.2"`
 	Middle float64 `json:"middle" example:"2.4"`

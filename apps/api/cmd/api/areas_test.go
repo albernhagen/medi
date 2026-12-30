@@ -367,3 +367,97 @@ func TestGetAreas_GivenAnAreaSavedBeforePlaces_ThenItIsLinkedToAPlaceNamedByTheL
 		t.Error("the link was not saved")
 	}
 }
+
+func TestPostAreas_GivenElevations_Then201WithThePlacesOwnFirst(t *testing.T) {
+	app, store := newAreasTestApp(t)
+	w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"),
+		`{"name":"Red Mountain Pass","latitude":37.9,"longitude":-107.7,"kind":"pass","elevations":[{"label":"Pass"},{"label":"Skin top","feet":11500}]}`)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body %s", w.Code, w.Body)
+	}
+	a := decodeArea(t, w)
+	want := []AreaElevation{{Label: "Pass", Feet: 10000}, {Label: "Skin top", Feet: 11500}}
+	if fmt.Sprint(a.Elevations) != fmt.Sprint(want) {
+		t.Errorf("elevations = %+v, want %+v", a.Elevations, want)
+	}
+	if got := store.Users["uid-1"][a.ID].Elevations; len(got) != 2 {
+		t.Errorf("stored = %+v", got)
+	}
+}
+
+func TestPostAreas_GivenAFourthOrBadElevation_Then400AndNothingSaved(t *testing.T) {
+	cases := map[string]string{
+		`[{},{"feet":11000},{"feet":12000},{"feet":13000}]`: errorCodeTooManyElevations,
+		`[{},{"feet":16500}]`:                               errorCodeInvalidElevation,
+		`[{},{"label":"no feet"}]`:                          errorCodeInvalidElevation,
+	}
+	for list, code := range cases {
+		app, store := newAreasTestApp(t)
+		w := areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"),
+			`{"name":"Mesa","latitude":39.1,"longitude":-107.6,"elevations":`+list+`}`)
+		if w.Code != http.StatusBadRequest || errorCode(t, w) != code {
+			t.Errorf("%s: status %d, body %s; want 400 %s", list, w.Code, w.Body, code)
+		}
+		if len(store.Users["uid-1"]) != 0 {
+			t.Errorf("%s: an area was saved", list)
+		}
+	}
+}
+
+func TestPutAreaElevations_GivenTheOwner_ThenReplacedAndAFourthChangesNothing(t *testing.T) {
+	app, store := newAreasTestApp(t)
+	a := decodeArea(t, areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"name":"Mesa","latitude":39.1,"longitude":-107.6}`))
+	if len(a.Elevations) != 1 || a.Elevations[0].Feet != 10000 {
+		t.Fatalf("elevations at create = %+v, want the place's own only", a.Elevations)
+	}
+	path := "/areas/" + a.ID + "/elevations"
+
+	w := areasRequest(app, http.MethodPut, path, tokenFor("uid-1"), `{"elevations":[{"label":"Lake"},{"label":"Ridge","feet":11500},{"label":"Trailhead","feet":9000}]}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", w.Code, w.Body)
+	}
+	got := decodeArea(t, w)
+	if len(got.Elevations) != 3 || got.Elevations[0] != (AreaElevation{Label: "Lake", Feet: 10000}) || got.Elevations[2].Feet != 9000 {
+		t.Errorf("elevations = %+v", got.Elevations)
+	}
+	before := fmt.Sprint(store.Users["uid-1"][a.ID].Elevations)
+
+	for body, code := range map[string]string{
+		`{"elevations":[{},{"feet":11000},{"feet":12000},{"feet":13000}]}`: errorCodeTooManyElevations,
+		`{"elevations":[{},{"feet":3000}]}`:                                errorCodeInvalidElevation,
+		`{"elevations":[{},{"feet":21000}]}`:                               errorCodeInvalidElevation,
+		`not json`:                                                         errorCodeInvalidRequest,
+	} {
+		w := areasRequest(app, http.MethodPut, path, tokenFor("uid-1"), body)
+		if w.Code != http.StatusBadRequest || errorCode(t, w) != code {
+			t.Errorf("%s: status %d, body %s; want 400 %s", body, w.Code, w.Body, code)
+		}
+	}
+	if after := fmt.Sprint(store.Users["uid-1"][a.ID].Elevations); after != before {
+		t.Errorf("elevations changed: %s, was %s", after, before)
+	}
+
+	if w := areasRequest(app, http.MethodPut, path, tokenFor("uid-2"), `{"elevations":[{}]}`); w.Code != http.StatusNotFound {
+		t.Errorf("another user: status %d, want 404", w.Code)
+	}
+}
+
+func TestGetSuggestedElevations_GivenTheOwner_ThenOwnAnd1500FeetUp(t *testing.T) {
+	app, _ := newAreasTestApp(t)
+	a := decodeArea(t, areasRequest(app, http.MethodPost, "/areas", tokenFor("uid-1"), `{"name":"Mesa","latitude":39.1,"longitude":-107.6}`))
+	w := areasRequest(app, http.MethodGet, "/areas/"+a.ID+"/elevations/suggested", tokenFor("uid-1"), "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", w.Code, w.Body)
+	}
+	var body SuggestedElevationsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	want := []AreaElevation{{Label: "Place", Feet: 10000}, {Label: "1,500 ft up", Feet: 11500}}
+	if fmt.Sprint(body.Elevations) != fmt.Sprint(want) {
+		t.Errorf("suggested = %+v, want %+v", body.Elevations, want)
+	}
+	if w := areasRequest(app, http.MethodGet, "/areas/"+a.ID+"/elevations/suggested", tokenFor("uid-2"), ""); w.Code != http.StatusNotFound {
+		t.Errorf("another user: status %d, want 404", w.Code)
+	}
+}

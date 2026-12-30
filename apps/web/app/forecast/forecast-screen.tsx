@@ -9,6 +9,7 @@ import { RightNow } from "./right-now-view";
 import { StakeLinkProvider } from "./stake-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
+import { RANGES } from "./hour-by-hour";
 import { snowTable, startHour } from "./stake";
 import { buildForecastView, PHONE_TABLE_DAYS, type ForecastView } from "./view";
 
@@ -149,6 +150,14 @@ export function probabilityPanel(
 }
 
 /**
+ * The stake's first hour: the last hour of the snowiest of the first 3 days, the shortest range, so
+ * it is inside whichever range the reader has chosen (MEDI-301).
+ */
+function fieldStart(view: ForecastView): number {
+  return startHour(view.hourly.times, view.fieldDays.slice(0, RANGES[0]));
+}
+
+/**
  * The snow field. With probabilities on the way, the model lines show at once and the same field
  * turns on its chance bands and chance rows when they arrive. Without them there are no band
  * controls.
@@ -163,7 +172,8 @@ function FieldSlot({
   const field = {
     hourly: view.hourly,
     days: view.fieldDays,
-    start: startHour(view.hourly.times, view.fieldDays),
+    start: fieldStart(view),
+    nights: view.nights,
   };
   if (!probabilities) return <SnowField {...field} />;
   // A rejected promise would reach the browser as an error, so it becomes a failed panel here.
@@ -205,8 +215,7 @@ export function LiveForecast({
   rightNowStation?: ReactNode;
 }) {
   const table = snowTable(view.tableDays);
-  const stakeDate =
-    view.hourly.times[startHour(view.hourly.times, view.fieldDays)]?.slice(0, 10) ?? null;
+  const stakeDate = view.hourly.times[fieldStart(view)]?.slice(0, 10) ?? null;
   const byModel = (
     <section className="by-model" aria-labelledby="by-model-heading">
       <h2 id="by-model-heading">Snow by model</h2>
@@ -231,7 +240,7 @@ export function LiveForecast({
         </thead>
         <tbody>
           {table.map((row) => (
-            <tr key={row.name} className={row.key === "median" ? "median-row" : undefined}>
+            <tr key={row.name} className={row.key === "average" ? "median-row" : undefined}>
               <th scope="row">{row.name}</th>
               {row.cells.map((cell, i) => (
                 <td
@@ -311,8 +320,7 @@ export function LiveForecast({
 
         <section className="snow-field" aria-labelledby="field-heading">
           <div className="forecast-wrap">
-            <h2 id="field-heading">Snow, hour by hour</h2>
-            <p className="field-quiet">Drag the snow stake to read every chart at that hour.</p>
+            {/* The field draws its own heading, with the choice of days beside it (MEDI-301). */}
             <FieldSlot view={view} probabilities={probabilities} />
           </div>
         </section>
