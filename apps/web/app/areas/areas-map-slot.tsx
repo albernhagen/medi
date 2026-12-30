@@ -2,9 +2,10 @@
 // turns the saved areas into pins, and hands the map the lookup and save server actions. The map
 // streams in on its own, so a slow zones answer never holds up the list.
 import { lookupPlaceAction, saveAreaAction } from "./actions";
-import { areaForecastPath, type AreasResult } from "./areas";
+import type { AreasResult } from "./areas";
 import type { ZonesResult } from "./areas-map";
 import { AreasMap, type MapPin } from "./areas-map-view";
+import type { Glances } from "./loaded-glances";
 
 /** The saved areas as pins; none when the list didn't load. */
 export function mapPins(result: AreasResult): MapPin[] {
@@ -14,21 +15,24 @@ export function mapPins(result: AreasResult): MapPin[] {
     name: area.name,
     latitude: area.latitude,
     longitude: area.longitude,
-    href: areaForecastPath(area),
   }));
 }
 
 export async function AreasMapSlot({
   result,
   zones,
+  glances,
 }: {
   result: AreasResult;
   zones: Promise<ZonesResult>;
+  /** The table's own glances, for the pins' snow ranges: the map asks for none of its own. */
+  glances: Glances;
 }) {
   return (
     <AreasMap
       pins={mapPins(result)}
       zones={await zones}
+      glances={glances}
       lookup={lookupPlaceAction}
       save={saveAreaAction}
     />
@@ -43,5 +47,14 @@ export function AreasMapLoading() {
         Loading the map.
       </p>
     </div>
+  );
+}
+
+/** In the map's place on /areas-table, the page a browser without JavaScript gets. */
+export function AreasMapOff() {
+  return (
+    <p className="map-off">
+      The map needs JavaScript. With JavaScript on, it is on the <a href="/areas">Areas page</a>.
+    </p>
   );
 }

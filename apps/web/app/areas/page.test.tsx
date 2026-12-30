@@ -240,7 +240,7 @@ describe("the Areas map (MEDI-323)", () => {
       form({ name: "Mesa Lakes", latitude: "39.1", longitude: "-107.6" }),
     );
     const html = await streamedText();
-    expect(html).toContain('aria-label="Mesa Lakes: open its forecast"');
+    expect(html).toContain('aria-label="Mesa Lakes: mark its row"');
     expect(html).not.toContain("<path");
     expect(plain(html).replaceAll("&#x27;", "'")).toContain(
       "Avalanche danger isn't available right now",
@@ -255,7 +255,7 @@ describe("the Areas map (MEDI-323)", () => {
     );
     expect(state).toEqual({ status: "saved", name: "Mesa Lakes" });
     expect(revalidated).toEqual(["/areas"]);
-    expect(await streamedText()).toContain("Mesa Lakes: open its forecast");
+    expect(await streamedText()).toContain("Mesa Lakes: mark its row");
   });
 
   it("GivenAnOddPoint_WhenLookedUp_ThenCallsNoApi", async () => {

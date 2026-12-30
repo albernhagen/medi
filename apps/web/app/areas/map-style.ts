@@ -45,9 +45,6 @@ export const ZONE_FILL_OPACITY = 0.45;
 /** The one line under the plain map when the background map can't load. */
 export const BASE_MAP_UNAVAILABLE = "The background map couldn't load, so the plain map is shown.";
 
-/** Below this zoom the pins carry no name: there is no room for one. */
-export const PIN_LABEL_MIN_ZOOM = 7;
-
 // The layers and sources Medi adds, by id.
 export const TERRAIN_SOURCE = "medi-terrain";
 export const ZONES_SOURCE = "medi-zones";
@@ -91,7 +88,7 @@ export interface MapColours {
   pin: string;
   /** The ring round a pin and the halo round its name: ground. */
   halo: string;
-  /** The temporary pin dropped by a click: link. */
+  /** The temporary pin dropped by a click, and the ring round the chosen area's pin: link. */
   picked: string;
 }
 
@@ -124,6 +121,10 @@ export function readMapColours(token: (name: string) => string): MapColours {
 export interface StylePin extends Coordinates {
   id: string;
   name: string;
+  /** Its 7-day snow range, such as "6.0–14.0″"; missing or "" while there is none. */
+  snow?: string;
+  /** Whether its table row is marked too: the pin is drawn larger, with a ring. */
+  chosen?: boolean;
 }
 
 type Ring = LonLat[];
@@ -178,7 +179,11 @@ export function pinsGeoJson(pins: readonly StylePin[]) {
     type: "FeatureCollection" as const,
     features: pins.map((pin) => ({
       type: "Feature" as const,
-      properties: { id: pin.id, name: pin.name },
+      properties: {
+        id: pin.id,
+        label: pin.snow ? `${pin.name}\n${pin.snow}` : pin.name,
+        chosen: pin.chosen === true,
+      },
       geometry: { type: "Point" as const, coordinates: [pin.longitude, pin.latitude] },
     })),
   };
@@ -235,7 +240,7 @@ export function baseFont(base: MapStyle): unknown {
  * 3. the rest of the base map's shapes: water, parks, roads, borders, buildings;
  * 4. the avalanche zones at 45% with a 1 px outline, under every label so town names stay readable;
  * 5. the base map's labels;
- * 6. the saved-area pins, their names when zoomed in, and the clicked point, above everything.
+ * 6. the saved-area pins, their names and snow ranges, and the clicked point, above everything.
  * Without a water layer, the terrain goes just under the labels too.
  */
 export function buildMapStyle(
@@ -276,24 +281,26 @@ export function buildMapStyle(
       type: "circle",
       source: PINS_SOURCE,
       paint: {
-        "circle-radius": 6,
+        "circle-radius": ["case", ["get", "chosen"], 8, 6],
         "circle-color": colours.pin,
-        "circle-stroke-color": colours.halo,
-        "circle-stroke-width": 2,
+        "circle-stroke-color": ["case", ["get", "chosen"], colours.picked, colours.halo],
+        "circle-stroke-width": ["case", ["get", "chosen"], 4, 2],
       },
     },
     {
+      // A label takes the first side of its pin with room, before any town's name. One that would
+      // cover another area's label waits until the map is closer; the chosen area's goes first.
       id: LAYER.pinLabels,
       type: "symbol",
       source: PINS_SOURCE,
-      minzoom: PIN_LABEL_MIN_ZOOM,
       layout: {
-        "text-field": ["get", "name"],
+        "text-field": ["get", "label"],
         "text-font": baseFont(base),
         "text-size": 13,
-        "text-anchor": "top",
-        "text-offset": [0, 0.8],
-        "text-optional": true,
+        "text-variable-anchor": ["top", "bottom", "left", "right"],
+        "text-radial-offset": 1,
+        "text-justify": "auto",
+        "symbol-sort-key": ["case", ["get", "chosen"], 0, 1],
       },
       paint: { "text-color": colours.pin, "text-halo-color": colours.halo, "text-halo-width": 1.5 },
     },

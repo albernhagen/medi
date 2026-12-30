@@ -2,8 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { SAVE_IDLE, type SaveAreaState } from "./areas";
 import type { MapZone, PlaceLookupResult, ZonesResult } from "./areas-map";
+import { AreaChoiceProvider } from "./area-choice";
 import { mapPins } from "./areas-map-slot";
 import { AreasMap, PlaceCard, type CardLookup } from "./areas-map-view";
+import type { ApiGlance, GlanceResult } from "./glance";
 
 const plain = (html: string) =>
   html
@@ -67,19 +69,73 @@ describe("AreasMap", () => {
     expect(text).toContain("avalanche.org");
   });
 
-  it("GivenSavedAreas_WhenTheMapRenders_ThenEachIsAPinLinkingToItsForecast", () => {
+  it("GivenSavedAreas_WhenTheMapRenders_ThenEachIsAButtonLabelledWithItsNameThatMarksItsRow", () => {
     const html = renderToStaticMarkup(
       <AreasMap pins={pins} zones={zones} lookup={lookup} save={save} />,
     );
-    expect(html).toContain('aria-label="Mesa Lakes: open its forecast"');
-    expect(html).toContain('href="/forecast?latitude=39.05&amp;longitude=-108.06&amp;area=a1"');
+    expect(html).toContain(
+      'role="button" tabindex="0" aria-pressed="false" aria-label="Mesa Lakes: mark its row"',
+    );
+    expect(html).toMatch(/<text[^>]*><tspan[^>]*>Mesa Lakes<\/tspan><\/text>/);
+    expect(html).not.toContain("map-area-chosen");
+  });
+
+  it("GivenAnAreasGlanceHasLoaded_WhenTheMapRenders_ThenItsPinCarriesThe7DaySnowRange", () => {
+    const glance = {
+      weather: { status: "ok", next7d: { low: 6, high: 14, models: 5 } },
+    } as unknown as ApiGlance;
+    const html = renderToStaticMarkup(
+      <AreasMap
+        pins={pins}
+        zones={zones}
+        glances={{ a1: { ok: true, glance } }}
+        lookup={lookup}
+        save={save}
+      />,
+    );
+    expect(html).toMatch(/<tspan[^>]*>Mesa Lakes<\/tspan><tspan[^>]*>6\.0–14\.0″<\/tspan>/);
+    expect(html).toContain(
+      'aria-label="Mesa Lakes, 6.0 to 14.0 inches of snow in 7 days: mark its row"',
+    );
+  });
+
+  it.each([
+    ["is still loading", new Promise<GlanceResult>(() => {})],
+    ["didn't load", { ok: false } as const],
+    [
+      "has no weather today",
+      { ok: true, glance: { weather: { status: "daily_limit" } } as unknown as ApiGlance } as const,
+    ],
+  ])("GivenAGlanceThat %s_WhenTheMapRenders_ThenThePinCarriesTheNameAlone", (_name, glance) => {
+    const html = renderToStaticMarkup(
+      <AreasMap pins={pins} zones={zones} glances={{ a1: glance }} lookup={lookup} save={save} />,
+    );
+    expect(html).toMatch(/<text[^>]*><tspan[^>]*>Mesa Lakes<\/tspan><\/text>/);
+  });
+
+  it("GivenAChosenArea_WhenTheMapRenders_ThenItsPinIsMarkedAndAnnounced", () => {
+    const html = renderToStaticMarkup(
+      <AreaChoiceProvider first={{ id: "a1", by: "table" }}>
+        <AreasMap pins={pins} zones={zones} lookup={lookup} save={save} />
+      </AreaChoiceProvider>,
+    );
+    expect(html).toContain('class="map-area map-area-chosen"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(plain(html)).toContain("Mesa Lakes is marked on the map and in the table.");
+  });
+
+  it("GivenTheMapRenders_WhenAKeyboardUserTabs_ThenTheMapTakesFocusWithItsHelp", () => {
+    const html = renderToStaticMarkup(
+      <AreasMap pins={[]} zones={zones} lookup={lookup} save={save} />,
+    );
+    expect(html).toMatch(/<svg[^>]*aria-describedby="areas-map-help" tabindex="0"/);
   });
 
   it("GivenTheZonesFailed_WhenTheMapRenders_ThenPinsAndAPlainNoteButNoShading", () => {
     const html = renderToStaticMarkup(
       <AreasMap pins={pins} zones={{ ok: false }} lookup={lookup} save={save} />,
     );
-    expect(html).toContain("Mesa Lakes: open its forecast");
+    expect(html).toContain("Mesa Lakes: mark its row");
     expect(html).not.toContain("<path");
     expect(plain(html)).toContain("Avalanche danger isn't available right now");
     expect(plain(html)).not.toContain("3 Considerable");
