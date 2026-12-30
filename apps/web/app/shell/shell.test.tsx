@@ -7,7 +7,9 @@ import { sampleForecast } from "../forecast/sample";
 import { AppShell, shellArea } from "./app-shell";
 import { AreaHeaderView, showsArea } from "./area-header";
 import { NavView } from "./nav";
-import { currentNavItem, NAV_ITEMS, navItems } from "./nav-items";
+import { currentNavItem, NAV_ITEMS } from "./nav-items";
+import { OnThisPageView } from "../forecast/on-this-page";
+import { PAGE_SECTIONS } from "../forecast/page-sections";
 import { ThemeSwitchView } from "./theme-switch";
 
 const plainText = (node: ReactElement) =>
@@ -132,29 +134,6 @@ describe("AppShell", () => {
     expect(html).not.toContain("Discussion");
   });
 
-  it("GivenThePageHasTheDiscussion_WhenNavigationRenders_ThenADiscussionItemOpensIt", () => {
-    expect(navItems(true).map((i) => i.label)).toEqual(["Forecast", "Discussion", "Areas"]);
-    expect(navItems(false)).toBe(NAV_ITEMS);
-    const html = renderToStaticMarkup(
-      <NavView current={currentNavItem("/forecast")} hasDiscussion />,
-    );
-    expect(html).toContain('<a href="#discussion">');
-    expect(plainText(<NavView current="forecast" hasDiscussion />)).toBe("ForecastDiscussionAreas");
-  });
-
-  it("GivenThePageHasTheAvalancheSection_WhenNavigationRenders_ThenAnAvalancheItemOpensIt", () => {
-    expect(navItems(false, true).map((i) => i.label)).toEqual(["Forecast", "Avalanche", "Areas"]);
-    expect(navItems(true, true).map((i) => i.label)).toEqual([
-      "Forecast",
-      "Avalanche",
-      "Discussion",
-      "Areas",
-    ]);
-    const html = renderToStaticMarkup(<NavView current="forecast" hasAvalanche />);
-    expect(html).toContain('<a href="#avalanche">');
-    expect(html).not.toContain("Discussion");
-  });
-
   it("GivenAPath_WhenMatched_ThenOnlyTheForecastAndAreasPagesHaveACurrentItem", () => {
     expect(currentNavItem("/forecast/")).toBe("forecast");
     expect(currentNavItem("/areas")).toBe("areas");
@@ -168,14 +147,31 @@ describe("AppShell", () => {
     expect(html).toContain('<a href="/areas" aria-current="page">');
   });
 
-  it("GivenThePageSectionAnchors_WhenTheForecastRenders_ThenEachTargetExists", () => {
-    const page = ["forecast-screen.tsx", "discussion.tsx", "avalanche.tsx"]
+  it("GivenTheSectionList_WhenRendered_ThenOnThisPageLinksEachOneInOrderUnderItsOwnName", () => {
+    const html = renderToStaticMarkup(<OnThisPageView sections={PAGE_SECTIONS} />);
+    expect(html).toContain('<nav class="on-this-page" aria-label="On this page">');
+    const hrefs = [...html.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]);
+    expect(hrefs).toEqual(PAGE_SECTIONS.map((x) => x.id));
+    expect(html).not.toContain("aria-current");
+    const some = PAGE_SECTIONS.filter((x) => x.id !== "avalanche");
+    expect(renderToStaticMarkup(<OnThisPageView sections={some} />)).not.toContain("#avalanche");
+    expect(renderToStaticMarkup(<OnThisPageView sections={[]} />)).toBe("");
+  });
+
+  it("GivenTheSectionList_WhenTheForecastRenders_ThenEachTargetExistsAndJumpsClearThePinnedBand", () => {
+    const page = [
+      "forecast-screen.tsx",
+      "discussion.tsx",
+      "town.tsx",
+      "avalanche.tsx",
+      "measured-depth-section.tsx",
+      "accuracy-section.tsx",
+    ]
       .map((file) => readFileSync(join(__dirname, "..", "forecast", file), "utf8"))
       .join("\n");
-    for (const item of navItems(true, true)) {
-      const hash = item.href.split("#")[1];
-      if (hash) expect(page).toContain(`id="${hash}"`);
-    }
+    for (const { id } of PAGE_SECTIONS) expect(page).toMatch(new RegExp(`id="${id}"`));
+    expect(css).toMatch(/\.forecast section\[id\],[^{]*\{\s*scroll-margin-top:/);
+    expect(css).toMatch(/\.on-this-page \{[^}]*overflow-x: auto;/);
   });
 
   it("GivenAPhoneWidth_WhenStyled_ThenNavigationIsABottomBarThatCannotScrollSideways", () => {

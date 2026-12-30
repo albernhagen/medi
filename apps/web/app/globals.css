@@ -763,6 +763,37 @@ button:disabled {
   padding-bottom: var(--space-8);
 }
 
+/* Jumps within the page (MEDI-431): small plain links, not pinned, one line that scrolls inside
+   itself. No pill, tab or current mark, so it never looks like the top navigation. */
+.on-this-page {
+  margin-top: var(--space-4);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.on-this-page ul {
+  display: flex;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.on-this-page a {
+  display: block;
+  padding: var(--space-2) 0;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  color: var(--quiet);
+  text-decoration: underline;
+}
+
+/* A jump lands below the pinned date band. */
+.forecast section[id],
+.forecast footer[id] {
+  scroll-margin-top: 8rem;
+}
+
 .forecast-head {
   display: grid;
   gap: var(--space-4);
