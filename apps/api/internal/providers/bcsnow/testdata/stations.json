@@ -1,0 +1,7 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","geometry":{"type":"Point","coordinates":[-117.7012139,50.43417224]},"properties":{"SNOW_ASWS_STN_ID":72,"LOCATION_ID":"2B08P","LOCATION_NAME":"St. Leon Creek","ELEVATION":1800,"STATUS":"Active","LATITUDE":50.434172,"LONGITUDE":-117.701214,"OPERATOR":"BC Hydro","CAMERA_URL":null}},
+{"type":"Feature","geometry":{"type":"Point","coordinates":[-118.53,52.86]},"properties":{"SNOW_ASWS_STN_ID":1,"LOCATION_ID":"1A01P","LOCATION_NAME":"Yellowhead Lake","ELEVATION":1847,"STATUS":"Active","LATITUDE":52.86,"LONGITUDE":-118.53,"OPERATOR":"Province of BC","CAMERA_URL":null}},
+{"type":"Feature","geometry":{"type":"Point","coordinates":[-117.65,50.45]},"properties":{"SNOW_ASWS_STN_ID":99,"LOCATION_ID":"2B99P","LOCATION_NAME":"Stale Ridge","ELEVATION":2100,"STATUS":"Active","LATITUDE":50.45,"LONGITUDE":-117.65,"OPERATOR":"Province of BC","CAMERA_URL":null}},
+{"type":"Feature","geometry":{"type":"Point","coordinates":[-117.71,50.42]},"properties":{"SNOW_ASWS_STN_ID":98,"LOCATION_ID":"2B98P","LOCATION_NAME":"Closed Basin","ELEVATION":1500,"STATUS":"Inactive","LATITUDE":50.42,"LONGITUDE":-117.71,"OPERATOR":"Province of BC","CAMERA_URL":null}},
+{"type":"Feature","geometry":null,"properties":{"SNOW_ASWS_STN_ID":97,"LOCATION_ID":"<script>","LOCATION_NAME":"Bad Id","ELEVATION":1500,"STATUS":"Active","LATITUDE":50.4,"LONGITUDE":-117.7,"OPERATOR":"Province of BC","CAMERA_URL":null}}
+]}

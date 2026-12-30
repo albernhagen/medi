@@ -20,6 +20,8 @@ type stubSnowDepthService struct {
 	err      error
 	// unavailable are the stations whose source call failed.
 	unavailable []snowpack.Station
+	// sources are the sources asked.
+	sources []snowpack.SourceStatus
 }
 
 func (s *stubSnowDepthService) GetSnowDepth(float64, float64) (*snowpack.SnowDepth, error) {
@@ -27,7 +29,7 @@ func (s *stubSnowDepthService) GetSnowDepth(float64, float64) (*snowpack.SnowDep
 }
 
 func (s *stubSnowDepthService) GetNearbyStations(float64, float64) (snowpack.NearbyStations, error) {
-	return snowpack.NearbyStations{Stations: s.stations, Unavailable: s.unavailable}, s.err
+	return snowpack.NearbyStations{Stations: s.stations, Unavailable: s.unavailable, Sources: s.sources}, s.err
 }
 
 func (s *stubSnowDepthService) ListStations() ([]snowpack.Station, error) {

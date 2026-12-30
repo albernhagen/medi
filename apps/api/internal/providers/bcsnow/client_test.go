@@ -1,0 +1,287 @@
+package bcsnow
+
+import (
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"medi/internal/providers/httpclient"
+	"medi/internal/snowpack"
+)
+
+// The samples in testdata are hand-written in the live shape of 2026-12-29: St. Leon Creek's station is the
+// real feature, the other stations and every value are made up to cover the edge cases.
+var sampleNow = time.Date(2026, 12, 29, 20, 0, 0, 0, time.UTC)
+
+// source serves the testdata files and counts requests by path.
+type source struct {
+	mu        sync.Mutex
+	calls     map[string]int
+	userAgent string
+	fail      map[string]int
+	srv       *httptest.Server
+}
+
+func newSource(t *testing.T) *source {
+	t.Helper()
+	s := &source{calls: map[string]int{}, fail: map[string]int{}}
+	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.calls[r.URL.Path]++
+		s.userAgent = r.Header.Get("User-Agent")
+		status := s.fail[r.URL.Path]
+		s.mu.Unlock()
+		if status != 0 {
+			w.WriteHeader(status)
+			return
+		}
+		name := strings.TrimPrefix(r.URL.Path, "/data/")
+		if r.URL.Path == "/stations" {
+			name = "stations.json"
+		}
+		body, err := os.ReadFile("testdata/" + name)
+		if err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+func (s *source) count(path string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls[path]
+}
+
+// testClient is a client on the sample server with a clock the test moves.
+func testClient(s *source, now *time.Time) *Client {
+	return newClient(httpclient.New("medi-test"), s.srv.URL+"/data/", s.srv.URL+"/stations",
+		slog.New(slog.DiscardHandler), func() time.Time { return *now })
+}
+
+func readingAt(t *testing.T, readings []snowpack.Reading, at string) (float64, bool) {
+	t.Helper()
+	when, err := time.Parse("2006-01-02 15:04", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range readings {
+		if r.Time.Equal(when) {
+			return r.Value, true
+		}
+	}
+	return 0, false
+}
+
+func TestReadings_GivenTheSamples_ThenValuesAreConvertedAndMissingCellsAreLeftOut(t *testing.T) {
+	now := sampleNow
+	c := testClient(newSource(t), &now)
+	got, err := c.Readings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.FetchedAt.Equal(sampleNow) {
+		t.Errorf("fetchedAt = %v", got.FetchedAt)
+	}
+	st := got.Stations["2B08P"]
+	checks := []struct {
+		name     string
+		readings []snowpack.Reading
+		at       string
+		want     float64
+	}{
+		{"St. Leon depth", st.DepthIn, "2026-12-29 18:00", 65.0},                      // 165.1 cm
+		{"St. Leon water", st.WaterIn, "2026-12-29 19:00", 14.9},                      // 378 mm
+		{"Yellowhead temp", got.Stations["1A01P"].AirTempF, "2026-12-29 18:00", 26.2}, // -3.2 C
+	}
+	for _, c := range checks {
+		v, ok := readingAt(t, c.readings, c.at)
+		if !ok || v != c.want {
+			t.Errorf("%s at %s = %v (present %v), want %v", c.name, c.at, v, ok, c.want)
+		}
+	}
+	// Empty, non-number and negative cells are missing, never 0.
+	if _, ok := readingAt(t, got.Stations["1A01P"].WaterIn, "2026-12-29 19:00"); ok {
+		t.Error("an empty cell came back as a reading")
+	}
+	if _, ok := readingAt(t, got.Stations["1A01P"].WaterIn, "2026-12-28 19:00"); ok {
+		t.Error(`"abc" came back as a reading`)
+	}
+	if _, ok := readingAt(t, got.Stations["2B99P"].WaterIn, "2026-12-29 17:00"); ok {
+		t.Error("a negative snow water came back as a reading")
+	}
+	// St. Leon Creek is missing from the temperature file.
+	if len(st.AirTempF) != 0 {
+		t.Errorf("St. Leon temps = %v, want none", st.AirTempF)
+	}
+	// The column with no valid id is skipped.
+	for id := range got.Stations {
+		if !stationIDPattern.MatchString(id) {
+			t.Errorf("station id %q came back", id)
+		}
+	}
+}
+
+func TestReadings_GivenACachedFile_ThenNoNewRequestWithinAnHour(t *testing.T) {
+	now := sampleNow
+	src := newSource(t)
+	c := testClient(src, &now)
+	for range 3 {
+		if _, err := c.Readings(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now = now.Add(59 * time.Minute)
+	if _, err := c.Readings(); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"SD", "SW", "TA"} {
+		if n := src.count("/data/" + f + ".csv"); n != 1 {
+			t.Errorf("%s.csv asked %d times within the hour, want 1", f, n)
+		}
+	}
+	now = sampleNow.Add(ReadingsTTL + time.Minute)
+	if _, err := c.Readings(); err != nil {
+		t.Fatal(err)
+	}
+	if n := src.count("/data/SD.csv"); n != 2 {
+		t.Errorf("SD.csv asked %d times after the hour, want 2", n)
+	}
+	if n := src.count("/data/PC.csv"); n != 0 {
+		t.Errorf("PC.csv asked %d times for readings, want 0", n)
+	}
+}
+
+func TestStations_GivenTheSample_ThenOnlyActiveStationsInFeetOnceADay(t *testing.T) {
+	now := sampleNow
+	src := newSource(t)
+	c := testClient(src, &now)
+	got, err := c.Stations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("stations = %v, want 3 (inactive and bad id left out)", got)
+	}
+	st := got[0]
+	if st.ID != "2B08P" || st.Name != "St. Leon Creek" || st.ElevationFt != 5906 ||
+		st.Latitude != 50.43417224 || st.Longitude != -117.7012139 || st.URL != snowpack.BCSourceURL {
+		t.Errorf("station = %+v", st)
+	}
+	now = now.Add(23 * time.Hour)
+	if _, err := c.Stations(); err != nil {
+		t.Fatal(err)
+	}
+	if n := src.count("/stations"); n != 1 {
+		t.Errorf("station list asked %d times within a day, want 1", n)
+	}
+	if src.userAgent != "medi-test" {
+		t.Errorf("User-Agent = %q", src.userAgent)
+	}
+}
+
+func TestDailyWater_GivenTheSamples_ThenTheLastReadingOfEachUTCDay(t *testing.T) {
+	now := sampleNow
+	c := testClient(newSource(t), &now)
+	got, err := c.DailyWater("2B08P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := func(v float64) *float64 { return &v }
+	want := []snowpack.DailyWater{
+		{Date: "2026-12-20", WaterIn: f(13.8)},
+		{Date: "2026-12-26", WaterIn: f(14.6)},
+		{Date: "2026-12-27", WaterIn: f(14.8)},
+		{Date: "2026-12-28", WaterIn: f(14.8), PrecipIn: f(30.3)}, // 377 mm; 770 mm at 12:00, 23:00 empty
+		{Date: "2026-12-29", WaterIn: f(14.9), PrecipIn: f(30.8)},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("days = %d, want %d: %+v", len(got), len(want), got)
+	}
+	same := func(a, b *float64) bool { return (a == nil && b == nil) || (a != nil && b != nil && *a == *b) }
+	for i := range want {
+		if got[i].Date != want[i].Date || !same(got[i].WaterIn, want[i].WaterIn) || !same(got[i].PrecipIn, want[i].PrecipIn) {
+			t.Errorf("day %d = %s %v %v, want %s %v %v", i, got[i].Date, deref(got[i].WaterIn), deref(got[i].PrecipIn),
+				want[i].Date, deref(want[i].WaterIn), deref(want[i].PrecipIn))
+		}
+	}
+	none, err := c.DailyWater("9Z99Z")
+	if err != nil || len(none) != 0 {
+		t.Errorf("unknown station = %v, %v; want no days", none, err)
+	}
+}
+
+func deref(v *float64) any {
+	if v == nil {
+		return nil
+	}
+	return *v
+}
+
+func TestReadings_GivenAFileFails_ThenAnErrorRetriedAfterAMinute(t *testing.T) {
+	now := sampleNow
+	src := newSource(t)
+	src.fail["/data/TA.csv"] = http.StatusServiceUnavailable
+	c := testClient(src, &now)
+	if _, err := c.Readings(); err == nil {
+		t.Fatal("want an error when a file fails")
+	}
+	if _, err := c.Readings(); err == nil {
+		t.Fatal("want the failure remembered")
+	}
+	if n := src.count("/data/TA.csv"); n != 1 {
+		t.Errorf("TA.csv asked %d times within the minute, want 1", n)
+	}
+	delete(src.fail, "/data/TA.csv")
+	now = now.Add(2 * time.Minute)
+	if _, err := c.Readings(); err != nil {
+		t.Errorf("after the retry: %v", err)
+	}
+}
+
+func TestGet_GivenABodyOverTheCap_ThenAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("x", MaxStationsBytes+1)))
+	}))
+	defer srv.Close()
+	now := sampleNow
+	c := newClient(httpclient.New("medi-test"), srv.URL+"/", srv.URL, slog.New(slog.DiscardHandler), func() time.Time { return now })
+	if _, err := c.Stations(); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Errorf("err = %v, want the cap", err)
+	}
+}
+
+func TestHTTPSOnly_RefusesARedirectOffHTTPS(t *testing.T) {
+	plain := &http.Request{URL: &url.URL{Scheme: "http", Host: "example.com"}}
+	if err := httpsOnly(plain, nil); err == nil {
+		t.Error("a redirect to http was allowed")
+	}
+	secure := &http.Request{URL: &url.URL{Scheme: "https", Host: "example.com"}}
+	if err := httpsOnly(secure, nil); err != nil {
+		t.Errorf("a redirect to https was refused: %v", err)
+	}
+	if err := httpsOnly(secure, make([]*http.Request, 5)); err == nil {
+		t.Error("a sixth redirect was allowed")
+	}
+	if NewClient(slog.New(slog.DiscardHandler), "medi-test").httpClient.CheckRedirect == nil {
+		t.Error("the real client has no redirect check")
+	}
+}
+
+func TestParseReadings_GivenAWrongFirstColumn_ThenAnError(t *testing.T) {
+	if _, err := parseReadings([]byte("station,1A01P Yellowhead Lake\n"), SnowWater, sampleNow); err == nil {
+		t.Error("want an error for a file without DATE(UTC)")
+	}
+	if _, err := parseReadings([]byte("\ufeffDATE(UTC),1A01P Yellowhead Lake\n2026-12-29 18:00,201\n"), SnowWater, sampleNow); err != nil {
+		t.Errorf("a byte order mark failed the file: %v", err)
+	}
+}
