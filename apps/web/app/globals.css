@@ -3146,12 +3146,20 @@ main.areas {
    heading. A station's name under a number may wrap. */
 .areas-table .sort-button,
 .areas-table td.col-snow,
+.areas-table td.col-snowpack,
 .areas-table td.col-wind {
   white-space: nowrap;
 }
 
-.areas-table td.col-snow .muted {
+.areas-table td.col-snow .muted,
+.areas-table td.col-snowpack .muted {
   white-space: normal;
+}
+
+/* The snowpack sources' credit under the table (MEDI-475): a licence asks for its statement. */
+.areas-credit {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
 }
 
 .areas-table .col-area {
@@ -3221,6 +3229,11 @@ main.areas {
     display: flex;
   }
 
+  /* Four buttons fit a 360 px screen side by side. */
+  .areas-groups button {
+    padding: 0 var(--space-3);
+  }
+
   /* Tighter cells on a phone, so five columns fit 360 px without cutting words. */
   .areas-table th,
   .areas-table td {
@@ -3234,10 +3247,12 @@ main.areas {
 
   /* Four snow columns beside the names need to break a range after its dash at 360 px. */
   .areas-table .sort-button,
-  .areas-table td.col-snow {
+  .areas-table td.col-snow,
+  .areas-table td.col-snowpack {
     white-space: normal;
   }
 
+  .areas-table:not([data-group="snowpack"]) .col-snowpack,
   .areas-table:not([data-group="snow"]) .col-snow,
   .areas-table:not([data-group="safety"]) .col-safety,
   .areas-table:not([data-group="wind"]) .col-wind {

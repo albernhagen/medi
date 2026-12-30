@@ -160,7 +160,7 @@ The five levels of the North American Public Avalanche Danger Scale. The colours
 - These are the colours the avalanche.org map-layer API returns. Levels 1 to 4 are in Medi's sample (`apps/api/internal/avalanche/testdata/nac_map_layer_response.json`); Extreme was read from the API for 2021-01-27 and 2021-02-17.
 - Text on each colour meets 4.5:1: 7.7, 15.1, 9.3, 4.6 and 21.0 to 1 for levels 1 to 5.
 - On dark, Extreme is almost the ground colour (1.1:1), so it gets a 1 px outline in dark quiet text `#B6B8BE` (Medi's choice of outline colour; 10.6:1 against the swatch).
-- Danger colours are used only for danger ratings. Never use them for anything else, such as errors, temperatures or snow amounts.
+- Danger colours are used only for danger ratings. Never use them for anything else, such as errors, temperatures, snow amounts or the snowpack's percent of normal (a low snowpack isn't a rating).
 - A danger colour always appears with the level number and the word, such as "3 Considerable". Colour is never the only cue.
 - "No rating" (the API's level -1) shows the words "No rating" in quiet text with no danger colour (Medi's choice).
 

@@ -57,6 +57,43 @@ const answer = {
   source: { name: "Open-Meteo" },
 };
 
+const snowpack = {
+  percentOfNormal: 124,
+  percentReason: null,
+  waterInches: 11.8,
+  normalInches: 9.5,
+  percentOfPeak: 47,
+  date: "2026-12-29",
+  stationName: "Red Mountain Pass",
+  distanceMiles: 0.5,
+  source: { name: "USDA NRCS SNOTEL", url: "https://wcc.sc.egov.usda.gov/", attribution: "" },
+};
+
+describe("the glance's snowpack (MEDI-475)", () => {
+  it("GivenTheApiSendsASnowpack_WhenRead_ThenEveryField", () => {
+    expect(toApiGlance({ ...answer, snowpack })?.snowpack).toEqual(snowpack);
+    const early = { ...snowpack, percentOfNormal: null, percentReason: "too_early" };
+    expect(toApiGlance({ ...answer, snowpack: early })?.snowpack).toEqual(early);
+  });
+
+  it("GivenNullOrAMalformedSnowpack_WhenRead_ThenNoSnowpackAndTheRestOfTheGlanceStill", () => {
+    expect(toApiGlance({ ...answer, snowpack: null })?.snowpack).toBeNull();
+    for (const bad of [
+      "124%",
+      { ...snowpack, percentOfNormal: 12.5 },
+      { ...snowpack, percentOfNormal: -1 },
+      { ...snowpack, waterInches: "11.8" },
+      { ...snowpack, stationName: "" },
+      { ...snowpack, source: { ...snowpack.source, url: "javascript:alert(1)" } },
+    ]) {
+      const glance = toApiGlance({ ...answer, snowpack: bad });
+      expect(glance?.snowpack).toBeNull();
+      expect(glance?.weather.status).toBe("ok");
+      expect(glance?.avalanche.status).toBe("rated");
+    }
+  });
+});
+
 describe("getAreaGlance (GET /areas/{id}/glance)", () => {
   it("GivenTheApiAnswers_WhenAsked_ThenTheGlanceFromTheAreasRoute", async () => {
     const { client, fetch } = api(() => reply(answer));
@@ -97,6 +134,8 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           newSnow24hInches: 4,
           depthInches: 48,
         },
+        // An API before MEDI-475 sends no snowpack: none, and the row still loads.
+        snowpack: null,
       },
     });
     const [url, init] = fetch.mock.calls[0]!;

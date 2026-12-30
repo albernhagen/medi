@@ -75,6 +75,9 @@ type App struct {
 	// nearest SNOTEL or British Columbia station with a normal (MEDI-473, ADR-0171; MEDI-474, ADR-0187), on
 	// snowDepthService's station list and the British Columbia client.
 	snowSeasonService snowpack.SeasonService
+	// glanceSnowpackWait overrides how long GET /areas/{id}/glance waits for its snowpack part (MEDI-475);
+	// zero means the default, glanceSnowpackWait. Tests set it.
+	glanceSnowpackWait time.Duration
 	// forecastScoresService serves GET /areas/{id}/forecast-scores: each model's past water forecasts
 	// against the nearest SNOTEL station (MEDI-345, ADR-0160). Its Open-Meteo calls spend from their own
 	// share of the budget, forecastScoresCapShare.

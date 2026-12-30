@@ -3,8 +3,8 @@
 // saved area, every column a sort button, most 7-day snow first until the user picks a sort, which
 // is kept on the device. Each row's glance is a promise from the Next.js server (the browser never
 // calls the API, ADR-0032): a row streams in on its own behind a placeholder of its own height, and
-// the table re-sorts as rows arrive. At 760 px and narrower, Snow, Safety and Wind buttons choose
-// which column group shows beside the Area column.
+// the table re-sorts as rows arrive. At 760 px and narrower, Snow, Safety, Wind and Snowpack buttons
+// choose which column group shows beside the Area column.
 import { Suspense, use, useEffect, useState, type ReactNode } from "react";
 import { Measure } from "../../components/measure";
 import { tooManyRequestsText } from "../../lib/rate-limit";
@@ -25,6 +25,8 @@ import {
   readSort,
   ROW_FAILED_MESSAGE,
   snowCellText,
+  snowpackCell,
+  snowpackSources,
   sortRows,
   temperatureText,
   WARNING_MESSAGE,
@@ -33,6 +35,7 @@ import {
   type AreaSort,
   type Column,
   type ColumnGroup,
+  type CompareRow,
   type SortKey,
 } from "./compare";
 import {
@@ -139,6 +142,21 @@ function DangerCell({ glance }: { glance: ApiGlance }) {
   );
 }
 
+/** Percent of normal, the water and the station, or a dash. No danger colour: it isn't a rating. */
+function SnowpackCell({ glance }: { glance: ApiGlance }) {
+  const cell = snowpackCell(glance);
+  if (!cell) {
+    return <Lines>–</Lines>;
+  }
+  return (
+    <Lines>
+      {cell.compared ? cell.percent : <Quiet>{cell.percent}</Quiet>}
+      <Measure text={cell.water} />
+      <Quiet>{cell.station}</Quiet>
+    </Lines>
+  );
+}
+
 /** The 7-day range as a bar against the snowiest area, so the column reads at a glance. */
 function SnowBar({ glance, scale }: { glance: ApiGlance; scale: number }) {
   const week = windowOf(glance, "next7d");
@@ -239,6 +257,9 @@ function GlanceRow({
           {station && station.newSnow24hInches !== null ? <Quiet>{station.name}</Quiet> : null}
         </Lines>
       </td>
+      <td className="col-snowpack">
+        <SnowpackCell glance={glance} />
+      </td>
       <td className="col-snow">
         <Lines>
           <Measure text={snowCellText(glance, "next24h")} />
@@ -295,6 +316,32 @@ function StreamedRow({
   // An area with no promise has nothing coming: it shows as not loaded rather than waiting.
   const result = glance ? use(glance) : { ok: false as const };
   return <GlanceRow area={area} result={result} scale={scale} />;
+}
+
+/**
+ * Under the table: each snowpack source among the loaded rows, linked, with the statement a licence
+ * asks for (British Columbia's Open Government Licence). Nothing until a row with a snowpack loads.
+ */
+export function SnowpackCredit({ rows }: { rows: readonly CompareRow[] }) {
+  const credits = snowpackSources(rows);
+  if (credits.length === 0) return null;
+  return (
+    <p className="areas-credit muted">
+      Snowpack from{" "}
+      {credits.map((s, i) => (
+        <span key={s.name}>
+          {i > 0 ? " and " : null}
+          {s.url ? <a href={s.url}>{s.name}</a> : s.name}
+        </span>
+      ))}
+      .
+      {credits
+        .filter((s) => s.attribution)
+        .map((s) => (
+          <span key={`${s.name}-attribution`}> {s.attribution}</span>
+        ))}
+    </p>
+  );
 }
 
 /** The fetch time in the browser's own time zone; UTC on the server and the first paint. */
@@ -421,6 +468,7 @@ export function AreasTable({
           </tbody>
         </table>
       </div>
+      <SnowpackCredit rows={rows} />
     </>
   );
 }

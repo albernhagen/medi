@@ -112,6 +112,7 @@ import {
   type ApiGlanceElevation,
   type ApiBandDangers,
   type ApiGlanceAvalanche,
+  type ApiGlanceSnowpack,
   type ApiGlanceStation,
   type ApiGlanceWeather,
   type ApiSnowRange,
@@ -1180,7 +1181,58 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
   if (!weather || !avalanche || elevationFeet === undefined || station === undefined)
     return undefined;
   if (!elevations) return undefined;
-  return { elevationFeet, weather, avalanche, station, elevations };
+  // A malformed snowpack is dropped, never the row: it is the one part the table can do without.
+  const snowpack = nullable(body.snowpack, glanceSnowpackOf) ?? null;
+  return { elevationFeet, weather, avalanche, station, elevations, snowpack };
+}
+
+/** A whole percent the snowpack can hold: 0 to 1,000. */
+function wholePercent(value: unknown): number | undefined {
+  const n = finite(value);
+  return n !== undefined && Number.isInteger(n) && n >= 0 && n <= 1000 ? n : undefined;
+}
+
+/** The glance's snowpack (MEDI-475), or undefined when any field is off. */
+function glanceSnowpackOf(value: unknown): ApiGlanceSnowpack | undefined {
+  if (!isRecord(value)) return undefined;
+  const percentOfNormal = nullable(value.percentOfNormal, wholePercent);
+  const percentReason = nullable(value.percentReason, (v) => shortText(v, 40));
+  const percentOfPeak = nullable(value.percentOfPeak, wholePercent);
+  const waterInches = amount(value.waterInches);
+  const normalInches = amount(value.normalInches);
+  const date = shortText(value.date ?? "", 20);
+  const stationName = shortText(value.stationName, AREA_TEXT_MAX_CHARS);
+  const distanceMiles = amount(value.distanceMiles);
+  const source = isRecord(value.source) ? value.source : {};
+  const sourceName = shortText(source.name ?? "", AREA_TEXT_MAX_CHARS);
+  const sourceUrl = source.url == null || source.url === "" ? "" : httpsUrl(source.url);
+  const attribution = shortText(source.attribution ?? "", 500);
+  if (
+    percentOfNormal === undefined ||
+    percentReason === undefined ||
+    percentOfPeak === undefined ||
+    waterInches === undefined ||
+    normalInches === undefined ||
+    date === undefined ||
+    !stationName ||
+    distanceMiles === undefined ||
+    sourceName === undefined ||
+    sourceUrl === undefined ||
+    attribution === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    percentOfNormal,
+    percentReason,
+    waterInches,
+    normalInches,
+    percentOfPeak,
+    date,
+    stationName,
+    distanceMiles,
+    source: { name: sourceName, url: sourceUrl, attribution },
+  };
 }
 
 /** The glance's elevations (MEDI-350): missing from an older API means none; at most 3. */

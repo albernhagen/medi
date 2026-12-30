@@ -42,8 +42,35 @@ type AreaGlanceResponse struct {
 	// with the same numbers as weather. The others are worked out from the same stored forecast, with no
 	// Open-Meteo call (ADR-0161). Empty when the weather has no numbers or the area's elevations are not known.
 	Elevations []AreaGlanceElevation `json:"elevations"`
-	Source     WeatherSource         `json:"source"`
+	// Snowpack is the snow water now against normal at the nearest SNOTEL, British Columbia or Alberta station
+	// with a normal, within 50 miles (MEDI-475); null when none is in range, the source failed or it took
+	// over 4 seconds (glanceSnowpackWait).
+	Snowpack *AreaGlanceSnowpack `json:"snowpack"`
+	Source   WeatherSource       `json:"source"`
 }
+
+// AreaGlanceSnowpack is the numbers of GET /snow/season's summary, from the cheap summary call only: it never
+// asks for the station's full record.
+type AreaGlanceSnowpack struct {
+	// PercentOfNormal is water over normal, a whole number; null with PercentReason too_early when the normal
+	// is under 1.0 inch.
+	PercentOfNormal *int    `json:"percentOfNormal" example:"124"`
+	PercentReason   *string `json:"percentReason" example:"too_early"`
+	WaterInches     float64 `json:"waterInches" example:"11.8"`
+	NormalInches    float64 `json:"normalInches" example:"9.5"`
+	// PercentOfPeak is water now over the station's usual peak, a whole number; null without a peak.
+	PercentOfPeak *int `json:"percentOfPeak" example:"47"`
+	// Date is the station's day the numbers are from, YYYY-MM-DD.
+	Date          string  `json:"date" example:"2026-12-29"`
+	StationName   string  `json:"stationName" example:"Red Mountain Pass"`
+	DistanceMiles float64 `json:"distanceMiles" example:"0.5"`
+	// Source credits the station's network, with the licence's attribution statement where it asks for one.
+	Source SnowSeasonSource `json:"source"`
+}
+
+// glanceSnowpackWait is the longest the glance waits for its snowpack part, from the request's start, once
+// the other parts are done. A slower answer is dropped (null) but still fills the summary's cache.
+const glanceSnowpackWait = 4 * time.Second
 
 // AreaGlanceElevation is one followed elevation's snow ranges over the next 24 hours, 3 days and 7 days.
 type AreaGlanceElevation struct {
@@ -166,7 +193,7 @@ type AreaGlanceAvalanche struct {
 
 // handleGetAreaGlance godoc
 // @Summary      Snow, wind, temperature, avalanche danger and the nearest station for a saved area
-// @Description  For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust, high and low in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the peak gust in the next 24 hours with its direction; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; and the nearest SNOTEL station's new snow and depth. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.
+// @Description  For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust, high and low in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the peak gust in the next 24 hours with its direction; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
@@ -188,6 +215,12 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 	}
 
 	resp := AreaGlanceResponse{AreaID: area.ID, Source: openMeteoSource, Elevations: []AreaGlanceElevation{}}
+	// The snowpack runs beside the other parts and writes only to its own channel, so a slow or failed
+	// snowpack source never holds them back or changes them.
+	snowpackDeadline := time.NewTimer(app.snowpackWait())
+	defer snowpackDeadline.Stop()
+	snowpackDone := make(chan *AreaGlanceSnowpack, 1)
+	go func() { snowpackDone <- app.glanceSnowpack(area) }()
 	var wg sync.WaitGroup
 	wg.Add(3)
 	go func() {
@@ -207,7 +240,56 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 		resp.Avalanche = newAreaGlanceAvalanche(avalanche.Glance(f, err))
 	}()
 	wg.Wait()
+	// An answer that is already in wins over a deadline that has also passed: select alone picks at random.
+	select {
+	case resp.Snowpack = <-snowpackDone:
+	default:
+		select {
+		case resp.Snowpack = <-snowpackDone:
+		case <-snowpackDeadline.C:
+			app.logger.Warn("the snowpack for a saved area took too long; the glance goes without it")
+		}
+	}
 	c.JSON(http.StatusOK, resp)
+}
+
+// snowpackWait is glanceSnowpackWait, or the test's own wait.
+func (app *App) snowpackWait() time.Duration {
+	if app.glanceSnowpackWait > 0 {
+		return app.glanceSnowpackWait
+	}
+	return glanceSnowpackWait
+}
+
+// glanceSnowpack is the snow water against normal at the nearest station with a normal, from the summary call
+// only, or nil when no station is in range or the source failed.
+func (app *App) glanceSnowpack(area areas.Area) *AreaGlanceSnowpack {
+	if app.snowSeasonService == nil {
+		return nil
+	}
+	sum, err := app.snowSeasonService.GetSnowpackSummary(area.Latitude, area.Longitude)
+	if errors.Is(err, snowpack.ErrNoNormalStation) {
+		return nil
+	}
+	if err != nil || sum == nil {
+		app.logger.Warn("failed to get the snowpack for a saved area", "error", err)
+		return nil
+	}
+	return newAreaGlanceSnowpack(sum)
+}
+
+func newAreaGlanceSnowpack(sum *snowpack.SnowpackSummary) *AreaGlanceSnowpack {
+	s := &AreaGlanceSnowpack{
+		PercentOfNormal: sum.PercentOfNormal, WaterInches: sum.WaterIn, NormalInches: sum.NormalIn,
+		PercentOfPeak: sum.PercentOfPeak, Date: sum.Date, StationName: sum.Station.Name,
+		DistanceMiles: sum.Station.DistanceMiles,
+		Source:        SnowSeasonSource{Name: sum.Source.Name, URL: sum.Source.URL, Attribution: sum.Source.Attribution},
+	}
+	if sum.PercentReason != "" {
+		reason := sum.PercentReason
+		s.PercentReason = &reason
+	}
+	return s
 }
 
 // glanceWeather looks the area's point up (cached) and reads its weather, with the snow ranges at each

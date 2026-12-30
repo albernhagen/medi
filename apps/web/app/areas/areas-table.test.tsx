@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { describe, expect, it } from "vitest";
 import type { ApiArea } from "./areas";
-import { AreasTable } from "./areas-table";
+import { AreasTable, SnowpackCredit } from "./areas-table";
 import { SavedAreas } from "./areas-view";
 import type { ApiGlance, GlanceResult } from "./glance";
 
@@ -55,6 +55,17 @@ const glance: ApiGlance = {
     tomorrow: { above: 3, near: 2, below: null },
     problems: ["Persistent Slab", "Wind Slab"],
   },
+  snowpack: {
+    percentOfNormal: 124,
+    percentReason: null,
+    waterInches: 11.8,
+    normalInches: 9.5,
+    percentOfPeak: 47,
+    date: "2026-12-29",
+    stationName: "Red Mountain Pass",
+    distanceMiles: 0.5,
+    source: { name: "USDA NRCS SNOTEL", url: "https://wcc.sc.egov.usda.gov/", attribution: "" },
+  },
 };
 
 const ok = (g: ApiGlance = glance): Promise<GlanceResult> =>
@@ -67,7 +78,7 @@ const streamed = async (node: ReactNode) => {
 };
 
 describe("AreasTable", () => {
-  it("GivenSavedAreas_WhenRendered_ThenOneTableWithTheSevenColumnsInOrder", async () => {
+  it("GivenSavedAreas_WhenRendered_ThenOneTableWithTheEightColumnsInOrder", async () => {
     const html = await streamed(
       <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} fetchedAt={FETCHED} />,
     );
@@ -79,6 +90,7 @@ describe("AreasTable", () => {
       "Area",
       "Danger today, tomorrow",
       "Last 24 h",
+      "Snowpack",
       "Next 24 h",
       "3 days",
       "7 days",
@@ -90,7 +102,7 @@ describe("AreasTable", () => {
     const html = await streamed(
       <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} fetchedAt={FETCHED} />,
     );
-    expect(html.split('<button type="button" class="sort-button">').length - 1).toBe(7);
+    expect(html.split('<button type="button" class="sort-button">').length - 1).toBe(8);
     expect(html.match(/aria-sort="[^"]*"/g)).toEqual(['aria-sort="descending"']);
     expect(html).toMatch(
       /<th scope="col" class="col-snow" aria-sort="descending"><button[^>]*>7 days/,
@@ -121,6 +133,9 @@ describe("AreasTable", () => {
       "6.0–14.0″",
       "41 mph W",
       "High 24°, low 9°",
+      "124% of normal",
+      "11.8″ water",
+      "Red Mountain Pass, 0.5 mi",
     ]) {
       expect(text).toContain(part);
     }
@@ -147,8 +162,8 @@ describe("AreasTable", () => {
       />,
     );
     expect(html.split('<tr class="area-loading">').length - 1).toBe(2);
-    // Six placeholder cells a row, each with the cell's three-line box.
-    expect(html.split('class="cell-lines skeletons"').length - 1).toBe(12);
+    // Seven placeholder cells a row, each with the cell's three-line box.
+    expect(html.split('class="cell-lines skeletons"').length - 1).toBe(14);
     // The names show while the numbers load, and the lead sentence keeps its space.
     expect(plain(html)).toContain("Mesa Lakes");
     expect(html).toContain("areas-sentence skeletons");
@@ -172,7 +187,7 @@ describe("AreasTable", () => {
     );
     const failed = /<tr class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
     expect(plain(failed)).toContain("Mesa Lakes");
-    expect(failed.split("Didn&#x27;t load").length - 1).toBe(6);
+    expect(failed.split("Didn&#x27;t load").length - 1).toBe(7);
     expect(plain(html)).toContain("6.0–14.0″");
   });
 
@@ -184,7 +199,90 @@ describe("AreasTable", () => {
     expect(html).toContain('<button type="button" aria-pressed="true">Snow</button>');
     expect(html).toContain('<button type="button" aria-pressed="false">Safety</button>');
     expect(html).toContain('<button type="button" aria-pressed="false">Wind</button>');
+    expect(html).toContain('<button type="button" aria-pressed="false">Snowpack</button>');
     expect(html).toContain('<table class="areas-table" data-group="snow">');
+  });
+
+  it("GivenTooEarlyToCompare_WhenRendered_ThenTheWordsAndTheWaterWithNoPercent", async () => {
+    const early = {
+      ...glance.snowpack!,
+      percentOfNormal: null,
+      percentReason: "too_early",
+      waterInches: 0.4,
+    };
+    const text = plain(
+      await streamed(
+        <AreasTable
+          areas={[area("a1", "Mesa Lakes")]}
+          glances={{ a1: ok({ ...glance, snowpack: early }) }}
+          fetchedAt={FETCHED}
+        />,
+      ),
+    );
+    expect(text).toContain("Too early to compare");
+    expect(text).toContain("0.4″ water");
+    expect(text).not.toContain("% of normal");
+  });
+
+  it("GivenNoSnowpackOrAnOlderApiWithout_WhenRendered_ThenADashAndTheRowStillLoads", async () => {
+    const older: ApiGlance = { ...glance };
+    delete older.snowpack;
+    for (const g of [{ ...glance, snowpack: null }, older]) {
+      const html = await streamed(
+        <AreasTable
+          areas={[area("a1", "Mesa Lakes")]}
+          glances={{ a1: ok(g) }}
+          fetchedAt={FETCHED}
+        />,
+      );
+      const cell = /<td class="col-snowpack">(.*?)<\/td>/.exec(html)?.[1] ?? "";
+      expect(plain(cell)).toBe("–");
+      expect(plain(html)).toContain("Today 3 Considerable");
+      expect(plain(html)).toContain("6.0–14.0″");
+    }
+  });
+
+  it("GivenASnowpack_WhenRendered_ThenNoDangerColourInItsCellAndItsSourceCredited", async () => {
+    const bc = {
+      ...glance.snowpack!,
+      percentOfNormal: 40,
+      source: {
+        name: "Province of British Columbia",
+        url: "https://catalogue.data.gov.bc.ca/",
+        attribution:
+          "Contains information licensed under the Open Government Licence – British Columbia.",
+      },
+    };
+    const html = await streamed(
+      <AreasTable
+        areas={[area("a1", "Mesa Lakes"), area("a2", "Revelstoke")]}
+        glances={{ a1: ok(), a2: ok({ ...glance, snowpack: bc }) }}
+        fetchedAt={FETCHED}
+      />,
+    );
+    const cells = html.match(/<td class="col-snowpack">.*?<\/td>/g) ?? [];
+    expect(cells).toHaveLength(2);
+    for (const cell of cells) expect(cell).not.toContain("danger");
+    // The credit lists what has loaded, so it is drawn from the loaded rows.
+    const credit = renderToStaticMarkup(
+      <SnowpackCredit
+        rows={[
+          { area: area("a1", "Mesa Lakes"), result: { ok: true, glance } },
+          {
+            area: area("a2", "Revelstoke"),
+            result: { ok: true, glance: { ...glance, snowpack: bc } },
+          },
+          {
+            area: area("a3", "Skyway"),
+            result: { ok: true, glance: { ...glance, snowpack: null } },
+          },
+        ]}
+      />,
+    );
+    expect(plain(credit)).toBe(
+      "Snowpack from USDA NRCS SNOTEL and Province of British Columbia. Contains information licensed under the Open Government Licence – British Columbia.",
+    );
+    expect(credit).toContain('href="https://catalogue.data.gov.bc.ca/"');
   });
 
   it("GivenAnUnratedForecast_WhenRendered_ThenTheDangerCellSaysSoWithNoDangerColour", async () => {
@@ -237,7 +335,7 @@ describe("table at 760 px and narrower", () => {
   it("GivenANarrowScreen_WhenStyled_ThenTheColumnButtonsShowAndOnlyTheChosenGroupDoes", () => {
     const narrow = /@media \(max-width: 760px\) \{([^]*?)\n\}/.exec(css)?.[1] ?? "";
     expect(narrow).toMatch(/\.areas-groups \{\s*display: flex;/);
-    for (const group of ["snow", "safety", "wind"]) {
+    for (const group of ["snow", "safety", "wind", "snowpack"]) {
       expect(narrow).toContain(`.areas-table:not([data-group="${group}"]) .col-${group}`);
     }
     expect(css).toMatch(/\.areas-groups \{\s*display: none;/);
