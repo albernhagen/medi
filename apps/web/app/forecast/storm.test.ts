@@ -187,15 +187,28 @@ describe("stormHeadline", () => {
     );
   });
 
-  it("GivenALaterStormFewerModelsReach_WhenWritten_ThenSaysHowManyReachIt", () => {
+  it("GivenALaterStormFewerModelsReachPastDaySeven_WhenWritten_ThenSaysHowManyReachItAsARange", () => {
     const tenthDay = between(at(10, 6), at(10, 20));
     const models = RATES.map((rate, k) => ({
       snow: (i: number) =>
         k < 3 && i > at(7, 0) ? null : tenthDay(i) ? 0.2 : weekendSnow(rate)(i),
     }));
     expect(headlineOf(models).more).toBe(
-      "Next storm: about 3″ Sunday morning to evening (Jan 17), 2 of 5 models reach it.",
+      // Past day 7 a total is always low to high, never "about 3″" (MEDI-342).
+      "Next storm: 3.0–3.0″ Sunday morning to evening (Jan 17), 2 of 5 models reach it.",
     );
+  });
+
+  it("GivenAStormThatRunsFromDaySevenIntoDayEight_WhenWritten_ThenItsTotalIsALowToHighRange", () => {
+    // Every model agrees, so inside the week this would read "about 5″" (MEDI-342).
+    const models = RATES.map(() => ({
+      snow: (i: number) => (between(at(6, 12), at(7, 11))(i) ? 0.2 : 0),
+    }));
+    expect(headlineOf(models, nowAt(0, 12)).headline).toMatch(/^4\.8–4\.8″ from Wednesday/);
+    const inWeek = RATES.map(() => ({
+      snow: (i: number) => (between(at(5, 12), at(6, 11))(i) ? 0.2 : 0),
+    }));
+    expect(headlineOf(inWeek, nowAt(0, 12)).headline).toMatch(/^About 5″ from Tuesday/);
   });
 
   it("GivenAFreezingLevelAboveThePoint_WhenWritten_ThenSaysWhenItRisesAboveIt", () => {
@@ -220,7 +233,7 @@ describe("stormHeadline", () => {
     const models = RATES.map(() => ({ snow: (i: number) => (i >= at(13, 12) ? 0.2 : 0) }));
     const storm = headlineOf(models, nowAt(0, 12));
     expect(storm.headline).toMatch(
-      /^About 5″ from Wednesday afternoon \(Jan 20\), still snowing when the 14 days end/,
+      /^5\.0–5\.0″ from Wednesday afternoon \(Jan 20\), still snowing when the 14 days end/,
     );
   });
 

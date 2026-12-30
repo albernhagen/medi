@@ -121,9 +121,14 @@ describe("toProbabilityView", () => {
       dayName: "Thursday",
       chances: [80.6, 35.3, 0.2],
       members: 82,
+      snowfall: { low: 0.5, high: 8 },
     });
     // The last, part day: no member covers it.
-    expect(all.days.at(-1)).toMatchObject({ chances: [null, null, null], members: 0 });
+    expect(all.days.at(-1)).toMatchObject({
+      chances: [null, null, null],
+      members: 0,
+      snowfall: null,
+    });
   });
 
   it("GivenAThresholdTheApiLeftOut_WhenLinedUp_ThenItsChanceIsADash", () => {

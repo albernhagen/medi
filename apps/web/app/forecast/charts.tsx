@@ -63,6 +63,7 @@ import {
   pressName,
   toggleAndKeep,
 } from "./model-lines";
+import { endSnowTotals, lateSnowWords, SKILL_DAYS } from "./long-range";
 import {
   COARSE_NOTE,
   RANGES,
@@ -367,6 +368,7 @@ function LineLabels({
   top,
   bottom,
   blocked = [],
+  cut = null,
 }: {
   frame: Frame;
   y: (v: number) => number;
@@ -375,6 +377,8 @@ function LineLabels({
   bottom: number;
   /** Baselines of other text at the right edge, such as the scale's labels: names keep clear. */
   blocked?: number[];
+  /** The hour the lines are cut at (MEDI-342): a line that ends there shares the chart's one label. */
+  cut?: number | null;
 }) {
   const keys = new Map(lines.map(({ model }) => [model.id, model.key]));
   const early: { id: string; name: string; x: number; y: number }[] = [];
@@ -384,6 +388,7 @@ function LineLabels({
     if (last < 0) continue;
     const end = endHour(values);
     if (end === null) full.push({ id: model.id, name: model.name, y: y(values[last]!) });
+    else if (cut != null && end === cut - 1) continue;
     else early.push({ id: model.id, name: model.name, x: frame.x(end), y: y(values[end]!) });
   }
   const stops = endLabels(early, frame.width, top);
@@ -463,6 +468,9 @@ function Pole({ frame, y, top }: { frame: Frame; y: (v: number) => number; top: 
   );
 }
 
+/** The width "Chances only past day 7" needs at the 14 px label size, so it flips before the edge. */
+const CUT_LABEL_ROOM = 170;
+
 /**
  * The snow total row. Chance bands, when given, sit behind the model lines; the models' own
  * shading and middle line then step aside, since bands and model shading never share a chart. The
@@ -475,6 +483,7 @@ function SnowChart({
   lines,
   bands,
   bandsReady,
+  cut = null,
 }: {
   frame: Frame;
   hourly: HourlyForecast;
@@ -484,6 +493,11 @@ function SnowChart({
   bands: (Band | null)[] | null;
   /** The bands of the chosen ensemble, drawn or not, for the scale. */
   bandsReady: (Band | null)[] | null;
+  /**
+   * The first hour of day 8, when the range shows it (MEDI-342): the model lines end there with
+   * one label for them all, and only the chance bands go on.
+   */
+  cut?: number | null;
 }) {
   const height = phone ? 230 : 300;
   const top = 16;
@@ -535,6 +549,16 @@ function SnowChart({
           />
         </>
       ) : null}
+      {cut != null ? (
+        <text
+          className="tick end-label"
+          x={frame.x(cut) + (frame.x(cut) + CUT_LABEL_ROOM > frame.width ? -4 : 4)}
+          y={top + 16}
+          textAnchor={frame.x(cut) + CUT_LABEL_ROOM > frame.width ? "end" : "start"}
+        >
+          Chances only past day {SKILL_DAYS}
+        </text>
+      ) : null}
       {lines ? (
         <>
           <ModelLines frame={frame} y={y} lines={modelLines} />
@@ -545,6 +569,7 @@ function SnowChart({
             top={top}
             bottom={bottom}
             blocked={rightTickBaselines(frame, y, ticks)}
+            cut={cut}
           />
         </>
       ) : null}
@@ -1268,6 +1293,7 @@ export function SnowField({
   startClosed = [],
   startChoices = {},
   startNow = null,
+  skillHours,
 }: {
   /** Every hour the page has, up to 14 days; the reader's range picks the first 3, 7 or 14. */
   hourly: HourlyForecast;
@@ -1304,6 +1330,11 @@ export function SnowField({
    * waits for the browser's clock, so the server's and the browser's first render match.
    */
   startNow?: number | null | undefined;
+  /**
+   * The hours inside days 1 to 7, counting today as day 1 (MEDI-342). Every snow total ends there:
+   * past it the snow total chart shows only the chance bands. Without it, totals run to the end.
+   */
+  skillHours?: number | undefined;
 }) {
   const { ref, width, phone } = usePlotSize(startAsPhone);
   // The range: the reader's saved choice once the browser has read it, else the width's default
@@ -1314,11 +1345,14 @@ export function SnowField({
   }, []);
   const span = savedRange ?? startDays ?? defaultRange(phone);
   const dates = useMemo(() => days.map((d) => d.date), [days]);
-  const hourly = useMemo(
-    () => firstHours(allHours, rangeHours(allHours.times, dates, span)),
-    [allHours, dates, span],
-  );
+  // Snow totals end at day 7 (MEDI-342); every other series keeps each model's hours.
+  const hourly = useMemo(() => {
+    const first = firstHours(allHours, rangeHours(allHours.times, dates, span));
+    return skillHours === undefined ? first : endSnowTotals(first, skillHours);
+  }, [allHours, dates, span, skillHours]);
   const hours = hourly.times.length;
+  /** The first hour of day 8 when the range shows it, else null. */
+  const cut = skillHours !== undefined && skillHours < hours ? skillHours : null;
   const [picked, setHour] = useState(start);
   // A stake past the range's end sits on its last hour.
   const hour = clampHour(picked, hours);
@@ -1425,7 +1459,8 @@ export function SnowField({
     nights: nightsWithin(allNights, hours),
   };
   const read = readingsAt(shown, hour);
-  const headers = groupHeaders(read);
+  // Past day 7 the snow total is the ensembles' likely range, or a dash, never a model total.
+  const pastSkill = cut !== null && hour >= cut;
   const group = (id: ChartId, name: string): Group => ({
     id,
     name,
@@ -1439,6 +1474,22 @@ export function SnowField({
         gust: gustWords(ensemble.gust[hour] ?? null),
       }
     : null;
+  const lateSnow =
+    pastSkill && bandsOn && ensemble ? lateSnowWords(ensemble.snowTotal[hour] ?? null) : null;
+  const baseHeaders = groupHeaders(read);
+  const headers = pastSkill
+    ? {
+        ...baseHeaders,
+        snow: { reading: lateSnow?.likely ?? null, note: "Likely range, ensembles" },
+      }
+    : baseHeaders;
+  const lateNote = !pastSkill
+    ? null
+    : lateSnow
+      ? `Past day ${SKILL_DAYS} this chart shows only the ensembles' chance bands.`
+      : ensemble && !choices.bands
+        ? `Past day ${SKILL_DAYS} this chart shows only the chance bands, which are off.`
+        : `Past day ${SKILL_DAYS} this chart shows only the ensembles' chances, which are unavailable for this hour.`;
   const box = sliderBox(width, hours, THUMB);
 
   const moveTo = (e: PointerEvent<HTMLDivElement>) => {
@@ -1572,28 +1623,39 @@ export function SnowField({
             group={group("snow", "Snow total")}
             plot={plot}
             reading={
-              <>
-                {linesOn ? <ModelReadings models={read.snow.models} /> : null}
-                {bandsOn && words ? (
-                  <p className={linesOn ? "field-quiet band-reading" : "large-reading"}>
-                    <LikelyText words={words.snow} />
-                  </p>
-                ) : null}
-                {linesOn ? (
-                  <p className="field-quiet">
-                    {someHidden ? "Models shown" : "All models"} <Shown text={read.snow.range} />
-                    {bandsOn ? null : (
-                      <>
-                        , average <Shown text={read.snow.middle} /> (dotted)
-                      </>
-                    )}
-                  </p>
-                ) : null}
-                {linesOn && read.snowMath ? (
-                  <p className="field-quiet snow-math-line">{read.snowMath}</p>
-                ) : null}
-                {!linesOn && !bandsOn ? linesOff : null}
-              </>
+              pastSkill ? (
+                <>
+                  {lateSnow ? (
+                    <p className="large-reading">
+                      <LikelyText words={lateSnow} />
+                    </p>
+                  ) : null}
+                  <p className="field-quiet">{lateNote}</p>
+                </>
+              ) : (
+                <>
+                  {linesOn ? <ModelReadings models={read.snow.models} /> : null}
+                  {bandsOn && words ? (
+                    <p className={linesOn ? "field-quiet band-reading" : "large-reading"}>
+                      <LikelyText words={words.snow} />
+                    </p>
+                  ) : null}
+                  {linesOn ? (
+                    <p className="field-quiet">
+                      {someHidden ? "Models shown" : "All models"} <Shown text={read.snow.range} />
+                      {bandsOn ? null : (
+                        <>
+                          , average <Shown text={read.snow.middle} /> (dotted)
+                        </>
+                      )}
+                    </p>
+                  ) : null}
+                  {linesOn && read.snowMath ? (
+                    <p className="field-quiet snow-math-line">{read.snowMath}</p>
+                  ) : null}
+                  {!linesOn && !bandsOn ? linesOff : null}
+                </>
+              )
             }
           >
             <SnowChart
@@ -1603,16 +1665,27 @@ export function SnowField({
               lines={linesOn}
               bands={snowBands}
               bandsReady={snowReady}
+              cut={cut}
             />
             {card(
-              <>
-                {linesOn ? <ModelCard models={read.snow.models} /> : null}
-                {bandsOn && words ? (
+              pastSkill ? (
+                lateSnow ? (
                   <strong>
-                    <LikelyText words={words.snow} />
+                    <LikelyText words={lateSnow} />
                   </strong>
-                ) : null}
-              </>,
+                ) : (
+                  <p>{ensemble && !choices.bands ? "Chance bands off" : "Chance unavailable"}</p>
+                )
+              ) : (
+                <>
+                  {linesOn ? <ModelCard models={read.snow.models} /> : null}
+                  {bandsOn && words ? (
+                    <strong>
+                      <LikelyText words={words.snow} />
+                    </strong>
+                  ) : null}
+                </>
+              ),
             )}
           </GroupRow>
 
