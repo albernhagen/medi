@@ -47,6 +47,12 @@ var (
 	ErrPlaceNotFound = errors.New("no shared place has that ID")
 )
 
+// Point is where a saved area is.
+type Point struct {
+	Latitude  float64
+	Longitude float64
+}
+
 // Area is one saved area.
 type Area struct {
 	ID        string

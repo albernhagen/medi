@@ -15,7 +15,7 @@ An open approval holds back later applies, so reject one you don't want. A run f
 
 ## Change a setting
 
-- **Most settings** are in `infra/prod/services.tf`, `digest.tf`, `video-forecast.tf` or a default in `variables.tf`. Merge the change and approve the apply. A deploy then ships it on its own.
+- **Most settings** are in `infra/prod/services.tf`, `digest.tf`, `video-forecast.tf`, `forecastcheck.tf` or a default in `variables.tf`. Merge the change and approve the apply. A deploy then ships it on its own.
 - **A private setting,** such as the alert address, is in the secret `TFVARS`. GitHub never shows a secret again, so keep your own copy of `terraform.tfvars`. Paste the whole new text into both environments, `plan` and `apply`, under Settings, [Environments](https://github.com/albernhagen/medi/settings/environments). Then run Terraform apply from Actions and approve it.
 - **A new value for an app secret,** such as the Claude key: add a version in [Secret Manager](https://console.cloud.google.com/security/secret-manager), then run [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml) from Actions.
 
@@ -30,7 +30,7 @@ A release that doesn't start or answer never gets traffic. One that starts but a
 1. **Go back now.** In [Cloud Run](https://console.cloud.google.com/run), open the service, then **Revisions**, **Manage traffic**, and give the previous revision 100%. That takes seconds. The deploy run's summary names it.
 2. **Then revert the commit on `main`.** The next deploy always ships `main`, so without the revert it brings the problem back.
 
-The digest and video jobs have no revisions. The revert's deploy fixes them; to stop one sooner, pause its schedules in Cloud Scheduler.
+The three jobs have no revisions. The revert's deploy fixes them; to stop one sooner, pause its schedules in Cloud Scheduler.
 
 ## Connect GitHub (once)
 

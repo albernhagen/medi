@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Points a Cloud Run job at a new image, with the settings Terraform wrote (digest.tf, video-forecast.tf).
+# Points a Cloud Run job at a new image, with the settings Terraform wrote (digest.tf, video-forecast.tf,
+# forecastcheck.tf).
 # Run by deploy-prod.yml as `deploy-job.sh <job>`, with IMAGE (by digest) and REGION set. It doesn't
 # start the job.
 set -euo pipefail
@@ -16,11 +17,23 @@ env_file="$(mktemp)"
 trap 'rm -f "$env_file"' EXIT
 get .env >"$env_file"
 
+# An empty flag value isn't the same as none, so a job without env or secrets clears them.
+if [ "$(jq '.env | length' <<<"$settings")" = 0 ]; then
+  env_flag=--clear-env-vars
+else
+  env_flag="--env-vars-file=$env_file"
+fi
+if [ "$(jq '.secrets | length' <<<"$settings")" = 0 ]; then
+  secrets_flag=--clear-secrets
+else
+  secrets_flag="--set-secrets=$(get '.secrets | to_entries | map("\(.key)=\(.value)") | join(",")')"
+fi
+
 flags=(
   "--image=$IMAGE"
   "--region=$REGION"
-  "--env-vars-file=$env_file"
-  "--set-secrets=$(get '.secrets | to_entries | map("\(.key)=\(.value)") | join(",")')"
+  "$env_flag"
+  "$secrets_flag"
   "--service-account=$(get .serviceAccount)"
   "--command=$(get .command)"
   "--args=$(get '.args | join(",")')"

@@ -103,6 +103,31 @@ run "the_video_job_is_bounded_and_reads_only_its_keys" {
   }
 }
 
+run "the_forecast_check_job_is_bounded_and_its_records_stay" {
+  command = plan
+
+  assert {
+    condition     = local.forecast_check_settings.maxRetries == 0 && local.forecast_check_settings.timeout == "300s" && google_cloud_scheduler_job.forecast_check.time_zone == "America/Denver"
+    error_message = "A run must not retry or outlast 5 minutes, and must follow Denver time."
+  }
+  assert {
+    condition     = length(local.forecast_check_settings.secrets) == 0 && google_service_account.forecast_check.account_id == "medi-forecast-check"
+    error_message = "The job needs Firestore only: no secrets, and an account of its own."
+  }
+  assert {
+    condition     = google_cloud_run_v2_job_iam_member.scheduler_runs_forecast_check.role == "roles/run.invoker"
+    error_message = "Only the scheduler's account may be allowed to start the job."
+  }
+  assert {
+    condition     = google_firestore_field.forecast_records_models.collection == "forecastRecords" && length(google_firestore_field.forecast_records_models.ttl_config) == 0
+    error_message = "Forecast records must never expire."
+  }
+  assert {
+    condition     = google_monitoring_alert_policy.forecast_check.conditions[0].condition_threshold[0].threshold_value == 0
+    error_message = "One failed run must send an email: the day can't be recorded later."
+  }
+}
+
 run "only_the_right_github_jobs_sign_in" {
   command = apply # the pool's name is known only after an apply; the provider is a mock
 

@@ -54,3 +54,13 @@ resource "google_firestore_field" "open_meteo_answers_ttl" {
   # No index: nothing queries by this field.
   index_config {}
 }
+
+# Forecast records (apps/api/internal/forecastcheck/firestorerecords) stay forever, so no ttl_config.
+# Firestore would index each model's every day, about 500 entries a record that nothing queries by.
+resource "google_firestore_field" "forecast_records_models" {
+  database   = google_firestore_database.default.name
+  collection = "forecastRecords"
+  field      = "models"
+
+  index_config {}
+}

@@ -7,6 +7,7 @@
 - `digestSends/{YYYY-MM-DD}`: the day's count of emails sent through Resend, for its daily cap (ADR-0088). Digests and welcome emails share it.
 - `welcomeSends/{YYYY-MM-DD}`: the day's count of welcome emails, at most 20 (ADR-0149).
 - `summaries/{shareKey}`: one stored AI summary per forecast point, time zone and avalanche zone, with a hash of its inputs. It is replaced when the inputs change and the stored one is at least 6 hours old, or sooner when a new day starts or its avalanche forecast expires or is replaced. It holds no avoid list: that is built from the center's forecast when the summary is served.
+- `forecastRecords/{point}_{date}`: what each model forecast for one saved point (rounded to 0.01 degrees) on one date, as daily water and snow for up to 15 days. The `forecastcheck` job writes them from the saved forecasts. They never expire (ADR-0167).
 
 **Firebase Auth** holds user accounts (its emulator today). The web server keeps the Firebase ID token in an HttpOnly cookie (`medi_session`, at most an hour).
 

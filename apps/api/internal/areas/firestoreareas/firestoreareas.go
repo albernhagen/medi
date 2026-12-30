@@ -240,6 +240,78 @@ func (s *Store) List(ctx context.Context, userID string) ([]areas.Area, error) {
 	return list, nil
 }
 
+// pointsPageSize is how many areas ListPoints reads a page: about 300 bytes each, well under
+// firestorerest.MaxBodyBytes.
+const pointsPageSize = 500
+
+// ListPoints returns the point of every user's saved areas, without the user or the name, for a job
+// that covers all of them. unreadable counts the area documents with no usable point, which are left
+// out. It refuses to read more than maxAreas.
+func (s *Store) ListPoints(ctx context.Context, maxAreas int) (points []areas.Point, unreadable int, err error) {
+	after := ""
+	for {
+		page, err := s.pointsPage(ctx, after)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, d := range page {
+			latitude, latOK := d.Fields["latitude"].number()
+			longitude, lonOK := d.Fields["longitude"].number()
+			if !latOK || !lonOK {
+				unreadable++
+				continue
+			}
+			points = append(points, areas.Point{Latitude: latitude, Longitude: longitude})
+		}
+		if len(points)+unreadable > maxAreas {
+			return nil, 0, fmt.Errorf("more than %d saved areas: refusing to read further", maxAreas)
+		}
+		if len(page) < pointsPageSize {
+			return points, unreadable, nil
+		}
+		after = page[len(page)-1].Name
+	}
+}
+
+// pointsPage reads up to pointsPageSize areas of every user, in name order, after the named one.
+func (s *Store) pointsPage(ctx context.Context, after string) ([]document, error) {
+	query := map[string]any{
+		"from": []map[string]any{{"collectionId": AreasCollection, "allDescendants": true}},
+		"select": map[string]any{"fields": []map[string]any{
+			{"fieldPath": "latitude"}, {"fieldPath": "longitude"},
+		}},
+		"orderBy": []map[string]any{{"field": map[string]any{"fieldPath": "__name__"}}},
+		"limit":   pointsPageSize,
+	}
+	if after != "" {
+		query["startAt"] = map[string]any{"values": []map[string]any{{"referenceValue": after}}, "before": false}
+	}
+	status, body, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("runQuery"), map[string]any{"structuredQuery": query})
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, &firestorerest.StatusError{Status: status}
+	}
+	var entries []struct {
+		Document *document       `json:"document"`
+		Error    json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return nil, fmt.Errorf("firestore query answer is not JSON: %w", err)
+	}
+	var page []document
+	for _, e := range entries {
+		if e.Error != nil {
+			return nil, errors.New("firestore query answer holds an error")
+		}
+		if e.Document != nil {
+			page = append(page, *e.Document)
+		}
+	}
+	return page, nil
+}
+
 // Get reads one area. A missing one, or another user's, is ErrNotFound.
 func (s *Store) Get(ctx context.Context, userID, areaID string) (areas.Area, error) {
 	if err := checkIDs(userID, areaID); err != nil {

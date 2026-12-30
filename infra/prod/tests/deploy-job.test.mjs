@@ -1,4 +1,4 @@
-// One script deploys both jobs: each must get its own settings, and only its own.
+// One script deploys every job: each must get its own settings, and only its own.
 // gcloud is a stand-in; needs bash and jq.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -77,6 +77,14 @@ test("updates the named job with that job's own settings", () => {
     );
     expect(JSON.parse(env)).toEqual({ MEDI_AUTH_PROJECTID: `project-of-${job}` });
   }
+});
+
+test("a job with no env and no secrets has both cleared", () => {
+  const job = "medi-forecast-check";
+  const { status, update } = run([job], { [job]: settings(job, { env: {}, secrets: {} }) });
+  expect(status).toBe(0);
+  expect(update).toEqual(expect.arrayContaining(["--clear-env-vars", "--clear-secrets"]));
+  expect(update.join(" ")).not.toMatch(/--env-vars-file|--set-secrets/);
 });
 
 test("only the digest is warned about a missing sender", () => {

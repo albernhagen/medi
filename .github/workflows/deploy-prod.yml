@@ -126,6 +126,13 @@ jobs:
             / 307
             /sign-in 200
 
+      # Also the API's image, and it doesn't start the job. Nobody waits for this job, so a problem with
+      # it never holds up or undoes a release.
+      - name: Update the forecast check job
+        env:
+          IMAGE: ${{ env.IMAGE_BASE }}/api@${{ steps.api-image.outputs.digest }}
+        run: infra/prod/deploy-job.sh medi-forecast-check || echo "::warning::The forecast check job wasn't updated. If Terraform apply still waits for approval, approve it, and a deploy follows."
+
       # Ten minutes of real traffic. A release that starts fine can still fail for users.
       - name: Watch for server errors
         run: infra/prod/watch-release.sh watch
