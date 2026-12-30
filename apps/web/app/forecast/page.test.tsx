@@ -45,6 +45,12 @@ const ready = (f: ApiForecast = forecast, now = NOW) =>
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
 /** A snow by model cell's snow, without the water under it. */
 const snowPart = (cell: string) => cell.split('<span class="water-cell">')[0]!;
+/** What a sighted reader sees: the text without the words only screen readers get. */
+const visible = (html: string) =>
+  html
+    .replace(/<span class="visually-hidden">[^<]*<\/span>/g, "")
+    .split(/<[^>]*>/)
+    .join("");
 
 const html = ready();
 const text = plain(html);
@@ -133,8 +139,9 @@ describe("ForecastPage with the live discussion", () => {
     const { page, urls } = await render(usForecast, () => reply(discussion()));
     // The fifth call is the saved areas, for "Save this area" (MEDI-97); the sixth the measured
     // snow depth, for a US point (MEDI-192); the seventh the forecast accuracy, also US only
-    // (MEDI-346).
-    expect(urls).toHaveLength(7);
+    // (MEDI-346); the eighth the nearby stations, for the "Right now" line (MEDI-299).
+    expect(urls).toHaveLength(8);
+    expect(urls).toContain("http://api:8080/snow/stations?latitude=39.11539&longitude=-107.6584");
     expect(urls).toContain("http://api:8080/snow/depth?latitude=39.11539&longitude=-107.6584");
     expect(urls).toContain(
       "http://api:8080/weather/accuracy?latitude=39.11539&longitude=-107.6584",
@@ -499,9 +506,9 @@ describe("ForecastPage", () => {
   it("GivenALiveForecast_WhenRendered_ThenTheNextStormShowsItsHeadlineThenItsDetails", () => {
     const { storm } = buildForecastView(forecast, NOW);
     const section = html.split('<section class="next-storm"')[1]!.split("</section>")[0]!;
-    const lines = [...section.matchAll(/<p class="([^"]+)">([^<]*)<\/p>/g)].map((m) => [
+    const lines = [...section.matchAll(/<p class="([^"]+)">(.*?)<\/p>/g)].map((m) => [
       m[1],
-      m[2]!.replaceAll("&#x27;", "'"),
+      visible(m[2]!).replaceAll("&#x27;", "'"),
     ]);
     expect(lines[0]).toEqual(["summary", storm.headline]);
     if (storm.detail) expect(lines).toContainEqual(["storm-detail", storm.detail]);
@@ -639,14 +646,14 @@ describe("ForecastPage", () => {
     expect(html).not.toContain("avalanche.state.co.us");
   });
 
-  it("GivenALiveForecast_WhenRendered_ThenTheTableHasWaterAndAMedianRowAndTheSnowMathOpensInPlace", () => {
+  it("GivenALiveForecast_WhenRendered_ThenTheTableHasWaterAndAnAverageRowAndTheSnowMathOpensInPlace", () => {
     // The page itself, not only stake.ts and snow-math.ts: dropping view.snowMath or the water
     // cells from the screen fails here (MEDI-327).
     expect(html).toMatch(/<details[^>]*>\s*<summary>How snow is worked out<\/summary>/);
     expect(text).toContain("Snow is water times a snow ratio");
     expect(text).toMatch(/Over the next (day|\d+ days), the (ratio came from|forecast didn)/);
     const table = html.slice(html.indexOf(">Snow by model</h2>"));
-    expect(table).toMatch(/<th[^>]*>Median<\/th>/);
+    expect(table).toMatch(/<th[^>]*>Average<\/th>/);
     expect(table).toMatch(/\d\.\d\d/);
   });
 
@@ -658,7 +665,8 @@ describe("ForecastPage", () => {
     for (const reading of ["NBM 8.5", "ECMWF 4.6", "GEM 3.5", "GFS 3.1"]) {
       expect(text).toContain(reading);
     }
-    expect(text).toContain("All models 3.0–8.5, middle 3.5");
+    expect(visible(html)).toContain("All models 3.0–8.5″, average 4.5″");
+    expect(text).toContain("3.0 to 8.5 inches");
     for (const reading of ["NBM 32°F", "ECMWF 35°F", "GEM 33°F", "GFS 29°F"]) {
       expect(text).toContain(reading);
     }
@@ -727,16 +735,16 @@ describe("ForecastPage", () => {
     const rows: Record<string, string[]> = Object.fromEntries(
       [...html.matchAll(/<tr><th scope="row">([^<]+)<\/th>(.*?)<\/tr>/g)].map((m) => [
         m[1]!,
-        [...m[2]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(snowPart(c[1]!))),
+        [...m[2]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => visible(snowPart(c[1]!))),
       ]),
     );
     const friday = Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, v[1]]));
     expect(friday).toEqual({
-      NBM: "7.9",
-      ECMWF: "4.2",
-      GEM: "3.3",
-      GFS: "3.1",
-      AIFS: "2.3",
+      NBM: "7.9″",
+      ECMWF: "4.2″",
+      GEM: "3.3″",
+      GFS: "3.1″",
+      AIFS: "2.3″",
     });
     // A run that ends early Sunday: the API marks Sunday partial, so a dash, never the partial sum.
     const ended = ready(withRunEnding(forecast, "EcmwfAifs025Single", 77));
@@ -968,22 +976,22 @@ describe("snow field", () => {
     expect(cards(35, true)).toEqual([]);
     const [snow, depth, temperature, water, wind, ...rest] = cards(35, false);
     expect(rest).toEqual([]);
-    expect(depth).toEqual(["Fri Feb 20, 11 AM", "ECMWF", "25 in", "GFS", "21 in", "GEM", "9 in"]);
+    expect(depth).toEqual(["Fri Feb 20, 11 AM", "ECMWF", "25″", "GFS", "21″", "GEM", "9″"]);
     expect(snow).toEqual([
       "Fri Feb 20, 11 AM",
       "NBM",
-      "5.8 in",
+      "5.8″",
       "ECMWF",
-      "3.2 in",
+      "3.2″",
       "GFS",
-      "2.2 in",
+      "2.2″",
       "AIFS",
-      "2.2 in",
+      "2.2″",
       "GEM",
-      "1.7 in",
+      "1.7″",
     ]);
     expect(temperature).toHaveLength(11);
-    expect(water).toEqual(["Fri Feb 20, 11 AM", "0.02 in snow"]);
+    expect(water).toEqual(["Fri Feb 20, 11 AM", "0.03″ snow"]);
     expect(wind).toEqual(["Fri Feb 20, 11 AM", "Wind 5 mph", "Gusts 21"]);
   });
 
@@ -1095,10 +1103,11 @@ describe("snow field", () => {
     expect(depth).not.toContain("model-nbm");
     expect(depth).not.toContain("NBM");
     expect(depth).not.toContain('class="pole"');
-    const text = depth.split(/<[^>]*>/).join("");
-    expect(text).toContain("ECMWF 25 in");
-    expect(text).toContain("GEM 9 in");
-    expect(text).toContain("GFS 21 in");
+    const text = visible(depth);
+    expect(text).toContain("ECMWF 25″");
+    expect(text).toContain("GEM 9″");
+    expect(text).toContain("GFS 21″");
+    expect(plain(depth)).toContain("ECMWF 25″25 inches");
     expect(text).toContain("estimate for its grid square, not a measurement");
     expect(out).not.toMatch(/NaN|Infinity/);
   });

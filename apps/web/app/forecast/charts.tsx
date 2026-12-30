@@ -17,6 +17,8 @@ import {
   type Ref,
 } from "react";
 import { bandPath, linearScale, linePath, markStep, niceDomain } from "./chart-geometry";
+import { Measure } from "../../components/measure";
+import { spokenLengths, tickLabel, type LengthKind } from "../../lib/units";
 import {
   DEFAULT_CHOICES,
   readChoices,
@@ -168,18 +170,24 @@ function Grid({
   );
 }
 
-/** Tick values above their gridlines, drawn over the data. The unit is on the top one only. */
+/**
+ * Tick values above their gridlines, drawn over the data. The unit is on the top one only. A chart
+ * of snow, water or depth passes `length` and no unit: its ticks are inches and go through the
+ * unit formatter, number and unit together.
+ */
 function TickLabels({
   frame,
   y,
   ticks,
-  unit,
+  unit = "",
+  length,
   side: preferred = "right",
 }: {
   frame: Frame;
   y: (v: number) => number;
   ticks: number[];
-  unit: string;
+  unit?: string;
+  length?: LengthKind;
   side?: "left" | "right";
 }) {
   const side = labelSide(
@@ -199,8 +207,9 @@ function TickLabels({
           y={y(t) - 5}
           textAnchor={side === "left" ? "start" : "end"}
         >
-          {t}
-          {i === ticks.length - 1 ? unit : ""}
+          {length
+            ? tickLabel(t, i === ticks.length - 1, { kind: length })
+            : `${t}${i === ticks.length - 1 ? unit : ""}`}
         </text>
       ))}
     </g>
@@ -409,7 +418,7 @@ function SnowChart({
           </g>
         </>
       ) : null}
-      <TickLabels frame={frame} y={y} ticks={ticks} unit=" in" />
+      <TickLabels frame={frame} y={y} ticks={ticks} length="snow" />
       <StakeLine frame={frame} top={phone ? 0 : -16} bottom={top} />
       <Pole frame={frame} y={y} top={domainTop} />
       {lines ? <Dots frame={frame} y={y} lines={modelLines} /> : null}
@@ -535,7 +544,7 @@ function WaterChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast })
           </g>
         );
       })}
-      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit=" in" />
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} length="water" />
       <StakeLine frame={frame} top={0} bottom={height} />
     </Svg>
   );
@@ -650,7 +659,7 @@ function DepthChart({
           <ModelLines frame={frame} y={y} lines={lines} />
         </>
       ) : null}
-      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit=" in" />
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} length="snow" />
       <StakeLine frame={frame} top={0} bottom={height} />
       {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
     </Svg>
@@ -724,12 +733,7 @@ function Shown({ text, unit = "" }: { text: string | null; unit?: string }) {
       </>
     );
   }
-  return (
-    <>
-      {text}
-      {unit}
-    </>
-  );
+  return <Measure text={`${text}${unit}`} />;
 }
 
 function ModelReadings({ models, unit = "" }: { models: ModelReading[]; unit?: string }) {
@@ -770,7 +774,7 @@ export function StakeCard({
   );
 }
 
-export function ModelCard({ models, unit }: { models: ModelReading[]; unit: string }) {
+export function ModelCard({ models, unit = "" }: { models: ModelReading[]; unit?: string }) {
   return (
     <ul>
       {dotOrder(models).map((m) => (
@@ -792,12 +796,11 @@ export type ProbabilityPanel =
 
 const LOADING_TEXT = "Loading the chance bands. The model lines show until they arrive.";
 
-/** "Likely 3.1 to 7.0 in": the bright band at the stake. A dash when the ensemble has no value. */
-function LikelyText({ words, unit }: { words: BandWords | null; unit: string }) {
+/** "Likely 3.1–7.0″": the bright band at the stake. A dash when the ensemble has no value. */
+function LikelyText({ words, unit = "" }: { words: BandWords | null; unit?: string }) {
   return words ? (
     <>
-      Likely {words.likely}
-      {unit}
+      Likely <Measure text={`${words.likely}${unit}`} />
     </>
   ) : (
     <>
@@ -904,8 +907,10 @@ function ChanceRows({ ensemble, times }: { ensemble: EnsembleView; times: string
     <div className="chance-rows">
       {rows.map((row) => (
         <div key={row.atLeast} className="chance-row">
-          <p className="chance-label">{row.label}</p>
-          <ol className="chance-cells" aria-label={`Chance of ${row.label}`}>
+          <p className="chance-label">
+            <Measure text={row.label} />
+          </p>
+          <ol className="chance-cells" aria-label={`Chance of ${spokenLengths(row.label)}`}>
             {row.cells.map((cell, i) => {
               const text = chanceText(cell.chance);
               return (
@@ -1229,10 +1234,10 @@ export function SnowField({
           reading={
             <>
               <h3 className="row-heading">Snow total</h3>
-              {linesOn ? <ModelReadings models={read.snow.models} unit=" in" /> : null}
+              {linesOn ? <ModelReadings models={read.snow.models} /> : null}
               {bandsOn && words ? (
                 <p className={linesOn ? "field-quiet band-reading" : "large-reading"}>
-                  <LikelyText words={words.snow} unit=" in" />
+                  <LikelyText words={words.snow} />
                 </p>
               ) : null}
               {linesOn ? (
@@ -1240,7 +1245,7 @@ export function SnowField({
                   {someHidden ? "Models shown" : "All models"} <Shown text={read.snow.range} />
                   {bandsOn ? null : (
                     <>
-                      , middle <Shown text={read.snow.middle} /> (dotted)
+                      , average <Shown text={read.snow.middle} /> (dotted)
                     </>
                   )}
                 </p>
@@ -1262,10 +1267,10 @@ export function SnowField({
           />
           {card(
             <>
-              {linesOn ? <ModelCard models={read.snow.models} unit=" in" /> : null}
+              {linesOn ? <ModelCard models={read.snow.models} /> : null}
               {bandsOn && words ? (
                 <strong>
-                  <LikelyText words={words.snow} unit=" in" />
+                  <LikelyText words={words.snow} />
                 </strong>
               ) : null}
             </>,
@@ -1278,7 +1283,7 @@ export function SnowField({
             reading={
               <>
                 <h3 className="row-heading">Snow depth</h3>
-                {linesOn ? <ModelReadings models={read.depth.models} unit=" in" /> : linesOff}
+                {linesOn ? <ModelReadings models={read.depth.models} /> : linesOff}
                 <p className="field-quiet">
                   Each model&apos;s estimate for its grid square, not a measurement. It can be far
                   from the depth at this point.
@@ -1287,7 +1292,7 @@ export function SnowField({
             }
           >
             <DepthChart frame={frame} hourly={shown} lines={linesOn} />
-            {linesOn ? card(<ModelCard models={read.depth.models} unit=" in" />) : null}
+            {linesOn ? card(<ModelCard models={read.depth.models} />) : null}
           </Row>
         ) : null}
 

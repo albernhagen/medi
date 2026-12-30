@@ -2,8 +2,10 @@
 // with the snow range, sky, high and low, peak gust and how many models reach the day. Pure rules
 // only: no React and no clock. The page passes `now` to find today.
 
+import { lengthRange } from "../../lib/units";
 import {
   dayName,
+  mean,
   median,
   modelInfos,
   spread,
@@ -33,7 +35,7 @@ export interface DayCard {
   dayWords: string;
   /** Lowest to highest of the models that fully cover the day. */
   snow: Spread;
-  /** "5–9 in", "0.4–2 in", "6 in" or "No snow". */
+  /** "5–9″", "0.4–2″", "6″" or "No snow". */
   snowText: string;
   /** The range on the 0 to 10 in scale, in percent of the bar; null for "No snow". */
   bar: { from: number; to: number } | null;
@@ -99,18 +101,13 @@ export function daySky(hours: { time: string; code: Value }[]): SkyWord | null {
   return order[counts.indexOf(Math.max(...counts))]!;
 }
 
-/** Inches as the strip writes them: "0" for a trace, one decimal under 1 in, whole inches from there. */
-export function snowAmount(value: number): string {
-  if (value < 0.05) return "0";
-  return value < 1 ? value.toFixed(1) : String(Math.round(value));
-}
-
-/** "5–9 in", "6 in" when both ends round alike, or "No snow" when the highest is under 0.3 in. */
+/**
+ * "5–9″", "6″" when both ends round alike, or "No snow" when the highest is under 0.3″. One
+ * decimal under 1 inch, whole inches from there; a trace is "0".
+ */
 export function snowRangeText(snow: Spread): string {
   if (snow.high < NO_SNOW_BELOW) return "No snow";
-  const low = snowAmount(snow.low);
-  const high = snowAmount(snow.high);
-  return low === high ? `${high} in` : `${low}–${high} in`;
+  return lengthRange(snow.low, snow.high);
 }
 
 /** The range as percent of the 0 to 10 in bar, capped at its end; null for "No snow". */
@@ -143,7 +140,10 @@ export function toDayCards(forecast: ApiForecast): DayCard[] {
       (m) => m.partial[d] === false && typeof m.snowfall[d] === "number",
     );
     if (covering.length === 0) return [];
-    const snow = spread(covering.map((m) => m.snowfall[d] ?? null))!;
+    const snow = spread(
+      covering.map((m) => m.snowfall[d] ?? null),
+      mean,
+    )!;
     const pick = (field: "high" | "low" | "maxWindGust") =>
       middleOf(covering.map((m) => m[field]?.[d] ?? null));
     const hours = codes

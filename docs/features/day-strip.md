@@ -10,9 +10,10 @@ One in, one out: the strip replaces the "Snow by day" row that sat at the top of
 - One card per day, up to the first 14 dates. 7 across above 1000 px, 5 up to 1000 px, 3 up to 700 px and 2 at 480 px and narrower, so a 360 px phone shows 2 across with no sideways scroll.
 - Each card shows:
   - weekday and date, "Fri Feb 20";
-  - the snow from the lowest to the highest model, "5–9 in", or "No snow" when the highest model has under 0.3 in. Under 1 in an end has one decimal ("0.4–2 in"); when both ends round alike it is one number ("6 in");
-  - a thin bar of that range on a fixed 0 to 10 in scale, so days compare at a glance. A range past 10 in stops at the end;
+  - the snow from the lowest to the highest model, "5–9″", or "No snow" when the highest model has under 0.3″. Under 1″ an end has one decimal ("0.4–2″"); when both ends round alike it is one number ("6″");
+  - a thin bar of that range on a fixed 0 to 10″ scale, so days compare at a glance. A range past 10″ stops at the end;
   - a sky word from the point's hourly weather codes: Snow or Rain when that falls in at least 3 of the day's hours (Snow wins a tie), else the sky seen most between 6 AM and 6 PM (Sunny, Partly cloudy or Cloudy; a tie goes to the cloudier word);
+  - the card's middle snow value, which the page keeps beside the range, is the average of those models, not their median;
   - high and low: the middle of the models' daily highs and lows, in °F;
   - peak gust: the middle of the models' highest gust that day, in mph;
   - "N of M models": how many models fully cover the day, of the models in consensus (every model but AIGFS).

@@ -700,6 +700,15 @@ button:disabled {
   margin-top: calc(-1 * var(--space-2));
 }
 
+/* The "Right now" line (MEDI-299): one paragraph between two 1 px rules. It wraps at any width. */
+.forecast .right-now {
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  margin: 0;
+  overflow-wrap: anywhere;
+  padding: var(--space-4) 0;
+}
+
 .forecast h2 {
   font-size: var(--text-h2);
   font-weight: 750;
@@ -2621,6 +2630,29 @@ ul.model-key li,
   margin-top: var(--space-3);
 }
 
+/* The owner's invites page (MEDI-362) uses the Areas list and the shared form. */
+.invites-link {
+  margin-top: var(--space-6);
+}
+
+.invites-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.invite-email {
+  margin: 0;
+  padding-block: var(--space-4) var(--space-2);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.invite-own {
+  margin: 0;
+  padding-bottom: var(--space-4);
+}
+
 /* Each row's line of today's conditions (MEDI-135): snow and wind, then avalanche danger, one line
    each. The line and its placeholder take the same two lines, so rows don't jump when it streams
    in. A danger colour shows only beside a rating's number and word (design.md, Avalanche danger);
@@ -2693,6 +2725,28 @@ ul.model-key li,
   max-width: 100%;
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* A saved area's Rename and Delete under the forecast heading (MEDI-317), with the same buttons,
+   field and confirm step as an Areas row. They wrap on a 360 px screen. */
+.area-controls {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-top: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.area-controls .area-actions {
+  padding-bottom: 0;
+}
+
+.area-controls .area-edit {
+  padding-block: 0;
+}
+
+.area-controls .area-notice {
+  margin: 0;
 }
 
 /* A saved area's AI summary under the summary sentence (MEDI-186): plain text above a 1 px rule,

@@ -20,6 +20,11 @@ vi.mock("next/headers", () => ({
   }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: (path: string) => revalidated.push(path) }));
+// A saved area's forecast page has Rename and Delete (MEDI-317), which use the app router.
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ push: () => {}, refresh: () => {} }),
+}));
 
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
 /** Where a Next.js redirect() error sends the browser. */
@@ -274,7 +279,9 @@ describe("today's conditions in each row (MEDI-135)", () => {
     );
     const html = await streamed();
     const text = plain(html);
-    expect(text).toContain("Snow today 1.4 in, gusts 34 mph");
+    expect(text).toContain("Snow today 1.4″, gusts 34 mph");
+    // Screen readers hear the unit in words.
+    expect(text).toContain("Snow today 1.4 inches, gusts 34 mph");
     expect(text).toContain("Danger for Saturday: 3 Considerable");
     expect(html).toContain("danger-swatch-3");
   });
@@ -373,7 +380,43 @@ describe("ForecastPage and Save this area", () => {
     vi.stubGlobal("fetch", fakeApi({ list: () => reply({}, 503) }));
     const html = await forecastPage();
     expect(html).not.toContain("Save this area");
+    expect(plain(html)).not.toMatch(/Rename|Delete/);
     expect(html).toContain("Snow, hour by hour");
+  });
+});
+
+describe("ForecastPage Rename and Delete for a saved area (MEDI-317)", () => {
+  const point = { latitude: "39.2", longitude: "-107.6" };
+  const header = async (params: Record<string, string>) => {
+    const { prelude } = await prerender(
+      await ForecastPage({ searchParams: Promise.resolve(params) }),
+    );
+    const html = await new Response(prelude).text();
+    return /<header class="forecast-head">[^]*?<\/header>/.exec(html)?.[0] ?? "";
+  };
+
+  it("GivenASavedArea_WhenItsForecastOpens_ThenRenameAndDeleteNamingItSitByTheHeading", async () => {
+    await saveAreaAction(SAVE_IDLE, form({ name: "Red Mountain Pass", ...point }));
+    const head = await header({ ...point, area: "a1" });
+    expect(head).toContain("<h1>Red Mountain Pass</h1>");
+    expect(plain(head)).toContain("Rename Red Mountain Pass");
+    expect(plain(head)).toContain("Delete Red Mountain Pass");
+    expect(head).not.toContain("Save this area");
+  });
+
+  it("GivenAPointThatIsntSaved_WhenTheForecastOpens_ThenThereIsNoRenameOrDelete", async () => {
+    await saveAreaAction(SAVE_IDLE, form({ name: "Elsewhere", latitude: "40", longitude: "-105" }));
+    const head = await header({ ...point, area: "a1" });
+    expect(head).toContain("Save this area");
+    expect(plain(head)).not.toMatch(/Rename|Delete/);
+  });
+
+  it("GivenADeleteFromTheForecastPage_WhenDone_ThenTheAreasPageNoLongerListsIt", async () => {
+    await saveAreaAction(SAVE_IDLE, form({ name: "Red Mountain Pass", ...point }));
+    revalidated.length = 0;
+    expect(await deleteAreaAction("a1")).toBe("done");
+    expect(revalidated).toEqual(["/areas"]);
+    expect(plain(await open())).not.toContain("Red Mountain Pass");
   });
 });
 

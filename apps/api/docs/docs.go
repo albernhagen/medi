@@ -598,6 +598,252 @@ const docTemplate = `{
                 }
             }
         },
+        "/invites": {
+            "get": {
+                "description": "Returns every invited email in alphabetical order. Only for the account MEDI_OWNEREMAIL names; with that unset, for nobody.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "invites"
+                ],
+                "summary": "List who may sign in",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.InvitesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_owner, or not_invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the invite list could not be read",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Puts the email on the invite list and sends a welcome email. For someone already invited it only sends the email again. The invite stands when the email isn't sent; welcome says what happened. At most 100 people. Only for the owner.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "invites"
+                ],
+                "summary": "Invite someone and send them a welcome email",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "who to invite",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.InviteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.InviteResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_email or invalid_request; nothing changed",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_owner, or not_invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "invite_limit: 100 people are invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the invite list could not be changed",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/invites/remove": {
+            "post": {
+                "description": "Their requests get 403 not_invited within 60 seconds. Their saved areas stay stored. An email that isn't on the list also answers 204. Only for the owner, who can't remove themselves.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "invites"
+                ],
+                "summary": "Take someone off the invite list",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "who to remove",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.InviteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "invalid_email, own_invite or invalid_request; nothing changed",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_owner, or not_invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the invite list could not be changed",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/invites/welcome": {
+            "post": {
+                "description": "Sends the welcome email to someone already on the invite list. It never adds anyone. At most 20 welcome emails go out in a UTC day. Only for the owner.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "invites"
+                ],
+                "summary": "Send the welcome email again",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "who to send it to",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.InviteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.InviteResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_email or invalid_request",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_owner, or not_invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "invite_not_found: the person isn't on the list",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the invite list could not be read",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/location/forecast-point": {
             "get": {
                 "description": "Retrieve comprehensive location data including coordinates, elevation, and location metadata for a given latitude and longitude",
@@ -1136,7 +1382,7 @@ const docTemplate = `{
         },
         "/weather/probabilities": {
             "get": {
-                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap.",
+                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap.",
                 "produces": [
                     "application/json"
                 ],
@@ -2452,12 +2698,65 @@ const docTemplate = `{
                 }
             }
         },
+        "main.InviteRequest": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "example": "friend@example.com"
+                }
+            }
+        },
+        "main.InviteResponse": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "example": "friend@example.com"
+                },
+                "welcome": {
+                    "description": "Welcome is sent, failed, daily_limit (the day's email cap is used up) or off (this API has no\nmail settings). The invite stands whatever it is.",
+                    "type": "string",
+                    "enum": [
+                        "sent",
+                        "failed",
+                        "daily_limit",
+                        "off"
+                    ],
+                    "example": "sent"
+                }
+            }
+        },
+        "main.InvitesResponse": {
+            "type": "object",
+            "properties": {
+                "emails": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "friend@example.com"
+                    ]
+                },
+                "owner": {
+                    "description": "Owner is the caller's own email, which can't be removed.",
+                    "type": "string",
+                    "example": "owner@example.com"
+                }
+            }
+        },
         "main.MeResponse": {
             "type": "object",
             "properties": {
                 "email": {
                     "type": "string",
                     "example": "friend@example.com"
+                },
+                "owner": {
+                    "description": "Owner is true only for the account MEDI_OWNEREMAIL names, which manages the invite list.",
+                    "type": "boolean",
+                    "example": false
                 },
                 "uid": {
                     "type": "string",
@@ -2624,6 +2923,35 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/main.ProbabilityChance"
                     }
+                },
+                "snowfall": {
+                    "description": "Snowfall is the range of the day's snowfall, from each member's day total.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.ProbabilityDayRange"
+                        }
+                    ]
+                }
+            }
+        },
+        "main.ProbabilityDayRange": {
+            "type": "object",
+            "properties": {
+                "members": {
+                    "type": "integer",
+                    "example": 51
+                },
+                "p10": {
+                    "type": "number",
+                    "example": 0.5
+                },
+                "p50": {
+                    "type": "number",
+                    "example": 3.2
+                },
+                "p90": {
+                    "type": "number",
+                    "example": 8.1
                 }
             }
         },

@@ -1,9 +1,11 @@
 // The live forecast screen and its other states (MEDI-88). Rendered on the server by page.tsx.
 import type { ReactNode } from "react";
 import { EmptyState, ErrorState, NotCoveredState } from "../../components/states";
+import { Measure } from "../../components/measure";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
 import { DayStrip } from "./day-strip-view";
+import { RightNow } from "./right-now-view";
 import { StakeLinkProvider } from "./stake-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
@@ -21,7 +23,7 @@ const FORECAST_SOURCE = "The weather forecast";
 
 /** A dash for a missing value, heard as "no data", so it never reads as 0. */
 function Cell({ text }: { text: string | null }) {
-  if (text !== null) return <>{text}</>;
+  if (text !== null) return <Measure text={text} />;
   return (
     <>
       <span aria-hidden="true">—</span>
@@ -186,6 +188,7 @@ export function LiveForecast({
   discussion,
   sources,
   probabilities,
+  rightNowStation,
 }: {
   view: ForecastView;
   centerFact?: ReactNode;
@@ -199,6 +202,7 @@ export function LiveForecast({
   discussion?: ReactNode;
   sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
+  rightNowStation?: ReactNode;
 }) {
   const table = snowTable(view.tableDays);
   const stakeDate =
@@ -208,8 +212,8 @@ export function LiveForecast({
       <h2 id="by-model-heading">Snow by model</h2>
       <table className="snow-table">
         <caption className="note quiet">
-          Each model&apos;s snow by day, in inches, with its water below it: rain and snow as water,
-          in inches. A dash means the model has no full day of data.
+          Each model&apos;s snow by day, with its water below it: rain and snow as water. A dash
+          means the model has no full day of data.
         </caption>
         <thead>
           <tr>
@@ -227,7 +231,7 @@ export function LiveForecast({
         </thead>
         <tbody>
           {table.map((row) => (
-            <tr key={row.name} className={row.key === "median" ? "median-row" : undefined}>
+            <tr key={row.name} className={row.key === "average" ? "median-row" : undefined}>
               <th scope="row">{row.name}</th>
               {row.cells.map((cell, i) => (
                 <td
@@ -248,7 +252,9 @@ export function LiveForecast({
       <details className="snow-math">
         <summary>{view.snowMath.title}</summary>
         {view.snowMath.paragraphs.map((text) => (
-          <p key={text}>{text}</p>
+          <p key={text}>
+            <Measure text={text} />
+          </p>
         ))}
       </details>
     </section>
@@ -274,15 +280,23 @@ export function LiveForecast({
         </header>
       </div>
 
+      <RightNow text={view.rightNow} station={rightNowStation} />
+
       {alerts}
 
       <div className="forecast-wrap forecast-top">
         {avalanche}
         <section className="next-storm" aria-labelledby="next-storm-heading">
           <h2 id="next-storm-heading">Next storm</h2>
-          <p className="summary">{view.storm.headline}</p>
+          <p className="summary">
+            <Measure text={view.storm.headline} />
+          </p>
           {view.storm.detail ? <p className="storm-detail">{view.storm.detail}</p> : null}
-          {view.storm.more ? <p className="note quiet">{view.storm.more}</p> : null}
+          {view.storm.more ? (
+            <p className="note quiet">
+              <Measure text={view.storm.more} />
+            </p>
+          ) : null}
           {aiSummary}
         </section>
       </div>
@@ -366,14 +380,16 @@ export function LiveForecast({
  * Canadian page's other streamed parts. `avalanche` (the danger section beside the summary) and
  * `avalancheText` (the center's words, before the weather office's) are the page's avalanche
  * forecast, from one call of their own. `probabilities` is the ensemble answer the snow field
- * waits for on its own. `saveArea` is the "Save this area" button in the header (MEDI-97, MEDI-311).
+ * waits for on its own. `saveArea` is the header's "Save this area" button (MEDI-97, MEDI-311), or
+ * a saved area's Rename and Delete (MEDI-317).
  * `aiSummary` is a saved area's AI summary section under the summary sentence (MEDI-186); it shows
  * only with a forecast, so the other states never ask for it. `measuredDepth` is a US point's
  * measured snow depth section beside the snow by model table (MEDI-192); it too shows only with a
  * forecast. `accuracy` is a US point's forecast accuracy table under them (MEDI-346), also only
  * with a forecast.
  * `savedName` heads the page when it is a saved area (MEDI-280); `centerFact` is the avalanche
- * center and zone streamed into the quiet line under the heading.
+ * center and zone streamed into the quiet line under the heading. `rightNowStation` is the station
+ * sentence streamed into the "Right now" line (MEDI-299); the line's weather part comes from the view.
  */
 export function ForecastScreen({
   state,
@@ -390,6 +406,7 @@ export function ForecastScreen({
   discussion = null,
   sources = null,
   probabilities,
+  rightNowStation = null,
 }: {
   state: ForecastState;
   now: Date;
@@ -405,6 +422,7 @@ export function ForecastScreen({
   discussion?: ReactNode;
   sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
+  rightNowStation?: ReactNode;
 }) {
   const streamed = { alerts, avalanche, avalancheText, discussion, sources };
   switch (state.status) {
@@ -442,6 +460,7 @@ export function ForecastScreen({
           accuracy={accuracy}
           {...streamed}
           probabilities={probabilities}
+          rightNowStation={rightNowStation}
         />
       );
     }

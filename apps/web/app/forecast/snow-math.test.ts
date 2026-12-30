@@ -7,25 +7,25 @@ import { readingsAt } from "./stake";
 describe("stakeMathText", () => {
   it("GivenAnHourOfSnow_WhenRead_ThenShowsWaterTimesTheRatioAsASumThatAddsUp", () => {
     expect(stakeMathText(0.21, 0.21, 0, 14.4)).toBe(
-      "This hour's water, middle of the models: 0.21 in × 14.4 = 3.0 in of snow",
+      "This hour's water, average of the models: 0.21″ × 14.4 = 3.0″ of snow",
     );
   });
 
   it("GivenARatioThatRoundingWouldChange_WhenRead_ThenTheSumMatchesTheMiddleSnowOfWaterTimesRatio", () => {
     // 0.21 × 14.4 is 3.0 in. Rounding the ratio to 14 gave 2.9, beside a reading of 3.0.
     const text = stakeMathText(0.21, 0.21, 0, 14.4)!;
-    expect(text).toContain("= " + (0.21 * 14.4).toFixed(1) + " in of snow");
+    expect(text).toContain("= " + (0.21 * 14.4).toFixed(1) + "″ of snow");
     expect(stakeMathText(0.5, 0.5, 0, 12)).toBe(
-      "This hour's water, middle of the models: 0.50 in × 12 = 6.0 in of snow",
+      "This hour's water, average of the models: 0.50″ × 12 = 6.0″ of snow",
     );
   });
 
   it("GivenPartOfTheWaterIsRain_WhenRead_ThenSaysSoWithoutASum", () => {
     expect(stakeMathText(0.3, 0.1, 0.2, 9)).toBe(
-      "This hour's water, middle of the models: 0.30 in, part rain",
+      "This hour's water, average of the models: 0.30″, part rain",
     );
     expect(stakeMathText(0.3, 0, 0.3, 6)).toBe(
-      "This hour's water, middle of the models: 0.30 in, all rain",
+      "This hour's water, average of the models: 0.30″, all rain",
     );
   });
 
@@ -37,10 +37,10 @@ describe("stakeMathText", () => {
 
   it("GivenNoRatioOrNoRainValue_WhenRead_ThenShowsOnlyTheWater", () => {
     expect(stakeMathText(0.05, 0.05, 0, null)).toBe(
-      "This hour's water, middle of the models: 0.05 in",
+      "This hour's water, average of the models: 0.05″",
     );
     expect(stakeMathText(0.05, null, null, 12)).toBe(
-      "This hour's water, middle of the models: 0.05 in",
+      "This hour's water, average of the models: 0.05″",
     );
   });
 });
@@ -56,7 +56,7 @@ describe("snowMathParagraphs", () => {
     expect(paragraphs[0]).toMatch(/^Snow is water times a snow ratio/);
     expect(paragraphs[1]).toMatch(/Colder snow is lighter/);
     expect(paragraphs[2]).toBe(
-      "Over the next 7 days, the ratio came from NBM's own ratio, in 6-hour blocks cold and wet enough to trust it (28°F or colder, at least 0.05 in of water) for 2 hours and the models' middle temperature for 2 hours. It runs from 6 to 17.",
+      "Over the next 7 days, the ratio came from NBM's own ratio, in 6-hour blocks cold and wet enough to trust it (28°F or colder, at least 0.05″ of water) for 2 hours and the models' middle temperature for 2 hours. It runs from 6 to 17.",
     );
     expect(paragraphs.join(" ")).toMatch(/NBM's snow is NBM's own/);
     expect(paragraphs.join(" ")).toMatch(/Water includes rain/);
@@ -109,7 +109,7 @@ describe("the stake's snow math", () => {
     const hourly = toHourly(forecast);
     expect(hourly.snowRatioSource[0]).toBe("temperature");
     expect(readingsAt(hourly, 3).snowMath).toBe(
-      "This hour's water, middle of the models: 0.10 in × 15 = 1.5 in of snow",
+      "This hour's water, average of the models: 0.10″ × 15 = 1.5″ of snow",
     );
   });
 });

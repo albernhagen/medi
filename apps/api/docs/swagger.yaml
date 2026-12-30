@@ -934,11 +934,52 @@ definitions:
         example: ok
         type: string
     type: object
+  main.InviteRequest:
+    properties:
+      email:
+        example: friend@example.com
+        type: string
+    type: object
+  main.InviteResponse:
+    properties:
+      email:
+        example: friend@example.com
+        type: string
+      welcome:
+        description: |-
+          Welcome is sent, failed, daily_limit (the day's email cap is used up) or off (this API has no
+          mail settings). The invite stands whatever it is.
+        enum:
+        - sent
+        - failed
+        - daily_limit
+        - "off"
+        example: sent
+        type: string
+    type: object
+  main.InvitesResponse:
+    properties:
+      emails:
+        example:
+        - friend@example.com
+        items:
+          type: string
+        type: array
+      owner:
+        description: Owner is the caller's own email, which can't be removed.
+        example: owner@example.com
+        type: string
+    type: object
   main.MeResponse:
     properties:
       email:
         example: friend@example.com
         type: string
+      owner:
+        description: Owner is true only for the account MEDI_OWNEREMAIL names, which
+          manages the invite list.
+        example: false
+        type: boolean
       uid:
         example: Hk3x9
         type: string
@@ -1063,6 +1104,26 @@ definitions:
         items:
           $ref: '#/definitions/main.ProbabilityChance'
         type: array
+      snowfall:
+        allOf:
+        - $ref: '#/definitions/main.ProbabilityDayRange'
+        description: Snowfall is the range of the day's snowfall, from each member's
+          day total.
+    type: object
+  main.ProbabilityDayRange:
+    properties:
+      members:
+        example: 51
+        type: integer
+      p10:
+        example: 0.5
+        type: number
+      p50:
+        example: 3.2
+        type: number
+      p90:
+        example: 8.1
+        type: number
     type: object
   main.ProbabilityHourly:
     properties:
@@ -2400,6 +2461,177 @@ paths:
       summary: Liveness check
       tags:
       - health
+  /invites:
+    get:
+      description: Returns every invited email in alphabetical order. Only for the
+        account MEDI_OWNEREMAIL names; with that unset, for nobody.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.InvitesResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: not_owner, or not_invited
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the invite list could not be read
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: List who may sign in
+      tags:
+      - invites
+    post:
+      consumes:
+      - application/json
+      description: Puts the email on the invite list and sends a welcome email. For
+        someone already invited it only sends the email again. The invite stands when
+        the email isn't sent; welcome says what happened. At most 100 people. Only
+        for the owner.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: who to invite
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.InviteRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.InviteResponse'
+        "400":
+          description: invalid_email or invalid_request; nothing changed
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: not_owner, or not_invited
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "409":
+          description: 'invite_limit: 100 people are invited'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the invite list could not be changed
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Invite someone and send them a welcome email
+      tags:
+      - invites
+  /invites/remove:
+    post:
+      consumes:
+      - application/json
+      description: Their requests get 403 not_invited within 60 seconds. Their saved
+        areas stay stored. An email that isn't on the list also answers 204. Only
+        for the owner, who can't remove themselves.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: who to remove
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.InviteRequest'
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: invalid_email, own_invite or invalid_request; nothing changed
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: not_owner, or not_invited
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the invite list could not be changed
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Take someone off the invite list
+      tags:
+      - invites
+  /invites/welcome:
+    post:
+      consumes:
+      - application/json
+      description: Sends the welcome email to someone already on the invite list.
+        It never adds anyone. At most 20 welcome emails go out in a UTC day. Only
+        for the owner.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: who to send it to
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.InviteRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.InviteResponse'
+        "400":
+          description: invalid_email or invalid_request
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: not_owner, or not_invited
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: 'invite_not_found: the person isn''t on the list'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the invite list could not be read
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Send the welcome email again
+      tags:
+      - invites
   /location/forecast-point:
     get:
       consumes:
@@ -2812,11 +3044,12 @@ paths:
         AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all
         models together (each model weighted equally): the 10th, 25th, 50th, 75th
         and 90th percentiles per hour of the running snow and precipitation totals
-        and of gusts, and per local day the chance of at least 1, 6 and 12 inches
-        of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts.
-        Every number carries the member count behind it. When one request fails, the
-        other''s models still answer. Each call can spend Open-Meteo calls, up to
-        the shared daily cap.'
+        and of gusts, and per local day the 10th, 50th and 90th percentiles of the
+        day''s snowfall and the chance of at least 1, 6 and 12 inches of snow and
+        of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number
+        carries the member count behind it. When one request fails, the other''s models
+        still answer. Each call can spend Open-Meteo calls, up to the shared daily
+        cap.'
       parameters:
       - description: Latitude in decimal degrees
         example: 39.11539

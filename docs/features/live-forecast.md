@@ -22,7 +22,7 @@
 
 - The snow field has a **Snow depth** row right after Snow total, in both the Models and the Probability view (MEDI-190). It shows how much snow is on the ground, while Snow total shows how much new snow is coming.
 - Each named model that sends depth gets its line, dot at the stake, stake card entry and text reading, in whole inches, with lowest-to-highest shading under the lines. The row has no pole and no ensemble bands.
-- The scale starts at 0 and reaches a round number at or above the deepest model: at least 10 in, then steps of 5, 10, 20, 50 or 100 in, so a 200 in pack still fits.
+- The scale starts at 0 and reaches a round number at or above the deepest model: at least 10″, then steps of 5, 10, 20, 50 or 100″, so a 200″ pack still fits.
 - A model that sends no depth at all is left out of the row: today NBM and AIFS send only nulls. A missing hour is a gap in the line and a dash in the reading, never 0. When no model has depth, the row is left out.
 - A quiet line says these are each model's estimate for its grid square, not a measurement, and can be far from the depth at the point.
 - It works anywhere Medi has a forecast, Canada included: the depth comes in the same `GET /weather/forecast` answer, in feet, and the page converts it to inches.
@@ -30,7 +30,7 @@
 ### How many days
 
 - **Snow field: 5 days.** `design.md` sets one time axis over five days. At 360 px that is about 65 px a day, which keeps the day ranges ("0.7–7.9") and the midnight lines readable. More days would crowd the labels, and `design.md` asks for fewer labels, never smaller ones.
-- **Snow by model table: 7 days above 700 px, 5 at 700 px and narrower.** A week of cells and the longest row heading fit the table's column on desktop. On a 360 px phone the content is 328 px wide, which fits five days; the sixth and seventh columns are hidden there, so nothing scrolls sideways. The API returns 16 days, which fit at no width the table gets. Each day's water sits under its snow in the same cell, and a last row gives the median ([water and the snow math](forecast-water-and-snow-math.md)).
+- **Snow by model table: 7 days above 700 px, 5 at 700 px and narrower.** A week of cells and the longest row heading fit the table's column on desktop. On a 360 px phone the content is 328 px wide, which fits five days; the sixth and seventh columns are hidden there, so nothing scrolls sideways. The API returns 16 days, which fit at no width the table gets. Each day's water sits under its snow in the same cell, and a last row gives the average ([water and the snow math](forecast-water-and-snow-math.md)).
 
 ### Missing data
 

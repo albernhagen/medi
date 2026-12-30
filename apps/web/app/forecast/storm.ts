@@ -4,7 +4,8 @@
 // offset, so every weekday and part of the day is in the point's own time zone.
 
 import { compassWord } from "./chart-geometry";
-import { dayName, listWords, median, type HourlyForecast, type ModelSeries } from "./forecast";
+import { length, lengthNumber, lengthRange } from "../../lib/units";
+import { dayName, listWords, mean, type HourlyForecast, type ModelSeries } from "./forecast";
 
 /** An hour is snowy when more than half of the models that cover it have at least this, in inches. */
 export const SNOWY_HOUR_INCHES = 0.05;
@@ -111,18 +112,18 @@ function measure(
   const waters = full
     .map((m) => sumOver(hours.map((i) => m.hours[i]?.water ?? null)))
     .filter((v): v is number => v !== null);
-  const waterMiddle = waters.length ? median(waters) : 0;
+  const waterMiddle = waters.length ? mean(waters) : 0;
   const disagree =
     waters.length >= 2 &&
     waterMiddle > 0 &&
     Math.max(...waters) - Math.min(...waters) > waterMiddle / 2;
 
-  // Heaviest six hours, by the middle snowfall of the models that cover each hour.
+  // Heaviest six hours, by the average snowfall of the models that cover each hour.
   const middleSnow = hours.map((i) => {
     const present = models
       .map((m) => m.hours[i]?.snowfall ?? null)
       .filter((v): v is number => v !== null);
-    return present.length ? median(present) : 0;
+    return present.length ? mean(present) : 0;
   });
   const width = Math.min(HEAVIEST_HOURS, hours.length);
   let best = 0;
@@ -141,7 +142,7 @@ function measure(
     underWay,
     goesOn,
     low: Math.min(...safe),
-    middle: median(safe),
+    middle: mean(safe),
     high: Math.max(...safe),
     disagree,
     reached: full.length,
@@ -240,16 +241,14 @@ function spanWords(start: DayPart, end: DayPart): string {
   return `from ${words(start)} to ${words(end)}`;
 }
 
-/** Inches as people say them: one decimal under 1 in, whole inches above. */
-function amount(inches: number): string {
-  return inches < 0.95 ? String(Number(inches.toFixed(1))) : String(Math.round(inches));
-}
-
-/** "6 to 11 in", or "about 6 in" when both ends round the same. */
+/**
+ * "6–11″", or "about 6″" when both ends round the same. Inches as people say them: one decimal
+ * under 1 inch, whole inches above.
+ */
 export function rangeWords(storm: Storm): string {
-  const low = amount(storm.low);
-  const high = amount(storm.high);
-  return low === high ? `about ${high} in` : `${low} to ${high} in`;
+  const low = lengthNumber(storm.low);
+  const high = lengthNumber(storm.high);
+  return low === high ? `about ${length(storm.high)}` : lengthRange(storm.low, storm.high);
 }
 
 function capitalize(text: string): string {

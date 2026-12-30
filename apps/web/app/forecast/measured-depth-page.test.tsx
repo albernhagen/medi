@@ -94,8 +94,9 @@ describe("ForecastPage's measured snow depth", () => {
     const html = section(page);
     const words = plain(html);
     expect(words).toContain("Measured snow depth");
-    expect(words).toContain("44 in on Sat, Dec 26");
-    expect(words).toContain("Up 3 in in 7 days");
+    expect(words).toContain("44″ on Sat, Dec 26");
+    expect(words).toContain("44 inches on Sat, Dec 26");
+    expect(words).toContain("Up 3″ in 7 days");
     expect(words).toMatch(
       /Invented Mesa SNOTEL, 2\.4 miles away at 10,000 ft, [\d,]+ ft (below|above) this point\./,
     );

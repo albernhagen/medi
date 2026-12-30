@@ -169,8 +169,20 @@ describe("toApiForecast", () => {
     expect(parsed.daily.models[0]!.high).toHaveLength(b.daily.dates.length);
     expect(parsed.daily.models[0]!.maxWindGust).toHaveLength(b.daily.dates.length);
     expect(parsed.conditions?.weatherCode[0]).toBeNull();
-    // Only the weather code is kept from the conditions.
+    // Only the weather code and the feels-like temperature are kept from the conditions.
     expect(Object.keys(parsed.conditions!)).toEqual(["weatherCode"]);
+    const feels = body();
+    feels.conditions.apparentTemperature = feels.hourly.times.map(() => 8.4);
+    feels.conditions.apparentTemperature[1] = null;
+    const kept = toApiForecast(feels)!.conditions!;
+    expect(Object.keys(kept)).toEqual(["weatherCode", "apparentTemperature"]);
+    expect(kept.apparentTemperature?.slice(0, 3)).toEqual([8.4, null, 8.4]);
+    const wrong = body();
+    // Feels-like is optional: a bad series is left out and the rest of the forecast still reads.
+    wrong.conditions.apparentTemperature = [8];
+    const withoutFeelsLike = toApiForecast(wrong);
+    expect(withoutFeelsLike).toBeDefined();
+    expect(Object.keys(withoutFeelsLike?.conditions ?? {})).toEqual(["weatherCode"]);
 
     // An API from before MEDI-275 sends none of them: the answer still reads, without them.
     const old = body();
@@ -293,7 +305,12 @@ function probabilitiesBody(): Loose {
   const p = sampleProbabilities();
   const withGust = (m: (typeof p)["combined"]) => ({
     ...m,
-    daily: m.daily.map((d) => ({ ...d, gust: [{ atLeast: 30, chance: 50, members: 82 }] })),
+    daily: m.daily.map((d) => ({
+      ...d,
+      // The API sends a day no member covers as nulls with 0 members.
+      snowfall: d.snowfall ?? { p10: null, p50: null, p90: null, members: 0 },
+      gust: [{ atLeast: 30, chance: 50, members: 82 }],
+    })),
   });
   return structuredClone({
     point: sampleForecast().point,
@@ -363,6 +380,13 @@ describe("toApiProbabilities", () => {
       (b) => (b.combined.daily[0].snow[0].chance = 101),
       (b) => (b.combined.daily[0].snow[0].chance = "35"),
       (b) => (b.combined.daily = b.combined.daily.slice(1)),
+      (b) => (b.combined.daily[0].snowfall.p50 = "3"),
+      (b) => (b.combined.daily[0].snowfall.p10 = 99),
+      (b) => (b.combined.daily[0].snowfall.p10 = -1),
+      (b) => (b.combined.daily[0].snowfall.members = 1.5),
+      (b) => (b.combined.daily[0].snowfall.p90 = null),
+      (b) => (b.combined.daily[0].snowfall = 3),
+      (b) => (b.combined.daily.at(-1).snowfall.p50 = 2),
       (b) => (b.models[0].name = null),
       (b) => (b.models = {}),
       (b) => delete b.combined,
@@ -393,6 +417,20 @@ describe("toApiProbabilities kinds", () => {
     const parsed = toApiProbabilities(b)!;
     expect(parsed.models.map((m) => m.kind)).toEqual(["conventional", "ai", undefined]);
     expect(parsed.combined.kind).toBeUndefined();
+  });
+
+  it("GivenEachDaysSnowfall_WhenChecked_ThenKeepsTheRangeAndAnUncoveredDayIsNull", () => {
+    const parsed = toApiProbabilities(probabilitiesBody())!;
+    const days = parsed.combined.daily;
+    expect(days[0]!.snowfall).toEqual({ p10: 0.5, p50: 3, p90: 8, members: 82 });
+    expect(days.at(-1)!.snowfall).toBeNull();
+  });
+
+  it("GivenAnOldAnswerWithoutDaySnowfall_WhenChecked_ThenReadsItWithNoRanges", () => {
+    const b = probabilitiesBody();
+    for (const m of [...b.models, b.combined]) for (const d of m.daily) delete d.snowfall;
+    const parsed = toApiProbabilities(b)!;
+    expect(parsed.combined.daily.every((d) => d.snowfall === null)).toBe(true);
   });
 
   it("GivenAnOldAnswerWithWindSpeed_WhenChecked_ThenIgnoresIt", () => {

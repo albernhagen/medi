@@ -110,8 +110,8 @@ describe("ForecastPage's forecast accuracy", () => {
     expect(html).toContain('href="https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=1234"');
     expect(html.match(/<th scope="row">/g)).toHaveLength(2);
     // Smallest typical miss first.
-    expect(words).toContain("NBM0.12 inToo much by 0.02 in48");
-    expect(words).toContain("GFS0.21 inToo little by 0.06 in48");
+    expect(words).toContain("NBM0.12″0.12 inchesToo much by 0.02″Too much by 0.02 inches48");
+    expect(words).toContain("GFS0.21″0.21 inchesToo little by 0.06″Too little by 0.06 inches48");
     expect(words.indexOf("NBM0.12")).toBeLessThan(words.indexOf("GFS0.21"));
   });
 

@@ -153,14 +153,14 @@ describe("readings at the stake", () => {
   it("GivenFriday11Pm_WhenRead_ThenSnowTotalsMatchTheModels", () => {
     expect(read.label).toBe("Fri Feb 20, 11 PM");
     expect(values(read.snow.models)).toEqual({
-      NBM: "8.5",
-      ECMWF: "4.6",
-      GEM: "3.5",
-      GFS: "3.1",
-      AIFS: "3.0",
+      NBM: "8.5″",
+      ECMWF: "4.6″",
+      GEM: "3.5″",
+      GFS: "3.1″",
+      AIFS: "3.0″",
     });
-    expect(read.snow.range).toBe("3.0–8.5");
-    expect(read.snow.middle).toBe("3.5");
+    expect(read.snow.range).toBe("3.0–8.5″");
+    expect(read.snow.middle).toBe("4.5″");
   });
 
   it("GivenFriday11Pm_WhenRead_ThenTemperatureWaterAndWindMatchTheModels", () => {
@@ -171,7 +171,7 @@ describe("readings at the stake", () => {
       GFS: "29",
       AIFS: "30",
     });
-    expect(read.water).toBe("0.00 in");
+    expect(read.water).toBe("0.00″");
     expect(read.wind).toEqual({ speed: "5", direction: "northwest", gust: "gusts 11" });
   });
 
@@ -197,10 +197,10 @@ describe("readings at the stake", () => {
   });
 
   it("GivenMixedWater_WhenWritten_ThenGivesBothParts", () => {
-    expect(waterText(0.02, 0.01)).toBe("0.02 in snow, 0.01 in rain");
-    expect(waterText(0.02, 0)).toBe("0.02 in snow");
-    expect(waterText(null, 0.013)).toBe("0.01 in rain");
-    expect(waterText(0.004, 0)).toBe("0.00 in");
+    expect(waterText(0.02, 0.01)).toBe("0.02″ snow, 0.01″ rain");
+    expect(waterText(0.02, 0)).toBe("0.02″ snow");
+    expect(waterText(null, 0.013)).toBe("0.01″ rain");
+    expect(waterText(0.004, 0)).toBe("0.00″");
     expect(waterText(null, null)).toBeNull();
   });
 });
@@ -210,9 +210,9 @@ describe("snow depth", () => {
     // NBM and AIFS send no depth at all, so they are left out of the row, not shown as dashes.
     const depth = readingsAt(hourly, 35).depth!;
     expect(depth.models.map((m) => [m.name, m.text])).toEqual([
-      ["ECMWF", "25"],
-      ["GEM", "9"],
-      ["GFS", "21"],
+      ["ECMWF", "25″"],
+      ["GEM", "9″"],
+      ["GFS", "21″"],
     ]);
   });
 
@@ -228,7 +228,7 @@ describe("snow depth", () => {
     const gem = readingsAt(gap, 35).depth!.models.find((m) => m.key === "gem")!;
     expect(gem.value).toBeNull();
     expect(gem.text).toBeNull();
-    expect(readingsAt(gap, 36).depth!.models.find((m) => m.key === "gem")!.text).toBe("9");
+    expect(readingsAt(gap, 36).depth!.models.find((m) => m.key === "gem")!.text).toBe("9″");
   });
 
   it("GivenNoModelWithDepth_WhenRead_ThenTheRowHasNoReadings", () => {
@@ -256,12 +256,12 @@ describe("snow by day and by model", () => {
     const table = snowTable(days);
     const friday = Object.fromEntries(table.map((r) => [r.name, r.cells[1]]));
     expect(friday).toEqual({
-      NBM: "7.9",
-      ECMWF: "4.2",
-      GEM: "3.3",
-      GFS: "3.1",
-      AIFS: "2.3",
-      Median: "3.3",
+      NBM: "7.9″",
+      ECMWF: "4.2″",
+      GEM: "3.3″",
+      GFS: "3.1″",
+      AIFS: "2.3″",
+      Average: "4.2″",
     });
     // A run that ends early Sunday: a dash, never 0.
     const ended = withRunEnding(forecast, "EcmwfAifs025Single", 77);
@@ -270,23 +270,23 @@ describe("snow by day and by model", () => {
     expect(snowTable([])).toEqual([]);
   });
 
-  it("GivenADay_WhenTabled_ThenEachModelHasItsWaterForTheSameHoursAndAMedianRow", () => {
+  it("GivenADay_WhenTabled_ThenEachModelHasItsWaterForTheSameHoursAndAnAverageRow", () => {
     const table = snowTable(days);
     const friday = days[1]!;
     const fridayHours = hourly.times.flatMap((t, i) => (t.startsWith(friday.date) ? [i] : []));
     const nbm = hourly.models.find((m) => m.name === "NBM")!;
     const nbmWater = fridayHours.reduce((sum, i) => sum + nbm.hours[i]!.water!, 0);
-    expect(table.find((r) => r.name === "NBM")!.water[1]).toBe(nbmWater.toFixed(2));
-    const median = table.at(-1)!;
-    expect(median.key).toBe("median");
-    expect(median.name).toBe("Median");
-    const waters = table.slice(0, -1).map((r) => Number(r.water[1]));
+    expect(table.find((r) => r.name === "NBM")!.water[1]).toBe(`${nbmWater.toFixed(2)}″`);
+    const average = table.at(-1)!;
+    expect(average.key).toBe("average");
+    expect(average.name).toBe("Average");
+    const waters = table.slice(0, -1).map((r) => Number(r.water[1]?.replace("″", "")));
     expect(waters.every((w) => w >= 0)).toBe(true);
-    expect(median.water[1]).toMatch(/^\d+\.\d{2}$/);
+    expect(average.water[1]).toMatch(/^\d+\.\d{2}″$/);
   });
 
-  it("GivenAModelWithWaterButNoSnowTotal_WhenTabled_ThenTheMedianWaterLeavesItOutLikeTheMedianSnow", () => {
-    // A partial day: one model's snow total is missing but its water is complete. The Median row's
+  it("GivenAModelWithWaterButNoSnowTotal_WhenTabled_ThenTheAverageWaterLeavesItOutLikeTheAverageSnow", () => {
+    // A partial day: one model's snow total is missing but its water is complete. The Average row's
     // snow leaves that model out, so its water must too, or the two cells describe different models.
     const friday = days[1]!;
     const withGap = days.map((d, i) =>
@@ -297,15 +297,14 @@ describe("snow by day and by model", () => {
             byModel: d.byModel.map((b, k) => (k === 0 ? { ...b, total: null, water: 99 } : b)),
           },
     );
-    const median = snowTable(withGap).at(-1)!;
+    const average = snowTable(withGap).at(-1)!;
     const rest = friday.byModel
       .slice(1)
       .map((b) => b.water)
       .filter((w): w is number => w !== null)
       .sort((a, b) => a - b);
-    const mid = rest.length / 2;
-    const expected = rest.length % 2 ? rest[Math.floor(mid)]! : (rest[mid - 1]! + rest[mid]!) / 2;
-    expect(median.water[1]).toBe(expected.toFixed(2));
+    const expected = rest.reduce((a, b) => a + b, 0) / rest.length;
+    expect(average.water[1]).toBe(`${expected.toFixed(2)}″`);
   });
 
   it("GivenAModelWithNoWaterForAnHour_WhenTabled_ThenItsWaterIsADashNotZero", () => {
@@ -327,7 +326,7 @@ describe("snow by day and by model", () => {
   });
 
   it("GivenADay_WhenItsRangeIsWritten_ThenSaysTheRangeNoSnowOrNoData", () => {
-    expect(dayRangeText(days[1]!)).toBe("2.3–7.9");
+    expect(dayRangeText(days[1]!)).toBe("2.3–7.9″");
     expect(dayRangeText(day({ low: 0, middle: 0, high: 0.04 }))).toBe("No snow");
     expect(dayRangeText(day(null))).toBe("No data");
   });
