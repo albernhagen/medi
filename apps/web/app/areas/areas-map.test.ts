@@ -9,6 +9,7 @@ import {
   initialView,
   isClick,
   lookupFailureText,
+  onWorld,
   pan,
   project,
   unproject,
@@ -159,6 +160,26 @@ describe("view", () => {
 
   it("GivenAView_WhenPanned_ThenTheCentreMovesAndTheWidthStays", () => {
     expect(pan({ x: 10, y: 20, width: 5 }, 1, -2)).toEqual({ x: 11, y: 18, width: 5 });
+  });
+
+  it("GivenAView_WhenPannedPastTheDateLine_ThenTheCentreStaysOnTheWorld", () => {
+    const east = pan(initialView([]), WORLD * 2, 0);
+    expect(east.x).toBe(WORLD);
+    expect(unproject(east).longitude).toBe(180);
+    const northWest = pan(initialView([]), -WORLD * 2, -WORLD * 2);
+    expect(northWest).toMatchObject({ x: 0, y: 0 });
+    const centre = unproject(northWest);
+    expect(centre.longitude).toBe(-180);
+    expect(centre.latitude).toBeLessThanOrEqual(85.1);
+  });
+
+  it("GivenAPointOffTheWorld_WhenChecked_ThenNotOnTheWorld", () => {
+    expect(onWorld({ x: WORLD / 2, y: WORLD / 2 })).toBe(true);
+    expect(onWorld({ x: 0, y: WORLD })).toBe(true);
+    expect(onWorld({ x: WORLD + 26, y: WORLD / 2 })).toBe(false);
+    expect(onWorld({ x: -1, y: WORLD / 2 })).toBe(false);
+    expect(onWorld({ x: WORLD / 2, y: -1 })).toBe(false);
+    expect(onWorld({ x: WORLD / 2, y: WORLD + 1 })).toBe(false);
   });
 
   it("GivenAView_WhenWritten_ThenTheViewBoxIsCentredOnIt", () => {

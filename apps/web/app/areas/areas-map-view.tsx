@@ -32,6 +32,7 @@ import {
   initialView,
   isClick,
   lookupFailureText,
+  onWorld,
   pan,
   project,
   unproject,
@@ -282,12 +283,13 @@ export function AreasMap({
     const rect = event.currentTarget.getBoundingClientRect();
     const left = view.x - view.width / 2;
     const top = view.y - (view.width * ASPECT) / 2;
-    pick(
-      unproject({
-        x: left + ((event.clientX - rect.left) / (rect.width || 1)) * view.width,
-        y: top + ((event.clientY - rect.top) / (rect.height || 1)) * view.width * ASPECT,
-      }),
-    );
+    const at = {
+      x: left + ((event.clientX - rect.left) / (rect.width || 1)) * view.width,
+      y: top + ((event.clientY - rect.top) / (rect.height || 1)) * view.width * ASPECT,
+    };
+    // Off the edge of the world there is no place: no pin, no card, no lookup.
+    if (!onWorld(at)) return;
+    pick(unproject(at));
   }
 
   function onKeyDown(event: KeyboardEvent<SVGSVGElement>) {

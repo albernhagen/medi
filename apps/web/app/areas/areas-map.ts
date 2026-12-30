@@ -161,9 +161,19 @@ export function zoom(view: MapView, factor: number): MapView {
   return { ...view, width: clampWidth(view.width / factor) };
 }
 
-/** Moves the view by a distance in world units. */
+const clampToWorld = (v: number) => Math.max(0, Math.min(WORLD, v));
+
+/**
+ * Moves the view by a distance in world units. The centre stays on the world, so the map can't be
+ * dragged off past longitude ±180 or latitude ±85.
+ */
 export function pan(view: MapView, dx: number, dy: number): MapView {
-  return { ...view, x: view.x + dx, y: view.y + dy };
+  return { ...view, x: clampToWorld(view.x + dx), y: clampToWorld(view.y + dy) };
+}
+
+/** Whether a map point is on the world: a click outside it has no place to look up. */
+export function onWorld({ x, y }: MapPoint): boolean {
+  return x >= 0 && x <= WORLD && y >= 0 && y <= WORLD;
 }
 
 /**
