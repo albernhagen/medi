@@ -13,6 +13,7 @@ import { StreamedSnowField } from "./streamed-snow-field";
 import { DayStrip } from "./day-strip-view";
 import { RightNow } from "./right-now-view";
 import { OnThisPage } from "./on-this-page";
+import { MoreForecasts, SourceLine } from "./sources-view";
 import { StakeLinkProvider } from "./stake-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
@@ -386,8 +387,18 @@ export function LiveForecast({
                 : "a snow ratio from the temperature"}
               , because Open-Meteo assumes 7 inches of snow to 1 of water.
             </li>
+            <SourceLine lead="Each model's page" links={view.sourceLinks.models} />
+            <SourceLine
+              lead="This point on Open-Meteo"
+              links={view.sourceLinks.openMeteoPoint ? [view.sourceLinks.openMeteoPoint] : []}
+            />
+            <SourceLine
+              lead="Elevation"
+              links={view.sourceLinks.elevation ? [view.sourceLinks.elevation] : []}
+            />
             {sources}
           </ul>
+          <MoreForecasts links={view.sourceLinks.more} />
           <p className="foot-quiet">
             Forecast for {view.coordinates}, at {view.elevationApproximate ? "about " : ""}
             {view.elevationFeet} ft. Times are in {view.timeZone}.
@@ -418,8 +429,8 @@ export function LiveForecast({
 /**
  * What /forecast shows for one state. Split from the page so tests render it without the API.
  * `discussion` is the NWS discussion section, or a Canadian point's town forecast, which the page
- * streams in on its own. `alerts` (under the header) and `sources` (a line in Sources) are the
- * Canadian page's other streamed parts. `avalanche` (the danger section beside the summary) and
+ * streams in on its own. `alerts` (under the header) is the Canadian page's other streamed part;
+ * `sources` is the streamed lines in Sources, each linking a source the page used (MEDI-425). `avalanche` (the danger section beside the summary) and
  * `avalancheText` (the center's words, before the weather office's) are the page's avalanche
  * forecast, from one call of their own. `probabilities` is the ensemble answer the snow field
  * waits for on its own. `saveArea` is the header's "Save this area" button (MEDI-97, MEDI-311), or

@@ -18,6 +18,7 @@ import type {
   WeatherForecastSource,
 } from "../app/forecast/forecast";
 import { SNOW_RATIO_SOURCES, WATER_ADJUSTMENT_STATUSES } from "../app/forecast/forecast";
+import { httpsUrl } from "./https-url";
 import type {
   ApiChance,
   ApiDaySnowfall,
@@ -2312,15 +2313,6 @@ function strings(value: unknown): string[] | undefined {
 }
 
 /** A link the page may render: https only, so the API can't put a script URL in the footer. */
-function httpsUrl(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  try {
-    return new URL(value).protocol === "https:" ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 const MODEL_KINDS: readonly ModelKind[] = ["blend", "conventional", "ai"];
 const LOCAL_DATE = /^\d{4}-\d{2}-\d{2}$/;
