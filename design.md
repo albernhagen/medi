@@ -164,6 +164,8 @@ The five levels of the North American Public Avalanche Danger Scale. The colours
 - Danger colours are used only for danger ratings. Never use them for anything else, such as errors, temperatures or snow amounts.
 - A danger colour always appears with the level number and the word, such as "3 Considerable". Colour is never the only cue.
 - "No rating" (the API's level -1) shows the words "No rating" in quiet text with no danger colour (Medi's choice).
+- **On the Areas map's base map (MEDI-516, Claude's starting values):** a zone is its danger colour at 45% over the base map, with a 1 px outline in quiet text, under the base map's labels so town names stay readable. "No rating" is the outline with no fill.
+- **Base map in dark theme:** the base map is OpenFreeMap's light "liberty" style in both themes; no dark OpenFreeMap style was confirmed on its quick start page. The map's own colours (pins, outlines, the clicked point) use the light values over it in both themes, so they stay readable on the light base.
 
 ## The snow field
 

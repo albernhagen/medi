@@ -1,0 +1,389 @@
+// The Areas map's base map style (MEDI-516), as plain data: OpenFreeMap's "liberty" style with
+// shaded terrain, the avalanche zones and the saved-area pins added in the right order. No React,
+// no map library and no network: the map component fetches the base style, reads the colour
+// tokens, and hands both to buildMapStyle. The shapes follow the MapLibre style specification
+// (version 8), so the result can be passed to MapLibre as it is.
+import type { Coordinates } from "../../lib/coordinates";
+import type { DangerLevel, LonLat, MapZone } from "./areas-map";
+
+/** OpenFreeMap's light vector style: towns, roads, water, borders, peaks and parks. No key. */
+export const BASE_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+
+/** Terrain Tiles on AWS: worldwide elevation as PNG, heights packed in the "terrarium" encoding. */
+export const TERRAIN_TILE_URL =
+  "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png";
+
+/** The full credit list the terrain tiles ask map makers to link to. */
+export const TERRAIN_ATTRIBUTION_URL =
+  "https://github.com/tilezen/joerd/blob/master/docs/attribution.md";
+
+/** The terrain credit in the map's corner: a short line that links to the full list. */
+export const TERRAIN_ATTRIBUTION = `<a href="${TERRAIN_ATTRIBUTION_URL}">Terrain Tiles</a>: USGS 3DEP, GMTED2010 and SRTM; Canada: Open Government Licence – Canada; ETOPO1: NOAA`;
+
+/** The base map's credit, as OpenFreeMap asks for it, with its links. */
+export const BASE_ATTRIBUTION =
+  '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>';
+
+/**
+ * The base style's sources, each with Medi's fixed credit in place of the fetched one. The map
+ * library writes credits into the page as HTML, so none comes from outside Medi.
+ */
+export function creditedSources(sources: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(sources).map(([id, source]) => [
+      id,
+      typeof source === "object" && source !== null
+        ? { ...source, attribution: BASE_ATTRIBUTION }
+        : source,
+    ]),
+  );
+}
+
+/** How strongly a zone's danger colour covers the map: enough to read, light enough for names. */
+export const ZONE_FILL_OPACITY = 0.45;
+
+/** The one line under the plain map when the background map can't load. */
+export const BASE_MAP_UNAVAILABLE = "The background map couldn't load, so the plain map is shown.";
+
+/** Below this zoom the pins carry no name: there is no room for one. */
+export const PIN_LABEL_MIN_ZOOM = 7;
+
+// The layers and sources Medi adds, by id.
+export const TERRAIN_SOURCE = "medi-terrain";
+export const ZONES_SOURCE = "medi-zones";
+export const PINS_SOURCE = "medi-pins";
+export const PICKED_SOURCE = "medi-picked";
+export const LAYER = {
+  hillshade: "medi-hillshade",
+  zoneFill: "medi-zone-fill",
+  zoneOutline: "medi-zone-outline",
+  pins: "medi-pins",
+  pinLabels: "medi-pin-labels",
+  picked: "medi-picked",
+} as const;
+
+/** One layer of a MapLibre style; only the fields Medi reads or writes are named. */
+export interface StyleLayer {
+  id: string;
+  type: string;
+  source?: string;
+  "source-layer"?: string;
+  minzoom?: number;
+  filter?: unknown;
+  layout?: Record<string, unknown>;
+  paint?: Record<string, unknown>;
+}
+
+/** A MapLibre style (specification version 8). */
+export interface MapStyle {
+  version: 8;
+  sources: Record<string, unknown>;
+  layers: StyleLayer[];
+  [key: string]: unknown;
+}
+
+/** The colours the map draws with, read from design.md's tokens (CSS variables) at run time. */
+export interface MapColours {
+  danger: Record<DangerLevel, string>;
+  /** Zone outlines: quiet text. */
+  outline: string;
+  /** Saved-area pins and their names: ink. */
+  pin: string;
+  /** The ring round a pin and the halo round its name: ground. */
+  halo: string;
+  /** The temporary pin dropped by a click: link. */
+  picked: string;
+}
+
+/** The CSS variable behind each colour, as globals.css names them. */
+export const COLOUR_TOKENS = {
+  danger: { 1: "--danger-1", 2: "--danger-2", 3: "--danger-3", 4: "--danger-4", 5: "--danger-5" },
+  outline: "--quiet",
+  pin: "--ink",
+  halo: "--ground",
+  picked: "--link",
+} as const;
+
+/**
+ * The map's colours from a lookup of CSS variables, such as getComputedStyle's getPropertyValue.
+ * The base map is light in both themes, so the caller reads them where the light theme applies.
+ */
+export function readMapColours(token: (name: string) => string): MapColours {
+  const read = (name: string) => token(name).trim();
+  const d = COLOUR_TOKENS.danger;
+  return {
+    danger: { 1: read(d[1]), 2: read(d[2]), 3: read(d[3]), 4: read(d[4]), 5: read(d[5]) },
+    outline: read(COLOUR_TOKENS.outline),
+    pin: read(COLOUR_TOKENS.pin),
+    halo: read(COLOUR_TOKENS.halo),
+    picked: read(COLOUR_TOKENS.picked),
+  };
+}
+
+/** A saved area on the map. Its name is drawn in the browser and never sent anywhere. */
+export interface StylePin extends Coordinates {
+  id: string;
+  name: string;
+}
+
+type Ring = LonLat[];
+
+/** A ring GeoJSON accepts: at least 3 corners, closed (its last point repeats its first). */
+function closedRing(ring: readonly LonLat[]): Ring | null {
+  if (ring.length < 3) return null;
+  const [first, last] = [ring[0]!, ring[ring.length - 1]!];
+  const closed = first[0] === last[0] && first[1] === last[1] ? [...ring] : [...ring, first];
+  return closed.length >= 4 ? closed : null;
+}
+
+/**
+ * The zones as GeoJSON features. `danger` is the level, or 0 for "No rating", so a style
+ * expression can match on it; holes stay holes. A zone with no usable outline is left out.
+ */
+export function zonesGeoJson(zones: readonly MapZone[]) {
+  return {
+    type: "FeatureCollection" as const,
+    features: zones.flatMap((zone) => {
+      const polygons = zone.polygons
+        .map((polygon) => {
+          const outer = polygon[0] ? closedRing(polygon[0]) : null;
+          if (!outer) return null;
+          const holes = polygon.slice(1).flatMap((hole) => {
+            const ring = closedRing(hole);
+            return ring ? [ring] : [];
+          });
+          return [outer, ...holes];
+        })
+        .filter((polygon): polygon is Ring[] => polygon !== null);
+      if (polygons.length === 0) return [];
+      return [
+        {
+          type: "Feature" as const,
+          properties: {
+            id: zone.id,
+            zone: zone.zone,
+            center: zone.center,
+            danger: zone.danger ?? 0,
+          },
+          geometry: { type: "MultiPolygon" as const, coordinates: polygons },
+        },
+      ];
+    }),
+  };
+}
+
+/** Saved areas (or the clicked point) as GeoJSON points. */
+export function pinsGeoJson(pins: readonly StylePin[]) {
+  return {
+    type: "FeatureCollection" as const,
+    features: pins.map((pin) => ({
+      type: "Feature" as const,
+      properties: { id: pin.id, name: pin.name },
+      geometry: { type: "Point" as const, coordinates: [pin.longitude, pin.latitude] },
+    })),
+  };
+}
+
+/**
+ * The fill colour for each zone: its danger colour, or nothing for "No rating" (outline only).
+ * Only the five danger tokens are used (design.md, Avalanche danger).
+ */
+export function dangerFillColour(colours: MapColours): unknown[] {
+  return [
+    "match",
+    ["get", "danger"],
+    1,
+    colours.danger[1],
+    2,
+    colours.danger[2],
+    3,
+    colours.danger[3],
+    4,
+    colours.danger[4],
+    5,
+    colours.danger[5],
+    "rgba(0, 0, 0, 0)",
+  ];
+}
+
+/** Where `layer` goes: before the first layer that matches, or on top when none does. */
+function insertBefore(
+  layers: StyleLayer[],
+  added: StyleLayer[],
+  before: (layer: StyleLayer) => boolean,
+): StyleLayer[] {
+  const at = layers.findIndex(before);
+  if (at === -1) return [...layers, ...added];
+  return [...layers.slice(0, at), ...added, ...layers.slice(at)];
+}
+
+const isSymbol = (layer: StyleLayer) => layer.type === "symbol";
+const isWater = (layer: StyleLayer) => layer["source-layer"] === "water";
+
+/** The font the base style writes names in, so pin names match its town names. */
+export function baseFont(base: MapStyle): unknown {
+  const named = base.layers.find(
+    (layer) => isSymbol(layer) && layer.layout?.["text-font"] !== undefined,
+  );
+  return named?.layout?.["text-font"] ?? ["Noto Sans Regular"];
+}
+
+/**
+ * The style the Areas map draws, bottom to top:
+ * 1. the base style's land, up to its first water layer;
+ * 2. shaded terrain (from the terrain tiles), so it shades the land but never tints lakes;
+ * 3. the rest of the base map's shapes: water, parks, roads, borders, buildings;
+ * 4. the avalanche zones at 45% with a 1 px outline, under every label so town names stay readable;
+ * 5. the base map's labels;
+ * 6. the saved-area pins, their names when zoomed in, and the clicked point, above everything.
+ * Without a water layer, the terrain goes just under the labels too.
+ */
+export function buildMapStyle(
+  base: MapStyle,
+  {
+    zones,
+    pins,
+    colours,
+  }: { zones: readonly MapZone[]; pins: readonly StylePin[]; colours: MapColours },
+): MapStyle {
+  const hillshade: StyleLayer = {
+    id: LAYER.hillshade,
+    type: "hillshade",
+    source: TERRAIN_SOURCE,
+    paint: {
+      "hillshade-exaggeration": 0.35,
+      "hillshade-shadow-color": "rgba(0, 0, 0, 0.45)",
+      "hillshade-highlight-color": "rgba(255, 255, 255, 0.25)",
+    },
+  };
+  const zoneLayers: StyleLayer[] = [
+    {
+      id: LAYER.zoneFill,
+      type: "fill",
+      source: ZONES_SOURCE,
+      paint: { "fill-color": dangerFillColour(colours), "fill-opacity": ZONE_FILL_OPACITY },
+    },
+    {
+      id: LAYER.zoneOutline,
+      type: "line",
+      source: ZONES_SOURCE,
+      paint: { "line-color": colours.outline, "line-width": 1 },
+    },
+  ];
+  const pinLayers: StyleLayer[] = [
+    {
+      id: LAYER.pins,
+      type: "circle",
+      source: PINS_SOURCE,
+      paint: {
+        "circle-radius": 6,
+        "circle-color": colours.pin,
+        "circle-stroke-color": colours.halo,
+        "circle-stroke-width": 2,
+      },
+    },
+    {
+      id: LAYER.pinLabels,
+      type: "symbol",
+      source: PINS_SOURCE,
+      minzoom: PIN_LABEL_MIN_ZOOM,
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": baseFont(base),
+        "text-size": 13,
+        "text-anchor": "top",
+        "text-offset": [0, 0.8],
+        "text-optional": true,
+      },
+      paint: { "text-color": colours.pin, "text-halo-color": colours.halo, "text-halo-width": 1.5 },
+    },
+    {
+      id: LAYER.picked,
+      type: "circle",
+      source: PICKED_SOURCE,
+      paint: {
+        "circle-radius": 6,
+        "circle-color": colours.picked,
+        "circle-stroke-color": colours.halo,
+        "circle-stroke-width": 2,
+      },
+    },
+  ];
+
+  const withTerrain = base.layers.some(isWater)
+    ? insertBefore(base.layers, [hillshade], isWater)
+    : insertBefore(base.layers, [hillshade], isSymbol);
+  const withZones = insertBefore(withTerrain, zoneLayers, isSymbol);
+  return {
+    ...base,
+    sources: {
+      ...creditedSources(base.sources),
+      [TERRAIN_SOURCE]: {
+        type: "raster-dem",
+        tiles: [TERRAIN_TILE_URL],
+        encoding: "terrarium",
+        tileSize: 256,
+        maxzoom: 15,
+        attribution: TERRAIN_ATTRIBUTION,
+      },
+      [ZONES_SOURCE]: { type: "geojson", data: zonesGeoJson(zones) },
+      [PINS_SOURCE]: { type: "geojson", data: pinsGeoJson(pins) },
+      [PICKED_SOURCE]: { type: "geojson", data: pinsGeoJson([]) },
+    },
+    layers: [...withZones, ...pinLayers],
+  };
+}
+
+/** Whether a fetched base style is one MapLibre can draw; anything else falls back. */
+export function isMapStyle(value: unknown): value is MapStyle {
+  if (typeof value !== "object" || value === null) return false;
+  const style = value as Partial<MapStyle>;
+  return (
+    style.version === 8 &&
+    typeof style.sources === "object" &&
+    style.sources !== null &&
+    Array.isArray(style.layers) &&
+    style.layers.every(
+      (layer) =>
+        typeof layer === "object" &&
+        layer !== null &&
+        typeof layer.id === "string" &&
+        typeof layer.type === "string",
+    )
+  );
+}
+
+/** Whether the browser can draw a WebGL map; without it the plain map shows. */
+export function canDrawWebGl(canvas: { getContext(kind: string): unknown } | null): boolean {
+  if (!canvas) return false;
+  try {
+    return Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+/** The first view as a `[[west, south], [east, north]]` box: every saved area, at least 3 degrees across. */
+export function initialBounds(
+  points: readonly Coordinates[],
+): [[number, number], [number, number]] {
+  if (points.length === 0)
+    return [
+      [-137, 32],
+      [-87, 58],
+    ];
+  const lons = points.map((p) => p.longitude);
+  const lats = points.map((p) => p.latitude);
+  const [west, east, south, north] = [
+    Math.min(...lons),
+    Math.max(...lons),
+    Math.min(...lats),
+    Math.max(...lats),
+  ];
+  const lonPad = Math.max(0, 3 - (east - west)) / 2;
+  const latPad = Math.max(0, 1.8 - (north - south)) / 2;
+  return [
+    [west - lonPad, south - latPad],
+    [east + lonPad, north + latPad],
+  ];
+}

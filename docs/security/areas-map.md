@@ -1,6 +1,6 @@
 # Security: Areas map
 
-Covers the Areas page map (MEDI-323): `apps/web/app/areas/areas-map.ts`, `areas-map-view.tsx`, `areas-map-slot.tsx`, `lookupPlaceAction` in `actions.ts`, and `getAvalancheZones` and `lookupPlace` in `apps/web/lib/medi-api-client.ts`.
+Covers the Areas page map (MEDI-323) and its base map style (MEDI-516): `apps/web/app/areas/areas-map.ts`, `map-style.ts`, `areas-map-view.tsx`, `areas-map-slot.tsx`, `lookupPlaceAction` in `actions.ts`, and `getAvalancheZones` and `lookupPlace` in `apps/web/lib/medi-api-client.ts`.
 
 ## Entry points
 
@@ -16,9 +16,11 @@ Covers the Areas page map (MEDI-323): `apps/web/app/areas/areas-map.ts`, `areas-
 - Each click makes at most one lookup, and panning and zooming make none. A user who clicks fast spends their own per-user rate limit (120 a minute), which the API enforces; the action passes a 429 back as a "too many requests" sentence.
 - Both answers are untrusted and checked field by field: ratings must be 1 to 5 or `null`, points must be in range, names are capped at 200 characters, and more than 1,000 zones or 400,000 points is refused, which bounds the page's size and memory. Source links must be `https`, so the API can't put a script URL under the map.
 - Names and places are rendered by React as text, never as HTML.
+- Base map (MEDI-516, style built, not yet drawn): the browser may reach two tile hosts, `tiles.openfreemap.org` and `elevation-tiles-prod.s3.amazonaws.com`, in the content security policy's `img-src` and `connect-src` only (ADR-0169, ADR-0180). Zones and pins are GeoJSON drawn in the browser; the tile hosts get tile addresses, the style, sprites and font ranges, never area names or coordinates. A fetched base style is checked (`isMapStyle`) before use, and anything else falls back to the plain map. The map library writes source credits into the page as HTML, so `buildMapStyle` replaces every base source's credit with Medi's fixed one; the fetched style can't add markup. Pin names are drawn by the map as text, never as HTML.
 
 ## Open risks
 
-| ID         | Risk                                                                                                                                                          | Severity | Status | Owner | Mitigation / next step                                                                            |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------ | ----- | ------------------------------------------------------------------------------------------------- |
-| R-MEDI-323 | Each new point a signed-in user clicks can make one USGS and one OpenStreetMap call from the API. The per-user limit caps it at 120 lookups a minute per user | low      | open   | Andy  | The API's location cache keeps answers 30 days; lower the per-user limit for this route if abused |
+| ID         | Risk                                                                                                                                                                                                                                          | Severity | Status | Owner | Mitigation / next step                                                                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------ | ----- | ------------------------------------------------------------------------------------------------- |
+| R-MEDI-516 | The two tile hosts see each viewer's IP address and the tile addresses in view, which can hint at where they ski. AWS hosts the terrain bucket; if its owner changed it, it could serve wrong elevation images, which only change the shading | low      | open   | Andy  | Same as R-MEDI-321-2; self-host tiles if that matters. Tiles are images, never script             |
+| R-MEDI-323 | Each new point a signed-in user clicks can make one USGS and one OpenStreetMap call from the API. The per-user limit caps it at 120 lookups a minute per user                                                                                 | low      | open   | Andy  | The API's location cache keeps answers 30 days; lower the per-user limit for this route if abused |
