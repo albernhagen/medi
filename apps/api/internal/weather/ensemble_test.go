@@ -303,6 +303,73 @@ func TestComputeProbabilities_GivenAMissingHour_WhenTotalling_ThenLaterTotalsAnd
 	}
 }
 
+func TestComputeProbabilities_GivenMembersDayTotals_ThenEachDayHasTheirSnowfallPercentiles(t *testing.T) {
+	// Five GFS members snow 0 to 4 inches on day 1, each in its own hour, so every hour's median is 0. The
+	// day's range comes from the members' day totals: p10 0, p50 2, p90 4.
+	gfs := openmeteo.EnsembleKeyGFS
+	columns := map[string][]*float64{}
+	for n := 0; n < 5; n++ {
+		snow := constant(48, 0)
+		v := float64(n)
+		snow[n] = &v
+		columns[memberKey("snowfall", n, gfs)] = snow
+	}
+	// One ECMWF member snows 1 inch an hour on day 2 only.
+	ecmwf := constant(48, 0)
+	for i := 24; i < 48; i++ {
+		v := 1.0
+		ecmwf[i] = &v
+	}
+	columns[memberKey("snowfall", 0, openmeteo.EnsembleKeyECMWF)] = ecmwf
+	p, err := computeAtSevenToOne(t, ensembleResponse(48, columns))
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := modelByID(t, p, EnsembleGFS).Days[0].Snowfall
+	if day.Members != 5 || len(day.Values) != 5 {
+		t.Fatalf("GFS day 1 snowfall = %+v, want 5 percentiles from 5 members", day)
+	}
+	for i, want := range map[int]float64{0: 0, 2: 2, 4: 4} {
+		if !near(day.Values[i], want) {
+			t.Errorf("GFS day 1 p%v = %v, want %v", Percentiles[i], day.Values[i], want)
+		}
+	}
+	if got := modelByID(t, p, EnsembleECMWF).Days[1].Snowfall; got.Members != 1 || !near(got.Values[2], 24) {
+		t.Errorf("ECMWF day 2 snowfall = %+v, want 24 from 1 member", got)
+	}
+	// Combined weighs each model equally: half its weight on GFS's 0s, half on ECMWF's 24.
+	combined := p.Combined.Days[1].Snowfall
+	if combined.Members != 6 || !near(combined.Values[0], 0) || !near(combined.Values[4], 24) {
+		t.Errorf("combined day 2 snowfall = %+v, want p10 0 and p90 24 from 6 members", combined)
+	}
+}
+
+func TestComputeProbabilities_GivenAModelThatStopsAfterDay1_ThenItsDay2SnowfallHasNoMembersAndTheOthersAnswer(t *testing.T) {
+	// GFS has 2 full days; ECMWF has values for day 1 only, then nulls, like a run that ends sooner.
+	ecmwf := make([]*float64, 48)
+	copy(ecmwf, constant(24, 0.5))
+	columns := map[string][]*float64{
+		memberKey("snowfall", 0, openmeteo.EnsembleKeyGFS):   constant(48, 0.25),
+		memberKey("snowfall", 0, openmeteo.EnsembleKeyECMWF): ecmwf,
+	}
+	p, err := computeAtSevenToOne(t, ensembleResponse(48, columns))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := modelByID(t, p, EnsembleECMWF).Days[1].Snowfall; got.Members != 0 || got.Values != nil {
+		t.Errorf("ECMWF day 2 snowfall = %+v, want no value and 0 members", got)
+	}
+	if got := modelByID(t, p, EnsembleGFS).Days[1].Snowfall; got.Members != 1 || !near(got.Values[2], 6) {
+		t.Errorf("GFS day 2 snowfall = %+v, want 6 from 1 member", got)
+	}
+	if got := p.Combined.Days[1].Snowfall; got.Members != 1 || !near(got.Values[2], 6) {
+		t.Errorf("combined day 2 snowfall = %+v, want GFS's 6 from 1 member", got)
+	}
+	if got := p.Combined.Days[0].Snowfall; got.Members != 2 {
+		t.Errorf("combined day 1 snowfall members = %d, want 2", got.Members)
+	}
+}
+
 func TestSpread_GivenEqualWeights_WhenTaken_ThenInterpolatesBetweenMembers(t *testing.T) {
 	s := spread([][]float64{{4, 0, 2, 1, 3}})
 	want := []float64{0, 0.75, 2, 3.25, 4}
@@ -467,6 +534,9 @@ func TestProbabilityService_GivenFullAnswersFor14Days_ThenEveryHourHasASpreadAnd
 	for d := range p.Days {
 		if ch := p.Combined.Days[d].SnowAtLeast[0]; ch.Members != 5 {
 			t.Errorf("day %d snow chance = %+v, want 5 members", d+1, ch)
+		}
+		if r := p.Combined.Days[d].Snowfall; r.Members != 5 || len(r.Values) != 5 {
+			t.Errorf("day %d snowfall = %+v, want percentiles from 5 members", d+1, r)
 		}
 		// Only GFS sends gusts: the chance is GFS's alone, 1, not diluted by the 4 models without them.
 		if ch := p.Combined.Days[d].GustAtLeast[0]; ch.Members != 1 || !near(ch.Probability, 1) {

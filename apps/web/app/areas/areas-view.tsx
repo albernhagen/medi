@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { EmptyState } from "../../components/states";
 import { AreaRows, HEADING_ID, type RowActions } from "./area-rows";
+import { INVITES_PATH } from "../invites/invites";
 import { AREA_LIMIT, type AreasResult } from "./areas";
 
 /** What shows in place of the list: why it didn't load, or that it is empty. */
@@ -17,8 +18,8 @@ function NoRows({ failed }: { failed: boolean }) {
   }
   return (
     <EmptyState heading="No areas yet">
-      An area is a place you want a forecast for. Add your first one below: give it a name and its
-      latitude and longitude.
+      An area is a place you want a forecast for. Search for a place at the top of the page, then
+      press Save this area on its forecast.
     </EmptyState>
   );
 }
@@ -55,19 +56,28 @@ export function SavedAreas({
   );
 }
 
-/** The dashboard page: the saved areas, then the add form. */
+/** The way to the invites page, which the Areas page shows only to Medi's owner (MEDI-362). */
+export function InvitesLink() {
+  return (
+    <p className="invites-link">
+      <a href={INVITES_PATH}>Invite people to Medi</a>
+    </p>
+  );
+}
+
+/** The dashboard page: the saved areas. */
 export function AreasView({
   result,
-  form,
   actions,
   glances,
   notice,
+  footer,
 }: {
   result: AreasResult;
-  form: ReactNode;
   actions: RowActions;
   glances?: Readonly<Record<string, ReactNode>> | undefined;
   notice?: ReactNode;
+  footer?: ReactNode;
 }) {
   return (
     <main className="areas">
@@ -75,10 +85,7 @@ export function AreasView({
         Areas
       </h1>
       <SavedAreas result={result} actions={actions} glances={glances} notice={notice} />
-      <section className="add-area-section" id="add-area" aria-labelledby="add-area-heading">
-        <h2 id="add-area-heading">Add an area</h2>
-        {form}
-      </section>
+      {footer}
     </main>
   );
 }

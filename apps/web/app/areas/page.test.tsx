@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ForecastArea from "../@area/forecast/page";
 import ForecastPage, { generateMetadata } from "../forecast/page";
 import { sampleForecast } from "../forecast/sample";
-import { addAreaAction, deleteAreaAction, renameAreaAction } from "./actions";
-import { initialAddState } from "./areas";
+import { deleteAreaAction, renameAreaAction, saveAreaAction } from "./actions";
+import { SAVE_IDLE } from "./areas";
 import AreasPage from "./page";
 
 // The page and the action read the session cookie through next/headers and refresh the list
@@ -20,6 +20,11 @@ vi.mock("next/headers", () => ({
   }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: (path: string) => revalidated.push(path) }));
+// A saved area's forecast page has Rename and Delete (MEDI-317), which use the app router.
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ push: () => {}, refresh: () => {} }),
+}));
 
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
 /** Where a Next.js redirect() error sends the browser. */
@@ -83,8 +88,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const open = async (params: Record<string, string> = {}) =>
-  renderToStaticMarkup(await AreasPage({ searchParams: Promise.resolve(params) }));
+const open = async () => renderToStaticMarkup(await AreasPage());
 const form = (fields: Record<string, string>) => {
   const data = new FormData();
   for (const [k, v] of Object.entries(fields)) data.set(k, v);
@@ -92,18 +96,20 @@ const form = (fields: Record<string, string>) => {
 };
 
 describe("AreasPage", () => {
-  it("GivenNoAreas_WhenOpened_ThenShowsTheEmptyStateAndTheAddForm", async () => {
+  it("GivenNoAreas_WhenOpened_ThenTheEmptyStateSaysToSearchForAPlaceWithNoCoordinateFields", async () => {
     const html = await open();
     expect(plain(html)).toContain("No areas yet");
-    expect(html).toContain('<label for="area-name">Name</label>');
+    expect(plain(html)).toContain("Search for a place at the top of the page");
+    expect(html).not.toContain("<input");
+    expect(html).not.toMatch(/latitude|longitude/i);
   });
 
-  it("GivenANewArea_WhenAdded_ThenTheListShowsItAlsoAfterAReload", async () => {
-    const state = await addAreaAction(
-      initialAddState(),
+  it("GivenAnAreaSavedFromAForecast_WhenOpened_ThenTheListShowsIt", async () => {
+    const state = await saveAreaAction(
+      SAVE_IDLE,
       form({ name: "Mesa Lakes", latitude: "39.11539", longitude: "-107.6584" }),
     );
-    expect(state.saved).toBe("Mesa Lakes");
+    expect(state).toEqual({ status: "saved", name: "Mesa Lakes" });
     expect(revalidated).toEqual(["/areas"]);
     const html = await open();
     expect(html).toContain(
@@ -113,25 +119,28 @@ describe("AreasPage", () => {
     expect(plain(html)).not.toContain("No areas yet");
   });
 
-  it("GivenTheApiRefusesTheArea_WhenAdded_ThenKeepsWhatWasTypedAndRefreshesNothing", async () => {
+  it("GivenTheApiRefusesTheArea_WhenSaved_ThenSaysWhyAndRefreshesNothing", async () => {
     vi.stubGlobal("fetch", fakeApi({ create: () => reply({ code: "not_covered" }, 422) }));
-    const typed = { name: "Paris", latitude: "48.85", longitude: "2.35" };
-    const state = await addAreaAction(initialAddState(), form(typed));
-    expect(state.input).toEqual(typed);
-    expect(state.errors.point).toContain("US and Canada");
+    const state = await saveAreaAction(
+      SAVE_IDLE,
+      form({ name: "Paris", latitude: "48.85", longitude: "2.35" }),
+    );
+    expect(state.status).toBe("failed");
+    expect(state.status === "failed" && state.message).toContain("US and Canada");
     expect(revalidated).toEqual([]);
   });
 
-  it("GivenNoAnswerInTime_WhenAdded_ThenReadsTheListAgainAndDoesntSayItWasntSaved", async () => {
+  it("GivenNoAnswerInTime_WhenSaved_ThenReadsTheListAgainAndDoesntSayItWasntSaved", async () => {
     const timeout = () => {
       throw new DOMException("timed out", "TimeoutError");
     };
     vi.stubGlobal("fetch", fakeApi({ create: timeout }));
-    const typed = { name: "Mesa", latitude: "39.1", longitude: "-107.6" };
-    const state = await addAreaAction(initialAddState(), form(typed));
-    expect(state.input).toEqual(typed);
-    expect(state.message).toContain("couldn't confirm");
-    expect(state.message).not.toContain("wasn't saved");
+    const state = await saveAreaAction(
+      SAVE_IDLE,
+      form({ name: "Mesa", latitude: "39.1", longitude: "-107.6" }),
+    );
+    // Unconfirmed, not failed: the form then drops its button and never says it wasn't saved.
+    expect(state).toEqual({ status: "unconfirmed" });
     expect(revalidated).toEqual(["/areas"]);
   });
 
@@ -142,40 +151,41 @@ describe("AreasPage", () => {
     expect(text).not.toContain("No areas yet");
   });
 
-  it("GivenAPointInTheAddress_WhenOpened_ThenTheFormHasItFilledIn", async () => {
-    const html = await open({ latitude: "39.2", longitude: "-107.6" });
-    expect(html).toMatch(/id="area-latitude"[^>]*value="39.2"/);
-    expect(html).toMatch(/id="area-longitude"[^>]*value="-107.6"/);
-  });
-
   it("GivenASignedOutVisitor_WhenOpened_ThenGoesToSignInAndBackAndCallsNoApi", async () => {
     session.token = null;
     const error = await open().catch((e: unknown) => e);
     expect(redirectTarget(error)).toBe("/sign-in?next=%2Fareas");
-    const withPoint = await open({ latitude: "39.2", longitude: "-107.6" }).catch((e) => e);
-    expect(redirectTarget(withPoint)).toBe(
-      `/sign-in?next=${encodeURIComponent("/areas?latitude=39.2&longitude=-107.6")}`,
-    );
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("GivenTheSessionExpired_WhenOpenedOrAdding_ThenGoesToSignIn", async () => {
+  it("GivenTheSessionExpired_WhenOpenedOrSaving_ThenGoesToSignInAndBackToTheSamePage", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(() => reply({ code: "unauthenticated" }, 401)),
     );
     expect(redirectTarget(await open().catch((e: unknown) => e))).toBe("/sign-in?next=%2Fareas");
-    const adding = await addAreaAction(
-      initialAddState(),
+    const saving = await saveAreaAction(
+      SAVE_IDLE,
       form({ name: "Mesa", latitude: "39.1", longitude: "-107.6" }),
     ).catch((e: unknown) => e);
-    expect(redirectTarget(adding)).toBe("/sign-in?next=%2Fareas");
+    expect(redirectTarget(saving)).toBe(
+      `/sign-in?next=${encodeURIComponent("/forecast?latitude=39.1&longitude=-107.6")}`,
+    );
+    // A point typed another way ("39.10", "+", a space) comes back as posted, encoded, so the
+    // return path is still accepted and opens the same forecast.
+    const odd = await saveAreaAction(
+      SAVE_IDLE,
+      form({ name: "Mesa", latitude: "39.10", longitude: " -107.60" }),
+    ).catch((e: unknown) => e);
+    const next = new URL(redirectTarget(odd)!, "http://medi.invalid").searchParams.get("next");
+    expect(next).toBe("/forecast?latitude=39.10&longitude=+-107.60");
+    expect(new URL(next!, "http://medi.invalid").searchParams.get("longitude")).toBe(" -107.60");
   });
 });
 
 describe("renaming and deleting areas", () => {
   const add = (name: string) =>
-    addAreaAction(initialAddState(), form({ name, latitude: "39.1", longitude: "-107.6" }));
+    saveAreaAction(SAVE_IDLE, form({ name, latitude: "39.1", longitude: "-107.6" }));
 
   it("GivenARename_WhenSaved_ThenTheNewNameShowsAfterAReload", async () => {
     await add("Mesa Lakes");
@@ -235,7 +245,7 @@ describe("renaming and deleting areas", () => {
 
 describe("today's conditions in each row (MEDI-135)", () => {
   const streamed = async () => {
-    const { prelude } = await prerender(await AreasPage({ searchParams: Promise.resolve({}) }));
+    const { prelude } = await prerender(await AreasPage());
     return new Response(prelude).text();
   };
   const glance = (weather: Record<string, unknown>, avalanche: Record<string, unknown>) =>
@@ -269,7 +279,9 @@ describe("today's conditions in each row (MEDI-135)", () => {
     );
     const html = await streamed();
     const text = plain(html);
-    expect(text).toContain("Snow today 1.4 in, gusts 34 mph");
+    expect(text).toContain("Snow today 1.4″, gusts 34 mph");
+    // Screen readers hear the unit in words.
+    expect(text).toContain("Snow today 1.4 inches, gusts 34 mph");
     expect(text).toContain("Danger for Saturday: 3 Considerable");
     expect(html).toContain("danger-swatch-3");
   });
@@ -335,15 +347,32 @@ describe("ForecastPage and Save this area", () => {
   const forecastPage = async () =>
     streamed(await ForecastPage({ searchParams: Promise.resolve(point) }));
 
-  it("GivenAPointThatIsntSaved_WhenTheForecastOpens_ThenOffersToSaveIt", async () => {
+  it("GivenAPointThatIsntSaved_WhenTheForecastOpens_ThenOffersToSaveItInOneStepWithThePlaceName", async () => {
     const html = await forecastPage();
-    expect(html).toContain(
-      '<a href="/areas?latitude=39.2&amp;longitude=-107.6#area-name">Save this area</a>',
+    const saveForm = /<form [^>]*class="save-area"[^]*?<\/form>/.exec(html)?.[0] ?? "";
+    expect(saveForm).toContain('<button type="submit">Save this area</button>');
+    // What the button posts: the place's name and the point, none of them a field to fill in.
+    const posted = Object.fromEntries(
+      [...saveForm.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)"\/>/g)].map((m) => [
+        m[1],
+        m[2],
+      ]),
     );
+    expect(posted).toEqual({ name: "Grand Mesa", latitude: "39.2", longitude: "-107.6" });
+    expect(html).not.toMatch(/<input (?![^>]*type="hidden")[^>]*(latitude|longitude)/i);
+    expect(html).not.toMatch(/<label[^>]*>(Latitude|Longitude)/);
+    // Pressing it saves the area under the place's name; the page then offers it no more.
+    expect(await saveAreaAction(SAVE_IDLE, form(posted))).toEqual({
+      status: "saved",
+      name: "Grand Mesa",
+    });
+    const after = await forecastPage();
+    expect(after).not.toContain("Save this area");
+    expect(/<h1[^>]*>([^<]*)<\/h1>/.exec(after)?.[1]).toBe("Grand Mesa");
   });
 
   it("GivenASavedPoint_WhenTheForecastOpens_ThenDoesntOfferIt", async () => {
-    await addAreaAction(initialAddState(), form({ name: "Mesa", ...point }));
+    await saveAreaAction(SAVE_IDLE, form({ name: "Mesa", ...point }));
     expect(await forecastPage()).not.toContain("Save this area");
   });
 
@@ -351,7 +380,43 @@ describe("ForecastPage and Save this area", () => {
     vi.stubGlobal("fetch", fakeApi({ list: () => reply({}, 503) }));
     const html = await forecastPage();
     expect(html).not.toContain("Save this area");
+    expect(plain(html)).not.toMatch(/Rename|Delete/);
     expect(html).toContain("Snow, hour by hour");
+  });
+});
+
+describe("ForecastPage Rename and Delete for a saved area (MEDI-317)", () => {
+  const point = { latitude: "39.2", longitude: "-107.6" };
+  const header = async (params: Record<string, string>) => {
+    const { prelude } = await prerender(
+      await ForecastPage({ searchParams: Promise.resolve(params) }),
+    );
+    const html = await new Response(prelude).text();
+    return /<header class="forecast-head">[^]*?<\/header>/.exec(html)?.[0] ?? "";
+  };
+
+  it("GivenASavedArea_WhenItsForecastOpens_ThenRenameAndDeleteNamingItSitByTheHeading", async () => {
+    await saveAreaAction(SAVE_IDLE, form({ name: "Red Mountain Pass", ...point }));
+    const head = await header({ ...point, area: "a1" });
+    expect(head).toContain("<h1>Red Mountain Pass</h1>");
+    expect(plain(head)).toContain("Rename Red Mountain Pass");
+    expect(plain(head)).toContain("Delete Red Mountain Pass");
+    expect(head).not.toContain("Save this area");
+  });
+
+  it("GivenAPointThatIsntSaved_WhenTheForecastOpens_ThenThereIsNoRenameOrDelete", async () => {
+    await saveAreaAction(SAVE_IDLE, form({ name: "Elsewhere", latitude: "40", longitude: "-105" }));
+    const head = await header({ ...point, area: "a1" });
+    expect(head).toContain("Save this area");
+    expect(plain(head)).not.toMatch(/Rename|Delete/);
+  });
+
+  it("GivenADeleteFromTheForecastPage_WhenDone_ThenTheAreasPageNoLongerListsIt", async () => {
+    await saveAreaAction(SAVE_IDLE, form({ name: "Red Mountain Pass", ...point }));
+    revalidated.length = 0;
+    expect(await deleteAreaAction("a1")).toBe("done");
+    expect(revalidated).toEqual(["/areas"]);
+    expect(plain(await open())).not.toContain("Red Mountain Pass");
   });
 });
 
@@ -372,8 +437,7 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
       title: meta.title,
     };
   };
-  const save = (name: string, at = point) =>
-    addAreaAction(initialAddState(), form({ name, ...at }));
+  const save = (name: string, at = point) => saveAreaAction(SAVE_IDLE, form({ name, ...at }));
 
   it("GivenASavedAreaOpenedFromTheAreasPage_WhenTheForecastOpens_ThenItsNameHeadsThePageAndTitle", async () => {
     await save("Red Mountain Pass");

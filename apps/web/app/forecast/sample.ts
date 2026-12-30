@@ -118,16 +118,41 @@ function dailyFrom(h: ApiHourlyModel, localTimes: string[], dates: string[]): Ap
   const days = dates.map((date) => {
     const hours = localTimes.flatMap((t, i) => (t.startsWith(date) ? [i] : []));
     const snow = hours.map((i) => h.snowfall[i]!).filter((v): v is number => v !== null);
+    const present = (series: Value[]) =>
+      hours.map((i) => series[i] ?? null).filter((v): v is number => v !== null);
+    const temps = present(h.temperature);
+    const gusts = present(h.windGust);
     return {
       partial: snow.length > 0 && snow.length < hours.length,
       snowfall: snow.length ? snow.reduce((a, b) => a + b, 0) : null,
+      high: temps.length ? Math.max(...temps) : null,
+      low: temps.length ? Math.min(...temps) : null,
+      maxWindGust: gusts.length ? Math.max(...gusts) : null,
     };
   });
   return {
     model: h.model,
     partial: days.map((d) => d.partial),
     snowfall: days.map((d) => d.snowfall),
+    high: days.map((d) => d.high),
+    low: days.map((d) => d.low),
+    maxWindGust: days.map((d) => d.maxWindGust),
   };
+}
+
+/**
+ * Made-up weather codes for the sample's hours, which have none: heavy snow (75) when NBM has
+ * 0.1 in or more, light snow (71) for less, else cloudy (3) by night and partly cloudy (2) by
+ * day. Only the page's rules are tested on them.
+ */
+function sampleWeatherCodes(times: string[], nbm: ApiHourlyModel | undefined): Value[] {
+  return times.map((t, i) => {
+    const snow = nbm?.snowfall[i] ?? null;
+    if (snow !== null && snow >= 0.1) return 75;
+    if (snow !== null && snow > 0) return 71;
+    const hour = Number(t.slice(11, 13));
+    return hour >= 6 && hour < 18 ? 2 : 3;
+  });
 }
 
 /**
@@ -246,7 +271,19 @@ export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
       inConsensus: true,
     })),
     hourly: { times, models: hourlyModels },
-    daily: { dates, models: dailyModels },
+    // Sunrise and sunset are made up too, a fixed 7:02 AM and 5:48 PM MST each day.
+    daily: {
+      dates,
+      models: dailyModels,
+      sunrise: dates.map((d) => `${d}T07:02:00-07:00`),
+      sunset: dates.map((d) => `${d}T17:48:00-07:00`),
+    },
+    conditions: {
+      weatherCode: sampleWeatherCodes(
+        times,
+        hourlyModels.find((h) => h.model === "NcepNbmConus"),
+      ),
+    },
     fetchedAt: sample.asOf,
     source: {
       name: "Open-Meteo",
@@ -291,17 +328,20 @@ export function sampleProbabilities(forecast: ApiForecast = sampleForecast()): A
       ),
       gust: hourly.gust.map((g) => (g === null ? null : spreadOf(g * 0.6, g, g * 1.5, members))),
     },
-    daily: forecast.daily.dates.map((date, d) => ({
-      date,
-      snow: [1, 6, 12].map((atLeast, k) => {
-        const covered = d < forecast.daily.dates.length - 1;
-        return {
+    daily: forecast.daily.dates.map((date, d) => {
+      const covered = d < forecast.daily.dates.length - 1;
+      return {
+        date,
+        snow: [1, 6, 12].map((atLeast, k) => ({
           atLeast,
           chance: covered ? [80.6, 35.3, 0.2][k]! / (d + 1) : null,
           members: covered ? members : 0,
-        };
-      }),
-    })),
+        })),
+        snowfall: covered
+          ? { p10: 0.5 / (d + 1), p50: 3 / (d + 1), p90: 8 / (d + 1), members }
+          : null,
+      };
+    }),
   });
   return {
     times: forecast.hourly.times,

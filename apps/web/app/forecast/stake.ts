@@ -4,10 +4,11 @@
 
 import { compassWord, niceDomain } from "./chart-geometry";
 import { stakeMathText } from "./snow-math";
+import { length, lengthRange } from "../../lib/units";
 import {
   dayName,
-  inches,
   isNoSnow,
+  mean,
   spread,
   type HourlyForecast,
   type ModelKey,
@@ -26,6 +27,23 @@ export function startHour(times: string[], days: SnowDay[]): number {
   const best = withSnow.reduce((a, b) => (b.snow!.middle > a.snow!.middle ? b : a));
   const last = times.findLastIndex((t) => t.startsWith(best.date));
   return Math.max(0, last);
+}
+
+/** The hour a day card moves the stake to: 3 PM local (MEDI-298). */
+export const CARD_HOUR = 15;
+
+/**
+ * The hour a day card moves the stake to: 3 PM on that date, else the date's hour nearest to it.
+ * Null when the charts' hours don't include the date: the stake stays where it is.
+ */
+export function stakeHourOn(times: string[], date: string): number | null {
+  let best: number | null = null;
+  for (const [i, t] of times.entries()) {
+    if (!t.startsWith(`${date}T`)) continue;
+    const off = Math.abs(Number(t.slice(11, 13)) - CARD_HOUR);
+    if (best === null || off < Math.abs(Number(times[best]!.slice(11, 13)) - CARD_HOUR)) best = i;
+  }
+  return best;
 }
 
 const MONTHS = [
@@ -151,7 +169,7 @@ export interface Readings {
    * model has depth: the field leaves the row out.
    */
   depth: { models: ModelReading[] } | null;
-  /** "0.02 in snow, 0.01 in rain", or null when no model has a value. */
+  /** "0.02″ snow, 0.01″ rain", or null when no model has a value. */
   water: string | null;
   wind: { speed: string | null; direction: string | null; gust: string };
 }
@@ -160,16 +178,21 @@ export function degrees(value: number): string {
   return String(Math.round(value));
 }
 
-/** Water per hour in inches: both parts when it is mixed, "0.00 in" when it is dry. */
+const WATER = { kind: "water", rounding: "hundredths" } as const;
+
+/** Water per hour: both parts when it is mixed, "0.00″" when it is dry. */
 export function waterText(snow: Value, rain: Value): string | null {
   if (snow === null && rain === null) return null;
   const parts: string[] = [];
-  const s = snow === null ? null : snow.toFixed(2);
-  const r = rain === null ? null : rain.toFixed(2);
-  if (s !== null && Number(s) > 0) parts.push(`${s} in snow`);
-  if (r !== null && Number(r) > 0) parts.push(`${r} in rain`);
-  return parts.length > 0 ? parts.join(", ") : "0.00 in";
+  if (snow !== null && Number(snow.toFixed(2)) > 0) parts.push(`${length(snow, WATER)} snow`);
+  if (rain !== null && Number(rain.toFixed(2)) > 0) parts.push(`${length(rain, WATER)} rain`);
+  return parts.length > 0 ? parts.join(", ") : length(0, WATER);
 }
+
+/** Snow at the stake: one decimal with its mark, "3.1″". */
+const snowText = (v: number) => length(v, { rounding: "tenths" });
+/** Depth in whole inches with its mark, "44″". */
+const depthText = (v: number) => length(v, { rounding: "whole" });
 
 /**
  * The models with snow depth at some hour, in the API's order. A model that sends no depth at all
@@ -202,9 +225,11 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
   return {
     label: hourLabel(hourly.times[hour] ?? ""),
     snow: {
-      models: named.map((m) => reading(m, m.snowTotal[hour] ?? null, inches)),
-      range: snowSpread ? `${inches(snowSpread.low)}–${inches(snowSpread.high)}` : null,
-      middle: snowSpread ? inches(snowSpread.middle) : null,
+      models: named.map((m) => reading(m, m.snowTotal[hour] ?? null, snowText)),
+      range: snowSpread
+        ? lengthRange(snowSpread.low, snowSpread.high, { rounding: "tenths" })
+        : null,
+      middle: snowSpread ? snowText(snowSpread.middle) : null,
     },
     snowMath: stakeMathText(
       hourly.water[hour] ?? null,
@@ -220,7 +245,7 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
       withDepth.length === 0
         ? null
         : {
-            models: withDepth.map((m) => reading(m, m.hours[hour]?.snowDepth ?? null, degrees)),
+            models: withDepth.map((m) => reading(m, m.hours[hour]?.snowDepth ?? null, depthText)),
           },
     water: waterText(hourly.snowWater[hour] ?? null, hourly.rainWater[hour] ?? null),
     wind: {
@@ -247,28 +272,28 @@ export function cardBox(x: number, width: number): { left: number } | { right: n
     : { right: width - x + CARD_GAP };
 }
 
-/** A day's snow from the lowest to the highest model, such as "0.7–7.9". */
+/** A day's snow from the lowest to the highest model, such as "0.7–7.9″". */
 export function dayRangeText(day: SnowDay): string {
   if (day.snow === null) return "No data";
   if (isNoSnow(day.snow)) return "No snow";
-  return `${inches(day.snow.low)}–${inches(day.snow.high)}`;
+  return lengthRange(day.snow.low, day.snow.high, { rounding: "tenths" });
 }
 
 export interface TableRow {
-  key: ModelKey | "median";
+  key: ModelKey | "average";
   name: string;
-  /** One cell per day: rounded inches, or null for a dash. */
+  /** One cell per day: rounded inches with the mark, "3.1″", or null for a dash. */
   cells: (string | null)[];
-  /** The same day's water in inches to two decimals, rain included, or null for a dash. */
+  /** The same day's water to two decimals with the mark, rain included, or null for a dash. */
   water: (string | null)[];
 }
 
-const water2 = (value: Value) => (value === null ? null : value.toFixed(2));
+const water2 = (value: Value) => (value === null ? null : length(value, WATER));
 
 /**
  * The snow by model table: every model by day, each total rounded once, with its water over the same
- * hours. A last row gives the median of the models in consensus that have a snow total that day, and
- * the median water of those same models, so the row's two numbers describe one set of models.
+ * hours. A last row gives the average of the models in consensus that have a snow total that day, and
+ * the average water of those same models, so the row's two numbers describe one set of models.
  */
 export function snowTable(days: SnowDay[]): TableRow[] {
   const first = days[0]?.byModel ?? [];
@@ -279,20 +304,22 @@ export function snowTable(days: SnowDay[]): TableRow[] {
       name: model.name,
       cells: days.map((d) => {
         const total = of(d)?.total ?? null;
-        return total === null ? null : inches(total);
+        return total === null ? null : snowText(total);
       }),
       water: days.map((d) => water2(of(d)?.water ?? null)),
     };
   });
   if (rows.length === 0) return rows;
   rows.push({
-    key: "median",
-    name: "Median",
-    cells: days.map((d) => (d.snow === null ? null : inches(d.snow.middle))),
+    key: "average",
+    name: "Average",
+    cells: days.map((d) => (d.snow === null ? null : snowText(d.snow.middle))),
     water: days.map((d) =>
       water2(
-        spread(d.byModel.filter((b) => b.model.inConsensus && b.total !== null).map((b) => b.water))
-          ?.middle ?? null,
+        spread(
+          d.byModel.filter((b) => b.model.inConsensus && b.total !== null).map((b) => b.water),
+          mean,
+        )?.middle ?? null,
       ),
     ),
   });

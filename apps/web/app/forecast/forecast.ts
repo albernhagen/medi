@@ -21,7 +21,7 @@ export interface ModelInfo {
   kind: ModelKind;
   /**
    * False for a model left out of every low, middle and high across models (the shading, the
-   * headline and the median row). It still has its own table row. False only for AIGFS.
+   * headline and the average row). It still has its own table row. False only for AIGFS.
    */
   inConsensus: boolean;
 }
@@ -90,6 +90,13 @@ export interface ApiDailyModel {
   /** True when the model has values for only some of the day's hours: its total is too low. */
   partial: boolean[];
   snowfall: Value[];
+  /**
+   * The day's high and low in °F and its highest gust in mph, from the model's hours (MEDI-275).
+   * Optional: an API from before them leaves them out, and the day strip shows a dash.
+   */
+  high?: Value[];
+  low?: Value[];
+  maxWindGust?: Value[];
 }
 
 export interface ApiForecast {
@@ -131,8 +138,24 @@ export interface ApiForecast {
     snowRatio?: Value[];
     snowRatioSource?: (SnowRatioSource | null)[];
   };
-  /** Dates are local to the point, such as "2026-02-19". */
-  daily: { dates: string[]; models: ApiDailyModel[] };
+  /**
+   * Dates are local to the point, such as "2026-02-19". Sunrise and sunset are the point's, one per
+   * date, local with their offset ("2026-02-19T06:58:00-07:00"), null when Open-Meteo didn't send
+   * them; both are missing from an API before MEDI-275.
+   */
+  daily: {
+    dates: string[];
+    models: ApiDailyModel[];
+    sunrise?: (string | null)[];
+    sunset?: (string | null)[];
+  };
+  /**
+   * One value set for the point per hour, from Open-Meteo's best match rather than each model. Only
+   * the WMO weather code (the day strip's sky word) and the feels-like temperature in °F (the
+   * "Right now" line, MEDI-299) are read. Missing when the API didn't fetch them, or from an API
+   * before MEDI-275.
+   */
+  conditions?: { weatherCode: Value[]; apparentTemperature?: Value[] };
   /** When the data came from Open-Meteo (ISO, UTC), or null when the API didn't say. */
   fetchedAt: string | null;
   source: { name: string; url: string; licence: string; licenceUrl: string };
@@ -268,9 +291,9 @@ export interface HourlyForecast {
   temperature: (Spread | null)[];
   /** Lowest to highest model snow depth, in inches. */
   snowDepth: (Spread | null)[];
-  /** Middle of all models' water, rain included, in inches. */
+  /** Average of the models' water in consensus, rain included, in inches. */
   water: Value[];
-  /** Middle of all models, in inches of water. */
+  /** Average of the models' snow water in consensus, in inches of water. */
   snowWater: Value[];
   rainWater: Value[];
   wind: Value[];
@@ -356,11 +379,23 @@ export function median(values: number[]): number {
   return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-/** Low, middle (median) and high of the values that are present; null when none are. */
-export function spread(values: Value[]): Spread | null {
+/** Plain average. values must not be empty. */
+export function mean(values: number[]): number {
+  return values.reduce((sum, v) => sum + v, 0) / values.length;
+}
+
+/**
+ * Low, middle and high of the values that are present; null when none are. The middle is the
+ * median, or the average for precipitation, snowfall and snow water (MEDI-334): their values are
+ * skewed, and the average tracks storms better. The low and high are the lowest and highest value.
+ */
+export function spread(
+  values: Value[],
+  combine: (values: number[]) => number = median,
+): Spread | null {
   const present = values.filter((v): v is number => v !== null);
   if (present.length === 0) return null;
-  return { low: Math.min(...present), middle: median(present), high: Math.max(...present) };
+  return { low: Math.min(...present), middle: combine(present), high: Math.max(...present) };
 }
 
 /** Average of compass directions as unit vectors, so 350° and 10° give 0°, not 180°. */
@@ -388,13 +423,14 @@ export function toHourly(forecast: ApiForecast): HourlyForecast {
   const each = (i: number, pick: (h: ModelHour) => Value) =>
     consensus.map((m) => pick(m.hours[i]!));
   const middle = (values: Value[]) => spread(values)?.middle ?? null;
+  const average = (values: Value[]) => spread(values, mean)?.middle ?? null;
   return {
     times,
     models,
     ...shadingOver(times.length, consensus),
-    water: times.map((_, i) => middle(each(i, (h) => h.water))),
-    snowWater: times.map((_, i) => middle(each(i, (h) => h.snowWater))),
-    rainWater: times.map((_, i) => middle(each(i, (h) => h.rainWater))),
+    water: times.map((_, i) => average(each(i, (h) => h.water))),
+    snowWater: times.map((_, i) => average(each(i, (h) => h.snowWater))),
+    rainWater: times.map((_, i) => average(each(i, (h) => h.rainWater))),
     wind: times.map((_, i) => middle(each(i, (h) => h.wind))),
     gust: times.map((_, i) => middle(each(i, (h) => h.gust))),
     direction: times.map((_, i) => meanDirection(each(i, (h) => h.direction))),
@@ -411,7 +447,12 @@ function shadingOver(
   const each = (i: number, pick: (h: ModelHour) => Value) => models.map((m) => pick(m.hours[i]!));
   const range = Array.from({ length: hours }, (_, i) => i);
   return {
-    snowTotal: range.map((i) => spread(models.map((m) => m.snowTotal[i] ?? null))),
+    snowTotal: range.map((i) =>
+      spread(
+        models.map((m) => m.snowTotal[i] ?? null),
+        mean,
+      ),
+    ),
     temperature: range.map((i) => spread(each(i, (h) => h.temperature))),
     snowDepth: range.map((i) => spread(each(i, (h) => h.snowDepth))),
   };
@@ -493,7 +534,10 @@ export function toSnowDays(forecast: ApiForecast, hourly: HourlyForecast): SnowD
     return {
       date,
       dayName: dayName(date),
-      snow: spread(byModel.filter((b) => b.model.inConsensus).map((b) => b.total)),
+      snow: spread(
+        byModel.filter((b) => b.model.inConsensus).map((b) => b.total),
+        mean,
+      ),
       byModel,
       highF: middles.length ? Math.max(...middles) : null,
       lowF: middles.length ? Math.min(...middles) : null,

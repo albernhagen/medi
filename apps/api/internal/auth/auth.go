@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/mail"
 	"strings"
 	"time"
 
@@ -218,6 +219,26 @@ const maxCachedAnswers = 1000
 // NormaliseEmail is the form the invite list stores and compares: trimmed and lower-cased.
 func NormaliseEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// maxEmailLength is the longest address SMTP allows.
+const maxEmailLength = 254
+
+// ErrInvalidEmail means the text is not one plain email address. It never holds the text.
+var ErrInvalidEmail = errors.New("not an email address, such as friend@example.com")
+
+// CheckEmail returns the normalised email, or ErrInvalidEmail when raw is not one plain address.
+func CheckEmail(raw string) (string, error) {
+	email := NormaliseEmail(raw)
+	if len(email) > maxEmailLength || strings.ContainsAny(email, " \t\r\n") {
+		return "", ErrInvalidEmail
+	}
+	// "Friend <friend@example.com>" parses too, but is not what the invite list compares.
+	parsed, err := mail.ParseAddress(email)
+	if err != nil || parsed.Address != email {
+		return "", ErrInvalidEmail
+	}
+	return email, nil
 }
 
 // InviteID is the invite document ID for an email: the hex SHA-256 of its normalised form, so the

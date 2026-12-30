@@ -1,9 +1,12 @@
 // The live forecast screen and its other states (MEDI-88). Rendered on the server by page.tsx.
 import type { ReactNode } from "react";
 import { EmptyState, ErrorState, NotCoveredState } from "../../components/states";
-import { PointForm } from "../point-form";
+import { Measure } from "../../components/measure";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
+import { DayStrip } from "./day-strip-view";
+import { RightNow } from "./right-now-view";
+import { StakeLinkProvider } from "./stake-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
 import { snowTable, startHour } from "./stake";
@@ -20,7 +23,7 @@ const FORECAST_SOURCE = "The weather forecast";
 
 /** A dash for a missing value, heard as "no data", so it never reads as 0. */
 function Cell({ text }: { text: string | null }) {
-  if (text !== null) return <>{text}</>;
+  if (text !== null) return <Measure text={text} />;
   return (
     <>
       <span aria-hidden="true">—</span>
@@ -74,12 +77,30 @@ function Forecasters({
   );
 }
 
+/** Where to find a place: the header's search box (MEDI-310), which every signed-in page has. */
+const SEARCH_HINT =
+  "Search for a peak, pass, town or ski area at the top of the page, or press Use my location.";
+
+/**
+ * What /forecast shows with no point to forecast (MEDI-311): no address point, or one a link got
+ * wrong. Both point to the header's search; there is no latitude and longitude form.
+ */
+export function NoPointMessage({ badPoint }: { badPoint: boolean }) {
+  if (badPoint) {
+    return (
+      <EmptyState heading="This link has no valid point">
+        The address doesn&apos;t hold a latitude and longitude Medi can read. {SEARCH_HINT}
+      </EmptyState>
+    );
+  }
+  return <EmptyState heading="Find a place">{SEARCH_HINT}</EmptyState>;
+}
+
 /**
  * The page frame for everything that isn't a forecast, in the forecast's order: a heading,
- * warnings, avalanche danger, the message and form, the forecasters' words and the sources.
+ * warnings, avalanche danger, the message, the forecasters' words and the sources.
  */
 function Ask({
-  state,
   children,
   alerts,
   avalanche,
@@ -87,31 +108,23 @@ function Ask({
   discussion,
   sources,
 }: {
-  state: ForecastState;
-  children?: ReactNode;
+  children: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
   discussion?: ReactNode;
   sources?: ReactNode;
 }) {
-  const errors = state.status === "form" ? state.errors : {};
   return (
     <main className="forecast">
       <div className="forecast-wrap forecast-intro">
         <header className="forecast-head">
           <h1>Forecast</h1>
-          {children ? null : (
-            <p>Enter a latitude and longitude to see every weather model&apos;s forecast.</p>
-          )}
         </header>
       </div>
       {alerts}
       {avalanche ? <div className="forecast-wrap forecast-top">{avalanche}</div> : null}
       {children}
-      <div className="forecast-wrap forecast-ask">
-        <PointForm input={state.input} errors={errors} />
-      </div>
       <Forecasters avalancheText={avalancheText} discussion={discussion} />
       {sources ? (
         <div className="forecast-wrap forecast-credit">
@@ -136,8 +149,9 @@ export function probabilityPanel(
 }
 
 /**
- * The snow field. With probabilities on the way, the models view shows at once and the same field
- * gains its Probability choice when they arrive. Without them there is no choice.
+ * The snow field. With probabilities on the way, the model lines show at once and the same field
+ * turns on its chance bands and chance rows when they arrive. Without them there are no band
+ * controls.
  */
 function FieldSlot({
   view,
@@ -174,6 +188,7 @@ export function LiveForecast({
   discussion,
   sources,
   probabilities,
+  rightNowStation,
 }: {
   view: ForecastView;
   centerFact?: ReactNode;
@@ -187,15 +202,18 @@ export function LiveForecast({
   discussion?: ReactNode;
   sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
+  rightNowStation?: ReactNode;
 }) {
   const table = snowTable(view.tableDays);
+  const stakeDate =
+    view.hourly.times[startHour(view.hourly.times, view.fieldDays)]?.slice(0, 10) ?? null;
   const byModel = (
     <section className="by-model" aria-labelledby="by-model-heading">
       <h2 id="by-model-heading">Snow by model</h2>
       <table className="snow-table">
         <caption className="note quiet">
-          Each model&apos;s snow by day, in inches, with its water below it: rain and snow as water,
-          in inches. A dash means the model has no full day of data.
+          Each model&apos;s snow by day, with its water below it: rain and snow as water. A dash
+          means the model has no full day of data.
         </caption>
         <thead>
           <tr>
@@ -213,7 +231,7 @@ export function LiveForecast({
         </thead>
         <tbody>
           {table.map((row) => (
-            <tr key={row.name} className={row.key === "median" ? "median-row" : undefined}>
+            <tr key={row.name} className={row.key === "average" ? "median-row" : undefined}>
               <th scope="row">{row.name}</th>
               {row.cells.map((cell, i) => (
                 <td
@@ -234,13 +252,15 @@ export function LiveForecast({
       <details className="snow-math">
         <summary>{view.snowMath.title}</summary>
         {view.snowMath.paragraphs.map((text) => (
-          <p key={text}>{text}</p>
+          <p key={text}>
+            <Measure text={text} />
+          </p>
         ))}
       </details>
     </section>
   );
   // The order runs from decision to detail (MEDI-290; design.md, Layout): header, warnings, danger
-  // beside the next storm, the forecasters' words, the snow field, then the reference tables.
+  // beside the next storm, the 14 days, the forecasters' words, the snow field, then the tables.
   return (
     <main className="forecast">
       <div className="forecast-wrap forecast-intro">
@@ -260,28 +280,43 @@ export function LiveForecast({
         </header>
       </div>
 
+      <RightNow text={view.rightNow} station={rightNowStation} />
+
       {alerts}
 
       <div className="forecast-wrap forecast-top">
         {avalanche}
         <section className="next-storm" aria-labelledby="next-storm-heading">
           <h2 id="next-storm-heading">Next storm</h2>
-          <p className="summary">{view.storm.headline}</p>
+          <p className="summary">
+            <Measure text={view.storm.headline} />
+          </p>
           {view.storm.detail ? <p className="storm-detail">{view.storm.detail}</p> : null}
-          {view.storm.more ? <p className="note quiet">{view.storm.more}</p> : null}
+          {view.storm.more ? (
+            <p className="note quiet">
+              <Measure text={view.storm.more} />
+            </p>
+          ) : null}
           {aiSummary}
         </section>
       </div>
 
-      <Forecasters avalancheText={avalancheText} discussion={discussion} />
-
-      <section className="snow-field" aria-labelledby="field-heading">
-        <div className="forecast-wrap">
-          <h2 id="field-heading">Snow, hour by hour</h2>
-          <p className="field-quiet">Drag the snow stake to read every chart at that hour.</p>
-          <FieldSlot view={view} probabilities={probabilities} />
+      {/* The strip and the field share the stake: a day card moves it (MEDI-298). */}
+      <StakeLinkProvider initialDate={stakeDate}>
+        <div className="forecast-wrap forecast-days">
+          <DayStrip cards={view.dayCards} note={view.stripNote} />
         </div>
-      </section>
+
+        <Forecasters avalancheText={avalancheText} discussion={discussion} />
+
+        <section className="snow-field" aria-labelledby="field-heading">
+          <div className="forecast-wrap">
+            <h2 id="field-heading">Snow, hour by hour</h2>
+            <p className="field-quiet">Drag the snow stake to read every chart at that hour.</p>
+            <FieldSlot view={view} probabilities={probabilities} />
+          </div>
+        </section>
+      </StakeLinkProvider>
 
       <div className="forecast-wrap forecast-lower">
         {byModel}
@@ -345,14 +380,16 @@ export function LiveForecast({
  * Canadian page's other streamed parts. `avalanche` (the danger section beside the summary) and
  * `avalancheText` (the center's words, before the weather office's) are the page's avalanche
  * forecast, from one call of their own. `probabilities` is the ensemble answer the snow field
- * waits for on its own. `saveArea` is the "Save this area" link in the header (MEDI-97).
+ * waits for on its own. `saveArea` is the header's "Save this area" button (MEDI-97, MEDI-311), or
+ * a saved area's Rename and Delete (MEDI-317).
  * `aiSummary` is a saved area's AI summary section under the summary sentence (MEDI-186); it shows
  * only with a forecast, so the other states never ask for it. `measuredDepth` is a US point's
  * measured snow depth section beside the snow by model table (MEDI-192); it too shows only with a
  * forecast. `accuracy` is a US point's forecast accuracy table under them (MEDI-346), also only
  * with a forecast.
  * `savedName` heads the page when it is a saved area (MEDI-280); `centerFact` is the avalanche
- * center and zone streamed into the quiet line under the heading.
+ * center and zone streamed into the quiet line under the heading. `rightNowStation` is the station
+ * sentence streamed into the "Right now" line (MEDI-299); the line's weather part comes from the view.
  */
 export function ForecastScreen({
   state,
@@ -369,6 +406,7 @@ export function ForecastScreen({
   discussion = null,
   sources = null,
   probabilities,
+  rightNowStation = null,
 }: {
   state: ForecastState;
   now: Date;
@@ -384,14 +422,19 @@ export function ForecastScreen({
   discussion?: ReactNode;
   sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
+  rightNowStation?: ReactNode;
 }) {
   const streamed = { alerts, avalanche, avalancheText, discussion, sources };
   switch (state.status) {
     case "form":
-      return <Ask state={state} />;
+      return (
+        <Ask>
+          <NoPointMessage badPoint={Object.keys(state.errors).length > 0} />
+        </Ask>
+      );
     case "failed":
       return (
-        <Ask state={state} {...streamed}>
+        <Ask {...streamed}>
           <FailureMessage failure={state.failure} />
         </Ask>
       );
@@ -399,7 +442,7 @@ export function ForecastScreen({
       const view = buildForecastView(state.forecast, now, savedName);
       if (!view.hasData) {
         return (
-          <Ask state={state} {...streamed}>
+          <Ask {...streamed}>
             <EmptyState heading="No forecast data">
               No weather model has data for this point right now. Try again later, or try another
               point.
@@ -417,6 +460,7 @@ export function ForecastScreen({
           accuracy={accuracy}
           {...streamed}
           probabilities={probabilities}
+          rightNowStation={rightNowStation}
         />
       );
     }

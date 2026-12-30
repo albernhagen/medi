@@ -1,6 +1,6 @@
 ---
 title: The areas dashboard is the page after sign-in, and the return path may name it
-status: proposed
+status: proposed; its add form and kept home page coordinate form superseded by ADR-0139
 date: 2026-12-26
 ---
 

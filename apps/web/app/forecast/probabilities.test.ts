@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  COMBINED_ID,
   bandWords,
+  chanceRows,
   chanceText,
+  combinedLabel,
+  gustNote,
+  pickEnsemble,
   lookUpProbabilities,
   probabilityFailureText,
   snowWords,
@@ -14,13 +19,15 @@ import { sampleForecast, sampleProbabilities } from "./sample";
 const forecast = sampleForecast();
 const times = forecast.hourly.times.slice(0, 48);
 
+const combined = (api: ApiProbabilities) => toProbabilityView(api, times)!.ensembles[0]!;
+
 describe("toProbabilityView", () => {
   it("GivenTheSameHours_WhenLinedUp_ThenEachBandTakesItsPercentilesInOrder", () => {
     const api = sampleProbabilities(forecast);
-    const view = toProbabilityView(api, times)!;
-    expect(view.snowTotal).toHaveLength(48);
+    const all = combined(api);
+    expect(all.snowTotal).toHaveLength(48);
     const raw = api.combined.hourly.snowTotal[40]!;
-    expect(view.snowTotal[40]).toEqual({
+    expect(all.snowTotal[40]).toEqual({
       outerLow: raw.p10,
       innerLow: raw.p25,
       middle: raw.p50,
@@ -28,14 +35,65 @@ describe("toProbabilityView", () => {
       outerHigh: raw.p90,
       members: raw.members,
     });
-    expect(view.members).toBe(82);
-    expect(view.modelNames).toEqual(["GFS ensemble", "ECMWF ensemble"]);
+    expect(all.members).toBe(82);
+    expect(all.id).toBe(COMBINED_ID);
+  });
+
+  it("GivenTwoEnsembles_WhenLinedUp_ThenOffersAllTogetherFirstThenEachByNameWithItsRuns", () => {
+    const view = toProbabilityView(sampleProbabilities(forecast), times)!;
+    expect(view.ensembles.map((e) => e.label)).toEqual([
+      "Both ensembles together",
+      "GFS ensemble, 31 runs",
+      "ECMWF ensemble, 51 runs",
+    ]);
+    expect(view.ensembles.map((e) => e.source)).toEqual([
+      "From both ensembles together, 82 runs.",
+      "From the GFS ensemble, 31 runs.",
+      "From the ECMWF ensemble, 51 runs.",
+    ]);
+    expect(view.gustNames).toEqual(["GFS ensemble", "ECMWF ensemble"]);
+  });
+
+  it("GivenOneEnsembleChosen_WhenLinedUp_ThenItsBandsAndChancesAreItsOwn", () => {
+    const api = structuredClone(sampleProbabilities(forecast));
+    api.models[0]!.hourly.snowTotal[40] = { p10: 1, p25: 2, p50: 3, p75: 4, p90: 5, members: 31 };
+    api.models[0]!.daily[0]!.snow[0]!.chance = 12;
+    const gfs = pickEnsemble(toProbabilityView(api, times)!, "GfsEnsemble");
+    expect(gfs.snowTotal[40]).toMatchObject({ outerLow: 1, innerLow: 2, innerHigh: 4 });
+    expect(gfs.days[0]!.chances[0]).toBe(12);
+    expect(combined(api).days[0]!.chances[0]).toBe(80.6);
+  });
+
+  it("GivenNoOrAStaleChoice_WhenPicked_ThenAllTogetherIsChosen", () => {
+    const view = toProbabilityView(sampleProbabilities(forecast), times)!;
+    expect(pickEnsemble(view, null).id).toBe(COMBINED_ID);
+    expect(pickEnsemble(view, "DroppedEnsemble").id).toBe(COMBINED_ID);
+  });
+
+  it("GivenFiveEnsembles_WhenNamed_ThenTheCountIsAWord", () => {
+    expect(combinedLabel(5)).toBe("All five ensembles together");
+    expect(combinedLabel(2)).toBe("Both ensembles together");
+    expect(combinedLabel(1)).toBe("All ensembles together");
+    expect(combinedLabel(12)).toBe("All 12 ensembles together");
+  });
+
+  it("GivenAnEnsembleWithNoGusts_WhenItsGustRowIsWritten_ThenSaysItHasNoBands", () => {
+    const api = structuredClone(sampleProbabilities(forecast));
+    api.models[1]!.hourly.gust = api.models[1]!.hourly.gust.map(() => null);
+    const view = toProbabilityView(api, times)!;
+    const ecmwf = pickEnsemble(view, "EcmwfEnsemble");
+    expect(ecmwf.hasGust).toBe(false);
+    expect(gustNote(view, ecmwf)).toBe(
+      "The ECMWF ensemble sends no gusts, so this row has no bands.",
+    );
+    expect(gustNote(view, view.ensembles[0]!)).toBe("Gust bands come from the GFS ensemble only.");
+    expect(gustNote(view, pickEnsemble(view, "GfsEnsemble"))).toBe("");
   });
 
   it("GivenTimesWrittenWithoutSeconds_WhenLinedUp_ThenTheyStillMatch", () => {
     const api = sampleProbabilities(forecast);
     const short = { ...api, times: api.times.map((t) => t.replace(":00-07:00", "-07:00")) };
-    expect(toProbabilityView(short, times)?.snowTotal[40]).not.toBeNull();
+    expect(combined(short).snowTotal[40]).not.toBeNull();
   });
 
   it("GivenTheEnsembleStartsAtAnotherHour_WhenLinedUp_ThenThereIsNoViewSoTotalsNeverSitOnAnotherBaseline", () => {
@@ -48,31 +106,44 @@ describe("toProbabilityView", () => {
   it("GivenAnHourPastTheEnsembleOrWithNoMembers_WhenLinedUp_ThenItsBandIsMissingNotZero", () => {
     const api = sampleProbabilities(forecast);
     const short: ApiProbabilities = { ...api, times: api.times.slice(0, 10) };
-    const view = toProbabilityView(short, times)!;
-    expect(view.snowTotal[9]).not.toBeNull();
-    expect(view.snowTotal[10]).toBeNull();
+    const all = combined(short);
+    expect(all.snowTotal[9]).not.toBeNull();
+    expect(all.snowTotal[10]).toBeNull();
     const empty = structuredClone(api);
     empty.combined.hourly.gust[3] = { p10: 0, p25: 0, p50: 0, p75: 0, p90: 0, members: 0 };
-    expect(toProbabilityView(empty, times)!.gust[3]).toBeNull();
+    expect(combined(empty).gust[3]).toBeNull();
   });
 
   it("GivenEachDay_WhenLinedUp_ThenTakesTheChanceOf1612InchesAndTheMembers", () => {
-    const api = sampleProbabilities(forecast);
-    const view = toProbabilityView(api, times)!;
-    expect(view.days[0]).toEqual({
+    const all = combined(sampleProbabilities(forecast));
+    expect(all.days[0]).toEqual({
       date: "2026-02-19",
       dayName: "Thursday",
       chances: [80.6, 35.3, 0.2],
       members: 82,
     });
     // The last, part day: no member covers it.
-    expect(view.days.at(-1)).toMatchObject({ chances: [null, null, null], members: 0 });
+    expect(all.days.at(-1)).toMatchObject({ chances: [null, null, null], members: 0 });
   });
 
   it("GivenAThresholdTheApiLeftOut_WhenLinedUp_ThenItsChanceIsADash", () => {
     const api = structuredClone(sampleProbabilities(forecast));
     api.combined.daily[0]!.snow = api.combined.daily[0]!.snow.filter((c) => c.atLeast !== 12);
-    expect(toProbabilityView(api, times)!.days[0]!.chances).toEqual([80.6, 35.3, null]);
+    expect(combined(api).days[0]!.chances).toEqual([80.6, 35.3, null]);
+  });
+});
+
+describe("chanceRows", () => {
+  it("GivenTheShownDates_WhenLaidOut_ThenThreeRowsHaveACellPerDateAndADashForAMissingDay", () => {
+    const days = combined(sampleProbabilities(forecast)).days;
+    const rows = chanceRows(days, ["2026-02-19", "2026-02-20", "2030-01-01"]);
+    expect(rows.map((r) => r.label)).toEqual(["1″ or more", "6″ or more", "12″ or more"]);
+    expect(rows[0]!.cells).toEqual([
+      { date: "2026-02-19", chance: 80.6 },
+      { date: "2026-02-20", chance: 40.3 },
+      { date: "2030-01-01", chance: null },
+    ]);
+    expect(rows[2]!.cells[0]!.chance).toBe(0.2);
   });
 });
 
@@ -88,9 +159,9 @@ describe("band words", () => {
 
   it("GivenABand_WhenRead_ThenSaysLikelyPossibleAndTheMedian", () => {
     expect(snowWords(band)).toEqual({
-      likely: "3.1 to 7.0",
-      possible: "1.0 to 9.2",
-      middle: "5.0",
+      likely: "3.1–7.0″",
+      possible: "1.0–9.2″",
+      middle: "5.0″",
       members: 82,
     });
     expect(gustWords(band)?.likely).toBe("3 to 7");
@@ -98,7 +169,7 @@ describe("band words", () => {
 
   it("GivenABandThatRoundsToOneValue_WhenRead_ThenSaysItOnce", () => {
     const flat = { ...band, outerLow: 0, innerLow: 0, innerHigh: 0.01, outerHigh: 0.02 };
-    expect(snowWords(flat)?.likely).toBe("0.0");
+    expect(snowWords(flat)?.likely).toBe("0.0″");
     expect(bandWords(null, String)).toBeNull();
   });
 
@@ -109,9 +180,9 @@ describe("band words", () => {
     expect(chanceText(null)).toBeNull();
   });
 
-  it("GivenEachFailure_WhenWritten_ThenSaysTheModelsViewStillWorks", () => {
+  it("GivenEachFailure_WhenWritten_ThenSaysTheModelLinesStillShow", () => {
     for (const f of ["daily_limit", "unavailable", "not_covered", "out_of_step"] as const) {
-      expect(probabilityFailureText(f)).toContain("The models view still works.");
+      expect(probabilityFailureText(f)).toContain("The model lines still show.");
     }
     expect(probabilityFailureText("daily_limit")).toContain("Try again tomorrow");
   });

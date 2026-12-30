@@ -4,8 +4,8 @@
 
 ## Product
 
-- Type a latitude and longitude on `/forecast` and press **Show forecast**. The form is a plain GET form, so the point stays in the address and the page works without JavaScript. Try `39.11539, -107.65840` (Grand Mesa).
-- `/forecast` without a point shows the same form, not a forecast. A value that is not a plain decimal, or is out of range, gets a message under its field and the API is not called.
+- Open a forecast from the header's place search ([place search](place-search.md)), an area on the Areas page, or a link. The point stays in the address, so the page works without JavaScript. Try `/forecast?latitude=39.11539&longitude=-107.65840` (Grand Mesa). There is no latitude and longitude form since MEDI-311.
+- `/forecast` without a point shows "Find a place", which points to the header's search and Use my location, not a forecast. A link whose point is not a plain decimal, or is out of range, shows "This link has no valid point" with the same pointer, and the API is not called.
 - Sections, in the `design.md` order (MEDI-290: from decision to detail): the heading (a saved area's own name, or the place) with one quiet line of elevation, avalanche center and zone, and the full place ([forecast heading](forecast-heading.md)), and Save; weather warnings, for a Canadian point; "Avalanche danger" ([avalanche forecast on the page](avalanche-forecast-page.md)) beside "Next storm", the [storm headline](forecast-storm-headline.md) and a saved area's AI summary, two columns above 1000 px; "What the avalanche center says" and "What the weather office says" (for a US point, the NWS discussion, [its own feature](live-discussion.md); for a Canadian point, the town forecast), each showing its lead text with the rest behind "Read the full forecast" or "Read the full discussion", a native `<details>` that opens in place without JavaScript; the snow field; the snow by model table beside measured snow depth above 1000 px; and a footer with the source, the point's coordinates, elevation and time zone (an approximate elevation reads "about" with a note naming its source: [elevation fallback](elevation-fallback.md)), and the Open-Meteo credit ("Weather data by Open-Meteo.com", with "CC BY 4.0" linked to the licence). The Light and Dark switch follows, in the [app shell](app-shell.md)'s footer.
 - Each streamed part keeps its own loading, empty and error state in its new place. CAIC's Regional Discussion and Avalanche Canada's public reports sit inside "Read the full forecast", so they show once the avalanche forecast has answered; with no center text to show (no zone, a failed call) they show on their own.
 - The area header in the top bar names the point, with the same name as the heading, and when its data was fetched: "Mesa Lakes, Forecast as of Thu, Feb 19, 1:00 PM MST". When the data is more than an hour old (the API serves cached data for up to 6 hours while Open-Meteo fails or the daily limit is reached), a line under the summary says when it was fetched.
@@ -22,7 +22,7 @@
 
 - The snow field has a **Snow depth** row right after Snow total, in both the Models and the Probability view (MEDI-190). It shows how much snow is on the ground, while Snow total shows how much new snow is coming.
 - Each named model that sends depth gets its line, dot at the stake, stake card entry and text reading, in whole inches, with lowest-to-highest shading under the lines. The row has no pole and no ensemble bands.
-- The scale starts at 0 and reaches a round number at or above the deepest model: at least 10 in, then steps of 5, 10, 20, 50 or 100 in, so a 200 in pack still fits.
+- The scale starts at 0 and reaches a round number at or above the deepest model: at least 10″, then steps of 5, 10, 20, 50 or 100″, so a 200″ pack still fits.
 - A model that sends no depth at all is left out of the row: today NBM and AIFS send only nulls. A missing hour is a gap in the line and a dash in the reading, never 0. When no model has depth, the row is left out.
 - A quiet line says these are each model's estimate for its grid square, not a measurement, and can be far from the depth at the point.
 - It works anywhere Medi has a forecast, Canada included: the depth comes in the same `GET /weather/forecast` answer, in feet, and the page converts it to inches.
@@ -30,7 +30,7 @@
 ### How many days
 
 - **Snow field: 5 days.** `design.md` sets one time axis over five days. At 360 px that is about 65 px a day, which keeps the day ranges ("0.7–7.9") and the midnight lines readable. More days would crowd the labels, and `design.md` asks for fewer labels, never smaller ones.
-- **Snow by model table: 7 days above 700 px, 5 at 700 px and narrower.** A week of cells and the longest row heading fit the table's column on desktop. On a 360 px phone the content is 328 px wide, which fits five days; the sixth and seventh columns are hidden there, so nothing scrolls sideways. The API returns 16 days, which fit at no width the table gets. Each day's water sits under its snow in the same cell, and a last row gives the median ([water and the snow math](forecast-water-and-snow-math.md)).
+- **Snow by model table: 7 days above 700 px, 5 at 700 px and narrower.** A week of cells and the longest row heading fit the table's column on desktop. On a 360 px phone the content is 328 px wide, which fits five days; the sixth and seventh columns are hidden there, so nothing scrolls sideways. The API returns 16 days, which fit at no width the table gets. Each day's water sits under its snow in the same cell, and a last row gives the average ([water and the snow math](forecast-water-and-snow-math.md)).
 
 ### Missing data
 

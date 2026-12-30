@@ -156,6 +156,42 @@ func TestLoad(t *testing.T) {
 			}
 		}
 	})
+	t.Run("invites default to no owner and read the shared mail settings", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Invites != (InvitesConfig{}) {
+			t.Errorf("Invites = %+v, want no defaults", cfg.Invites)
+		}
+		viper.Reset()
+		t.Setenv("MEDI_OWNEREMAIL", "owner@example.com")
+		t.Setenv("MEDI_RESEND_APIKEY", "re_key")
+		t.Setenv("MEDI_DIGEST_FROM", "Medi <digest@example.com>")
+		t.Setenv("MEDI_PUBLIC_URL", "https://medi.example")
+		if cfg, err = Load(); err != nil {
+			t.Fatal(err)
+		}
+		want := InvitesConfig{OwnerEmail: "owner@example.com", ResendAPIKey: "re_key", From: "Medi <digest@example.com>", PublicURL: "https://medi.example"}
+		if cfg.Invites != want {
+			t.Errorf("Invites = %+v, want %+v", cfg.Invites, want)
+		}
+		viper.Reset()
+		t.Setenv("MEDI_SMTP_ADDR", "mailpit:1025")
+		if _, err = Load(); err == nil {
+			t.Error("a test mailbox was accepted outside a local API")
+		}
+		t.Setenv("MEDI_SMTP_ADDR", "")
+		for _, value := range []string{"secret-owner", "a@example.com,b@example.com"} {
+			viper.Reset()
+			t.Setenv("MEDI_OWNEREMAIL", value)
+			if _, err = Load(); err == nil || strings.Contains(err.Error(), "secret-owner") || strings.Contains(err.Error(), "@") {
+				t.Errorf("%q: err = %v, want a refusal that leaves the value out", value, err)
+			}
+		}
+	})
 	t.Run("Claude summarizer defaults to no key and claude-haiku-5-5", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")

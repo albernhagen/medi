@@ -105,8 +105,11 @@ type Spread struct {
 	Members int
 }
 
-// DayChances gives the chance of each threshold on one local day.
+// DayChances gives the chance of each threshold on one local day, and the range of the day's snowfall.
 type DayChances struct {
+	// Snowfall is the Percentiles of the members' day snow totals, in inches. Members is 0, and Values nil,
+	// when no member fully covers the day.
+	Snowfall    Spread
 	SnowAtLeast []Chance // one per SnowThresholdsInches entry, from each member's day total
 	GustAtLeast []Chance // one per GustThresholdsMph entry, from each member's highest gust; models without gusts are left out
 }
@@ -438,7 +441,7 @@ func summarize(model string, groups [][]memberSeries, n, days int) ModelProbabil
 	for d := 0; d < days; d++ {
 		snow := pick(d, func(m memberSeries) []*float64 { return m.daySnow })
 		gust := pick(d, func(m memberSeries) []*float64 { return m.dayGust })
-		dc := DayChances{}
+		dc := DayChances{Snowfall: spread(snow)}
 		for _, th := range SnowThresholdsInches {
 			dc.SnowAtLeast = append(dc.SnowAtLeast, chance(snow, th))
 		}

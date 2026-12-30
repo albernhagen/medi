@@ -45,6 +45,12 @@ const ready = (f: ApiForecast = forecast, now = NOW) =>
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
 /** A snow by model cell's snow, without the water under it. */
 const snowPart = (cell: string) => cell.split('<span class="water-cell">')[0]!;
+/** What a sighted reader sees: the text without the words only screen readers get. */
+const visible = (html: string) =>
+  html
+    .replace(/<span class="visually-hidden">[^<]*<\/span>/g, "")
+    .split(/<[^>]*>/)
+    .join("");
 
 const html = ready();
 const text = plain(html);
@@ -133,8 +139,9 @@ describe("ForecastPage with the live discussion", () => {
     const { page, urls } = await render(usForecast, () => reply(discussion()));
     // The fifth call is the saved areas, for "Save this area" (MEDI-97); the sixth the measured
     // snow depth, for a US point (MEDI-192); the seventh the forecast accuracy, also US only
-    // (MEDI-346).
-    expect(urls).toHaveLength(7);
+    // (MEDI-346); the eighth the nearby stations, for the "Right now" line (MEDI-299).
+    expect(urls).toHaveLength(8);
+    expect(urls).toContain("http://api:8080/snow/stations?latitude=39.11539&longitude=-107.6584");
     expect(urls).toContain("http://api:8080/snow/depth?latitude=39.11539&longitude=-107.6584");
     expect(urls).toContain(
       "http://api:8080/weather/accuracy?latitude=39.11539&longitude=-107.6584",
@@ -152,9 +159,10 @@ describe("ForecastPage with the live discussion", () => {
     // The section's place, held by its loading frame, sits after the danger and the summary and
     // before the snow field (MEDI-290).
     // The streamed text follows the page and replaces it in the browser.
-    expect(headings(page).slice(0, 8)).toEqual([
+    expect(headings(page).slice(0, 9)).toEqual([
       "Avalanche danger",
       "Next storm",
+      "14 days, day by day",
       "What the weather office says",
       "Snow, hour by hour",
       "Snow by model",
@@ -498,9 +506,9 @@ describe("ForecastPage", () => {
   it("GivenALiveForecast_WhenRendered_ThenTheNextStormShowsItsHeadlineThenItsDetails", () => {
     const { storm } = buildForecastView(forecast, NOW);
     const section = html.split('<section class="next-storm"')[1]!.split("</section>")[0]!;
-    const lines = [...section.matchAll(/<p class="([^"]+)">([^<]*)<\/p>/g)].map((m) => [
+    const lines = [...section.matchAll(/<p class="([^"]+)">(.*?)<\/p>/g)].map((m) => [
       m[1],
-      m[2]!.replaceAll("&#x27;", "'"),
+      visible(m[2]!).replaceAll("&#x27;", "'"),
     ]);
     expect(lines[0]).toEqual(["summary", storm.headline]);
     if (storm.detail) expect(lines).toContainEqual(["storm-detail", storm.detail]);
@@ -510,7 +518,13 @@ describe("ForecastPage", () => {
 
   it("GivenALiveForecast_WhenRendered_ThenShowsTheFieldTableAndSourcesInDesignOrder", () => {
     const headings = [...html.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
-    expect(headings).toEqual(["Next storm", "Snow, hour by hour", "Snow by model", "Sources"]);
+    expect(headings).toEqual([
+      "Next storm",
+      "14 days, day by day",
+      "Snow, hour by hour",
+      "Snow by model",
+      "Sources",
+    ]);
     expect(html).toContain("<h1>Grand Mesa</h1>");
     expect(text).toContain("Grand Mesa, Mesa County, Colorado, United States");
     expect(text).toContain("models disagree on how much");
@@ -538,6 +552,7 @@ describe("ForecastPage", () => {
       'id="next-storm-heading"',
       'class="summary"',
       "part-ai",
+      'class="day-strip"',
       "part-center",
       "part-office",
       'class="snow-field"',
@@ -577,7 +592,6 @@ describe("ForecastPage", () => {
       "part-alerts",
       "part-danger",
       "today&#x27;s weather data calls",
-      'class="forecast-wrap forecast-ask"',
       "part-center",
       "part-office",
       "part-source",
@@ -632,14 +646,14 @@ describe("ForecastPage", () => {
     expect(html).not.toContain("avalanche.state.co.us");
   });
 
-  it("GivenALiveForecast_WhenRendered_ThenTheTableHasWaterAndAMedianRowAndTheSnowMathOpensInPlace", () => {
+  it("GivenALiveForecast_WhenRendered_ThenTheTableHasWaterAndAnAverageRowAndTheSnowMathOpensInPlace", () => {
     // The page itself, not only stake.ts and snow-math.ts: dropping view.snowMath or the water
     // cells from the screen fails here (MEDI-327).
     expect(html).toMatch(/<details[^>]*>\s*<summary>How snow is worked out<\/summary>/);
     expect(text).toContain("Snow is water times a snow ratio");
     expect(text).toMatch(/Over the next (day|\d+ days), the (ratio came from|forecast didn)/);
     const table = html.slice(html.indexOf(">Snow by model</h2>"));
-    expect(table).toMatch(/<th[^>]*>Median<\/th>/);
+    expect(table).toMatch(/<th[^>]*>Average<\/th>/);
     expect(table).toMatch(/\d\.\d\d/);
   });
 
@@ -651,7 +665,8 @@ describe("ForecastPage", () => {
     for (const reading of ["NBM 8.5", "ECMWF 4.6", "GEM 3.5", "GFS 3.1"]) {
       expect(text).toContain(reading);
     }
-    expect(text).toContain("All models 3.0–8.5, middle 3.5");
+    expect(visible(html)).toContain("All models 3.0–8.5″, average 4.5″");
+    expect(text).toContain("3.0 to 8.5 inches");
     for (const reading of ["NBM 32°F", "ECMWF 35°F", "GEM 33°F", "GFS 29°F"]) {
       expect(text).toContain(reading);
     }
@@ -706,7 +721,10 @@ describe("ForecastPage", () => {
     expect(out).toContain("Open-Meteo: NBM, GFS and AIFS hourly forecasts.");
     expect(out).not.toMatch(/ECMWF|GEM|HRDPS|seven/);
     const html = ready(fewer);
-    const key = html.slice(html.indexOf('aria-label="Models"'), html.indexOf(">Snow by day<"));
+    const key = html.slice(
+      html.indexOf('aria-label="Models"'),
+      html.indexOf('<div class="field-hours"'),
+    );
     expect(key).toContain("model-nbm");
     expect(key).toContain("model-gfs");
     expect(key).toContain("model-aifs");
@@ -717,16 +735,16 @@ describe("ForecastPage", () => {
     const rows: Record<string, string[]> = Object.fromEntries(
       [...html.matchAll(/<tr><th scope="row">([^<]+)<\/th>(.*?)<\/tr>/g)].map((m) => [
         m[1]!,
-        [...m[2]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => plain(snowPart(c[1]!))),
+        [...m[2]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => visible(snowPart(c[1]!))),
       ]),
     );
     const friday = Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, v[1]]));
     expect(friday).toEqual({
-      NBM: "7.9",
-      ECMWF: "4.2",
-      GEM: "3.3",
-      GFS: "3.1",
-      AIFS: "2.3",
+      NBM: "7.9″",
+      ECMWF: "4.2″",
+      GEM: "3.3″",
+      GFS: "3.1″",
+      AIFS: "2.3″",
     });
     // A run that ends early Sunday: the API marks Sunday partial, so a dash, never the partial sum.
     const ended = ready(withRunEnding(forecast, "EcmwfAifs025Single", 77));
@@ -829,7 +847,7 @@ describe("other states", () => {
   const failed = (failure: "not_covered" | "daily_limit" | "unavailable") =>
     plain(screen({ status: "failed", input, failure }));
 
-  it("GivenEachFailure_WhenRendered_ThenShowsADifferentMessageAndTheForm", () => {
+  it("GivenEachFailure_WhenRendered_ThenShowsADifferentMessageAndNoCoordinateForm", () => {
     const notCovered = failed("not_covered");
     const limit = failed("daily_limit");
     const down = failed("unavailable");
@@ -844,26 +862,32 @@ describe("other states", () => {
     );
     expect(new Set([notCovered, limit, down]).size).toBe(3);
     for (const out of [notCovered, limit, down]) {
-      expect(out).toContain("Show forecast");
+      expect(out).not.toMatch(/Show forecast|Latitude|Longitude/);
       expect(out).not.toMatch(/Grand Mesa|sample/i);
     }
   });
 
-  it("GivenNoPoint_WhenRendered_ThenShowsTheFormNotTheSample", () => {
+  it("GivenNoPoint_WhenRendered_ThenPointsToTheHeaderSearchWithNoCoordinateForm", () => {
     const out = screen({ status: "form", input: { latitude: "", longitude: "" }, errors: {} });
-    expect(out).toMatch(/<form [^>]*action="\/forecast" method="get"/);
-    expect(plain(out)).not.toMatch(/Grand Mesa|sample|Snow by model/i);
+    expect(out).not.toContain("<form");
+    expect(out).not.toContain("<input");
+    expect(plain(out)).toContain("Find a place");
+    expect(plain(out)).toContain(
+      "Search for a peak, pass, town or ski area at the top of the page, or press Use my location.",
+    );
+    expect(plain(out)).not.toMatch(/Grand Mesa|sample|Snow by model|latitude and longitude to/i);
   });
 
-  it("GivenABadPoint_WhenRendered_ThenTheFormShowsTheErrorAndKeepsTheInput", () => {
+  it("GivenABadPointInTheLink_WhenRendered_ThenSaysSoAndPointsToTheHeaderSearch", () => {
     const out = screen({
       status: "form",
       input: { latitude: "91", longitude: "-107" },
       errors: { latitude: "Enter a latitude from -90 to 90, for example 39.115." },
     });
-    expect(out).toContain('value="91"');
-    expect(out).toContain('aria-invalid="true"');
-    expect(plain(out)).toContain("Enter a latitude from -90 to 90");
+    expect(out).not.toContain("<input");
+    expect(plain(out)).toContain("This link has no valid point");
+    expect(plain(out)).toContain("at the top of the page");
+    expect(plain(out)).not.toContain("Enter a latitude");
   });
 
   it("GivenNoModelHasData_WhenRendered_ThenShowsTheEmptyState", () => {
@@ -878,11 +902,12 @@ describe("other states", () => {
     expect(out).toContain("No weather model has data for this point right now.");
   });
 
-  it("GivenNoPointInTheAddress_WhenThePageRenders_ThenShowsTheFormWithoutCallingTheApi", async () => {
+  it("GivenNoPointInTheAddress_WhenThePageRenders_ThenPointsToTheSearchWithoutCallingTheApi", async () => {
     const page = await ForecastPage({ searchParams: Promise.resolve({ latitude: ["", "x"] }) });
     const out = renderToStaticMarkup(page);
     expect(out).toContain("<h1>Forecast</h1>");
-    expect(out).toMatch(/<form [^>]*action="\/forecast" method="get"/);
+    expect(out).toContain("Find a place");
+    expect(out).not.toContain("<form");
   });
 });
 
@@ -951,22 +976,22 @@ describe("snow field", () => {
     expect(cards(35, true)).toEqual([]);
     const [snow, depth, temperature, water, wind, ...rest] = cards(35, false);
     expect(rest).toEqual([]);
-    expect(depth).toEqual(["Fri Feb 20, 11 AM", "ECMWF", "25 in", "GFS", "21 in", "GEM", "9 in"]);
+    expect(depth).toEqual(["Fri Feb 20, 11 AM", "ECMWF", "25″", "GFS", "21″", "GEM", "9″"]);
     expect(snow).toEqual([
       "Fri Feb 20, 11 AM",
       "NBM",
-      "5.8 in",
+      "5.8″",
       "ECMWF",
-      "3.2 in",
+      "3.2″",
       "GFS",
-      "2.2 in",
+      "2.2″",
       "AIFS",
-      "2.2 in",
+      "2.2″",
       "GEM",
-      "1.7 in",
+      "1.7″",
     ]);
     expect(temperature).toHaveLength(11);
-    expect(water).toEqual(["Fri Feb 20, 11 AM", "0.02 in snow"]);
+    expect(water).toEqual(["Fri Feb 20, 11 AM", "0.03″ snow"]);
     expect(wind).toEqual(["Fri Feb 20, 11 AM", "Wind 5 mph", "Gusts 21"]);
   });
 
@@ -1078,10 +1103,11 @@ describe("snow field", () => {
     expect(depth).not.toContain("model-nbm");
     expect(depth).not.toContain("NBM");
     expect(depth).not.toContain('class="pole"');
-    const text = depth.split(/<[^>]*>/).join("");
-    expect(text).toContain("ECMWF 25 in");
-    expect(text).toContain("GEM 9 in");
-    expect(text).toContain("GFS 21 in");
+    const text = visible(depth);
+    expect(text).toContain("ECMWF 25″");
+    expect(text).toContain("GEM 9″");
+    expect(text).toContain("GFS 21″");
+    expect(plain(depth)).toContain("ECMWF 25″25 inches");
     expect(text).toContain("estimate for its grid square, not a measurement");
     expect(out).not.toMatch(/NaN|Infinity/);
   });

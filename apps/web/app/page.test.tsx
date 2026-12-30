@@ -1,10 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { LATITUDE_MESSAGE } from "../lib/coordinates";
 import { THEME_SCRIPT } from "../lib/theme";
 import RootLayout, { metadata } from "./layout";
 import Home from "./page";
-import { PointForm } from "./point-form";
 
 // next/font only works inside the Next.js compiler; outside it the loader is an empty module.
 vi.mock("next/font/local", () => ({
@@ -32,21 +30,6 @@ vi.mock("next/navigation", () => ({
 describe("Home", () => {
   it("GivenAnyVisit_WhenRendered_ThenGoesToTheAreasPage", () => {
     expect(() => Home()).toThrow("redirect:/areas");
-  });
-});
-
-describe("PointForm", () => {
-  it("GivenInvalidInput_WhenRendered_ThenShowsTheFieldMessageAndMarksTheField", () => {
-    const html = renderToStaticMarkup(
-      <PointForm
-        input={{ latitude: "abc", longitude: "10" }}
-        errors={{ latitude: LATITUDE_MESSAGE }}
-      />,
-    );
-    expect(html).toContain(`<p id="latitude-error" class="error">${LATITUDE_MESSAGE}</p>`);
-    expect(html).toContain('aria-invalid="true" aria-describedby="latitude-error"');
-    expect(html).not.toContain("longitude-error");
-    expect(html).toContain('value="abc"');
   });
 });
 

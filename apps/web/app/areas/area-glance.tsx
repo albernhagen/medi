@@ -3,6 +3,7 @@
 // are a client component; this markup is passed into them, so the browser never calls the API
 // (ADR-0032). The placeholder takes the line's space, so the rows don't jump when it arrives.
 import { Suspense } from "react";
+import { Measure } from "../../components/measure";
 import {
   dangerLine,
   DAILY_LIMIT_MESSAGE,
@@ -26,7 +27,7 @@ export function GlanceLine({ result }: { result: GlanceResult }) {
   const danger = dangerLine(result.glance.avalanche);
   return (
     <span className="area-glance">
-      <span className="glance-weather">{weather}</span>
+      <span className="glance-weather">{weather === null ? null : <Measure text={weather} />}</span>
       {result.glance.avalanche.warning ? (
         <strong className="glance-warning">{WARNING_MESSAGE}</strong>
       ) : null}

@@ -7,6 +7,7 @@ import {
   type DiscussionSection,
   isNoSnow,
   meanDirection,
+  mean,
   median,
   spread,
   toHourly,
@@ -198,7 +199,12 @@ describe("missing model data", () => {
     const shown = showOnly(hourly, new Set(["NcepNbmConus"]));
     expect(shown.models.map((m) => m.name)).toEqual(["ECMWF", "GEM", "GFS", "AIFS"]);
     const i = 47;
-    expect(shown.snowTotal[i]).toEqual(spread(shown.models.map((m) => m.snowTotal[i]!)));
+    expect(shown.snowTotal[i]).toEqual(
+      spread(
+        shown.models.map((m) => m.snowTotal[i]!),
+        mean,
+      ),
+    );
     expect(shown.snowTotal[i]!.high).toBeLessThan(hourly.snowTotal[i]!.high);
     expect(shown.temperature[i]).toEqual(spread(shown.models.map((m) => m.hours[i]!.temperature)));
     // Water and wind have no model lines, so they keep every model.
@@ -253,7 +259,7 @@ describe("snow by day", () => {
   it("GivenFridaysTotals_WhenSpread_ThenLowMiddleAndHighComeFromTheModels", () => {
     const friday = days[1]!;
     const totals = friday.byModel.map((b) => b.total).filter((t): t is number => t !== null);
-    expect(friday.snow).toEqual(spread(totals));
+    expect(friday.snow).toEqual(spread(totals, mean));
     expect(friday.highF).toBeGreaterThan(friday.lowF!);
   });
 
@@ -688,5 +694,18 @@ describe("lookUpDiscussion and discussionShown", () => {
   it("GivenNoForecast_WhenTheDiscussionCameBack_ThenItStillShows", () => {
     expect(discussionShown(failed, ok)).toBe("text");
     expect(discussionShown(failed, down)).toBe("none");
+  });
+});
+
+describe("average of the models (MEDI-334)", () => {
+  it("GivenSkewedValues_WhenAveraged_ThenTheMeanIsNotTheMedian", () => {
+    expect(mean([0.1, 0.2, 3])).toBeCloseTo(1.1);
+    expect(spread([0.1, 0.2, 3, null], mean)).toEqual({
+      low: 0.1,
+      middle: expect.closeTo(1.1),
+      high: 3,
+    });
+    // Same inputs as the API's TestMean test: temperature, wind and gusts keep the median.
+    expect(spread([0.1, 0.2, 3])!.middle).toBe(0.2);
   });
 });

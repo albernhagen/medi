@@ -1,16 +1,22 @@
 # Invite list
 
-Medi lets in only the emails on its invite list. The list lives in the Firestore collection `invites`, and a command adds or removes one email without a redeploy (MEDI-94, [ADR-0066](../architecture/adr/0066-invite-list-in-firestore.md)). It replaces MEDI-93's one-email environment setting, which is gone.
+Medi lets in only the emails on its invite list. The list lives in the Firestore collection `invites`, and the owner changes it on the site (MEDI-362, [ADR-0149](../architecture/adr/0149-the-owner-manages-invites-on-the-site.md)). A command does the same for local development (MEDI-94, [ADR-0066](../architecture/adr/0066-invite-list-in-firestore.md)).
 
 ## Product
 
-- **Invite a friend:** run the command with `add <email>`. They can sign in at once, or within 5 seconds if they just tried.
-- **Remove a friend:** run it with `remove <email>`. Within 60 seconds every API request with their token gets 403 `not_invited`, and the sign-in page says the email isn't invited.
-- **See the list:** `list` prints each invited email and the count.
+The owner is the one account `MEDI_OWNEREMAIL` names. Their Areas page ends with "Invite people to Medi", which opens `/invites`. For anyone else there is no link, and the page is a 404.
+
+- **Invite a friend:** type the email of their Google account and press Invite. They can sign in at once, or within 5 seconds if they just tried, and get a welcome email with their address, a link to Medi and how to start.
+- **The email didn't go:** the person is still invited, and the page says why no email was sent. "Send welcome again" sends another. Two presses within a minute send one email, and at most 20 go out in a UTC day; every press counts.
+- **Remove a friend:** press Remove, then confirm. Within 60 seconds every API request with their token gets 403 `not_invited`, and the sign-in page says the email isn't invited. Their saved areas are kept. The owner can't remove themselves.
+- **See the list:** every invited email in alphabetical order, with the count. The page stops at 100 people, because the daily email refuses to run past that.
+- **The change failed:** the page says it didn't go through. When no answer came back, it says it couldn't confirm the change; the list shows what is saved.
 - **Database down:** every signed-in route answers 503 `invites_unavailable`, and the sign-in page says "Sign-in didn't work. Try again in a few minutes." Nobody new gets in. Someone the API checked in the last 60 seconds keeps working until that minute is up.
 - Emails are compared trimmed and in lower case, so `Friend@Example.com` and `friend@example.com` are one invite.
 
-Run the command from `apps/api`. It always needs `-project`, and prints the project it changed:
+## The command
+
+The command sends no welcome email. Run it from `apps/api`. It always needs `-project`, and prints the project it changed:
 
 ```sh
 # Local emulator (compose must be up)
@@ -18,13 +24,37 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go run ./cmd/invite -project demo-medi ad
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go run ./cmd/invite -project demo-medi list
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go run ./cmd/invite -project demo-medi remove friend@example.com
 
-# A real project (after M8), with your own gcloud login
+# A real project, with your own gcloud login (only if the page is not available)
 GOOGLE_OAUTH_ACCESS_TOKEN="$(gcloud auth print-access-token)" go run ./cmd/invite -project <project-id> add friend@example.com
 ```
 
 It stops with an error, and changes nothing, when `-project` is missing, when the email isn't an address, when `FIRESTORE_EMULATOR_HOST` is set for a project that doesn't start with `demo-`, or when a `demo-` project is used without the emulator.
 
+## API
+
+All four answer only the owner; anyone else gets 403 `not_owner`. A body is `{"email":"friend@example.com"}`.
+
+| Route                   | Answer                                                                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /invites`          | `{"emails":[...],"owner":"..."}`                                                                                                                                               |
+| `POST /invites`         | 200 `{"email":"...","welcome":"sent"}`; `welcome` can also be `failed`, `daily_limit` or `off`. For someone already invited it only sends the email. 409 `invite_limit` at 100 |
+| `POST /invites/welcome` | As `POST /invites`, but only for someone on the list: 404 `invite_not_found` otherwise                                                                                         |
+| `POST /invites/remove`  | 204, also when the email wasn't on the list. 400 `own_invite` for the owner's own                                                                                              |
+
+A bad email is 400 `invalid_email`. 503 `invites_unavailable` means Firestore couldn't be reached.
+
+## Settings
+
+| Setting                                                        | For                                                                                    |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `MEDI_OWNEREMAIL`                                              | The owner. In prod, Terraform's `owner_email`, or `alert_email` when that is empty     |
+| `MEDI_RESEND_APIKEY`, `MEDI_DIGEST_FROM` and `MEDI_PUBLIC_URL` | The welcome email, sent as the daily email is. Without all three, none is sent (`off`) |
+| `MEDI_SMTP_ADDR`                                               | A local Mailpit instead of Resend; compose sets it, and the API refuses it in prod     |
+
 ## Architecture
+
+- **Managing the list** (`apps/api/internal/invites`): `Service` lists, invites and removes over the `Store` and `Mailer` ports, and holds the welcome email's text. `apps/api/cmd/api/invites.go` has the routes and the owner check.
+- **Web** (`apps/web/app/invites`): the page and its server actions, which send the session's token to the API.
 
 - **Port** (`apps/api/internal/auth`): `InviteList.IsInvited`, `InviteID` (hex SHA-256 of the normalised email, the document ID) and `ErrInvitesUnavailable`. `Service.Me` asks the list after the token checks out, remembers a yes for `InviteCacheTTL` (60 seconds) and a no for `NotInvitedCacheTTL` (5 seconds), at most 1,000 emails. Requests for one email that arrive together share one lookup.
 - **Adapter** (`apps/api/internal/auth/firestoreinvites`): Firestore's REST API over `net/http`. `IsInvited`, `Add` (writes `email` and `addedAt`), `Remove` and `List` (300 per page, at most 10 pages). 5-second timeout, 1 MB answer cap. `MetadataTokens` gets Cloud Run's service account token; the emulator gets the admin token `owner`. Errors never hold the URL, which holds the email's hash.
@@ -32,4 +62,4 @@ It stops with an error, and changes nothing, when `-project` is missing, when th
 - **Config** (`apps/api/internal/config`): reads `FIRESTORE_EMULATOR_HOST`. The API refuses to start with it unless it is local and the project starts with `demo-`, and refuses the Auth emulator without it.
 - **Command** (`apps/api/cmd/invite`): checks every argument before it opens the store.
 - **Rules** (`firestore.rules`, loaded by `firebase.json`): deny every client read and write.
-- Tests: `apps/api/internal/auth/auth_test.go`, `apps/api/internal/auth/firestoreinvites/firestoreinvites_test.go` (a fake Firestore, plus a check of `firestore.rules`), `apps/api/cmd/invite/main_test.go`, `apps/api/cmd/api/me_test.go`, `apps/api/internal/config/config_test.go`. With the emulator up: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go test -tags integration ./internal/auth/firestoreinvites/` checks add, list and remove, and that the rules refuse a client without admin rights.
+- Tests: `apps/api/internal/auth/auth_test.go`, `apps/api/internal/auth/firestoreinvites/firestoreinvites_test.go` (a fake Firestore, plus a check of `firestore.rules`), `apps/api/internal/invites/invites_test.go`, `apps/api/cmd/api/invites_test.go`, `apps/web/app/invites/*.test.ts*`, `apps/api/cmd/invite/main_test.go`, `apps/api/cmd/api/me_test.go`, `apps/api/internal/config/config_test.go`. With the emulator up: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go test -tags integration ./internal/auth/firestoreinvites/` checks add, list and remove, and that the rules refuse a client without admin rights.

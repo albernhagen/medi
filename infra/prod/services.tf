@@ -21,16 +21,22 @@ locals {
     cpu            = "1"
     memory         = "512Mi"
     cpuIdle        = true
-    env = {
+    # The owner manages the invite list (ADR-0149). Left out of publicEnv, as the sender is.
+    env = merge({
       MEDI_AUTH_PROJECTID = var.project_id
       MEDI_APP_USERAGENT  = local.public_url
       MEDI_LOG_FORMAT     = "json"
-    }
-    secrets = {
+      MEDI_PUBLIC_URL     = local.public_url
+      MEDI_OWNEREMAIL     = var.owner_email != "" ? var.owner_email : var.alert_email
+    }, var.digest_from == "" ? {} : { MEDI_DIGEST_FROM = var.digest_from })
+    # The Resend key, for welcome emails, has a value only once there is a sender (runbook step 12).
+    secrets = merge({
       MEDI_ANTHROPIC_APIKEY = "${google_secret_manager_secret.this["medi-anthropic-api-key"].secret_id}:latest"
       MEDI_CAIC_OWNEREMAIL  = "${google_secret_manager_secret.this["medi-caic-owner-email"].secret_id}:latest"
-    }
-    publicEnv = ["MEDI_APP_USERAGENT", "MEDI_LOG_FORMAT"]
+      }, var.digest_from == "" ? {} : {
+      MEDI_RESEND_APIKEY = "${google_secret_manager_secret.this["medi-resend-api-key"].secret_id}:latest"
+    })
+    publicEnv = ["MEDI_APP_USERAGENT", "MEDI_LOG_FORMAT", "MEDI_PUBLIC_URL"]
   }
 
   web_settings = {

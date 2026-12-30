@@ -3,6 +3,8 @@
 // The API adds up the models' hours and applies the forecast page's snow rules; this only words them.
 // The glance also carries the comparison table's numbers (MEDI-293); the row uses only today's.
 
+import { length, lengthRange } from "../../lib/units";
+
 /** The lowest and highest model's snow over a window, in inches, and how many models cover all of it. */
 export interface ApiSnowRange {
   low: number;
@@ -100,15 +102,13 @@ export interface GlanceSource {
   getAreaGlance(id: string): Promise<GlanceResult>;
 }
 
-/** "1.4", one decimal, as the forecast page writes inches. */
-function inches(value: number): string {
-  return value.toFixed(1);
-}
+/** One decimal, as the forecast page writes snow: "1.4″". */
+const TENTHS = { rounding: "tenths" } as const;
 
 /**
  * Today's snow and wind in one line, or null when there is nothing to say in the row: at the daily
  * limit the page says so once, above the list. The forecast page's rules: "No snow" when the high
- * rounds to 0.0; the range when the models disagree; else the middle.
+ * rounds to 0.0; the range when the models disagree; else the average.
  */
 export function weatherText(weather: ApiGlanceWeather): string | null {
   switch (weather.status) {
@@ -124,8 +124,8 @@ export function weatherText(weather: ApiGlanceWeather): string | null {
   if (snow === null) snowText = "Snow: no model has all of today";
   else if (weather.noSnow) snowText = "No snow today";
   else if (weather.modelsDisagree) {
-    snowText = `Snow today ${inches(snow.low)} to ${inches(snow.high)} in, models disagree`;
-  } else snowText = `Snow today ${inches(snow.middle)} in`;
+    snowText = `Snow today ${lengthRange(snow.low, snow.high, TENTHS)}, models disagree`;
+  } else snowText = `Snow today ${length(snow.middle, TENTHS)}`;
   return gustMph === null ? snowText : `${snowText}, gusts ${Math.round(gustMph)} mph`;
 }
 
