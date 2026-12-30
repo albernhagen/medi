@@ -40,7 +40,9 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
     "next7d": { "low": 6.0, "high": 14.0, "models": 5 },
     "peakGust": { "mph": 41, "directionDeg": 270 },
     "highF": 24,
-    "lowF": 9
+    "lowF": 9,
+    "freezingToday": { "lowFt": 8200, "highFt": 10400, "models": 6 },
+    "freezingTomorrow": { "lowFt": 6900, "highFt": 8100, "models": 6 }
   },
   "avalanche": {
     "status": "rated",
@@ -87,6 +89,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 - **Across models:** only models in consensus count (AIGFS is out, ADR-0123). Today's snow is the lowest, the average (the `middle` field) and the highest of the models with the whole day (MEDI-334); the average, not the median, because precipitation is skewed. Gusts, the high and the low are the middle of those models' values. AIFS has no gusts (its column is all nulls, unit `"undefined"`), and NBM has no values outside its area: both are normal and leave the model out, never 0.
 - **Windows:** the next 24 hours, 3 days and 7 days start at the current hour in the area's time zone. A model counts in a window only when it has snowfall for every hour of it, so a model that stops after 4 days is in the 3-day range and out of the 7-day one. `models` is how many counted. A window the forecast doesn't reach at all is null.
 - **Peak gust:** each model with a gust for every hour of the next 24 gives its highest one; `mph` is the middle of those, and `directionDeg` the mean of the models' wind directions at their peaks (where the wind comes from).
+- **Freezing level:** `freezingToday` and `freezingTomorrow` are for the whole calendar day in the area's time zone. Each model with a freezing level for every hour of the day gives its lowest and its highest; `lowFt` and `highFt` are the middle of those, in feet above sea level, and `models` is how many counted. Null when no model has the whole day, or the forecast doesn't reach the end of tomorrow. The Areas table shows these in place of the peak gust (Andy, 2026-12-30); the daily email still uses the gust.
 - **Station:** the nearest of the stations `GET /snow/stations` lists ([snow stations](snow-stations.md)), with its own caches.
 
 ### Open-Meteo calls

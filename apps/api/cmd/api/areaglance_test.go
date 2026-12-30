@@ -36,6 +36,7 @@ func sampleToday() *weather.Today {
 		Next24h: &weather.SnowRange{Low: 1, High: 3, Models: 7}, Next3d: &weather.SnowRange{Low: 4, High: 9, Models: 7},
 		Next7d:   &weather.SnowRange{Low: 6, High: 14, Models: 5},
 		PeakGust: &weather.PeakGust{Mph: 41, DirectionDeg: &west}, HighF: &high, LowF: &low,
+		FreezingToday: &weather.FreezingRange{LowFt: 8200, HighFt: 10400, Models: 6},
 	}
 }
 
@@ -233,6 +234,7 @@ func TestGetAreaGlance_GivenEverySourceAnswers_ThenTheComparisonTablesNumbers(t 
 		`"next3d":{"low":4,"high":9,"models":7}`,
 		`"next7d":{"low":6,"high":14,"models":5}`,
 		`"peakGust":{"mph":41,"directionDeg":270}`,
+		`"freezingToday":{"lowFt":8200,"highFt":10400,"models":6}`, `"freezingTomorrow":null`,
 		`"highF":24`, `"lowF":9`,
 		`"centerShortName":"avalanche-canada"`,
 		`"today":{"above":3,"near":2,"below":null}`,

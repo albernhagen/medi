@@ -19,6 +19,8 @@ const weather = (over: Partial<ApiGlanceWeather> = {}): ApiGlanceWeather => ({
   peakGust: null,
   highF: null,
   lowF: null,
+  freezingToday: null,
+  freezingTomorrow: null,
   ...over,
 });
 

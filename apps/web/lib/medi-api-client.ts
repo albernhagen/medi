@@ -933,13 +933,18 @@ function glanceWeatherOf(value: unknown): ApiGlanceWeather | undefined {
   const peakGust = nullable(value.peakGust, peakGustOf);
   const highF = nullable(value.highF, temperature);
   const lowF = nullable(value.lowF, temperature);
+  // An API from before these fields leaves them out: read that as no freezing level.
+  const freezingToday = nullable(value.freezingToday ?? null, freezingRangeOf);
+  const freezingTomorrow = nullable(value.freezingTomorrow ?? null, freezingRangeOf);
   if (
     next24h === undefined ||
     next3d === undefined ||
     next7d === undefined ||
     peakGust === undefined ||
     highF === undefined ||
-    lowF === undefined
+    lowF === undefined ||
+    freezingToday === undefined ||
+    freezingTomorrow === undefined
   ) {
     return undefined;
   }
@@ -955,7 +960,19 @@ function glanceWeatherOf(value: unknown): ApiGlanceWeather | undefined {
     peakGust,
     highF,
     lowF,
+    freezingToday,
+    freezingTomorrow,
   };
+}
+
+function freezingRangeOf(value: unknown): ApiGlanceWeather["freezingToday"] | undefined {
+  if (!isRecord(value)) return undefined;
+  const lowFt = finite(value.lowFt);
+  const highFt = finite(value.highFt);
+  const models = modelCount(value.models);
+  if (lowFt === undefined || highFt === undefined || models === undefined || lowFt > highFt)
+    return undefined;
+  return { lowFt, highFt, models };
 }
 
 /**

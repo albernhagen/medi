@@ -2882,7 +2882,7 @@ body:has(.sign-in-door) {
 /* The Areas page is a table and a map, so it gets a wider column than a reading page. Its
    sentences keep a reading width. */
 main.areas {
-  max-width: 68rem;
+  max-width: 76rem;
 }
 
 .areas-lead {
@@ -3034,16 +3034,28 @@ main.areas {
   display: block;
 }
 
-/* Numbers stay whole: "10.0–17.9″" and "21 mph SW" never break, and neither does a column's
+/* Numbers stay whole: "10.0–17.9″" and "8,200–10,400 ft" never break, and neither does a column's
    heading. A station's name under a number may wrap. */
 .areas-table .sort-button,
 .areas-table td.col-snow,
-.areas-table td.col-wind {
+.areas-table .freezing-feet {
   white-space: nowrap;
 }
 
 .areas-table td.col-snow .muted {
   white-space: normal;
+}
+
+/* On a wide screen a freezing level stays beside its day, as a danger rating does. Narrower, the
+   level goes under its day so the table never scrolls sideways. */
+@media (min-width: 1100px) {
+  .areas-table td.col-freezing {
+    white-space: nowrap;
+  }
+
+  .areas-table td.col-freezing .danger-line {
+    flex-wrap: nowrap;
+  }
 }
 
 .areas-table .col-area {
@@ -3132,7 +3144,7 @@ main.areas {
 
   .areas-table:not([data-group="snow"]) .col-snow,
   .areas-table:not([data-group="safety"]) .col-safety,
-  .areas-table:not([data-group="wind"]) .col-wind {
+  .areas-table:not([data-group="freezing"]) .col-freezing {
     display: none;
   }
 }

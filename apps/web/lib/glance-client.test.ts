@@ -31,6 +31,8 @@ const answer = {
     peakGust: { mph: 41, directionDeg: 270 },
     highF: 24,
     lowF: -3,
+    freezingToday: { lowFt: 8200, highFt: 10400, models: 6 },
+    freezingTomorrow: null,
   },
   avalanche: {
     status: "rated",
@@ -76,6 +78,8 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           peakGust: { mph: 41, directionDeg: 270 },
           highF: 24,
           lowF: -3,
+          freezingToday: { lowFt: 8200, highFt: 10400, models: 6 },
+          freezingTomorrow: null,
         },
         avalanche: {
           status: "rated",
@@ -167,6 +171,8 @@ describe("toApiGlance", () => {
         peakGust: null,
         highF: null,
         lowF: null,
+        freezingToday: null,
+        freezingTomorrow: null,
       },
       avalanche: { centerShortName: "", today: null, tomorrow: null, problems: [] },
     });

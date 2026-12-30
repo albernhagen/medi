@@ -87,6 +87,18 @@ type Today struct {
 	// model has the whole day.
 	HighF *float64
 	LowF  *float64
+	// FreezingToday and FreezingTomorrow are each day's lowest and highest freezing level; nil when no
+	// model has it for every hour of the day.
+	FreezingToday    *FreezingRange
+	FreezingTomorrow *FreezingRange
+}
+
+// FreezingRange is one day's lowest and highest freezing level in feet above sea level: the middle of
+// the models' lows and the middle of their highs.
+type FreezingRange struct {
+	LowFt  float64
+	HighFt float64
+	Models int
 }
 
 // NoSnow is the forecast page's rule: the high rounds to 0.0 inches. False when no model has the day.
@@ -189,16 +201,20 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, now time.Time) (*Today, erro
 	local := now.In(location)
 	date := local.Format(time.DateOnly)
 	hourStart := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), 0, 0, 0, location)
+	tomorrow := local.AddDate(0, 0, 1).Format(time.DateOnly)
 	starts := make(map[int]time.Time, len(resp.Hourly.Time))
-	var hours []int
+	var hours, tomorrowHours []int
 	for i, t := range resp.Hourly.Time {
 		parsed, err := time.ParseInLocation("2006-01-02T15:04", t, location)
 		if err != nil {
 			continue
 		}
 		starts[i] = parsed
-		if parsed.Format(time.DateOnly) == date {
+		switch parsed.Format(time.DateOnly) {
+		case date:
 			hours = append(hours, i)
+		case tomorrow:
+			tomorrowHours = append(tomorrowHours, i)
 		}
 	}
 	if len(hours) == 0 {
@@ -241,7 +257,28 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, now time.Time) (*Today, erro
 	today.Next3d = snowRange(consensus, windowHours(starts, hourStart, Next3Days))
 	today.Next7d = snowRange(consensus, windowHours(starts, hourStart, Next7Days))
 	today.PeakGust = peakGust(consensus, next24)
+	today.FreezingToday = freezingRange(consensus, hours)
+	today.FreezingTomorrow = freezingRange(consensus, tomorrowHours)
 	return today, nil
+}
+
+// freezingRange is the middle of the models' lowest and of their highest freezing level over idx, among
+// the models with a level for every hour of it. Nil for a day shorter than 23 hours (the answer ends).
+func freezingRange(columns []modelColumns, idx []int) *FreezingRange {
+	if len(idx) < 23 {
+		return nil
+	}
+	var lows, highs []float64
+	for _, c := range columns {
+		if values, ok := covered(c.hourly.freezingLevelHeight, idx); ok {
+			lows = append(lows, minFloat(values))
+			highs = append(highs, maxFloat(values))
+		}
+	}
+	if len(lows) == 0 {
+		return nil
+	}
+	return &FreezingRange{LowFt: median(lows), HighFt: median(highs), Models: len(lows)}
 }
 
 // consensusColumns keeps the columns of the models in consensus.

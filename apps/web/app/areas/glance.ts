@@ -45,6 +45,16 @@ export interface ApiGlanceWeather {
   /** Today's high and low, the middle of the models, in °F. */
   highF: number | null;
   lowF: number | null;
+  /** Each day's lowest and highest freezing level, the middle of the models; null when none has the whole day. */
+  freezingToday: ApiFreezingRange | null;
+  freezingTomorrow: ApiFreezingRange | null;
+}
+
+/** One day's lowest and highest freezing level, in feet above sea level. */
+export interface ApiFreezingRange {
+  lowFt: number;
+  highFt: number;
+  models: number;
 }
 
 export const AVALANCHE_STATUSES = [
