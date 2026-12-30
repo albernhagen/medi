@@ -2735,11 +2735,13 @@ ul.model-key li,
   min-width: 1em;
 }
 
+/* Words stay whole: a name or a station breaks between words, and only a single word too long for
+   its column is cut. A table still too wide scrolls inside its wrap. */
 .cell-lines {
   display: grid;
   grid-template-rows: repeat(3, minmax(1.5em, auto));
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .areas-table .area-name {
@@ -2813,6 +2815,13 @@ ul.model-key li,
 @media (max-width: 760px) {
   .areas-groups {
     display: flex;
+  }
+
+  /* Tighter cells on a phone, so five columns fit 360 px without cutting words. */
+  .areas-table th,
+  .areas-table td {
+    padding-inline: var(--space-1);
+    font-size: var(--text-sm);
   }
 
   .areas-table:not([data-group="snow"]) .col-snow,
