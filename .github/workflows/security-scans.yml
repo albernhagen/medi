@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: albernhagen/andy-intelligence/platform/actions/codeql@d80ab10e6c86fd00da26c8d6bda2eb6c2124db86 # main
+      - uses: albernhagen/andy-intelligence/platform/actions/codeql@bb1be8380adb28cd13f75ee5a223ef659ab293b6 # main
         with:
           languages: javascript-typescript,actions
 
@@ -50,14 +50,14 @@ jobs:
       # Verified or unverifiable secrets (ADR-0015).
       - name: Secrets (TruffleHog)
         if: github.event_name != 'schedule'
-        uses: albernhagen/andy-intelligence/platform/actions/secret-scan@d80ab10e6c86fd00da26c8d6bda2eb6c2124db86 # main
+        uses: albernhagen/andy-intelligence/platform/actions/secret-scan@bb1be8380adb28cd13f75ee5a223ef659ab293b6 # main
       # A new dependency with a high/critical advisory; pull requests only.
       - name: Dependency review
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        uses: albernhagen/andy-intelligence/platform/actions/dependency-review@d80ab10e6c86fd00da26c8d6bda2eb6c2124db86 # main
+        uses: albernhagen/andy-intelligence/platform/actions/dependency-review@bb1be8380adb28cd13f75ee5a223ef659ab293b6 # main
       - name: Terraform misconfig (Trivy)
         if: ${{ !cancelled() }}
-        uses: albernhagen/andy-intelligence/platform/actions/terraform-misconfig@d80ab10e6c86fd00da26c8d6bda2eb6c2124db86 # main
+        uses: albernhagen/andy-intelligence/platform/actions/terraform-misconfig@bb1be8380adb28cd13f75ee5a223ef659ab293b6 # main
       # Builds the root Dockerfile (never pushed). A PR fails only on fixable high/critical findings
       # in packages main's image lacks; main and the weekly run report theirs and pass, so a new
       # upstream advisory never reddens main or every open PR (AI-617). Enforced here; a
@@ -65,7 +65,7 @@ jobs:
       # passes (until then findings are warnings, so its merges aren't blocked).
       - name: Container image (Trivy)
         if: ${{ !cancelled() }}
-        uses: albernhagen/andy-intelligence/platform/actions/image-scan@d80ab10e6c86fd00da26c8d6bda2eb6c2124db86 # main
+        uses: albernhagen/andy-intelligence/platform/actions/image-scan@bb1be8380adb28cd13f75ee5a223ef659ab293b6 # main
         with:
           enforce: ${{ github.repository == 'albernhagen/andy-intelligence' || vars.IMAGE_SCAN_ENFORCE == 'true' }}
           compare: "true"
