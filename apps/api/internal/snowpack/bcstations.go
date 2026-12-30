@@ -124,8 +124,13 @@ func NearestBCStation(raw []NetworkStation, latitude, longitude, maxMiles float6
 	return near[0], true
 }
 
-// mapNetworkStations keeps stations with an id and a position in range.
+// mapNetworkStations keeps British Columbia stations with an id and a position in range.
 func mapNetworkStations(raw []NetworkStation) []Station {
+	return mapRecordStations(raw, NetworkBC, bcDayZone)
+}
+
+// mapRecordStations keeps stations with an id and a position in range, as stations of network dated in zone.
+func mapRecordStations(raw []NetworkStation, network string, zone *time.Location) []Station {
 	out := make([]Station, 0, len(raw))
 	for _, r := range raw {
 		if r.ID == "" || math.IsNaN(r.Latitude) || r.Latitude < -90 || r.Latitude > 90 ||
@@ -138,8 +143,8 @@ func mapNetworkStations(raw []NetworkStation) []Station {
 			elevation = 0
 		}
 		out = append(out, Station{
-			ID: r.ID, Network: NetworkBC, Name: r.Name, ElevationFt: elevation,
-			Latitude: r.Latitude, Longitude: r.Longitude, URL: r.URL, timeZone: bcDayZone,
+			ID: r.ID, Network: network, Name: r.Name, ElevationFt: elevation,
+			Latitude: r.Latitude, Longitude: r.Longitude, URL: r.URL, timeZone: zone,
 		})
 	}
 	return out

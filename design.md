@@ -219,26 +219,29 @@ The same in both themes, on the field.
 ### Rows
 
 - The section heading is "Hour by hour" (MEDI-301). Beside it, a three-way choice: 3 days, 7 days, 14 days. Each option is at least 44 px tall, 14 px bold, with a 1 px outline in field quiet text; the chosen one is white with field-colour text. The group has the 6 px radius at its ends and wraps under the heading at 360 px. With no saved choice it is 7 days above 700 px and 3 days at 700 px and narrower; the choice is kept on the device (localStorage). A range longer than the data shows every day there is.
-- Rows share one time axis, midnight to midnight over the chosen days, with a line at each midnight. Top to bottom: the stake slider with the model key under it (they stick together), the chance of snow by day (once the chances load), snow total, snow depth (when a model has it), temperature, water per hour, wind and gusts. Day names sit under the last row. The time scale, the day band, the slider and every chart follow the range. A stake past the end of a newly chosen range moves to its last hour.
+- Rows share one time axis, midnight to midnight over the chosen days, with a line at each midnight. Top to bottom: the stake slider with the model key under it (they stick together), the chance of snow by day (once the chances load), snow total, snowfall per 6 hours, temperature, freezing level, wind gusts, sky, snow depth (when a model has it). MEDI-303 set this order, from `docs/product/redesign.md`. Day names sit under the last row. The time scale, the day band, the slider and every chart follow the range. A stake past the end of a newly chosen range moves to its last hour.
 - At 14 days the day band writes two letters and the date, "Tu 29", with 1 px padding, so each cell fits about 23 px at 360 px at the usual 14 px size. Cells never scroll sideways: each keeps its share of the width and clips.
 - **Night:** every chart has a column in `--field-night` from each sunset to the next sunrise, and before the first sunrise, drawn first so the gridlines and data sit over it. A date with no sunrise or sunset has no column rather than a guessed one.
 - Above the hourly charts, one quiet sentence: "Past about day 5 the models step every 3 to 6 hours, so later days read as blocks, not exact hours."
-- **Chart groups:** each chart is a group whose header is one button (`aria-expanded`), at least 44 px tall, across the reading column: the chart's name at row heading size, its reading at the stake, a short quiet note, and a chevron (down open, right closed). Closed, only the header shows, so the reading stays in view. All open at first; which are closed is kept on the device.
+- **Chart groups:** each chart is a group whose header is one button (`aria-expanded`), at least 44 px tall, across the reading column: the chart's name at row heading size, its reading at the stake, a short quiet note, and a chevron (down open, right closed). Closed, only the header shows, so the reading stays in view. Sky and snow depth are closed at first, the rest open (MEDI-303); which are closed is kept on the device.
 - One scale per row. Never put two scales on one row.
 - Units are inches, °F and mph. Write the unit once on the axis or label, not on every tick: the top tick reads "10″". Readings beside the charts carry the unit on each value ("NBM 8.5″").
 - Gridlines are white at 20%.
 - **Day ranges:** for each day, the day name, the lowest to the highest model in inches ("0.7–7.9″"), and the high and low temperature. "No snow" or "No data" when that is the case.
 - **Snow total, 300 px tall (230 px on phones):**
-  - Solid white from zero up to the lowest model, labelled "Every model has at least this much" ("Every model has this" on phones).
+  - A thin 1.5 px white line at the lowest model, labelled under it "Every model has at least this much" ("Every model has this" on phones). MEDI-303 replaced the solid white block.
   - Range shading from the lowest to the highest model.
   - A dotted line for the middle (median) of all models.
   - A line per model on top. A line stops where its model's data stops, with a small "<name> ends" label there; it never drops to zero.
   - The scale starts at 0 to 10″ and grows for bigger storms.
-  - With chance bands on (MEDI-300), the bands sit behind the model lines in place of the solid fill, the range shading and the dotted middle line.
+  - With chance bands on (MEDI-300), the bands sit behind the model lines in place of the lowest-model line, the range shading and the dotted middle line.
 - **Snow depth, 128 px tall (MEDI-190):** in both views, the same model lines, dots and stake card in the model colours, over range shading from the lowest to the highest model. No pole and no ensemble bands. The scale starts at 0 and rounds up to at least 10″, with steps that fit up to 200″. Readings in whole inches. A model with no depth at all has no line or reading; when no model has depth, the row is left out. One quiet line in the reading column says the depths are each model's estimate for its grid square, not a measurement.
-- **Temperature, 128 px tall:** the same model lines and range shading, and a dashed white line labelled "Freezing, 32°F".
-- **Water per hour, 84 px tall:** white bars for snow, with rain stacked on top as 45 degree white hatching. A key names both: "Snow" and "Rain".
-- **Wind and gusts, 136 px tall:** wind is a 3 px white line, gusts a 1.5 px white line, with range shading between them. Arrows above the row point the way the wind blows. With chance bands on and an ensemble that sends gusts, the gust bands sit behind the two lines in place of the shading.
+- **Snowfall per 6 hours, 112 px tall (MEDI-303):** for each 6-hour block from local midnight, a pale bar (white at 35%) to the highest model in consensus and a bright white bar to the lowest. The reading gives the range, "about 0.20″ of water at 12 to 1", and "rain up to 0.05″" when a model has rain in the block. It replaced water per hour.
+- **Temperature, 128 px tall:** the same model lines and range shading, a dashed white line labelled "Freezing, 32°F", and feels-like as one dotted white line (MEDI-303).
+- **Freezing level, 128 px tall (MEDI-303):** a line per model that sends it, and a dashed white line at the point's elevation labelled "This point, 11,122 ft". The note says rain can reach the point where a line is above the dashed one; past the models' range the reading says so.
+- **Wind gusts, 148 px tall (MEDI-303):** a gust line per model that sends gusts, the models' middle wind as a 3 px white line, and the direction in words at the stake. A note names the models with no gusts. Arrows above the row point the way the wind blows. With chance bands on and an ensemble that sends gusts, the gust bands sit behind the lines.
+- **Sky, 70 px tall, closed at first (MEDI-303):** three rows of cells for cloud at high, middle and low levels, one cell per 3 hours, white with more opacity for more cloud; an hour with no value has no cell. The reading is Mostly clear, Partly cloudy, Mostly cloudy or Overcast, then chance of precipitation, humidity and visibility.
+- A large readout that is zero, such as "0.0″", is drawn at the reading size, not the summary size.
 
 ### Snow stake
 
@@ -306,7 +309,8 @@ Reuse the existing components before adding one; a new one joins the shared set.
 
 **Navigation**
 
-- Four items: Forecast, Avalanche, Discussion, Areas.
+- Two items, both pages: Forecast and Areas. They are the same on every page (MEDI-431). The top bar and phone bottom bar hold page links only.
+- Jumps within a forecast sit in an "On this page" row under the area header: small plain text links (Snow, Avalanche, Hourly, Discussion, Stations, Accuracy, Sources), only for sections the page has, in page order. No pill, tab or current mark. It is not pinned; on a phone it is one line that scrolls inside itself. Section headings keep a scroll margin so a jump lands below the pinned date band.
 - The header on signed-in pages, in order (MEDI-310): the Medi wordmark, which opens Areas (signed out, the sign-in page); the search box, "Search a peak, pass, town or ski area"; "Use my location"; then the page links. The area name and time sit on a line of their own under them.
 - Signed out, only the sign-in page shows, with no page links (MEDI-413) and no top bar: one column, at most 352 px wide, centred on the screen, with the plate, the heading, one sentence and the button.
 - Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline. At 1000 px and narrower the search box takes the bar's full width under the name.

@@ -293,91 +293,28 @@ func TestComposeCutsLongKeyMessagesAndSaysSo(t *testing.T) {
 	}
 }
 
-func TestComposeAddsTheFullForecastAfterTheWeather(t *testing.T) {
-	msg := compose(t, AreaForecast{redMountain, redMountainForecast()})
-	html, hrefs := visibleText(t, msg.HTML)
-	for name, part := range map[string]string{"text": strings.Join(strings.Fields(msg.Body), " "), "html": html} {
-		order := []string{"Weather", "Today:", "Full forecasts", "Full avalanche forecast",
-			"Published Sat Dec 26, 5:30 PM MST. Expires Sun Dec 27, 4:00 PM MST.",
-			"Danger by elevation", "Sun Dec 27", "Mon Dec 28", "4 High, above treeline", "No rating, below treeline",
-			"Problem 1: Wind Slab", "Likelihood: Likely.", "Where: NE, above treeline; E, near treeline.",
-			"Strong west wind moved new snow onto lee slopes.", "Forecast discussion", "A storm on Christmas",
-			"Regional Discussion", "CAIC writes a longer Regional Discussion on its site.", "Regional Discussion at CAIC"}
-		last := -1
-		for _, s := range order {
-			i := strings.Index(part[last+1:], s)
-			if i < 0 {
-				t.Fatalf("%s part: %q missing after %d (order %v):\n%s", name, s, last, order, part)
+// The email carries no full forecast text (MEDI-472): no "Full forecasts" section, no discussion,
+// no full avalanche forecast. Each block links to the area's sections in Medi instead.
+func TestComposeHasNoFullForecastsSection(t *testing.T) {
+	fc := redMountainForecast()
+	fc.Discussion = disc("GJT", "Unique discussion words.")
+	fc.Avalanche.Full.Sections = append(fc.Avalanche.Full.Sections, TextSection{Heading: "Message", Body: "<script>alert(1)</script>"})
+	msg := compose(t, AreaForecast{redMountain, fc})
+	html, _ := visibleText(t, msg.HTML)
+	for name, part := range map[string]string{"text": msg.Body, "html": html} {
+		for _, gone := range []string{"Full forecasts", "Full avalanche forecast", "Danger by elevation", "A storm on Christmas",
+			"Strong west wind", "Published", "Unique discussion words.", "Area forecast discussion", "Regional Discussion"} {
+			if strings.Contains(part, gone) {
+				t.Errorf("%s part still has %q", name, gone)
 			}
-			last += 1 + i
 		}
-		// The key messages were quoted whole in the short block, so the full text does not repeat them.
-		_, full, _ := strings.Cut(part, "Full forecasts")
-		if strings.Contains(full, "Bottom line") || strings.Count(part, "Avoid steep slopes below ridgelines.") != 1 {
-			t.Errorf("%s part repeats the bottom line:\n%s", name, part)
-		}
-		if !strings.Contains(part, creditLine) {
-			t.Errorf("%s part lacks the credit line", name)
+		// The bottom line shows once, in the block.
+		if strings.Count(part, "Avoid steep slopes below ridgelines.") != 1 || !strings.Contains(part, creditLine) {
+			t.Errorf("%s part: want the bottom line once and the credit line:\n%s", name, part)
 		}
 	}
-	caic := 0
-	for _, h := range hrefs {
-		if h == "https://avalanche.state.co.us/" {
-			caic++
-		}
-	}
-	if caic != 2 {
-		t.Fatalf("want links to the full forecast and the Regional Discussion, got hrefs %v", hrefs)
-	}
-}
-
-func TestComposeRepeatsTheBottomLineWhenKeyMessagesWereCut(t *testing.T) {
-	fc := redMountainForecast()
-	long := strings.Repeat("word ", MaxKeyMessageRunes) + "end of the bottom line"
-	fc.Avalanche.KeyMessages = long
-	fc.Avalanche.Full.Sections[0].Body = long
-	msg := compose(t, AreaForecast{redMountain, fc})
-	_, full, _ := strings.Cut(msg.Body, "Full forecasts")
-	if !strings.Contains(full, "Bottom line") || !strings.Contains(full, "end of the bottom line") {
-		t.Fatalf("the full bottom line is missing:\n%s", msg.Body)
-	}
-}
-
-func TestComposeLeavesOutTheFullForecastWithoutACurrentRating(t *testing.T) {
-	fc := redMountainForecast()
-	fc.Avalanche.Note = "The avalanche forecast has expired and the center has not published a new one yet."
-	msg := compose(t, AreaForecast{redMountain, fc})
-	for name, part := range map[string]string{"text": msg.Body, "html": msg.HTML} {
-		if strings.Contains(part, "Full avalanche forecast") || strings.Contains(part, "Wind Slab") || strings.Contains(part, "Published") {
-			t.Errorf("%s part shows a forecast that is not current:\n%s", name, part)
-		}
-	}
-}
-
-func TestComposeEscapesScriptInTheFullForecast(t *testing.T) {
-	fc := redMountainForecast()
-	fc.Avalanche.Full.Sections = append(fc.Avalanche.Full.Sections,
-		TextSection{Heading: "<script>alert(1)</script>", Body: "before <script>alert(2)</script> after"})
-	msg := compose(t, AreaForecast{redMountain, fc})
 	if strings.Contains(strings.ToLower(msg.HTML), "<script") {
-		t.Fatalf("HTML part has a script tag:\n%s", msg.HTML)
-	}
-}
-
-func TestComposeCutsLongFullTextAndSaysSo(t *testing.T) {
-	fc := redMountainForecast()
-	fc.Avalanche.Full.Sections = []TextSection{
-		{Heading: "Forecast discussion", Body: strings.Repeat("word ", MaxFullTextRunes)},
-		{Heading: "Message", Body: "never shown"},
-	}
-	msg := compose(t, AreaForecast{redMountain, fc})
-	if !strings.Contains(msg.Body, "word…") || strings.Contains(msg.Body, "never shown") || strings.Count(msg.Body, cutLine) != 1 {
-		t.Fatalf("full text not cut:\n%s", msg.Body[len(msg.Body)-800:])
-	}
-	fc = redMountainForecast()
-	fc.Avalanche.Full.Cut = true
-	if msg := compose(t, AreaForecast{redMountain, fc}); !strings.Contains(msg.Body, cutLine) {
-		t.Fatal("a source text cut by the sanitizer does not say so")
+		t.Error("HTML part has a script tag")
 	}
 }
 
@@ -408,81 +345,88 @@ func longForecast() Forecast {
 	return fc
 }
 
-// Gmail clips a message over about 102 KB, hiding the rest behind a link.
-func TestComposeKeepsAThreeAreaDigestUnder100KB(t *testing.T) {
-	fc := longForecast()
-	list := []AreaForecast{{alta, fc}, {berthoud, fc}, {redMountain, fc}}
-	msg := compose(t, list...)
-	if n := len(msg.HTML); n >= 100_000 {
-		t.Fatalf("HTML part is %d bytes, want under 100,000", n)
-	}
-	// Three areas get their full share of text: Compose did not have to shrink it.
-	if full, err := render("andy@example.com", list, textSteps[0]); err != nil || full.HTML != msg.HTML {
-		t.Fatalf("three areas did not get the whole budget (err %v)", err)
-	}
-	if strings.Count(msg.Body, "Full avalanche forecast") != 3 || strings.Count(msg.Body, cutLine) != 6 {
-		t.Fatalf("want three cut full forecasts and three cut key messages")
-	}
-	t.Logf("three-area digest: HTML %d bytes, text %d bytes", len(msg.HTML), len(msg.Body))
-}
-
-func TestComposeSharesLessFullTextAsAreasAddUp(t *testing.T) {
-	fc := longForecast()
-	var list []AreaForecast
-	for i := range 6 {
-		list = append(list, AreaForecast{Area{Name: "Area " + strconv.Itoa(i)}, fc})
-	}
-	msg := compose(t, list...)
-	if n := len(msg.HTML); n >= MaxHTMLBytes {
-		t.Fatalf("six areas: HTML part is %d bytes, want under %d", n, MaxHTMLBytes)
-	}
-	if !strings.Contains(msg.Body, "Problem") || strings.Count(msg.Body, "Full avalanche forecast") != 6 {
-		t.Fatalf("six areas: want some full text and every area's section:\n%s", msg.Body)
-	}
-}
-
-func TestComposeLeavesOutFullForecastsWhenTheEmailIsTooBigWithoutThem(t *testing.T) {
-	fc := longForecast()
+// twentyFiveAtTheirLimits is the largest digest: 25 areas (areas.MaxAreas), each with every text at
+// the bundle's limits, 6 problems, and for Canada 6 alerts with long titles.
+func twentyFiveAtTheirLimits(canada bool) []AreaForecast {
 	var list []AreaForecast
 	for i := range 25 {
-		list = append(list, AreaForecast{Area{Name: "Area " + strconv.Itoa(i)}, fc})
+		fc := longForecast()
+		fc.Outlook = outlook(float64(i))
+		fc.Warning = true
+		fc.WeatherSource, fc.WeatherURL = "NWS forecast", "https://forecast.weather.gov/MapClick.php?lat=37.8989&lon=-107.7128"
+		for range 6 {
+			fc.Avalanche.Problems = append(fc.Avalanche.Problems, Problem{Name: "Persistent Slab", Likelihood: "Very likely", SizeMin: f(1.5), SizeMax: f(3.5)})
+		}
+		if canada {
+			fc.Town = &TownForecast{Town: "Whistler", Periods: []TownPeriod{{Name: "Tonight", Text: strings.Repeat("snow ", 200)}}}
+			for j := range 6 {
+				fc.Alerts = append(fc.Alerts, Alert{Type: "warning", Name: "snowfall warning for the Sea to Sky Highway " + strconv.Itoa(j),
+					Text: strings.Repeat("snow ", 400)})
+			}
+		}
+		area := Area{Name: "Area " + strconv.Itoa(i), PlaceName: "Ouray County, Colorado",
+			PortalURL: "https://medi.example/forecast?latitude=37.8989&longitude=-107.7128"}
+		list = append(list, AreaForecast{area, fc})
 	}
-	msg := compose(t, list...)
-	if strings.Contains(msg.Body, "Full avalanche forecast") || !strings.Contains(msg.Body, fullLeftOut) {
-		t.Fatal("25 areas at their limits still carry full forecasts, or don't say they are left out")
+	return list
+}
+
+// Gmail clips a message over about 102 KB, hiding the rest behind a link. 25 busy areas at their
+// limits stay under 100 KB: every area keeps its table row, the blocks end where the limit comes,
+// and one line names the areas past it. Both parts stay under the mailers' 192 KB
+// (smtpmail.MaxBodyBytes, resendmail.MaxBodyBytes).
+func TestComposeKeepsTwentyFiveAreasAtTheirLimitsUnder100KB(t *testing.T) {
+	for _, canada := range []bool{false, true} {
+		msg := compose(t, twentyFiveAtTheirLimits(canada)...)
+		blocks := strings.Count(msg.HTML, `<div id="area-`)
+		t.Logf("canada %v: HTML %d bytes, text %d bytes, %d blocks", canada, len(msg.HTML), len(msg.Body), blocks)
+		if n := len(msg.HTML); n >= MaxHTMLBytes {
+			t.Errorf("canada %v: HTML part is %d bytes, want under %d", canada, n, MaxHTMLBytes)
+		}
+		if n := len(msg.HTML) + len(msg.Body); n > 192<<10 {
+			t.Errorf("canada %v: both parts are %d bytes, over the mailers' 192 KB", canada, n)
+		}
+		if rows := tableRows(t, msg.HTML); len(rows) != 26 {
+			t.Errorf("canada %v: %d table rows, want a header and 25", canada, len(rows))
+		}
+		if blocks < 10 || strings.Count(msg.Body, cutLine) != blocks {
+			t.Errorf("canada %v: %d blocks, want at least 10, each with a cut bottom line", canada, blocks)
+		}
+		// The areas with no block are named, in the table's order, in both parts.
+		var rest []string
+		for i := blocks; i < 25; i++ {
+			rest = append(rest, "Area "+strconv.Itoa(24-i))
+		}
+		line := "No room in this email for " + strings.Join(rest, ", ") + ". "
+		html, _ := visibleText(t, msg.HTML)
+		if !strings.Contains(msg.Body, line+moreNote) || !strings.Contains(html, line+moreNote) {
+			t.Errorf("canada %v: want %q in both parts:\n%s", canada, line, msg.Body[len(msg.Body)-2000:])
+		}
+		if canada && strings.Count(msg.Body, "Warning: snowfall warning for the Sea to Sky Highway ") != blocks*6 {
+			t.Error("an alert title was dropped from a block")
+		}
 	}
-	// The mailers refuse a body over 192 KB (smtpmail.MaxBodyBytes, resendmail.MaxBodyBytes).
-	if n := len(msg.HTML) + len(msg.Body); n > 192<<10 {
-		t.Fatalf("25 areas: both parts are %d bytes, over the mailers' 192 KB", n)
+	// Three busy areas at their limits keep every block.
+	msg := compose(t, twentyFiveAtTheirLimits(true)[:3]...)
+	if strings.Count(msg.HTML, `<div id="area-`) != 3 || strings.Contains(msg.Body, "No room") {
+		t.Error("three areas lost a block")
 	}
 }
 
-func TestComposeSharesFullTextEvenlyBetweenAreas(t *testing.T) {
-	long, short := longForecast(), redMountainForecast()
-	textOf := func(t *testing.T, limit int, list ...AreaForecast) []int {
-		t.Helper()
-		msg, err := render("a@example.com", list, textLimits{Full: limit})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var sizes []int
-		for _, part := range strings.Split(msg.Body, "Full avalanche forecast")[1:] {
-			part, _, _ = strings.Cut(part, "Regional Discussion")
-			sizes = append(sizes, len(part))
-		}
-		return sizes
-	}
-	sizes := textOf(t, 3*MaxFullTextRunes, AreaForecast{alta, long}, AreaForecast{berthoud, long}, AreaForecast{redMountain, long},
-		AreaForecast{Area{Name: "Vail Pass"}, long}, AreaForecast{Area{Name: "Wolf Creek"}, long})
-	for i, n := range sizes {
-		if n < 3*MaxFullTextRunes/5-200 {
-			t.Errorf("area %d got %d bytes of text, want an even share: %v", i, n, sizes)
+func TestComposeQuotesTheStartOfALongBottomLine(t *testing.T) {
+	fc := redMountainForecast()
+	fc.Avalanche.KeyMessages = strings.Repeat("abcd ", 79) + "lastword ends past four hundred characters"
+	msg := compose(t, AreaForecast{redMountain, fc})
+	html, _ := visibleText(t, msg.HTML)
+	for name, part := range map[string]string{"text": msg.Body, "html": html} {
+		if !strings.Contains(part, "abcd…") || strings.Contains(part, "lastword") || !strings.Contains(part, cutLine) {
+			t.Errorf("%s part: want the first 400 characters and a line saying it continues:\n%s", name, part)
 		}
 	}
-	// What a short forecast leaves goes to the area after it.
-	sizes = textOf(t, MaxFullTextRunes, AreaForecast{alta, short}, AreaForecast{berthoud, long})
-	if len(sizes) != 2 || sizes[1] < MaxFullTextRunes*3/4 {
-		t.Errorf("sizes %v, want the second area to get what the first left", sizes)
+	// A bottom line of 400 characters or fewer shows whole.
+	fc.Avalanche.KeyMessages = strings.Repeat("abcd ", 79) + "last"
+	if msg := compose(t, AreaForecast{redMountain, fc}); strings.Contains(msg.Body, cutLine) || !strings.Contains(msg.Body, "abcd last") {
+		t.Errorf("a 399-character bottom line was cut:\n%s", msg.Body)
 	}
 }
 
@@ -494,7 +438,8 @@ func TestComposeLinksEachAreaToItsSources(t *testing.T) {
 	fc.WeatherURL = "https://forecast.weather.gov/MapClick.php?lat=37.8989&lon=-107.7128"
 	msg := compose(t, AreaForecast{area, fc})
 	_, hrefs := visibleText(t, msg.HTML)
-	for _, want := range []string{"https://avalanche.state.co.us/", fc.WeatherURL, area.PortalURL} {
+	for _, want := range []string{"https://avalanche.state.co.us/", fc.WeatherURL, area.PortalURL,
+		area.PortalURL + "#avalanche", area.PortalURL + "#discussion"} {
 		found := false
 		for _, h := range hrefs {
 			found = found || h == want
@@ -508,6 +453,15 @@ func TestComposeLinksEachAreaToItsSources(t *testing.T) {
 	}
 	if !strings.Contains(msg.Body, "NWS forecast") {
 		t.Error("the weather link has no label")
+	}
+	html, _ := visibleText(t, msg.HTML)
+	for name, part := range map[string]string{"text": msg.Body, "html": html} {
+		inOrder(t, name, part, "Full forecast at CAIC", "Avalanche forecast in Medi", "Weather", "Forecast discussion in Medi", "Open in Medi")
+	}
+	// With no portal address there is nothing in Medi to link to.
+	msg = compose(t, AreaForecast{redMountain, fc})
+	if strings.Contains(msg.Body, "in Medi\n") || strings.Contains(msg.HTML, "#avalanche") || strings.Contains(msg.HTML, "#discussion") {
+		t.Errorf("links into Medi with no portal address:\n%s", msg.Body)
 	}
 }
 

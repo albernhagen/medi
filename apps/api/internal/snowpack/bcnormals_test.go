@@ -69,7 +69,7 @@ func revelstokeRecord() []WaterValue {
 }
 
 func newBCTestService(snotelStations []Station, p *fakeNormalsProvider, bc *fakeBCNetwork) SeasonService {
-	return NewSeasonServiceWithSources(fakeLister{stations: snotelStations}, NewSNOTELNormals(p), bc,
+	return NewSeasonServiceWithNetworks(fakeLister{stations: snotelStations}, NewSNOTELNormals(p), bc, nil,
 		slog.New(slog.DiscardHandler), func() time.Time { return bcNormalsNow })
 }
 
@@ -286,7 +286,7 @@ func abs(v float64) float64 {
 }
 
 func TestBCNormals_EmptyRecordHasNoWaterAndNoNormal(t *testing.T) {
-	src := NewBCNormals(&fakeBCNetwork{})
+	src := NewRecordNormals(&fakeBCNetwork{})
 	got, err := src.RecentWater(Station{ID: "X1"}, "2026-12-26", "2026-12-29")
 	if err != nil {
 		t.Fatal(err)

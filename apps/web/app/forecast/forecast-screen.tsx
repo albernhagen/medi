@@ -12,6 +12,7 @@ import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
 import { DayStrip } from "./day-strip-view";
 import { RightNow } from "./right-now-view";
+import { OnThisPage } from "./on-this-page";
 import { StakeLinkProvider } from "./stake-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
@@ -196,6 +197,7 @@ function FieldSlot({
     start: fieldStart(view),
     nights: view.nights,
     skillHours: view.skillHours,
+    elevation: view.elevation,
   };
   if (!panel) return <SnowField {...field} />;
   // The key starts a new field for a new point, so it never shows the last point's bands.
@@ -310,6 +312,7 @@ export function LiveForecast({
             </p>
           ) : null}
         </header>
+        <OnThisPage />
       </div>
 
       <RightNow text={view.rightNow} station={rightNowStation} />
@@ -318,7 +321,7 @@ export function LiveForecast({
 
       <div className="forecast-wrap forecast-top">
         {avalanche}
-        <section className="next-storm" aria-labelledby="next-storm-heading">
+        <section id="snow" className="next-storm" aria-labelledby="next-storm-heading">
           <h2 id="next-storm-heading">Next storm</h2>
           <p className="summary">
             <Measure text={view.storm.headline} />
@@ -346,7 +349,7 @@ export function LiveForecast({
 
         <Forecasters avalancheText={avalancheText} discussion={discussion} />
 
-        <section className="snow-field" aria-labelledby="field-heading">
+        <section id="hourly" className="snow-field" aria-labelledby="field-heading">
           <div className="forecast-wrap">
             {/* The field draws its own heading, with the choice of days beside it (MEDI-301). */}
             <FieldSlot view={view} panel={panel} />
@@ -360,7 +363,7 @@ export function LiveForecast({
         {accuracy}
       </div>
 
-      <footer className="forecast-foot">
+      <footer id="sources" className="forecast-foot">
         <div className="forecast-wrap">
           <h2 id="sources-heading">Sources</h2>
           <ul className="sources" aria-labelledby="sources-heading">

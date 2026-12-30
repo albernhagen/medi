@@ -108,8 +108,9 @@ func TestDigestGivenAScriptInTheForecastThenItIsStrippedBeforeTheHTML(t *testing
 			}
 		}
 	}
-	if !strings.Contains(msg.Body, "A storm left 10 inches.") || !strings.Contains(msg.Body, "Wind followed.") {
-		t.Fatalf("the text around the script is missing:\n%s", msg.Body)
+	// The email quotes the bottom line only (MEDI-472); the rest of the text is in Medi.
+	if !strings.Contains(msg.Body, "Fresh wind slabs on east-facing slopes.") || strings.Contains(msg.Body, "A storm left 10 inches.") {
+		t.Fatalf("want the bottom line without its script, and no full text:\n%s", msg.Body)
 	}
 }
 

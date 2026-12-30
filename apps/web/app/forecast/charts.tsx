@@ -4,7 +4,8 @@
 // plain SVG at the measured pixel width so text never shrinks, with a snow stake that reads every
 // model at the chosen hour. Chance bands from the ensembles sit behind the model lines on the snow
 // total and gust rows, and each layer can be switched off (MEDI-91, MEDI-300). The rules live in
-// stake.ts, probabilities.ts, chart-geometry.ts and lib/chart-choices.ts; this file draws.
+// stake.ts, hourly-charts.ts, probabilities.ts, chart-geometry.ts and lib/chart-choices.ts; this
+// file draws. MEDI-303 added snowfall per 6 hours, feels-like, freezing level, gusts by model and sky.
 
 import {
   useEffect,
@@ -76,6 +77,7 @@ import {
   groupHeaders,
   nightsWithin,
   rangeHours,
+  DEFAULT_CLOSED,
   readClosed,
   readRange,
   toggleClosed,
@@ -112,6 +114,18 @@ import {
   xAt,
   type ModelReading,
 } from "./stake";
+import {
+  SKY_LEVELS,
+  elevationLabel,
+  freezingModels,
+  gustModels,
+  isZeroReading,
+  noGustNote,
+  skyCells,
+  skyDetails,
+  snowBlocks,
+  type SnowBlock,
+} from "./hourly-charts";
 
 /** Width before the browser measures: the 360 px phone less its 16 px side padding. */
 export const PHONE_PLOT_WIDTH = 328;
@@ -244,6 +258,7 @@ function TickLabels({
   unit = "",
   length,
   side: preferred = "right",
+  format,
 }: {
   frame: Frame;
   y: (v: number) => number;
@@ -251,6 +266,8 @@ function TickLabels({
   unit?: string;
   length?: LengthKind;
   side?: "left" | "right";
+  /** The number's text, for a scale such as feet that needs a thousands comma. */
+  format?: (t: number) => string;
 }) {
   const side = labelSide(
     frame.x(frame.hour),
@@ -271,7 +288,7 @@ function TickLabels({
         >
           {length
             ? tickLabel(t, i === ticks.length - 1, { kind: length })
-            : `${t}${i === ticks.length - 1 ? unit : ""}`}
+            : `${format ? format(t) : t}${i === ticks.length - 1 ? unit : ""}`}
         </text>
       ))}
     </g>
@@ -530,14 +547,8 @@ function SnowChart({
             className="range"
             d={bandPath(xs, scaled(lows, y), scaled(highsOf(hourly.snowTotal), y))}
           />
-          <path
-            className="solid"
-            d={bandPath(
-              xs,
-              lows.map((v) => (v === null ? null : y(0))),
-              scaled(lows, y),
-            )}
-          />
+          {/* The lowest model as a thin line (MEDI-303): every model has at least this much. */}
+          <path className="floor" d={linePath(xs.map((x, i) => [x, scaled(lows, y)[i]!]))} />
           {note ? (
             <text className="solid-label" x={note.right} y={bottom - 12} textAnchor="end">
               {note.text}
@@ -595,8 +606,9 @@ function TemperatureChart({
   const top = 16;
   const bottom = height - 1;
   const present = hourly.temperature.filter((s): s is Spread => s !== null);
-  const min = Math.min(32, ...present.map((s) => s.low));
-  const max = Math.max(32, ...present.map((s) => s.high));
+  const feels = hourly.feelsLike.filter((v): v is number => v !== null);
+  const min = Math.min(32, ...present.map((s) => s.low), ...feels);
+  const max = Math.max(32, ...present.map((s) => s.high), ...feels);
   // Whole tens, so the lines fill the row. Ticks stay clear of the freezing line's own label.
   const low = Math.floor(min / 10) * 10;
   const high = Math.ceil(max / 10) * 10;
@@ -632,6 +644,11 @@ function TemperatureChart({
         />
       ) : null}
       <line className="freezing" x1={0} x2={frame.width} y1={y(32)} y2={y(32)} />
+      {/* Feels-like, the point's own, as one dotted line (MEDI-303). */}
+      <path
+        className="feels-like"
+        d={linePath(xs.map((x, i) => [x, scaled(hourly.feelsLike, y)[i]!]))}
+      />
       {showLines ? (
         <>
           <ModelLines frame={frame} y={y} lines={lines} />
@@ -660,59 +677,121 @@ function TemperatureChart({
   );
 }
 
-function WaterChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast }) {
-  const hatch = `rain-hatch-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
-  const height = 84;
+/**
+ * Snowfall per 6 hours (MEDI-303): for each block a pale bar to the highest model and a bright bar
+ * to the lowest, from the models in consensus. A block no model has gets no bar, never a 0 bar.
+ */
+function SnowfallChart({ frame, blocks }: { frame: Frame; blocks: SnowBlock[] }) {
+  const height = 112;
   const top = 16;
   const bottom = height - 1;
-  const totals = hourly.snowWater.map((s, i) => (s ?? 0) + (hourly.rainWater[i] ?? 0));
-  const { domain, ticks } = niceDomain(0, Math.max(0.01, ...totals), 2);
+  const highs = blocks.flatMap((b) => (b.high === null ? [] : [b.high]));
+  const { domain, ticks } = niceDomain(0, Math.max(1, ...highs), 2);
   const y = linearScale(domain, [bottom, top]);
-  const barWidth = Math.max(1, frame.x(1) - frame.x(0) - 1);
   return (
     <Svg frame={frame} height={height}>
-      <defs>
-        <pattern
-          id={hatch}
-          width="4"
-          height="4"
-          patternUnits="userSpaceOnUse"
-          patternTransform="rotate(45)"
-        >
-          <line className="hatch" x1="0" y1="0" x2="0" y2="4" />
-        </pattern>
-      </defs>
-      <Grid frame={frame} y={y} ticks={ticks} top={top} bottom={bottom} />
-      {frame.times.map((time, i) => {
-        const snow = hourly.snowWater[i] ?? null;
-        const rain = hourly.rainWater[i] ?? null;
-        const x = frame.x(i);
-        const snowTop = y(snow ?? 0);
+      <Grid frame={frame} y={y} ticks={ticks.filter((t) => t > 0)} top={top} bottom={bottom} />
+      {blocks.map((b) => {
+        if (b.high === null || b.low === null) return null;
+        const x = frame.x(b.from) + 1;
+        const width = Math.max(1, frame.x(b.to) - frame.x(b.from) - 2);
         return (
-          <g key={time}>
-            {snow ? (
-              <rect
-                className="snow-bar"
-                x={x}
-                width={barWidth}
-                y={snowTop}
-                height={y(0) - snowTop}
-              />
-            ) : null}
-            {rain ? (
-              <rect
-                fill={`url(#${hatch})`}
-                x={x}
-                width={barWidth}
-                y={y((snow ?? 0) + rain)}
-                height={snowTop - y((snow ?? 0) + rain)}
-              />
-            ) : null}
+          <g key={b.from}>
+            <rect
+              className="bar-high"
+              x={x}
+              width={width}
+              y={y(b.high)}
+              height={y(0) - y(b.high)}
+            />
+            <rect className="bar-low" x={x} width={width} y={y(b.low)} height={y(0) - y(b.low)} />
           </g>
         );
       })}
-      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} length="water" />
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} length="snow" />
       <StakeLine frame={frame} top={0} bottom={height} />
+    </Svg>
+  );
+}
+
+/**
+ * Freezing level (MEDI-303): a line per model that sends it, and a dashed line at the point's
+ * elevation. Where a model's line is above the dashed one, rain can reach the point.
+ */
+function FreezingChart({
+  frame,
+  hourly,
+  elevation,
+  lines: showLines,
+}: {
+  frame: Frame;
+  hourly: HourlyForecast;
+  elevation: number;
+  lines: boolean;
+}) {
+  const height = 128;
+  const top = 16;
+  const bottom = height - 1;
+  const lines = freezingModels(hourly).map((model) => ({
+    model,
+    values: model.hours.map((h) => h.freezingLevel),
+  }));
+  const levels = lines.flatMap((l) => l.values.filter((v): v is number => v !== null));
+  const { domain, ticks } = niceDomain(
+    Math.min(elevation, ...levels),
+    Math.max(elevation, ...levels),
+    3,
+  );
+  const y = linearScale(domain, [bottom, top]);
+  const label = elevationLabel(elevation);
+  // "This point, 11,122 ft" at the 14 px label size is about 150 px.
+  const labelWidth = 160;
+  const labelLeft =
+    labelSide(
+      frame.x(frame.hour),
+      frame.width,
+      labelWidth,
+      "right",
+      frame.card,
+      FREEZING_LEFT_X,
+    ) === "left";
+  const labelY = y(elevation) > bottom - 20 ? y(elevation) - 6 : y(elevation) + 16;
+  const thousands = (t: number) => t.toLocaleString("en-US");
+  return (
+    <Svg frame={frame} height={height}>
+      <Grid frame={frame} y={y} ticks={ticks} top={top} bottom={bottom} />
+      <line className="freezing" x1={0} x2={frame.width} y1={y(elevation)} y2={y(elevation)} />
+      {showLines ? (
+        <>
+          <ModelLines frame={frame} y={y} lines={lines} />
+          <LineLabels
+            frame={frame}
+            y={y}
+            lines={lines}
+            top={top}
+            bottom={bottom}
+            blocked={labelLeft ? [] : [labelY]}
+          />
+        </>
+      ) : null}
+      <TickLabels
+        frame={frame}
+        y={y}
+        ticks={ticks.slice(-1)}
+        unit=" ft"
+        side="left"
+        format={thousands}
+      />
+      <text
+        className="tick freezing-label"
+        x={labelLeft ? FREEZING_LEFT_X : frame.width}
+        y={labelY}
+        textAnchor={labelLeft ? "start" : "end"}
+      >
+        {label}
+      </text>
+      <StakeLine frame={frame} top={0} bottom={height} />
+      {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
     </Svg>
   );
 }
@@ -745,26 +824,34 @@ function Arrows({ frame, direction }: { frame: Frame; direction: Value[] }) {
 }
 
 /**
- * Wind and gusts: the models' middle wind and gust as two lines, which are no single model's, so
- * they always show. Gust bands, when given, sit behind them in place of the shading between them.
+ * Wind gusts (MEDI-303): a gust line per model that sends gusts, and the models' middle wind as
+ * one thick line, which is no single model's, so it always shows. Gust bands, when given, sit
+ * behind them.
  */
 function WindChart({
   frame,
   hourly,
+  lines: showLines,
   bands,
   bandsReady,
 }: {
   frame: Frame;
   hourly: HourlyForecast;
+  lines: boolean;
   bands: (Band | null)[] | null;
   bandsReady: (Band | null)[] | null;
 }) {
-  const height = 136;
+  const height = 148;
   const arrowRow = ARROW_ROW;
   const top = arrowRow + 16;
   const bottom = height - 1;
+  const lines = gustModels(hourly).map((model) => ({
+    model,
+    values: model.hours.map((h) => h.gust),
+  }));
   const values = [
-    ...[...hourly.wind, ...hourly.gust].filter((v): v is number => v !== null),
+    ...hourly.wind.filter((v): v is number => v !== null),
+    ...lines.flatMap((l) => l.values.filter((v): v is number => v !== null)),
     ...highsOfBands(bandsReady ?? []),
   ];
   const { domain, ticks } = niceDomain(0, Math.max(1, ...values), 3);
@@ -773,15 +860,68 @@ function WindChart({
   return (
     <Svg frame={frame} height={height}>
       <Grid frame={frame} y={y} ticks={ticks} top={arrowRow} bottom={bottom} />
-      {bands ? (
-        <Bands frame={frame} y={y} bands={bands} />
-      ) : (
-        <path className="range" d={bandPath(xs, scaled(hourly.wind, y), scaled(hourly.gust, y))} />
-      )}
-      <path className="line gust" d={linePath(xs.map((x, i) => [x, scaled(hourly.gust, y)[i]!]))} />
+      {bands ? <Bands frame={frame} y={y} bands={bands} /> : null}
+      {showLines ? (
+        <>
+          <ModelLines frame={frame} y={y} lines={lines} />
+          <LineLabels
+            frame={frame}
+            y={y}
+            lines={lines}
+            top={top}
+            bottom={bottom}
+            blocked={rightTickBaselines(frame, y, ticks.slice(-1))}
+          />
+        </>
+      ) : null}
       <path className="line wind" d={linePath(xs.map((x, i) => [x, scaled(hourly.wind, y)[i]!]))} />
       <Arrows frame={frame} direction={hourly.direction} />
       <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit=" mph" />
+      <StakeLine frame={frame} top={0} bottom={height} />
+      {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
+    </Svg>
+  );
+}
+
+const SKY_ROW = 18;
+const SKY_GAP = 4;
+
+/**
+ * The sky (MEDI-303): three rows of cells for cloud at high, middle and low levels, one cell per 3
+ * hours, brighter for more cloud. An hour with no value gets no cell, never an empty sky.
+ */
+function SkyChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast }) {
+  const top = 4;
+  const height = top + SKY_LEVELS.length * (SKY_ROW + SKY_GAP);
+  return (
+    <Svg frame={frame} height={height}>
+      {SKY_LEVELS.map((level, row) => {
+        const y = top + row * (SKY_ROW + SKY_GAP);
+        return (
+          <g key={level.key}>
+            {skyCells(frame.times, hourly[level.key]).map((cell) =>
+              cell.cover === null ? null : (
+                <rect
+                  key={cell.from}
+                  className="sky-cell"
+                  x={frame.x(cell.from)}
+                  width={Math.max(1, frame.x(cell.to) - frame.x(cell.from) - 1)}
+                  y={y}
+                  height={SKY_ROW}
+                  fillOpacity={Number(
+                    (0.06 + (0.84 * Math.min(100, Math.max(0, cell.cover))) / 100).toFixed(2),
+                  )}
+                />
+              ),
+            )}
+            <text className="tick line-name" x={LABEL_INSET} y={y + SKY_ROW - 4}>
+              {level.name}
+            </text>
+          </g>
+        );
+      })}
+      <Midnights frame={frame} top={0} bottom={height} />
+      <NowLine frame={frame} top={0} bottom={height} />
       <StakeLine frame={frame} top={0} bottom={height} />
     </Svg>
   );
@@ -896,6 +1036,18 @@ function MiddleDot({
   return band ? (
     <circle className="dot band-dot" cx={frame.x(frame.hour)} cy={y(band.middle)} r={6} />
   ) : null;
+}
+
+/**
+ * A large readout, such as "3.1–4.0″" or "12 mph". A zero, such as "0.0″", is drawn at the normal
+ * reading size, so an empty hour doesn't shout (MEDI-303).
+ */
+function LargeReading({ text, unit = "" }: { text: string | null; unit?: string }) {
+  return (
+    <p className={isZeroReading(text) ? "large-reading zero" : "large-reading"}>
+      <Shown text={text} unit={unit} />
+    </p>
+  );
 }
 
 /** A model's value, or a dash that screen readers hear as "no data". Never 0 for missing. */
@@ -1290,10 +1442,11 @@ export function SnowField({
   startDays,
   probabilities,
   startHidden = [],
-  startClosed = [],
+  startClosed = DEFAULT_CLOSED,
   startChoices = {},
   startNow = null,
   skillHours,
+  elevation,
 }: {
   /** Every hour the page has, up to 14 days; the reader's range picks the first 3, 7 or 14. */
   hourly: HourlyForecast;
@@ -1309,10 +1462,10 @@ export function SnowField({
    */
   startDays?: RangeDays | undefined;
   /**
-   * The chart groups closed on the first render. After it, the reader's saved choice replaces
-   * them, every group open when the device holds none. Only tests pass this.
+   * The chart groups closed on the first render: the sky and snow depth unless a test says
+   * otherwise. After it, the reader's saved choice replaces them. Only tests pass this.
    */
-  startClosed?: ChartId[] | undefined;
+  startClosed?: readonly ChartId[] | undefined;
   /** The chance bands. Without them the field has no layer controls and always shows lines. */
   probabilities?: ProbabilityPanel | undefined;
   /**
@@ -1335,6 +1488,11 @@ export function SnowField({
    * past it the snow total chart shows only the chance bands. Without it, totals run to the end.
    */
   skillHours?: number | undefined;
+  /**
+   * The point's elevation in feet, for the freezing level chart's dashed line (MEDI-303). Without
+   * it the chart draws no dashed line.
+   */
+  elevation?: number | undefined;
 }) {
   const { ref, width, phone } = usePlotSize(startAsPhone);
   // The range: the reader's saved choice once the browser has read it, else the width's default
@@ -1361,8 +1519,8 @@ export function SnowField({
     writeRange(storage(), next);
     setHour((h) => clampHour(h, rangeHours(allHours.times, dates, next)));
   };
-  // Which chart groups are closed: all open at first, then the reader's saved choice.
-  const [closed, setClosed] = useState<ChartId[]>(startClosed);
+  // Which chart groups are closed: the sky and depth at first, then the reader's saved choice.
+  const [closed, setClosed] = useState<ChartId[]>([...startClosed]);
   useEffect(() => {
     setClosed(readClosed(storage()));
   }, []);
@@ -1458,7 +1616,11 @@ export function SnowField({
     card: !phone,
     nights: nightsWithin(allNights, hours),
   };
-  const read = readingsAt(shown, hour);
+  // Past day 7 no model's snowfall shows (MEDI-342): the blocks and the reading end at day 7.
+  const read = readingsAt(shown, hour, cut ?? hours);
+  const blocks = snowBlocks(shown, cut ?? hours);
+  const gustNoteText = noGustNote(hourly);
+  const sky = skyDetails(read.sky);
   // Past day 7 the snow total is the ensembles' likely range, or a dash, never a model total.
   const pastSkill = cut !== null && hour >= cut;
   const group = (id: ChartId, name: string): Group => ({
@@ -1689,6 +1851,171 @@ export function SnowField({
             )}
           </GroupRow>
 
+          <GroupRow
+            group={group("snowfall", "Snowfall per 6 hours")}
+            plot={plot}
+            reading={
+              <>
+                <LargeReading text={read.snowfall.range} />
+                {read.snowfall.water ? <p className="field-quiet">{read.snowfall.water}</p> : null}
+                {read.snowfall.rain ? <p className="field-quiet">{read.snowfall.rain}</p> : null}
+                <p className="field-quiet">Pale bar: the highest model. Bright bar: the lowest.</p>
+                {pastSkill ? (
+                  <p className="field-quiet">
+                    Past day {SKILL_DAYS} this chart shows no model snowfall: forecast skill is too
+                    low.
+                  </p>
+                ) : null}
+              </>
+            }
+          >
+            <SnowfallChart frame={frame} blocks={blocks} />
+            {card(
+              <>
+                <strong>{read.snowfall.range ?? "—"}</strong>
+                {read.snowfall.water ? <p>{read.snowfall.water}</p> : null}
+                {read.snowfall.rain ? <p>{read.snowfall.rain}</p> : null}
+              </>,
+            )}
+          </GroupRow>
+
+          <GroupRow
+            group={group("temperature", "Temperature")}
+            plot={plot}
+            reading={
+              <>
+                {linesOn ? (
+                  <>
+                    <ModelReadings models={read.temperature.models} unit="°F" />
+                    <p className="field-quiet">
+                      {someHidden ? "Models shown" : "All models"}{" "}
+                      <Shown text={read.temperature.range} unit="°F" />
+                    </p>
+                  </>
+                ) : (
+                  linesOff
+                )}
+                <p className="field-quiet">
+                  {read.temperature.feelsLike
+                    ? `Dotted line: ${read.temperature.feelsLike}`
+                    : "Dotted line: feels like, not given for this hour"}
+                </p>
+              </>
+            }
+          >
+            <TemperatureChart frame={frame} hourly={shown} lines={linesOn} />
+            {card(
+              <>
+                {linesOn ? <ModelCard models={read.temperature.models} unit="°F" /> : null}
+                {read.temperature.feelsLike ? <p>{read.temperature.feelsLike}</p> : null}
+              </>,
+            )}
+          </GroupRow>
+
+          <GroupRow
+            group={group("freezing", "Freezing level")}
+            plot={plot}
+            reading={
+              <>
+                {!read.freezing.sent ? (
+                  <p className="field-quiet">No model sends the freezing level for this point.</p>
+                ) : read.freezing.models.length === 0 ? (
+                  <p className="field-quiet">Past these models&apos; range.</p>
+                ) : linesOn ? (
+                  <ModelReadings models={read.freezing.models} />
+                ) : (
+                  linesOff
+                )}
+                <p className="field-quiet">
+                  The height where it is 32°F. Where a line is above the dashed line, rain can reach
+                  this point.
+                </p>
+              </>
+            }
+          >
+            {elevation === undefined ? null : (
+              <FreezingChart frame={frame} hourly={shown} elevation={elevation} lines={linesOn} />
+            )}
+            {elevation !== undefined && linesOn && read.freezing.models.length > 0
+              ? card(<ModelCard models={read.freezing.models} />)
+              : null}
+          </GroupRow>
+
+          <GroupRow
+            group={group("wind", "Wind gusts")}
+            plot={plot}
+            reading={
+              <>
+                <LargeReading text={read.wind.speed} unit=" mph" />
+                <p className="field-quiet">
+                  {read.wind.direction ? `From the ${read.wind.direction}` : "Direction not given"}.
+                  Thick line: wind, the middle of the models. Arrows point the way the wind blows.
+                </p>
+                {linesOn && read.wind.gusts.length > 0 ? (
+                  <ModelReadings models={read.wind.gusts} unit=" mph" />
+                ) : (
+                  <p className="field-quiet">
+                    {linesOn ? "Gusts not given" : "Model lines are off."}
+                  </p>
+                )}
+                {gustNoteText ? <p className="field-quiet">{gustNoteText}</p> : null}
+                {gustBands && words ? (
+                  <p className="field-quiet band-reading">
+                    Gusts <LikelyText words={words.gust} unit=" mph" />
+                  </p>
+                ) : null}
+                {bandsOn && ready && gustNote(ready, ensemble) ? (
+                  <p className="field-quiet">{gustNote(ready, ensemble)}</p>
+                ) : null}
+              </>
+            }
+          >
+            <WindChart
+              frame={frame}
+              hourly={shown}
+              lines={linesOn}
+              bands={gustBands}
+              bandsReady={gustReady}
+            />
+            {card(
+              <>
+                <strong>{read.wind.speed === null ? "—" : `Wind ${read.wind.speed} mph`}</strong>
+                {linesOn && read.wind.gusts.length > 0 ? (
+                  <ModelCard models={read.wind.gusts} unit=" mph" />
+                ) : (
+                  <p>{read.wind.gust.replace(/^g/, "G")}</p>
+                )}
+                {gustBands && words ? (
+                  <p>
+                    Gusts <LikelyText words={words.gust} unit=" mph" />
+                  </p>
+                ) : null}
+              </>,
+            )}
+          </GroupRow>
+
+          <GroupRow
+            group={group("sky", "Sky")}
+            plot={plot}
+            reading={
+              <>
+                <LargeReading text={read.sky.word} />
+                {sky ? <p className="field-quiet">{sky}</p> : null}
+                <p className="field-quiet">
+                  Cloud at high, middle and low levels, every 3 hours. Brighter means more cloud.
+                </p>
+              </>
+            }
+          >
+            <SkyChart frame={frame} hourly={hourly} />
+            {card(
+              <>
+                <strong>{read.sky.word ?? "—"}</strong>
+                {sky ? <p>{sky}</p> : null}
+              </>,
+            )}
+          </GroupRow>
+
           {read.depth ? (
             <GroupRow
               group={group("depth", "Snow depth")}
@@ -1707,93 +2034,6 @@ export function SnowField({
               {linesOn ? card(<ModelCard models={read.depth.models} />) : null}
             </GroupRow>
           ) : null}
-
-          <GroupRow
-            group={group("temperature", "Temperature")}
-            plot={plot}
-            reading={
-              <>
-                {linesOn ? (
-                  <>
-                    <ModelReadings models={read.temperature.models} unit="°F" />
-                    <p className="field-quiet">
-                      {someHidden ? "Models shown" : "All models"}{" "}
-                      <Shown text={read.temperature.range} unit="°F" />
-                    </p>
-                  </>
-                ) : (
-                  linesOff
-                )}
-              </>
-            }
-          >
-            <TemperatureChart frame={frame} hourly={shown} lines={linesOn} />
-            {linesOn ? card(<ModelCard models={read.temperature.models} unit="°F" />) : null}
-          </GroupRow>
-
-          <GroupRow
-            group={group("water", "Water per hour")}
-            plot={plot}
-            reading={
-              <>
-                <p className="large-reading">
-                  <Shown text={read.water} />
-                </p>
-                <ul className="water-key field-quiet" aria-label="Key">
-                  <li>
-                    <span className="swatch snow-swatch" aria-hidden="true" />
-                    Snow
-                  </li>
-                  <li>
-                    <span className="swatch rain-swatch" aria-hidden="true" />
-                    Rain
-                  </li>
-                </ul>
-              </>
-            }
-          >
-            <WaterChart frame={frame} hourly={hourly} />
-            {card(
-              (read.water ?? "—").split(", ").map((part) => <strong key={part}>{part}</strong>),
-            )}
-          </GroupRow>
-
-          <GroupRow
-            group={group("wind", "Wind and gusts")}
-            plot={plot}
-            reading={
-              <>
-                <p className="large-reading">
-                  <Shown text={read.wind.speed} unit=" mph" />
-                </p>
-                <p className="field-quiet">
-                  {read.wind.direction ? `From the ${read.wind.direction}` : "Direction not given"},{" "}
-                  {read.wind.gust}
-                </p>
-                {gustBands && words ? (
-                  <p className="field-quiet band-reading">
-                    Gusts <LikelyText words={words.gust} unit=" mph" />
-                  </p>
-                ) : null}
-                {bandsOn && ready && gustNote(ready, ensemble) ? (
-                  <p className="field-quiet">{gustNote(ready, ensemble)}</p>
-                ) : null}
-              </>
-            }
-          >
-            <WindChart frame={frame} hourly={hourly} bands={gustBands} bandsReady={gustReady} />
-            {card(
-              <>
-                <strong>{read.wind.speed === null ? "—" : `Wind ${read.wind.speed} mph`}</strong>
-                <p>{read.wind.gust.replace(/^g/, "G")}</p>
-                {gustBands && words ? (
-                  <p>
-                    Gusts <LikelyText words={words.gust} unit=" mph" />
-                  </p>
-                ) : null}
-              </>,
-            )}
-          </GroupRow>
 
           <Row className="row-day-names" plot={plot} reading={null}>
             <DayNames frame={frame} days={days} />

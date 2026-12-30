@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { describe, expect, it, vi } from "vitest";
-import { NavView } from "../shell/nav";
 import ForecastPage from "./page";
 import { sampleAvalancheBody, sampleCanadianAvalancheBody, sampleForecast } from "./sample";
 
@@ -133,7 +132,7 @@ describe("ForecastPage with the avalanche forecast", () => {
     // It streams into the forecasters' block, after the danger and before the snow field.
     const block = page.indexOf('<div class="forecast-wrap forecasters">');
     expect(block).toBeGreaterThan(page.indexOf('<div class="forecast-wrap forecast-top">'));
-    expect(block).toBeLessThan(page.indexOf('<section class="snow-field"'));
+    expect(block).toBeLessThan(page.indexOf('<section id="hourly" class="snow-field"'));
   });
 
   it("GivenScriptsAndEventHandlersInTheText_WhenShown_ThenNoneReachesThePage", async () => {
@@ -378,12 +377,9 @@ describe("ForecastPage with the avalanche forecast", () => {
     expect(dangerSection(page)).not.toMatch(DANGER_COLOUR);
   });
 
-  it("GivenThePageHasTheSection_WhenNavigationRenders_ThenAnAvalancheItemOpensIt", async () => {
+  it("GivenThePageHasTheSection_WhenItRenders_ThenItHasTheIdTheOnThisPageRowLinksTo", async () => {
     const { page } = await render(avalanche());
     expect(page).toContain('<section id="avalanche"');
-    const nav = renderToStaticMarkup(<NavView current="forecast" hasAvalanche hasDiscussion />);
-    expect(nav).toContain('<a href="#avalanche">');
-    expect(plain(nav)).toBe("ForecastAvalancheDiscussionAreas");
   });
 
   it("GivenACaicProblemRatedPossibleSize1To2_WhenShown_ThenFillsTheSecondLikelihoodStepAndSizes1And2", async () => {

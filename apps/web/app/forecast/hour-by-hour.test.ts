@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  CHART_IDS,
   CLOSED_KEY,
+  OPENED_KEY,
   RANGE_KEY,
   clampHour,
   dayBandWords,
@@ -127,29 +129,57 @@ describe("range of days", () => {
 });
 
 describe("chart groups", () => {
-  it("GivenNothingStored_WhenRead_ThenEveryGroupIsOpen", () => {
-    expect(readClosed(store())).toEqual([]);
-    expect(readClosed(null)).toEqual([]);
-    expect(readClosed(store({}, true))).toEqual([]);
-    expect(readClosed(store({ [CLOSED_KEY]: "not json" }))).toEqual([]);
-    expect(readClosed(store({ [CLOSED_KEY]: '{"snow":true}' }))).toEqual([]);
+  it("GivenNothingStored_WhenRead_ThenOnlySkyAndDepthAreClosed", () => {
+    expect(CHART_IDS).toEqual([
+      "snow",
+      "snowfall",
+      "temperature",
+      "freezing",
+      "wind",
+      "sky",
+      "depth",
+    ]);
+    for (const read of [
+      readClosed(store()),
+      readClosed(null),
+      readClosed(store({}, true)),
+      readClosed(store({ [CLOSED_KEY]: "not json" })),
+      readClosed(store({ [CLOSED_KEY]: '{"snow":true}' })),
+    ]) {
+      expect(read).toEqual(["sky", "depth"]);
+    }
   });
 
   it("GivenAHeaderPressedTwice_WhenKept_ThenTheGroupClosesThenOpensAgain", () => {
     const fake = store();
-    const closed = toggleClosed([], "wind", fake);
-    expect(closed).toEqual(["wind"]);
-    expect(readClosed(fake)).toEqual(["wind"]);
+    const closed = toggleClosed(["sky", "depth"], "wind", fake);
+    expect(closed).toEqual(["sky", "depth", "wind"]);
+    expect(readClosed(fake)).toEqual(["wind", "sky", "depth"]);
     const open = toggleClosed(closed, "wind", fake);
-    expect(open).toEqual([]);
-    expect(readClosed(fake)).toEqual([]);
+    expect(open).toEqual(["sky", "depth"]);
+    expect(readClosed(fake)).toEqual(["sky", "depth"]);
     expect(() => toggleClosed([], "snow", store({}, true))).not.toThrow();
   });
 
-  it("GivenUnknownIds_WhenRead_ThenOnlyKnownChartsStayClosed", () => {
-    expect(readClosed(store({ [CLOSED_KEY]: '["sky","temperature","snow"]' }))).toEqual([
+  it("GivenTheSkyOpened_WhenKept_ThenItStaysOpenAndDepthStaysClosed", () => {
+    const fake = store();
+    toggleClosed(["sky", "depth"], "sky", fake);
+    expect(readClosed(fake)).toEqual(["depth"]);
+  });
+
+  it("GivenAValidClosedListAndACorruptOpenedList_WhenRead_ThenTheClosedListIsKept", () => {
+    expect(
+      readClosed(store({ [CLOSED_KEY]: '["temperature"]', [OPENED_KEY]: "not json" })),
+    ).toEqual(["temperature", "sky", "depth"]);
+  });
+
+  it("GivenAListFromBeforeTheSky_WhenRead_ThenKnownIdsStayClosedAndTheSkyStartsClosed", () => {
+    // "water" was a chart before MEDI-303; it is dropped.
+    expect(readClosed(store({ [CLOSED_KEY]: '["water","temperature","snow"]' }))).toEqual([
       "snow",
       "temperature",
+      "sky",
+      "depth",
     ]);
   });
 
@@ -159,9 +189,13 @@ describe("chart groups", () => {
     expect(headers.snow).toEqual({ reading: read.snow.range, note: "Lowest to highest model" });
     expect(headers.depth.reading).toBe("9–25″");
     expect(headers.temperature.reading).toBe(`${read.temperature.range}°F`);
-    // The average of the models since MEDI-334, not the median.
-    expect(headers.water).toEqual({ reading: "0.03″ snow", note: "Average of the models" });
-    expect(headers.wind.reading).toBe("5 mph, gusts 21");
+    expect(headers.snowfall).toEqual({
+      reading: read.snowfall.range,
+      note: "Lowest to highest model, per 6 hours",
+    });
+    expect(headers.freezing.reading).toBe(`${read.freezing.range} ft`);
+    expect(headers.sky.reading).toBe(read.sky.word);
+    expect(headers.wind.reading).toBe(`5 mph, ${read.wind.gust}`);
     for (const header of Object.values(headers)) expect(header.note.length).toBeGreaterThan(0);
   });
 
@@ -172,10 +206,21 @@ describe("chart groups", () => {
       snow: { ...read.snow, range: null },
       temperature: { ...read.temperature, range: null },
       depth: { models: read.depth!.models.map((m) => ({ ...m, value: null, text: null })) },
-      water: null,
-      wind: { speed: null, direction: null, gust: "gusts not given" },
+      snowfall: { ...read.snowfall, range: null },
+      freezing: { models: [], range: null, sent: true },
+      sky: { word: null, precipChance: null, humidity: null, visibility: null },
+      wind: { speed: null, direction: null, gust: "gusts not given", gusts: [] },
     });
-    expect(Object.values(headers).map((h) => h.reading)).toEqual([null, null, null, null, null]);
+    expect(Object.values(headers).map((h) => h.reading)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect(headers.freezing.note).toBe("Past these models' range");
     expect(headers.wind.note).toBe("Direction not given");
   });
 });

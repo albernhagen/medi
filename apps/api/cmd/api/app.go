@@ -22,6 +22,7 @@ import (
 	"medi/internal/placeregistry"
 	"medi/internal/placeregistry/firestoreplaces"
 	"medi/internal/places"
+	"medi/internal/providers/absnow"
 	"medi/internal/providers/anthropic"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/openmeteo"
@@ -281,6 +282,9 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// One British Columbia client serves the stations route, the forecast scores and the snowpack against
 	// normal (MEDI-474), so they share one download and one daily call cap (ADR-0178).
 	bcClient := bcsnow.NewClient(logger, cfg.App.UserAgent)
+	// Snowpack against normal also asks Alberta's own stations for a point near the province (MEDI-495,
+	// ADR-0188).
+	abClient := absnow.NewClient(logger, cfg.App.UserAgent)
 	snowDepthSvc := snowpack.NewService(logger, cfg.App.UserAgent, bcClient)
 	// Forecast scores read past forecasts from Open-Meteo's Previous Runs API, one call per station a
 	// day, from a tenth of the budget so they can't stop the forecast (ADR-0160).
@@ -320,7 +324,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			Logger:    logger,
 		}),
 		snowDepthService:      snowDepthSvc,
-		snowSeasonService:     snowpack.NewSeasonService(snowDepthSvc, bcClient, logger, cfg.App.UserAgent),
+		snowSeasonService:     snowpack.NewSeasonService(snowDepthSvc, bcClient, abClient, logger, cfg.App.UserAgent),
 		forecastScoresService: scoresSvc,
 		benchmarkScores:       benchmarkSvc,
 	}

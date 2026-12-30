@@ -3,6 +3,7 @@
 // /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
+  ApiConditions,
   ApiDailyModel,
   ApiDiscussion,
   ApiForecast,
@@ -2359,30 +2360,39 @@ function localTimes(value: unknown, length: number): (string | null)[] | undefin
   return out;
 }
 
+/** The conditions' optional series, each one per hour (MEDI-303). */
+const CONDITION_SERIES = [
+  "apparentTemperature",
+  "relativeHumidity",
+  "precipitationProbability",
+  "cloudCoverLow",
+  "cloudCoverMid",
+  "cloudCoverHigh",
+  "visibility",
+] as const satisfies readonly (keyof ApiConditions)[];
+
 /**
- * The point's conditions: the weather code, and the feels-like temperature when it is readable.
+ * The point's conditions: the weather code, then each optional series when it is readable.
  * Missing or null: none. Anything else, or a code list that isn't one per hour, makes the answer
- * unreadable like any other bad series. A bad feels-like series is only left out.
+ * unreadable like any other bad series. A bad optional series, such as feels-like or cloud cover,
+ * is only left out: each feeds one chart or phrase, so it never fails the forecast.
  */
 function readConditions(
   value: unknown,
   length: number,
-):
-  | { ok: true; conditions?: { weatherCode: Value[]; apparentTemperature?: Value[] } }
-  | { ok: false } {
+): { ok: true; conditions?: ApiConditions } | { ok: false } {
   if (value === undefined || value === null) return { ok: true };
   if (!isRecord(value)) return { ok: false };
   if (value.weatherCode === undefined) return { ok: true };
   const weatherCode = values(value.weatherCode, length);
   if (!weatherCode) return { ok: false };
-  if (value.apparentTemperature === undefined || value.apparentTemperature === null) {
-    return { ok: true, conditions: { weatherCode } };
+  const conditions: ApiConditions = { weatherCode };
+  for (const field of CONDITION_SERIES) {
+    if (value[field] === undefined || value[field] === null) continue;
+    const series = values(value[field], length);
+    if (series) conditions[field] = series;
   }
-  // Feels-like is optional and feeds one phrase of the "Right now" line, so a bad series is
-  // dropped by itself and never fails the forecast.
-  const apparentTemperature = values(value.apparentTemperature, length);
-  if (!apparentTemperature) return { ok: true, conditions: { weatherCode } };
-  return { ok: true, conditions: { weatherCode, apparentTemperature } };
+  return { ok: true, conditions };
 }
 
 /**

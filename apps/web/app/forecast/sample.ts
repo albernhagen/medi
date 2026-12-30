@@ -156,6 +156,42 @@ function sampleWeatherCodes(times: string[], nbm: ApiHourlyModel | undefined): V
 }
 
 /**
+ * Made-up point values for the sky and temperature charts (MEDI-303), which the sample has none
+ * of, from NBM's snow, temperature and wind: cloudier, damper and less clear while it snows.
+ * Only the page's rules are tested on them.
+ */
+function sampleSky(times: string[], nbm: ApiHourlyModel | undefined) {
+  const at = (i: number) => {
+    const snow = nbm?.snowfall[i] ?? null;
+    const hour = Number(times[i]!.slice(11, 13));
+    return { snowing: snow !== null && snow > 0, heavy: snow !== null && snow >= 0.1, hour };
+  };
+  const each = (pick: (h: ReturnType<typeof at>, i: number) => Value) =>
+    times.map((_, i) => pick(at(i), i));
+  return {
+    apparentTemperature: each((_, i) => {
+      const t = nbm?.temperature[i] ?? null;
+      const wind = nbm?.windSpeed[i] ?? 0;
+      return t === null ? null : t - 0.7 * (wind ?? 0);
+    }),
+    relativeHumidity: each((h) => (h.snowing ? 95 : 60)),
+    precipitationProbability: each((h) => (h.snowing ? 80 : 10)),
+    cloudCoverLow: each((h) => (h.snowing ? 90 : h.hour >= 6 && h.hour < 18 ? 20 : 50)),
+    cloudCoverMid: each((h) => (h.snowing ? 80 : 40)),
+    cloudCoverHigh: each((h) => (h.snowing ? 60 : 30)),
+    visibility: each((h) => (h.heavy ? 2000 : h.snowing ? 8000 : 52800)),
+  };
+}
+
+/**
+ * Made-up freezing level for GFS (MEDI-303), which the sample doesn't have: the point's elevation
+ * moved about 285 ft per °F the temperature is from 32°F. Only the page's rules are tested on it.
+ */
+function sampleFreezingLevel(temperature: Value[], elevation: number): Value[] {
+  return temperature.map((t) => (t === null ? null : Math.max(0, elevation + (t - 32) * 285)));
+}
+
+/**
  * The forecast with one model's run ending after `lastHour`: its later hours are null and its daily
  * totals and partial days follow, as the API sends a model whose run stops early (MEDI-73).
  */
@@ -245,6 +281,9 @@ export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
       windGust: cut(get("wind_gusts_10m")),
       windDirection: cut(windDirection),
       snowDepth: cut(get("snow_depth")),
+      ...(m.id === "GfsSeamless"
+        ? { freezingLevel: sampleFreezingLevel(cut(temperature), sample.point.elevationFeet) }
+        : {}),
     };
   });
 
@@ -280,6 +319,10 @@ export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
     },
     conditions: {
       weatherCode: sampleWeatherCodes(
+        times,
+        hourlyModels.find((h) => h.model === "NcepNbmConus"),
+      ),
+      ...sampleSky(
         times,
         hourlyModels.find((h) => h.model === "NcepNbmConus"),
       ),
