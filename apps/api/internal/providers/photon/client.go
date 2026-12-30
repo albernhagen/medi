@@ -42,9 +42,10 @@ const (
 const kilometresPerMile = 1.609344
 
 // nearbyTags are the OpenStreetMap tags the nearby search asks for: peaks, passes and ski areas, as
-// places.KindOf names them. Photon keeps a place that has any one of them.
+// places.KindOf names them. Photon keeps a place that has any one of them. natural:hill is left out: hills
+// aren't one of the three, and many of them close by could fill the limit before a pass or ski area.
 var nearbyTags = []string{
-	"natural:peak", "natural:volcano", "natural:hill", "natural:saddle", "mountain_pass",
+	"natural:peak", "natural:volcano", "natural:saddle", "mountain_pass",
 	"landuse:winter_sports", "leisure:ski_resort",
 }
 

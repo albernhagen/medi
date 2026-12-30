@@ -2,6 +2,7 @@ package places
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -166,11 +167,56 @@ func TestNearby_GivenTheProviderFailsOrTheDaysCallsAreSpent_ThenErrUnavailable(t
 	}
 	p := &fakeProvider{}
 	svc := NewService(p, nil, func() time.Time { return fixedNow })
-	svc.callsDay, svc.calls = fixedNow.Format(time.DateOnly), MaxProviderCallsPerDay
+	svc.nearbyCalls.day, svc.nearbyCalls.calls = fixedNow.Format(time.DateOnly), MaxNearbyCallsPerDay
 	if _, err := svc.Nearby(pointLat, pointLon); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("err = %v, want ErrUnavailable once the day's calls are spent", err)
 	}
 	if p.calls != 0 {
 		t.Errorf("provider called %d times, want 0", p.calls)
+	}
+}
+
+func TestNearby_GivenNewPointsSpendItsDailyCap_ThenSearchStillAnswersAndNearbyComesBackTheNextUTCDay(t *testing.T) {
+	p := &fakeProvider{candidates: []Candidate{peak("Red Mountain", "US")}}
+	now := fixedNow
+	svc := NewService(p, nil, clockAt(&now))
+	for i := range MaxNearbyCallsPerDay {
+		if _, err := svc.Nearby(pointLat+float64(i)/pointScale, pointLon); err != nil {
+			t.Fatalf("point %d: %v", i, err)
+		}
+	}
+	if _, err := svc.Nearby(pointLat-1, pointLon); !errors.Is(err, ErrUnavailable) || p.calls != MaxNearbyCallsPerDay {
+		t.Fatalf("err = %v after %d outside calls, want ErrUnavailable after %d", err, p.calls, MaxNearbyCallsPerDay)
+	}
+	for i := range MaxProviderCallsPerDay {
+		if _, err := svc.Search(fmt.Sprintf("peak %d", i), 0); err != nil {
+			t.Fatalf("search %d with the nearby calls spent: %v, want all of Search's own calls", i, err)
+		}
+	}
+	now = now.Add(24 * time.Hour)
+	if _, err := svc.Nearby(pointLat-1, pointLon); err != nil {
+		t.Errorf("the next UTC day: %v", err)
+	}
+}
+
+func TestNearby_GivenTheDaysSearchCallsAreSpent_ThenNearbyStillAnswers(t *testing.T) {
+	svc := NewService(&fakeProvider{}, nil, func() time.Time { return fixedNow })
+	svc.searchCalls.day, svc.searchCalls.calls = fixedNow.Format(time.DateOnly), MaxProviderCallsPerDay
+	if _, err := svc.Nearby(pointLat, pointLon); err != nil {
+		t.Errorf("err = %v, want an answer from Nearby's own calls", err)
+	}
+}
+
+func TestNearby_GivenOneElevationLookupLeftToday_ThenTheNearestGetsItAndTheRestAreKeptWithoutOne(t *testing.T) {
+	one, two := north("One", "natural", "peak", 1), north("Two", "natural", "peak", 2)
+	h := heights{feet: map[float64]float64{one.Latitude: 12890, two.Latitude: 13000}}
+	svc := NewService(&fakeProvider{candidates: []Candidate{two, one}}, h, func() time.Time { return fixedNow })
+	svc.elevationCalls.day, svc.elevationCalls.calls = fixedNow.Format(time.DateOnly), MaxElevationCallsPerDay-1
+	got, err := svc.Nearby(pointLat, pointLon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ElevationFeet == nil || *got[0].ElevationFeet != 12890 || got[1].ElevationFeet != nil {
+		t.Errorf("places = %+v, want both, and an elevation for the nearest only", got)
 	}
 }

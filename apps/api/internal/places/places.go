@@ -36,8 +36,8 @@ const (
 	failureTTL = 30 * time.Second
 	// MaxCachedQueries bounds the cache. Each entry is at most MaxResults places.
 	MaxCachedQueries = 1000
-	// MaxProviderCallsPerDay caps the outside calls of one API process in a UTC day, across every user.
-	// The provider is a free public service with a fair-use rule, so many users, or one user varying the
+	// MaxProviderCallsPerDay caps Search's outside calls of one API process in a UTC day, across every
+	// user. Nearby has its own cap, MaxNearbyCallsPerDay, so opening forecasts can't stop Search. The provider is a free public service with a fair-use rule, so many users, or one user varying the
 	// text, must not be able to get Medi blocked. About ten users searching as they type stay far below it.
 	MaxProviderCallsPerDay = 2000
 )
@@ -106,22 +106,31 @@ type Service struct {
 	elevations ElevationProvider
 	nearby     *ttlcache.Cache[[]NearbyPlace]
 
-	mu       sync.Mutex
-	callsDay string
-	calls    int
+	searchCalls    dailyCap
+	nearbyCalls    dailyCap
+	elevationCalls dailyCap
+}
+
+// dailyCap allows at most limit calls in a UTC day. It is safe for concurrent use.
+type dailyCap struct {
+	limit int
+
+	mu    sync.Mutex
+	day   string
+	calls int
 }
 
 // spend counts one outside call against the UTC day's cap and reports whether it may be made.
-func (s *Service) spend() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if day := s.now().UTC().Format(time.DateOnly); day != s.callsDay {
-		s.callsDay, s.calls = day, 0
+func (d *dailyCap) spend(now time.Time) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if day := now.UTC().Format(time.DateOnly); day != d.day {
+		d.day, d.calls = day, 0
 	}
-	if s.calls >= MaxProviderCallsPerDay {
+	if d.calls >= d.limit {
 		return false
 	}
-	s.calls++
+	d.calls++
 	return true
 }
 
@@ -132,6 +141,10 @@ func NewService(provider Provider, elevations ElevationProvider, now func() time
 		provider: provider, elevations: elevations, now: now,
 		cache:  ttlcache.New[[]Place](MaxCachedQueries),
 		nearby: ttlcache.New[[]NearbyPlace](MaxCachedQueries),
+
+		searchCalls:    dailyCap{limit: MaxProviderCallsPerDay},
+		nearbyCalls:    dailyCap{limit: MaxNearbyCallsPerDay},
+		elevationCalls: dailyCap{limit: MaxElevationCallsPerDay},
 	}
 }
 
@@ -152,7 +165,7 @@ func (s *Service) Search(query string, limit int) ([]Place, error) {
 		return []Place{p}, nil
 	}
 	found, err := s.cache.Load(q, s.now(), func() ([]Place, error) {
-		if !s.spend() {
+		if !s.searchCalls.spend(s.now()) {
 			return nil, fmt.Errorf("%w: %w", ErrUnavailable, errDailyCap)
 		}
 		candidates, err := s.provider.Search(q, ProviderLimit)

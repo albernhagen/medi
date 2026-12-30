@@ -12,7 +12,7 @@ Covers the forecast page's "Nearby stations and places" section and `GET /places
 ## Mitigations in place
 
 - The route checks the point before any outside call. The point reaches Photon and USGS only as query parameters; the host, radius, tags and limit are fixed.
-- Outside calls are bounded: 24-hour cache per point, 1,000 points, the 2,000 Photon calls a day shared with place search, 3-second (Photon) and 8-second (USGS) timeouts, and at most 5 USGS calls for each Photon call.
+- Outside calls are bounded: 24-hour cache per point, 1,000 points, at most 1,000 Photon and 2,500 USGS calls a UTC day from one API process, counted apart from place search, 3-second (Photon) and 8-second (USGS) timeouts, and at most 5 USGS calls for each Photon call.
 - Photon's answer is untrusted: 1 MB cap, coordinates in range, US and Canada only, three kinds only. The web checks every field again: links must be `https` on the station network's own site, and one odd item makes the whole answer unreadable. Names show as text.
 - The server actions check that the point is two finite numbers in range before calling the API. The page to return to after sign-in is rebuilt as a `/forecast` address from the bound point, so a changed value can't send a visitor to another site.
 - Errors and logs from Photon never hold the point: the 503 is a fixed message.
@@ -20,7 +20,7 @@ Covers the forecast page's "Nearby stations and places" section and `GET /places
 
 ## Open risks
 
-| ID           | Risk                                                                                                                                                                                    | Severity | Status | Owner | Mitigation / next step                                              |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------ | ----- | ------------------------------------------------------------------- |
-| R-MEDI-306   | Opening many new points spends the Photon calls place search shares: at 2,000 in a day, both stop until midnight UTC. One user at 120 requests a minute could do it in about 17 minutes | low      | open   | Andy  | Invited users only; give each its own cap if logs show it           |
-| R-MEDI-306-2 | Photon and USGS see the coordinates of points people open (Photon's rounded to about 11 m), from Medi's servers, with nothing about who                                                 | low      | open   | Andy  | Same as the location lookup's calls to OpenStreetMap and USGS today |
+| ID           | Risk                                                                                                                                                                                                                                                          | Severity | Status | Owner | Mitigation / next step                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------ | ----- | ------------------------------------------------------------------- |
+| R-MEDI-306   | Opening many new points spends the day's nearby calls: past 1,000 on one API process, new points show no nearby places until midnight UTC. One user at 120 requests a minute could do it in about 9 minutes. Place search has its own calls and keeps working | low      | open   | Andy  | Invited users only; add a per-user cap if logs show it              |
+| R-MEDI-306-2 | Photon and USGS see the coordinates of points people open (Photon's rounded to about 11 m), from Medi's servers, with nothing about who                                                                                                                       | low      | open   | Andy  | Same as the location lookup's calls to OpenStreetMap and USGS today |

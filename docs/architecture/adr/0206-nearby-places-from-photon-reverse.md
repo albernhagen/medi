@@ -12,14 +12,15 @@ MEDI-306 puts a small map, a station table and nearby places that can be saved o
 
 ## Decision
 
-- **`GET /places/around` asks Photon's reverse search**, the service place search already uses, for peaks, passes and ski areas within 10 miles. It is a second method on the same `places.Provider` port and the same client, and it shares place search's cap of 2,000 calls a day. The domain keeps the 5 nearest in the US and Canada.
-- **Elevations come from USGS**, asked for the 5 places at once through a new `ElevationProvider` port. There is no fallback to Open-Meteo, whose daily calls are kept for forecasts: a missing elevation is `null`.
+- **`GET /places/around` asks Photon's reverse search**, the service place search already uses, for peaks, passes and ski areas within 10 miles. It is a second method on the same `places.Provider` port and the same client, with its own cap of 1,000 calls a UTC day per API process, so opening forecasts can't use up place search's 2,000. The domain keeps the 5 nearest in the US and Canada.
+- **Elevations come from USGS**, asked for the 5 places at once through a new `ElevationProvider` port. There is no fallback to Open-Meteo, whose daily calls are kept for forecasts: a missing elevation is `null`. One API process makes at most 2,500 of these requests a UTC day.
 - **Each point's answer is kept for 24 hours**, by point rounded to 4 decimals, so a page load makes one request to Medi's API and usually none outside.
 - **The forecast page draws the same map as the Areas page** (`zone-map.tsx`), so ADR-0203's library now loads on two pages. On the forecast page it loads only once the map nears the screen.
 
 ## Consequences
 
 - Photon sees the rounded coordinates of points people open, from Medi's servers, with nothing about who opened them. Nominatim and USGS already do.
+- Photon gets at most 3,000 requests a day from one API process, up from 2,000: 9,000 from the 3 instances ADR-0140 allows, about 6 a minute.
 - A forecast page makes 13 API requests, one more than before.
 - OpenStreetMap decides which places have names and which are missing.
 - Rejected: Nominatim or the Overpass service (one request a second, or a shared server not meant for page loads); asking `GET /location/forecast-point` for each place's elevation (five Nominatim calls a page, over its usage policy); searching by name through `GET /places/search` (it needs a name).

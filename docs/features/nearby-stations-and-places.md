@@ -47,13 +47,13 @@ To check it: `docker compose up --build`, sign in, open the forecast for Red Mou
 
 - `kind` is `peak`, `pass` or `ski area`. `elevationFeet` is `null` when USGS gave none, never 0. `bearingDegrees` runs clockwise from north.
 - A name that OpenStreetMap holds twice comes back once, at its nearest point. A place within 0.1 mile is the point itself and is left out.
-- A missing or out-of-range point is 400 `invalid_point`; no token is 401; Photon failing, or its daily calls being spent, is 503 `search_unavailable`.
-- **Caps:** one Photon request and at most 5 USGS requests for a new point. The answer is kept in memory for 24 hours by point rounded to 4 decimals (about 11 m), at most 1,000 points; for 1 hour when an elevation is missing, and 30 seconds after a failure. The Photon request counts toward the 2,000 a day that [place search](place-search.md) shares.
+- A missing or out-of-range point is 400 `invalid_point`; no token is 401; Photon failing, or the day's nearby calls being spent, is 503 `search_unavailable`.
+- **Caps:** one Photon request and at most 5 USGS requests for a new point. The answer is kept in memory for 24 hours by point rounded to 4 decimals (about 11 m), at most 1,000 points; for 1 hour when an elevation is missing, and 30 seconds after a failure. One API process makes at most 1,000 of these Photon requests (`places.MaxNearbyCallsPerDay`) and 2,500 USGS elevation requests (`places.MaxElevationCallsPerDay`) in a UTC day, across every user. [Place search](place-search.md) counts its Photon requests apart, so neither can stop the other. Once the elevation requests are spent, places come back without elevations.
 
 ## Architecture
 
 - **API domain** (`apps/api/internal/places/nearby.go`): `Service.Nearby`, the `ElevationProvider` port, and the range, kind, duplicate, distance and bearing rules. `Provider` gains `Near`.
-- **API adapters:** `internal/providers/photon` asks `https://photon.komoot.io/reverse` with a 17 km radius and 7 OpenStreetMap tags; `usgsElevations` in `cmd/api/placesaround.go` wraps the USGS client. The build sandbox can't reach Photon, so the request follows its documentation and hasn't been tried against the live service.
+- **API adapters:** `internal/providers/photon` asks `https://photon.komoot.io/reverse` with a 17 km radius and 6 OpenStreetMap tags (hills are left out, so they can't fill the 20 results before a pass or ski area); `usgsElevations` in `cmd/api/placesaround.go` wraps the USGS client. The build sandbox can't reach Photon, so the request follows its documentation and hasn't been tried against the live service.
 - **Web domain** (`apps/web/app/forecast/nearby.ts`): the `SnowStationsSource` and `NearbyPlacesSource` ports, the table's rows, the list's lines, the sentences, and the map's pins and first view.
 - **Web adapter** (`apps/web/lib/medi-api-client.ts`): `getNearbyStations` and `getNearbyPlaces`, 15 seconds each. Both answers are untrusted: one odd station or place makes that answer unreadable.
 - **Section** (`nearby-section.tsx`): on the server, three Suspense boundaries over four answers: stations, places, avalanche zones and saved areas. The "Right now" line and Sources read the same stations answer.

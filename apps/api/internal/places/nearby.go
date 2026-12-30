@@ -17,6 +17,12 @@ const (
 	NearbyMiles = 10
 	// MaxNearby is the most nearby places one answer holds.
 	MaxNearby = 5
+	// MaxNearbyCallsPerDay caps Nearby's provider calls of one API process in a UTC day, across every
+	// user. It is counted apart from Search's MaxProviderCallsPerDay, so neither can use up the other's.
+	MaxNearbyCallsPerDay = 1000
+	// MaxElevationCallsPerDay caps the elevation lookups of one API process in a UTC day. It is under
+	// MaxNearby for each of MaxNearbyCallsPerDay: past it, places still come back, without elevations.
+	MaxElevationCallsPerDay = 2500
 	// samePlaceMiles is how close a place is to the asked point when it is that point: it is left out.
 	samePlaceMiles = 0.1
 	// elevationRetryTTL is how long an answer with an unknown elevation is kept before it is asked again.
@@ -53,8 +59,8 @@ type NearbyPlace struct {
 
 // Nearby returns the peaks, passes and ski areas within NearbyMiles of the point, nearest first, at most
 // MaxNearby. The place at the point itself is left out. It returns ErrInvalidPoint for a point out of
-// range and ErrUnavailable when the provider failed or MaxProviderCallsPerDay, which Search shares, is
-// spent. A place whose elevation could not be read is kept, with none. Each point's answer is kept for
+// range and ErrUnavailable when the provider failed or MaxNearbyCallsPerDay is spent. A place whose
+// elevation could not be read, or came after MaxElevationCallsPerDay, is kept, with none. Each point's answer is kept for
 // CacheTTL, so opening the same forecast again makes no outside call.
 func (s *Service) Nearby(latitude, longitude float64) ([]NearbyPlace, error) {
 	if !validCoordinates(latitude, longitude) {
@@ -62,7 +68,7 @@ func (s *Service) Nearby(latitude, longitude float64) ([]NearbyPlace, error) {
 	}
 	lat, lon := roundPoint(latitude), roundPoint(longitude)
 	found, err := s.nearby.Load(fmt.Sprintf("%.4f,%.4f", lat, lon), s.now(), func() ([]NearbyPlace, error) {
-		if !s.spend() {
+		if !s.nearbyCalls.spend(s.now()) {
 			return nil, fmt.Errorf("%w: %w", ErrUnavailable, errDailyCap)
 		}
 		candidates, err := s.provider.Near(lat, lon, NearbyMiles, ProviderLimit)
@@ -144,13 +150,16 @@ func bearing(lat1, lon1, lat2, lon2 float64) int {
 }
 
 // addElevations asks for every place's elevation at once, so one slow answer costs one wait. A failure,
-// or a height no real place has, leaves the elevation unknown.
+// a height no real place has, or a spent MaxElevationCallsPerDay leaves the elevation unknown.
 func (s *Service) addElevations(near []NearbyPlace) {
 	if s.elevations == nil {
 		return
 	}
 	var wg sync.WaitGroup
 	for i := range near {
+		if !s.elevationCalls.spend(s.now()) {
+			break
+		}
 		wg.Go(func() {
 			feet, err := s.elevations.ElevationFeet(near[i].Latitude, near[i].Longitude)
 			if err == nil && feet >= minElevationFeet && feet <= maxElevationFeet {

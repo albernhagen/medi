@@ -169,9 +169,12 @@ func TestNear_GivenAPoint_ThenAsksReverseForPeaksPassesAndSkiAreasInsideTheRadiu
 		if kind := places.KindOf(key, value); kind != places.KindPeak && kind != places.KindPass && kind != places.KindSkiArea {
 			t.Errorf("asked for %s, which the domain calls %s", tag, kind)
 		}
+		if tag == "natural:hill" {
+			t.Error("asked for natural:hill: hills could fill the limit before a pass or ski area")
+		}
 	}
-	if len(q["osm_tag"]) != 7 {
-		t.Errorf("osm_tag = %v, want the 7 peak, pass and ski area tags", q["osm_tag"])
+	if len(q["osm_tag"]) != 6 {
+		t.Errorf("osm_tag = %v, want the 6 peak, pass and ski area tags", q["osm_tag"])
 	}
 	if len(got) != 12 {
 		t.Errorf("got %d candidates, want 12", len(got))

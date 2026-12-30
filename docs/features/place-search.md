@@ -19,7 +19,7 @@
 ## Caps
 
 - Each normalised query (lowercased, spaces collapsed) is kept in memory for 24 hours, at most 1,000 queries, so "Red Mountain" and "red mountain" share one call. A failure is kept 30 seconds.
-- At most 2,000 Photon requests per UTC day from one API process, across every user (`places.MaxProviderCallsPerDay`), shared with [nearby places](nearby-stations-and-places.md). Once they are spent, a new query answers 503 `search_unavailable` until midnight UTC; cached queries and typed coordinates still answer.
+- At most 2,000 Photon requests per UTC day from one API process, across every user (`places.MaxProviderCallsPerDay`). [Nearby places](nearby-stations-and-places.md) have their own cap of 1,000. Once they are spent, a new query answers 503 `search_unavailable` until midnight UTC; cached queries and typed coordinates still answer.
 - One Photon request per new query, for 20 results, with a 3-second timeout and a 1 MB body cap, and Medi's provider User-Agent.
 
 ## Architecture
