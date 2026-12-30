@@ -42,6 +42,7 @@ const field = (
       days={view.fieldDays}
       start={35}
       startAsPhone={phone}
+      startDays={7}
       probabilities={panel}
       startChoices={choices}
     />,
@@ -284,6 +285,39 @@ describe("chance bands and model lines", () => {
       expect(page.split('class="layer-controls"')).toHaveLength(2);
       expect(page).toContain("<h1>Grand Mesa</h1>");
     }
+  });
+
+  it("GivenFourteenDays_WhenTheChanceRowsAreDrawn_ThenCellsDropThePercentSignAndTheNoteSaysSo", () => {
+    // At 14 days a 360 px phone gives each day about 23 px, too narrow for "100%".
+    const p = structuredClone(sampleProbabilities(forecast));
+    p.models[0]!.daily[0]!.snow[0]!.chance = 100;
+    const panel = probabilityPanel({ ok: true, probabilities: p }, view.hourly.times);
+    const draw = (days: 7 | 14) =>
+      renderToStaticMarkup(
+        <SnowField
+          hourly={view.hourly}
+          days={view.fieldDays}
+          start={35}
+          startAsPhone
+          startDays={days}
+          probabilities={panel}
+          startChoices={{ ensemble: "GfsEnsemble" }}
+        />,
+      );
+    const wide = draw(14);
+    const rows = wide.slice(wide.indexOf('class="chance-rows"'));
+    expect(rows).toContain('class="chance-cells short"');
+    expect(rows).toContain('<span aria-hidden="true">100</span>');
+    expect(visible(rows)).not.toContain("%");
+    // A screen reader still hears the whole value.
+    expect(plain(rows)).toContain("100%");
+    expect(plain(row(wide, "Chance of snow by day"))).toContain("The numbers are percent.");
+    const week = draw(7);
+    expect(week).not.toContain('class="chance-cells short"');
+    expect(visible(week.slice(week.indexOf('class="chance-rows"')))).toContain("100%");
+    expect(week).not.toContain("The numbers are percent.");
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.chance-cells\.short li \{[^}]*padding: 0;/);
   });
 
   it("GivenA360PxScreen_WhenBandsShow_ThenChartsAndChanceRowsFitInLightAndDark", () => {

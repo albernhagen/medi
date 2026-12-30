@@ -145,7 +145,7 @@ describe("ForecastPage's forecast accuracy", () => {
 
   it("GivenTheCallFails_ThenTheForecastShowsAndTheSectionSaysSo", async () => {
     const { page, text } = await render({ accuracy: () => reply({ code: "source_failed" }, 502) });
-    expect(text).toContain("Snow, hour by hour");
+    expect(text).toContain("Hour by hour");
     expect(text).toContain("Snow by model");
     const html = section(page);
     expect(html).toContain('role="alert"');
@@ -156,7 +156,7 @@ describe("ForecastPage's forecast accuracy", () => {
     const { page, text } = await render({
       accuracy: () => Promise.reject(new DOMException("timed out", "TimeoutError")),
     });
-    expect(text).toContain("Snow, hour by hour");
+    expect(text).toContain("Hour by hour");
     expect(plain(section(page))).toContain("The forecast accuracy didn't load.");
   });
 
@@ -165,7 +165,7 @@ describe("ForecastPage's forecast accuracy", () => {
       accuracy: () => new Promise<Response>(() => {}),
       finish: (node) => renderToStaticMarkup(node),
     });
-    expect(text).toContain("Snow, hour by hour");
+    expect(text).toContain("Hour by hour");
     expect(text).toContain("Loading the forecast accuracy.");
   });
 
