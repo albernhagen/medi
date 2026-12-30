@@ -223,7 +223,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		avalancheZonesService: avalanche.NewZonesService(logger, cfg.App.UserAgent),
 		reportsService:        reportsSvc,
 		townForecastService:   townSvc,
-		limiter:               ratelimit.New(cfg.RateLimit.PerMinute, time.Now),
+		limiter:               ratelimit.New(ratelimit.PerInstance(cfg.RateLimit.PerMinute, cfg.RateLimit.MaxInstances), time.Now),
 		snowDepthService:      snowpack.NewService(logger, cfg.App.UserAgent),
 	}
 
