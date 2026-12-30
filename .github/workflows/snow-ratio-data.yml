@@ -1,0 +1,90 @@
+name: Snow ratio data
+
+# MEDI-470: fetches the past forecasts MEDI-337 fits the fallback snow ratio to, then opens a PR
+# that adds them under apps/api/internal/weather/testdata/snowratiofit/. Runs when the script or
+# this file lands on main, or from the Actions page, so nobody runs it on a laptop. The script stops
+# before 300 weighted Open-Meteo calls. If any call fails, the job fails before anything is
+# committed. If the token can't push or open the PR, the file is uploaded as an artifact instead.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/snow-ratio-data/**"
+      - ".github/workflows/snow-ratio-data.yml"
+  workflow_dispatch:
+    inputs:
+      end_date:
+        description: "Last day to fetch, YYYY-MM-DD. Empty: two days ago (UTC)."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snow-ratio-data
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # push the data branch
+      pull-requests: write # open the data PR
+    env:
+      DATA_FILE: apps/api/internal/weather/testdata/snowratiofit/snowratiofit.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the data (stops before 300 weighted Open-Meteo calls)
+        env:
+          END_DATE: ${{ inputs.end_date }}
+        run: node scripts/snow-ratio-data/fetch.mjs --out "$DATA_FILE" --end-date "$END_DATE"
+
+      - name: Open a PR with the data
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          start="$(jq -r .startDate "$DATA_FILE")"
+          end="$(jq -r .endDate "$DATA_FILE")"
+          branch="MEDI-470/snow-ratio-data-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add "$DATA_FILE"
+          git commit -m "MEDI-470: Add the snow ratio fit data, ${start} to ${end}"
+          body="Past forecasts at 12 mountain points, ${start} to ${end}, for MEDI-337 (fit the fallback snow ratio). Fetched by run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. No app code changes.
+
+          A PR opened with the workflow's token does not start CI on its own: close and reopen it, or push to it, to run the checks."
+          if gh auth setup-git && git push origin "$branch" \
+            && url="$(gh pr create --base main --head "$branch" \
+              --title "MEDI-470: Add the snow ratio fit data, ${start} to ${end}" --body "$body")"; then
+            echo "opened=true" >> "$GITHUB_OUTPUT"
+            echo "Opened ${url} with the snow ratio fit data, ${start} to ${end}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "opened=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the data when no PR could be opened
+        if: steps.pr.outputs.opened != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: snow-ratio-fit-data
+          path: ${{ env.DATA_FILE }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Say so in the run summary
+        if: steps.pr.outputs.opened != 'true'
+        run: |
+          {
+            echo "This workflow's token could not push a branch or open a PR here, so the data is uploaded"
+            echo "as the artifact \`snow-ratio-fit-data\` (kept 30 days). Download it from this run and add it"
+            echo "at \`${DATA_FILE}\` in a PR."
+          } >> "$GITHUB_STEP_SUMMARY"
