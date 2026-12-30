@@ -21,6 +21,8 @@
   --on-field-quiet: #d2d4d9;
   --field-grid: rgb(255 255 255 / 20%);
   --field-range: rgb(255 255 255 / 12%);
+  /* Night on the hourly charts, sunset to sunrise (MEDI-301): black at 50% over the field. */
+  --field-night: rgb(0 0 0 / 50%);
   --stake-ink: #0a0a0a;
   --on-footer: #ffffff;
   --on-footer-quiet: #c4c6cc;
@@ -1077,6 +1079,65 @@ ul.model-key li,
   background: repeating-linear-gradient(45deg, var(--on-field) 0 1px, transparent 1px 4px);
 }
 
+/* "Hour by hour" and its choice of 3, 7 or 14 days beside it (MEDI-301). They wrap at 360 px. */
+.field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.range-choice {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.range-option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--on-field-quiet);
+  color: var(--on-field);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.range-option + .range-option {
+  border-left: 0;
+}
+
+.range-option:first-of-type {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.range-option:last-of-type {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.range-option.chosen {
+  background: var(--on-field);
+  color: var(--field);
+}
+
+.range-option input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.range-option:has(input:focus-visible) {
+  outline: 2px solid var(--on-field);
+  outline-offset: 2px;
+}
+
 .field-board {
   display: grid;
   gap: var(--space-4);
@@ -1134,6 +1195,70 @@ ul.model-key li,
 
 .day-band li span:first-child {
   font-weight: 700;
+}
+
+/* At 14 days a cell is about 23 px wide at 360 px: "Tu" over "29", with 1 px padding so both
+   fit at the usual 14 px. */
+.day-band.short li {
+  padding: 0 1px;
+}
+
+/* A chart group's header (MEDI-301): name, reading at the stake and a note, as one button. */
+.group-toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--on-field);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* A chevron that points down while the chart is open, right while it is closed. */
+.group-toggle::after {
+  content: "";
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  transform: rotate(45deg);
+}
+
+.group-toggle[aria-expanded="false"]::after {
+  transform: rotate(-45deg);
+}
+
+.group-name,
+.group-reading,
+.group-note {
+  grid-column: 1;
+}
+
+.group-reading {
+  font-variant-numeric: tabular-nums;
+}
+
+.group-note {
+  color: var(--on-field-quiet);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.group-body {
+  display: grid;
+  gap: 6px;
+}
+
+.group-body[hidden] {
+  display: none;
 }
 
 .field-row + .field-row:not(.row-slider, .row-day-names) {
@@ -1349,6 +1474,10 @@ ul.model-key li,
 
 .plot .freezing-label {
   fill: var(--on-field);
+}
+
+.plot .night {
+  fill: var(--field-night);
 }
 
 .plot .grid {
@@ -1633,6 +1762,16 @@ ul.model-key li,
 .chance-cells li:first-child {
   border-left: 0;
   padding-left: 0;
+}
+
+/* At 14 days a cell is about 22 px wide at 360 px. The percent sign is left off and the padding
+   goes. "100" is 26.5 px in the usual equal-width digits, so these cells use the font's own digit
+   widths and sit 0.75 px closer: about 21 px, at the usual 14 px size. */
+.chance-cells.short li {
+  padding: 0;
+  font-variant-numeric: proportional-nums;
+  letter-spacing: -0.75px;
+  text-align: center;
 }
 
 .chance-bar {

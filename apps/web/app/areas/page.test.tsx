@@ -402,7 +402,7 @@ describe("ForecastPage and Save this area", () => {
     const html = await forecastPage();
     expect(html).not.toContain("Save this area");
     expect(plain(html)).not.toMatch(/Rename|Delete/);
-    expect(html).toContain("Snow, hour by hour");
+    expect(html).toContain("Hour by hour");
   });
 });
 
@@ -502,6 +502,6 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
     const head = shown.html.slice(0, shown.html.indexOf("</p>", shown.html.indexOf("head-facts")));
     expect(head).toContain("<h1>Grand Mesa</h1>");
     expect(head).not.toMatch(/role="alert"|didn|couldn/);
-    expect(shown.html).toContain("Snow, hour by hour");
+    expect(shown.html).toContain("Hour by hour");
   });
 });
