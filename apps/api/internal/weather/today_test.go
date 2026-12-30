@@ -383,3 +383,51 @@ func TestMean_GivenSkewedValues_ThenIsTheAverageNotTheMiddle(t *testing.T) {
 		t.Errorf("median = %v, want 0.2: temperature, wind and gusts keep it", got)
 	}
 }
+
+// rainAnswer is days days of rain at 35°F from GEM and ECMWF: no snow at the place's own elevation.
+func rainAnswer(days int) *openmeteo.ForecastAPIResponse {
+	r := coldStormAnswer(days)
+	n := days * 24
+	h := &r.Hourly
+	h.SnowfallGemSeamless, h.Temperature2MGemSeamless = hours(n, 0), hours(n, 35)
+	h.SnowfallEcmwfIfs, h.Temperature2MEcmwfIfs = hours(n, 0), hours(n, 35)
+	h.SnowfallNcepNbmConus, h.PrecipitationNcepNbmConus, h.Temperature2MNcepNbmConus = nil, nil, nil
+	return r
+}
+
+func TestGetToday_GivenOtherElevations_ThenTheirSnowIsWorkedOutFromTheSameForecastWithNoMoreCalls(t *testing.T) {
+	point := todayPoint
+	point.Elevation = types.NewElevationFromFeet(10000)
+	fetcher := &fakeFetcher{resp: rainAnswer(8)}
+	today, err := newTestToday(&fakeForecastCache{}, fetcher).GetToday(point, 12000, 17000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fetcher.calls != 1 {
+		t.Errorf("calls = %d, want 1: other elevations must not fetch", fetcher.calls)
+	}
+	if today.Next24h == nil || today.Next24h.High != 0 {
+		t.Fatalf("own 24 h = %+v, want no snow at 35°F", today.Next24h)
+	}
+	// 17,000 ft is more than 6,000 ft above the place's own, so it is left out.
+	if len(today.AtElevations) != 1 || today.AtElevations[0].Feet != 12000 {
+		t.Fatalf("at elevations = %+v, want only 12,000 ft", today.AtElevations)
+	}
+	up := today.AtElevations[0]
+	if up.Next24h == nil || up.Next24h.Low <= 0 || up.Next7d == nil || up.Next7d.High <= up.Next24h.High {
+		t.Errorf("12,000 ft = 24 h %+v, 7 days %+v: want the rain to fall as snow 2,000 ft up", up.Next24h, up.Next7d)
+	}
+	if *fetcher.resp.Hourly.Temperature2MGemSeamless[0] != 35 {
+		t.Error("the stored answer was changed")
+	}
+}
+
+func TestGetToday_GivenNoOtherElevations_ThenNoElevationRanges(t *testing.T) {
+	today, err := newTestToday(&fakeForecastCache{}, &fakeFetcher{resp: rainAnswer(8)}).GetToday(todayPoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if today.AtElevations != nil {
+		t.Errorf("at elevations = %+v, want none", today.AtElevations)
+	}
+}

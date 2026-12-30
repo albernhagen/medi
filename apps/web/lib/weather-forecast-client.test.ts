@@ -690,3 +690,34 @@ describe("toApiForecast adjusted water (MEDI-357)", () => {
     }
   });
 });
+
+describe("another elevation (MEDI-350)", () => {
+  it("GivenAnElevation_WhenGettingTheForecastAndChances_ThenSendsElevationFeet", async () => {
+    const { fetch, api } = client(() => json(apiBody()));
+    await api.getWeatherForecast(coords, 12500);
+    expect(fetch.mock.calls[0]![0]).toBe(
+      "http://api:8080/weather/forecast?latitude=39.11539&longitude=-107.6584&elevationFeet=12500",
+    );
+    await api.getWeatherProbabilities(coords, 12500);
+    expect(fetch.mock.calls[1]![0]).toBe(
+      "http://api:8080/weather/probabilities?latitude=39.11539&longitude=-107.6584&elevationFeet=12500",
+    );
+  });
+
+  it("GivenADerivedAnswer_WhenParsed_ThenKeepsTheOwnElevationAndTheNotes", () => {
+    const note =
+      "Worked out from the forecast at 11,018 ft. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation, because the models can't tell them apart.";
+    const parsed = toApiForecast({
+      ...apiBody(),
+      derived: true,
+      derivedFromElevation: 11018,
+      notes: [note],
+    });
+    expect(parsed?.derived).toEqual({ fromFeet: 11018, notes: [note] });
+  });
+
+  it("GivenThePlacesOwnOrAnOddDerivedPart_WhenParsed_ThenNoDerivedPart", () => {
+    expect(toApiForecast({ ...apiBody(), derived: false })?.derived).toBeUndefined();
+    expect(toApiForecast({ ...apiBody(), derived: true })?.derived).toBeUndefined();
+  });
+});

@@ -237,7 +237,7 @@ export function TownSource() {
     <li>
       {ECCC_CREDIT} (
       <a href={ECCC_LICENCE_URL} rel="noreferrer">
-        licence
+        open data licence, eccc-msc.github.io
       </a>
       ): the town forecast and weather alerts, quoted unchanged.
     </li>

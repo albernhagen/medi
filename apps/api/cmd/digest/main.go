@@ -437,7 +437,8 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 	return &forecasts{
 		locate: location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
 		build:  builder.Build,
-		glance: todaySvc.GetToday,
+		// The email follows the place's own elevation only (MEDI-350 leaves it unchanged).
+		glance: func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
 		video:  videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
 		store:  store,
 		budget: budget,

@@ -95,6 +95,7 @@ import {
   depthModels,
   dotOrder,
   hourAt,
+  hourLabelParts,
   hourWords,
   FREEZING_LABEL_WIDTH,
   FREEZING_LEFT_X,
@@ -126,6 +127,15 @@ import {
   snowBlocks,
   type SnowBlock,
 } from "./hourly-charts";
+import {
+  WEATHER_CELL_MIN_PX,
+  weatherCellHours,
+  weatherCellName,
+  weatherCells,
+  weatherReading,
+  type WeatherCell,
+  type WeatherKind,
+} from "./weather-row";
 
 /** Width before the browser measures: the 360 px phone less its 16 px side padding. */
 export const PHONE_PLOT_WIDTH = 328;
@@ -927,6 +937,152 @@ function SkyChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast }) {
   );
 }
 
+const WEATHER_ROW = 24;
+/** The symbols are drawn on a 12-unit square centred on 0, then scaled to this many px. */
+const SYMBOL_PX = 11;
+
+const SUN = (
+  <g className="weather-line">
+    <circle r={2.6} />
+    {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+      <line key={a} x1={0} y1={-4.2} x2={0} y2={-5.8} transform={`rotate(${a})`} />
+    ))}
+  </g>
+);
+const MOON = <path className="weather-fill" d="M3,-4A5,5 0 1 0 4,3A4,4 0 0 1 3,-4Z" />;
+const CLOUD_PATH = "M-3.6,4A2.6,2.6 0 0 1 -3.2,-1.2A3.2,3.2 0 0 1 2.6,-1.6A2.9,2.9 0 0 1 4,4Z";
+const CLOUD = <path className="weather-fill" d={CLOUD_PATH} />;
+
+function Flake({ x = 0, y = 0, r }: { x?: number; y?: number; r: number }) {
+  return (
+    <g className="weather-line" transform={`translate(${x},${y})`}>
+      {[0, 60, 120].map((a) => (
+        <line key={a} x1={0} y1={-r} x2={0} y2={r} transform={`rotate(${a})`} />
+      ))}
+    </g>
+  );
+}
+
+function Drop({ x = 0, y = 0 }: { x?: number; y?: number }) {
+  return (
+    <line
+      className="weather-line"
+      x1={x + 1.2}
+      y1={y - 2.4}
+      x2={x - 1.2}
+      y2={y + 2.4}
+      strokeLinecap="round"
+    />
+  );
+}
+
+/**
+ * A condition's symbol on a 12-unit square centred on 0, drawn in the field's text colour. Night
+ * cells show the moon in place of the sun.
+ */
+function WeatherSymbol({ kind, night }: { kind: WeatherKind; night: boolean }) {
+  const sky = night ? MOON : SUN;
+  switch (kind) {
+    case "clear":
+      return sky;
+    case "partly-cloudy":
+      return (
+        <>
+          <g transform="translate(-2,-2) scale(0.7)">{sky}</g>
+          <g transform="translate(1.5,1.5) scale(0.75)">
+            <path className="weather-fill weather-cut" d={CLOUD_PATH} />
+          </g>
+        </>
+      );
+    case "cloudy":
+      return CLOUD;
+    case "fog":
+      return (
+        <g className="weather-line" strokeLinecap="round">
+          <line x1={-5} x2={4} y1={-3.5} y2={-3.5} />
+          <line x1={-4} x2={5} y1={0} y2={0} />
+          <line x1={-5} x2={3} y1={3.5} y2={3.5} />
+        </g>
+      );
+    case "light-snow":
+      return <Flake r={4} />;
+    case "snow":
+      return (
+        <>
+          <Flake x={-2.6} y={-2.6} r={2.8} />
+          <Flake x={2.6} y={2.6} r={2.8} />
+        </>
+      );
+    case "heavy-snow":
+      return (
+        <>
+          <Flake x={-3} y={-3} r={2.4} />
+          <Flake x={3} y={-3} r={2.4} />
+          <Flake x={0} y={3} r={2.4} />
+        </>
+      );
+    case "rain":
+      return (
+        <>
+          <Drop x={-3.5} y={-1} />
+          <Drop x={0} y={1} />
+          <Drop x={3.5} y={-1} />
+        </>
+      );
+    case "rain-and-snow":
+      return (
+        <>
+          <Drop x={-3} y={0} />
+          <Flake x={2.6} y={0} r={2.8} />
+        </>
+      );
+    case "thunder":
+      return <path className="weather-fill" d="M1.5,-6L-4,1H-0.5L-1.5,6L4,-1H0.5Z" />;
+  }
+}
+
+/**
+ * The weather row (MEDI-427): one symbol per 3 hours, or per 6, 12 or 24 when 3 hours is too
+ * narrow for one, over the same night columns and midnight lines as the charts. Each cell has its
+ * time and condition as its accessible name.
+ */
+function WeatherRow({ frame, cells }: { frame: Frame; cells: WeatherCell[] }) {
+  const height = WEATHER_ROW;
+  const scale = SYMBOL_PX / 12;
+  return (
+    <svg
+      width={frame.width}
+      height={height}
+      viewBox={`0 0 ${frame.width} ${height}`}
+      role="group"
+      aria-label="Weather"
+    >
+      <g aria-hidden="true">
+        <Nights frame={frame} height={height} />
+        <Midnights frame={frame} top={0} bottom={height} />
+        <NowLine frame={frame} top={0} bottom={height} />
+      </g>
+      {cells.map((cell) => {
+        const centre = (frame.x(cell.from) + frame.x(cell.to)) / 2;
+        return (
+          <g
+            key={cell.from}
+            role="img"
+            aria-label={weatherCellName(frame.times, cell)}
+            className="weather-cell"
+            transform={`translate(${centre.toFixed(1)},${height / 2}) scale(${scale.toFixed(3)})`}
+          >
+            {cell.kind ? <WeatherSymbol kind={cell.kind} night={cell.night} /> : null}
+          </g>
+        );
+      })}
+      <g aria-hidden="true">
+        <StakeLine frame={frame} top={0} bottom={height} />
+      </g>
+    </svg>
+  );
+}
+
 /**
  * Each model's snow depth, with lowest-to-highest shading under the lines. No pole: the stake's
  * pole stays on the snow total row. The scale starts at 0.
@@ -1618,9 +1774,21 @@ export function SnowField({
   };
   // Past day 7 no model's snowfall shows (MEDI-342): the blocks and the reading end at day 7.
   const read = readingsAt(shown, hour, cut ?? hours);
+  const stakeTime = hourLabelParts(hourly.times[hour] ?? "");
   const blocks = snowBlocks(shown, cut ?? hours);
   const gustNoteText = noGustNote(hourly);
   const sky = skyDetails(read.sky);
+  // The weather row reads every model in consensus, whichever lines are on (MEDI-427).
+  const weather = useMemo(() => {
+    const perHour = width / Math.max(1, hours);
+    return weatherCells(
+      hourly,
+      nightsWithin(allNights, hours),
+      weatherCellHours(perHour),
+      Math.ceil(WEATHER_CELL_MIN_PX / perHour),
+    );
+  }, [hourly, allNights, width, hours]);
+  const weatherNow = weatherReading(weather, hourly.precipChance, hour);
   // Past day 7 the snow total is the ensembles' likely range, or a dash, never a model total.
   const pastSkill = cut !== null && hour >= cut;
   const group = (id: ChartId, name: string): Group => ({
@@ -1727,7 +1895,12 @@ export function SnowField({
                   <label className="row-heading" htmlFor={sliderId}>
                     Snow stake hour
                   </label>
-                  <p className="large-reading">{read.label}</p>
+                  {/* One line that never wraps, so the pinned block keeps its height as the
+                    stake moves (MEDI-423). A narrow column drops the weekday, never the date. */}
+                  <p className="large-reading stake-time">
+                    <span className="stake-weekday">{stakeTime.weekday} </span>
+                    {stakeTime.dateTime}
+                  </p>
                 </>
               }
             >
@@ -1761,6 +1934,23 @@ export function SnowField({
               onOpen={setOpenCard}
             />
           </div>
+
+          {/* Always open, so it has no group header (MEDI-427). */}
+          <Row
+            className="row-weather"
+            plot={plot}
+            reading={
+              <>
+                <h3 className="row-heading">Weather</h3>
+                <p className="large-reading">
+                  <Shown text={weatherNow.word} />
+                </p>
+                {weatherNow.chance ? <p className="field-quiet">{weatherNow.chance}</p> : null}
+              </>
+            }
+          >
+            <WeatherRow frame={frame} cells={weather} />
+          </Row>
 
           {ensemble ? (
             <Row

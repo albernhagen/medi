@@ -6,7 +6,17 @@ import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/
 import type { RateLimited } from "../../lib/rate-limit";
 import { forecastPath } from "../sign-in/session";
 
-/** One saved area, as GET /areas and POST /areas send it. `placeName` may be "". */
+/** One elevation an area follows (MEDI-348): the user's label and the height in feet. */
+export interface AreaElevation {
+  label: string;
+  feet: number;
+}
+
+/**
+ * One saved area, as GET /areas and POST /areas send it. `placeName` may be "". `elevations` are
+ * the 1 to 3 elevations it follows, the place's own first (MEDI-348); empty or missing when the API
+ * doesn't know them yet (see elevations.ts).
+ */
 export interface ApiArea {
   id: string;
   name: string;
@@ -14,6 +24,7 @@ export interface ApiArea {
   longitude: number;
   placeName: string;
   createdAt: string;
+  elevations?: AreaElevation[];
 }
 
 /**

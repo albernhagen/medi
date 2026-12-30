@@ -21,10 +21,13 @@ type stubTodayService struct {
 	today *weather.Today
 	err   error
 	calls int
+	// asked holds the other elevations of the last call.
+	asked []float64
 }
 
-func (s *stubTodayService) GetToday(types.ForecastPoint) (*weather.Today, error) {
+func (s *stubTodayService) GetToday(_ types.ForecastPoint, elevationsFeet ...float64) (*weather.Today, error) {
 	s.calls++
+	s.asked = elevationsFeet
 	return s.today, s.err
 }
 
@@ -314,5 +317,46 @@ func TestGetAreaGlance_GivenThreeNearerBritishColumbiaStations_ThenTheSnotelStat
 	raw := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String()
 	if !strings.Contains(raw, `"station":{"name":"Border Ridge"`) {
 		t.Errorf("body = %s, want Border Ridge", raw)
+	}
+}
+
+func TestGetAreaGlance_GivenAnAreaWithTwoElevations_ThenEachElevationsSnowFromOneTodayCall(t *testing.T) {
+	today := sampleToday()
+	today.AtElevations = []weather.ElevationSnow{{
+		Feet:    11800,
+		Next24h: &weather.SnowRange{Low: 2, High: 4, Models: 7}, Next3d: &weather.SnowRange{Low: 5, High: 11, Models: 7},
+		Next7d: &weather.SnowRange{Low: 8, High: 17, Models: 5},
+	}}
+	stub := &stubTodayService{today: today}
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, stub, &stubAvalancheService{forecast: sampleAvalanche()})
+	if w := areasRequest(app, http.MethodPut, "/areas/"+id+"/elevations", tokenFor("uid-1"),
+		`{"elevations":[{"label":"Lake"},{"label":"Ridge","feet":11800}]}`); w.Code != http.StatusOK {
+		t.Fatalf("set elevations: %d %s", w.Code, w.Body)
+	}
+	code, body := getGlance(t, app, id, "uid-1")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if stub.calls != 1 || len(stub.asked) != 1 || stub.asked[0] != 11800 {
+		t.Errorf("today calls = %d asking %v, want one call asking 11,800 ft", stub.calls, stub.asked)
+	}
+	if len(body.Elevations) != 2 {
+		t.Fatalf("elevations = %+v", body.Elevations)
+	}
+	own, ridge := body.Elevations[0], body.Elevations[1]
+	if own.Label != "Lake" || own.Next7d == nil || own.Next7d.High != 14 {
+		t.Errorf("own = %+v, want the glance's own ranges", own)
+	}
+	if ridge.Label != "Ridge" || ridge.Feet != 11800 || ridge.Next24h.Low != 2 || ridge.Next7d.High != 17 {
+		t.Errorf("ridge = %+v", ridge)
+	}
+}
+
+func TestGetAreaGlance_GivenTheWeatherFailed_ThenNoElevations(t *testing.T) {
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{err: errors.New("down")},
+		&stubAvalancheService{forecast: sampleAvalanche()})
+	w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "")
+	if !strings.Contains(w.Body.String(), `"elevations":[]`) {
+		t.Errorf("body = %s", w.Body)
 	}
 }

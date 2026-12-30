@@ -195,6 +195,12 @@ export interface ApiForecast {
    * sent one the client can't read: then no model keeps adjusted values either.
    */
   adjustment?: ApiWaterAdjustment;
+  /**
+   * Set when the answer is for another elevation of the place, worked out from the forecast at its
+   * own (MEDI-348, MEDI-350): the place's own elevation in feet and the API's plain notes. Missing
+   * for the place's own elevation.
+   */
+  derived?: { fromFeet: number; notes: string[] };
   /** When the data came from Open-Meteo (ISO, UTC), or null when the API didn't say. */
   fetchedAt: string | null;
   source: { name: string; url: string; licence: string; licenceUrl: string };
@@ -224,9 +230,15 @@ export type ForecastFailure = "not_covered" | "daily_limit" | "unavailable";
 export type ForecastResult =
   { ok: true; forecast: ApiForecast } | { ok: false; failure: ForecastFailure } | RateLimited;
 
-/** Port: where the forecast for a point comes from. lib/medi-api-client.ts is the adapter. */
+/**
+ * Port: where the forecast for a point comes from. lib/medi-api-client.ts is the adapter. With
+ * `elevationFeet` the answer is for that elevation of the place (MEDI-350).
+ */
 export interface WeatherForecastSource {
-  getWeatherForecast(coordinates: Coordinates): Promise<ForecastResult>;
+  getWeatherForecast(
+    coordinates: Coordinates,
+    elevationFeet?: number | null,
+  ): Promise<ForecastResult>;
 }
 
 export type ForecastState =
@@ -247,13 +259,17 @@ export type ForecastState =
 export async function lookUpForecast(
   input: LookupInput,
   source: WeatherForecastSource,
+  elevationFeet: number | null = null,
 ): Promise<ForecastState> {
   if (input.latitude.trim() === "" && input.longitude.trim() === "") {
     return { status: "form", input, errors: {} };
   }
   const parsed = parseCoordinates(input);
   if (!parsed.ok) return { status: "form", input, errors: parsed.errors };
-  const result = await source.getWeatherForecast(parsed.coordinates);
+  const result =
+    elevationFeet === null
+      ? await source.getWeatherForecast(parsed.coordinates)
+      : await source.getWeatherForecast(parsed.coordinates, elevationFeet);
   if (result.ok) return { status: "ready", input, forecast: result.forecast };
   if (result.failure === "rate_limited") {
     const { retryAfterSeconds } = result;
@@ -381,6 +397,8 @@ export interface HourlyForecast {
   precipChance: Value[];
   humidity: Value[];
   visibility: Value[];
+  /** Open-Meteo's WMO weather code for the point (MEDI-427): the weather row's thunder and fog. */
+  weatherCode: Value[];
 }
 
 export interface SnowDay {
@@ -517,10 +535,17 @@ export function toHourly(forecast: ApiForecast): HourlyForecast {
   };
 }
 
-/** The point's own series the sky and temperature charts read (MEDI-303). */
+/** The point's own series the sky, temperature and weather rows read (MEDI-303, MEDI-427). */
 type PointSeries = Pick<
   HourlyForecast,
-  "feelsLike" | "cloudLow" | "cloudMid" | "cloudHigh" | "precipChance" | "humidity" | "visibility"
+  | "feelsLike"
+  | "cloudLow"
+  | "cloudMid"
+  | "cloudHigh"
+  | "precipChance"
+  | "humidity"
+  | "visibility"
+  | "weatherCode"
 >;
 
 const POINT_SERIES: readonly (keyof PointSeries)[] = [
@@ -531,6 +556,7 @@ const POINT_SERIES: readonly (keyof PointSeries)[] = [
   "precipChance",
   "humidity",
   "visibility",
+  "weatherCode",
 ];
 
 function pointSeries(forecast: ApiForecast): PointSeries {
@@ -544,6 +570,7 @@ function pointSeries(forecast: ApiForecast): PointSeries {
     precipChance: each(c?.precipitationProbability),
     humidity: each(c?.relativeHumidity),
     visibility: each(c?.visibility),
+    weatherCode: each(c?.weatherCode),
   };
 }
 

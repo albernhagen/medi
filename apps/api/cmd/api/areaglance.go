@@ -38,7 +38,20 @@ type AreaGlanceResponse struct {
 	// Station is the nearest SNOTEL station with a recent reading, within 15 miles; null when there is none
 	// or SNOTEL failed.
 	Station *AreaGlanceStation `json:"station"`
-	Source  WeatherSource      `json:"source"`
+	// Elevations are the snow ranges at each elevation the area follows (MEDI-350), the place's own first
+	// with the same numbers as weather. The others are worked out from the same stored forecast, with no
+	// Open-Meteo call (ADR-0161). Empty when the weather has no numbers or the area's elevations are not known.
+	Elevations []AreaGlanceElevation `json:"elevations"`
+	Source     WeatherSource         `json:"source"`
+}
+
+// AreaGlanceElevation is one followed elevation's snow ranges over the next 24 hours, 3 days and 7 days.
+type AreaGlanceElevation struct {
+	Label   string               `json:"label" example:"Ski line"`
+	Feet    float64              `json:"feet" example:"12500"`
+	Next24h *AreaGlanceSnowRange `json:"next24h"`
+	Next3d  *AreaGlanceSnowRange `json:"next3d"`
+	Next7d  *AreaGlanceSnowRange `json:"next7d"`
 }
 
 // AreaGlanceStation is the nearest SNOTEL station's latest measured snow.
@@ -174,12 +187,12 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 		return
 	}
 
-	resp := AreaGlanceResponse{AreaID: area.ID, Source: openMeteoSource}
+	resp := AreaGlanceResponse{AreaID: area.ID, Source: openMeteoSource, Elevations: []AreaGlanceElevation{}}
 	var wg sync.WaitGroup
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		resp.Weather, resp.ElevationFeet = app.glanceWeather(area)
+		resp.Weather, resp.ElevationFeet, resp.Elevations = app.glanceWeather(area)
 	}()
 	go func() {
 		defer wg.Done()
@@ -197,30 +210,63 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// glanceWeather looks the area's point up (cached) and reads its weather. The elevation is nil when the
-// point can't be looked up.
-func (app *App) glanceWeather(area areas.Area) (AreaGlanceWeather, *float64) {
+// glanceWeather looks the area's point up (cached) and reads its weather, with the snow ranges at each
+// elevation the area follows. The elevation is nil when the point can't be looked up.
+func (app *App) glanceWeather(area areas.Area) (AreaGlanceWeather, *float64, []AreaGlanceElevation) {
+	none := []AreaGlanceElevation{}
 	point, err := app.locationService.GetForecastPoint(area.Latitude, area.Longitude)
 	switch {
 	case errors.Is(err, location.ErrNotCovered):
-		return AreaGlanceWeather{Status: glanceWeatherNotCovered}, nil
+		return AreaGlanceWeather{Status: glanceWeatherNotCovered}, nil, none
 	case errors.Is(err, openmeteo.ErrDailyLimit):
 		// USGS failed and the fallback elevation call was refused at the limit.
-		return newGlanceDailyLimit(err), nil
+		return newGlanceDailyLimit(err), nil, none
 	case err != nil || point == nil:
 		app.logger.Error("failed to look up the point of a saved area", "error", err)
-		return AreaGlanceWeather{Status: glanceWeatherFailed}, nil
+		return AreaGlanceWeather{Status: glanceWeatherFailed}, nil, none
 	}
 	elevation := math.Round(point.Elevation.Feet)
-	today, err := app.todayService.GetToday(*point)
+	var others []float64
+	for i, e := range area.Elevations {
+		if i > 0 {
+			others = append(others, e.Feet)
+		}
+	}
+	today, err := app.todayService.GetToday(*point, others...)
 	if errors.Is(err, openmeteo.ErrDailyLimit) {
-		return newGlanceDailyLimit(err), &elevation
+		return newGlanceDailyLimit(err), &elevation, none
 	}
 	if err != nil {
 		app.logger.Error("failed to get the weather for a saved area", "error", err)
-		return AreaGlanceWeather{Status: glanceWeatherFailed}, &elevation
+		return AreaGlanceWeather{Status: glanceWeatherFailed}, &elevation, none
 	}
-	return newAreaGlanceWeather(today), &elevation
+	return newAreaGlanceWeather(today), &elevation, newAreaGlanceElevations(area.Elevations, today)
+}
+
+// newAreaGlanceElevations pairs the area's elevations with their snow ranges: the place's own takes the
+// glance's own, each other the one worked out for its feet. An elevation with no ranges (out of range for
+// this point) is left out.
+func newAreaGlanceElevations(list []areas.Elevation, t *weather.Today) []AreaGlanceElevation {
+	out := []AreaGlanceElevation{}
+	for i, e := range list {
+		if i == 0 {
+			out = append(out, AreaGlanceElevation{
+				Label: e.Label, Feet: e.Feet,
+				Next24h: newAreaGlanceSnowRange(t.Next24h), Next3d: newAreaGlanceSnowRange(t.Next3d), Next7d: newAreaGlanceSnowRange(t.Next7d),
+			})
+			continue
+		}
+		for _, at := range t.AtElevations {
+			if at.Feet == e.Feet {
+				out = append(out, AreaGlanceElevation{
+					Label: e.Label, Feet: e.Feet,
+					Next24h: newAreaGlanceSnowRange(at.Next24h), Next3d: newAreaGlanceSnowRange(at.Next3d), Next7d: newAreaGlanceSnowRange(at.Next7d),
+				})
+				break
+			}
+		}
+	}
+	return out
 }
 
 // glanceStation is the nearest SNOTEL station with a recent reading, or nil when there is none or SNOTEL

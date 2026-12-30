@@ -13,6 +13,7 @@ import { StreamedSnowField } from "./streamed-snow-field";
 import { DayStrip } from "./day-strip-view";
 import { RightNow } from "./right-now-view";
 import { OnThisPage } from "./on-this-page";
+import { MoreForecasts, SourceLine } from "./sources-view";
 import { StakeLinkProvider } from "./stake-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
@@ -206,6 +207,7 @@ function FieldSlot({
 
 export function LiveForecast({
   view,
+  elevationSwitch,
   centerFact,
   aiSummary,
   saveArea,
@@ -220,6 +222,7 @@ export function LiveForecast({
   rightNowStation,
 }: {
   view: ForecastView;
+  elevationSwitch?: ReactNode;
   centerFact?: ReactNode;
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
@@ -300,6 +303,7 @@ export function LiveForecast({
       <div className="forecast-wrap forecast-intro">
         <header className="forecast-head">
           <h1 className={view.name.length > LONG_NAME ? "name-long" : undefined}>{view.name}</h1>
+          {elevationSwitch}
           <p className="quiet head-facts">
             {view.elevationApproximate ? "About " : ""}
             {view.elevationFeet} ft{centerFact} · {view.address}
@@ -383,8 +387,18 @@ export function LiveForecast({
                 : "a snow ratio from the temperature"}
               , because Open-Meteo assumes 7 inches of snow to 1 of water.
             </li>
+            <SourceLine lead="Each model's page" links={view.sourceLinks.models} />
+            <SourceLine
+              lead="This point on Open-Meteo"
+              links={view.sourceLinks.openMeteoPoint ? [view.sourceLinks.openMeteoPoint] : []}
+            />
+            <SourceLine
+              lead="Elevation"
+              links={view.sourceLinks.elevation ? [view.sourceLinks.elevation] : []}
+            />
             {sources}
           </ul>
+          <MoreForecasts links={view.sourceLinks.more} />
           <p className="foot-quiet">
             Forecast for {view.coordinates}, at {view.elevationApproximate ? "about " : ""}
             {view.elevationFeet} ft. Times are in {view.timeZone}.
@@ -415,8 +429,8 @@ export function LiveForecast({
 /**
  * What /forecast shows for one state. Split from the page so tests render it without the API.
  * `discussion` is the NWS discussion section, or a Canadian point's town forecast, which the page
- * streams in on its own. `alerts` (under the header) and `sources` (a line in Sources) are the
- * Canadian page's other streamed parts. `avalanche` (the danger section beside the summary) and
+ * streams in on its own. `alerts` (under the header) is the Canadian page's other streamed part;
+ * `sources` is the streamed lines in Sources, each linking a source the page used (MEDI-425). `avalanche` (the danger section beside the summary) and
  * `avalancheText` (the center's words, before the weather office's) are the page's avalanche
  * forecast, from one call of their own. `probabilities` is the ensemble answer the snow field
  * waits for on its own. `saveArea` is the header's "Save this area" button (MEDI-97, MEDI-311), or
@@ -426,6 +440,7 @@ export function LiveForecast({
  * measured snow depth section beside the snow by model table (MEDI-192); it too shows only with a
  * forecast. `accuracy` is a US point's forecast accuracy table under them (MEDI-346), also only
  * with a forecast.
+ * `elevationSwitch` is a saved area's elevation switch and "Edit elevations" (MEDI-350).
  * `savedName` heads the page when it is a saved area (MEDI-280); `centerFact` is the avalanche
  * center and zone streamed into the quiet line under the heading. `rightNowStation` is the station
  * sentence streamed into the "Right now" line (MEDI-299); the line's weather part comes from the view.
@@ -434,6 +449,7 @@ export function ForecastScreen({
   state,
   now,
   savedName = null,
+  elevationSwitch = null,
   centerFact = null,
   aiSummary = null,
   saveArea = null,
@@ -450,6 +466,7 @@ export function ForecastScreen({
   state: ForecastState;
   now: Date;
   savedName?: string | null;
+  elevationSwitch?: ReactNode;
   centerFact?: ReactNode;
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
@@ -496,6 +513,7 @@ export function ForecastScreen({
       return (
         <LiveForecast
           view={view}
+          elevationSwitch={elevationSwitch}
           centerFact={centerFact}
           aiSummary={aiSummary}
           saveArea={saveArea}

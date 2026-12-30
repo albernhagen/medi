@@ -472,13 +472,22 @@ button:disabled {
   padding: var(--space-6) 0 0;
 }
 
+/* A 60-character name wraps, breaking a long word if it must, so 360 px never scrolls sideways.
+   The header is not pinned, so a second line here never moves the page as it scrolls. */
 .shell-area-name {
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
+/* "Wed, Sep 30, 12:00 PM AKDT" is about 190 px at 14 px, so it fits one line at 360 px; on a
+   narrower screen the end (the time zone) is cut with an ellipsis rather than wrapping (MEDI-423). */
 .shell-area-time {
+  overflow: hidden;
   color: var(--quiet);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .shell-nav {
@@ -1203,8 +1212,31 @@ button:disabled {
   background: var(--field);
 }
 
+/* The stake's date and time in the pinned block (MEDI-423): one line at the stake reading size on
+   every screen. It never wraps, so the block keeps its height while the stake moves; a label too
+   long for its column is cut with an ellipsis instead. The extra ".forecast" outranks the phone
+   size ".forecast .large-reading" sets further down. */
+.forecast .field-sticky .large-reading {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-reading);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 701 to 1000 px: the reading column is 176 px, so the date and time drop the weekday. The day
+   band under the slider still names the day. */
+@media (min-width: 701px) and (max-width: 1000px) {
+  .field-sticky .stake-weekday {
+    display: none;
+  }
+}
+
 /* On a phone the pinned block is a third of the screen, so it is kept short: the date and time
-   alone, at the label size. The "Snow stake hour" label stays for screen readers, as the slider's. */
+   alone. The "Snow stake hour" label stays for screen readers, as the slider's. */
 @media (max-width: 700px) {
   .field-sticky .row-heading {
     position: absolute;
@@ -1213,11 +1245,6 @@ button:disabled {
     overflow: hidden;
     clip: rect(0 0 0 0);
     white-space: nowrap;
-  }
-
-  .field-sticky .large-reading {
-    margin: 0;
-    font-size: var(--text-label);
   }
 }
 
@@ -1237,6 +1264,7 @@ button:disabled {
   padding: 0 var(--space-1);
   border-left: 1px solid var(--field-grid);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
   line-height: 1.25;
   white-space: nowrap;
 }
@@ -1912,6 +1940,24 @@ button:disabled {
   fill: var(--on-field);
 }
 
+/* The weather row's symbols (MEDI-427): plain shapes in the field's text colour. The cloud in
+   "Partly cloudy" has a rim of the field colour, so it reads apart from the sun or moon behind. */
+.plot .weather-fill {
+  fill: var(--on-field);
+}
+
+.plot .weather-line {
+  fill: none;
+  stroke: var(--on-field);
+  stroke-width: 1.4;
+}
+
+.plot .weather-cut {
+  stroke: var(--field);
+  stroke-width: 1.5;
+  paint-order: stroke;
+}
+
 /* The values at the stake, beside it. It never takes the pointer from the chart under it. */
 .stake-card {
   position: absolute;
@@ -2453,6 +2499,17 @@ button:disabled {
 .sources {
   display: grid;
   gap: var(--space-2);
+}
+
+/* Outside forecasters under the sources (MEDI-425): a small heading in the footer's size. */
+.more-forecasts {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.more-forecasts h3 {
+  margin: 0;
+  font-size: inherit;
 }
 
 /* The credit under quoted text on a page with no forecast, and so no footer. */
@@ -3256,6 +3313,136 @@ main.areas {
 
 .area-controls .area-notice {
   margin: 0;
+}
+
+/* The elevation switch under a saved area's name (MEDI-350): one segment per elevation, label over
+   feet, each with the shared button outline (1 px rule border, 6 px radius, at least 44 px tall).
+   The shown one has a 2 px border in the link colour, like the stake's day card. The segments share
+   the row's width and wrap their text, so three fit a 360 px screen with no sideways scroll.
+   "Edit elevations" sits beside them and wraps under them when there is no room. */
+.elevations {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.elevations-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.elevation-switch {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.elevation-switch ul {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.elevation-switch a {
+  display: grid;
+  align-content: center;
+  height: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.elevation-switch a[aria-current="page"] {
+  border: 2px solid var(--link);
+  padding: calc(var(--space-2) - 1px) calc(var(--space-3) - 1px);
+}
+
+.elevation-label {
+  font-weight: 700;
+}
+
+.elevation-feet {
+  font-size: var(--text-sm);
+}
+
+.elevations-edit {
+  display: grid;
+  min-width: 0;
+}
+
+.elevations-edit .area-notice {
+  min-height: 0;
+  margin: 0;
+}
+
+.elevations-form {
+  padding-block: 0;
+}
+
+.elevations-heading {
+  font-weight: 700;
+}
+
+.elevation-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.elevation-field {
+  display: grid;
+  flex: 1 1 10rem;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.elevation-field-feet {
+  flex: 0 1 7rem;
+}
+
+.elevation-own {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.elevation-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The Areas table's list of each elevation's snow, under the area's name (MEDI-350). */
+.area-elevations {
+  margin-top: var(--space-1);
+  font-weight: 400;
+}
+
+.area-elevations summary {
+  cursor: pointer;
+}
+
+.area-elevations ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
 }
 
 /* A saved area's AI summary under the summary sentence (MEDI-186): plain text above a 1 px rule,

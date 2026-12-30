@@ -80,14 +80,26 @@ export function dayDate(date: string): string {
   return `${dayName(date).slice(0, 3)} ${monthOf(date).slice(0, 3)} ${Number(date.slice(8, 10))}`;
 }
 
-const clockHour = (time: string) => {
-  const hour = Number(time.slice(11, 13));
-  return `${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? "AM" : "PM"}`;
-};
+/** 23 reads "11 PM", 0 reads "12 AM": an hour of the day on a 12-hour clock. */
+export const clockWords = (hour: number) =>
+  `${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? "AM" : "PM"}`;
+
+const clockHour = (time: string) => clockWords(Number(time.slice(11, 13)));
 
 /** "2026-12-30T23:00" reads "Wed Dec 30, 11 PM". */
 export function hourLabel(time: string): string {
   return `${dayDate(time.slice(0, 10))}, ${clockHour(time)}`;
+}
+
+/**
+ * The same label in two parts, "Wed" and "Dec 30, 11 PM", so the pinned stake row can drop the
+ * weekday where its column is narrow and keep the date and hour (MEDI-423).
+ */
+export function hourLabelParts(time: string): { weekday: string; dateTime: string } {
+  const label = hourLabel(time);
+  const space = label.indexOf(" ");
+  if (space < 0) return { weekday: "", dateTime: label };
+  return { weekday: label.slice(0, space), dateTime: label.slice(space + 1) };
 }
 
 /** The same hour in whole words for screen readers: "Wednesday, December 30, 11 PM". */
