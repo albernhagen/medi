@@ -1,7 +1,8 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { contentSecurityPolicy } from "./lib/content-security-policy";
 import { config, proxy } from "./proxy";
 
 const ORIGIN = "https://medi.example.com";
@@ -71,5 +72,90 @@ describe("proxy", () => {
     for (const path of ["/", "/areas", "/_next/image", "/icon.svg"]) {
       expect(matcher.test(path)).toBe(true);
     }
+  });
+});
+
+/** The policy as directive name to its sources. */
+function directives(policy: string): Map<string, string[]> {
+  return new Map(
+    policy.split(";").map((part) => {
+      const [name, ...sources] = part.trim().split(/\s+/);
+      return [name!, sources];
+    }),
+  );
+}
+
+// The only outside hosts the browser may reach, and where (MEDI-321, ADR-0169).
+const OUTSIDE_HOSTS: Record<string, string[]> = {
+  "https://tiles.openfreemap.org": ["img-src", "connect-src", "font-src"],
+  "https://accounts.google.com": ["form-action"],
+};
+
+/** A source that names no host: a keyword like 'self' or a nonce, or the data: and blob: schemes. */
+const NO_HOST = /^('[a-z-]+'|'nonce-[A-Za-z0-9+/]+={0,2}'|data:|blob:)$/;
+
+describe("content security policy", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const PAGES = [
+    { name: "sign-in", path: "/sign-in" },
+    { name: "Areas", path: "/areas", session: "token-1" },
+    { name: "forecast", path: "/forecast?latitude=39.1&longitude=-107.6", session: "token-1" },
+    { name: "a signed-out redirect", path: "/areas" },
+    { name: "a server action", path: "/areas", action: true },
+  ];
+
+  it.each(PAGES)(
+    "GivenProduction_WhenTheResponseForThe$nameIsBuilt_ThenItEnforcesOnlyMediAndItsHosts",
+    (page) => {
+      vi.stubEnv("NODE_ENV", "production");
+      const response = visit(page.path, page);
+      expect(response.headers.has("content-security-policy-report-only")).toBe(false);
+      const policy = directives(response.headers.get("content-security-policy")!);
+      expect(policy.get("default-src")).toEqual(["'self'"]);
+      expect(policy.get("script-src")).toEqual([
+        "'self'",
+        expect.stringMatching(/^'nonce-.{24}'$/),
+      ]);
+      expect(policy.get("worker-src")).toEqual(["'self'", "blob:"]);
+      expect(policy.get("form-action")).toEqual(["'self'", "https://accounts.google.com"]);
+      expect(policy.get("object-src")).toEqual(["'none'"]);
+      for (const [name, sources] of policy) {
+        for (const source of sources) {
+          if (NO_HOST.test(source)) continue;
+          expect(OUTSIDE_HOSTS[source], `${name} allows ${source}`).toContain(name);
+        }
+      }
+      for (const [host, names] of Object.entries(OUTSIDE_HOSTS)) {
+        for (const name of names) expect(policy.get(name)).toContain(host);
+      }
+    },
+  );
+
+  it("GivenAPage_WhenServed_ThenNextJsAndTheLayoutGetTheSameNonceAsTheBrowser", () => {
+    const response = visit("/areas", { session: "token-1" });
+    const policy = response.headers.get("content-security-policy")!;
+    const nonce = /'nonce-([^']+)'/.exec(policy)![1];
+    // NextResponse.next passes changed request headers on under this prefix.
+    expect(response.headers.get("x-middleware-request-x-nonce")).toBe(nonce);
+    expect(response.headers.get("x-middleware-request-content-security-policy")).toBe(policy);
+  });
+
+  it("GivenTwoRequests_WhenServed_ThenEachGetsItsOwnNonce", () => {
+    const nonces = [1, 2].map(
+      () =>
+        visit("/sign-in")
+          .headers.get("content-security-policy")!
+          .match(/'nonce-[^']+'/)![0],
+    );
+    expect(nonces[0]).not.toBe(nonces[1]);
+  });
+
+  it("GivenNextDev_WhenThePolicyIsBuilt_ThenOnlyDevelopmentAllowsEval", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    expect(visit("/sign-in").headers.get("content-security-policy")).toContain("'unsafe-eval'");
+    vi.stubEnv("NODE_ENV", "production");
+    expect(visit("/sign-in").headers.get("content-security-policy")).not.toContain("unsafe-eval");
+    expect(contentSecurityPolicy("abc", { dev: false })).not.toContain("unsafe-eval");
   });
 });

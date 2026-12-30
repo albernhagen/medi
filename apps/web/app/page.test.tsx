@@ -12,12 +12,14 @@ vi.mock("next/font/local", () => ({
 }));
 
 // The layout reads the session cookie to decide whether the header has the search box (MEDI-310).
-const session = vi.hoisted(() => ({ token: "" }));
+// It also reads the nonce proxy.ts sets, for its inline theme script (MEDI-321).
+const session = vi.hoisted(() => ({ token: "", nonce: "" }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) =>
       name === "medi_session" && session.token ? { name, value: session.token } : undefined,
   }),
+  headers: async () => new Headers(session.nonce ? { "x-nonce": session.nonce } : {}),
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
@@ -54,6 +56,13 @@ describe("RootLayout", () => {
     // Signed out, there is nothing to search.
     expect(html).not.toContain("place-search");
     expect(html).not.toContain("Use my location");
+  });
+
+  it("GivenARequestNonce_WhenRendered_ThenTheThemeScriptCarriesIt", async () => {
+    session.nonce = "bm9uY2UtMQ==";
+    const html = renderToStaticMarkup(await RootLayout({ children: <p>child</p> }));
+    session.nonce = "";
+    expect(html).toContain(`<script nonce="bm9uY2UtMQ==">${THEME_SCRIPT}</script></head>`);
   });
 
   it("GivenTheAreaSlot_WhenRendered_ThenPutsItInTheTopBarOnALineAfterTheNavigation", async () => {
