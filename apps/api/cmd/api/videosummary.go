@@ -1,0 +1,90 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"medi/internal/summary"
+	"medi/internal/videoforecast"
+	"medi/internal/videosummary"
+
+	"github.com/gin-gonic/gin"
+)
+
+// VideoSummaryService is the stored-or-new summary of the newest video for a place;
+// *videosummary.Service satisfies it.
+type VideoSummaryService interface {
+	Get(ctx context.Context, p videosummary.Place) (*videosummary.Shown, error)
+}
+
+// AreaVideoSummaryResponse is the body of GET /areas/{id}/video-summary.
+type AreaVideoSummaryResponse struct {
+	AreaID string `json:"areaId" example:"q3Xk9TzP2mLwR8sVb1Yc"`
+	// Video is the video the summary comes from; null when there is nothing to show.
+	Video *AreaVideo `json:"video" extensions:"x-nullable"`
+	// Summary is plain text of at most 120 words; left out when there is nothing to show.
+	Summary string `json:"summary,omitempty" example:"Light snow is likely in the San Juans on Jan 2 to Jan 4, if the low forms."`
+}
+
+// AreaVideo is one Chris Tomer video.
+type AreaVideo struct {
+	Title       string    `json:"title" example:"Mountain Weather Update 12/30"`
+	URL         string    `json:"url" example:"https://www.youtube.com/watch?v=abcdefghijk"`
+	PublishedAt time.Time `json:"publishedAt" example:"2026-12-30T16:30:00Z"`
+}
+
+// handleGetAreaVideoSummary godoc
+// @Summary      What Chris Tomer's newest video says for a saved area
+// @Description  For one of the signed-in user's areas: a short AI summary of what the newest "Mountain Weather Update" video says for the area's part of its state, its state and the storms that reach it, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.
+// @Tags         areas
+// @Produce      json
+// @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
+// @Param        id             path      string  true  "Area ID"
+// @Success      200            {object}  AreaVideoSummaryResponse
+// @Failure      401            {object}  ErrorResponse  "no valid token"
+// @Failure      404            {object}  ErrorResponse  "no such area for this user (code not_found)"
+// @Failure      503            {object}  ErrorResponse  "the saved areas can't be read (code areas_unavailable)"
+// @Router       /areas/{id}/video-summary [get]
+func (app *App) handleGetAreaVideoSummary(c *gin.Context) {
+	user, ok := areasUser(c)
+	if !ok {
+		return
+	}
+	area, err := app.areasService.Get(c.Request.Context(), user.UID, c.Param("id"))
+	if err != nil {
+		app.writeAreasError(c, err)
+		return
+	}
+	resp := AreaVideoSummaryResponse{AreaID: area.ID}
+	if app.videoSummaries == nil {
+		c.JSON(http.StatusOK, resp)
+		return
+	}
+	point, err := app.locationService.GetForecastPoint(area.Latitude, area.Longitude)
+	if err != nil || point == nil {
+		app.logger.Error("failed to look up the point of a saved area for its video summary", "error", err)
+		c.JSON(http.StatusOK, resp)
+		return
+	}
+	place, ok := videosummary.PlaceOf(point.Location)
+	if !ok {
+		c.JSON(http.StatusOK, resp)
+		return
+	}
+	// Not cancelled when the caller leaves: the Claude request is already counted and paid for.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), summaryTimeout)
+	defer cancel()
+	shown, err := app.videoSummaries.Get(ctx, place)
+	switch {
+	case errors.Is(err, summary.ErrLimitReached):
+		app.logger.Warn("no video summary: a limit on Claude requests was reached", "error", err)
+	case err != nil:
+		app.logger.Error("no video summary could be made", "error", err)
+	case shown != nil:
+		resp.Summary = shown.Text
+		resp.Video = &AreaVideo{Title: shown.Video.Title, URL: videoforecast.WatchURL(shown.Video.ID), PublishedAt: shown.Video.PublishedAt.UTC()}
+	}
+	c.JSON(http.StatusOK, resp)
+}

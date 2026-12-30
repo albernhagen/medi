@@ -1,13 +1,13 @@
-# Stores a transcript of Chris Tomer's newest forecast video (MEDI-420, MEDI-421): the api image's
-# videoforecast command as a Cloud Run job, started hourly in the morning. A run stops at once when the
-# newest video is already stored, and the command sends Gemini at most 3 requests a day. As with the
-# digest, Terraform ignores the job's template and deploy-prod.yml ships its image and settings.
+# Stores a transcript of Chris Tomer's newest forecast video and has Claude summarize it for each saved
+# area's county (MEDI-420, MEDI-421, MEDI-408): the api image's videoforecast command as a Cloud Run job,
+# started hourly in the morning. A run asks Gemini nothing when the newest video is already stored. The
+# command sends at most 3 requests a day to Gemini and 15 to Claude. As with the digest, Terraform ignores the job's template and deploy-prod.yml ships its image and settings.
 
 locals {
   video_forecast_settings = {
     version        = 1
     serviceAccount = google_service_account.video_forecast.email
-    # The command stops itself after 8 minutes.
+    # The command stops itself after 9 and a half minutes.
     timeout    = "600s"
     maxRetries = 0
     cpu        = "1"
@@ -20,8 +20,9 @@ locals {
       MEDI_LOG_FORMAT     = "json"
     }
     secrets = {
-      MEDI_GEMINI_APIKEY  = "${google_secret_manager_secret.this["medi-gemini-api-key"].secret_id}:latest"
-      MEDI_YOUTUBE_APIKEY = "${google_secret_manager_secret.this["medi-youtube-api-key"].secret_id}:latest"
+      MEDI_ANTHROPIC_APIKEY = "${google_secret_manager_secret.this["medi-anthropic-api-key"].secret_id}:latest"
+      MEDI_GEMINI_APIKEY    = "${google_secret_manager_secret.this["medi-gemini-api-key"].secret_id}:latest"
+      MEDI_YOUTUBE_APIKEY   = "${google_secret_manager_secret.this["medi-youtube-api-key"].secret_id}:latest"
     }
   }
 }

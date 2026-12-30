@@ -32,7 +32,7 @@ Covers the prod GCP project, its Terraform state, its billing budget and what ru
 - The alert address is in the gitignored `terraform.tfvars` and in Terraform state, never in the repo.
 - Five `*-runtime-settings` secrets hold the services' settings, written by Terraform and so also in its state. They name the app's secrets but never hold their values.
 - Four app secrets in Secret Manager: `medi-anthropic-api-key`, `medi-caic-owner-email`, `medi-resend-api-key` and `medi-google-client-secret`. Terraform makes them empty and Andy adds the values with `gcloud` from the clipboard, so no value is in the repo, `terraform.tfvars` or state.
-- Two more app secrets that Andy doesn't type in (ADR-0153). `medi-gemini-api-key` is copied from GitHub by each deploy and spends from a prepaid balance. `medi-youtube-api-key` is made by Terraform, so it is in the state too; it can only read public YouTube data.
+- Two more app secrets that Andy doesn't type in (ADR-0153). `medi-gemini-api-key` is copied from GitHub by each deploy and spends from a prepaid balance. `medi-youtube-api-key` is made by Terraform, so it is in the state too; it can only read public YouTube data. The video job also reads `medi-anthropic-api-key`, for its summaries (ADR-0189).
 - A Cloudflare token for Medi, in Andy's keychain only. It can edit the whole `andybernhagen.com` zone.
 
 ## Mitigations in place

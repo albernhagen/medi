@@ -34,6 +34,9 @@ import (
 	"medi/internal/summary/firestorecalls"
 	"medi/internal/summary/firestoresummaries"
 	"medi/internal/timezone"
+	"medi/internal/videoforecast/firestorevideos"
+	"medi/internal/videosummary"
+	"medi/internal/videosummary/firestorevideosummaries"
 	"medi/internal/weather"
 	"time"
 
@@ -96,6 +99,9 @@ type App struct {
 	summaryService SummaryService
 	// summaryBundles gathers one area's sources for the summary.
 	summaryBundles SummaryBundler
+	// videoSummaries serves GET /areas/{id}/video-summary (MEDI-408). Nil when no Claude key is set: the
+	// route answers with nothing to show.
+	videoSummaries VideoSummaryService
 	cfg            *config.Config
 	// ownerEmail is MEDI_OWNEREMAIL, normalised: the one account that manages the invite list
 	// (ADR-0149). Empty means nobody. Never log it.
@@ -326,6 +332,13 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			Observations: reportsSvc,
 		}, time.Now)
 		app.summaryService = summary.NewService(firestoresummaries.New(fsClient), summary.NewWriter(claude, time.Now), time.Now, 0)
+		// Video summaries count in their own daily cap as well as the shared one.
+		videoClaude := newSummaryClient(cfg, logger, videosummary.Calls{
+			Own:    firestorecalls.NewIn(fsClient, firestorevideosummaries.CallCollection),
+			Shared: firestorecalls.New(fsClient),
+		})
+		app.videoSummaries = videosummary.NewService(firestorevideos.New(fsClient), firestorevideosummaries.New(fsClient),
+			videosummary.NewWriter(videoClaude), time.Now)
 	} else {
 		logger.Warn("MEDI_ANTHROPIC_APIKEY is not set: area summaries answer not_configured")
 	}

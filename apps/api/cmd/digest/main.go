@@ -78,6 +78,9 @@ import (
 	"medi/internal/summary/firestoresummaries"
 	"medi/internal/timezone"
 	"medi/internal/types"
+	"medi/internal/videoforecast/firestorevideos"
+	"medi/internal/videosummary"
+	"medi/internal/videosummary/firestorevideosummaries"
 	"medi/internal/weather"
 )
 
@@ -439,6 +442,7 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		locate: location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
 		build:  builder.Build,
 		glance: todaySvc.GetToday,
+		video:  videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
 		store:  store,
 		budget: budget,
 		now:    time.Now,

@@ -178,3 +178,46 @@ func TestFirestoreErrorsAreErrors(t *testing.T) {
 		t.Error("TakeAttempt: want an error")
 	}
 }
+
+func TestNewest(t *testing.T) {
+	const doc = `[{"document":{"name":"n","fields":{"videoId":{"stringValue":"aaaaaaaaaa1"},"title":{"stringValue":"Invented"},` +
+		`"publishedAt":{"timestampValue":"2026-12-30T16:00:00Z"},"transcript":{"stringValue":"00:00 Invented."},` +
+		`"model":{"stringValue":"gemini-test"},"storedAt":{"timestampValue":"2026-12-30T17:00:00Z"}}}}]`
+	for name, tc := range map[string]struct {
+		answer    string
+		status    int
+		found, ok bool
+	}{
+		"the newest":     {answer: doc, status: 200, found: true, ok: true},
+		"none stored":    {answer: `[{"readTime":"2026-12-30T17:00:00Z"}]`, status: 200, ok: true},
+		"no transcript":  {answer: strings.Replace(doc, "00:00 Invented.", "", 1), status: 200},
+		"a bad video ID": {answer: strings.Replace(doc, "aaaaaaaaaa1", "../x", 1), status: 200},
+		"an error entry": {answer: `[{"error":{"code":9}}]`, status: 200},
+		"refused":        {answer: `{}`, status: 403},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				asked = r.URL.Path + string(raw)
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.answer)
+			}))
+			defer srv.Close()
+			client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: strings.TrimPrefix(srv.URL, "http://")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, found, err := firestorevideos.New(client).Newest(context.Background())
+			if (err == nil) != tc.ok || found != tc.found {
+				t.Fatalf("Newest = %+v, %v, %v", got, found, err)
+			}
+			if found && (got.Video.ID != "aaaaaaaaaa1" || got.Text != "00:00 Invented." || got.Video.PublishedAt.Hour() != 16) {
+				t.Errorf("Newest = %+v", got)
+			}
+			if !strings.Contains(asked, ":runQuery") || !strings.Contains(asked, `"DESCENDING"`) || !strings.Contains(asked, "publishedAt") {
+				t.Errorf("asked %s", asked)
+			}
+		})
+	}
+}

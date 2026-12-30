@@ -16,6 +16,7 @@ import {
   areaIdInput,
   loadAccuracy,
   loadAreaSummary,
+  loadAreaVideoSummary,
   loadAvalanche,
   loadCaicDiscussion,
   loadDiscussion,
@@ -37,6 +38,8 @@ import { StationSentenceSlot } from "./right-now-view";
 import { AvalancheReportsSlot } from "./reports";
 import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
 import { isCanadian } from "./town-forecast";
+import { videoSummaryFor } from "./video-summary";
+import { VideoSourceSlot, VideoSummarySlot } from "./video-summary-section";
 import { headingName, knownZone } from "./view";
 
 const DESCRIPTION = "Every weather model's snow forecast for a place, from Open-Meteo.";
@@ -92,6 +95,8 @@ export async function generateMetadata({
 //   areas are read alongside the forecast, so the name costs no extra wait in most cases.
 // - A saved area's AI summary, under the summary sentence, asked for only once the saved areas say
 //   the point is one and the forecast is ready (MEDI-186). Any other point makes no summary call.
+// - What Chris Tomer's newest video says for a saved area, after the weather office's words, with its
+//   own line in Sources (MEDI-408). Both show nothing when there is no summary.
 export default async function ForecastPage({
   searchParams,
 }: {
@@ -118,6 +123,10 @@ export default async function ForecastPage({
   const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
     state.status === "ready" ? loadProbabilities(input.latitude, input.longitude) : undefined;
+  const video =
+    saved && parsed.ok && state.status === "ready"
+      ? videoSummaryFor(saved, parsed.coordinates, (areaId) => loadAreaVideoSummary(input, areaId))
+      : null;
   const now = new Date();
   // The page's other avalanche text. It sits inside the center's text when there is some; `top`
   // is the same text shown on its own, with its sections headed one level higher (MEDI-290).
@@ -198,9 +207,15 @@ export default async function ForecastPage({
         <>
           {canadian ? null : <DiscussionSlot state={state} discussion={discussion} />}
           <TownForecastSlot result={town} zone={zone} announce={canadian} />
+          {video ? <VideoSummarySlot result={video} zone={zone} /> : null}
         </>
       }
-      sources={<TownSourceSlot result={town} />}
+      sources={
+        <>
+          <TownSourceSlot result={town} />
+          {video ? <VideoSourceSlot result={video} zone={zone} /> : null}
+        </>
+      }
     />
   );
 }

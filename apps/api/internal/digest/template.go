@@ -78,6 +78,8 @@ type Forecast struct {
 	Avalanche Avalanche
 	// Summary is the stored AI summary. Empty leaves the summary section out.
 	Summary string
+	// Video is what Chris Tomer's newest video says for the area (MEDI-408); nil leaves it out.
+	Video *Video
 	// Weather is one entry per day, earliest first.
 	Weather []WeatherDay
 	// WeatherSource and WeatherURL name and link the weather source's own page for the area, such as
@@ -107,6 +109,16 @@ type Forecast struct {
 	// Warning is true when a warning is in effect, such as an avalanche center's warning notice. An
 	// Environment Canada alert of type warning counts too, whatever this says.
 	Warning bool
+}
+
+// Video is the stored summary of Chris Tomer's newest "Mountain Weather Update" video for one area.
+type Video struct {
+	Text string
+	// URL is the video on YouTube.
+	URL         string
+	PublishedAt time.Time
+	// TimeZone is the area's IANA zone, for the video's date.
+	TimeZone string
 }
 
 // Outlook is the area glance's snow ranges and peak gust (MEDI-293), from the current hour. A nil
@@ -351,6 +363,13 @@ type alertView struct {
 	Expires string
 }
 
+// videoView is the video section, every string final.
+type videoView struct {
+	Text string
+	Note string // "Summarized by AI from his video of Wed Dec 30."
+	URL  string // empty for a bad link
+}
+
 type areaView struct {
 	// Anchor is the short block's id, which the overview table links to.
 	Anchor string
@@ -370,6 +389,7 @@ type areaView struct {
 	LinkText    string
 	Summary     string
 	SummaryNote string
+	Video       *videoView
 	Weather     []string
 	WeatherNote string
 	// DiscussionNote is shown in the area when its office's discussion is not available.
@@ -547,6 +567,13 @@ func areaOf(ar AreaForecast, limit int, limits textLimits) (areaView, int) {
 	}
 	if s := clean(r.Summary); s != "" {
 		v.Summary, v.SummaryNote = s, summaryNote
+	}
+	if vid := r.Video; vid != nil && clean(vid.Text) != "" {
+		v.Video = &videoView{
+			Text: clean(vid.Text),
+			Note: "Summarized by AI from his video of " + vid.PublishedAt.In(location(vid.TimeZone)).Format("Mon Jan 2") + ".",
+			URL:  httpURL(vid.URL),
+		}
 	}
 	loc := location(av.TimeZone)
 	for i, d := range r.Weather {
@@ -1203,6 +1230,16 @@ Summary
 {{.Summary}}
 {{.SummaryNote}}
 {{- end}}
+{{- with .Video}}
+
+What Chris Tomer says
+{{.Text}}
+{{.Note}}
+{{- if .URL}}
+Watch it on YouTube
+{{.URL}}
+{{- end}}
+{{- end}}
 
 Weather
 {{- range .Weather}}
@@ -1448,6 +1485,11 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 <h3 style="margin:16px 0 8px;font-size:18px">Summary</h3>
 <p style="margin:0;font-size:18px;font-weight:600;line-height:1.35">{{.Summary}}</p>
 <p style="margin:4px 0 0;font-size:14px;color:#55575C">{{.SummaryNote}}</p>
+{{- end}}
+{{- with .Video}}
+<h3 style="margin:16px 0 8px;font-size:18px">What Chris Tomer says</h3>
+<p style="margin:0">{{.Text}}</p>
+<p style="margin:4px 0 0;font-size:14px;color:#55575C">{{.Note}}{{if .URL}} <a href="{{.URL}}" style="color:#1747B5">Watch it on YouTube</a>{{end}}</p>
 {{- end}}
 <h3 style="margin:16px 0 8px;font-size:18px">Weather</h3>
 {{- if .Weather}}

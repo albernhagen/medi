@@ -26,6 +26,7 @@ One failed run that a later run made up for needs nothing. To send what is missi
 
 - **Gemini 402:** the prepaid balance is empty. Add funds in [AI Studio](https://aistudio.google.com/billing).
 - **Gemini 401 or 403:** the key was refused. Make a new one, save it as the GitHub secret `GEMINI_API_KEY`, then run [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml).
+- **"video summaries stopped":** the transcript is stored, but Claude or a place lookup failed. The next run writes what is missing.
 - **Anything else** usually ends on its own. It tries a video at most 3 times a day and starts again the next day.
 
 The rest of Medi works without it.

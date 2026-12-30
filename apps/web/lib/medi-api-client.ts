@@ -117,6 +117,11 @@ import {
   type SummaryResult,
   type SummarySource,
 } from "../app/areas/summary";
+import type {
+  ApiVideoSummary,
+  VideoSummaryResult,
+  VideoSummarySource,
+} from "../app/forecast/video-summary";
 import {
   WELCOMES,
   type InviteFailure,
@@ -279,6 +284,7 @@ export type MediApiClient = WeatherForecastSource &
   AreasSource &
   GlanceSource &
   SummarySource &
+  VideoSummarySource &
   PlaceSearchSource &
   InvitesSource &
   AvalancheZonesSource &
@@ -900,6 +906,27 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       }
       return { ok: true, summary };
     },
+
+    async getAreaVideoSummary(id: string): Promise<VideoSummaryResult> {
+      const name = "area video summary";
+      if (!AREA_ID.test(id)) return { ok: false };
+      const answer = await send(
+        apiUrl(`/areas/${id}/video-summary`),
+        name,
+        AREA_SUMMARY_TIMEOUT_MS,
+      );
+      if (answer.kind === "none") return { ok: false };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const video = toApiVideoSummary(answer.body);
+      if (video === undefined) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, video };
+    },
   };
 }
 
@@ -1147,6 +1174,22 @@ export function toApiSummary(body: unknown): ApiSummary | undefined {
     body.forecastUrl == null || body.forecastUrl === "" ? "" : httpsUrl(body.forecastUrl);
   if (forecastUrl === undefined) return undefined;
   return { status, summary, ride, avoid, watch, gaps, createdAt, forecastUrl };
+}
+
+/**
+ * GET /areas/{id}/video-summary's answer, which is untrusted input: null when there is nothing to
+ * show, undefined for a shape that isn't the API's.
+ */
+export function toApiVideoSummary(body: unknown): ApiVideoSummary | null | undefined {
+  if (!isRecord(body)) return undefined;
+  if (body.video === null) return null;
+  if (!isRecord(body.video)) return undefined;
+  const summary = shortText(body.summary, SUMMARY_TEXT_MAX_CHARS);
+  const title = shortText(body.video.title, SUMMARY_TEXT_MAX_CHARS);
+  const url = httpsUrl(body.video.url);
+  const publishedAt = timeOrNull(body.video.publishedAt);
+  if (!summary || title === undefined || !url || !publishedAt) return undefined;
+  return { summary, video: { title, url, publishedAt } };
 }
 
 /** One area from the API, which is untrusted input: every field checked, or undefined. */

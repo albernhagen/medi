@@ -285,6 +285,17 @@ describe("ForecastPage with the AI summary", () => {
           ],
         });
       }
+      if (url.endsWith("/areas/a1/video-summary")) {
+        return reply({
+          areaId: "a1",
+          summary: "Invented snow for the high country.",
+          video: {
+            title: "Mountain Weather Update",
+            url: "https://www.youtube.com/watch?v=aaaaaaaaaa1",
+            publishedAt: "2026-12-27T14:00:00Z",
+          },
+        });
+      }
       if (url.includes("/avalanche/forecast")) return reply({ code: "no_zone" }, 404);
       return reply({ code: "source_failed" }, 502);
     });
@@ -311,10 +322,20 @@ describe("ForecastPage with the AI summary", () => {
     expect(text).toContain("Snow by model");
   });
 
+  it("GivenASavedArea_WhenThePageOpens_ThenWhatChrisTomerSaysWithItsLineInSources", async () => {
+    const { text, urls } = await render(39.11539);
+    expect(urls.filter((url) => url.endsWith("/areas/a1/video-summary"))).toHaveLength(1);
+    expect(text).toContain("What Chris Tomer says");
+    expect(text).toContain("Invented snow for the high country.");
+    expect(text).toContain("Chris Tomer's video, Sun, Dec 27, YouTube.");
+  });
+
   it("GivenAPointThatIsntSaved_WhenThePageOpens_ThenNoSummarySectionOrRequest", async () => {
     const { text, urls } = await render(40);
     expect(urls.some((url) => url.includes("/summary"))).toBe(false);
+    expect(urls.some((url) => url.includes("video-summary"))).toBe(false);
     expect(text).not.toContain("AI summary");
+    expect(text).not.toContain("Tomer");
     expect(text).toContain("Snow by model");
   });
 });

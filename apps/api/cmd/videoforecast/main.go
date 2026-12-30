@@ -1,6 +1,8 @@
 // Command videoforecast stores a transcript of Chris Tomer's newest "Mountain Weather Update" video
 // (MEDI-420, ADR-0146). It finds the video with the YouTube Data API, asks Gemini for the transcript
-// and stores it in Firestore (videoTranscripts/{videoId}). Nobody sees it yet; MEDI-408 will show it.
+// and stores it in Firestore (videoTranscripts/{videoId}). Then it has Claude summarize the newest video
+// for each county with a saved area (videoSummaries/, MEDI-408, ADR-0189), for the forecast page and the
+// daily email. Without MEDI_ANTHROPIC_APIKEY it skips the summaries.
 //
 // It is safe to run many times a day: it stops before any Gemini request when the newest video is
 // already stored, and it sends at most 3 Gemini requests a UTC day in all, counted in Firestore
@@ -17,7 +19,8 @@
 //
 // Settings: MEDI_GEMINI_APIKEY (unset: the feature is off, and the command logs that and exits 0),
 // MEDI_GEMINI_MODEL (default gemini-3.8-flash), MEDI_YOUTUBE_APIKEY (required with the Gemini key) and
-// MEDI_APP_USERAGENT. Exit codes: 0 when stored, already stored, no matching video, the day's limit
+// MEDI_APP_USERAGENT; for the summaries, MEDI_ANTHROPIC_APIKEY, MEDI_ANTHROPIC_MODEL and
+// MEDI_ANTHROPIC_DAILYCAP. Exit codes: 0 when stored, already stored, no matching video, a day's limit
 // reached or off; 1 when a step failed; 2 for a bad setting, named but never printed.
 package main
 
@@ -35,16 +38,24 @@ import (
 	"syscall"
 	"time"
 
+	"medi/internal/areas/firestoreareas"
 	"medi/internal/config"
 	"medi/internal/firestorerest"
+	"medi/internal/providers/anthropic"
 	"medi/internal/providers/gemini"
+	"medi/internal/providers/openstreetmap"
 	"medi/internal/providers/youtube"
+	"medi/internal/summary"
+	"medi/internal/summary/firestorecalls"
 	"medi/internal/videoforecast"
 	"medi/internal/videoforecast/firestorevideos"
+	"medi/internal/videosummary"
+	"medi/internal/videosummary/firestorevideosummaries"
 )
 
-// timeout bounds one run. The Gemini request alone may take up to 5 minutes.
-const timeout = 8 * time.Minute
+// timeout bounds one run, inside the job's own 10 minutes. The Gemini request alone may take up to 5
+// minutes; summaries there is no time for are written by the next run.
+const timeout = 9*time.Minute + 30*time.Second
 
 // projectID is the form of a Google Cloud project ID.
 var projectID = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
@@ -62,6 +73,13 @@ type refresher interface {
 	Refresh(ctx context.Context) (videoforecast.Result, error)
 }
 
+// tasks are the command's two steps.
+type tasks struct {
+	transcripts refresher
+	// summaries writes the newest video's missing summaries. Nil without a Claude key.
+	summaries func(ctx context.Context) (videosummary.Report, error)
+}
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr, open))
 }
@@ -71,7 +89,7 @@ needs MEDI_GEMINI_APIKEY (unset: off), MEDI_YOUTUBE_APIKEY and MEDI_APP_USERAGEN
 
 // run is the whole command; it returns the exit code. It checks every setting before it builds
 // anything, so a bad command makes no request.
-func run(args []string, getenv func(string) string, stdout, stderr io.Writer, openService func(settings) (refresher, error)) int {
+func run(args []string, getenv func(string) string, stdout, stderr io.Writer, openTasks func(settings) (tasks, error)) int {
 	flags := flag.NewFlagSet("videoforecast", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	project := flags.String("project", "", "the Firebase project: demo-<id> on the emulator, or the real one (required)")
@@ -101,7 +119,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		}
 		return 2
 	}
-	service, err := openService(s)
+	work, err := openTasks(s)
 	if err != nil {
 		fmt.Fprintf(stderr, "videoforecast: %v. Nothing was done.\n", err)
 		return 2
@@ -111,7 +129,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	ctx, cancel := context.WithTimeout(signals, timeout)
 	defer cancel()
 
-	result, err := service.Refresh(ctx)
+	result, err := work.transcripts.Refresh(ctx)
 	if err != nil {
 		attrs := []any{"video", result.Video.ID, "error", err}
 		var status *videoforecast.StatusError
@@ -139,6 +157,28 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	case videoforecast.LimitReached:
 		fmt.Fprintf(stdout, "Not stored: today's %d Gemini requests are used up; %s is tried again tomorrow (UTC).\n", videoforecast.MaxAttemptsPerDay, describe(result.Video))
 	}
+	return summarize(ctx, work, logger, stdout)
+}
+
+// summarize runs the summary step and returns the exit code. The transcript stays stored whatever happens.
+func summarize(ctx context.Context, work tasks, logger *slog.Logger, stdout io.Writer) int {
+	if work.summaries == nil {
+		logger.Info("video summaries are off: MEDI_ANTHROPIC_APIKEY is not set")
+		return 0
+	}
+	report, err := work.summaries(ctx)
+	attrs := []any{"written", report.Written, "already_stored", report.Stored, "left", report.Skipped}
+	switch {
+	case errors.Is(err, summary.ErrLimitReached):
+		logger.Warn("video summaries stopped: a limit on Claude requests was reached", append(attrs, "error", err)...)
+	case err != nil:
+		logger.Error("video summaries stopped; the next run writes the rest", append(attrs, "error", err)...)
+		fmt.Fprintf(stdout, "Wrote %d video summaries, then stopped: %v\n", report.Written, err)
+		return 1
+	default:
+		logger.Info("video summaries run", attrs...)
+	}
+	fmt.Fprintf(stdout, "Video summaries: %d written, %d already stored, %d left for the next run.\n", report.Written, report.Stored, report.Skipped)
 	return 0
 }
 
@@ -170,10 +210,10 @@ func settingsProblem(s settings, getenv func(string) string) string {
 }
 
 // open builds the service from the shared settings (config.Load checks them) and the project's mode.
-func open(s settings) (refresher, error) {
+func open(s settings) (tasks, error) {
 	cfg, err := config.Load()
 	if err != nil {
-		return nil, err
+		return tasks{}, err
 	}
 	return build(s, cfg, endpoints{})
 }
@@ -184,9 +224,10 @@ type endpoints struct {
 	firestore string
 	youtube   string
 	gemini    string
+	claude    string
 }
 
-func build(s settings, cfg *config.Config, e endpoints) (refresher, error) {
+func build(s settings, cfg *config.Config, e endpoints) (tasks, error) {
 	opts := firestorerest.Options{ProjectID: s.project, EmulatorHost: s.firestore, BaseURL: e.firestore}
 	if s.real {
 		opts.EmulatorHost = ""
@@ -194,14 +235,36 @@ func build(s settings, cfg *config.Config, e endpoints) (refresher, error) {
 	}
 	client, err := firestorerest.New(opts)
 	if err != nil {
-		return nil, err
+		return tasks{}, err
 	}
 	transcriber, err := gemini.NewClient(s.logger, gemini.Options{
 		APIKey: cfg.Gemini.APIKey, Model: cfg.Gemini.Model, UserAgent: cfg.App.UserAgent, BaseURL: e.gemini,
 	})
 	if err != nil {
-		return nil, err
+		return tasks{}, err
 	}
 	uploads := youtube.NewClient(cfg.YouTube.APIKey, cfg.App.UserAgent, e.youtube)
-	return videoforecast.NewService(uploads, transcriber, firestorevideos.New(client), time.Now), nil
+	videos := firestorevideos.New(client)
+	work := tasks{transcripts: videoforecast.NewService(uploads, transcriber, videos, time.Now)}
+	claude := anthropic.NewClient(s.logger, anthropic.Options{
+		APIKey: cfg.Anthropic.APIKey, Model: cfg.Anthropic.Model, DailyCap: cfg.Anthropic.DailyCap,
+		Counter: videosummary.Calls{
+			Own:    firestorecalls.NewIn(client, firestorevideosummaries.CallCollection),
+			Shared: firestorecalls.New(client),
+		},
+		UserAgent: cfg.App.UserAgent, BaseURL: e.claude,
+	})
+	if claude.Configured() {
+		saved := savedPlaces{areas: firestoreareas.New(client), lookup: openstreetmap.NewClient(s.logger, cfg.App.UserAgent).Lookup,
+			pause: lookupPause, logger: s.logger}
+		service := videosummary.NewService(videos, firestorevideosummaries.New(client), videosummary.NewWriter(claude), time.Now)
+		work.summaries = func(ctx context.Context) (videosummary.Report, error) {
+			places, err := saved.list(ctx)
+			if err != nil {
+				return videosummary.Report{}, err
+			}
+			return service.Cover(ctx, places)
+		}
+	}
+	return work, nil
 }

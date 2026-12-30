@@ -7,6 +7,8 @@
 - `digestSends/{YYYY-MM-DD}`: the day's count of emails sent through Resend, for its daily cap (ADR-0088). Digests and welcome emails share it.
 - `welcomeSends/{YYYY-MM-DD}`: the day's count of welcome emails, at most 20 (ADR-0149).
 - `summaries/{shareKey}`: one stored AI summary per forecast point, time zone and avalanche zone, with a hash of its inputs. It is replaced when the inputs change and the stored one is at least 6 hours old, or sooner when a new day starts or its avalanche forecast expires or is replaced. It holds no avoid list: that is built from the center's forecast when the summary is served.
+- `videoTranscripts/{videoId}`: a transcript of each Chris Tomer video, and `geminiCalls/{YYYY-MM-DD}`, the day's Gemini requests (ADR-0146).
+- `videoSummaries/{videoId}-{place hash}`: what one video says for one county, written once and never replaced; an empty text means it says nothing. `videoSummaryCalls/{YYYY-MM-DD}` counts the Claude requests made for them, at most 15 a day, which `claudeCalls` counts too (ADR-0189).
 - `forecastRecords/{point}_{date}`: what each model forecast for one saved point (rounded to 0.01 degrees) on one date, as daily water and snow for up to 15 days. The `forecastcheck` job writes them from the saved forecasts. They never expire (ADR-0167).
 
 **Firebase Auth** holds user accounts (its emulator today). The web server keeps the Firebase ID token in an HttpOnly cookie (`medi_session`, at most an hour).

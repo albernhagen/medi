@@ -139,16 +139,17 @@ function filesImportedBy(start: URL): URL[] {
   return [...seen.values()];
 }
 
-/** The forecast page's own requests: a saved area also asks for its AI summary. */
-const FORECAST_PAGE_REQUESTS = 10;
+/** The forecast page's own requests: a saved area also asks for its AI summary and Chris Tomer's video summary. */
+const FORECAST_PAGE_REQUESTS = 11;
 
 describe("API requests per page and action (MEDI-487)", () => {
-  it("GivenASavedUsCaicArea_WhenItsForecastOpens_ThenMakesTenRequestsEachOnce", async () => {
+  it("GivenASavedUsCaicArea_WhenItsForecastOpens_ThenMakesElevenRequestsEachOnce", async () => {
     api.save("Mesa Lakes");
     const calls = await forecastLoad({ ...point, area: "a1" });
     expect(calls.sort()).toEqual([
       "GET /areas",
       "GET /areas/a1/summary",
+      "GET /areas/a1/video-summary",
       "GET /avalanche/discussion",
       "GET /avalanche/forecast",
       "GET /snow/depth",
@@ -167,7 +168,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(state.status).toBe("saved");
     expect(api.calls.slice(before)).toEqual(["POST /areas"]);
     // Any revalidatePath in a server action makes Next.js render the current page again in the
-    // action's answer: one more forecast page load, so 1 + 10 = 11 requests.
+    // action's answer: one more forecast page load, so 1 + 11 = 12 requests.
     expect(revalidated).toHaveLength(1);
   });
 

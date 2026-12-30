@@ -1,0 +1,74 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"medi/internal/types"
+	"medi/internal/videoforecast"
+	"medi/internal/videosummary"
+)
+
+type stubVideoSummaries struct {
+	shown *videosummary.Shown
+	err   error
+	asked []videosummary.Place
+}
+
+func (s *stubVideoSummaries) Get(_ context.Context, p videosummary.Place) (*videosummary.Shown, error) {
+	s.asked = append(s.asked, p)
+	return s.shown, s.err
+}
+
+func TestGetAreaVideoSummary(t *testing.T) {
+	shown := &videosummary.Shown{Text: "Invented snow.", Video: videoforecast.Video{ID: "aaaaaaaaaa1", Title: "Mountain Weather Update", PublishedAt: time.Date(2026, 12, 30, 16, 0, 0, 0, time.UTC)}}
+	point := testPoint()
+	point.Location = types.LocationInfo{County: "San Juan County", State: "Colorado", CountryCode: "us"}
+	noState := testPoint()
+	noState.Location = types.LocationInfo{CountryCode: "us"}
+	for name, tc := range map[string]struct {
+		svc   *stubVideoSummaries
+		loc   *stubLocationService
+		shows bool
+		asked int
+	}{
+		"a summary":       {svc: &stubVideoSummaries{shown: shown}, loc: &stubLocationService{fp: point}, shows: true, asked: 1},
+		"nothing to show": {svc: &stubVideoSummaries{}, loc: &stubLocationService{fp: point}, asked: 1},
+		"a failure":       {svc: &stubVideoSummaries{err: errors.New("down")}, loc: &stubLocationService{fp: point}, asked: 1},
+		"no state":        {svc: &stubVideoSummaries{shown: shown}, loc: &stubLocationService{fp: noState}},
+		"a failed lookup": {svc: &stubVideoSummaries{shown: shown}, loc: &stubLocationService{err: errors.New("down")}},
+		"no Claude key":   {loc: &stubLocationService{fp: point}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, id := newGlanceTestApp(t, tc.loc, &stubTodayService{}, &stubAvalancheService{})
+			if tc.svc != nil {
+				app.videoSummaries = tc.svc
+			}
+			w := areasRequest(app, http.MethodGet, "/areas/"+id+"/video-summary", tokenFor("uid-1"), "")
+			var body AreaVideoSummaryResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &body); w.Code != http.StatusOK || err != nil || body.AreaID != id {
+				t.Fatalf("code = %d, body = %s", w.Code, w.Body)
+			}
+			if !tc.shows && (body.Summary != "" || !strings.Contains(w.Body.String(), `"video":null`)) {
+				t.Errorf("body = %s, want nothing to show", w.Body)
+			}
+			if tc.shows && (body.Summary != "Invented snow." || body.Video == nil || body.Video.URL != "https://www.youtube.com/watch?v=aaaaaaaaaa1") {
+				t.Errorf("body = %s", w.Body)
+			}
+			if tc.svc != nil && len(tc.svc.asked) != tc.asked {
+				t.Errorf("asked %v", tc.svc.asked)
+			}
+		})
+	}
+	svc := &stubVideoSummaries{shown: shown}
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: point}, &stubTodayService{}, &stubAvalancheService{})
+	app.videoSummaries = svc
+	if w := areasRequest(app, http.MethodGet, "/areas/"+id+"/video-summary", tokenFor("uid-2"), ""); w.Code != http.StatusNotFound || len(svc.asked) != 0 {
+		t.Errorf("another user's area: %d, asked %v", w.Code, svc.asked)
+	}
+}

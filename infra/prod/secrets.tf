@@ -4,7 +4,7 @@
 locals {
   # Which accounts read each secret; nothing gets a project-wide accessor role.
   secret_readers = {
-    "medi-anthropic-api-key"    = { api = google_service_account.api.email, digest = google_service_account.digest.email }
+    "medi-anthropic-api-key"    = { api = google_service_account.api.email, digest = google_service_account.digest.email, video-forecast = google_service_account.video_forecast.email }
     "medi-caic-owner-email"     = { api = google_service_account.api.email, digest = google_service_account.digest.email }
     "medi-resend-api-key"       = { api = google_service_account.api.email, digest = google_service_account.digest.email }
     "medi-google-client-secret" = { web = google_service_account.web.email }

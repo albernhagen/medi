@@ -12,6 +12,8 @@ import (
 	"medi/internal/providers/openmeteo"
 	"medi/internal/summary"
 	"medi/internal/types"
+	"medi/internal/videoforecast"
+	"medi/internal/videosummary"
 	"medi/internal/weather"
 )
 
@@ -49,6 +51,9 @@ type forecasts struct {
 	glance func(types.ForecastPoint) (*weather.Today, error)
 	// store is nil when there are no stored summaries to read.
 	store summary.Store
+	// video reads the stored summary of Chris Tomer's newest video for a place (MEDI-408). It never asks
+	// Claude. Nil leaves the email's video section out.
+	video func(ctx context.Context, p videosummary.Place) (*videosummary.Shown, error)
 	// budget is the digest's Open-Meteo budget; the water history backfill spends from a share of it.
 	budget *openmeteo.DailyBudget
 	now    func() time.Time
@@ -151,7 +156,26 @@ func (f *forecasts) read(ctx context.Context, a digest.Area) (digest.Forecast, e
 			fc.Summary = c.Summary
 		}
 	}
+	fc.Video = f.videoFor(ctx, point, bundle.TimeZone)
 	return fc, nil
+}
+
+// videoFor is the stored video summary for the point's county, or nil. The section is optional: a
+// failure is logged and the email goes without it.
+func (f *forecasts) videoFor(ctx context.Context, point *types.ForecastPoint, zone string) *digest.Video {
+	place, ok := videosummary.PlaceOf(point.Location)
+	if f.video == nil || !ok {
+		return nil
+	}
+	shown, err := f.video(ctx, place)
+	if err != nil {
+		f.logger.Warn("digest: could not read the video summary; sending without it", "error", err)
+		return nil
+	}
+	if shown == nil {
+		return nil
+	}
+	return &digest.Video{Text: shown.Text, URL: videoforecast.WatchURL(shown.Video.ID), PublishedAt: shown.Video.PublishedAt, TimeZone: zone}
 }
 
 // avalancheNotes are the sentences shown instead of a danger rating, by the bundle's missing reason.

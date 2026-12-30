@@ -32,7 +32,7 @@ Andy approved a new order on 2026-12-29. `docs/product/redesign.md` has each par
 1. Area name, one quiet line of facts, and the "right now" line.
 2. Avalanche danger with its problems, beside the next storm headline and the AI summary.
 3. 14 days, day by day.
-4. What the avalanche center says and what the weather office says, each opening in full in place.
+4. What the avalanche center says and what the weather office says, each opening in full in place, then for a saved area what Chris Tomer says.
 5. The snow field, hour by hour (see [The snow field](#the-snow-field)).
 6. Snow by model table, then nearby stations and places with measured snow depth.
 7. Footer: sources, the Light and Dark switch (signed-in readers only), and the Open-Meteo credit.
@@ -50,7 +50,7 @@ Built today (MEDI-290, MEDI-298): the header, then weather warnings when there a
 
 - The header runs the full width: area name, the quiet line of facts, Save.
 - Then two equal columns with a 64 px gap: "Avalanche danger" on the left, with its two days of danger and its problem rows; "Next storm" on the right, with the storm headline at the summary sentence size, its detail sentence, a quiet line about other snow, and then the AI summary. With no avalanche section, "Next storm" takes the whole row.
-- "What the avalanche center says", then "What the weather office says", each full width above a 1 px rule. The center's bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes, CAIC's Regional Discussion and public reports. The weather office's key messages show, or its first section when it has none, and "Read the full discussion" opens the rest in place. Each discussion section's heading sits in a 216 px column, its text beside it, at most 70 characters a line. For a Canadian point the town forecast takes the weather office's place.
+- "What the avalanche center says", then "What the weather office says", each full width above a 1 px rule. The center's bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes, CAIC's Regional Discussion and public reports. The weather office's key messages show, or its first section when it has none, and "Read the full discussion" opens the rest in place. Each discussion section's heading sits in a 216 px column, its text beside it, at most 70 characters a line. For a Canadian point the town forecast takes the weather office's place. "What Chris Tomer says" (MEDI-408) comes third, above its own 1 px rule: a quiet line with the video's date and link, then one paragraph of at most 120 words. It shows only for a saved area with a summary.
 - The snow field runs the full width.
 - Below the field, two columns at 7 to 5 with a 72 px gap: the snow by model table on the left, measured snow depth on the right. With no measured depth, the table takes the whole row.
 - Sources and the Open-Meteo credit, then the Light and Dark switch, in the footer.
