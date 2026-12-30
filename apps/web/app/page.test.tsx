@@ -24,19 +24,14 @@ vi.mock("next/headers", () => ({
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
   useRouter: () => ({ push: () => {} }),
+  redirect: (path: string) => {
+    throw new Error(`redirect:${path}`);
+  },
 }));
 
 describe("Home", () => {
-  it("GivenFirstVisit_WhenRendered_ThenTheFormLeadsToTheForecastPage", () => {
-    const html = renderToStaticMarkup(<Home />);
-    expect(html).toContain("<h1>Medi</h1>");
-    expect(html).toMatch(/<svg class="logo-plate"[^>]*role="img" aria-label="Medi">/);
-    expect(html).toMatch(/<form [^>]*action="\/forecast" method="get"/);
-    expect(html).toContain('<label for="latitude">Latitude</label>');
-    expect(html).toContain('<label for="longitude">Longitude</label>');
-    expect(html).toContain('name="latitude"');
-    expect(html).toContain('name="longitude"');
-    expect(html).toContain('<button type="submit">Show forecast</button>');
+  it("GivenAnyVisit_WhenRendered_ThenGoesToTheAreasPage", () => {
+    expect(() => Home()).toThrow("redirect:/areas");
   });
 });
 
@@ -62,7 +57,8 @@ describe("RootLayout", () => {
     expect(html).toMatch(/^<html lang="en" class="font-sofia font-semi"><head><script>/);
     expect(html).toContain(`<script>${THEME_SCRIPT}</script></head>`);
     expect(html).toMatch(/<body><a class="skip-link"[^]*<header class="shell-bar">/);
-    expect(html).toContain('<nav class="shell-nav" aria-label="Main">');
+    // Signed out, no page links: every one would only lead back to sign-in (MEDI-413).
+    expect(html).not.toContain("shell-nav");
     // The Light and Dark switch is in the footer, after the page, not in the top bar (MEDI-290).
     const bar = html.slice(html.indexOf('<header class="shell-bar">'), html.indexOf("</header>"));
     expect(bar).not.toContain("theme-switch");
@@ -70,6 +66,7 @@ describe("RootLayout", () => {
       /<div id="content" class="shell-content"><p>child<\/p><\/div><footer class="shell-foot"><div class="shell-foot-inner"><div class="theme-switch" role="group" aria-label="Theme">[^]*<\/footer><\/body><\/html>$/,
     );
     expect(metadata.title).toBe("Medi");
+    expect(metadata.robots).toEqual({ index: false, follow: false });
     expect(html).not.toContain("shell-area");
     // Signed out, there is nothing to search.
     expect(html).not.toContain("place-search");
@@ -77,16 +74,15 @@ describe("RootLayout", () => {
   });
 
   it("GivenTheAreaSlot_WhenRendered_ThenPutsItInTheTopBarOnALineAfterTheNavigation", async () => {
-    session.token = "";
+    session.token = "token-1";
     const html = renderToStaticMarkup(
       await RootLayout({
         children: <p>child</p>,
         area: <p className="shell-area">Grand Mesa</p>,
       }),
     );
-    // Signed out, Medi goes home: /areas would only bounce a visitor to sign-in.
     expect(html).toMatch(
-      /<a class="shell-brand" href="\/"><svg class="logo-wordmark"[^>]*aria-label="Medi">[^]*<\/svg><\/a><nav /,
+      /<a class="shell-brand" href="\/areas"><svg class="logo-wordmark"[^>]*aria-label="Medi">/,
     );
     expect(html).toMatch(/<\/nav><p class="shell-area">Grand Mesa[^]*<\/header>/);
   });

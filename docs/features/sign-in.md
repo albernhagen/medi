@@ -4,7 +4,7 @@ A friend signs in at `/sign-in` and is let in only if their email is invited (ME
 
 ## Product
 
-- The home page links to **Sign in**. The page says Medi is invite-only and shows a **Sign in with Google** button.
+- Signed out, every address goes to the sign-in page (MEDI-413). It says Medi is invite-only and shows a **Sign in with Google** button.
 - **Deployed site (Google):** the button goes to Google's account chooser. After the friend picks an account, Google sends them back and the server signs them in. There is no email field.
 - **Local (emulator):** above the button is a "Test Google account" email field. Any email works and no Google account is used.
 - **Invited email:** the browser goes back to the page it came from, or to the [areas dashboard](areas-dashboard.md) when there is none (MEDI-97). Opening `/sign-in` while signed in says "Signed in" and "You're signed in as friend@example.com", with a link to your areas and a **Sign out** button.

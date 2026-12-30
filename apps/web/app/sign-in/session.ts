@@ -193,6 +193,28 @@ export function returnPath(value: unknown): string | null {
   return text;
 }
 
+/**
+ * The only addresses a visitor without a session may open (MEDI-413, ADR-0143): the sign-in page
+ * and its Google routes, its tab icon, and the search box's route, which answers 401 itself.
+ */
+const OPEN_PATHS: ReadonlySet<string> = new Set([
+  "/sign-in",
+  "/sign-in/google",
+  "/sign-in/callback",
+  "/icon.svg",
+  "/search/places",
+]);
+
+/** Where to send a request before any page runs: the sign-in page, or null to let it through. */
+export function signInRedirect(
+  path: string,
+  query: string,
+  session: string | undefined,
+): string | null {
+  if (session || OPEN_PATHS.has(path)) return null;
+  return signInPath(`${path}${query}`);
+}
+
 /** What the sign-in page calls the page it goes back to. */
 export function returnName(next: string): "this forecast" | "your areas" {
   return next.startsWith("/forecast?") ? "this forecast" : "your areas";
