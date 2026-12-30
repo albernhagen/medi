@@ -325,6 +325,11 @@ func (s *locationService) translateLocationInfo(resp *openstreetmap.LookupAPIRes
 		return types.LocationInfo{}, fmt.Errorf("lookup response is nil")
 	}
 
+	return InfoFrom(resp), nil
+}
+
+// InfoFrom maps a reverse lookup answer to the domain's place, for a caller that needs no elevation.
+func InfoFrom(resp *openstreetmap.LookupAPIResponse) types.LocationInfo {
 	// Extract the display name or name as the location name
 	name := resp.DisplayName
 	if resp.Name != "" {
@@ -337,7 +342,7 @@ func (s *locationService) translateLocationInfo(resp *openstreetmap.LookupAPIRes
 		State:       resp.Address.State,
 		Country:     resp.Address.Country,
 		CountryCode: resp.Address.CountryCode,
-	}, nil
+	}
 }
 
 // answerTTL keeps an answer for 30 days and a failure for a minute.

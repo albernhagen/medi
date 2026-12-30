@@ -29,6 +29,7 @@ import { accuracyEnabled, lookUpAccuracy, type AccuracyResult } from "./forecast
 import { lookUpSnowDepth, type SnowDepthResult } from "./measured-depth";
 import { lookUpStationReading, type StationReadingResult } from "./right-now";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
+import type { VideoSummaryResult } from "./video-summary";
 import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
 
 export type SearchParams = Record<string, string | string[] | undefined>;
@@ -312,6 +313,22 @@ export function loadAccuracy(
 export function loadAreaSummary(point: LookupInput, areaId: string): Promise<SummaryResult> {
   return signedIn(point, (api) => api.getAreaSummary(areaId)).catch(
     (error: unknown): SummaryResult => {
+      unstable_rethrow(error);
+      return { ok: false };
+    },
+  );
+}
+
+/**
+ * What Chris Tomer's newest video says for one saved area (MEDI-408). It rejects only with the
+ * redirect to sign-in: any other failure shows nothing.
+ */
+export function loadAreaVideoSummary(
+  point: LookupInput,
+  areaId: string,
+): Promise<VideoSummaryResult> {
+  return signedIn(point, (api) => api.getAreaVideoSummary(areaId)).catch(
+    (error: unknown): VideoSummaryResult => {
       unstable_rethrow(error);
       return { ok: false };
     },

@@ -1,0 +1,353 @@
+// Package videosummary writes and serves the short summaries of Chris Tomer's newest "Mountain Weather
+// Update" video, one for each county with a saved area (MEDI-408, ADR-0189). It reads the stored
+// transcript (internal/videoforecast), asks Claude through summary.Summarizer what the video says for
+// the county and its state, checks the answer and keeps it through the Store port.
+//
+// Areas in the same county and state share one summary, so a video costs one Claude request a county.
+// An avalanche zone is not used: CAIC redraws and renumbers its zones, so a summary made in the
+// afternoon would not be found by the next morning's email.
+//
+// A video over MaxAge old has no summary to show. A video that says nothing about the area's state or
+// region is kept as an empty summary, so it isn't asked about again, and shows nothing.
+//
+// The package has no network or database imports; its adapters are
+// internal/videosummary/firestorevideosummaries, internal/videoforecast/firestorevideos and
+// internal/providers/anthropic.
+package videosummary
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"maps"
+	"strings"
+	"sync"
+	"time"
+
+	"medi/internal/summary"
+	"medi/internal/types"
+	"medi/internal/videoforecast"
+)
+
+// MaxAge is how old a video may be and still be shown.
+const MaxAge = 48 * time.Hour
+
+// MaxPerRun caps the summaries one Cover call writes.
+const MaxPerRun = 10
+
+// maxFailures is how many unusable answers a county gets for one video. After that it counts as nothing
+// to show, so it can't use up the day's requests.
+const maxFailures = 2
+
+// failureWait is how long Get waits after a request that made no summary before it asks again for the
+// same county.
+const failureWait = 15 * time.Minute
+
+// Place is what a summary is written for. Every area with the same Place shares it.
+type Place struct {
+	County  string `json:"county,omitempty"`
+	State   string `json:"state"`
+	Country string `json:"country"`
+}
+
+// PlaceOf reads the place from a point's reverse lookup. ok is false without a state and a country: the
+// video can't be matched to the area then.
+func PlaceOf(l types.LocationInfo) (p Place, ok bool) {
+	p = Place{County: strings.TrimSpace(l.County), State: strings.TrimSpace(l.State), Country: strings.ToUpper(strings.TrimSpace(l.CountryCode))}
+	return p, p.State != "" && p.Country != ""
+}
+
+// Key names the summary of one video for one place. It is a Firestore document ID.
+func Key(videoID string, p Place) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(p.Country + "\n" + p.State + "\n" + p.County)))
+	return videoID + "-" + hex.EncodeToString(sum[:8])
+}
+
+// Current reports whether a video is still recent enough to show.
+func Current(v videoforecast.Video, now time.Time) bool { return now.Sub(v.PublishedAt) <= MaxAge }
+
+// Summary is what the Store keeps for one video and place.
+type Summary struct {
+	VideoID string
+	Place   Place
+	// Text is plain text of at most MaxWords words. Empty means the video says nothing for the place.
+	Text   string
+	MadeAt time.Time
+	// Failures counts the answers that could not be used; Text is empty while it isn't 0.
+	Failures int
+}
+
+// settled is false while another request may still give a summary.
+func (s Summary) settled() bool { return s.Failures == 0 || s.Failures >= maxFailures }
+
+// Store keeps summaries by Key, and which saved areas each video was last written for.
+type Store interface {
+	// Get returns the summary stored under key; found is false when there is none.
+	Get(ctx context.Context, key string) (s Summary, found bool, err error)
+	// Put stores s under Key(s.VideoID, s.Place), replacing what was there.
+	Put(ctx context.Context, s Summary) error
+	// Covered returns the fingerprint of the saved areas the video has been written for in full, or "".
+	Covered(ctx context.Context, videoID string) (string, error)
+	// MarkCovered replaces it.
+	MarkCovered(ctx context.Context, videoID, fingerprint string) error
+}
+
+// Saved is every user's saved areas, as places.
+type Saved interface {
+	// Fingerprint names the set of saved points. It makes no place lookup.
+	Fingerprint(ctx context.Context) (string, error)
+	// Places looks up the points' places. complete is false when some could not be looked up.
+	Places(ctx context.Context) (places []Place, complete bool, err error)
+}
+
+// Transcripts reads the stored transcripts.
+type Transcripts interface {
+	// Newest returns the transcript of the most recently published video; found is false when none is
+	// stored.
+	Newest(ctx context.Context) (t videoforecast.Transcript, found bool, err error)
+}
+
+// Shown is a summary with the video it came from.
+type Shown struct {
+	Video videoforecast.Video
+	Text  string
+}
+
+// Service serves stored summaries and writes missing ones.
+type Service struct {
+	transcripts Transcripts
+	store       Store
+	writer      *Writer
+	now         func() time.Time
+
+	// writing lets one summary be written at a time in this process, so two areas of a county that open
+	// together make one request.
+	writing chan struct{}
+	mu      sync.Mutex
+	failed  map[string]failure
+}
+
+type failure struct {
+	cause error
+	until time.Time
+}
+
+// NewService returns a Service.
+func NewService(transcripts Transcripts, store Store, writer *Writer, now func() time.Time) *Service {
+	return &Service{transcripts: transcripts, store: store, writer: writer, now: now,
+		writing: make(chan struct{}, 1), failed: map[string]failure{}}
+}
+
+// Get returns the newest video's summary for p, writing it when it isn't stored. It returns nil when
+// there is nothing to show: no current video, or one that says nothing for the place. After a request
+// that made no summary it makes no other for that place for failureWait.
+func (s *Service) Get(ctx context.Context, p Place) (*Shown, error) {
+	t, ok, err := newest(ctx, s.transcripts, s.now())
+	if err != nil || !ok {
+		return nil, err
+	}
+	stored, _, err := s.ensure(ctx, t, p)
+	if err != nil {
+		return nil, err
+	}
+	return shown(t.Video, stored), nil
+}
+
+// Report is what one Cover call did, in places.
+type Report struct {
+	Written int
+	// Stored were written before.
+	Stored int
+	// Failed gave an answer that can't be used; the others went on.
+	Failed int
+	// Skipped were left for the next run or for when the area is opened, past MaxPerRun.
+	Skipped int
+	// Unchanged means an earlier run wrote this video for the same saved areas, so nothing was looked up.
+	Unchanged bool
+}
+
+// Cover writes the newest video's missing summaries for the saved areas, at most MaxPerRun of them. A
+// place whose answer can't be used is counted and passed over. It stops when Claude or the store fails,
+// so an outage costs one request a run. It looks up no place without a current video, or when an earlier
+// run covered the same areas.
+func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
+	var r Report
+	t, ok, err := newest(ctx, s.transcripts, s.now())
+	if err != nil || !ok {
+		return r, err
+	}
+	fingerprint, err := saved.Fingerprint(ctx)
+	if err != nil {
+		return r, err
+	}
+	covered, err := s.store.Covered(ctx, t.Video.ID)
+	if err != nil {
+		return r, fmt.Errorf("read which areas the video covers: %w", err)
+	}
+	if covered == fingerprint {
+		r.Unchanged = true
+		return r, nil
+	}
+	places, complete, err := saved.Places(ctx)
+	if err != nil {
+		return r, err
+	}
+	seen := map[string]bool{}
+	for _, p := range places {
+		key := Key(t.Video.ID, p)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if r.Written+r.Failed >= MaxPerRun {
+			r.Skipped++
+			continue
+		}
+		_, wrote, err := s.ensure(ctx, t, p)
+		switch {
+		case unusable(err):
+			r.Failed++
+		case err != nil:
+			return r, err
+		case wrote:
+			r.Written++
+		default:
+			r.Stored++
+		}
+	}
+	if complete && r.Failed == 0 && r.Skipped == 0 {
+		if err := s.store.MarkCovered(ctx, t.Video.ID, fingerprint); err != nil {
+			return r, fmt.Errorf("record which areas the video covers: %w", err)
+		}
+	}
+	return r, nil
+}
+
+// unusable reports whether err is about this place's answer alone, not about Claude or the store.
+func unusable(err error) bool {
+	return errors.Is(err, ErrBadAnswer) || errors.Is(err, ErrTooLong) || errors.Is(err, summary.ErrNoSummary)
+}
+
+// ensure returns the stored summary, or writes and stores it. wrote is true for a new one.
+func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Place) (out Summary, wrote bool, err error) {
+	key := Key(t.Video.ID, p)
+	if out, found, err := s.read(ctx, key); err != nil || found && out.settled() {
+		return out, false, err
+	}
+	select {
+	case s.writing <- struct{}{}:
+		defer func() { <-s.writing }()
+	case <-ctx.Done():
+		return Summary{}, false, ctx.Err()
+	}
+	// Another request may have stored it while this one waited.
+	out, found, err := s.read(ctx, key)
+	if err != nil || found && out.settled() {
+		return out, false, err
+	}
+	failures := out.Failures
+	if cause := s.recentFailure(key); cause != nil {
+		return Summary{}, false, cause
+	}
+	text, err := s.writer.Write(ctx, t, p)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.remember(key, err)
+		}
+		if unusable(err) {
+			failed := Summary{VideoID: t.Video.ID, Place: p, MadeAt: s.now().UTC().Truncate(time.Second), Failures: failures + 1}
+			if perr := s.store.Put(ctx, failed); perr != nil {
+				// Without the count this place could be asked about again and again.
+				return Summary{}, false, fmt.Errorf("count an unusable answer (%v): %w", err, perr)
+			}
+		}
+		return Summary{}, false, err
+	}
+	out = Summary{VideoID: t.Video.ID, Place: p, Text: text, MadeAt: s.now().UTC().Truncate(time.Second)}
+	if err := s.store.Put(ctx, out); err != nil {
+		s.remember(key, err)
+		return Summary{}, false, fmt.Errorf("store the video summary: %w", err)
+	}
+	return out, true, nil
+}
+
+func (s *Service) read(ctx context.Context, key string) (Summary, bool, error) {
+	out, found, err := s.store.Get(ctx, key)
+	if err != nil {
+		return Summary{}, false, fmt.Errorf("read the stored video summary: %w", err)
+	}
+	return out, found, nil
+}
+
+func (s *Service) remember(key string, cause error) {
+	// These cost nothing, so the next request may try at once.
+	if errors.Is(cause, summary.ErrNotConfigured) || errors.Is(cause, summary.ErrLimitReached) || errors.Is(cause, summary.ErrNoCallCount) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failed[key] = failure{cause: cause, until: s.now().Add(failureWait)}
+}
+
+func (s *Service) recentFailure(key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	maps.DeleteFunc(s.failed, func(_ string, f failure) bool { return !now.Before(f.until) })
+	return s.failed[key].cause
+}
+
+// Reader reads what is stored and never asks Claude: the daily email uses it. It reads the newest
+// transcript once, however many areas ask.
+type Reader struct {
+	transcripts Transcripts
+	store       Store
+	now         func() time.Time
+
+	once  sync.Once
+	video videoforecast.Transcript
+	ok    bool
+	err   error
+}
+
+// NewReader returns a Reader for one run.
+func NewReader(transcripts Transcripts, store Store, now func() time.Time) *Reader {
+	return &Reader{transcripts: transcripts, store: store, now: now}
+}
+
+// Get returns the newest video's stored summary for p, or nil when there is none to show.
+func (r *Reader) Get(ctx context.Context, p Place) (*Shown, error) {
+	r.once.Do(func() { r.video, r.ok, r.err = newest(ctx, r.transcripts, r.now()) })
+	if r.err != nil || !r.ok {
+		return nil, r.err
+	}
+	stored, found, err := r.store.Get(ctx, Key(r.video.Video.ID, p))
+	if err != nil {
+		return nil, fmt.Errorf("read the stored video summary: %w", err)
+	}
+	if !found {
+		return nil, nil
+	}
+	return shown(r.video.Video, stored), nil
+}
+
+// newest returns the newest transcript while its video is current.
+func newest(ctx context.Context, transcripts Transcripts, now time.Time) (videoforecast.Transcript, bool, error) {
+	t, found, err := transcripts.Newest(ctx)
+	if err != nil {
+		return videoforecast.Transcript{}, false, fmt.Errorf("read the newest transcript: %w", err)
+	}
+	if !found || !Current(t.Video, now) {
+		return videoforecast.Transcript{}, false, nil
+	}
+	return t, true, nil
+}
+
+func shown(v videoforecast.Video, s Summary) *Shown {
+	if s.Text == "" {
+		return nil
+	}
+	return &Shown{Video: v, Text: s.Text}
+}

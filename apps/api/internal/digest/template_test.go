@@ -185,6 +185,25 @@ func TestComposeLeavesOutAMissingSummary(t *testing.T) {
 	}
 }
 
+func TestComposeShowsWhatChrisTomerSays(t *testing.T) {
+	fc := redMountainForecast()
+	fc.Video = &Video{Text: "Invented <b>snow</b> for the San Juans.", URL: "https://www.youtube.com/watch?v=aaaaaaaaaa1",
+		PublishedAt: time.Date(2026, 12, 31, 2, 0, 0, 0, time.UTC), TimeZone: "America/Denver"}
+	msg := compose(t, AreaForecast{redMountain, fc})
+	html, _ := visibleText(t, msg.HTML)
+	for name, part := range map[string]string{"text": msg.Body, "html": html} {
+		inOrder(t, name, part, summaryNote, "What Chris Tomer says", "Invented <b>snow</b> for the San Juans.",
+			"Summarized by AI from his video of Wed Dec 30.", "Watch it on YouTube", "Weather", "Today:")
+	}
+	if !strings.Contains(msg.HTML, `href="https://www.youtube.com/watch?v=aaaaaaaaaa1"`) || strings.Contains(msg.HTML, "<b>snow") {
+		t.Error("the HTML part has no video link, or the summary's markup got through")
+	}
+	fc.Video = nil
+	if msg := compose(t, AreaForecast{redMountain, fc}); strings.Contains(msg.HTML+msg.Body, "Tomer") {
+		t.Error("the section shows without a summary")
+	}
+}
+
 var pxWidth = regexp.MustCompile(`(?i)(?:^|[;\s])(min-width|width)\s*:\s*([0-9.]+)px`)
 
 func TestComposeHasNoFixedWidthOver375px(t *testing.T) {

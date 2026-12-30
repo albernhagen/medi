@@ -78,6 +78,9 @@ import (
 	"medi/internal/summary/firestoresummaries"
 	"medi/internal/timezone"
 	"medi/internal/types"
+	"medi/internal/videoforecast/firestorevideos"
+	"medi/internal/videosummary"
+	"medi/internal/videosummary/firestorevideosummaries"
 	"medi/internal/weather"
 )
 
@@ -436,6 +439,7 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		build:  builder.Build,
 		// The email follows the place's own elevation only (MEDI-350 leaves it unchanged).
 		glance: func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
+		video:  videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
 		store:  store,
 		budget: budget,
 		now:    time.Now,

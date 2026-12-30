@@ -29,14 +29,19 @@ const dayLayout = "2006-01-02"
 
 // Counter keeps the daily call count in Firestore.
 type Counter struct {
-	client *firestorerest.Client
+	client     *firestorerest.Client
+	collection string
 }
 
 var _ summary.CallCounter = (*Counter)(nil)
 
 // New returns a Counter over a Firestore client.
-func New(client *firestorerest.Client) *Counter {
-	return &Counter{client: client}
+func New(client *firestorerest.Client) *Counter { return NewIn(client, Collection) }
+
+// NewIn returns a Counter that keeps its days in another collection, for a feature with a daily cap of
+// its own inside the shared one (MEDI-408).
+func NewIn(client *firestorerest.Client, collection string) *Counter {
+	return &Counter{client: client, collection: collection}
 }
 
 type document struct {
@@ -63,7 +68,7 @@ func (c *Counter) Take(ctx context.Context, day string, limit int) (int, error) 
 		count = n + 1
 		return []firestorerest.Write{{
 			"update": map[string]any{
-				"name":   c.client.Name(Collection, day),
+				"name":   c.client.Name(c.collection, day),
 				"fields": map[string]any{"count": map[string]any{"integerValue": strconv.Itoa(count)}},
 			},
 			"updateMask": map[string]any{"fieldPaths": []string{"count"}},
@@ -79,7 +84,7 @@ func (c *Counter) Take(ctx context.Context, day string, limit int) (int, error) 
 // (batchGet): the emulator never answers a GET with the transaction in its URL (ADR-0069).
 func (c *Counter) read(ctx context.Context, day, transaction string) (int, error) {
 	status, body, err := c.client.Do(ctx, http.MethodPost, c.client.ActionURL("batchGet"), map[string]any{
-		"documents":   []string{c.client.Name(Collection, day)},
+		"documents":   []string{c.client.Name(c.collection, day)},
 		"transaction": transaction,
 	})
 	switch {

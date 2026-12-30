@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,8 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"medi/internal/areas"
 	"medi/internal/config"
+	"medi/internal/providers/openstreetmap"
+	"medi/internal/summary"
 	"medi/internal/videoforecast"
+	"medi/internal/videosummary"
 )
 
 type fakeRefresher struct {
@@ -45,9 +50,9 @@ func runWith(t *testing.T, args []string, values map[string]string, f *fakeRefre
 	t.Helper()
 	var stdout, stderr bytes.Buffer
 	opened := false
-	code := run(args, env(values), &stdout, &stderr, func(settings) (refresher, error) {
+	code := run(args, env(values), &stdout, &stderr, func(settings) (tasks, error) {
 		opened = true
-		return f, nil
+		return tasks{transcripts: f}, nil
 	})
 	return code, stdout.String(), stderr.String(), opened
 }
@@ -180,20 +185,94 @@ func TestBuildEndToEnd(t *testing.T) {
 		YouTube: config.YouTubeConfig{APIKey: "y"},
 	}
 	s := settings{project: "demo-medi", firestore: strings.TrimPrefix(srv.URL, "http://"), logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	svc, err := build(s, cfg, endpoints{firestore: srv.URL + "/v1/", youtube: srv.URL + "/yt", gemini: srv.URL + "/gm"})
+	work, err := build(s, cfg, endpoints{firestore: srv.URL + "/v1/", youtube: srv.URL + "/yt", gemini: srv.URL + "/gm"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res, err := svc.Refresh(context.Background()); err != nil || res.Outcome != videoforecast.Stored {
+	if res, err := work.transcripts.Refresh(context.Background()); err != nil || res.Outcome != videoforecast.Stored {
 		t.Fatalf("first run = %v, %v", res, err)
 	}
-	if res, err := svc.Refresh(context.Background()); err != nil || res.Outcome != videoforecast.AlreadyStored {
+	if res, err := work.transcripts.Refresh(context.Background()); err != nil || res.Outcome != videoforecast.AlreadyStored {
 		t.Fatalf("second run = %v, %v", res, err)
+	}
+	if work.summaries != nil {
+		t.Error("summaries are on without a Claude key")
 	}
 	if geminiCalls != 1 {
 		t.Errorf("Gemini calls = %d, want 1", geminiCalls)
 	}
 	if !docs["/v1/projects/demo-medi/databases/(default)/documents/videoTranscripts/aaaaaaaaaa1"] {
 		t.Errorf("docs = %v", docs)
+	}
+}
+
+func TestSummariesRunAfterTheTranscript(t *testing.T) {
+	limit := fmt.Errorf("claude: %w", summary.ErrLimitReached)
+	for name, tc := range map[string]struct {
+		refreshErr, err error
+		off             bool
+		code, calls     int
+		logs            string
+	}{
+		"written":             {calls: 1, logs: "video summaries run"},
+		"a limit":             {err: limit, calls: 1, logs: "a limit on Claude requests was reached"},
+		"a failure":           {err: errors.New("down"), code: 1, calls: 1, logs: "video summaries stopped; the next run"},
+		"no Claude key":       {off: true, logs: "video summaries are off"},
+		"a failed transcript": {refreshErr: errors.New("down"), code: 1, calls: 1, logs: "video transcript not stored"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			work := tasks{transcripts: &fakeRefresher{result: videoforecast.Result{Outcome: videoforecast.Stored}, err: tc.refreshErr}}
+			if !tc.off {
+				work.summaries = func(context.Context) (videosummary.Report, error) {
+					calls++
+					return videosummary.Report{Written: 2}, tc.err
+				}
+			}
+			var out, logs bytes.Buffer
+			code := run([]string{"-project", "demo-medi"}, env(goodEnv()), &out, &logs, func(settings) (tasks, error) { return work, nil })
+			if code != tc.code || calls != tc.calls || !strings.Contains(logs.String(), tc.logs) {
+				t.Errorf("code = %d, calls = %d, logs = %s", code, calls, logs.String())
+			}
+		})
+	}
+}
+
+type fakeAreas []areas.Point
+
+func (f fakeAreas) ListPoints(context.Context, int) ([]areas.Point, int, error) { return f, 0, nil }
+
+func TestSavedPlacesLooksUpEachPointOnce(t *testing.T) {
+	calls := 0
+	lookup := func(lat, _ float64) (*openstreetmap.LookupAPIResponse, error) {
+		calls++
+		if lat == 40 {
+			return nil, errors.New("down")
+		}
+		var r openstreetmap.LookupAPIResponse
+		r.Address.County, r.Address.State, r.Address.CountryCode = "San Juan County", "Colorado", "us"
+		return &r, nil
+	}
+	var logs bytes.Buffer
+	s := &savedPlaces{areas: fakeAreas{{Latitude: 37.9, Longitude: -107.7}, {Latitude: 37.9, Longitude: -107.7}, {Latitude: 40, Longitude: -106}},
+		lookup: lookup, logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	places, complete, err := s.Places(context.Background())
+	if err != nil || complete || len(places) != 1 || places[0].State != "Colorado" || calls != 2 {
+		t.Errorf("Places = %v, %v, %d lookups", places, err, calls)
+	}
+	if strings.Contains(logs.String(), "37.9") || strings.Contains(logs.String(), "-106") {
+		t.Errorf("a saved point is in the log: %s", logs.String())
+	}
+	first, _ := s.Fingerprint(context.Background())
+	reordered := &savedPlaces{areas: fakeAreas{{Latitude: 40, Longitude: -106}, {Latitude: 37.9, Longitude: -107.7}}}
+	if again, err := reordered.Fingerprint(context.Background()); err != nil || again != first || len(first) != 64 {
+		t.Errorf("fingerprint of the same points = %q, want %q", again, first)
+	}
+	s = &savedPlaces{areas: fakeAreas{{Latitude: 40, Longitude: -106}}, lookup: lookup, logger: s.logger}
+	if other, _ := s.Fingerprint(context.Background()); other == first {
+		t.Error("other points share a fingerprint")
+	}
+	if _, _, err := s.Places(context.Background()); err == nil {
+		t.Error("no point could be looked up, and no error")
 	}
 }

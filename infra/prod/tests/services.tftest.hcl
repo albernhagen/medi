@@ -40,7 +40,7 @@ run "foundation" {
   }
   assert {
     condition = toset(keys(google_secret_manager_secret_iam_member.reader)) == toset([
-      "medi-anthropic-api-key/api", "medi-anthropic-api-key/digest",
+      "medi-anthropic-api-key/api", "medi-anthropic-api-key/digest", "medi-anthropic-api-key/video-forecast",
       "medi-caic-owner-email/api", "medi-caic-owner-email/digest",
       "medi-resend-api-key/api", "medi-resend-api-key/digest", "medi-google-client-secret/web",
       "medi-gemini-api-key/video-forecast", "medi-youtube-api-key/video-forecast",
@@ -94,7 +94,7 @@ run "the_video_job_is_bounded_and_reads_only_its_keys" {
     error_message = "A video run must not retry or outlast 10 minutes, and must follow Denver time."
   }
   assert {
-    condition     = toset(keys(local.video_forecast_settings.secrets)) == toset(["MEDI_GEMINI_APIKEY", "MEDI_YOUTUBE_APIKEY"])
+    condition     = toset(keys(local.video_forecast_settings.secrets)) == toset(["MEDI_ANTHROPIC_APIKEY", "MEDI_GEMINI_APIKEY", "MEDI_YOUTUBE_APIKEY"])
     error_message = "The job's keys must come from Secret Manager, and it needs no others."
   }
   assert {

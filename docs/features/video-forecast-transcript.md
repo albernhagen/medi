@@ -4,7 +4,7 @@ MEDI-420, [ADR-0146](../architecture/adr/0146-video-transcripts-from-gemini.md).
 
 ## Product
 
-Chris Tomer posts a "Mountain Weather Update" video on the YouTube channel @TheChristomer most days. This is the data half of showing that forecast in Medi: a command stores a transcript of what is said in the newest video. Users see nothing yet. MEDI-408 will show summaries of it.
+Chris Tomer posts a "Mountain Weather Update" video on the YouTube channel @TheChristomer most days. This is the data half of showing that forecast in Medi: a command stores a transcript of what is said in the newest video. Users see summaries of it: [tomer-video-summary.md](tomer-video-summary.md).
 
 ## How it works
 

@@ -13,6 +13,8 @@ import (
 	"medi/internal/summary"
 	"medi/internal/summary/summarytest"
 	"medi/internal/types"
+	"medi/internal/videoforecast"
+	"medi/internal/videosummary"
 )
 
 func pf(v float64) *float64 { return &v }
@@ -142,6 +144,38 @@ func TestForecastsForGivenNoStoredSummaryOrAFailingStoreThenNoSummary(t *testing
 			fc, err := f.For(context.Background(), redMountainArea)
 			if err != nil || fc.Summary != "" || len(fc.Avalanche.Bands) != 3 {
 				t.Fatalf("forecast %+v, %v; want danger and no summary", fc, err)
+			}
+		})
+	}
+}
+
+func TestForecastsForAddsTheStoredVideoSummaryForThePointsCounty(t *testing.T) {
+	published := summarytest.ContractNow.Add(-20 * time.Hour)
+	shown := &videosummary.Shown{Text: "Invented snow.", Video: videoforecast.Video{ID: "aaaaaaaaaa1", PublishedAt: published}}
+	for name, tc := range map[string]struct {
+		shown *videosummary.Shown
+		err   error
+		want  bool
+	}{"stored": {shown: shown, want: true}, "nothing": {}, "a failure": {err: errors.New("firestore answered 503")}} {
+		t.Run(name, func(t *testing.T) {
+			f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { return redMountainBundle(), nil }, nil)
+			locate := f.locate
+			f.locate = func(lat, lon float64) (*types.ForecastPoint, error) {
+				p, err := locate(lat, lon)
+				p.Location = types.LocationInfo{County: "San Juan County", State: "Colorado", CountryCode: "us"}
+				return p, err
+			}
+			var asked videosummary.Place
+			f.video = func(_ context.Context, p videosummary.Place) (*videosummary.Shown, error) {
+				asked = p
+				return tc.shown, tc.err
+			}
+			fc, err := f.For(context.Background(), redMountainArea)
+			if err != nil || asked.County != "San Juan County" || (fc.Video != nil) != tc.want {
+				t.Fatalf("video %+v, asked %+v, %v", fc.Video, asked, err)
+			}
+			if tc.want && (fc.Video.Text != "Invented snow." || fc.Video.URL != "https://www.youtube.com/watch?v=aaaaaaaaaa1") {
+				t.Errorf("video = %+v", fc.Video)
 			}
 		})
 	}

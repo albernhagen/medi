@@ -18,6 +18,7 @@ import {
   chosenElevationFor,
   loadAccuracy,
   loadAreaSummary,
+  loadAreaVideoSummary,
   loadAvalanche,
   loadCaicDiscussion,
   loadDiscussion,
@@ -41,6 +42,8 @@ import { avalancheLinks, caicLinks, discussionLinks, stationLinks, townLinks } f
 import { SourceLineSlot } from "./sources-view";
 import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
 import { isCanadian } from "./town-forecast";
+import { videoSummaryFor } from "./video-summary";
+import { VideoSourceSlot, VideoSummarySlot } from "./video-summary-section";
 import { headingName, knownZone } from "./view";
 
 const DESCRIPTION = "Every weather model's snow forecast for a place, from Open-Meteo.";
@@ -97,6 +100,8 @@ export async function generateMetadata({
 //   areas are read alongside the forecast, so the name costs no extra wait in most cases.
 // - A saved area's AI summary, under the summary sentence, asked for only once the saved areas say
 //   the point is one and the forecast is ready (MEDI-186). Any other point makes no summary call.
+// - What Chris Tomer's newest video says for a saved area, after the weather office's words, with its
+//   own line in Sources (MEDI-408). Both show nothing when there is no summary.
 // - The elevation (MEDI-350): with `&elevation=` in the address, the saved areas are read first, and
 //   only one of the shown area's other elevations is asked for. The API works the forecast and its
 //   probabilities out at that elevation, with no Open-Meteo call for it. The avalanche forecast, the
@@ -135,6 +140,10 @@ export default async function ForecastPage({
     state.status === "ready"
       ? (state.forecast.derived?.fromFeet ?? state.forecast.point.elevation)
       : 0;
+  const video =
+    saved && parsed.ok && state.status === "ready"
+      ? videoSummaryFor(saved, parsed.coordinates, (areaId) => loadAreaVideoSummary(input, areaId))
+      : null;
   const now = new Date();
   // The page's other avalanche text. It sits inside the center's text when there is some; `top`
   // is the same text shown on its own, with its sections headed one level higher (MEDI-290).
@@ -225,6 +234,7 @@ export default async function ForecastPage({
         <>
           {canadian ? null : <DiscussionSlot state={state} discussion={discussion} />}
           <TownForecastSlot result={town} zone={zone} announce={canadian} />
+          {video ? <VideoSummarySlot result={video} zone={zone} /> : null}
         </>
       }
       sources={
@@ -235,6 +245,7 @@ export default async function ForecastPage({
           />
           <SourceLineSlot lead="Town forecast" links={town.then(townLinks)} />
           <TownSourceSlot result={town} />
+          {video ? <VideoSourceSlot result={video} zone={zone} /> : null}
           {avalanche ? (
             <SourceLineSlot lead="Avalanche forecast" links={avalanche.then(avalancheLinks)} />
           ) : null}

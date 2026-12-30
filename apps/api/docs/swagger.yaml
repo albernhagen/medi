@@ -465,6 +465,36 @@ definitions:
         example: N to E, above treeline
         type: string
     type: object
+  main.AreaVideo:
+    properties:
+      publishedAt:
+        example: "2026-12-30T16:30:00Z"
+        type: string
+      title:
+        example: Mountain Weather Update 12/30
+        type: string
+      url:
+        example: https://www.youtube.com/watch?v=abcdefghijk
+        type: string
+    type: object
+  main.AreaVideoSummaryResponse:
+    properties:
+      areaId:
+        example: q3Xk9TzP2mLwR8sVb1Yc
+        type: string
+      summary:
+        description: Summary is plain text of at most 120 words; left out when there
+          is nothing to show.
+        example: Light snow is likely in the San Juans on Jan 2 to Jan 4, if the low
+          forms.
+        type: string
+      video:
+        allOf:
+        - $ref: '#/definitions/main.AreaVideo'
+        description: Video is the video the summary comes from; null when there is
+          nothing to show.
+        x-nullable: true
+    type: object
   main.AreasResponse:
     properties:
       areas:
@@ -3066,6 +3096,49 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: An AI summary and suggestions for a saved area
+      tags:
+      - areas
+  /areas/{id}/video-summary:
+    get:
+      description: 'For one of the signed-in user''s areas: a short AI summary of
+        what the newest "Mountain Weather Update" video says for the area''s part
+        of its state, its state and the storms that reach it, with the video''s title,
+        date and YouTube link. Areas in one county share it. It is its own call because
+        Claude can take several seconds for a new area. Video is null when there is
+        nothing to show: no video in the last 48 hours, one that says nothing about
+        the area''s state, a used-up daily cap, a failure, or no Claude key. Another
+        user''s area answers 404, like a missing one.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AreaVideoSummaryResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no such area for this user (code not_found)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be read (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: What Chris Tomer's newest video says for a saved area
       tags:
       - areas
   /avalanche/discussion:

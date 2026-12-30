@@ -91,6 +91,58 @@ func (s *Store) Put(ctx context.Context, t videoforecast.Transcript) error {
 	return nil
 }
 
+// Newest returns the transcript of the most recently published video; found is false when none is stored.
+func (s *Store) Newest(ctx context.Context) (videoforecast.Transcript, bool, error) {
+	status, body, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("runQuery"), map[string]any{"structuredQuery": map[string]any{
+		"from":    []map[string]any{{"collectionId": TranscriptCollection}},
+		"orderBy": []map[string]any{{"field": map[string]any{"fieldPath": "publishedAt"}, "direction": "DESCENDING"}},
+		"limit":   1,
+	}})
+	switch {
+	case err != nil:
+		return videoforecast.Transcript{}, false, err
+	case status != http.StatusOK:
+		return videoforecast.Transcript{}, false, &firestorerest.StatusError{Status: status}
+	}
+	var entries []struct {
+		Document *struct {
+			Fields struct {
+				VideoID     struct{ StringValue string }    `json:"videoId"`
+				Title       struct{ StringValue string }    `json:"title"`
+				PublishedAt struct{ TimestampValue string } `json:"publishedAt"`
+				Transcript  struct{ StringValue string }    `json:"transcript"`
+				Model       struct{ StringValue string }    `json:"model"`
+				StoredAt    struct{ TimestampValue string } `json:"storedAt"`
+			} `json:"fields"`
+		} `json:"document"`
+		Error json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return videoforecast.Transcript{}, false, errors.New("firestore query answer is not JSON")
+	}
+	for _, e := range entries {
+		if e.Error != nil {
+			return videoforecast.Transcript{}, false, errors.New("firestore query answer holds an error")
+		}
+		if e.Document == nil {
+			continue
+		}
+		f := e.Document.Fields
+		published, perr := time.Parse(time.RFC3339Nano, f.PublishedAt.TimestampValue)
+		stored, serr := time.Parse(time.RFC3339Nano, f.StoredAt.TimestampValue)
+		if perr != nil || serr != nil || !videoforecast.ValidVideoID(f.VideoID.StringValue) || f.Transcript.StringValue == "" {
+			return videoforecast.Transcript{}, false, errors.New("firestore transcript document has a missing or bad field")
+		}
+		return videoforecast.Transcript{
+			Video:    videoforecast.Video{ID: f.VideoID.StringValue, Title: f.Title.StringValue, PublishedAt: published},
+			Text:     f.Transcript.StringValue,
+			Model:    f.Model.StringValue,
+			StoredAt: stored,
+		}, true, nil
+	}
+	return videoforecast.Transcript{}, false, nil
+}
+
 // TakeAttempt records one Gemini request on day if fewer than limit are recorded, in one transaction.
 func (s *Store) TakeAttempt(ctx context.Context, day string, limit int) (int, error) {
 	if _, err := time.Parse(time.DateOnly, day); err != nil {
