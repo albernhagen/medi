@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -255,7 +256,7 @@ func TestGet_GivenTheOwnerAndAnotherUser_ThenTheAreaOrErrNotFound(t *testing.T) 
 		t.Fatal(err)
 	}
 	got, err := svc.Get(ctx, "uid-1", mine.ID)
-	if err != nil || got != mine {
+	if err != nil || !reflect.DeepEqual(got, mine) {
 		t.Errorf("owner: got %+v, %v; want %+v", got, err, mine)
 	}
 	if _, err := svc.Get(ctx, "uid-2", mine.ID); !errors.Is(err, areas.ErrNotFound) {
@@ -451,5 +452,169 @@ func TestList_GivenMoreOldAreasThanTheCap_ThenEachReadLinksAtMostTheCap(t *testi
 	second, _ := svc.List(context.Background(), "uid-1")
 	if count(first) != areas.MaxLinksPerRead || count(second) != areas.MaxLinksPerRead+2 {
 		t.Errorf("linked after one read = %d, after two = %d", count(first), count(second))
+	}
+}
+
+func TestCreate_GivenNoElevations_ThenTheAreaHoldsOnlyThePlacesOwn(t *testing.T) {
+	svc, _, _ := newService()
+	got, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39.1, Longitude: -107.6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []areas.Elevation{{Label: areas.OwnElevationLabel, Feet: 10000}}
+	if !reflect.DeepEqual(got.Elevations, want) {
+		t.Errorf("elevations = %+v, want %+v", got.Elevations, want)
+	}
+}
+
+func TestCreate_GivenThreeElevations_ThenTheFirstIsThePlacesOwnAndAllAreStored(t *testing.T) {
+	svc, store, _ := newService()
+	got, err := svc.Create(context.Background(), "uid-1", areas.NewArea{
+		Name: "Red Mountain Pass", Latitude: 37.9, Longitude: -107.7,
+		Elevations: []areas.Elevation{{Label: " Pass ", Feet: 1}, {Label: "Skin top", Feet: 11500}, {Feet: 8000}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []areas.Elevation{{Label: "Pass", Feet: 10000}, {Label: "Skin top", Feet: 11500}, {Label: "8,000 ft", Feet: 8000}}
+	if !reflect.DeepEqual(got.Elevations, want) {
+		t.Errorf("elevations = %+v, want %+v", got.Elevations, want)
+	}
+	if stored := store.Users["uid-1"][got.ID].Elevations; !reflect.DeepEqual(stored, want) {
+		t.Errorf("stored = %+v, want %+v", stored, want)
+	}
+}
+
+func TestCreate_GivenAFourthOrAnOutOfRangeElevation_ThenRefusedAndNothingSaved(t *testing.T) {
+	cases := []struct {
+		name string
+		in   []areas.Elevation
+		want error
+	}{
+		{"four", []areas.Elevation{{}, {Feet: 11000}, {Feet: 12000}, {Feet: 13000}}, areas.ErrTooManyElevations},
+		{"over 6,000 ft above", []areas.Elevation{{}, {Feet: 16001}}, areas.ErrInvalidElevation},
+		{"over 6,000 ft below", []areas.Elevation{{}, {Feet: 3999}}, areas.ErrInvalidElevation},
+		{"over 20,500 ft", []areas.Elevation{{}, {Feet: 20501}}, areas.ErrInvalidElevation},
+		{"a label too long", []areas.Elevation{{}, {Label: strings.Repeat("x", 61), Feet: 11000}}, areas.ErrInvalidElevationLabel},
+	}
+	for _, c := range cases {
+		svc, store, _ := newService()
+		_, err := svc.Create(context.Background(), "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39.1, Longitude: -107.6, Elevations: c.in})
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: err = %v, want %v", c.name, err, c.want)
+		}
+		if len(store.Users["uid-1"]) != 0 {
+			t.Errorf("%s: an area was saved", c.name)
+		}
+	}
+}
+
+func TestSetElevations_GivenTwoMore_ThenReplacedWithThePlacesOwnFirst(t *testing.T) {
+	svc, _, _ := newService()
+	ctx := context.Background()
+	a, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39.1, Longitude: -107.6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.SetElevations(ctx, "uid-1", a.ID, []areas.Elevation{{Label: "Lake"}, {Label: "Ridge", Feet: 11500}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []areas.Elevation{{Label: "Lake", Feet: 10000}, {Label: "Ridge", Feet: 11500}}
+	if !reflect.DeepEqual(got.Elevations, want) {
+		t.Errorf("elevations = %+v, want %+v", got.Elevations, want)
+	}
+	read, _ := svc.Get(ctx, "uid-1", a.ID)
+	if !reflect.DeepEqual(read.Elevations, want) {
+		t.Errorf("read back = %+v, want %+v", read.Elevations, want)
+	}
+}
+
+func TestSetElevations_GivenAFourthOrOutOfRange_ThenRefusedAndNothingChanges(t *testing.T) {
+	svc, store, _ := newService()
+	ctx := context.Background()
+	a, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39.1, Longitude: -107.6,
+		Elevations: []areas.Elevation{{}, {Label: "Ridge", Feet: 11500}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := store.Users["uid-1"][a.ID].Elevations
+	for _, in := range [][]areas.Elevation{
+		{{}, {Feet: 11000}, {Feet: 12000}, {Feet: 13000}},
+		{{}, {Feet: 17000}},
+		{{}, {Feet: -1}},
+	} {
+		if _, err := svc.SetElevations(ctx, "uid-1", a.ID, in); err == nil {
+			t.Errorf("%+v: err = nil, want a refusal", in)
+		}
+	}
+	if after := store.Users["uid-1"][a.ID].Elevations; !reflect.DeepEqual(after, before) {
+		t.Errorf("elevations changed: %+v, was %+v", after, before)
+	}
+}
+
+func TestSetElevations_GivenAnotherUsersArea_ThenErrNotFound(t *testing.T) {
+	svc, _, _ := newService()
+	ctx := context.Background()
+	a, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39.1, Longitude: -107.6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetElevations(ctx, "uid-2", a.ID, nil); !errors.Is(err, areas.ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestGet_GivenAnAreaSavedBeforeElevations_ThenItHoldsThePlacesOwn(t *testing.T) {
+	svc, store, _ := newService()
+	ctx := context.Background()
+	a, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39.1, Longitude: -107.6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := store.Users["uid-1"][a.ID]
+	old.Elevations = nil
+	store.Users["uid-1"][a.ID] = old
+	got, err := svc.Get(ctx, "uid-1", a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []areas.Elevation{{Label: areas.OwnElevationLabel, Feet: 10000}}; !reflect.DeepEqual(got.Elevations, want) {
+		t.Errorf("elevations = %+v, want %+v", got.Elevations, want)
+	}
+}
+
+func TestSuggestedElevations_GivenAnArea_ThenItsOwnAnd1500FeetUp(t *testing.T) {
+	svc, _, locator := newService()
+	ctx := context.Background()
+	a, err := svc.Create(ctx, "uid-1", areas.NewArea{Name: "Mesa", Latitude: 39.1, Longitude: -107.6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := locator.calls
+	got, err := svc.SuggestedElevations(ctx, "uid-1", a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []areas.Elevation{{Label: areas.OwnElevationLabel, Feet: 10000}, {Label: "1,500 ft up", Feet: 11500}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("suggested = %+v, want %+v", got, want)
+	}
+	if locator.calls != calls {
+		t.Errorf("%d lookups, want none", locator.calls-calls)
+	}
+}
+
+func TestSuggestedElevations_GivenAPlaceNearTheTop_ThenOnlyItsOwn(t *testing.T) {
+	svc, _, places, _ := newServiceWithPlaces()
+	ctx := context.Background()
+	high := places.Add(areas.Place{Name: "Denali", Latitude: 63.07, Longitude: -151.0, ElevationFeet: 20310})
+	a, err := svc.Create(ctx, "uid-1", areas.NewArea{PlaceID: high.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.SuggestedElevations(ctx, "uid-1", a.ID)
+	if err != nil || len(got) != 1 || got[0].Feet != 20310 {
+		t.Errorf("suggested = %+v, %v; want only the place's own 20310", got, err)
 	}
 }
