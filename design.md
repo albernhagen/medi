@@ -69,8 +69,7 @@ Built today (MEDI-290, MEDI-298): the header, then weather warnings when there a
 Source: the clean Medi logos Andy supplied (`apps/web/app/brand/`), and the black plate Andy uses for the project.
 
 - **Wordmark:** three slanted bars running into MEDI. In the top bar, 22 px tall, in ink on the ground. It replaces the word "Medi" as the link home.
-- **Plate:** the wordmark in white on a black tile with a white outline, the same in both themes. At most 320 px wide, above the heading on the sign-in page.
-- **Full logo:** the owner's uploaded file, for an account that turned it on (MEDI-392). In the top bar in place of the wordmark, 40 px tall and at most 160 px wide, on white in both themes so dark artwork stays visible.
+- **Plate:** the wordmark in white on a black tile with a white outline, the same in both themes. At most 320 px wide, above the heading on the sign-in page, where it is the only logo: the top bar is hidden there.
 - **Icon:** the bars and the M in white on a black tile (`apps/web/app/icon.svg`).
 - Black and white only. Never recolour, stretch or retype it, add no outline beyond the plate's own, and don't use the slanted bars as decoration elsewhere.
 
@@ -311,7 +310,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 
 - Four items: Forecast, Avalanche, Discussion, Areas.
 - The header on signed-in pages, in order (MEDI-310): the Medi wordmark, which opens Areas (signed out, the sign-in page); the search box, "Search a peak, pass, town or ski area"; "Use my location"; then the page links. The area name and time sit on a line of their own under them.
-- Signed out, only the sign-in page shows, with no page links (MEDI-413).
+- Signed out, only the sign-in page shows, with no page links (MEDI-413) and no top bar: one column, at most 352 px wide, centred on the screen, with the plate, the heading, one sentence and the button.
 - Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline. At 1000 px and narrower the search box takes the bar's full width under the name.
 - Phone: a bottom bar on the raised colour with a 1 px rule on top, each item an icon above its label.
 - The theme switch (light, dark) sits in the footer, under every signed-in page (MEDI-290). Signed-out pages, such as sign-in, have no switch and no footer bar (MEDI-483); they still follow the saved or system theme.

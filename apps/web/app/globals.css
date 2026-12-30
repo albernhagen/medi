@@ -15,8 +15,6 @@
   /* The logo plate, the same in both themes. */
   --plate: #000000;
   --on-plate: #ffffff;
-  /* Behind an uploaded full logo, the same in both themes. */
-  --logo-mat: #ffffff;
 
   /* The same in both themes: on the snow field and the footer. */
   --on-field: #ffffff;
@@ -325,43 +323,11 @@ button:disabled {
   color: var(--ink);
 }
 
-.settings-switch {
-  margin-bottom: var(--space-8);
-}
-
-.settings-switch label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 44px;
-  cursor: pointer;
-}
-
-.settings-switch input {
-  width: 20px;
-  height: 20px;
-  min-height: 0;
-  margin: 0;
-  accent-color: var(--ink);
-}
-
 /* The logo (design.md, Logo): sized by height, so its shape never changes. */
 .logo-wordmark {
   display: block;
   width: auto;
   height: 22px;
-}
-
-/* An account's full logo (MEDI-392): the owner's own file, colours unknown, so it sits on white in
-   both themes and dark artwork never vanishes on the dark ground. */
-.logo-full {
-  box-sizing: border-box;
-  max-width: 160px;
-  height: 40px;
-  padding: 2px;
-  object-fit: contain;
-  background: var(--logo-mat);
-  border-radius: var(--radius);
 }
 
 .logo-plate {
@@ -2591,6 +2557,43 @@ button:disabled {
 
 .sign-in .field .muted {
   font-size: var(--text-sm);
+}
+
+/* Signed out, the page is one narrow column in the middle of the screen under the logo's plate. The
+   plate is the page's logo, so the top bar hides, also when an ended session's cookie is still
+   there and the bar would offer a search that leads back here. */
+body:has(.sign-in-door) .shell-bar,
+body:has(.sign-in-door) .shell-foot {
+  display: none;
+}
+
+/* No bottom bar on phones either, so no room kept for it. */
+body:has(.sign-in-door) {
+  padding-bottom: 0;
+}
+
+.sign-in-door {
+  display: grid;
+  align-content: center;
+  box-sizing: border-box;
+  max-width: 352px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  text-align: center;
+}
+
+.sign-in-door .lookup {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.sign-in-door .field {
+  flex: none;
+  text-align: left;
+}
+
+.sign-in-door .lookup .field ~ button {
+  margin-top: 0;
 }
 
 /* Skeletons take the sizes of what they stand for, so the page does not jump when it loads. */

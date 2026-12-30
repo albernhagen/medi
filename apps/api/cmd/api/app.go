@@ -8,8 +8,6 @@ import (
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/auth/googlekeys"
 	"medi/internal/avalanche"
-	"medi/internal/branding"
-	"medi/internal/branding/firestorebranding"
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/firestoreopenmeteo"
@@ -52,6 +50,9 @@ type App struct {
 	// placesService serves GET /places/search from Photon, cached per query (MEDI-283, ADR-0114).
 	placesService  PlacesService
 	weatherService weather.Service
+	// stationFits holds each point's stored station fit, read by GET /weather/forecast for the adjusted
+	// water (MEDI-357, ADR-0183). No store exists yet, so it is weather.NoStationFits; nil reads the same.
+	stationFits weather.StationFits
 	// todayService serves the weather part of GET /areas/{id}/glance. It reads the weather service's
 	// forecast cache, else the forecast saved in Firestore, and only then calls Open-Meteo from its quarter
 	// of the daily budget (MEDI-293, ADR-0132).
@@ -101,8 +102,6 @@ type App struct {
 	ownerEmail string
 	// invitesService lists and changes the invite list and sends the welcome email (MEDI-362).
 	invitesService InvitesService
-	// brandingService serves the full logo switch and artwork over Firestore (MEDI-392, ADR-0162).
-	brandingService BrandingService
 	// limiter caps each signed-in user's requests per minute (MEDI-199). Nil means no limit.
 	limiter *ratelimit.Limiter
 }
@@ -290,6 +289,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		placesService:         places.NewService(photon.NewClient(logger, cfg.App.UserAgent), time.Now),
 		cfg:                   cfg,
 		weatherService:        weatherSvc,
+		stationFits:           weather.NoStationFits{},
 		todayService:          todaySvc,
 		probabilityService:    probabilitySvc,
 		avalancheService:      avalancheSvc,
@@ -308,8 +308,6 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		snowSeasonService:     snowpack.NewSeasonService(snowDepthSvc, logger, cfg.App.UserAgent),
 		forecastScoresService: scoresSvc,
 	}
-	brandingStore := firestorebranding.New(fsClient)
-	app.brandingService = branding.NewService(brandingStore, brandingStore)
 
 	if readers := cfg.CAIC.Readers(); len(readers) > 0 {
 		app.caicReaders = readers

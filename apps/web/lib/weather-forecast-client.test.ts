@@ -569,3 +569,106 @@ describe("toApiTownForecast", () => {
     expect(toApiTownForecast(null)).toBeUndefined();
   });
 });
+
+describe("toApiForecast adjusted water (MEDI-357)", () => {
+  /** The API body with GFS adjusted by a station fit, and ECMWF listed without a factor. */
+  function adjustedBody(): Loose {
+    const b = structuredClone(apiBody()) as Loose;
+    const length = b.hourly.times.length;
+    b.adjustment = {
+      status: "adjusted",
+      reason:
+        "The station fit has no factor for the models listed, so they have no adjusted values.",
+      stationName: "Red Mountain Pass",
+      from: "2026-10-31",
+      to: "2026-12-29",
+      modelsWithoutFactor: ["EcmwIfs"],
+    };
+    const gfs = b.hourly.models.find((m: Loose) => m.model === "GfsSeamless");
+    gfs.adjustmentFactor = 0.82;
+    gfs.adjustedPrecipitation = Array.from({ length }, (_, i) => (i === 0 ? null : 0.041));
+    gfs.adjustedSnowfall = Array.from({ length }, (_, i) => (i === 0 ? null : 0.5));
+    return b;
+  }
+
+  it("GivenAStationFit_WhenParsed_ThenKeepsTheFitAndTheAdjustedHoursBesideTheRaw", () => {
+    const forecast = toApiForecast(adjustedBody());
+    expect(forecast?.adjustment).toEqual({
+      status: "adjusted",
+      reason:
+        "The station fit has no factor for the models listed, so they have no adjusted values.",
+      stationName: "Red Mountain Pass",
+      from: "2026-10-31",
+      to: "2026-12-29",
+      modelsWithoutFactor: ["EcmwIfs"],
+    });
+    const gfs = forecast?.hourly.models.find((m) => m.model === "GfsSeamless");
+    const raw = sampleForecast().hourly.models.find((m) => m.model === "GfsSeamless");
+    expect(gfs?.adjustmentFactor).toBe(0.82);
+    expect(gfs?.adjustedPrecipitation?.[0]).toBeNull();
+    expect(gfs?.adjustedPrecipitation?.[1]).toBe(0.041);
+    expect(gfs?.adjustedSnowfall?.[1]).toBe(0.5);
+    expect(gfs?.precipitation).toEqual(raw?.precipitation);
+    expect(gfs?.snowfall).toEqual(raw?.snowfall);
+    const other = forecast?.hourly.models.find((m) => m.model !== "GfsSeamless");
+    expect(other?.adjustmentFactor).toBeUndefined();
+  });
+
+  it("GivenNoFit_WhenParsed_ThenKeepsTheReasonAndNoAdjustedValues", () => {
+    const b = adjustedBody();
+    b.adjustment = {
+      status: "no_fit",
+      reason: "No station fit is stored for this point yet, so there are no adjusted values.",
+      modelsWithoutFactor: [],
+    };
+    const forecast = toApiForecast(b);
+    expect(forecast?.adjustment).toEqual({
+      status: "no_fit",
+      reason: "No station fit is stored for this point yet, so there are no adjusted values.",
+      modelsWithoutFactor: [],
+    });
+    // Values the status doesn't allow are not kept.
+    expect(forecast?.hourly.models.some((m) => m.adjustmentFactor !== undefined)).toBe(false);
+  });
+
+  it("GivenAnOlderApi_WhenParsed_ThenHasNoAdjustment", () => {
+    expect(toApiForecast(apiBody())?.adjustment).toBeUndefined();
+  });
+
+  it("GivenABadAdjustment_WhenParsed_ThenOnlyTheAdjustmentIsDropped", () => {
+    const broken: ((b: Loose) => void)[] = [
+      (b) => (b.adjustment = "adjusted"),
+      (b) => (b.adjustment.status = "maybe"),
+      (b) => (b.adjustment.modelsWithoutFactor = "EcmwIfs"),
+    ];
+    for (const breakIt of broken) {
+      const b = adjustedBody();
+      breakIt(b);
+      const forecast = toApiForecast(b);
+      expect(forecast).toBeDefined();
+      expect(forecast?.adjustment).toBeUndefined();
+      expect(forecast?.hourly.models.some((m) => m.adjustmentFactor !== undefined)).toBe(false);
+    }
+  });
+
+  it("GivenABadAdjustedSeries_WhenParsed_ThenThatModelKeepsOnlyItsRawValues", () => {
+    const broken: ((gfs: Loose) => void)[] = [
+      (gfs) => (gfs.adjustmentFactor = "0.82"),
+      (gfs) => (gfs.adjustmentFactor = 0),
+      (gfs) => (gfs.adjustedPrecipitation = [0.1]),
+      (gfs) => (gfs.adjustedSnowfall[1] = "0.5"),
+      (gfs) => delete gfs.adjustedSnowfall,
+    ];
+    for (const breakIt of broken) {
+      const b = adjustedBody();
+      breakIt(b.hourly.models.find((m: Loose) => m.model === "GfsSeamless"));
+      const forecast = toApiForecast(b);
+      const gfs = forecast?.hourly.models.find((m) => m.model === "GfsSeamless");
+      expect(gfs).toBeDefined();
+      expect(gfs?.adjustmentFactor).toBeUndefined();
+      expect(gfs?.adjustedPrecipitation).toBeUndefined();
+      expect(gfs?.adjustedSnowfall).toBeUndefined();
+      expect(forecast?.adjustment?.status).toBe("adjusted");
+    }
+  });
+});

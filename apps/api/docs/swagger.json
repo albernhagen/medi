@@ -1108,123 +1108,6 @@
                 }
             }
         },
-        "/logo/full": {
-            "get": {
-                "description": "Returns the uploaded PNG or SVG, only to an account whose switch is on, with nosniff and a content security policy that lets nothing load or run. Show it only through an img element.",
-                "produces": [
-                    "image/png",
-                    "image/svg+xml"
-                ],
-                "tags": [
-                    "branding"
-                ],
-                "summary": "The full logo artwork",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Bearer \u003cFirebase ID token\u003e",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "file"
-                        }
-                    },
-                    "401": {
-                        "description": "no valid token",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "full_logo_off, or not_invited",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "no_full_logo: nothing uploaded",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    },
-                    "503": {
-                        "description": "branding_unavailable",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    }
-                }
-            },
-            "put": {
-                "description": "Stores the artwork in Medi's database. Only a PNG or an SVG of at most 256 KiB, its type found from its bytes. Only for the owner; a refused upload leaves the stored file as it was.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "branding"
-                ],
-                "summary": "Upload or replace the full logo",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Bearer \u003cFirebase ID token\u003e",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "description": "the file, base64",
-                        "name": "body",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/main.LogoUploadRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/main.LogoUploadResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "not_image, too_large or invalid_request; nothing changed",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "no valid token",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "not_owner, or not_invited",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    },
-                    "503": {
-                        "description": "branding_unavailable",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    }
-                }
-            }
-        },
         "/me": {
             "get": {
                 "description": "Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list. Every route but /health and /ping makes the same check and gives the same 401, 403 and 503 answers.",
@@ -1265,116 +1148,6 @@
                     },
                     "503": {
                         "description": "Google's signing keys or the invite list could not be read",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/me/logo": {
-            "get": {
-                "description": "Returns the caller's switch for the full Medi logo, and whether the owner has uploaded it. A new account's switch is off.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "branding"
-                ],
-                "summary": "The account's full logo switch",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Bearer \u003cFirebase ID token\u003e",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/main.LogoSettingsResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "no valid token",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "not_invited",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    },
-                    "503": {
-                        "description": "branding_unavailable",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    }
-                }
-            },
-            "put": {
-                "description": "Stores the caller's switch for the full Medi logo, so it follows the account to every device.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "branding"
-                ],
-                "summary": "Turn the full logo on or off",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Bearer \u003cFirebase ID token\u003e",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "description": "the switch",
-                        "name": "body",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/main.LogoSettingsRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/main.LogoSettingsResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "invalid_request",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "no valid token",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "not_invited",
-                        "schema": {
-                            "$ref": "#/definitions/main.ErrorResponse"
-                        }
-                    },
-                    "503": {
-                        "description": "branding_unavailable",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -1808,7 +1581,7 @@
         },
         "/weather/forecast": {
             "get": {
-                "description": "Looks up the point (elevation, place, time zone), then the forecast at that elevation from each weather model. Values are in US units, named in `units`; a missing value is null, never 0. Each call can spend Open-Meteo calls, up to the daily cap. With elevationFeet, the forecast is worked out at that elevation from the one at the point's own (derived true): temperature, feels-like, the rain or snow split, the snow ratio and snowfall follow the height; water, wind, gusts, cloud, humidity and freezing level do not. No Open-Meteo call is made for the other elevation.",
+                "description": "Looks up the point (elevation, place, time zone), then the forecast at that elevation from each weather model. Values are in US units, named in `units`; a missing value is null, never 0. Each call can spend Open-Meteo calls, up to the daily cap. With elevationFeet, the forecast is worked out at that elevation from the one at the point's own (derived true): temperature, feels-like, the rain or snow split, the snow ratio and snowfall follow the height; water, wind, gusts, cloud, humidity and freezing level do not. No Open-Meteo call is made for the other elevation. When a station fit is stored for the point, each model with a factor also gets adjustedPrecipitation (water times its factor) and adjustedSnowfall (snow water times its factor times the hour's snowRatio); adjustment names the station and the fit window, or says why there are no adjusted values. The fit is read from storage: it costs no Open-Meteo or station call.",
                 "produces": [
                     "application/json"
                 ],
@@ -3434,53 +3207,6 @@
                 }
             }
         },
-        "main.LogoSettingsRequest": {
-            "type": "object",
-            "properties": {
-                "fullLogo": {
-                    "type": "boolean",
-                    "example": true
-                }
-            }
-        },
-        "main.LogoSettingsResponse": {
-            "type": "object",
-            "properties": {
-                "available": {
-                    "description": "Available is whether the owner has uploaded the artwork. Without it the switch is hidden.",
-                    "type": "boolean",
-                    "example": true
-                },
-                "fullLogo": {
-                    "description": "FullLogo is the account's switch; a new account's is off.",
-                    "type": "boolean",
-                    "example": false
-                }
-            }
-        },
-        "main.LogoUploadRequest": {
-            "type": "object",
-            "properties": {
-                "data": {
-                    "description": "Data is the PNG or SVG file, at most 256 KiB, in standard base64.",
-                    "type": "string",
-                    "format": "base64"
-                }
-            }
-        },
-        "main.LogoUploadResponse": {
-            "type": "object",
-            "properties": {
-                "contentType": {
-                    "type": "string",
-                    "enum": [
-                        "image/png",
-                        "image/svg+xml"
-                    ],
-                    "example": "image/png"
-                }
-            }
-        },
         "main.MeResponse": {
             "type": "object",
             "properties": {
@@ -4584,6 +4310,51 @@
                 }
             }
         },
+        "main.WeatherAdjustment": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "description": "From and To are the fit window's first and last day, YYYY-MM-DD. Left out for no_fit and unavailable.",
+                    "type": "string",
+                    "example": "2026-10-31"
+                },
+                "modelsWithoutFactor": {
+                    "description": "ModelsWithoutFactor are the models with water in this forecast but no usable factor in the fit.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "EcmwIfs"
+                    ]
+                },
+                "reason": {
+                    "description": "Reason says in a sentence why some or all models have no adjusted values. Left out when every model\nwith water has them.",
+                    "type": "string",
+                    "example": "The station fit has no factor for the models listed, so they have no adjusted values."
+                },
+                "stationName": {
+                    "description": "StationName is the measuring station the factors were fitted against. Left out for no_fit and unavailable.",
+                    "type": "string",
+                    "example": "Red Mountain Pass"
+                },
+                "status": {
+                    "description": "Status is adjusted when at least one model has adjusted values; no_fit when no station fit is stored\nfor the point; no_factor when the fit has no usable factor for any model in the forecast; unavailable\nwhen the stored fit could not be read. Only adjusted comes with adjusted values.",
+                    "type": "string",
+                    "enum": [
+                        "adjusted",
+                        "no_fit",
+                        "no_factor",
+                        "unavailable"
+                    ],
+                    "example": "adjusted"
+                },
+                "to": {
+                    "type": "string",
+                    "example": "2026-12-29"
+                }
+            }
+        },
         "main.WeatherConditions": {
             "type": "object",
             "properties": {
@@ -4788,6 +4559,14 @@
         "main.WeatherForecastResponse": {
             "type": "object",
             "properties": {
+                "adjustment": {
+                    "description": "Adjustment says whether the models' water was adjusted by a stored station fit, and with which fit\n(MEDI-357). The adjusted values are in each hourly model.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.WeatherAdjustment"
+                        }
+                    ]
+                },
                 "conditions": {
                     "description": "Conditions is one value set for the point per hour, aligned with hourly.times. Left out when Open-Meteo\ndid not send it: the models' forecast is still there.",
                     "allOf": [
@@ -4895,6 +4674,25 @@
         "main.WeatherHourlyModel": {
             "type": "object",
             "properties": {
+                "adjustedPrecipitation": {
+                    "description": "AdjustedPrecipitation is precipitation times adjustmentFactor, in inches, one per time.",
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "adjustedSnowfall": {
+                    "description": "AdjustedSnowfall is snowWater times adjustmentFactor times the hour's snowRatio, in inches, one per\ntime: the snow the adjusted water makes at the same ratio as snowfall. Rain water makes no snow.",
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "adjustmentFactor": {
+                    "description": "AdjustmentFactor is what this model's water is multiplied by, from the station fit in adjustment.\nLeft out, with both adjusted arrays, when the model has no factor.",
+                    "type": "number",
+                    "example": 0.82
+                },
                 "cloudCover": {
                     "type": "array",
                     "items": {

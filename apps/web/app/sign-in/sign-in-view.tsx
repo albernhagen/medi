@@ -70,7 +70,7 @@ export function SignInView({
   const invalid = shown === "invalid-email";
 
   return (
-    <main className="sign-in">
+    <main className="sign-in sign-in-door">
       <LogoPlate />
       <h1>Sign in</h1>
       <p className="muted">

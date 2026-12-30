@@ -148,6 +148,18 @@ describe("SignInView", () => {
     expect(html).toContain('<button type="submit">Sign in with Google</button>');
   });
 
+  it("GivenSignedOut_WhenRendered_ThenThePlateIsThePagesLogoAndHidesTheTopBar", () => {
+    // globals.css hides the top bar, with its own logo, on a page that holds .sign-in-door.
+    const door = 'class="sign-in sign-in-door"';
+    const signedOut = render({ kind: "signed-out" }, null);
+    expect(signedOut).toContain(door);
+    expect(signedOut.split('aria-label="Medi"')).toHaveLength(2);
+    // Signed in, the page keeps the bar, so it shows no plate.
+    const signedIn = render({ kind: "signed-in", email: "friend@example.com" }, null);
+    expect(signedIn).not.toContain(door);
+    expect(signedIn).not.toContain('aria-label="Medi"');
+  });
+
   it("GivenSignedOut_WhenRendered_ThenSaysSoAsStatusNotAlert", () => {
     const html = render({ kind: "signed-out" }, "signed-out");
     expect(html).toContain('role="status"');
