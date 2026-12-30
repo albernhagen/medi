@@ -11,7 +11,7 @@ import (
 
 // TestService_Integration asks the real AWDB REST API for the points the ticket checked live.
 func TestService_Integration(t *testing.T) {
-	s := NewService(slog.New(slog.NewTextHandler(os.Stderr, nil)), "medi-integration-test")
+	s := NewService(slog.New(slog.NewTextHandler(os.Stderr, nil)), "medi-integration-test", nil)
 
 	got, err := s.GetSnowDepth(37.8989, -107.7128)
 	if err != nil {
@@ -32,7 +32,7 @@ func TestService_Integration(t *testing.T) {
 
 // TestService_Integration_NearbyStations asks the real AWDB REST API for the stations near Red Mountain Pass.
 func TestService_Integration_NearbyStations(t *testing.T) {
-	s := NewService(slog.New(slog.NewTextHandler(os.Stderr, nil)), "medi-integration-test")
+	s := NewService(slog.New(slog.NewTextHandler(os.Stderr, nil)), "medi-integration-test", nil)
 
 	res, err := s.GetNearbyStations(37.8989, -107.7128)
 	got := res.Stations

@@ -2,6 +2,8 @@
 // wind, temperature and avalanche danger the Areas page's comparison table shows (compare.ts,
 // MEDI-318). Pure functions only: no React, no fetch, no clock.
 
+import type { RateLimited } from "../../lib/rate-limit";
+
 /** The lowest and highest model's snow over a window, in inches, and how many models cover all of it. */
 export interface ApiSnowRange {
   low: number;
@@ -92,7 +94,7 @@ export interface ApiGlance {
 }
 
 /** The glance, or nothing when the API couldn't be read for this area. */
-export type GlanceResult = { ok: true; glance: ApiGlance } | { ok: false };
+export type GlanceResult = { ok: true; glance: ApiGlance } | { ok: false } | RateLimited;
 
 /** Port: the API's GET /areas/{id}/glance, for the session's user. lib/medi-api-client.ts is the adapter. */
 export interface GlanceSource {

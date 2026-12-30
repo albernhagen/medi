@@ -3,6 +3,7 @@
 // clock. The page passes the time to judge age and expiry against, so tests stay fixed.
 
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
+import type { RateLimited } from "../../lib/rate-limit";
 
 /** A model's line style on the charts (design.md: Model colours); "other" for a model Medi doesn't know. */
 export type ModelKey =
@@ -83,6 +84,38 @@ export interface ApiHourlyModel {
    * read may leave it out, and a model without it (AIGFS) sends nulls.
    */
   freezingLevel?: Value[];
+  /**
+   * Adjusted water (MEDI-357): the factor from the station fit in `ApiForecast.adjustment`, the
+   * hour's water times it, and the snow that adjusted water makes at the hour's snow ratio, in
+   * inches. All three or none: only a model with a factor has them, and only when the adjustment's
+   * status is "adjusted".
+   */
+  adjustmentFactor?: number;
+  adjustedPrecipitation?: Value[];
+  adjustedSnowfall?: Value[];
+}
+
+/** Whether the forecast's water was adjusted by a stored station fit, and why not. */
+export type WaterAdjustmentStatus = "adjusted" | "no_fit" | "no_factor" | "unavailable";
+
+export const WATER_ADJUSTMENT_STATUSES: readonly WaterAdjustmentStatus[] = [
+  "adjusted",
+  "no_fit",
+  "no_factor",
+  "unavailable",
+];
+
+/** The station fit behind the hourly models' adjusted values (MEDI-357). */
+export interface ApiWaterAdjustment {
+  status: WaterAdjustmentStatus;
+  /** Why some or all models have no adjusted values; empty when every model with water has them. */
+  reason: string;
+  /** The station the factors were fitted against, and the fit window's first and last day. */
+  stationName?: string;
+  from?: string;
+  to?: string;
+  /** Models with water but no usable factor. */
+  modelsWithoutFactor: string[];
 }
 
 export interface ApiDailyModel {
@@ -156,6 +189,11 @@ export interface ApiForecast {
    * before MEDI-275.
    */
   conditions?: { weatherCode: Value[]; apparentTemperature?: Value[] };
+  /**
+   * The station fit behind the adjusted water (MEDI-357). Missing from an older API, or when the API
+   * sent one the client can't read: then no model keeps adjusted values either.
+   */
+  adjustment?: ApiWaterAdjustment;
   /** When the data came from Open-Meteo (ISO, UTC), or null when the API didn't say. */
   fetchedAt: string | null;
   source: { name: string; url: string; licence: string; licenceUrl: string };
@@ -165,8 +203,10 @@ export interface ApiForecast {
 // "daily_limit": the API has used its Open-Meteo calls for the day. "unavailable": anything else.
 export type ForecastFailure = "not_covered" | "daily_limit" | "unavailable";
 
+// "rate_limited" (MEDI-487) is apart from ForecastFailure: it carries when to try again, and the
+// probabilities, which share ForecastFailure, never answer it.
 export type ForecastResult =
-  { ok: true; forecast: ApiForecast } | { ok: false; failure: ForecastFailure };
+  { ok: true; forecast: ApiForecast } | { ok: false; failure: ForecastFailure } | RateLimited;
 
 /** Port: where the forecast for a point comes from. lib/medi-api-client.ts is the adapter. */
 export interface WeatherForecastSource {
@@ -176,6 +216,12 @@ export interface WeatherForecastSource {
 export type ForecastState =
   | { status: "form"; input: LookupInput; errors: { latitude?: string; longitude?: string } }
   | { status: "failed"; input: LookupInput; failure: ForecastFailure }
+  | {
+      status: "failed";
+      input: LookupInput;
+      failure: "rate_limited";
+      retryAfterSeconds: number | null;
+    }
   | { status: "ready"; input: LookupInput; forecast: ApiForecast };
 
 /**
@@ -192,9 +238,12 @@ export async function lookUpForecast(
   const parsed = parseCoordinates(input);
   if (!parsed.ok) return { status: "form", input, errors: parsed.errors };
   const result = await source.getWeatherForecast(parsed.coordinates);
-  return result.ok
-    ? { status: "ready", input, forecast: result.forecast }
-    : { status: "failed", input, failure: result.failure };
+  if (result.ok) return { status: "ready", input, forecast: result.forecast };
+  if (result.failure === "rate_limited") {
+    const { retryAfterSeconds } = result;
+    return { status: "failed", input, failure: "rate_limited", retryAfterSeconds };
+  }
+  return { status: "failed", input, failure: result.failure };
 }
 
 // --- The API's GET /weather/discussion answer ---
@@ -215,7 +264,7 @@ export interface ApiDiscussion {
 export type DiscussionFailure = "not_covered" | "unavailable";
 
 export type DiscussionResult =
-  { ok: true; discussion: ApiDiscussion } | { ok: false; failure: DiscussionFailure };
+  { ok: true; discussion: ApiDiscussion } | { ok: false; failure: DiscussionFailure } | RateLimited;
 
 /** Port: where the NWS discussion for a point comes from. lib/medi-api-client.ts is the adapter. */
 export interface ForecastDiscussionSource {

@@ -57,6 +57,8 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/snow/depth", app.handleGetSnowDepth)
 	// The SNOTEL stations near a point with their latest readings, for the station table (MEDI-285)
 	signedIn.GET("/snow/stations", app.handleGetSnowStations)
+	// Snow water against normal and the season's history at the nearest SNOTEL station (MEDI-473)
+	signedIn.GET("/snow/season", app.handleGetSnowSeason)
 
 	// Avalanche endpoints
 	signedIn.GET("/avalanche/forecast", app.handleGetAvalancheForecast)
@@ -80,4 +82,6 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/areas/:id/summary", app.handleGetAreaSummary)
 	// How close each model's water forecast has been to the nearest SNOTEL station's (MEDI-345, ADR-0160)
 	signedIn.GET("/areas/:id/forecast-scores", app.handleGetForecastScores)
+	// The same scores at the fixed benchmark sites, for the benchmark page (MEDI-369)
+	signedIn.GET("/forecast-scores/benchmark", app.handleGetBenchmarkScores)
 }

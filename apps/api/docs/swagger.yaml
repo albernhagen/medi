@@ -894,6 +894,67 @@ definitions:
         example: FeatureCollection
         type: string
     type: object
+  main.BenchmarkScoresResponse:
+    properties:
+      minDays:
+        description: MinDays and MinMeasuredInches are what a score needs before it
+          has a ratio and correlation.
+        example: 20
+        type: integer
+      minMeasuredInches:
+        example: 1
+        type: number
+      sites:
+        items:
+          $ref: '#/definitions/main.BenchmarkSiteScores'
+        type: array
+    type: object
+  main.BenchmarkSiteScores:
+    properties:
+      from:
+        description: |-
+          From and To are the scored period on the station's calendar, YYYY-MM-DD: the 60 days that end
+          yesterday. Empty with no station.
+        example: "2026-10-31"
+        type: string
+      id:
+        example: rogers-pass
+        type: string
+      latitude:
+        example: 51.3009
+        type: number
+      longitude:
+        example: -117.5195
+        type: number
+      name:
+        example: Rogers Pass
+        type: string
+      scores:
+        items:
+          $ref: '#/definitions/main.ForecastScore'
+        type: array
+      sources:
+        items:
+          $ref: '#/definitions/main.ForecastScoresSource'
+        type: array
+      station:
+        $ref: '#/definitions/main.ForecastScoresStation'
+      status:
+        description: |-
+          Status is ok when at least one model has a counted day; no_scored_days when a station is in range but
+          no day has both a measurement and a forecast yet; no_station when no station is within 25 miles;
+          unavailable when a source failed for this site. Only ok has scores worth showing.
+        enum:
+        - ok
+        - no_scored_days
+        - no_station
+        - unavailable
+        example: ok
+        type: string
+      to:
+        example: "2026-12-29"
+        type: string
+    type: object
   main.CreateAreaRequest:
     properties:
       elevations:
@@ -1022,7 +1083,7 @@ definitions:
         type: array
       sources:
         items:
-          $ref: '#/definitions/main.SnowDepthSource'
+          $ref: '#/definitions/main.ForecastScoresSource'
         type: array
       station:
         $ref: '#/definitions/main.ForecastScoresStation'
@@ -1037,6 +1098,19 @@ definitions:
         type: string
       to:
         example: "2026-12-29"
+        type: string
+    type: object
+  main.ForecastScoresSource:
+    properties:
+      attribution:
+        example: Contains information licensed under the Open Government Licence -
+          British Columbia.
+        type: string
+      name:
+        example: USDA NRCS SNOTEL
+        type: string
+      url:
+        example: https://wcc.sc.egov.usda.gov/
         type: string
     type: object
   main.ForecastScoresStation:
@@ -1054,6 +1128,13 @@ definitions:
         type: string
       name:
         example: Red Mountain Pass
+        type: string
+      network:
+        description: 'Network is the station''s network: SNOTEL or BC snow station.'
+        enum:
+        - SNOTEL
+        - BC snow station
+        example: SNOTEL
         type: string
       url:
         example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713
@@ -1465,6 +1546,157 @@ definitions:
         example: ft
         type: string
     type: object
+  main.SnowNormal:
+    properties:
+      kind:
+        example: median
+        type: string
+      period:
+        example: 1991-2020
+        type: string
+      years:
+        example: 32
+        type: integer
+    type: object
+  main.SnowPastSeason:
+    properties:
+      highestPeak:
+        example: false
+        type: boolean
+      label:
+        example: 2025-26
+        type: string
+      lowestPeak:
+        example: false
+        type: boolean
+      peakDate:
+        example: "2026-04-12"
+        type: string
+      peakInches:
+        example: 22.4
+        type: number
+      recent:
+        example: true
+        type: boolean
+      season:
+        example: 2026
+        type: integer
+      start:
+        example: "2025-10-01"
+        type: string
+      waterInches:
+        items:
+          type: number
+        type: array
+    type: object
+  main.SnowSeasonDay:
+    properties:
+      date:
+        example: "2026-12-29"
+        type: string
+      highestInches:
+        example: 17
+        type: number
+      lowestInches:
+        example: 2.1
+        type: number
+      normalInches:
+        example: 9.5
+        type: number
+      p10Inches:
+        example: 5.2
+        type: number
+      p90Inches:
+        example: 13.4
+        type: number
+      waterInches:
+        example: 11.8
+        type: number
+    type: object
+  main.SnowSeasonResponse:
+    properties:
+      days:
+        description: Days has one entry per day of the season, October 1 first.
+        items:
+          $ref: '#/definitions/main.SnowSeasonDay'
+        type: array
+      fetchedAt:
+        description: FetchedAt is when the season's record came from the source.
+        example: "2026-12-30T16:00:00Z"
+        type: string
+      normal:
+        $ref: '#/definitions/main.SnowNormal'
+      pastSeasons:
+        description: |-
+          PastSeasons are the 10 newest complete past seasons and the highest and lowest peaks on record, newest
+          first, each once.
+        items:
+          $ref: '#/definitions/main.SnowPastSeason'
+        type: array
+      season:
+        description: Season is the year the season ends in; it runs October 1 to September
+          30. SeasonLabel names it.
+        example: 2027
+        type: integer
+      seasonLabel:
+        example: 2026-27
+        type: string
+      source:
+        $ref: '#/definitions/main.SnowSeasonSource'
+      station:
+        $ref: '#/definitions/main.SnowSeasonStation'
+      summary:
+        $ref: '#/definitions/main.SnowpackSummary'
+      units:
+        $ref: '#/definitions/main.SnowSeasonUnits'
+    type: object
+  main.SnowSeasonSource:
+    properties:
+      attribution:
+        example: Contains information licensed under the Open Government Licence -
+          British Columbia.
+        type: string
+      name:
+        example: USDA NRCS SNOTEL
+        type: string
+      url:
+        example: https://wcc.sc.egov.usda.gov/
+        type: string
+    type: object
+  main.SnowSeasonStation:
+    properties:
+      distanceMiles:
+        example: 0.5
+        type: number
+      elevationFeet:
+        example: 11060
+        type: number
+      id:
+        example: "713"
+        type: string
+      name:
+        example: Red Mountain Pass
+        type: string
+      network:
+        description: Network is SNOTEL or "BC snow station".
+        example: SNOTEL
+        type: string
+      url:
+        example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713
+        type: string
+    type: object
+  main.SnowSeasonUnits:
+    properties:
+      distance:
+        example: mi
+        type: string
+      elevation:
+        example: ft
+        type: string
+      water:
+        example: in
+        type: string
+    type: object
   main.SnowStation:
     properties:
       airTempF:
@@ -1472,8 +1704,10 @@ definitions:
         example: 14
         type: number
       date:
-        description: Date is the station's day the readings are from, at most 3 days
-          before its today.
+        description: |-
+          Date is the station's day the readings are from: for SNOTEL at most 3 days before its today, for a
+          British Columbia station the day, in UTC-8, of its newest depth (or else newest reading), at most 48
+          hours old.
         example: "2026-12-26"
         type: string
       depthInches:
@@ -1503,6 +1737,10 @@ definitions:
       name:
         example: Red Mountain Pass
         type: string
+      network:
+        description: Network is "SNOTEL" or "BC snow station".
+        example: SNOTEL
+        type: string
       newSnow3dInches:
         description: NewSnow3dInches is the rise in depth from 3 days before Date,
           never below 0.
@@ -1514,8 +1752,9 @@ definitions:
         example: 5
         type: number
       newSnow24hInches:
-        description: NewSnow24hInches is the rise in depth from the day before Date,
-          never below 0.
+        description: |-
+          NewSnow24hInches is the rise in depth from the day before Date (for a British Columbia station, from
+          24 hours before its newest depth), never below 0.
         example: 4
         type: number
       url:
@@ -1529,7 +1768,18 @@ definitions:
   main.SnowStationsResponse:
     properties:
       source:
-        $ref: '#/definitions/main.SnowDepthSource'
+        allOf:
+        - $ref: '#/definitions/main.SnowDepthSource'
+        description: Source is SNOTEL's credit, kept for callers that read one source.
+          Sources lists every source asked.
+      sources:
+        description: |-
+          Sources are the sources asked, SNOTEL first, each with its credit and whether it failed this time.
+          British Columbia's is listed only for a point near the province; its attribution must be shown with
+          its stations.
+        items:
+          $ref: '#/definitions/main.SnowStationsSource'
+        type: array
       stations:
         description: Stations has at most 3 entries, nearest first, all within 15
           miles. Empty, not an error, when none is.
@@ -1546,6 +1796,33 @@ definitions:
       units:
         $ref: '#/definitions/main.SnowStationsUnits'
     type: object
+  main.SnowStationsSource:
+    properties:
+      attribution:
+        description: Attribution is the licence's statement to show with the data;
+          empty when there is none.
+        example: Contains information licensed under the Open Government Licence -
+          British Columbia.
+        type: string
+      name:
+        example: Province of British Columbia, Automated Snow Weather Stations
+        type: string
+      network:
+        description: Network is the network name its stations carry.
+        example: BC snow station
+        type: string
+      status:
+        description: Status is ok, or failed when its station list or readings could
+          not be fetched this time.
+        enum:
+        - ok
+        - failed
+        example: ok
+        type: string
+      url:
+        example: https://open.canada.ca/data/en/dataset/3a34bdd1-61b2-4687-8b55-c5db5e13ff50
+        type: string
+    type: object
   main.SnowStationsUnits:
     properties:
       distance:
@@ -1560,6 +1837,51 @@ definitions:
       temperature:
         example: F
         type: string
+    type: object
+  main.SnowUsualPeak:
+    properties:
+      day:
+        example: 25
+        type: integer
+      month:
+        example: 4
+        type: integer
+      waterInches:
+        example: 25
+        type: number
+    type: object
+  main.SnowpackSummary:
+    properties:
+      date:
+        description: Date is the station's newest day, from the last 3, with both
+          water and a normal.
+        example: "2026-12-29"
+        type: string
+      normalInches:
+        example: 9.5
+        type: number
+      percentOfNormal:
+        description: |-
+          PercentOfNormal is water over normal, a whole number; null with PercentReason too_early when the normal is
+          under 1.0 inch.
+        example: 124
+        type: integer
+      percentOfPeak:
+        description: PercentOfPeak is water now over the usual peak, a whole number;
+          null without a peak.
+        example: 47
+        type: integer
+      percentReason:
+        example: too_early
+        type: string
+      usualPeak:
+        allOf:
+        - $ref: '#/definitions/main.SnowUsualPeak'
+        description: UsualPeak is the station's median peak; null when the source
+          has none.
+      waterInches:
+        example: 11.8
+        type: number
     type: object
   main.SuggestedElevationsResponse:
     properties:
@@ -1693,8 +2015,54 @@ definitions:
       name:
         example: Idarado
         type: string
+      network:
+        example: SNOTEL
+        type: string
       url:
         example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538
+        type: string
+    type: object
+  main.WeatherAdjustment:
+    properties:
+      from:
+        description: From and To are the fit window's first and last day, YYYY-MM-DD.
+          Left out for no_fit and unavailable.
+        example: "2026-10-31"
+        type: string
+      modelsWithoutFactor:
+        description: ModelsWithoutFactor are the models with water in this forecast
+          but no usable factor in the fit.
+        example:
+        - EcmwIfs
+        items:
+          type: string
+        type: array
+      reason:
+        description: |-
+          Reason says in a sentence why some or all models have no adjusted values. Left out when every model
+          with water has them.
+        example: The station fit has no factor for the models listed, so they have
+          no adjusted values.
+        type: string
+      stationName:
+        description: StationName is the measuring station the factors were fitted
+          against. Left out for no_fit and unavailable.
+        example: Red Mountain Pass
+        type: string
+      status:
+        description: |-
+          Status is adjusted when at least one model has adjusted values; no_fit when no station fit is stored
+          for the point; no_factor when the fit has no usable factor for any model in the forecast; unavailable
+          when the stored fit could not be read. Only adjusted comes with adjusted values.
+        enum:
+        - adjusted
+        - no_fit
+        - no_factor
+        - unavailable
+        example: adjusted
+        type: string
+      to:
+        example: "2026-12-29"
         type: string
     type: object
   main.WeatherConditions:
@@ -1843,6 +2211,12 @@ definitions:
     type: object
   main.WeatherForecastResponse:
     properties:
+      adjustment:
+        allOf:
+        - $ref: '#/definitions/main.WeatherAdjustment'
+        description: |-
+          Adjustment says whether the models' water was adjusted by a stored station fit, and with which fit
+          (MEDI-357). The adjusted values are in each hourly model.
       conditions:
         allOf:
         - $ref: '#/definitions/main.WeatherConditions'
@@ -1934,6 +2308,25 @@ definitions:
     type: object
   main.WeatherHourlyModel:
     properties:
+      adjustedPrecipitation:
+        description: AdjustedPrecipitation is precipitation times adjustmentFactor,
+          in inches, one per time.
+        items:
+          type: number
+        type: array
+      adjustedSnowfall:
+        description: |-
+          AdjustedSnowfall is snowWater times adjustmentFactor times the hour's snowRatio, in inches, one per
+          time: the snow the adjusted water makes at the same ratio as snowfall. Rain water makes no snow.
+        items:
+          type: number
+        type: array
+      adjustmentFactor:
+        description: |-
+          AdjustmentFactor is what this model's water is multiplied by, from the station fit in adjustment.
+          Left out, with both adjusted arrays, when the model has no factor.
+        example: 0.82
+        type: number
       cloudCover:
         items:
           type: integer
@@ -2482,13 +2875,16 @@ paths:
     get:
       description: 'For one of the caller''s saved areas: for each model and each
         days-ahead value (1 to 3), over the 60 days that end yesterday at the nearest
-        SNOTEL station within 25 miles, the forecast water divided by the measured
-        water, the daily correlation and the days counted. A day with no reading or
-        no forecast is left out, never counted as 0. A score with fewer than 20 days
-        or less than 1 in of measured water has a null ratio and correlation. The
-        past forecasts are Open-Meteo''s previous runs at the station''s point and
-        elevation. No station in range is a 200 with status no_station. Scores are
-        cached per station for 6 hours.'
+        SNOTEL station within 25 miles (or, with none, the nearest British Columbia
+        snow station within 25 miles, its days in UTC and its water the larger of
+        the day''s precipitation and snow water gains; its source carries the Open
+        Government Licence - British Columbia attribution), the forecast water divided
+        by the measured water, the daily correlation and the days counted. A day with
+        no reading or no forecast is left out, never counted as 0. A score with fewer
+        than 20 days or less than 1 in of measured water has a null ratio and correlation.
+        The past forecasts are Open-Meteo''s previous runs at the station''s point
+        and elevation. No station in range is a 200 with status no_station. Scores
+        are cached per station for 6 hours.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -2516,7 +2912,8 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
         "502":
-          description: SNOTEL or Open-Meteo failed (code source_failed)
+          description: SNOTEL, British Columbia's source or Open-Meteo failed (code
+            source_failed)
           schema:
             $ref: '#/definitions/main.ErrorResponse'
         "503":
@@ -2524,7 +2921,7 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: Score each weather model's water forecast against the nearest SNOTEL
-        station
+        or British Columbia station
       tags:
       - areas
   /areas/{id}/glance:
@@ -2796,6 +3193,43 @@ paths:
       summary: Get every avalanche forecast zone's outline with today's danger
       tags:
       - avalanche
+  /forecast-scores/benchmark:
+    get:
+      description: 'For each fixed benchmark site (now Rogers Pass), in order: each
+        model''s water forecasts made 1 to 3 days ahead against the nearest SNOTEL
+        station within 25 miles or, with none, the nearest British Columbia snow station
+        within 25 miles, over the 60 days that end yesterday on the station''s calendar.
+        A day''s measured water is the larger of the gauge gain (precipitation) and
+        the snow pillow gain (snow water), each the day''s end-of-day reading minus
+        the day before''s, floored at 0; one gain alone where there is only one. A
+        day with no measurement or no forecast is left out, never counted as 0. A
+        score with fewer than 20 days or less than 1 in of measured water has a null
+        ratio and correlation. A site whose source fails is status unavailable; the
+        other sites are still answered. Scores are cached per station for 6 hours.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.BenchmarkScoresResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "502":
+          description: the scores are not set up (code source_failed)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Score each weather model's water forecast at the benchmark sites
+      tags:
+      - scores
   /health:
     get:
       description: Returns 200 while the server is up. Container healthchecks call
@@ -3229,18 +3663,91 @@ paths:
       summary: Get the last 30 days of measured snow depth at the nearest SNOTEL station
       tags:
       - snow
+  /snow/season:
+    get:
+      description: Snow water equivalent (the water held in the snow, never depth)
+        at the nearest station within 50 miles, SNOTEL or British Columbia's together,
+        that has a water reading from the last 3 days and a normal for that day, asking
+        at most 5 SNOTEL stations, nearest first; British Columbia's cost no call
+        of their own. When one network fails, the other's stations are still used.
+        The summary gives the water now, the normal (for SNOTEL the 1991 to 2020 median
+        for the date; for British Columbia the median of every past year on record
+        for the date, with at least 10 years, and normal.years says how many), percent
+        of normal as a whole number (null with reason too_early when the normal is
+        under 1.0 inch), the usual peak and the water now as a percent of it. Days
+        has one entry per day from October 1 to September 30 with this season's water,
+        the normal, the 10th and 90th percentiles and the lowest and highest of past
+        seasons; a value is null when missing, never 0, and the bands need 10 past
+        seasons. PastSeasons has the 10 newest complete past seasons and the highest
+        and lowest peaks on record. Summaries are cached for 1 hour and season histories
+        for 6 hours.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Latitude in decimal degrees
+        example: 37.8989
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.7128
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.SnowSeasonResponse'
+        "400":
+          description: latitude or longitude missing or out of range
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no station with a recent reading and a normal within 50 miles
+            (code no_station)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "502":
+          description: a snow station source failed and no other station qualified
+            (code source_failed)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get snow water against normal and the season's history at the nearest
+        SNOTEL or British Columbia station
+      tags:
+      - snow
   /snow/stations:
     get:
-      description: Up to 3 active SNOTEL stations that report snow depth, within 15
-        miles in a straight line, nearest first. Each has its newest day's snow depth,
-        the rise in depth over 24 hours, 3 days and 7 days (never below 0), snow water
-        equivalent and observed air temperature. A value the station did not send
-        is null, never 0. A station with no reading in the last 3 days is left out.
-        A station whose source call failed is left out of stations and named in unavailable;
-        when every station in range fails the answer is 502. The stations are asked
-        at the same time. No station in range, as in Canada or the eastern US, is
-        an empty list. The station list is cached for 24 hours and each station's
-        readings for 1 hour.
+      description: 'Up to 3 active stations that report snow, within 15 miles in a
+        straight line, nearest first: SNOTEL stations and, near British Columbia,
+        the province''s Automated Snow Weather Stations (network "BC snow station").
+        Each has its snow depth, the rise in depth over 24 hours, 3 days and 7 days
+        (never below 0), snow water equivalent and air temperature. A value the station
+        did not send is null, never 0. A SNOTEL station with no reading in the last
+        3 days, or a British Columbia station with none in the last 48 hours, is left
+        out. A station whose source call failed is left out of stations and named
+        in unavailable. sources lists each source asked with its credit, and marks
+        it failed when its list or readings could not be fetched; the other source''s
+        stations still come back. When no station comes back and a source or every
+        station in range failed, the answer is 502. No station in range, as in the
+        eastern US, is an empty list. Station lists are cached for 24 hours and readings
+        for 1 hour.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -3279,10 +3786,11 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
         "502":
-          description: the SNOTEL source failed (code source_failed)
+          description: the station sources failed (code source_failed)
           schema:
             $ref: '#/definitions/main.ErrorResponse'
-      summary: Get the SNOTEL stations near a point with their latest readings
+      summary: Get the SNOTEL and British Columbia snow stations near a point with
+        their latest readings
       tags:
       - snow
   /weather/discussion:
@@ -3346,7 +3854,12 @@ paths:
         at that elevation from the one at the point''s own (derived true): temperature,
         feels-like, the rain or snow split, the snow ratio and snowfall follow the
         height; water, wind, gusts, cloud, humidity and freezing level do not. No
-        Open-Meteo call is made for the other elevation.'
+        Open-Meteo call is made for the other elevation. When a station fit is stored
+        for the point, each model with a factor also gets adjustedPrecipitation (water
+        times its factor) and adjustedSnowfall (snow water times its factor times
+        the hour''s snowRatio); adjustment names the station and the fit window, or
+        says why there are no adjusted values. The fit is read from storage: it costs
+        no Open-Meteo or station call.'
       parameters:
       - description: Latitude in decimal degrees
         example: 39.11539

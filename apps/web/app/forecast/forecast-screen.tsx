@@ -1,7 +1,13 @@
 // The live forecast screen and its other states (MEDI-88). Rendered on the server by page.tsx.
 import type { ReactNode } from "react";
-import { EmptyState, ErrorState, NotCoveredState } from "../../components/states";
+import {
+  EmptyState,
+  ErrorState,
+  NotCoveredState,
+  TooManyRequestsState,
+} from "../../components/states";
 import { Measure } from "../../components/measure";
+import { tooManyRequestsText } from "../../lib/rate-limit";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
 import { DayStrip } from "./day-strip-view";
@@ -33,9 +39,20 @@ function Cell({ text }: { text: string | null }) {
   );
 }
 
-/** A separate message for each reason the forecast didn't come back. */
-export function FailureMessage({ failure }: { failure: ForecastFailure }) {
+/**
+ * A separate message for each reason the forecast didn't come back. `retryAfterSeconds` is the
+ * wait the API gave with "rate_limited" (MEDI-487).
+ */
+export function FailureMessage({
+  failure,
+  retryAfterSeconds = null,
+}: {
+  failure: ForecastFailure | "rate_limited";
+  retryAfterSeconds?: number | null;
+}) {
   switch (failure) {
+    case "rate_limited":
+      return <TooManyRequestsState retryAfterSeconds={retryAfterSeconds} url={OPEN_METEO_URL} />;
     case "not_covered":
       return <NotCoveredState source="Medi's weather forecast" covers="the US and Canada" />;
     case "daily_limit":
@@ -142,6 +159,10 @@ export function probabilityPanel(
   times: string[],
 ): ProbabilityPanel {
   if (!result) return { status: "failed", message: probabilityFailureText("unavailable") };
+  if (!result.ok && result.failure === "rate_limited") {
+    const message = `${tooManyRequestsText(result.retryAfterSeconds)} The model lines still show.`;
+    return { status: "failed", message };
+  }
   if (!result.ok) return { status: "failed", message: probabilityFailureText(result.failure) };
   const view = toProbabilityView(result.probabilities, times);
   return view
@@ -450,7 +471,11 @@ export function ForecastScreen({
     case "failed":
       return (
         <Ask {...streamed}>
-          <FailureMessage failure={state.failure} />
+          {state.failure === "rate_limited" ? (
+            <FailureMessage failure="rate_limited" retryAfterSeconds={state.retryAfterSeconds} />
+          ) : (
+            <FailureMessage failure={state.failure} />
+          )}
         </Ask>
       );
     case "ready": {

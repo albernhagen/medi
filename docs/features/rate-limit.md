@@ -1,26 +1,45 @@
 # Per-user rate limit
 
-The API answers at most 60 requests a minute per signed-in user, however many API instances run, up to `MEDI_RATELIMIT_MAXINSTANCES` (1 by default, as prod runs one). This stops one account from running up Claude or Open-Meteo use before more people are invited (R3, R-MEDI-95 in the threat model).
+The API answers at most 120 requests a minute per signed-in user, however many API instances run, up to `MEDI_RATELIMIT_MAXINSTANCES` (1 by default, as prod runs one). This stops one account from running up Claude or Open-Meteo use before more people are invited (R3, R-MEDI-95 in the threat model).
 
 ## Product
 
 - Each signed-in user has a count of requests in a one-minute window on each API instance. The window starts at that user's first request to that instance.
-- Each instance allows its share: the limit divided by the most instances that may run, rounded down. With the default of 1 instance that is the whole 60. Set to 3, each instance allows 20 a minute, so 3 together allow 60 ([ADR-0140](../architecture/adr/0140-per-user-rate-limit-across-instances.md)), and with only one of them running a user gets 20: raise the setting only together with Cloud Run's maximum instances.
+- Each instance allows its share: the limit divided by the most instances that may run, rounded down. With the default of 1 instance that is the whole 120. Set to 3, each instance allows 40 a minute, so 3 together allow 120 ([ADR-0140](../architecture/adr/0140-per-user-rate-limit-across-instances.md)), and with only one of them running a user gets 40, about four forecast pages: raise the setting only together with Cloud Run's maximum instances.
 - Past the limit the API answers HTTP 429 with `{"error": "...", "code": "rate_limited"}` and a `Retry-After` header in whole seconds until the window ends. The handler does not run.
 - Around a window's end a user can send up to twice the limit within a few seconds, never more in any minute; the daily caps bound the cost ([ADR-0093](../architecture/adr/0093-per-user-rate-limit-in-memory.md)).
 - Other users are not affected. When the window ends, the user is served again.
 - `GET /health`, `GET /ping` and, on a developer machine, `/swagger` have no limit. Requests that fail sign-in are not counted: the limit sits after the sign-in check and keys on the Firebase user ID.
 - Every signed-in route shares one limit. Routes that call Claude have no lower limit yet.
+- The limit is sized from what the web app sends ([ADR-0172](../architecture/adr/0172-per-user-rate-limit-sized-from-page-requests.md), MEDI-487). Opening, saving and renaming five areas within three minutes, then opening Areas, stays under it, and so does Areas with 25 areas followed by three forecast pages in a minute.
+- When the limit is reached, each part of the forecast page and the Areas page says there were too many requests and when to try again, from `Retry-After` ("Try again in 40 seconds"; "in a minute" without it). That covers the forecast, the avalanche forecast, both discussions, the chance bands, the measured snow depth, the accuracy table, the AI summary, the Canadian town forecast, the public reports, the Areas list and each Areas row. None of them says the data didn't load. Place search says so in its own words. The "Right now" line leaves its station sentence out, as it does on any failure.
+
+## Requests per page
+
+Counted by `apps/web/app/areas/request-count.test.tsx` against a fake API. Change these numbers, the test and the scenario tests in `apps/api/cmd/api/ratelimit_test.go` together.
+
+| What the user does                   | API requests | Which                                                                                                                                                       |
+| ------------------------------------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Opens a forecast page                | up to 10     | Saved areas, forecast, NWS discussion, avalanche forecast, CAIC discussion, snow depth, nearest station, accuracy, probabilities, a saved area's AI summary |
+| Saves an area from a forecast page   | 11           | `POST /areas`, then the forecast page once more: Next.js renders the current page again in a server action's answer when the action revalidates a path      |
+| Renames an area on its forecast page | 11           | `PATCH /areas/{id}`, then the forecast page once more. The page no longer refreshes itself after a rename, which loaded it a second time (21)               |
+| Opens Areas with 25 saved areas      | 28           | The list, one glance per area, `GET /me` for the owner's invites link, and `GET /avalanche/zones` for the map                                               |
+| Clicks a place on the Areas map      | 1            | `GET /location/forecast-point`. Panning and zooming make none                                                                                               |
+| Saves a place from the Areas map     | up to 29     | `POST /areas`, then the Areas page once more (28 when the save makes 25 areas), for the same reason as a save from a forecast page                          |
+
+A Canadian point makes fewer: no NWS discussion, snow depth, station or accuracy, but the town forecast and public reports. The page title, the area header and the page share one answer per call within a request.
 
 ## Settings
 
 | Variable                      | Default | Meaning                                                                                                                          |
 | ----------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `MEDI_RATELIMIT_PERMINUTE`    | `60`    | Requests per user per minute across every instance; at least `MEDI_RATELIMIT_MAXINSTANCES` (startup refuses less)                |
+| `MEDI_RATELIMIT_PERMINUTE`    | `120`   | Requests per user per minute across every instance; at least `MEDI_RATELIMIT_MAXINSTANCES` (startup refuses less)                |
 | `MEDI_RATELIMIT_MAXINSTANCES` | `1`     | The most API instances that may run at once, 1 to 100. Keep it at or above Cloud Run's maximum instances, or the limit is passed |
 
 ## How it works
 
 `internal/ratelimit` keeps a count and a reset time per user ID in memory. `ratelimit.PerInstance` works out each instance's share, and `cmd/api` builds the limiter with it. Nothing is read or written in shared storage, so each instance limits its users even when Firestore is down; a restart clears that instance's counts. An entry is dropped once its window has ended, swept at most once a minute, so memory holds only users seen in the last two minutes. `cmd/api` adds the `rateLimit` middleware to the `signedIn` group after `requireSignIn`.
 
-Tests use an injected clock: `internal/ratelimit/ratelimit_test.go` (including 3 instances: a steady stream and the worst burst stay within twice the limit in any minute), `cmd/api/ratelimit_test.go`.
+The web app's API client (`apps/web/lib/medi-api-client.ts`) turns 429 `rate_limited` into a `rate_limited` result with the seconds from `Retry-After` for every read the forecast and Areas pages make except the station reading; `apps/web/lib/rate-limit.ts` reads the header and words the wait.
+
+Tests use an injected clock: `internal/ratelimit/ratelimit_test.go` (including 3 instances: a steady stream and the worst burst stay within twice the limit in any minute), `cmd/api/ratelimit_test.go` (the scenarios above at the default settings, and a 429 past 120). The web side: `apps/web/app/areas/request-count.test.tsx` and `apps/web/lib/rate-limit.test.ts`.

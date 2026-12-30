@@ -30,8 +30,11 @@ var ErrNoStation = errors.New("no measuring station in range")
 // Station is the measuring station the scores compare against.
 type Station struct {
 	// ID is the station number, such as 713; Triplet is its full id, such as 713:CO:SNTL.
-	ID            string
-	Triplet       string
+	ID      string
+	Triplet string
+	// Network names the station's network: "SNOTEL", or "BC snow station" for British Columbia's
+	// Automated Snow Weather Stations (MEDI-373). Triplet is unique across both.
+	Network       string
 	Name          string
 	ElevationFt   float64
 	Latitude      float64

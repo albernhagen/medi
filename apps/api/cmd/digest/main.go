@@ -70,6 +70,7 @@ import (
 	"medi/internal/location"
 	"medi/internal/measuredwater"
 	"medi/internal/measuredwater/firestorewater"
+	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/providers/snotel"
@@ -378,15 +379,18 @@ func newService(s settings) (runner, error) {
 		return nil, err
 	}
 	s.caicReaders, s.regional = caic.readers, caic.reader
-	return nightly{digest: wire(s, a, cond, av), water: openWater(s, a, cond.locate).run, logger: s.logger}, nil
+	return nightly{digest: wire(s, a, cond, av), water: openWater(s, a, cond.locate).run,
+		backfill: openBackfill(s, a, cond.budget, cond.locate).run, logger: s.logger}, nil
 }
 
 // openWater builds the measured water step over the real AWDB client, the forecasts' location lookup and
 // Firestore.
 func openWater(s settings, a adapters, locate func(lat, lon float64) (*types.ForecastPoint, error)) waterStep {
 	store := firestorewater.New(a.client, time.Now)
+	// British Columbia's stations come from the province's files (MEDI-373); the client caps its own calls a
+	// day and downloads each file once a run however many stations are read.
 	service := measuredwater.NewService(snotel.NewClient(s.logger, s.userAgent), pointElevations{locate: locate}, store, s.logger,
-		measuredwater.Options{MaxCalls: s.awdbCap})
+		measuredwater.Options{MaxCalls: s.awdbCap, BC: bcsnow.NewClient(s.logger, s.userAgent)})
 	return waterStep{service: service, runs: store, invites: a.invites, accounts: a.accounts,
 		areas: firestoreareas.New(a.client), now: time.Now, logger: s.logger}
 }
@@ -436,6 +440,7 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		build:  builder.Build,
 		glance: todaySvc.GetToday,
 		store:  store,
+		budget: budget,
 		now:    time.Now,
 		logger: s.logger,
 	}, avalancheLookup{avalancheSvc}, openCAIC(s, cfg.CAIC, cfg.App.UserAgent), nil

@@ -23,6 +23,7 @@ import (
 	"medi/internal/placeregistry/firestoreplaces"
 	"medi/internal/places"
 	"medi/internal/providers/anthropic"
+	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/providers/photon"
@@ -49,6 +50,9 @@ type App struct {
 	// placesService serves GET /places/search from Photon, cached per query (MEDI-283, ADR-0114).
 	placesService  PlacesService
 	weatherService weather.Service
+	// stationFits holds each point's stored station fit, read by GET /weather/forecast for the adjusted
+	// water (MEDI-357, ADR-0183). No store exists yet, so it is weather.NoStationFits; nil reads the same.
+	stationFits weather.StationFits
 	// todayService serves the weather part of GET /areas/{id}/glance. It reads the weather service's
 	// forecast cache, else the forecast saved in Firestore, and only then calls Open-Meteo from its quarter
 	// of the daily budget (MEDI-293, ADR-0132).
@@ -66,10 +70,17 @@ type App struct {
 	// snowDepthService serves GET /snow/depth from the nearest SNOTEL station (MEDI-191, ADR-0077) and
 	// GET /snow/stations from the stations near a point (MEDI-285), sharing one cached station list.
 	snowDepthService snowpack.Service
+	// snowSeasonService serves GET /snow/season: snow water against normal and the season's history at the
+	// nearest SNOTEL or British Columbia station with a normal (MEDI-473, ADR-0171; MEDI-474, ADR-0187), on
+	// snowDepthService's station list and the British Columbia client.
+	snowSeasonService snowpack.SeasonService
 	// forecastScoresService serves GET /areas/{id}/forecast-scores: each model's past water forecasts
 	// against the nearest SNOTEL station (MEDI-345, ADR-0160). Its Open-Meteo calls spend from their own
 	// share of the budget, forecastScoresCapShare.
 	forecastScoresService ForecastScoresService
+	// benchmarkScores serves GET /forecast-scores/benchmark: the same scores at the fixed benchmark sites,
+	// with measured water by the nightly job's rule (MEDI-369). Same Open-Meteo share as forecastScoresService.
+	benchmarkScores forecastscore.Scorer
 	// meService checks every signed-in route: a verified Firebase ID token for an email on the
 	// Firestore invite list (ADR-0059, ADR-0066).
 	meService MeService
@@ -259,17 +270,23 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// cache, so the page's own forecast is normally reused (ADR-0109).
 	probabilitySvc := weather.NewProbabilityService(cfg, logger, budget, weatherSvc, answers)
 
-	snowDepthSvc := snowpack.NewService(logger, cfg.App.UserAgent)
+	// GET /snow/stations also lists British Columbia's stations for a point near the province (MEDI-354,
+	// ADR-0174).
+	// One British Columbia client serves the stations route, the forecast scores and the snowpack against
+	// normal (MEDI-474), so they share one download and one daily call cap (ADR-0178).
+	bcClient := bcsnow.NewClient(logger, cfg.App.UserAgent)
+	snowDepthSvc := snowpack.NewService(logger, cfg.App.UserAgent, bcClient)
 	// Forecast scores read past forecasts from Open-Meteo's Previous Runs API, one call per station a
 	// day, from a tenth of the budget so they can't stop the forecast (ADR-0160).
 	previousRuns := openmeteo.NewBudgetedPreviousRunsClient(openmeteo.NewClient(logger, cfg.App.UserAgent),
 		budget.Share(cfg.OpenMeteo.DailyCap*forecastScoresCapShare, "forecast-scores"))
-	scoresSvc := forecastscore.NewService(
-		sources.Stations{Depths: snowDepthSvc},
-		sources.MeasuredWater{Provider: snotel.NewClient(logger, cfg.App.UserAgent)},
-		sources.Forecasts{Provider: previousRuns},
-		time.Now,
-	)
+	snotelData := snotel.NewClient(logger, cfg.App.UserAgent)
+	stations, measured := newForecastScoreSources(snowDepthSvc, bcClient, snotelData)
+	scoresSvc := forecastscore.NewService(stations, measured, sources.Forecasts{Provider: previousRuns}, time.Now)
+	// The benchmark sites' scores use the nightly job's larger-of-two rule for every network (MEDI-369), on
+	// the same station finder, clients and Open-Meteo share. Their own cache keeps the two rules apart.
+	benchmarkSvc := forecastscore.NewService(stations, newBenchmarkMeasuredWater(snotelData, bcClient),
+		sources.Forecasts{Provider: previousRuns}, time.Now)
 
 	app := &App{
 		meService:             meSvc,
@@ -281,6 +298,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		placesService:         places.NewService(photon.NewClient(logger, cfg.App.UserAgent), time.Now),
 		cfg:                   cfg,
 		weatherService:        weatherSvc,
+		stationFits:           weather.NoStationFits{},
 		todayService:          todaySvc,
 		probabilityService:    probabilitySvc,
 		avalancheService:      avalancheSvc,
@@ -296,7 +314,9 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			Logger:    logger,
 		}),
 		snowDepthService:      snowDepthSvc,
+		snowSeasonService:     snowpack.NewSeasonService(snowDepthSvc, bcClient, logger, cfg.App.UserAgent),
 		forecastScoresService: scoresSvc,
+		benchmarkScores:       benchmarkSvc,
 	}
 
 	if readers := cfg.CAIC.Readers(); len(readers) > 0 {

@@ -4,7 +4,7 @@
 // works without scripts. The live page streams it in on its own (MEDI-90): the forecast shows while
 // it loads, and a failure shows in this section only.
 import { Suspense, type ReactNode } from "react";
-import { ErrorState } from "../../components/states";
+import { ErrorState, TooManyRequestsState } from "../../components/states";
 import {
   discussionShown,
   type DiscussionBlock,
@@ -130,6 +130,16 @@ export async function LiveDiscussion({
   const result = await discussion;
   const shown = discussionShown(state, result);
   if (shown === "none") return null;
+  if (result && !result.ok && result.failure === "rate_limited") {
+    return (
+      <DiscussionFrame>
+        <TooManyRequestsState
+          retryAfterSeconds={result.retryAfterSeconds}
+          url={nwsPointUrl(state)}
+        />
+      </DiscussionFrame>
+    );
+  }
   if (!result?.ok) {
     return (
       <DiscussionFrame>

@@ -1,6 +1,6 @@
 # Measured SNOTEL water
 
-Each morning, after the digest emails go out, the `digest` command records the water measured on recent days at the SNOTEL station near each saved area (MEDI-344, [ADR-0148](../architecture/adr/0148-measured-snotel-water.md)). Nothing shows it yet: it is the data a later ticket will score forecasts against.
+Each morning, after the digest emails go out, the `digest` command records the water measured on recent days at the SNOTEL station near each saved area (MEDI-344, [ADR-0148](../architecture/adr/0148-measured-snotel-water.md)). Nothing shows it yet: it is the data a later ticket will score forecasts against. British Columbia's stations and the Rogers Pass benchmark site are recorded the same way ([BC forecast scores](bc-forecast-scores.md)).
 
 ## Product
 

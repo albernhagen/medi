@@ -1,5 +1,6 @@
 /** The four screen states, each with one fixed look (docs/features/loading-empty-error-states.md). */
 import type { ReactNode } from "react";
+import { tooManyRequestsText } from "../lib/rate-limit";
 
 /** Plain shapes where the forecast puts its name, summary, danger block and snow field rows. */
 export function LoadingState() {
@@ -62,6 +63,38 @@ export function ErrorState({
           read the original at its source
         </a>
         .
+      </p>
+    </section>
+  );
+}
+
+/**
+ * The API's per-user limit held the data back (MEDI-487). Nothing is broken, so it says so and
+ * when to try again instead of that the data didn't load. With a `url`, it links to the original,
+ * as the error state does.
+ */
+export function TooManyRequestsState({
+  retryAfterSeconds,
+  url,
+}: {
+  retryAfterSeconds: number | null;
+  url?: string;
+}) {
+  return (
+    <section className="state-message" role="alert">
+      <h2>Too many requests</h2>
+      <p>
+        {tooManyRequestsText(retryAfterSeconds)}
+        {url ? (
+          <>
+            {" "}
+            Or{" "}
+            <a href={url} rel="noreferrer">
+              read the original at its source
+            </a>
+            .
+          </>
+        ) : null}
       </p>
     </section>
   );

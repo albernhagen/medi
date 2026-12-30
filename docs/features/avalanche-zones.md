@@ -1,10 +1,10 @@
 # Avalanche zone outlines with today's danger
 
-`GET /avalanche/zones` returns the outline of every US and Canadian avalanche forecast zone with its danger for today, so the Areas page map can shade each zone (MEDI-284; Canadian zones MEDI-352). The map itself is a later ticket; until then no page calls the route.
+`GET /avalanche/zones` returns the outline of every US and Canadian avalanche forecast zone with its danger for today, so the Areas page map can shade each zone (MEDI-284; Canadian zones MEDI-352). The [Areas map](areas-map.md) (MEDI-323) calls it once per page load.
 
 ## Product
 
-- Signed-in users only, like every other API route. The per-user limit of 60 requests a minute applies.
+- Signed-in users only, like every other API route. The per-user limit of 120 requests a minute applies.
 - The answer is a GeoJSON FeatureCollection. Each feature is one zone: `id` (the source's own zone id as text: avalanche.org's number such as `"2690"`, or Avalanche Canada's area id; unique within one source), a `MultiPolygon` geometry of `[longitude, latitude]` points, and `properties`:
   - `center`: the avalanche center's name, such as "Bridgeport Avalanche Center". `centerId`: its short id, such as `BAC`.
   - `zone`: the zone's name.

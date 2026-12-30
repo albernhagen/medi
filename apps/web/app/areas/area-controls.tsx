@@ -3,10 +3,10 @@
 // Areas rows' do (MEDI-98): Rename turns into a field with Save and Cancel; Delete asks first,
 // naming the area, with no browser confirm window; Escape cancels. Focus moves back to Rename after
 // Save or Cancel, to Delete after a cancelled delete, and to Cancel when the confirm step opens.
-// After a rename the page is read again, so the heading shows the new name. After a delete (or an
-// area that was already gone) the browser goes to the Areas page, which announces it. A refused or
-// unanswered rename keeps the typed name in the field with the reason; an unanswered delete stays
-// on the page and says so.
+// After a rename the page is read again once, in the action's answer, so the heading shows the new
+// name. After a delete (or an area that was already gone) the browser goes to the Areas page, which
+// announces it. A refused or unanswered rename keeps the typed name in the field with the reason;
+// an unanswered delete stays on the page and says so.
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { DASHBOARD_PATH } from "../sign-in/session";
@@ -140,8 +140,9 @@ export function AreaControls({ area, actions }: { area: ApiArea; actions: AreaAc
       setNotice(step.notice);
       setMode("view");
       setFocus("rename");
-      // The heading, the title and the shell's header show the new name.
-      router.refresh();
+      // The page is not read again here: the action revalidates, so Next.js sends this page back
+      // rendered with the new name in the heading, the title and the shell's header. Reading it
+      // again as well would load every forecast request a second time (MEDI-487).
     } else if (step.step === "areas") {
       toAreas(step.notice);
     } else {

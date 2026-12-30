@@ -87,7 +87,7 @@ func ptr(v float64) *float64 { return &v }
 
 func TestPut_WritesOneDocumentPerStationAndDateAndARerunOverwrites(t *testing.T) {
 	f, store := newFake(t)
-	day := measuredwater.Day{Triplet: "713:CO:SNTL", Date: "2026-12-29", PRECGainIn: ptr(0.4), WTEQGainIn: ptr(0.7), WaterIn: ptr(0.7)}
+	day := measuredwater.Day{Triplet: "713:CO:SNTL", Network: "SNOTEL", Date: "2026-12-29", PRECGainIn: ptr(0.4), WTEQGainIn: ptr(0.7), WaterIn: ptr(0.7)}
 	missing := measuredwater.Day{Triplet: "713:CO:SNTL", Date: "2026-12-28"}
 	ctx := context.Background()
 	if err := store.Put(ctx, []measuredwater.Day{day, missing}); err != nil {
@@ -109,6 +109,18 @@ func TestPut_WritesOneDocumentPerStationAndDateAndARerunOverwrites(t *testing.T)
 	gone := f.docs["measuredWater/713:CO:SNTL_2026-12-28"]
 	if v, ok := gone["waterIn"].(map[string]any)["nullValue"]; !ok || v != nil {
 		t.Errorf("a missing day was not stored as null: %v", gone)
+	}
+}
+
+func TestPut_GivenABCStation_ThenItsDocumentNamesTheNetwork(t *testing.T) {
+	f, store := newFake(t)
+	day := measuredwater.Day{Triplet: "BC:2A06P", Network: "BC snow station", Date: "2026-12-29", WaterIn: ptr(0.3)}
+	if err := store.Put(context.Background(), []measuredwater.Day{day}); err != nil {
+		t.Fatal(err)
+	}
+	got := f.docs["measuredWater/BC:2A06P_2026-12-29"]
+	if got == nil || got["network"].(map[string]any)["stringValue"] != "BC snow station" {
+		t.Errorf("docs = %v", f.docs)
 	}
 }
 

@@ -5,6 +5,7 @@
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import type { ForecastState } from "./forecast";
 import { isCanadian } from "./town-forecast";
+import type { RateLimited } from "../../lib/rate-limit";
 
 /** Avalanche Canada's Mountain Information Network, where the public posts the reports. */
 export const MIN_URL = "https://avalanche.ca/min";
@@ -45,7 +46,8 @@ export interface ApiPublicReports {
   total: number;
 }
 
-export type PublicReportsResult = { ok: true; reports: ApiPublicReports } | { ok: false };
+export type PublicReportsResult =
+  { ok: true; reports: ApiPublicReports } | { ok: false } | RateLimited;
 
 /** Port: where a point's public reports come from. lib/medi-api-client.ts is the adapter. */
 export interface PublicReportsSource {
@@ -141,6 +143,7 @@ export interface ReportShown {
 
 export type ReportsShown =
   | { kind: "failed" }
+  | { kind: "rate_limited"; retryAfterSeconds: number | null }
   | { kind: "none" }
   | { kind: "list"; first: ReportShown[]; rest: ReportShown[]; total: number };
 
@@ -168,6 +171,9 @@ function shownReport(r: ApiPublicReport): ReportShown {
 
 /** What the reports section shows: a failure, that there are none, or the newest 5 and the rest. */
 export function reportsShown(result: PublicReportsResult | null): ReportsShown {
+  if (result && !result.ok && "failure" in result) {
+    return { kind: "rate_limited", retryAfterSeconds: result.retryAfterSeconds };
+  }
   if (!result || !result.ok) return { kind: "failed" };
   const { reports, total } = result.reports;
   // Reports were found but none could be read: that isn't "no one has posted".

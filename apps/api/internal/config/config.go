@@ -70,13 +70,19 @@ var geminiModel = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,63}$`)
 // RateLimitConfig sets the per-user request limit (MEDI-199).
 type RateLimitConfig struct {
 	// PerMinute is MEDI_RATELIMIT_PERMINUTE: requests one signed-in user may send in a minute.
-	// Default 60, for the whole API however many instances run.
+	// Default defaultRateLimitPerMinute, for the whole API however many instances run.
 	PerMinute int
 	// MaxInstances is MEDI_RATELIMIT_MAXINSTANCES: the most API instances that may run at once.
 	// Each instance allows PerMinute / MaxInstances, so together they allow at most PerMinute
-	// (MEDI-278, ADR-0140). Default 3. Keep it at or above Cloud Run's maximum instances.
+	// (MEDI-278, ADR-0140). Default 1. Keep it at or above Cloud Run's maximum instances.
 	MaxInstances int
 }
+
+// defaultRateLimitPerMinute is MEDI_RATELIMIT_PERMINUTE's default: room for a burst of normal use.
+// A forecast page makes about 10 API requests, and a save or rename 11, so 120 lets a user open,
+// save and rename areas at a quick pace without a refusal (MEDI-487, ADR-0172). The daily
+// Open-Meteo and Claude caps still bound the cost.
+const defaultRateLimitPerMinute = 120
 
 // rateLimitMaxInstances is the highest MEDI_RATELIMIT_MAXINSTANCES.
 const rateLimitMaxInstances = 100
@@ -206,7 +212,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("gemini.apikey", "") // known key, so MEDI_GEMINI_APIKEY is read
 	viper.SetDefault("gemini.model", "gemini-3.8-flash")
 	viper.SetDefault("youtube.apikey", "") // known key, so MEDI_YOUTUBE_APIKEY is read
-	viper.SetDefault("ratelimit.perminute", 60)
+	viper.SetDefault("ratelimit.perminute", defaultRateLimitPerMinute)
 	// 1 matches Cloud Run's maximum for the API in infra/prod/services.tf, so a user keeps the
 	// whole limit. Raise both in the same change.
 	viper.SetDefault("ratelimit.maxinstances", 1)

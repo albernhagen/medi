@@ -79,7 +79,29 @@ type WeatherForecastResponse struct {
 	// call limit is reached or Open-Meteo fails. Left out when unknown.
 	FetchedAt *time.Time    `json:"fetchedAt,omitempty" example:"2026-02-19T20:00:00Z"`
 	Source    WeatherSource `json:"source"`
+	// Adjustment says whether the models' water was adjusted by a stored station fit, and with which fit
+	// (MEDI-357). The adjusted values are in each hourly model.
+	Adjustment WeatherAdjustment `json:"adjustment"`
 	DerivedElevationInfo
+}
+
+// WeatherAdjustment describes the station fit behind the hourly models' adjusted water and snow. Reading it
+// makes no weather or station call: only the stored fit is read.
+type WeatherAdjustment struct {
+	// Status is adjusted when at least one model has adjusted values; no_fit when no station fit is stored
+	// for the point; no_factor when the fit has no usable factor for any model in the forecast; unavailable
+	// when the stored fit could not be read. Only adjusted comes with adjusted values.
+	Status string `json:"status" enums:"adjusted,no_fit,no_factor,unavailable" example:"adjusted"`
+	// Reason says in a sentence why some or all models have no adjusted values. Left out when every model
+	// with water has them.
+	Reason string `json:"reason,omitempty" example:"The station fit has no factor for the models listed, so they have no adjusted values."`
+	// StationName is the measuring station the factors were fitted against. Left out for no_fit and unavailable.
+	StationName string `json:"stationName,omitempty" example:"Red Mountain Pass"`
+	// From and To are the fit window's first and last day, YYYY-MM-DD. Left out for no_fit and unavailable.
+	From string `json:"from,omitempty" example:"2026-10-31"`
+	To   string `json:"to,omitempty" example:"2026-12-29"`
+	// ModelsWithoutFactor are the models with water in this forecast but no usable factor in the fit.
+	ModelsWithoutFactor []string `json:"modelsWithoutFactor" example:"EcmwIfs"`
 }
 
 // WeatherForecastPoint is the point the forecast is for.
@@ -157,6 +179,14 @@ type WeatherHourlyModel struct {
 	WindDirection []*float64 `json:"windDirection"`
 	CloudCover    []*int     `json:"cloudCover"`
 	FreezingLevel []*float64 `json:"freezingLevel"`
+	// AdjustmentFactor is what this model's water is multiplied by, from the station fit in adjustment.
+	// Left out, with both adjusted arrays, when the model has no factor.
+	AdjustmentFactor *float64 `json:"adjustmentFactor,omitempty" example:"0.82"`
+	// AdjustedPrecipitation is precipitation times adjustmentFactor, in inches, one per time.
+	AdjustedPrecipitation []*float64 `json:"adjustedPrecipitation,omitempty"`
+	// AdjustedSnowfall is snowWater times adjustmentFactor times the hour's snowRatio, in inches, one per
+	// time: the snow the adjusted water makes at the same ratio as snowfall. Rain water makes no snow.
+	AdjustedSnowfall []*float64 `json:"adjustedSnowfall,omitempty"`
 }
 
 // WeatherConditions is one value set for the point per hour, from Open-Meteo's best match rather than each
@@ -238,7 +268,7 @@ var openMeteoSource = WeatherSource{
 
 // handleGetWeatherForecast godoc
 // @Summary Get every model's hourly and daily forecast for a point
-// @Description Looks up the point (elevation, place, time zone), then the forecast at that elevation from each weather model. Values are in US units, named in `units`; a missing value is null, never 0. Each call can spend Open-Meteo calls, up to the daily cap. With elevationFeet, the forecast is worked out at that elevation from the one at the point's own (derived true): temperature, feels-like, the rain or snow split, the snow ratio and snowfall follow the height; water, wind, gusts, cloud, humidity and freezing level do not. No Open-Meteo call is made for the other elevation.
+// @Description Looks up the point (elevation, place, time zone), then the forecast at that elevation from each weather model. Values are in US units, named in `units`; a missing value is null, never 0. Each call can spend Open-Meteo calls, up to the daily cap. With elevationFeet, the forecast is worked out at that elevation from the one at the point's own (derived true): temperature, feels-like, the rain or snow split, the snow ratio and snowfall follow the height; water, wind, gusts, cloud, humidity and freezing level do not. No Open-Meteo call is made for the other elevation. When a station fit is stored for the point, each model with a factor also gets adjustedPrecipitation (water times its factor) and adjustedSnowfall (snow water times its factor times the hour's snowRatio); adjustment names the station and the fit window, or says why there are no adjusted values. The fit is read from storage: it costs no Open-Meteo or station call.
 // @Tags weather
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
@@ -289,7 +319,53 @@ func (app *App) handleGetWeatherForecast(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, newWeatherForecastResponse(forecast))
+	// The adjusted water reads only the stored station fit: no Open-Meteo or station call (MEDI-357). A
+	// failed read leaves the forecast as it is, with adjustment.status unavailable.
+	adjustment, err := weather.AdjustWater(forecast, app.stationFits)
+	if err != nil {
+		app.logger.Warn("station fit not used for adjusted water",
+			"latitude", *input.Latitude, "longitude", *input.Longitude, "error", err)
+	}
+
+	resp := newWeatherForecastResponse(forecast)
+	addAdjustment(&resp, adjustment)
+	c.JSON(http.StatusOK, resp)
+}
+
+// addAdjustment puts the adjusted water into the response: the fit in resp.Adjustment and each adjusted
+// model's factor and arrays in its hourly model. Values are rounded to a thousandth of an inch.
+func addAdjustment(resp *WeatherForecastResponse, a weather.WaterAdjustment) {
+	resp.Adjustment = WeatherAdjustment{
+		Status:              string(a.Status),
+		Reason:              a.Reason,
+		StationName:         a.StationName,
+		From:                a.From,
+		To:                  a.To,
+		ModelsWithoutFactor: append([]string{}, a.ModelsWithoutFactor...),
+	}
+	for i := range resp.Hourly.Models {
+		m := &resp.Hourly.Models[i]
+		adj, ok := a.Models[m.Model]
+		if !ok {
+			continue
+		}
+		factor := adj.Factor
+		m.AdjustmentFactor = &factor
+		m.AdjustedPrecipitation = roundedThousandths(adj.Precipitation)
+		m.AdjustedSnowfall = roundedThousandths(adj.Snowfall)
+	}
+}
+
+// roundedThousandths copies values rounded to 3 decimals; nil stays nil.
+func roundedThousandths(values []*float64) []*float64 {
+	out := make([]*float64, len(values))
+	for i, v := range values {
+		if v != nil {
+			r := math.Round(*v*1000) / 1000
+			out[i] = &r
+		}
+	}
+	return out
 }
 
 // forecastPointFor looks up the point for a weather route. When it fails it writes the error response and

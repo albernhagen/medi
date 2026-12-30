@@ -9,6 +9,7 @@ import (
 
 	"medi/internal/forecastscore"
 	"medi/internal/providers/openmeteo"
+	"medi/internal/snowpack"
 )
 
 type stubForecastScores struct {
@@ -92,6 +93,47 @@ func TestGetForecastScores_GivenTheOwner_ThenEachModelAndDaysAheadWithRatioCorre
 	}
 	if withheld["days"] != 12.0 {
 		t.Errorf("withheld days = %v, want 12", withheld["days"])
+	}
+}
+
+func TestGetForecastScores_GivenABCStation_ThenItNamesTheNetworkAndCarriesTheLicenceAttribution(t *testing.T) {
+	svc := &stubForecastScores{result: forecastscore.Result{
+		Status: forecastscore.StatusOK,
+		Station: &forecastscore.Station{ID: "2A06P", Triplet: "BC:2A06P", Network: snowpack.NetworkBC, Name: "Mount Abbott",
+			ElevationFt: 6500, DistanceMiles: 4.2, URL: snowpack.BCSourceURL},
+		From: "2026-10-31", To: "2026-12-29", Scores: []forecastscore.ModelScore{},
+	}}
+	app, id := newScoresTestApp(t, svc)
+	w := areasRequest(app, http.MethodGet, "/areas/"+id+"/forecast-scores", tokenFor("uid-1"), "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d %s", w.Code, w.Body)
+	}
+	var body ForecastScoresResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Station == nil || body.Station.Network != "BC snow station" || body.Station.ID != "2A06P" {
+		t.Errorf("station = %+v", body.Station)
+	}
+	if len(body.Sources) != 2 || body.Sources[0].Name != snowpack.BCSourceName || body.Sources[0].Attribution != snowpack.BCAttribution {
+		t.Errorf("sources = %+v, want British Columbia's with its attribution first", body.Sources)
+	}
+}
+
+func TestGetForecastScores_GivenASNOTELStation_ThenNetworkIsSNOTELAndNoAttribution(t *testing.T) {
+	svc := &stubForecastScores{result: forecastscore.Result{
+		Status:  forecastscore.StatusOK,
+		Station: &forecastscore.Station{ID: "713", Triplet: "713:CO:SNTL", Name: "Mesa Lakes"},
+		Scores:  []forecastscore.ModelScore{},
+	}}
+	app, id := newScoresTestApp(t, svc)
+	w := areasRequest(app, http.MethodGet, "/areas/"+id+"/forecast-scores", tokenFor("uid-1"), "")
+	var body ForecastScoresResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Station == nil || body.Station.Network != "SNOTEL" || body.Sources[0].Name != snowpack.SourceName || body.Sources[0].Attribution != "" {
+		t.Errorf("station = %+v, sources = %+v", body.Station, body.Sources)
 	}
 }
 

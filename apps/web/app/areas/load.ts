@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
 import { DASHBOARD_PATH, SESSION_COOKIE, signInPath } from "../sign-in/session";
 import type { ApiArea, AreasResult, AreasSource } from "./areas";
+import type { AvalancheZonesSource, PlaceLookupSource, ZonesResult } from "./areas-map";
 import type { GlanceResult, GlanceSource } from "./glance";
 
 /** The session's token, or null when signed out. */
@@ -13,8 +14,11 @@ export async function sessionToken(): Promise<string | null> {
   return (await cookies()).get(SESSION_COOKIE)?.value || null;
 }
 
+/** The API routes the Areas page and its actions call. */
+export type AreasApi = AreasSource & GlanceSource & AvalancheZonesSource & PlaceLookupSource;
+
 /** The API client for the session's user. */
-export function areasApi(token: string): AreasSource & GlanceSource {
+export function areasApi(token: string): AreasApi {
   return createMediApiClient({
     baseUrl: process.env.MEDI_API_URL,
     audience: process.env.MEDI_API_AUDIENCE,
@@ -32,7 +36,7 @@ export function toSignIn(error?: unknown, back: string = DASHBOARD_PATH): never 
 
 /** Runs one call with the session's token; a missing or refused session goes to sign-in. */
 export async function withAreas<T>(
-  call: (api: AreasSource) => Promise<T>,
+  call: (api: AreasApi) => Promise<T>,
   back: string = DASHBOARD_PATH,
 ): Promise<T> {
   const token = await sessionToken();
@@ -75,6 +79,21 @@ export async function savedAreasQuietly(): Promise<AreasResult> {
   if (!token) return { ok: false };
   try {
     return await areasApi(token).listAreas();
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * The avalanche zones for the Areas map (MEDI-323), asked for once per page load. It never rejects:
+ * a failure, or a session refused partway, is a map without danger shading. The page has already
+ * read the list with the same session, so there is no redirect to make here.
+ */
+export async function avalancheZones(): Promise<ZonesResult> {
+  const token = await sessionToken();
+  if (!token) return { ok: false };
+  try {
+    return await areasApi(token).getAvalancheZones();
   } catch {
     return { ok: false };
   }

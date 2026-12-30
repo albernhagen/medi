@@ -23,22 +23,31 @@ const maxAWDBCalls = 50
 type nightly struct {
 	digest runner
 	// water is nil when the step is off.
-	water  func(ctx context.Context)
-	logger *slog.Logger
+	water func(ctx context.Context)
+	// backfill is nil when the step is off. It runs after the water step (MEDI-356).
+	backfill func(ctx context.Context)
+	logger   *slog.Logger
 }
 
 func (n nightly) Run(ctx context.Context) (digest.Report, error) {
 	report, err := n.digest.Run(ctx)
-	if n.water != nil {
-		if ctx.Err() != nil {
-			n.logger.Warn("measured water: the run's time is up; skipping it this run")
-		} else {
-			wctx, cancel := context.WithTimeout(ctx, waterTimeout)
-			n.water(wctx)
-			cancel()
-		}
-	}
+	n.step(ctx, "measured water", n.water, waterTimeout)
+	n.step(ctx, "water history backfill", n.backfill, backfillTimeout)
 	return report, err
+}
+
+// step runs fn with its own time limit, unless it is off or the run's time is up.
+func (n nightly) step(ctx context.Context, name string, fn func(context.Context), limit time.Duration) {
+	if fn == nil {
+		return
+	}
+	if ctx.Err() != nil {
+		n.logger.Warn(name + ": the run's time is up; skipping it this run")
+		return
+	}
+	sctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	fn(sctx)
 }
 
 // waterStep reads every invited person's saved areas and runs the measured water service once a day.
@@ -63,7 +72,8 @@ func (w waterStep) run(ctx context.Context) {
 		w.logger.Info("measured water: recorded", "areas", report.Areas, "stations", report.Stations,
 			"unmatched", report.Unmatched, "no_elevation", report.NoElevation, "not_looked_up", report.NotLookedUp,
 			"people_left_out", report.PeopleLeftOut, "complete", report.Complete(), "awdb_calls", report.Calls,
-			"days_written", report.Written, "stations_skipped", report.Skipped, "cap_reached", report.CapReached)
+			"days_written", report.Written, "stations_skipped", report.Skipped, "cap_reached", report.CapReached,
+			"bc_stations", report.BCStations, "bc_list_failed", report.BCListFailed)
 	}
 }
 
@@ -71,7 +81,14 @@ func (w waterStep) run(ctx context.Context) {
 // out; the rest still count. leftOut is how many people were left out, so the run is not marked done for the
 // day and the next run reads them again.
 func (w waterStep) list(ctx context.Context) (out []measuredwater.Area, leftOut int, err error) {
-	emails, err := w.invites.List(ctx)
+	return listSavedAreas(ctx, w.invites, w.accounts, w.areas, w.logger, "measured water")
+}
+
+// listSavedAreas reads the saved areas of every invited person, for a step named step in the log. A person
+// whose account or areas can't be read is logged and counted in leftOut; the rest still count.
+func listSavedAreas(ctx context.Context, invites digest.Invites, accounts digest.Accounts, saved areaLister,
+	logger *slog.Logger, step string) (out []measuredwater.Area, leftOut int, err error) {
+	emails, err := invites.List(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -79,18 +96,18 @@ func (w waterStep) list(ctx context.Context) (out []measuredwater.Area, leftOut 
 		return nil, 0, digest.ErrTooManyRecipients
 	}
 	for _, email := range emails {
-		ids, err := w.accounts.UserIDs(ctx, email)
+		ids, err := accounts.UserIDs(ctx, email)
 		if err != nil {
 			leftOut++
-			w.logger.Warn("measured water: could not look up an account; its areas are left out", "recipient", digest.RecipientID(email), "error", err)
+			logger.Warn(step+": could not look up an account; its areas are left out", "recipient", digest.RecipientID(email), "error", err)
 			continue
 		}
 		failed := false
 		for _, id := range ids {
-			list, err := w.areas.List(ctx, id)
+			list, err := saved.List(ctx, id)
 			if err != nil {
 				failed = true
-				w.logger.Warn("measured water: could not read saved areas; they are left out", "recipient", digest.RecipientID(email), "error", err)
+				logger.Warn(step+": could not read saved areas; they are left out", "recipient", digest.RecipientID(email), "error", err)
 				continue
 			}
 			for _, a := range list {

@@ -11,6 +11,7 @@ MEDI-58 adds four shared screen states in `apps/web/components/states.tsx`. Scre
 - All four sit flat on the ground colour, with no box. None uses red, which is kept for danger ratings.
 
 - A page can give the empty state its own heading and sentence, and the error state its own reason in place of "Try again in a few minutes".
+- **Too many requests** is a kind of error state for the API's per-user rate limit: the heading says "Too many requests" and the sentence says when to try again, never that the data didn't load ([rate limit](rate-limit.md), MEDI-487).
 
 ### Where they show
 

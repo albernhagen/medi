@@ -22,7 +22,7 @@ One failed run that a later run made up for needs nothing. To send what is missi
 
 ## Chris Tomer's video
 
-[Cloud Run jobs](https://console.cloud.google.com/run/jobs), `medi-video-forecast`: open a failed run's logs. The line "video transcript not stored" gives the service and the status.
+[Cloud Run jobs](https://console.cloud.google.com/run/jobs), `medi-video-forecast`: open a failed run's logs. The line "video transcript not stored" gives the service and the status. Each [Terraform apply](https://github.com/albernhagen/medi/actions/workflows/terraform-apply.yml) run also shows how the last runs ended; **Run workflow** there changes nothing without your approval.
 
 - **Gemini 402:** the prepaid balance is empty. Add funds in [AI Studio](https://aistudio.google.com/billing).
 - **Gemini 401 or 403:** the key was refused. Make a new one, save it as the GitHub secret `GEMINI_API_KEY`, then run [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml).

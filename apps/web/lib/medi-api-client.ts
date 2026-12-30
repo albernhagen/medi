@@ -1,12 +1,13 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, GET /places/search, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
   ApiDiscussion,
   ApiForecast,
   ApiHourlyModel,
+  ApiWaterAdjustment,
   ModelKind,
   DiscussionResult,
   ForecastDiscussionSource,
@@ -15,7 +16,7 @@ import type {
   Value,
   WeatherForecastSource,
 } from "../app/forecast/forecast";
-import { SNOW_RATIO_SOURCES } from "../app/forecast/forecast";
+import { SNOW_RATIO_SOURCES, WATER_ADJUSTMENT_STATUSES } from "../app/forecast/forecast";
 import type {
   ApiChance,
   ApiDaySnowfall,
@@ -69,6 +70,7 @@ import type {
 } from "../app/forecast/right-now";
 import {
   ACCURACY_PERIOD_DAYS,
+  BC_ATTRIBUTION,
   type AccuracyResult,
   type ApiForecastAccuracy,
   type ApiModelScore,
@@ -76,6 +78,16 @@ import {
 } from "../app/forecast/forecast-accuracy";
 import { AREA_ID } from "../app/areas/areas";
 import { MAX_STATION_MILES } from "../app/forecast/measured-depth";
+import type {
+  AvalancheZonesSource,
+  DangerLevel,
+  LonLat,
+  MapZone,
+  PlaceLookupResult,
+  PlaceLookupSource,
+  ZoneSourceCredit,
+  ZonesResult,
+} from "../app/areas/areas-map";
 import type {
   ApiArea,
   AreasResult,
@@ -114,10 +126,21 @@ import {
   type InvitesSource,
   type RemoveInviteResult,
 } from "../app/invites/invites";
+import {
+  BC_NETWORK,
+  SITE_STATUSES,
+  type BenchmarkResult,
+  type BenchmarkScore,
+  type BenchmarkScores,
+  type BenchmarkScoresSource,
+  type BenchmarkSite,
+  type BenchmarkStation,
+} from "../app/benchmark/benchmark";
 import { MAX_EMAIL_LENGTH } from "../app/sign-in/session";
 import { toPlaces, type PlaceSearchResult, type PlaceSearchSource } from "../app/search/places";
 import type { Coordinates } from "./coordinates";
 import { getIdentityToken } from "./identity-token";
+import { parseRetryAfter, type RateLimited } from "./rate-limit";
 
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
 // API looks the point up, then asks Open-Meteo for five models.
@@ -199,9 +222,20 @@ export const SUMMARY_MAX_ITEMS = 40;
 // Place search (MEDI-310): the API gives Photon 3 seconds, so 5 leaves room and still answers a
 // typing user quickly.
 export const PLACES_TIMEOUT_MS = 5_000;
+// The Areas map's zones (MEDI-323): the API answers from its own copy, refreshed every 30 minutes,
+// and asks avalanche.org and Avalanche Canada at once when the copy is old.
+export const AVALANCHE_ZONES_TIMEOUT_MS = 15_000;
+// The recorded answers hold about 120 zones and 40,000 points; these leave room and still bound
+// the page.
+export const ZONES_MAX = 1_000;
+export const ZONE_POINTS_MAX = 400_000;
+// A clicked point's place name and elevation: USGS and OpenStreetMap, asked at once.
+export const PLACE_LOOKUP_TIMEOUT_MS = 15_000;
 
 /** Inviting reads and writes the list (5 s each) and sends an email (10 s) before it answers. */
 export const INVITES_TIMEOUT_MS = 10_000;
+// The benchmark scores (MEDI-369): one scores call per site, each as slow as an area's first one.
+export const BENCHMARK_TIMEOUT_MS = 30_000;
 export const INVITE_TIMEOUT_MS = 25_000;
 /** The most the API reads. The page adds at most 100, but the invite command has no cap. */
 export const INVITES_MAX = 3_000;
@@ -259,7 +293,10 @@ export type MediApiClient = WeatherForecastSource &
   GlanceSource &
   SummarySource &
   PlaceSearchSource &
-  InvitesSource;
+  InvitesSource &
+  BenchmarkScoresSource &
+  AvalancheZonesSource &
+  PlaceLookupSource;
 
 /**
  * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
@@ -267,8 +304,16 @@ export type MediApiClient = WeatherForecastSource &
  */
 type Answer =
   | { kind: "body"; body: unknown }
-  | { kind: "error"; status: number; code: string | undefined }
+  | { kind: "error"; status: number; code: string | undefined; retryAfterSeconds: number | null }
   | { kind: "none" };
+
+/** The answer as a RateLimited result when it is the API's 429 rate_limited, else null. */
+function rateLimited(answer: Answer): RateLimited | null {
+  if (answer.kind !== "error" || answer.status !== 429 || answer.code !== "rate_limited") {
+    return null;
+  }
+  return { ok: false, failure: "rate_limited", retryAfterSeconds: answer.retryAfterSeconds };
+}
 
 export function createMediApiClient(options: MediApiClientOptions): MediApiClient {
   const {
@@ -347,7 +392,12 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       if (response.status === 403 && code === "not_invited") {
         throw new SignedOutError("not-invited");
       }
-      return { kind: "error", status: response.status, code };
+      return {
+        kind: "error",
+        status: response.status,
+        code,
+        retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after")),
+      };
     }
     // DELETE answers 204 with no body.
     if (response.status === 204) return { kind: "body", body: null };
@@ -413,7 +463,8 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "daily_limit" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        // 429 {"code":"rate_limited"}: the user's per-minute limit (MEDI-487).
+        return rateLimited(answer) ?? unavailable;
       }
 
       const forecast = toApiForecast(answer.body);
@@ -437,7 +488,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "not_covered" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
 
       const discussion = toApiDiscussion(answer.body);
@@ -464,7 +515,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "daily_limit" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
 
       const probabilities = toApiProbabilities(answer.body);
@@ -488,7 +539,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "not_covered" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
 
       const townForecast = toApiTownForecast(answer.body);
@@ -516,7 +567,8 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: code };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        // 429 {"code":"rate_limited"}: the user's per-minute limit (MEDI-487).
+        return rateLimited(answer) ?? unavailable;
       }
 
       const forecast = toApiAvalancheForecast(answer.body);
@@ -534,7 +586,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       // 502 {"code":"source_failed"} and any other failure: the section says it couldn't load.
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const reports = toApiPublicReports(answer.body);
       if (!reports) {
@@ -551,7 +603,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       // 404 {"code":"not_caic"} and any other failure: the section shows the link and says so.
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const parsed = toApiCaicDiscussion(answer.body);
       if (!parsed) {
@@ -573,7 +625,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "no_station" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
       const depth = toApiSnowDepth(answer.body);
       if (!depth) {
@@ -615,7 +667,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           }
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
       const accuracy = toApiForecastAccuracy(answer.body);
       if (!accuracy) {
@@ -625,14 +677,32 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       return { ok: true, accuracy };
     },
 
+    async getBenchmarkScores(): Promise<BenchmarkResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "benchmark scores";
+      const answer = await send(apiUrl("/forecast-scores/benchmark"), name, BENCHMARK_TIMEOUT_MS);
+      if (answer.kind === "none") return unavailable;
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? unavailable;
+      }
+      const scores = toBenchmarkScores(answer.body);
+      if (!scores) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, scores };
+    },
+
     async listAreas(): Promise<AreasResult> {
       const name = "saved areas";
       const answer = await send(apiUrl("/areas"), name, areasTimeoutMs);
       if (answer.kind === "none") return { ok: false };
-      // 503 {"code":"areas_unavailable"} and any other failure: the page says they didn't load.
+      // 429 {"code":"rate_limited"}: the user's per-minute limit, said as such (MEDI-487). 503
+      // {"code":"areas_unavailable"} and any other failure: the page says they didn't load.
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const areas = toApiAreas(answer.body);
       if (!areas) {
@@ -791,7 +861,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       // its conditions didn't load.
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const glance = toApiGlance(answer.body);
       if (!glance) {
@@ -801,6 +871,50 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       return { ok: true, glance };
     },
 
+    async getAvalancheZones(): Promise<ZonesResult> {
+      const name = "avalanche zones";
+      const answer = await send(apiUrl("/avalanche/zones"), name, AVALANCHE_ZONES_TIMEOUT_MS);
+      if (answer.kind === "none") return { ok: false };
+      // 503 source_unavailable (both sources failed) and anything else: the map says the danger is
+      // unavailable and still shows the pins.
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const zones = toMapZones(answer.body);
+      if (!zones) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, ...zones };
+    },
+
+    async lookupPlace(coordinates: Coordinates): Promise<PlaceLookupResult> {
+      const name = "place lookup";
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const answer = await get(
+        "/location/forecast-point",
+        coordinates,
+        name,
+        PLACE_LOOKUP_TIMEOUT_MS,
+      );
+      if (answer.kind === "none") return unavailable;
+      // 404 not_covered: outside the US and Canada. 400, 500 and anything else: unavailable.
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_covered") {
+          return { ok: false, failure: "not_covered" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? unavailable;
+      }
+      const place = toPlaceFacts(answer.body);
+      if (!place) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, place };
+    },
+
     async getAreaSummary(id: string): Promise<SummaryResult> {
       const name = "area summary";
       if (!AREA_ID.test(id)) return { ok: false };
@@ -808,7 +922,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       if (answer.kind === "none") return { ok: false };
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const summary = toApiSummary(answer.body);
       if (!summary) {
@@ -1097,6 +1211,104 @@ export function toApiAreas(body: unknown): ApiArea[] | undefined {
     areas.push(area);
   }
   return areas;
+}
+
+/** A GeoJSON ring of `[longitude, latitude]` points, each in range, or undefined. */
+function ringOf(value: unknown): LonLat[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const ring: LonLat[] = [];
+  for (const item of value) {
+    if (!Array.isArray(item) || item.length < 2) return undefined;
+    const longitude = finite(item[0]);
+    const latitude = finite(item[1]);
+    if (longitude === undefined || Math.abs(longitude) > 180) return undefined;
+    if (latitude === undefined || Math.abs(latitude) > 90) return undefined;
+    ring.push([longitude, latitude]);
+  }
+  return ring;
+}
+
+/** A zone's MultiPolygon coordinates, or undefined. */
+function polygonsOf(geometry: unknown): LonLat[][][] | undefined {
+  if (!isRecord(geometry) || geometry.type !== "MultiPolygon") return undefined;
+  if (!Array.isArray(geometry.coordinates)) return undefined;
+  const polygons: LonLat[][][] = [];
+  for (const polygon of geometry.coordinates) {
+    if (!Array.isArray(polygon)) return undefined;
+    const rings: LonLat[][] = [];
+    for (const item of polygon) {
+      const ring = ringOf(item);
+      if (!ring) return undefined;
+      rings.push(ring);
+    }
+    polygons.push(rings);
+  }
+  return polygons;
+}
+
+function dangerOf(value: unknown): DangerLevel | null | undefined {
+  if (value === null) return null;
+  return value === 1 || value === 2 || value === 3 || value === 4 || value === 5
+    ? value
+    : undefined;
+}
+
+function zoneOf(value: unknown): MapZone | undefined {
+  if (!isRecord(value) || !isRecord(value.properties)) return undefined;
+  const { properties } = value;
+  const id = shortText(value.id);
+  const zone = shortText(properties.zone);
+  const center = shortText(properties.center);
+  const danger = dangerOf(properties.danger);
+  const polygons = polygonsOf(value.geometry);
+  if (id === undefined || zone === undefined || center === undefined) return undefined;
+  if (danger === undefined || !polygons) return undefined;
+  return { id, zone, center, danger, polygons };
+}
+
+function zoneSourceOf(value: unknown): ZoneSourceCredit | undefined {
+  if (!isRecord(value)) return undefined;
+  const name = shortText(value.name);
+  const url = httpsUrl(value.url);
+  const { status } = value;
+  if (!name || !url) return undefined;
+  if (status !== "ok" && status !== "stale" && status !== "failed") return undefined;
+  return { name, url, status };
+}
+
+/**
+ * GET /avalanche/zones, which is untrusted input: every zone and point checked, or undefined.
+ * One odd zone, more than ZONES_MAX zones or more than ZONE_POINTS_MAX points makes the whole answer
+ * unreadable, so the map never shades a zone wrongly or grows without bound.
+ */
+export function toMapZones(
+  body: unknown,
+): { zones: MapZone[]; sources: ZoneSourceCredit[] } | undefined {
+  if (!isRecord(body) || body.type !== "FeatureCollection") return undefined;
+  if (!Array.isArray(body.features) || body.features.length > ZONES_MAX) return undefined;
+  const zones: MapZone[] = [];
+  let points = 0;
+  for (const feature of body.features) {
+    const zone = zoneOf(feature);
+    if (!zone) return undefined;
+    points += zone.polygons.flat().reduce((sum, ring) => sum + ring.length, 0);
+    if (points > ZONE_POINTS_MAX) return undefined;
+    zones.push(zone);
+  }
+  const sources = Array.isArray(body.sources) ? listOf(body.sources, zoneSourceOf) : [];
+  return sources ? { zones, sources } : undefined;
+}
+
+/** GET /location/forecast-point's place name and elevation, or undefined. */
+export function toPlaceFacts(
+  body: unknown,
+): { name: string; elevationFeet: number | null } | undefined {
+  if (!isRecord(body)) return undefined;
+  const location = isRecord(body.location) ? body.location : {};
+  const name = shortText(location.name ?? "");
+  if (name === undefined) return undefined;
+  const feet = isRecord(body.elevation) ? finite(body.elevation.feet) : undefined;
+  return { name, elevationFeet: feet ?? null };
 }
 
 /** The invite list from the API: every email checked, or undefined. */
@@ -1808,7 +2020,7 @@ function modelScoreOf(value: unknown, periodDays: number): ApiModelScore | undef
 
 /**
  * The API's forecast accuracy JSON is untrusted input. The station is checked like the snow
- * depth's: its link https on the NRCS site. The period is two real dates, oldest first, at most
+ * depth's: its link https on the NRCS site, or, for a British Columbia station, on open.canada.ca. The period is two real dates, oldest first, at most
  * 60 days and a day of slack; each model's scored days fit in it, each model appears once, and the
  * gaps are finite inches. One odd field makes the whole answer unreadable, so the table never
  * shows a guessed score.
@@ -1826,7 +2038,12 @@ export function toApiForecastAccuracy(body: unknown): ApiForecastAccuracy | unde
   }
   // The page tells the user the station is within this distance, so a farther one is not shown.
   if (distance > MAX_STATION_MILES) return undefined;
-  if (new URL(url).hostname !== "wcc.sc.egov.usda.gov") return undefined;
+  // No network is SNOTEL, the answer before British Columbia's stations were added (MEDI-373). Each
+  // network's link must be on its own site.
+  const network = station.network ?? "SNOTEL";
+  if (network !== "SNOTEL" && network !== "BC snow station") return undefined;
+  const host = network === "SNOTEL" ? "wcc.sc.egov.usda.gov" : "open.canada.ca";
+  if (new URL(url).hostname !== host) return undefined;
   const from = text(body.from);
   const to = text(body.to);
   const span = daysBetween(from, to);
@@ -1839,11 +2056,106 @@ export function toApiForecastAccuracy(body: unknown): ApiForecastAccuracy | unde
     models.push(score);
   }
   return {
-    station: { id, name: stationName, elevation, distance, url },
+    station: { id, name: stationName, network, elevation, distance, url },
     from,
     to,
     models,
   };
+}
+
+/** The most benchmark sites and scores the page lists; a longer answer is not shown. */
+const BENCHMARK_MAX_SITES = 50;
+const BENCHMARK_MAX_SCORES = 60;
+
+function benchmarkScoreOf(value: unknown): BenchmarkScore | undefined {
+  if (!isRecord(value)) return undefined;
+  const model = shortText(value.model, 60);
+  const daysAhead = value.daysAhead;
+  const days = value.days;
+  const measuredInches = amount(value.measuredInches);
+  const forecastInches = amount(value.forecastInches);
+  const ratio = value.ratio === null ? null : amount(value.ratio);
+  const correlation = value.correlation === null ? null : finite(value.correlation);
+  if (
+    !model ||
+    typeof daysAhead !== "number" ||
+    !Number.isInteger(daysAhead) ||
+    typeof days !== "number" ||
+    !Number.isInteger(days) ||
+    days < 0 ||
+    measuredInches === undefined ||
+    forecastInches === undefined ||
+    ratio === undefined ||
+    correlation === undefined ||
+    (correlation !== null && Math.abs(correlation) > 1)
+  ) {
+    return undefined;
+  }
+  return { model, daysAhead, days, measuredInches, forecastInches, ratio, correlation };
+}
+
+/** A benchmark site's station, its link https on its own network's site, as the forecast page's. */
+function benchmarkStationOf(value: unknown): BenchmarkStation | undefined {
+  if (!isRecord(value)) return undefined;
+  const id = shortText(value.id, 40);
+  const name = shortText(value.name, 200)?.trim();
+  const elevation = finite(value.elevation);
+  const distance = amount(value.distance);
+  const url = httpsUrl(value.url);
+  const network = value.network;
+  if (!id || !name || elevation === undefined || distance === undefined || !url) return undefined;
+  if (network !== "SNOTEL" && network !== BC_NETWORK) return undefined;
+  const host = network === "SNOTEL" ? "wcc.sc.egov.usda.gov" : "open.canada.ca";
+  if (new URL(url).hostname !== host || distance > MAX_STATION_MILES) return undefined;
+  return { id, name, network, elevation, distance, url };
+}
+
+function benchmarkSiteOf(value: unknown): BenchmarkSite | undefined {
+  if (!isRecord(value) || !Array.isArray(value.scores)) return undefined;
+  const id = shortText(value.id, 60);
+  const name = shortText(value.name, 200)?.trim();
+  const status = SITE_STATUSES.find((s) => s === value.status);
+  if (!id || !name || !status || value.scores.length > BENCHMARK_MAX_SCORES) return undefined;
+  let station: BenchmarkStation | null = null;
+  if (value.station !== null && value.station !== undefined) {
+    const checked = benchmarkStationOf(value.station);
+    if (!checked) return undefined;
+    station = checked;
+  }
+  const from = text(value.from);
+  const to = text(value.to);
+  // A site with a station has a real period, at most the 60 days the API scores.
+  if (station) {
+    const span = daysBetween(from, to);
+    if (span === undefined || span < 0 || span + 1 > ACCURACY_PERIOD_DAYS) return undefined;
+  }
+  const scores: BenchmarkScore[] = [];
+  for (const item of value.scores) {
+    const score = benchmarkScoreOf(item);
+    if (!score) return undefined;
+    scores.push(score);
+  }
+  const attribution = station?.network === BC_NETWORK ? BC_ATTRIBUTION : null;
+  return { id, name, status, station, from, to, scores, attribution };
+}
+
+/**
+ * GET /forecast-scores/benchmark's answer, which is untrusted input: every site and score checked,
+ * or undefined.
+ */
+export function toBenchmarkScores(body: unknown): BenchmarkScores | undefined {
+  if (!isRecord(body) || !Array.isArray(body.sites)) return undefined;
+  const minDays = body.minDays;
+  const minMeasuredInches = amount(body.minMeasuredInches);
+  if (typeof minDays !== "number" || !Number.isInteger(minDays)) return undefined;
+  if (minMeasuredInches === undefined || body.sites.length > BENCHMARK_MAX_SITES) return undefined;
+  const sites: BenchmarkSite[] = [];
+  for (const item of body.sites) {
+    const site = benchmarkSiteOf(item);
+    if (!site || sites.some((s) => s.id === site.id)) return undefined;
+    sites.push(site);
+  }
+  return { minDays, minMeasuredInches, sites };
 }
 
 /** The `code` of an API error body, or undefined when there is none. */
@@ -1904,7 +2216,39 @@ const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 const MODEL_KINDS: readonly ModelKind[] = ["blend", "conventional", "ai"];
 const LOCAL_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-function hourlyModel(value: unknown, length: number): ApiHourlyModel | undefined {
+/**
+ * The forecast's adjustment (MEDI-357), or undefined when it is missing or unreadable. It is not
+ * shown yet, so a bad one is dropped by itself and never fails the forecast.
+ */
+function readAdjustment(value: unknown): ApiWaterAdjustment | undefined {
+  if (!isRecord(value)) return undefined;
+  const status = WATER_ADJUSTMENT_STATUSES.find((s) => s === value.status);
+  if (!status) return undefined;
+  const modelsWithoutFactor =
+    value.modelsWithoutFactor === undefined || value.modelsWithoutFactor === null
+      ? []
+      : strings(value.modelsWithoutFactor);
+  if (!modelsWithoutFactor) return undefined;
+  const out: ApiWaterAdjustment = { status, reason: text(value.reason), modelsWithoutFactor };
+  if (text(value.stationName)) out.stationName = text(value.stationName);
+  if (LOCAL_DATE.test(text(value.from))) out.from = text(value.from);
+  if (LOCAL_DATE.test(text(value.to))) out.to = text(value.to);
+  return out;
+}
+
+/** A model's factor and adjusted hours, all three or nothing: a bad one drops the set, not the model. */
+function adjustedValues(
+  value: Record<string, unknown>,
+  length: number,
+): Pick<ApiHourlyModel, "adjustmentFactor" | "adjustedPrecipitation" | "adjustedSnowfall"> {
+  const factor = finite(value.adjustmentFactor);
+  const adjustedPrecipitation = values(value.adjustedPrecipitation, length);
+  const adjustedSnowfall = values(value.adjustedSnowfall, length);
+  if (factor === undefined || factor <= 0 || !adjustedPrecipitation || !adjustedSnowfall) return {};
+  return { adjustmentFactor: factor, adjustedPrecipitation, adjustedSnowfall };
+}
+
+function hourlyModel(value: unknown, length: number, adjusted = false): ApiHourlyModel | undefined {
   if (!isRecord(value) || typeof value.model !== "string") return undefined;
   const fields = [
     "temperature",
@@ -1928,6 +2272,10 @@ function hourlyModel(value: unknown, length: number): ApiHourlyModel | undefined
     const series = values(value.freezingLevel, length);
     if (!series) return undefined;
     out.freezingLevel = series;
+  }
+  // Adjusted values only count when the forecast's adjustment says "adjusted".
+  if (adjusted && value.adjustmentFactor !== undefined) {
+    Object.assign(out, adjustedValues(value, length));
   }
   return out as ApiHourlyModel;
 }
@@ -2057,9 +2405,10 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
       inConsensus: m.inConsensus !== false,
     });
   }
+  const adjustment = readAdjustment(body.adjustment);
   const hourlyModels: ApiHourlyModel[] = [];
   for (const m of hourly.models) {
-    const parsed = hourlyModel(m, times.length);
+    const parsed = hourlyModel(m, times.length, adjustment?.status === "adjusted");
     if (!parsed) return undefined;
     hourlyModels.push(parsed);
   }
@@ -2102,6 +2451,7 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
       ...(sunset ? { sunset } : {}),
     },
     ...(read.conditions ? { conditions: read.conditions } : {}),
+    ...(adjustment ? { adjustment } : {}),
     fetchedAt: fetched ? fetchedAt : null,
     source: {
       name: text(source.name) || "Open-Meteo",

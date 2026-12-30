@@ -1,6 +1,7 @@
 // Package sources holds the adapters behind forecastscore's ports: the nearest SNOTEL station from the
 // snowpack service, the station's measured water from SNOTEL, and the models' past forecasts from
-// Open-Meteo's Previous Runs API (MEDI-345, ADR-0160).
+// Open-Meteo's Previous Runs API (MEDI-345, ADR-0160). Where no SNOTEL station is in range, a British
+// Columbia station stands in, with its measured water from the province's files (MEDI-373, ADR-0178).
 package sources
 
 import (
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"medi/internal/forecastscore"
+	"medi/internal/measuredwater"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/snotel"
 	"medi/internal/snowpack"
@@ -27,15 +29,31 @@ type SnowDepthFinder interface {
 	GetSnowDepth(latitude, longitude float64) (*snowpack.SnowDepth, error)
 }
 
+// BCStationsPrefix starts a British Columbia station's Triplet, such as BC:2A06P, so it can't share a cache
+// key or a stored document with a SNOTEL station.
+const BCStationsPrefix = "BC:"
+
+// BCNetwork is the part of British Columbia's snow station source the scores use. bcsnow.Client implements
+// it, through the same instance as GET /snow/stations, so both share one download and one daily call cap.
+type BCNetwork interface {
+	Stations() ([]snowpack.NetworkStation, error)
+	DailyWater(stationID string) ([]snowpack.DailyWater, error)
+}
+
 // Stations finds the nearest SNOTEL station within snowpack.MaxDistanceMiles (25 miles), the same station
-// GET /snow/depth shows, through its cached station list.
-type Stations struct{ Depths SnowDepthFinder }
+// GET /snow/depth shows, through its cached station list. When none is in range and the point is near
+// British Columbia, it finds the nearest British Columbia station within the same 25 miles. SNOTEL comes
+// first, so a US area's station never changes. BC nil means SNOTEL only.
+type Stations struct {
+	Depths SnowDepthFinder
+	BC     BCNetwork
+}
 
 // NearestStation returns forecastscore.ErrNoStation when no station is in range.
 func (s Stations) NearestStation(latitude, longitude float64) (forecastscore.Station, error) {
 	d, err := s.Depths.GetSnowDepth(latitude, longitude)
 	if errors.Is(err, snowpack.ErrNoStation) {
-		return forecastscore.Station{}, forecastscore.ErrNoStation
+		return s.nearestBC(latitude, longitude)
 	}
 	if err != nil {
 		return forecastscore.Station{}, err
@@ -45,9 +63,30 @@ func (s Stations) NearestStation(latitude, longitude float64) (forecastscore.Sta
 	}
 	st := d.Station
 	return forecastscore.Station{
-		ID: st.ID, Triplet: st.Triplet, Name: st.Name, ElevationFt: st.ElevationFt,
+		ID: st.ID, Triplet: st.Triplet, Network: snowpack.NetworkSNOTEL, Name: st.Name, ElevationFt: st.ElevationFt,
 		Latitude: st.Latitude, Longitude: st.Longitude, DistanceMiles: st.DistanceMiles, URL: st.URL,
 		TimeZone: st.TimeZone(),
+	}, nil
+}
+
+// nearestBC is the British Columbia station for a point with no SNOTEL station in range. Its days are UTC
+// days, the days the province's daily water is dated in, so the forecasts are summed over the same days.
+func (s Stations) nearestBC(latitude, longitude float64) (forecastscore.Station, error) {
+	if s.BC == nil || !snowpack.InBCArea(latitude, longitude) {
+		return forecastscore.Station{}, forecastscore.ErrNoStation
+	}
+	raw, err := s.BC.Stations()
+	if err != nil {
+		return forecastscore.Station{}, fmt.Errorf("failed to get the British Columbia station list: %w", err)
+	}
+	st, ok := snowpack.NearestBCStation(raw, latitude, longitude, snowpack.MaxDistanceMiles)
+	if !ok {
+		return forecastscore.Station{}, forecastscore.ErrNoStation
+	}
+	return forecastscore.Station{
+		ID: st.ID, Triplet: BCStationsPrefix + st.ID, Network: snowpack.NetworkBC, Name: st.Name,
+		ElevationFt: st.ElevationFt, Latitude: st.Latitude, Longitude: st.Longitude,
+		DistanceMiles: st.DistanceMiles, URL: st.URL, TimeZone: time.UTC,
 	}, nil
 }
 
@@ -56,12 +95,19 @@ type DailyDataProvider interface {
 	GetDailyData(triplet string, elements []string, begin, end string) ([]snotel.StationData, error)
 }
 
-// MeasuredWater reads the station's daily precipitation (element PRCP), in inches.
-type MeasuredWater struct{ Provider DailyDataProvider }
+// MeasuredWater reads a SNOTEL station's daily precipitation (element PRCP), in inches, and a British
+// Columbia station's daily water from BC.
+type MeasuredWater struct {
+	Provider DailyDataProvider
+	BC       BCNetwork
+}
 
 // DailyWater returns one value per day the station sent a reading for. A missing, negative or implausible
 // value is left out.
 func (m MeasuredWater) DailyWater(st forecastscore.Station, begin, end string) (map[string]float64, error) {
+	if st.Network == snowpack.NetworkBC {
+		return m.bcDailyWater(st, begin, end)
+	}
 	data, err := m.Provider.GetDailyData(st.Triplet, []string{snotel.PrecipIncrementElement}, begin, end)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get measured water for station %s: %w", st.Triplet, err)
@@ -84,6 +130,53 @@ func (m MeasuredWater) DailyWater(st forecastscore.Station, begin, end string) (
 		}
 	}
 	return out, nil
+}
+
+// bcDailyWater applies MEDI-344's rule to a British Columbia station: each UTC day's end-of-day reading
+// minus the previous day's, the larger of the precipitation gain and the snow water gain, floored at 0; the
+// pillow alone where the station has no gauge. A day with neither gain is left out.
+func (m MeasuredWater) bcDailyWater(st forecastscore.Station, begin, end string) (map[string]float64, error) {
+	if m.BC == nil {
+		return nil, fmt.Errorf("no British Columbia source for station %s", st.ID)
+	}
+	days, err := m.BC.DailyWater(st.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get measured water for British Columbia station %s: %w", st.ID, err)
+	}
+	return BCDailyWater(days, begin, end), nil
+}
+
+// BCDailyWater turns British Columbia's daily readings into measured water per day, from begin to end. The
+// readings must be one entry per day, oldest first, as snowpack.HourlyNetwork.DailyWater returns them; a
+// reading that is not a number or is below 0 counts as missing.
+func BCDailyWater(days []snowpack.DailyWater, begin, end string) map[string]float64 {
+	clean := func(v *float64) *float64 {
+		if v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0 {
+			return nil
+		}
+		return v
+	}
+	out := map[string]float64{}
+	for i := 1; i < len(days); i++ {
+		before, day := days[i-1], days[i]
+		if day.Date < begin || day.Date > end || !consecutive(before.Date, day.Date) {
+			continue
+		}
+		_, _, water := measuredwater.Gains(clean(before.PrecipIn), clean(day.PrecipIn), clean(before.WaterIn), clean(day.WaterIn))
+		if water != nil && plausible(*water) {
+			out[day.Date] = *water
+		}
+	}
+	return out
+}
+
+// consecutive reports whether after is the day after before.
+func consecutive(before, after string) bool {
+	b, err := time.Parse(dateLayout, before)
+	if err != nil {
+		return false
+	}
+	return b.AddDate(0, 0, 1).Format(dateLayout) == after
 }
 
 func plausible(v float64) bool {

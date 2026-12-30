@@ -2,16 +2,22 @@
 // cookies and the API so it renders in unit tests. It uses the shared state messages, form fields
 // and list rules (design.md, Components and States).
 import type { ReactNode } from "react";
-import { EmptyState } from "../../components/states";
+import { EmptyState, TooManyRequestsState } from "../../components/states";
 import { INVITES_PATH } from "../invites/invites";
 import { AreaNotice, HEADING_ID } from "./area-rows";
 import type { AreasResult } from "./areas";
 import { AreasTable } from "./areas-table";
 import type { GlanceResult } from "./glance";
 
-/** What shows in place of the table: why it didn't load, or that it is empty. */
-function NoRows({ failed }: { failed: boolean }) {
-  if (failed) {
+/**
+ * What shows in place of the table: that the API's per-minute limit held the list back and when
+ * to try again (MEDI-487), why it didn't load, or that it is empty.
+ */
+function NoRows({ result }: { result: AreasResult }) {
+  if ("failure" in result && result.failure === "rate_limited") {
+    return <TooManyRequestsState retryAfterSeconds={result.retryAfterSeconds} />;
+  }
+  if (!result.ok) {
     return (
       <section className="state-message" role="alert">
         <h2>Your areas didn&apos;t load</h2>
@@ -49,7 +55,7 @@ export function SavedAreas({ result, glances, fetchedAt, notice }: SavedAreasPro
       {areas.length > 0 ? (
         <AreasTable areas={areas} glances={glances ?? {}} fetchedAt={fetchedAt} notice={notice} />
       ) : (
-        <NoRows failed={!result.ok} />
+        <NoRows result={result} />
       )}
       <AreaNotice />
     </>
@@ -65,11 +71,14 @@ export function InvitesLink() {
   );
 }
 
-/** The dashboard page: the saved areas. */
+/** The dashboard page: the map, then the saved areas. */
 export function AreasView({
   footer,
+  map,
   ...props
 }: SavedAreasProps & {
+  /** The avalanche zone map with the areas as pins (MEDI-323), rendered on the server. */
+  map?: ReactNode;
   /** Shown under the table, such as the owner's link to the invites page. */
   footer?: ReactNode;
 }) {
@@ -78,6 +87,7 @@ export function AreasView({
       <h1 id={HEADING_ID} tabIndex={-1}>
         Areas
       </h1>
+      {map}
       <SavedAreas {...props} />
       {footer}
     </main>

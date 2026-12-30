@@ -11,6 +11,7 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/location"
 	"medi/internal/providers/openmeteo"
+	"medi/internal/snowpack"
 	"medi/internal/weather"
 
 	"github.com/gin-gonic/gin"
@@ -223,24 +224,27 @@ func (app *App) glanceWeather(area areas.Area) (AreaGlanceWeather, *float64) {
 }
 
 // glanceStation is the nearest SNOTEL station with a recent reading, or nil when there is none or SNOTEL
-// failed.
+// failed. Other networks' stations (British Columbia's, ADR-0174) are never asked: the Areas page labels the
+// station SNOTEL and shows no other network's credit, and nearer ones must not push the SNOTEL station out.
 func (app *App) glanceStation(area areas.Area) *AreaGlanceStation {
 	if app.snowDepthService == nil {
 		return nil
 	}
-	nearby, err := app.snowDepthService.GetNearbyStations(area.Latitude, area.Longitude)
+	nearby, err := app.snowDepthService.GetNearbySNOTELStations(area.Latitude, area.Longitude)
 	if err != nil {
 		app.logger.Warn("failed to get the nearest snow station for a saved area", "error", err)
 		return nil
 	}
-	if len(nearby.Stations) == 0 {
-		return nil
+	for _, r := range nearby.Stations {
+		if r.Station.Network != snowpack.NetworkSNOTEL {
+			continue
+		}
+		return &AreaGlanceStation{
+			Name: r.Station.Name, DistanceMiles: r.Station.DistanceMiles, Date: r.Date,
+			NewSnow24hInches: r.NewSnow24hIn, DepthInches: r.DepthIn,
+		}
 	}
-	r := nearby.Stations[0]
-	return &AreaGlanceStation{
-		Name: r.Station.Name, DistanceMiles: r.Station.DistanceMiles, Date: r.Date,
-		NewSnow24hInches: r.NewSnow24hIn, DepthInches: r.DepthIn,
-	}
+	return nil
 }
 
 func newGlanceDailyLimit(err error) AreaGlanceWeather {

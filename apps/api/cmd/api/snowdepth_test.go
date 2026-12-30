@@ -20,6 +20,22 @@ type stubSnowDepthService struct {
 	err      error
 	// unavailable are the stations whose source call failed.
 	unavailable []snowpack.Station
+	// sources are the sources asked.
+	sources []snowpack.SourceStatus
+	// snotelStations is GetNearbySNOTELStations' answer; nil gives the SNOTEL stations in stations.
+	snotelStations []snowpack.StationReadings
+}
+
+func (s *stubSnowDepthService) GetNearbySNOTELStations(float64, float64) (snowpack.NearbyStations, error) {
+	got := s.snotelStations
+	if got == nil {
+		for _, r := range s.stations {
+			if r.Station.Network == snowpack.NetworkSNOTEL {
+				got = append(got, r)
+			}
+		}
+	}
+	return snowpack.NearbyStations{Stations: got, Sources: s.sources}, s.err
 }
 
 func (s *stubSnowDepthService) GetSnowDepth(float64, float64) (*snowpack.SnowDepth, error) {
@@ -27,7 +43,11 @@ func (s *stubSnowDepthService) GetSnowDepth(float64, float64) (*snowpack.SnowDep
 }
 
 func (s *stubSnowDepthService) GetNearbyStations(float64, float64) (snowpack.NearbyStations, error) {
-	return snowpack.NearbyStations{Stations: s.stations, Unavailable: s.unavailable}, s.err
+	return snowpack.NearbyStations{Stations: s.stations, Unavailable: s.unavailable, Sources: s.sources}, s.err
+}
+
+func (s *stubSnowDepthService) ListStations() ([]snowpack.Station, error) {
+	return nil, s.err
 }
 
 func getSnowDepth(t *testing.T, svc snowpack.Service, query string) (*httptest.ResponseRecorder, map[string]any) {

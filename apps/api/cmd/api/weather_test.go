@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -565,4 +566,165 @@ func countValues(values []*float64) int {
 		}
 	}
 	return n
+}
+
+// stationFitsStub is a stored station fit for the adjusted water tests (MEDI-357).
+type stationFitsStub struct {
+	fit   weather.StationFit
+	found bool
+	err   error
+	calls int
+}
+
+func (s *stationFitsStub) StationFit(float64, float64) (weather.StationFit, bool, error) {
+	s.calls++
+	return s.fit, s.found, s.err
+}
+
+func snapshotForecastApp(t *testing.T, fits weather.StationFits) (*App, *snapshotProvider) {
+	t.Helper()
+	provider := &snapshotProvider{t: t}
+	svc := weather.NewWeatherServiceWithProvider(provider, nil, denverTimezone{},
+		&config.Config{App: config.AppConfig{ForecastDays: 16}}, slog.New(slog.DiscardHandler))
+	app := newWeatherTestApp(&stubLocationService{fp: testPoint()}, svc)
+	app.stationFits = fits
+	return app, provider
+}
+
+func TestHandleGetWeatherForecast_GivenStationFit_WhenCalled_ThenAdjustedWaterAndSnowAreBesideTheRawWithOneOpenMeteoCall(t *testing.T) {
+	fits := &stationFitsStub{found: true, fit: weather.StationFit{
+		StationName: "Red Mountain Pass", From: "2026-10-31", To: "2026-12-29",
+		Factors: map[string]float64{weather.ModelGfsSeamless: 0.5},
+	}}
+	app, provider := snapshotForecastApp(t, fits)
+
+	w, body := getForecast(t, app, forecastURL)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body)
+	}
+	if provider.calls != 1 || fits.calls != 1 {
+		t.Errorf("Open-Meteo calls = %d, fit reads = %d; want 1 each", provider.calls, fits.calls)
+	}
+	a := body.Adjustment
+	if a.Status != "adjusted" || a.StationName != "Red Mountain Pass" || a.From != "2026-10-31" || a.To != "2026-12-29" {
+		t.Errorf("adjustment = %+v", a)
+	}
+	if a.Reason == "" || len(a.ModelsWithoutFactor) != len(body.Models)-1 {
+		t.Errorf("adjustment = %+v, want a reason and every model but GFS listed", a)
+	}
+
+	gfs := hourlyFor(t, body, weather.ModelGfsSeamless)
+	if gfs.AdjustmentFactor == nil || *gfs.AdjustmentFactor != 0.5 {
+		t.Fatalf("GFS factor = %v, want 0.5", gfs.AdjustmentFactor)
+	}
+	if len(gfs.AdjustedPrecipitation) != len(body.Hourly.Times) || len(gfs.AdjustedSnowfall) != len(body.Hourly.Times) {
+		t.Fatalf("adjusted arrays %d and %d long, want %d", len(gfs.AdjustedPrecipitation), len(gfs.AdjustedSnowfall), len(body.Hourly.Times))
+	}
+	snowHours := 0
+	for i := range body.Hourly.Times {
+		if (gfs.Precipitation[i] == nil) != (gfs.AdjustedPrecipitation[i] == nil) {
+			t.Fatalf("hour %d: raw %v, adjusted %v; want both or neither", i, gfs.Precipitation[i], gfs.AdjustedPrecipitation[i])
+		}
+		if gfs.Precipitation[i] != nil && math.Abs(*gfs.AdjustedPrecipitation[i]-*gfs.Precipitation[i]*0.5) > 0.0006 {
+			t.Errorf("hour %d: adjusted water %v, want %v times 0.5", i, *gfs.AdjustedPrecipitation[i], *gfs.Precipitation[i])
+		}
+		if gfs.SnowWater[i] != nil && gfs.AdjustedSnowfall[i] != nil {
+			want := *gfs.SnowWater[i] * 0.5 * body.Hourly.SnowRatio[i]
+			if math.Abs(*gfs.AdjustedSnowfall[i]-want) > 0.02 {
+				t.Errorf("hour %d: adjusted snow %v, want %v (adjusted snow water times the hour's ratio)", i, *gfs.AdjustedSnowfall[i], want)
+			}
+			if *gfs.SnowWater[i] > 0 {
+				snowHours++
+			}
+		}
+	}
+	if snowHours == 0 {
+		t.Error("the snapshot has no GFS snow hour, so adjusted snow went untested")
+	}
+	ecmwf := hourlyFor(t, body, weather.ModelEcmwIfs)
+	if ecmwf.AdjustmentFactor != nil || ecmwf.AdjustedPrecipitation != nil || ecmwf.AdjustedSnowfall != nil {
+		t.Errorf("ECMWF has no factor but got %+v", ecmwf)
+	}
+}
+
+func TestHandleGetWeatherForecast_GivenNoStationFit_WhenCalled_ThenNoAdjustedValuesAndItSaysWhy(t *testing.T) {
+	cases := map[string]struct {
+		fits       weather.StationFits
+		wantStatus string
+	}{
+		"no store yet":   {weather.NoStationFits{}, "no_fit"},
+		"not stored":     {&stationFitsStub{}, "no_fit"},
+		"store failed":   {&stationFitsStub{err: errors.New("store down")}, "unavailable"},
+		"no fits at all": {nil, "no_fit"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			app, provider := snapshotForecastApp(t, tc.fits)
+
+			w, body := getForecast(t, app, forecastURL)
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200: %s", w.Code, w.Body)
+			}
+			if provider.calls != 1 {
+				t.Errorf("Open-Meteo calls = %d, want 1", provider.calls)
+			}
+			a := body.Adjustment
+			if a.Status != tc.wantStatus || a.Reason == "" || a.StationName != "" || a.From != "" {
+				t.Errorf("adjustment = %+v, want %s with a reason and no fit", a, tc.wantStatus)
+			}
+			for _, key := range []string{"adjustmentFactor", "adjustedPrecipitation", "adjustedSnowfall"} {
+				if strings.Contains(w.Body.String(), `"`+key+`"`) {
+					t.Errorf("body has %s, want no adjusted values", key)
+				}
+			}
+		})
+	}
+}
+
+func TestHandleGetWeatherForecast_GivenStationFitAndElevationFeet_WhenCalled_ThenAdjustedSnowFollowsTheDerivedSplit(t *testing.T) {
+	fits := &stationFitsStub{found: true, fit: weather.StationFit{
+		StationName: "Red Mountain Pass", From: "2026-10-31", To: "2026-12-29",
+		Factors: map[string]float64{weather.ModelGfsSeamless: 0.5},
+	}}
+	app, _ := snapshotForecastApp(t, fits)
+
+	w, own := getForecast(t, app, forecastURL)
+	if w.Code != http.StatusOK {
+		t.Fatalf("own: status = %d, want 200: %s", w.Code, w.Body)
+	}
+	w, up := getForecast(t, app, forecastURL+"&elevationFeet=13000")
+	if w.Code != http.StatusOK {
+		t.Fatalf("derived: status = %d, want 200: %s", w.Code, w.Body)
+	}
+	if !up.Derived || up.Adjustment.Status != "adjusted" {
+		t.Fatalf("derived = %v, adjustment = %+v; want a derived, adjusted answer", up.Derived, up.Adjustment)
+	}
+	gfsOwn, gfs := hourlyFor(t, own, weather.ModelGfsSeamless), hourlyFor(t, up, weather.ModelGfsSeamless)
+	if len(gfs.AdjustedSnowfall) != len(up.Hourly.Times) {
+		t.Fatalf("adjusted snow %d long, want %d", len(gfs.AdjustedSnowfall), len(up.Hourly.Times))
+	}
+	snowHours, changedHours := 0, 0
+	for i := range up.Hourly.Times {
+		if gfs.SnowWater[i] == nil || gfs.AdjustedSnowfall[i] == nil {
+			continue
+		}
+		want := *gfs.SnowWater[i] * 0.5 * up.Hourly.SnowRatio[i]
+		if math.Abs(*gfs.AdjustedSnowfall[i]-want) > 0.02 {
+			t.Errorf("hour %d: adjusted snow %v, want %v (derived snow water times 0.5 times the derived ratio)", i, *gfs.AdjustedSnowfall[i], want)
+		}
+		if *gfs.SnowWater[i] > 0 {
+			snowHours++
+		}
+		if gfsOwn.AdjustedSnowfall[i] != nil && math.Abs(*gfsOwn.AdjustedSnowfall[i]-*gfs.AdjustedSnowfall[i]) > 0.001 {
+			changedHours++
+		}
+	}
+	if snowHours == 0 {
+		t.Error("the derived answer has no GFS snow hour, so adjusted snow went untested")
+	}
+	if changedHours == 0 {
+		t.Error("adjusted snow is the same at 13,000 ft as at the point's own, want it to follow the derived split")
+	}
 }

@@ -873,15 +873,6 @@ button:disabled {
   color: var(--on-field-quiet);
 }
 
-.model-key {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
-  font-size: var(--text-sm);
-}
-
-ul.model-key li,
 .water-key li {
   display: inline-flex;
   align-items: center;
@@ -931,80 +922,84 @@ ul.model-key li,
   stroke: var(--on-field-quiet);
 }
 
-/* The model key (MEDI-294): chips grouped as Blend, Conventional and AI. Each chip is two buttons,
-   both at least 44 px tall and wide, and the chips wrap so nothing scrolls sideways at 360 px. */
+/* The model key (MEDI-422): one row of checkboxes that sticks with the stake row. Each model has a
+   checkbox with its line sample, its name and an About button, each at least 44 px; Show all ends
+   the row. The row never wraps: at one fixed height it scrolls sideways inside itself, so the page
+   never does at 360 px. */
 .model-key[role="group"] {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.key-groups {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
-}
-
-.key-group {
-  display: grid;
-  gap: var(--space-1);
+  position: relative;
   min-width: 0;
-}
-
-.forecast .key-label {
-  margin: 0;
-  color: var(--on-field-quiet);
   font-size: var(--text-sm);
-  font-weight: 700;
 }
 
-.key-chips {
+.key-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: flex-start;
   gap: var(--space-2);
+  box-sizing: border-box;
+  height: 60px;
   margin: 0;
-  padding: 0;
+  padding: 4px 0 0;
   list-style: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
 }
 
-.chip {
+.key-item {
   display: flex;
-  min-width: 0;
-  max-width: 100%;
+  flex: none;
+  align-items: stretch;
   border: 1px solid var(--field-grid);
   border-radius: var(--radius);
 }
 
-.chip button {
+.key-end {
+  flex: none;
+}
+
+.key-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0 0 var(--space-2);
+  cursor: pointer;
+}
+
+.key-check input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--on-field);
+  cursor: pointer;
+}
+
+.key-item button,
+.key-all {
   min-height: 44px;
   border: 0;
   background: none;
   color: var(--on-field);
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.chip-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
+.key-name {
   padding: 0 var(--space-2);
-}
-
-.chip-name {
   font-weight: 700;
 }
 
-.chip-value {
-  font-variant-numeric: tabular-nums;
-}
-
-.chip .chip-about {
+.key-item .key-about {
   min-width: 44px;
   border-left: 1px solid var(--field-grid);
 }
 
-.chip-about span {
+.key-about span {
   display: inline-grid;
   place-items: center;
   width: 20px;
@@ -1016,13 +1011,25 @@ ul.model-key li,
   line-height: 1;
 }
 
-/* A line that is off: its chip goes quiet and its sample is crossed out by fading, never hidden. */
-.chip-off .chip-toggle {
+.key-all {
+  padding: 0 var(--space-3);
+  border: 1px solid var(--on-field-quiet);
+  border-radius: var(--radius);
+  font-weight: 700;
+}
+
+.key-all:disabled {
+  color: var(--on-field-quiet);
+  cursor: default;
+}
+
+/* A model that is off: its name goes quiet and struck through, and its sample fades. */
+.key-off .key-name {
   color: var(--on-field-quiet);
   text-decoration: line-through;
 }
 
-.chip-off .line-sample {
+.key-off .line-sample {
   opacity: 0.35;
 }
 
@@ -1030,6 +1037,15 @@ ul.model-key li,
   display: block;
   flex: none;
   overflow: visible;
+}
+
+/* The About card opens over the charts, so the sticky key keeps its height. */
+.model-key .model-card {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 3;
 }
 
 .model-card {
@@ -1156,16 +1172,39 @@ ul.model-key li,
    navigation is fixed, so the row sticks above it with nothing over it. */
 .field-hours {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
-.row-slider {
+/* The stake row and the model key under it stick together (MEDI-422). */
+.field-sticky {
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: var(--space-2) 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  padding: var(--space-2) 0 var(--space-1);
   border-bottom: 1px solid var(--field-grid);
   background: var(--field);
+}
+
+/* On a phone the pinned block is a third of the screen, so it is kept short: the date and time
+   alone, at the label size. The "Snow stake hour" label stays for screen readers, as the slider's. */
+@media (max-width: 700px) {
+  .field-sticky .row-heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .field-sticky .large-reading {
+    margin: 0;
+    font-size: var(--text-label);
+  }
 }
 
 .day-band {
@@ -1544,9 +1583,15 @@ ul.model-key li,
   stroke-dasharray: 6 4;
 }
 
-/* "<name> ends", where a model's run stops on the snow total chart. */
-.plot .end-label {
+/* Each line's name at its right end, or "<name> ends" where its run stops (MEDI-422), in the
+   line's colour with a rim of the field colour so it reads over other lines. */
+.plot .end-label,
+.plot .line-name {
   fill: var(--on-field);
+  stroke: var(--field);
+  stroke-width: 3px;
+  paint-order: stroke;
+  stroke-linejoin: round;
 }
 
 .plot .freezing {
@@ -1578,31 +1623,49 @@ ul.model-key li,
   stroke-width: 2;
 }
 
-.plot .dot.model-nbm {
+.plot .dot.model-nbm,
+.plot .end-label.model-nbm,
+.plot .line-name.model-nbm {
   fill: var(--model-nbm);
 }
-.plot .dot.model-ecmwf {
+.plot .dot.model-ecmwf,
+.plot .end-label.model-ecmwf,
+.plot .line-name.model-ecmwf {
   fill: var(--model-ecmwf);
 }
-.plot .dot.model-gem {
+.plot .dot.model-gem,
+.plot .end-label.model-gem,
+.plot .line-name.model-gem {
   fill: var(--model-gem);
 }
-.plot .dot.model-gfs {
+.plot .dot.model-gfs,
+.plot .end-label.model-gfs,
+.plot .line-name.model-gfs {
   fill: var(--model-gfs);
 }
-.plot .dot.model-icon {
+.plot .dot.model-icon,
+.plot .end-label.model-icon,
+.plot .line-name.model-icon {
   fill: var(--model-icon);
 }
-.plot .dot.model-rrfs {
+.plot .dot.model-rrfs,
+.plot .end-label.model-rrfs,
+.plot .line-name.model-rrfs {
   fill: var(--model-nbm);
 }
-.plot .dot.model-aifs {
+.plot .dot.model-aifs,
+.plot .end-label.model-aifs,
+.plot .line-name.model-aifs {
   fill: var(--model-ecmwf);
 }
-.plot .dot.model-aigfs {
+.plot .dot.model-aigfs,
+.plot .end-label.model-aigfs,
+.plot .line-name.model-aigfs {
   fill: var(--model-gfs);
 }
-.plot .dot.model-other {
+.plot .dot.model-other,
+.plot .end-label.model-other,
+.plot .line-name.model-other {
   fill: var(--on-field-quiet);
 }
 
@@ -2289,6 +2352,18 @@ ul.model-key li,
   font-size: var(--text-sm);
 }
 
+/* The benchmark page (MEDI-369): each cell's days and correlation under its share, as water sits
+   under snow above. */
+.benchmark-detail {
+  display: block;
+  color: var(--quiet);
+  font-size: var(--text-sm);
+}
+
+.benchmark-site {
+  margin-top: var(--space-6);
+}
+
 .snow-table .median-row th,
 .snow-table .median-row td {
   font-weight: 700;
@@ -2500,6 +2575,43 @@ ul.model-key li,
 
 .sign-in .field .muted {
   font-size: var(--text-sm);
+}
+
+/* Signed out, the page is one narrow column in the middle of the screen under the logo's plate. The
+   plate is the page's logo, so the top bar hides, also when an ended session's cookie is still
+   there and the bar would offer a search that leads back here. */
+body:has(.sign-in-door) .shell-bar,
+body:has(.sign-in-door) .shell-foot {
+  display: none;
+}
+
+/* No bottom bar on phones either, so no room kept for it. */
+body:has(.sign-in-door) {
+  padding-bottom: 0;
+}
+
+.sign-in-door {
+  display: grid;
+  align-content: center;
+  box-sizing: border-box;
+  max-width: 352px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  text-align: center;
+}
+
+.sign-in-door .lookup {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.sign-in-door .field {
+  flex: none;
+  text-align: left;
+}
+
+.sign-in-door .lookup .field ~ button {
+  margin-top: 0;
 }
 
 /* Skeletons take the sizes of what they stand for, so the page does not jump when it loads. */
@@ -2785,6 +2897,12 @@ ul.model-key li,
    so rows keep their height when they stream in. A danger colour shows only beside a rating's
    number and word (design.md, Avalanche danger). At 760 px and narrower the Area column stays and
    the Snow, Safety and Wind buttons choose the other columns, so a 360 px screen never scrolls. */
+/* The Areas page is a table and a map, so it gets a wider column than a reading page. Its
+   sentences keep a reading width. */
+main.areas {
+  max-width: 68rem;
+}
+
 .areas-lead {
   margin: var(--space-2) 0 0;
 }
@@ -2792,6 +2910,7 @@ ul.model-key li,
 .areas-sentence {
   min-height: 1.25em;
   margin: var(--space-3) 0 0;
+  max-width: 44rem;
   font-size: var(--text-summary);
   font-weight: 600;
   line-height: 1.25;
@@ -2900,8 +3019,57 @@ ul.model-key li,
 }
 
 .glance-warning,
-.danger-day strong {
+.danger-line strong {
   font-weight: 800;
+}
+
+/* One day's danger on one line: "Today", the three-band mark, then the number and word. The day
+   labels share a width, so today's and tomorrow's ratings line up. The mark and its rating never
+   part; on a narrow cell the rating drops under its day as a whole. */
+.danger-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+
+.danger-when {
+  flex: none;
+  min-width: 5.25em;
+}
+
+.danger-rating {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.danger-rating .danger-mark {
+  vertical-align: 0;
+}
+
+.danger-line-words {
+  display: block;
+}
+
+/* Numbers stay whole: "10.0–17.9″" and "21 mph SW" never break, and neither does a column's
+   heading. A station's name under a number may wrap. */
+.areas-table .sort-button,
+.areas-table td.col-snow,
+.areas-table td.col-wind {
+  white-space: nowrap;
+}
+
+.areas-table td.col-snow .muted {
+  white-space: normal;
+}
+
+.areas-table .col-area {
+  min-width: 11rem;
+}
+
+.areas-table tbody tr:last-child > * {
+  border-bottom: none;
 }
 
 /* A day's three bands, top band first, each in its danger colour; a band with no rating is an
@@ -2968,6 +3136,16 @@ ul.model-key li,
   .areas-table td {
     padding-inline: var(--space-1);
     font-size: var(--text-sm);
+  }
+
+  .areas-table .col-area {
+    min-width: 0;
+  }
+
+  /* Four snow columns beside the names need to break a range after its dash at 360 px. */
+  .areas-table .sort-button,
+  .areas-table td.col-snow {
+    white-space: normal;
   }
 
   .areas-table:not([data-group="snow"]) .col-snow,
@@ -3067,4 +3245,138 @@ ul.model-key li,
 .ai-suggestions ul {
   display: grid;
   gap: var(--space-2);
+}
+
+/* The Areas map (MEDI-323): avalanche zones filled with today's danger colour at half strength,
+   saved areas as pins, a temporary pin where the user clicked, and the card and key under it. The
+   frame keeps the drawing's 5:3 shape, so a click lands on the point under the pointer. */
+.areas-map {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-block: var(--space-4) var(--space-6);
+}
+
+.map-frame {
+  position: relative;
+  min-width: 0;
+}
+
+.map-frame svg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 3;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--ground);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.map-frame-loading {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 5 / 3;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.map-zone-unrated {
+  fill: transparent;
+}
+
+.map-zone {
+  fill-opacity: 0.5;
+  fill-rule: evenodd;
+  stroke: var(--quiet);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.map-pin {
+  fill: var(--ink);
+  stroke: var(--ground);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.map-pin-new {
+  fill: var(--link);
+}
+
+.map-zoom {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: grid;
+  gap: var(--space-1);
+}
+
+.map-zoom button {
+  min-width: 44px;
+  padding: 0;
+  background: var(--ground);
+}
+
+.map-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.map-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-key-unrated {
+  outline: 1px solid var(--quiet);
+}
+
+/* The clicked place: on the raised colour with a 1 px rule, like the search list, no shadow. */
+.map-card {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 480px;
+  padding: var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--raised);
+  overflow-wrap: anywhere;
+}
+
+.map-card p {
+  margin: 0;
+}
+
+.map-card-name {
+  font-weight: 700;
+}
+
+.map-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.map-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.map-save {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
 }
