@@ -2704,6 +2704,28 @@ ul.model-key li,
   overflow-wrap: anywhere;
 }
 
+/* A saved area's Rename and Delete under the forecast heading (MEDI-317), with the same buttons,
+   field and confirm step as an Areas row. They wrap on a 360 px screen. */
+.area-controls {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-top: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.area-controls .area-actions {
+  padding-bottom: 0;
+}
+
+.area-controls .area-edit {
+  padding-block: 0;
+}
+
+.area-controls .area-notice {
+  margin: 0;
+}
+
 /* A saved area's AI summary under the summary sentence (MEDI-186): plain text above a 1 px rule,
    no card and no warning colours (design.md). */
 .forecast .ai-summary {
