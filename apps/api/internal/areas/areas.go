@@ -1,8 +1,9 @@
 // Package areas holds each user's saved areas (MEDI-96, ADR-0067): a named point in the US or
 // Canada that the dashboard, and later the summary and the email, are built from. It owns the
 // rules (name, point, at most MaxAreas per user) and the Store port; internal/areas/firestoreareas
-// keeps the areas in Firestore at users/{uid}/areas/{areaId}. It imports no framework, network or
-// other Medi package: the location lookup comes through the Locator port.
+// keeps the areas in Firestore at users/{uid}/areas/{areaId}. Each area points at a shared place
+// (MEDI-347, ADR-0135) through the Places port. It imports no framework, network or other Medi
+// package: the location lookup comes through the Locator port.
 package areas
 
 import (
@@ -41,6 +42,8 @@ var (
 	ErrInvalidUser = errors.New("this user ID can't hold saved areas")
 	// ErrLookupFailed means the location service could not look the point up.
 	ErrLookupFailed = errors.New("could not look up the point")
+	// ErrPlaceNotFound means the place ID asked for names no shared place.
+	ErrPlaceNotFound = errors.New("no shared place has that ID")
 )
 
 // Area is one saved area.
@@ -51,7 +54,46 @@ type Area struct {
 	Longitude float64
 	// PlaceName is the name the location service gave the point.
 	PlaceName string
-	CreatedAt time.Time
+	// PlaceID is the shared place the area points at; empty only for an area saved before
+	// MEDI-347 that has not been read since.
+	PlaceID string
+	// ElevationFeet is the shared place's elevation, copied when the area is linked to it.
+	ElevationFeet float64
+	CreatedAt     time.Time
+}
+
+// NewArea is what a user asks to save. With PlaceID set, the area takes that place's name, point
+// and elevation, and Name, Kind and the point are ignored. Without it, a new shared place is made
+// from Name, Kind and the point.
+type NewArea struct {
+	Name      string
+	Kind      string
+	Latitude  float64
+	Longitude float64
+	PlaceID   string
+}
+
+// Place is the part of a shared place an area needs.
+type Place struct {
+	ID            string
+	Name          string
+	Latitude      float64
+	Longitude     float64
+	ElevationFeet float64
+}
+
+// Places is the port for the shared places; cmd/api adapts the place registry to it.
+type Places interface {
+	// Get returns a place, or ErrPlaceNotFound.
+	Get(ctx context.Context, placeID string) (Place, error)
+	// AtPoint returns a place at the same point, or makes one with the name, kind and elevation.
+	AtPoint(ctx context.Context, name, kind string, latitude, longitude, elevationFeet float64) (Place, error)
+}
+
+// Lookup is what the location service says about a point.
+type Lookup struct {
+	PlaceName     string
+	ElevationFeet float64
 }
 
 // Store is the port for saved areas. Every method is scoped to one user; an area of another user
@@ -67,30 +109,33 @@ type Store interface {
 	Create(ctx context.Context, userID string, area Area, max int) (Area, error)
 	// Rename changes an area's name and returns the area, or ErrNotFound.
 	Rename(ctx context.Context, userID, areaID, name string) (Area, error)
+	// LinkPlace sets an area's place ID and elevation and returns the area, or ErrNotFound.
+	LinkPlace(ctx context.Context, userID, areaID, placeID string, elevationFeet float64) (Area, error)
 	// Delete removes an area, or returns ErrNotFound.
 	Delete(ctx context.Context, userID, areaID string) error
 }
 
-// Locator looks a point up and returns its place name. It answers ErrInvalidPoint for coordinates
-// out of range and ErrNotCovered outside the US and Canada; any other error is a failed lookup.
-// cmd/api adapts the cached location service to it.
+// Locator looks a point up and returns its place name and elevation. It answers ErrInvalidPoint
+// for coordinates out of range and ErrNotCovered outside the US and Canada; any other error is a
+// failed lookup. cmd/api adapts the cached location service to it.
 type Locator interface {
-	PlaceName(latitude, longitude float64) (string, error)
+	Lookup(latitude, longitude float64) (Lookup, error)
 }
 
 // Service applies the rules for saved areas.
 type Service struct {
 	store   Store
+	places  Places
 	locator Locator
 	now     func() time.Time
 }
 
 // NewService returns a Service. A nil now means time.Now.
-func NewService(store Store, locator Locator, now func() time.Time) *Service {
+func NewService(store Store, places Places, locator Locator, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{store: store, locator: locator, now: now}
+	return &Service{store: store, places: places, locator: locator, now: now}
 }
 
 // NormaliseName trims the name and checks it: 1 to MaxNameRunes characters, valid UTF-8, no
@@ -143,7 +188,43 @@ func (s *Service) List(ctx context.Context, userID string) ([]Area, error) {
 		}
 		return list[i].ID < list[j].ID
 	})
+	linked := 0
+	for i := range list {
+		if list[i].PlaceID == "" && linked < MaxLinksPerRead {
+			linked++
+			list[i] = s.linkPlace(ctx, userID, list[i])
+		}
+	}
 	return list, nil
+}
+
+// MaxLinksPerRead is the most areas without a place one List links, so the first read after
+// shared places arrive stays quick; the rest are linked on the next reads.
+const MaxLinksPerRead = 5
+
+// linkPlace links an area with no place (one saved before shared places existed, or one whose
+// place could not be made when it was saved) to a place at its point, making one if none is there,
+// so no area needs a hand migration. A place made here is named by the location service, never by
+// the area's own name: the user typed that name before names were shared, and every signed-in user
+// can read a place's name. It is best effort: when the lookup or a store fails, the area is
+// answered as it is and the link is tried again on the next read.
+func (s *Service) linkPlace(ctx context.Context, userID string, a Area) Area {
+	if a.PlaceID != "" {
+		return a
+	}
+	found, err := s.locator.Lookup(a.Latitude, a.Longitude)
+	if err != nil {
+		return a
+	}
+	place, err := s.places.AtPoint(ctx, PublicName(found.PlaceName, a.Latitude, a.Longitude), "", a.Latitude, a.Longitude, found.ElevationFeet)
+	if err != nil {
+		return a
+	}
+	linked, err := s.store.LinkPlace(ctx, userID, a.ID, place.ID, place.ElevationFeet)
+	if err != nil {
+		return a
+	}
+	return linked
 }
 
 // Get returns the user's area. Another user's area is ErrNotFound, like a missing one.
@@ -154,17 +235,35 @@ func (s *Service) Get(ctx context.Context, userID, areaID string) (Area, error) 
 	if !ValidAreaID(areaID) {
 		return Area{}, ErrNotFound
 	}
-	return s.store.Get(ctx, userID, areaID)
+	a, err := s.store.Get(ctx, userID, areaID)
+	if err != nil {
+		return Area{}, err
+	}
+	return s.linkPlace(ctx, userID, a), nil
 }
 
-// Create checks the name, refuses a user at the limit, looks the point up (it must be in the US
-// or Canada) and saves the area. The limit is checked before the lookup, so a full user spends no
-// lookups, and again in the store's transaction.
-func (s *Service) Create(ctx context.Context, userID, name string, latitude, longitude float64) (Area, error) {
+// Create saves an area. With a place ID, the place must exist and the area takes its name, point
+// and elevation. Without one, the name is checked, the area is saved, and only then is it linked
+// to the shared place at its point, made from the area's name and kind when none is there. So a
+// save that is refused leaves no shared place behind, and saving the same point again makes no
+// second place. When the place can't be made, the area is still saved and the next read links it.
+// A user at the limit is refused before the lookup, so a full user spends no lookups, and again
+// in the store's transaction. The point is looked up (it must be in the US or Canada) for its
+// place name. An unknown place ID saves nothing.
+func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, error) {
 	if !ValidUserID(userID) {
 		return Area{}, ErrInvalidUser
 	}
-	name, err := NormaliseName(name)
+	var place Place
+	if in.PlaceID != "" {
+		p, err := s.places.Get(ctx, in.PlaceID)
+		if err != nil {
+			return Area{}, err
+		}
+		place = p
+		in.Name, in.Latitude, in.Longitude = p.Name, p.Latitude, p.Longitude
+	}
+	name, err := NormaliseName(in.Name)
 	if err != nil {
 		return Area{}, err
 	}
@@ -175,24 +274,60 @@ func (s *Service) Create(ctx context.Context, userID, name string, latitude, lon
 	if len(existing) >= MaxAreas {
 		return Area{}, ErrLimitReached
 	}
-	place, err := s.locator.PlaceName(latitude, longitude)
+	found, err := s.locator.Lookup(in.Latitude, in.Longitude)
 	switch {
 	case errors.Is(err, ErrInvalidPoint), errors.Is(err, ErrNotCovered):
 		return Area{}, err
 	case err != nil:
 		return Area{}, fmt.Errorf("%w: %v", ErrLookupFailed, err)
 	}
-	return s.store.Create(ctx, userID, Area{
-		Name:      name,
-		Latitude:  latitude,
-		Longitude: longitude,
-		PlaceName: place,
+	area, err := s.store.Create(ctx, userID, Area{
+		Name:          name,
+		Latitude:      in.Latitude,
+		Longitude:     in.Longitude,
+		PlaceName:     found.PlaceName,
+		PlaceID:       place.ID,
+		ElevationFeet: place.ElevationFeet,
 		// Firestore keeps microseconds, so the answer to a create matches later lists.
 		CreatedAt: s.now().UTC().Truncate(time.Microsecond),
 	}, MaxAreas)
+	if err != nil || area.PlaceID != "" {
+		return area, err
+	}
+	made, err := s.places.AtPoint(ctx, name, in.Kind, in.Latitude, in.Longitude, found.ElevationFeet)
+	if err != nil {
+		return area, nil
+	}
+	linked, err := s.store.LinkPlace(ctx, userID, area.ID, made.ID, made.ElevationFeet)
+	if err != nil {
+		return area, nil
+	}
+	return linked, nil
 }
 
-// Rename checks the new name and renames the user's area.
+// PublicName is the name a shared place gets when it is made for an area the user did not name
+// for sharing: the location service's name for the point, cut at a comma to fit MaxNameRunes, or
+// the point's coordinates when the service gave no name.
+func PublicName(placeName string, latitude, longitude float64) string {
+	name := ""
+	for _, part := range strings.Split(placeName, ",") {
+		part = strings.TrimSpace(part)
+		next := part
+		if name != "" {
+			next = name + ", " + part
+		}
+		if part == "" || utf8.RuneCountInString(next) > MaxNameRunes {
+			break
+		}
+		name = next
+	}
+	if name == "" {
+		return fmt.Sprintf("%.4f, %.4f", latitude, longitude)
+	}
+	return name
+}
+
+// Rename checks the new name and renames the user's area. The shared place keeps its name.
 func (s *Service) Rename(ctx context.Context, userID, areaID, name string) (Area, error) {
 	if !ValidUserID(userID) {
 		return Area{}, ErrInvalidUser
@@ -207,7 +342,7 @@ func (s *Service) Rename(ctx context.Context, userID, areaID, name string) (Area
 	return s.store.Rename(ctx, userID, areaID, name)
 }
 
-// Delete removes the user's area.
+// Delete removes the user's area. The shared place stays.
 func (s *Service) Delete(ctx context.Context, userID, areaID string) error {
 	if !ValidUserID(userID) {
 		return ErrInvalidUser

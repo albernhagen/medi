@@ -200,9 +200,9 @@ describe("model colours in design.md", () => {
   it("GivenTheNewIconToken_WhenMeasured_ThenDesignListsItAtLeast3To1OnTheFieldInBothThemes", () => {
     const icon = css.match(/--model-icon: (#[0-9a-f]{6});/)![1]!;
     expect(design).toContain(`\`${icon.toUpperCase()}\``);
-    for (const field of ["#1747b5", "#173f9f"]) {
+    for (const field of ["#17181b", "#1f2124"]) {
       expect(contrast(icon, field)).toBeGreaterThanOrEqual(3);
     }
-    expect(design).toMatch(/ICON[^\n]*4\.4 and 5\.1 to 1/);
+    expect(design).toMatch(/ICON[^\n]*9\.7 and 8\.8 to 1/);
   });
 });

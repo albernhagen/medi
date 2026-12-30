@@ -131,7 +131,8 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"name": root + name, "fields": fields})
 	case r.Method == http.MethodPatch:
 		existing, ok := f.docs[root+name]
-		if !ok || r.URL.Query().Get("currentDocument.exists") != "true" || r.URL.Query().Get("updateMask.fieldPaths") != "name" {
+		mask := r.URL.Query()["updateMask.fieldPaths"]
+		if !ok || r.URL.Query().Get("currentDocument.exists") != "true" || len(mask) == 0 {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -141,7 +142,9 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		var fields map[string]json.RawMessage
 		_ = json.Unmarshal(existing, &fields)
-		fields["name"] = body.Fields["name"]
+		for _, field := range mask {
+			fields[field] = body.Fields[field]
+		}
 		raw, _ := json.Marshal(fields)
 		f.docs[root+name] = raw
 		f.versions[root+name]++
@@ -377,6 +380,42 @@ func TestRename_GivenAnArea_ThenOnlyItsNameChanges(t *testing.T) {
 	want.Name = "New"
 	if got != want {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestCreate_GivenAPlace_ThenThePlaceIDAndElevationAreReadBack(t *testing.T) {
+	_, store := newFake(t)
+	ctx := context.Background()
+	a := newArea("Red Mountain Pass", 0)
+	a.PlaceID, a.ElevationFeet = "P0000000000000000001", 11018
+	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Get(ctx, "uid-1", created.ID)
+	if err != nil || got != created || got.PlaceID != a.PlaceID || got.ElevationFeet != 11018 {
+		t.Errorf("got %+v, %v; want %+v", got, err, created)
+	}
+}
+
+func TestLinkPlace_GivenAnAreaWithNoPlace_ThenOnlyThePlaceAndElevationChange(t *testing.T) {
+	_, store := newFake(t)
+	ctx := context.Background()
+	created, _ := store.Create(ctx, "uid-1", newArea("Old area", 0), areas.MaxAreas)
+	if created.PlaceID != "" {
+		t.Fatalf("place ID = %q before the link", created.PlaceID)
+	}
+	got, err := store.LinkPlace(ctx, "uid-1", created.ID, "P0000000000000000001", 9800)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := created
+	want.PlaceID, want.ElevationFeet = "P0000000000000000001", 9800
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if _, err := store.LinkPlace(ctx, "uid-2", created.ID, "P0000000000000000001", 9800); !errors.Is(err, areas.ErrNotFound) {
+		t.Errorf("another user's link: %v", err)
 	}
 }
 

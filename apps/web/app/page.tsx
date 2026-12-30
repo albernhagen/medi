@@ -3,11 +3,13 @@
 import { redirect } from "next/navigation";
 import { sessionToken } from "./areas/load";
 import { DASHBOARD_PATH } from "./sign-in/session";
+import { LogoPlate } from "./brand/logo";
 
 export default async function Home() {
   if (await sessionToken()) redirect(DASHBOARD_PATH);
   return (
     <main>
+      <LogoPlate />
       <h1>Medi</h1>
       <p className="muted">
         Every weather model&apos;s snow forecast and the avalanche forecast for the places you ski.

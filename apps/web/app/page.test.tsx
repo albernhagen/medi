@@ -34,6 +34,7 @@ describe("Home", () => {
     session.token = "";
     const html = renderToStaticMarkup(await Home());
     expect(html).toContain("<h1>Medi</h1>");
+    expect(html).toMatch(/<svg class="logo-plate"[^>]*role="img" aria-label="Medi">/);
     expect(html).toContain('<a href="/sign-in">Sign in</a>');
     expect(html).not.toContain("<form");
     expect(html).not.toContain("<input");
@@ -77,7 +78,9 @@ describe("RootLayout", () => {
       }),
     );
     // Signed out, Medi goes home: /areas would only bounce a visitor to sign-in.
-    expect(html).toMatch(/<a class="shell-brand" href="\/">Medi<\/a><nav /);
+    expect(html).toMatch(
+      /<a class="shell-brand" href="\/"><svg class="logo-wordmark"[^>]*aria-label="Medi">[^]*<\/svg><\/a><nav /,
+    );
     expect(html).toMatch(/<\/nav><p class="shell-area">Grand Mesa[^]*<\/header>/);
   });
 
