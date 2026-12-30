@@ -1,7 +1,6 @@
 // The live forecast screen and its other states (MEDI-88). Rendered on the server by page.tsx.
 import type { ReactNode } from "react";
 import { EmptyState, ErrorState, NotCoveredState } from "../../components/states";
-import { PointForm } from "../point-form";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
@@ -74,12 +73,30 @@ function Forecasters({
   );
 }
 
+/** Where to find a place: the header's search box (MEDI-310), which every signed-in page has. */
+const SEARCH_HINT =
+  "Search for a peak, pass, town or ski area at the top of the page, or press Use my location.";
+
+/**
+ * What /forecast shows with no point to forecast (MEDI-311): no address point, or one a link got
+ * wrong. Both point to the header's search; there is no latitude and longitude form.
+ */
+export function NoPointMessage({ badPoint }: { badPoint: boolean }) {
+  if (badPoint) {
+    return (
+      <EmptyState heading="This link has no valid point">
+        The address doesn&apos;t hold a latitude and longitude Medi can read. {SEARCH_HINT}
+      </EmptyState>
+    );
+  }
+  return <EmptyState heading="Find a place">{SEARCH_HINT}</EmptyState>;
+}
+
 /**
  * The page frame for everything that isn't a forecast, in the forecast's order: a heading,
- * warnings, avalanche danger, the message and form, the forecasters' words and the sources.
+ * warnings, avalanche danger, the message, the forecasters' words and the sources.
  */
 function Ask({
-  state,
   children,
   alerts,
   avalanche,
@@ -87,31 +104,23 @@ function Ask({
   discussion,
   sources,
 }: {
-  state: ForecastState;
-  children?: ReactNode;
+  children: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
   avalancheText?: ReactNode;
   discussion?: ReactNode;
   sources?: ReactNode;
 }) {
-  const errors = state.status === "form" ? state.errors : {};
   return (
     <main className="forecast">
       <div className="forecast-wrap forecast-intro">
         <header className="forecast-head">
           <h1>Forecast</h1>
-          {children ? null : (
-            <p>Enter a latitude and longitude to see every weather model&apos;s forecast.</p>
-          )}
         </header>
       </div>
       {alerts}
       {avalanche ? <div className="forecast-wrap forecast-top">{avalanche}</div> : null}
       {children}
-      <div className="forecast-wrap forecast-ask">
-        <PointForm input={state.input} errors={errors} />
-      </div>
       <Forecasters avalancheText={avalancheText} discussion={discussion} />
       {sources ? (
         <div className="forecast-wrap forecast-credit">
@@ -345,7 +354,7 @@ export function LiveForecast({
  * Canadian page's other streamed parts. `avalanche` (the danger section beside the summary) and
  * `avalancheText` (the center's words, before the weather office's) are the page's avalanche
  * forecast, from one call of their own. `probabilities` is the ensemble answer the snow field
- * waits for on its own. `saveArea` is the "Save this area" link in the header (MEDI-97).
+ * waits for on its own. `saveArea` is the "Save this area" button in the header (MEDI-97, MEDI-311).
  * `aiSummary` is a saved area's AI summary section under the summary sentence (MEDI-186); it shows
  * only with a forecast, so the other states never ask for it. `measuredDepth` is a US point's
  * measured snow depth section beside the snow by model table (MEDI-192); it too shows only with a
@@ -388,10 +397,14 @@ export function ForecastScreen({
   const streamed = { alerts, avalanche, avalancheText, discussion, sources };
   switch (state.status) {
     case "form":
-      return <Ask state={state} />;
+      return (
+        <Ask>
+          <NoPointMessage badPoint={Object.keys(state.errors).length > 0} />
+        </Ask>
+      );
     case "failed":
       return (
-        <Ask state={state} {...streamed}>
+        <Ask {...streamed}>
           <FailureMessage failure={state.failure} />
         </Ask>
       );
@@ -399,7 +412,7 @@ export function ForecastScreen({
       const view = buildForecastView(state.forecast, now, savedName);
       if (!view.hasData) {
         return (
-          <Ask state={state} {...streamed}>
+          <Ask {...streamed}>
             <EmptyState heading="No forecast data">
               No weather model has data for this point right now. Try again later, or try another
               point.

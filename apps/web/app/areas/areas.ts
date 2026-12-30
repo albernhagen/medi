@@ -1,5 +1,6 @@
 // The areas dashboard's rules (MEDI-97), apart from Next.js and the network: the port the API
-// client implements, the add form's checks, the messages for each refusal and the forecast link.
+// client implements, "Save this area" (MEDI-311), the messages for each refusal and the forecast
+// link.
 // The API's routes, shapes and codes are in docs/features/saved-areas.md.
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 import { forecastPath } from "../sign-in/session";
@@ -47,49 +48,42 @@ export interface AreasSource {
 export const NAME_MAX = 60;
 export const AREA_LIMIT = 25;
 
-/** The id of the add form's name field. */
-export const NAME_FIELD = "area-name";
-
 export const NAME_MESSAGE = `Enter a name of 1 to ${NAME_MAX} characters, such as Mesa Lakes.`;
 
-/** The plain sentence for each refusal (design.md, Tone: what happened and what to do next). */
+/**
+ * The plain sentence for each reason "Save this area" didn't save (design.md, Tone: what happened
+ * and what to do next).
+ */
 export const CREATE_MESSAGES: Record<CreateAreaFailure, string> = {
-  not_covered: "Medi covers the US and Canada only. Enter a point inside them.",
-  area_limit: `You have ${AREA_LIMIT} areas, the most Medi keeps. Delete one before you add another.`,
-  invalid_name: NAME_MESSAGE,
-  invalid_point: "Medi couldn't read this point. Check the latitude and longitude.",
+  not_covered: "Medi covers the US and Canada only, so it can't save this point.",
+  area_limit: `You have ${AREA_LIMIT} areas, the most Medi keeps. Delete one on the Areas page, then save this one.`,
+  invalid_name: "Medi couldn't use this place's name, so the area wasn't saved.",
+  invalid_point: "Medi couldn't read this point. Search for the place again.",
   // The API may have saved it after the wait ran out, so this doesn't say that it wasn't.
   unavailable:
-    "Medi couldn't confirm that this area was saved. If it isn't in your list, try again in a few minutes.",
+    "Medi couldn't confirm that this area was saved. If it isn't on your Areas page, open this forecast again in a few minutes and save it.",
 };
 
-/** What the add form typed: the name and the point, as text. */
+/** What "Save this area" posts: the place's name and the point, as text. */
 export type AreaInput = { name: string } & LookupInput;
 
-export const EMPTY_INPUT: AreaInput = { name: "", latitude: "", longitude: "" };
+/** What came of "Save this area" (MEDI-311): nothing yet, the saved area's name, or why not. */
+export type SaveAreaState =
+  | { status: "idle" }
+  | { status: "saved"; name: string }
+  // No clear answer came back, so the area may have been saved: the button goes, so a second
+  // press can't save the same point twice.
+  | { status: "unconfirmed" }
+  | { status: "failed"; message: string };
 
-/**
- * The add form's state after each try. `input` is what the fields show, so a refused area keeps
- * what was typed. Field errors sit under their field; `message` is for the whole form.
- */
-export type AddAreaState = {
-  input: AreaInput;
-  errors: { name?: string; latitude?: string; longitude?: string; point?: string };
-  message: string | null;
-  /** The name of the area just saved, or null. */
-  saved: string | null;
-};
-
-export function initialAddState(input: AreaInput = EMPTY_INPUT): AddAreaState {
-  return { input, errors: {}, message: null, saved: null };
-}
+export const SAVE_IDLE: SaveAreaState = { status: "idle" };
 
 /** A form value as text, cut so a huge post can't grow the page; anything else is "". */
 function field(value: unknown, max: number): string {
   return typeof value === "string" ? value.slice(0, max) : "";
 }
 
-/** The typed values from the form, each cut to a length no valid value reaches. */
+/** The posted values from the form, each cut to a length no valid value reaches. */
 export function areaInput(form: { get(name: string): unknown }): AreaInput {
   return {
     name: field(form.get("name"), 200),
@@ -107,36 +101,27 @@ export function checkName(text: string): string | null {
 }
 
 /**
- * Checks the typed area as the API would and, when it passes, asks the API to save it. The API
- * checks again; its refusals come back as the same sentences. A refused area keeps what was typed.
+ * The name an area gets when it is saved in one step: the place's name, cut to the API's 60
+ * characters. A place with no usable name is named by its point, so the save never fails on it.
  */
-export async function addArea(input: AreaInput, source: AreasSource): Promise<AddAreaState> {
-  const refused = (errors: AddAreaState["errors"], message: string | null = null) => ({
-    input,
-    errors,
-    message,
-    saved: null,
-  });
-  const name = checkName(input.name);
+export function placeAreaName(place: string, point: Coordinates): string {
+  const cut = [...place.trim()].slice(0, NAME_MAX).join("");
+  return checkName(cut) ?? areaCoordinates(point);
+}
+
+/**
+ * "Save this area" (MEDI-311): saves the forecast page's point in one step, named after its place.
+ * The user renames it afterwards on the Areas page. The API checks the name and point again; its
+ * refusals come back as the sentences above.
+ */
+export async function saveArea(input: AreaInput, source: AreasSource): Promise<SaveAreaState> {
   const point = parseCoordinates(input);
-  if (!name || !point.ok) {
-    return refused({
-      ...(name ? {} : { name: NAME_MESSAGE }),
-      ...(point.ok ? {} : point.errors),
-    });
-  }
+  if (!point.ok) return { status: "failed", message: CREATE_MESSAGES.invalid_point };
+  const name = placeAreaName(input.name, point.coordinates);
   const result = await source.createArea({ name, ...point.coordinates });
-  if (result.ok) return { input: EMPTY_INPUT, errors: {}, message: null, saved: result.area.name };
-  const text = CREATE_MESSAGES[result.failure];
-  switch (result.failure) {
-    case "invalid_name":
-      return refused({ name: text });
-    case "not_covered":
-    case "invalid_point":
-      return refused({ point: text });
-    default:
-      return refused({}, text);
-  }
+  if (result.ok) return { status: "saved", name: result.area.name };
+  if (result.failure === "unavailable") return { status: "unconfirmed" };
+  return { status: "failed", message: CREATE_MESSAGES[result.failure] };
 }
 
 /**
@@ -222,18 +207,6 @@ export function areaCoordinates(area: Coordinates): string {
 export function areaForecastPath(area: { id: string } & Coordinates): string {
   const path = forecastPath({ latitude: String(area.latitude), longitude: String(area.longitude) });
   return `${path}&${new URLSearchParams({ area: area.id })}`;
-}
-
-/**
- * The dashboard with the add form filled in with a point, for "Save this area". The form
- * puts the cursor in the field the fragment names.
- */
-export function saveAreaPath(point: Coordinates): string {
-  const query = new URLSearchParams({
-    latitude: String(point.latitude),
-    longitude: String(point.longitude),
-  });
-  return `/areas?${query}#${NAME_FIELD}`;
 }
 
 /** Points closer than this, in degrees (about a metre), are the same point. */

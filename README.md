@@ -30,7 +30,7 @@ Run `pnpm install` once from the repo root. It also installs the git hooks.
 docker compose up --build
 ```
 
-The first run builds two images and pulls two pinned ones. The emulators take up to about 90 seconds to turn healthy. Open http://localhost:3000 and look up a latitude and longitude.
+The first run builds two images and pulls two pinned ones. The emulators take up to about 90 seconds to turn healthy. Open http://localhost:3000, sign in, and search for a place in the header.
 
 | Service              | URL or port           | What it is                                                                                                                                                                                                                                                       |
 | -------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
