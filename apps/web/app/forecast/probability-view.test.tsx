@@ -1,14 +1,17 @@
-// The snow field's probability view (MEDI-91): the switch, the bands, the readings, the chances
-// table and what shows when the probabilities don't load.
+// The snow field's chance bands and model lines on one chart (MEDI-91, MEDI-300): the two layer
+// checkboxes, the ensemble choice, the key, the chance rows and what shows when the chances don't
+// load.
 import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { describe, expect, it } from "vitest";
-import { SnowField, type ChartView, type ProbabilityPanel } from "./charts";
+import type { ChartChoices } from "../../lib/chart-choices";
+import { SnowField, type ProbabilityPanel } from "./charts";
 import { ForecastScreen, probabilityPanel } from "./forecast-screen";
-import type { ProbabilityResult } from "./probabilities";
+import { pickEnsemble, type ProbabilityResult } from "./probabilities";
 import { sampleForecast, sampleProbabilities } from "./sample";
+import { dayCells } from "./stake";
 import { buildForecastView } from "./view";
 
 const forecast = sampleForecast();
@@ -19,11 +22,12 @@ const ready = probabilityPanel(
   { ok: true, probabilities: sampleProbabilities(forecast) },
   view.hourly.times,
 );
+const readyView = ready.status === "ready" ? ready.view : null;
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
 
 const field = (
   panel: ProbabilityPanel | undefined,
-  startView: ChartView = "models",
+  choices: Partial<ChartChoices> = {},
   phone = true,
 ) =>
   renderToStaticMarkup(
@@ -33,7 +37,7 @@ const field = (
       start={35}
       startAsPhone={phone}
       probabilities={panel}
-      startView={startView}
+      startChoices={choices}
     />,
   );
 
@@ -44,127 +48,174 @@ const row = (html: string, heading: string) => {
   return html.slice(start, end < 0 ? undefined : end);
 };
 
+/** Each chart's size, in order: what must not change when a layer is switched. */
+const layout = (html: string) =>
+  [...html.matchAll(/<svg width="(\d+)" height="(\d+)"/g)].map((m) => `${m[1]}x${m[2]}`);
+
+const headings = (html: string) =>
+  [...html.matchAll(/<h3 class="row-heading">([^<]*)</g)].map((m) => m[1]);
+
 const streamed = async (node: ReactNode) => {
   const { prelude } = await prerender(node);
   return new Response(prelude).text();
 };
 
-describe("probability view", () => {
-  it("GivenReadyProbabilities_WhenProbabilityIsPicked_ThenSnowPrecipitationAndGustsDrawBothBandsAndTheMedian", () => {
+describe("chance bands and model lines", () => {
+  it("GivenNoSavedChoice_WhenTheFieldOpens_ThenTheSnowTotalShowsBandsBehindTheModelLines", () => {
     expect(ready.status).toBe("ready");
-    const html = field(ready, "probability");
-    for (const heading of ["Snow total", "Precipitation total", "Gusts"]) {
-      const marks = ['class="band-outer"', 'class="band-inner"', 'class="band-middle"'].map(
-        (mark) => row(html, heading).indexOf(mark),
-      );
-      expect(marks.every((at) => at >= 0)).toBe(true);
-      expect([...marks].sort((a, b) => a - b)).toEqual(marks);
-      expect(row(html, heading)).not.toContain('class="range"');
-      expect(row(html, heading)).not.toContain('class="line model-');
+    const html = field(ready);
+    const snow = row(html, "Snow total");
+    const chart = snow.slice(snow.indexOf('<div class="plot'));
+    const marks = [
+      'class="band-outer"',
+      'class="band-inner"',
+      'class="band-middle"',
+      'class="line model-',
+    ].map((mark) => chart.indexOf(mark));
+    expect(marks.every((at) => at >= 0)).toBe(true);
+    // Drawn in this order, so the lines sit on top of the bands.
+    expect([...marks].sort((a, b) => a - b)).toEqual(marks);
+    // Bands and the models' shading never share a chart.
+    expect(snow).not.toContain('class="range"');
+    expect(snow).not.toContain('class="solid"');
+    // The gusts have bands too; the precipitation row stays bars.
+    expect(row(html, "Wind and gusts")).toContain('class="band-outer"');
+    expect(row(html, "Water per hour")).not.toContain("band-");
+    expect(html).toMatch(/type="checkbox" checked=""[^>]*\/>Model lines/);
+    expect(html).toMatch(/type="checkbox"[^>]*checked=""\/>Chance bands from/);
+    expect(html).not.toContain("view-switch");
+    expect(plain(html)).not.toContain("Chart view");
+  });
+
+  it("GivenTheEnsembleSelect_WhenRendered_ThenAllTogetherIsFirstAndChosenThenEachEnsembleWithItsRuns", () => {
+    const html = field(ready);
+    const options = [...html.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)</g)].map((m) => [
+      m[1],
+      m[2],
+    ]);
+    expect(options).toEqual([
+      ["combined", "Both ensembles together"],
+      ["GfsEnsemble", "GFS ensemble, 31 runs"],
+      ["EcmwfEnsemble", "ECMWF ensemble, 51 runs"],
+    ]);
+    expect(html).toMatch(/<option value="combined" selected="">/);
+    expect(html).toMatch(/role="status">From both ensembles together, 82 runs\.</);
+  });
+
+  it("GivenTheKey_WhenBandsAreReady_ThenItExplainsBothBandsInPlainWordsBesideTwoSwatches", () => {
+    const html = field(ready);
+    const key = html.slice(html.indexOf('aria-label="Chance bands"'));
+    expect(plain(key)).toContain(
+      "8 in 10 runs fall in the wide band.Half fall in the bright band.",
+    );
+    expect(key.indexOf('class="swatch band-outer"')).toBeLessThan(
+      key.indexOf("8 in 10 runs fall in the wide band."),
+    );
+    expect(key).toContain('class="swatch band-inner"');
+    expect(plain(html)).not.toContain("percentile");
+  });
+
+  it("GivenEachLayerSwitchedOff_WhenDrawn_ThenThatLayerLeavesEveryChartAndTheLayoutStays", () => {
+    const both = field(ready);
+    const noLines = field(ready, { lines: false });
+    const noBands = field(ready, { bands: false });
+    const neither = field(ready, { lines: false, bands: false });
+    for (const html of [noLines, noBands, neither]) {
+      expect(layout(html)).toEqual(layout(both));
+      expect(headings(html)).toEqual(headings(both));
     }
-    // Temperature and snow depth have no probabilities, so they keep the models.
-    expect(row(html, "Temperature")).toContain('class="line model-nbm"');
-    expect(html.indexOf(">Snow total<")).toBeLessThan(html.indexOf(">Snow depth<"));
-    expect(html.indexOf(">Snow depth<")).toBeLessThan(html.indexOf(">Temperature<"));
-    expect(row(html, "Snow depth")).toContain('class="line model-ecmwf"');
-    expect(row(html, "Snow depth")).not.toContain('class="band-outer"');
-    expect(html).toContain('aria-label="Bands"');
-    // The model key stays, since temperature and snow depth still draw lines, but says nothing
-    // about the models' shading, which the banded charts don't draw.
-    expect(html).toContain('aria-label="Models"');
-    expect(plain(html)).not.toContain("Shading: lowest to highest");
-    expect(plain(html)).toContain("10th to 90th percentile");
-    expect(plain(html)).toContain("25th to 75th percentile");
+    for (const html of [noLines, neither]) {
+      for (const heading of ["Snow total", "Snow depth", "Temperature"]) {
+        expect(row(html, heading)).not.toContain('class="line model-');
+        expect(row(html, heading)).not.toContain('class="range"');
+      }
+      expect(plain(row(html, "Temperature"))).toContain("Model lines are off.");
+    }
+    expect(row(noLines, "Snow total")).toContain('class="band-outer"');
+    for (const html of [noBands, neither]) {
+      expect(row(html, "Snow total")).not.toContain("band-");
+      expect(row(html, "Wind and gusts")).not.toContain("band-");
+    }
+    // With the bands off, the snow total is the models' chart as before: shading and middle line.
+    expect(row(noBands, "Snow total")).toContain('class="range"');
+    expect(row(noBands, "Snow total")).toContain('class="middle"');
   });
 
-  it("GivenTheStake_WhenProbabilityIsPicked_ThenReadsThePercentilesAtItsHourInWords", () => {
-    const band = ready.status === "ready" ? ready.view.snowTotal[35]! : null;
-    const words = (v: number) => v.toFixed(1);
-    const text = plain(field(ready, "probability", false));
-    expect(text).toContain(`Likely ${words(band!.innerLow)} to ${words(band!.innerHigh)} in`);
-    expect(text).toContain(`Possible ${words(band!.outerLow)} to ${words(band!.outerHigh)} in`);
-    expect(text).toContain(`median ${words(band!.middle)} in. 82 members.`);
+  it("GivenTheStake_WhenBandsAreOn_ThenReadsTheLikelyRangeAndWithLinesOnTheModelRange", () => {
+    const band = readyView!.ensembles[0]!.snowTotal[35]!;
+    const f = (v: number) => v.toFixed(1);
+    const likely = `Likely ${f(band.innerLow)} to ${f(band.innerHigh)} in`;
+    const both = plain(row(field(ready, {}, false), "Snow total"));
+    expect(both).toContain(likely);
+    expect(both).toMatch(/All models \d/);
+    const bandsOnly = plain(row(field(ready, { lines: false }, false), "Snow total"));
+    expect(bandsOnly).toContain(likely);
+    expect(bandsOnly).not.toContain("All models");
+    const linesOnly = plain(row(field(ready, { bands: false }, false), "Snow total"));
+    expect(linesOnly).not.toContain("Likely");
+    expect(linesOnly).toContain("(dotted)");
     // The card beside the stake says the same.
-    const card = field(ready, "probability", false).split('<div class="stake-card"')[1]!;
-    expect(plain(card)).toContain("Fri Feb 20, 11 AMLikely");
+    const card = field(ready, {}, false).split('<div class="stake-card"')[1]!;
+    expect(plain(card)).toContain(likely);
   });
 
-  it("GivenModelsIsPicked_WhenDrawn_ThenTheChartsAreAsTheyWereWithNoBands", () => {
-    const withSwitch = field(ready, "models");
-    const without = field(undefined);
-    expect(withSwitch).not.toContain("band-");
-    expect(withSwitch.slice(withSwitch.indexOf('<div class="field-row'))).toBe(
-      without.slice(without.indexOf('<div class="field-row')),
-    );
-    expect(without).not.toContain("view-switch");
-  });
-
-  it("GivenReadyProbabilities_WhenProbabilityIsPicked_ThenTheWindRowReadsTheGustBandsAndSaysGusts", () => {
-    const html = field(ready, "probability", false);
-    const gusts = plain(row(html, "Gusts"));
-    const band = ready.status === "ready" ? ready.view.gust[35]! : null;
-    expect(gusts).toContain(
-      `Likely ${Math.round(band!.innerLow)} to ${Math.round(band!.innerHigh)} mph`,
-    );
-    expect(gusts).toContain("Only the GFS and ECMWF ensembles send gusts.");
-    expect(html).not.toContain(">Wind and gusts<");
-    expect(html).not.toContain(">Wind<");
-  });
-
-  it("Given14DaysOfChances_WhenProbabilityIsPicked_ThenTheTableListsEachDayInFiveColumns", () => {
+  it("GivenOneEnsembleChosen_WhenDrawn_ThenTheBandsAndChanceRowsAreItsAloneAndItIsNamed", () => {
     const p = structuredClone(sampleProbabilities(forecast));
-    const first = new Date(`${p.dates[0]}T12:00:00Z`);
-    const dates = Array.from({ length: 14 }, (_, d) =>
-      new Date(first.getTime() + d * 86_400_000).toISOString().slice(0, 10),
+    p.models[0]!.hourly.snowTotal = p.models[0]!.hourly.snowTotal.map((s) =>
+      s ? { ...s, p25: 0.4, p75: 0.6 } : null,
     );
-    const day = p.combined.daily[0]!;
-    p.combined.daily = dates.map((date) => ({ ...day, date }));
+    p.models[0]!.daily[0]!.snow[0]!.chance = 12;
     const panel = probabilityPanel({ ok: true, probabilities: p }, view.hourly.times);
-    const html = field(panel, "probability");
-    const table = html.slice(html.indexOf('<table class="chance-table"'), html.indexOf("</table>"));
-    expect(table.match(/<tr>/g)).toHaveLength(15); // the heading row and 14 days
-    // A weekday comes twice in 14 days, so each row's heading has its own date.
-    const headings = [...table.matchAll(/<th scope="row">(.*?)<\/th>/g)].map((m) => m[1]);
-    expect(new Set(headings).size).toBe(14);
-    expect(table.match(/<th scope="col">/g)).toHaveLength(5);
-    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
-    expect(css).toMatch(/\.chance-table \{\s*width: 100%;/);
+    const html = field(panel, { ensemble: "GfsEnsemble" }, false);
+    expect(html).toMatch(/<option value="GfsEnsemble" selected="">/);
+    expect(html).toMatch(/role="status">From the GFS ensemble, 31 runs\.</);
+    expect(plain(row(html, "Snow total"))).toContain("Likely 0.4 to 0.6 in");
+    const chances = plain(html.slice(html.indexOf('class="chance-rows"')));
+    expect(chances).toContain("Thu Feb 19: 12%");
+    expect(plain(row(html, "Chance of snow by day"))).toContain("From the GFS ensemble.");
   });
 
-  it("GivenTheSwitch_WhenRendered_ThenItIsALabelledRadioGroupThatSaysTheChosenView", () => {
-    const html = field(ready, "probability");
-    expect(html).toMatch(/<fieldset class="view-switch"><legend class="row-heading">Chart view</);
-    expect(html.match(/type="radio"/g)).toHaveLength(2);
-    expect(html).toMatch(/<input type="radio"[^>]*checked=""[^>]*value="probability"/);
-    expect(html).toMatch(/role="status">Showing ensemble percentile bands/);
-    expect(field(ready, "models")).toMatch(/role="status">Showing every model&#x27;s line/);
-  });
-
-  it("GivenTheChances_WhenProbabilityIsPicked_ThenListsEachDay1612InchesWithMembersAndModels", () => {
-    const html = field(ready, "probability");
-    const table = html.slice(html.indexOf('<table class="chance-table"'));
-    const text = plain(table);
-    expect(text).toContain("from 82 members of the GFS ensemble and ECMWF ensemble");
-    expect(text).toContain("At least 1 inAt least 6 inAt least 12 inMembers");
-    expect(text).toContain("Thu Feb 1981%35%&lt;1%under 1%82");
-    // The last day isn't covered: dashes heard as "no data", and no members.
-    expect(text).toContain("Mon Feb 23—no data—no data—no data0");
+  it("GivenTheChances_WhenReady_ThenThreeRowsOf1612InchesHaveACellPerDayAlignedWithTheDayBand", () => {
+    const html = field(ready);
+    const rows = html.slice(html.indexOf('class="chance-rows"'));
+    const labels = [...rows.matchAll(/<p class="chance-label">([^<]*)</g)].map((m) => m[1]);
+    expect(labels).toEqual(["1 in or more", "6 in or more", "12 in or more"]);
+    // The chance rows sit right under the stake row with its day band.
+    expect(html.indexOf('class="day-band"')).toBeLessThan(html.indexOf('class="chance-rows"'));
+    expect(html.indexOf('class="chance-rows"')).toBeLessThan(html.indexOf(">Snow total<"));
+    const basis = (part: string) => [...part.matchAll(/flex-basis:([^"]*)"/g)].map((m) => m[1]);
+    const band = html.slice(html.indexOf('class="day-band"'), html.indexOf("</ol>"));
+    const firstRow = rows.slice(0, rows.indexOf("</ol>"));
+    expect(basis(firstRow)).toEqual(basis(band));
+    expect(basis(firstRow)).toHaveLength(dayCells(view.hourly.times).length);
+    const text = plain(rows);
+    expect(text).toContain("Thu Feb 19: 81%");
+    expect(text).toContain("&lt;1%under 1%");
+    // A day the ensembles don't cover fully shows a dash, heard as "no data", and no bar.
+    const last = dayCells(view.hourly.times).at(-1)!.date;
+    const lastDay = readyView!.ensembles[0]!.days.find((d) => d.date === last);
+    if (!lastDay || lastDay.chances[0] === null) expect(text).toContain("—no data");
+    expect(rows).toContain('class="chance-bar"');
+    expect(rows).not.toMatch(/danger/);
     expect(plain(html)).toContain("about 25 km across, so they can miss local mountain effects");
-    expect(field(ready, "models")).not.toContain("chance-table");
   });
 
-  it("GivenProbabilitiesFailed_WhenDrawn_ThenSaysSoAndTheModelsViewStillShows", () => {
+  it("GivenTheChancesFailed_WhenDrawn_ThenTheLinesShowAndTheBandControlsAreOffWithAMessage", () => {
     for (const result of [
       { ok: false, failure: "unavailable" },
       { ok: false, failure: "daily_limit" },
       null,
     ] as (ProbabilityResult | null)[]) {
       const panel = probabilityPanel(result, view.hourly.times);
-      const html = field(panel, "probability");
-      expect(plain(html)).toContain("The models view still works.");
-      expect(html).toMatch(/<input type="radio"[^>]*disabled=""[^>]*value="probability"/);
+      const html = field(panel);
+      expect(plain(html)).toContain("The model lines still show.");
+      expect(html).toMatch(/type="checkbox"[^>]*disabled=""[^>]*\/>Chance bands from/);
+      expect(html).toMatch(/<select[^>]*disabled=""/);
+      expect(html).toMatch(/type="checkbox" checked=""[^>]*\/>Model lines/);
       expect(html).toContain('class="line model-nbm"');
-      expect(html).not.toContain("band-");
+      expect(html).not.toContain('band-outer"');
+      expect(html).not.toContain("chance-rows");
+      expect(layout(html)).toEqual(layout(field(ready)));
     }
   });
 
@@ -178,7 +229,27 @@ describe("probability view", () => {
     expect(plain(field(panel))).toContain("didn&#x27;t line up");
   });
 
-  it("GivenThePageIsWaiting_WhenItFirstRenders_ThenTheModelsViewShowsAndProbabilityIsLoading", async () => {
+  it("GivenNoPanel_WhenDrawn_ThenThereAreNoLayerControlsAndTheLinesShowWhateverWasSaved", () => {
+    const html = field(undefined, { lines: false });
+    expect(html).not.toContain("layer-controls");
+    expect(row(html, "Snow total")).toContain('class="line model-nbm"');
+  });
+
+  it("GivenAnEnsembleWithNoGusts_WhenChosen_ThenTheGustRowHasNoBandsAndSaysWhy", () => {
+    const p = structuredClone(sampleProbabilities(forecast));
+    p.models[1]!.hourly.gust = p.models[1]!.hourly.gust.map(() => null);
+    const panel = probabilityPanel({ ok: true, probabilities: p }, view.hourly.times);
+    const html = field(panel, { ensemble: "EcmwfEnsemble" });
+    expect(row(html, "Wind and gusts")).not.toContain("band-");
+    expect(row(html, "Wind and gusts")).toContain('class="range"');
+    expect(plain(row(html, "Wind and gusts"))).toContain(
+      "The ECMWF ensemble sends no gusts, so this row has no bands.",
+    );
+    expect(row(html, "Snow total")).toContain('class="band-outer"');
+    expect(layout(html)).toEqual(layout(field(ready)));
+  });
+
+  it("GivenThePageIsWaiting_WhenItFirstRenders_ThenTheLinesShowAndTheBandsAreLoading", async () => {
     const screen = (probabilities: Promise<ProbabilityResult | null>) => (
       <ForecastScreen
         state={{ status: "ready", input, forecast }}
@@ -187,8 +258,9 @@ describe("probability view", () => {
       />
     );
     const first = renderToStaticMarkup(screen(new Promise(() => {})));
-    expect(plain(first)).toContain("Loading the probabilities.");
+    expect(plain(first)).toContain("Loading the chance bands.");
     expect(first).toContain('class="line model-nbm"');
+    expect(first).toMatch(/type="checkbox"[^>]*disabled=""[^>]*\/>Chance bands from/);
 
     // Once the answer is in, the stream still holds one field and not a second one that would
     // replace it and reset the stake. The browser hands that field the answer.
@@ -197,18 +269,24 @@ describe("probability view", () => {
       Promise.reject(new Error("lost")),
     ]) {
       const page = await streamed(screen(answer));
-      expect(page.split('class="view-switch"')).toHaveLength(2);
+      expect(page.split('class="layer-controls"')).toHaveLength(2);
       expect(page).toContain("<h1>Grand Mesa</h1>");
     }
   });
 
-  it("GivenA360PxScreen_WhenProbabilityShows_ThenChartsFitAndTheTableStaysInsideTheColumn", () => {
-    const html = field(ready, "probability");
+  it("GivenA360PxScreen_WhenBandsShow_ThenChartsAndChanceRowsFitInLightAndDark", () => {
+    const html = field(ready);
     const widths = [...html.matchAll(/<svg width="(\d+)"/g)].map((m) => Number(m[1]));
     expect(Math.max(...widths)).toBeLessThanOrEqual(328);
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
-    expect(css).toMatch(/\.chance-table \{\s*width: 100%;/);
-    expect(css).toMatch(/\.view-switch \{[^}]*min-width: 0;/);
+    // The controls wrap, the select can shrink, and each day's cell clips rather than widens.
+    expect(css).toMatch(/\.layer-controls \{[^}]*flex-wrap: wrap;/);
+    expect(css).toMatch(/\.ensemble-select \{[^}]*max-width: 100%;/);
+    expect(css).toMatch(/\.chance-cells li \{[^}]*min-width: 0;[^}]*overflow: hidden;/);
+    // The chance rows use the field's own colours, which are the same in both themes.
+    const rules = css.slice(css.indexOf(".chance-rows {"), css.indexOf("/* end chance rows */"));
+    expect(rules).toContain("var(--on-field)");
+    expect(rules).not.toMatch(/#[0-9a-f]{3,6}\b|danger/);
   });
 
   it("GivenTheBandColours_WhenChecked_ThenEachMeets3To1OnTheFieldInLightAndDark", () => {
@@ -231,5 +309,10 @@ describe("probability view", () => {
     }
     expect(contrast(token("band-middle"), token("band-inner"))).toBeGreaterThanOrEqual(3);
     expect(contrast(token("band-middle"), token("band-outer"))).toBeGreaterThanOrEqual(3);
+  });
+
+  it("GivenTheChosenEnsembleIsGone_WhenTheSavedChoiceIsRestored_ThenAllTogetherShows", () => {
+    expect(pickEnsemble(readyView!, "Gone").id).toBe("combined");
+    expect(field(ready, { ensemble: "Gone" })).toMatch(/<option value="combined" selected="">/);
   });
 });

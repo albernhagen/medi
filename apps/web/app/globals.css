@@ -1507,109 +1507,137 @@ ul.model-key li,
   outline: 1px solid var(--on-field);
 }
 
-/* The Models and Probability choice: two radio buttons drawn as one control. */
-.view-switch {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  border: 0;
+/* Under the model key (MEDI-300): the "Model lines" and "Chance bands from" checkboxes, the
+   ensemble select and the key to the bands. Everything wraps, so 360 px never scrolls sideways. */
+.layer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
   min-width: 0;
 }
 
-.view-switch legend {
-  padding: 0;
-  margin-bottom: var(--space-2);
-}
-
-.view-options {
+.layer-bands {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
-.view-options label {
-  position: relative;
+.layer-check {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
   min-height: 44px;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--on-field-quiet);
   color: var(--on-field);
   font-weight: 600;
   cursor: pointer;
 }
 
-.view-options label:first-child {
-  border-radius: var(--radius) 0 0 var(--radius);
-}
-
-.view-options label:last-child {
-  border-left: none;
-  border-radius: 0 var(--radius) var(--radius) 0;
-}
-
-.view-options input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
+.layer-check input {
+  width: 20px;
+  height: 20px;
   margin: 0;
+  accent-color: var(--on-field);
 }
 
-.view-options label:has(input:checked) {
-  background: var(--on-field);
-  color: var(--stake-ink);
-}
-
-.view-options label:has(input:focus-visible) {
-  outline: 2px solid var(--on-field);
-  outline-offset: 2px;
-  z-index: 1;
-}
-
-.view-options label.disabled {
+.layer-check.disabled {
   color: var(--on-field-quiet);
   cursor: not-allowed;
 }
 
-/* Each day's chance of snow, on the field, under the charts in the probability view. */
-.chances {
+.ensemble-select {
+  min-height: 44px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--on-field-quiet);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--on-field);
+  font: inherit;
+}
+
+.ensemble-select:disabled {
+  color: var(--on-field-quiet);
+  cursor: not-allowed;
+}
+
+.band-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.band-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.layer-controls > .field-quiet {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Each day's chance of 1, 6 and 12 inches, three rows under the day band. Each cell is as wide
+   as its day on the charts, the chance in white over a small white bar. No danger colours. */
+.chance-rows {
   display: grid;
   gap: var(--space-2);
-  max-width: 640px;
-  border-top: 1px solid var(--field-grid);
-  padding-top: var(--space-4);
 }
 
-.chance-table {
-  width: 100%;
-  border-collapse: collapse;
+.chance-label {
+  margin: 0;
+  color: var(--on-field-quiet);
+  font-size: var(--text-sm);
 }
 
-.chance-table caption {
-  text-align: left;
-  margin-bottom: var(--space-2);
+.chance-cells {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.chance-table th,
-.chance-table td {
-  padding: 6px;
-  border-bottom: 1px solid var(--field-grid);
-  text-align: right;
-}
-
-/* The date and the headings each stay on one line, which fits 360 px. */
-.chance-table th {
+.chance-cells li {
+  display: grid;
+  gap: 2px;
+  flex-grow: 0;
+  flex-shrink: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 var(--space-1);
+  border-left: 1px solid var(--field-grid);
+  color: var(--on-field);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  line-height: 1.25;
   white-space: nowrap;
 }
 
-.chance-table th:first-child {
+.chance-cells li:first-child {
+  border-left: 0;
   padding-left: 0;
-  text-align: left;
 }
 
-.chance-table abbr {
-  text-decoration: none;
+.chance-bar {
+  display: block;
+  height: 4px;
+  background: var(--field-grid);
 }
+
+.chance-bar span {
+  display: block;
+  height: 100%;
+  background: var(--on-field);
+}
+/* end chance rows */
 
 .plot .snow-bar {
   fill: var(--on-field);
