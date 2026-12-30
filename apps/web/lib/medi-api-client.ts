@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, GET /places/search, and GET and POST /invites and POST /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, GET /places/search, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -353,11 +353,25 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
   ): InviteFailure {
     const refusals: Record<number, InviteFailure[]> = {
       400: ["invalid_email", "own_invite"],
+      404: ["invite_not_found"],
       409: ["invite_limit"],
     };
     const refusal = refusals[answer.status]?.find((code) => code === answer.code);
     if (!refusal) log(`${name} returned HTTP ${answer.status}`);
     return refusal ?? "unavailable";
+  }
+
+  /** Invites, or sends the welcome email again: both send an email and answer alike. */
+  async function sendInvite(name: string, path: string, email: string): Promise<InviteResult> {
+    const answer = await send(apiUrl(path), name, INVITE_TIMEOUT_MS, {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    });
+    if (answer.kind === "none") return { ok: false, failure: "unconfirmed" };
+    if (answer.kind === "error") return { ok: false, failure: inviteFailure(name, answer) };
+    const welcome = isRecord(answer.body) ? answer.body.welcome : undefined;
+    // The person is invited whatever this says, so an odd value only means no email to speak of.
+    return { ok: true, welcome: WELCOMES.find((w) => w === welcome) ?? "failed" };
   }
 
   /** GET `path` for the point. */
@@ -697,16 +711,11 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     },
 
     async invite(email: string): Promise<InviteResult> {
-      const name = "invite";
-      const answer = await send(apiUrl("/invites"), name, INVITE_TIMEOUT_MS, {
-        method: "POST",
-        body: JSON.stringify({ email }),
-      });
-      if (answer.kind === "none") return { ok: false, failure: "unconfirmed" };
-      if (answer.kind === "error") return { ok: false, failure: inviteFailure(name, answer) };
-      const welcome = isRecord(answer.body) ? answer.body.welcome : undefined;
-      // The person is invited whatever this says, so an odd value only means no email to speak of.
-      return { ok: true, welcome: WELCOMES.find((w) => w === welcome) ?? "failed" };
+      return sendInvite("invite", "/invites", email);
+    },
+
+    async sendWelcome(email: string): Promise<InviteResult> {
+      return sendInvite("welcome email", "/invites/welcome", email);
     },
 
     async removeInvite(email: string): Promise<RemoveInviteResult> {

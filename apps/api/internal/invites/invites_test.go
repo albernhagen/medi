@@ -173,3 +173,48 @@ func TestList_GivenInvites_ThenAlphabetical(t *testing.T) {
 		t.Errorf("List = %v, %v", emails, err)
 	}
 }
+
+func TestSendWelcome_GivenSomeoneNoLongerInvited_ThenAddsAndSendsNothing(t *testing.T) {
+	store, mailer := &fakeStore{emails: []string{"friend@example.com"}}, &fakeMailer{}
+	s, _ := newTestService(store, mailer)
+	if _, welcome, err := s.SendWelcome(context.Background(), "friend@example.com"); err != nil || welcome != WelcomeSent {
+		t.Errorf("someone on the list: welcome = %q, err = %v", welcome, err)
+	}
+	if _, _, err := s.SendWelcome(context.Background(), "removed@example.com"); !errors.Is(err, ErrNotInvited) {
+		t.Errorf("err = %v, want ErrNotInvited", err)
+	}
+	if store.adds != 0 || len(mailer.sent) != 1 {
+		t.Errorf("adds = %d, sent = %d, want 0 and 1", store.adds, len(mailer.sent))
+	}
+}
+
+type memoryCounter map[string]int
+
+func (m memoryCounter) Take(_ context.Context, day string, limit int) (int, error) {
+	if m[day] >= limit {
+		return m[day], digest.ErrDailyLimit
+	}
+	m[day]++
+	return m[day], nil
+}
+
+func TestSendCounter_GivenManyWelcomes_ThenTheDigestKeepsTheRestOfTheDaysEmails(t *testing.T) {
+	const day, sharedCap = "2026-12-30", 50
+	shared := memoryCounter{}
+	welcomes := NewSendCounter(memoryCounter{}, shared)
+	sent := 0
+	for range sharedCap {
+		if _, err := welcomes.Take(context.Background(), day, sharedCap); err == nil {
+			sent++
+		} else if !errors.Is(err, digest.ErrDailyLimit) {
+			t.Fatal(err)
+		}
+	}
+	if sent != MaxWelcomesPerDay || shared[day] != MaxWelcomesPerDay {
+		t.Errorf("sent = %d, shared count = %d, want %d of each", sent, shared[day], MaxWelcomesPerDay)
+	}
+	shared[day] = sharedCap
+	if _, err := NewSendCounter(memoryCounter{}, shared).Take(context.Background(), day, sharedCap); !errors.Is(err, digest.ErrDailyLimit) {
+		t.Errorf("past the shared cap: err = %v", err)
+	}
+}

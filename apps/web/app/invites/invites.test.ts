@@ -15,6 +15,7 @@ const source = (answer: InviteResult, removal: RemoveInviteResult = { ok: true }
   const api: InvitesSource = {
     listInvites: async () => ({ ok: true, emails: [], owner: "owner@example.com" }),
     invite,
+    sendWelcome: async () => answer,
     removeInvite,
   };
   return { api, invite, removeInvite };
@@ -61,6 +62,8 @@ describe("resendWelcome and removePerson", () => {
     const at = "friend@example.com";
     expect((await resendWelcome(at, source({ ok: true, welcome: "sent" }).api)).ok).toBe(true);
     expect((await resendWelcome(at, source({ ok: true, welcome: "failed" }).api)).ok).toBe(false);
+    const gone = source({ ok: false, failure: "invite_not_found" }).api;
+    expect((await resendWelcome(at, gone)).message).toContain("no longer invited");
   });
 
   it("GivenTheApiRefusesOrDoesntAnswer_WhenRemoved_ThenSaysSo", async () => {

@@ -19,7 +19,12 @@ export type Welcome = (typeof WELCOMES)[number];
  * `unconfirmed` when no answer came back, so the change may have happened.
  */
 export type InviteFailure =
-  "invalid_email" | "own_invite" | "invite_limit" | "unavailable" | "unconfirmed";
+  | "invalid_email"
+  | "own_invite"
+  | "invite_not_found"
+  | "invite_limit"
+  | "unavailable"
+  | "unconfirmed";
 
 export type InviteResult = { ok: true; welcome: Welcome } | { ok: false; failure: InviteFailure };
 export type RemoveInviteResult = { ok: true } | { ok: false; failure: InviteFailure };
@@ -28,6 +33,7 @@ export type RemoveInviteResult = { ok: true } | { ok: false; failure: InviteFail
 export interface InvitesSource {
   listInvites(): Promise<InvitesResult>;
   invite(email: string): Promise<InviteResult>;
+  sendWelcome(email: string): Promise<InviteResult>;
   removeInvite(email: string): Promise<RemoveInviteResult>;
 }
 
@@ -37,6 +43,7 @@ export type InviteOutcome = { ok: boolean; message: string };
 const FAILURES: Record<InviteFailure, string> = {
   invalid_email: "Enter an email address, such as friend@example.com.",
   own_invite: "You can't remove your own invite.",
+  invite_not_found: "This person is no longer invited, so no email was sent.",
   invite_limit: "The list is full at 100 people. Remove someone first.",
   unavailable: "The change didn't go through. Try again in a few minutes.",
   unconfirmed:
@@ -69,7 +76,7 @@ export async function invitePerson(typed: unknown, source: InvitesSource): Promi
 export async function resendWelcome(email: unknown, source: InvitesSource): Promise<InviteOutcome> {
   const to = testAccountEmail(email);
   if (!to) return failed("invalid_email");
-  const result = await source.invite(to);
+  const result = await source.sendWelcome(to);
   if (!result.ok) return failed(result.failure);
   return result.welcome === "sent"
     ? { ok: true, message: `Sent ${to} the welcome email again.` }

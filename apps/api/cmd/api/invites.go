@@ -15,6 +15,7 @@ import (
 type InvitesService interface {
 	List(ctx context.Context) ([]string, error)
 	Invite(ctx context.Context, email string) (string, invites.Welcome, error)
+	SendWelcome(ctx context.Context, email string) (string, invites.Welcome, error)
 	Remove(ctx context.Context, owner, email string) error
 }
 
@@ -28,7 +29,7 @@ type InvitesResponse struct {
 	Owner string `json:"owner" example:"owner@example.com"`
 }
 
-// InviteRequest is the body of POST /invites and POST /invites/remove.
+// InviteRequest is the body of every POST under /invites.
 type InviteRequest struct {
 	Email string `json:"email" example:"friend@example.com"`
 }
@@ -75,6 +76,8 @@ func (app *App) writeInvitesError(c *gin.Context, err error) {
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: auth.ErrInvalidEmail.Error(), Code: "invalid_email"})
 	case errors.Is(err, invites.ErrOwnInvite):
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: invites.ErrOwnInvite.Error(), Code: "own_invite"})
+	case errors.Is(err, invites.ErrNotInvited):
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: invites.ErrNotInvited.Error(), Code: "invite_not_found"})
 	case errors.Is(err, invites.ErrLimitReached):
 		c.JSON(http.StatusConflict, ErrorResponse{Error: invites.ErrLimitReached.Error(), Code: "invite_limit"})
 	default:
@@ -127,6 +130,34 @@ func (app *App) handleInvite(c *gin.Context) {
 		return
 	}
 	email, welcome, err := app.invitesService.Invite(c.Request.Context(), raw)
+	if err != nil {
+		app.writeInvitesError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, InviteResponse{Email: email, Welcome: string(welcome)})
+}
+
+// handleSendWelcome godoc
+// @Summary      Send the welcome email again
+// @Description  Sends the welcome email to someone already on the invite list. It never adds anyone. At most 20 welcome emails go out in a UTC day. Only for the owner.
+// @Tags         invites
+// @Accept       json
+// @Produce      json
+// @Param        Authorization  header    string         true  "Bearer <Firebase ID token>"
+// @Param        body           body      InviteRequest  true  "who to send it to"
+// @Success      200            {object}  InviteResponse
+// @Failure      400            {object}  ErrorResponse  "invalid_email or invalid_request"
+// @Failure      401            {object}  ErrorResponse  "no valid token"
+// @Failure      403            {object}  ErrorResponse  "not_owner, or not_invited"
+// @Failure      404            {object}  ErrorResponse  "invite_not_found: the person isn't on the list"
+// @Failure      503            {object}  ErrorResponse  "the invite list could not be read"
+// @Router       /invites/welcome [post]
+func (app *App) handleSendWelcome(c *gin.Context) {
+	raw, ok := bindInviteBody(c)
+	if !ok {
+		return
+	}
+	email, welcome, err := app.invitesService.SendWelcome(c.Request.Context(), raw)
 	if err != nil {
 		app.writeInvitesError(c, err)
 		return

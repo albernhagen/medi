@@ -2563,6 +2563,55 @@ paths:
       summary: Take someone off the invite list
       tags:
       - invites
+  /invites/welcome:
+    post:
+      consumes:
+      - application/json
+      description: Sends the welcome email to someone already on the invite list.
+        It never adds anyone. At most 20 welcome emails go out in a UTC day. Only
+        for the owner.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: who to send it to
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.InviteRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.InviteResponse'
+        "400":
+          description: invalid_email or invalid_request
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: not_owner, or not_invited
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: 'invite_not_found: the person isn''t on the list'
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the invite list could not be read
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Send the welcome email again
+      tags:
+      - invites
   /location/forecast-point:
     get:
       consumes:

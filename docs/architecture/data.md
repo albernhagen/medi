@@ -5,6 +5,7 @@
 - `claudeCalls/{YYYY-MM-DD}`: the day's count of Claude requests, so the daily cap holds across restarts and instances.
 - `digestSent/{date}_{email hash}`: a record claimed before each digest, so each person gets at most one a day (date in America/Denver, ADR-0090).
 - `digestSends/{YYYY-MM-DD}`: the day's count of emails sent through Resend, for its daily cap (ADR-0088). Digests and welcome emails share it.
+- `welcomeSends/{YYYY-MM-DD}`: the day's count of welcome emails, at most 20 (ADR-0149).
 - `summaries/{shareKey}`: one stored AI summary per forecast point, time zone and avalanche zone, with a hash of its inputs. It is replaced when the inputs change and the stored one is at least 6 hours old, or sooner when a new day starts or its avalanche forecast expires or is replaced. It holds no avoid list: that is built from the center's forecast when the summary is served.
 
 **Firebase Auth** holds user accounts (its emulator today). The web server keeps the Firebase ID token in an HttpOnly cookie (`medi_session`, at most an hour).

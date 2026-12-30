@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { inviteAction, removeAction } from "./actions";
+import { inviteAction, removeAction, resendAction } from "./actions";
 import { isOwner } from "./load";
 import InvitesPage from "./page";
 
@@ -77,17 +77,19 @@ describe("InvitesPage", () => {
 describe("the page's actions", () => {
   it("GivenAChange_WhenMade_ThenTheEmailGoesInTheBodyNeverInTheAddress", async () => {
     const fetch = stubApi((path) =>
-      path === "/invites"
+      path !== "/invites/remove"
         ? reply({ email: "friend@example.com", welcome: "sent" })
         : reply(null, 204),
     );
     expect((await inviteAction("friend@example.com")).ok).toBe(true);
+    expect((await resendAction("friend@example.com")).ok).toBe(true);
     expect((await removeAction("friend@example.com")).ok).toBe(true);
     expect(fetch.mock.calls.map(([url, init]) => [url, init?.method, init?.body])).toEqual([
       ["http://api:8080/invites", "POST", '{"email":"friend@example.com"}'],
+      ["http://api:8080/invites/welcome", "POST", '{"email":"friend@example.com"}'],
       ["http://api:8080/invites/remove", "POST", '{"email":"friend@example.com"}'],
     ]);
-    expect(revalidated).toEqual(["/invites", "/invites"]);
+    expect(revalidated).toEqual(["/invites", "/invites", "/invites"]);
   });
 
   it("GivenTheApiRefuses_WhenInvited_ThenSaysWhyAndLogsNoAddress", async () => {

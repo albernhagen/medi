@@ -37,6 +37,7 @@ func (app *App) registerRoutes() {
 	ownerOnly := signedIn.Group("/invites", app.requireOwner)
 	ownerOnly.GET("", app.handleListInvites)
 	ownerOnly.POST("", app.handleInvite)
+	ownerOnly.POST("/welcome", app.handleSendWelcome)
 	ownerOnly.POST("/remove", app.handleRemoveInvite)
 
 	// Location endpoints

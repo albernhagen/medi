@@ -13,6 +13,9 @@ import (
 	"testing"
 
 	"medi/internal/auth/authtest"
+	"medi/internal/config"
+	"medi/internal/digest/resendmail"
+	"medi/internal/digest/smtpmail"
 	"medi/internal/invites"
 )
 
@@ -73,6 +76,7 @@ func TestInvites_GivenAnyoneButTheOwner_Then403AndNothingChanges(t *testing.T) {
 			for _, call := range [][3]string{
 				{http.MethodGet, "/invites", ""},
 				{http.MethodPost, "/invites", `{"email":"new@example.com"}`},
+				{http.MethodPost, "/invites/welcome", `{"email":"secret@example.com"}`},
 				{http.MethodPost, "/invites/remove", `{"email":"secret@example.com"}`},
 			} {
 				w := callAs(app, tc.caller, call[0], call[1], call[2])
@@ -123,13 +127,14 @@ func TestInvites_GivenABadRequestOrNoStore_ThenSaysWhyWithoutTheAddress(t *testi
 		status     int
 		code       string
 	}{
-		"not an address":     {"/invites", `{"email":"nobody"}`, nil, 400, "invalid_email"},
-		"no email":           {"/invites", `{}`, nil, 400, "invalid_email"},
-		"not JSON":           {"/invites", `nobody`, nil, 400, "invalid_request"},
-		"body over 1 KB":     {"/invites", `{"email":"` + strings.Repeat("a", 2000) + `@example.com"}`, nil, 400, "invalid_request"},
-		"remove yourself":    {"/invites/remove", `{"email":"owner@example.com"}`, nil, 400, "own_invite"},
-		"add, store down":    {"/invites", `{"email":"new@example.com"}`, errors.New("firestore answered 503"), 503, "invites_unavailable"},
-		"remove, store down": {"/invites/remove", `{"email":"new@example.com"}`, errors.New("firestore answered 503"), 503, "invites_unavailable"},
+		"not an address":       {"/invites", `{"email":"nobody"}`, nil, 400, "invalid_email"},
+		"no email":             {"/invites", `{}`, nil, 400, "invalid_email"},
+		"not JSON":             {"/invites", `nobody`, nil, 400, "invalid_request"},
+		"body over 1 KB":       {"/invites", `{"email":"` + strings.Repeat("a", 2000) + `@example.com"}`, nil, 400, "invalid_request"},
+		"remove yourself":      {"/invites/remove", `{"email":"owner@example.com"}`, nil, 400, "own_invite"},
+		"welcome, not invited": {"/invites/welcome", `{"email":"gone@example.com"}`, nil, 404, "invite_not_found"},
+		"add, store down":      {"/invites", `{"email":"new@example.com"}`, errors.New("firestore answered 503"), 503, "invites_unavailable"},
+		"remove, store down":   {"/invites/remove", `{"email":"new@example.com"}`, errors.New("firestore answered 503"), 503, "invites_unavailable"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := &memoryInvites{emails: []string{"owner@example.com"}, err: tc.err}
@@ -156,5 +161,46 @@ func TestHandleGetMe_GivenTheOwnerSetting_ThenOnlyThatAccountIsTheOwner(t *testi
 		if me.Owner != want {
 			t.Errorf("%s: owner = %v, want %v", email, me.Owner, want)
 		}
+	}
+}
+
+type noCounter struct{}
+
+func (noCounter) Take(context.Context, string, int) (int, error) { return 0, nil }
+
+func TestNewWelcomeMailer_GivenTheSettings_ThenResendMailpitOrNone(t *testing.T) {
+	full := config.InvitesConfig{ResendAPIKey: "re_key", From: "Medi <digest@example.com>", PublicURL: "https://medi.example"}
+	without := func(change func(*config.InvitesConfig)) config.InvitesConfig {
+		c := full
+		change(&c)
+		return c
+	}
+	for name, tc := range map[string]struct {
+		cfg  config.InvitesConfig
+		want string
+	}{
+		"all set":             {full, "resend"},
+		"no key":              {without(func(c *config.InvitesConfig) { c.ResendAPIKey = "" }), "none"},
+		"no sender":           {without(func(c *config.InvitesConfig) { c.From = "" }), "none"},
+		"no public URL":       {without(func(c *config.InvitesConfig) { c.PublicURL = "" }), "none"},
+		"sender not one":      {without(func(c *config.InvitesConfig) { c.From = "Medi" }), "none"},
+		"local Mailpit":       {config.InvitesConfig{SMTPAddr: "mailpit:1025"}, "mailpit"},
+		"SMTP host not local": {config.InvitesConfig{SMTPAddr: "smtp.example.com:25"}, "none"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := "none"
+			switch m := newWelcomeMailer(&config.Config{Invites: tc.cfg}, slog.New(slog.DiscardHandler), noCounter{}).(type) {
+			case nil:
+			case *resendmail.Mailer:
+				got = "resend"
+			case *smtpmail.Mailer:
+				got = "mailpit"
+			default:
+				t.Fatalf("mailer is a %T", m)
+			}
+			if got != tc.want {
+				t.Errorf("mailer = %s, want %s", got, tc.want)
+			}
+		})
 	}
 }

@@ -155,8 +155,10 @@ func newInviteStore(cfg *config.Config, logger *slog.Logger) (*firestoreinvites.
 	return firestoreinvites.New(storeOpts)
 }
 
-// newWelcomeMailer sends the welcome email: through Resend, within the daily cap the digest counts
-// in too, or to a local Mailpit. It is nil when a setting is missing or wrong: an invite still works,
+// welcomeSends is the Firestore collection that counts welcome emails, one document per UTC day.
+const welcomeSends = "welcomeSends"
+
+// newWelcomeMailer sends the welcome email: through Resend, within the counter's daily caps, or to a local Mailpit. It is nil when a setting is missing or wrong: an invite still works,
 // and the invites page says that no email was sent.
 func newWelcomeMailer(cfg *config.Config, logger *slog.Logger, counter digest.SendCounter) invites.Mailer {
 	if cfg.Invites.SMTPAddr != "" {
@@ -268,7 +270,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		ownerEmail:            auth.NormaliseEmail(cfg.Invites.OwnerEmail),
 		invitesService: invites.NewService(invites.Options{
 			Store:     inviteStore,
-			Mailer:    newWelcomeMailer(cfg, logger, firestoresends.New(fsClient)),
+			Mailer:    newWelcomeMailer(cfg, logger, invites.NewSendCounter(firestoresends.NewIn(fsClient, welcomeSends), firestoresends.New(fsClient))),
 			PublicURL: cfg.Invites.PublicURL,
 			Logger:    logger,
 		}),
