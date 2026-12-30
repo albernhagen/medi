@@ -11,8 +11,9 @@ export function SourceLine({ lead, links }: { lead: string; links: readonly Sour
   return (
     <li>
       {lead}:{" "}
+      {/* Two models can share one page (GFS and NBM), so a URL alone isn't a unique key. */}
       {links.map((link, i) => (
-        <Fragment key={link.url}>
+        <Fragment key={`${i}:${link.url}`}>
           {i > 0 ? "; " : null}
           <a href={link.url} rel="noreferrer">
             {link.text}
@@ -46,8 +47,8 @@ export function MoreForecasts({ links }: { links: readonly SourceLink[] }) {
     <section className="more-forecasts" aria-labelledby="more-forecasts-heading">
       <h3 id="more-forecasts-heading">More forecasts</h3>
       <ul className="sources">
-        {links.map((link) => (
-          <li key={link.url}>
+        {links.map((link, i) => (
+          <li key={`${i}:${link.url}`}>
             <a href={link.url} rel="noreferrer">
               {link.text}
             </a>

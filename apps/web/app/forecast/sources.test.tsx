@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { toApiAvalancheForecast, toApiTownForecast } from "../../lib/medi-api-client";
 import type { ApiAvalancheForecast } from "./avalanche-forecast";
@@ -315,5 +316,35 @@ describe("the Sources section", () => {
   it("GivenNoLinks_WhenALineIsRendered_ThenNothingShows", () => {
     const none: SourceLink[] = [];
     expect(renderToStaticMarkup(<SourceLine lead="Avalanche forecast" links={none} />)).toBe("");
+  });
+
+  it("GivenModelsThatShareAPage_WhenALineIsRendered_ThenEachGetsALinkWithoutADuplicateKey", () => {
+    const page = "https://open-meteo.com/en/docs/gfs-api";
+    const shared: SourceLink[] = [
+      { text: "NBM model, open-meteo.com", url: page },
+      { text: "GFS model, open-meteo.com", url: page },
+    ];
+    const html = renderToStaticMarkup(<SourceLine lead="Weather models" links={shared} />);
+    expect(hrefs(html)).toEqual([page, page]);
+    // The server renderer doesn't warn on duplicate keys, so check the keys on the element tree.
+    const line = SourceLine({ lead: "Weather models", links: shared }) as ReactElement<{
+      children: unknown[];
+    }>;
+    const list = line.props.children.find(Array.isArray) as ReactElement[];
+    const keys = list.map((el) => el.key);
+    expect(new Set(keys).size).toBe(shared.length);
+  });
+
+  it("GivenForecastersThatShareAPage_WhenListed_ThenEachHasItsOwnKey", () => {
+    const url = "https://example.com/forecast";
+    const shared: SourceLink[] = [
+      { text: "One forecaster, example.com", url },
+      { text: "Another forecaster, example.com", url },
+    ];
+    const section = MoreForecasts({ links: shared }) as ReactElement<{ children: unknown[] }>;
+    const ul = section.props.children.find(
+      (c) => (c as ReactElement).type === "ul",
+    ) as ReactElement<{ children: ReactElement[] }>;
+    expect(new Set(ul.props.children.map((el) => el.key)).size).toBe(shared.length);
   });
 });
