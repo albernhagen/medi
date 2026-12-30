@@ -30,6 +30,10 @@ func (s *stubSnowDepthService) GetNearbyStations(float64, float64) (snowpack.Nea
 	return snowpack.NearbyStations{Stations: s.stations, Unavailable: s.unavailable}, s.err
 }
 
+func (s *stubSnowDepthService) ListStations() ([]snowpack.Station, error) {
+	return nil, s.err
+}
+
 func getSnowDepth(t *testing.T, svc snowpack.Service, query string) (*httptest.ResponseRecorder, map[string]any) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)

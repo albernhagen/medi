@@ -36,6 +36,8 @@ const (
 	// MaxCachedStations bounds the depth cache, one entry per station and day. There are about 900 stations.
 	MaxCachedStations = 1000
 
+	// NetworkSNOTEL is the Network of every station from the station list.
+	NetworkSNOTEL = "SNOTEL"
 	// SourceName and SourceURL credit the data.
 	SourceName = "USDA NRCS SNOTEL"
 	SourceURL  = "https://wcc.sc.egov.usda.gov/"
@@ -74,6 +76,8 @@ type Service interface {
 	// station list failed or every station in range failed. A station whose call failed while another
 	// answered is named in Unavailable. The stations are asked at the same time.
 	GetNearbyStations(latitude, longitude float64) (NearbyStations, error)
+	// ListStations returns the cached station list, so the season service reuses it (MEDI-473).
+	ListStations() ([]Station, error)
 }
 
 // SnowDepth is one station's measured snow depth for the last Days days.
@@ -90,8 +94,10 @@ type SnowDepth struct {
 // Station is a SNOTEL station.
 type Station struct {
 	// ID is the station number, such as 713. Triplet is its full id, such as 713:CO:SNTL.
-	ID            string
-	Triplet       string
+	ID      string
+	Triplet string
+	// Network names the station's network: NetworkSNOTEL for every station from the station list.
+	Network       string
 	Name          string
 	ElevationFt   float64
 	Latitude      float64
@@ -181,6 +187,10 @@ func (s *service) stationList(now time.Time) ([]Station, error) {
 		return StationListTTL
 	})
 	return list.stations, err
+}
+
+func (s *service) ListStations() ([]Station, error) {
+	return s.stationList(s.now())
 }
 
 func (s *service) GetSnowDepth(latitude, longitude float64) (*SnowDepth, error) {
@@ -293,6 +303,7 @@ func mapStations(raw []snotel.Station) []Station {
 		stations = append(stations, Station{
 			ID:          r.StationID,
 			Triplet:     r.StationTriplet,
+			Network:     NetworkSNOTEL,
 			Name:        r.Name,
 			ElevationFt: r.Elevation,
 			Latitude:    r.Latitude,
