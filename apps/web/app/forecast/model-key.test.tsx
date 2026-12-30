@@ -54,6 +54,7 @@ const field = (props: { hidden?: string[]; hour?: number; phone?: boolean } = {}
       days={view.fieldDays}
       start={props.hour ?? 47}
       startAsPhone={props.phone ?? true}
+      startDays={7}
       startHidden={props.hidden ?? []}
     />,
   );

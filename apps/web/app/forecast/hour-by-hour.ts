@@ -1,0 +1,179 @@
+// Pure rules for the "Hour by hour" section's own choices (MEDI-301): how many days the charts
+// show, which chart groups are closed, the night columns and the words in each group's header.
+// No React and no browser: the field passes localStorage, and tests pass a fake.
+
+import { lengthRange } from "../../lib/units";
+import { dayName, hoursOn } from "./forecast";
+import { dayDate, type ModelReading, type Readings } from "./stake";
+
+/** The ranges the reader can choose, in days. */
+export const RANGES = [3, 7, 14] as const;
+export type RangeDays = (typeof RANGES)[number];
+
+/** Above 700 px the charts open on a week; at 700 px and narrower, on 3 days. */
+export function defaultRange(phone: boolean): RangeDays {
+  return phone ? 3 : 7;
+}
+
+/** Past this many days the models step every 3 to 6 hours. */
+export const COARSE_AFTER_DAYS = 5;
+export const COARSE_NOTE =
+  "Past about day 5 the models step every 3 to 6 hours, so later days read as blocks, not exact hours.";
+
+/** The part of the browser's storage these choices use, so tests can pass a fake. */
+export type ChoiceStore = Pick<Storage, "getItem" | "setItem">;
+
+/** The localStorage keys. */
+export const RANGE_KEY = "medi.hourlyDays";
+export const CLOSED_KEY = "medi.closedCharts";
+
+/** A stored range, or null when it is missing or not one of the three. */
+export function parseRange(stored: string | null): RangeDays | null {
+  const n = Number(stored);
+  return (RANGES as readonly number[]).includes(n) ? (n as RangeDays) : null;
+}
+
+/** The reader's saved range, or null when the device holds none or storage throws. */
+export function readRange(store: ChoiceStore | null): RangeDays | null {
+  try {
+    return parseRange(store?.getItem(RANGE_KEY) ?? null);
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps the range; when storage is missing or throws, it lasts until the page closes. */
+export function writeRange(store: ChoiceStore | null, days: RangeDays): void {
+  try {
+    store?.setItem(RANGE_KEY, String(days));
+  } catch {
+    // Nothing to do: the choice stays as made on this page.
+  }
+}
+
+/** The chart groups that open and close, in page order. */
+export const CHART_IDS = ["snow", "depth", "temperature", "water", "wind"] as const;
+export type ChartId = (typeof CHART_IDS)[number];
+
+/**
+ * The closed groups kept on the device, known ids only. Everything is open when nothing is stored,
+ * the value doesn't parse, or storage throws. Closed ones are kept, not open ones, so a chart added
+ * later starts open.
+ */
+export function readClosed(store: ChoiceStore | null): ChartId[] {
+  try {
+    const stored = store?.getItem(CLOSED_KEY) ?? null;
+    if (stored === null) return [];
+    const value: unknown = JSON.parse(stored);
+    if (!Array.isArray(value)) return [];
+    return CHART_IDS.filter((id) => value.includes(id));
+  } catch {
+    return [];
+  }
+}
+
+/** Opens a closed group or closes an open one, and keeps the result on the device. */
+export function toggleClosed(
+  closed: readonly ChartId[],
+  id: ChartId,
+  store: ChoiceStore | null,
+): ChartId[] {
+  const next = closed.includes(id) ? closed.filter((c) => c !== id) : [...closed, id];
+  try {
+    store?.setItem(CLOSED_KEY, JSON.stringify(next));
+  } catch {
+    // Nothing to do: the groups stay as set on this page.
+  }
+  return next;
+}
+
+/** How many of the first hours the range covers: the hours on its first `days` dates. */
+export function rangeHours(times: string[], dates: string[], days: RangeDays): number {
+  return hoursOn(times, dates.slice(0, days));
+}
+
+/** The stake's hour kept inside a range of `hours`: past its end, the range's last hour. */
+export function clampHour(hour: number, hours: number): number {
+  return Math.max(0, Math.min(hour, hours - 1));
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * The night columns, as [from, to] in hours from the first hour's start, from each date's sunset
+ * to the next date's sunrise. Before the first sunrise is night too, and after the last sunset
+ * runs to the end. A missing sunrise or sunset leaves that night out, rather than guess it. Read
+ * from each time's own offset, so a time zone change is placed right.
+ */
+export function nightSpans(
+  times: string[],
+  sunrise: readonly (string | null)[] = [],
+  sunset: readonly (string | null)[] = [],
+): [number, number][] {
+  const first = Date.parse(times[0] ?? "");
+  if (Number.isNaN(first)) return [];
+  const end = times.length;
+  const at = (iso: string | null | undefined) => {
+    const t = iso ? Date.parse(iso) : NaN;
+    return Number.isNaN(t) ? null : (t - first) / HOUR_MS;
+  };
+  const spans: [number, number][] = [];
+  const add = (from: number | null, to: number | null) => {
+    if (from === null || to === null) return;
+    const a = Math.max(0, from);
+    const b = Math.min(end, to);
+    if (b > a) spans.push([a, b]);
+  };
+  if (sunrise.length > 0) add(0, at(sunrise[0]));
+  sunset.forEach((set, d) => {
+    add(at(set), d + 1 < sunrise.length ? at(sunrise[d + 1]) : end);
+  });
+  return spans;
+}
+
+/** The night columns inside the first `hours` hours. */
+export function nightsWithin(spans: [number, number][], hours: number): [number, number][] {
+  return spans.flatMap(([a, b]) =>
+    a < hours ? [[a, Math.min(b, hours)] as [number, number]] : [],
+  );
+}
+
+/**
+ * A day band cell's words. At 14 days a cell is about 23 px wide at 360 px, so the weekday drops
+ * to two letters and the month goes: "Tu 29". Otherwise "Tue", "Dec 29".
+ */
+export function dayBandWords(date: string, short: boolean): [string, string] {
+  if (short) return [dayName(date).slice(0, 2), String(Number(date.slice(8, 10)))];
+  const [weekday = "", month = "", day = ""] = dayDate(date).split(" ");
+  return [weekday, `${month} ${day}`];
+}
+
+/** A group header: the chart's reading at the stake (null for a dash) and a short note. */
+export interface GroupHeader {
+  reading: string | null;
+  note: string;
+}
+
+function depthRange(models: ModelReading[]): string | null {
+  const values = models.flatMap((m) => (m.value === null ? [] : [m.value]));
+  if (values.length === 0) return null;
+  return lengthRange(Math.min(...values), Math.max(...values), { rounding: "whole" });
+}
+
+/** What each group's header says at the stake, so a closed chart still gives its reading. */
+export function groupHeaders(read: Readings): Record<ChartId, GroupHeader> {
+  const { wind } = read;
+  return {
+    snow: { reading: read.snow.range, note: "Lowest to highest model" },
+    depth: { reading: read.depth ? depthRange(read.depth.models) : null, note: "Model estimates" },
+    temperature: {
+      reading: read.temperature.range === null ? null : `${read.temperature.range}°F`,
+      note: "Lowest to highest model",
+    },
+    water: { reading: read.water, note: "Middle of the models" },
+    wind: {
+      reading: wind.speed === null ? null : `${wind.speed} mph, ${wind.gust}`,
+      note: wind.direction ? `From the ${wind.direction}` : "Direction not given",
+    },
+  };
+}

@@ -18,12 +18,13 @@ import type { DiscussionView } from "./discussion";
 import { daysSpan, snowMathParagraphs, SNOW_MATH_TITLE } from "./snow-math";
 import { rightNowText } from "./right-now";
 import { stormHeadline } from "./storm";
+import { nightSpans } from "./hour-by-hour";
 
 /**
- * Days the snow field draws. design.md sets one time axis over five days; at 360 px that is about
- * 65 px a day, which keeps the day ranges and midnight lines readable.
+ * The most days the hourly charts can show: the reader picks 3, 7 or 14 of them (MEDI-301), and
+ * the page sends all 14 so a new choice needs no new request.
  */
-export const FIELD_DAYS = 5;
+export const FIELD_DAYS = 14;
 /**
  * Days the snow by model table shows: a week above 700 px. At 700 px and narrower the last two
  * columns are hidden by CSS, so five days of "12.3"-wide cells and a model name column fit in
@@ -148,6 +149,8 @@ export function buildForecastView(
     rightNow: rightNowText(forecast, now),
     hourly,
     fieldDays,
+    /** Night on the charts: each sunset to the next sunrise, in hours from the first (MEDI-301). */
+    nights: nightSpans(hourly.times, forecast.daily.sunrise, forecast.daily.sunset),
     tableDays,
     /** "How snow is worked out", for the hours of the table's days (MEDI-327). */
     snowMath: {

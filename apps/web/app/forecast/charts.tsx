@@ -9,6 +9,7 @@
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -26,6 +27,7 @@ import {
   type ChartChoices,
 } from "../../lib/chart-choices";
 import {
+  firstHours,
   shadingText,
   showOnly,
   type HourlyForecast,
@@ -52,6 +54,23 @@ import {
 import { LineSample, ModelKey } from "./model-key";
 import { useStakeLink } from "./stake-link";
 import { endHour, endLabels, hiddenAfterLoad, toggleAndKeep } from "./model-lines";
+import {
+  COARSE_NOTE,
+  RANGES,
+  clampHour,
+  dayBandWords,
+  defaultRange,
+  groupHeaders,
+  nightsWithin,
+  rangeHours,
+  readClosed,
+  readRange,
+  toggleClosed,
+  writeRange,
+  type ChartId,
+  type GroupHeader,
+  type RangeDays,
+} from "./hour-by-hour";
 import {
   CARD_WIDTH,
   cardBox,
@@ -130,9 +149,22 @@ interface Frame {
   now: number | null;
   /** Whether the stake's readout box is drawn over the charts (not on phones). */
   card: boolean;
+  /** Night, from each sunset to the next sunrise, as [from, to] in hours (MEDI-301). */
+  nights: [number, number][];
 }
 
-function Svg({ frame, height, children }: { frame: Frame; height: number; children: ReactNode }) {
+/** A chart's drawing. Night columns go first, behind the gridlines and the data. */
+function Svg({
+  frame,
+  height,
+  children,
+  nights = true,
+}: {
+  frame: Frame;
+  height: number;
+  children: ReactNode;
+  nights?: boolean;
+}) {
   return (
     <svg
       width={frame.width}
@@ -140,8 +172,26 @@ function Svg({ frame, height, children }: { frame: Frame; height: number; childr
       viewBox={`0 0 ${frame.width} ${height}`}
       aria-hidden="true"
     >
+      {nights ? <Nights frame={frame} height={height} /> : null}
       {children}
     </svg>
+  );
+}
+
+function Nights({ frame, height }: { frame: Frame; height: number }) {
+  return (
+    <g>
+      {frame.nights.map(([from, to]) => (
+        <rect
+          key={from}
+          className="night"
+          x={frame.x(from)}
+          width={frame.x(to) - frame.x(from)}
+          y={0}
+          height={height}
+        />
+      ))}
+    </g>
   );
 }
 
@@ -970,19 +1020,76 @@ function Row({ reading, children, plot, plotRef, className = "" }: RowProps) {
   );
 }
 
+/** A chart group's header and state: which chart, what it reads at the stake, open or closed. */
+interface Group {
+  id: ChartId;
+  name: string;
+  header: GroupHeader;
+  open: boolean;
+  onToggle: (id: ChartId) => void;
+}
+
+/**
+ * A chart that opens and closes (MEDI-301). Its header is a button with the chart's name, its
+ * reading at the stake and a short note, so a closed chart still says what it reads. Closed, only
+ * the header shows.
+ */
+function GroupRow({
+  group,
+  reading,
+  children,
+  plot,
+}: {
+  group: Group;
+  reading: ReactNode;
+  children: ReactNode;
+  plot: PlotHandlers;
+}) {
+  const bodyId = useId();
+  return (
+    <div className={`field-row chart-group${group.open ? "" : " closed"}`}>
+      <div className="reading">
+        <h3 className="row-heading group-head">
+          <button
+            type="button"
+            className="group-toggle"
+            aria-expanded={group.open}
+            aria-controls={bodyId}
+            onClick={() => group.onToggle(group.id)}
+          >
+            <span className="group-name">{group.name}</span>
+            <span className="group-reading">
+              <Shown text={group.header.reading} />
+            </span>
+            <span className="group-note">{group.header.note}</span>
+          </button>
+        </h3>
+        <div id={bodyId} className="group-body" hidden={!group.open}>
+          {group.open ? reading : null}
+        </div>
+      </div>
+      {group.open ? (
+        <div className="plot interactive" {...plot}>
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * One cell per local date, as wide as that date's hours on the charts' time scale, so each cell's
  * left edge is the charts' midnight line. Hidden from screen readers: the slider says the date.
  */
-export function DayBand({ times }: { times: string[] }) {
+export function DayBand({ times, short = false }: { times: string[]; short?: boolean }) {
   const hours = times.length;
   return (
-    <ol className="day-band" aria-hidden="true">
+    <ol className={short ? "day-band short" : "day-band"} aria-hidden="true">
       {dayCells(times).map((cell) => {
-        const [weekday, month, day] = dayDate(cell.date).split(" ");
+        const [weekday, date] = dayBandWords(cell.date, short);
         return (
           <li key={cell.date} style={{ flexBasis: `${(cell.count / hours) * 100}%` }}>
-            <span>{weekday}</span> <span>{`${month} ${day}`}</span>
+            <span>{weekday}</span> <span>{date}</span>
           </li>
         );
       })}
@@ -990,16 +1097,42 @@ export function DayBand({ times }: { times: string[] }) {
   );
 }
 
-function DayNames({ frame, days }: { frame: Frame; days: SnowDay[] }) {
+/** The three-way choice of days beside the section heading. */
+function RangeChoice({ days, onChoose }: { days: RangeDays; onChoose: (days: RangeDays) => void }) {
+  const name = useId();
   return (
-    <Svg frame={frame} height={24}>
-      {days.map((day) => {
+    <fieldset className="range-choice">
+      <legend className="visually-hidden">Days the hourly charts show</legend>
+      {RANGES.map((n) => (
+        <label key={n} className={n === days ? "range-option chosen" : "range-option"}>
+          <input
+            type="radio"
+            name={name}
+            value={n}
+            checked={n === days}
+            onChange={() => onChoose(n)}
+          />
+          {n} days
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function DayNames({ frame, days }: { frame: Frame; days: SnowDay[] }) {
+  const shown = days.filter((day) => frame.times.some((t) => t.startsWith(day.date)));
+  // Room per day: a whole name needs about 80 px, three letters about 32.
+  const perDay = frame.width / Math.max(1, shown.length);
+  const letters = perDay >= 80 ? undefined : perDay >= 32 ? 3 : 2;
+  return (
+    <Svg frame={frame} height={24} nights={false}>
+      {shown.map((day) => {
         const first = frame.times.findIndex((t) => t.startsWith(day.date));
         const count = frame.times.filter((t) => t.startsWith(day.date)).length;
         const centre = frame.x(first + count / 2);
         return (
           <text key={day.date} className="tick" x={centre} y={18} textAnchor="middle">
-            {frame.width < 560 ? day.dayName.slice(0, 3) : day.dayName}
+            {letters ? day.dayName.slice(0, letters) : day.dayName}
           </text>
         );
       })}
@@ -1008,20 +1141,36 @@ function DayNames({ frame, days }: { frame: Frame; days: SnowDay[] }) {
 }
 
 export function SnowField({
-  hourly,
+  hourly: allHours,
   days,
   start,
+  nights: allNights = [],
   startAsPhone = true,
+  startDays,
   probabilities,
   startHidden = [],
+  startClosed = [],
   startChoices = {},
   startNow = null,
 }: {
+  /** Every hour the page has, up to 14 days; the reader's range picks the first 3, 7 or 14. */
   hourly: HourlyForecast;
   days: SnowDay[];
   start: number;
+  /** Night as [from, to] in hours from the first hour: each sunset to the next sunrise. */
+  nights?: [number, number][];
   /** The layout of the first render, before the browser is measured. */
   startAsPhone?: boolean;
+  /**
+   * The range of the first render when the device holds no choice. Without it the range follows
+   * the width: 3 days on phones, 7 above. Only tests pass this.
+   */
+  startDays?: RangeDays | undefined;
+  /**
+   * The chart groups closed on the first render. After it, the reader's saved choice replaces
+   * them, every group open when the device holds none. Only tests pass this.
+   */
+  startClosed?: ChartId[] | undefined;
   /** The chance bands. Without them the field has no layer controls and always shows lines. */
   probabilities?: ProbabilityPanel | undefined;
   /**
@@ -1041,7 +1190,33 @@ export function SnowField({
   startNow?: number | null | undefined;
 }) {
   const { ref, width, phone } = usePlotSize(startAsPhone);
-  const [hour, setHour] = useState(start);
+  // The range: the reader's saved choice once the browser has read it, else the width's default
+  // (MEDI-301). Every chart, the day band and the slider take the range's first hours.
+  const [savedRange, setSavedRange] = useState<RangeDays | null>(null);
+  useEffect(() => {
+    setSavedRange(readRange(storage()));
+  }, []);
+  const span = savedRange ?? startDays ?? defaultRange(phone);
+  const dates = useMemo(() => days.map((d) => d.date), [days]);
+  const hourly = useMemo(
+    () => firstHours(allHours, rangeHours(allHours.times, dates, span)),
+    [allHours, dates, span],
+  );
+  const hours = hourly.times.length;
+  const [picked, setHour] = useState(start);
+  // A stake past the range's end sits on its last hour.
+  const hour = clampHour(picked, hours);
+  const chooseRange = (next: RangeDays) => {
+    setSavedRange(next);
+    writeRange(storage(), next);
+    setHour((h) => clampHour(h, rangeHours(allHours.times, dates, next)));
+  };
+  // Which chart groups are closed: all open at first, then the reader's saved choice.
+  const [closed, setClosed] = useState<ChartId[]>(startClosed);
+  useEffect(() => {
+    setClosed(readClosed(storage()));
+  }, []);
+  const toggleGroup = (id: ChartId) => setClosed(toggleClosed(closed, id, storage()));
   const hoursRef = useRef<HTMLDivElement>(null);
   // The 14-day strip marks the stake's day and moves the stake to 3 PM on a pressed day, when the
   // charts' hours include it; either way the charts scroll into view (MEDI-298).
@@ -1095,11 +1270,13 @@ export function SnowField({
   // Without a panel there is no checkbox, so the lines always show.
   const linesOn = !probabilities || choices.lines;
   const bandsOn = ensemble !== null && choices.bands;
-  const snowBands = bandsOn ? ensemble.snowTotal : null;
-  const gustBands = bandsOn && ensemble.hasGust ? ensemble.gust : null;
+  // The bands cover every hour the page has; the charts draw the range's.
+  const snowReady = ensemble ? ensemble.snowTotal.slice(0, hours) : null;
+  const gustReady = ensemble?.hasGust ? ensemble.gust.slice(0, hours) : null;
+  const snowBands = bandsOn ? snowReady : null;
+  const gustBands = bandsOn ? gustReady : null;
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
   const sliderId = useId();
-  const hours = hourly.times.length;
   const frame: Frame = {
     width,
     x: (i) => xAt(i, width, hours),
@@ -1107,8 +1284,17 @@ export function SnowField({
     hour,
     now: now === null ? null : nowHour(hourly.times, now),
     card: !phone,
+    nights: nightsWithin(allNights, hours),
   };
   const read = readingsAt(shown, hour);
+  const headers = groupHeaders(read);
+  const group = (id: ChartId, name: string): Group => ({
+    id,
+    name,
+    header: headers[id],
+    open: !closed.includes(id),
+    onToggle: toggleGroup,
+  });
   const words = ensemble
     ? {
         snow: snowWords(ensemble.snowTotal[hour] ?? null),
@@ -1160,244 +1346,251 @@ export function SnowField({
   const linesOff = <p className="field-quiet">Model lines are off.</p>;
 
   return (
-    <div className="field-board">
-      <ModelKey
-        models={hourly.models}
-        hidden={hiddenSet}
-        hour={hour}
-        open={openCard}
-        shading={
-          linesOn ? shadingText(shown.models.filter((m) => m.inConsensus).map((m) => m.name)) : ""
-        }
-        onToggle={toggleLine}
-        onOpen={setOpenCard}
-      />
-      {probabilities ? (
-        <LayerControls
-          panel={probabilities}
-          choices={choices}
-          ensemble={ensemble}
-          onChange={choose}
-        />
-      ) : null}
-      {/* The hourly charts. The stake row sticks to the top of the screen while they scroll past,
-          and lets go after the last one. A day card scrolls them into view (MEDI-298). */}
-      <div className="field-hours" ref={hoursRef}>
-        <Row
-          className="row-slider"
-          plotRef={ref}
-          reading={
-            <>
-              <label className="row-heading" htmlFor={sliderId}>
-                Snow stake hour
-              </label>
-              <p className="large-reading">{read.label}</p>
-            </>
+    <>
+      <div className="field-head">
+        <h2 id="field-heading">Hour by hour</h2>
+        <RangeChoice days={span} onChoose={chooseRange} />
+      </div>
+      <p className="field-quiet">Drag the snow stake to read every chart at that hour.</p>
+      <div className="field-board">
+        <ModelKey
+          models={hourly.models}
+          hidden={hiddenSet}
+          hour={hour}
+          open={openCard}
+          shading={
+            linesOn ? shadingText(shown.models.filter((m) => m.inConsensus).map((m) => m.name)) : ""
           }
-        >
-          <input
-            id={sliderId}
-            className="stake-slider"
-            type="range"
-            min={0}
-            max={hours - 1}
-            step={1}
-            value={hour}
-            aria-valuetext={hourWords(hourly.times[hour] ?? "")}
-            onChange={(e) => setHour(Number(e.currentTarget.value))}
-            style={
-              { marginLeft: box.left, width: box.width, "--thumb": `${THUMB}px` } as CSSProperties
-            }
+          onToggle={toggleLine}
+          onOpen={setOpenCard}
+        />
+        <p className="field-quiet coarse-note">{COARSE_NOTE}</p>
+        {probabilities ? (
+          <LayerControls
+            panel={probabilities}
+            choices={choices}
+            ensemble={ensemble}
+            onChange={choose}
           />
-          <DayBand times={hourly.times} />
-        </Row>
-
-        {ensemble ? (
+        ) : null}
+        {/* The hourly charts. The stake row sticks to the top of the screen while they scroll past,
+          and lets go after the last one. A day card scrolls them into view (MEDI-298). */}
+        <div className="field-hours" ref={hoursRef}>
           <Row
-            className="row-chances"
+            className="row-slider"
+            plotRef={ref}
             reading={
               <>
-                <h3 className="row-heading">Chance of snow by day</h3>
-                <p className="field-quiet">
-                  From the {ensemble.id === COMBINED_ID ? "ensembles" : ensemble.name}. A dash means
-                  {ensemble.id === COMBINED_ID ? " they don't" : " it doesn't"} cover the whole day.
-                </p>
+                <label className="row-heading" htmlFor={sliderId}>
+                  Snow stake hour
+                </label>
+                <p className="large-reading">{read.label}</p>
               </>
             }
           >
-            <ChanceRows ensemble={ensemble} times={hourly.times} />
+            <input
+              id={sliderId}
+              className="stake-slider"
+              type="range"
+              min={0}
+              max={hours - 1}
+              step={1}
+              value={hour}
+              aria-valuetext={hourWords(hourly.times[hour] ?? "")}
+              onChange={(e) => setHour(Number(e.currentTarget.value))}
+              style={
+                { marginLeft: box.left, width: box.width, "--thumb": `${THUMB}px` } as CSSProperties
+              }
+            />
+            <DayBand times={hourly.times} short={span === 14} />
           </Row>
-        ) : null}
 
-        <Row
-          plot={plot}
-          reading={
-            <>
-              <h3 className="row-heading">Snow total</h3>
-              {linesOn ? <ModelReadings models={read.snow.models} /> : null}
-              {bandsOn && words ? (
-                <p className={linesOn ? "field-quiet band-reading" : "large-reading"}>
-                  <LikelyText words={words.snow} />
-                </p>
-              ) : null}
-              {linesOn ? (
-                <p className="field-quiet">
-                  {someHidden ? "Models shown" : "All models"} <Shown text={read.snow.range} />
-                  {bandsOn ? null : (
-                    <>
-                      , middle <Shown text={read.snow.middle} /> (dotted)
-                    </>
-                  )}
-                </p>
-              ) : null}
-              {linesOn && read.snowMath ? (
-                <p className="field-quiet snow-math-line">{read.snowMath}</p>
-              ) : null}
-              {!linesOn && !bandsOn ? linesOff : null}
-            </>
-          }
-        >
-          <SnowChart
-            frame={frame}
-            hourly={shown}
-            phone={phone}
-            lines={linesOn}
-            bands={snowBands}
-            bandsReady={ensemble?.snowTotal ?? null}
-          />
-          {card(
-            <>
-              {linesOn ? <ModelCard models={read.snow.models} /> : null}
-              {bandsOn && words ? (
-                <strong>
-                  <LikelyText words={words.snow} />
-                </strong>
-              ) : null}
-            </>,
-          )}
-        </Row>
+          {ensemble ? (
+            <Row
+              className="row-chances"
+              reading={
+                <>
+                  <h3 className="row-heading">Chance of snow by day</h3>
+                  <p className="field-quiet">
+                    From the {ensemble.id === COMBINED_ID ? "ensembles" : ensemble.name}. A dash
+                    means
+                    {ensemble.id === COMBINED_ID ? " they don't" : " it doesn't"} cover the whole
+                    day.
+                  </p>
+                </>
+              }
+            >
+              <ChanceRows ensemble={ensemble} times={hourly.times} />
+            </Row>
+          ) : null}
 
-        {read.depth ? (
-          <Row
+          <GroupRow
+            group={group("snow", "Snow total")}
             plot={plot}
             reading={
               <>
-                <h3 className="row-heading">Snow depth</h3>
-                {linesOn ? <ModelReadings models={read.depth.models} /> : linesOff}
-                <p className="field-quiet">
-                  Each model&apos;s estimate for its grid square, not a measurement. It can be far
-                  from the depth at this point.
-                </p>
+                {linesOn ? <ModelReadings models={read.snow.models} /> : null}
+                {bandsOn && words ? (
+                  <p className={linesOn ? "field-quiet band-reading" : "large-reading"}>
+                    <LikelyText words={words.snow} />
+                  </p>
+                ) : null}
+                {linesOn ? (
+                  <p className="field-quiet">
+                    {someHidden ? "Models shown" : "All models"} <Shown text={read.snow.range} />
+                    {bandsOn ? null : (
+                      <>
+                        , middle <Shown text={read.snow.middle} /> (dotted)
+                      </>
+                    )}
+                  </p>
+                ) : null}
+                {linesOn && read.snowMath ? (
+                  <p className="field-quiet snow-math-line">{read.snowMath}</p>
+                ) : null}
+                {!linesOn && !bandsOn ? linesOff : null}
               </>
             }
           >
-            <DepthChart frame={frame} hourly={shown} lines={linesOn} />
-            {linesOn ? card(<ModelCard models={read.depth.models} />) : null}
-          </Row>
-        ) : null}
+            <SnowChart
+              frame={frame}
+              hourly={shown}
+              phone={phone}
+              lines={linesOn}
+              bands={snowBands}
+              bandsReady={snowReady}
+            />
+            {card(
+              <>
+                {linesOn ? <ModelCard models={read.snow.models} /> : null}
+                {bandsOn && words ? (
+                  <strong>
+                    <LikelyText words={words.snow} />
+                  </strong>
+                ) : null}
+              </>,
+            )}
+          </GroupRow>
 
-        <Row
-          plot={plot}
-          reading={
-            <>
-              <h3 className="row-heading">Temperature</h3>
-              {linesOn ? (
+          {read.depth ? (
+            <GroupRow
+              group={group("depth", "Snow depth")}
+              plot={plot}
+              reading={
                 <>
-                  <ModelReadings models={read.temperature.models} unit="°F" />
+                  {linesOn ? <ModelReadings models={read.depth.models} /> : linesOff}
                   <p className="field-quiet">
-                    {someHidden ? "Models shown" : "All models"}{" "}
-                    <Shown text={read.temperature.range} unit="°F" />
+                    Each model&apos;s estimate for its grid square, not a measurement. It can be far
+                    from the depth at this point.
                   </p>
                 </>
-              ) : (
-                linesOff
-              )}
-            </>
-          }
-        >
-          <TemperatureChart frame={frame} hourly={shown} lines={linesOn} />
-          {linesOn ? card(<ModelCard models={read.temperature.models} unit="°F" />) : null}
-        </Row>
+              }
+            >
+              <DepthChart frame={frame} hourly={shown} lines={linesOn} />
+              {linesOn ? card(<ModelCard models={read.depth.models} />) : null}
+            </GroupRow>
+          ) : null}
 
-        <Row
-          plot={plot}
-          reading={
-            <>
-              <h3 className="row-heading">Water per hour</h3>
-              <p className="large-reading">
-                <Shown text={read.water} />
-              </p>
-              <ul className="water-key field-quiet" aria-label="Key">
-                <li>
-                  <span className="swatch snow-swatch" aria-hidden="true" />
-                  Snow
-                </li>
-                <li>
-                  <span className="swatch rain-swatch" aria-hidden="true" />
-                  Rain
-                </li>
-              </ul>
-            </>
-          }
-        >
-          <WaterChart frame={frame} hourly={hourly} />
-          {card((read.water ?? "—").split(", ").map((part) => <strong key={part}>{part}</strong>))}
-        </Row>
+          <GroupRow
+            group={group("temperature", "Temperature")}
+            plot={plot}
+            reading={
+              <>
+                {linesOn ? (
+                  <>
+                    <ModelReadings models={read.temperature.models} unit="°F" />
+                    <p className="field-quiet">
+                      {someHidden ? "Models shown" : "All models"}{" "}
+                      <Shown text={read.temperature.range} unit="°F" />
+                    </p>
+                  </>
+                ) : (
+                  linesOff
+                )}
+              </>
+            }
+          >
+            <TemperatureChart frame={frame} hourly={shown} lines={linesOn} />
+            {linesOn ? card(<ModelCard models={read.temperature.models} unit="°F" />) : null}
+          </GroupRow>
 
-        <Row
-          plot={plot}
-          reading={
-            <>
-              <h3 className="row-heading">Wind and gusts</h3>
-              <p className="large-reading">
-                <Shown text={read.wind.speed} unit=" mph" />
-              </p>
-              <p className="field-quiet">
-                {read.wind.direction ? `From the ${read.wind.direction}` : "Direction not given"},{" "}
-                {read.wind.gust}
-              </p>
-              {gustBands && words ? (
-                <p className="field-quiet band-reading">
-                  Gusts <LikelyText words={words.gust} unit=" mph" />
+          <GroupRow
+            group={group("water", "Water per hour")}
+            plot={plot}
+            reading={
+              <>
+                <p className="large-reading">
+                  <Shown text={read.water} />
                 </p>
-              ) : null}
-              {bandsOn && ready && gustNote(ready, ensemble) ? (
-                <p className="field-quiet">{gustNote(ready, ensemble)}</p>
-              ) : null}
-            </>
-          }
-        >
-          <WindChart
-            frame={frame}
-            hourly={hourly}
-            bands={gustBands}
-            bandsReady={ensemble?.hasGust ? ensemble.gust : null}
-          />
-          {card(
-            <>
-              <strong>{read.wind.speed === null ? "—" : `Wind ${read.wind.speed} mph`}</strong>
-              <p>{read.wind.gust.replace(/^g/, "G")}</p>
-              {gustBands && words ? (
-                <p>
-                  Gusts <LikelyText words={words.gust} unit=" mph" />
-                </p>
-              ) : null}
-            </>,
-          )}
-        </Row>
+                <ul className="water-key field-quiet" aria-label="Key">
+                  <li>
+                    <span className="swatch snow-swatch" aria-hidden="true" />
+                    Snow
+                  </li>
+                  <li>
+                    <span className="swatch rain-swatch" aria-hidden="true" />
+                    Rain
+                  </li>
+                </ul>
+              </>
+            }
+          >
+            <WaterChart frame={frame} hourly={hourly} />
+            {card(
+              (read.water ?? "—").split(", ").map((part) => <strong key={part}>{part}</strong>),
+            )}
+          </GroupRow>
 
-        <Row className="row-day-names" plot={plot} reading={null}>
-          <DayNames frame={frame} days={days} />
-        </Row>
+          <GroupRow
+            group={group("wind", "Wind and gusts")}
+            plot={plot}
+            reading={
+              <>
+                <p className="large-reading">
+                  <Shown text={read.wind.speed} unit=" mph" />
+                </p>
+                <p className="field-quiet">
+                  {read.wind.direction ? `From the ${read.wind.direction}` : "Direction not given"},{" "}
+                  {read.wind.gust}
+                </p>
+                {gustBands && words ? (
+                  <p className="field-quiet band-reading">
+                    Gusts <LikelyText words={words.gust} unit=" mph" />
+                  </p>
+                ) : null}
+                {bandsOn && ready && gustNote(ready, ensemble) ? (
+                  <p className="field-quiet">{gustNote(ready, ensemble)}</p>
+                ) : null}
+              </>
+            }
+          >
+            <WindChart frame={frame} hourly={hourly} bands={gustBands} bandsReady={gustReady} />
+            {card(
+              <>
+                <strong>{read.wind.speed === null ? "—" : `Wind ${read.wind.speed} mph`}</strong>
+                <p>{read.wind.gust.replace(/^g/, "G")}</p>
+                {gustBands && words ? (
+                  <p>
+                    Gusts <LikelyText words={words.gust} unit=" mph" />
+                  </p>
+                ) : null}
+              </>,
+            )}
+          </GroupRow>
+
+          <Row className="row-day-names" plot={plot} reading={null}>
+            <DayNames frame={frame} days={days} />
+          </Row>
+        </div>
+
+        {ensemble ? (
+          <p className="field-quiet">
+            Ensembles run on a coarse grid, about {ENSEMBLE_GRID_KM} km across, so they can miss
+            local mountain effects, such as snow a ridge squeezes out or blocks. The model lines
+            include finer-grid models.
+          </p>
+        ) : null}
       </div>
-
-      {ensemble ? (
-        <p className="field-quiet">
-          Ensembles run on a coarse grid, about {ENSEMBLE_GRID_KM} km across, so they can miss local
-          mountain effects, such as snow a ridge squeezes out or blocks. The model lines include
-          finer-grid models.
-        </p>
-      ) : null}
-    </div>
+    </>
   );
 }

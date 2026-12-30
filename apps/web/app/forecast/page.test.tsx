@@ -164,7 +164,7 @@ describe("ForecastPage with the live discussion", () => {
       "Next storm",
       "14 days, day by day",
       "What the weather office says",
-      "Snow, hour by hour",
+      "Hour by hour",
       "Snow by model",
       "Measured snow depth",
       "Forecast accuracy",
@@ -356,14 +356,14 @@ describe("ForecastPage for a Canadian point", () => {
     // It takes the weather office's place: after the summary, before the snow field (MEDI-290).
     const order = headings(page);
     expect(order.indexOf("Next storm")).toBeLessThan(order.indexOf("Town forecast"));
-    expect(order.indexOf("Town forecast")).toBeLessThan(order.indexOf("Snow, hour by hour"));
+    expect(order.indexOf("Town forecast")).toBeLessThan(order.indexOf("Hour by hour"));
   });
 
   it("GivenAnAlertCoversThePoint_WhenThePageOpens_ThenShowsItsNameFullTextAndExpiryAboveTheCharts", async () => {
     const { page, text } = await render(town);
     const order = headings(page);
     expect(order.indexOf("Weather alerts")).toBeGreaterThan(-1);
-    expect(order.indexOf("Weather alerts")).toBeLessThan(order.indexOf("Snow, hour by hour"));
+    expect(order.indexOf("Weather alerts")).toBeLessThan(order.indexOf("Hour by hour"));
     expect(text).toContain("Warningsnowfall warning");
     expect(text).toContain(
       "For Glacier National Park - Rogers Pass. Expires Fri, Feb 20, 1:30 PM PST. Issued Thu, Feb 19, 1:30 PM PST.",
@@ -420,7 +420,7 @@ describe("ForecastPage for a Canadian point", () => {
       const { page, text } = await render(eccc);
       expect(text).toContain(message);
       expect(page).toContain("<h1>Grand Mesa</h1>");
-      expect(headings(page)).toContain("Snow, hour by hour");
+      expect(headings(page)).toContain("Hour by hour");
       expect(text).toContain("Warningsnowfall warning");
     },
   );
@@ -454,7 +454,7 @@ describe("ForecastPage for a Canadian point", () => {
 
   it("GivenTheForecastFails_WhenAnAlertCoversThePoint_ThenTheAlertAndCreditStillShow", async () => {
     const { page, text } = await render(town, { code: "daily_limit" }, undefined, 503);
-    expect(page).not.toContain("Snow, hour by hour");
+    expect(page).not.toContain("Hour by hour");
     expect(text).toContain("Medi has used all of today&#x27;s weather data calls");
     expect(text).toContain("Warningsnowfall warning");
     // With no forecast the point's zone is unknown, so times are in UTC.
@@ -521,7 +521,7 @@ describe("ForecastPage", () => {
     expect(headings).toEqual([
       "Next storm",
       "14 days, day by day",
-      "Snow, hour by hour",
+      "Hour by hour",
       "Snow by model",
       "Sources",
     ]);
@@ -916,7 +916,7 @@ describe("snow field", () => {
 
   it("GivenTheSnowChart_WhenDrawn_ThenLayersGoRangeSolidMiddleModelsNbmLastThenStake", () => {
     const out = renderToStaticMarkup(
-      <SnowField hourly={view.hourly} days={view.fieldDays} start={47} />,
+      <SnowField hourly={view.hourly} days={view.fieldDays} start={47} startDays={7} />,
     );
     // From the snow chart itself: the readings beside it draw small line samples too.
     const chart = out.indexOf('<div class="plot', out.indexOf(">Snow total<"));

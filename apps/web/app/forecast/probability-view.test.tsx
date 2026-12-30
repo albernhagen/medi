@@ -42,6 +42,7 @@ const field = (
       days={view.fieldDays}
       start={35}
       startAsPhone={phone}
+      startDays={7}
       probabilities={panel}
       startChoices={choices}
     />,
