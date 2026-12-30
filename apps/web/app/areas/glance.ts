@@ -91,6 +91,21 @@ export interface ApiGlance {
   avalanche: ApiGlanceAvalanche;
   /** The nearest SNOTEL station with a recent reading; null when there is none. */
   station: ApiGlanceStation | null;
+  /**
+   * The snow ranges at each elevation the area follows, the place's own first (MEDI-350). The API
+   * works the others out from the same stored forecast, with no Open-Meteo call. Empty or missing
+   * when the weather has no numbers, or from an API before MEDI-350.
+   */
+  elevations?: ApiGlanceElevation[];
+}
+
+/** One followed elevation's snow ranges. */
+export interface ApiGlanceElevation {
+  label: string;
+  feet: number;
+  next24h: ApiSnowRange | null;
+  next3d: ApiSnowRange | null;
+  next7d: ApiSnowRange | null;
 }
 
 /** The glance, or nothing when the API couldn't be read for this area. */

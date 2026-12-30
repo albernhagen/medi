@@ -1,8 +1,9 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
+  ApiConditions,
   ApiDailyModel,
   ApiDiscussion,
   ApiForecast,
@@ -17,6 +18,7 @@ import type {
   WeatherForecastSource,
 } from "../app/forecast/forecast";
 import { SNOW_RATIO_SOURCES, WATER_ADJUSTMENT_STATUSES } from "../app/forecast/forecast";
+import { httpsUrl } from "./https-url";
 import type {
   ApiChance,
   ApiDaySnowfall,
@@ -89,7 +91,14 @@ import type {
   ZonesResult,
 } from "../app/areas/areas-map";
 import type {
+  ElevationRequest,
+  ElevationsSource,
+  SetElevationsFailure,
+  SetElevationsResult,
+} from "../app/areas/elevations";
+import type {
   ApiArea,
+  AreaElevation,
   AreasResult,
   AreasSource,
   CreateAreaFailure,
@@ -100,6 +109,7 @@ import type {
 import {
   AVALANCHE_STATUSES,
   type ApiGlance,
+  type ApiGlanceElevation,
   type ApiBandDangers,
   type ApiGlanceAvalanche,
   type ApiGlanceStation,
@@ -290,6 +300,7 @@ export type MediApiClient = WeatherForecastSource &
   SnowStationsSource &
   ForecastAccuracySource &
   AreasSource &
+  ElevationsSource &
   GlanceSource &
   SummarySource &
   PlaceSearchSource &
@@ -437,19 +448,31 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     return { ok: true, welcome: WELCOMES.find((w) => w === welcome) ?? "failed" };
   }
 
-  /** GET `path` for the point. */
-  function get(path: string, coordinates: Coordinates, name: string, wait: number) {
+  /** GET `path` for the point, at `elevationFeet` when it is given (MEDI-350). */
+  function get(
+    path: string,
+    coordinates: Coordinates,
+    name: string,
+    wait: number,
+    elevationFeet: number | null = null,
+  ) {
     const url = apiUrl(path);
     url?.searchParams.set("latitude", String(coordinates.latitude));
     url?.searchParams.set("longitude", String(coordinates.longitude));
+    if (elevationFeet !== null && Number.isFinite(elevationFeet)) {
+      url?.searchParams.set("elevationFeet", String(Math.round(elevationFeet)));
+    }
     return send(url, name, wait);
   }
 
   return {
-    async getWeatherForecast(coordinates: Coordinates): Promise<ForecastResult> {
+    async getWeatherForecast(
+      coordinates: Coordinates,
+      elevationFeet: number | null = null,
+    ): Promise<ForecastResult> {
       const unavailable = { ok: false, failure: "unavailable" } as const;
       const name = "weather forecast";
-      const answer = await get("/weather/forecast", coordinates, name, timeoutMs);
+      const answer = await get("/weather/forecast", coordinates, name, timeoutMs, elevationFeet);
       if (answer.kind === "none") return unavailable;
 
       // 404 {"code":"not_covered"}: outside the US and Canada. 503 {"code":"daily_limit"}: the
@@ -499,10 +522,19 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       return { ok: true, discussion };
     },
 
-    async getWeatherProbabilities(coordinates: Coordinates): Promise<ProbabilityResult> {
+    async getWeatherProbabilities(
+      coordinates: Coordinates,
+      elevationFeet: number | null = null,
+    ): Promise<ProbabilityResult> {
       const unavailable = { ok: false, failure: "unavailable" } as const;
       const name = "weather probabilities";
-      const answer = await get("/weather/probabilities", coordinates, name, probabilitiesTimeoutMs);
+      const answer = await get(
+        "/weather/probabilities",
+        coordinates,
+        name,
+        probabilitiesTimeoutMs,
+        elevationFeet,
+      );
       if (answer.kind === "none") return unavailable;
 
       // The same errors as the forecast: 404 not_covered, 503 daily_limit, anything else
@@ -762,6 +794,38 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         if (answer.status === 400 && answer.code === "invalid_name") {
           return { ok: false, failure: "invalid_name" };
         }
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false, failure: "unavailable" };
+      }
+      const area = toApiArea(answer.body);
+      if (!area) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false, failure: "unavailable" };
+      }
+      return { ok: true, area };
+    },
+
+    async setAreaElevations(
+      id: string,
+      elevations: ElevationRequest[],
+    ): Promise<SetElevationsResult> {
+      const name = "area elevations";
+      if (!AREA_ID.test(id)) return { ok: false, failure: "not_found" };
+      const answer = await send(apiUrl(`/areas/${id}/elevations`), name, areasTimeoutMs, {
+        method: "PUT",
+        body: JSON.stringify({ elevations }),
+      });
+      if (answer.kind === "none") return { ok: false, failure: "unavailable" };
+      // 400 too_many_elevations, invalid_elevation or invalid_elevation_label; 404 not_found; 409
+      // no_own_elevation. 503 areas_unavailable and anything else: "unavailable".
+      if (answer.kind === "error") {
+        const refusals: Record<number, SetElevationsFailure[]> = {
+          400: ["too_many_elevations", "invalid_elevation", "invalid_elevation_label"],
+          404: ["not_found"],
+          409: ["no_own_elevation"],
+        };
+        const refusal = refusals[answer.status]?.find((code) => code === answer.code);
+        if (refusal) return { ok: false, failure: refusal };
         log(`${name} returned HTTP ${answer.status}`);
         return { ok: false, failure: "unavailable" };
       }
@@ -1112,9 +1176,53 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
   const avalanche = glanceAvalancheOf(body.avalanche);
   const elevationFeet = nullable(body.elevationFeet, finite);
   const station = nullable(body.station, glanceStationOf);
+  const elevations = glanceElevationsOf(body.elevations);
   if (!weather || !avalanche || elevationFeet === undefined || station === undefined)
     return undefined;
-  return { elevationFeet, weather, avalanche, station };
+  if (!elevations) return undefined;
+  return { elevationFeet, weather, avalanche, station, elevations };
+}
+
+/** The glance's elevations (MEDI-350): missing from an older API means none; at most 3. */
+function glanceElevationsOf(value: unknown): ApiGlanceElevation[] | undefined {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > MAX_AREA_ELEVATIONS) return undefined;
+  const out: ApiGlanceElevation[] = [];
+  for (const item of value) {
+    const elevation = areaElevationOf(item);
+    if (!elevation || !isRecord(item)) return undefined;
+    const next24h = nullable(item.next24h, snowRangeOf);
+    const next3d = nullable(item.next3d, snowRangeOf);
+    const next7d = nullable(item.next7d, snowRangeOf);
+    if (next24h === undefined || next3d === undefined || next7d === undefined) return undefined;
+    out.push({ ...elevation, next24h, next3d, next7d });
+  }
+  return out;
+}
+
+/** The most elevations an area follows (docs/features/area-elevations.md). */
+const MAX_AREA_ELEVATIONS = 3;
+
+/** One {label, feet} from the API: a short label and feet in the API's range, or undefined. */
+function areaElevationOf(value: unknown): AreaElevation | undefined {
+  if (!isRecord(value)) return undefined;
+  const label = shortText(value.label, AREA_TEXT_MAX_CHARS);
+  const feet = finite(value.feet);
+  if (label === undefined || feet === undefined || feet < 0 || feet > 20_500) return undefined;
+  return { label, feet };
+}
+
+/** An area's elevations: missing from an older API means none; one odd entry makes the area odd. */
+function areaElevationsOf(value: unknown): AreaElevation[] | undefined {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > MAX_AREA_ELEVATIONS) return undefined;
+  const out: AreaElevation[] = [];
+  for (const item of value) {
+    const elevation = areaElevationOf(item);
+    if (!elevation) return undefined;
+    out.push(elevation);
+  }
+  return out;
 }
 
 function summaryListOf<T>(value: unknown, of: (item: unknown) => T | undefined): T[] | undefined {
@@ -1193,7 +1301,9 @@ export function toApiArea(value: unknown): ApiArea | undefined {
   if (latitude === undefined || Math.abs(latitude) > 90) return undefined;
   if (longitude === undefined || Math.abs(longitude) > 180) return undefined;
   if (typeof createdAt !== "string" || !Number.isFinite(Date.parse(createdAt))) return undefined;
-  return { id, name, latitude, longitude, placeName, createdAt };
+  const elevations = areaElevationsOf(value.elevations);
+  if (!elevations) return undefined;
+  return { id, name, latitude, longitude, placeName, createdAt, elevations };
 }
 
 /**
@@ -2203,15 +2313,6 @@ function strings(value: unknown): string[] | undefined {
 }
 
 /** A link the page may render: https only, so the API can't put a script URL in the footer. */
-function httpsUrl(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  try {
-    return new URL(value).protocol === "https:" ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 const MODEL_KINDS: readonly ModelKind[] = ["blend", "conventional", "ai"];
 const LOCAL_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -2316,30 +2417,56 @@ function localTimes(value: unknown, length: number): (string | null)[] | undefin
   return out;
 }
 
+/** The conditions' optional series, each one per hour (MEDI-303). */
+const CONDITION_SERIES = [
+  "apparentTemperature",
+  "relativeHumidity",
+  "precipitationProbability",
+  "cloudCoverLow",
+  "cloudCoverMid",
+  "cloudCoverHigh",
+  "visibility",
+] as const satisfies readonly (keyof ApiConditions)[];
+
 /**
- * The point's conditions: the weather code, and the feels-like temperature when it is readable.
+ * The point's conditions: the weather code, then each optional series when it is readable.
  * Missing or null: none. Anything else, or a code list that isn't one per hour, makes the answer
- * unreadable like any other bad series. A bad feels-like series is only left out.
+ * unreadable like any other bad series. A bad optional series, such as feels-like or cloud cover,
+ * is only left out: each feeds one chart or phrase, so it never fails the forecast.
  */
 function readConditions(
   value: unknown,
   length: number,
-):
-  | { ok: true; conditions?: { weatherCode: Value[]; apparentTemperature?: Value[] } }
-  | { ok: false } {
+): { ok: true; conditions?: ApiConditions } | { ok: false } {
   if (value === undefined || value === null) return { ok: true };
   if (!isRecord(value)) return { ok: false };
   if (value.weatherCode === undefined) return { ok: true };
   const weatherCode = values(value.weatherCode, length);
   if (!weatherCode) return { ok: false };
-  if (value.apparentTemperature === undefined || value.apparentTemperature === null) {
-    return { ok: true, conditions: { weatherCode } };
+  const conditions: ApiConditions = { weatherCode };
+  for (const field of CONDITION_SERIES) {
+    if (value[field] === undefined || value[field] === null) continue;
+    const series = values(value[field], length);
+    if (series) conditions[field] = series;
   }
-  // Feels-like is optional and feeds one phrase of the "Right now" line, so a bad series is
-  // dropped by itself and never fails the forecast.
-  const apparentTemperature = values(value.apparentTemperature, length);
-  if (!apparentTemperature) return { ok: true, conditions: { weatherCode } };
-  return { ok: true, conditions: { weatherCode, apparentTemperature } };
+  return { ok: true, conditions };
+}
+
+/**
+ * Whether the answer was worked out at another elevation (MEDI-348): `derived` true with the place's
+ * own elevation and the notes, each note a short plain line. Anything else reads as the place's own.
+ */
+function readDerived(body: Record<string, unknown>): ApiForecast["derived"] | undefined {
+  if (body.derived !== true) return undefined;
+  const fromFeet = finite(body.derivedFromElevation);
+  if (fromFeet === undefined) return undefined;
+  const notes = Array.isArray(body.notes)
+    ? body.notes.slice(0, 5).flatMap((n) => {
+        const note = shortText(n, 400);
+        return note ? [note] : [];
+      })
+    : [];
+  return { fromFeet, notes };
 }
 
 /**
@@ -2423,6 +2550,7 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
   const licenceUrl = httpsUrl(source.licenceUrl);
   if (!sourceUrl || !licenceUrl) return undefined;
   const fetched = typeof fetchedAt === "string" && Number.isFinite(Date.parse(fetchedAt));
+  const derived = readDerived(body);
 
   return {
     point: {
@@ -2452,6 +2580,7 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
     },
     ...(read.conditions ? { conditions: read.conditions } : {}),
     ...(adjustment ? { adjustment } : {}),
+    ...(derived ? { derived } : {}),
     fetchedAt: fetched ? fetchedAt : null,
     source: {
       name: text(source.name) || "Open-Meteo",

@@ -184,19 +184,41 @@ export interface ApiForecast {
   };
   /**
    * One value set for the point per hour, from Open-Meteo's best match rather than each model. Only
-   * the WMO weather code (the day strip's sky word) and the feels-like temperature in °F (the
-   * "Right now" line, MEDI-299) are read. Missing when the API didn't fetch them, or from an API
-   * before MEDI-275.
+   * the WMO weather code (the day strip's sky word), the feels-like temperature in °F (the "Right
+   * now" line, MEDI-299, and the temperature chart) and the sky chart's values (MEDI-303) are read.
+   * Missing when the API didn't fetch them, or from an API before MEDI-275. Every series but the
+   * weather code is optional: a bad one is dropped on its own.
    */
-  conditions?: { weatherCode: Value[]; apparentTemperature?: Value[] };
+  conditions?: ApiConditions;
   /**
    * The station fit behind the adjusted water (MEDI-357). Missing from an older API, or when the API
    * sent one the client can't read: then no model keeps adjusted values either.
    */
   adjustment?: ApiWaterAdjustment;
+  /**
+   * Set when the answer is for another elevation of the place, worked out from the forecast at its
+   * own (MEDI-348, MEDI-350): the place's own elevation in feet and the API's plain notes. Missing
+   * for the place's own elevation.
+   */
+  derived?: { fromFeet: number; notes: string[] };
   /** When the data came from Open-Meteo (ISO, UTC), or null when the API didn't say. */
   fetchedAt: string | null;
   source: { name: string; url: string; licence: string; licenceUrl: string };
+}
+
+/**
+ * The point's own values per hour (MEDI-303): cloud cover at low, middle and high levels, chance of
+ * precipitation and relative humidity in percent, visibility in feet, feels-like in °F.
+ */
+export interface ApiConditions {
+  weatherCode: Value[];
+  apparentTemperature?: Value[];
+  relativeHumidity?: Value[];
+  precipitationProbability?: Value[];
+  cloudCoverLow?: Value[];
+  cloudCoverMid?: Value[];
+  cloudCoverHigh?: Value[];
+  visibility?: Value[];
 }
 
 // Why the forecast didn't come back. "not_covered": outside the US and Canada, nothing is broken.
@@ -208,9 +230,15 @@ export type ForecastFailure = "not_covered" | "daily_limit" | "unavailable";
 export type ForecastResult =
   { ok: true; forecast: ApiForecast } | { ok: false; failure: ForecastFailure } | RateLimited;
 
-/** Port: where the forecast for a point comes from. lib/medi-api-client.ts is the adapter. */
+/**
+ * Port: where the forecast for a point comes from. lib/medi-api-client.ts is the adapter. With
+ * `elevationFeet` the answer is for that elevation of the place (MEDI-350).
+ */
 export interface WeatherForecastSource {
-  getWeatherForecast(coordinates: Coordinates): Promise<ForecastResult>;
+  getWeatherForecast(
+    coordinates: Coordinates,
+    elevationFeet?: number | null,
+  ): Promise<ForecastResult>;
 }
 
 export type ForecastState =
@@ -231,13 +259,17 @@ export type ForecastState =
 export async function lookUpForecast(
   input: LookupInput,
   source: WeatherForecastSource,
+  elevationFeet: number | null = null,
 ): Promise<ForecastState> {
   if (input.latitude.trim() === "" && input.longitude.trim() === "") {
     return { status: "form", input, errors: {} };
   }
   const parsed = parseCoordinates(input);
   if (!parsed.ok) return { status: "form", input, errors: parsed.errors };
-  const result = await source.getWeatherForecast(parsed.coordinates);
+  const result =
+    elevationFeet === null
+      ? await source.getWeatherForecast(parsed.coordinates)
+      : await source.getWeatherForecast(parsed.coordinates, elevationFeet);
   if (result.ok) return { status: "ready", input, forecast: result.forecast };
   if (result.failure === "rate_limited") {
     const { retryAfterSeconds } = result;
@@ -353,6 +385,20 @@ export interface HourlyForecast {
   snowRatio: Value[];
   /** Where each hour's ratio came from; null when the API didn't say. */
   snowRatioSource: (SnowRatioSource | null)[];
+  /**
+   * The point's own values (MEDI-303), one per hour, null when the API didn't send them: feels-like
+   * in °F, cloud cover at low, middle and high levels, chance of precipitation and humidity in
+   * percent, and visibility in feet. They come from Open-Meteo's best match, not from each model.
+   */
+  feelsLike: Value[];
+  cloudLow: Value[];
+  cloudMid: Value[];
+  cloudHigh: Value[];
+  precipChance: Value[];
+  humidity: Value[];
+  visibility: Value[];
+  /** Open-Meteo's WMO weather code for the point (MEDI-427): the weather row's thunder and fog. */
+  weatherCode: Value[];
 }
 
 export interface SnowDay {
@@ -485,6 +531,46 @@ export function toHourly(forecast: ApiForecast): HourlyForecast {
     direction: times.map((_, i) => meanDirection(each(i, (h) => h.direction))),
     snowRatio: times.map((_, i) => at(forecast.hourly.snowRatio, i)),
     snowRatioSource: times.map((_, i) => forecast.hourly.snowRatioSource?.[i] ?? null),
+    ...pointSeries(forecast),
+  };
+}
+
+/** The point's own series the sky, temperature and weather rows read (MEDI-303, MEDI-427). */
+type PointSeries = Pick<
+  HourlyForecast,
+  | "feelsLike"
+  | "cloudLow"
+  | "cloudMid"
+  | "cloudHigh"
+  | "precipChance"
+  | "humidity"
+  | "visibility"
+  | "weatherCode"
+>;
+
+const POINT_SERIES: readonly (keyof PointSeries)[] = [
+  "feelsLike",
+  "cloudLow",
+  "cloudMid",
+  "cloudHigh",
+  "precipChance",
+  "humidity",
+  "visibility",
+  "weatherCode",
+];
+
+function pointSeries(forecast: ApiForecast): PointSeries {
+  const c = forecast.conditions;
+  const each = (values: Value[] | undefined) => forecast.hourly.times.map((_, i) => at(values, i));
+  return {
+    feelsLike: each(c?.apparentTemperature),
+    cloudLow: each(c?.cloudCoverLow),
+    cloudMid: each(c?.cloudCoverMid),
+    cloudHigh: each(c?.cloudCoverHigh),
+    precipChance: each(c?.precipitationProbability),
+    humidity: each(c?.relativeHumidity),
+    visibility: each(c?.visibility),
+    weatherCode: each(c?.weatherCode),
   };
 }
 
@@ -545,6 +631,9 @@ export function firstHours(hourly: HourlyForecast, hours: number): HourlyForecas
     direction: hourly.direction.slice(0, hours),
     snowRatio: hourly.snowRatio.slice(0, hours),
     snowRatioSource: hourly.snowRatioSource.slice(0, hours),
+    ...(Object.fromEntries(
+      POINT_SERIES.map((key) => [key, hourly[key].slice(0, hours)]),
+    ) as PointSeries),
   };
 }
 

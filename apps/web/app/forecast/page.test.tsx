@@ -486,7 +486,7 @@ describe("ForecastPage for a Canadian point", () => {
   it("GivenEnvironmentCanadaText_WhenShown_ThenSourcesHasTheCreditLineAndLicenceLink", async () => {
     const { page, text } = await render(town);
     expect(text).toContain(
-      "Data Source: Environment and Climate Change Canada (licence): the town forecast and weather alerts, quoted unchanged.",
+      "Data Source: Environment and Climate Change Canada (open data licence, eccc-msc.github.io): the town forecast and weather alerts, quoted unchanged.",
     );
     expect(page).toContain('href="https://eccc-msc.github.io/open-data/licence/readme_en"');
     expect(text).not.toMatch(/official|endorse/i);
@@ -505,7 +505,7 @@ describe("ForecastPage for a Canadian point", () => {
 describe("ForecastPage", () => {
   it("GivenALiveForecast_WhenRendered_ThenTheNextStormShowsItsHeadlineThenItsDetails", () => {
     const { storm } = buildForecastView(forecast, NOW);
-    const section = html.split('<section class="next-storm"')[1]!.split("</section>")[0]!;
+    const section = html.split('<section id="snow" class="next-storm"')[1]!.split("</section>")[0]!;
     const lines = [...section.matchAll(/<p class="([^"]+)">(.*?)<\/p>/g)].map((m) => [
       m[1],
       visible(m[2]!).replaceAll("&#x27;", "'"),
@@ -566,7 +566,7 @@ describe("ForecastPage", () => {
     // The danger and the next storm share one row above 1000 px; the table and measured depth
     // share another.
     expect(page).toContain(
-      '<div class="forecast-wrap forecast-top"><section class="part-danger"></section><section class="next-storm"',
+      '<div class="forecast-wrap forecast-top"><section class="part-danger"></section><section id="snow" class="next-storm"',
     );
     expect(page).toContain('<section class="part-depth"></section></div>');
     expect(page).toContain(
@@ -671,7 +671,8 @@ describe("ForecastPage", () => {
       expect(text).toContain(reading);
     }
     expect(text).toContain("5 mph");
-    expect(text).toContain("From the northwest, gusts 11");
+    expect(text).toContain("5 mph, gusts 7–21");
+    expect(text).toContain("From the northwest.");
   });
 
   it("GivenFiveModels_WhenRendered_ThenTheKeyAndShadingNameThemAll", () => {
@@ -837,7 +838,10 @@ describe("ForecastPage", () => {
   it("GivenTheDrawings_WhenRendered_ThenScreenReadersSkipThem", () => {
     const svgs = [...html.matchAll(/<svg[^>]*>/g)].map((m) => m[0]);
     expect(svgs.length).toBeGreaterThanOrEqual(5);
-    for (const svg of svgs) expect(svg).toContain('aria-hidden="true"');
+    // The weather row is the one drawing screen readers read: each cell names its condition
+    // (MEDI-427).
+    const read = svgs.filter((svg) => !svg.includes('aria-hidden="true"'));
+    expect(read).toEqual([expect.stringContaining('role="group" aria-label="Weather"')]);
   });
 });
 
@@ -914,14 +918,20 @@ describe("snow field", () => {
 
   it("GivenTheSnowChart_WhenDrawn_ThenLayersGoRangeSolidMiddleModelsNbmLastThenStake", () => {
     const out = renderToStaticMarkup(
-      <SnowField hourly={view.hourly} days={view.fieldDays} start={47} startDays={7} />,
+      <SnowField
+        startClosed={[]}
+        hourly={view.hourly}
+        days={view.fieldDays}
+        start={47}
+        startDays={7}
+      />,
     );
     // From the snow chart itself: the readings beside it draw small line samples too.
     const chart = out.indexOf('<div class="plot', out.indexOf(">Snow total<"));
     const snow = out.slice(chart, out.indexOf(">Temperature<"));
     const order = [
       'class="range"',
-      'class="solid"',
+      'class="floor"',
       'class="middle"',
       'class="line model-aifs"',
       'class="line model-gfs"',
@@ -957,10 +967,12 @@ describe("snow field", () => {
     const cards = (hour: number, startAsPhone: boolean) =>
       renderToStaticMarkup(
         <SnowField
+          startClosed={[]}
           hourly={view.hourly}
           days={view.fieldDays}
           start={hour}
           startAsPhone={startAsPhone}
+          elevation={view.elevation}
         />,
       )
         .split('<div class="stake-card"')
@@ -972,8 +984,15 @@ describe("snow field", () => {
             .filter(Boolean),
         );
     expect(cards(35, true)).toEqual([]);
-    const [snow, depth, temperature, water, wind, ...rest] = cards(35, false);
+    const [snow, snowfall, temperature, freezing, wind, sky, depth, ...rest] = cards(35, false);
     expect(rest).toEqual([]);
+    expect(snowfall![1]).toMatch(/^\d+\.\d(–\d+\.\d)?″$/);
+    expect(freezing).toEqual(["Fri Feb 20, 11 AM", "GFS", expect.stringMatching(/ ft$/)]);
+    expect(sky).toEqual([
+      "Fri Feb 20, 11 AM",
+      "Mostly cloudy",
+      "Chance of precipitation 80%, humidity 95%, visibility 0.4 mi",
+    ]);
     expect(depth).toEqual(["Fri Feb 20, 11 AM", "ECMWF", "25″", "GFS", "21″", "GEM", "9″"]);
     expect(snow).toEqual([
       "Fri Feb 20, 11 AM",
@@ -988,9 +1007,13 @@ describe("snow field", () => {
       "GEM",
       "1.7″",
     ]);
-    expect(temperature).toHaveLength(11);
-    expect(water).toEqual(["Fri Feb 20, 11 AM", "0.03″ snow"]);
-    expect(wind).toEqual(["Fri Feb 20, 11 AM", "Wind 5 mph", "Gusts 21"]);
+    // Each model's temperature, then feels-like (MEDI-303).
+    expect(temperature).toHaveLength(12);
+    expect(temperature!.at(-1)).toMatch(/^feels like -?\d+°$/);
+    // The middle wind, then each model with gusts; AIFS sends none, so it is left out.
+    expect(wind!.slice(0, 2)).toEqual(["Fri Feb 20, 11 AM", "Wind 5 mph"]);
+    expect(wind).not.toContain("AIFS");
+    expect(wind).toContain("GFS");
   });
 
   it("GivenAClockInsideTheForecast_WhenDrawn_ThenEveryChartMarksEachMidnightAndTheCurrentHour", () => {
@@ -998,11 +1021,13 @@ describe("snow field", () => {
     const field = (startNow?: number) =>
       renderToStaticMarkup(
         <SnowField
+          startClosed={[]}
           hourly={view.hourly}
           days={view.fieldDays}
           start={47}
           startAsPhone={false}
           startNow={startNow}
+          elevation={view.elevation}
         />,
       );
     const out = field(Date.parse(view.hourly.times[hour]!) + 10 * 60 * 1000);
@@ -1010,7 +1035,8 @@ describe("snow field", () => {
       .split("<svg")
       .slice(1)
       .filter((svg) => svg.includes('class="grid'));
-    expect(charts).toHaveLength(5);
+    // Every chart, the new ones of MEDI-303 and the weather row (MEDI-427) too.
+    expect(charts).toHaveLength(8);
     // Before measuring, a chart is the 328 px phone width: hour 30 of 120 is at 82 px.
     for (const chart of charts) {
       expect(chart.match(/class="grid midnight"/g)).toHaveLength(4);
@@ -1022,11 +1048,17 @@ describe("snow field", () => {
 
   it("GivenTheSample_WhenDrawn_ThenTheStickyStakeRowHasADatedBandOneCellPerDay", () => {
     const out = renderToStaticMarkup(
-      <SnowField hourly={view.hourly} days={view.fieldDays} start={47} startAsPhone={false} />,
+      <SnowField
+        startClosed={[]}
+        hourly={view.hourly}
+        days={view.fieldDays}
+        start={47}
+        startAsPhone={false}
+      />,
     );
     const row = out.slice(out.indexOf('class="field-row row-slider'), out.indexOf(">Snow total<"));
     expect(row).toContain('class="stake-slider"');
-    expect(row).toContain("Fri Feb 20, 11 PM");
+    expect(plain(row)).toContain("Fri Feb 20, 11 PM");
     const cells = [...row.matchAll(/<li style="flex-basis:([\d.]+)%">(.*?)<\/li>/g)].map((m) => [
       m[1],
       plain(m[2]!).replace(/\s+/g, " "),
@@ -1041,7 +1073,7 @@ describe("snow field", () => {
     // Every hourly chart sits in the same block as the stake row, so the row sticks while they
     // scroll past and lets go after the last one.
     const hours = out.slice(out.indexOf('class="field-hours"'));
-    expect(hours).toContain(">Wind and gusts<");
+    expect(hours).toContain(">Wind gusts<");
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.field-sticky \{\s*position: sticky;\s*top: 0;/);
     expect(out.slice(out.indexOf('class="field-sticky"'))).toMatch(
@@ -1050,11 +1082,53 @@ describe("snow field", () => {
     expect(css).toMatch(/\.day-band li \{[^}]*min-width: 0;[^}]*overflow: hidden;/);
   });
 
+  it("GivenTheStickyStakeRow_WhenTheStakeMoves_ThenItsDateAndTimeStayOnOneLineOfFixedHeight", () => {
+    const out = renderToStaticMarkup(
+      <SnowField
+        startClosed={[]}
+        hourly={view.hourly}
+        days={view.fieldDays}
+        start={47}
+        startAsPhone={false}
+      />,
+    );
+    const sticky = out.slice(out.indexOf('class="field-sticky"'), out.indexOf('class="model-key"'));
+    // The weekday has its own span so a narrow reading column can drop it and keep the date.
+    expect(sticky).toContain(
+      '<p class="large-reading stake-time"><span class="stake-weekday">Fri </span>Feb 20, 11 PM</p>',
+    );
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    const rule = (selector: string) => {
+      const start = css.indexOf(`\n${selector} {`);
+      expect(start).toBeGreaterThan(-1);
+      return css.slice(start, css.indexOf("}", start));
+    };
+    // One line at the stake reading size on every screen: the text never wraps, so the pinned
+    // block keeps its height as the stake moves. Stronger than ".forecast .large-reading", which
+    // phones size up later in the file.
+    const label = rule(".forecast .field-sticky .large-reading");
+    for (const line of [
+      "font-size: var(--text-reading);",
+      "white-space: nowrap;",
+      "overflow: hidden;",
+      "text-overflow: ellipsis;",
+      "font-variant-numeric: tabular-nums;",
+    ]) {
+      expect(label).toContain(line);
+    }
+    // The 176 px reading column of 701 to 1000 px screens drops the weekday, never the date.
+    expect(css).toMatch(
+      /@media \(min-width: 701px\) and \(max-width: 1000px\) \{\s*\.field-sticky \.stake-weekday \{\s*display: none;/,
+    );
+    expect(rule(".day-band li")).toContain("font-variant-numeric: tabular-nums;");
+  });
+
   it("GivenNoModelHasAnyValue_WhenDrawn_ThenShowsDashesAndNoBrokenShapes", () => {
     const { hourly } = view;
     const blank = <T,>(values: T[]) => values.map(() => null);
     const out = renderToStaticMarkup(
       <SnowField
+        startClosed={[]}
         days={view.fieldDays}
         start={0}
         hourly={{
@@ -1062,7 +1136,14 @@ describe("snow field", () => {
           models: hourly.models.map((m) => ({
             ...m,
             snowTotal: blank(m.snowTotal),
-            hours: m.hours.map((h) => ({ ...h, temperature: null, snowDepth: null })),
+            hours: m.hours.map((h) => ({
+              ...h,
+              temperature: null,
+              snowDepth: null,
+              snowfall: null,
+              gust: null,
+              freezingLevel: null,
+            })),
           })),
           snowTotal: blank(hourly.snowTotal),
           temperature: blank(hourly.temperature),
@@ -1075,11 +1156,20 @@ describe("snow field", () => {
           water: blank(hourly.water),
           snowRatio: blank(hourly.snowRatio),
           snowRatioSource: blank(hourly.snowRatioSource),
+          feelsLike: blank(hourly.feelsLike),
+          cloudLow: blank(hourly.cloudLow),
+          cloudMid: blank(hourly.cloudMid),
+          cloudHigh: blank(hourly.cloudHigh),
+          precipChance: blank(hourly.precipChance),
+          humidity: blank(hourly.humidity),
+          visibility: blank(hourly.visibility),
+          weatherCode: blank(hourly.weatherCode),
         }}
       />,
     );
     expect(out).not.toMatch(/NaN|Infinity/);
-    expect(out).toContain("gusts not given");
+    expect(out).toContain("Gusts not given");
+    expect(out).toContain("No model sends the freezing level for this point.");
     expect(out).toContain("Direction not given");
     expect(out.match(/no data/g)!.length).toBeGreaterThanOrEqual(8);
     expect(out).not.toContain('class="dot');
@@ -1087,13 +1177,19 @@ describe("snow field", () => {
     expect(out).not.toContain("Snow depth");
   });
 
-  it("GivenModelsWithSnowDepth_WhenDrawn_ThenTheRowFollowsSnowTotalWithALinePerModelAndNoPole", () => {
+  it("GivenModelsWithSnowDepth_WhenDrawn_ThenTheRowComesLastWithALinePerModelAndNoPole", () => {
     const out = renderToStaticMarkup(
-      <SnowField hourly={view.hourly} days={view.fieldDays} start={35} startAsPhone />,
+      <SnowField
+        startClosed={[]}
+        hourly={view.hourly}
+        days={view.fieldDays}
+        start={35}
+        startAsPhone
+      />,
     );
     const at = out.indexOf(">Snow depth<");
-    expect(out.indexOf(">Snow total<")).toBeLessThan(at);
-    expect(at).toBeLessThan(out.indexOf(">Temperature<"));
+    // After the sky since MEDI-303.
+    expect(out.indexOf(">Sky<")).toBeLessThan(at);
     const depth = out.slice(at, out.indexOf('<div class="field-row', at));
     expect(depth).toContain('class="range"');
     for (const key of ["ecmwf", "gem", "gfs"]) {
@@ -1119,6 +1215,7 @@ describe("snow field", () => {
       i >= 30 && i <= 40 ? { ...h, snowDepth: null } : h;
     const out = renderToStaticMarkup(
       <SnowField
+        startClosed={[]}
         days={view.fieldDays}
         start={35}
         startAsPhone
@@ -1303,7 +1400,7 @@ describe("ForecastPage and sign-in (ADR-0062)", () => {
   it("GivenTheSessionEndsAfterTheForecast_WhenTheProbabilitiesAnswer401_ThenTheyAskForANewSignIn", async () => {
     const { result } = await withApi(
       () => reply({ code: "unauthenticated" }, 401),
-      () => loadProbabilities(input.latitude, input.longitude),
+      () => loadProbabilities(input.latitude, input.longitude, null),
     );
     expect(result).toEqual({ ok: false, failure: "signed_out" });
     expect(probabilityFailureText("signed_out")).toMatch(/Reload the page to sign in again/);
@@ -1355,4 +1452,83 @@ describe("ForecastPage and sign-in (ADR-0062)", () => {
       expect(redirectTarget(result)).toBe(back);
     },
   );
+});
+
+describe("ForecastPage at another elevation (MEDI-350)", () => {
+  const reply = (body: unknown, status = 200) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status }));
+  const note =
+    "Worked out from the forecast at 10,536 ft. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation, because the models can't tell them apart.";
+  const area = (elevations: { label: string; feet: number }[]) => ({
+    id: "mesa1",
+    name: "Mesa Lakes",
+    latitude: 39.11539,
+    longitude: -107.6584,
+    placeName: "",
+    createdAt: "2026-12-26T09:00:00Z",
+    elevations,
+  });
+  const two = [
+    { label: "Lake", feet: 10536 },
+    { label: "Ski line", feet: 12000 },
+  ];
+
+  const render = async (params: Record<string, string>, elevations = two) => {
+    vi.stubEnv("MEDI_API_URL", "http://api:8080");
+    const fetch = vi.fn((url: string) => {
+      if (url.endsWith("/areas")) return reply({ areas: [area(elevations)] });
+      if (url.includes("/weather/forecast?")) {
+        const derived = url.includes("elevationFeet=")
+          ? { derived: true, derivedFromElevation: 10536, notes: [note] }
+          : {};
+        return reply({ ...sampleForecast(), ...derived });
+      }
+      return reply({ code: "not_found" }, 404);
+    });
+    vi.stubGlobal("fetch", fetch);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const searchParams = Promise.resolve({ ...input, ...params });
+      const { prelude } = await prerender(await ForecastPage({ searchParams }));
+      const page = await new Response(prelude).text();
+      const urls = fetch.mock.calls.map(([url]) => url);
+      return { page, urls };
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  };
+  const asked = (urls: string[], path: string) => urls.filter((u) => u.includes(path));
+
+  it("GivenTheSkiLineInTheAddress_WhenTheForecastLoads_ThenTheWeatherIsAskedThereAndTheRestIsNot", async () => {
+    const { page, urls } = await render({ area: "mesa1", elevation: "12000" });
+    expect(asked(urls, "/weather/forecast?")).toEqual([
+      "http://api:8080/weather/forecast?latitude=39.11539&longitude=-107.6584&elevationFeet=12000",
+    ]);
+    expect(asked(urls, "/weather/probabilities?")[0]).toContain("elevationFeet=12000");
+    for (const path of ["/avalanche/forecast?", "/snow/"]) {
+      for (const url of asked(urls, path)) expect(url).not.toContain("elevationFeet");
+    }
+    expect(page).toContain('area=mesa1&amp;elevation=12000" aria-current="page"');
+    expect(page).toContain("Worked out from the forecast at 10,536 ft.");
+    expect(page).toContain("Water and wind are the same at every elevation");
+  });
+
+  it("GivenNoElevationOrOneTheAreaDoesntFollow_WhenTheForecastLoads_ThenThePlacesOwn", async () => {
+    for (const params of [{ area: "mesa1" }, { area: "mesa1", elevation: "13000" }]) {
+      const { page, urls } = await render(params);
+      expect(asked(urls, "/weather/forecast?")).toEqual([
+        "http://api:8080/weather/forecast?latitude=39.11539&longitude=-107.6584",
+      ]);
+      expect(page).toContain('area=mesa1" aria-current="page"');
+      expect(page).not.toContain("Worked out from the forecast");
+    }
+  });
+
+  it("GivenAnAreaWithOneElevation_WhenTheForecastLoads_ThenNoSwitch", async () => {
+    const { page } = await render({ area: "mesa1" }, [{ label: "Lake", feet: 10536 }]);
+    expect(page).not.toContain("elevation-switch");
+    expect(page).toContain("Edit elevations");
+  });
 });

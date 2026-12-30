@@ -38,6 +38,7 @@ const field = (
 ) =>
   renderToStaticMarkup(
     <SnowField
+      startClosed={[]}
       hourly={view.hourly}
       days={view.fieldDays}
       start={35}
@@ -86,8 +87,8 @@ describe("chance bands and model lines", () => {
     expect(snow).not.toContain('class="range"');
     expect(snow).not.toContain('class="solid"');
     // The gusts have bands too; the precipitation row stays bars.
-    expect(row(html, "Wind and gusts")).toContain('class="band-outer"');
-    expect(row(html, "Water per hour")).not.toContain("band-");
+    expect(row(html, "Wind gusts")).toContain('class="band-outer"');
+    expect(row(html, "Snowfall per 6 hours")).not.toContain("band-");
     expect(html).toMatch(/type="checkbox" checked=""[^>]*\/>Model lines/);
     expect(html).toMatch(/type="checkbox"[^>]*checked=""\/>Chance bands from/);
     expect(html).not.toContain("view-switch");
@@ -141,7 +142,7 @@ describe("chance bands and model lines", () => {
     expect(row(noLines, "Snow total")).toContain('class="band-outer"');
     for (const html of [noBands, neither]) {
       expect(row(html, "Snow total")).not.toContain("band-");
-      expect(row(html, "Wind and gusts")).not.toContain("band-");
+      expect(row(html, "Wind gusts")).not.toContain("band-");
     }
     // With the bands off, the snow total is the models' chart as before: shading and middle line.
     expect(row(noBands, "Snow total")).toContain('class="range"');
@@ -253,9 +254,9 @@ describe("chance bands and model lines", () => {
     p.models[1]!.hourly.gust = p.models[1]!.hourly.gust.map(() => null);
     const panel = probabilityPanel({ ok: true, probabilities: p }, view.hourly.times);
     const html = field(panel, { ensemble: "EcmwfEnsemble" });
-    expect(row(html, "Wind and gusts")).not.toContain("band-");
-    expect(row(html, "Wind and gusts")).toContain('class="range"');
-    expect(plain(row(html, "Wind and gusts"))).toContain(
+    expect(row(html, "Wind gusts")).not.toContain("band-");
+    expect(row(html, "Wind gusts")).toContain('class="line model-');
+    expect(plain(row(html, "Wind gusts"))).toContain(
       "The ECMWF ensemble sends no gusts, so this row has no bands.",
     );
     expect(row(html, "Snow total")).toContain('class="band-outer"');

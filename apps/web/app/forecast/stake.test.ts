@@ -7,6 +7,7 @@ import {
   dayRangeText,
   hourAt,
   hourLabel,
+  hourLabelParts,
   hourWords,
   isSideways,
   midnightHours,
@@ -18,7 +19,6 @@ import {
   snowTop,
   startHour,
   thumbCentre,
-  waterText,
   xAt,
   CARD_WIDTH,
   cardBox,
@@ -70,6 +70,15 @@ describe("stake start", () => {
     expect(hourLabel("2026-12-30T23:00:00-07:00")).toBe("Wed Dec 30, 11 PM");
     expect(hourLabel("2027-01-01T01:00:00-07:00")).toBe("Fri Jan 1, 1 AM");
     expect(hourWords("2026-12-30T23:00:00-07:00")).toBe("Wednesday, December 30, 11 PM");
+  });
+
+  it("GivenAnHour_WhenSplitForThePinnedRow_ThenTheWeekdayCanDropAndTheDateAndHourStay", () => {
+    expect(hourLabelParts("2026-09-30T12:00:00-08:00")).toEqual({
+      weekday: "Wed",
+      dateTime: "Sep 30, 12 PM",
+    });
+    const { weekday, dateTime } = hourLabelParts("2026-12-30T23:00:00-07:00");
+    expect(`${weekday} ${dateTime}`).toBe(hourLabel("2026-12-30T23:00:00-07:00"));
   });
 });
 
@@ -163,7 +172,7 @@ describe("readings at the stake", () => {
     expect(read.snow.middle).toBe("4.5″");
   });
 
-  it("GivenFriday11Pm_WhenRead_ThenTemperatureWaterAndWindMatchTheModels", () => {
+  it("GivenFriday11Pm_WhenRead_ThenTemperatureAndWindMatchTheModels", () => {
     expect(values(read.temperature.models)).toEqual({
       NBM: "32",
       ECMWF: "35",
@@ -171,8 +180,7 @@ describe("readings at the stake", () => {
       GFS: "29",
       AIFS: "30",
     });
-    expect(read.water).toBe("0.00″");
-    expect(read.wind).toEqual({ speed: "5", direction: "northwest", gust: "gusts 11" });
+    expect(read.wind).toMatchObject({ speed: "5", direction: "northwest", gust: "gusts 7–21" });
   });
 
   it("GivenTheLastHour_WhenRead_ThenModelsWithValuesStayAndMissingOnesAreNull", () => {
@@ -181,7 +189,11 @@ describe("readings at the stake", () => {
     expect(end.snow.models.every((m) => m.text !== null)).toBe(true);
     const blank = {
       ...hourly,
-      models: hourly.models.map((m) => ({ ...m, snowTotal: m.snowTotal.map(() => null) })),
+      models: hourly.models.map((m) => ({
+        ...m,
+        snowTotal: m.snowTotal.map(() => null),
+        hours: m.hours.map((h) => ({ ...h, gust: null, freezingLevel: null })),
+      })),
       gust: hourly.gust.map(() => null),
       wind: hourly.wind.map(() => null),
       direction: hourly.direction.map(() => null),
@@ -192,16 +204,14 @@ describe("readings at the stake", () => {
     const missing = readingsAt(blank, start);
     expect(missing.snow.models.map((m) => m.text)).toEqual([null, null, null, null, null]);
     expect(missing.snow.range).toBeNull();
-    expect(missing.water).toBeNull();
-    expect(missing.wind).toEqual({ speed: null, direction: null, gust: "gusts not given" });
-  });
-
-  it("GivenMixedWater_WhenWritten_ThenGivesBothParts", () => {
-    expect(waterText(0.02, 0.01)).toBe("0.02″ snow, 0.01″ rain");
-    expect(waterText(0.02, 0)).toBe("0.02″ snow");
-    expect(waterText(null, 0.013)).toBe("0.01″ rain");
-    expect(waterText(0.004, 0)).toBe("0.00″");
-    expect(waterText(null, null)).toBeNull();
+    expect(missing.wind).toEqual({
+      speed: null,
+      direction: null,
+      gust: "gusts not given",
+      gusts: [],
+    });
+    // A model with no value is left out of the reading, never read as 0 (MEDI-303).
+    expect(missing.freezing).toEqual({ models: [], range: null, sent: false });
   });
 });
 

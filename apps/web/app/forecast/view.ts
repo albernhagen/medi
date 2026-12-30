@@ -20,6 +20,8 @@ import { daysSpan, snowMathParagraphs, SNOW_MATH_TITLE } from "./snow-math";
 import { rightNowText } from "./right-now";
 import { stormHeadline } from "./storm";
 import { nightSpans } from "./hour-by-hour";
+import { forecastSourceLinks } from "./sources";
+import { MORE_FORECASTS } from "./sources-more-forecasts";
 
 /**
  * The most days the hourly charts can show: the reader picks 3, 7 or 14 of them (MEDI-301), and
@@ -136,6 +138,8 @@ export function buildForecastView(
     address: fullAddress(point),
     coordinates,
     elevationFeet: Math.round(point.elevation).toLocaleString("en-US"),
+    /** The point's elevation in feet, for the freezing level chart's dashed line (MEDI-303). */
+    elevation: point.elevation,
     /** The elevation is Open-Meteo's 90 m model, not USGS: the page says "about" and why. */
     elevationApproximate: point.elevationSource === "open-meteo",
     timeZone: zone,
@@ -178,6 +182,8 @@ export function buildForecastView(
     fetched,
     stale: isStale(forecast.fetchedAt, now),
     source: forecast.source,
+    /** The Sources section's links to each model, the point's pages and More forecasts (MEDI-425). */
+    sourceLinks: forecastSourceLinks(forecast, MORE_FORECASTS),
   };
 }
 

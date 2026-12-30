@@ -169,20 +169,38 @@ describe("toApiForecast", () => {
     expect(parsed.daily.models[0]!.high).toHaveLength(b.daily.dates.length);
     expect(parsed.daily.models[0]!.maxWindGust).toHaveLength(b.daily.dates.length);
     expect(parsed.conditions?.weatherCode[0]).toBeNull();
-    // Only the weather code and the feels-like temperature are kept from the conditions.
-    expect(Object.keys(parsed.conditions!)).toEqual(["weatherCode"]);
+    // The weather code, feels-like and the sky chart's series are kept; isDay is not.
+    expect(Object.keys(parsed.conditions!)).toEqual([
+      "weatherCode",
+      "apparentTemperature",
+      "relativeHumidity",
+      "precipitationProbability",
+      "cloudCoverLow",
+      "cloudCoverMid",
+      "cloudCoverHigh",
+      "visibility",
+    ]);
     const feels = body();
+    feels.conditions = { weatherCode: feels.conditions.weatherCode };
     feels.conditions.apparentTemperature = feels.hourly.times.map(() => 8.4);
     feels.conditions.apparentTemperature[1] = null;
     const kept = toApiForecast(feels)!.conditions!;
     expect(Object.keys(kept)).toEqual(["weatherCode", "apparentTemperature"]);
     expect(kept.apparentTemperature?.slice(0, 3)).toEqual([8.4, null, 8.4]);
     const wrong = body();
-    // Feels-like is optional: a bad series is left out and the rest of the forecast still reads.
+    // Each optional series is optional on its own: a bad one is left out and the rest still reads.
     wrong.conditions.apparentTemperature = [8];
-    const withoutFeelsLike = toApiForecast(wrong);
-    expect(withoutFeelsLike).toBeDefined();
-    expect(Object.keys(withoutFeelsLike?.conditions ?? {})).toEqual(["weatherCode"]);
+    wrong.conditions.cloudCoverLow = wrong.hourly.times.map(() => "50");
+    wrong.conditions.visibility = null;
+    const withoutBadOnes = toApiForecast(wrong);
+    expect(withoutBadOnes).toBeDefined();
+    expect(Object.keys(withoutBadOnes?.conditions ?? {})).toEqual([
+      "weatherCode",
+      "relativeHumidity",
+      "precipitationProbability",
+      "cloudCoverMid",
+      "cloudCoverHigh",
+    ]);
 
     // An API from before MEDI-275 sends none of them: the answer still reads, without them.
     const old = body();
@@ -670,5 +688,36 @@ describe("toApiForecast adjusted water (MEDI-357)", () => {
       expect(gfs?.adjustedSnowfall).toBeUndefined();
       expect(forecast?.adjustment?.status).toBe("adjusted");
     }
+  });
+});
+
+describe("another elevation (MEDI-350)", () => {
+  it("GivenAnElevation_WhenGettingTheForecastAndChances_ThenSendsElevationFeet", async () => {
+    const { fetch, api } = client(() => json(apiBody()));
+    await api.getWeatherForecast(coords, 12500);
+    expect(fetch.mock.calls[0]![0]).toBe(
+      "http://api:8080/weather/forecast?latitude=39.11539&longitude=-107.6584&elevationFeet=12500",
+    );
+    await api.getWeatherProbabilities(coords, 12500);
+    expect(fetch.mock.calls[1]![0]).toBe(
+      "http://api:8080/weather/probabilities?latitude=39.11539&longitude=-107.6584&elevationFeet=12500",
+    );
+  });
+
+  it("GivenADerivedAnswer_WhenParsed_ThenKeepsTheOwnElevationAndTheNotes", () => {
+    const note =
+      "Worked out from the forecast at 11,018 ft. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation, because the models can't tell them apart.";
+    const parsed = toApiForecast({
+      ...apiBody(),
+      derived: true,
+      derivedFromElevation: 11018,
+      notes: [note],
+    });
+    expect(parsed?.derived).toEqual({ fromFeet: 11018, notes: [note] });
+  });
+
+  it("GivenThePlacesOwnOrAnOddDerivedPart_WhenParsed_ThenNoDerivedPart", () => {
+    expect(toApiForecast({ ...apiBody(), derived: false })?.derived).toBeUndefined();
+    expect(toApiForecast({ ...apiBody(), derived: true })?.derived).toBeUndefined();
   });
 });

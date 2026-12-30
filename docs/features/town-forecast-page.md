@@ -12,7 +12,7 @@ One in, one out: nothing is replaced. The town forecast takes the place the disc
 - A line under the section links to Avalanche Canada's Mountain Weather Forecast, which has no API.
 - Every quoted word is shown unchanged, in metric units, as plain text. Markup in it shows as text.
 - **Sources** gains "Data Source: Environment and Climate Change Canada (licence): the town forecast and weather alerts, quoted unchanged.", with "licence" linked to the licence, whenever the page shows Environment Canada text. Nothing claims official status.
-- The navigation's Discussion item opens the town forecast section, which has the discussion's id (`#discussion`).
+- The "On this page" row links to the town forecast section, which has the discussion's id (`#discussion`), under the label Discussion (MEDI-431).
 - At 360 px nothing scrolls sideways: a long word or link in the quoted text breaks onto the next line, and the periods go to one column on phones.
 
 ### When there is no town forecast or alert answer

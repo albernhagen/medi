@@ -12,8 +12,8 @@ import (
 )
 
 // SnowSeasonResponse is the body of GET /snow/season: snow water equivalent (the water held in the snow,
-// never depth) against normal at one SNOTEL or British Columbia station, and the season's history (MEDI-473,
-// MEDI-474).
+// never depth) against normal at one SNOTEL, British Columbia or Alberta station, and the season's history
+// (MEDI-473, MEDI-474, MEDI-495).
 type SnowSeasonResponse struct {
 	Station SnowSeasonStation `json:"station"`
 	Summary SnowpackSummary   `json:"summary"`
@@ -37,7 +37,7 @@ type SnowSeasonResponse struct {
 type SnowSeasonStation struct {
 	ID   string `json:"id" example:"713"`
 	Name string `json:"name" example:"Red Mountain Pass"`
-	// Network is SNOTEL or "BC snow station".
+	// Network is SNOTEL, "BC snow station" or "AB snow station".
 	Network       string  `json:"network" example:"SNOTEL"`
 	ElevationFeet float64 `json:"elevationFeet" example:"11060"`
 	DistanceMiles float64 `json:"distanceMiles" example:"0.5"`
@@ -67,8 +67,8 @@ type SnowUsualPeak struct {
 	Day         int     `json:"day" example:"25"`
 }
 
-// SnowNormal says what the normal is: for SNOTEL the 1991-2020 median, years null; for a British Columbia
-// station the median of all years on record, with how many years it covers on the summary's date.
+// SnowNormal says what the normal is: for SNOTEL the 1991-2020 median, years null; for a British Columbia or
+// Alberta station the median of all years on record, with how many years it covers on the summary's date.
 type SnowNormal struct {
 	Kind   string `json:"kind" example:"median"`
 	Period string `json:"period" example:"1991-2020"`
@@ -76,7 +76,7 @@ type SnowNormal struct {
 }
 
 // SnowSeasonSource credits the station's network. Attribution is the licence's statement to show with the
-// data: set for British Columbia's, empty for SNOTEL.
+// data: set for British Columbia's and Alberta's, empty for SNOTEL.
 type SnowSeasonSource struct {
 	Name        string `json:"name" example:"USDA NRCS SNOTEL"`
 	URL         string `json:"url" example:"https://wcc.sc.egov.usda.gov/"`
@@ -117,8 +117,8 @@ type SnowSeasonUnits struct {
 }
 
 // handleGetSnowSeason godoc
-// @Summary Get snow water against normal and the season's history at the nearest SNOTEL or British Columbia station
-// @Description Snow water equivalent (the water held in the snow, never depth) at the nearest station within 50 miles, SNOTEL or British Columbia's together, that has a water reading from the last 3 days and a normal for that day, asking at most 5 SNOTEL stations, nearest first; British Columbia's cost no call of their own. When one network fails, the other's stations are still used. The summary gives the water now, the normal (for SNOTEL the 1991 to 2020 median for the date; for British Columbia the median of every past year on record for the date, with at least 10 years, and normal.years says how many), percent of normal as a whole number (null with reason too_early when the normal is under 1.0 inch), the usual peak and the water now as a percent of it. Days has one entry per day from October 1 to September 30 with this season's water, the normal, the 10th and 90th percentiles and the lowest and highest of past seasons; a value is null when missing, never 0, and the bands need 10 past seasons. PastSeasons has the 10 newest complete past seasons and the highest and lowest peaks on record. Summaries are cached for 1 hour and season histories for 6 hours.
+// @Summary Get snow water against normal and the season's history at the nearest SNOTEL, British Columbia or Alberta station
+// @Description Snow water equivalent (the water held in the snow, never depth) at the nearest station within 50 miles, SNOTEL's, British Columbia's and Alberta's together, that has a water reading from the last 3 days and a normal for that day, asking at most 5 SNOTEL and 5 Alberta stations, nearest first; British Columbia's cost no call of their own. When one network fails, the others' stations are still used. The summary gives the water now, the normal (for SNOTEL the 1991 to 2020 median for the date; for British Columbia and Alberta the median of every past year on record for the date, with at least 10 years, and normal.years says how many), percent of normal as a whole number (null with reason too_early when the normal is under 1.0 inch), the usual peak and the water now as a percent of it. Days has one entry per day from October 1 to September 30 with this season's water, the normal, the 10th and 90th percentiles and the lowest and highest of past seasons; a value is null when missing, never 0, and the bands need 10 past seasons. PastSeasons has the 10 newest complete past seasons and the highest and lowest peaks on record. Summaries are cached for 1 hour and season histories for 6 hours.
 // @Tags snow
 // @Produce json
 // @Param Authorization header string true "Bearer <Firebase ID token>"

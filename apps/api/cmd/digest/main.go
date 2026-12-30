@@ -111,9 +111,6 @@ type settings struct {
 	userAgent string
 	cutoff    time.Duration // MEDI_DIGEST_SCHEDULE_END, as time after midnight in Denver
 	logger    *slog.Logger
-	// caicReaders and regional give CAIC's Regional Discussion to the named emails only (MEDI-177).
-	caicReaders []string
-	regional    digest.RegionalDiscussions
 }
 
 // mailerName says in the printed report where the mail went.
@@ -374,11 +371,10 @@ func newService(s settings) (runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	cond, av, caic, err := openForecasts(s, a.client)
+	cond, av, err := openForecasts(s, a.client)
 	if err != nil {
 		return nil, err
 	}
-	s.caicReaders, s.regional = caic.readers, caic.reader
 	return nightly{digest: wire(s, a, cond, av), water: openWater(s, a, cond.locate).run,
 		backfill: openBackfill(s, a, cond.budget, cond.locate).run, logger: s.logger}, nil
 }
@@ -399,10 +395,10 @@ func openWater(s settings, a adapters, locate func(lat, lon float64) (*types.For
 // service also answers whether today's forecast is out, so both share its cache. The Open-Meteo
 // budget is the digest's daily total in Firestore, shared by every run that day (MEDI-204). Forecasts
 // are read from and saved to the same Firestore answers the API uses (ADR-0115).
-func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest.AvalancheSource, caicSetup, error) {
+func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest.AvalancheSource, error) {
 	cfg, err := config.Load()
 	if err != nil {
-		return nil, nil, caicSetup{}, err
+		return nil, nil, err
 	}
 	var store summary.Store = firestoresummaries.New(client)
 	budget := openmeteo.NewDailyBudget(min(cfg.OpenMeteo.DailyCap, digestOpenMeteoCap), time.Now, s.logger).
@@ -413,19 +409,19 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 	forecastCache := weather.NewForecastCache(cfg, s.logger, budget, answers)
 	weatherSvc, err := weather.NewWeatherServiceWithCache(cfg, s.logger, forecastCache)
 	if err != nil {
-		return nil, nil, caicSetup{}, err
+		return nil, nil, err
 	}
 	todaySvc, err := weather.NewTodayService(cfg, s.logger, budget, forecastCache, answers)
 	if err != nil {
-		return nil, nil, caicSetup{}, err
+		return nil, nil, err
 	}
 	townSvc, err := weather.NewTownForecastService(cfg, s.logger)
 	if err != nil {
-		return nil, nil, caicSetup{}, err
+		return nil, nil, err
 	}
 	tzSvc, err := timezone.NewService()
 	if err != nil {
-		return nil, nil, caicSetup{}, err
+		return nil, nil, err
 	}
 	avalancheSvc := avalanche.NewAvalancheService(s.logger, cfg.App.UserAgent, tzSvc)
 	builder := summary.NewBuilder(summary.Sources{
@@ -438,20 +434,20 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 	return &forecasts{
 		locate: location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
 		build:  builder.Build,
-		glance: todaySvc.GetToday,
+		// The email follows the place's own elevation only (MEDI-350 leaves it unchanged).
+		glance: func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
 		store:  store,
 		budget: budget,
 		now:    time.Now,
 		logger: s.logger,
-	}, avalancheLookup{avalancheSvc}, openCAIC(s, cfg.CAIC, cfg.App.UserAgent), nil
+	}, avalancheLookup{avalancheSvc}, nil
 }
 
 // wire builds the digest service over the adapters and the forecast sources.
 func wire(s settings, a adapters, cond digest.Conditions, av digest.AvalancheSource) runner {
 	return digest.NewService(a.invites, a.accounts, savedAreas{store: firestoreareas.New(a.client), portal: s.portal}, cond,
 		firestoresent.New(a.client, time.Now), a.mailer, s.logger,
-		digest.Options{SendCap: s.sendCap, Avalanche: av, Cutoff: s.cutoff, MaxFailedSends: a.maxFailedSends,
-			CAICReaders: s.caicReaders, Regional: s.regional})
+		digest.Options{SendCap: s.sendCap, Avalanche: av, Cutoff: s.cutoff, MaxFailedSends: a.maxFailedSends})
 }
 
 // portalOrigin reads MEDI_PUBLIC_URL, the site's address the email links to: an origin, with no path,

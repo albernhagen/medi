@@ -4,6 +4,7 @@ import {
   areaFacts,
   compassPoint,
   DEFAULT_SORT,
+  elevationLines,
   fetchTimeText,
   gustText,
   leadSentence,
@@ -14,6 +15,7 @@ import {
   sortRows,
   SORT_STORAGE_KEY,
   temperatureText,
+  windowOf,
   writeSort,
   type CompareRow,
   type SortStore,
@@ -342,5 +344,64 @@ describe("cell words", () => {
     expect(fetchTimeText("2026-12-30T16:05:00Z", "UTC")).toBe("4:05 PM UTC");
     expect(fetchTimeText("2026-12-30T16:05:00Z", "America/Denver")).toBe("9:05 AM MST");
     expect(fetchTimeText("not a time", "UTC")).toBe("");
+  });
+});
+
+describe("elevations on the Areas table (MEDI-350)", () => {
+  const twoElevations = glance(
+    { next24h: range(1, 2), next3d: range(2, 4), next7d: range(4, 6) },
+    {},
+    {
+      elevations: [
+        {
+          label: "Pass",
+          feet: 11018,
+          next24h: range(1, 2),
+          next3d: range(2, 4),
+          next7d: range(4, 6),
+        },
+        {
+          label: "Ski line",
+          feet: 12500,
+          next24h: range(1.5, 3),
+          next3d: range(3, 5),
+          next7d: range(5, 7),
+        },
+      ],
+    },
+  );
+
+  it("GivenTwoElevations_WhenTheSnowCellsAreWritten_ThenEachIsTheLowestToHighestAcrossThem", () => {
+    expect(windowOf(twoElevations, "next7d")).toEqual({ low: 4, high: 7, models: 5 });
+    expect(snowCellText(twoElevations, "next7d")).toBe("4.0–7.0″");
+    expect(snowCellText(twoElevations, "next24h")).toBe("1.0–3.0″");
+  });
+
+  it("GivenTwoElevations_WhenSorted_ThenTheRangeAcrossThemCounts", () => {
+    const single = glance({ next7d: range(5, 6.5) });
+    const sorted = sortRows([row("Single", single), row("Two", twoElevations)], DEFAULT_SORT);
+    expect(sorted.map((r) => r.area.name)).toEqual(["Two", "Single"]);
+  });
+
+  it("GivenTwoElevations_WhenTheDetailIsWritten_ThenALinePerElevation", () => {
+    expect(elevationLines(twoElevations)).toEqual([
+      "Pass, 11,018 ft: next 24 h 1.0–2.0″, 3 days 2.0–4.0″, 7 days 4.0–6.0″",
+      "Ski line, 12,500 ft: next 24 h 1.5–3.0″, 3 days 3.0–5.0″, 7 days 5.0–7.0″",
+    ]);
+  });
+
+  it("GivenOneElevationOrAnOlderApi_WhenWritten_ThenThePlacesOwnRangeAndNoDetail", () => {
+    const one = glance(
+      { next7d: range(4, 6) },
+      {},
+      {
+        elevations: [
+          { label: "Pass", feet: 11018, next24h: null, next3d: null, next7d: range(4, 6) },
+        ],
+      },
+    );
+    expect(snowCellText(one, "next7d")).toBe("4.0–6.0″");
+    expect(elevationLines(one)).toEqual([]);
+    expect(snowCellText(glance({ next7d: range(4, 6) }), "next7d")).toBe("4.0–6.0″");
   });
 });

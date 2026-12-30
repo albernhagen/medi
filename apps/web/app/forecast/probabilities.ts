@@ -70,18 +70,28 @@ export type ProbabilityResult =
   | { ok: false; failure: ForecastFailure | "signed_out" }
   | RateLimited;
 
-/** Port: where the probabilities for a point come from. lib/medi-api-client.ts is the adapter. */
+/**
+ * Port: where the probabilities for a point come from. lib/medi-api-client.ts is the adapter. With
+ * `elevationFeet` they are for that elevation of the place (MEDI-350).
+ */
 export interface WeatherProbabilitySource {
-  getWeatherProbabilities(coordinates: Coordinates): Promise<ProbabilityResult>;
+  getWeatherProbabilities(
+    coordinates: Coordinates,
+    elevationFeet?: number | null,
+  ): Promise<ProbabilityResult>;
 }
 
 /** The probabilities for the typed point, or null when the point is missing or doesn't parse. */
 export async function lookUpProbabilities(
   input: LookupInput,
   source: WeatherProbabilitySource,
+  elevationFeet: number | null = null,
 ): Promise<ProbabilityResult | null> {
   const parsed = parseCoordinates(input);
-  return parsed.ok ? source.getWeatherProbabilities(parsed.coordinates) : null;
+  if (!parsed.ok) return null;
+  return elevationFeet === null
+    ? source.getWeatherProbabilities(parsed.coordinates)
+    : source.getWeatherProbabilities(parsed.coordinates, elevationFeet);
 }
 
 // --- The band style, in one place (design.md: Ensemble percentiles) ---

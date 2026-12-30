@@ -8,6 +8,8 @@ const area = {
   longitude: -107.6584,
   placeName: "Mesa Lake Shore Trail",
   createdAt: "2026-12-26T09:00:00Z",
+  // An area the API knows no elevations for yet (MEDI-348).
+  elevations: [] as { label: string; feet: number }[],
 };
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -189,5 +191,69 @@ describe("deleteArea (DELETE /areas/{id})", () => {
   it("GivenATimeout_WhenDeleting_ThenTheApiCouldntBeReached", async () => {
     const { client } = api(() => Promise.reject(new DOMException("timed out", "TimeoutError")));
     expect(await client.deleteArea("a1")).toEqual({ ok: false, failure: "unavailable" });
+  });
+});
+
+describe("elevations (MEDI-350)", () => {
+  const elevations = [
+    { label: "Pass", feet: 11018 },
+    { label: "Ski line", feet: 12500 },
+  ];
+
+  it("GivenAnAreaWithElevations_WhenListed_ThenKeepsThem", async () => {
+    const { client } = api(() => reply({ areas: [{ ...area, elevations }] }));
+    expect(await client.listAreas()).toEqual({ ok: true, areas: [{ ...area, elevations }] });
+  });
+
+  it("GivenAnOddElevation_WhenListed_ThenTheListIsUnreadable", () => {
+    for (const odd of [
+      [{ label: "Pass" }],
+      [{ label: 1, feet: 2 }],
+      [{ label: "x", feet: 30000 }],
+      "x",
+    ]) {
+      expect(toApiAreas({ areas: [{ ...area, elevations: odd }] })).toBeUndefined();
+    }
+    expect(
+      toApiAreas({ areas: [{ ...area, elevations: [...elevations, ...elevations] }] }),
+    ).toBeUndefined();
+  });
+
+  it("GivenNewElevations_WhenSaved_ThenPutsTheWholeList", async () => {
+    const { client, fetch } = api(() => reply({ ...area, elevations }));
+    const sent = [
+      { label: "Pass", feet: null },
+      { label: "Ski line", feet: 12500 },
+    ];
+    expect(await client.setAreaElevations("a1", sent)).toEqual({
+      ok: true,
+      area: { ...area, elevations },
+    });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("http://api:8080/areas/a1/elevations");
+    expect(init?.method).toBe("PUT");
+    expect(JSON.parse(String(init?.body))).toEqual({ elevations: sent });
+  });
+
+  it.each([
+    [400, "invalid_elevation", "invalid_elevation"],
+    [400, "too_many_elevations", "too_many_elevations"],
+    [400, "invalid_elevation_label", "invalid_elevation_label"],
+    [404, "not_found", "not_found"],
+    [409, "no_own_elevation", "no_own_elevation"],
+    [400, "invalid_name", "unavailable"],
+    [503, "areas_unavailable", "unavailable"],
+  ])("GivenHttp%sCode%s_WhenSaved_Then%s", async (status, code, failure) => {
+    const { client } = api(() => reply({ code }, status));
+    expect(await client.setAreaElevations("a1", [])).toEqual({ ok: false, failure });
+  });
+
+  it("GivenAnIdThatIsntPlain_WhenSaved_ThenNoCall", async () => {
+    const { client, fetch } = api(() => reply({}));
+    expect(await client.setAreaElevations("../me", [])).toEqual({
+      ok: false,
+      failure: "not_found",
+    });
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
