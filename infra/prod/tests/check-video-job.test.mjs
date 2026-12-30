@@ -43,12 +43,24 @@ test("shows what each run did", () => {
 
 test("a failed newest run gives the service and status, never the error's text", () => {
   const { status, stdout, stderr } = run(
-    `${failed} error="some private text" service=Gemini status=402`,
+    `${failed} error="some private text" service="Gemini API" status=402`,
     'level=INFO msg="video transcript run" outcome=stored video=abcDEF_12-3',
   );
   expect(status).not.toBe(0);
-  expect(stdout).toContain("failed abcDEF_12-3 Gemini 402");
+  expect(stdout).toContain("failed abcDEF_12-3 Gemini API 402");
   expect(stdout + stderr).not.toContain("private");
+});
+
+test("success words inside an error don't turn a failure into a success", () => {
+  for (const words of [
+    "outcome=stored video=abcDEF_12-3",
+    'outcome=\\"already stored\\" video=x',
+  ]) {
+    const { status, stdout } = run(`${failed} error="${words}"`, `${failed} error="${words}`);
+    expect(status).not.toBe(0);
+    expect(stdout).not.toContain("Z stored");
+    expect(stdout).not.toContain("already stored");
+  }
 });
 
 test("a failure without a status, the daily limit, unknown text and no runs all fail", () => {

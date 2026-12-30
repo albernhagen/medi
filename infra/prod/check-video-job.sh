@@ -8,13 +8,15 @@ filter='resource.type="cloud_run_job" AND resource.labels.job_name="medi-video-f
 lines="$(gcloud logging read "$filter" --freshness=2d --limit=12 --format=json)"
 runs="$(jq -r '
   def id: (.textPayload | capture(" video=(?<v>[A-Za-z0-9_-]{11})( |$)").v) // "none";
+  # The message comes before any error text, which must never decide the outcome.
+  def ran($m): .textPayload | test("^time=[^ ]+ level=[A-Z]+ msg=\"video transcript " + $m + "\"( |$)");
   .[] | .timestamp[0:16] + "Z " +
-    (if .textPayload | test("outcome=stored( |$)") then "stored " + id
-     elif .textPayload | test("outcome=\"already stored\"") then "already stored " + id
-     elif .textPayload | test("outcome=\"no matching video\"") then "no matching video"
-     elif .textPayload | test("requests are used up") then "daily limit reached " + id
-     elif .textPayload | test("not stored; the last stored one stays") then
-       "failed " + id + ((.textPayload | capture(" service=\"?(?<s>Gemini|YouTube)[^=]* status=(?<n>[0-9]{3})( |$)") | " \(.s) \(.n)") // "")
+    (if ran("run") and (.textPayload | test(" outcome=stored video=[^ ]*$")) then "stored " + id
+     elif ran("run") and (.textPayload | test(" outcome=\"already stored\" video=[^ ]*$")) then "already stored " + id
+     elif ran("run") and (.textPayload | test(" outcome=\"no matching video\" video=[^ ]*$")) then "no matching video"
+     elif ran("not stored: today.s Gemini requests are used up[^\"]*") then "daily limit reached " + id
+     elif ran("not stored; the last stored one stays") then
+       "failed " + id + ((.textPayload | capture(" service=\"(?<s>Gemini API|YouTube Data API)\" status=(?<n>[0-9]{3})$") | " \(.s) \(.n)") // "")
      else "unknown" end)' <<<"$lines")"
 
 if [ -z "$runs" ]; then
