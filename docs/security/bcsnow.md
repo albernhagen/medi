@@ -1,6 +1,6 @@
 # Security: British Columbia snow stations
 
-Covers the British Columbia part of `GET /snow/stations` (MEDI-354, ADR-0174) and its daily call cap (MEDI-371, ADR-0176): `apps/api/internal/providers/bcsnow` (the adapter) and `apps/api/internal/snowpack/bcstations.go` (the domain rules). The route, its sign-in and its rate limit are unchanged ([snow stations](snow-stations.md)).
+Covers the British Columbia part of `GET /snow/stations` (MEDI-354, ADR-0174), its daily call cap (MEDI-371, ADR-0176), and its use by forecast scores and the digest job's measured water (MEDI-373, ADR-0178): `apps/api/internal/providers/bcsnow` (the adapter) and `apps/api/internal/snowpack/bcstations.go` (the domain rules). The route, its sign-in and its rate limit are unchanged ([snow stations](snow-stations.md)).
 
 ## Entry points
 
@@ -8,9 +8,11 @@ Covers the British Columbia part of `GET /snow/stations` (MEDI-354, ADR-0174) an
 | -------------------------------------- | -------------------- | --------------------- | --------------------------------------------------------------------------------------------------- |
 | Outbound calls to `www.env.gov.bc.ca`  | Only the API process | HTTPS, no credentials | `SW.csv`, `SD.csv`, `PC.csv`, `TA.csv`: each at most once an hour, 8 MB body cap, 20-second timeout |
 | Outbound calls to `openmaps.gov.bc.ca` | Only the API process | HTTPS, no credentials | The station list (GeoJSON): at most once a day, 1 MB body cap, 20-second timeout                    |
+| The same two hosts from the digest job | Only the digest job  | HTTPS, no credentials | `SW.csv`, `PC.csv` and the list, once a run, under the job's own client and cap (MEDI-373)          |
 
 ## Mitigations in place
 
+- Forecast scores share the API's client, so they add no downloads or cap of their own. A station's id from the feed goes into a Firestore document ID (`BC:{id}_{date}`) only after the adapter's id check (3 to 10 capital letters or digits) and the store's own document ID check.
 - The source is asked only for a point inside a box around British Columbia (latitude 47.9 to 60.5, longitude -139.6 to -113.5). A US point makes no call there.
 - At most 300 calls a UTC day per API process go to both hosts together. Over the cap the adapter makes no call until 00:00 UTC, returns an error that says the cap was reached, and logs it once a day; the source shows `failed`.
 - The data is under the Open Government Licence - British Columbia. Every answer that shows its stations carries the licence's attribution statement in `sources`.
@@ -27,3 +29,4 @@ Covers the British Columbia part of `GET /snow/stations` (MEDI-354, ADR-0174) an
 | R-MEDI-354   | The files grow one row an hour. At about 740 bytes a row the largest passes the 8 MB cap only after about 11,000 rows, more than a water year, but a wider file would fail sooner, as a `failed` source | low      | open   | Andy  | The cap error is logged; raise the cap if the log shows it                                               |
 | R-MEDI-354-2 | The tests use hand-written samples in the live shape of 2026-12-29, because the build sandbox can't reach the source; a format change shows as a failed source or missing values, not as wrong numbers  | low      | open   | Andy  | Fetch the four files and the list once by hand and compare their first lines with `bcsnow/testdata`      |
 | R-MEDI-371   | The daily cap is counted in memory per API process, so each instance and each restart gets 300 calls; a source that fails all day can see 300 calls per instance                                        | low      | open   | Andy  | Cloud Run's instance cap bounds the total; move the count to Firestore if the source ever states a limit |
+| R-MEDI-373   | The digest job builds its own client each run, so its cap and cache start fresh each run; each run reads 2 files and the list about once each, since a failure is kept a minute                         | low      | open   | Andy  | The job runs a few times a morning; move the cap to Firestore if the source ever states a limit          |

@@ -6,11 +6,12 @@ This is the web side only. The Go API does not serve `GET /weather/accuracy` yet
 
 ## Product
 
-- Shown only for a point the forecast places in the US, the same points as the measured snow depth. A Canadian or unknown point has no section and makes no call.
+- Shown only for a point the forecast places in the US, the same points as the measured snow depth, or in British Columbia or Alberta (MEDI-373, [BC forecast scores](bc-forecast-scores.md)). An Alberta point gets one sentence saying Alberta is not covered, with no call. Any other Canadian or unknown point has no section and makes no call.
+- A British Columbia station is named with its network ("Mount Abbott, a BC snow station"), and a line under the station line gives the Open Government Licence - British Columbia statement.
 - A table with one row per model that has at least 14 scored days in the period: the model, its typical miss a day (the mean absolute gap between forecast and measured water, in inches, two decimals), its lean ("Too much by 0.02 in", "Too little by 0.03 in" or "About right" when the mean gap rounds to 0.00) and its scored days. Smallest typical miss first.
 - Above the table, two sentences say what the score means: Medi compares each model's water forecast for the point with the water the station measured; the typical miss is the average gap a day, so smaller is better; the lean says whether a model tends to forecast too much or too little.
 - One quiet line names the station, its distance and elevation against the point, and the period: "Red Mountain Pass SNOTEL, 0.5 miles away at 11,060 ft, 62 ft below this point, from Oct 30 to Dec 28." It links to the station's page.
-- No station within 25 miles: one sentence saying there is no station to compare against, and no table.
+- No snow station within 25 miles: one sentence saying there is no station to compare against, and no table.
 - No model with 14 scored days, or the API says `not_enough_data`: one sentence saying the station doesn't have enough data yet, and no table.
 - The call failed or timed out (15 seconds): one sentence saying the accuracy didn't load. The rest of the page still shows. While it loads: one loading line. The forecast never waits for it.
 - Layout: a full-width row under the two lower columns above 1000 px, under a 1 px rule; one column below. The table uses the snow by model table's look, in both themes, with no colour of its own.
@@ -31,7 +32,7 @@ The page expects this contract from the API. The API does not serve the route ye
 
 The 200 body:
 
-- `station`: `id`, `name`, `elevation` (feet), `distance` (miles from the point, at most 25: a farther station makes the answer unreadable, because the page says the station is within 25 miles), `url` (the station's https page on `wcc.sc.egov.usda.gov`), as in `GET /snow/depth`. Other fields are ignored.
+- `station`: `id`, `name`, `network` (`SNOTEL` or `BC snow station`; none means `SNOTEL`), `elevation` (feet), `distance` (miles from the point, at most 25: a farther station makes the answer unreadable, because the page says the station is within 25 miles), `url` (the station's https page: on `wcc.sc.egov.usda.gov` for SNOTEL, on `open.canada.ca` for British Columbia), as in `GET /snow/depth`. Other fields are ignored.
 - `from`, `to`: the period's first and last day, `YYYY-MM-DD`, at most 61 days counting both ends.
 - `models`: at most 20, each model once: `model` (the API's id, such as `NcepNbmConus`), `name` (`NBM`), `days` (whole days with both a forecast and a reading, no more than the period), `meanError` (mean of forecast minus measured water, inches a day; above 0 forecasts too much) and `meanAbsoluteError` (mean size of the gap, inches a day, 0 or more). Both are at most 100 in size.
 

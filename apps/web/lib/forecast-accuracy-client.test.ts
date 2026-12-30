@@ -48,7 +48,7 @@ describe("getForecastAccuracy", () => {
     expect(await api.getForecastAccuracy(coords)).toEqual({
       ok: true,
       accuracy: {
-        station,
+        station: { ...station, network: "SNOTEL" },
         from: "2026-10-30",
         to: "2026-12-28",
         models: [nbm, { ...nbm, model: "GfsSeamless", name: "GFS", meanError: -0.05 }],
@@ -98,6 +98,15 @@ describe("toApiForecastAccuracy", () => {
     expect(toApiForecastAccuracy(body({ models: [] }))?.models).toEqual([]);
   });
 
+  it("GivenABritishColumbiaStation_ThenItsNetworkAndItsLinkOnOpenCanada", () => {
+    const bcUrl = "https://open.canada.ca/data/en/dataset/3a34bdd1-61b2-4687-8b55-c5db5e13ff50";
+    const got = toApiForecastAccuracy(
+      body({ station: { ...station, id: "2A06P", network: "BC snow station", url: bcUrl } }),
+    );
+    expect(got?.station.network).toBe("BC snow station");
+    expect(got?.station.url).toBe(bcUrl);
+  });
+
   it("GivenAFullSixtyDays_ThenReadable", () => {
     expect(toApiForecastAccuracy(body({ from: "2026-10-30", to: "2026-12-28" }))).toBeDefined();
   });
@@ -105,6 +114,15 @@ describe("toApiForecastAccuracy", () => {
   it.each([
     ["a link off the NRCS site", { station: { ...station, url: "https://example.com/713" } }],
     ["an http link", { station: { ...station, url: "http://wcc.sc.egov.usda.gov/713" } }],
+    ["an unknown network", { station: { ...station, network: "Alberta" } }],
+    [
+      "a BC station linking to the NRCS site",
+      { station: { ...station, network: "BC snow station" } },
+    ],
+    [
+      "a SNOTEL station linking to open.canada.ca",
+      { station: { ...station, network: "SNOTEL", url: "https://open.canada.ca/data" } },
+    ],
     ["no station name", { station: { ...station, name: " " } }],
     ["a period that ends first", { from: "2026-12-28", to: "2026-10-30" }],
     ["a period over 61 days", { from: "2026-10-01", to: "2026-12-28" }],

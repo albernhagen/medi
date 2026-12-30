@@ -269,17 +269,16 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 
 	// GET /snow/stations also lists British Columbia's stations for a point near the province (MEDI-354,
 	// ADR-0174).
-	snowDepthSvc := snowpack.NewService(logger, cfg.App.UserAgent, bcsnow.NewClient(logger, cfg.App.UserAgent))
+	// One British Columbia client serves the stations route and the forecast scores, so they share one
+	// download and one daily call cap (ADR-0178).
+	bcClient := bcsnow.NewClient(logger, cfg.App.UserAgent)
+	snowDepthSvc := snowpack.NewService(logger, cfg.App.UserAgent, bcClient)
 	// Forecast scores read past forecasts from Open-Meteo's Previous Runs API, one call per station a
 	// day, from a tenth of the budget so they can't stop the forecast (ADR-0160).
 	previousRuns := openmeteo.NewBudgetedPreviousRunsClient(openmeteo.NewClient(logger, cfg.App.UserAgent),
 		budget.Share(cfg.OpenMeteo.DailyCap*forecastScoresCapShare, "forecast-scores"))
-	scoresSvc := forecastscore.NewService(
-		sources.Stations{Depths: snowDepthSvc},
-		sources.MeasuredWater{Provider: snotel.NewClient(logger, cfg.App.UserAgent)},
-		sources.Forecasts{Provider: previousRuns},
-		time.Now,
-	)
+	stations, measured := newForecastScoreSources(snowDepthSvc, bcClient, snotel.NewClient(logger, cfg.App.UserAgent))
+	scoresSvc := forecastscore.NewService(stations, measured, sources.Forecasts{Provider: previousRuns}, time.Now)
 
 	app := &App{
 		meService:             meSvc,

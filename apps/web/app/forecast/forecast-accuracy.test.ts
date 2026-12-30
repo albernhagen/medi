@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  BC_ATTRIBUTION,
   accuracyView,
   leanText,
   accuracyEnabled,
@@ -13,6 +14,7 @@ import type { ForecastState } from "./forecast";
 import { sampleForecast } from "./sample";
 
 const station = {
+  network: "SNOTEL" as const,
   id: "713",
   name: "Red Mountain Pass",
   elevation: 11060,
@@ -36,12 +38,15 @@ const accuracy = (models: ApiModelScore[]): ApiForecastAccuracy => ({
   models,
 });
 
-const ready = (countryCode: string): ForecastState => {
+const ready = (countryCode: string, province?: string): ForecastState => {
   const forecast = sampleForecast();
   return {
     status: "ready",
     input: { latitude: "37.8989", longitude: "-107.7128" },
-    forecast: { ...forecast, point: { ...forecast.point, countryCode } },
+    forecast: {
+      ...forecast,
+      point: { ...forecast.point, countryCode, state: province ?? forecast.point.state },
+    },
   };
 };
 
@@ -58,6 +63,28 @@ describe("lookUpAccuracy", () => {
     expect(getForecastAccuracy).not.toHaveBeenCalled();
   });
 
+  it("GivenABritishColumbiaPoint_ThenAsksTheSource", async () => {
+    const getForecastAccuracy = vi.fn(async () => ({ ok: false, failure: "no_station" }) as const);
+    const got = await lookUpAccuracy(
+      ready("CA", "British Columbia"),
+      { getForecastAccuracy },
+      true,
+    );
+    expect(got).toEqual({ ok: false, failure: "no_station" });
+    expect(getForecastAccuracy).toHaveBeenCalledOnce();
+  });
+
+  it("GivenAnAlbertaPoint_ThenNotCoveredWithNoCall", async () => {
+    const getForecastAccuracy = vi.fn();
+    expect(await lookUpAccuracy(ready("ca", "Alberta"), { getForecastAccuracy }, true)).toEqual({
+      ok: false,
+      failure: "not_covered",
+    });
+    expect(getForecastAccuracy).not.toHaveBeenCalled();
+    // Switched off, Alberta has no section either.
+    expect(await lookUpAccuracy(ready("ca", "Alberta"), { getForecastAccuracy }, false)).toBeNull();
+  });
+
   it("GivenTheSectionIsSwitchedOff_ThenMakesNoCall", async () => {
     const getForecastAccuracy = vi.fn();
     expect(await lookUpAccuracy(ready("us"), { getForecastAccuracy }, false)).toBeNull();
@@ -72,6 +99,18 @@ describe("lookUpAccuracy", () => {
 });
 
 describe("accuracyView", () => {
+  it("GivenABritishColumbiaStation_ThenNamesItsNetworkAndCarriesTheLicence", () => {
+    const view = accuracyView(
+      {
+        ...accuracy([score()]),
+        station: { ...station, name: "Mount Abbott", network: "BC snow station" },
+      },
+      11122,
+    );
+    expect(view.kind === "table" && view.station).toBe("Mount Abbott, a BC snow station");
+    expect(view.kind === "table" && view.attribution).toBe(BC_ATTRIBUTION);
+  });
+
   it("GivenScoredModels_ThenOneRowEachSmallestMissFirst", () => {
     const view = accuracyView(
       accuracy([
@@ -87,6 +126,7 @@ describe("accuracyView", () => {
       where: "0.5 miles away at 11,060 ft, 62 ft below this point",
       url: station.url,
       period: "Oct 30 to Dec 28",
+      attribution: null,
       rows: [
         {
           id: "NcepNbmConus",
