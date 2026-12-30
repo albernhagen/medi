@@ -122,6 +122,11 @@ export interface ChanceDay {
   chances: (number | null)[];
   /** The most members behind any of the day's chances; 0 when the day isn't covered. */
   members: number;
+  /**
+   * The runs' day totals, 10th to 90th percentile, in inches (MEDI-342); null when no run fully
+   * covers the day or the API sent none.
+   */
+  snowfall: { low: number; high: number } | null;
 }
 
 /** One choice in the ensemble select: all of them together, or one ensemble. */
@@ -218,6 +223,10 @@ export function toProbabilityView(api: ApiProbabilities, times: string[]): Proba
           dayName: dayName(day.date),
           chances: picked.map((c) => (c && c.members > 0 ? c.chance : null)),
           members: Math.max(0, ...picked.map((c) => c?.members ?? 0)),
+          snowfall:
+            day.snowfall && day.snowfall.members > 0
+              ? { low: day.snowfall.p10, high: day.snowfall.p90 }
+              : null,
         };
       }),
     };

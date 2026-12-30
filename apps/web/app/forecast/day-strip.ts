@@ -3,6 +3,8 @@
 // only: no React and no clock. The page passes `now` to find today.
 
 import { lengthRange } from "../../lib/units";
+import { isPastSkill, spanRange } from "./long-range";
+import { chanceText, type ChanceDay } from "./probabilities";
 import {
   dayName,
   mean,
@@ -33,9 +35,14 @@ export interface DayCard {
   dateText: string;
   /** "Friday, February 20", for the button's name. */
   dayWords: string;
-  /** Lowest to highest of the models that fully cover the day. */
-  snow: Spread;
-  /** "5–9″", "0.4–2″", "6″" or "No snow". */
+  /**
+   * Day 8 or later (MEDI-342): the card shows the ensembles' chance and range in place of the
+   * models' snow, so `snow` is null, `snowText` empty and `bar` null.
+   */
+  longRange: boolean;
+  /** Lowest to highest of the models that fully cover the day; null on a long-range day. */
+  snow: Spread | null;
+  /** "5–9″", "0.4–2″", "6″" or "No snow"; empty on a long-range day. */
   snowText: string;
   /** The range on the 0 to 10 in scale, in percent of the bar; null for "No snow". */
   bar: { from: number; to: number } | null;
@@ -111,7 +118,9 @@ export function snowRangeText(snow: Spread): string {
 }
 
 /** The range as percent of the 0 to 10 in bar, capped at its end; null for "No snow". */
-export function snowBar(snow: Spread): { from: number; to: number } | null {
+export function snowBar(
+  snow: Spread | { low: number; high: number },
+): { from: number; to: number } | null {
   if (snow.high < NO_SNOW_BELOW) return null;
   const at = (v: number) => (Math.min(Math.max(v, 0), BAR_TOP_INCHES) / BAR_TOP_INCHES) * 100;
   return { from: at(snow.low), to: at(snow.high) };
@@ -125,9 +134,11 @@ function middleOf(values: Value[]): Value {
 /**
  * One card per day, up to 14 from the first date, for each day at least one model in consensus
  * fully covers: a model whose day is partial, or has no snow value, is left out of that day's range,
- * values and count. A day no model covers has no card.
+ * values and count. A day no model covers has no card. With `today` (the point's local date, day 1),
+ * days 8 to 14 are long-range cards with no model snow (MEDI-342): they have a card even when no
+ * model covers them, since their snow comes from the ensembles.
  */
-export function toDayCards(forecast: ApiForecast): DayCard[] {
+export function toDayCards(forecast: ApiForecast, today: string | null = null): DayCard[] {
   const consensus = modelInfos(forecast).filter((m) => m.inConsensus);
   const daily = consensus.flatMap((m) => {
     const data = forecast.daily.models.find((d) => d.model === m.id);
@@ -139,11 +150,14 @@ export function toDayCards(forecast: ApiForecast): DayCard[] {
     const covering = daily.filter(
       (m) => m.partial[d] === false && typeof m.snowfall[d] === "number",
     );
-    if (covering.length === 0) return [];
-    const snow = spread(
-      covering.map((m) => m.snowfall[d] ?? null),
-      mean,
-    )!;
+    const longRange = today !== null && isPastSkill(date, today);
+    if (covering.length === 0 && !longRange) return [];
+    const snow = longRange
+      ? null
+      : spread(
+          covering.map((m) => m.snowfall[d] ?? null),
+          mean,
+        )!;
     const pick = (field: "high" | "low" | "maxWindGust") =>
       middleOf(covering.map((m) => m[field]?.[d] ?? null));
     const hours = codes
@@ -160,9 +174,10 @@ export function toDayCards(forecast: ApiForecast): DayCard[] {
         weekday: name.slice(0, 3),
         dateText: `${month.slice(0, 3)} ${day}`,
         dayWords: `${name}, ${month} ${day}`,
+        longRange,
         snow,
-        snowText: snowRangeText(snow),
-        bar: snowBar(snow),
+        snowText: snow ? snowRangeText(snow) : "",
+        bar: snow ? snowBar(snow) : null,
         sky: daySky(hours),
         highF: pick("high"),
         lowF: pick("low"),
@@ -172,6 +187,39 @@ export function toDayCards(forecast: ApiForecast): DayCard[] {
       },
     ];
   });
+}
+
+/** A day past day 7 on the 14-day strip: the ensembles' chance and range, or why there is none. */
+export type LongRangeSnow =
+  | { status: "loading" }
+  | { status: "unavailable" }
+  | {
+      status: "ready";
+      /**
+       * The 10th to 90th percentile of the runs' day totals, never one number: "0.5–6″", or
+       * "No snow" when the 90th is under 0.3″.
+       */
+      range: string;
+      /** The range on the 0 to 10″ bar, in percent; null for "No snow". */
+      bar: { from: number; to: number } | null;
+      /** "40%", "<1%". */
+      chance: string;
+    };
+
+/**
+ * One late day from the ensembles all together. Unavailable when the ensembles have no full day
+ * for it, or no chance of 1″ or more: never a fallback to a model total.
+ */
+export function longRangeSnow(day: ChanceDay | undefined): LongRangeSnow {
+  const chance = day?.chances[0] ?? null;
+  const snowfall = day?.snowfall ?? null;
+  if (!day || chance === null || snowfall === null) return { status: "unavailable" };
+  return {
+    status: "ready",
+    range: snowfall.high < NO_SNOW_BELOW ? "No snow" : spanRange(snowfall.low, snowfall.high),
+    bar: snowBar(snowfall),
+    chance: chanceText(chance)!,
+  };
 }
 
 /** "2026-02-19T06:58:00-07:00" reads "6:58 AM": the local time as sent, in the point's zone. */

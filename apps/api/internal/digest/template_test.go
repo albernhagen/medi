@@ -1,6 +1,8 @@
 package digest
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -513,5 +515,55 @@ func TestComposeShowsOpenMeteoCreditOnlyWithItsData(t *testing.T) {
 	without := compose(t, AreaForecast{redMountain, Forecast{Failed: true}})
 	if strings.Contains(without.Body, "Open-Meteo") || strings.Contains(without.HTML, "Open-Meteo") {
 		t.Error("the credit shows although no Open-Meteo data does")
+	}
+}
+
+// The email never shows a day past day 7 (MEDI-342): the web page shows days 8 to 14 as ensemble
+// chances, and the email makes no ensemble calls, so it must stop at a week however many days come.
+func TestComposeNeverShowsADayPastDaySeven(t *testing.T) {
+	if MaxWeatherDays > MaxEmailDays {
+		t.Fatalf("MaxWeatherDays is %d, past the email's %d-day limit", MaxWeatherDays, MaxEmailDays)
+	}
+	fc := redMountainForecast()
+	fc.Weather = nil
+	start := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	for d := range 14 {
+		date := start.AddDate(0, 0, d)
+		fc.Weather = append(fc.Weather, WeatherDay{Date: date.Format(time.DateOnly), Today: d == 0, SnowLowIn: f(1), SnowHighIn: f(2)})
+	}
+	msg := compose(t, AreaForecast{redMountain, fc})
+	text, _ := visibleText(t, msg.HTML)
+	for d := MaxEmailDays; d < 14; d++ {
+		label := start.AddDate(0, 0, d).Format("Mon Jan 2")
+		if strings.Contains(text, label) || strings.Contains(msg.Body, label) {
+			t.Errorf("the email shows day %d (%s), past day %d", d+1, label, MaxEmailDays)
+		}
+	}
+	for _, words := range []string{"14 days", "10 days", "8 days"} {
+		if strings.Contains(text, words) || strings.Contains(msg.Body, words) {
+			t.Errorf("the email names a total past a week: %q", words)
+		}
+	}
+}
+
+// The digest package makes no ensemble calls (MEDI-342): none of its own files name the ensemble.
+func TestDigestMakesNoEnsembleCalls(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, word := range []string{"GetEnsemble", "EnsembleRequest", "GetProbabilities", "ProbabilityService"} {
+			if strings.Contains(string(src), word) {
+				t.Errorf("%s calls the ensemble (%q); the email stops at day 7 and makes no ensemble calls", name, word)
+			}
+		}
 	}
 }

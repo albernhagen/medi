@@ -34,6 +34,12 @@ const MaxTownRunes = 6000
 // MaxWeatherDays caps the weather lines per area.
 const MaxWeatherDays = 3
 
+// MaxEmailDays is the furthest day the email ever shows, counting today as day 1 (MEDI-342).
+// Forecast skill drops past a week, so the web page shows days 8 to 14 as ensemble chances and
+// ranges; the email makes no ensemble calls and stops at day 7. The overview's widest column is
+// 7 days, and MaxWeatherDays must stay at or under this; a test guards both.
+const MaxEmailDays = 7
+
 // MaxFullTextRunes caps one area's full forecast text (MEDI-176); the rest is on the center's page.
 const MaxFullTextRunes = 12000
 
