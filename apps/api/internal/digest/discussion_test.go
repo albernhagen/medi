@@ -137,3 +137,21 @@ func TestComposeGivenAUSAreaThenTheDiscussionLinkSaysSo(t *testing.T) {
 		t.Errorf("want the discussion link and no discussion text:\n%s", msg.Body)
 	}
 }
+
+// A Canadian area past the size cap keeps only its row, whose Warning comes from Environment Canada's
+// alerts, so the footer still credits Environment Canada.
+func TestRenderGivenACanadianRowWithNoBlockThenTheFooterStillCreditsEnvironmentCanada(t *testing.T) {
+	msg, err := render("owner@example.com", []AreaForecast{{whistler, whistlerForecast()}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, _ := visibleText(t, msg.HTML)
+	for name, part := range map[string]string{"text": msg.Body, "html": html} {
+		if !strings.Contains(part, "No room in this email for Whistler") || !strings.Contains(part, "Warning") {
+			t.Fatalf("%s part: want Whistler's row with a warning and no block:\n%s", name, part)
+		}
+		if !strings.Contains(part, ecccCredit) {
+			t.Errorf("%s part has no Environment Canada credit", name)
+		}
+	}
+}

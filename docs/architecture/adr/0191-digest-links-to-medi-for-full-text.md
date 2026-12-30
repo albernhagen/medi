@@ -18,7 +18,7 @@ Andy (2026-12-30): "We will have to pare down the email to have more focused dai
 - Each block links to the area's forecast page in Medi at its avalanche section (`#avalanche`) and its discussion section (`#discussion`, the town forecast and alerts for a Canadian area), plus the center's own page and the page itself. The site needs sign-in, so a signed-out reader signs in first.
 - A quiet area gets no block, only its table row and its name in one line under the blocks: no warning or alert, danger 2 or lower in every band or no rating, and under 1 inch of snow at the top of the model range for the next 3 days. These numbers are starting values, not Andy's.
 - The eight shrinking steps go. One rule replaces them: only when the HTML part would still reach 100 KB (many busy areas, each at its limits) do the blocks end early, and one line names the areas past the last block that fits. Every area keeps its table row.
-- The digest's ports and adapters don't change in this decision: the forecasts still carry the full text, and the Service still reads the Regional Discussion for the named accounts, though the email no longer shows either.
+- The digest stops reading CAIC's Regional Discussion: the port `digest.RegionalDiscussions`, the options `CAICReaders` and `Regional` and the adapter in `cmd/digest` go, so the job makes no call to CAIC's site. `MEDI_CAIC_OWNEREMAIL` now matters only to the API. The forecasts still carry the NWS discussion and the town forecast, because they come with the area's summary bundle that the API shares.
 
 ## Options not taken
 
@@ -30,4 +30,4 @@ Andy (2026-12-30): "We will have to pare down the email to have more focused dai
 
 - An email with 25 busy areas, each at its limits, is under 100 KB with 15 or 16 blocks. A typical email has a few blocks and is a phone screen or two.
 - Reading the full text takes a tap and, when signed out, a sign-in. The sign-in flow may drop the `#avalanche` or `#discussion` part of the link; that is web-app work outside this decision.
-- The digest still fetches text it no longer shows (the NWS discussion and town forecast come with the area's bundle; the Regional Discussion is a separate read for the named accounts). A follow-up can remove those reads and their port.
+- The digest still carries text it no longer shows: the NWS discussion and town forecast come with the area's summary bundle, at no call of the digest's own. It uses them only to choose the discussion link's words and notes.

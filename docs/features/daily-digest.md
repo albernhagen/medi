@@ -81,7 +81,7 @@ Settings, all from the environment:
 | `MEDI_DIGEST_FROM`      | yes                       | The sender, such as `Medi <digest@example.com>`                      |
 | `MEDI_PUBLIC_URL`       | yes                       | The portal's https address alone, no path; every link starts with it |
 | `MEDI_APP_USERAGENT`    | yes                       | The User-Agent for the forecast sources                              |
-| `MEDI_CAIC_OWNEREMAIL`  | no                        | Read as the API reads it                                             |
+| `MEDI_CAIC_OWNEREMAIL`  | no                        | Checked as the API checks it; not used since MEDI-472                |
 | `MEDI_ANTHROPIC_APIKEY` | no                        | Not used: the digest reads stored summaries and never calls Claude   |
 
 It refuses `FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST`, `-smtp` and `-from`. A missing or bad setting sends nothing and exits 2 with a message that names the setting but not its value, such as `digest: set MEDI_DIGEST_FROM, the sender, such as Medi <digest@example.com>. Nothing was sent.` It prints `... in project <id> through Resend; ...`.
@@ -109,7 +109,7 @@ Medi's site needs sign-in, so a link into Medi opens the sign-in page first for 
 
 **No full text in the email.** Until MEDI-472 the email ended with a "Full forecasts" section: each area's full avalanche forecast, the NWS discussion, Environment Canada's town forecast and alert text, and CAIC's Regional Discussion for the named accounts, kept by Andy's 2025-12-25 decision (MEDI-8). Andy chose on 2026-12-30 to cut it and link to Medi instead ([ADR-0191](../architecture/adr/0191-digest-links-to-medi-for-full-text.md)), which replaces that decision. The steps that shrank that section to fit (`textSteps`) went with it.
 
-The footer credits Open-Meteo (CC BY 4.0) when at least one area has Open-Meteo weather, credits Environment Canada when a block shows its alert titles, and says danger and bottom lines are quoted from each center.
+The footer credits Open-Meteo (CC BY 4.0) when at least one area has Open-Meteo weather, credits Environment Canada when any area has its alerts, even one whose block did not fit and whose row shows only `Warning`, and says danger and bottom lines are quoted from each center.
 
 The table's snow and gust are the [area glance](area-glance.md)'s numbers (MEDI-293). The command builds the same today service the API's Areas page uses, over the forecast cache its weather service fills, and asks it after the area's summary bundle, so it reads the forecast just fetched and costs no Open-Meteo call. Only when that forecast failed does the glance try its own call, from a quarter of the digest's daily cap. When the glance fails, the row shows dashes and the email still goes.
 
@@ -196,7 +196,7 @@ Gmail clips a message over about 102 KB. A typical email is far under. The worst
 
 ## Forecasters' own words (MEDI-178)
 
-The email no longer quotes the NWS discussion, Environment Canada's town forecast and alert text, or CAIC's Regional Discussion (MEDI-472). A Canadian area's block still carries its alerts' titles, and a failed alert read says so and points to weather.gc.ca; it never reads as "no alerts". The digest still reads these texts with each area's forecast; [ADR-0191](../architecture/adr/0191-digest-links-to-medi-for-full-text.md) leaves removing those reads to a follow-up.
+The email no longer quotes the NWS discussion, Environment Canada's town forecast and alert text, or CAIC's Regional Discussion (MEDI-472). A Canadian area's block still carries its alerts' titles, and a failed alert read says so and points to weather.gc.ca; it never reads as "no alerts". The NWS discussion and town forecast still come with each area's summary bundle, at no call of the digest's own, and only choose the discussion link's words. The digest no longer reads CAIC's Regional Discussion at all ([ADR-0191](../architecture/adr/0191-digest-links-to-medi-for-full-text.md)).
 
 ## Code
 

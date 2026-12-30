@@ -287,8 +287,8 @@ func keyMessages(av summary.AvalancheSection) string {
 	return ""
 }
 
-// caicURL is CAIC's site. The email links CAIC's Regional Discussion there. Only the named accounts' emails
-// quote it (regional.go, MEDI-177): CAIC's terms prohibit automated reading (ADR-0068, ADR-0144).
+// caicURL is CAIC's site. The email links CAIC's Regional Discussion there. Since MEDI-472 no email quotes
+// it and the digest never reads it: CAIC's terms prohibit automated reading (ADR-0068, ADR-0191).
 const caicURL = "https://avalanche.state.co.us/"
 
 // fullForecast is every text field of a current forecast, in the center's order (MEDI-176). The

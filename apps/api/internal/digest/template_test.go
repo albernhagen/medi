@@ -280,12 +280,11 @@ func TestComposeHasNoFullForecastsSection(t *testing.T) {
 	fc := redMountainForecast()
 	fc.Discussion = disc("GJT", "Unique discussion words.")
 	fc.Avalanche.Full.Sections = append(fc.Avalanche.Full.Sections, TextSection{Heading: "Message", Body: "<script>alert(1)</script>"})
-	fc.Avalanche.Full.RegionalDiscussion = &RegionalDiscussion{Title: "Central Mountains", Text: regionalSentence}
 	msg := compose(t, AreaForecast{redMountain, fc})
 	html, _ := visibleText(t, msg.HTML)
 	for name, part := range map[string]string{"text": msg.Body, "html": html} {
 		for _, gone := range []string{"Full forecasts", "Full avalanche forecast", "Danger by elevation", "A storm on Christmas",
-			"Strong west wind", "Published", "Unique discussion words.", "Area forecast discussion", "Regional Discussion", regionalSentence} {
+			"Strong west wind", "Published", "Unique discussion words.", "Area forecast discussion", "Regional Discussion"} {
 			if strings.Contains(part, gone) {
 				t.Errorf("%s part still has %q", name, gone)
 			}

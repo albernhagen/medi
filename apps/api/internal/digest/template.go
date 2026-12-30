@@ -180,23 +180,9 @@ type FullForecast struct {
 	Sections []TextSection
 	// Cut says the source text was longer than Medi keeps, so the rest is on the center's page.
 	Cut bool
-	// RegionalDiscussionURL links CAIC's Regional Discussion. Only the named accounts' emails quote it.
+	// RegionalDiscussionURL links CAIC's Regional Discussion page. Since MEDI-472 the email quotes
+	// no full text, so nobody's email reads or quotes the discussion itself.
 	RegionalDiscussionURL string
-	// RegionalDiscussion is CAIC's Regional Discussion in full. Nil for everyone but the named accounts
-	// (ADR-0144, MEDI-177); the Service sets it on a copy, never on a shared FullForecast.
-	RegionalDiscussion *RegionalDiscussion
-}
-
-// RegionalDiscussion is CAIC's Regional Discussion, already reduced to plain text by the sanitizer.
-type RegionalDiscussion struct {
-	// Title names the region, such as "Central Mountains".
-	Title string
-	// IssuedAt is when CAIC issued it; zero when unknown. TimeZone is an IANA zone to show it in.
-	IssuedAt time.Time
-	TimeZone string
-	Text     string
-	// Cut means the text was already shortened before it got here.
-	Cut bool
 }
 
 // DangerDay is one day's ratings, top band first. Label names the day, such as "Sun Dec 27".
@@ -277,7 +263,7 @@ type view struct {
 	NotOut string
 	// OpenMeteo is true when any area shows Open-Meteo weather, which needs the credit.
 	OpenMeteo bool
-	// ECCC is true when any area shows Environment Canada's alert titles, whose licence asks for the
+	// ECCC is true when any row or block draws on Environment Canada's alerts, whose licence asks for the
 	// credit.
 	ECCC bool
 	// Rows is the overview table, one row per area, in order.
@@ -398,13 +384,14 @@ func render(to string, sorted []AreaForecast, maxBlocks int) (Message, error) {
 		}
 		// A row with no block still shows Open-Meteo's snow, so its weather counts for the credit.
 		v.OpenMeteo = v.OpenMeteo || len(area.Weather) > 0
+		// So can its Warning, which may come from Environment Canada's alerts: credit them for any row.
+		v.ECCC = v.ECCC || area.AlertTitles != ""
 		switch {
 		case area.Quiet:
 			quiet = append(quiet, area.Name)
 		case area.Anchor == "":
 			more = append(more, area.Name)
 		default:
-			v.ECCC = v.ECCC || area.AlertTitles != ""
 			v.Areas = append(v.Areas, area)
 		}
 	}
