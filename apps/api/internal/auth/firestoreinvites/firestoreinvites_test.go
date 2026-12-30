@@ -1,235 +1,197 @@
-package firestoreinvites_test
+package firestoreinvites
 
 import (
 	"context"
-	"encoding/json"
-	"io"
+	"errors"
+	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"regexp"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"medi/internal/auth"
-	"medi/internal/auth/firestoreinvites"
+	"medi/internal/auth/firestoreinvites/invitestest"
 )
 
-// fakeFirestore is an in-memory stand-in for the Firestore REST API's invites documents.
-type fakeFirestore struct {
-	mu       sync.Mutex
-	docs     map[string]string // document ID: email
-	status   int               // when set, every call answers it
-	lastAuth string
-	requests []string
+const friend = "friend@example.com"
+
+// fakeDocuments is the collection in memory.
+type fakeDocuments struct {
+	docs map[string]invite
+	err  error // when set, every call returns it
+	ids  []string
+	// deadline is how long the last call was allowed.
+	deadline time.Duration
 }
 
-func newFake(t *testing.T) (*fakeFirestore, *firestoreinvites.Store) {
-	t.Helper()
-	f := &fakeFirestore{docs: map[string]string{}}
-	server := httptest.NewServer(f)
-	t.Cleanup(server.Close)
-	store, err := firestoreinvites.New(firestoreinvites.Options{
-		ProjectID:    "demo-medi",
-		EmulatorHost: strings.TrimPrefix(server.URL, "http://"),
-		Now:          func() time.Time { return time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC) },
-	})
-	if err != nil {
-		t.Fatal(err)
+func (f *fakeDocuments) call(ctx context.Context, id string) error {
+	f.ids = append(f.ids, id)
+	if d, ok := ctx.Deadline(); ok {
+		f.deadline = time.Until(d)
 	}
-	return f, store
+	return f.err
 }
 
-const prefix = "/v1/projects/demo-medi/databases/(default)/documents/invites"
+func (f *fakeDocuments) get(ctx context.Context, id string) error {
+	if err := f.call(ctx, id); err != nil {
+		return err
+	}
+	if _, ok := f.docs[id]; !ok {
+		return status.Errorf(codes.NotFound, "%q not found", id)
+	}
+	return nil
+}
 
-func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.lastAuth = r.Header.Get("Authorization")
-	f.requests = append(f.requests, r.Method+" "+r.URL.Path)
-	if f.status != 0 {
-		w.WriteHeader(f.status)
-		return
+func (f *fakeDocuments) set(ctx context.Context, id string, inv invite) error {
+	if err := f.call(ctx, id); err != nil {
+		return err
 	}
-	path := r.URL.Path
-	if path == prefix && r.Method == http.MethodGet {
-		var docs []map[string]any
-		for _, email := range f.docs {
-			docs = append(docs, map[string]any{"fields": map[string]any{"email": map[string]string{"stringValue": email}}})
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"documents": docs})
-		return
+	f.docs[id] = inv
+	return nil
+}
+
+func (f *fakeDocuments) remove(ctx context.Context, id string) error {
+	if err := f.get(ctx, id); err != nil {
+		return err
 	}
-	id, ok := strings.CutPrefix(path, prefix+"/")
-	if !ok {
-		w.WriteHeader(http.StatusBadRequest)
-		return
+	delete(f.docs, id)
+	return nil
+}
+
+func (f *fakeDocuments) emails(ctx context.Context, limit int) ([]string, error) {
+	if err := f.call(ctx, ""); err != nil {
+		return nil, err
 	}
-	switch r.Method {
-	case http.MethodGet:
-		if _, ok := f.docs[id]; !ok {
-			w.WriteHeader(http.StatusNotFound)
-			return
+	var out []string
+	for _, inv := range f.docs {
+		if len(out) == limit {
+			break
 		}
-		_, _ = io.WriteString(w, `{}`)
-	case http.MethodPatch:
-		var body struct {
-			Fields struct {
-				Email struct {
-					StringValue string `json:"stringValue"`
-				} `json:"email"`
-			} `json:"fields"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		f.docs[id] = body.Fields.Email.StringValue
-		_, _ = io.WriteString(w, `{}`)
-	case http.MethodDelete:
-		delete(f.docs, id)
-		_, _ = io.WriteString(w, `{}`)
-	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		out = append(out, inv.Email)
 	}
+	return out, nil
+}
+
+var added = time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
+
+func newFake() (*fakeDocuments, *Store) {
+	f := &fakeDocuments{docs: map[string]invite{}}
+	return f, &Store{docs: f, now: func() time.Time { return added.Add(300 * time.Millisecond) }}
 }
 
 func TestStore_GivenAddThenRemove_ThenIsInvitedFollows(t *testing.T) {
-	f, store := newFake(t)
+	f, store := newFake()
 	ctx := context.Background()
-	if ok, err := store.IsInvited(ctx, "friend@example.com"); err != nil || ok {
+	if ok, err := store.IsInvited(ctx, friend); err != nil || ok {
 		t.Fatalf("before add: ok = %v, err = %v", ok, err)
 	}
 	if err := store.Add(ctx, " Friend@Example.com "); err != nil {
 		t.Fatal(err)
 	}
-	if f.docs[auth.InviteID("friend@example.com")] != "friend@example.com" {
-		t.Errorf("docs = %v, want the normalised email under its hash", f.docs)
+	if got := f.docs[auth.InviteID(friend)]; got != (invite{Email: friend, AddedAt: added}) {
+		t.Errorf("docs = %v, want the normalised email and the time under its hash", f.docs)
 	}
-	if ok, err := store.IsInvited(ctx, "friend@example.com"); err != nil || !ok {
+	if ok, err := store.IsInvited(ctx, friend); err != nil || !ok {
 		t.Errorf("after add: ok = %v, err = %v", ok, err)
 	}
-	if emails, err := store.List(ctx); err != nil || len(emails) != 1 || emails[0] != "friend@example.com" {
+	if emails, err := store.List(ctx); err != nil || len(emails) != 1 || emails[0] != friend {
 		t.Errorf("list = %v, err = %v", emails, err)
 	}
-	if removed, err := store.Remove(ctx, "friend@example.com"); err != nil || !removed {
+	if removed, err := store.Remove(ctx, friend); err != nil || !removed {
 		t.Errorf("remove: removed = %v, err = %v", removed, err)
 	}
-	if ok, err := store.IsInvited(ctx, "friend@example.com"); err != nil || ok {
+	if ok, err := store.IsInvited(ctx, friend); err != nil || ok {
 		t.Errorf("after remove: ok = %v, err = %v", ok, err)
 	}
-	if removed, err := store.Remove(ctx, "friend@example.com"); err != nil || removed {
+	if removed, err := store.Remove(ctx, friend); err != nil || removed {
 		t.Errorf("remove again: removed = %v, err = %v", removed, err)
 	}
-	if f.lastAuth != "Bearer owner" {
-		t.Errorf("Authorization = %q, want the emulator's admin token", f.lastAuth)
+	for _, id := range f.ids {
+		if id != "" && !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(id) {
+			t.Errorf("document ID %q is not a hash", id)
+		}
+	}
+	if f.deadline <= 0 || f.deadline > Timeout {
+		t.Errorf("a call was allowed %v, want at most %v", f.deadline, Timeout)
 	}
 }
 
-func TestStore_GivenTheDocumentPath_ThenNoEmailInIt(t *testing.T) {
-	f, store := newFake(t)
-	_, _ = store.IsInvited(context.Background(), "friend@example.com")
-	if len(f.requests) != 1 || strings.Contains(f.requests[0], "@") || !regexp.MustCompile(`/invites/[0-9a-f]{64}$`).MatchString(f.requests[0]) {
-		t.Errorf("requests = %v", f.requests)
+// Every failure must be an error, never "not invited", and must not name the person.
+func TestStore_GivenAFailure_ThenAnErrorWithoutTheEmailOrItsHash(t *testing.T) {
+	secret := friend + " projects/p/databases/(default)/documents/invites/" + auth.InviteID(friend)
+	for name, failure := range map[string]error{
+		"refused":     status.Error(codes.PermissionDenied, secret),
+		"unavailable": status.Error(codes.Unavailable, secret),
+		"timeout":     fmt.Errorf("%s: %w", secret, context.DeadlineExceeded),
+		"cancelled":   fmt.Errorf("%s: %w", secret, context.Canceled),
+		"no status":   errors.New(secret),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, store := newFake()
+			f.err = failure
+			ctx := context.Background()
+			ok, isInvited := store.IsInvited(ctx, friend)
+			removed, remove := store.Remove(ctx, friend)
+			_, list := store.List(ctx)
+			if ok || removed {
+				t.Errorf("ok = %v, removed = %v, want false", ok, removed)
+			}
+			for call, err := range map[string]error{"IsInvited": isInvited, "Remove": remove, "List": list, "Add": store.Add(ctx, friend)} {
+				if err == nil {
+					t.Errorf("%s: err = nil", call)
+				} else if strings.Contains(err.Error(), "friend") || strings.Contains(err.Error(), auth.InviteID(friend)) {
+					t.Errorf("%s: error %q names the person", call, err)
+				}
+			}
+		})
 	}
 }
 
-func TestStore_GivenAnErrorAnswer_ThenErrorNotNotInvited(t *testing.T) {
-	for _, status := range []int{http.StatusForbidden, http.StatusInternalServerError, http.StatusServiceUnavailable} {
-		f, store := newFake(t)
-		f.status = status
-		if ok, err := store.IsInvited(context.Background(), "friend@example.com"); err == nil || ok {
-			t.Errorf("status %d: ok = %v, err = %v, want an error", status, ok, err)
+func TestList_GivenMoreThanTheMost_ThenAnError(t *testing.T) {
+	f, store := newFake()
+	for i := range MaxListed {
+		f.docs[fmt.Sprint(i)] = invite{}
+	}
+	if emails, err := store.List(context.Background()); err != nil || len(emails) != 3000 {
+		t.Errorf("at the most: %d emails, err = %v", len(emails), err)
+	}
+	f.docs["one more"] = invite{}
+	if _, err := store.List(context.Background()); err == nil {
+		t.Error("over the most: err = nil")
+	}
+}
+
+func TestNew_GivenABadProject_ThenFails(t *testing.T) {
+	for _, project := range []string{"", " ", "a/b"} {
+		if _, err := New(Options{ProjectID: project, EmulatorHost: "localhost:8081"}); err == nil {
+			t.Errorf("project %q: err = nil", project)
 		}
 	}
 }
 
-func TestStore_GivenFirestoreUnreachable_ThenErrorWithoutTheURL(t *testing.T) {
-	server := httptest.NewServer(http.NotFoundHandler())
-	host := strings.TrimPrefix(server.URL, "http://")
-	server.Close()
-	store, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: "demo-medi", EmulatorHost: host})
+// Google's client over a fake server: the emulator's admin token is sent, though the environment has no
+// FIRESTORE_EMULATOR_HOST.
+func TestNew_GivenAnEmulatorHost_ThenTheClientReadsItAsAdmin(t *testing.T) {
+	t.Setenv("FIRESTORE_EMULATOR_HOST", "")
+	host := invitestest.Start(t, &invitestest.Server{Authorization: "Bearer owner", Invited: func() []string { return []string{friend} }}, http.NotFoundHandler())
+	store, err := New(Options{ProjectID: "demo-medi", EmulatorHost: host})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = store.IsInvited(context.Background(), "friend@example.com")
-	if err == nil {
-		t.Fatal("err = nil")
+	ctx := context.Background()
+	if ok, err := store.IsInvited(ctx, friend); err != nil || !ok {
+		t.Errorf("invited: ok = %v, err = %v", ok, err)
 	}
-	if strings.Contains(err.Error(), auth.InviteID("friend@example.com")) {
-		t.Errorf("error %q holds the document ID", err)
+	if ok, err := store.IsInvited(ctx, "other@example.com"); err != nil || ok {
+		t.Errorf("not invited: ok = %v, err = %v", ok, err)
 	}
-}
-
-func TestNew_GivenNoProjectOrNoTokens_ThenFails(t *testing.T) {
-	if _, err := firestoreinvites.New(firestoreinvites.Options{EmulatorHost: "localhost:8081"}); err == nil {
-		t.Error("no project: err = nil")
-	}
-	if _, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: "medi-prod"}); err == nil {
-		t.Error("no tokens outside the emulator: err = nil")
-	}
-	if _, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: "a/b", EmulatorHost: "localhost:8081"}); err == nil {
-		t.Error("project with a slash: err = nil")
-	}
-}
-
-func TestStore_GivenGoogleMode_ThenSendsTheTokenAndUserProject(t *testing.T) {
-	var gotAuth, gotProject, gotPath string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAuth, gotProject, gotPath = r.Header.Get("Authorization"), r.Header.Get("X-Goog-User-Project"), r.URL.Path
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer server.Close()
-	store, err := firestoreinvites.New(firestoreinvites.Options{
-		ProjectID: "medi-prod", Tokens: firestoreinvites.StaticToken("tok"), UserProject: "medi-prod", BaseURL: server.URL + "/v1/",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.IsInvited(context.Background(), "friend@example.com"); err != nil {
-		t.Fatal(err)
-	}
-	if gotAuth != "Bearer tok" || gotProject != "medi-prod" || !strings.HasPrefix(gotPath, "/v1/projects/medi-prod/databases/(default)/documents/invites/") {
-		t.Errorf("auth = %q, project = %q, path = %q", gotAuth, gotProject, gotPath)
-	}
-}
-
-func TestMetadataTokens_GivenAToken_ThenReusesItUntilAMinuteBeforeExpiry(t *testing.T) {
-	calls := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		if r.Header.Get("Metadata-Flavor") != "Google" {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		_, _ = io.WriteString(w, `{"access_token":"tok","expires_in":3600,"token_type":"Bearer"}`)
-	}))
-	defer server.Close()
-	clock := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
-	tokens := firestoreinvites.NewMetadataTokens(nil, server.URL, func() time.Time { return clock })
-	for range 2 {
-		if tok, err := tokens.Token(context.Background()); err != nil || tok != "tok" {
-			t.Fatalf("tok = %q, err = %v", tok, err)
-		}
-	}
-	if calls != 1 {
-		t.Errorf("calls = %d, want 1", calls)
-	}
-	clock = clock.Add(59 * time.Minute)
-	if _, err := tokens.Token(context.Background()); err != nil || calls != 2 {
-		t.Errorf("near expiry: calls = %d, err = %v, want a new fetch", calls, err)
-	}
-}
-
-func TestMetadataTokens_GivenAnError_ThenError(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer server.Close()
-	if _, err := firestoreinvites.NewMetadataTokens(nil, server.URL, nil).Token(context.Background()); err == nil {
-		t.Error("err = nil")
+	if emails, err := store.List(ctx); err != nil || len(emails) != 1 || emails[0] != friend {
+		t.Errorf("list = %v, err = %v", emails, err)
 	}
 }
 

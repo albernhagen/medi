@@ -1,6 +1,6 @@
 ---
 title: The invite list lives in a Firestore collection, read over Firestore's REST API, with a command to change it
-status: proposed; changing the list in prod superseded by ADR-0149
+status: proposed; changing the list in prod superseded by ADR-0149; the REST calls and token code superseded by ADR-0168
 date: 2026-12-26
 ---
 
