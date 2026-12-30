@@ -2992,7 +2992,8 @@ body:has(.sign-in-door) {
    the snow by model table. Every cell holds three lines, and so does a loading row's placeholder,
    so rows keep their height when they stream in. A danger colour shows only beside a rating's
    number and word (design.md, Avalanche danger). At 760 px and narrower the Area column stays and
-   the Snow, Safety and Wind buttons choose the other columns, so a 360 px screen never scrolls. */
+   the Snow, Safety, Freezing level and Snowpack buttons choose the other columns, so a 360 px
+   screen never scrolls. */
 /* The Areas page is a table and a map, so it gets a wider column than a reading page. Its
    sentences keep a reading width. */
 main.areas {
@@ -3152,17 +3153,25 @@ main.areas {
    heading. A station's name under a number may wrap. */
 .areas-table .sort-button,
 .areas-table td.col-snow,
+.areas-table td.col-snowpack,
 .areas-table .freezing-feet {
   white-space: nowrap;
 }
 
-.areas-table td.col-snow .muted {
+.areas-table td.col-snow .muted,
+.areas-table td.col-snowpack .muted {
   white-space: normal;
 }
 
+/* The snowpack sources' credit under the table (MEDI-475): a licence asks for its statement. */
+.areas-credit {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
 /* On a wide screen a freezing level stays beside its day, as a danger rating does. Narrower, the
-   level goes under its day so the table never scrolls sideways. */
-@media (min-width: 1100px) {
+   level goes under its day, which keeps the eight columns narrower. */
+@media (min-width: 1200px) {
   .areas-table td.col-freezing {
     white-space: nowrap;
   }
@@ -3239,6 +3248,11 @@ main.areas {
     display: flex;
   }
 
+  /* Four buttons fit a 360 px screen side by side. */
+  .areas-groups button {
+    padding: 0 var(--space-3);
+  }
+
   /* Tighter cells on a phone, so five columns fit 360 px without cutting words. */
   .areas-table th,
   .areas-table td {
@@ -3252,10 +3266,12 @@ main.areas {
 
   /* Four snow columns beside the names need to break a range after its dash at 360 px. */
   .areas-table .sort-button,
-  .areas-table td.col-snow {
+  .areas-table td.col-snow,
+  .areas-table td.col-snowpack {
     white-space: normal;
   }
 
+  .areas-table:not([data-group="snowpack"]) .col-snowpack,
   .areas-table:not([data-group="snow"]) .col-snow,
   .areas-table:not([data-group="safety"]) .col-safety,
   .areas-table:not([data-group="freezing"]) .col-freezing {

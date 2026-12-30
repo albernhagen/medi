@@ -363,6 +363,97 @@ func TestGetAreaGlance_GivenTheWeatherFailed_ThenNoElevations(t *testing.T) {
 	}
 }
 
+// blockingSnowSeasonService answers the summary only once release closes.
+type blockingSnowSeasonService struct {
+	stubSnowSeasonService
+	release chan struct{}
+}
+
+func (s *blockingSnowSeasonService) GetSnowpackSummary(lat, lon float64) (*snowpack.SnowpackSummary, error) {
+	<-s.release
+	return s.stubSnowSeasonService.GetSnowpackSummary(lat, lon)
+}
+
+// countingSnowSeasonService fails the test if the full season record is asked for.
+type countingSnowSeasonService struct {
+	stubSnowSeasonService
+	seasons int
+}
+
+func (s *countingSnowSeasonService) GetSnowSeason(lat, lon float64) (*snowpack.SnowSeason, error) {
+	s.seasons++
+	return s.stubSnowSeasonService.GetSnowSeason(lat, lon)
+}
+
+func TestGetAreaGlance_GivenAStationWithANormal_ThenTheSnowpackFromTheSummaryCallOnly(t *testing.T) {
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
+		&stubAvalancheService{forecast: sampleAvalanche()})
+	svc := &countingSnowSeasonService{stubSnowSeasonService: stubSnowSeasonService{season: redMountainSeason()}}
+	app.snowSeasonService = svc
+	w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "")
+	want := `"snowpack":{"percentOfNormal":124,"percentReason":null,"waterInches":11.8,"normalInches":9.5,"percentOfPeak":47,"date":"2026-12-29","stationName":"Red Mountain Pass","distanceMiles":0.5,"source":{"name":"USDA NRCS SNOTEL","url":"https://wcc.sc.egov.usda.gov/","attribution":""}}`
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
+		t.Errorf("body = %s\nwant %s", w.Body, want)
+	}
+	if svc.seasons != 0 {
+		t.Errorf("the full season record was asked for %d times", svc.seasons)
+	}
+}
+
+func TestGetAreaGlance_GivenTooEarlyToCompare_ThenNoPercentAndTheReason(t *testing.T) {
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
+		&stubAvalancheService{forecast: sampleAvalanche()})
+	s := redMountainSeason()
+	s.Summary.PercentOfNormal, s.Summary.PercentReason, s.Summary.WaterIn, s.Summary.NormalIn = nil, snowpack.ReasonTooEarly, 0.4, 0.6
+	app.snowSeasonService = &stubSnowSeasonService{season: s}
+	_, body := getGlance(t, app, id, "uid-1")
+	sp := body.Snowpack
+	if sp == nil || sp.PercentOfNormal != nil || sp.PercentReason == nil || *sp.PercentReason != "too_early" || sp.WaterInches != 0.4 {
+		t.Errorf("snowpack = %+v", sp)
+	}
+}
+
+func TestGetAreaGlance_GivenNoStationOrTheSourceFails_ThenNoSnowpackAndTheOtherPartsStillShow(t *testing.T) {
+	for _, err := range []error{snowpack.ErrNoNormalStation, errors.New("snotel down")} {
+		app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
+			&stubAvalancheService{forecast: sampleAvalanche()})
+		app.snowSeasonService = &stubSnowSeasonService{err: err}
+		w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "")
+		raw := w.Body.String()
+		if w.Code != http.StatusOK || !strings.Contains(raw, `"snowpack":null`) {
+			t.Errorf("%v: %d %s", err, w.Code, raw)
+		}
+		_, body := getGlance(t, app, id, "uid-1")
+		if body.Weather.Status != "ok" || body.Avalanche.Status != "rated" {
+			t.Errorf("%v: weather %q, avalanche %q", err, body.Weather.Status, body.Avalanche.Status)
+		}
+	}
+
+	// No season service at all (a test app, or one built without it): null too.
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
+		&stubAvalancheService{forecast: sampleAvalanche()})
+	if raw := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String(); !strings.Contains(raw, `"snowpack":null`) {
+		t.Errorf("body = %s", raw)
+	}
+}
+
+func TestGetAreaGlance_GivenASlowSnowpackSource_ThenTheGlanceAnswersWithoutIt(t *testing.T) {
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
+		&stubAvalancheService{forecast: sampleAvalanche()})
+	release := make(chan struct{})
+	defer close(release)
+	app.snowSeasonService = &blockingSnowSeasonService{stubSnowSeasonService: stubSnowSeasonService{season: redMountainSeason()}, release: release}
+	app.glanceSnowpackWait = 20 * time.Millisecond
+	start := time.Now()
+	code, body := getGlance(t, app, id, "uid-1")
+	if code != http.StatusOK || body.Snowpack != nil || body.Weather.Status != "ok" || body.Avalanche.Status != "rated" {
+		t.Errorf("status %d, glance = %+v", code, body)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("the glance took %v waiting for the snowpack", elapsed)
+	}
+}
+
 func TestGetAreaGlance_GivenAnExpiredForecast_ThenTheDayItWasPublishedInItsZone(t *testing.T) {
 	expired := sampleAvalanche()
 	expired.Expired = true

@@ -12,6 +12,8 @@ import {
   nextSort,
   readSort,
   snowCellText,
+  snowpackCell,
+  snowpackSources,
   sortRows,
   SORT_STORAGE_KEY,
   windowOf,
@@ -19,7 +21,13 @@ import {
   type CompareRow,
   type SortStore,
 } from "./compare";
-import type { ApiGlance, ApiGlanceAvalanche, ApiGlanceWeather, ApiSnowRange } from "./glance";
+import type {
+  ApiGlance,
+  ApiGlanceAvalanche,
+  ApiGlanceSnowpack,
+  ApiGlanceWeather,
+  ApiSnowRange,
+} from "./glance";
 
 const area = (id: string, name: string): ApiArea => ({
   id,
@@ -197,6 +205,100 @@ describe("sortRows", () => {
   });
 });
 
+describe("the Snowpack column (MEDI-475)", () => {
+  const snowpack = (percent: number | null, more: Partial<ApiGlanceSnowpack> = {}) => ({
+    snowpack: {
+      percentOfNormal: percent,
+      percentReason: percent === null ? "too_early" : null,
+      waterInches: 11.8,
+      normalInches: 9.5,
+      percentOfPeak: 47,
+      date: "2026-12-29",
+      stationName: "Red Mountain Pass",
+      distanceMiles: 0.5,
+      source: { name: "USDA NRCS SNOTEL", url: "https://wcc.sc.egov.usda.gov/", attribution: "" },
+      ...more,
+    },
+  });
+  const rows = [
+    row("Low", glance({}, {}, snowpack(62))),
+    row("Early", glance({}, {}, snowpack(null))),
+    row("NoStation", glance({}, {}, { snowpack: null })),
+    row("High", glance({}, {}, snowpack(124))),
+    row("OlderApi", glance()),
+    row("Loading", null),
+    row("Mid", glance({}, {}, snowpack(98))),
+  ];
+
+  it("GivenTheSnowpackHeader_WhenPressed_ThenHighestPercentFirstAndTurnsRoundOnASecondPress", () => {
+    const first = nextSort(DEFAULT_SORT, "snowpack");
+    expect(first).toEqual({ key: "snowpack", direction: "descending" });
+    expect(names(sortRows(rows, first))).toEqual([
+      "High",
+      "Mid",
+      "Low",
+      "Early",
+      "NoStation",
+      "OlderApi",
+      "Loading",
+    ]);
+    const second = nextSort(first, "snowpack");
+    expect(second).toEqual({ key: "snowpack", direction: "ascending" });
+    expect(names(sortRows(rows, second))).toEqual([
+      "Low",
+      "Mid",
+      "High",
+      "Early",
+      "NoStation",
+      "OlderApi",
+      "Loading",
+    ]);
+  });
+
+  it("GivenNoChoice_WhenSorted_ThenTheDefaultStaysByNameAToZ", () => {
+    expect(DEFAULT_SORT).toEqual({ key: "area", direction: "ascending" });
+  });
+
+  it("GivenASnowpack_ThenThePercentTheWaterAndTheStation", () => {
+    expect(snowpackCell(glance({}, {}, snowpack(124)))).toEqual({
+      percent: "124% of normal",
+      compared: true,
+      water: "11.8″ water",
+      station: "Red Mountain Pass, 0.5 mi",
+    });
+    expect(snowpackCell(glance({}, {}, snowpack(80, { distanceMiles: 23.46 })))?.station).toBe(
+      "Red Mountain Pass, 23 mi",
+    );
+  });
+
+  it("GivenTooEarlyOrNoStation_ThenTheWordsOrNoCell", () => {
+    expect(snowpackCell(glance({}, {}, snowpack(null, { waterInches: 0.4 })))).toEqual({
+      percent: "Too early to compare",
+      compared: false,
+      water: "0.4″ water",
+      station: "Red Mountain Pass, 0.5 mi",
+    });
+    expect(snowpackCell(glance({}, {}, { snowpack: null }))).toBeNull();
+    expect(snowpackCell(glance())).toBeNull();
+  });
+
+  it("GivenRowsFromTwoNetworks_ThenEachSourceOnceInOrder", () => {
+    const bc = {
+      name: "Province of British Columbia",
+      url: "https://example.gov.bc.ca/",
+      attribution: "OGL-BC",
+    };
+    const credited = snowpackSources([
+      ...rows,
+      row("Revelstoke", glance({}, {}, snowpack(70, { source: bc }))),
+    ]);
+    expect(credited.map((s) => s.name)).toEqual([
+      "USDA NRCS SNOTEL",
+      "Province of British Columbia",
+    ]);
+  });
+});
+
 describe("nextSort", () => {
   it("GivenTheSortedColumn_WhenPressed_ThenItTurnsRound", () => {
     expect(nextSort(DEFAULT_SORT, "area")).toEqual({ key: "area", direction: "descending" });
@@ -227,6 +329,17 @@ describe("readSort and writeSort", () => {
     const device = store();
     writeSort(device, { key: "freezing", direction: "ascending" });
     expect(readSort(device)).toEqual({ key: "freezing", direction: "ascending" });
+    writeSort(device, { key: "snowpack", direction: "descending" });
+    expect(readSort(device)).toEqual({ key: "snowpack", direction: "descending" });
+  });
+
+  it("GivenASortSavedBeforeTheSnowpackColumn_WhenRead_ThenItStillWorks", () => {
+    for (const key of ["area", "danger", "last24h", "next24h", "next3d", "next7d", "freezing"]) {
+      expect(readSort(store(`{"key":"${key}","direction":"ascending"}`))).toEqual({
+        key,
+        direction: "ascending",
+      });
+    }
   });
 
   it("GivenNothingOrSomethingElseSaved_WhenRead_ThenNoSort", () => {

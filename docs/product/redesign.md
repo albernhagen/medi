@@ -46,19 +46,20 @@ Top to bottom:
 
 **Map.** Avalanche zones shaded by today's highest danger, with the five-level key under it. A pin for each saved area, labelled with its name and 7-day snow range. Choosing a pin marks its row, and choosing a row marks its pin. A click elsewhere drops a pin that shows the name, elevation and zone, with Open and Save.
 
-**Table.** One row per area. Any column sorts. The default is most 7-day snow first.
+**Table.** One row per area. Any column sorts. The default is by name, A to Z.
 
-| Column          | Holds                                                                                                           |
-| --------------- | --------------------------------------------------------------------------------------------------------------- |
-| Area            | Saved name as a link, elevation, avalanche center, "Avalanche warning" when one is in effect                    |
-| Danger          | The three-band danger mark for today and for tomorrow, today's rating in words, tomorrow's rating, the problems |
-| Last 24 h       | New snow measured at the nearest SNOTEL station, or a dash where there is none                                  |
-| Next 24 h       | Snow, lowest to highest model                                                                                   |
-| 3 days          | Snow, lowest to highest model                                                                                   |
-| 7 days          | Snow, lowest to highest model, with a bar of the range against the snowiest area                                |
-| Peak gust, temp | Highest gust in the next 24 hours with its direction, then the day's high and low                               |
+| Column         | Holds                                                                                                           |
+| -------------- | --------------------------------------------------------------------------------------------------------------- |
+| Area           | Saved name as a link, elevation, avalanche center, "Avalanche warning" when one is in effect                    |
+| Danger         | The three-band danger mark for today and for tomorrow, today's rating in words, tomorrow's rating, the problems |
+| Last 24 h      | New snow measured at the nearest SNOTEL station, or a dash where there is none                                  |
+| Snowpack       | Percent of normal, the snow water, then the station and its distance; "Too early to compare" or a dash          |
+| Next 24 h      | Snow, lowest to highest model                                                                                   |
+| 3 days         | Snow, lowest to highest model                                                                                   |
+| 7 days         | Snow, lowest to highest model, with a bar of the range against the snowiest area                                |
+| Freezing level | Today's and tomorrow's lowest to highest level, then where today's sits against the area's elevation            |
 
-At 760 px and narrower the table keeps Area and shows one group at a time, chosen with three buttons: Snow, Safety, Wind. Rename and Delete move off the row into the area's own page.
+At 760 px and narrower the table keeps Area and shows one group at a time, chosen with four buttons: Snow, Safety, Freezing level, Snowpack. Rename and Delete move off the row into the area's own page.
 
 ## Forecast page
 

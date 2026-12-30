@@ -105,6 +105,28 @@ export interface ApiGlance {
    * when the weather has no numbers, or from an API before MEDI-350.
    */
   elevations?: ApiGlanceElevation[];
+  /**
+   * The snow water now against normal at the nearest station with a normal (MEDI-475). Null when no
+   * station is in range or the source failed; missing from an API before MEDI-475.
+   */
+  snowpack?: ApiGlanceSnowpack | null;
+}
+
+/** The snowpack part: the station's water now against its normal, in inches. */
+export interface ApiGlanceSnowpack {
+  /** Water over normal, a whole number; null when the normal is too small to compare. */
+  percentOfNormal: number | null;
+  /** "too_early" when the percent is null because the normal is under 1 inch; else null. */
+  percentReason: string | null;
+  waterInches: number;
+  normalInches: number;
+  percentOfPeak: number | null;
+  /** The station's day the numbers are from, YYYY-MM-DD. */
+  date: string;
+  stationName: string;
+  distanceMiles: number;
+  /** The station network's credit; attribution is the licence's statement, or "". */
+  source: { name: string; url: string; attribution: string };
 }
 
 /** One followed elevation's snow ranges. */

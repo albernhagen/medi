@@ -9,6 +9,7 @@ export const SORT_KEYS = [
   "area",
   "danger",
   "last24h",
+  "snowpack",
   "next24h",
   "next3d",
   "next7d",
@@ -22,12 +23,13 @@ export interface AreaSort {
 }
 
 /** The column groups a phone switches between; the Area column always shows. */
-export const COLUMN_GROUPS = ["snow", "safety", "freezing"] as const;
+export const COLUMN_GROUPS = ["snow", "safety", "freezing", "snowpack"] as const;
 export type ColumnGroup = (typeof COLUMN_GROUPS)[number];
 export const GROUP_LABELS: Record<ColumnGroup, string> = {
   snow: "Snow",
   safety: "Safety",
   freezing: "Freezing level",
+  snowpack: "Snowpack",
 };
 
 export interface Column {
@@ -43,6 +45,8 @@ export const COLUMNS: readonly Column[] = [
   { key: "area", label: "Area", group: null, first: "ascending" },
   { key: "danger", label: "Danger today, tomorrow", group: "safety", first: "descending" },
   { key: "last24h", label: "Last 24 h", group: "snow", first: "descending" },
+  // Its own group on a phone, so the Snow group doesn't get a fifth column (MEDI-475).
+  { key: "snowpack", label: "Snowpack", group: "snowpack", first: "descending" },
   { key: "next24h", label: "Next 24 h", group: "snow", first: "descending" },
   { key: "next3d", label: "3 days", group: "snow", first: "descending" },
   { key: "next7d", label: "7 days", group: "snow", first: "descending" },
@@ -119,6 +123,8 @@ export function sortValue(row: CompareRow, key: SortKey): number | string | null
     }
     case "last24h":
       return glance.station?.newSnow24hInches ?? null;
+    case "snowpack":
+      return glance.snowpack?.percentOfNormal ?? null;
     case "freezing":
       return glance.weather.status === "ok" ? (glance.weather.freezingToday?.highFt ?? null) : null;
     default: {
@@ -287,6 +293,56 @@ export function snowCellText(glance: ApiGlance, key: SnowWindow): string {
 export function measuredSnowText(glance: ApiGlance): string {
   const measured = glance.station?.newSnow24hInches;
   return measured == null ? "–" : length(measured, TENTHS);
+}
+
+/** The Snowpack cell's three lines; null for a dash (no station in range, or the API had no snowpack). */
+export interface SnowpackCell {
+  /** "124% of normal", or "Too early to compare" when the normal is too small for a percent. */
+  percent: string;
+  /** False when there is no percent: the words show in quiet text. */
+  compared: boolean;
+  /** "11.8″ water". */
+  water: string;
+  /** "Red Mountain Pass, 0.5 mi". */
+  station: string;
+}
+
+/** A station's distance: one decimal under 10 miles ("0.5 mi", "4.2 mi"), whole from there ("23 mi"). */
+function milesText(miles: number): string {
+  return miles >= 10 ? `${Math.round(miles)} mi` : `${Number(miles.toFixed(1))} mi`;
+}
+
+/**
+ * The Snowpack cell: percent of normal, the water and the station. Never a danger colour: a low
+ * snowpack isn't a rating (design.md, Avalanche danger).
+ */
+export function snowpackCell(glance: ApiGlance): SnowpackCell | null {
+  const snowpack = glance.snowpack;
+  if (!snowpack) return null;
+  const percent =
+    snowpack.percentOfNormal !== null
+      ? `${snowpack.percentOfNormal}% of normal`
+      : snowpack.percentReason === "too_early"
+        ? "Too early to compare"
+        : "–";
+  return {
+    percent,
+    compared: snowpack.percentOfNormal !== null,
+    water: `${length(snowpack.waterInches, { ...TENTHS, kind: "water" })} water`,
+    station: `${snowpack.stationName}, ${milesText(snowpack.distanceMiles)}`,
+  };
+}
+
+/** One credit per snowpack source among the loaded rows, in the order they first appear. */
+export function snowpackSources(
+  rows: readonly CompareRow[],
+): { name: string; url: string; attribution: string }[] {
+  const seen = new Map<string, { name: string; url: string; attribution: string }>();
+  for (const row of rows) {
+    const source = glanceOf(row)?.snowpack?.source;
+    if (source?.name && !seen.has(source.name)) seen.set(source.name, source);
+  }
+  return [...seen.values()];
 }
 
 /** Feet to the nearest hundred with the unit, "10,400 ft". */

@@ -4,7 +4,7 @@ Each row on `/areas` shows the area's snow, wind and avalanche danger, so a user
 
 One in, one out: nothing is replaced. The rows gain one line, and the API gains one route.
 
-The glance also carries the numbers the Areas page's comparison table and the email's overview table will show (MEDI-293, `docs/product/redesign.md`, "Areas page"): the area's elevation, snow ranges for the next 24 hours, 3 days and 7 days, the peak gust and the high and low, danger by band for today and tomorrow with today's problems, and the nearest SNOTEL station. The daily email's overview table shows the snow ranges and the peak gust (MEDI-305, [daily digest](daily-digest.md)), and the Areas page's table shows all of them (MEDI-318). It never carries chances of snow: they cost about five times a forecast. MEDI-293 replaces the glance's small Open-Meteo request with the saved full forecast ([ADR-0132](../architecture/adr/0132-area-glance-reads-the-saved-forecast.md)).
+The glance also carries the numbers the Areas page's comparison table and the email's overview table will show (MEDI-293, `docs/product/redesign.md`, "Areas page"): the area's elevation, snow ranges for the next 24 hours, 3 days and 7 days, the peak gust and the high and low, danger by band for today and tomorrow with today's problems, the nearest SNOTEL station, and the snowpack against normal (MEDI-475). The daily email's overview table shows the snow ranges and the peak gust (MEDI-305, [daily digest](daily-digest.md)), and the Areas page's table shows all of them (MEDI-318). It never carries chances of snow: they cost about five times a forecast. MEDI-293 replaces the glance's small Open-Meteo request with the saved full forecast ([ADR-0132](../architecture/adr/0132-area-glance-reads-the-saved-forecast.md)).
 
 ## Product
 
@@ -15,6 +15,7 @@ The Areas page's table ([areas-dashboard.md](areas-dashboard.md)) shows the glan
 - **One part fails:** the other still shows: the weather cells say "Didn't load", or the danger cell says "The avalanche forecast didn't load." When the whole glance fails (the API is down), every cell of the row says "Didn't load". The other rows are not affected.
 - **Daily limit:** when Open-Meteo's daily calls are used up and nothing recent is cached, the weather cells show a dash, and one sentence above the table says so for the whole page.
 - **Loading:** each row streams in on its own, so a slow area doesn't hold up the table.
+- **Snowpack** (MEDI-475): the table's Snowpack column. When there is no station in range, the snowpack source fails or it is slow, that cell is a dash and the rest of the row shows as usual.
 
 To check it: `docker compose up --build`, sign in, add two areas, open `/areas`. Each row fills in; open one area's forecast and back, and the dashboard reuses that forecast.
 
@@ -83,6 +84,21 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
       "next7d": { "low": 8, "high": 17, "models": 5 }
     }
   ],
+  "snowpack": {
+    "percentOfNormal": 124,
+    "percentReason": null,
+    "waterInches": 11.8,
+    "normalInches": 9.5,
+    "percentOfPeak": 47,
+    "date": "2026-12-29",
+    "stationName": "Red Mountain Pass",
+    "distanceMiles": 0.5,
+    "source": {
+      "name": "USDA NRCS SNOTEL",
+      "url": "https://wcc.sc.egov.usda.gov/",
+      "attribution": ""
+    }
+  },
   "source": {
     "name": "Open-Meteo",
     "url": "https://open-meteo.com/",
@@ -97,6 +113,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 - `avalanche.status` is `rated`, `no_rating`, `early_season`, `summary`, `expired`, `link_only`, `no_zone`, `off_season`, `no_forecast` or `failed`. Only `rated`, and `link_only` with the zone's map rating, have a `level`. `link_only` keeps the "whole zone" case: one `level` and no bands.
 - A value that can't be worked out is `null`, never 0: `elevationFeet` when the point can't be looked up; each window, `peakGust`, `highF` and `lowF` when no model covers it; `today` and `tomorrow` when the forecast has no such day or no ratings; a band with no rating (including early season); `station` when no SNOTEL station within 15 miles has a reading in the last 3 days, or SNOTEL fails; the station's `newSnow24hInches` and `depthInches` when it didn't measure them. `problems` is `[]` with none.
 - There are no chances (probabilities) in the answer.
+- `snowpack` (MEDI-475) is the summary of `GET /snow/season` ([snowpack against normal](snowpack-normals.md)) at the same station that route would pick: the nearest SNOTEL, British Columbia or Alberta station within 50 miles with a recent water reading and a normal. It comes from the summary call only (the recent-water call, cached 1 hour), never the station's full record. `percentOfNormal` is `null` with `percentReason` `too_early` when the normal is under 1 inch; `percentOfPeak` is `null` when the station has no usual peak. `source` credits the station's network, with the licence's statement in `attribution` for British Columbia and Alberta (empty for SNOTEL). The whole part is `null` when no station qualifies, the source fails, or it hasn't answered 4 seconds after the request began once the other parts are done; a late answer still fills the cache, so the next load has it. It runs beside the other parts and never changes them.
 - `elevations` (MEDI-350, [forecast elevations](forecast-elevations.md)) has the three snow windows at each elevation the area follows, the place's own first with the same numbers as `weather`. The others are worked out from the same full forecast with the forecast route's derived columns ([ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)), in the same request and with no Open-Meteo call. It is `[]` when the weather part has no numbers or the area's elevations aren't known yet.
 
 ### How today's snow and wind are worked out
@@ -126,9 +143,9 @@ A forecast costs about 9 weighted calls (10 variables, 8 models, 16 days). A poi
 - **API domain:** `internal/weather/today.go` (`TodayService`: the cache check, the glance's own forecast client, the day's totals, the windows, the peak gust and the high and low) and `internal/avalanche/glance.go` (`Glance`: the highest rating of the first rated day, each day's bands, the problems, and the status of every answer without one). Both have unit tests with fakes and a fixed clock.
 - **API adapters:** `internal/providers/openmeteo`'s `CachingClient`, twice: the page's, read with `Cached` and `CachedStale` (no call), and the glance's, built in `weather.NewTodayService` over the client's forecast call alone, with a quarter of the shared budget and the same Firestore store. `cmd/api/app.go` builds the page's forecast cache and gives it to both services. The small snow and wind request the glance once made is deleted.
 - **Saved areas:** the `areas.Store` port gains `Get` (one document read, another user's area is not found), with the Firestore adapter and the in-memory fake.
-- **API entry point:** `cmd/api/areaglance.go` reads the area, then asks for the weather, the avalanche danger and the nearest station at once and answers all three.
+- **API entry point:** `cmd/api/areaglance.go` reads the area, then asks for the weather, the avalanche danger, the nearest station and the snowpack (`snowpack.SeasonService.GetSnowpackSummary`) at once. The snowpack writes only to its own channel and the answer waits for it at most `glanceSnowpackWait` (4 seconds from the start).
 - **Web domain:** `app/areas/glance.ts` holds the answer's types, words a danger answer without a rating (`dangerLine`) and decides whether to show the daily-limit sentence; `app/areas/compare.ts` words and sorts the table's cells. No React or network code.
-- **Web adapter:** `getAreaGlance` in `lib/medi-api-client.ts` (20-second timeout). The answer is untrusted: every field is checked; a negative amount, a low above the high, an unknown status or an odd shape counts as not loaded, and a level off the scale is no level. A table field the API leaves out or sends as null is null; one that is there but malformed (a range with no models, a band off the scale, a direction past 359) counts as not loaded.
+- **Web adapter:** `getAreaGlance` in `lib/medi-api-client.ts` (20-second timeout). The answer is untrusted: every field is checked; a negative amount, a low above the high, an unknown status or an odd shape counts as not loaded, and a level off the scale is no level. A table field the API leaves out or sends as null is null. A malformed `snowpack` is dropped to null and the row still loads; any other field that is there but malformed (a range with no models, a band off the scale, a direction past 359) counts as not loaded.
 - **Web entry point:** `app/areas/page.tsx` asks for every area's glance at once after reading the list and passes the promises to the table (`areas-table.tsx`), where each row has its own Suspense boundary, so the browser never calls the API (ADR-0032). The daily-limit sentence (`area-glance.tsx`) has its own boundary and waits for every glance, holding up nothing else.
 - **Rename and delete** refresh the page, so every row's glance is asked for again; each answer then comes from the API's caches (the two forecast caches, the avalanche and station caches, and the location lookup), not from Open-Meteo.
 - Tests: `internal/weather/today_test.go`, `internal/avalanche/glance_test.go`, `cmd/api/areaglance_test.go`, the areas store tests; `app/areas/glance.test.ts`, `app/areas/compare.test.ts`, `lib/glance-client.test.ts`, and the page tests in `app/areas/page.test.tsx`.
