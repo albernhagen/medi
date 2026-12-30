@@ -7,6 +7,7 @@ import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import { length, lengthNumber } from "../../lib/units";
 import { linearScale, niceDomain } from "./chart-geometry";
 import type { ForecastState } from "./forecast";
+import type { RateLimited } from "../../lib/rate-limit";
 
 /** The API's furthest station, in miles; the page says it in the no-station sentence. */
 export const MAX_STATION_MILES = 25;
@@ -41,7 +42,7 @@ export interface ApiSnowDepth {
 export type SnowDepthFailure = "no_station" | "unavailable";
 
 export type SnowDepthResult =
-  { ok: true; depth: ApiSnowDepth } | { ok: false; failure: SnowDepthFailure };
+  { ok: true; depth: ApiSnowDepth } | { ok: false; failure: SnowDepthFailure } | RateLimited;
 
 /** Port: where the measured snow depth comes from. lib/medi-api-client.ts is the adapter. */
 export interface SnowDepthSource {

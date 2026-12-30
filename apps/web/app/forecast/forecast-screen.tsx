@@ -7,6 +7,7 @@ import {
   TooManyRequestsState,
 } from "../../components/states";
 import { Measure } from "../../components/measure";
+import { tooManyRequestsText } from "../../lib/rate-limit";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
 import { DayStrip } from "./day-strip-view";
@@ -158,6 +159,10 @@ export function probabilityPanel(
   times: string[],
 ): ProbabilityPanel {
   if (!result) return { status: "failed", message: probabilityFailureText("unavailable") };
+  if (!result.ok && result.failure === "rate_limited") {
+    const message = `${tooManyRequestsText(result.retryAfterSeconds)} The model lines still show.`;
+    return { status: "failed", message };
+  }
   if (!result.ok) return { status: "failed", message: probabilityFailureText(result.failure) };
   const view = toProbabilityView(result.probabilities, times);
   return view

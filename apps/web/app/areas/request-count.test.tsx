@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -121,6 +121,24 @@ const form = (fields: Record<string, string>) => {
   return data;
 };
 
+/** A source file and every local file it imports, followed through their own imports. */
+function filesImportedBy(start: URL): URL[] {
+  const seen = new Map<string, URL>();
+  const visit = (url: URL) => {
+    if (seen.has(url.href)) return;
+    seen.set(url.href, url);
+    const source = readFileSync(url, "utf8");
+    for (const [, spec] of source.matchAll(/from\s+["'](\.{1,2}\/[^"']+)["']/g)) {
+      const next = [".ts", ".tsx", "/index.ts", "/index.tsx", ""]
+        .map((ext) => new URL(`${spec}${ext}`, url))
+        .find((candidate) => existsSync(candidate) && /\.tsx?$/.test(candidate.pathname));
+      if (next) visit(next);
+    }
+  };
+  visit(start);
+  return [...seen.values()];
+}
+
 /** The forecast page's own requests: a saved area also asks for its AI summary. */
 const FORECAST_PAGE_REQUESTS = 10;
 
@@ -159,11 +177,19 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(await renameAreaAction("a1", "Skyway")).toBe("done");
     expect(api.calls.slice(before)).toEqual(["PATCH /areas/a1"]);
     expect(revalidated).toHaveLength(1);
-    // The action's answer already holds the page with the new name. A router.refresh() after it
+    // The action's answer already holds the page with the new name. A router refresh after it
     // would load every forecast request a second time (21 in all instead of 11). This repo has no
-    // browser renderer for tests, so the guard reads the component's source.
-    const controls = readFileSync(new URL("./area-controls.tsx", import.meta.url), "utf8");
-    expect(/\.refresh\(/.test(controls)).toBe(false);
+    // browser renderer for tests, so the guard reads the source of the controls and of every local
+    // file they import, for any use of "refresh": router.refresh(), router["refresh"](), or a
+    // destructured refresh, here or in a helper.
+    const readers = filesImportedBy(new URL("./area-controls.tsx", import.meta.url));
+    expect(readers.map((url) => url.pathname.split("/").pop())).toContain("areas.ts");
+    for (const url of readers) {
+      expect({ file: url.pathname, refresh: /refresh/i.test(readFileSync(url, "utf8")) }).toEqual({
+        file: url.pathname,
+        refresh: false,
+      });
+    }
   });
 
   it("GivenTwentyFiveAreas_WhenAreasOpens_ThenTheListOneGlanceEachAndWhoIsSignedIn", async () => {
@@ -200,6 +226,41 @@ describe("when the API answers 429 rate_limited (MEDI-487)", () => {
     expect(text.split("Too many requests").length - 1).toBe(2);
     expect(text).toContain("Try again in 40 seconds");
     expect(text).not.toContain("didn't load");
+  });
+
+  it("GivenEveryRequestIsLimited_WhenASavedAreasForecastOpens_ThenNoSectionSaysItDidntLoad", async () => {
+    const all = countingApi();
+    all.save("Mesa Lakes");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        // The saved areas answer, so the page asks for the AI summary too; every other call is 429.
+        if (new URL(url).pathname === "/areas") return all.fetch(url, init);
+        return limited();
+      }),
+    );
+    const text = plain(
+      await streamed(
+        await ForecastPage({ searchParams: Promise.resolve({ ...point, area: "a1" }) }),
+      ),
+    );
+    expect(text).toContain("Try again in 40 seconds");
+    expect(text).not.toMatch(/didn't load|couldn't load|couldn't get it/i);
+  });
+
+  it("GivenEveryRequestIsLimited_WhenTheAreasStillList_ThenEachRowSaysTooManyRequests", async () => {
+    const all = countingApi();
+    all.save("Mesa Lakes");
+    all.save("Skyway");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) =>
+        new URL(url).pathname === "/areas" ? all.fetch(url, init) : limited(),
+      ),
+    );
+    const text = plain(await streamed(await AreasPage()));
+    expect(text.split("Try again in 40 seconds").length - 1).toBe(2);
+    expect(text).not.toContain("Didn't load");
   });
 
   it("GivenNoRetryAfter_WhenAreasOpens_ThenSaysToTryAgainInAMinute", async () => {

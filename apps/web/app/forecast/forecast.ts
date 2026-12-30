@@ -227,7 +227,7 @@ export interface ApiDiscussion {
 export type DiscussionFailure = "not_covered" | "unavailable";
 
 export type DiscussionResult =
-  { ok: true; discussion: ApiDiscussion } | { ok: false; failure: DiscussionFailure };
+  { ok: true; discussion: ApiDiscussion } | { ok: false; failure: DiscussionFailure } | RateLimited;
 
 /** Port: where the NWS discussion for a point comes from. lib/medi-api-client.ts is the adapter. */
 export interface ForecastDiscussionSource {

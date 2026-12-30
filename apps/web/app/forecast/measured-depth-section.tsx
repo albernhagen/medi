@@ -5,6 +5,7 @@
 // never shrinks.
 import { Suspense, type ReactNode } from "react";
 import { Measure } from "../../components/measure";
+import { tooManyRequestsText } from "../../lib/rate-limit";
 import { spokenLengths } from "../../lib/units";
 import {
   MAX_STATION_MILES,
@@ -160,6 +161,8 @@ export async function LiveMeasuredDepth({
             No SNOTEL snow station is within {MAX_STATION_MILES} miles of this point, so Medi has no
             measured depth here.
           </p>
+        ) : answer.failure === "rate_limited" ? (
+          <p role="alert">{tooManyRequestsText(answer.retryAfterSeconds)}</p>
         ) : (
           <p role="alert">
             The measured snow depth didn&apos;t load from SNOTEL. Try again in a few minutes.

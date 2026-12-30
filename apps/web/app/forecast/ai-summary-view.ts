@@ -2,6 +2,7 @@
 // The API (GET /areas/{id}/summary, MEDI-185) decides what to make and keep; this adds the screen's
 // own rules: the avalanche forecast's expiry, the fixed label and one plain sentence per state.
 import type { ApiSummary, ApiSummarySuggestion, SummaryResult } from "../areas/summary";
+import { tooManyRequestsText } from "../../lib/rate-limit";
 import { avalancheShown, type AvalancheResult } from "./avalanche-forecast";
 import { formatTime } from "./view";
 
@@ -117,6 +118,14 @@ export function summaryShown(
   now: Date,
   zone: string,
 ): SummaryShown {
+  if (!result.ok && "failure" in result) {
+    // The user's per-minute API limit (MEDI-487): say so and when to try again.
+    return {
+      kind: "message",
+      sentence: tooManyRequestsText(result.retryAfterSeconds),
+      alert: true,
+    };
+  }
   if (!result.ok) return { kind: "message", sentence: SUMMARY_SENTENCES.failed, alert: true };
   const { summary } = result;
   if (summary.status === "not_configured") return { kind: "none" };

@@ -452,7 +452,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "not_covered" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
 
       const discussion = toApiDiscussion(answer.body);
@@ -479,7 +479,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "daily_limit" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
 
       const probabilities = toApiProbabilities(answer.body);
@@ -503,7 +503,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "not_covered" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
 
       const townForecast = toApiTownForecast(answer.body);
@@ -550,7 +550,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       // 502 {"code":"source_failed"} and any other failure: the section says it couldn't load.
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const reports = toApiPublicReports(answer.body);
       if (!reports) {
@@ -567,7 +567,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       // 404 {"code":"not_caic"} and any other failure: the section shows the link and says so.
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const parsed = toApiCaicDiscussion(answer.body);
       if (!parsed) {
@@ -589,7 +589,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "no_station" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
       const depth = toApiSnowDepth(answer.body);
       if (!depth) {
@@ -631,7 +631,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           }
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
       const accuracy = toApiForecastAccuracy(answer.body);
       if (!accuracy) {
@@ -808,7 +808,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       // its conditions didn't load.
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const glance = toApiGlance(answer.body);
       if (!glance) {
@@ -825,7 +825,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       if (answer.kind === "none") return { ok: false };
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const summary = toApiSummary(answer.body);
       if (!summary) {

@@ -62,6 +62,19 @@ describe("the API client's 429 rate_limited (MEDI-487)", () => {
     expect(await client(limited()).listAreas()).toEqual(expected);
   });
 
+  it("GivenTheLimit_WhenEveryOtherForecastPartOrAnAreaRowIsAskedFor_ThenEachSaysRateLimited", async () => {
+    const api = () => client(limited());
+    expect(await api().getForecastDiscussion(point)).toEqual(expected);
+    expect(await api().getWeatherProbabilities(point)).toEqual(expected);
+    expect(await api().getTownForecast(point)).toEqual(expected);
+    expect(await api().getPublicReports(point)).toEqual(expected);
+    expect(await api().getCaicDiscussion(point)).toEqual(expected);
+    expect(await api().getSnowDepth(point)).toEqual(expected);
+    expect(await api().getForecastAccuracy(point)).toEqual(expected);
+    expect(await api().getAreaGlance("a1")).toEqual(expected);
+    expect(await api().getAreaSummary("a1")).toEqual(expected);
+  });
+
   it("GivenTheLimitWithNoRetryAfter_WhenListing_ThenTheWaitIsUnknown", async () => {
     expect(await client(limited({})).listAreas()).toEqual({
       ok: false,

@@ -12,7 +12,7 @@ The API answers at most 120 requests a minute per signed-in user, however many A
 - `GET /health`, `GET /ping` and, on a developer machine, `/swagger` have no limit. Requests that fail sign-in are not counted: the limit sits after the sign-in check and keys on the Firebase user ID.
 - Every signed-in route shares one limit. Routes that call Claude have no lower limit yet.
 - The limit is sized from what the web app sends ([ADR-0172](../architecture/adr/0172-per-user-rate-limit-sized-from-page-requests.md), MEDI-487). Opening, saving and renaming five areas within three minutes, then opening Areas, stays under it, and so does Areas with 25 areas followed by three forecast pages in a minute.
-- When the limit is reached, the forecast, the avalanche forecast and the Areas list say "Too many requests" and when to try again, from `Retry-After` ("Try again in 40 seconds"; "in a minute" without it). They don't say the data didn't load. Place search says so in its own words. Other parts of a page still show their usual "didn't load" line.
+- When the limit is reached, each part of the forecast page and the Areas page says there were too many requests and when to try again, from `Retry-After` ("Try again in 40 seconds"; "in a minute" without it). That covers the forecast, the avalanche forecast, both discussions, the chance bands, the measured snow depth, the accuracy table, the AI summary, the Canadian town forecast, the public reports, the Areas list and each Areas row. None of them says the data didn't load. Place search says so in its own words. The "Right now" line leaves its station sentence out, as it does on any failure.
 
 ## Requests per page
 
@@ -38,6 +38,6 @@ A Canadian point makes fewer: no NWS discussion, snow depth, station or accuracy
 
 `internal/ratelimit` keeps a count and a reset time per user ID in memory. `ratelimit.PerInstance` works out each instance's share, and `cmd/api` builds the limiter with it. Nothing is read or written in shared storage, so each instance limits its users even when Firestore is down; a restart clears that instance's counts. An entry is dropped once its window has ended, swept at most once a minute, so memory holds only users seen in the last two minutes. `cmd/api` adds the `rateLimit` middleware to the `signedIn` group after `requireSignIn`.
 
-The web app's API client (`apps/web/lib/medi-api-client.ts`) turns 429 `rate_limited` into a `rate_limited` result with the seconds from `Retry-After` for the forecast, the avalanche forecast and the areas list; `apps/web/lib/rate-limit.ts` reads the header and words the wait.
+The web app's API client (`apps/web/lib/medi-api-client.ts`) turns 429 `rate_limited` into a `rate_limited` result with the seconds from `Retry-After` for every read the forecast and Areas pages make except the station reading; `apps/web/lib/rate-limit.ts` reads the header and words the wait.
 
 Tests use an injected clock: `internal/ratelimit/ratelimit_test.go` (including 3 instances: a steady stream and the worst burst stay within twice the limit in any minute), `cmd/api/ratelimit_test.go` (the scenarios above at the default settings, and a 429 past 120). The web side: `apps/web/app/areas/request-count.test.tsx` and `apps/web/lib/rate-limit.test.ts`.

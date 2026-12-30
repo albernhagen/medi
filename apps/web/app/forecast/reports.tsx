@@ -4,7 +4,7 @@
 // never as HTML, and CSS breaks long words so nothing scrolls sideways at 360 px. No danger colours
 // here (design.md, Colour). The section streams in from its own API call, apart from the forecast.
 import { Suspense, type ReactNode } from "react";
-import { ErrorState } from "../../components/states";
+import { ErrorState, TooManyRequestsState } from "../../components/states";
 import {
   MIN_URL,
   reportsShown,
@@ -72,6 +72,12 @@ export function AvalancheReports({ shown, top = false }: { shown: ReportsShown; 
             url={MIN_URL}
             reason="Medi couldn't load the public reports. Try again in a few minutes"
           />
+        </ReportsFrame>
+      );
+    case "rate_limited":
+      return (
+        <ReportsFrame top={top}>
+          <TooManyRequestsState retryAfterSeconds={shown.retryAfterSeconds} url={MIN_URL} />
         </ReportsFrame>
       );
     case "none":
