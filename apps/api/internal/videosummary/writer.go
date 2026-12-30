@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -186,33 +187,78 @@ var numberPattern = regexp.MustCompile(`\d+(\.\d+)?`)
 // amountAfter is a unit after a run of dates: "Jan 2 to 14 inches" holds an amount, not a date.
 var amountAfter = regexp.MustCompile(`^( ?["″”%°]|[ -]?(inch|inches|in|feet|foot|ft|mph|degrees|percent)\b)`)
 
-// spoken are the numbers a transcript may write as whole words, "ones" and "twos" included.
-var spoken = func() map[string]*regexp.Regexp {
-	out := map[string]*regexp.Regexp{}
-	for digits, word := range map[string]string{
-		"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven",
-		"8": "eight", "9": "nine", "10": "ten", "11": "eleven", "12": "twelve", "15": "fifteen", "20": "twenty",
-		"24": "twenty[- ]four", "30": "thirty", "36": "thirty[- ]six", "40": "forty", "48": "forty[- ]eight", "50": "fifty", "100": "hundred",
-	} {
-		out[digits] = regexp.MustCompile(`\b` + word + `(s|es)?\b`)
+// numberWords are the numbers a transcript may write as words.
+var numberWords = map[string]int{
+	"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+	"ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+	"seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+	"sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}
+
+var wordPattern = regexp.MustCompile(`[a-z]+`)
+
+// spokenNumbers returns the numbers written as words in lower-case text, "ones" and "twos" included. A
+// compound is one number: "twenty-four" is 24, and neither 20 nor 4.
+func spokenNumbers(lower string) map[string]bool {
+	out := map[string]bool{}
+	words := wordPattern.FindAllStringIndex(lower, -1)
+	value := func(i int) (int, bool) {
+		if i >= len(words) {
+			return 0, false
+		}
+		w := lower[words[i][0]:words[i][1]]
+		for _, form := range []string{w, strings.TrimSuffix(w, "s"), strings.TrimSuffix(w, "es")} {
+			if n, ok := numberWords[form]; ok {
+				return n, true
+			}
+		}
+		return 0, w == "hundred"
+	}
+	// joined is true when only a space or a hyphen stands between word i and the next.
+	joined := func(i int) bool {
+		if i+1 >= len(words) {
+			return false
+		}
+		between := lower[words[i][1]:words[i+1][0]]
+		return between == " " || between == "-"
+	}
+	hundred := func(i int) bool { return i < len(words) && lower[words[i][0]:words[i][1]] == "hundred" }
+	for i := 0; i < len(words); i++ {
+		n, ok := value(i)
+		switch {
+		case !ok:
+			continue
+		case hundred(i):
+			n = 100
+		default:
+			if n >= 20 && joined(i) {
+				if unit, ok := value(i + 1); ok && unit >= 1 && unit <= 9 {
+					n += unit
+					i++
+				}
+			}
+			if joined(i) && hundred(i+1) {
+				n *= 100
+				i++
+			}
+		}
+		out[strconv.Itoa(n)] = true
 	}
 	return out
-}()
+}
+
+// thousands is the comma in "10,000".
+var thousands = regexp.MustCompile(`(\d),(\d{3})\b`)
 
 // unspoken returns the first number in text that the transcript doesn't hold, in digits or as a word, or
 // "". It catches a made-up or converted amount. Dates are left out: the prompt has Claude work them out
 // from "tomorrow".
 func unspoken(text, transcript string) string {
-	clean := func(s string) string { return strings.ReplaceAll(s, ",000", "000") }
-	said := map[string]bool{}
+	clean := func(s string) string { return thousands.ReplaceAllString(s, "$1$2") }
 	lower := strings.ToLower(clean(transcript))
+	said := spokenNumbers(lower)
 	for _, n := range numberPattern.FindAllString(lower, -1) {
 		said[n] = true
-	}
-	for digits, word := range spoken {
-		if word.MatchString(lower) {
-			said[digits] = true
-		}
 	}
 	text = clean(text)
 	var rest strings.Builder

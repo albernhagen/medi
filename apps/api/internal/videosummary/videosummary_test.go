@@ -359,10 +359,13 @@ func TestParse(t *testing.T) {
 }
 
 func TestUnspoken_MatchesWholeNumberWordsOnly(t *testing.T) {
-	const said = "someone often weighs nineteen skis; ones and twos in Montana, twenty-four hours, 5 to 11 inches"
+	const said = "someone often weighs nineteen skis; ones and twos in Montana, twenty-four hours, forty eight hours, " +
+		"two hundred inches, a hundred at 11,500 feet, 5 to 11 inches"
 	for text, want := range map[string]string{
 		"Up to 10 inches.": "10", "Near 8 inches.": "8", "About 9 inches.": "9",
-		"1 to 2 inches in 24 hours.": "", "5 to 11 inches.": "",
+		"Up to 4 inches.": "4", "Up to 20 inches.": "20", "Up to 40 inches.": "40", "At 500 feet.": "500",
+		"48 hours, 200 inches, 100 more, 19 skis at 11,500 feet.": "",
+		"1 to 2 inches in 24 hours.":                              "", "5 to 11 inches.": "",
 	} {
 		if got := unspoken(text, said); got != want {
 			t.Errorf("unspoken(%q) = %q, want %q", text, got, want)
