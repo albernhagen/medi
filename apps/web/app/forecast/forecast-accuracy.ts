@@ -34,9 +34,17 @@ export interface ApiForecastAccuracy {
 }
 
 // "no_station": no SNOTEL station within 25 miles. "not_enough_data": the API says the station has
-// too few scored days. "no_route": the API doesn't offer the route yet, so the page shows no section.
-// "unavailable": anything else.
-export type AccuracyFailure = "no_station" | "not_enough_data" | "no_route" | "unavailable";
+// too few scored days. "unavailable": anything else, a missing route included.
+export type AccuracyFailure = "no_station" | "not_enough_data" | "unavailable";
+
+/**
+ * Whether the section is switched on: MEDI_ACCURACY_ENABLED is "true". It is off until the API
+ * serves GET /weather/accuracy, so the page neither calls a route that isn't there nor shows a
+ * section that can't load. Switch it on in the same change that ships the route.
+ */
+export function accuracyEnabled(env: Record<string, string | undefined>): boolean {
+  return env.MEDI_ACCURACY_ENABLED === "true";
+}
 
 export type AccuracyResult =
   { ok: true; accuracy: ApiForecastAccuracy } | { ok: false; failure: AccuracyFailure };
@@ -51,12 +59,16 @@ export function asksAccuracy(state: ForecastState): boolean {
   return asksSnowDepth(state);
 }
 
-/** The scores for the typed point, or null when the page has no section for it. */
+/**
+ * The scores for the typed point, or null when the page has no section for it: the section is
+ * switched off, or the point is outside the US.
+ */
 export async function lookUpAccuracy(
   state: ForecastState,
   source: ForecastAccuracySource,
+  enabled: boolean,
 ): Promise<AccuracyResult | null> {
-  if (!asksAccuracy(state)) return null;
+  if (!enabled || !asksAccuracy(state)) return null;
   const parsed = parseCoordinates(state.input);
   if (!parsed.ok) return null;
   return source.getForecastAccuracy(parsed.coordinates);

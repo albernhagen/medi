@@ -68,12 +68,12 @@ describe("getForecastAccuracy", () => {
     },
   );
 
-  it("GivenTheRouterFindsNoRoute_ThenNoRoute", async () => {
+  it("GivenTheRouterFindsNoRoute_ThenUnavailable", async () => {
     const { api, log } = client(() =>
       Promise.resolve(new Response("404 page not found", { status: 404 })),
     );
-    expect(await api.getForecastAccuracy(coords)).toEqual({ ok: false, failure: "no_route" });
-    expect(log).toHaveBeenCalledWith("forecast accuracy route not found");
+    expect(await api.getForecastAccuracy(coords)).toEqual({ ok: false, failure: "unavailable" });
+    expect(log).toHaveBeenCalledWith("forecast accuracy returned HTTP 404");
   });
 
   it.each([

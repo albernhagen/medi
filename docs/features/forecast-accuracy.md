@@ -17,22 +17,21 @@ This is the web side only. The Go API does not serve `GET /weather/accuracy` yet
 
 ## Answers
 
-The page expects this contract from the API. It is a proposal for the API ticket to confirm or change; change this file and the client together.
+The page expects this contract from the API. The API does not serve the route yet, so the section is switched off: the web server asks for the scores, and shows the section, only when `MEDI_ACCURACY_ENABLED` is `true`. It is unset everywhere today. The ticket that adds the route owns the contract: it confirms or changes it here and in the client together, then switches the setting on in the same change. With the setting on, a route that is missing (the router's own 404, no `code`) counts as a failed call and shows the didn't load sentence.
 
 `GET /weather/accuracy?latitude=&longitude=`, signed in like every route.
 
-| Case                           | Status | Body                                  | Page                 |
-| ------------------------------ | ------ | ------------------------------------- | -------------------- |
-| Scores for the nearest station | 200    | The fields below                      | The table            |
-| No station within 25 miles     | 404    | `{"code": "no_station"}`              | No station sentence  |
-| Too few scored days            | 404    | `{"code": "not_enough_data"}`         | Not enough data      |
-| No such route (no `code`)      | 404    | The router's own "404 page not found" | No section           |
-| Anything else, or a timeout    | any    |                                       | Didn't load sentence |
-| Session refused                | 401    | `{"code": "unauthenticated"}`         | Redirect to sign-in  |
+| Case                           | Status | Body                          | Page                 |
+| ------------------------------ | ------ | ----------------------------- | -------------------- |
+| Scores for the nearest station | 200    | The fields below              | The table            |
+| No station within 25 miles     | 404    | `{"code": "no_station"}`      | No station sentence  |
+| Too few scored days            | 404    | `{"code": "not_enough_data"}` | Not enough data      |
+| Anything else, or a timeout    | any    |                               | Didn't load sentence |
+| Session refused                | 401    | `{"code": "unauthenticated"}` | Redirect to sign-in  |
 
 The 200 body:
 
-- `station`: `id`, `name`, `elevation` (feet), `distance` (miles from the point), `url` (the station's https page on `wcc.sc.egov.usda.gov`), as in `GET /snow/depth`. Other fields are ignored.
+- `station`: `id`, `name`, `elevation` (feet), `distance` (miles from the point, at most 25: a farther station makes the answer unreadable, because the page says the station is within 25 miles), `url` (the station's https page on `wcc.sc.egov.usda.gov`), as in `GET /snow/depth`. Other fields are ignored.
 - `from`, `to`: the period's first and last day, `YYYY-MM-DD`, at most 61 days counting both ends.
 - `models`: at most 20, each model once: `model` (the API's id, such as `NcepNbmConus`), `name` (`NBM`), `days` (whole days with both a forecast and a reading, no more than the period), `meanError` (mean of forecast minus measured water, inches a day; above 0 forecasts too much) and `meanAbsoluteError` (mean size of the gap, inches a day, 0 or more). Both are at most 100 in size.
 

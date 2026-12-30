@@ -59,12 +59,16 @@ async function render({
   accuracy,
   countryCode = "us",
   finish = streamed,
+  enabled = "true",
 }: {
   accuracy: () => Promise<Response>;
+  /** MEDI_ACCURACY_ENABLED: the section is on only for "true". */
+  enabled?: string;
   countryCode?: string;
   finish?: (node: ReactNode) => Promise<string> | string;
 }) {
   vi.stubEnv("MEDI_API_URL", "http://api:8080");
+  vi.stubEnv("MEDI_ACCURACY_ENABLED", enabled);
   const forecast = sampleForecast();
   const fetch = vi.fn((url: string) => {
     if (url.includes("/weather/accuracy")) return accuracy();
@@ -165,11 +169,18 @@ describe("ForecastPage's forecast accuracy", () => {
     expect(text).toContain("Loading the forecast accuracy.");
   });
 
-  it("GivenTheApiHasNoRouteYet_ThenNoSection", async () => {
+  it("GivenTheApiHasNoSuchRoute_ThenTheSectionSaysItDidntLoad", async () => {
     const { page } = await render({
       accuracy: () => Promise.resolve(new Response("404 page not found", { status: 404 })),
     });
-    expect(section(page)).toBe("");
+    expect(plain(section(page))).toContain("The forecast accuracy didn't load.");
+    expect(plain(page)).toContain("Snow by model");
+  });
+
+  it("GivenTheSectionIsSwitchedOff_ThenNoSectionAndNoCall", async () => {
+    const { page, urls } = await render({ accuracy: () => reply(accuracyBody()), enabled: "" });
+    expect(urls.some((url) => url.includes("/weather/accuracy"))).toBe(false);
+    expect(page).not.toContain("forecast-accuracy-heading");
     expect(plain(page)).toContain("Snow by model");
   });
 

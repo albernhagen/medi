@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   accuracyView,
   leanText,
+  accuracyEnabled,
   lookUpAccuracy,
   periodText,
   waterText,
@@ -47,14 +48,26 @@ const ready = (countryCode: string): ForecastState => {
 describe("lookUpAccuracy", () => {
   it("GivenAUsPoint_ThenAsksTheSourceForThePoint", async () => {
     const getForecastAccuracy = vi.fn(async () => ({ ok: false, failure: "unavailable" }) as const);
-    await lookUpAccuracy(ready("us"), { getForecastAccuracy });
+    await lookUpAccuracy(ready("us"), { getForecastAccuracy }, true);
     expect(getForecastAccuracy).toHaveBeenCalledWith({ latitude: 37.8989, longitude: -107.7128 });
   });
 
   it("GivenACanadianPoint_ThenMakesNoCall", async () => {
     const getForecastAccuracy = vi.fn();
-    expect(await lookUpAccuracy(ready("ca"), { getForecastAccuracy })).toBeNull();
+    expect(await lookUpAccuracy(ready("ca"), { getForecastAccuracy }, true)).toBeNull();
     expect(getForecastAccuracy).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheSectionIsSwitchedOff_ThenMakesNoCall", async () => {
+    const getForecastAccuracy = vi.fn();
+    expect(await lookUpAccuracy(ready("us"), { getForecastAccuracy }, false)).toBeNull();
+    expect(getForecastAccuracy).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheSetting_ThenOnlyTrueSwitchesItOn", () => {
+    expect(accuracyEnabled({ MEDI_ACCURACY_ENABLED: "true" })).toBe(true);
+    expect(accuracyEnabled({ MEDI_ACCURACY_ENABLED: "1" })).toBe(false);
+    expect(accuracyEnabled({})).toBe(false);
   });
 });
 

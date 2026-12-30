@@ -69,6 +69,7 @@ import {
   type ForecastAccuracySource,
 } from "../app/forecast/forecast-accuracy";
 import { AREA_ID } from "../app/areas/areas";
+import { MAX_STATION_MILES } from "../app/forecast/measured-depth";
 import type {
   ApiArea,
   AreasResult,
@@ -531,17 +532,13 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       const answer = await get("/weather/accuracy", coordinates, name, accuracyTimeoutMs);
       if (answer.kind === "none") return unavailable;
       // 404 {"code":"no_station"}: no SNOTEL station within 25 miles. 404
-      // {"code":"not_enough_data"}: too few scored days. A 404 with no code is the router's own: the
-      // API doesn't have the route yet, so the page leaves the section out. Anything else:
-      // "unavailable".
+      // {"code":"not_enough_data"}: too few scored days. Anything else, a 404 with no code
+      // included (the API has no such route), is "unavailable": the page asks only when the
+      // section is switched on, so a missing route is a fault to show, not a state to hide.
       if (answer.kind === "error") {
         if (answer.status === 404) {
           if (answer.code === "no_station" || answer.code === "not_enough_data") {
             return { ok: false, failure: answer.code };
-          }
-          if (answer.code === undefined) {
-            log(`${name} route not found`);
-            return { ok: false, failure: "no_route" };
           }
         }
         log(`${name} returned HTTP ${answer.status}`);
@@ -1659,6 +1656,8 @@ export function toApiForecastAccuracy(body: unknown): ApiForecastAccuracy | unde
   if (!id || !stationName || elevation === undefined || distance === undefined || !url) {
     return undefined;
   }
+  // The page tells the user the station is within this distance, so a farther one is not shown.
+  if (distance > MAX_STATION_MILES) return undefined;
   if (new URL(url).hostname !== "wcc.sc.egov.usda.gov") return undefined;
   const from = text(body.from);
   const to = text(body.to);

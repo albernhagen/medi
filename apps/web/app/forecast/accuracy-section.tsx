@@ -87,8 +87,6 @@ export async function LiveAccuracy({
   if (answer === null) return null;
   if (!answer.ok) {
     switch (answer.failure) {
-      case "no_route":
-        return null;
       case "no_station":
         return (
           <AccuracyFrame>

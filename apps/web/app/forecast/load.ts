@@ -24,7 +24,7 @@ import {
 import { lookUpAvalanche, type AvalancheResult } from "./avalanche-forecast";
 import { lookUpReports, type PublicReportsResult } from "./avalanche-reports";
 import { lookUpCaicDiscussion, type CaicDiscussionResult } from "./caic-discussion";
-import { lookUpAccuracy, type AccuracyResult } from "./forecast-accuracy";
+import { accuracyEnabled, lookUpAccuracy, type AccuracyResult } from "./forecast-accuracy";
 import { lookUpSnowDepth, type SnowDepthResult } from "./measured-depth";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
@@ -230,7 +230,7 @@ export function loadAccuracy(
   point: LookupInput,
   state: ForecastState,
 ): Promise<AccuracyResult | null> {
-  return signedIn(point, (api) => lookUpAccuracy(state, api)).catch(
+  return signedIn(point, (api) => lookUpAccuracy(state, api, accuracyEnabled(process.env))).catch(
     (error: unknown): AccuracyResult => {
       unstable_rethrow(error);
       return { ok: false, failure: "unavailable" };

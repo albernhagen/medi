@@ -128,6 +128,8 @@ describe("ForecastPage with the live discussion", () => {
     [...page.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
 
   it("GivenAUsPoint_WhenThePageOpens_ThenShowsTheWholeDiscussionWithItsOfficeTimeAndLink", async () => {
+    // The accuracy section is off until its API route ships; this test switches it on.
+    vi.stubEnv("MEDI_ACCURACY_ENABLED", "true");
     const { page, urls } = await render(usForecast, () => reply(discussion()));
     // The fifth call is the saved areas, for "Save this area" (MEDI-97); the sixth the measured
     // snow depth, for a US point (MEDI-192); the seventh the forecast accuracy, also US only
