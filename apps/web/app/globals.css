@@ -2631,6 +2631,37 @@ button:disabled {
   font-weight: 700;
 }
 
+/* The table's days added up (MEDI-358): the raw total large, the total adjusted for terrain smaller
+   beside it, or under it when the two don't fit. */
+.snow-totals {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.snow-totals p,
+.snow-totals dl,
+.snow-totals dd {
+  margin: 0;
+}
+
+.snow-totals dl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-10);
+}
+
+.snow-totals dl > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.snow-totals .second-reading {
+  font-size: var(--text-reading);
+  font-weight: 700;
+}
+
 /* "How snow is worked out": a native disclosure drawn like "Show all", opening in place. */
 .snow-math {
   margin-top: var(--space-4);

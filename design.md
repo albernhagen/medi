@@ -375,6 +375,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 **Snow by model table**
 
 - Every model by day, in inches. A dash when the model's run ended before the day did.
+- **Totals (MEDI-358):** under the table, its days added up. "Raw total" is the main figure: snow to one decimal at the large single reading size, water to two decimals in body text under it. When a snow station gives the models a factor, "Adjusted for terrain" sits beside it, or under it when the two don't fit, with its snow at the reading size (17 px, 700) and one quiet line naming the factor and the station: "× 0.82, from Red Mountain Pass". The adjusted figure is always set smaller than the raw one and never shown without it. With no factor, one quiet sentence: "No terrain adjustment is available here."
 
 **Sources**
 

@@ -3,6 +3,7 @@
 // apps/api/internal/weather/snowratio.go needs only that file and this one. No React.
 
 import { listWords, type SnowRatioSource, type Value } from "./forecast";
+import { factorText, NO_ADJUSTMENT, type TerrainAdjustment } from "./terrain-adjustment";
 import { length } from "../../lib/units";
 
 export const SNOW_MATH_TITLE = "How snow is worked out";
@@ -90,6 +91,33 @@ export function snowMathParagraphs(
       ? "NBM's snow is NBM's own: it has its own ratio, and Medi doesn't change it. Every other model's snow is the snow part of its water times the hour's ratio."
       : "Each model's snow is the snow part of its water times the hour's ratio.",
     "Water includes rain. In warm hours part of it falls as rain, which makes no snow, so water times the ratio can be more than the snow shown.",
+  ];
+}
+
+/**
+ * How the total adjusted for terrain comes from the raw one (MEDI-358, ADR-0183): always what a
+ * factor is and does, then this point's factors and station, or that there are none here.
+ */
+export function terrainMathParagraphs(adjustment: TerrainAdjustment | null): string[] {
+  const method =
+    "The total adjusted for terrain starts from the same forecast as the raw total. Medi multiplies each model's water by a factor: the water a nearby snow station measured over past days, divided by the water that model forecast. The snow part of the adjusted water times the same hourly ratio is the adjusted snow.";
+  if (!adjustment) return [method, NO_ADJUSTMENT];
+  const { factors, stationName, unadjusted } = adjustment;
+  const each = listWords(factors.map((f) => `${factorText(f.factor)} for ${f.model.name}`));
+  let here = `Here the ${factors.length === 1 ? "factor comes" : "factors come"} from ${stationName}: ${each}.`;
+  if (unadjusted.length > 0) {
+    const names = listWords(unadjusted.map((m) => m.name));
+    here +=
+      unadjusted.length === 1
+        ? ` ${names} has no factor, so its raw numbers count in both totals.`
+        : ` ${names} have no factor, so their raw numbers count in both totals.`;
+  }
+  // These two send their own snowfall, but the API makes their adjusted snow with the hour's ratio.
+  const own = factors.map((f) => f.model).filter((m) => m.key === "nbm" || m.key === "rrfs");
+  if (own.length === 0) return [method, here];
+  return [
+    method,
+    `${here} The adjusted snow of ${listWords(own.map((m) => m.name))} uses the hourly ratio above, not the model's own, so it can change by more or less than the factor.`,
   ];
 }
 

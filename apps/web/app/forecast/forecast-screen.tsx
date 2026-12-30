@@ -18,7 +18,15 @@ import { StakeLinkProvider } from "./stake-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
 import { RANGES } from "./hour-by-hour";
+import { daysSpan } from "./snow-math";
 import { snowTable, startHour } from "./stake";
+import {
+  factorLine,
+  NO_ADJUSTMENT,
+  type ForecastTotals,
+  type SnowTotal,
+} from "./terrain-adjustment";
+import { length } from "../../lib/units";
 import { buildForecastView, PHONE_TABLE_DAYS, type ForecastView } from "./view";
 
 /**
@@ -38,6 +46,64 @@ function Cell({ text }: { text: string | null }) {
       <span aria-hidden="true">—</span>
       <span className="visually-hidden">no data</span>
     </>
+  );
+}
+
+function TotalFigure({
+  label,
+  total,
+  main = false,
+  from,
+}: {
+  label: string;
+  total: SnowTotal;
+  main?: boolean;
+  from?: string;
+}) {
+  const water = total.water;
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd className={main ? "large-reading" : "second-reading"}>
+        <Measure text={`${length(total.snow, { rounding: "tenths" })} of snow`} />
+      </dd>
+      {water === null ? null : (
+        <dd>
+          <Measure text={`${length(water, { kind: "water", rounding: "hundredths" })} of water`} />
+        </dd>
+      )}
+      {from ? <dd className="note quiet">{from}</dd> : null}
+    </div>
+  );
+}
+
+/**
+ * The table's days added up (MEDI-358): the raw total as the main figure and, when a station gives
+ * the models a factor, the total adjusted for terrain as a smaller second figure beside it.
+ */
+function SnowTotals({ totals }: { totals: ForecastTotals | null }) {
+  const adjustment = totals?.adjustment ?? null;
+  return (
+    <div className="snow-totals">
+      {totals ? (
+        <>
+          <p className="note quiet">
+            Total for {daysSpan(totals.days)}: the Average row, added up before rounding.
+          </p>
+          <dl>
+            <TotalFigure label="Raw total" total={totals.raw} main />
+            {adjustment ? (
+              <TotalFigure
+                label="Adjusted for terrain"
+                total={adjustment.total}
+                from={factorLine(adjustment)}
+              />
+            ) : null}
+          </dl>
+        </>
+      ) : null}
+      {adjustment ? null : <p className="note quiet">{NO_ADJUSTMENT}</p>}
+    </div>
   );
 }
 
@@ -290,6 +356,7 @@ export function LiveForecast({
           ))}
         </tbody>
       </table>
+      <SnowTotals totals={view.totals} />
       <details className="snow-math">
         <summary>{view.snowMath.title}</summary>
         {view.snowMath.paragraphs.map((text) => (
