@@ -4,10 +4,13 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { sampleForecast } from "../forecast/sample";
+import { ForecastScreen } from "../forecast/forecast-screen";
 import { AppShell, shellArea } from "./app-shell";
 import { AreaHeaderView, showsArea } from "./area-header";
 import { NavView } from "./nav";
-import { currentNavItem, NAV_ITEMS, navItems } from "./nav-items";
+import { currentNavItem, NAV_ITEMS } from "./nav-items";
+import { keepIfSame, OnThisPageView, presentSections } from "../forecast/on-this-page";
+import { PAGE_SECTIONS } from "../forecast/page-sections";
 import { ThemeSwitchView } from "./theme-switch";
 
 const plainText = (node: ReactElement) =>
@@ -132,29 +135,6 @@ describe("AppShell", () => {
     expect(html).not.toContain("Discussion");
   });
 
-  it("GivenThePageHasTheDiscussion_WhenNavigationRenders_ThenADiscussionItemOpensIt", () => {
-    expect(navItems(true).map((i) => i.label)).toEqual(["Forecast", "Discussion", "Areas"]);
-    expect(navItems(false)).toBe(NAV_ITEMS);
-    const html = renderToStaticMarkup(
-      <NavView current={currentNavItem("/forecast")} hasDiscussion />,
-    );
-    expect(html).toContain('<a href="#discussion">');
-    expect(plainText(<NavView current="forecast" hasDiscussion />)).toBe("ForecastDiscussionAreas");
-  });
-
-  it("GivenThePageHasTheAvalancheSection_WhenNavigationRenders_ThenAnAvalancheItemOpensIt", () => {
-    expect(navItems(false, true).map((i) => i.label)).toEqual(["Forecast", "Avalanche", "Areas"]);
-    expect(navItems(true, true).map((i) => i.label)).toEqual([
-      "Forecast",
-      "Avalanche",
-      "Discussion",
-      "Areas",
-    ]);
-    const html = renderToStaticMarkup(<NavView current="forecast" hasAvalanche />);
-    expect(html).toContain('<a href="#avalanche">');
-    expect(html).not.toContain("Discussion");
-  });
-
   it("GivenAPath_WhenMatched_ThenOnlyTheForecastAndAreasPagesHaveACurrentItem", () => {
     expect(currentNavItem("/forecast/")).toBe("forecast");
     expect(currentNavItem("/areas")).toBe("areas");
@@ -168,14 +148,60 @@ describe("AppShell", () => {
     expect(html).toContain('<a href="/areas" aria-current="page">');
   });
 
-  it("GivenThePageSectionAnchors_WhenTheForecastRenders_ThenEachTargetExists", () => {
-    const page = ["forecast-screen.tsx", "discussion.tsx", "avalanche.tsx"]
+  it("GivenTheSectionList_WhenRendered_ThenOnThisPageLinksEachOneInOrderUnderItsOwnName", () => {
+    const html = renderToStaticMarkup(<OnThisPageView sections={PAGE_SECTIONS} />);
+    expect(html).toContain('<nav class="on-this-page" aria-label="On this page">');
+    const hrefs = [...html.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]);
+    expect(hrefs).toEqual(PAGE_SECTIONS.map((x) => x.id));
+    expect(html).not.toContain("aria-current");
+    const some = PAGE_SECTIONS.filter((x) => x.id !== "avalanche");
+    expect(renderToStaticMarkup(<OnThisPageView sections={some} />)).not.toContain("#avalanche");
+    expect(renderToStaticMarkup(<OnThisPageView sections={[]} />)).toBe("");
+  });
+
+  it("GivenAForecast_WhenTheScreenRenders_ThenTheSnowHourlyAndSourcesElementsCarryTheirIds", () => {
+    const html = renderToStaticMarkup(
+      <ForecastScreen
+        state={{
+          status: "ready",
+          input: { latitude: "39.11539", longitude: "-107.65840" },
+          forecast: sampleForecast(),
+        }}
+        now={new Date("2026-02-20T00:30:00Z")}
+      />,
+    );
+    for (const id of ["snow", "hourly", "sources"])
+      expect(html).toMatch(new RegExp(`<(section|footer)[^>]* id="${id}"`));
+  });
+
+  it("GivenSectionsStreamingIn_WhenTheRowRechecks_ThenALateSectionAppearsAndAnUnchangedListIsKept", () => {
+    const ids = new Set(["snow", "sources"]);
+    const first = presentSections((id) => ids.has(id));
+    expect(first.map((s) => s.id)).toEqual(["snow", "sources"]);
+    ids.add("discussion");
+    const second = presentSections((id) => ids.has(id));
+    expect(second.map((s) => s.id)).toEqual(["snow", "discussion", "sources"]);
+    expect(keepIfSame(first, second)).toBe(second);
+    const again = presentSections((id) => ids.has(id));
+    expect(keepIfSame(second, again)).toBe(second);
+  });
+
+  it("GivenTheSectionList_WhenTheForecastRenders_ThenEachTargetExistsAndJumpsClearThePinnedBand", () => {
+    const page = [
+      "forecast-screen.tsx",
+      "discussion.tsx",
+      "town.tsx",
+      "avalanche.tsx",
+      "measured-depth-section.tsx",
+      "accuracy-section.tsx",
+    ]
       .map((file) => readFileSync(join(__dirname, "..", "forecast", file), "utf8"))
       .join("\n");
-    for (const item of navItems(true, true)) {
-      const hash = item.href.split("#")[1];
-      if (hash) expect(page).toContain(`id="${hash}"`);
-    }
+    // The id must sit on a section or footer element, not just appear somewhere in the source.
+    for (const { id } of PAGE_SECTIONS)
+      expect(page).toMatch(new RegExp(`<(section|footer)\\s+id="${id}"`));
+    expect(css).toMatch(/\.forecast section\[id\],[^{]*\{\s*scroll-margin-top:/);
+    expect(css).toMatch(/\.on-this-page \{[^}]*overflow-x: auto;/);
   });
 
   it("GivenAPhoneWidth_WhenStyled_ThenNavigationIsABottomBarThatCannotScrollSideways", () => {

@@ -306,7 +306,8 @@ Reuse the existing components before adding one; a new one joins the shared set.
 
 **Navigation**
 
-- Four items: Forecast, Avalanche, Discussion, Areas.
+- Two items, both pages: Forecast and Areas. They are the same on every page (MEDI-431). The top bar and phone bottom bar hold page links only.
+- Jumps within a forecast sit in an "On this page" row under the area header: small plain text links (Snow, Avalanche, Hourly, Discussion, Stations, Accuracy, Sources), only for sections the page has, in page order. No pill, tab or current mark. It is not pinned; on a phone it is one line that scrolls inside itself. Section headings keep a scroll margin so a jump lands below the pinned date band.
 - The header on signed-in pages, in order (MEDI-310): the Medi wordmark, which opens Areas (signed out, the sign-in page); the search box, "Search a peak, pass, town or ski area"; "Use my location"; then the page links. The area name and time sit on a line of their own under them.
 - Signed out, only the sign-in page shows, with no page links (MEDI-413) and no top bar: one column, at most 352 px wide, centred on the screen, with the plate, the heading, one sentence and the button.
 - Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline. At 1000 px and narrower the search box takes the bar's full width under the name.
