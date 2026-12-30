@@ -111,7 +111,7 @@ jobs:
           image: ${{ env.IMAGE_BASE }}/web@${{ steps.web-image.outputs.digest }}
           settings-secret: medi-web-runtime-settings
           smoke-checks: |
-            / 200
+            / 307
             /sign-in 200
 
       # Ten minutes of real traffic. A release that starts fine can still fail for users.

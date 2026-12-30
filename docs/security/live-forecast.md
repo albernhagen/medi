@@ -1,6 +1,6 @@
 # Security: live forecast page
 
-Covers `/forecast?latitude=…&longitude=…` and the home page form that leads there (MEDI-88, [ADR-0051](../architecture/adr/0051-live-forecast-point-in-the-address.md)): `apps/web/app/forecast/page.tsx`, `apps/web/app/forecast/load.ts`, `apps/web/app/@area/forecast/page.tsx` and `getWeatherForecast` in `apps/web/lib/medi-api-client.ts`.
+Covers `/forecast?latitude=…&longitude=…` and the form that leads there (MEDI-88, [ADR-0051](../architecture/adr/0051-live-forecast-point-in-the-address.md)): `apps/web/app/forecast/page.tsx`, `apps/web/app/forecast/load.ts`, `apps/web/app/@area/forecast/page.tsx` and `getWeatherForecast` in `apps/web/lib/medi-api-client.ts`.
 
 ## Entry points
 
