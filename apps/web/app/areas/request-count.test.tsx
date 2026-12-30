@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ForecastPage from "../forecast/page";
 import { sampleAvalancheBody, sampleForecast } from "../forecast/sample";
 import { showFullLogo } from "../settings/load";
-import { renameAreaAction, saveAreaAction } from "./actions";
+import { lookupPlaceAction, renameAreaAction, saveAreaAction } from "./actions";
 import { SAVE_IDLE } from "./areas";
 import AreasPage from "./page";
 
@@ -196,21 +196,28 @@ describe("API requests per page and action (MEDI-487)", () => {
     }
   });
 
-  it("GivenTwentyFiveAreas_WhenAreasOpens_ThenTheListOneGlanceEachWhoIsSignedInAndTheLogoSettings", async () => {
+  it("GivenTwentyFiveAreas_WhenAreasOpens_ThenTheListOneGlanceEachWhoIsSignedInTheZonesAndTheLogoSettings", async () => {
     for (let i = 0; i < 25; i++) api.save(`Area ${i + 1}`);
     const calls = await areasLoad();
     expect(calls.filter((c) => c === "GET /areas")).toHaveLength(1);
     expect(calls.filter((c) => c.endsWith("/glance"))).toHaveLength(25);
     expect(calls.filter((c) => c === "GET /me")).toHaveLength(1);
+    expect(calls.filter((c) => c === "GET /avalanche/zones")).toHaveLength(1);
     // The top bar shares this answer within a page (React's cache), so it adds none here.
     expect(calls.filter((c) => c === "GET /me/logo")).toHaveLength(1);
-    expect(calls).toHaveLength(28);
+    expect(calls).toHaveLength(29);
   });
 
   it("GivenAnyPage_WhenItsTopBarIsDrawn_ThenOneRequestForTheLogoSettings", async () => {
     const before = api.calls.length;
     await showFullLogo();
     expect(api.calls.slice(before)).toEqual(["GET /me/logo"]);
+  });
+
+  it("GivenTheAreasMap_WhenTheUserClicksAPlace_ThenOneLocationLookup", async () => {
+    const before = api.calls.length;
+    await lookupPlaceAction(39.11539, -107.6584);
+    expect(api.calls.slice(before)).toEqual(["GET /location/forecast-point"]);
   });
 });
 
@@ -271,7 +278,8 @@ describe("when the API answers 429 rate_limited (MEDI-487)", () => {
       ),
     );
     const text = plain(await streamed(await AreasPage()));
-    expect(text.split("Try again in 40 seconds").length - 1).toBe(2);
+    // Each row, and the map's note that the zones were held back.
+    expect(text.split("Try again in 40 seconds").length - 1).toBe(3);
     expect(text).not.toContain("Didn't load");
   });
 

@@ -1,9 +1,10 @@
 # Areas dashboard
 
-`/areas` lists a signed-in user's saved areas (MEDI-97). It is the first page after sign-in. Areas are added from a forecast page's "Save this area" button, in one step (MEDI-311, [ADR-0139](../architecture/adr/0139-save-an-area-in-one-step-with-no-coordinate-forms.md)); the page has no add form. It replaces the old empty state that said Medi couldn't save areas yet. The API it calls is in [saved-areas.md](saved-areas.md).
+`/areas` lists a signed-in user's saved areas (MEDI-97). It is the first page after sign-in. Areas are added from a forecast page's "Save this area" button, in one step (MEDI-311, [ADR-0139](../architecture/adr/0139-save-an-area-in-one-step-with-no-coordinate-forms.md)), or from the map's Save (MEDI-323), which uses the same action; the page has no coordinate form. It replaces the old empty state that said Medi couldn't save areas yet. The API it calls is in [saved-areas.md](saved-areas.md).
 
 ## Product
 
+- **The map** (MEDI-323): above the table, the avalanche zones shaded by today's danger and the areas as pins. A click on another place can save it as an area from this page. See [areas map](areas-map.md).
 - **After sign-in** without a page to go back to, the browser opens `/areas`. A signed-in visit to `/` goes to `/areas` too (MEDI-311). With one, such as a forecast (MEDI-95), it goes back there as before. A signed-out visitor who opens `/areas` goes to sign in, then back to the dashboard.
 - **The lead** (MEDI-318): when the page fetched its data, in the browser's own time zone, and the count, "Fetched 9:05 AM MST. 3 of 25 areas." Once every row has loaded, one sentence names the snowiest one or two areas over 7 days with their ranges, and any area under an avalanche warning: "Skyway (4.0–12.0″) and Mesa Lakes (2.0–6.0″) get the most snow over 7 days, and Red Mountain Pass is under an avalanche warning." With no snow in any area's week it says "No area has snow in the next 7 days". Until then a placeholder holds its space.
 - **The comparison table** (MEDI-318, `docs/product/redesign.md`, "Areas page"): one row per area, with the columns Area; Danger today, tomorrow; Last 24 h; Next 24 h; 3 days; 7 days; Peak gust, temp ([area-glance.md](area-glance.md) has where each number comes from).

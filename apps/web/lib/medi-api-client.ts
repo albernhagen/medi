@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, GET /places/search, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -76,6 +76,16 @@ import {
 } from "../app/forecast/forecast-accuracy";
 import { AREA_ID } from "../app/areas/areas";
 import { MAX_STATION_MILES } from "../app/forecast/measured-depth";
+import type {
+  AvalancheZonesSource,
+  DangerLevel,
+  LonLat,
+  MapZone,
+  PlaceLookupResult,
+  PlaceLookupSource,
+  ZoneSourceCredit,
+  ZonesResult,
+} from "../app/areas/areas-map";
 import type {
   ApiArea,
   AreasResult,
@@ -209,6 +219,15 @@ export const SUMMARY_MAX_ITEMS = 40;
 // Place search (MEDI-310): the API gives Photon 3 seconds, so 5 leaves room and still answers a
 // typing user quickly.
 export const PLACES_TIMEOUT_MS = 5_000;
+// The Areas map's zones (MEDI-323): the API answers from its own copy, refreshed every 30 minutes,
+// and asks avalanche.org and Avalanche Canada at once when the copy is old.
+export const AVALANCHE_ZONES_TIMEOUT_MS = 15_000;
+// The recorded answers hold about 120 zones and 40,000 points; these leave room and still bound
+// the page.
+export const ZONES_MAX = 1_000;
+export const ZONE_POINTS_MAX = 400_000;
+// A clicked point's place name and elevation: USGS and OpenStreetMap, asked at once.
+export const PLACE_LOOKUP_TIMEOUT_MS = 15_000;
 
 /** Inviting reads and writes the list (5 s each) and sends an email (10 s) before it answers. */
 export const INVITES_TIMEOUT_MS = 10_000;
@@ -270,7 +289,9 @@ export type MediApiClient = WeatherForecastSource &
   SummarySource &
   PlaceSearchSource &
   InvitesSource &
-  LogoSource;
+  LogoSource &
+  AvalancheZonesSource &
+  PlaceLookupSource;
 
 /**
  * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
@@ -921,6 +942,50 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       return { ok: true, glance };
     },
 
+    async getAvalancheZones(): Promise<ZonesResult> {
+      const name = "avalanche zones";
+      const answer = await send(apiUrl("/avalanche/zones"), name, AVALANCHE_ZONES_TIMEOUT_MS);
+      if (answer.kind === "none") return { ok: false };
+      // 503 source_unavailable (both sources failed) and anything else: the map says the danger is
+      // unavailable and still shows the pins.
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const zones = toMapZones(answer.body);
+      if (!zones) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, ...zones };
+    },
+
+    async lookupPlace(coordinates: Coordinates): Promise<PlaceLookupResult> {
+      const name = "place lookup";
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const answer = await get(
+        "/location/forecast-point",
+        coordinates,
+        name,
+        PLACE_LOOKUP_TIMEOUT_MS,
+      );
+      if (answer.kind === "none") return unavailable;
+      // 404 not_covered: outside the US and Canada. 400, 500 and anything else: unavailable.
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_covered") {
+          return { ok: false, failure: "not_covered" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? unavailable;
+      }
+      const place = toPlaceFacts(answer.body);
+      if (!place) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, place };
+    },
+
     async getAreaSummary(id: string): Promise<SummaryResult> {
       const name = "area summary";
       if (!AREA_ID.test(id)) return { ok: false };
@@ -1217,6 +1282,104 @@ export function toApiAreas(body: unknown): ApiArea[] | undefined {
     areas.push(area);
   }
   return areas;
+}
+
+/** A GeoJSON ring of `[longitude, latitude]` points, each in range, or undefined. */
+function ringOf(value: unknown): LonLat[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const ring: LonLat[] = [];
+  for (const item of value) {
+    if (!Array.isArray(item) || item.length < 2) return undefined;
+    const longitude = finite(item[0]);
+    const latitude = finite(item[1]);
+    if (longitude === undefined || Math.abs(longitude) > 180) return undefined;
+    if (latitude === undefined || Math.abs(latitude) > 90) return undefined;
+    ring.push([longitude, latitude]);
+  }
+  return ring;
+}
+
+/** A zone's MultiPolygon coordinates, or undefined. */
+function polygonsOf(geometry: unknown): LonLat[][][] | undefined {
+  if (!isRecord(geometry) || geometry.type !== "MultiPolygon") return undefined;
+  if (!Array.isArray(geometry.coordinates)) return undefined;
+  const polygons: LonLat[][][] = [];
+  for (const polygon of geometry.coordinates) {
+    if (!Array.isArray(polygon)) return undefined;
+    const rings: LonLat[][] = [];
+    for (const item of polygon) {
+      const ring = ringOf(item);
+      if (!ring) return undefined;
+      rings.push(ring);
+    }
+    polygons.push(rings);
+  }
+  return polygons;
+}
+
+function dangerOf(value: unknown): DangerLevel | null | undefined {
+  if (value === null) return null;
+  return value === 1 || value === 2 || value === 3 || value === 4 || value === 5
+    ? value
+    : undefined;
+}
+
+function zoneOf(value: unknown): MapZone | undefined {
+  if (!isRecord(value) || !isRecord(value.properties)) return undefined;
+  const { properties } = value;
+  const id = shortText(value.id);
+  const zone = shortText(properties.zone);
+  const center = shortText(properties.center);
+  const danger = dangerOf(properties.danger);
+  const polygons = polygonsOf(value.geometry);
+  if (id === undefined || zone === undefined || center === undefined) return undefined;
+  if (danger === undefined || !polygons) return undefined;
+  return { id, zone, center, danger, polygons };
+}
+
+function zoneSourceOf(value: unknown): ZoneSourceCredit | undefined {
+  if (!isRecord(value)) return undefined;
+  const name = shortText(value.name);
+  const url = httpsUrl(value.url);
+  const { status } = value;
+  if (!name || !url) return undefined;
+  if (status !== "ok" && status !== "stale" && status !== "failed") return undefined;
+  return { name, url, status };
+}
+
+/**
+ * GET /avalanche/zones, which is untrusted input: every zone and point checked, or undefined.
+ * One odd zone, more than ZONES_MAX zones or more than ZONE_POINTS_MAX points makes the whole answer
+ * unreadable, so the map never shades a zone wrongly or grows without bound.
+ */
+export function toMapZones(
+  body: unknown,
+): { zones: MapZone[]; sources: ZoneSourceCredit[] } | undefined {
+  if (!isRecord(body) || body.type !== "FeatureCollection") return undefined;
+  if (!Array.isArray(body.features) || body.features.length > ZONES_MAX) return undefined;
+  const zones: MapZone[] = [];
+  let points = 0;
+  for (const feature of body.features) {
+    const zone = zoneOf(feature);
+    if (!zone) return undefined;
+    points += zone.polygons.flat().reduce((sum, ring) => sum + ring.length, 0);
+    if (points > ZONE_POINTS_MAX) return undefined;
+    zones.push(zone);
+  }
+  const sources = Array.isArray(body.sources) ? listOf(body.sources, zoneSourceOf) : [];
+  return sources ? { zones, sources } : undefined;
+}
+
+/** GET /location/forecast-point's place name and elevation, or undefined. */
+export function toPlaceFacts(
+  body: unknown,
+): { name: string; elevationFeet: number | null } | undefined {
+  if (!isRecord(body)) return undefined;
+  const location = isRecord(body.location) ? body.location : {};
+  const name = shortText(location.name ?? "");
+  if (name === undefined) return undefined;
+  const feet = isRecord(body.elevation) ? finite(body.elevation.feet) : undefined;
+  return { name, elevationFeet: feet ?? null };
 }
 
 /** The invite list from the API: every email checked, or undefined. */

@@ -18,14 +18,18 @@ The API answers at most 120 requests a minute per signed-in user, however many A
 
 Counted by `apps/web/app/areas/request-count.test.tsx` against a fake API. Change these numbers, the test and the scenario tests in `apps/api/cmd/api/ratelimit_test.go` together.
 
-| What the user does                   | API requests | Which                                                                                                                                                                                    |
-| ------------------------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Opens a forecast page                | up to 11     | Saved areas, forecast, NWS discussion, avalanche forecast, CAIC discussion, snow depth, nearest station, accuracy, probabilities, a saved area's AI summary, the top bar's logo settings |
-| Saves an area from a forecast page   | 12           | `POST /areas`, then the forecast page once more: Next.js renders the current page again in a server action's answer when the action revalidates a path                                   |
-| Renames an area on its forecast page | 12           | `PATCH /areas/{id}`, then the forecast page once more. The page no longer refreshes itself after a rename, which loaded it a second time                                                 |
-| Opens Areas with 25 saved areas      | 28           | The list, one glance per area, `GET /me` for the owner's invites link, and the logo settings                                                                                             |
+| What the user does                   | API requests | Which                                                                                                                                                       |
+| ------------------------------------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Opens a forecast page                | up to 10     | Saved areas, forecast, NWS discussion, avalanche forecast, CAIC discussion, snow depth, nearest station, accuracy, probabilities, a saved area's AI summary |
+| Saves an area from a forecast page   | 11           | `POST /areas`, then the forecast page once more: Next.js renders the current page again in a server action's answer when the action revalidates a path      |
+| Renames an area on its forecast page | 11           | `PATCH /areas/{id}`, then the forecast page once more. The page no longer refreshes itself after a rename, which loaded it a second time (21)               |
+| Opens Areas with 25 saved areas      | 28           | The list, one glance per area, `GET /me` for the owner's invites link, and `GET /avalanche/zones` for the map                                               |
+| Clicks a place on the Areas map      | 1            | `GET /location/forecast-point`. Panning and zooming make none                                                                                               |
+| Saves a place from the Areas map     | up to 29     | `POST /areas`, then the Areas page once more (28 when the save makes 25 areas), for the same reason as a save from a forecast page                          |
 
-A Canadian point makes fewer: no NWS discussion, snow depth, station or accuracy, but the town forecast and public reports. The page title, the area header and the page share one answer per call within a request. `GET /me/logo` is on every signed-in page, for the top bar. An account with the [full logo](full-logo.md) on also fetches the artwork, at most once every five minutes per browser (MEDI-392).
+A Canadian point makes fewer: no NWS discussion, snow depth, station or accuracy, but the town forecast and public reports. The page title, the area header and the page share one answer per call within a request.
+
+Every signed-in page load adds one to these counts, `GET /me/logo` for the top bar ([full logo](full-logo.md), MEDI-392); the Areas page shares that answer. An account with the full logo on also fetches the artwork, at most once every five minutes per browser.
 
 ## Settings
 

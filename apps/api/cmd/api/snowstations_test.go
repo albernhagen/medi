@@ -189,7 +189,7 @@ func TestHandleGetSnowStations_Errors(t *testing.T) {
 
 func TestSwagger_ListsSnowStationsWithItsResponseShape(t *testing.T) {
 	doc := docs.SwaggerInfo.ReadDoc()
-	for _, want := range []string{`"/snow/stations"`, `"main.SnowStationsResponse"`, `"main.SnowStation"`, `"newSnow24hInches"`, `"airTempF"`} {
+	for _, want := range []string{`"/snow/stations"`, `"main.SnowStationsResponse"`, `"main.SnowStation"`, `"newSnow24hInches"`, `"airTempF"`, `"main.SnowStationsSource"`} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("swagger has no %s", want)
 		}
@@ -223,5 +223,66 @@ func TestHandleGetSnowStations_GivenEveryStationAnswered_ThenUnavailableIsAnEmpt
 	w, _ := getSnowStations(t, newSnowStationsTestApp(svc), "?latitude=37.8989&longitude=-107.7128")
 	if !strings.Contains(w.Body.String(), `"unavailable":[]`) {
 		t.Errorf("body = %s, want unavailable []", w.Body)
+	}
+}
+
+func TestHandleGetSnowStations_GivenABritishColumbiaStation_ThenTheSameShapeWithItsNetworkAndCredit(t *testing.T) {
+	depth, rise := 65.0, 5.0
+	stub := &stubSnowDepthService{
+		stations: []snowpack.StationReadings{{
+			Station: snowpack.Station{ID: "2B08P", Network: snowpack.NetworkBC, Name: "St. Leon Creek", ElevationFt: 5906,
+				DistanceMiles: 2.4, Latitude: 50.43417, Longitude: -117.70121, URL: snowpack.BCSourceURL},
+			Date: "2026-12-29", DepthIn: &depth, NewSnow24hIn: &rise,
+		}},
+		sources: []snowpack.SourceStatus{
+			{Network: snowpack.NetworkSNOTEL, Name: snowpack.SourceName, URL: snowpack.SourceURL},
+			{Network: snowpack.NetworkBC, Name: snowpack.BCSourceName, URL: snowpack.BCSourceURL, Attribution: snowpack.BCAttribution},
+		},
+	}
+	w, body := getSnowStations(t, newSnowStationsTestApp(stub), "?latitude=50.40&longitude=-117.70")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+	st := body["stations"].([]any)[0].(map[string]any)
+	want := map[string]any{
+		"id": "2B08P", "network": "BC snow station", "name": "St. Leon Creek", "elevationFeet": 5906.0, "distanceMiles": 2.4,
+		"date": "2026-12-29", "depthInches": 65.0, "newSnow24hInches": 5.0, "url": snowpack.BCSourceURL,
+	}
+	for k, v := range want {
+		if st[k] != v {
+			t.Errorf("%s = %v, want %v", k, st[k], v)
+		}
+	}
+	for _, k := range []string{"waterInches", "airTempF", "newSnow3dInches", "newSnow7dInches"} {
+		if v, has := st[k]; !has || v != nil {
+			t.Errorf("%s = %v (present %v), want null", k, v, has)
+		}
+	}
+	sources, ok := body["sources"].([]any)
+	if !ok || len(sources) != 2 {
+		t.Fatalf("sources = %v", body["sources"])
+	}
+	bc := sources[1].(map[string]any)
+	if bc["name"] != snowpack.BCSourceName || bc["network"] != "BC snow station" || bc["status"] != "ok" ||
+		!strings.Contains(bc["attribution"].(string), "Open Government Licence - British Columbia") {
+		t.Errorf("British Columbia source = %v", bc)
+	}
+}
+
+func TestHandleGetSnowStations_GivenBritishColumbiaFailed_ThenSnotelStationsAndAFailedSource(t *testing.T) {
+	stub := &stubSnowDepthService{
+		stations: []snowpack.StationReadings{{Station: snowpack.Station{ID: "999", Network: snowpack.NetworkSNOTEL, Name: "Border Ridge"}, Date: "2026-12-29"}},
+		sources: []snowpack.SourceStatus{
+			{Network: snowpack.NetworkSNOTEL, Name: snowpack.SourceName, URL: snowpack.SourceURL},
+			{Network: snowpack.NetworkBC, Name: snowpack.BCSourceName, URL: snowpack.BCSourceURL, Failed: true},
+		},
+	}
+	w, body := getSnowStations(t, newSnowStationsTestApp(stub), "?latitude=49.0&longitude=-117.7")
+	if w.Code != http.StatusOK || len(body["stations"].([]any)) != 1 {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body)
+	}
+	sources := body["sources"].([]any)
+	if sources[0].(map[string]any)["status"] != "ok" || sources[1].(map[string]any)["status"] != "failed" {
+		t.Errorf("sources = %v", sources)
 	}
 }

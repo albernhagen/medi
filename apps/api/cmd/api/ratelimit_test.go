@@ -67,8 +67,9 @@ const (
 	renameRequests       = 1 + forecastPageRequests
 )
 
-// areasPageRequests is the list, one glance per area, the owner check and the logo settings.
-func areasPageRequests(areas int) int { return 1 + areas + 2 }
+// areasPageRequests is the list, one glance per area, the owner check, the map's avalanche zones
+// and the logo settings.
+func areasPageRequests(areas int) int { return 1 + areas + 1 + 1 + 1 }
 
 // defaultLimiterRouter is the rate limit as the API builds it from the default settings.
 func defaultLimiterRouter(t *testing.T, now func() time.Time) *gin.Engine {

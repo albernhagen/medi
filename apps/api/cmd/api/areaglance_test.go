@@ -218,8 +218,8 @@ func TestGetAreaGlance_GivenEverySourceAnswers_ThenTheComparisonTablesNumbers(t 
 	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()}, &stubAvalancheService{forecast: f})
 	depth, newSnow := 48.0, 4.0
 	app.snowDepthService = &stubSnowDepthService{stations: []snowpack.StationReadings{
-		{Station: snowpack.Station{Name: "Mesa Lakes", DistanceMiles: 0.8}, Date: "2026-12-26", DepthIn: &depth, NewSnow24hIn: &newSnow},
-		{Station: snowpack.Station{Name: "Further"}},
+		{Station: snowpack.Station{Name: "Mesa Lakes", Network: snowpack.NetworkSNOTEL, DistanceMiles: 0.8}, Date: "2026-12-26", DepthIn: &depth, NewSnow24hIn: &newSnow},
+		{Station: snowpack.Station{Name: "Further", Network: snowpack.NetworkSNOTEL}},
 	}}
 
 	w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "")
@@ -271,5 +271,48 @@ func TestGetAreaGlance_GivenValuesThatCantBeWorkedOut_ThenNullNeverZero(t *testi
 		&stubAvalancheService{err: avalanche.ErrNoZone})
 	if w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), ""); !strings.Contains(w.Body.String(), `"elevationFeet":null`) {
 		t.Errorf("body = %s", w.Body)
+	}
+}
+
+func TestGetAreaGlance_GivenABritishColumbiaStationIsNearest_ThenTheNearestSnotelStation(t *testing.T) {
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
+		&stubAvalancheService{err: avalanche.ErrNoZone})
+	depth := 30.0
+	app.snowDepthService = &stubSnowDepthService{stations: []snowpack.StationReadings{
+		{Station: snowpack.Station{Name: "St. Leon Creek", Network: snowpack.NetworkBC, DistanceMiles: 2.4}, Date: "2026-12-29", DepthIn: &depth},
+		{Station: snowpack.Station{Name: "Border Ridge", Network: snowpack.NetworkSNOTEL, DistanceMiles: 9.1}, Date: "2026-12-29", DepthIn: &depth},
+	}}
+	raw := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String()
+	if !strings.Contains(raw, `"station":{"name":"Border Ridge"`) {
+		t.Errorf("body = %s, want Border Ridge, not the British Columbia station", raw)
+	}
+
+	// Only a British Columbia station: no station on the glance.
+	app.snowDepthService = &stubSnowDepthService{stations: []snowpack.StationReadings{
+		{Station: snowpack.Station{Name: "St. Leon Creek", Network: snowpack.NetworkBC, DistanceMiles: 2.4}, Date: "2026-12-29", DepthIn: &depth},
+	}}
+	raw = areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String()
+	if !strings.Contains(raw, `"station":null`) {
+		t.Errorf("body = %s, want no station", raw)
+	}
+}
+
+func TestGetAreaGlance_GivenThreeNearerBritishColumbiaStations_ThenTheSnotelStationStillShows(t *testing.T) {
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
+		&stubAvalancheService{err: avalanche.ErrNoZone})
+	depth := 30.0
+	bc := func(name string, miles float64) snowpack.StationReadings {
+		return snowpack.StationReadings{Station: snowpack.Station{Name: name, Network: snowpack.NetworkBC, DistanceMiles: miles}, Date: "2026-12-29", DepthIn: &depth}
+	}
+	app.snowDepthService = &stubSnowDepthService{
+		// The merged list, capped at 3: the SNOTEL station 9 miles away was cut.
+		stations: []snowpack.StationReadings{bc("BC 2", 2), bc("BC 4", 4), bc("BC 6", 6)},
+		snotelStations: []snowpack.StationReadings{
+			{Station: snowpack.Station{Name: "Border Ridge", Network: snowpack.NetworkSNOTEL, DistanceMiles: 9}, Date: "2026-12-29", DepthIn: &depth},
+		},
+	}
+	raw := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String()
+	if !strings.Contains(raw, `"station":{"name":"Border Ridge"`) {
+		t.Errorf("body = %s, want Border Ridge", raw)
 	}
 }

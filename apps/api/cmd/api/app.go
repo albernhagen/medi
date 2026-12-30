@@ -25,6 +25,7 @@ import (
 	"medi/internal/placeregistry/firestoreplaces"
 	"medi/internal/places"
 	"medi/internal/providers/anthropic"
+	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/providers/photon"
@@ -266,7 +267,9 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// cache, so the page's own forecast is normally reused (ADR-0109).
 	probabilitySvc := weather.NewProbabilityService(cfg, logger, budget, weatherSvc, answers)
 
-	snowDepthSvc := snowpack.NewService(logger, cfg.App.UserAgent)
+	// GET /snow/stations also lists British Columbia's stations for a point near the province (MEDI-354,
+	// ADR-0174).
+	snowDepthSvc := snowpack.NewService(logger, cfg.App.UserAgent, bcsnow.NewClient(logger, cfg.App.UserAgent))
 	// Forecast scores read past forecasts from Open-Meteo's Previous Runs API, one call per station a
 	// day, from a tenth of the budget so they can't stop the forecast (ADR-0160).
 	previousRuns := openmeteo.NewBudgetedPreviousRunsClient(openmeteo.NewClient(logger, cfg.App.UserAgent),
