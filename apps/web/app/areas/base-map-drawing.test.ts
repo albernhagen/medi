@@ -214,4 +214,36 @@ describe("keepBaseMap", () => {
     expect(calls).toEqual(["remove"]);
     expect(states).toEqual([]);
   });
+
+  it("GivenAttachDetachAttachWithBothStartsPending_ThenOnlyTheSecondMapStays", async () => {
+    const removed: string[] = [];
+    const finish: (() => void)[] = [];
+    const start = vi.fn(() => {
+      const name = `map ${finish.length + 1}`;
+      return new Promise<BaseMapHandle>((resolve) => {
+        finish.push(() =>
+          resolve({
+            zoomIn: () => {},
+            zoomOut: () => {},
+            setPicked: () => {},
+            setAreas: () => {},
+            remove: () => removed.push(name),
+          }),
+        );
+      });
+    });
+    const states: string[] = [];
+    const keeper = keepBaseMap({ onState: (state) => states.push(state), start: start as never });
+    keeper.attach({} as HTMLElement, () => {});
+    keeper.detach();
+    keeper.attach({} as HTMLElement, () => {});
+    finish[0]?.();
+    finish[1]?.();
+    await settle();
+
+    expect(removed).toEqual(["map 1"]);
+    expect(states).toEqual(["ready"]);
+    keeper.detach();
+    expect(removed).toEqual(["map 1", "map 2"]);
+  });
 });

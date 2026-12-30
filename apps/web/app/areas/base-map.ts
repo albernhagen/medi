@@ -191,16 +191,20 @@ export function keepBaseMap({
   start?: typeof startBaseMap;
 }) {
   let handle: BaseMapHandle | null = null;
-  let live = false;
+  // Each attach gets its own number, so a map that finishes starting after a detach (or after a
+  // second attach, as React's strict mode does in development) is removed, never kept.
+  let run = 0;
   let areas: Areas = { zones: [], pins: [] };
   let picked: Coordinates | null = null;
   return {
     /** Starts the map. Call once, when the container is in the page. */
     attach(container: HTMLElement, onPick: (point: Coordinates) => void) {
-      live = true;
+      const mine = ++run;
+      handle?.remove();
+      handle = null;
       start({ container, ...areas, onPick }).then(
         (started) => {
-          if (!live) return started.remove();
+          if (run !== mine) return started.remove();
           handle = started;
           // What arrived while the map was starting.
           handle.setAreas(areas.zones, areas.pins);
@@ -208,7 +212,7 @@ export function keepBaseMap({
           onState("ready");
         },
         () => {
-          if (live) onState("failed");
+          if (run === mine) onState("failed");
         },
       );
     },
@@ -228,7 +232,7 @@ export function keepBaseMap({
       return true;
     },
     detach() {
-      live = false;
+      run++;
       handle?.remove();
       handle = null;
     },
