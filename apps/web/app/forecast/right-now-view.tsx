@@ -2,6 +2,7 @@
 // weather part renders with the forecast; the station sentence streams in on its own after it, and
 // is left out when there is no station or the lookup failed, so it never delays the line.
 import { Suspense, type ReactNode } from "react";
+import { Measure } from "../../components/measure";
 import { stationSentence, type StationReadingResult } from "./right-now";
 
 /** The station sentence once the API has answered, or nothing. */
@@ -19,7 +20,12 @@ export async function StationSentence({
   const answer = await result;
   if (answer === null || !answer.ok || answer.station === null) return null;
   const text = stationSentence(answer.station, now, zone);
-  return text ? <> {text}</> : null;
+  return text ? (
+    <>
+      {" "}
+      <Measure text={text} />
+    </>
+  ) : null;
 }
 
 /** The station sentence, streamed in with nothing shown while it waits. */

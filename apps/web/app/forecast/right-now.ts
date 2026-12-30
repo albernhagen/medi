@@ -3,6 +3,7 @@
 // functions only: no React, no fetch, no clock.
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
+import { length } from "../../lib/units";
 import { toHourly, type ApiForecast, type ForecastState, type Value } from "./forecast";
 import { asksSnowDepth, stationName } from "./measured-depth";
 
@@ -173,7 +174,7 @@ export function isCurrentReading(date: string, now: Date, timeZone: string): boo
 }
 
 /**
- * The station sentence: "43 in on the ground at Red Mountain Pass SNOTEL, 1 in new in 24 hours."
+ * The station sentence: "43″ on the ground at Red Mountain Pass SNOTEL, 1″ new in 24 hours."
  * Null when the station sent neither value, or when the reading is not from today or yesterday at
  * the point: the API keeps a station up to 3 days behind, and an old reading isn't "right now".
  * Yesterday counts because a station's daily reading is the newest there is until the next one.
@@ -185,11 +186,13 @@ export function stationSentence(
 ): string | null {
   if (!isCurrentReading(station.date, now, timeZone)) return null;
   const name = stationName(station.name);
-  const depth = station.depthInches === null ? null : Math.round(station.depthInches);
-  const added = station.newSnow24hInches === null ? null : Math.round(station.newSnow24hInches);
+  const whole = (inches: number | null) =>
+    inches === null ? null : length(inches, { rounding: "whole" });
+  const depth = whole(station.depthInches);
+  const added = whole(station.newSnow24hInches);
   if (depth !== null) {
-    return `${depth} in on the ground at ${name}${added !== null ? `, ${added} in new in 24 hours` : ""}.`;
+    return `${depth} on the ground at ${name}${added !== null ? `, ${added} new in 24 hours` : ""}.`;
   }
-  if (added !== null) return `${added} in new in 24 hours at ${name}.`;
+  if (added !== null) return `${added} new in 24 hours at ${name}.`;
   return null;
 }
