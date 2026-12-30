@@ -73,12 +73,22 @@ type NearbyStations struct {
 }
 
 func (s *service) GetNearbyStations(latitude, longitude float64) (NearbyStations, error) {
+	return s.nearbyStations(latitude, longitude, true)
+}
+
+func (s *service) GetNearbySNOTELStations(latitude, longitude float64) (NearbyStations, error) {
+	return s.nearbyStations(latitude, longitude, false)
+}
+
+// nearbyStations answers GetNearbyStations; withBC false leaves British Columbia's stations out, so they never
+// take a SNOTEL station's place in the nearest MaxNearbyStations.
+func (s *service) nearbyStations(latitude, longitude float64, withBC bool) (NearbyStations, error) {
 	if err := checkPoint(latitude, longitude); err != nil {
 		return NearbyStations{}, err
 	}
 	now := s.now()
 	snotelSource := SourceStatus{Network: NetworkSNOTEL, Name: SourceName, URL: SourceURL}
-	askBC := s.bc != nil && inBCArea(latitude, longitude)
+	askBC := withBC && s.bc != nil && inBCArea(latitude, longitude)
 	stations, err := s.stationList(now)
 	var firstErr error
 	if err != nil {

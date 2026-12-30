@@ -77,6 +77,10 @@ type Service interface {
 	// every station in range failed. A station whose call failed while another answered is named in
 	// Unavailable, and a source that failed is marked in Sources. The stations are asked at the same time.
 	GetNearbyStations(latitude, longitude float64) (NearbyStations, error)
+	// GetNearbySNOTELStations is GetNearbyStations with SNOTEL stations only: British Columbia's are never
+	// asked, so they can't take a SNOTEL station's place in the nearest MaxNearbyStations. The Areas page
+	// glance uses it, since it labels its station SNOTEL.
+	GetNearbySNOTELStations(latitude, longitude float64) (NearbyStations, error)
 	// ListStations returns the cached station list, so the season service reuses it (MEDI-473).
 	ListStations() ([]Station, error)
 }

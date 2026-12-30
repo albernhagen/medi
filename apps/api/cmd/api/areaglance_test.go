@@ -296,3 +296,23 @@ func TestGetAreaGlance_GivenABritishColumbiaStationIsNearest_ThenTheNearestSnote
 		t.Errorf("body = %s, want no station", raw)
 	}
 }
+
+func TestGetAreaGlance_GivenThreeNearerBritishColumbiaStations_ThenTheSnotelStationStillShows(t *testing.T) {
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()},
+		&stubAvalancheService{err: avalanche.ErrNoZone})
+	depth := 30.0
+	bc := func(name string, miles float64) snowpack.StationReadings {
+		return snowpack.StationReadings{Station: snowpack.Station{Name: name, Network: snowpack.NetworkBC, DistanceMiles: miles}, Date: "2026-12-29", DepthIn: &depth}
+	}
+	app.snowDepthService = &stubSnowDepthService{
+		// The merged list, capped at 3: the SNOTEL station 9 miles away was cut.
+		stations: []snowpack.StationReadings{bc("BC 2", 2), bc("BC 4", 4), bc("BC 6", 6)},
+		snotelStations: []snowpack.StationReadings{
+			{Station: snowpack.Station{Name: "Border Ridge", Network: snowpack.NetworkSNOTEL, DistanceMiles: 9}, Date: "2026-12-29", DepthIn: &depth},
+		},
+	}
+	raw := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "").Body.String()
+	if !strings.Contains(raw, `"station":{"name":"Border Ridge"`) {
+		t.Errorf("body = %s, want Border Ridge", raw)
+	}
+}

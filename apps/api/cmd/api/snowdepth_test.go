@@ -22,6 +22,20 @@ type stubSnowDepthService struct {
 	unavailable []snowpack.Station
 	// sources are the sources asked.
 	sources []snowpack.SourceStatus
+	// snotelStations is GetNearbySNOTELStations' answer; nil gives the SNOTEL stations in stations.
+	snotelStations []snowpack.StationReadings
+}
+
+func (s *stubSnowDepthService) GetNearbySNOTELStations(float64, float64) (snowpack.NearbyStations, error) {
+	got := s.snotelStations
+	if got == nil {
+		for _, r := range s.stations {
+			if r.Station.Network == snowpack.NetworkSNOTEL {
+				got = append(got, r)
+			}
+		}
+	}
+	return snowpack.NearbyStations{Stations: got, Sources: s.sources}, s.err
 }
 
 func (s *stubSnowDepthService) GetSnowDepth(float64, float64) (*snowpack.SnowDepth, error) {

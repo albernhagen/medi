@@ -224,13 +224,13 @@ func (app *App) glanceWeather(area areas.Area) (AreaGlanceWeather, *float64) {
 }
 
 // glanceStation is the nearest SNOTEL station with a recent reading, or nil when there is none or SNOTEL
-// failed. Other networks' stations (British Columbia's, ADR-0174) are skipped: the Areas page labels the
-// station SNOTEL and shows no other network's credit.
+// failed. Other networks' stations (British Columbia's, ADR-0174) are never asked: the Areas page labels the
+// station SNOTEL and shows no other network's credit, and nearer ones must not push the SNOTEL station out.
 func (app *App) glanceStation(area areas.Area) *AreaGlanceStation {
 	if app.snowDepthService == nil {
 		return nil
 	}
-	nearby, err := app.snowDepthService.GetNearbyStations(area.Latitude, area.Longitude)
+	nearby, err := app.snowDepthService.GetNearbySNOTELStations(area.Latitude, area.Longitude)
 	if err != nil {
 		app.logger.Warn("failed to get the nearest snow station for a saved area", "error", err)
 		return nil

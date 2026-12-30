@@ -201,6 +201,47 @@ func TestGetNearbyStations_GivenBothNetworksInRange_ThenNearestFirstAcrossThem(t
 	}
 }
 
+func TestGetNearbySNOTELStations_GivenThreeNearerBCStations_ThenTheSnotelStationAndBCNotAsked(t *testing.T) {
+	bc := newFakeBC()
+	// Three fresh British Columbia stations, all nearer the point than Border Ridge (about 6.9 miles south).
+	bc.stations = []NetworkStation{
+		{ID: "B1", Name: "BC 1", Latitude: 49.09, Longitude: -117.70},
+		{ID: "B2", Name: "BC 2", Latitude: 49.10, Longitude: -117.70},
+		{ID: "B3", Name: "BC 3", Latitude: 49.11, Longitude: -117.70},
+	}
+	bc.readings.Stations = map[string]StationSeries{
+		"B1": {DepthIn: []Reading{hoursAgo(1, 40)}},
+		"B2": {DepthIn: []Reading{hoursAgo(1, 40)}},
+		"B3": {DepthIn: []Reading{hoursAgo(1, 40)}},
+	}
+	svc := bcService(borderSnotel(), bc)
+
+	merged, err := svc.GetNearbyStations(49.09, -117.70)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range merged.Stations {
+		if r.Station.Network != NetworkBC {
+			t.Fatalf("merged stations = %+v, want the three British Columbia stations only", merged.Stations)
+		}
+	}
+
+	bc.stationCalls, bc.readingsCalls = 0, 0
+	got, err := svc.GetNearbySNOTELStations(49.09, -117.70)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Stations) != 1 || got.Stations[0].Station.ID != "999" {
+		t.Errorf("stations = %+v, want Border Ridge", got.Stations)
+	}
+	if len(got.Sources) != 1 || got.Sources[0].Network != NetworkSNOTEL {
+		t.Errorf("sources = %+v, want SNOTEL only", got.Sources)
+	}
+	if bc.stationCalls != 0 || bc.readingsCalls != 0 {
+		t.Errorf("British Columbia asked %d/%d times, want none", bc.stationCalls, bc.readingsCalls)
+	}
+}
+
 func TestMapHourly(t *testing.T) {
 	t.Run("a fall in depth is 0, never below", func(t *testing.T) {
 		r, ok := mapHourly(StationSeries{DepthIn: []Reading{hoursAgo(25, 50), hoursAgo(1, 45)}}, bcNow)
