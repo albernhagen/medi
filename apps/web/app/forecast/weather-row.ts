@@ -122,13 +122,34 @@ export function isNightBlock(nights: [number, number][], block: HourBlock): bool
   return nights.some(([from, to]) => middle >= from && middle < to);
 }
 
-/** The row's cells, `size` hours each from local midnight, with their condition and night. */
+/**
+ * The blocks with a short first or last block, under `minHours` long because the forecast starts or
+ * ends mid-block, joined to its neighbour: a cell too narrow for a symbol would spill into the next.
+ */
+export function joinShortEnds(blocks: HourBlock[], minHours: number): HourBlock[] {
+  const out = blocks.map((b) => ({ ...b }));
+  if (out.length > 1 && out[0]!.to - out[0]!.from < minHours) {
+    const first = out.shift()!;
+    out[0]!.from = first.from;
+  }
+  if (out.length > 1 && out.at(-1)!.to - out.at(-1)!.from < minHours) {
+    const last = out.pop()!;
+    out.at(-1)!.to = last.to;
+  }
+  return out;
+}
+
+/**
+ * The row's cells, `size` hours each from local midnight, with their condition and night. A first
+ * or last cell shorter than `minHours` joins its neighbour.
+ */
 export function weatherCells(
   hourly: HourlyForecast,
   nights: [number, number][],
   size: number = WEATHER_CELL_HOURS,
+  minHours = 1,
 ): WeatherCell[] {
-  return hourBlocks(hourly.times, size).map((block) => ({
+  return joinShortEnds(hourBlocks(hourly.times, size), minHours).map((block) => ({
     ...block,
     kind: weatherOver(hourly, block),
     night: isNightBlock(nights, block),
@@ -140,13 +161,24 @@ export function weatherWord(kind: WeatherKind | null): string {
   return kind === null ? "No data" : WEATHER_WORDS[kind];
 }
 
-/** A cell's accessible name: "Fri 3 AM to 6 AM: Light snow". */
+/**
+ * A cell's accessible name: "Fri 3 AM to 6 AM: Light snow". A cell of 24 hours or more, or one that
+ * runs past midnight, names its end day too: "Fri 12 AM to Sat 12 AM: Snow".
+ */
 export function weatherCellName(times: string[], cell: WeatherCell): string {
   const start = times[cell.from] ?? "";
+  const date = start.slice(0, 10);
   const from = Number(start.slice(11, 13));
-  const to = (from + (cell.to - cell.from)) % 24;
-  const day = dayName(start.slice(0, 10)).slice(0, 3);
-  return `${day} ${clockWords(from)} to ${clockWords(to)}: ${weatherWord(cell.kind)}`;
+  const end = from + (cell.to - cell.from);
+  const to = end % 24;
+  const day = dayName(date).slice(0, 3);
+  let toDay = "";
+  if (end > 24 || cell.to - cell.from >= 24) {
+    const next = new Date(`${date}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + Math.floor(end / 24));
+    toDay = `${dayName(next.toISOString().slice(0, 10)).slice(0, 3)} `;
+  }
+  return `${day} ${clockWords(from)} to ${toDay}${clockWords(to)}: ${weatherWord(cell.kind)}`;
 }
 
 /** The row's reading at the stake: the condition in words and the chance of precipitation. */

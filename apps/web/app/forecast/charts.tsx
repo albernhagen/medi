@@ -128,6 +128,7 @@ import {
   type SnowBlock,
 } from "./hourly-charts";
 import {
+  WEATHER_CELL_MIN_PX,
   weatherCellHours,
   weatherCellName,
   weatherCells,
@@ -1778,15 +1779,15 @@ export function SnowField({
   const gustNoteText = noGustNote(hourly);
   const sky = skyDetails(read.sky);
   // The weather row reads every model in consensus, whichever lines are on (MEDI-427).
-  const weather = useMemo(
-    () =>
-      weatherCells(
-        hourly,
-        nightsWithin(allNights, hours),
-        weatherCellHours(width / Math.max(1, hours)),
-      ),
-    [hourly, allNights, width, hours],
-  );
+  const weather = useMemo(() => {
+    const perHour = width / Math.max(1, hours);
+    return weatherCells(
+      hourly,
+      nightsWithin(allNights, hours),
+      weatherCellHours(perHour),
+      Math.ceil(WEATHER_CELL_MIN_PX / perHour),
+    );
+  }, [hourly, allNights, width, hours]);
   const weatherNow = weatherReading(weather, hourly.precipChance, hour);
   // Past day 7 the snow total is the ensembles' likely range, or a dash, never a model total.
   const pastSkill = cut !== null && hour >= cut;

@@ -9,6 +9,7 @@ import {
 import { sampleForecast } from "./sample";
 import {
   isNightBlock,
+  joinShortEnds,
   weatherCellHours,
   weatherCellName,
   weatherCells,
@@ -181,6 +182,41 @@ describe("weather row: cells", () => {
     expect(weatherCellName(times, { from: 0, to: 3, kind: null, night: true })).toBe(
       "Wed 9 PM to 12 AM: No data",
     );
+  });
+
+  it("GivenA24HourCell_WhenNamed_ThenItNamesTheEndDayToo", () => {
+    const times = ["2026-12-25T00:00:00-07:00"];
+    expect(weatherCellName(times, { from: 0, to: 24, kind: "snow", night: true })).toBe(
+      "Fri 12 AM to Sat 12 AM: Snow",
+    );
+  });
+
+  it("GivenAForecastStartingAndEndingMidBlock_WhenCut_ThenAShortEndCellJoinsItsNeighbour", () => {
+    // Data from 11 AM: the first 3-hour cell is 1 hour (11 AM to noon), the last is 2 hours.
+    const blocks = [
+      { from: 0, to: 1 },
+      { from: 1, to: 4 },
+      { from: 4, to: 7 },
+      { from: 7, to: 9 },
+    ];
+    // At 4.5 px per hour a symbol needs 3 hours: both short ends join their neighbour.
+    expect(joinShortEnds(blocks, Math.ceil(12 / 4.5))).toEqual([
+      { from: 0, to: 4 },
+      { from: 4, to: 9 },
+    ]);
+    // When a 1-hour cell is wide enough, nothing joins; a lone cell always stays.
+    expect(joinShortEnds(blocks, 1)).toEqual(blocks);
+    expect(joinShortEnds([{ from: 0, to: 1 }], 3)).toEqual([{ from: 0, to: 1 }]);
+  });
+
+  it("GivenTheRowStartingMidBlock_WhenCutWithAMinimum_ThenTheShortFirstCellJoinsTheNext", () => {
+    // The sample's hours from 2 AM: the first cell (2 AM) is 1 hour, then 3 AM to 6 AM.
+    const hourly = { ...BLANK, times: BLANK.times.slice(2) };
+    expect(weatherCells(hourly, [], 3, 1).map((c) => [c.from, c.to])).toEqual([
+      [0, 1],
+      [1, 4],
+    ]);
+    expect(weatherCells(hourly, [], 3, 2).map((c) => [c.from, c.to])).toEqual([[0, 4]]);
   });
 
   it("GivenTheStakeOnACell_WhenRead_ThenTheReadingSaysTheConditionAndTheChance", () => {

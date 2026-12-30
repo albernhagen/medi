@@ -10,11 +10,11 @@ Andy found the charts still did not say at a glance whether an hour snows, rains
 
 One in, one out: the row is new and always open, with nothing to replace; at 24 px tall it barely lengthens the page.
 
-- One cell per 3 hours from local midnight, with a small plain SVG symbol drawn in the field's text colour. When 3 hours is narrower than 12 px (7 or 14 days on a phone, 14 days on a laptop), a cell covers 6, 12 or 24 hours instead, so symbols never overlap. The row has the same night columns, midnight lines, current-hour line and stake line as the charts.
+- One cell per 3 hours from local midnight, with a small plain SVG symbol drawn in the field's text colour. When 3 hours is narrower than 12 px (7 or 14 days on a phone, 14 days on a laptop), a cell covers 6, 12 or 24 hours instead, so symbols never overlap. A first or last cell cut short because the forecast starts or ends mid-cell joins its neighbour when it is narrower than 12 px. The row has the same night columns, midnight lines, current-hour line and stake line as the charts.
 - The condition, worst first: Thunder when Open-Meteo's weather code (the point's best match) has a thunderstorm in any hour; Rain and snow when the cell has a snowy hour and a rainy hour; Light snow, Snow or Heavy snow when it has a snowy hour; Rain when it has a rainy hour; Fog when more than half the hours with a value have a fog code or visibility under 1 km; else Clear, Partly cloudy or Cloudy from the cloudiest level, averaged, in eighths of the sky (0 to 2, 3 to 5, 6 to 8).
 - A snowy hour is the storm headline's: more than half of the models in consensus with a value have 0.05 in or more. The strength is the highest middle (median) snowfall of those hours: under 0.25 in an hour is light, 1 in or more is heavy. A rainy hour is one where the middle of the models in consensus has 0.01 in of rain or more. Hiding a model's line does not change the row.
 - Night cells (the cell's middle in a night column) show the moon for Clear and Partly cloudy.
-- Each cell's accessible name is its day, hours and condition: "Fri 3 AM to 6 AM: Light snow". A cell with nothing to go on has no symbol and reads "No data", never Clear.
+- Each cell's accessible name is its day, hours and condition: "Fri 3 AM to 6 AM: Light snow". A 24-hour cell names both days: "Fri 12 AM to Sat 12 AM: Snow". A cell with nothing to go on has no symbol and reads "No data", never Clear.
 - The reading at the stake is the condition in words and "Chance of precipitation 80%" when the page has it.
 
 ## Product
