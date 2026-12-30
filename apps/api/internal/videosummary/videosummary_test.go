@@ -44,6 +44,28 @@ type memory struct {
 	mu   sync.Mutex
 	m    map[string]Summary
 	fail error
+	runs map[string]string
+}
+
+func (s *memory) Covered(_ context.Context, id string) (string, error) { return s.runs[id], s.fail }
+
+func (s *memory) MarkCovered(_ context.Context, id, areas string) error {
+	s.runs = map[string]string{id: areas}
+	return nil
+}
+
+type savedAreas struct {
+	print      string
+	places     []Place
+	incomplete bool
+	lookups    int
+}
+
+func (s *savedAreas) Fingerprint(context.Context) (string, error) { return s.print, nil }
+
+func (s *savedAreas) Places(context.Context) ([]Place, bool, error) {
+	s.lookups++
+	return s.places, !s.incomplete, nil
 }
 
 func (s *memory) Get(_ context.Context, key string) (Summary, bool, error) {
@@ -66,6 +88,8 @@ type claude struct {
 	err   error
 	calls int
 	last  summary.Request
+	// answer, when set, replaces text.
+	answer func(summary.Request) string
 }
 
 func (c *claude) Summarize(_ context.Context, r summary.Request) (summary.Result, error) {
@@ -73,6 +97,9 @@ func (c *claude) Summarize(_ context.Context, r summary.Request) (summary.Result
 	defer c.mu.Unlock()
 	c.calls++
 	c.last = r
+	if c.answer != nil {
+		return summary.Result{Text: c.answer(r)}, nil
+	}
 	return summary.Result{Text: c.text}, c.err
 }
 
@@ -171,34 +198,82 @@ func TestGet_WaitsAfterAFailedCallButNotAfterALimit(t *testing.T) {
 }
 
 func TestCover(t *testing.T) {
-	t.Run("one call a county, stored ones skipped", func(t *testing.T) {
+	ctx := context.Background()
+	t.Run("one call a county, then no lookup until the areas change", func(t *testing.T) {
 		svc, c, _, _, _ := setup(good)
-		places := []Place{sanJuan, summit, sanJuan}
-		r, err := svc.Cover(context.Background(), places)
-		if err != nil || r != (Report{Written: 2}) || c.calls != 2 {
+		saved := &savedAreas{print: "a", places: []Place{sanJuan, summit, sanJuan}}
+		if r, err := svc.Cover(ctx, saved); err != nil || r != (Report{Written: 2}) || c.calls != 2 {
 			t.Fatalf("first = %+v, %v, %d calls", r, err, c.calls)
 		}
-		r, err = svc.Cover(context.Background(), places)
-		if err != nil || r != (Report{Stored: 2}) || c.calls != 2 {
-			t.Errorf("second = %+v, %v, %d calls", r, err, c.calls)
+		if r, err := svc.Cover(ctx, saved); err != nil || !r.Unchanged || saved.lookups != 1 {
+			t.Errorf("second = %+v, %v, %d lookups", r, err, saved.lookups)
+		}
+		saved.print = "b"
+		if r, err := svc.Cover(ctx, saved); err != nil || r != (Report{Stored: 2}) || saved.lookups != 2 || c.calls != 2 {
+			t.Errorf("new areas = %+v, %v, %d lookups, %d calls", r, err, saved.lookups, c.calls)
 		}
 	})
-	t.Run("at most MaxPerRun", func(t *testing.T) {
-		svc, c, _, _, _ := setup(good)
-		var places []Place
-		for i := range MaxPerRun + 3 {
-			places = append(places, Place{County: strings.Repeat("a", i+1), State: "Colorado", Country: "US"})
+	t.Run("no lookup without a current video", func(t *testing.T) {
+		svc, _, _, _, now := setup(good)
+		*now = published.Add(MaxAge + time.Second)
+		saved := &savedAreas{places: []Place{sanJuan}}
+		if r, err := svc.Cover(ctx, saved); err != nil || r != (Report{}) || saved.lookups != 0 {
+			t.Errorf("Cover = %+v, %v, %d lookups", r, err, saved.lookups)
 		}
-		r, err := svc.Cover(context.Background(), places)
-		if err != nil || r != (Report{Written: MaxPerRun, Skipped: 3}) || c.calls != MaxPerRun {
+	})
+	t.Run("a failed lookup is tried again next run", func(t *testing.T) {
+		svc, _, _, _, _ := setup(good)
+		saved := &savedAreas{print: "a", places: []Place{sanJuan}, incomplete: true}
+		for range 2 {
+			_, _ = svc.Cover(ctx, saved)
+		}
+		if saved.lookups != 2 {
+			t.Errorf("lookups = %d, want 2", saved.lookups)
+		}
+	})
+	t.Run("at most MaxPerRun, the rest next run", func(t *testing.T) {
+		svc, c, _, _, _ := setup(good)
+		saved := &savedAreas{print: "a"}
+		for i := range MaxPerRun + 3 {
+			saved.places = append(saved.places, Place{County: strings.Repeat("a", i+1), State: "Colorado", Country: "US"})
+		}
+		if r, err := svc.Cover(ctx, saved); err != nil || r != (Report{Written: MaxPerRun, Skipped: 3}) || c.calls != MaxPerRun {
 			t.Errorf("Cover = %+v, %v, %d calls", r, err, c.calls)
 		}
+		if r, err := svc.Cover(ctx, saved); err != nil || r != (Report{Written: 3, Stored: MaxPerRun}) {
+			t.Errorf("next = %+v, %v", r, err)
+		}
 	})
-	t.Run("stops at the first failure", func(t *testing.T) {
+	t.Run("an outage stops it at the first call", func(t *testing.T) {
 		svc, c, _, _, _ := setup("")
 		c.err = summary.ErrUnavailable
-		if _, err := svc.Cover(context.Background(), []Place{sanJuan, summit}); err == nil || c.calls != 1 {
+		if _, err := svc.Cover(ctx, &savedAreas{print: "a", places: []Place{sanJuan, summit}}); err == nil || c.calls != 1 {
 			t.Errorf("err = %v, calls = %d", err, c.calls)
+		}
+	})
+	t.Run("a county with an unusable answer is passed over, and given up on after maxFailures", func(t *testing.T) {
+		svc, c, _, tr, now := setup("")
+		c.answer = func(r summary.Request) string {
+			if strings.Contains(r.Prompt, "San Juan County") {
+				return `{"covered": true, "summary": "Expect 99 inches."}`
+			}
+			return good
+		}
+		saved := &savedAreas{print: "a", places: []Place{sanJuan, summit}}
+		for run := range 4 {
+			// Each run is a new process, with no memory of the last.
+			svc = NewService(tr, svc.store, svc.writer, func() time.Time { return *now })
+			r, err := svc.Cover(ctx, saved)
+			want := []Report{{Written: 1, Failed: 1}, {Stored: 1, Failed: 1}, {Stored: 2}, {Unchanged: true}}[run]
+			if err != nil || r != want {
+				t.Errorf("run %d = %+v, %v; want %+v", run, r, err, want)
+			}
+		}
+		if c.calls != 1+maxFailures {
+			t.Errorf("calls = %d", c.calls)
+		}
+		if got, err := svc.Get(ctx, sanJuan); got != nil || err != nil {
+			t.Errorf("Get after giving up = %+v, %v", got, err)
 		}
 	})
 }
@@ -280,6 +355,18 @@ func TestParse(t *testing.T) {
 				t.Errorf("%d words", n)
 			}
 		})
+	}
+}
+
+func TestUnspoken_MatchesWholeNumberWordsOnly(t *testing.T) {
+	const said = "someone often weighs nineteen skis; ones and twos in Montana, twenty-four hours, 5 to 11 inches"
+	for text, want := range map[string]string{
+		"Up to 10 inches.": "10", "Near 8 inches.": "8", "About 9 inches.": "9",
+		"1 to 2 inches in 24 hours.": "", "5 to 11 inches.": "",
+	} {
+		if got := unspoken(text, said); got != want {
+			t.Errorf("unspoken(%q) = %q, want %q", text, got, want)
+		}
 	}
 }
 

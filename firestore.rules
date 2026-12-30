@@ -11,7 +11,8 @@ rules_version = '2';
 // record per named point that saved areas point at, read and written only by the API. And the video
 // transcript command's (MEDI-420, ADR-0146): videoTranscripts (one per video) and geminiCalls (the
 // day's Gemini requests). And its summaries (MEDI-408, ADR-0189): videoSummaries (one per video and
-// county) and videoSummaryCalls (the day's Claude requests for them). And the digest job's measured SNOTEL water (MEDI-344, ADR-0148):
+// county), videoSummaryRuns (the areas a video was written for) and videoSummaryCalls (the day's Claude
+// requests for them). And the digest job's measured SNOTEL water (MEDI-344, ADR-0148):
 // measuredWater (one record per station and date) and measuredWaterRuns (the days already recorded).
 // The forecast check job's forecastRecords (MEDI-343, ADR-0167) are refused too: one record per point
 // and day of what each model forecast.

@@ -138,6 +138,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		}
 		logger.Error("video transcript not stored; the last stored one stays", attrs...)
 		fmt.Fprintf(stdout, "No transcript stored for %s: %v\n", describe(result.Video), err)
+		// The last stored video may still lack summaries, and those need no transcript step.
+		summarize(ctx, work, logger, stdout)
 		return 1
 	}
 	if result.Outcome == videoforecast.LimitReached {
@@ -167,7 +169,7 @@ func summarize(ctx context.Context, work tasks, logger *slog.Logger, stdout io.W
 		return 0
 	}
 	report, err := work.summaries(ctx)
-	attrs := []any{"written", report.Written, "already_stored", report.Stored, "left", report.Skipped}
+	attrs := []any{"written", report.Written, "already_stored", report.Stored, "unusable", report.Failed, "left", report.Skipped, "unchanged", report.Unchanged}
 	switch {
 	case errors.Is(err, summary.ErrLimitReached):
 		logger.Warn("video summaries stopped: a limit on Claude requests was reached", append(attrs, "error", err)...)
@@ -178,7 +180,8 @@ func summarize(ctx context.Context, work tasks, logger *slog.Logger, stdout io.W
 	default:
 		logger.Info("video summaries run", attrs...)
 	}
-	fmt.Fprintf(stdout, "Video summaries: %d written, %d already stored, %d left for the next run.\n", report.Written, report.Stored, report.Skipped)
+	fmt.Fprintf(stdout, "Video summaries: %d written, %d already stored, %d answers not usable, %d left for the next run.\n",
+		report.Written, report.Stored, report.Failed, report.Skipped)
 	return 0
 }
 
@@ -255,15 +258,11 @@ func build(s settings, cfg *config.Config, e endpoints) (tasks, error) {
 		UserAgent: cfg.App.UserAgent, BaseURL: e.claude,
 	})
 	if claude.Configured() {
-		saved := savedPlaces{areas: firestoreareas.New(client), lookup: openstreetmap.NewClient(s.logger, cfg.App.UserAgent).Lookup,
+		saved := &savedPlaces{areas: firestoreareas.New(client), lookup: openstreetmap.NewClient(s.logger, cfg.App.UserAgent).Lookup,
 			pause: lookupPause, logger: s.logger}
 		service := videosummary.NewService(videos, firestorevideosummaries.New(client), videosummary.NewWriter(claude), time.Now)
 		work.summaries = func(ctx context.Context) (videosummary.Report, error) {
-			places, err := saved.list(ctx)
-			if err != nil {
-				return videosummary.Report{}, err
-			}
-			return service.Cover(ctx, places)
+			return service.Cover(ctx, saved)
 		}
 	}
 	return work, nil

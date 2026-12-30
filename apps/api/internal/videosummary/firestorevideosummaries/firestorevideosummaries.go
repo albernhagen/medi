@@ -1,7 +1,8 @@
 // Package firestorevideosummaries is the adapter for videosummary.Store (MEDI-408, ADR-0189). Each
 // summary is the Firestore document videoSummaries/{videosummary.Key}, with the fields videoId, county,
-// state, country, text (empty when the video says nothing for the place) and madeAt (a timestamp). Put
-// replaces the whole document with one PATCH. It calls Firestore's REST API through
+// state, country, text (empty when the video says nothing for the place), failures (unusable answers) and
+// madeAt (a timestamp). Put replaces the whole document with one PATCH. videoSummaryRuns/{videoId} holds
+// the fingerprint of the saved areas the video was written for. It calls Firestore's REST API through
 // internal/firestorerest. firestore.rules refuse the collection to every client.
 package firestorevideosummaries
 
@@ -10,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"medi/internal/firestorerest"
@@ -20,6 +22,8 @@ import (
 const (
 	// Collection holds one document per video and place.
 	Collection = "videoSummaries"
+	// RunCollection holds one document per video.
+	RunCollection = "videoSummaryRuns"
 	// CallCollection holds one document per UTC day: the Claude requests made for video summaries. They
 	// also count in the shared claudeCalls.
 	CallCollection = "videoSummaryCalls"
@@ -41,6 +45,7 @@ var ErrBadKey = errors.New("firestorevideosummaries: not a summary key")
 type value struct {
 	StringValue    *string `json:"stringValue,omitempty"`
 	TimestampValue *string `json:"timestampValue,omitempty"`
+	IntegerValue   *string `json:"integerValue,omitempty"`
 }
 
 func str(s string) value { return value{StringValue: &s} }
@@ -81,11 +86,20 @@ func (s *Store) Get(ctx context.Context, key string) (videosummary.Summary, bool
 	if err != nil {
 		return videosummary.Summary{}, false, errors.New("firestore video summary document has a bad madeAt")
 	}
+	failed := d.Fields["failures"].IntegerValue
+	if failed == nil {
+		return videosummary.Summary{}, false, errors.New("firestore video summary document is missing a field")
+	}
+	failures, err := strconv.Atoi(*failed)
+	if err != nil || failures < 0 {
+		return videosummary.Summary{}, false, errors.New("firestore video summary document has a bad failures")
+	}
 	return videosummary.Summary{
-		VideoID: text["videoId"],
-		Place:   videosummary.Place{County: text["county"], State: text["state"], Country: text["country"]},
-		Text:    text["text"],
-		MadeAt:  madeAt,
+		Failures: failures,
+		VideoID:  text["videoId"],
+		Place:    videosummary.Place{County: text["county"], State: text["state"], Country: text["country"]},
+		Text:     text["text"],
+		MadeAt:   madeAt,
 	}, true, nil
 }
 
@@ -94,12 +108,54 @@ func (s *Store) Put(ctx context.Context, v videosummary.Summary) error {
 	if !videoforecast.ValidVideoID(v.VideoID) {
 		return ErrBadKey
 	}
+	failures := strconv.Itoa(v.Failures)
 	madeAt := v.MadeAt.UTC().Format(time.RFC3339Nano)
 	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(Collection, videosummary.Key(v.VideoID, v.Place)), map[string]any{
 		"fields": map[string]value{
 			"videoId": str(v.VideoID), "county": str(v.Place.County), "state": str(v.Place.State),
 			"country": str(v.Place.Country), "text": str(v.Text), "madeAt": {TimestampValue: &madeAt},
+			"failures": {IntegerValue: &failures},
 		},
+	})
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return &firestorerest.StatusError{Status: status}
+	}
+	return nil
+}
+
+// Covered reads the video's fingerprint; a missing document is "".
+func (s *Store) Covered(ctx context.Context, videoID string) (string, error) {
+	if !videoforecast.ValidVideoID(videoID) {
+		return "", ErrBadKey
+	}
+	status, body, err := s.client.Do(ctx, http.MethodGet, s.client.URL(RunCollection, videoID), nil)
+	switch {
+	case err != nil:
+		return "", err
+	case status == http.StatusNotFound:
+		return "", nil
+	case status != http.StatusOK:
+		return "", &firestorerest.StatusError{Status: status}
+	}
+	var d struct {
+		Fields map[string]value `json:"fields"`
+	}
+	if err := json.Unmarshal(body, &d); err != nil || d.Fields["areas"].StringValue == nil {
+		return "", errors.New("firestore video summary run document has no areas")
+	}
+	return *d.Fields["areas"].StringValue, nil
+}
+
+// MarkCovered replaces the video's fingerprint.
+func (s *Store) MarkCovered(ctx context.Context, videoID, fingerprint string) error {
+	if !videoforecast.ValidVideoID(videoID) {
+		return ErrBadKey
+	}
+	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(RunCollection, videoID), map[string]any{
+		"fields": map[string]value{"areas": str(fingerprint)},
 	})
 	if err != nil {
 		return err

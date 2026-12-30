@@ -37,6 +37,10 @@ const MaxAge = 48 * time.Hour
 // MaxPerRun caps the summaries one Cover call writes.
 const MaxPerRun = 10
 
+// maxFailures is how many unusable answers a county gets for one video. After that it counts as nothing
+// to show, so it can't use up the day's requests.
+const maxFailures = 2
+
 // failureWait is how long Get waits after a request that made no summary before it asks again for the
 // same county.
 const failureWait = 15 * time.Minute
@@ -71,14 +75,31 @@ type Summary struct {
 	// Text is plain text of at most MaxWords words. Empty means the video says nothing for the place.
 	Text   string
 	MadeAt time.Time
+	// Failures counts the answers that could not be used; Text is empty while it isn't 0.
+	Failures int
 }
 
-// Store keeps summaries by Key.
+// settled is false while another request may still give a summary.
+func (s Summary) settled() bool { return s.Failures == 0 || s.Failures >= maxFailures }
+
+// Store keeps summaries by Key, and which saved areas each video was last written for.
 type Store interface {
 	// Get returns the summary stored under key; found is false when there is none.
 	Get(ctx context.Context, key string) (s Summary, found bool, err error)
 	// Put stores s under Key(s.VideoID, s.Place), replacing what was there.
 	Put(ctx context.Context, s Summary) error
+	// Covered returns the fingerprint of the saved areas the video has been written for in full, or "".
+	Covered(ctx context.Context, videoID string) (string, error)
+	// MarkCovered replaces it.
+	MarkCovered(ctx context.Context, videoID, fingerprint string) error
+}
+
+// Saved is every user's saved areas, as places.
+type Saved interface {
+	// Fingerprint names the set of saved points. It makes no place lookup.
+	Fingerprint(ctx context.Context) (string, error)
+	// Places looks up the points' places. complete is false when some could not be looked up.
+	Places(ctx context.Context) (places []Place, complete bool, err error)
 }
 
 // Transcripts reads the stored transcripts.
@@ -139,16 +160,38 @@ type Report struct {
 	Written int
 	// Stored were written before.
 	Stored int
+	// Failed gave an answer that can't be used; the others went on.
+	Failed int
 	// Skipped were left for the next run or for when the area is opened, past MaxPerRun.
 	Skipped int
+	// Unchanged means an earlier run wrote this video for the same saved areas, so nothing was looked up.
+	Unchanged bool
 }
 
-// Cover writes the newest video's missing summaries for places, at most MaxPerRun of them. It stops at
-// the first one that fails, so an outage costs one request a run.
-func (s *Service) Cover(ctx context.Context, places []Place) (Report, error) {
+// Cover writes the newest video's missing summaries for the saved areas, at most MaxPerRun of them. A
+// place whose answer can't be used is counted and passed over. It stops when Claude or the store fails,
+// so an outage costs one request a run. It looks up no place without a current video, or when an earlier
+// run covered the same areas.
+func (s *Service) Cover(ctx context.Context, saved Saved) (Report, error) {
 	var r Report
 	t, ok, err := newest(ctx, s.transcripts, s.now())
 	if err != nil || !ok {
+		return r, err
+	}
+	fingerprint, err := saved.Fingerprint(ctx)
+	if err != nil {
+		return r, err
+	}
+	covered, err := s.store.Covered(ctx, t.Video.ID)
+	if err != nil {
+		return r, fmt.Errorf("read which areas the video covers: %w", err)
+	}
+	if covered == fingerprint {
+		r.Unchanged = true
+		return r, nil
+	}
+	places, complete, err := saved.Places(ctx)
+	if err != nil {
 		return r, err
 	}
 	seen := map[string]bool{}
@@ -158,12 +201,14 @@ func (s *Service) Cover(ctx context.Context, places []Place) (Report, error) {
 			continue
 		}
 		seen[key] = true
-		if r.Written >= MaxPerRun {
+		if r.Written+r.Failed >= MaxPerRun {
 			r.Skipped++
 			continue
 		}
 		_, wrote, err := s.ensure(ctx, t, p)
 		switch {
+		case unusable(err):
+			r.Failed++
 		case err != nil:
 			return r, err
 		case wrote:
@@ -172,13 +217,23 @@ func (s *Service) Cover(ctx context.Context, places []Place) (Report, error) {
 			r.Stored++
 		}
 	}
+	if complete && r.Failed == 0 && r.Skipped == 0 {
+		if err := s.store.MarkCovered(ctx, t.Video.ID, fingerprint); err != nil {
+			return r, fmt.Errorf("record which areas the video covers: %w", err)
+		}
+	}
 	return r, nil
+}
+
+// unusable reports whether err is about this place's answer alone, not about Claude or the store.
+func unusable(err error) bool {
+	return errors.Is(err, ErrBadAnswer) || errors.Is(err, ErrTooLong) || errors.Is(err, summary.ErrNoSummary)
 }
 
 // ensure returns the stored summary, or writes and stores it. wrote is true for a new one.
 func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Place) (out Summary, wrote bool, err error) {
 	key := Key(t.Video.ID, p)
-	if out, found, err := s.read(ctx, key); err != nil || found {
+	if out, found, err := s.read(ctx, key); err != nil || found && out.settled() {
 		return out, false, err
 	}
 	select {
@@ -188,9 +243,11 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 		return Summary{}, false, ctx.Err()
 	}
 	// Another request may have stored it while this one waited.
-	if out, found, err := s.read(ctx, key); err != nil || found {
+	out, found, err := s.read(ctx, key)
+	if err != nil || found && out.settled() {
 		return out, false, err
 	}
+	failures := out.Failures
 	if cause := s.recentFailure(key); cause != nil {
 		return Summary{}, false, cause
 	}
@@ -198,6 +255,13 @@ func (s *Service) ensure(ctx context.Context, t videoforecast.Transcript, p Plac
 	if err != nil {
 		if ctx.Err() == nil {
 			s.remember(key, err)
+		}
+		if unusable(err) {
+			failed := Summary{VideoID: t.Video.ID, Place: p, MadeAt: s.now().UTC().Truncate(time.Second), Failures: failures + 1}
+			if perr := s.store.Put(ctx, failed); perr != nil {
+				// Without the count this place could be asked about again and again.
+				return Summary{}, false, fmt.Errorf("count an unusable answer (%v): %w", err, perr)
+			}
 		}
 		return Summary{}, false, err
 	}

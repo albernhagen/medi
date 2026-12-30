@@ -186,11 +186,18 @@ var numberPattern = regexp.MustCompile(`\d+(\.\d+)?`)
 // amountAfter is a unit after a run of dates: "Jan 2 to 14 inches" holds an amount, not a date.
 var amountAfter = regexp.MustCompile(`^( ?["″”%°]|[ -]?(inch|inches|in|feet|foot|ft|mph|degrees|percent)\b)`)
 
-var spoken = map[string]string{
-	"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven",
-	"8": "eight", "9": "nine", "10": "ten", "11": "eleven", "12": "twelve", "15": "fifteen", "20": "twenty",
-	"24": "twenty-four", "30": "thirty", "36": "thirty-six", "40": "forty", "48": "forty-eight", "50": "fifty", "100": "hundred",
-}
+// spoken are the numbers a transcript may write as whole words, "ones" and "twos" included.
+var spoken = func() map[string]*regexp.Regexp {
+	out := map[string]*regexp.Regexp{}
+	for digits, word := range map[string]string{
+		"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven",
+		"8": "eight", "9": "nine", "10": "ten", "11": "eleven", "12": "twelve", "15": "fifteen", "20": "twenty",
+		"24": "twenty[- ]four", "30": "thirty", "36": "thirty[- ]six", "40": "forty", "48": "forty[- ]eight", "50": "fifty", "100": "hundred",
+	} {
+		out[digits] = regexp.MustCompile(`\b` + word + `(s|es)?\b`)
+	}
+	return out
+}()
 
 // unspoken returns the first number in text that the transcript doesn't hold, in digits or as a word, or
 // "". It catches a made-up or converted amount. Dates are left out: the prompt has Claude work them out
@@ -203,7 +210,7 @@ func unspoken(text, transcript string) string {
 		said[n] = true
 	}
 	for digits, word := range spoken {
-		if strings.Contains(lower, word) {
+		if word.MatchString(lower) {
 			said[digits] = true
 		}
 	}

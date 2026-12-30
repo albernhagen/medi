@@ -45,8 +45,8 @@ func TestPutThenGet(t *testing.T) {
 	if _, found, err := store.Get(ctx, key); found || err != nil {
 		t.Fatalf("Get before Put = %v, %v", found, err)
 	}
-	for _, text := range []string{"Invented snow.", ""} {
-		want := videosummary.Summary{VideoID: "aaaaaaaaaa1", Place: place, Text: text, MadeAt: time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)}
+	for i, text := range []string{"Invented snow.", ""} {
+		want := videosummary.Summary{VideoID: "aaaaaaaaaa1", Place: place, Text: text, Failures: i, MadeAt: time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)}
 		if err := store.Put(ctx, want); err != nil {
 			t.Fatal(err)
 		}
@@ -56,6 +56,44 @@ func TestPutThenGet(t *testing.T) {
 	}
 	if _, ok := docs["/v1/projects/demo-medi/databases/(default)/documents/videoSummaries/"+key]; !ok {
 		t.Errorf("docs = %v", docs)
+	}
+}
+
+func TestMarkCoveredThenCovered(t *testing.T) {
+	doc := ""
+	store := newStore(t, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/videoSummaryRuns/aaaaaaaaaa1") {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		if r.Method == http.MethodPatch {
+			raw, _ := io.ReadAll(r.Body)
+			doc = string(raw)
+		}
+		if doc == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = io.WriteString(w, doc)
+	})
+	ctx := context.Background()
+	if got, err := store.Covered(ctx, "aaaaaaaaaa1"); got != "" || err != nil {
+		t.Fatalf("Covered before = %q, %v", got, err)
+	}
+	if err := store.MarkCovered(ctx, "aaaaaaaaaa1", "print"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Covered(ctx, "aaaaaaaaaa1"); got != "print" || err != nil {
+		t.Errorf("Covered = %q, %v", got, err)
+	}
+	doc = "{}"
+	if _, err := store.Covered(ctx, "aaaaaaaaaa1"); err == nil {
+		t.Error("a document with no areas is no error")
+	}
+	if _, err := store.Covered(ctx, "../x"); err != firestorevideosummaries.ErrBadKey {
+		t.Errorf("Covered(../x) = %v", err)
+	}
+	if err := store.MarkCovered(ctx, "../x", ""); err != firestorevideosummaries.ErrBadKey {
+		t.Errorf("MarkCovered(../x) = %v", err)
 	}
 }
 

@@ -218,7 +218,7 @@ func TestSummariesRunAfterTheTranscript(t *testing.T) {
 		"a limit":             {err: limit, calls: 1, logs: "a limit on Claude requests was reached"},
 		"a failure":           {err: errors.New("down"), code: 1, calls: 1, logs: "video summaries stopped; the next run"},
 		"no Claude key":       {off: true, logs: "video summaries are off"},
-		"a failed transcript": {refreshErr: errors.New("down"), code: 1, logs: "video transcript not stored"},
+		"a failed transcript": {refreshErr: errors.New("down"), code: 1, calls: 1, logs: "video transcript not stored"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			calls := 0
@@ -254,17 +254,25 @@ func TestSavedPlacesLooksUpEachPointOnce(t *testing.T) {
 		return &r, nil
 	}
 	var logs bytes.Buffer
-	s := savedPlaces{areas: fakeAreas{{Latitude: 37.9, Longitude: -107.7}, {Latitude: 37.9, Longitude: -107.7}, {Latitude: 40, Longitude: -106}},
+	s := &savedPlaces{areas: fakeAreas{{Latitude: 37.9, Longitude: -107.7}, {Latitude: 37.9, Longitude: -107.7}, {Latitude: 40, Longitude: -106}},
 		lookup: lookup, logger: slog.New(slog.NewTextHandler(&logs, nil))}
-	places, err := s.list(context.Background())
-	if err != nil || len(places) != 1 || places[0].State != "Colorado" || calls != 2 {
-		t.Errorf("list = %v, %v, %d lookups", places, err, calls)
+	places, complete, err := s.Places(context.Background())
+	if err != nil || complete || len(places) != 1 || places[0].State != "Colorado" || calls != 2 {
+		t.Errorf("Places = %v, %v, %d lookups", places, err, calls)
 	}
 	if strings.Contains(logs.String(), "37.9") || strings.Contains(logs.String(), "-106") {
 		t.Errorf("a saved point is in the log: %s", logs.String())
 	}
-	s.areas = fakeAreas{{Latitude: 40, Longitude: -106}}
-	if _, err := s.list(context.Background()); err == nil {
+	first, _ := s.Fingerprint(context.Background())
+	reordered := &savedPlaces{areas: fakeAreas{{Latitude: 40, Longitude: -106}, {Latitude: 37.9, Longitude: -107.7}}}
+	if again, err := reordered.Fingerprint(context.Background()); err != nil || again != first || len(first) != 64 {
+		t.Errorf("fingerprint of the same points = %q, want %q", again, first)
+	}
+	s = &savedPlaces{areas: fakeAreas{{Latitude: 40, Longitude: -106}}, lookup: lookup, logger: s.logger}
+	if other, _ := s.Fingerprint(context.Background()); other == first {
+		t.Error("other points share a fingerprint")
+	}
+	if _, _, err := s.Places(context.Background()); err == nil {
 		t.Error("no point could be looked up, and no error")
 	}
 }

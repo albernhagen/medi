@@ -1,10 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"time"
 
 	"medi/internal/areas"
@@ -22,7 +26,8 @@ const (
 	lookupPause = time.Second
 )
 
-// savedPlaces lists the county and state of every user's saved areas, without the user or the name.
+// savedPlaces is videosummary.Saved: the county and state of every user's saved areas, without the user
+// or the name.
 type savedPlaces struct {
 	areas interface {
 		ListPoints(ctx context.Context, maxAreas int) (points []areas.Point, unreadable int, err error)
@@ -30,37 +35,66 @@ type savedPlaces struct {
 	lookup func(latitude, longitude float64) (*openstreetmap.LookupAPIResponse, error)
 	pause  time.Duration
 	logger *slog.Logger
+
+	points []areas.Point // distinct and sorted, once read
 }
 
-// list looks up each distinct point. A point that can't be looked up is left out and logged without its
-// coordinates; when none can be, it is an error.
-func (s savedPlaces) list(ctx context.Context) ([]videosummary.Place, error) {
-	points, _, err := s.areas.ListPoints(ctx, maxAreas)
-	if err != nil {
-		return nil, fmt.Errorf("list the saved areas: %w", err)
+var _ videosummary.Saved = (*savedPlaces)(nil)
+
+// read lists the distinct points once a run.
+func (s *savedPlaces) read(ctx context.Context) error {
+	if s.points != nil {
+		return nil
 	}
-	var places []videosummary.Place
-	seen := map[areas.Point]bool{}
+	all, _, err := s.areas.ListPoints(ctx, maxAreas)
+	if err != nil {
+		return fmt.Errorf("list the saved areas: %w", err)
+	}
+	points := make([]areas.Point, 0, len(all))
+	for _, p := range all {
+		// 5 decimals, about 1 m, as the location service rounds.
+		points = append(points, areas.Point{Latitude: math.Round(p.Latitude*1e5) / 1e5, Longitude: math.Round(p.Longitude*1e5) / 1e5})
+	}
+	slices.SortFunc(points, func(a, b areas.Point) int {
+		return cmp.Or(cmp.Compare(a.Latitude, b.Latitude), cmp.Compare(a.Longitude, b.Longitude))
+	})
+	s.points = slices.Compact(points)
+	return nil
+}
+
+// Fingerprint is a hash of the distinct points.
+func (s *savedPlaces) Fingerprint(ctx context.Context) (string, error) {
+	if err := s.read(ctx); err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	for _, p := range s.points {
+		_, _ = fmt.Fprintf(h, "%.5f,%.5f\n", p.Latitude, p.Longitude)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// Places looks up each distinct point. A point that can't be looked up is left out and logged without
+// its coordinates; when none can be, it is an error.
+func (s *savedPlaces) Places(ctx context.Context) (places []videosummary.Place, complete bool, err error) {
+	if err := s.read(ctx); err != nil {
+		return nil, false, err
+	}
+	points := s.points
+	if len(points) > maxLookups {
+		s.logger.Warn("video summaries: too many saved points for one run; the rest are written when opened", "limit", maxLookups)
+		points = points[:maxLookups]
+	}
 	failed := 0
 	var last error
-	for _, p := range points {
-		// 5 decimals, about 1 m, as the location service rounds.
-		p = areas.Point{Latitude: math.Round(p.Latitude*1e5) / 1e5, Longitude: math.Round(p.Longitude*1e5) / 1e5}
-		if seen[p] {
-			continue
-		}
-		if len(seen) == maxLookups {
-			s.logger.Warn("video summaries: too many saved points for one run; the rest are written when opened", "limit", maxLookups)
-			break
-		}
-		if len(seen) > 0 {
+	for i, p := range points {
+		if i > 0 {
 			select {
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return nil, false, ctx.Err()
 			case <-time.After(s.pause):
 			}
 		}
-		seen[p] = true
 		answer, err := s.lookup(p.Latitude, p.Longitude)
 		if err != nil || answer == nil {
 			failed, last = failed+1, err
@@ -71,10 +105,10 @@ func (s savedPlaces) list(ctx context.Context) ([]videosummary.Place, error) {
 		}
 	}
 	if failed > 0 {
-		s.logger.Warn("video summaries: some saved points could not be looked up", "failed", failed, "looked_up", len(seen))
+		s.logger.Warn("video summaries: some saved points could not be looked up", "failed", failed, "looked_up", len(points))
+		if failed == len(points) {
+			return nil, false, fmt.Errorf("look up the saved areas' places: %w", last)
+		}
 	}
-	if failed > 0 && failed == len(seen) {
-		return nil, fmt.Errorf("look up the saved areas' places: %w", last)
-	}
-	return places, nil
+	return places, failed == 0, nil
 }
