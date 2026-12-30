@@ -4,11 +4,12 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { sampleForecast } from "../forecast/sample";
+import { ForecastScreen } from "../forecast/forecast-screen";
 import { AppShell, shellArea } from "./app-shell";
 import { AreaHeaderView, showsArea } from "./area-header";
 import { NavView } from "./nav";
 import { currentNavItem, NAV_ITEMS } from "./nav-items";
-import { OnThisPageView } from "../forecast/on-this-page";
+import { keepIfSame, OnThisPageView, presentSections } from "../forecast/on-this-page";
 import { PAGE_SECTIONS } from "../forecast/page-sections";
 import { ThemeSwitchView } from "./theme-switch";
 
@@ -158,6 +159,33 @@ describe("AppShell", () => {
     expect(renderToStaticMarkup(<OnThisPageView sections={[]} />)).toBe("");
   });
 
+  it("GivenAForecast_WhenTheScreenRenders_ThenTheSnowHourlyAndSourcesElementsCarryTheirIds", () => {
+    const html = renderToStaticMarkup(
+      <ForecastScreen
+        state={{
+          status: "ready",
+          input: { latitude: "39.11539", longitude: "-107.65840" },
+          forecast: sampleForecast(),
+        }}
+        now={new Date("2026-02-20T00:30:00Z")}
+      />,
+    );
+    for (const id of ["snow", "hourly", "sources"])
+      expect(html).toMatch(new RegExp(`<(section|footer)[^>]* id="${id}"`));
+  });
+
+  it("GivenSectionsStreamingIn_WhenTheRowRechecks_ThenALateSectionAppearsAndAnUnchangedListIsKept", () => {
+    const ids = new Set(["snow", "sources"]);
+    const first = presentSections((id) => ids.has(id));
+    expect(first.map((s) => s.id)).toEqual(["snow", "sources"]);
+    ids.add("discussion");
+    const second = presentSections((id) => ids.has(id));
+    expect(second.map((s) => s.id)).toEqual(["snow", "discussion", "sources"]);
+    expect(keepIfSame(first, second)).toBe(second);
+    const again = presentSections((id) => ids.has(id));
+    expect(keepIfSame(second, again)).toBe(second);
+  });
+
   it("GivenTheSectionList_WhenTheForecastRenders_ThenEachTargetExistsAndJumpsClearThePinnedBand", () => {
     const page = [
       "forecast-screen.tsx",
@@ -169,7 +197,9 @@ describe("AppShell", () => {
     ]
       .map((file) => readFileSync(join(__dirname, "..", "forecast", file), "utf8"))
       .join("\n");
-    for (const { id } of PAGE_SECTIONS) expect(page).toMatch(new RegExp(`id="${id}"`));
+    // The id must sit on a section or footer element, not just appear somewhere in the source.
+    for (const { id } of PAGE_SECTIONS)
+      expect(page).toMatch(new RegExp(`<(section|footer)\\s+id="${id}"`));
     expect(css).toMatch(/\.forecast section\[id\],[^{]*\{\s*scroll-margin-top:/);
     expect(css).toMatch(/\.on-this-page \{[^}]*overflow-x: auto;/);
   });

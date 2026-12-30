@@ -16,13 +16,13 @@ One in, one out: the section replaces the mock's sample discussion; no screen, s
 
 ### When there is no discussion
 
-| Case                                                | What the page shows                                                                                                                                                                         |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Forecast shown, NWS slow                            | The section's heading and "Loading the forecast discussion from the National Weather Service." until it comes, at most 15 seconds                                                           |
-| Forecast shown, NWS failed, timed out or unreadable | "The NWS forecast discussion didn't load", in that section only, with a link to the point's NWS page                                                                                        |
-| Point outside the US                                | No NWS section. A Canadian point shows Environment Canada's [town forecast](town-forecast-page.md) in its place, opened by the Discussion item; elsewhere no section and no Discussion item |
-| Forecast failed, discussion came back               | The forecast's error, the form, then the discussion. With no forecast the point's zone is unknown, so the issue time is in UTC                                                              |
-| Forecast failed, discussion failed too              | Only the forecast's error: the page can't tell a US point from another                                                                                                                      |
+| Case                                                | What the page shows                                                                                                                                                                                              |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Forecast shown, NWS slow                            | The section's heading and "Loading the forecast discussion from the National Weather Service." until it comes, at most 15 seconds                                                                                |
+| Forecast shown, NWS failed, timed out or unreadable | "The NWS forecast discussion didn't load", in that section only, with a link to the point's NWS page                                                                                                             |
+| Point outside the US                                | No NWS section. A Canadian point shows Environment Canada's [town forecast](town-forecast-page.md) in its place, linked from the On this page row's Discussion link; elsewhere no section and no Discussion link |
+| Forecast failed, discussion came back               | The forecast's error, the form, then the discussion. With no forecast the point's zone is unknown, so the issue time is in UTC                                                                                   |
+| Forecast failed, discussion failed too              | Only the forecast's error: the page can't tell a US point from another                                                                                                                                           |
 
 ## Architecture
 
@@ -30,6 +30,6 @@ One in, one out: the section replaces the mock's sample discussion; no screen, s
 - `lib/medi-api-client.ts` (adapter) calls `GET /weather/discussion` with its own 15-second timeout. `toApiDiscussion` checks the answer: an office id of 3 or 4 capital letters, a valid issue time, text of at most 200,000 characters, and a link on `https://forecast.weather.gov`. Anything else is "unavailable". 404 `not_covered` is "not covered".
 - `forecast.ts` (domain, no React): the port (`ForecastDiscussionSource`), `lookUpDiscussion` (no call when the point doesn't parse), `discussionShown` (text, failure or nothing, from the forecast's country and the discussion's answer), and `discussionSections`, which now returns blocks of three kinds: paragraph, lines and table.
 - `view.ts` `buildDiscussionView` writes the issue time in the point's zone. `discussion.tsx` renders the section, with `leadSection` picking the section that shows first; `globals.css` styles `.discussion-table` and `.discussion-lines`.
-- `app/shell/nav.tsx` shows the Discussion item while an element with id `discussion` is on the page, watching for it because the section streams in late.
+- `app/forecast/on-this-page.tsx` shows the Discussion link in the On this page row while an element with id `discussion` is on the page, watching for it because the section streams in late.
 - Tests: `forecast.test.ts` (the table and list rule on real samples from Pendleton, Great Falls and Boston, with a check that no word is lost; `discussionShown`), `page.test.tsx` (the page with the discussion, a failure, a timeout, a Canadian point, a failed forecast, a slow discussion, the CSS that keeps the page from scrolling sideways), `lib/weather-forecast-client.test.ts` (the adapter) and `app/shell/shell.test.tsx` (the On this page row).
 - Security: [weather discussion](../security/weather-discussion.md).

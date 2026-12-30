@@ -19,6 +19,19 @@ export function OnThisPageView({ sections }: { sections: readonly PageSection[] 
   );
 }
 
+/** The sections whose element the page has, in page order. `has` answers for one id. */
+export function presentSections(has: (id: string) => boolean): readonly PageSection[] {
+  return PAGE_SECTIONS.filter((s) => has(s.id));
+}
+
+/** Keeps the old list when nothing changed, so a page change that adds no section doesn't re-render. */
+export function keepIfSame(
+  last: readonly PageSection[],
+  next: readonly PageSection[],
+): readonly PageSection[] {
+  return last.length === next.length && last.every((s, i) => s.id === next[i]!.id) ? last : next;
+}
+
 /**
  * Links to the sections the page has. Some sections stream in after the rest of the page, so this
  * keeps watching the page as it changes.
@@ -27,10 +40,8 @@ export function OnThisPage() {
   const [present, setPresent] = useState<readonly PageSection[]>([]);
   useEffect(() => {
     const check = () => {
-      const next = PAGE_SECTIONS.filter((s) => document.getElementById(s.id) !== null);
-      setPresent((last) =>
-        last.length === next.length && last.every((s, i) => s.id === next[i]!.id) ? last : next,
-      );
+      const next = presentSections((id) => document.getElementById(id) !== null);
+      setPresent((last) => keepIfSame(last, next));
     };
     check();
     const observer = new MutationObserver(check);
