@@ -46,9 +46,20 @@ func TestNightly_SkipsTheBackfillWhenTimeIsUp(t *testing.T) {
 // backfillOpenMeteo stands in for Open-Meteo's previous runs API.
 type backfillOpenMeteo struct{ calls int }
 
-func (b *backfillOpenMeteo) GetBackfillRuns(float64, float64, float64, string, string) (*openmeteo.PreviousRuns, error) {
+func (b *backfillOpenMeteo) GetBackfillRuns(_, _, _ float64, _, end string) (*openmeteo.PreviousRuns, error) {
 	b.calls++
-	return &openmeteo.PreviousRuns{}, nil
+	// 24 hours of water on the last day asked for, so the point has a whole day to store.
+	day, err := time.Parse(time.DateOnly, end)
+	if err != nil {
+		return nil, err
+	}
+	runs := &openmeteo.PreviousRuns{Values: map[string]map[int][]*float64{"gfs_seamless": {1: nil}}}
+	for i := range 24 {
+		runs.Times = append(runs.Times, day.Add(time.Duration(i)*time.Hour))
+		v := 0.01
+		runs.Values["gfs_seamless"][1] = append(runs.Values["gfs_seamless"][1], &v)
+	}
+	return runs, nil
 }
 
 type memoryHistories map[string]bool

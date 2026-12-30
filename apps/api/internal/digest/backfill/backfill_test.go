@@ -166,6 +166,42 @@ func TestRun_GivenAFailure_ThenThatPointIsLeftForTheNextRunAndTheRestGoOn(t *tes
 	}
 }
 
+type emptyRuns struct{ calls int }
+
+func (e *emptyRuns) Fetch(context.Context, float64, float64, float64, string, string) (*Hourly, error) {
+	e.calls++
+	// One model whose every hour is null: no whole day.
+	h := fullDay(time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC), 0)
+	h.Values["gfs_seamless"][1] = make([]*float64, len(h.Times))
+	return h, nil
+}
+
+func TestRun_GivenAnAnswerWithNoWholeDay_ThenNothingIsStoredAndTheNextRunTriesAgain(t *testing.T) {
+	for name, runs := range map[string]Runs{
+		"no columns": &fakeRunsFunc{h: &Hourly{}},
+		"all null":   &emptyRuns{},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newStore()
+			s := service(runs, fakeElevations{}, store)
+			got := s.Run(context.Background(), now, three)
+			if got.Failed != 3 || got.Filled != 0 || len(store.saved) != 0 {
+				t.Errorf("report = %+v, saved = %d", got, len(store.saved))
+			}
+			again := s.Run(context.Background(), now, three)
+			if again.AlreadyDone != 0 || again.Failed != 3 {
+				t.Errorf("second run = %+v, want every point tried again", again)
+			}
+		})
+	}
+}
+
+type fakeRunsFunc struct{ h *Hourly }
+
+func (f *fakeRunsFunc) Fetch(context.Context, float64, float64, float64, string, string) (*Hourly, error) {
+	return f.h, nil
+}
+
 func TestRun_GivenTheRunsTimeIsUp_ThenNoCallIsMade(t *testing.T) {
 	runs := &fakeRuns{budget: -1}
 	ctx, cancel := context.WithCancel(context.Background())

@@ -148,8 +148,15 @@ func (s *Service) Run(ctx context.Context, now time.Time, locations []Location) 
 			s.logger.Warn("could not fetch the point's past forecasts; trying it next run", "point", key, "error", err)
 			continue
 		}
+		water := Daily(hourly, start, SpanDays)
+		if len(water) == 0 {
+			// Storing it would mark the point done with no history; leave it for a later run.
+			report.Failed++
+			s.logger.Warn("the point's past forecasts had no whole day for any model; trying it next run", "point", key)
+			continue
+		}
 		h := History{Key: key, Latitude: p.Latitude, Longitude: p.Longitude, ElevationMeters: elevation,
-			Dates: dates(start, SpanDays), WaterIn: Daily(hourly, start, SpanDays), FetchedAt: now}
+			Dates: dates(start, SpanDays), WaterIn: water, FetchedAt: now}
 		if err := s.store.Save(ctx, h); err != nil {
 			report.Failed++
 			s.logger.Warn("could not store the point's history; trying it next run", "point", key, "error", err)
