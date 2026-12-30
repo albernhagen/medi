@@ -113,9 +113,10 @@ type cacheKey struct {
 // newCacheKey rounds the point the way every cached request is sent. variables names every variable the
 // request asks for, so two requests for different variables never share an answer.
 func newCacheKey(latitude, longitude, elevationMeters float64, days int, timezone, variables string, models []string) cacheKey {
+	point := RoundPoint(latitude, longitude)
 	return cacheKey{
-		latE2:     int64(math.Round(latitude * 100)),
-		lonE2:     int64(math.Round(longitude * 100)),
+		latE2:     point.LatE2,
+		lonE2:     point.LonE2,
 		elevM:     int64(math.Round(elevationMeters)),
 		days:      days,
 		timezone:  timezone,
@@ -132,8 +133,8 @@ func requestVariables(hourly, daily []string) string {
 // storeKey is the whole request as one string: what kind of answer, the rounded point, the days, the
 // time zone, every variable and every model. A Store adapter hashes it for a document ID.
 func (k cacheKey) storeKey(what string) string {
-	return fmt.Sprintf("%s|%s|lat=%d|lon=%d|elev=%d|days=%d|tz=%s|%s|models=%s",
-		storeKeyVersion, what, k.latE2, k.lonE2, k.elevM, k.days, k.timezone, k.variables, k.models)
+	return fmt.Sprintf("%selev=%d|days=%d|tz=%s|%s|models=%s",
+		RoundedPoint{LatE2: k.latE2, LonE2: k.lonE2}.storeKeyPrefix(what), k.elevM, k.days, k.timezone, k.variables, k.models)
 }
 
 type cacheEntry[T any] struct {
@@ -150,7 +151,7 @@ type inflightCall[T any] struct {
 // NewCachingClient wraps next. budget is shared with every other Open-Meteo caller.
 func NewCachingClient(next ForecastFetcher, budget *DailyBudget, opts CacheOptions, logger *slog.Logger) *CachingClient {
 	c := &CachingClient{
-		pointCache: newPointCache(budget, opts, logger.With("component", "openmeteo-cache"), "forecast",
+		pointCache: newPointCache(budget, opts, logger.With("component", "openmeteo-cache"), forecastAnswer,
 			func(r *ForecastAPIResponse) *time.Time { return &r.FetchedAt }),
 		conditions: newPointCache(budget, opts, logger.With("component", "openmeteo-conditions-cache"), "conditions",
 			func(r *ConditionsAPIResponse) *time.Time { return &r.FetchedAt }),

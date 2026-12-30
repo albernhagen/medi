@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -522,5 +523,72 @@ func TestSetElevations_GivenAnArea_ThenOnlyTheElevationsChange(t *testing.T) {
 	}
 	if _, err := store.SetElevations(ctx, "uid-2", created.ID, list); !errors.Is(err, areas.ErrNotFound) {
 		t.Errorf("another user's set: %v", err)
+	}
+}
+
+// pointsServer answers ListPoints' queries from pages, and keeps what was asked.
+func pointsServer(t *testing.T, pages ...string) (*firestoreareas.Store, *[]string) {
+	t.Helper()
+	var asked []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		asked = append(asked, string(body))
+		if !strings.HasSuffix(r.URL.Path, "/documents:runQuery") || len(asked) > len(pages) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(pages[len(asked)-1]))
+	}))
+	t.Cleanup(server.Close)
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return firestoreareas.New(client), &asked
+}
+
+func areaPage(first, n int) string {
+	entries := make([]string, 0, n)
+	for i := range n {
+		entries = append(entries, fmt.Sprintf(`{"document":{"name":"%susers/u/areas/%04d","fields":{"latitude":{"integerValue":"%d"},"longitude":{"doubleValue":-107.5}}}}`, root, first+i, first+i))
+	}
+	return "[" + strings.Join(entries, ",") + "]"
+}
+
+func TestListPoints_GivenMoreThanAPage_ThenItGoesOnAfterTheLastArea(t *testing.T) {
+	store, asked := pointsServer(t, areaPage(0, 500), areaPage(500, 3))
+	points, unreadable, err := store.ListPoints(context.Background(), 1000)
+	if err != nil || unreadable != 0 || len(points) != 503 {
+		t.Fatalf("%d points, %d unreadable, err %v", len(points), unreadable, err)
+	}
+	if points[502] != (areas.Point{Latitude: 502, Longitude: -107.5}) {
+		t.Errorf("last point = %+v", points[502])
+	}
+	if !strings.Contains((*asked)[0], `"allDescendants":true`) || strings.Contains((*asked)[0], "startAt") {
+		t.Errorf("first query = %s", (*asked)[0])
+	}
+	if !strings.Contains((*asked)[1], root+"users/u/areas/0499") {
+		t.Errorf("second query = %s", (*asked)[1])
+	}
+}
+
+func TestListPoints_GivenABadAreaTooManyOrAnError(t *testing.T) {
+	store, _ := pointsServer(t, `[{"document":{"name":"x","fields":{"latitude":{"doubleValue":1}}}},{"document":{"name":"y","fields":{"latitude":{"doubleValue":1},"longitude":{"doubleValue":2}}}}]`)
+	if points, unreadable, err := store.ListPoints(context.Background(), 10); err != nil || unreadable != 1 || len(points) != 1 {
+		t.Errorf("points = %v, unreadable = %d, err = %v", points, unreadable, err)
+	}
+	store, _ = pointsServer(t, areaPage(0, 11))
+	if _, _, err := store.ListPoints(context.Background(), 10); err == nil {
+		t.Error("want an error past the most areas")
+	}
+	for _, body := range []string{"not json", `[{"error":{"code":500}}]`} {
+		store, _ = pointsServer(t, body)
+		if _, _, err := store.ListPoints(context.Background(), 10); err == nil {
+			t.Errorf("answer %q: want an error", body)
+		}
+	}
+	store, _ = pointsServer(t)
+	if _, _, err := store.ListPoints(context.Background(), 10); err == nil {
+		t.Error("want an error when Firestore refuses")
 	}
 }
