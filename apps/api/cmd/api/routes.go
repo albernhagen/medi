@@ -44,6 +44,8 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/location/forecast-point", app.handleGetForecastPoint)
 	// Place search by name, for the search box (MEDI-283, ADR-0114)
 	signedIn.GET("/places/search", app.handleSearchPlaces)
+	// The named peaks, passes and ski areas round a point, for the forecast page (MEDI-306, ADR-0206)
+	signedIn.GET("/places/around", app.handleGetPlacesAround)
 	// The shared places within a mile of a point, to offer before saving a new one (MEDI-347, ADR-0135)
 	signedIn.GET("/places/nearby", app.handleGetNearbyPlaces)
 

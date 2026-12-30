@@ -1,8 +1,8 @@
 # Nearby snow stations and their readings
 
-`GET /snow/stations?latitude=&longitude=` lists up to 3 SNOTEL stations within 15 miles of a point, nearest first, each with its latest readings (MEDI-285). SNOTEL is the USDA network of about 900 automatic snow stations in the mountains of the western US and Alaska. It feeds the station table in the redesign (`docs/product/redesign.md`, "Station table"); the page is a later ticket. `GET /snow/depth` is unchanged: it still answers one station's 30 days within 25 miles.
+`GET /snow/stations?latitude=&longitude=` lists up to 3 SNOTEL stations within 15 miles of a point, nearest first, each with its latest readings (MEDI-285). SNOTEL is the USDA network of about 900 automatic snow stations in the mountains of the western US and Alaska. It feeds the station table in the redesign (`docs/product/redesign.md`, "Station table"); the forecast page shows it under "Nearby stations and places" ([feature](nearby-stations-and-places.md)). `GET /snow/depth` is unchanged: it still answers one station's 30 days within 25 miles.
 
-One in, one out: this adds an API endpoint. Nothing is replaced: `GET /snow/depth` answers a chart of one station over 30 days, this one a row per station for one day, and the page uses both.
+One in, one out: this adds an API endpoint. Nothing is replaced: `GET /snow/depth` answers a chart of one station over 30 days, this one a row per station for one day, and the page uses both: the chart opens from its row.
 
 ## Product
 

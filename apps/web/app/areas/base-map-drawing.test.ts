@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MapZone } from "./areas-map";
 import { keepBaseMap, startBaseMap, type BaseMapHandle } from "./base-map";
-import { LAYER, PINS_SOURCE, ZONES_SOURCE, initialBounds, type StylePin } from "./map-style";
+import {
+  LAYER,
+  PINS_SOURCE,
+  STATION_IMAGE,
+  ZONES_SOURCE,
+  initialBounds,
+  type StylePin,
+} from "./map-style";
 
 type Listener = (event: Record<string, unknown>) => void;
 
@@ -28,11 +35,15 @@ class FakeMap {
   fire(type: string, event: Record<string, unknown> = {}) {
     for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
+  images = new Map<string, { width: number }>();
+  addImage(id: string, image: { width: number }) {
+    this.images.set(id, image);
+  }
   getSource(id: string) {
     return { setData: (data: unknown) => this.data.set(id, data) };
   }
   queryRenderedFeatures(_point: unknown, options: { layers: string[] }) {
-    expect(options.layers).toEqual([LAYER.pins, LAYER.pinLabels]);
+    expect(options.layers).toEqual([LAYER.pins, LAYER.stations, LAYER.pinLabels]);
     return this.hit;
   }
   getCanvas() {
@@ -139,6 +150,30 @@ describe("startBaseMap", () => {
     map.hit = [{ properties: { id: "b" } }];
     map.fire("click", { point: {}, lngLat: { lat: 0, wrap: () => ({ lng: 0 }) } });
     expect(chosen).toEqual(["b"]);
+  });
+});
+
+describe("startBaseMap round one point (MEDI-306)", () => {
+  it("GivenAFirstView_ThenTheMapOpensOnExactlyThatBoxAndHasTheStationsPicture", async () => {
+    const bounds = [
+      [-108, 37],
+      [-107, 38],
+    ] as const;
+    const starting = startBaseMap({
+      container: {} as HTMLElement,
+      zones: [],
+      pins: [pin("a")],
+      bounds,
+      onPick: () => {},
+      onPin: () => {},
+    });
+    await vi.waitFor(() => expect(FakeMap.last).toBeDefined());
+    const map = FakeMap.last;
+    expect(map.options.bounds).toEqual(bounds);
+    expect(map.options.fitBoundsOptions).toEqual({ padding: 0 });
+    map.fire("load");
+    await starting;
+    expect(map.images.has(STATION_IMAGE)).toBe(true);
   });
 });
 

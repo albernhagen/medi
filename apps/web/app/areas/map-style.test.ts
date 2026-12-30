@@ -6,6 +6,7 @@ import {
   LAYER,
   PICKED_SOURCE,
   PINS_SOURCE,
+  STATION_IMAGE,
   TERRAIN_ATTRIBUTION,
   TERRAIN_SOURCE,
   TERRAIN_TILE_URL,
@@ -18,6 +19,7 @@ import {
   isMapStyle,
   pinsGeoJson,
   readMapColours,
+  stationSquare,
   zonesGeoJson,
   type MapColours,
   type MapStyle,
@@ -101,6 +103,7 @@ describe("buildMapStyle", () => {
       LAYER.zoneOutline,
       "road_label",
       "label_town",
+      LAYER.stations,
       LAYER.pins,
       LAYER.pinLabels,
       LAYER.picked,
@@ -155,12 +158,36 @@ describe("buildMapStyle", () => {
 
   it("GivenPins_WhenBuilt_ThenTheChosenOneIsLargerWithALinkColourRing", () => {
     const circles = style.layers.find((l) => l.id === LAYER.pins)!;
+    const place = ["==", ["get", "mark"], "place"];
     expect(circles.paint).toEqual({
-      "circle-radius": ["case", ["get", "chosen"], 8, 6],
-      "circle-color": colours.pin,
-      "circle-stroke-color": ["case", ["get", "chosen"], colours.picked, colours.halo],
+      "circle-radius": ["case", ["get", "chosen"], 8, place, 4, 6],
+      "circle-color": ["case", place, colours.halo, colours.pin],
+      "circle-stroke-color": [
+        "case",
+        ["get", "chosen"],
+        colours.picked,
+        place,
+        colours.pin,
+        colours.halo,
+      ],
       "circle-stroke-width": ["case", ["get", "chosen"], 4, 2],
     });
+  });
+
+  it("GivenStations_WhenBuilt_ThenASquareIsDrawnForThemAndNoDot", () => {
+    const station = ["==", ["get", "mark"], "station"];
+    expect(style.layers.find((l) => l.id === LAYER.stations)).toMatchObject({
+      type: "symbol",
+      filter: station,
+      layout: { "icon-image": STATION_IMAGE, "icon-allow-overlap": true },
+    });
+    expect(style.layers.find((l) => l.id === LAYER.pins)!.filter).toEqual(["!", station]);
+    const { image, pixelRatio } = stationSquare({ pin: "#0a0b0c", halo: "#ffffff" });
+    expect(image.width / pixelRatio).toBe(14);
+    expect(image.data).toHaveLength(image.width * image.height * 4);
+    expect([...image.data.slice(0, 4)]).toEqual([255, 255, 255, 255]);
+    const middle = (image.width * (image.height / 2) + image.width / 2) * 4;
+    expect([...image.data.slice(middle, middle + 4)]).toEqual([10, 11, 12, 255]);
   });
 
   it("GivenABaseStyleWithNoWaterLayer_WhenBuilt_ThenTerrainGoesJustUnderTheLabels", () => {
@@ -180,6 +207,7 @@ describe("buildMapStyle", () => {
       LAYER.hillshade,
       LAYER.zoneFill,
       LAYER.zoneOutline,
+      LAYER.stations,
       LAYER.pins,
       LAYER.pinLabels,
       LAYER.picked,
@@ -276,7 +304,7 @@ describe("pinsGeoJson", () => {
       features: [
         {
           type: "Feature",
-          properties: { id: "a1", label: "Mesa Lakes", chosen: false },
+          properties: { id: "a1", label: "Mesa Lakes", chosen: false, mark: "area" },
           geometry: { type: "Point", coordinates: [-108.07, 39.05] },
         },
       ],
@@ -292,6 +320,7 @@ describe("pin labels on the base map", () => {
       id: "a1",
       label: "Mesa Lakes\n6.0–14.0″",
       chosen: true,
+      mark: "area",
     });
   });
 });

@@ -87,8 +87,8 @@ describe("ForecastPage's season snowpack", () => {
     expect(words).toContain("Normal is the 1991 to 2020 median.");
     expect(words).toContain("These figures are the water held in the snow, not its depth.");
     expect(section(page)).toContain('href="https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"');
-    // After the measured depth, before the sources.
-    expect(page.indexOf('id="measured-depth"')).toBeLessThan(page.indexOf('id="season-snowpack"'));
+    // After the nearby stations and places, before the sources.
+    expect(page.indexOf('id="nearby"')).toBeLessThan(page.indexOf('id="season-snowpack"'));
   });
 
   it("GivenACanadianPoint_ThenTheSectionShowsAndSourcesCreditTheProvince", async () => {

@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
-import type { ApiForecast, ForecastState } from "./forecast";
+import { describe, expect, it } from "vitest";
+import type { ApiForecast } from "./forecast";
+import type { NearbyStation } from "./nearby";
 import {
   compassWord,
   conditionsNow,
   currentHour,
-  lookUpStationReading,
+  nearestReading,
   rightNowText,
   skyNow,
   isCurrentReading,
@@ -12,7 +13,6 @@ import {
   weatherSentences,
   type ApiStationReading,
   type Conditions,
-  type SnowStationsSource,
 } from "./right-now";
 import { sampleForecast } from "./sample";
 
@@ -208,31 +208,25 @@ describe("stationSentence", () => {
   });
 });
 
-describe("lookUpStationReading", () => {
-  const input = { latitude: "37.8989", longitude: "-107.7128" };
-  const stateIn = (countryCode: string): ForecastState => ({
-    status: "ready",
-    input,
-    forecast: { ...sample, point: { ...sample.point, countryCode } },
+describe("nearestReading", () => {
+  const stations = { unavailable: [], sourceFailed: false, attributions: [] };
+
+  it("GivenStations_ThenTheFirstSnotelOne", () => {
+    const nearest = { name: "Red Mountain Pass", network: "SNOTEL" } as NearbyStation;
+    const bc = { name: "St. Leon Creek", network: "BC snow station" } as NearbyStation;
+    const answer = {
+      ok: true as const,
+      ...stations,
+      stations: [bc, nearest, { ...nearest, name: "Idarado" }],
+    };
+    expect(nearestReading(answer)).toEqual({ ok: true, station: nearest });
   });
-  const source = () => {
-    const getStationReading = vi.fn<SnowStationsSource["getStationReading"]>(async () => ({
+
+  it("GivenNoneInRangeOrAFailure_ThenNoStationOrNotOk", () => {
+    expect(nearestReading({ ok: true, ...stations, stations: [] })).toEqual({
       ok: true,
       station: null,
-    }));
-    return { getStationReading };
-  };
-
-  it("GivenAUsPoint_ThenAsksWithItsCoordinates", async () => {
-    const api = source();
-    expect(await lookUpStationReading(stateIn("US"), api)).toEqual({ ok: true, station: null });
-    expect(api.getStationReading).toHaveBeenCalledWith({ latitude: 37.8989, longitude: -107.7128 });
-  });
-
-  it("GivenACanadianPointOrAFailedForecast_ThenMakesNoCall", async () => {
-    const api = source();
-    expect(await lookUpStationReading(stateIn("CA"), api)).toBeNull();
-    expect(await lookUpStationReading({ status: "form", input, errors: {} }, api)).toBeNull();
-    expect(api.getStationReading).not.toHaveBeenCalled();
+    });
+    expect(nearestReading({ ok: false })).toEqual({ ok: false });
   });
 });

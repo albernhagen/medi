@@ -1,5 +1,6 @@
 // Package places finds places in the US and Canada by name, for the search box that replaces the latitude
-// and longitude fields (MEDI-283, ADR-0114). It owns the Provider port; the Photon adapter in
+// and longitude fields (MEDI-283, ADR-0114), and the named peaks, passes and ski areas round a point, for
+// the forecast page (MEDI-306, ADR-0206). It owns the Provider port; the Photon adapter in
 // internal/providers/photon implements it.
 package places
 
@@ -80,6 +81,8 @@ type Candidate struct {
 type Provider interface {
 	// Search returns up to limit candidates for query, most relevant first.
 	Search(query string, limit int) ([]Candidate, error)
+	// Near returns up to limit named peaks, passes and ski areas within miles of a point, nearest first.
+	Near(latitude, longitude, miles float64, limit int) ([]Candidate, error)
 }
 
 // Place is one search answer.
@@ -99,6 +102,9 @@ type Service struct {
 	provider Provider
 	now      func() time.Time
 	cache    *ttlcache.Cache[[]Place]
+	// elevations may be nil: every nearby place then has an unknown elevation.
+	elevations ElevationProvider
+	nearby     *ttlcache.Cache[[]NearbyPlace]
 
 	mu       sync.Mutex
 	callsDay string
@@ -120,8 +126,13 @@ func (s *Service) spend() bool {
 }
 
 // NewService returns a service that asks provider and caches each normalised query for CacheTTL.
-func NewService(provider Provider, now func() time.Time) *Service {
-	return &Service{provider: provider, now: now, cache: ttlcache.New[[]Place](MaxCachedQueries)}
+// elevations gives the nearby places their heights; it may be nil.
+func NewService(provider Provider, elevations ElevationProvider, now func() time.Time) *Service {
+	return &Service{
+		provider: provider, elevations: elevations, now: now,
+		cache:  ttlcache.New[[]Place](MaxCachedQueries),
+		nearby: ttlcache.New[[]NearbyPlace](MaxCachedQueries),
+	}
 }
 
 // Search returns at most limit places, and never more than MaxResults, for query. A limit below 1 means

@@ -6,7 +6,7 @@ This is the web side only. The Go API does not serve `GET /weather/accuracy` yet
 
 ## Product
 
-- Shown only for a point the forecast places in the US, the same points as the measured snow depth, or in British Columbia or Alberta (MEDI-373, [BC forecast scores](bc-forecast-scores.md)). An Alberta point gets one sentence saying Alberta is not covered, with no call. Any other Canadian or unknown point has no section and makes no call.
+- Shown only for a point the forecast places in the US, or in British Columbia or Alberta (MEDI-373, [BC forecast scores](bc-forecast-scores.md)). An Alberta point gets one sentence saying Alberta is not covered, with no call. Any other Canadian or unknown point has no section and makes no call.
 - A British Columbia station is named with its network ("Mount Abbott, a BC snow station"), and a line under the station line gives the Open Government Licence - British Columbia statement.
 - A table with one row per model that has at least 14 scored days in the period: the model, its typical miss a day (the mean absolute gap between forecast and measured water, in inches, two decimals), its lean ("Too much by 0.02 in", "Too little by 0.03 in" or "About right" when the mean gap rounds to 0.00) and its scored days. Smallest typical miss first.
 - Above the table, two sentences say what the score means: Medi compares each model's water forecast for the point with the water the station measured; the typical miss is the average gap a day, so smaller is better; the lean says whether a model tends to forecast too much or too little.
@@ -44,7 +44,7 @@ One odd field makes the whole answer unreadable, so the page shows "didn't load"
 - `apps/web/lib/medi-api-client.ts` (adapter): `getForecastAccuracy` calls `GET /weather/accuracy` with a 15-second timeout and maps the answers above. `toApiForecastAccuracy` checks the untrusted body. Tests: `apps/web/lib/forecast-accuracy-client.test.ts`.
 - `apps/web/app/forecast/load.ts`: `loadAccuracy` runs the call with the session's token; it rejects only with the redirect to sign-in.
 - `apps/web/app/forecast/accuracy-section.tsx`: the section, streamed in its own Suspense boundary, server-rendered.
-- `apps/web/app/forecast/page.tsx` asks for it once the forecast is in; `forecast-screen.tsx` places it after the measured snow depth.
+- `apps/web/app/forecast/page.tsx` asks for it once the forecast is in; `forecast-screen.tsx` places it after the season snowpack.
 - Page tests: `apps/web/app/forecast/accuracy-page.test.tsx`.
 
 ## Security

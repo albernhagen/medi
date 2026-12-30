@@ -32,6 +32,7 @@ func sampleServer(t *testing.T) (*httptest.Server, *http.Request) {
 func testClient(url string) *Client {
 	c := NewClient(slog.New(slog.DiscardHandler), "medi-test (https://example.com/contact)")
 	c.baseURL = url + "/api/"
+	c.reverseURL = url + "/reverse"
 	return c
 }
 
@@ -65,7 +66,7 @@ func TestSearch_GivenTheSample_ThenSendsTheQueryAndUserAgentAndMapsLongitudeFirs
 
 func TestSearch_GivenTheSampleThroughTheDomain_ThenAtMost8CoveredPlacesWithKindAndRegion(t *testing.T) {
 	srv, _ := sampleServer(t)
-	svc := places.NewService(testClient(srv.URL), func() time.Time { return time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC) })
+	svc := places.NewService(testClient(srv.URL), nil, func() time.Time { return time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC) })
 
 	got, err := svc.Search("Red Mountain Pass", 0)
 	if err != nil {
@@ -148,5 +149,46 @@ func TestHTTPSOnly_GivenARedirectToHTTP_ThenRefused(t *testing.T) {
 	}
 	if err := httpsOnly(req, make([]*http.Request, 3)); err == nil {
 		t.Fatal("want too many redirects refused")
+	}
+}
+
+func TestNear_GivenAPoint_ThenAsksReverseForPeaksPassesAndSkiAreasInsideTheRadius(t *testing.T) {
+	srv, last := sampleServer(t)
+	got, err := testClient(srv.URL).Near(37.8986, -107.7123, 10, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := last.URL.Query()
+	// 10 miles is 16.09 km, rounded up to Photon's whole kilometres.
+	if last.URL.Path != "/reverse" || q.Get("lat") != "37.8986" || q.Get("lon") != "-107.7123" ||
+		q.Get("radius") != "17" || q.Get("limit") != "20" || q.Get("lang") != "en" {
+		t.Errorf("request = %s, want /reverse with the point, 17 km, limit 20 and lang en", last.URL)
+	}
+	for _, tag := range q["osm_tag"] {
+		key, value, _ := strings.Cut(tag, ":")
+		if kind := places.KindOf(key, value); kind != places.KindPeak && kind != places.KindPass && kind != places.KindSkiArea {
+			t.Errorf("asked for %s, which the domain calls %s", tag, kind)
+		}
+	}
+	if len(q["osm_tag"]) != 7 {
+		t.Errorf("osm_tag = %v, want the 7 peak, pass and ski area tags", q["osm_tag"])
+	}
+	if len(got) != 12 {
+		t.Errorf("got %d candidates, want 12", len(got))
+	}
+}
+
+func TestNear_GivenAnErrorStatus_ThenFailsWithoutThePointInTheError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "slow down", http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	c := testClient(srv.URL)
+	if _, err := c.Near(37.8986, -107.7123, 10, 20); err == nil {
+		t.Fatal("want an error for a 429")
+	}
+	srv.Close()
+	if _, err := c.Near(37.8986, -107.7123, 10, 20); err == nil || strings.Contains(err.Error(), "37.8986") {
+		t.Fatalf("err = %v, want one without the point", err)
 	}
 }
