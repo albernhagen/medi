@@ -120,6 +120,18 @@ type AreaGlanceWeather struct {
 	// HighF and LowF are the middle of the models' high and low temperature today, in °F; null when unknown.
 	HighF *float64 `json:"highF" example:"24"`
 	LowF  *float64 `json:"lowF" example:"9"`
+	// FreezingToday and FreezingTomorrow are each day's lowest and highest freezing level in feet above sea
+	// level, the middle of the models; null when no model has it for the whole day.
+	FreezingToday    *AreaGlanceFreezing `json:"freezingToday"`
+	FreezingTomorrow *AreaGlanceFreezing `json:"freezingTomorrow"`
+}
+
+// AreaGlanceFreezing is one day's lowest and highest freezing level, in feet above sea level.
+type AreaGlanceFreezing struct {
+	LowFt  float64 `json:"lowFt" example:"8200"`
+	HighFt float64 `json:"highFt" example:"10400"`
+	// Models is how many models have the level for every hour of the day.
+	Models int `json:"models" example:"6"`
 }
 
 // AreaGlanceSnow is the low, middle and high of the models' snowfall, in inches. The middle is the average of the
@@ -305,18 +317,20 @@ func newGlanceDailyLimit(err error) AreaGlanceWeather {
 
 func newAreaGlanceWeather(t *weather.Today) AreaGlanceWeather {
 	w := AreaGlanceWeather{
-		Status:         glanceWeatherOK,
-		Date:           t.Date,
-		TimeZone:       t.TimeZone,
-		FetchedAt:      fetchedAt(t.FetchedAt),
-		NoSnow:         t.NoSnow(),
-		ModelsDisagree: t.ModelsDisagree(),
-		GustMph:        t.GustMph,
-		Next24h:        newAreaGlanceSnowRange(t.Next24h),
-		Next3d:         newAreaGlanceSnowRange(t.Next3d),
-		Next7d:         newAreaGlanceSnowRange(t.Next7d),
-		HighF:          t.HighF,
-		LowF:           t.LowF,
+		Status:           glanceWeatherOK,
+		Date:             t.Date,
+		TimeZone:         t.TimeZone,
+		FetchedAt:        fetchedAt(t.FetchedAt),
+		NoSnow:           t.NoSnow(),
+		ModelsDisagree:   t.ModelsDisagree(),
+		GustMph:          t.GustMph,
+		Next24h:          newAreaGlanceSnowRange(t.Next24h),
+		Next3d:           newAreaGlanceSnowRange(t.Next3d),
+		Next7d:           newAreaGlanceSnowRange(t.Next7d),
+		HighF:            t.HighF,
+		LowF:             t.LowF,
+		FreezingToday:    newAreaGlanceFreezing(t.FreezingToday),
+		FreezingTomorrow: newAreaGlanceFreezing(t.FreezingTomorrow),
 	}
 	if t.Snow != nil {
 		w.Snow = &AreaGlanceSnow{Low: t.Snow.Low, Middle: t.Snow.Middle, High: t.Snow.High}
@@ -325,6 +339,13 @@ func newAreaGlanceWeather(t *weather.Today) AreaGlanceWeather {
 		w.PeakGust = &AreaGlanceGust{Mph: t.PeakGust.Mph, DirectionDeg: t.PeakGust.DirectionDeg}
 	}
 	return w
+}
+
+func newAreaGlanceFreezing(r *weather.FreezingRange) *AreaGlanceFreezing {
+	if r == nil {
+		return nil
+	}
+	return &AreaGlanceFreezing{LowFt: r.LowFt, HighFt: r.HighFt, Models: r.Models}
 }
 
 func newAreaGlanceSnowRange(r *weather.SnowRange) *AreaGlanceSnowRange {

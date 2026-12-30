@@ -127,6 +127,20 @@ definitions:
       next24h:
         $ref: '#/definitions/main.AreaGlanceSnowRange'
     type: object
+  main.AreaGlanceFreezing:
+    properties:
+      highFt:
+        example: 10400
+        type: number
+      lowFt:
+        example: 8200
+        type: number
+      models:
+        description: Models is how many models have the level for every hour of the
+          day.
+        example: 6
+        type: integer
+    type: object
   main.AreaGlanceGust:
     properties:
       directionDeg:
@@ -226,6 +240,14 @@ definitions:
         description: FetchedAt is when the data came from Open-Meteo, in UTC.
         example: "2026-12-26T15:00:00Z"
         type: string
+      freezingToday:
+        allOf:
+        - $ref: '#/definitions/main.AreaGlanceFreezing'
+        description: |-
+          FreezingToday and FreezingTomorrow are each day's lowest and highest freezing level in feet above sea
+          level, the middle of the models; null when no model has it for the whole day.
+      freezingTomorrow:
+        $ref: '#/definitions/main.AreaGlanceFreezing'
       gustMph:
         description: GustMph is the middle of the models' strongest gusts today; null
           when no model has gusts.

@@ -12,7 +12,7 @@ export const SORT_KEYS = [
   "next24h",
   "next3d",
   "next7d",
-  "wind",
+  "freezing",
 ] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 export type SortDirection = "ascending" | "descending";
@@ -22,12 +22,12 @@ export interface AreaSort {
 }
 
 /** The column groups a phone switches between; the Area column always shows. */
-export const COLUMN_GROUPS = ["snow", "safety", "wind"] as const;
+export const COLUMN_GROUPS = ["snow", "safety", "freezing"] as const;
 export type ColumnGroup = (typeof COLUMN_GROUPS)[number];
 export const GROUP_LABELS: Record<ColumnGroup, string> = {
   snow: "Snow",
   safety: "Safety",
-  wind: "Wind",
+  freezing: "Freezing level",
 };
 
 export interface Column {
@@ -46,11 +46,11 @@ export const COLUMNS: readonly Column[] = [
   { key: "next24h", label: "Next 24 h", group: "snow", first: "descending" },
   { key: "next3d", label: "3 days", group: "snow", first: "descending" },
   { key: "next7d", label: "7 days", group: "snow", first: "descending" },
-  { key: "wind", label: "Peak gust, temp", group: "wind", first: "descending" },
+  { key: "freezing", label: "Freezing level", group: "freezing", first: "descending" },
 ];
 
-/** The sort with no choice saved on the device: most 7-day snow first. */
-export const DEFAULT_SORT: Readonly<AreaSort> = { key: "next7d", direction: "descending" };
+/** The sort with no choice saved on the device: by name, A to Z. */
+export const DEFAULT_SORT: Readonly<AreaSort> = { key: "area", direction: "ascending" };
 
 /** One table row: the saved area and its glance, or null while the glance loads. */
 export interface CompareRow {
@@ -105,7 +105,8 @@ export function elevationLines(glance: ApiGlance): string[] {
 
 /**
  * What a row sorts by in a column, or null when it has no value there (loading, failed or no
- * data). Snow sorts by the highest model, then the lowest; danger by today, then tomorrow.
+ * data). Snow sorts by the highest model, then the lowest; danger by today, then tomorrow; freezing
+ * level by today's highest.
  */
 export function sortValue(row: CompareRow, key: SortKey): number | string | null {
   if (key === "area") return row.area.name.toLocaleLowerCase("en-US");
@@ -118,8 +119,8 @@ export function sortValue(row: CompareRow, key: SortKey): number | string | null
     }
     case "last24h":
       return glance.station?.newSnow24hInches ?? null;
-    case "wind":
-      return glance.weather.status === "ok" ? (glance.weather.peakGust?.mph ?? null) : null;
+    case "freezing":
+      return glance.weather.status === "ok" ? (glance.weather.freezingToday?.highFt ?? null) : null;
     default: {
       const range = windowOf(glance, key);
       return range ? range.high + range.low / 1000 : null;
@@ -197,15 +198,6 @@ const TENTHS = { rounding: "tenths" } as const;
 /** A snow range as the day cards write it, "2.0–5.5″", one number when they agree, or a dash. */
 export function snowRangeText(range: ApiSnowRange | null): string {
   return range ? lengthRange(range.low, range.high, TENTHS) : "–";
-}
-
-const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-
-/** Where the wind comes from as one of eight compass points, or "" when unknown. */
-export function compassPoint(degrees: number | null): string {
-  if (degrees === null || !Number.isFinite(degrees)) return "";
-  const index = Math.round((((degrees % 360) + 360) % 360) / 45) % 8;
-  return COMPASS[index] ?? "";
 }
 
 /** "A", "A and B", "A, B and C". */
@@ -297,26 +289,36 @@ export function measuredSnowText(glance: ApiGlance): string {
   return measured == null ? "–" : length(measured, TENTHS);
 }
 
-/** The peak gust in the next 24 hours with where it comes from, "41 mph W", or a dash. */
-export function gustText(glance: ApiGlance): string {
-  const problem = weatherProblem(glance);
-  if (problem) return problem;
-  const gust = glance.weather.peakGust;
-  if (!gust) return "–";
-  const from = compassPoint(gust.directionDeg);
-  return `${Math.round(gust.mph)} mph${from ? ` ${from}` : ""}`;
+/** Feet to the nearest hundred with the unit, "10,400 ft". */
+function hundredFeet(feet: number): string {
+  return (Math.round(feet / 100) * 100).toLocaleString("en-US");
 }
 
-/** Today's high and low, "High 24°, low 9°", or "" when the weather has neither. */
-export function temperatureText(glance: ApiGlance): string {
-  if (weatherProblem(glance)) return "";
-  const { highF, lowF } = glance.weather;
-  const parts = [
-    highF === null ? "" : `High ${Math.round(highF)}°`,
-    lowF === null ? "" : `low ${Math.round(lowF)}°`,
-  ].filter(Boolean);
-  const text = parts.join(", ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
+/**
+ * A day's freezing level, lowest to highest to the nearest 100 ft: "8,200–10,400 ft", one number
+ * when they round the same, a dash when no model has the day, or why the weather has no numbers.
+ */
+export function freezingText(glance: ApiGlance, day: "freezingToday" | "freezingTomorrow"): string {
+  const problem = weatherProblem(glance);
+  if (problem) return problem;
+  const range = glance.weather[day];
+  if (!range) return "–";
+  const low = hundredFeet(range.lowFt);
+  const high = hundredFeet(range.highFt);
+  return `${low === high ? high : `${low}–${high}`} ft`;
+}
+
+/**
+ * Where today's freezing level sits against the area's own elevation, or "" when either is unknown:
+ * above it all day (rain is possible), below it all day, or crossing it.
+ */
+export function freezingAgainstArea(glance: ApiGlance): string {
+  const range = glance.weather.status === "ok" ? glance.weather.freezingToday : null;
+  const elevation = glance.elevationFeet;
+  if (!range || elevation === null) return "";
+  if (range.lowFt > elevation) return "Above this area all day";
+  if (range.highFt < elevation) return "Below this area all day";
+  return "Crosses this area today";
 }
 
 /** The Area cell's quiet line: elevation and avalanche center, "10,318 ft, CAIC". */
