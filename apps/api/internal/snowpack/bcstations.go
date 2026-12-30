@@ -48,7 +48,9 @@ type HourlyNetwork interface {
 	// BCRecentWindow before now, keyed by station id.
 	Readings() (NetworkReadings, error)
 	// DailyWater returns one station's snow water and cumulative precipitation for each UTC day of the
-	// current water year: the last reading of the day, oldest first. An unknown station has no days.
+	// current water year: the last reading of the day, oldest first, one entry for every day from the
+	// station's first reading to the newest day (a day with no reading has nil values, never 0). An unknown
+	// station has no days.
 	DailyWater(stationID string) ([]DailyWater, error)
 }
 
