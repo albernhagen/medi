@@ -1,0 +1,155 @@
+// Draws the Areas map's base map with MapLibre GL (MEDI-516): OpenFreeMap's towns, roads, water
+// and borders, shaded terrain, the avalanche zones and the saved-area pins, as map-style.ts lays
+// them out. Browser only, and loaded on demand, so no other page carries the map library. Every
+// failure (no WebGL, the style can't be fetched or isn't one, the map errors before it has drawn)
+// rejects, and the caller keeps the plain map. Panning and zooming ask the two tile hosts for
+// tiles and never Medi's API; a click hands its point to the caller, which makes the one lookup.
+import type { Coordinates } from "../../lib/coordinates";
+import type { MapZone } from "./areas-map";
+import {
+  BASE_STYLE_URL,
+  LAYER,
+  PICKED_SOURCE,
+  buildMapStyle,
+  canDrawWebGl,
+  initialBounds,
+  isMapStyle,
+  pinsGeoJson,
+  readMapColours,
+  type MapStyle,
+  type StylePin,
+} from "./map-style";
+
+/** How long the base style and the map's first drawing may each take before the plain map stays. */
+export const BASE_MAP_TIMEOUT_MS = 10_000;
+
+/** Where the map library's worker script is served from: Medi's own origin (scripts/copy-map-worker.mjs). */
+export const WORKER_PATH = "/maplibre-gl-worker.mjs";
+
+/** A saved area on the base map: where it is, its name, and the link a press opens. */
+export interface BasePin extends StylePin {
+  href: string;
+}
+
+/** What the page can ask of a drawn base map. */
+export interface BaseMapHandle {
+  zoomIn(): void;
+  zoomOut(): void;
+  /** Moves the temporary pin, or removes it with null. */
+  setPicked(point: Coordinates | null): void;
+  remove(): void;
+}
+
+type Fetch = (url: string, init: { signal: AbortSignal }) => Promise<Response>;
+
+/**
+ * The base style, fetched once with no cookies or referrer details. Rejects when the host doesn't
+ * answer in time, answers with an error, or sends something that isn't a style.
+ */
+export async function loadBaseStyle(
+  fetcher: Fetch,
+  timeoutMs = BASE_MAP_TIMEOUT_MS,
+): Promise<MapStyle> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), timeoutMs);
+  try {
+    const answer = await fetcher(BASE_STYLE_URL, { signal: stop.signal });
+    if (!answer.ok) throw new Error(`the base style answered ${answer.status}`);
+    const style: unknown = await answer.json();
+    if (!isMapStyle(style)) throw new Error("the base style isn't a map style");
+    return style;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Draws the base map in `container` and resolves once it has drawn. `onPick` gets the point of a
+ * click or tap away from a pin; a press on a pin opens its forecast through `open`.
+ */
+export async function startBaseMap({
+  container,
+  zones,
+  pins,
+  onPick,
+  open = (href) => window.location.assign(href),
+}: {
+  container: HTMLElement;
+  zones: readonly MapZone[];
+  pins: readonly BasePin[];
+  onPick: (point: Coordinates) => void;
+  open?: (href: string) => void;
+}): Promise<BaseMapHandle> {
+  if (!canDrawWebGl(document.createElement("canvas"))) throw new Error("no WebGL");
+  const [maplibre, base] = await Promise.all([
+    import("maplibre-gl"),
+    loadBaseStyle((url, init) =>
+      fetch(url, { ...init, credentials: "omit", referrerPolicy: "no-referrer" }),
+    ),
+  ]);
+  maplibre.setWorkerUrl(`${WORKER_PATH}?v=${maplibre.getVersion()}`);
+  const tokens = getComputedStyle(container);
+  const style = buildMapStyle(base, {
+    zones,
+    pins,
+    colours: readMapColours((name) => tokens.getPropertyValue(name)),
+  });
+  const map = new maplibre.Map({
+    container,
+    // Medi's own types name only the fields it writes; the shape is MapLibre's style, version 8.
+    style: style as unknown as NonNullable<import("maplibre-gl").MapOptions["style"]>,
+    bounds: initialBounds(pins),
+    fitBoundsOptions: { padding: 24 },
+    attributionControl: { compact: true },
+    // North stays up and the map stays flat: nothing to get lost in.
+    dragRotate: false,
+    pitchWithRotate: false,
+    touchPitch: false,
+    rollEnabled: false,
+    maxPitch: 0,
+  });
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("the map didn't draw in time")),
+        BASE_MAP_TIMEOUT_MS,
+      );
+      map.once("load", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      // Before the first drawing, an error means no usable map. After it, a missing tile is only
+      // a gap in the picture and the map stays.
+      map.once("error", (event) => {
+        clearTimeout(timer);
+        reject(event.error ?? new Error("the map failed"));
+      });
+    });
+  } catch (error) {
+    map.remove();
+    throw error;
+  }
+
+  const hrefs = new Map(pins.map((pin) => [pin.id, pin.href]));
+  map.on("click", (event) => {
+    const [pin] = map.queryRenderedFeatures(event.point, { layers: [LAYER.pins] });
+    const href = pin ? hrefs.get(String(pin.properties?.id)) : undefined;
+    if (href) open(href);
+    else onPick({ latitude: event.lngLat.lat, longitude: event.lngLat.wrap().lng });
+  });
+  map.on("mouseenter", LAYER.pins, () => (map.getCanvas().style.cursor = "pointer"));
+  map.on("mouseleave", LAYER.pins, () => (map.getCanvas().style.cursor = ""));
+
+  return {
+    zoomIn: () => void map.zoomIn(),
+    zoomOut: () => void map.zoomOut(),
+    setPicked(point) {
+      const source = map.getSource(PICKED_SOURCE) as { setData?: (data: unknown) => unknown };
+      void source?.setData?.(pinsGeoJson(point ? [{ id: "picked", name: "", ...point }] : []));
+    },
+    remove: () => map.remove(),
+  };
+}

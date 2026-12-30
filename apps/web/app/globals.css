@@ -12,6 +12,12 @@
   --field: #17181b;
   --footer: #0a0a0a;
 
+  /* The Areas base map is light in both themes (MEDI-516), so what Medi draws on it is too. */
+  --map-ground: #ffffff;
+  --map-ink: #0a0a0a;
+  --map-quiet: #55575c;
+  --map-link: #1747b5;
+
   /* The logo plate, the same in both themes. */
   --plate: #000000;
   --on-plate: #ffffff;
@@ -3254,12 +3260,38 @@ main.areas {
 .map-frame {
   position: relative;
   min-width: 0;
+  aspect-ratio: 5 / 3;
+}
+
+/* The base map (MEDI-516) lies over the plain map and shows once it has drawn. It is light in both
+   themes (design.md), so its pins, outlines and names use the --map-* tokens. */
+.base-map {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  visibility: hidden;
+  color-scheme: light;
+}
+
+.base-map > div {
+  width: 100%;
+  height: 100%;
+}
+
+.map-frame[data-base="ready"] .base-map {
+  visibility: visible;
+}
+
+.map-frame[data-base="ready"] svg {
+  visibility: hidden;
 }
 
 .map-frame svg {
   display: block;
   width: 100%;
-  aspect-ratio: 5 / 3;
+  height: 100%;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   background: var(--ground);
@@ -3299,6 +3331,7 @@ main.areas {
 }
 
 .map-zoom {
+  z-index: 1;
   position: absolute;
   top: var(--space-2);
   right: var(--space-2);

@@ -282,10 +282,10 @@ describe("readMapColours", () => {
       "--danger-3": "#ff9933",
       "--danger-4": "#e32321",
       "--danger-5": "#000000 ",
-      "--quiet": "#55575c",
-      "--ink": "#0a0a0a",
-      "--ground": "#ffffff",
-      "--link": "#1747b5",
+      "--map-quiet": "#55575c",
+      "--map-ink": "#0a0a0a",
+      "--map-ground": "#ffffff",
+      "--map-link": "#1747b5",
     };
     expect(readMapColours((name) => tokens[name] ?? "")).toEqual(colours);
   });

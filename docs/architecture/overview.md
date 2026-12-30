@@ -51,8 +51,8 @@ The local stack has four components plus the outside providers, and the digest c
 ```mermaid
 flowchart LR
   user[User browser] -->|:3000| web[web: Next.js server]
-  user -.->|planned: Areas map tiles, ADR-0169| tiles[OpenFreeMap tiles.openfreemap.org]
-  user -.->|planned: Areas map terrain, ADR-0180| terrain[Terrain Tiles on AWS elevation-tiles-prod.s3.amazonaws.com]
+  user -->|Areas map tiles, ADR-0169| tiles[OpenFreeMap tiles.openfreemap.org]
+  user -->|Areas map terrain, ADR-0180| terrain[Terrain Tiles on AWS elevation-tiles-prod.s3.amazonaws.com]
   web -->|MEDI_API_URL, :8080| api[api: Go API]
   api -->|HTTPS, User-Agent| providers[USGS, OpenStreetMap, Open-Meteo, NWS, Environment Canada, avalanche.org, Avalanche Canada, CAIC, SNOTEL, BC snow stations, Photon]
   api -->|HTTPS, signing keys| google[Google certificates for Firebase ID tokens]

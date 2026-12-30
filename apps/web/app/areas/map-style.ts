@@ -98,15 +98,15 @@ export interface MapColours {
 /** The CSS variable behind each colour, as globals.css names them. */
 export const COLOUR_TOKENS = {
   danger: { 1: "--danger-1", 2: "--danger-2", 3: "--danger-3", 4: "--danger-4", 5: "--danger-5" },
-  outline: "--quiet",
-  pin: "--ink",
-  halo: "--ground",
-  picked: "--link",
+  outline: "--map-quiet",
+  pin: "--map-ink",
+  halo: "--map-ground",
+  picked: "--map-link",
 } as const;
 
 /**
  * The map's colours from a lookup of CSS variables, such as getComputedStyle's getPropertyValue.
- * The base map is light in both themes, so the caller reads them where the light theme applies.
+ * The base map is light in both themes, so its own tokens (--map-*) don't change with the theme.
  */
 export function readMapColours(token: (name: string) => string): MapColours {
   const read = (name: string) => token(name).trim();
