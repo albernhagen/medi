@@ -6,7 +6,7 @@ import {
   NotCoveredState,
   TooManyRequestsState,
 } from "../../components/states";
-import { Measure } from "../../components/measure";
+import { Cell, Measure } from "../../components/measure";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
@@ -37,17 +37,6 @@ export const LONG_NAME = 20;
 
 const OPEN_METEO_URL = "https://open-meteo.com/";
 const FORECAST_SOURCE = "The weather forecast";
-
-/** A dash for a missing value, heard as "no data", so it never reads as 0. */
-function Cell({ text }: { text: string | null }) {
-  if (text !== null) return <Measure text={text} />;
-  return (
-    <>
-      <span aria-hidden="true">—</span>
-      <span className="visually-hidden">no data</span>
-    </>
-  );
-}
 
 function TotalFigure({
   label,
@@ -278,7 +267,7 @@ export function LiveForecast({
   aiSummary,
   saveArea,
   snowpackLine,
-  measuredDepth,
+  nearby,
   seasonSnowpack,
   accuracy,
   alerts,
@@ -295,7 +284,7 @@ export function LiveForecast({
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
   snowpackLine?: ReactNode;
-  measuredDepth?: ReactNode;
+  nearby?: ReactNode;
   seasonSnowpack?: ReactNode;
   accuracy?: ReactNode;
   alerts?: ReactNode;
@@ -435,7 +424,7 @@ export function LiveForecast({
 
       <div className="forecast-wrap forecast-lower">
         {byModel}
-        {measuredDepth}
+        {nearby}
         {seasonSnowpack}
         {accuracy}
       </div>
@@ -509,9 +498,9 @@ export function LiveForecast({
  * waits for on its own. `saveArea` is the header's "Save this area" button (MEDI-97, MEDI-311), or
  * a saved area's Rename and Delete (MEDI-317).
  * `aiSummary` is a saved area's AI summary section under the summary sentence (MEDI-186); it shows
- * only with a forecast, so the other states never ask for it. `measuredDepth` is a US point's
- * measured snow depth section beside the snow by model table (MEDI-192); it too shows only with a
- * forecast. `snowpackLine` (under "Right now") and `seasonSnowpack` (after the measured depth) are
+ * only with a forecast, so the other states never ask for it. `nearby` is
+ * "Nearby stations and places" under the snow by model table (MEDI-306); it too shows only with a
+ * forecast. `snowpackLine` (under "Right now") and `seasonSnowpack` (after the nearby stations) are
  * this season's snow water against normal, for US and Canadian points (MEDI-476).
  * `accuracy` is a US point's forecast accuracy table under them (MEDI-346), also only
  * with a forecast.
@@ -529,7 +518,7 @@ export function ForecastScreen({
   aiSummary = null,
   saveArea = null,
   snowpackLine = null,
-  measuredDepth = null,
+  nearby = null,
   seasonSnowpack = null,
   accuracy = null,
   alerts = null,
@@ -548,7 +537,7 @@ export function ForecastScreen({
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
   snowpackLine?: ReactNode;
-  measuredDepth?: ReactNode;
+  nearby?: ReactNode;
   seasonSnowpack?: ReactNode;
   accuracy?: ReactNode;
   alerts?: ReactNode;
@@ -597,7 +586,7 @@ export function ForecastScreen({
           aiSummary={aiSummary}
           saveArea={saveArea}
           snowpackLine={snowpackLine}
-          measuredDepth={measuredDepth}
+          nearby={nearby}
           seasonSnowpack={seasonSnowpack}
           accuracy={accuracy}
           {...streamed}

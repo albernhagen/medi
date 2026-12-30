@@ -13,8 +13,15 @@ type fakeProvider struct {
 	calls      int
 	lastQuery  string
 	lastLimit  int
+	lastNear   [3]float64
 	candidates []Candidate
 	err        error
+}
+
+func (f *fakeProvider) Near(lat, lon, miles float64, limit int) ([]Candidate, error) {
+	f.calls++
+	f.lastNear, f.lastLimit = [3]float64{lat, lon, miles}, limit
+	return f.candidates, f.err
 }
 
 func (f *fakeProvider) Search(query string, limit int) ([]Candidate, error) {
@@ -34,7 +41,7 @@ func peak(name, cc string) Candidate {
 func TestSearch_GivenAQuery_ThenAsksTheProviderWithTheNormalisedText(t *testing.T) {
 	p := &fakeProvider{candidates: []Candidate{peak("Red Mountain", "US")}}
 	now := fixedNow
-	got, err := NewService(p, clockAt(&now)).Search("  Red   Mountain\tPass ", 0)
+	got, err := NewService(p, nil, clockAt(&now)).Search("  Red   Mountain\tPass ", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +57,7 @@ func TestSearch_GivenAQuery_ThenAsksTheProviderWithTheNormalisedText(t *testing.
 func TestSearch_GivenAPlaceOutsideTheUSAndCanada_ThenLeftOut(t *testing.T) {
 	p := &fakeProvider{candidates: []Candidate{peak("Pico", "MX"), peak("Rossland", "ca"), peak("Red", "US"), peak("Ben", "GB"), peak("Nowhere", "")}}
 	now := fixedNow
-	got, err := NewService(p, clockAt(&now)).Search("red", 0)
+	got, err := NewService(p, nil, clockAt(&now)).Search("red", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +73,7 @@ func TestSearch_GivenMoreThan8_ThenAtMostLimitAndNever8Plus(t *testing.T) {
 	}
 	p := &fakeProvider{candidates: many}
 	now := fixedNow
-	svc := NewService(p, clockAt(&now))
+	svc := NewService(p, nil, clockAt(&now))
 	for _, tc := range []struct{ limit, want int }{{0, 8}, {-1, 8}, {3, 3}, {8, 8}, {50, 8}} {
 		got, err := svc.Search("peak", tc.limit)
 		if err != nil {
@@ -87,7 +94,7 @@ func TestSearch_GivenStreetsAndShopsFirst_ThenNaturalFeaturesAndTownsComeFirst(t
 		{Name: "Silverton", OSMKey: "place", OSMValue: "town", CountryCode: "US"},
 	}}
 	now := fixedNow
-	got, err := NewService(p, clockAt(&now)).Search("red mountain", 0)
+	got, err := NewService(p, nil, clockAt(&now)).Search("red mountain", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +111,7 @@ func TestSearch_GivenStreetsAndShopsFirst_ThenNaturalFeaturesAndTownsComeFirst(t
 func TestSearch_GivenACoordinatePair_ThenThatPointWithoutAnOutsideCall(t *testing.T) {
 	p := &fakeProvider{}
 	now := fixedNow
-	svc := NewService(p, clockAt(&now))
+	svc := NewService(p, nil, clockAt(&now))
 	for _, q := range []string{"39.11539, -107.6584", "39.11539 -107.6584", "39.11539,-107.6584", "+39.11539 , -107.6584"} {
 		got, err := svc.Search(q, 0)
 		if err != nil {
@@ -122,7 +129,7 @@ func TestSearch_GivenACoordinatePair_ThenThatPointWithoutAnOutsideCall(t *testin
 func TestSearch_GivenNumbersOutOfRange_ThenSearchedAsText(t *testing.T) {
 	p := &fakeProvider{}
 	now := fixedNow
-	if _, err := NewService(p, clockAt(&now)).Search("95, 200", 0); err != nil {
+	if _, err := NewService(p, nil, clockAt(&now)).Search("95, 200", 0); err != nil {
 		t.Fatal(err)
 	}
 	if p.calls != 1 {
@@ -133,7 +140,7 @@ func TestSearch_GivenNumbersOutOfRange_ThenSearchedAsText(t *testing.T) {
 func TestSearch_GivenAQueryOutOfBounds_ThenErrInvalidQueryWithoutACall(t *testing.T) {
 	p := &fakeProvider{}
 	now := fixedNow
-	svc := NewService(p, clockAt(&now))
+	svc := NewService(p, nil, clockAt(&now))
 	for _, q := range []string{"", "a", "   a   ", strings.Repeat("b", 81), "\xff\xfe"} {
 		if _, err := svc.Search(q, 0); !errors.Is(err, ErrInvalidQuery) {
 			t.Errorf("%q: err = %v, want ErrInvalidQuery", q, err)
@@ -152,7 +159,7 @@ func TestSearch_GivenAQueryOutOfBounds_ThenErrInvalidQueryWithoutACall(t *testin
 func TestSearch_GivenTheSameNormalisedQueryWithin24Hours_ThenOneOutsideCall(t *testing.T) {
 	p := &fakeProvider{candidates: []Candidate{peak("Red Mountain", "US")}}
 	now := fixedNow
-	svc := NewService(p, clockAt(&now))
+	svc := NewService(p, nil, clockAt(&now))
 	for _, q := range []string{"Red Mountain", "red mountain", "  RED  mountain "} {
 		if _, err := svc.Search(q, 0); err != nil {
 			t.Fatal(err)
@@ -177,7 +184,7 @@ func TestSearch_GivenTheSameNormalisedQueryWithin24Hours_ThenOneOutsideCall(t *t
 func TestSearch_GivenACachedAnswer_ThenACallerCannotChangeIt(t *testing.T) {
 	p := &fakeProvider{candidates: []Candidate{peak("Red Mountain", "US")}}
 	now := fixedNow
-	svc := NewService(p, clockAt(&now))
+	svc := NewService(p, nil, clockAt(&now))
 	first, _ := svc.Search("red", 0)
 	first[0].Name = "changed"
 	second, _ := svc.Search("red", 0)
@@ -189,7 +196,7 @@ func TestSearch_GivenACachedAnswer_ThenACallerCannotChangeIt(t *testing.T) {
 func TestSearch_GivenTheProviderFails_ThenErrUnavailableRememberedBriefly(t *testing.T) {
 	p := &fakeProvider{err: errors.New("dial tcp: timeout")}
 	now := fixedNow
-	svc := NewService(p, clockAt(&now))
+	svc := NewService(p, nil, clockAt(&now))
 	if _, err := svc.Search("red", 0); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v, want ErrUnavailable", err)
 	}
@@ -247,7 +254,7 @@ func TestKindOf(t *testing.T) {
 func TestSearch_GivenTheDaysOutsideCallsAreSpent_ThenUnavailableWithoutACallUntilTheNextUTCDay(t *testing.T) {
 	p := &fakeProvider{candidates: []Candidate{peak("Red Mountain", "US")}}
 	now := fixedNow
-	svc := NewService(p, clockAt(&now))
+	svc := NewService(p, nil, clockAt(&now))
 	for i := range MaxProviderCallsPerDay {
 		if _, err := svc.Search(fmt.Sprintf("peak %d", i), 0); err != nil {
 			t.Fatalf("query %d: %v", i, err)

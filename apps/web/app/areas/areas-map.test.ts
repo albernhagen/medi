@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ASPECT,
+  LABEL,
   MAX_WIDTH,
   MIN_WIDTH,
   WORLD,
@@ -8,11 +8,17 @@ import {
   elevationText,
   initialView,
   isClick,
+  labelLines,
   lookupFailureText,
   onWorld,
   pan,
+  placeLabels,
+  pointAt,
   project,
+  unitsPerPixel,
   unproject,
+  viewAround,
+  viewBounds,
   viewBox,
   zoneAt,
   zoneLine,
@@ -148,7 +154,7 @@ describe("view", () => {
     const view = initialView([a, b]);
     for (const p of [a, b].map(project)) {
       expect(Math.abs(p.x - view.x)).toBeLessThan(view.width / 2);
-      expect(Math.abs(p.y - view.y)).toBeLessThan((view.width * ASPECT) / 2);
+      expect(Math.abs(p.y - view.y)).toBeLessThan(view.width / 2);
     }
   });
 
@@ -183,7 +189,69 @@ describe("view", () => {
   });
 
   it("GivenAView_WhenWritten_ThenTheViewBoxIsCentredOnIt", () => {
-    expect(viewBox({ x: 100, y: 100, width: 10 })).toBe("95 97 10 6");
+    expect(viewBox({ x: 100, y: 100, width: 10 })).toBe("95 95 10 10");
+  });
+
+  it.each([
+    ["the wide phone frame", { left: 16, top: 80, width: 328, height: 320 }, 320],
+    ["the square desktop frame", { left: 48, top: 160, width: 420, height: 420 }, 420],
+  ])("Given %s_WhenAPlaceIsPressed_ThenThePointUnderThePointer", (_name, frame, side) => {
+    const view = { x: 100, y: 200, width: 10 };
+    expect(unitsPerPixel(view, frame)).toBeCloseTo(10 / side);
+    const middle = { x: frame.left + frame.width / 2, y: frame.top + frame.height / 2 };
+    expect(pointAt(view, frame, middle)).toEqual({ x: 100, y: 200 });
+    const right = pointAt(view, frame, { x: middle.x + side / 2, y: middle.y - side / 4 });
+    expect(right.x).toBeCloseTo(105);
+    expect(right.y).toBeCloseTo(197.5);
+  });
+});
+
+describe("pin labels", () => {
+  it("GivenANameAndASnowRange_WhenWritten_ThenTheNameIsAboveTheRange", () => {
+    expect(labelLines("Mesa Lakes", "6.0–14.0″")).toEqual(["Mesa Lakes", "6.0–14.0″"]);
+    expect(labelLines("Mesa Lakes", "")).toEqual(["Mesa Lakes"]);
+  });
+
+  it("GivenA60CharacterName_WhenWritten_ThenItIsCutToFitAPhone", () => {
+    const [name] = labelLines("x".repeat(60), "");
+    expect(name).toHaveLength(LABEL.maxChars);
+    expect(name!.endsWith("…")).toBe(true);
+  });
+
+  it("GivenPinsCloseTogether_WhenLabelled_ThenUnderElseOverThePinElseLeftOut", () => {
+    const lines = ["Mesa Lakes", "6.0–14.0″"];
+    const tops = placeLabels([
+      { id: "first", x: 100, y: 100, lines },
+      { id: "beside", x: 260, y: 100, lines },
+      // Its label would cover the first one's under it, so it goes over the pin.
+      { id: "above", x: 130, y: 85, lines },
+      // No room on either side.
+      { id: "crowded", x: 102, y: 84, lines },
+    ]);
+    expect(tops.get("first")).toBe(LABEL.gap);
+    expect(tops.get("beside")).toBe(LABEL.gap);
+    expect(tops.get("above")).toBe(-LABEL.gap - 2 * LABEL.line);
+    expect(tops.has("crowded")).toBe(false);
+  });
+
+  it("GivenACrowdedPinIsChosen_WhenLabelled_ThenItsLabelStillShows", () => {
+    const lines = ["Mesa Lakes"];
+    const crowd = [
+      { id: "under", x: 100, y: 120, lines },
+      { id: "over", x: 100, y: 80, lines },
+    ];
+    const pin = { id: "a1", x: 100, y: 100, lines };
+    expect(placeLabels([pin, ...crowd]).has("a1")).toBe(false);
+    expect(placeLabels([{ ...pin, chosen: true }, ...crowd]).get("a1")).toBe(LABEL.gap);
+  });
+
+  it("GivenAPinJustUnderAnother_WhenLabelled_ThenTheLabelNeverCoversThatPin", () => {
+    const tops = placeLabels([
+      { id: "upper", x: 100, y: 100, lines: ["Mesa Lakes"] },
+      { id: "lower", x: 104, y: 120, lines: ["Skyway"] },
+    ]);
+    expect(tops.get("upper")).toBeLessThan(0);
+    expect(tops.get("lower")).toBeGreaterThan(0);
   });
 });
 
@@ -221,5 +289,23 @@ describe("card text", () => {
     expect(
       lookupFailureText({ ok: false, failure: "rate_limited", retryAfterSeconds: 40 }),
     ).toContain("Try again in 40 seconds");
+  });
+});
+
+describe("viewAround and viewBounds (MEDI-306)", () => {
+  const point = { latitude: 37.8986, longitude: -107.7123 };
+
+  it("GivenOthers_ThenThePointIsInTheMiddleAndEveryOneIsInTheBox", () => {
+    const far = { latitude: 38.05, longitude: -107.9 };
+    const [[west, south], [east, north]] = viewBounds(viewAround(point, [point, far]));
+    expect((west + east) / 2).toBeCloseTo(point.longitude, 4);
+    expect((south + north) / 2).toBeCloseTo(point.latitude, 2);
+    expect(west).toBeLessThan(far.longitude);
+    expect(north).toBeGreaterThan(far.latitude);
+  });
+
+  it("GivenNoOthers_ThenAboutSixteenMilesAcross", () => {
+    const [[west], [east]] = viewBounds(viewAround(point, []));
+    expect(east - west).toBeCloseTo(0.3, 4);
   });
 });

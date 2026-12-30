@@ -160,6 +160,7 @@ describe("AppShell", () => {
   it("GivenAPath_WhenMatched_ThenOnlyTheForecastAndAreasPagesHaveACurrentItem", () => {
     expect(currentNavItem("/forecast/")).toBe("forecast");
     expect(currentNavItem("/areas")).toBe("areas");
+    expect(currentNavItem("/areas-table")).toBe("areas");
     expect(currentNavItem("/areas/")).toBe("areas");
     for (const path of ["/", null, "/other"]) expect(currentNavItem(path)).toBeNull();
   });
@@ -214,7 +215,7 @@ describe("AppShell", () => {
       "discussion.tsx",
       "town.tsx",
       "avalanche.tsx",
-      "measured-depth-section.tsx",
+      "nearby-section.tsx",
       "season-snowpack-section.tsx",
       "accuracy-section.tsx",
     ]

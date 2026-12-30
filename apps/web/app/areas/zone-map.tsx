@@ -1,0 +1,647 @@
+"use client";
+// The map the Areas page (areas-map-view.tsx) and the forecast page's nearby section
+// (forecast/nearby-view.tsx, MEDI-306) share: each avalanche zone filled with today's danger colour,
+// the caller's pins, and a five-level key under it. A press on a pin does what the caller says, or
+// opens the place's card when the pin carries its facts. A click or tap away from a pin drops a
+// temporary pin and opens a card with the place name and elevation (one lookup through a server
+// action), the zone and danger (from the zones already loaded), and Open forecast and Save.
+// Dragging pans and the buttons zoom; neither asks for anything. The browser never calls the API
+// (ADR-0032). Rules and projection live in areas-map.ts.
+import "maplibre-gl/dist/maplibre-gl.css";
+import {
+  useActionState,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
+import type { Coordinates } from "../../lib/coordinates";
+import { tooManyRequestsText } from "../../lib/rate-limit";
+import { spokenLengths } from "../../lib/units";
+import { forecastPath } from "../sign-in/session";
+import {
+  CREATE_MESSAGES,
+  SAVE_IDLE,
+  areaCoordinates,
+  placeAreaName,
+  type SaveAreaState,
+} from "./areas";
+import {
+  DANGER_LEVELS,
+  LABEL,
+  ZONES_UNAVAILABLE,
+  dangerLabel,
+  elevationText,
+  initialView,
+  isClick,
+  labelLines,
+  lookupFailureText,
+  onWorld,
+  pan,
+  placeLabels,
+  pointAt,
+  project,
+  unitsPerPixel,
+  unproject,
+  viewBounds,
+  viewBox,
+  zonePath,
+  zoneLine,
+  zoom,
+  type MapView,
+  type PlaceLookupResult,
+  type ZonesResult,
+} from "./areas-map";
+import { keepBaseMap } from "./base-map";
+import { BASE_MAP_UNAVAILABLE, TERRAIN_ATTRIBUTION_URL, type ZoneMapPin } from "./map-style";
+
+export type Lookup = (latitude: number, longitude: number) => Promise<PlaceLookupResult>;
+export type SaveAction = (state: SaveAreaState, form: FormData) => Promise<SaveAreaState>;
+
+/** A plain-map pin's radius in pixels; the chosen area's is larger, as on the base map. */
+const PIN_RADIUS = 6;
+const CHOSEN_RADIUS = 8;
+const PLACE_RADIUS = 4;
+/** A station's square, from its middle to its side. */
+const STATION_HALF = 6;
+/** How near the screen the frame gets before a `lazy` map loads its script. */
+const LAZY_MARGIN = "300px";
+/** The frame's size before the browser has measured it: globals.css's size above 1000 px. */
+const FIRST_FRAME = { width: 420, height: 420 };
+/** World units to 3 decimals: well under a pixel at the closest zoom. */
+const at3 = (n: number) => Number(n.toFixed(3));
+
+/** The key under the map: every level with its number and word, and "No rating". */
+export function DangerKey() {
+  return (
+    <ul className="map-key" aria-label="Avalanche danger key">
+      {DANGER_LEVELS.map((level) => (
+        <li key={level}>
+          <span className={`glance-swatch danger-swatch-${level}`} aria-hidden="true" />
+          {dangerLabel(level)}
+        </li>
+      ))}
+      <li className="quiet">
+        <span className="glance-swatch map-key-unrated" aria-hidden="true" />
+        No rating
+      </li>
+    </ul>
+  );
+}
+
+/** Under the map: the key and the sources' credit, or why the zones aren't shaded. */
+export function ZonesNote({ zones }: { zones: ZonesResult }) {
+  if (!zones.ok) {
+    return (
+      <p className="map-note" role="status">
+        {"failure" in zones ? tooManyRequestsText(zones.retryAfterSeconds) : ZONES_UNAVAILABLE}
+      </p>
+    );
+  }
+  const credited = zones.sources.filter((s) => s.status !== "failed");
+  return (
+    <>
+      <DangerKey />
+      {credited.length > 0 ? (
+        <p className="map-note quiet">
+          Today&apos;s avalanche danger from{" "}
+          {credited.map((s, i) => (
+            <span key={s.url}>
+              {i > 0 ? " and " : null}
+              <a href={s.url}>{s.name}</a>
+            </span>
+          ))}
+          .
+          {zones.sources.some((s) => s.status === "stale")
+            ? " Some zones are from an older copy."
+            : null}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** One press saves the place: the existing add-area action, named after it. */
+export function SaveButton({
+  action,
+  fields,
+  about,
+  savedText = (name) => `Saved as ${name}.`,
+}: {
+  action: SaveAction;
+  fields: Record<string, string>;
+  /** What a screen reader hears for the button, where "Save" alone doesn't say what. */
+  about?: string;
+  savedText?: (name: string) => string;
+}) {
+  const [state, formAction, pending] = useActionState(action, SAVE_IDLE);
+  const done = state.status === "saved" || state.status === "unconfirmed";
+  return (
+    <form action={formAction} className="map-save" aria-busy={pending || undefined}>
+      {Object.entries(fields).map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value} />
+      ))}
+      {done ? null : (
+        <button type="submit" disabled={pending} aria-label={pending ? undefined : about}>
+          {pending ? "Saving…" : "Save"}
+        </button>
+      )}
+      <p className="quiet" role="status">
+        {state.status === "saved" && !pending ? savedText(state.name) : null}
+      </p>
+      {state.status === "failed" && !pending ? (
+        <p className="error" role="alert">
+          {state.message}
+        </p>
+      ) : null}
+      {state.status === "unconfirmed" && !pending ? (
+        <p className="error" role="alert">
+          {CREATE_MESSAGES.unavailable}
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+export type CardLookup = { status: "loading" } | { status: "done"; result: PlaceLookupResult };
+
+/** The card for a clicked point: place, elevation, zone and danger, then Open forecast and Save. */
+export function PlaceCard({
+  point,
+  lookup,
+  zones,
+  save,
+  savedAs = null,
+  onClose,
+}: {
+  point: Coordinates;
+  lookup: CardLookup;
+  zones: ZonesResult;
+  save: SaveAction;
+  /** The name of the user's area already at the point: it shows in place of Save. */
+  savedAs?: string | null;
+  onClose?: () => void;
+}) {
+  const place = lookup.status === "done" && lookup.result.ok ? lookup.result.place : null;
+  const failure = lookup.status === "done" && !lookup.result.ok ? lookup.result : null;
+  const zone = zoneLine(zones, point);
+  const text = { latitude: String(point.latitude), longitude: String(point.longitude) };
+  const elevation = place ? elevationText(place) : null;
+  return (
+    <section className="map-card" aria-label="Selected place" aria-live="polite">
+      <p className="map-card-name">
+        {lookup.status === "loading"
+          ? "Looking up this place…"
+          : place?.name || areaCoordinates(point)}
+      </p>
+      {elevation ? <p className="quiet">{elevation}</p> : null}
+      {failure ? <p>{lookupFailureText(failure)}</p> : null}
+      {zone.zone ? <p>Zone: {zone.zone}</p> : null}
+      {zone.danger !== null ? (
+        <p>
+          <span className={`glance-swatch danger-swatch-${zone.danger}`} aria-hidden="true" />
+          Danger today: {dangerLabel(zone.danger)}
+        </p>
+      ) : zone.note ? (
+        <p className="quiet">{zone.zone ? `Danger today: ${zone.note}` : zone.note}</p>
+      ) : null}
+      <div className="map-card-actions">
+        {failure?.failure === "not_covered" ? null : (
+          <>
+            <a className="map-open" href={forecastPath(text)}>
+              Open forecast
+            </a>
+            {savedAs !== null ? (
+              <p className="quiet">Saved as {savedAs}.</p>
+            ) : lookup.status === "done" ? (
+              <SaveButton
+                action={save}
+                fields={{ name: placeAreaName(place?.name ?? "", point), ...text }}
+              />
+            ) : null}
+          </>
+        )}
+        {onClose ? (
+          <button type="button" className="button-quiet" onClick={onClose}>
+            Close
+          </button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/** A pin on the plain map, a button when a press on it does something, with its label when it has room. */
+function PlainPin({
+  pin,
+  scale,
+  labelTop,
+  onChoose,
+}: {
+  pin: ZoneMapPin;
+  /** World units per pixel, so pins and labels keep their size as the map zooms. */
+  scale: number;
+  /** How far the label's top is from the pin, in pixels; undefined when it has no room. */
+  labelTop: number | undefined;
+  onChoose: () => void;
+}) {
+  const at = project(pin);
+  const press = pin.does
+    ? {
+        role: "button",
+        tabIndex: 0,
+        "aria-pressed": pin.chosen === true,
+        "aria-label": `${spokenLengths(pin.about)}: ${pin.does}`,
+        onClick: onChoose,
+        onKeyDown: (event: KeyboardEvent) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          onChoose();
+        },
+      }
+    : { role: "img", "aria-label": spokenLengths(pin.about) };
+  const half = STATION_HALF * scale;
+  const radius =
+    pin.mark === "place" ? PLACE_RADIUS : pin.chosen === true ? CHOSEN_RADIUS : PIN_RADIUS;
+  return (
+    <g className={pin.chosen ? "map-area map-area-chosen" : "map-area"} {...press}>
+      <title>{pin.about}</title>
+      {pin.mark === "station" ? (
+        <rect
+          className="map-pin"
+          x={at3(at.x - half)}
+          y={at3(at.y - half)}
+          width={at3(half * 2)}
+          height={at3(half * 2)}
+        />
+      ) : (
+        <circle
+          className={pin.mark === "place" ? "map-pin map-pin-place" : "map-pin"}
+          cx={at3(at.x)}
+          cy={at3(at.y)}
+          r={at3(radius * scale)}
+        />
+      )}
+      {labelTop !== undefined ? (
+        <text fontSize={at3(LABEL.size * scale)} strokeWidth={at3(3 * scale)}>
+          {labelLines(pin.name, pin.snow ?? "").map((line, i) => (
+            <tspan
+              key={i}
+              x={at3(at.x)}
+              y={at3(at.y + (labelTop + LABEL.size + i * LABEL.line) * scale)}
+            >
+              {line}
+            </tspan>
+          ))}
+        </text>
+      ) : null}
+    </g>
+  );
+}
+
+type Drag = { id: number; from: { x: number; y: number }; view: MapView; moved: boolean };
+
+/** The map, its zoom buttons, the card for a clicked point, and the key. */
+export function ZoneMap({
+  id,
+  heading,
+  shows,
+  help,
+  status,
+  pins,
+  zones,
+  first,
+  centreOn = null,
+  lazy = false,
+  onPin,
+  savedAs,
+  lookup,
+  save,
+}: {
+  /** The section's id; its heading and help take theirs from it. */
+  id: string;
+  /** The section's heading, with the id `<id>-heading`. */
+  heading: ReactNode;
+  /** What is on the map, for its name: "your areas and avalanche zones". */
+  shows: string;
+  help: string;
+  /** What a screen reader hears when it changes, such as which area is marked. */
+  status?: string | null;
+  pins: readonly ZoneMapPin[];
+  zones: ZonesResult;
+  /** The first view; without it, every pin with room round them. */
+  first?: MapView;
+  /** Moves the map to put a point in the middle, at the same zoom: once for each new object. */
+  centreOn?: Coordinates | null;
+  /** Loads the base map's script only once the map nears the screen. */
+  lazy?: boolean;
+  /** A press on a pin with no `facts`. */
+  onPin: (id: string) => void;
+  /** The name of the user's area at a point, or null, for the card's Save. */
+  savedAs?: (point: Coordinates) => string | null;
+  lookup: Lookup;
+  save: SaveAction;
+}) {
+  const [view, setView] = useState<MapView>(() => first ?? initialView(pins));
+  const [picked, setPicked] = useState<{ point: Coordinates; seq: number } | null>(null);
+  const [card, setCard] = useState<CardLookup>({ status: "loading" });
+  const drag = useRef<Drag | null>(null);
+  const seq = useRef(0);
+  // The base map (MEDI-516) draws over the plain map once it has loaded. Until then, and whenever
+  // it can't load, the plain map below is the map.
+  const [base, setBase] = useState<"pending" | "ready" | "failed">("pending");
+  const baseContainer = useRef<HTMLDivElement | null>(null);
+  const pressRef = useRef<{ pick: (point: Coordinates) => void; pin: (id: string) => void }>({
+    pick: () => {},
+    pin: () => {},
+  });
+  const frameBox = useRef<HTMLDivElement | null>(null);
+  const [frame, setFrame] = useState(FIRST_FRAME);
+  const chosen = pins.find((pin) => pin.chosen);
+  const paths = useMemo(
+    () =>
+      zones.ok
+        ? zones.zones.map((z) => ({
+            key: z.id + z.center,
+            d: zonePath(z),
+            danger: z.danger,
+            title: `${z.zone}, ${z.center}: ${z.danger === null ? "No rating" : dangerLabel(z.danger)}`,
+          }))
+        : [],
+    [zones],
+  );
+
+  /** Drops the temporary pin and makes this click's one lookup. A later click wins. */
+  function pick(point: Coordinates) {
+    const mine = ++seq.current;
+    setPicked({ point, seq: mine });
+    setCard({ status: "loading" });
+    lookup(point.latitude, point.longitude)
+      .catch((): PlaceLookupResult => ({ ok: false, failure: "unavailable" }))
+      .then((result) => {
+        if (seq.current === mine) setCard({ status: "done", result });
+      });
+  }
+
+  /** A press on a pin: its own card from the facts it carries, or whatever the caller does. */
+  function press(pinId: string) {
+    const pin = pins.find((p) => p.id === pinId);
+    if (!pin?.does) return;
+    if (!pin.facts) return onPin(pin.id);
+    const { latitude, longitude, facts } = pin;
+    setPicked({ point: { latitude, longitude }, seq: ++seq.current });
+    setCard({ status: "done", result: { ok: true, place: facts } });
+  }
+
+  function close() {
+    seq.current++;
+    setPicked(null);
+  }
+
+  pressRef.current = { pick, pin: press };
+  // One base map for the life of this component: started once, then handed each new set of zones
+  // and pins (the page reloads its list after a save) and the picked point.
+  const [keeper] = useState(() => keepBaseMap({ onState: (state) => setBase(state) }));
+  useEffect(() => {
+    keeper.setAreas(zones.ok ? zones.zones : [], pins);
+  }, [keeper, pins, zones]);
+  useEffect(() => {
+    if (!centreOn) return;
+    keeper.centre(centreOn);
+    setView((before) => ({ ...before, ...project(centreOn) }));
+  }, [keeper, centreOn]);
+  useEffect(() => {
+    keeper.setPicked(picked ? picked.point : null);
+  }, [keeper, picked]);
+  useEffect(() => {
+    const container = baseContainer.current;
+    if (!container) return;
+    const start = () =>
+      keeper.attach(container, {
+        bounds: first ? viewBounds(first) : undefined,
+        onPick: (point) => pressRef.current.pick(point),
+        onPin: (pinId) => pressRef.current.pin(pinId),
+      });
+    if (!lazy || typeof IntersectionObserver === "undefined") {
+      start();
+      return () => keeper.detach();
+    }
+    const watcher = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        watcher.disconnect();
+        start();
+      },
+      { rootMargin: LAZY_MARGIN },
+    );
+    watcher.observe(container);
+    return () => {
+      watcher.disconnect();
+      keeper.detach();
+    };
+  }, [keeper, lazy]);
+  useEffect(() => {
+    const box = frameBox.current;
+    if (!box) return;
+    const watcher = new ResizeObserver(() =>
+      setFrame({ width: box.clientWidth, height: box.clientHeight }),
+    );
+    watcher.observe(box);
+    return () => watcher.disconnect();
+  }, []);
+
+  function onPointerDown(event: PointerEvent<SVGSVGElement>) {
+    // A pin has its own press, never a lookup.
+    if ((event.target as Element).closest(".map-area") || event.button !== 0) return;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    drag.current = {
+      id: event.pointerId,
+      from: { x: event.clientX, y: event.clientY },
+      view,
+      moved: false,
+    };
+  }
+
+  function onPointerMove(event: PointerEvent<SVGSVGElement>) {
+    const d = drag.current;
+    if (!d || d.id !== event.pointerId) return;
+    const to = { x: event.clientX, y: event.clientY };
+    if (!d.moved && isClick(d.from, to)) return;
+    d.moved = true;
+    const scale = unitsPerPixel(d.view, event.currentTarget.getBoundingClientRect());
+    setView(pan(d.view, -(to.x - d.from.x) * scale, -(to.y - d.from.y) * scale));
+  }
+
+  function onPointerUp(event: PointerEvent<SVGSVGElement>) {
+    const d = drag.current;
+    drag.current = null;
+    if (!d || d.id !== event.pointerId || d.moved) return;
+    const at = pointAt(view, event.currentTarget.getBoundingClientRect(), {
+      x: event.clientX,
+      y: event.clientY,
+    });
+    // Off the edge of the world there is no place: no pin, no card, no lookup.
+    if (!onWorld(at)) return;
+    pick(unproject(at));
+  }
+
+  function onKeyDown(event: KeyboardEvent<SVGSVGElement>) {
+    // Keys on a focused pin are its own, never a lookup.
+    if (event.target !== event.currentTarget) return;
+    const step = view.width * 0.1;
+    const moves: Record<string, () => MapView> = {
+      ArrowLeft: () => pan(view, -step, 0),
+      ArrowRight: () => pan(view, step, 0),
+      ArrowUp: () => pan(view, 0, -step),
+      ArrowDown: () => pan(view, 0, step),
+      "+": () => zoom(view, 2),
+      "=": () => zoom(view, 2),
+      "-": () => zoom(view, 0.5),
+    };
+    const move = moves[event.key];
+    if (move) {
+      event.preventDefault();
+      setView(move());
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      pick(unproject(view));
+    } else if (event.key === "Escape") {
+      close();
+    }
+  }
+
+  const scale = unitsPerPixel(view, frame);
+  const here = picked ? project(picked.point) : null;
+  // The chosen area's label is placed first and always shows.
+  const labelTops = placeLabels(
+    (chosen ? [chosen, ...pins.filter((pin) => pin !== chosen)] : pins).map((pin) => {
+      const at = project(pin);
+      return {
+        id: pin.id,
+        x: at.x / scale,
+        y: at.y / scale,
+        lines: labelLines(pin.name, pin.snow ?? ""),
+        chosen: pin.chosen === true,
+      };
+    }),
+  );
+  return (
+    <section id={id} className="areas-map" aria-labelledby={`${id}-heading`}>
+      {heading}
+      <div ref={frameBox} className="map-frame" data-base={base}>
+        <div
+          className="base-map"
+          aria-hidden={base === "ready" ? undefined : true}
+          inert={base !== "ready"}
+        >
+          {/* The map library styles its own container, so it gets one of its own. */}
+          <div
+            ref={baseContainer}
+            role="application"
+            aria-label={`Map of ${shows}, with towns, roads and terrain`}
+            aria-describedby={`${id}-help`}
+          />
+        </div>
+        <svg
+          viewBox={viewBox(view)}
+          role="application"
+          aria-label={`Map of ${shows}`}
+          aria-describedby={`${id}-help`}
+          tabIndex={0}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={() => (drag.current = null)}
+          onKeyDown={onKeyDown}
+        >
+          <g className="map-zones">
+            {paths.map((p) => (
+              <path
+                key={p.key}
+                d={p.d}
+                className={
+                  p.danger === null ? "map-zone map-zone-unrated" : `map-zone danger-${p.danger}`
+                }
+              >
+                <title>{p.title}</title>
+              </path>
+            ))}
+          </g>
+          {pins.map((pin) => (
+            <PlainPin
+              key={pin.id}
+              pin={pin}
+              scale={scale}
+              labelTop={labelTops.get(pin.id)}
+              onChoose={() => press(pin.id)}
+            />
+          ))}
+          {here ? (
+            <circle
+              className="map-pin map-pin-new"
+              cx={at3(here.x)}
+              cy={at3(here.y)}
+              r={at3(PIN_RADIUS * scale)}
+            />
+          ) : null}
+        </svg>
+        <div className="map-zoom">
+          <button
+            type="button"
+            className="button-quiet"
+            aria-label="Zoom in"
+            onClick={() => {
+              if (!keeper.zoom("in")) setView(zoom(view, 2));
+            }}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className="button-quiet"
+            aria-label="Zoom out"
+            onClick={() => {
+              if (!keeper.zoom("out")) setView(zoom(view, 0.5));
+            }}
+          >
+            −
+          </button>
+        </div>
+      </div>
+      <p id={`${id}-help`} className="map-note quiet">
+        {help}
+      </p>
+      <p className="visually-hidden" role="status">
+        {status}
+      </p>
+      {base === "failed" ? (
+        <p className="map-note" role="status">
+          {BASE_MAP_UNAVAILABLE}
+        </p>
+      ) : null}
+      {base === "ready" ? (
+        <p className="map-note quiet">
+          Base map from <a href="https://openfreemap.org">OpenFreeMap</a>,{" "}
+          <a href="https://www.openmaptiles.org/">© OpenMapTiles</a>, data from{" "}
+          <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Terrain from{" "}
+          <a href={TERRAIN_ATTRIBUTION_URL}>Terrain Tiles</a>.
+        </p>
+      ) : null}
+      {picked ? (
+        <PlaceCard
+          key={picked.seq}
+          point={picked.point}
+          lookup={card}
+          zones={zones}
+          save={save}
+          savedAs={savedAs?.(picked.point) ?? null}
+          onClose={close}
+        />
+      ) : null}
+      <ZonesNote zones={zones} />
+    </section>
+  );
+}

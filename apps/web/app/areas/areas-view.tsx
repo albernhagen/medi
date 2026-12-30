@@ -4,10 +4,11 @@
 import type { ReactNode } from "react";
 import { EmptyState, TooManyRequestsState } from "../../components/states";
 import { INVITES_PATH } from "../invites/invites";
+import { AreaChoiceProvider } from "./area-choice";
 import { AreaNotice, HEADING_ID } from "./area-rows";
 import type { AreasResult } from "./areas";
 import { AreasTable } from "./areas-table";
-import type { GlanceResult } from "./glance";
+import type { Glances } from "./loaded-glances";
 
 /**
  * What shows in place of the table: that the API's per-minute limit held the list back and when
@@ -36,7 +37,7 @@ function NoRows({ result }: { result: AreasResult }) {
 export interface SavedAreasProps {
   result: AreasResult;
   /** Each area's glance by area id, asked for on the server (MEDI-135, MEDI-293). */
-  glances?: Readonly<Record<string, Promise<GlanceResult>>> | undefined;
+  glances?: Glances | undefined;
   /** When the server asked for the glances, ISO 8601. */
   fetchedAt: string;
   /** The page's one sentence when the weather stopped at the daily limit, rendered on the server. */
@@ -71,7 +72,7 @@ export function InvitesLink() {
   );
 }
 
-/** The dashboard page: the map, then the saved areas. */
+/** The dashboard page: the map, then the saved areas; side by side above 1000 px. */
 export function AreasView({
   footer,
   map,
@@ -87,9 +88,15 @@ export function AreasView({
       <h1 id={HEADING_ID} tabIndex={-1}>
         Areas
       </h1>
-      {map}
-      <SavedAreas {...props} />
-      {footer}
+      <AreaChoiceProvider>
+        <div className="areas-columns">
+          <div className="areas-map-column">{map}</div>
+          <div className="areas-list">
+            <SavedAreas {...props} />
+            {footer}
+          </div>
+        </div>
+      </AreaChoiceProvider>
     </main>
   );
 }

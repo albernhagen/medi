@@ -1374,6 +1374,36 @@ definitions:
         example: pong
         type: string
     type: object
+  main.PlaceAround:
+    properties:
+      bearingDegrees:
+        description: BearingDegrees is the direction from the asked point to the place,
+          clockwise from north.
+        example: 339
+        type: integer
+      distanceMiles:
+        description: DistanceMiles is from the asked point, in a straight line, to
+          one decimal.
+        example: 1
+        type: number
+      elevationFeet:
+        description: ElevationFeet is null when USGS did not answer, never 0.
+        example: 12890
+        type: number
+      kind:
+        description: 'Kind is one of: peak, pass, ski area.'
+        example: peak
+        type: string
+      latitude:
+        example: 37.9124
+        type: number
+      longitude:
+        example: -107.7187
+        type: number
+      name:
+        example: Red Mountain No 3
+        type: string
+    type: object
   main.PlaceResult:
     properties:
       kind:
@@ -1403,6 +1433,15 @@ definitions:
           or Canada matches.
         items:
           $ref: '#/definitions/main.PlaceResult'
+        type: array
+    type: object
+  main.PlacesAroundResponse:
+    properties:
+      places:
+        description: Places are at most 5, nearest first. Empty when none is within
+          10 miles.
+        items:
+          $ref: '#/definitions/main.PlaceAround'
         type: array
     type: object
   main.ProbabilityChance:
@@ -3685,6 +3724,58 @@ paths:
       summary: Ping health check
       tags:
       - health
+  /places/around:
+    get:
+      description: At most 5 named peaks, passes and ski areas in the US and Canada
+        within 10 miles of the point in a straight line, nearest first, from Photon
+        (OpenStreetMap data), each with its elevation from USGS, distance and direction.
+        The place at the point itself is left out. An elevation USGS did not give
+        is null, never 0. Each point's answer is cached for 24 hours, or 1 hour when
+        an elevation is missing.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Latitude in decimal degrees
+        example: 37.8986
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.7123
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.PlacesAroundResponse'
+        "400":
+          description: a missing or out-of-range point (code invalid_point)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the place search source failed (code search_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get the named peaks, passes and ski areas near a point
+      tags:
+      - places
   /places/nearby:
     get:
       description: 'The shared places within 1 mile of the point, nearest first, at

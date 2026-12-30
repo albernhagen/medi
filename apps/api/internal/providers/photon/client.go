@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -22,6 +23,10 @@ import (
 // Sample request: https://photon.komoot.io/api/?q=red+mountain+pass&limit=20&lang=en&bbox=-180,14,-50,84
 const (
 	baseURL = "https://photon.komoot.io/api/"
+	// Reverse search: the places round a point, nearest first, within a radius in whole kilometres.
+	// Docs: https://github.com/komoot/photon#reverse-geocoding
+	// Sample request: https://photon.komoot.io/reverse?lat=37.8986&lon=-107.7123&radius=17&limit=20&lang=en&osm_tag=natural:peak
+	reverseURL = "https://photon.komoot.io/reverse"
 	// Timeout bounds one request. Search answers while the user types, so a slow answer is a failure.
 	Timeout = 3 * time.Second
 	// maxBodyBytes caps the answer. 20 features are about 10 KB.
@@ -34,10 +39,21 @@ const (
 	usAndCanada = "-180,14,-50,84"
 )
 
-// Client calls Photon's search API.
+const kilometresPerMile = 1.609344
+
+// nearbyTags are the OpenStreetMap tags the nearby search asks for: peaks, passes and ski areas, as
+// places.KindOf names them. Photon keeps a place that has any one of them. natural:hill is left out: hills
+// aren't one of the three, and many of them close by could fill the limit before a pass or ski area.
+var nearbyTags = []string{
+	"natural:peak", "natural:volcano", "natural:saddle", "mountain_pass",
+	"landuse:winter_sports", "leisure:ski_resort",
+}
+
+// Client calls Photon's search and reverse search APIs.
 type Client struct {
 	httpClient *http.Client
 	baseURL    string
+	reverseURL string
 	logger     *slog.Logger
 }
 
@@ -46,7 +62,7 @@ func NewClient(logger *slog.Logger, userAgent string) *Client {
 	hc := httpclient.New(userAgent)
 	hc.Timeout = Timeout
 	hc.CheckRedirect = httpsOnly
-	return &Client{httpClient: hc, baseURL: baseURL, logger: logger.With("component", "photon-client")}
+	return &Client{httpClient: hc, baseURL: baseURL, reverseURL: reverseURL, logger: logger.With("component", "photon-client")}
 }
 
 // httpsOnly refuses a redirect off HTTPS, and stops after 3.
@@ -63,33 +79,45 @@ func httpsOnly(req *http.Request, via []*http.Request) error {
 // Search asks Photon for up to limit places named like query, in English, inside a box around the US
 // and Canada. Features without a point are skipped.
 func (c *Client) Search(query string, limit int) ([]places.Candidate, error) {
-	u, err := url.Parse(c.baseURL)
-	if err != nil {
-		return nil, fmt.Errorf("parse base URL: %w", err)
-	}
 	q := url.Values{}
 	q.Set("q", query)
 	q.Set("limit", strconv.Itoa(limit))
 	q.Set("lang", "en")
 	q.Set("bbox", usAndCanada)
-	u.RawQuery = q.Encode()
+	return c.ask("search", c.baseURL, q)
+}
 
-	resp, err := c.httpClient.Get(u.String())
+// Near asks Photon for up to limit named peaks, passes and ski areas within miles of a point, in English,
+// nearest first. The radius is rounded up to a whole kilometre, so a place can lie a little outside it.
+func (c *Client) Near(latitude, longitude, miles float64, limit int) ([]places.Candidate, error) {
+	q := url.Values{}
+	q.Set("lat", strconv.FormatFloat(latitude, 'f', -1, 64))
+	q.Set("lon", strconv.FormatFloat(longitude, 'f', -1, 64))
+	q.Set("radius", strconv.Itoa(int(math.Ceil(miles*kilometresPerMile))))
+	q.Set("limit", strconv.Itoa(limit))
+	q.Set("lang", "en")
+	q["osm_tag"] = nearbyTags
+	return c.ask("nearby search", c.reverseURL, q)
+}
+
+// ask sends one request and reads its places. what names the call in logs and errors.
+func (c *Client) ask(what, base string, q url.Values) ([]places.Candidate, error) {
+	resp, err := c.httpClient.Get(base + "?" + q.Encode())
 	if err != nil {
-		// The URL holds what the user typed; keep it out of logs and errors.
+		// The URL holds what the user typed or the point they opened; keep it out of logs and errors.
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) {
 			err = urlErr.Err
 		}
-		c.logger.Warn("photon search failed", "error", err)
-		return nil, fmt.Errorf("photon search: %w", err)
+		c.logger.Warn("photon request failed", "request", what, "error", err)
+		return nil, fmt.Errorf("photon %s: %w", what, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
-		c.logger.Warn("photon search answered an error", "status_code", resp.StatusCode, "response_body", string(body))
-		return nil, fmt.Errorf("photon search returned status %d", resp.StatusCode)
+		c.logger.Warn("photon answered an error", "request", what, "status_code", resp.StatusCode, "response_body", string(body))
+		return nil, fmt.Errorf("photon %s returned status %d", what, resp.StatusCode)
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))

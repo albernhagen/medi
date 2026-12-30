@@ -1,6 +1,6 @@
 # Measured snow depth from the nearest SNOTEL station
 
-`GET /snow/depth?latitude=&longitude=` returns the last 30 days of snow depth measured at the nearest SNOTEL station (MEDI-191). SNOTEL is the USDA network of about 900 automatic snow stations in the mountains of the western US and Alaska. Medi's other routes show what weather models think is on the ground; this one shows what was measured. Nothing is replaced. The forecast page draws it for a US point: [measured snow depth](measured-snow-depth.md) (MEDI-192).
+`GET /snow/depth?latitude=&longitude=` returns the last 30 days of snow depth measured at the nearest SNOTEL station (MEDI-191). SNOTEL is the USDA network of about 900 automatic snow stations in the mountains of the western US and Alaska. Medi's other routes show what weather models think is on the ground; this one shows what was measured. Nothing is replaced. The forecast page asks for it at a station's own place and draws it when the reader opens that station's row: [30-day depth chart](measured-snow-depth.md) (MEDI-192, MEDI-306).
 
 ## Product
 

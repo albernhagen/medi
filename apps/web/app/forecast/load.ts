@@ -13,6 +13,7 @@ import { parseCoordinates, type LookupInput } from "../../lib/coordinates";
 import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
 import { AREA_ID_MAX, savedNameFor, shownArea, type AreasResult } from "../areas/areas";
 import { chosenElevation, ELEVATION_PARAM, elevationInput } from "../areas/elevations";
+import type { ZonesResult } from "../areas/areas-map";
 import { savedAreasQuietly } from "../areas/load";
 import type { SummaryResult } from "../areas/summary";
 import { forecastPath, SESSION_COOKIE, signInPath, type SignInStatus } from "../sign-in/session";
@@ -26,9 +27,13 @@ import { lookUpAvalanche, type AvalancheResult } from "./avalanche-forecast";
 import { lookUpReports, type PublicReportsResult } from "./avalanche-reports";
 import { lookUpCaicDiscussion, type CaicDiscussionResult } from "./caic-discussion";
 import { accuracyEnabled, lookUpAccuracy, type AccuracyResult } from "./forecast-accuracy";
-import { lookUpSnowDepth, type SnowDepthResult } from "./measured-depth";
 import { lookUpSnowSeason, type SnowSeasonResult } from "./season-snowpack";
-import { lookUpStationReading, type StationReadingResult } from "./right-now";
+import {
+  lookUpNearbyPlaces,
+  lookUpNearbyStations,
+  type NearbyPlacesResult,
+  type NearbyStationsResult,
+} from "./nearby";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 import type { VideoSummaryResult } from "./video-summary";
 import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
@@ -256,23 +261,6 @@ export function loadCaicDiscussion(
 }
 
 /**
- * The measured snow depth at the nearest SNOTEL station (MEDI-192), only for a US point. The page
- * streams it in, so it never holds up the forecast. It rejects only with the redirect to sign-in:
- * any other failure is a depth that didn't load.
- */
-export function loadSnowDepth(
-  point: LookupInput,
-  state: ForecastState,
-): Promise<SnowDepthResult | null> {
-  return signedIn(point, (api) => lookUpSnowDepth(state, api)).catch(
-    (error: unknown): SnowDepthResult => {
-      unstable_rethrow(error);
-      return { ok: false, failure: "unavailable" };
-    },
-  );
-}
-
-/**
  * This season's snow water against normal (MEDI-476), for a US or Canadian point. Two parts of the
  * page wait on it, so it rejects only with the redirect to sign-in: any other failure is a season
  * that didn't load.
@@ -290,21 +278,49 @@ export function loadSnowSeason(
 }
 
 /**
- * The nearest SNOTEL station's latest reading for the "Right now" line (MEDI-299), only for a US
- * point. The page streams it in, so it never holds up the line's weather part. It rejects only with
- * the redirect to sign-in: any other failure is a reading that didn't load, and the line leaves
- * the station sentence out.
+ * The snow stations near the point with their readings (MEDI-306): one answer for the station
+ * table, the map's squares, the "Right now" line and Sources. The page streams each of them in. It
+ * rejects only with the redirect to sign-in: any other failure is stations that didn't load.
  */
-export function loadStationReading(
+export function loadNearbyStations(
   point: LookupInput,
   state: ForecastState,
-): Promise<StationReadingResult | null> {
-  return signedIn(point, (api) => lookUpStationReading(state, api)).catch(
-    (error: unknown): StationReadingResult => {
+): Promise<NearbyStationsResult> {
+  return signedIn(point, (api) => lookUpNearbyStations(state, api)).catch(
+    (error: unknown): NearbyStationsResult => {
       unstable_rethrow(error);
       return { ok: false };
     },
   );
+}
+
+/** The named places near the point (MEDI-306), with the same rule for a failure. */
+export function loadNearbyPlaces(
+  point: LookupInput,
+  state: ForecastState,
+): Promise<NearbyPlacesResult> {
+  return signedIn(point, (api) => lookUpNearbyPlaces(state, api)).catch(
+    (error: unknown): NearbyPlacesResult => {
+      unstable_rethrow(error);
+      return { ok: false };
+    },
+  );
+}
+
+/** The avalanche zones for the small map (MEDI-306): a failure is a map without shading. */
+export function loadZones(point: LookupInput): Promise<ZonesResult> {
+  return signedIn(point, (api) => api.getAvalancheZones()).catch((error: unknown): ZonesResult => {
+    unstable_rethrow(error);
+    return { ok: false };
+  });
+}
+
+/** Runs one call for a press on `point`'s page; a refused session goes to sign-in and back to it. */
+export function onForecast<T>(
+  point: LookupInput,
+  call: (api: ReturnType<typeof createMediApiClient>) => Promise<T>,
+): Promise<T> {
+  return signedIn(point, call);
 }
 
 /**

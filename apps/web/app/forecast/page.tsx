@@ -23,22 +23,24 @@ import {
   loadCaicDiscussion,
   loadDiscussion,
   loadForecast,
+  loadNearbyPlaces,
+  loadNearbyStations,
   loadProbabilities,
   loadPublicReports,
   loadSavedAreas,
   loadSavedName,
-  loadSnowDepth,
   loadSnowSeason,
-  loadStationReading,
   loadTownForecast,
+  loadZones,
   pointInput,
   requireSession,
   type SearchParams,
 } from "./load";
 import { asksSnowDepth } from "./measured-depth";
-import { MeasuredDepthSlot } from "./measured-depth-section";
+import { NearbySection } from "./nearby-section";
 import { asksSnowSeason } from "./season-snowpack";
 import { SeasonSnowpackSlot, SnowpackLineSlot } from "./season-snowpack-section";
+import { nearestReading } from "./right-now";
 import { StationSentenceSlot } from "./right-now-view";
 import { AvalancheReportsSlot } from "./reports";
 import {
@@ -100,13 +102,15 @@ export async function generateMetadata({
 //   point that isn't saved (MEDI-97). It saves in one step, named after the place the heading
 //   shows (MEDI-311). A saved area gets Rename and Delete there instead (MEDI-317). When the
 //   areas can't be read, the page shows as before.
-// - The snow depth measured at the nearest SNOTEL station, beside the snow by model table, only
-//   for a US point (MEDI-192). A Canadian or unknown point makes no call.
+// - "Nearby stations and places" under the snow by model table (MEDI-306): the snow stations, the
+//   named places, the avalanche zones and the saved areas, each streamed into its own part. A
+//   station's 30-day depth is asked for only when its row is pressed.
 // - This season's snow water against normal at the nearest station with a normal, for a US or a
 //   Canadian point (MEDI-476). One answer gives the line under "Right now", the "Snowpack this
 //   season" section and its line in Sources.
 // - The nearest SNOTEL station's depth and 24-hour new snow, as the last sentence of the "Right now"
-//   line, only for a US point (MEDI-299). The line's weather part shows without it.
+//   line, only for a US point (MEDI-299), from the same stations answer as the table. The line's
+//   weather part shows without it.
 // - How each model's water forecast compared with that station over the last 60 days, under the
 //   snow by model table, also only for a US point (MEDI-346).
 // - The heading: a saved area's own name, when the point is one of the user's areas; else the
@@ -141,9 +145,18 @@ export default async function ForecastPage({
   const avalanche = asksAvalanche(state) ? loadAvalanche(input, state) : null;
   const reports = asksReports(state) ? loadPublicReports(input, state) : null;
   const caic = avalanche ? loadCaicDiscussion(input, state, avalanche) : null;
-  const snowDepth = asksSnowDepth(state) ? loadSnowDepth(input, state) : null;
+  // A point with a forecast has the "Nearby stations and places" section; nothing here waits for it.
+  const nearby =
+    saved && state.status === "ready"
+      ? {
+          stations: loadNearbyStations(input, state),
+          places: loadNearbyPlaces(input, state),
+          zones: loadZones(input),
+          areas: saved,
+        }
+      : null;
   const season = asksSnowSeason(state) ? loadSnowSeason(input, state) : null;
-  const station = asksSnowDepth(state) ? loadStationReading(input, state) : null;
+  const station = nearby && asksSnowDepth(state) ? nearby.stations.then(nearestReading) : null;
   const accuracy = asksAccuracy(state) ? loadAccuracy(input, state) : null;
   const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
@@ -160,6 +173,8 @@ export default async function ForecastPage({
       ? videoSummaryFor(saved, parsed.coordinates, (areaId) => loadAreaVideoSummary(input, areaId))
       : null;
   const now = new Date();
+  const savedName =
+    saved && parsed.ok ? savedNameFor(await saved, areaIdInput(params), parsed.coordinates) : null;
   // The page's other avalanche text. It sits inside the center's text when there is some; `top`
   // is the same text shown on its own, with its sections headed one level higher (MEDI-290).
   const otherAvalancheText = (top: boolean) => (
@@ -172,11 +187,7 @@ export default async function ForecastPage({
     <ForecastScreen
       state={state}
       now={now}
-      savedName={
-        saved && parsed.ok
-          ? savedNameFor(await saved, areaIdInput(params), parsed.coordinates)
-          : null
-      }
+      savedName={savedName}
       centerFact={avalanche ? <CenterFactSlot result={avalanche} /> : null}
       aiSummary={
         saved && parsed.ok && state.status === "ready" ? (
@@ -219,9 +230,19 @@ export default async function ForecastPage({
       rightNowStation={
         station ? <StationSentenceSlot result={station} now={now} zone={zone} /> : null
       }
-      measuredDepth={
-        snowDepth && state.status === "ready" ? (
-          <MeasuredDepthSlot result={snowDepth} pointElevationFeet={ownElevation} />
+      nearby={
+        nearby && parsed.ok && state.status === "ready" ? (
+          <NearbySection
+            answers={nearby}
+            point={{
+              input,
+              coordinates: parsed.coordinates,
+              name: headingName(state.forecast.point, savedName),
+              elevationFeet: ownElevation,
+              zone,
+            }}
+            now={now}
+          />
         ) : null
       }
       snowpackLine={season ? <SnowpackLineSlot result={season} /> : null}
@@ -269,11 +290,11 @@ export default async function ForecastPage({
             <SourceLineSlot lead="Avalanche forecast" links={avalanche.then(avalancheLinks)} />
           ) : null}
           {caic ? <SourceLineSlot lead="Regional Discussion" links={caic.then(caicLinks)} /> : null}
-          {snowDepth || accuracy ? (
+          {nearby || accuracy ? (
             <SourceLineSlot
               lead="Measured snow"
-              links={Promise.all([snowDepth, accuracy]).then(([depth, scored]) =>
-                stationLinks(depth, scored),
+              links={Promise.all([nearby?.stations ?? null, accuracy]).then(([stations, scored]) =>
+                stationLinks(stations, scored),
               )}
             />
           ) : null}

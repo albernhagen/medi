@@ -59,7 +59,7 @@ Top to bottom:
 | 7 days         | Snow, lowest to highest model, with a bar of the range against the snowiest area                                |
 | Freezing level | Today's and tomorrow's lowest to highest level, then where today's sits against the area's elevation            |
 
-At 760 px and narrower the table keeps Area and shows one group at a time, chosen with four buttons: Snow, Safety, Freezing level, Snowpack. Rename and Delete move off the row into the area's own page.
+Where the eight columns don't fit (a table of 1040 px or narrower, which includes the space beside the map on most laptops) the table keeps Area and shows one group at a time, chosen with four buttons: Snow, Safety, Freezing level, Snowpack. Rename and Delete move off the row into the area's own page.
 
 ## Forecast page
 
@@ -75,7 +75,7 @@ Top to bottom:
 6. **What the avalanche center says** and **What the weather office says.** The bottom line and the key messages show. "Read the full forecast" and "Read the full discussion" open the rest in place.
 7. **Hour by hour**, on the snow field. See below.
 8. **Snow by model** table, then **Nearby stations and places**: a small map of the point, its zone, SNOTEL stations and nearby named places, a station table, and nearby places with Save.
-9. **Snowpack this season** (MEDI-476). Percent of normal, then the season's chart from October 1 to September 30: this winter's water in the snow against the normal, over the range of past winters, with a past season to compare. For US and Canadian points. Until the nearby stations are built it sits after the measured snow depth. See `docs/features/season-snowpack-chart.md`.
+9. **Snowpack this season** (MEDI-476). Percent of normal, then the season's chart from October 1 to September 30: this winter's water in the snow against the normal, over the range of past winters, with a past season to compare. For US and Canadian points. See `docs/features/season-snowpack-chart.md`.
 10. Sources.
 
 **Storm headline.** A storm is a run of hours in which most models have snow. The headline gives its total as a range, when it starts and ends, and its heaviest period: "6 to 11 in from Friday evening to Sunday morning, heaviest Saturday afternoon." With no storm in 14 days it says so and gives the next chance. It says models disagree only when their water differs, not their snow ratio.

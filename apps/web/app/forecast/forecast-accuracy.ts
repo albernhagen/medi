@@ -92,8 +92,8 @@ export function inAlberta(state: ForecastState): boolean {
 }
 
 /**
- * The points with a section: the US (SNOTEL, the same points as the measured snow depth), British
- * Columbia (the province's stations), and Alberta (to say it isn't covered).
+ * The points with a section: the US (SNOTEL), British Columbia (the province's stations), and
+ * Alberta (to say it isn't covered).
  */
 export function asksAccuracy(state: ForecastState): boolean {
   return asksSnowDepth(state) || inProvince(state, "British Columbia") || inAlberta(state);

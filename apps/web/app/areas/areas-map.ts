@@ -61,6 +61,9 @@ export function dangerLabel(level: DangerLevel): string {
 
 export const DANGER_LEVELS: readonly DangerLevel[] = [1, 2, 3, 4, 5];
 
+/** The map section's id, so a row's "Show on map" can bring it into view on a phone. */
+export const MAP_ID = "areas-map";
+
 export const ZONES_UNAVAILABLE =
   "Avalanche danger isn't available right now, so the zones aren't shaded. Reload the page in a few minutes.";
 
@@ -90,8 +93,6 @@ export function zoneAt(zones: readonly MapZone[], point: Coordinates): MapZone |
 // The map is Web Mercator on a square world WORLD units wide; the drawing's viewBox picks the part
 // in view, so panning and zooming never redraw an outline.
 export const WORLD = 1000;
-/** Height over width of the map's frame. */
-export const ASPECT = 0.6;
 const MAX_LATITUDE = 85;
 /** The closest zoom: about a quarter of a degree of longitude across. */
 export const MIN_WIDTH = (WORLD / 360) * 0.25;
@@ -118,7 +119,10 @@ export function unproject({ x, y }: MapPoint): Coordinates {
   return { latitude: round(latitude), longitude: round(longitude) };
 }
 
-/** What is in view: the centre and the width, in world units. The height is width * ASPECT. */
+/**
+ * What is in view: the centre, and the side of the square that always shows whole, in world units.
+ * The frame isn't square on every screen; its longer side shows more of the map around the square.
+ */
 export interface MapView {
   x: number;
   y: number;
@@ -126,9 +130,33 @@ export interface MapView {
 }
 
 export function viewBox(view: MapView): string {
-  const height = view.width * ASPECT;
   const n = (v: number) => Number(v.toFixed(3));
-  return `${n(view.x - view.width / 2)} ${n(view.y - height / 2)} ${n(view.width)} ${n(height)}`;
+  const half = view.width / 2;
+  return `${n(view.x - half)} ${n(view.y - half)} ${n(view.width)} ${n(view.width)}`;
+}
+
+/** A frame's size on the screen, in pixels. */
+export interface FrameSize {
+  width: number;
+  height: number;
+}
+
+/** World units per screen pixel: the view's square fills the frame's shorter side. */
+export function unitsPerPixel(view: MapView, frame: FrameSize): number {
+  return view.width / (Math.min(frame.width, frame.height) || 1);
+}
+
+/** The map point under a place on the screen, from the frame's box and the pointer's position. */
+export function pointAt(
+  view: MapView,
+  frame: FrameSize & { left: number; top: number },
+  pointer: { x: number; y: number },
+): MapPoint {
+  const scale = unitsPerPixel(view, frame);
+  return {
+    x: view.x + (pointer.x - frame.left - frame.width / 2) * scale,
+    y: view.y + (pointer.y - frame.top - frame.height / 2) * scale,
+  };
 }
 
 const clampWidth = (width: number) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, width));
@@ -152,8 +180,33 @@ export function initialView(points: readonly Coordinates[]): MapView {
     Math.max(...ys),
   ];
   // At least 3 degrees across, so a single area shows its neighbouring zones.
-  const width = Math.max((maxX - minX) * 1.4, ((maxY - minY) * 1.4) / ASPECT, (WORLD / 360) * 3);
+  const width = Math.max((maxX - minX) * 1.4, (maxY - minY) * 1.4, (WORLD / 360) * 3);
   return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, width: clampWidth(width) };
+}
+
+/** The narrowest a view round one point opens, in degrees of longitude: about 16 miles at 38° north. */
+const AROUND_DEGREES = 0.3;
+
+/** The first view round one point (MEDI-306): the point in the middle, and every other in view. */
+export function viewAround(point: Coordinates, others: readonly Coordinates[]): MapView {
+  const centre = project(point);
+  const reach = others
+    .map(project)
+    .map((p) => Math.max(...[p.x - centre.x, p.y - centre.y].map(Math.abs)));
+  // Room past the farthest one for its label.
+  const width = Math.max(...reach.map((r) => r * 2 * 1.3), (WORLD / 360) * AROUND_DEGREES);
+  return { ...centre, width: clampWidth(width) };
+}
+
+/** A view's square as a `[[west, south], [east, north]]` box, for the base map. */
+export function viewBounds(view: MapView): [LonLat, LonLat] {
+  const half = view.width / 2;
+  const southWest = unproject({ x: view.x - half, y: view.y + half });
+  const northEast = unproject({ x: view.x + half, y: view.y - half });
+  return [
+    [southWest.longitude, southWest.latitude],
+    [northEast.longitude, northEast.latitude],
+  ];
 }
 
 /** Zooms by `factor` (2 is in, 0.5 is out) about the centre. */
@@ -184,6 +237,57 @@ export const CLICK_SLOP_PX = 6;
 
 export function isClick(from: { x: number; y: number }, to: { x: number; y: number }): boolean {
   return Math.hypot(to.x - from.x, to.y - from.y) <= CLICK_SLOP_PX;
+}
+
+/** A pin's label on the plain map, in screen pixels: its lines are centred under or over the pin. */
+export const LABEL = { size: 13, line: 16, gap: 10, maxChars: 24 } as const;
+/** A little over the average width of a character at LABEL.size. */
+const LABEL_CHAR = 7;
+
+/** A pin's label, name then snow range; a long name is cut so it can't cross a phone's map. */
+export function labelLines(name: string, snow: string): string[] {
+  const short =
+    name.length > LABEL.maxChars ? `${name.slice(0, LABEL.maxChars - 1).trim()}…` : name;
+  return snow ? [short, snow] : [short];
+}
+
+/**
+ * Where each pin's label goes: how far its top is from the pin, in pixels, by pin id. A label sits
+ * under its pin, or over it when it would cover another pin or a label already placed. One with
+ * room on neither side is left out (design.md: show fewer labels, never smaller ones), unless its
+ * pin is the `chosen` one. `x` and `y` are the pin's place on the screen; pins earlier in the list
+ * go first.
+ */
+export function placeLabels(
+  pins: readonly { id: string; x: number; y: number; lines: readonly string[]; chosen?: boolean }[],
+): Map<string, number> {
+  type Box = { left: number; right: number; top: number; bottom: number };
+  const taken: Box[] = pins.map(({ x, y }) => {
+    const r = LABEL.gap / 2;
+    return { left: x - r, right: x + r, top: y - r, bottom: y + r };
+  });
+  const placed = new Map<string, number>();
+  for (const { id, x, y, lines, chosen } of pins) {
+    const half = (Math.max(...lines.map((line) => line.length)) * LABEL_CHAR) / 2;
+    const height = lines.length * LABEL.line;
+    const boxes = [LABEL.gap, -LABEL.gap - height].map((top) => ({
+      left: x - half,
+      right: x + half,
+      top: y + top,
+      bottom: y + top + height,
+    }));
+    const free = boxes.find((box) =>
+      taken.every(
+        (t) =>
+          box.left >= t.right || box.right <= t.left || box.top >= t.bottom || box.bottom <= t.top,
+      ),
+    );
+    const box = free ?? (chosen ? boxes[0] : undefined);
+    if (!box) continue;
+    taken.push(box);
+    placed.set(id, box.top - y);
+  }
+  return placed;
 }
 
 /** An SVG path for a zone's outline in world units; holes stay holes with `fill-rule: evenodd`. */

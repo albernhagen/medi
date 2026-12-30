@@ -289,6 +289,12 @@ export function snowCellText(glance: ApiGlance, key: SnowWindow): string {
   return weatherProblem(glance) ?? snowRangeText(windowOf(glance, key));
 }
 
+/** A pin's 7-day snow range, the same as the table's 7-day cell, or "" while there is none to show. */
+export function pinSnowText(result: GlanceResult | undefined): string {
+  const week = result?.ok ? windowOf(result.glance, "next7d") : null;
+  return week ? snowRangeText(week) : "";
+}
+
 /** The Last 24 h cell: the nearest SNOTEL station's measured new snow, or a dash. */
 export function measuredSnowText(glance: ApiGlance): string {
   const measured = glance.station?.newSnow24hInches;

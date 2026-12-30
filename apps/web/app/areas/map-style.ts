@@ -4,7 +4,7 @@
 // tokens, and hands both to buildMapStyle. The shapes follow the MapLibre style specification
 // (version 8), so the result can be passed to MapLibre as it is.
 import type { Coordinates } from "../../lib/coordinates";
-import type { DangerLevel, LonLat, MapZone } from "./areas-map";
+import type { DangerLevel, LonLat, MapZone, PlaceFacts } from "./areas-map";
 
 /** OpenFreeMap's light vector style: towns, roads, water, borders, peaks and parks. No key. */
 export const BASE_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
@@ -45,9 +45,6 @@ export const ZONE_FILL_OPACITY = 0.45;
 /** The one line under the plain map when the background map can't load. */
 export const BASE_MAP_UNAVAILABLE = "The background map couldn't load, so the plain map is shown.";
 
-/** Below this zoom the pins carry no name: there is no room for one. */
-export const PIN_LABEL_MIN_ZOOM = 7;
-
 // The layers and sources Medi adds, by id.
 export const TERRAIN_SOURCE = "medi-terrain";
 export const ZONES_SOURCE = "medi-zones";
@@ -58,9 +55,13 @@ export const LAYER = {
   zoneFill: "medi-zone-fill",
   zoneOutline: "medi-zone-outline",
   pins: "medi-pins",
+  stations: "medi-stations",
   pinLabels: "medi-pin-labels",
   picked: "medi-picked",
 } as const;
+
+/** The picture a snow station is drawn with: MapLibre's circles can't be square. */
+export const STATION_IMAGE = "medi-station";
 
 /** One layer of a MapLibre style; only the fields Medi reads or writes are named. */
 export interface StyleLayer {
@@ -91,7 +92,7 @@ export interface MapColours {
   pin: string;
   /** The ring round a pin and the halo round its name: ground. */
   halo: string;
-  /** The temporary pin dropped by a click: link. */
+  /** The temporary pin dropped by a click, and the ring round the chosen area's pin: link. */
   picked: string;
 }
 
@@ -120,10 +121,32 @@ export function readMapColours(token: (name: string) => string): MapColours {
   };
 }
 
-/** A saved area on the map. Its name is drawn in the browser and never sent anywhere. */
+/**
+ * What a pin marks, and so its shape: a saved area (or the page's own point) is a dot, a snow
+ * station a square, and a nearby place an open dot, smaller.
+ */
+export type PinMark = "area" | "station" | "place";
+
+/** A saved area, snow station or nearby place on the map. Its name is drawn in the browser and never sent anywhere. */
 export interface StylePin extends Coordinates {
   id: string;
   name: string;
+  /** A saved area when missing. */
+  mark?: PinMark;
+  /** An area's 7-day snow range, such as "6.0–14.0″", or a station's depth; missing or "" for none. */
+  snow?: string;
+  /** Whether its table row is marked too: the pin is drawn larger, with a ring. */
+  chosen?: boolean;
+}
+
+/** A pin as zone-map.tsx shows it: its drawing, its words, and what a press on it does. */
+export interface ZoneMapPin extends StylePin {
+  /** What the pin is, for its tooltip and a screen reader. */
+  about: string;
+  /** What pressing it does, such as "mark its row"; missing for a pin that can't be pressed. */
+  does?: string;
+  /** The place's facts: pressing the pin opens its card with them, and no lookup is made. */
+  facts?: PlaceFacts;
 }
 
 type Ring = LonLat[];
@@ -172,13 +195,18 @@ export function zonesGeoJson(zones: readonly MapZone[]) {
   };
 }
 
-/** Saved areas (or the clicked point) as GeoJSON points. */
+/** The pins (or the clicked point) as GeoJSON points. */
 export function pinsGeoJson(pins: readonly StylePin[]) {
   return {
     type: "FeatureCollection" as const,
     features: pins.map((pin) => ({
       type: "Feature" as const,
-      properties: { id: pin.id, name: pin.name },
+      properties: {
+        id: pin.id,
+        label: pin.snow ? `${pin.name}\n${pin.snow}` : pin.name,
+        chosen: pin.chosen === true,
+        mark: pin.mark ?? "area",
+      },
       geometry: { type: "Point" as const, coordinates: [pin.longitude, pin.latitude] },
     })),
   };
@@ -220,6 +248,29 @@ function insertBefore(
 const isSymbol = (layer: StyleLayer) => layer.type === "symbol";
 const isWater = (layer: StyleLayer) => layer["source-layer"] === "water";
 
+const isMark = (mark: PinMark) => ["==", ["get", "mark"], mark];
+
+/** The station square's side and its light edge, in pixels, drawn at twice the size for sharp screens. */
+const SQUARE = { side: 14, edge: 2, scale: 2 } as const;
+
+/** "#0a0a0a" as red, green, blue and full opacity. */
+function rgba(hex: string): number[] {
+  return [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) || 0).concat(255);
+}
+
+/** The station's picture: a square in the pin colour with an edge in the halo colour. */
+export function stationSquare({ pin, halo }: Pick<MapColours, "pin" | "halo">) {
+  const size = SQUARE.side * SQUARE.scale;
+  const edge = SQUARE.edge * SQUARE.scale;
+  const [fill, border] = [rgba(pin), rgba(halo)];
+  const inside = (n: number) => n >= edge && n < size - edge;
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    data.set(inside(i % size) && inside(Math.floor(i / size)) ? fill : border, i * 4);
+  }
+  return { image: { width: size, height: size, data }, pixelRatio: SQUARE.scale };
+}
+
 /** The font the base style writes names in, so pin names match its town names. */
 export function baseFont(base: MapStyle): unknown {
   const named = base.layers.find(
@@ -235,7 +286,7 @@ export function baseFont(base: MapStyle): unknown {
  * 3. the rest of the base map's shapes: water, parks, roads, borders, buildings;
  * 4. the avalanche zones at 45% with a 1 px outline, under every label so town names stay readable;
  * 5. the base map's labels;
- * 6. the saved-area pins, their names when zoomed in, and the clicked point, above everything.
+ * 6. the stations, the pins, their names and snow, and the clicked point, above everything.
  * Without a water layer, the terrain goes just under the labels too.
  */
 export function buildMapStyle(
@@ -272,28 +323,45 @@ export function buildMapStyle(
   ];
   const pinLayers: StyleLayer[] = [
     {
+      id: LAYER.stations,
+      type: "symbol",
+      source: PINS_SOURCE,
+      filter: isMark("station"),
+      layout: { "icon-image": STATION_IMAGE, "icon-allow-overlap": true },
+    },
+    {
       id: LAYER.pins,
       type: "circle",
       source: PINS_SOURCE,
+      filter: ["!", isMark("station")],
       paint: {
-        "circle-radius": 6,
-        "circle-color": colours.pin,
-        "circle-stroke-color": colours.halo,
-        "circle-stroke-width": 2,
+        "circle-radius": ["case", ["get", "chosen"], 8, isMark("place"), 4, 6],
+        "circle-color": ["case", isMark("place"), colours.halo, colours.pin],
+        "circle-stroke-color": [
+          "case",
+          ["get", "chosen"],
+          colours.picked,
+          isMark("place"),
+          colours.pin,
+          colours.halo,
+        ],
+        "circle-stroke-width": ["case", ["get", "chosen"], 4, 2],
       },
     },
     {
+      // A label takes the first side of its pin with room, before any town's name. One that would
+      // cover another area's label waits until the map is closer; the chosen area's goes first.
       id: LAYER.pinLabels,
       type: "symbol",
       source: PINS_SOURCE,
-      minzoom: PIN_LABEL_MIN_ZOOM,
       layout: {
-        "text-field": ["get", "name"],
+        "text-field": ["get", "label"],
         "text-font": baseFont(base),
         "text-size": 13,
-        "text-anchor": "top",
-        "text-offset": [0, 0.8],
-        "text-optional": true,
+        "text-variable-anchor": ["top", "bottom", "left", "right"],
+        "text-radial-offset": 1,
+        "text-justify": "auto",
+        "symbol-sort-key": ["case", ["get", "chosen"], 0, 1],
       },
       paint: { "text-color": colours.pin, "text-halo-color": colours.halo, "text-halo-width": 1.5 },
     },
