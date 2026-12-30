@@ -78,10 +78,11 @@ func (s *service) GetNearbyStations(latitude, longitude float64) (NearbyStations
 	}
 	now := s.now()
 	snotelSource := SourceStatus{Network: NetworkSNOTEL, Name: SourceName, URL: SourceURL}
+	askBC := s.bc != nil && inBCArea(latitude, longitude)
 	stations, err := s.stationList(now)
 	var firstErr error
 	if err != nil {
-		if s.bc == nil || !inBCArea(latitude, longitude) {
+		if !askBC {
 			return NearbyStations{}, err
 		}
 		// Near British Columbia the province's stations may still answer.
@@ -90,8 +91,11 @@ func (s *service) GetNearbyStations(latitude, longitude float64) (NearbyStations
 	}
 	near := nearest(latitude, longitude, stations, NearbyMaxDistanceMiles, MaxNearbyStations)
 	sources := []SourceStatus{snotelSource}
-	bcIndex := -1
-	if s.bc != nil && inBCArea(latitude, longitude) {
+
+	// British Columbia's stations in range, all of them: the nearest MaxNearbyStations are picked after the
+	// ones with no recent reading are left out. Their readings are one cached answer for the whole network.
+	var bcNear []Station
+	if askBC {
 		bcSource := SourceStatus{Network: NetworkBC, Name: BCSourceName, URL: BCSourceURL, Attribution: BCAttribution}
 		raw, err := s.bc.Stations()
 		if err != nil {
@@ -101,19 +105,13 @@ func (s *service) GetNearbyStations(latitude, longitude float64) (NearbyStations
 				firstErr = fmt.Errorf("failed to get the British Columbia station list: %w", err)
 			}
 		} else {
-			near = append(near, nearest(latitude, longitude, mapNetworkStations(raw), NearbyMaxDistanceMiles, MaxNearbyStations)...)
-			sort.SliceStable(near, func(i, j int) bool { return near[i].DistanceMiles < near[j].DistanceMiles })
-			if len(near) > MaxNearbyStations {
-				near = near[:MaxNearbyStations]
-			}
+			bcNear = nearest(latitude, longitude, mapNetworkStations(raw), NearbyMaxDistanceMiles, math.MaxInt)
 		}
-		bcIndex = len(sources)
 		sources = append(sources, bcSource)
 	}
 
 	// The stations are asked at the same time, so a slow source holds the request for one call's timeout,
-	// not one per station. len(near) is at most MaxNearbyStations. British Columbia's stations share one
-	// answer for the whole network, asked once.
+	// not one per station. len(near) is at most MaxNearbyStations.
 	type answer struct {
 		readings *StationReadings
 		err      error
@@ -122,12 +120,7 @@ func (s *service) GetNearbyStations(latitude, longitude float64) (NearbyStations
 	var bcReadings NetworkReadings
 	var bcErr error
 	var wg sync.WaitGroup
-	askBC := false
 	for i, st := range near {
-		if st.Network == NetworkBC {
-			askBC = true
-			continue
-		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -136,7 +129,7 @@ func (s *service) GetNearbyStations(latitude, longitude float64) (NearbyStations
 			answers[i] = answer{readings: got, err: err}
 		}()
 	}
-	if askBC {
+	if len(bcNear) > 0 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -144,43 +137,49 @@ func (s *service) GetNearbyStations(latitude, longitude float64) (NearbyStations
 		}()
 	}
 	wg.Wait()
-	if bcErr != nil {
-		s.logger.Error("failed to get British Columbia station readings", "error", bcErr)
-		sources[bcIndex].Failed = true
-		bcErr = fmt.Errorf("failed to get British Columbia station readings: %w", bcErr)
-	}
-	for i, st := range near {
-		if st.Network != NetworkBC {
-			continue
-		}
-		if bcErr != nil {
-			answers[i] = answer{err: bcErr}
-			continue
-		}
-		if r, found := mapHourly(bcReadings.Stations[st.ID], now); found {
-			r.Station = st
-			r.FetchedAt = bcReadings.FetchedAt
-			answers[i] = answer{readings: &r}
-		}
-	}
 
-	out := NearbyStations{Stations: []StationReadings{}, Unavailable: []Station{}, Sources: sources}
+	var found []StationReadings
+	var unavailable []Station
+	snotelErrs := 0
 	for i, a := range answers {
 		switch {
 		case a.err != nil:
-			out.Unavailable = append(out.Unavailable, near[i])
+			snotelErrs++
+			unavailable = append(unavailable, near[i])
 			if firstErr == nil {
 				firstErr = a.err
 			}
 		case a.readings != nil:
-			out.Stations = append(out.Stations, *a.readings)
+			found = append(found, *a.readings)
 		}
 	}
-	sourceFailed := false
-	for _, src := range sources {
-		sourceFailed = sourceFailed || src.Failed
+	if bcErr != nil {
+		s.logger.Error("failed to get British Columbia station readings", "error", bcErr)
+		sources[len(sources)-1].Failed = true
+		if firstErr == nil {
+			firstErr = fmt.Errorf("failed to get British Columbia station readings: %w", bcErr)
+		}
+		unavailable = append(unavailable, bcNear[:min(len(bcNear), MaxNearbyStations)]...)
+	} else {
+		for _, st := range bcNear {
+			if r, ok := mapHourly(bcReadings.Stations[st.ID], now); ok {
+				r.Station = st
+				r.FetchedAt = bcReadings.FetchedAt
+				found = append(found, r)
+			}
+		}
 	}
-	if len(out.Stations) == 0 && (sourceFailed || (len(near) > 0 && len(out.Unavailable) == len(near))) {
+	sort.SliceStable(found, func(i, j int) bool { return found[i].Station.DistanceMiles < found[j].Station.DistanceMiles })
+	sort.SliceStable(unavailable, func(i, j int) bool { return unavailable[i].DistanceMiles < unavailable[j].DistanceMiles })
+
+	out := NearbyStations{Stations: []StationReadings{}, Unavailable: []Station{}, Sources: sources}
+	out.Stations = append(out.Stations, found[:min(len(found), MaxNearbyStations)]...)
+	out.Unavailable = append(out.Unavailable, unavailable[:min(len(unavailable), MaxNearbyStations)]...)
+	// With nothing to show, the answer is an error when SNOTEL's list failed, or when every station in range
+	// failed. British Columbia's list failing alone is not: SNOTEL answered, and a US point inside bcArea
+	// often has no British Columbia station in range. The source is still marked failed.
+	everyStationFailed := len(near)+len(bcNear) > 0 && snotelErrs == len(near) && (len(bcNear) == 0 || bcErr != nil)
+	if len(out.Stations) == 0 && (snotelSource.Failed || everyStationFailed) {
 		return NearbyStations{}, firstErr
 	}
 	return out, nil

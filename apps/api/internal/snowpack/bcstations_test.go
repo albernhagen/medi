@@ -255,3 +255,36 @@ func TestMapNetworkStations_DropsStationsWithoutAnIdOrPosition(t *testing.T) {
 		t.Errorf("stations = %+v", got)
 	}
 }
+
+func TestGetNearbyStations_GivenAUSPointInTheBoxAndTheBCListFails_ThenAnEmptyAnswerNotAnError(t *testing.T) {
+	// Northern Idaho: inside bcArea, Border Ridge more than 15 miles away, and British Columbia's list fails.
+	got, err := bcService(borderSnotel(), &fakeBC{stationsErr: errors.New("503")}).
+		GetNearbyStations(48.5, -116.5)
+	if err != nil {
+		t.Fatalf("want an empty answer, got %v", err)
+	}
+	if len(got.Stations) != 0 || len(got.Sources) != 2 || got.Sources[0].Failed || !got.Sources[1].Failed {
+		t.Errorf("answer = %+v, want no station and British Columbia marked failed", got)
+	}
+}
+
+func TestGetNearbyStations_GivenTheNearestBCStationsAreStale_ThenAFresherOneFurtherAway(t *testing.T) {
+	bc := newFakeBC()
+	bc.stations = []NetworkStation{
+		{ID: "S1", Name: "Stale 1", Latitude: 50.401, Longitude: -117.70},
+		{ID: "S2", Name: "Stale 2", Latitude: 50.402, Longitude: -117.70},
+		{ID: "S3", Name: "Stale 3", Latitude: 50.403, Longitude: -117.70},
+		{ID: "F4", Name: "Fresh 4", Latitude: 50.50, Longitude: -117.70},
+	}
+	bc.readings.Stations = map[string]StationSeries{
+		"S1": {DepthIn: []Reading{hoursAgo(60, 40)}},
+		"F4": {DepthIn: []Reading{hoursAgo(1, 50)}},
+	}
+	got, err := bcService(&fakeProvider{stations: []snotel.Station{}}, bc).GetNearbyStations(stLeonLat, stLeonLon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Stations) != 1 || got.Stations[0].Station.ID != "F4" {
+		t.Errorf("stations = %+v, want Fresh 4", got.Stations)
+	}
+}

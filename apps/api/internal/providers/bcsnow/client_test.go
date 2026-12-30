@@ -285,3 +285,34 @@ func TestParseReadings_GivenAWrongFirstColumn_ThenAnError(t *testing.T) {
 		t.Errorf("a byte order mark failed the file: %v", err)
 	}
 }
+
+// An empty active-station list is treated as a failure, remembered for a minute: the live list always has
+// stations, even out of season, so an empty one means a broken answer. The service then marks British
+// Columbia failed but still answers with SNOTEL's stations.
+func TestStations_GivenNoActiveStation_ThenAnErrorRetriedAfterAMinute(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"type":"FeatureCollection","features":[]}`))
+	}))
+	t.Cleanup(srv.Close)
+	now := sampleNow
+	c := newClient(httpclient.New("medi-test"), srv.URL+"/data/", srv.URL+"/stations",
+		slog.New(slog.DiscardHandler), func() time.Time { return now })
+	if _, err := c.Stations(); err == nil {
+		t.Fatal("want an error for a list with no active station")
+	}
+	if _, err := c.Stations(); err == nil {
+		t.Fatal("want the failure remembered")
+	}
+	now = now.Add(2 * time.Minute)
+	_, _ = c.Stations()
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 2 {
+		t.Errorf("station list asked %d times, want 2 (once, then once after the minute)", calls)
+	}
+}
