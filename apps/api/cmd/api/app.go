@@ -68,6 +68,9 @@ type App struct {
 	// snowDepthService serves GET /snow/depth from the nearest SNOTEL station (MEDI-191, ADR-0077) and
 	// GET /snow/stations from the stations near a point (MEDI-285), sharing one cached station list.
 	snowDepthService snowpack.Service
+	// snowSeasonService serves GET /snow/season: snow water against normal and the season's history at the
+	// nearest SNOTEL station with a normal (MEDI-473, ADR-0171), on snowDepthService's station list.
+	snowSeasonService snowpack.SeasonService
 	// forecastScoresService serves GET /areas/{id}/forecast-scores: each model's past water forecasts
 	// against the nearest SNOTEL station (MEDI-345, ADR-0160). Its Open-Meteo calls spend from their own
 	// share of the budget, forecastScoresCapShare.
@@ -300,6 +303,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			Logger:    logger,
 		}),
 		snowDepthService:      snowDepthSvc,
+		snowSeasonService:     snowpack.NewSeasonService(snowDepthSvc, logger, cfg.App.UserAgent),
 		forecastScoresService: scoresSvc,
 	}
 	brandingStore := firestorebranding.New(fsClient)

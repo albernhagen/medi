@@ -1597,6 +1597,79 @@
                 }
             }
         },
+        "/snow/season": {
+            "get": {
+                "description": "Snow water equivalent (the water held in the snow, never depth) at the nearest SNOTEL station within 50 miles that has a water reading from the last 3 days and a normal for that day, asking at most 5 stations, nearest first. The summary gives the water now, the normal (the 1991 to 2020 median for the date), percent of normal as a whole number (null with reason too_early when the normal is under 1.0 inch), the usual peak and the water now as a percent of it. Days has one entry per day from October 1 to September 30 with this season's water, the normal, the 10th and 90th percentiles and the lowest and highest of past seasons; a value is null when missing, never 0, and the bands need 10 past seasons. PastSeasons has the 10 newest complete past seasons and the highest and lowest peaks on record. Summaries are cached for 1 hour and season histories for 6 hours.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "snow"
+                ],
+                "summary": "Get snow water against normal and the season's history at the nearest SNOTEL station",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 37.8989,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.7128,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.SnowSeasonResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "latitude or longitude missing or out of range",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no SNOTEL station with a recent reading and a normal within 50 miles (code no_station)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "the SNOTEL source failed (code source_failed)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/snow/stations": {
             "get": {
                 "description": "Up to 3 active SNOTEL stations that report snow depth, within 15 miles in a straight line, nearest first. Each has its newest day's snow depth, the rise in depth over 24 hours, 3 days and 7 days (never below 0), snow water equivalent and observed air temperature. A value the station did not send is null, never 0. A station with no reading in the last 3 days is left out. A station whose source call failed is left out of stations and named in unavailable; when every station in range fails the answer is 502. The stations are asked at the same time. No station in range, as in Canada or the eastern US, is an empty list. The station list is cached for 24 hours and each station's readings for 1 hour.",
@@ -3876,6 +3949,192 @@
                 }
             }
         },
+        "main.SnowNormal": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "example": "median"
+                },
+                "period": {
+                    "type": "string",
+                    "example": "1991-2020"
+                },
+                "years": {
+                    "type": "integer"
+                }
+            }
+        },
+        "main.SnowPastSeason": {
+            "type": "object",
+            "properties": {
+                "highestPeak": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "label": {
+                    "type": "string",
+                    "example": "2025-26"
+                },
+                "lowestPeak": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "peakDate": {
+                    "type": "string",
+                    "example": "2026-04-12"
+                },
+                "peakInches": {
+                    "type": "number",
+                    "example": 22.4
+                },
+                "recent": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "season": {
+                    "type": "integer",
+                    "example": 2026
+                },
+                "start": {
+                    "type": "string",
+                    "example": "2025-10-01"
+                },
+                "waterInches": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                }
+            }
+        },
+        "main.SnowSeasonDay": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string",
+                    "example": "2026-12-29"
+                },
+                "highestInches": {
+                    "type": "number",
+                    "example": 17
+                },
+                "lowestInches": {
+                    "type": "number",
+                    "example": 2.1
+                },
+                "normalInches": {
+                    "type": "number",
+                    "example": 9.5
+                },
+                "p10Inches": {
+                    "type": "number",
+                    "example": 5.2
+                },
+                "p90Inches": {
+                    "type": "number",
+                    "example": 13.4
+                },
+                "waterInches": {
+                    "type": "number",
+                    "example": 11.8
+                }
+            }
+        },
+        "main.SnowSeasonResponse": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "description": "Days has one entry per day of the season, October 1 first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.SnowSeasonDay"
+                    }
+                },
+                "fetchedAt": {
+                    "description": "FetchedAt is when the season's record came from the source.",
+                    "type": "string",
+                    "example": "2026-12-30T16:00:00Z"
+                },
+                "normal": {
+                    "$ref": "#/definitions/main.SnowNormal"
+                },
+                "pastSeasons": {
+                    "description": "PastSeasons are the 10 newest complete past seasons and the highest and lowest peaks on record, newest\nfirst, each once.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.SnowPastSeason"
+                    }
+                },
+                "season": {
+                    "description": "Season is the year the season ends in; it runs October 1 to September 30. SeasonLabel names it.",
+                    "type": "integer",
+                    "example": 2027
+                },
+                "seasonLabel": {
+                    "type": "string",
+                    "example": "2026-27"
+                },
+                "source": {
+                    "$ref": "#/definitions/main.SnowDepthSource"
+                },
+                "station": {
+                    "$ref": "#/definitions/main.SnowSeasonStation"
+                },
+                "summary": {
+                    "$ref": "#/definitions/main.SnowpackSummary"
+                },
+                "units": {
+                    "$ref": "#/definitions/main.SnowSeasonUnits"
+                }
+            }
+        },
+        "main.SnowSeasonStation": {
+            "type": "object",
+            "properties": {
+                "distanceMiles": {
+                    "type": "number",
+                    "example": 0.5
+                },
+                "elevationFeet": {
+                    "type": "number",
+                    "example": 11060
+                },
+                "id": {
+                    "type": "string",
+                    "example": "713"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Red Mountain Pass"
+                },
+                "network": {
+                    "type": "string",
+                    "example": "SNOTEL"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"
+                }
+            }
+        },
+        "main.SnowSeasonUnits": {
+            "type": "object",
+            "properties": {
+                "distance": {
+                    "type": "string",
+                    "example": "mi"
+                },
+                "elevation": {
+                    "type": "string",
+                    "example": "ft"
+                },
+                "water": {
+                    "type": "string",
+                    "example": "in"
+                }
+            }
+        },
         "main.SnowStation": {
             "type": "object",
             "properties": {
@@ -3992,6 +4251,63 @@
                 "temperature": {
                     "type": "string",
                     "example": "F"
+                }
+            }
+        },
+        "main.SnowUsualPeak": {
+            "type": "object",
+            "properties": {
+                "day": {
+                    "type": "integer",
+                    "example": 25
+                },
+                "month": {
+                    "type": "integer",
+                    "example": 4
+                },
+                "waterInches": {
+                    "type": "number",
+                    "example": 25
+                }
+            }
+        },
+        "main.SnowpackSummary": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "description": "Date is the station's newest day, from the last 3, with both water and a normal.",
+                    "type": "string",
+                    "example": "2026-12-29"
+                },
+                "normalInches": {
+                    "type": "number",
+                    "example": 9.5
+                },
+                "percentOfNormal": {
+                    "description": "PercentOfNormal is water over normal, a whole number; null with PercentReason too_early when the normal is\nunder 1.0 inch.",
+                    "type": "integer",
+                    "example": 124
+                },
+                "percentOfPeak": {
+                    "description": "PercentOfPeak is water now over the usual peak, a whole number; null without a peak.",
+                    "type": "integer",
+                    "example": 47
+                },
+                "percentReason": {
+                    "type": "string",
+                    "example": "too_early"
+                },
+                "usualPeak": {
+                    "description": "UsualPeak is the station's median peak; null when the source has none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.SnowUsualPeak"
+                        }
+                    ]
+                },
+                "waterInches": {
+                    "type": "number",
+                    "example": 11.8
                 }
             }
         },

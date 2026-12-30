@@ -26,6 +26,11 @@ const (
 	maxStationsBytes = 8 << 20
 	// maxDataBytes caps one station's daily values. 30 days of one element is about 2 KB.
 	maxDataBytes = 1 << 20
+	// maxRecordBytes caps one station's whole daily record of one element, from RecordBegin to today. Station
+	// 713's water record was 1.05 MB on 2026-12-30.
+	maxRecordBytes = 4 << 20
+	// RecordBegin is the first day a whole-record request asks for: the start of the 1980 water year.
+	RecordBegin = "1979-10-01"
 	// MaxBatchTriplets is the most stations one batched data request asks for.
 	MaxBatchTriplets = 25
 	// maxBatchBytes caps a batched data answer: 25 stations, 2 elements, 10 days is about 40 KB.
@@ -148,6 +153,43 @@ func (c *Client) GetDailyData(triplet string, elements []string, begin, end stri
 	q.Set("stationTriplets", triplet)
 	var data []StationData
 	if err := c.get("/data", q, maxDataBytes, &data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// GetDailyDataWithNormals is GetDailyData with each day's median and average and the station's usual peak
+// (centralTendencyType=ALL), in one request.
+func (c *Client) GetDailyDataWithNormals(triplet string, elements []string, begin, end string) ([]StationData, error) {
+	if !tripletPattern.MatchString(triplet) {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidTriplet, triplet)
+	}
+	q, err := dataQuery(elements, begin, end)
+	if err != nil {
+		return nil, err
+	}
+	q.Set("stationTriplets", triplet)
+	q.Set("centralTendencyType", "ALL")
+	var data []StationData
+	if err := c.get("/data", q, maxDataBytes, &data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// GetDailyRecord returns one station's daily values of one element from begin to end, both YYYY-MM-DD and
+// included, in one request that may be up to 4 MB: meant for a station's whole record, from RecordBegin.
+func (c *Client) GetDailyRecord(triplet, element, begin, end string) ([]StationData, error) {
+	if !tripletPattern.MatchString(triplet) {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidTriplet, triplet)
+	}
+	q, err := dataQuery([]string{element}, begin, end)
+	if err != nil {
+		return nil, err
+	}
+	q.Set("stationTriplets", triplet)
+	var data []StationData
+	if err := c.get("/data", q, maxRecordBytes, &data); err != nil {
 		return nil, err
 	}
 	return data, nil

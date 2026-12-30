@@ -35,7 +35,7 @@ Andy approved a new order on 2026-12-29. `docs/product/redesign.md` has each par
 4. What the avalanche center says and what the weather office says, each opening in full in place.
 5. The snow field, hour by hour (see [The snow field](#the-snow-field)).
 6. Snow by model table, then nearby stations and places with measured snow depth.
-7. Footer: sources, the Light and Dark switch, and the Open-Meteo credit.
+7. Footer: sources, the Light and Dark switch (signed-in readers only), and the Open-Meteo credit.
 
 Built today (MEDI-290, MEDI-298): the header, then weather warnings when there are any, then parts 2 to 7. The "right now" line and the nearby stations wait for their own tickets.
 
@@ -312,7 +312,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - Signed out, only the sign-in page shows, with no page links (MEDI-413).
 - Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline. At 1000 px and narrower the search box takes the bar's full width under the name.
 - Phone: a bottom bar on the raised colour with a 1 px rule on top, each item an icon above its label.
-- The theme switch (light, dark) sits in the footer, under every page (MEDI-290).
+- The theme switch (light, dark) sits in the footer, under every signed-in page (MEDI-290). Signed-out pages, such as sign-in, have no switch and no footer bar (MEDI-483); they still follow the saved or system theme.
 
 **Search box (MEDI-310)**
 
