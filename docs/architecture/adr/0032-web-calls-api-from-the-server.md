@@ -1,6 +1,6 @@
 ---
 title: The web portal calls the Go API only from its server
-status: accepted
+status: accepted; its "browser talks only to the Next.js server" amended by ADR-0169 (the browser also loads map tiles from tiles.openfreemap.org)
 date: 2026-12-24
 ---
 

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { headers } from "next/headers";
 import type { ReactNode } from "react";
+import { NONCE_HEADER } from "../lib/content-security-policy";
 import { THEME_SCRIPT } from "../lib/theme";
 import "./globals.css";
 import { hasSession } from "./search/load";
@@ -41,6 +43,9 @@ export default async function RootLayout({
   area,
 }: Readonly<{ children: ReactNode; area?: ReactNode }>) {
   const signedIn = await hasSession();
+  // proxy.ts sets this per request; the content security policy runs no inline script without it
+  // (MEDI-321).
+  const nonce = (await headers()).get(NONCE_HEADER) ?? undefined;
   return (
     // The head script sets data-theme on <html> before React loads, so React must not treat that
     // attribute as a mismatch.
@@ -50,7 +55,12 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        {/* Browsers hide a nonce from the page once read, so React must not compare it. */}
+        <script
+          nonce={nonce}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }}
+        />
       </head>
       <body>
         <AppShell
