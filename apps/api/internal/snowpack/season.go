@@ -33,8 +33,10 @@ func statKey(d time.Time) string {
 }
 
 // buildSeason computes the season history from a station's whole record, as of its today. Values after today,
-// below 0 or not finite, and with a date that does not parse, are dropped.
-func buildSeason(values []WaterValue, today time.Time) seasonHistory {
+// below 0 or not finite, and with a date that does not parse, are dropped. The normal is the median of the
+// seasons ending 1991 through 2020, or of every past season when allYears is true. Values are shown rounded
+// to a tenth of an inch.
+func buildSeason(values []WaterValue, today time.Time, allYears bool) seasonHistory {
 	todayDate := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
 	current := seasonOf(todayDate)
 
@@ -72,7 +74,7 @@ func buildSeason(values []WaterValue, today time.Time) seasonHistory {
 			}
 			key := d.Format("01-02")
 			pastByDay[key] = append(pastByDay[key], w)
-			if season >= normalFirstSeason && season <= normalLastSeason {
+			if allYears || (season >= normalFirstSeason && season <= normalLastSeason) {
 				normalByDay[key] = append(normalByDay[key], w)
 			}
 		}
@@ -85,7 +87,7 @@ func buildSeason(values []WaterValue, today time.Time) seasonHistory {
 		date := d.Format(dateLayout)
 		day := SeasonDay{Date: date}
 		if w, ok := thisSeason[date]; ok {
-			day.WaterIn = &w
+			day.WaterIn = rounded(w)
 		}
 		key := statKey(d)
 		if n := normalByDay[key]; len(n) >= MinBandSeasons {
@@ -115,12 +117,13 @@ func pastSeasons(past map[int]map[string]float64) []PastSeason {
 		for i := range ps.WaterIn {
 			date := start.AddDate(0, 0, i).Format(dateLayout)
 			if w, ok := values[date]; ok {
-				ps.WaterIn[i] = &w
+				ps.WaterIn[i] = rounded(w)
 				if w > ps.PeakIn {
 					ps.PeakIn, ps.PeakDate = w, date
 				}
 			}
 		}
+		ps.PeakIn = *rounded(ps.PeakIn)
 		full = append(full, ps)
 	}
 	if len(full) == 0 {

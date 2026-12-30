@@ -48,12 +48,14 @@ const (
 	MaxCachedRecords = 100
 )
 
-// ErrNoNormalStation means no station within NormalsMaxDistanceMiles has a water reading from the last
-// MaxReadingAgeDays days with a normal for that day, among the MaxNormalStationsTried nearest.
-var ErrNoNormalStation = errors.New("no SNOTEL station within 50 miles has a recent snow water reading and a normal")
+// ErrNoNormalStation means no station within NormalsMaxDistanceMiles, SNOTEL or British Columbia's, has a
+// water reading from the last MaxReadingAgeDays days with a normal for that day, among the
+// MaxNormalStationsTried nearest SNOTEL stations and every British Columbia station in range, and no source
+// failed.
+var ErrNoNormalStation = errors.New("no snow station within 50 miles has a recent snow water reading and a normal")
 
-// NormalsSource is where daily snow water and its normals come from. The SNOTEL adapter (NewSNOTELNormals)
-// implements it; another network, such as British Columbia's, can come behind the same port.
+// NormalsSource is where daily snow water and its normals come from. NewSNOTELNormals implements it on SNOTEL,
+// NewBCNormals on British Columbia's stations (MEDI-474).
 type NormalsSource interface {
 	// RecentWater returns the station's daily water from begin to end, both YYYY-MM-DD and included, with each
 	// day's normal, and the station's usual peak. One small request.
@@ -76,10 +78,27 @@ type RecentWater struct {
 }
 
 // NormalDay is one day's water and the normal for that date, in inches. Each is nil when missing, never 0.
+// NormalYears is how many years the normal covers, nil when the source does not say.
 type NormalDay struct {
-	Date     string
-	WaterIn  *float64
-	NormalIn *float64
+	Date        string
+	WaterIn     *float64
+	NormalIn    *float64
+	NormalYears *int
+}
+
+// NormalInfo says what a normal is: its kind (NormalKind), the period it covers, and how many years it
+// covers, nil when the source does not say.
+type NormalInfo struct {
+	Kind   string
+	Period string
+	Years  *int
+}
+
+// Credit names a data source as its terms ask. Attribution is the licence's statement, empty when none.
+type Credit struct {
+	Name        string
+	URL         string
+	Attribution string
 }
 
 // UsualPeak is the station's median peak water and its usual date.
@@ -121,6 +140,9 @@ type SnowpackSummary struct {
 	// whole percent, nil without a peak.
 	Peak          *UsualPeak
 	PercentOfPeak *int
+	// Normal says what the normal is, and Source credits the station's network.
+	Normal NormalInfo
+	Source Credit
 	// FetchedAt is when the readings came from the source.
 	FetchedAt time.Time
 }
@@ -170,11 +192,25 @@ type PastSeason struct {
 
 type seasonService struct {
 	stations StationLister
-	source   NormalsSource
-	logger   *slog.Logger
-	now      func() time.Time
-	recent   *ttlcache.Cache[recentAnswer]
-	records  *ttlcache.Cache[seasonHistory]
+	snotel   normalsNetwork
+	// bc is British Columbia's network, or nil; bcStations lists its stations (MEDI-474).
+	bc         *normalsNetwork
+	bcStations func() ([]NetworkStation, error)
+	logger     *slog.Logger
+	now        func() time.Time
+	recent     *ttlcache.Cache[recentAnswer]
+	records    *ttlcache.Cache[seasonHistory]
+}
+
+// normalsNetwork is one station network's normals source, what its normal is and its credit.
+type normalsNetwork struct {
+	name   string
+	source NormalsSource
+	normal NormalInfo
+	// allYears is true when the history's normal is the median of every past season, not of the seasons
+	// ending 1991 through 2020.
+	allYears bool
+	credit   Credit
 }
 
 // recentAnswer is one station's cached summary, without the station. found is false when the station has no
@@ -192,21 +228,59 @@ type seasonHistory struct {
 	fetchedAt time.Time
 }
 
-// NewSeasonService builds the season service on the real SNOTEL client and the given station list.
-func NewSeasonService(stations StationLister, logger *slog.Logger, userAgent string) SeasonService {
-	return NewSeasonServiceWithSource(stations, NewSNOTELNormals(snotel.NewClient(logger, userAgent)), logger, time.Now)
+// NewSeasonService builds the season service on the real SNOTEL client and the given station list, and on
+// British Columbia's stations when bc is not nil.
+func NewSeasonService(stations StationLister, bc WaterRecordNetwork, logger *slog.Logger, userAgent string) SeasonService {
+	return NewSeasonServiceWithSources(stations, NewSNOTELNormals(snotel.NewClient(logger, userAgent)), bc, logger, time.Now)
 }
 
-// NewSeasonServiceWithSource builds the season service on any station list, source and clock, for tests.
+// NewSeasonServiceWithSource builds the season service on SNOTEL only, with any station list, source and
+// clock, for tests.
 func NewSeasonServiceWithSource(stations StationLister, source NormalsSource, logger *slog.Logger, now func() time.Time) SeasonService {
-	return &seasonService{
+	return NewSeasonServiceWithSources(stations, source, nil, logger, now)
+}
+
+// NewSeasonServiceWithSources builds the season service on any SNOTEL station list and source, British
+// Columbia network (nil for none) and clock.
+func NewSeasonServiceWithSources(stations StationLister, source NormalsSource, bc WaterRecordNetwork, logger *slog.Logger, now func() time.Time) SeasonService {
+	s := &seasonService{
 		stations: stations,
-		source:   source,
-		logger:   logger.With("component", "snowpack-season-service"),
-		now:      now,
-		recent:   ttlcache.New[recentAnswer](MaxCachedStations),
-		records:  ttlcache.New[seasonHistory](MaxCachedRecords),
+		snotel: normalsNetwork{
+			name: NetworkSNOTEL, source: source,
+			normal: NormalInfo{Kind: NormalKind, Period: NormalPeriod},
+			credit: Credit{Name: SourceName, URL: SourceURL},
+		},
+		logger:  logger.With("component", "snowpack-season-service"),
+		now:     now,
+		recent:  ttlcache.New[recentAnswer](MaxCachedStations),
+		records: ttlcache.New[seasonHistory](MaxCachedRecords),
 	}
+	if bc != nil {
+		s.bc = &normalsNetwork{
+			name: NetworkBC, source: NewBCNormals(bc),
+			normal:   NormalInfo{Kind: NormalKind, Period: BCNormalPeriod},
+			allYears: true,
+			credit:   Credit{Name: BCSourceName, URL: BCSourceURL, Attribution: BCAttribution},
+		}
+		s.bcStations = bc.Stations
+	}
+	return s
+}
+
+// networkOf is the station's network.
+func (s *seasonService) networkOf(st Station) *normalsNetwork {
+	if st.Network == NetworkBC && s.bc != nil {
+		return s.bc
+	}
+	return &s.snotel
+}
+
+// stationKey names a station across networks: British Columbia's stations have no triplet.
+func stationKey(st Station) string {
+	if st.Triplet != "" {
+		return st.Triplet
+	}
+	return st.Network + ":" + st.ID
 }
 
 func (s *seasonService) GetSnowpackSummary(latitude, longitude float64) (*SnowpackSummary, error) {
@@ -223,49 +297,85 @@ func (s *seasonService) GetSnowSeason(latitude, longitude float64) (*SnowSeason,
 	if err != nil {
 		return nil, err
 	}
-	h, err := s.history(sum.Station, now)
+	h, err := s.history(sum.Station, s.networkOf(sum.Station), now)
 	if err != nil {
 		return nil, err
 	}
 	return &SnowSeason{Summary: sum, Season: h.season, Days: h.days, PastSeasons: h.past, FetchedAt: h.fetchedAt}, nil
 }
 
-// summary is the one rule for which station: the nearest within NormalsMaxDistanceMiles with a water reading
-// from the last MaxReadingAgeDays days and a normal for that day, asking at most MaxNormalStationsTried,
-// nearest first. A failed station stops the search with its error, so a passing failure never swaps in a
-// further station and the page and the table always agree.
+// summary is the one rule for which station: the nearest within NormalsMaxDistanceMiles, SNOTEL and British
+// Columbia's together, with a water reading from the last MaxReadingAgeDays days and a normal for that day.
+// At most MaxNormalStationsTried SNOTEL stations are asked, nearest first; British Columbia's cost no call of
+// their own, since one cached file pair serves them all. When a source fails (its station list, a station or
+// its files), no further station of that source is asked, so a passing failure never swaps in a further
+// station of the same network, but the other network's stations still are. With no station found, a failure
+// is returned before ErrNoNormalStation.
 func (s *seasonService) summary(latitude, longitude float64, now time.Time) (SnowpackSummary, error) {
 	if err := checkPoint(latitude, longitude); err != nil {
 		return SnowpackSummary{}, err
 	}
+	failed := map[string]error{}
+	var failures []error
+	fail := func(network string, err error) {
+		failed[network] = err
+		failures = append(failures, err)
+	}
 	stations, err := s.stations.ListStations()
 	if err != nil {
-		return SnowpackSummary{}, err
+		fail(NetworkSNOTEL, err)
+		stations = nil
 	}
-	for _, st := range nearest(latitude, longitude, stations, NormalsMaxDistanceMiles, MaxNormalStationsTried) {
-		got, err := s.recentAt(st, now)
+	if s.bc != nil && inBCArea(latitude, longitude) {
+		raw, err := s.bcStations()
 		if err != nil {
-			return SnowpackSummary{}, err
+			s.logger.Error("failed to get the British Columbia station list", "error", err)
+			fail(NetworkBC, fmt.Errorf("failed to get the British Columbia station list: %w", err))
+		} else {
+			stations = append(append([]Station{}, stations...), mapNetworkStations(raw)...)
+		}
+	}
+	snotelAsked := 0
+	for _, st := range nearest(latitude, longitude, stations, NormalsMaxDistanceMiles, len(stations)) {
+		net := s.networkOf(st)
+		if failed[net.name] != nil {
+			continue
+		}
+		if net == &s.snotel {
+			if snotelAsked >= MaxNormalStationsTried {
+				continue
+			}
+			snotelAsked++
+		}
+		got, err := s.recentAt(st, net, now)
+		if err != nil {
+			fail(net.name, err)
+			continue
 		}
 		if got.found {
 			sum := got.summary
 			sum.Station = st
+			sum.Normal.Kind, sum.Normal.Period = net.normal.Kind, net.normal.Period
+			sum.Source = net.credit
 			return sum, nil
 		}
+	}
+	if len(failures) > 0 {
+		return SnowpackSummary{}, failures[0]
 	}
 	return SnowpackSummary{}, ErrNoNormalStation
 }
 
 // recentAt returns the station's summary from the cache or the source.
-func (s *seasonService) recentAt(st Station, now time.Time) (recentAnswer, error) {
+func (s *seasonService) recentAt(st Station, net *normalsNetwork, now time.Time) (recentAnswer, error) {
 	end := now.In(st.TimeZone())
 	endDate := end.Format(dateLayout)
 	oldest := end.AddDate(0, 0, -MaxReadingAgeDays).Format(dateLayout)
-	return s.recent.Load(st.Triplet+"|"+endDate, now, func() (recentAnswer, error) {
-		rw, err := s.source.RecentWater(st, oldest, endDate)
+	return s.recent.Load(stationKey(st)+"|"+endDate, now, func() (recentAnswer, error) {
+		rw, err := net.source.RecentWater(st, oldest, endDate)
 		if err != nil {
-			s.logger.Error("failed to get recent snow water and normals", "station", st.Triplet, "error", err)
-			return recentAnswer{}, fmt.Errorf("failed to get snow water for station %s: %w", st.Triplet, err)
+			s.logger.Error("failed to get recent snow water and normals", "station", stationKey(st), "error", err)
+			return recentAnswer{}, fmt.Errorf("failed to get snow water for station %s: %w", stationKey(st), err)
 		}
 		sum, found := summarize(rw, oldest, endDate)
 		sum.FetchedAt = now
@@ -294,18 +404,25 @@ func summarize(rw RecentWater, oldest, end string) (SnowpackSummary, bool) {
 	if pick == nil {
 		return SnowpackSummary{}, false
 	}
-	sum := SnowpackSummary{Date: pick.Date, WaterIn: *pick.WaterIn, NormalIn: *pick.NormalIn}
-	if sum.NormalIn < MinNormalForPercentIn {
+	// The percents use the source's own precision; the inches shown are rounded to a tenth.
+	water, normal := *pick.WaterIn, *pick.NormalIn
+	sum := SnowpackSummary{Date: pick.Date, WaterIn: *rounded(water), NormalIn: *rounded(normal)}
+	if pick.NormalYears != nil {
+		years := *pick.NormalYears
+		sum.Normal.Years = &years
+	}
+	if normal < MinNormalForPercentIn {
 		sum.PercentReason = ReasonTooEarly
 	} else {
-		sum.PercentOfNormal = percent(sum.WaterIn, sum.NormalIn)
+		sum.PercentOfNormal = percent(water, normal)
 	}
 	if rw.Peak != nil {
 		peak := *rw.Peak
-		sum.Peak = &peak
 		if peak.WaterIn > 0 {
-			sum.PercentOfPeak = percent(sum.WaterIn, peak.WaterIn)
+			sum.PercentOfPeak = percent(water, peak.WaterIn)
 		}
+		peak.WaterIn = *rounded(peak.WaterIn)
+		sum.Peak = &peak
 	}
 	return sum, true
 }
@@ -317,16 +434,16 @@ func percent(part, whole float64) *int {
 }
 
 // history returns the station's computed season history from the cache or the source.
-func (s *seasonService) history(st Station, now time.Time) (seasonHistory, error) {
+func (s *seasonService) history(st Station, net *normalsNetwork, now time.Time) (seasonHistory, error) {
 	today := now.In(st.TimeZone())
 	endDate := today.Format(dateLayout)
-	return s.records.Load(st.Triplet+"|"+endDate, now, func() (seasonHistory, error) {
-		values, err := s.source.WaterRecord(st, endDate)
+	return s.records.Load(stationKey(st)+"|"+endDate, now, func() (seasonHistory, error) {
+		values, err := net.source.WaterRecord(st, endDate)
 		if err != nil {
-			s.logger.Error("failed to get the snow water record", "station", st.Triplet, "error", err)
-			return seasonHistory{}, fmt.Errorf("failed to get the snow water record for station %s: %w", st.Triplet, err)
+			s.logger.Error("failed to get the snow water record", "station", stationKey(st), "error", err)
+			return seasonHistory{}, fmt.Errorf("failed to get the snow water record for station %s: %w", stationKey(st), err)
 		}
-		h := buildSeason(values, today)
+		h := buildSeason(values, today, net.allYears)
 		h.fetchedAt = now
 		return h, nil
 	}, func(_ seasonHistory, err error) time.Duration {

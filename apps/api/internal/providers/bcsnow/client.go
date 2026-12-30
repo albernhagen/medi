@@ -1,7 +1,9 @@
 // Package bcsnow reads British Columbia's Automated Snow Weather Stations: the province's station list from
-// its open map service and the current water year's hourly readings from four CSV files. Neither needs a key.
+// its open map service, the current water year's hourly readings from four CSV files, and every station's
+// daily snow water from two more, this season's and the archive back to 1967 (MEDI-474). None needs a key.
 // The data is under the Open Government Licence - British Columbia, which asks for attribution (MEDI-354,
-// ADR-0174). It implements snowpack.HourlyNetwork and converts every value to inches, feet and degrees F.
+// ADR-0174). It implements snowpack.HourlyNetwork and snowpack.WaterRecordNetwork and converts every value to
+// inches, feet and degrees F.
 package bcsnow
 
 import (
@@ -34,8 +36,9 @@ const (
 	// StationsTTL is how long the station list is reused.
 	StationsTTL = 24 * time.Hour
 	// DailyCallCap is the most calls one API process makes to www.env.gov.bc.ca and openmaps.gov.bc.ca
-	// together in one UTC day (MEDI-371, ADR-0176). With the caches, normal use is at most 4 files an hour
-	// and the list once a day, 97 calls; the rest leaves room for retries after failures.
+	// together in one UTC day (MEDI-371, ADR-0176). With the caches, normal use is at most 5 files an hour
+	// (the 4 readings files and the daily snow water), the archive and the list once a day, 122 calls; the
+	// rest leaves room for retries after failures.
 	DailyCallCap = 300
 	// retryTTL is how long a first failure is remembered, so a source that is down is not asked on every
 	// request. Each further failure in a row doubles it, up to maxRetryTTL, so a source that stays down costs
@@ -78,6 +81,11 @@ type Client struct {
 
 	tables   *ttlcache.Cache[*table]
 	stations *ttlcache.Cache[[]snowpack.NetworkStation]
+	// dailyWater and archive are the daily snow water files (MEDI-474); archiveLast keeps the last good
+	// archive.
+	dailyWater  *ttlcache.Cache[*waterFile]
+	archive     *ttlcache.Cache[archiveResult]
+	archiveLast *archiveCache
 }
 
 var _ snowpack.HourlyNetwork = (*Client)(nil)
@@ -101,6 +109,9 @@ func newClient(httpClient *http.Client, readingsBase, stations string, logger *s
 		failures:        &failureCount{inRow: map[string]int{}},
 		tables:          ttlcache.New[*table](4),
 		stations:        ttlcache.New[[]snowpack.NetworkStation](1),
+		dailyWater:      ttlcache.New[*waterFile](1),
+		archive:         ttlcache.New[archiveResult](1),
+		archiveLast:     &archiveCache{},
 	}
 }
 
@@ -303,17 +314,32 @@ func httpsOnly(req *http.Request, via []*http.Request) error {
 
 // get fetches u and returns its body, at most maxBytes.
 func (c *Client) get(u string, maxBytes int64) ([]byte, error) {
+	var body []byte
+	err := c.stream(u, maxBytes, func(r io.Reader) error {
+		var err error
+		body, err = io.ReadAll(r)
+		if err != nil {
+			return fmt.Errorf("failed to read %s: %w", u, err)
+		}
+		return nil
+	})
+	return body, err
+}
+
+// stream fetches u and hands its body to read as it arrives. A body over maxBytes fails, whatever read
+// returned.
+func (c *Client) stream(u string, maxBytes int64, read func(io.Reader) error) error {
 	if first, ok := c.calls.take(c.now()); !ok {
 		if first {
 			c.logger.Warn("reached the daily cap of calls to British Columbia's snow data hosts; none until the next UTC day",
 				"cap", c.calls.limit)
 		}
-		return nil, fmt.Errorf("%w (%d calls); no more until the next UTC day", ErrDailyCap, c.calls.limit)
+		return fmt.Errorf("%w (%d calls); no more until the next UTC day", ErrDailyCap, c.calls.limit)
 	}
 	resp, err := c.httpClient.Get(u)
 	if err != nil {
 		c.logger.Error("failed to fetch British Columbia snow data", "url", u, "error", err)
-		return nil, fmt.Errorf("failed to fetch %s: %w", u, err)
+		return fmt.Errorf("failed to fetch %s: %w", u, err)
 	}
 	defer func(Body io.ReadCloser) {
 		_ = Body.Close()
@@ -321,14 +347,24 @@ func (c *Client) get(u string, maxBytes int64) ([]byte, error) {
 
 	if resp.StatusCode != http.StatusOK {
 		c.logger.Error("British Columbia snow data returned an error", "url", u, "status_code", resp.StatusCode)
-		return nil, fmt.Errorf("%s returned status %d", u, resp.StatusCode)
+		return fmt.Errorf("%s returned status %d", u, resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("failed to read %s: %w", u, err)
+	counted := &countingReader{r: io.LimitReader(resp.Body, maxBytes+1)}
+	err = read(counted)
+	if counted.n > maxBytes {
+		return fmt.Errorf("%s answered more than %d bytes", u, maxBytes)
 	}
-	if int64(len(body)) > maxBytes {
-		return nil, fmt.Errorf("%s answered more than %d bytes", u, maxBytes)
-	}
-	return body, nil
+	return err
+}
+
+// countingReader counts the bytes read through it.
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
 }
