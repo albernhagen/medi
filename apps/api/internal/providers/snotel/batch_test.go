@@ -66,7 +66,7 @@ func TestGetDailyDataBatch_RefusesBadInputWithoutARequest(t *testing.T) {
 		{"too many stations", tooMany, []string{PrecipitationElement}, ErrBatchSize},
 		{"not SNOTEL", []string{"713:CO:SNTL", "1234:CO:SCAN"}, []string{PrecipitationElement}, ErrInvalidTriplet},
 		{"injected", []string{"713:CO:SNTL&elements=X"}, []string{PrecipitationElement}, ErrInvalidTriplet},
-		{"bad element", []string{"713:CO:SNTL"}, []string{"PRCP"}, ErrInvalidElement},
+		{"bad element", []string{"713:CO:SNTL"}, []string{"PRES"}, ErrInvalidElement},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

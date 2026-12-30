@@ -963,6 +963,102 @@ definitions:
         example: https://forecast.weather.gov/product.php?site=GJT&issuedby=GJT&product=AFD
         type: string
     type: object
+  main.ForecastScore:
+    properties:
+      correlation:
+        description: |-
+          Correlation is the daily Pearson correlation, -1 to 1. Null when the ratio is, or when the daily
+          water did not vary.
+        example: 0.81
+        type: number
+      days:
+        description: Days is how many days had both a measured reading and a forecast
+          value.
+        example: 54
+        type: integer
+      daysAhead:
+        example: 1
+        type: integer
+      forecastInches:
+        example: 7.1
+        type: number
+      measuredInches:
+        description: MeasuredInches and ForecastInches are the water summed over those
+          days.
+        example: 6.2
+        type: number
+      model:
+        example: gfs_seamless
+        type: string
+      ratio:
+        description: |-
+          Ratio is forecast water divided by measured water: above 1 forecast too much. Null with fewer than
+          minDays days or less than minMeasuredInches measured.
+        example: 1.15
+        type: number
+    type: object
+  main.ForecastScoresResponse:
+    properties:
+      areaId:
+        example: q3Xk9TzP2mLwR8sVb1Yc
+        type: string
+      from:
+        description: |-
+          From and To are the scored period's first and last day on the station's calendar, YYYY-MM-DD: the
+          60 days that end yesterday.
+        example: "2026-10-31"
+        type: string
+      minDays:
+        description: MinDays and MinMeasuredInches are what a score needs before it
+          has a ratio and correlation.
+        example: 20
+        type: integer
+      minMeasuredInches:
+        example: 1
+        type: number
+      scores:
+        items:
+          $ref: '#/definitions/main.ForecastScore'
+        type: array
+      sources:
+        items:
+          $ref: '#/definitions/main.SnowDepthSource'
+        type: array
+      station:
+        $ref: '#/definitions/main.ForecastScoresStation'
+      status:
+        description: |-
+          Status is ok, or no_station when no SNOTEL station is within 25 miles: then there is no station, no
+          period and no scores.
+        enum:
+        - ok
+        - no_station
+        example: ok
+        type: string
+      to:
+        example: "2026-12-29"
+        type: string
+    type: object
+  main.ForecastScoresStation:
+    properties:
+      distance:
+        description: Distance is from the area's point, in miles, in a straight line.
+        example: 0.5
+        type: number
+      elevation:
+        description: Elevation is in feet.
+        example: 11060
+        type: number
+      id:
+        example: "713"
+        type: string
+      name:
+        example: Red Mountain Pass
+        type: string
+      url:
+        example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713
+        type: string
+    type: object
   main.HealthResponse:
     properties:
       status:
@@ -2380,6 +2476,55 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: Suggest elevations to follow at a saved area
+      tags:
+      - areas
+  /areas/{id}/forecast-scores:
+    get:
+      description: 'For one of the caller''s saved areas: for each model and each
+        days-ahead value (1 to 3), over the 60 days that end yesterday at the nearest
+        SNOTEL station within 25 miles, the forecast water divided by the measured
+        water, the daily correlation and the days counted. A day with no reading or
+        no forecast is left out, never counted as 0. A score with fewer than 20 days
+        or less than 1 in of measured water has a null ratio and correlation. The
+        past forecasts are Open-Meteo''s previous runs at the station''s point and
+        elevation. No station in range is a 200 with status no_station. Scores are
+        cached per station for 6 hours.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.ForecastScoresResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no such area for this user (code not_found)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "502":
+          description: SNOTEL or Open-Meteo failed (code source_failed)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: Open-Meteo's daily calls are used up (code daily_limit)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Score each weather model's water forecast against the nearest SNOTEL
+        station
       tags:
       - areas
   /areas/{id}/glance:

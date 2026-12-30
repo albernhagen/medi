@@ -78,4 +78,6 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/areas/:id/glance", app.handleGetAreaGlance)
 	// The AI summary and suggestions for one area: its own call, because Claude is slow (MEDI-185)
 	signedIn.GET("/areas/:id/summary", app.handleGetAreaSummary)
+	// How close each model's water forecast has been to the nearest SNOTEL station's (MEDI-345, ADR-0160)
+	signedIn.GET("/areas/:id/forecast-scores", app.handleGetForecastScores)
 }
