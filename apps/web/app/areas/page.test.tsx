@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ForecastArea from "../@area/forecast/page";
 import ForecastPage, { generateMetadata } from "../forecast/page";
 import { sampleForecast } from "../forecast/sample";
-import { deleteAreaAction, renameAreaAction, saveAreaAction } from "./actions";
+import { deleteAreaAction, lookupPlaceAction, renameAreaAction, saveAreaAction } from "./actions";
 import { SAVE_IDLE } from "./areas";
 import AreasPage from "./page";
 
@@ -180,6 +180,98 @@ describe("AreasPage", () => {
     const next = new URL(redirectTarget(odd)!, "http://medi.invalid").searchParams.get("next");
     expect(next).toBe("/forecast?latitude=39.10&longitude=+-107.60");
     expect(new URL(next!, "http://medi.invalid").searchParams.get("longitude")).toBe(" -107.60");
+  });
+});
+
+describe("the Areas map (MEDI-323)", () => {
+  const streamedText = async () => {
+    const { prelude } = await prerender(await AreasPage());
+    return new Response(prelude).text();
+  };
+  const zonesBody = {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        id: "2690",
+        geometry: {
+          type: "MultiPolygon",
+          coordinates: [
+            [
+              [
+                [-108, 39],
+                [-107, 39],
+                [-107, 40],
+                [-108, 39],
+              ],
+            ],
+          ],
+        },
+        properties: { center: "CAIC", zone: "Grand Mesa", danger: 2, link: "", validUntil: null },
+      },
+    ],
+    sources: [],
+  };
+  const withZones = (zones: () => Promise<Response>) => {
+    const base = fakeApi({});
+    return vi.fn(async (url: string, init?: RequestInit) =>
+      new URL(url).pathname === "/avalanche/zones" ? zones() : base(url, init),
+    );
+  };
+
+  it("GivenTheZones_WhenAreasOpens_ThenTheMapFillsEachZoneByDangerWithTheKey", async () => {
+    vi.stubGlobal(
+      "fetch",
+      withZones(() => reply(zonesBody)),
+    );
+    const html = await streamedText();
+    expect(html).toContain('class="map-zone danger-2"');
+    expect(plain(html)).toContain("2 Moderate");
+    expect(plain(html)).toContain("5 Extreme");
+  });
+
+  it("GivenTheZonesFail_WhenAreasOpens_ThenTheMapStillShowsThePinsAndSaysTheDangerIsUnavailable", async () => {
+    vi.stubGlobal(
+      "fetch",
+      withZones(() => reply({ code: "source_unavailable" }, 503)),
+    );
+    await saveAreaAction(
+      SAVE_IDLE,
+      form({ name: "Mesa Lakes", latitude: "39.1", longitude: "-107.6" }),
+    );
+    const html = await streamedText();
+    expect(html).toContain('aria-label="Mesa Lakes: open its forecast"');
+    expect(html).not.toContain("<path");
+    expect(plain(html).replaceAll("&#x27;", "'")).toContain(
+      "Avalanche danger isn't available right now",
+    );
+  });
+
+  it("GivenAClickedPlace_WhenSaved_ThenTheAddAreaActionSavesItAndTheMapShowsItsPin", async () => {
+    // The card's Save posts the same form as the forecast page's "Save this area".
+    const state = await saveAreaAction(
+      SAVE_IDLE,
+      form({ name: "Mesa Lakes", latitude: "39.5", longitude: "-107.5" }),
+    );
+    expect(state).toEqual({ status: "saved", name: "Mesa Lakes" });
+    expect(revalidated).toEqual(["/areas"]);
+    expect(await streamedText()).toContain("Mesa Lakes: open its forecast");
+  });
+
+  it("GivenAnOddPoint_WhenLookedUp_ThenCallsNoApi", async () => {
+    fetch.mockClear();
+    expect(await lookupPlaceAction(Number.NaN, 200)).toEqual({ ok: false, failure: "unavailable" });
+    expect(await lookupPlaceAction("39", "-107")).toEqual({ ok: false, failure: "unavailable" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheSessionExpired_WhenLookingUp_ThenGoesToSignInAndBackToAreas", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => reply({ code: "unauthenticated" }, 401)),
+    );
+    const error = await lookupPlaceAction(39.1, -107.6).catch((e: unknown) => e);
+    expect(redirectTarget(error)).toBe("/sign-in?next=%2Fareas");
   });
 });
 

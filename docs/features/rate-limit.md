@@ -23,7 +23,9 @@ Counted by `apps/web/app/areas/request-count.test.tsx` against a fake API. Chang
 | Opens a forecast page                | up to 10     | Saved areas, forecast, NWS discussion, avalanche forecast, CAIC discussion, snow depth, nearest station, accuracy, probabilities, a saved area's AI summary |
 | Saves an area from a forecast page   | 11           | `POST /areas`, then the forecast page once more: Next.js renders the current page again in a server action's answer when the action revalidates a path      |
 | Renames an area on its forecast page | 11           | `PATCH /areas/{id}`, then the forecast page once more. The page no longer refreshes itself after a rename, which loaded it a second time (21)               |
-| Opens Areas with 25 saved areas      | 27           | The list, one glance per area, and `GET /me` for the owner's invites link                                                                                   |
+| Opens Areas with 25 saved areas      | 28           | The list, one glance per area, `GET /me` for the owner's invites link, and `GET /avalanche/zones` for the map                                               |
+| Clicks a place on the Areas map      | 1            | `GET /location/forecast-point`. Panning and zooming make none                                                                                               |
+| Saves a place from the Areas map     | up to 29     | `POST /areas`, then the Areas page once more (28 when the save makes 25 areas), for the same reason as a save from a forecast page                          |
 
 A Canadian point makes fewer: no NWS discussion, snow depth, station or accuracy, but the town forecast and public reports. The page title, the area header and the page share one answer per call within a request.
 

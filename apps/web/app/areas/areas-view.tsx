@@ -71,11 +71,14 @@ export function InvitesLink() {
   );
 }
 
-/** The dashboard page: the saved areas. */
+/** The dashboard page: the map, then the saved areas. */
 export function AreasView({
   footer,
+  map,
   ...props
 }: SavedAreasProps & {
+  /** The avalanche zone map with the areas as pins (MEDI-323), rendered on the server. */
+  map?: ReactNode;
   /** Shown under the table, such as the owner's link to the invites page. */
   footer?: ReactNode;
 }) {
@@ -84,6 +87,7 @@ export function AreasView({
       <h1 id={HEADING_ID} tabIndex={-1}>
         Areas
       </h1>
+      {map}
       <SavedAreas {...props} />
       {footer}
     </main>
