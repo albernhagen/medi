@@ -296,7 +296,7 @@ grep -rq MEDI_GOOGLE_CLIENTSECRET apps/web/app apps/web/lib && echo ready
 
 ## Step 11: invite people
 
-The list is in Firestore, and only you can change it. From `apps/api`:
+The list is in Firestore, and only you can change it. Add yourself first, from `apps/api`. After that, invite people on the site: open Areas, then "Invite people to Medi" ([invites](../features/invites.md)). The link shows for `owner_email` in `terraform.tfvars`, or `alert_email` when that is empty.
 
 ```sh
 export GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)   # lasts an hour
@@ -306,7 +306,7 @@ go run ./cmd/invite -project "$PROJECT_ID" remove friend@example.com
 unset GOOGLE_OAUTH_ACCESS_TOKEN
 ```
 
-Invite yourself first. Use the address of the Google account each person signs in with. Then send them https://medi.andybernhagen.com yourself: Medi sends no invite email.
+Invite yourself first. Use the address of the Google account each person signs in with. People you invite on the site get a welcome email once step 12 has set a sender. The command sends none.
 
 Check:
 
@@ -333,7 +333,7 @@ Every merge deploys, so the running image has it too.
 2. **The sender.** In `infra/prod/terraform.tfvars` set `digest_from`, for example `"Medi <digest@YOUR-VERIFIED-DOMAIN>"`. Then from `infra/prod`:
 
    ```sh
-   terraform plan -out=digest.tfplan    # only medi-digest-runtime-settings changes
+   terraform plan -out=digest.tfplan    # only medi-digest-runtime-settings and medi-api-runtime-settings change
    terraform apply digest.tfplan && rm digest.tfplan
    gh workflow run deploy-prod.yml      # wait until it is green
    ```

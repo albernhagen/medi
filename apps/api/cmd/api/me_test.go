@@ -161,7 +161,11 @@ func TestNewMeService_GivenEmulatorConfig_ThenAcceptsEmulatorTokensForEmulatorIn
 		Auth:      config.AuthConfig{ProjectID: authtest.ProjectID, EmulatorHost: "localhost:9099"},
 		Firestore: config.FirestoreConfig{EmulatorHost: fakeFirestoreEmulator(t)},
 	}
-	svc, err := newMeService(cfg, slog.New(slog.DiscardHandler), func() time.Time { return meNow })
+	store, err := newInviteStore(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := newMeService(cfg, slog.New(slog.DiscardHandler), store, func() time.Time { return meNow })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +186,11 @@ func TestNewMeService_GivenAnUnreachableFirestoreEmulator_ThenInvitesUnavailable
 		Auth:      config.AuthConfig{ProjectID: authtest.ProjectID, EmulatorHost: "localhost:9099"},
 		Firestore: config.FirestoreConfig{EmulatorHost: "127.0.0.1:1"},
 	}
-	svc, err := newMeService(cfg, slog.New(slog.DiscardHandler), func() time.Time { return meNow })
+	store, err := newInviteStore(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := newMeService(cfg, slog.New(slog.DiscardHandler), store, func() time.Time { return meNow })
 	if err != nil {
 		t.Fatal(err)
 	}

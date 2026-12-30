@@ -618,3 +618,85 @@ func TestSuggestedElevations_GivenAPlaceNearTheTop_ThenOnlyItsOwn(t *testing.T) 
 		t.Errorf("suggested = %+v, %v; want only the place's own 20310", got, err)
 	}
 }
+
+func TestCreate_GivenAPlaceAlreadyThereAtAnotherElevation_ThenExtrasThatNoLongerFitAreLeftOut(t *testing.T) {
+	// The lookup says 10,000 ft, so 15,000 ft passes the 6,000 ft limit. The shared place already at
+	// the point is at 9,500 ft, and 15,000 ft is 5,500 ft above it: kept. A place at 3,500 ft puts
+	// 15,000 ft outside the limit, where the forecast route would refuse it: left out.
+	for _, c := range []struct {
+		placeFeet float64
+		want      []areas.Elevation
+	}{
+		{9500, []areas.Elevation{{Label: "Pass", Feet: 9500}, {Label: "Summit", Feet: 15000}}},
+		{3500, []areas.Elevation{{Label: "Pass", Feet: 3500}}},
+	} {
+		svc, _, places, _ := newServiceWithPlaces()
+		places.Add(areas.Place{Name: "Old place", Latitude: 37.9, Longitude: -107.7, ElevationFeet: c.placeFeet})
+		got, err := svc.Create(context.Background(), "uid-1", areas.NewArea{
+			Name: "Red Mountain Pass", Latitude: 37.9, Longitude: -107.7,
+			Elevations: []areas.Elevation{{Label: "Pass"}, {Label: "Summit", Feet: 15000}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.PlaceID == "" || got.ElevationFeet != c.placeFeet {
+			t.Fatalf("place %v ft: linked to %q at %v ft", c.placeFeet, got.PlaceID, got.ElevationFeet)
+		}
+		if !reflect.DeepEqual(got.Elevations, c.want) {
+			t.Errorf("place %v ft: elevations = %+v, want %+v", c.placeFeet, got.Elevations, c.want)
+		}
+		read, err := svc.Get(context.Background(), "uid-1", got.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(read.Elevations, c.want) {
+			t.Errorf("place %v ft: read back = %+v, want %+v", c.placeFeet, read.Elevations, c.want)
+		}
+		for _, e := range read.Elevations {
+			if e != read.Elevations[0] && !areas.ValidElevation(read.ElevationFeet, e.Feet) {
+				t.Errorf("place %v ft: %v ft is offered but is outside the limits", c.placeFeet, e.Feet)
+			}
+		}
+	}
+}
+
+func TestCreate_GivenThePlaceCantBeMade_ThenTheAnswerUsesTheLookupsElevationAndLaterReadsHaveNone(t *testing.T) {
+	svc, _, places, _ := newServiceWithPlaces()
+	places.Err = errors.New("places are down")
+	ctx := context.Background()
+	got, err := svc.Create(ctx, "uid-1", areas.NewArea{
+		Name: "Red Mountain Pass", Latitude: 37.9, Longitude: -107.7,
+		Elevations: []areas.Elevation{{}, {Label: "Skin top", Feet: 11500}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PlaceID != "" {
+		t.Fatalf("linked to %q with the places port failing", got.PlaceID)
+	}
+	// Never a first entry at 0 ft: the forecast route would refuse 0 ft at a 10,000 ft point.
+	want := []areas.Elevation{{Label: areas.OwnElevationLabel, Feet: 10000}, {Label: "Skin top", Feet: 11500}}
+	if !reflect.DeepEqual(got.Elevations, want) {
+		t.Errorf("elevations = %+v, want %+v", got.Elevations, want)
+	}
+	read, err := svc.Get(ctx, "uid-1", got.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(read.Elevations) != 0 {
+		t.Errorf("an unlinked area read back with elevations %+v, want none", read.Elevations)
+	}
+	list, err := svc.List(ctx, "uid-1")
+	if err != nil || len(list) != 1 || len(list[0].Elevations) != 0 {
+		t.Errorf("list = %+v, %v; want one area with no elevations", list, err)
+	}
+	// Once the places port works, the next read links the area and its elevations are back.
+	places.Err = nil
+	read, err = svc.Get(ctx, "uid-1", got.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(read.Elevations, want) {
+		t.Errorf("after linking = %+v, want %+v", read.Elevations, want)
+	}
+}

@@ -14,6 +14,8 @@ One in, one out: adds a field to areas and two area routes. Nothing goes: the ar
 - Limits: at most 3 entries (400 `too_many_elevations`). Each entry but the first must be between 0 and 20,500 ft and within 6,000 ft of the place's own (400 `invalid_elevation`, also for a missing `feet`). A label is trimmed and at most 60 characters with no control characters (400 `invalid_elevation_label`). An empty label becomes `Place` for the first and the feet for the others (`12,518 ft`). When any entry is refused, nothing changes.
 - An area saved before this change reads as one entry, the place's own.
 - An area not yet linked to its place (its own elevation is not known) answers 409 `no_own_elevation`; the next read links it.
+- Reading an area not yet linked to its place gives an empty `elevations` list, never a first entry at 0 ft. The answer to the save itself is the one exception: it uses the location lookup's elevation, which the extra elevations were checked against.
+- An extra elevation is checked against the lookup's elevation when a new area is saved without a place ID. If the area is then linked to a place that was already there at another elevation, an extra that is now more than 6,000 ft from the place's own is left out of every answer, since the forecast route would refuse it. The stored list is not changed, and `PUT /areas/{id}/elevations` replaces it.
 
 ### Suggested elevations
 

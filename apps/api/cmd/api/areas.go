@@ -118,7 +118,9 @@ type AreaResponse struct {
 	// ElevationFeet is the shared place's elevation; 0 until the area is linked.
 	ElevationFeet float64 `json:"elevationFeet" example:"11018"`
 	// Elevations are the 1 to 3 elevations followed at the area (MEDI-348). The first is always the
-	// place's own, elevationFeet; pass any of them to the forecast routes as elevationFeet.
+	// place's own, elevationFeet; pass any of them to the forecast routes as elevationFeet. Empty while
+	// the area is not linked to its place (placeId is empty), since its own elevation is not known. An
+	// elevation that no longer fits the limits for the place's elevation is left out.
 	Elevations []AreaElevation `json:"elevations"`
 	CreatedAt  time.Time       `json:"createdAt" example:"2026-12-26T09:00:00Z"`
 }

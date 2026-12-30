@@ -28,6 +28,17 @@ variable "alert_email" {
   }
 }
 
+variable "owner_email" {
+  description = "The Google account that manages the invite list on the site. Empty means alert_email's. Keep it in terraform.tfvars only."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.owner_email == "" || can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.owner_email))
+    error_message = "owner_email must be one email address, or empty."
+  }
+}
+
 variable "spending_stop_usd" {
   description = "The site goes offline when a month's bill reaches this many dollars."
   type        = number

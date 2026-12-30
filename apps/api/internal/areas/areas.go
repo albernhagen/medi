@@ -316,14 +316,20 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 	if err != nil || area.PlaceID != "" {
 		return withOwnElevation(area), err
 	}
+	// Not linked yet: the answer uses the lookup's elevation, which the extras were checked against.
+	// Later reads leave the elevations out until the area is linked.
+	unlinked := area
+	unlinked.Elevations = elevationsAt(found.ElevationFeet, area.Elevations)
 	made, err := s.places.AtPoint(ctx, name, in.Kind, in.Latitude, in.Longitude, found.ElevationFeet)
 	if err != nil {
-		return withOwnElevation(area), nil
+		return unlinked, nil
 	}
 	linked, err := s.store.LinkPlace(ctx, userID, area.ID, made.ID, made.ElevationFeet)
 	if err != nil {
-		return withOwnElevation(area), nil
+		return unlinked, nil
 	}
+	// The place may have been there already, at another elevation: extras that no longer fit are
+	// left out of the answer (see elevationsAt).
 	return withOwnElevation(linked), nil
 }
 
@@ -492,20 +498,39 @@ func feetLabel(feet float64) string {
 	return s + " ft"
 }
 
-// withOwnElevation fills in the area's elevations: only the place's own when none are stored (an area
-// saved before MEDI-348), and the first set to the place's current elevation, so a place whose elevation
-// was linked after the save is right. Entries past MaxElevations are dropped.
+// withOwnElevation fills in a linked area's elevations: only the place's own when none are stored (an
+// area saved before MEDI-348), and the first set to the place's current elevation, so a place whose
+// elevation was linked after the save is right. An area not yet linked to its place has no own
+// elevation, so it gets no elevations at all rather than a first entry at 0 ft.
 func withOwnElevation(a Area) Area {
-	list := append([]Elevation(nil), a.Elevations...)
-	if len(list) == 0 {
-		list = []Elevation{{Label: OwnElevationLabel}}
+	if a.PlaceID == "" {
+		a.Elevations = nil
+		return a
 	}
-	if len(list) > MaxElevations {
-		list = list[:MaxElevations]
-	}
-	list[0].Feet = a.ElevationFeet
-	a.Elevations = list
+	a.Elevations = elevationsAt(a.ElevationFeet, a.Elevations)
 	return a
+}
+
+// elevationsAt is the stored list as read for a place at own feet. The first entry is the place's own.
+// Entries past MaxElevations are left out, and so is any other entry outside the limits for own. That
+// happens when the extras were checked against the location lookup's elevation and the area was then
+// linked to a place with a different one. The forecast route would refuse such an elevation, so it is
+// not offered. The stored list is not changed.
+func elevationsAt(own float64, stored []Elevation) []Elevation {
+	if len(stored) == 0 {
+		return []Elevation{{Label: OwnElevationLabel, Feet: own}}
+	}
+	if len(stored) > MaxElevations {
+		stored = stored[:MaxElevations]
+	}
+	out := make([]Elevation, 0, len(stored))
+	out = append(out, Elevation{Label: stored[0].Label, Feet: own})
+	for _, e := range stored[1:] {
+		if ValidElevation(own, e.Feet) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // SetElevations checks and replaces the elevations of the user's area. The first is always the place's
