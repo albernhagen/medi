@@ -1,6 +1,6 @@
 ---
 title: Snowpack against normal behind a normals port, with the season history worked out from the station's record
-status: proposed
+status: proposed; its "a failed station stops the search" amended by ADR-0187 (it stops only that network's search)
 date: 2026-12-30
 ---
 

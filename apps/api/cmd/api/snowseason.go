@@ -12,7 +12,8 @@ import (
 )
 
 // SnowSeasonResponse is the body of GET /snow/season: snow water equivalent (the water held in the snow,
-// never depth) against normal at one station, and the season's history (MEDI-473).
+// never depth) against normal at one SNOTEL or British Columbia station, and the season's history (MEDI-473,
+// MEDI-474).
 type SnowSeasonResponse struct {
 	Station SnowSeasonStation `json:"station"`
 	Summary SnowpackSummary   `json:"summary"`
@@ -26,7 +27,7 @@ type SnowSeasonResponse struct {
 	// first, each once.
 	PastSeasons []SnowPastSeason `json:"pastSeasons"`
 	Units       SnowSeasonUnits  `json:"units"`
-	Source      SnowDepthSource  `json:"source"`
+	Source      SnowSeasonSource `json:"source"`
 	// FetchedAt is when the season's record came from the source.
 	FetchedAt time.Time `json:"fetchedAt" example:"2026-12-30T16:00:00Z"`
 }
@@ -34,8 +35,9 @@ type SnowSeasonResponse struct {
 // SnowSeasonStation is the station the numbers come from. Distance is from the asked point, in a straight
 // line.
 type SnowSeasonStation struct {
-	ID            string  `json:"id" example:"713"`
-	Name          string  `json:"name" example:"Red Mountain Pass"`
+	ID   string `json:"id" example:"713"`
+	Name string `json:"name" example:"Red Mountain Pass"`
+	// Network is SNOTEL or "BC snow station".
 	Network       string  `json:"network" example:"SNOTEL"`
 	ElevationFeet float64 `json:"elevationFeet" example:"11060"`
 	DistanceMiles float64 `json:"distanceMiles" example:"0.5"`
@@ -65,11 +67,20 @@ type SnowUsualPeak struct {
 	Day         int     `json:"day" example:"25"`
 }
 
-// SnowNormal says what the normal is. Years is how many seasons it covers, null when the source does not say.
+// SnowNormal says what the normal is: for SNOTEL the 1991-2020 median, years null; for a British Columbia
+// station the median of all years on record, with how many years it covers on the summary's date.
 type SnowNormal struct {
 	Kind   string `json:"kind" example:"median"`
 	Period string `json:"period" example:"1991-2020"`
-	Years  *int   `json:"years"`
+	Years  *int   `json:"years" example:"32"`
+}
+
+// SnowSeasonSource credits the station's network. Attribution is the licence's statement to show with the
+// data: set for British Columbia's, empty for SNOTEL.
+type SnowSeasonSource struct {
+	Name        string `json:"name" example:"USDA NRCS SNOTEL"`
+	URL         string `json:"url" example:"https://wcc.sc.egov.usda.gov/"`
+	Attribution string `json:"attribution" example:"Contains information licensed under the Open Government Licence - British Columbia."`
 }
 
 // SnowSeasonDay is one day of the season, in inches. Each value is null when missing, never 0. Water is this
@@ -106,8 +117,8 @@ type SnowSeasonUnits struct {
 }
 
 // handleGetSnowSeason godoc
-// @Summary Get snow water against normal and the season's history at the nearest SNOTEL station
-// @Description Snow water equivalent (the water held in the snow, never depth) at the nearest SNOTEL station within 50 miles that has a water reading from the last 3 days and a normal for that day, asking at most 5 stations, nearest first. The summary gives the water now, the normal (the 1991 to 2020 median for the date), percent of normal as a whole number (null with reason too_early when the normal is under 1.0 inch), the usual peak and the water now as a percent of it. Days has one entry per day from October 1 to September 30 with this season's water, the normal, the 10th and 90th percentiles and the lowest and highest of past seasons; a value is null when missing, never 0, and the bands need 10 past seasons. PastSeasons has the 10 newest complete past seasons and the highest and lowest peaks on record. Summaries are cached for 1 hour and season histories for 6 hours.
+// @Summary Get snow water against normal and the season's history at the nearest SNOTEL or British Columbia station
+// @Description Snow water equivalent (the water held in the snow, never depth) at the nearest station within 50 miles, SNOTEL or British Columbia's together, that has a water reading from the last 3 days and a normal for that day, asking at most 5 SNOTEL stations, nearest first; British Columbia's cost no call of their own. When one network fails, the other's stations are still used. The summary gives the water now, the normal (for SNOTEL the 1991 to 2020 median for the date; for British Columbia the median of every past year on record for the date, with at least 10 years, and normal.years says how many), percent of normal as a whole number (null with reason too_early when the normal is under 1.0 inch), the usual peak and the water now as a percent of it. Days has one entry per day from October 1 to September 30 with this season's water, the normal, the 10th and 90th percentiles and the lowest and highest of past seasons; a value is null when missing, never 0, and the bands need 10 past seasons. PastSeasons has the 10 newest complete past seasons and the highest and lowest peaks on record. Summaries are cached for 1 hour and season histories for 6 hours.
 // @Tags snow
 // @Produce json
 // @Param Authorization header string true "Bearer <Firebase ID token>"
@@ -116,8 +127,8 @@ type SnowSeasonUnits struct {
 // @Success 200 {object} SnowSeasonResponse
 // @Failure 400 {object} ErrorResponse "latitude or longitude missing or out of range"
 // @Failure 401 {object} ErrorResponse "no valid token"
-// @Failure 404 {object} ErrorResponse "no SNOTEL station with a recent reading and a normal within 50 miles (code no_station)"
-// @Failure 502 {object} ErrorResponse "the SNOTEL source failed (code source_failed)"
+// @Failure 404 {object} ErrorResponse "no station with a recent reading and a normal within 50 miles (code no_station)"
+// @Failure 502 {object} ErrorResponse "a snow station source failed and no other station qualified (code source_failed)"
 // @Router /snow/season [get]
 func (app *App) handleGetSnowSeason(c *gin.Context) {
 	var input GetForecastDiscussionInput
@@ -135,7 +146,7 @@ func (app *App) handleGetSnowSeason(c *gin.Context) {
 			c.JSON(http.StatusNotFound, ErrorResponse{Error: err.Error(), Code: errorCodeNoStation})
 		default:
 			app.logger.Error("failed to get the snow season", "latitude", *input.Latitude, "longitude", *input.Longitude, "error", err)
-			c.JSON(http.StatusBadGateway, ErrorResponse{Error: "the SNOTEL source failed", Code: "source_failed"})
+			c.JSON(http.StatusBadGateway, ErrorResponse{Error: "the snow station source failed", Code: "source_failed"})
 		}
 		return
 	}
@@ -153,13 +164,13 @@ func newSnowSeasonResponse(s *snowpack.SnowSeason) SnowSeasonResponse {
 			DistanceMiles: st.DistanceMiles, URL: st.URL},
 		Summary: SnowpackSummary{Date: sum.Date, WaterInches: sum.WaterIn, NormalInches: sum.NormalIn,
 			PercentOfNormal: sum.PercentOfNormal, PercentOfPeak: sum.PercentOfPeak},
-		Normal:      SnowNormal{Kind: snowpack.NormalKind, Period: snowpack.NormalPeriod},
+		Normal:      SnowNormal{Kind: sum.Normal.Kind, Period: sum.Normal.Period, Years: sum.Normal.Years},
 		Season:      s.Season,
 		SeasonLabel: seasonLabel(s.Season),
 		Days:        make([]SnowSeasonDay, len(s.Days)),
 		PastSeasons: make([]SnowPastSeason, len(s.PastSeasons)),
 		Units:       SnowSeasonUnits{Water: "in", Elevation: "ft", Distance: "mi"},
-		Source:      SnowDepthSource{Name: snowpack.SourceName, URL: snowpack.SourceURL},
+		Source:      SnowSeasonSource{Name: sum.Source.Name, URL: sum.Source.URL, Attribution: sum.Source.Attribution},
 		FetchedAt:   s.FetchedAt.UTC(),
 	}
 	if sum.PercentReason != "" {

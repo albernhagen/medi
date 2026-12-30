@@ -43,7 +43,7 @@ func TestBuildSeason_NormalBandsAndThisSeasonLeftOut(t *testing.T) {
 	values := constantSeasons(1981, 2026)
 	// This season: far above every past one, so it would show if it were counted.
 	values = append(values, WaterValue{Date: "2026-12-29", WaterIn: 100})
-	h := buildSeason(values, time.Date(2026, 12, 30, 8, 0, 0, 0, time.FixedZone("UTC-8", -8*3600)))
+	h := buildSeason(values, time.Date(2026, 12, 30, 8, 0, 0, 0, time.FixedZone("UTC-8", -8*3600)), false)
 	if h.season != 2027 || len(h.days) != 365 {
 		t.Fatalf("season %d, %d days", h.season, len(h.days))
 	}
@@ -63,12 +63,12 @@ func TestBuildSeason_NormalBandsAndThisSeasonLeftOut(t *testing.T) {
 
 func TestBuildSeason_BandsNeed10PastSeasons(t *testing.T) {
 	// Nine past seasons: 2018 to 2026.
-	h := buildSeason(constantSeasons(2018, 2026), time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC))
+	h := buildSeason(constantSeasons(2018, 2026), time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC), false)
 	d := day(t, h, "2026-12-29")
 	if d.NormalIn != nil || d.P10In != nil || d.P90In != nil || d.MinIn != nil || d.MaxIn != nil {
 		t.Errorf("Dec 29 = %+v, want every band null", d)
 	}
-	h = buildSeason(constantSeasons(2017, 2026), time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC))
+	h = buildSeason(constantSeasons(2017, 2026), time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC), false)
 	if d := day(t, h, "2026-12-29"); !eq(d.MinIn, 37) || !eq(d.MaxIn, 46) || d.NormalIn != nil {
 		t.Errorf("ten seasons: Dec 29 = %+v, want bands but no normal (none in 1991 to 2020)", d)
 	}
@@ -78,7 +78,7 @@ func TestBuildSeason_February29UsesFebruary28(t *testing.T) {
 	// The 2028 season has a February 29. Past seasons' February 29 values are 999 and must not count.
 	values := constantSeasons(1981, 2027)
 	values = append(values, WaterValue{Date: "2024-02-29", WaterIn: 999}, WaterValue{Date: "2028-02-29", WaterIn: 7})
-	h := buildSeason(values, time.Date(2028, 3, 1, 0, 0, 0, 0, time.UTC))
+	h := buildSeason(values, time.Date(2028, 3, 1, 0, 0, 0, 0, time.UTC), false)
 	if len(h.days) != 366 {
 		t.Fatalf("%d days, want 366", len(h.days))
 	}
@@ -97,7 +97,7 @@ func TestBuildSeason_DropsBadValuesAndLaterDates(t *testing.T) {
 		{Date: "2026-12-31", WaterIn: 4},
 		{Date: "2026-12-04", WaterIn: 0},
 	}
-	h := buildSeason(values, time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC))
+	h := buildSeason(values, time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC), false)
 	for _, date := range []string{"2026-12-01", "2026-12-02", "2026-12-03", "2026-12-31"} {
 		if d := day(t, h, date); d.WaterIn != nil {
 			t.Errorf("%s = %v, want null", date, *d.WaterIn)
@@ -114,7 +114,7 @@ func TestBuildSeason_DropsBadValuesAndLaterDates(t *testing.T) {
 func TestBuildSeason_PastSeasonsAreTheLast10AndTheHighestAndLowestPeaks(t *testing.T) {
 	// 1981 to 2026; 1981 (the lowest) and 2024 have only 150 days and are left out.
 	values := constantSeasons(1981, 2026, 1981, 2024)
-	h := buildSeason(values, time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC))
+	h := buildSeason(values, time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC), false)
 	var seasons []int
 	for _, ps := range h.past {
 		seasons = append(seasons, ps.Season)
