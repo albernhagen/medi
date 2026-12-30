@@ -297,8 +297,7 @@ func TestRunWithNothingToChangeMakesNoWrite(t *testing.T) {
 }
 
 func TestAllStaleScoresKeepEveryStoredFactor(t *testing.T) {
-	old := ok(score("gfs_seamless", 1, 60, 10, 8))
-	old.From, old.To = "2026-10-01", "2026-11-29" // the nightly job stopped a month ago
+	old := aged(20) // the nightly job stopped 20 days ago
 	for name, latest := range map[string][]LocationScores{
 		"all stale":            {{Point: red, Result: old}, {Point: rogers, Result: old}},
 		"stale and no station": {{Point: red, Result: old}, {Point: rogers, Result: forecastscore.Result{Status: forecastscore.StatusNoStation}}},
@@ -308,6 +307,107 @@ func TestAllStaleScoresKeepEveryStoredFactor(t *testing.T) {
 		if !errors.Is(err, ErrNoScoresQualify) || store.applies != 0 || len(store.entries) != 2 {
 			t.Errorf("%s: err %v, %d writes, %d entries; want ErrNoScoresQualify and both kept", name, err, store.applies, len(store.entries))
 		}
+	}
+}
+
+// aged is scores that would qualify but for their last day, which is days before the fixed clock's date.
+func aged(days int) forecastscore.Result {
+	r := ok(score("gfs_seamless", 1, 58, 12, 8))
+	to := fixed.AddDate(0, 0, -days)
+	r.From, r.To = to.AddDate(0, 0, -59).Format(time.DateOnly), to.Format(time.DateOnly)
+	return r
+}
+
+func TestADeadStationsFactorIsKeptForThirtyDaysThenRemoved(t *testing.T) {
+	// The only saved location's station reports up to 29 December, then never again.
+	scores := fakeScores{latest: []LocationScores{{Point: red, Result: ok(score("gfs_seamless", 1, 58, 12, 8))}}}
+	store := newStore()
+	for age := 1; age <= MaxKeepDays+2; age++ {
+		now := fixed.AddDate(0, 0, age-1)
+		applies := store.applies
+		report, err := NewService(scores, store, func() time.Time { return now }).Run(context.Background())
+		_, stored := store.entries[red]
+		switch {
+		case age <= MaxStaleDays: // still fresh
+			if err != nil || !stored || report.Stored != 1 {
+				t.Errorf("age %d: report %+v, err %v; want the factor stored", age, report, err)
+			}
+		case age <= MaxKeepDays: // looks like a stopped job
+			if !errors.Is(err, ErrNoScoresQualify) || !stored || store.applies != applies {
+				t.Errorf("age %d: err %v, stored %v; want ErrNoScoresQualify and the factor kept", age, err, stored)
+			}
+		case age == MaxKeepDays+1:
+			if err != nil || stored || report.Removed != 1 {
+				t.Errorf("age %d: report %+v, err %v; want the factor removed", age, report, err)
+			}
+		default: // nothing is left to keep, so no more errors
+			if err != nil || store.applies != applies {
+				t.Errorf("age %d: err %v, %d writes; want neither", age, err, store.applies-applies)
+			}
+		}
+	}
+}
+
+func TestAFreshLocationMeansAStaleOnesFactorIsRemoved(t *testing.T) {
+	shortPeriod := ok(score("gfs_seamless", 1, 30, 10, 8))
+	shortPeriod.From = "2026-11-30" // 30 days: fresh, but gives no factor
+	for name, tc := range map[string]struct {
+		fresh forecastscore.Result
+		want  Report
+	}{
+		"fresh with a factor": {ok(score("gfs_seamless", 1, 58, 12, 8)),
+			Report{Locations: 2, Stored: 1, Factors: 1, NoStation: 1, Removed: 1}},
+		"fresh with no qualifying model": {ok(score("gfs_seamless", 1, 10, 2, 1)),
+			Report{Locations: 2, NoModel: 1, NoStation: 1, Removed: 1}},
+		"fresh with too short a period": {shortPeriod,
+			Report{Locations: 2, NoStation: 2, Removed: 1}},
+	} {
+		// The stale location is one day past fresh, well inside the keep limit, and listed first.
+		latest := []LocationScores{{Point: red, Result: aged(MaxStaleDays + 1)}, {Point: rogers, Result: tc.fresh}}
+		store := newStore(red)
+		report, err := NewService(fakeScores{latest: latest}, store, clock).Run(context.Background())
+		if err != nil || report != tc.want {
+			t.Errorf("%s: report %+v, err %v; want %+v", name, report, err, tc.want)
+		}
+		if _, stored := store.entries[red]; stored {
+			t.Errorf("%s: the stale location kept its factor", name)
+		}
+	}
+}
+
+func TestAStoppedJobRemovesOnlyFactorsPastTheKeepLimit(t *testing.T) {
+	gone := Point{LatE2: 3900, LonE2: -10600} // stored, but no longer in the scores
+	latest := []LocationScores{
+		{Point: red, Result: aged(MaxKeepDays)},
+		{Point: rogers, Result: aged(MaxKeepDays + 1)},
+	}
+	store := newStore(red, rogers, gone)
+	report, err := NewService(fakeScores{latest: latest}, store, clock).Run(context.Background())
+	if !errors.Is(err, ErrNoScoresQualify) || report.Removed != 1 {
+		t.Errorf("report %+v, err %v; want ErrNoScoresQualify and one removed", report, err)
+	}
+	_, hasRed := store.entries[red]
+	_, hasRogers := store.entries[rogers]
+	_, hasGone := store.entries[gone]
+	if !hasRed || hasRogers || !hasGone {
+		t.Errorf("entries = %+v, want only rogers removed", store.entries)
+	}
+
+	// A failed write is reported as itself, and nothing changes.
+	boom := errors.New("firestore answered 503")
+	store = newStore(red, rogers)
+	store.writeErr = boom
+	if _, err := NewService(fakeScores{latest: latest}, store, clock).Run(context.Background()); !errors.Is(err, boom) || len(store.entries) != 2 {
+		t.Errorf("err %v, %d entries; want the write failure and both kept", err, len(store.entries))
+	}
+}
+
+func TestAPointListedTwiceIsKeptWhileEitherEntryIsWithinTheKeepLimit(t *testing.T) {
+	store := newStore(red)
+	latest := []LocationScores{{Point: red, Result: aged(MaxKeepDays + 1)}, {Point: red, Result: aged(MaxKeepDays)}}
+	_, err := NewService(fakeScores{latest: latest}, store, clock).Run(context.Background())
+	if !errors.Is(err, ErrNoScoresQualify) || len(store.entries) != 1 {
+		t.Errorf("err %v, %d entries; want ErrNoScoresQualify and red kept", err, len(store.entries))
 	}
 }
 

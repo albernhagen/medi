@@ -1,6 +1,6 @@
 ---
 title: Store a water factor per saved location and model, worked out from the nightly scores
-status: superseded by ADR-0209
+status: superseded by ADR-0209; its "Stalled scores keep the factors" rule was superseded first by ADR-0208
 date: 2026-12-30
 ---
 

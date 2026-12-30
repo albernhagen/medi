@@ -1,30 +1,10 @@
-// The measured snow depth section (MEDI-192, design.md: Measured snow depth): the newest reading
-// at the nearest SNOTEL station, its change over a week, the station, and a 30-day chart. The page
-// streams it in on its own: the forecast shows while it loads, and a failure shows here only.
-// Server-rendered: the chart is plain SVG that stretches sideways, with its text in HTML so it
-// never shrinks.
-import { Suspense, type ReactNode } from "react";
+// A snow station's last 30 days (MEDI-192, design.md: Nearby stations and places): the newest
+// reading, its change over a week, the station, and a chart. It opens under the station's row in the
+// station table (MEDI-306, nearby-view.tsx). The chart is plain SVG that stretches sideways, with
+// its text in HTML so it never shrinks.
 import { Measure } from "../../components/measure";
-import { tooManyRequestsText } from "../../lib/rate-limit";
 import { spokenLengths } from "../../lib/units";
-import {
-  MAX_STATION_MILES,
-  measuredDepthView,
-  type DepthChartView,
-  type MeasuredDepthView,
-  type SnowDepthResult,
-} from "./measured-depth";
-
-const HEADING_ID = "measured-depth-heading";
-
-export function MeasuredDepthFrame({ children }: { children: ReactNode }) {
-  return (
-    <section id="measured-depth" className="measured-depth" aria-labelledby={HEADING_ID}>
-      <h2 id={HEADING_ID}>Measured snow depth</h2>
-      {children}
-    </section>
-  );
-}
+import type { DepthChartView, MeasuredDepthView } from "./measured-depth";
 
 /** Bars from 0 to each day's depth; a missing day has no bar, so it is a gap, never 0. */
 function DepthChart({ chart }: { chart: DepthChartView }) {
@@ -90,7 +70,7 @@ function DepthChart({ chart }: { chart: DepthChartView }) {
 
 export function MeasuredDepth({ view }: { view: MeasuredDepthView }) {
   return (
-    <MeasuredDepthFrame>
+    <div className="measured-depth">
       {view.latest ? (
         <div className="depth-latest">
           <p className="large-reading">
@@ -138,61 +118,6 @@ export function MeasuredDepth({ view }: { view: MeasuredDepthView }) {
           </div>
         </div>
       ) : null}
-    </MeasuredDepthFrame>
-  );
-}
-
-/** The section once the API has answered: the depth, why there is none, or nothing. */
-export async function LiveMeasuredDepth({
-  result,
-  pointElevationFeet,
-}: {
-  result: Promise<SnowDepthResult | null>;
-  pointElevationFeet: number;
-}) {
-  // loadSnowDepth rejects only with the redirect to sign-in, which must reach Next.js.
-  const answer = await result;
-  if (answer === null) return null;
-  if (!answer.ok) {
-    return (
-      <MeasuredDepthFrame>
-        {answer.failure === "no_station" ? (
-          <p>
-            No SNOTEL snow station is within {MAX_STATION_MILES} miles of this point, so Medi has no
-            measured depth here.
-          </p>
-        ) : answer.failure === "rate_limited" ? (
-          <p role="alert">{tooManyRequestsText(answer.retryAfterSeconds)}</p>
-        ) : (
-          <p role="alert">
-            The measured snow depth didn&apos;t load from SNOTEL. Try again in a few minutes.
-          </p>
-        )}
-      </MeasuredDepthFrame>
-    );
-  }
-  return <MeasuredDepth view={measuredDepthView(answer.depth, pointElevationFeet)} />;
-}
-
-/** The section, streamed in apart from the rest of the page, with a loading line while it waits. */
-export function MeasuredDepthSlot({
-  result,
-  pointElevationFeet,
-}: {
-  result: Promise<SnowDepthResult | null>;
-  pointElevationFeet: number;
-}) {
-  return (
-    <Suspense
-      fallback={
-        <MeasuredDepthFrame>
-          <p className="note quiet" role="status">
-            Loading the measured snow depth from SNOTEL.
-          </p>
-        </MeasuredDepthFrame>
-      }
-    >
-      <LiveMeasuredDepth result={result} pointElevationFeet={pointElevationFeet} />
-    </Suspense>
+    </div>
   );
 }

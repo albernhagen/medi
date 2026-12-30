@@ -29,6 +29,7 @@ import (
 	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/providers/photon"
 	"medi/internal/providers/snotel"
+	"medi/internal/providers/usgs"
 	"medi/internal/ratelimit"
 	"medi/internal/snowpack"
 	"medi/internal/summary"
@@ -51,7 +52,8 @@ type App struct {
 	router          *gin.Engine
 	logger          *slog.Logger
 	locationService location.Service
-	// placesService serves GET /places/search from Photon, cached per query (MEDI-283, ADR-0114).
+	// placesService serves GET /places/search and GET /places/around from Photon, cached per query and per
+	// point (MEDI-283, ADR-0114; MEDI-306, ADR-0206).
 	placesService  PlacesService
 	weatherService weather.Service
 	// stationFits holds each point's stored station fit, read by GET /weather/forecast for the adjusted
@@ -309,7 +311,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		router:                router,
 		logger:                logger,
 		locationService:       locationSvc,
-		placesService:         places.NewService(photon.NewClient(logger, cfg.App.UserAgent), time.Now),
+		placesService:         places.NewService(photon.NewClient(logger, cfg.App.UserAgent), usgsElevations{usgs.NewClient(logger, cfg.App.UserAgent)}, time.Now),
 		cfg:                   cfg,
 		weatherService:        weatherSvc,
 		stationFits:           weather.NoStationFits{},

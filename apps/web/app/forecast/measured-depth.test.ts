@@ -1,17 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { ForecastState } from "./forecast";
 import {
   asksSnowDepth,
   changeText,
   dayText,
   depthChart,
-  lookUpSnowDepth,
   measuredDepthView,
   stationName,
   whereText,
   type ApiSnowDay,
   type ApiSnowDepth,
-  type SnowDepthSource,
 } from "./measured-depth";
 import { sampleForecast } from "./sample";
 
@@ -44,34 +42,18 @@ const station = {
 
 const answer = (d: ApiSnowDay[]): ApiSnowDepth => ({ station, days: d });
 
-describe("asksSnowDepth and lookUpSnowDepth", () => {
-  const source = () => {
-    const getSnowDepth = vi.fn<SnowDepthSource["getSnowDepth"]>(async () => ({
-      ok: false,
-      failure: "no_station",
-    }));
-    return { getSnowDepth };
-  };
-
-  it("GivenAUsPoint_ThenAsksForThePoint", async () => {
-    const api = source();
-    expect(asksSnowDepth(stateIn("US"))).toBe(true);
-    await lookUpSnowDepth(stateIn("us"), api);
-    expect(api.getSnowDepth).toHaveBeenCalledWith({ latitude: 37.8989, longitude: -107.7128 });
+describe("asksSnowDepth", () => {
+  it.each([
+    ["US", true],
+    ["us", true],
+    ["CA", false],
+    ["", false],
+  ])("GivenCountry %j_Then%s", (code, asks) => {
+    expect(asksSnowDepth(stateIn(code))).toBe(asks);
   });
 
-  it.each(["CA", ""])("GivenCountry %j_ThenMakesNoCall", async (code) => {
-    const api = source();
-    expect(asksSnowDepth(stateIn(code))).toBe(false);
-    expect(await lookUpSnowDepth(stateIn(code), api)).toBeNull();
-    expect(api.getSnowDepth).not.toHaveBeenCalled();
-  });
-
-  it("GivenNoForecast_ThenMakesNoCall", async () => {
-    const api = source();
-    const failed: ForecastState = { status: "failed", input, failure: "unavailable" };
-    expect(await lookUpSnowDepth(failed, api)).toBeNull();
-    expect(api.getSnowDepth).not.toHaveBeenCalled();
+  it("GivenNoForecast_ThenFalse", () => {
+    expect(asksSnowDepth({ status: "failed", input, failure: "unavailable" })).toBe(false);
   });
 });
 

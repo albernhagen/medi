@@ -215,7 +215,7 @@ describe("AppShell", () => {
       "discussion.tsx",
       "town.tsx",
       "avalanche.tsx",
-      "measured-depth-section.tsx",
+      "nearby-section.tsx",
       "season-snowpack-section.tsx",
       "accuracy-section.tsx",
     ]

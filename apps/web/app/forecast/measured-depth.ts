@@ -1,9 +1,10 @@
-// Domain for the forecast page's measured snow depth (MEDI-192): the API's GET /snow/depth answer
-// (docs/features/snow-depth.md), when to ask for it and what the section shows. The depths are
-// measured at the nearest SNOTEL station, the USDA's automatic mountain snow stations. Pure
-// functions only: no React, no fetch, no clock.
+// Domain for a snow station's 30-day depth chart (MEDI-192), which opens under its row in the
+// forecast page's station table (MEDI-306): the API's GET /snow/depth answer
+// (docs/features/snow-depth.md) and what the chart and its words show. The depths are measured at a
+// SNOTEL station, one of the USDA's automatic mountain snow stations. Pure functions only: no
+// React, no fetch, no clock.
 
-import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
+import type { Coordinates } from "../../lib/coordinates";
 import { length, lengthNumber } from "../../lib/units";
 import { linearScale, niceDomain } from "./chart-geometry";
 import type { ForecastState } from "./forecast";
@@ -49,20 +50,9 @@ export interface SnowDepthSource {
   getSnowDepth(coordinates: Coordinates): Promise<SnowDepthResult>;
 }
 
-/** Only a US point asks: SNOTEL is a US network, so a Canadian or unknown point makes no call. */
+/** SNOTEL is a US network, so what names a SNOTEL station shows only for a US point. */
 export function asksSnowDepth(state: ForecastState): boolean {
   return state.status === "ready" && state.forecast.point.countryCode.toUpperCase() === "US";
-}
-
-/** The depth for the typed point, or null when the page has no section for it. */
-export async function lookUpSnowDepth(
-  state: ForecastState,
-  source: SnowDepthSource,
-): Promise<SnowDepthResult | null> {
-  if (!asksSnowDepth(state)) return null;
-  const parsed = parseCoordinates(state.input);
-  if (!parsed.ok) return null;
-  return source.getSnowDepth(parsed.coordinates);
 }
 
 // --- What the section shows ---

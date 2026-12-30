@@ -17,6 +17,8 @@ import {
   project,
   unitsPerPixel,
   unproject,
+  viewAround,
+  viewBounds,
   viewBox,
   zoneAt,
   zoneLine,
@@ -287,5 +289,23 @@ describe("card text", () => {
     expect(
       lookupFailureText({ ok: false, failure: "rate_limited", retryAfterSeconds: 40 }),
     ).toContain("Try again in 40 seconds");
+  });
+});
+
+describe("viewAround and viewBounds (MEDI-306)", () => {
+  const point = { latitude: 37.8986, longitude: -107.7123 };
+
+  it("GivenOthers_ThenThePointIsInTheMiddleAndEveryOneIsInTheBox", () => {
+    const far = { latitude: 38.05, longitude: -107.9 };
+    const [[west, south], [east, north]] = viewBounds(viewAround(point, [point, far]));
+    expect((west + east) / 2).toBeCloseTo(point.longitude, 4);
+    expect((south + north) / 2).toBeCloseTo(point.latitude, 2);
+    expect(west).toBeLessThan(far.longitude);
+    expect(north).toBeGreaterThan(far.latitude);
+  });
+
+  it("GivenNoOthers_ThenAboutSixteenMilesAcross", () => {
+    const [[west], [east]] = viewBounds(viewAround(point, []));
+    expect(east - west).toBeCloseTo(0.3, 4);
   });
 });

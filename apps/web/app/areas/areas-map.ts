@@ -184,6 +184,31 @@ export function initialView(points: readonly Coordinates[]): MapView {
   return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, width: clampWidth(width) };
 }
 
+/** The narrowest a view round one point opens, in degrees of longitude: about 16 miles at 38° north. */
+const AROUND_DEGREES = 0.3;
+
+/** The first view round one point (MEDI-306): the point in the middle, and every other in view. */
+export function viewAround(point: Coordinates, others: readonly Coordinates[]): MapView {
+  const centre = project(point);
+  const reach = others
+    .map(project)
+    .map((p) => Math.max(...[p.x - centre.x, p.y - centre.y].map(Math.abs)));
+  // Room past the farthest one for its label.
+  const width = Math.max(...reach.map((r) => r * 2 * 1.3), (WORLD / 360) * AROUND_DEGREES);
+  return { ...centre, width: clampWidth(width) };
+}
+
+/** A view's square as a `[[west, south], [east, north]]` box, for the base map. */
+export function viewBounds(view: MapView): [LonLat, LonLat] {
+  const half = view.width / 2;
+  const southWest = unproject({ x: view.x - half, y: view.y + half });
+  const northEast = unproject({ x: view.x + half, y: view.y - half });
+  return [
+    [southWest.longitude, southWest.latitude],
+    [northEast.longitude, northEast.latitude],
+  ];
+}
+
 /** Zooms by `factor` (2 is in, 0.5 is out) about the centre. */
 export function zoom(view: MapView, factor: number): MapView {
   return { ...view, width: clampWidth(view.width / factor) };

@@ -12,7 +12,8 @@ import {
   type ForecastState,
 } from "./forecast";
 import type { AccuracyResult } from "./forecast-accuracy";
-import { stationName, type SnowDepthResult } from "./measured-depth";
+import { stationName } from "./measured-depth";
+import { nearbyStationName, type NearbyStationsResult } from "./nearby";
 import { seasonStationName, type SnowSeasonResult } from "./season-snowpack";
 import { townShown, type TownForecastResult } from "./town-forecast";
 
@@ -220,16 +221,21 @@ export function townLinks(result: TownForecastResult | null): SourceLink[] {
   ]);
 }
 
-/** Each measured snow station's own page: the snow depth's, then the accuracy table's. */
+/** Each measured snow station's own page: the station table's, then the accuracy table's. */
 export function stationLinks(
-  depth: SnowDepthResult | null,
+  nearby: NearbyStationsResult | null,
   accuracy: AccuracyResult | null,
 ): SourceLink[] {
   const scored = accuracy?.ok ? accuracy.accuracy.station : null;
   return kept([
-    depth?.ok
-      ? sourceLink(`${stationName(depth.depth.station.name)} station`, depth.depth.station.url)
-      : null,
+    ...(nearby?.ok
+      ? nearby.stations.map((s) =>
+          // British Columbia's stations share one page: the province's dataset.
+          s.network === "SNOTEL"
+            ? sourceLink(`${nearbyStationName(s)} station`, s.url)
+            : sourceLink("British Columbia's snow stations", s.url),
+        )
+      : []),
     scored
       ? sourceLink(
           scored.network === "BC snow station"

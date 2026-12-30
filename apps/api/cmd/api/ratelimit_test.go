@@ -62,7 +62,7 @@ func TestRateLimit_GivenOverTheLimit_Then429WithRetryAfterAndOthersServed(t *tes
 // apps/web/app/areas/request-count.test.tsx and listed in docs/features/rate-limit.md. A save or a
 // rename is its own request plus one more forecast page, which Next.js renders in the action's answer.
 const (
-	forecastPageRequests = 12
+	forecastPageRequests = 13
 	saveRequests         = 1 + forecastPageRequests
 	renameRequests       = 1 + forecastPageRequests
 )
