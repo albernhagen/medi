@@ -123,8 +123,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		return 1
 	}
 	if result.Outcome == videoforecast.LimitReached {
-		// The newest video isn't stored, so earlier runs today used up the requests and failed.
-		logger.Warn("video transcript not stored: today's Gemini requests are used up, so earlier runs today failed",
+		// The newest video isn't stored. Most likely earlier runs today used up the requests and failed.
+		logger.Warn("video transcript not stored: today's Gemini requests are used up; earlier runs today may have failed",
 			"video", result.Video.ID, "limit", videoforecast.MaxAttemptsPerDay)
 	} else {
 		logger.Info("video transcript run", "outcome", string(result.Outcome), "video", result.Video.ID)

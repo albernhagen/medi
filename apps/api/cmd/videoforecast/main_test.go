@@ -70,7 +70,7 @@ func TestLimitReachedLogsWarning(t *testing.T) {
 	if code != 0 {
 		t.Errorf("code = %d, want 0", code)
 	}
-	if !strings.Contains(logs, "level=WARN") || !strings.Contains(logs, "earlier runs today failed") {
+	if !strings.Contains(logs, "level=WARN") || !strings.Contains(logs, "earlier runs today may have failed") {
 		t.Errorf("logs = %q, want a warning that earlier runs failed", logs)
 	}
 }

@@ -18,7 +18,7 @@ Chris Tomer posts a "Mountain Weather Update" video on the YouTube channel @TheC
 
 On any error (YouTube, Gemini including HTTP 402 for an empty prepaid balance, or Firestore), nothing is stored or deleted, so the last stored transcript stays. The log has the HTTP status and never the key.
 
-A run that finds the day's 3 requests used up logs a warning, because the newest video is still not stored and earlier runs that day must have failed.
+A run that finds the day's 3 requests used up logs a warning, because the newest video is still not stored and earlier runs that day may have failed.
 
 A stored transcript is never refreshed, even if the channel changes the video under the same ID. To store it again, delete `videoTranscripts/{videoId}` in the Firestore console; the next run asks Gemini again if the day's requests allow it.
 
