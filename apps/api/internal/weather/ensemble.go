@@ -63,6 +63,10 @@ type EnsembleProvider interface {
 // ProbabilityService turns ensemble members into percentiles and chances.
 type ProbabilityService interface {
 	GetProbabilities(point types.ForecastPoint) (*Probabilities, error)
+	// GetProbabilitiesAtElevation is GetProbabilities at another elevation of the point, worked out from
+	// the stored ensembles at the point's own elevation with no new call (MEDI-348).
+	// ErrElevationOutOfRange means the elevation is outside the allowed range.
+	GetProbabilitiesAtElevation(point types.ForecastPoint, elevationFeet float64) (*Probabilities, error)
 }
 
 // Probabilities is the ensemble outlook for a point: per model and for all models together.
@@ -80,6 +84,9 @@ type Probabilities struct {
 	Models []ModelProbabilities
 	// Combined is every model's members together, each model weighted equally.
 	Combined ModelProbabilities
+	// Derived is set when the chances were worked out at another elevation (MEDI-348); ForecastPoint then
+	// carries that elevation.
+	Derived *DerivedElevation
 }
 
 // ModelProbabilities is one model's percentiles and chances, or all models' for EnsembleAll.
@@ -125,6 +132,7 @@ type Chance struct {
 // (ADR-0109). The weather Service implements it, over the shared forecast cache.
 type ForecastSource interface {
 	GetForecast(point types.ForecastPoint) (*Forecast, error)
+	GetForecastAtElevation(point types.ForecastPoint, elevationFeet float64) (*Forecast, error)
 }
 
 type probabilityService struct {
@@ -160,6 +168,75 @@ func NewProbabilityServiceWithProvider(provider EnsembleProvider, forecasts Fore
 // answers with the other's models. It fails only when both do, with the daily limit only when both were
 // refused.
 func (s *probabilityService) GetProbabilities(point types.ForecastPoint) (*Probabilities, error) {
+	merged, err := s.ensembles(point)
+	if err != nil {
+		return nil, err
+	}
+	return computeProbabilities(point, merged, s.snowRatios(point))
+}
+
+// GetProbabilitiesAtElevation reads the same ensembles as GetProbabilities, at the point's own elevation,
+// and the forecast worked out at elevationFeet. Ensemble members send no temperature, so each hour's
+// snow share moves with that forecast's median temperature (movedSnowShare) and its snow ratio is that
+// forecast's. Without that forecast the chances can't be moved, so the call fails.
+func (s *probabilityService) GetProbabilitiesAtElevation(point types.ForecastPoint, elevationFeet float64) (*Probabilities, error) {
+	own := point.Elevation.Feet
+	if !ValidElevation(own, elevationFeet) {
+		return nil, ErrElevationOutOfRange
+	}
+	if elevationFeet == own {
+		return s.GetProbabilities(point)
+	}
+	merged, err := s.ensembles(point)
+	if err != nil {
+		return nil, err
+	}
+	forecast, err := s.forecasts.GetForecastAtElevation(point, elevationFeet)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get the forecast at the other elevation: %w", err)
+	}
+	split := &derivedSplit{shift: TemperatureShiftF(own, elevationFeet), temperatures: medianTemperatures(forecast)}
+	derivedPoint := point
+	derivedPoint.Elevation = types.NewElevationFromFeet(elevationFeet)
+	p, err := computeProbabilitiesWith(derivedPoint, merged, forecastSnowRatios(forecast), split)
+	if err != nil {
+		return nil, err
+	}
+	p.Derived = newDerivedElevation(own, elevationFeet, false)
+	p.Derived.Notes = append(p.Derived.Notes, "Ensemble members send no temperature, so each hour's rain or snow split moves with the models' median temperature at this elevation.")
+	return p, nil
+}
+
+// derivedSplit moves each member's rain or snow split to another elevation: shift is the temperature
+// change in °F, and temperatures the models' median temperature there, keyed by the hour's start in Unix
+// seconds.
+type derivedSplit struct {
+	shift        float64
+	temperatures map[int64]float64
+}
+
+// medianTemperatures is the median temperature of the forecast's models in consensus for each hour, keyed
+// by the hour's start in Unix seconds. An hour with no temperature is left out.
+func medianTemperatures(f *Forecast) map[int64]float64 {
+	out := map[int64]float64{}
+	for _, day := range f.DailyForecasts {
+		for _, h := range day.HourlyForecasts {
+			var values []float64
+			for model, t := range h.Temperature {
+				if modelInfo(model).InConsensus {
+					values = append(values, t.Fahrenheit)
+				}
+			}
+			if len(values) > 0 {
+				out[h.Start.Unix()] = median(values)
+			}
+		}
+	}
+	return out
+}
+
+// ensembles makes both ensemble requests at once and merges the answers.
+func (s *probabilityService) ensembles(point types.ForecastPoint) (*openmeteo.EnsembleAPIResponse, error) {
 	requests := openmeteo.EnsembleRequests
 	answers := make([]*openmeteo.EnsembleAPIResponse, len(requests))
 	errs := make([]error, len(requests))
@@ -204,7 +281,7 @@ func (s *probabilityService) GetProbabilities(point types.ForecastPoint) (*Proba
 		}
 		return nil, ErrNoEnsembleData
 	}
-	return computeProbabilities(point, mergeEnsembles(got), s.snowRatios(point))
+	return mergeEnsembles(got), nil
 }
 
 // mergeEnsembles puts the answers' columns on one hourly time list. That is the list of the answer that
@@ -279,6 +356,11 @@ func (s *probabilityService) snowRatios(point types.ForecastPoint) map[int64]flo
 		s.logger.Warn("no forecast for snow ratios; using the default ratio", "ratio", DefaultSnowRatio, "error", err)
 		return nil
 	}
+	return forecastSnowRatios(forecast)
+}
+
+// forecastSnowRatios is the forecast's snow ratio for each hour, keyed by the hour's start in Unix seconds.
+func forecastSnowRatios(forecast *Forecast) map[int64]float64 {
 	ratios := map[int64]float64{}
 	for _, day := range forecast.DailyForecasts {
 		for _, h := range day.HourlyForecasts {
@@ -299,6 +381,12 @@ type memberSeries struct {
 // snowRatios maps an hour's start in Unix seconds to its snow ratio; an hour it lacks uses DefaultSnowRatio.
 // Each member's Open-Meteo 7:1 snowfall is turned into snow at those ratios first (ADR-0109).
 func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPIResponse, snowRatios map[int64]float64) (*Probabilities, error) {
+	return computeProbabilitiesWith(point, resp, snowRatios, nil)
+}
+
+// computeProbabilitiesWith is computeProbabilities with each member's rain or snow split moved by split,
+// when it is set, before the snow is worked out.
+func computeProbabilitiesWith(point types.ForecastPoint, resp *openmeteo.EnsembleAPIResponse, snowRatios map[int64]float64, split *derivedSplit) (*Probabilities, error) {
 	location, err := time.LoadLocation(resp.Timezone)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load timezone location %s: %w", resp.Timezone, err)
@@ -328,6 +416,17 @@ func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPI
 			hourRatios[i] = r
 		}
 	}
+	// hourTemps is the median temperature at the other elevation for each hour; NaN where it is unknown.
+	var hourTemps []float64
+	if split != nil {
+		hourTemps = make([]float64, n)
+		for i, h := range hours {
+			hourTemps[i] = math.NaN()
+			if t, ok := split.temperatures[h.Unix()]; ok {
+				hourTemps[i] = t
+			}
+		}
+	}
 	// A day is covered only when the time list has every hour of it (23 or 25 on a clock change).
 	covered := make([]bool, len(days))
 	for d, midnight := range days {
@@ -345,7 +444,7 @@ func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPI
 
 	var perModel [][]memberSeries
 	for _, m := range EnsembleModels {
-		members := modelMembers(resp, ensembleKeys[m.ID], n, dayHours, covered, hourRatios)
+		members := modelMembers(resp, ensembleKeys[m.ID], n, dayHours, covered, hourRatios, split, hourTemps)
 		if len(members) == 0 {
 			continue // a model with no values is left out, never counted as 0
 		}
@@ -363,12 +462,15 @@ func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPI
 
 // modelMembers builds the series of each member of one model that has any value. Snowfall is turned into
 // snow at hourRatios in new columns; the cached answer is never changed.
-func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, dayHours [][]int, covered []bool, hourRatios []float64) []memberSeries {
+func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, dayHours [][]int, covered []bool, hourRatios []float64, split *derivedSplit, hourTemps []float64) []memberSeries {
+	precip := resp.Members(openmeteo.EnsemblePrecipitation, key)
 	snow := map[int][]*float64{}
 	for k, column := range resp.Members(openmeteo.EnsembleSnowfall, key) {
+		if split != nil {
+			column = movedMemberSnowfall(column, precip[k], split.shift, hourTemps)
+		}
 		snow[k] = convertSnowfall(column, hourRatios)
 	}
-	precip := resp.Members(openmeteo.EnsemblePrecipitation, key)
 	gust := resp.Members(openmeteo.EnsembleWindGusts, key)
 	numbers := map[int]bool{}
 	for _, columns := range []map[int][]*float64{snow, precip, gust} {
@@ -405,6 +507,28 @@ func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, dayHou
 		members = append(members, s)
 	}
 	return members
+}
+
+// movedMemberSnowfall is one member's Open-Meteo 7:1 snowfall with each hour's snow share moved by shift
+// °F, in a new slice, so convertSnowfall can turn it into snow as before. The share at the member's own
+// elevation is its snow water (snowfall over 7) over its water; the temperature there is the hour's
+// median at the other elevation less shift. An hour with no water or no temperature keeps its snowfall.
+func movedMemberSnowfall(snowfall, water []*float64, shift float64, hourTemps []float64) []*float64 {
+	out := make([]*float64, len(snowfall))
+	for i, v := range snowfall {
+		if v == nil {
+			continue
+		}
+		moved := *v
+		w, ok := valueAt(water, i)
+		if ok && w > 0 && i < len(hourTemps) && !math.IsNaN(hourTemps[i]) {
+			share := min(1, *v/OpenMeteoSnowRatio/w)
+			to := hourTemps[i]
+			moved = movedSnowShare(share, to-shift, to) * w * OpenMeteoSnowRatio
+		}
+		out[i] = &moved
+	}
+	return out
 }
 
 // summarize takes percentiles and chances across groups of members. Each group is one model; every group

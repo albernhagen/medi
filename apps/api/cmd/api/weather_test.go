@@ -29,10 +29,17 @@ type stubWeatherService struct {
 	discussion *weather.ForecastDiscussion
 	err        error
 	gotPoint   types.ForecastPoint
+	gotFeet    float64
 }
 
 func (s *stubWeatherService) GetForecast(point types.ForecastPoint) (*weather.Forecast, error) {
 	s.gotPoint = point
+	return s.forecast, s.err
+}
+
+func (s *stubWeatherService) GetForecastAtElevation(point types.ForecastPoint, feet float64) (*weather.Forecast, error) {
+	s.gotPoint = point
+	s.gotFeet = feet
 	return s.forecast, s.err
 }
 

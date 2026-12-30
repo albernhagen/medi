@@ -7,7 +7,7 @@ Watch it under Actions, [Deploy](https://github.com/albernhagen/medi/actions/wor
 ## Change the infrastructure
 
 1. Merge the PR. Its **Terraform plan** check shows the counts and the resources that would change, compared with the last apply. A PR that also changes a workflow can't be planned there.
-2. GitHub emails you that [Terraform apply](https://github.com/albernhagen/medi/actions/workflows/terraform-apply.yml) waits for you. The run's summary shows the plan against what is live. Press **Review deployments**, then **Approve and deploy**, or **Reject**.
+2. GitHub emails you that [Terraform apply](https://github.com/albernhagen/medi/actions/workflows/terraform-apply.yml) waits for you. The run's summary shows the plan against what is live. Press **Review deployments**, then **Approve and deploy**, or **Reject**. If a deploy is running, the apply waits for that one: usually under 25 minutes, 80 at most. Later deploys wait for the apply, 25 minutes at most. The step "Wait for a running deploy" shows which one it waits for.
 
 It applies only what you approved. If something changed in between, it stops and says so: run the workflow again. A plan that destroys something you didn't expect, or changes a Cloud Run service or job: reject it.
 
@@ -15,9 +15,11 @@ An open approval holds back later applies, so reject one you don't want. A run f
 
 ## Change a setting
 
-- **Most settings** are in `infra/prod/services.tf`, `digest.tf` or a default in `variables.tf`. Merge the change and approve the apply. A deploy then ships it on its own.
+- **Most settings** are in `infra/prod/services.tf`, `digest.tf`, `video-forecast.tf`, `forecastcheck.tf` or a default in `variables.tf`. Merge the change and approve the apply. A deploy then ships it on its own.
 - **A private setting,** such as the alert address, is in the secret `TFVARS`. GitHub never shows a secret again, so keep your own copy of `terraform.tfvars`. Paste the whole new text into both environments, `plan` and `apply`, under Settings, [Environments](https://github.com/albernhagen/medi/settings/environments). Then run Terraform apply from Actions and approve it.
 - **A new value for an app secret,** such as the Claude key: add a version in [Secret Manager](https://console.cloud.google.com/security/secret-manager), then run [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml) from Actions.
+
+- **A new Gemini key:** save it as the repository secret `GEMINI_API_KEY` under Settings, [Actions secrets](https://github.com/albernhagen/medi/settings/secrets/actions), then run Deploy from Actions.
 
 Don't change settings in the Google Cloud console: the next deploy overwrites them.
 
@@ -28,7 +30,7 @@ A release that doesn't start or answer never gets traffic. One that starts but a
 1. **Go back now.** In [Cloud Run](https://console.cloud.google.com/run), open the service, then **Revisions**, **Manage traffic**, and give the previous revision 100%. That takes seconds. The deploy run's summary names it.
 2. **Then revert the commit on `main`.** The next deploy always ships `main`, so without the revert it brings the problem back.
 
-The digest job has no revisions. The revert's deploy fixes it; to stop it sooner, pause its three schedules in Cloud Scheduler.
+The three jobs have no revisions. The revert's deploy fixes them; to stop one sooner, pause its schedules in Cloud Scheduler.
 
 ## Connect GitHub (once)
 

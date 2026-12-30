@@ -43,6 +43,7 @@ run "foundation" {
       "medi-anthropic-api-key/api", "medi-anthropic-api-key/digest",
       "medi-caic-owner-email/api", "medi-caic-owner-email/digest",
       "medi-resend-api-key/api", "medi-resend-api-key/digest", "medi-google-client-secret/web",
+      "medi-gemini-api-key/video-forecast", "medi-youtube-api-key/video-forecast",
     ])
     error_message = "Each secret may be read only by the accounts that use it."
   }
@@ -82,6 +83,48 @@ run "services_are_capped_and_only_web_is_public" {
   assert {
     condition     = length(local.web_settings.secrets) == 0
     error_message = "The web service must not name a secret that has no value yet."
+  }
+}
+
+run "the_video_job_is_bounded_and_reads_only_its_keys" {
+  command = plan
+
+  assert {
+    condition     = local.video_forecast_settings.maxRetries == 0 && local.video_forecast_settings.timeout == "600s" && google_cloud_scheduler_job.video_forecast.time_zone == "America/Denver"
+    error_message = "A video run must not retry or outlast 10 minutes, and must follow Denver time."
+  }
+  assert {
+    condition     = toset(keys(local.video_forecast_settings.secrets)) == toset(["MEDI_GEMINI_APIKEY", "MEDI_YOUTUBE_APIKEY"])
+    error_message = "The job's keys must come from Secret Manager, and it needs no others."
+  }
+  assert {
+    condition     = google_apikeys_key.youtube.restrictions[0].api_targets[*].service == tolist(["youtube.googleapis.com"])
+    error_message = "The YouTube key must work for the YouTube Data API only."
+  }
+}
+
+run "the_forecast_check_job_is_bounded_and_its_records_stay" {
+  command = plan
+
+  assert {
+    condition     = local.forecast_check_settings.maxRetries == 0 && local.forecast_check_settings.timeout == "300s" && google_cloud_scheduler_job.forecast_check.time_zone == "America/Denver"
+    error_message = "A run must not retry or outlast 5 minutes, and must follow Denver time."
+  }
+  assert {
+    condition     = length(local.forecast_check_settings.secrets) == 0 && google_service_account.forecast_check.account_id == "medi-forecast-check"
+    error_message = "The job needs Firestore only: no secrets, and an account of its own."
+  }
+  assert {
+    condition     = google_cloud_run_v2_job_iam_member.scheduler_runs_forecast_check.role == "roles/run.invoker"
+    error_message = "Only the scheduler's account may be allowed to start the job."
+  }
+  assert {
+    condition     = google_firestore_field.forecast_records_models.collection == "forecastRecords" && length(google_firestore_field.forecast_records_models.ttl_config) == 0
+    error_message = "Forecast records must never expire."
+  }
+  assert {
+    condition     = google_monitoring_alert_policy.forecast_check.conditions[0].condition_threshold[0].threshold_value == 0
+    error_message = "One failed run must send an email: the day can't be recorded later."
   }
 }
 

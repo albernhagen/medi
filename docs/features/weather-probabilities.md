@@ -14,11 +14,12 @@ One in, one out: adds one route and replaces none. MEDI-276 adds two models to i
 - Totals are worked out inside each member before percentiles are taken, so `snowTotal` at the last hour is a total some member forecast, never a sum of hourly percentiles.
 - Only GFS and ECMWF send gusts. GEM sent them as all null when checked on 2026-12-25, and the AI ensembles don't send them, so Medi doesn't ask those three. Gust numbers, combined ones included, use the GFS and ECMWF members only. A missing value is never counted as 0.
 - Wind speed is no longer returned: gusts matter more for wind loading, and it cost a quarter of the old request.
+- **Another elevation:** with `elevationFeet`, the chances are worked out from the same two ensemble answers at the point's own elevation, with no new call. Each member's rain or snow split moves with the median temperature of the forecast worked out at that elevation, and its snow ratio is that forecast's; water and gusts stay. Without that forecast the route fails rather than answer unmoved. The answer carries `derived`, `derivedFromElevation` and `notes` like the forecast ([area elevations](area-elevations.md)).
 - `fetchedAt` says when the older of the two answers came from Open-Meteo; `source` holds Open-Meteo's credit line.
 
 ## Errors
 
-The same as `GET /weather/forecast`: 400 for bad coordinates, 404 `not_covered` outside the US and Canada, 502 when a provider fails or no ensemble has data. The route makes two Open-Meteo requests; when one fails or is refused by the daily cap, it answers 200 with the other's models. It answers 503 `daily_limit` with `Retry-After` only when the cap refused both and nothing is cached, and 502 when both fail otherwise.
+The same as `GET /weather/forecast`: 400 for bad coordinates, 400 `invalid_elevation` for a bad `elevationFeet`, 404 `not_covered` outside the US and Canada, 502 when a provider fails or no ensemble has data. The route makes two Open-Meteo requests; when one fails or is refused by the daily cap, it answers 200 with the other's models. It answers 503 `daily_limit` with `Retry-After` only when the cap refused both and nothing is cached, and 502 when both fail otherwise.
 
 ## How it works
 

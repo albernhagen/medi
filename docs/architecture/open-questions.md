@@ -11,4 +11,3 @@ From the threat model's open risks and gaps found in the docs:
 - The API has a per-user rate limit, but no per-client limit before sign-in (R3). USGS and Nominatim answers still need size caps (R6).
 - The Open-Meteo call count and the per-user rate limit are kept in memory, so they reset on restart and are not shared across instances. That holds only while the API runs as one instance.
 - Real Google sign-in and live Firestore have never been tested, only their emulators.
-- Should the invite list move off its own Firestore client, to the shared `internal/firestorerest` client or Google's Go client (MEDI-147)?

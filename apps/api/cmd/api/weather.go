@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"strconv"
 	"time"
 
 	"medi/internal/location"
@@ -16,9 +17,52 @@ import (
 
 // Codes a client can match in an error body.
 const (
-	errorCodeNotCovered = "not_covered"
-	errorCodeDailyLimit = "daily_limit"
+	errorCodeNotCovered       = "not_covered"
+	errorCodeDailyLimit       = "daily_limit"
+	errorCodeInvalidElevation = "invalid_elevation"
 )
+
+// DerivedElevationInfo says whether an answer was worked out at another elevation from the one at the
+// place's own (MEDI-348). It is part of the forecast and the chances bodies.
+type DerivedElevationInfo struct {
+	// Derived is true when the answer is for point.elevation but was worked out from the stored forecast at
+	// derivedFromElevation, with no new Open-Meteo call.
+	Derived bool `json:"derived" example:"true"`
+	// DerivedFromElevation is the place's own elevation, in feet, the answer was worked out from. Left out
+	// when the answer is not derived.
+	DerivedFromElevation *float64 `json:"derivedFromElevation,omitempty" example:"11018"`
+	// Notes are plain sentences about what moves with the height and what does not. Left out when the
+	// answer is not derived.
+	Notes []string `json:"notes,omitempty" example:"Worked out from the forecast at 11,018 ft. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation, because the models can't tell them apart."`
+}
+
+func newDerivedElevationInfo(d *weather.DerivedElevation) DerivedElevationInfo {
+	if d == nil {
+		return DerivedElevationInfo{}
+	}
+	from := d.FromFeet
+	return DerivedElevationInfo{Derived: true, DerivedFromElevation: &from, Notes: append([]string(nil), d.Notes...)}
+}
+
+// elevationQuery reads the optional elevationFeet query. A value that is not a number answers 400
+// invalid_elevation and returns false; no value is nil.
+func elevationQuery(c *gin.Context) (*float64, bool) {
+	raw, ok := c.GetQuery("elevationFeet")
+	if !ok {
+		return nil, true
+	}
+	feet, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(feet) || math.IsInf(feet, 0) {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "elevationFeet must be a number of feet", Code: errorCodeInvalidElevation})
+		return nil, false
+	}
+	return &feet, true
+}
+
+// writeElevationOutOfRange answers 400 invalid_elevation for an elevation the forecast can't be worked out at.
+func writeElevationOutOfRange(c *gin.Context) {
+	c.JSON(http.StatusBadRequest, ErrorResponse{Error: weather.ErrElevationOutOfRange.Error(), Code: errorCodeInvalidElevation})
+}
 
 // WeatherForecastResponse is the body of GET /weather/forecast. Every value is in US units, named in Units.
 // A missing value is null, never 0.
@@ -35,6 +79,7 @@ type WeatherForecastResponse struct {
 	// call limit is reached or Open-Meteo fails. Left out when unknown.
 	FetchedAt *time.Time    `json:"fetchedAt,omitempty" example:"2026-02-19T20:00:00Z"`
 	Source    WeatherSource `json:"source"`
+	DerivedElevationInfo
 }
 
 // WeatherForecastPoint is the point the forecast is for.
@@ -193,13 +238,14 @@ var openMeteoSource = WeatherSource{
 
 // handleGetWeatherForecast godoc
 // @Summary Get every model's hourly and daily forecast for a point
-// @Description Looks up the point (elevation, place, time zone), then the forecast at that elevation from each weather model. Values are in US units, named in `units`; a missing value is null, never 0. Each call can spend Open-Meteo calls, up to the daily cap.
+// @Description Looks up the point (elevation, place, time zone), then the forecast at that elevation from each weather model. Values are in US units, named in `units`; a missing value is null, never 0. Each call can spend Open-Meteo calls, up to the daily cap. With elevationFeet, the forecast is worked out at that elevation from the one at the point's own (derived true): temperature, feels-like, the rain or snow split, the snow ratio and snowfall follow the height; water, wind, gusts, cloud, humidity and freezing level do not. No Open-Meteo call is made for the other elevation.
 // @Tags weather
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
 // @Param longitude query number true "Longitude in decimal degrees" minimum(-180) maximum(180) example(-107.65840)
+// @Param elevationFeet query number false "Elevation in feet to work the forecast out at: 0 to 20,500 and within 6,000 of the point's own" example(12518)
 // @Success 200 {object} WeatherForecastResponse
-// @Failure 400 {object} ErrorResponse "latitude or longitude missing or out of range"
+// @Failure 400 {object} ErrorResponse "latitude or longitude missing or out of range, or elevationFeet not a number or out of range (code invalid_elevation)"
 // @Failure 404 {object} ErrorResponse "the point is outside the US and Canada (code not_covered)"
 // @Failure 502 {object} ErrorResponse "a provider failed"
 // @Failure 503 {object} ErrorResponse "the Open-Meteo daily call limit is reached (code daily_limit); Retry-After says when calls start again"
@@ -211,13 +257,28 @@ func (app *App) handleGetWeatherForecast(c *gin.Context) {
 		return
 	}
 
+	elevation, ok := elevationQuery(c)
+	if !ok {
+		return
+	}
+
 	point, ok := app.forecastPointFor(c, input)
 	if !ok {
 		return
 	}
 
-	forecast, err := app.weatherService.GetForecast(*point)
+	var forecast *weather.Forecast
+	var err error
+	if elevation != nil {
+		forecast, err = app.weatherService.GetForecastAtElevation(*point, *elevation)
+	} else {
+		forecast, err = app.weatherService.GetForecast(*point)
+	}
 	if err != nil {
+		if errors.Is(err, weather.ErrElevationOutOfRange) {
+			writeElevationOutOfRange(c)
+			return
+		}
 		if errors.Is(err, openmeteo.ErrDailyLimit) {
 			writeDailyLimit(c, err)
 			return
@@ -276,8 +337,9 @@ func newWeatherForecastResponse(f *weather.Forecast) WeatherForecastResponse {
 		Hourly: WeatherHourly{
 			Times: []string{}, SnowRatio: []float64{}, SnowRatioSource: []string{}, Models: []WeatherHourlyModel{},
 		},
-		Daily:  WeatherDaily{Dates: []string{}, Sunrise: []*string{}, Sunset: []*string{}, Models: []WeatherDailyModel{}},
-		Source: openMeteoSource,
+		Daily:                WeatherDaily{Dates: []string{}, Sunrise: []*string{}, Sunset: []*string{}, Models: []WeatherDailyModel{}},
+		Source:               openMeteoSource,
+		DerivedElevationInfo: newDerivedElevationInfo(f.Derived),
 	}
 	resp.FetchedAt = fetchedAt(f.FetchedAt)
 

@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -46,6 +47,12 @@ var (
 	ErrPlaceNotFound = errors.New("no shared place has that ID")
 )
 
+// Point is where a saved area is.
+type Point struct {
+	Latitude  float64
+	Longitude float64
+}
+
 // Area is one saved area.
 type Area struct {
 	ID        string
@@ -59,7 +66,10 @@ type Area struct {
 	PlaceID string
 	// ElevationFeet is the shared place's elevation, copied when the area is linked to it.
 	ElevationFeet float64
-	CreatedAt     time.Time
+	// Elevations are the 1 to MaxElevations elevations the user follows at the area (MEDI-348). The first
+	// is always the place's own, ElevationFeet; the Service fills it in on every read.
+	Elevations []Elevation
+	CreatedAt  time.Time
 }
 
 // NewArea is what a user asks to save. With PlaceID set, the area takes that place's name, point
@@ -71,6 +81,8 @@ type NewArea struct {
 	Latitude  float64
 	Longitude float64
 	PlaceID   string
+	// Elevations are the elevations to follow; empty means only the place's own. See NormaliseElevations.
+	Elevations []Elevation
 }
 
 // Place is the part of a shared place an area needs.
@@ -111,6 +123,8 @@ type Store interface {
 	Rename(ctx context.Context, userID, areaID, name string) (Area, error)
 	// LinkPlace sets an area's place ID and elevation and returns the area, or ErrNotFound.
 	LinkPlace(ctx context.Context, userID, areaID, placeID string, elevationFeet float64) (Area, error)
+	// SetElevations replaces an area's elevations and returns the area, or ErrNotFound.
+	SetElevations(ctx context.Context, userID, areaID string, elevations []Elevation) (Area, error)
 	// Delete removes an area, or returns ErrNotFound.
 	Delete(ctx context.Context, userID, areaID string) error
 }
@@ -194,6 +208,7 @@ func (s *Service) List(ctx context.Context, userID string) ([]Area, error) {
 			linked++
 			list[i] = s.linkPlace(ctx, userID, list[i])
 		}
+		list[i] = withOwnElevation(list[i])
 	}
 	return list, nil
 }
@@ -239,7 +254,7 @@ func (s *Service) Get(ctx context.Context, userID, areaID string) (Area, error) 
 	if err != nil {
 		return Area{}, err
 	}
-	return s.linkPlace(ctx, userID, a), nil
+	return withOwnElevation(s.linkPlace(ctx, userID, a)), nil
 }
 
 // Create saves an area. With a place ID, the place must exist and the area takes its name, point
@@ -274,12 +289,24 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 	if len(existing) >= MaxAreas {
 		return Area{}, ErrLimitReached
 	}
+	if len(in.Elevations) > MaxElevations {
+		// Refused before the lookup, so a bad body spends no lookup.
+		return Area{}, ErrTooManyElevations
+	}
 	found, err := s.locator.Lookup(in.Latitude, in.Longitude)
 	switch {
 	case errors.Is(err, ErrInvalidPoint), errors.Is(err, ErrNotCovered):
 		return Area{}, err
 	case err != nil:
 		return Area{}, fmt.Errorf("%w: %v", ErrLookupFailed, err)
+	}
+	own := found.ElevationFeet
+	if place.ID != "" {
+		own = place.ElevationFeet
+	}
+	elevations, err := NormaliseElevations(own, in.Elevations)
+	if err != nil {
+		return Area{}, err
 	}
 	area, err := s.store.Create(ctx, userID, Area{
 		Name:          name,
@@ -288,21 +315,28 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 		PlaceName:     found.PlaceName,
 		PlaceID:       place.ID,
 		ElevationFeet: place.ElevationFeet,
+		Elevations:    elevations,
 		// Firestore keeps microseconds, so the answer to a create matches later lists.
 		CreatedAt: s.now().UTC().Truncate(time.Microsecond),
 	}, MaxAreas)
 	if err != nil || area.PlaceID != "" {
-		return area, err
+		return withOwnElevation(area), err
 	}
+	// Not linked yet: the answer uses the lookup's elevation, which the extras were checked against.
+	// Later reads leave the elevations out until the area is linked.
+	unlinked := area
+	unlinked.Elevations = elevationsAt(found.ElevationFeet, area.Elevations)
 	made, err := s.places.AtPoint(ctx, name, in.Kind, in.Latitude, in.Longitude, found.ElevationFeet)
 	if err != nil {
-		return area, nil
+		return unlinked, nil
 	}
 	linked, err := s.store.LinkPlace(ctx, userID, area.ID, made.ID, made.ElevationFeet)
 	if err != nil {
-		return area, nil
+		return unlinked, nil
 	}
-	return linked, nil
+	// The place may have been there already, at another elevation: extras that no longer fit are
+	// left out of the answer (see elevationsAt).
+	return withOwnElevation(linked), nil
 }
 
 // PublicName is the name a shared place gets when it is made for an area the user did not name
@@ -339,7 +373,8 @@ func (s *Service) Rename(ctx context.Context, userID, areaID, name string) (Area
 	if err != nil {
 		return Area{}, err
 	}
-	return s.store.Rename(ctx, userID, areaID, name)
+	a, err := s.store.Rename(ctx, userID, areaID, name)
+	return withOwnElevation(a), err
 }
 
 // Delete removes the user's area. The shared place stays.
@@ -368,4 +403,179 @@ func ValidAreaID(id string) bool {
 		}
 	}
 	return true
+}
+
+// MaxElevations is the most elevations one area holds, the place's own included (MEDI-348).
+const MaxElevations = 3
+
+// Elevation limits: every elevation but the place's own must be from MinElevationFeet to MaxElevationFeet
+// and at most MaxElevationOffsetFeet from the place's own. The weather package works forecasts out within
+// the same limits.
+const (
+	MinElevationFeet       = 0.0
+	MaxElevationFeet       = 20500.0
+	MaxElevationOffsetFeet = 6000.0
+	// SuggestedClimbFeet is the height above the place the suggestions add, about one tour's skin up.
+	SuggestedClimbFeet = 1500.0
+	// OwnElevationLabel is the label the place's own elevation gets when the user gives none.
+	OwnElevationLabel = "Place"
+)
+
+var (
+	// ErrTooManyElevations means more than MaxElevations elevations were sent.
+	ErrTooManyElevations = fmt.Errorf("an area holds at most %d elevations, the place's own included", MaxElevations)
+	// ErrInvalidElevation means an elevation is missing, outside 0 to 20,500 ft, or more than 6,000 ft
+	// from the place's own.
+	ErrInvalidElevation = errors.New("each elevation must be between 0 and 20,500 ft and within 6,000 ft of the place's own")
+	// ErrInvalidElevationLabel means a label is longer than MaxNameRunes or has a control character.
+	ErrInvalidElevationLabel = errors.New("an elevation label must be at most 60 characters, with no control characters")
+	// ErrNoOwnElevation means the area is not yet linked to its place, so its own elevation is not known.
+	ErrNoOwnElevation = errors.New("the area's own elevation is not known yet")
+)
+
+// Elevation is one elevation a user follows at an area.
+type Elevation struct {
+	// Label is the user's short name for it, such as "Pass" or "Skin track top".
+	Label string
+	Feet  float64
+}
+
+// NormaliseElevations checks the elevations asked for an area whose place is at own feet and returns
+// them as stored. Empty means only the place's own. The first entry is always the place's own: its feet
+// are set to own, whatever was sent, so it can be relabelled but never removed. Every other entry must
+// be inside the limits. Labels are trimmed and capped like area names; an empty one becomes
+// OwnElevationLabel for the first and the feet ("12,518 ft") for the others.
+func NormaliseElevations(own float64, in []Elevation) ([]Elevation, error) {
+	if len(in) > MaxElevations {
+		return nil, ErrTooManyElevations
+	}
+	if len(in) == 0 {
+		in = []Elevation{{}}
+	}
+	out := make([]Elevation, 0, len(in))
+	for i, e := range in {
+		if i == 0 {
+			e.Feet = own
+		} else if !ValidElevation(own, e.Feet) {
+			return nil, ErrInvalidElevation
+		}
+		label, err := normaliseLabel(e.Label)
+		if err != nil {
+			return nil, err
+		}
+		if label == "" {
+			label = OwnElevationLabel
+			if i > 0 {
+				label = feetLabel(e.Feet)
+			}
+		}
+		out = append(out, Elevation{Label: label, Feet: e.Feet})
+	}
+	return out, nil
+}
+
+// ValidElevation reports whether feet is a finite number inside the limits for a place at own feet.
+func ValidElevation(own, feet float64) bool {
+	if math.IsNaN(feet) || math.IsInf(feet, 0) {
+		return false
+	}
+	return feet >= MinElevationFeet && feet <= MaxElevationFeet && math.Abs(feet-own) <= MaxElevationOffsetFeet
+}
+
+// normaliseLabel trims a label; empty is allowed, and the caller fills it in.
+func normaliseLabel(label string) (string, error) {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		return "", nil
+	}
+	name, err := NormaliseName(label)
+	if err != nil {
+		return "", ErrInvalidElevationLabel
+	}
+	return name, nil
+}
+
+// feetLabel is whole feet with a comma every three digits and " ft": 12518 is "12,518 ft".
+func feetLabel(feet float64) string {
+	s := fmt.Sprintf("%d", int64(math.Round(feet)))
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s + " ft"
+}
+
+// withOwnElevation fills in a linked area's elevations: only the place's own when none are stored (an
+// area saved before MEDI-348), and the first set to the place's current elevation, so a place whose
+// elevation was linked after the save is right. An area not yet linked to its place has no own
+// elevation, so it gets no elevations at all rather than a first entry at 0 ft.
+func withOwnElevation(a Area) Area {
+	if a.PlaceID == "" {
+		a.Elevations = nil
+		return a
+	}
+	a.Elevations = elevationsAt(a.ElevationFeet, a.Elevations)
+	return a
+}
+
+// elevationsAt is the stored list as read for a place at own feet. The first entry is the place's own.
+// Entries past MaxElevations are left out, and so is any other entry outside the limits for own. That
+// happens when the extras were checked against the location lookup's elevation and the area was then
+// linked to a place with a different one. The forecast route would refuse such an elevation, so it is
+// not offered. The stored list is not changed.
+func elevationsAt(own float64, stored []Elevation) []Elevation {
+	if len(stored) == 0 {
+		return []Elevation{{Label: OwnElevationLabel, Feet: own}}
+	}
+	if len(stored) > MaxElevations {
+		stored = stored[:MaxElevations]
+	}
+	out := make([]Elevation, 0, len(stored))
+	out = append(out, Elevation{Label: stored[0].Label, Feet: own})
+	for _, e := range stored[1:] {
+		if ValidElevation(own, e.Feet) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// SetElevations checks and replaces the elevations of the user's area. The first is always the place's
+// own. Nothing changes when any entry is refused. An area not yet linked to its place answers
+// ErrNoOwnElevation, since the limits depend on the place's elevation.
+func (s *Service) SetElevations(ctx context.Context, userID, areaID string, in []Elevation) (Area, error) {
+	if len(in) > MaxElevations {
+		return Area{}, ErrTooManyElevations
+	}
+	a, err := s.Get(ctx, userID, areaID)
+	if err != nil {
+		return Area{}, err
+	}
+	if a.PlaceID == "" {
+		return Area{}, ErrNoOwnElevation
+	}
+	elevations, err := NormaliseElevations(a.ElevationFeet, in)
+	if err != nil {
+		return Area{}, err
+	}
+	updated, err := s.store.SetElevations(ctx, userID, areaID, elevations)
+	return withOwnElevation(updated), err
+}
+
+// SuggestedElevations are elevations worth following at the user's area: the place's own and
+// SuggestedClimbFeet above it, when that is inside the limits. Medi holds no ski area base or top
+// elevations yet, so none are suggested; this reads only what is already stored and calls nothing else.
+func (s *Service) SuggestedElevations(ctx context.Context, userID, areaID string) ([]Elevation, error) {
+	a, err := s.Get(ctx, userID, areaID)
+	if err != nil {
+		return nil, err
+	}
+	if a.PlaceID == "" {
+		return nil, ErrNoOwnElevation
+	}
+	own := a.ElevationFeet
+	out := []Elevation{{Label: a.Elevations[0].Label, Feet: own}}
+	if up := own + SuggestedClimbFeet; ValidElevation(own, up) {
+		out = append(out, Elevation{Label: feetLabel(SuggestedClimbFeet) + " up", Feet: up})
+	}
+	return out, nil
 }
