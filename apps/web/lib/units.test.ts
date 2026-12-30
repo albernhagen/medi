@@ -5,6 +5,7 @@ import {
   lengthNumber,
   lengthRange,
   spokenLengths,
+  tickLabel,
   unitSuffix,
   UNIT_SYSTEM,
 } from "./units";
@@ -101,5 +102,22 @@ describe("spoken lengths", () => {
     expect(hasLength("No snow")).toBe(false);
     expect(hasLength("Gusts 21 mph")).toBe(false);
     expect(hasLength("Up 3″ in 7 days")).toBe(true);
+  });
+});
+
+describe("chart tick labels", () => {
+  const ticks = [5, 10];
+  const axis = (options: Parameters<typeof tickLabel>[2]) =>
+    ticks.map((t, i) => tickLabel(t, i === ticks.length - 1, options));
+
+  it("GivenImperial_ThenInchNumbersWithTheMarkOnTheTopTick", () => {
+    expect(axis({})).toEqual(["5", "10″"]);
+    expect(tickLabel(0.5, true, { kind: "water" })).toBe("0.5″");
+    expect(tickLabel(1.5, false)).toBe("1.5");
+  });
+
+  it("GivenMetric_ThenEveryNumberIsConvertedNotOnlyTheUnit", () => {
+    expect(axis({ system: "metric" })).toEqual(["13", "25 cm"]);
+    expect(axis({ system: "metric", kind: "water" })).toEqual(["127", "254 mm"]);
   });
 });

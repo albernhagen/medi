@@ -410,6 +410,14 @@ func TestComposeWritesInchesWithTheMarkInHTMLAndAStraightQuoteInText(t *testing.
 			t.Errorf("overview table has no %q:\n%s", want, row)
 		}
 	}
+	// The per-area weather lines stay plain text with the mark: 14 lines an area, each wrapped in
+	// words, would push a large digest past the mailers' size limit (discussion_test.go).
+	if n := strings.Count(msg.HTML, `role="img"`); n != strings.Count(row, `role="img"`) {
+		t.Errorf("%d spoken-name spans in the email, want only the overview table's", n)
+	}
+	if !regexp.MustCompile(`\d″ of snow`).MatchString(msg.HTML) {
+		t.Errorf("no weather line writes its snow with the inch mark:\n%s", msg.HTML)
+	}
 	if strings.Contains(msg.HTML, " in of snow") || strings.Contains(msg.Body, " in of snow") {
 		t.Error(`a part still writes " in" as the unit`)
 	}

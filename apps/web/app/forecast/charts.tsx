@@ -18,7 +18,7 @@ import {
 } from "react";
 import { bandPath, linearScale, linePath, markStep, niceDomain } from "./chart-geometry";
 import { Measure } from "../../components/measure";
-import { spokenLengths, unitSuffix } from "../../lib/units";
+import { spokenLengths, tickLabel, type LengthKind } from "../../lib/units";
 import {
   DEFAULT_CHOICES,
   readChoices,
@@ -170,18 +170,24 @@ function Grid({
   );
 }
 
-/** Tick values above their gridlines, drawn over the data. The unit is on the top one only. */
+/**
+ * Tick values above their gridlines, drawn over the data. The unit is on the top one only. A chart
+ * of snow, water or depth passes `length` and no unit: its ticks are inches and go through the
+ * unit formatter, number and unit together.
+ */
 function TickLabels({
   frame,
   y,
   ticks,
-  unit,
+  unit = "",
+  length,
   side: preferred = "right",
 }: {
   frame: Frame;
   y: (v: number) => number;
   ticks: number[];
-  unit: string;
+  unit?: string;
+  length?: LengthKind;
   side?: "left" | "right";
 }) {
   const side = labelSide(
@@ -201,8 +207,9 @@ function TickLabels({
           y={y(t) - 5}
           textAnchor={side === "left" ? "start" : "end"}
         >
-          {t}
-          {i === ticks.length - 1 ? unit : ""}
+          {length
+            ? tickLabel(t, i === ticks.length - 1, { kind: length })
+            : `${t}${i === ticks.length - 1 ? unit : ""}`}
         </text>
       ))}
     </g>
@@ -411,7 +418,7 @@ function SnowChart({
           </g>
         </>
       ) : null}
-      <TickLabels frame={frame} y={y} ticks={ticks} unit={unitSuffix()} />
+      <TickLabels frame={frame} y={y} ticks={ticks} length="snow" />
       <StakeLine frame={frame} top={phone ? 0 : -16} bottom={top} />
       <Pole frame={frame} y={y} top={domainTop} />
       {lines ? <Dots frame={frame} y={y} lines={modelLines} /> : null}
@@ -537,12 +544,7 @@ function WaterChart({ frame, hourly }: { frame: Frame; hourly: HourlyForecast })
           </g>
         );
       })}
-      <TickLabels
-        frame={frame}
-        y={y}
-        ticks={ticks.slice(-1)}
-        unit={unitSuffix({ kind: "water" })}
-      />
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} length="water" />
       <StakeLine frame={frame} top={0} bottom={height} />
     </Svg>
   );
@@ -657,7 +659,7 @@ function DepthChart({
           <ModelLines frame={frame} y={y} lines={lines} />
         </>
       ) : null}
-      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit={unitSuffix()} />
+      <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} length="snow" />
       <StakeLine frame={frame} top={0} bottom={height} />
       {showLines ? <Dots frame={frame} y={y} lines={lines} /> : null}
     </Svg>

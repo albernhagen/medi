@@ -81,7 +81,7 @@ Source: Overmorrow's single typeface and few sizes.
 - Sofia Sans Semi Condensed only for the day snow ranges, so "0.7–7.9″" fits a 360 px screen.
 - Tabular figures everywhere, so numbers line up.
 - **Snow, water and snow depth always carry their unit (MEDI-424, Andy 2026-12-29).** Inches are the double prime with no space: 35″, 0.5″. A range writes the mark once, after its higher end: 9–15″. Never " in" and never a bare number. Metric, when a later setting allows it, is centimetres with a space (89 cm, 23–38 cm) and millimetres for water (11 mm). Rounding: one decimal under 1 inch, whole inches above, unless a place says otherwise. `apps/web/lib/units.ts` is the one formatter; the email's plain-text part writes a straight quote (35"). Feet, mph and °F are unchanged.
-- Screen readers hear the unit in words: "9 to 15 inches". The visible 9–15″ is hidden from them and visually hidden words stand in.
+- On the web, screen readers hear the unit in words: "9 to 15 inches". The visible 9–15″ is hidden from them and visually hidden words stand in. In the email, the overview table's snow cells have the words as their accessible name; the per-area weather lines are plain text with the mark, to keep a large email inside the mailers' size limit.
 - The device's own fixed-width font only for tables inside an NWS forecast discussion, which the office lays out for fixed-width text (Andy, 2026-12-26). It is not downloaded. Body size on desktop, 14 px on a phone, so the usual table fits without scrolling.
 - Nothing is smaller than 14 px.
 

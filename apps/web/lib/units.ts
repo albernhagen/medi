@@ -1,7 +1,8 @@
 /**
  * Lengths of snow, water and snow depth as Medi writes them (MEDI-424). The API sends inches; this
- * module is the one place that turns them into text, so a later setting can switch every page to
- * metric by changing the system passed in.
+ * module is the one place that turns them into text, so a later setting can switch the written
+ * values to metric by changing the system passed in. docs/features/length-units.md lists what a
+ * metric switch still needs beyond this module (round chart scales and thresholds).
  *
  * Imperial: the double prime, no space, once after a range: 35″, 0.5″, 9–15″.
  * Metric: centimetres with a space (89 cm, 23–38 cm); water in millimetres (11 mm).
@@ -76,6 +77,21 @@ export function lengthNumber(inches: number, options: LengthOptions = {}): strin
 export function unitSuffix(options: Pick<LengthOptions, "system" | "kind"> = {}): string {
   const { system = UNIT_SYSTEM, kind = "snow" } = options;
   return system === "imperial" ? INCH : ` ${metricUnit(kind).unit}`;
+}
+
+/**
+ * A chart tick's label. The tick is an inch value picked for a round inch scale; the label is that
+ * value in the system's unit, with the unit on the last (top) tick only: "5", "10″" or "13", "25 cm".
+ * So an axis never shows an inch number beside a metric unit.
+ */
+export function tickLabel(
+  inches: number,
+  last: boolean,
+  options: Pick<LengthOptions, "system" | "kind"> = {},
+): string {
+  const { system = UNIT_SYSTEM } = options;
+  const number = system === "imperial" ? String(inches) : lengthNumber(inches, options);
+  return last ? number + unitSuffix(options) : number;
 }
 
 /** One length with its unit: "35″", "0.5″", "89 cm", "11 mm". */
