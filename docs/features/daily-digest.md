@@ -90,7 +90,7 @@ It refuses `FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST`, `-smtp` and
 
 Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the same order and with the same words; clients that can't show HTML show the text. Its first screen answers "where is it good and where is it dangerous" (MEDI-305, `docs/product/redesign.md`, "Daily email"). In this order:
 
-1. **Overview table**, one row per area, the most 7-day snow first (the highest model's total, then the lowest's, then the name; an area with no 7-day snow, or whose forecast failed, comes last). Each row has the area's name, a link to the area's page in Medi (Gmail drops links within an email, so the name does not link to the short block; with no portal address set it falls back to that in-page link), with its short block further down; today's highest danger as number and word with its colour, or `–` when there is no current rating (off-season, expired, no zone); snow for the next 24 hours, 3 days and 7 days as lowest to highest model in inches, such as `2–9`; the peak gust over the next 24 hours in mph with its direction, such as `45 WNW`; and `Warning` when the avalanche center attached a warning to a current forecast or Environment Canada has a warning out. A missing value is `–`. In the plain-text part each row is two lines, such as `Danger today 3 Considerable. Snow 24 h 0–0.6, 3 days 2–9, 7 days 6–12. Gust 45 WNW.` A row reads on its own where a mail app ignores the in-email link.
+1. **Overview table**, one row per area, the most 7-day snow first (the highest model's total, then the lowest's, then the name; an area with no 7-day snow, or whose forecast failed, comes last). Each row has the area's name, a link to the area's page in Medi (Gmail drops links within an email, so the name does not link to the short block; with no portal address set it falls back to that in-page link), with its short block further down; today's highest danger as number and word with its colour, or `–` when there is no current rating (off-season, expired, no zone); snow for the next 24 hours, 3 days and 7 days as lowest to highest model in inches with the inch mark once after the range, such as `2–9″`, read to screen readers as "2 to 9 inches" (MEDI-424); the peak gust over the next 24 hours in mph with its direction, such as `45 WNW`; and `Warning` when the avalanche center attached a warning to a current forecast or Environment Canada has a warning out. A missing value is `–`. In the plain-text part each row is two lines, such as `Danger today 3 Considerable. Snow 24 h 0–0.6", 3 days 2–9", 7 days 6–12". Gust 45 WNW.` The plain-text part writes inches with a straight double quote, since a plain-text mail app may lack the double prime. A row reads on its own where a mail app ignores the in-email link.
 2. The note naming areas whose avalanche forecast was not out yet, when the digest went past the cutoff without one.
 3. **One short block per area**, in the table's order:
    - **Avalanche danger today**: one line per elevation band, top band first, such as `3 Considerable, above treeline`, with the danger colour beside the number and word. This is the only place the block states danger. With no current forecast (expired, off-season, no zone, link only, or the source failed), one sentence says so and no colour shows.
@@ -98,7 +98,7 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the sam
    - **Problems**: each problem with its likelihood and size in words, such as `Wind Slab: likely, small to large (size 1 to 2)`. Size 1 is small, 2 large, 3 very large, 4 and 5 historic; a half size takes the word above it.
    - The center, zone and expiry time in the area's time zone, and a link to the center's forecast.
    - **Summary**: the stored AI summary, under 24 hours old and made from the same, still current avalanche forecast. Left out when there is none.
-   - **Weather**: today and the next 2 days, one line each, such as `Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W`: the lowest and highest model, and the wind direction most models give. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one.
+   - **Weather**: today and the next 2 days, one line each, such as `Mon Dec 28: 2.0–9.0″ of snow, gusts 35 to 52 mph from W`: the lowest and highest model, and the wind direction most models give. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one.
    - **Alerts**: every Environment Canada alert's title on one line, or a sentence when they could not be read. Their text is in the full forecasts.
    - **Open in Medi**: a link to the portal's forecast page for the point, built from `MEDI_PUBLIC_URL`. Unset means `http://localhost:3000` for a `demo-` project; a real project needs an https address. A value that is not an http or https address, or has a path, query or fragment, stops the run. Only `http` and `https` links are shown.
 4. **See all areas on the map**: a link to the portal's Areas page.
@@ -132,7 +132,7 @@ Overview, most snow in 7 days first
 Snow in inches for the next 24 hours, 3 days and 7 days, lowest to highest model. Peak gust in mph over the next 24 hours.
 
 Red Mountain Pass
-Danger today 3 Considerable. Snow 24 h 0–0.6, 3 days 2–9, 7 days 6–12. Gust 45 WNW.
+Danger today 3 Considerable. Snow 24 h 0–0.6", 3 days 2–9", 7 days 6–12". Gust 45 WNW.
 
 ------------------------------------------------------------
 
@@ -161,8 +161,8 @@ Written by AI from the forecasts. Read the avalanche center's forecast before yo
 
 Weather
 Today: no snow, gusts 18 to 31 mph from SW
-Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W
-Tue Dec 29: 0.5 to 1.2 in of snow
+Mon Dec 28: 2.0–9.0" of snow, gusts 35 to 52 mph from W
+Tue Dec 29: 0.5–1.2" of snow
 
 Open in Medi
 https://medi.example/forecast?latitude=37.8989&longitude=-107.7128

@@ -700,6 +700,15 @@ button:disabled {
   margin-top: calc(-1 * var(--space-2));
 }
 
+/* The "Right now" line (MEDI-299): one paragraph between two 1 px rules. It wraps at any width. */
+.forecast .right-now {
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  margin: 0;
+  overflow-wrap: anywhere;
+  padding: var(--space-4) 0;
+}
+
 .forecast h2 {
   font-size: var(--text-h2);
   font-weight: 750;
@@ -1187,34 +1196,51 @@ ul.model-key li,
   gap: var(--space-4);
 }
 
-.day-ranges {
-  display: flex;
+/* The 14-day strip (MEDI-298): on the ground, above a 1 px rule, before the forecasters' words.
+   Each day is a button with the shared button outline (design.md, Components), not a raised card:
+   7 across above 1000 px, 5 to 1000 px, 3 to 700 px and 2 at 480 px and narrower. */
+.forecast-days:has(.day-strip) {
+  padding-bottom: var(--space-14);
 }
 
-.day-ranges li {
+.day-strip {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--space-10);
+}
+
+.day-cards {
   display: grid;
-  gap: 2px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.day-card {
+  display: grid;
+  gap: var(--space-1);
   align-content: start;
-  min-width: 0;
-  padding: 0 var(--space-1);
-  border-left: 1px solid var(--field-grid);
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  padding: var(--space-3);
+  border: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 400;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
-.day-ranges li:first-child {
-  border-left: 0;
-  padding-left: 0;
+/* The stake's day: a 2 px border in the link colour, padding 1 px less so nothing moves. */
+.day-card[aria-pressed="true"] {
+  border: 2px solid var(--link);
+  padding: calc(var(--space-3) - 1px);
 }
 
-.day-name {
-  font-size: var(--text-label);
+.day-card-date {
   font-weight: 700;
 }
 
-.day-name .short {
-  display: none;
-}
-
-.day-range {
+.day-card-snow {
   font-family: var(--font-condensed);
   font-size: var(--text-h2);
   font-weight: 800;
@@ -1222,17 +1248,40 @@ ul.model-key li,
   white-space: nowrap;
 }
 
-.day-range.day-none {
+.day-card-snow.day-card-none {
   font-family: inherit;
-  font-size: var(--text-label);
+  font-size: var(--text-md);
   font-weight: 500;
   line-height: 31px;
-  color: var(--on-field-quiet);
+  color: var(--quiet);
 }
 
-.day-temps {
+/* The range on a fixed 0 to 10 in scale: a thin track in the rule colour, the range in link blue. */
+.day-card-bar {
+  position: relative;
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rule);
+}
+
+.day-card-bar > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 4px;
+  border-radius: 2px;
+  background: var(--link);
+}
+
+.day-card-temps,
+.day-card-gust,
+.day-card-models {
   font-size: var(--text-sm);
-  color: var(--on-field-quiet);
+}
+
+.day-card-models {
+  color: var(--quiet);
 }
 
 /* The stake slider. The thumb width comes from charts.tsx (THUMB), so the offset it sets keeps
@@ -1467,109 +1516,137 @@ ul.model-key li,
   outline: 1px solid var(--on-field);
 }
 
-/* The Models and Probability choice: two radio buttons drawn as one control. */
-.view-switch {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  border: 0;
+/* Under the model key (MEDI-300): the "Model lines" and "Chance bands from" checkboxes, the
+   ensemble select and the key to the bands. Everything wraps, so 360 px never scrolls sideways. */
+.layer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
   min-width: 0;
 }
 
-.view-switch legend {
-  padding: 0;
-  margin-bottom: var(--space-2);
-}
-
-.view-options {
+.layer-bands {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
-.view-options label {
-  position: relative;
+.layer-check {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
   min-height: 44px;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--on-field-quiet);
   color: var(--on-field);
   font-weight: 600;
   cursor: pointer;
 }
 
-.view-options label:first-child {
-  border-radius: var(--radius) 0 0 var(--radius);
-}
-
-.view-options label:last-child {
-  border-left: none;
-  border-radius: 0 var(--radius) var(--radius) 0;
-}
-
-.view-options input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
+.layer-check input {
+  width: 20px;
+  height: 20px;
   margin: 0;
+  accent-color: var(--on-field);
 }
 
-.view-options label:has(input:checked) {
-  background: var(--on-field);
-  color: var(--stake-ink);
-}
-
-.view-options label:has(input:focus-visible) {
-  outline: 2px solid var(--on-field);
-  outline-offset: 2px;
-  z-index: 1;
-}
-
-.view-options label.disabled {
+.layer-check.disabled {
   color: var(--on-field-quiet);
   cursor: not-allowed;
 }
 
-/* Each day's chance of snow, on the field, under the charts in the probability view. */
-.chances {
+.ensemble-select {
+  min-height: 44px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--on-field-quiet);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--on-field);
+  font: inherit;
+}
+
+.ensemble-select:disabled {
+  color: var(--on-field-quiet);
+  cursor: not-allowed;
+}
+
+.band-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.band-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.layer-controls > .field-quiet {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Each day's chance of 1, 6 and 12 inches, three rows under the day band. Each cell is as wide
+   as its day on the charts, the chance in white over a small white bar. No danger colours. */
+.chance-rows {
   display: grid;
   gap: var(--space-2);
-  max-width: 640px;
-  border-top: 1px solid var(--field-grid);
-  padding-top: var(--space-4);
 }
 
-.chance-table {
-  width: 100%;
-  border-collapse: collapse;
+.chance-label {
+  margin: 0;
+  color: var(--on-field-quiet);
+  font-size: var(--text-sm);
 }
 
-.chance-table caption {
-  text-align: left;
-  margin-bottom: var(--space-2);
+.chance-cells {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.chance-table th,
-.chance-table td {
-  padding: 6px;
-  border-bottom: 1px solid var(--field-grid);
-  text-align: right;
-}
-
-/* The date and the headings each stay on one line, which fits 360 px. */
-.chance-table th {
+.chance-cells li {
+  display: grid;
+  gap: 2px;
+  flex-grow: 0;
+  flex-shrink: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 var(--space-1);
+  border-left: 1px solid var(--field-grid);
+  color: var(--on-field);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  line-height: 1.25;
   white-space: nowrap;
 }
 
-.chance-table th:first-child {
+.chance-cells li:first-child {
+  border-left: 0;
   padding-left: 0;
-  text-align: left;
 }
 
-.chance-table abbr {
-  text-decoration: none;
+.chance-bar {
+  display: block;
+  height: 4px;
+  background: var(--field-grid);
 }
+
+.chance-bar span {
+  display: block;
+  height: 100%;
+  background: var(--on-field);
+}
+/* end chance rows */
 
 .plot .snow-bar {
   fill: var(--on-field);
@@ -2136,13 +2213,12 @@ ul.model-key li,
     grid-template-columns: 176px minmax(0, 1fr);
   }
 
-  .day-range {
+  .day-card-snow {
     font-size: var(--text-quote);
   }
 
-  .day-range.day-none {
-    font-size: var(--text-md);
-    line-height: 22px;
+  .day-cards {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 
@@ -2234,29 +2310,19 @@ ul.model-key li,
     font-size: var(--text-reading);
   }
 
-  .day-name .long {
-    display: none;
-  }
-
-  .day-name .short {
-    display: inline;
-  }
-
-  .day-name {
-    font-size: var(--text-sm);
-  }
-
-  .day-range {
+  .day-card-snow {
     font-size: var(--text-md);
   }
 
-  .day-range.day-none {
-    font-size: var(--text-sm);
-    line-height: 18px;
+  .day-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
 
-  .day-ranges li {
-    padding: 0 2px;
+/* A phone held upright, 360 px included: two cards across in 328 px. */
+@media (max-width: 480px) {
+  .day-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -2636,6 +2702,28 @@ ul.model-key li,
   max-width: 100%;
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* A saved area's Rename and Delete under the forecast heading (MEDI-317), with the same buttons,
+   field and confirm step as an Areas row. They wrap on a 360 px screen. */
+.area-controls {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-top: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.area-controls .area-actions {
+  padding-bottom: 0;
+}
+
+.area-controls .area-edit {
+  padding-block: 0;
+}
+
+.area-controls .area-notice {
+  margin: 0;
 }
 
 /* A saved area's AI summary under the summary sentence (MEDI-186): plain text above a 1 px rule,

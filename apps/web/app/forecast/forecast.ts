@@ -90,6 +90,13 @@ export interface ApiDailyModel {
   /** True when the model has values for only some of the day's hours: its total is too low. */
   partial: boolean[];
   snowfall: Value[];
+  /**
+   * The day's high and low in °F and its highest gust in mph, from the model's hours (MEDI-275).
+   * Optional: an API from before them leaves them out, and the day strip shows a dash.
+   */
+  high?: Value[];
+  low?: Value[];
+  maxWindGust?: Value[];
 }
 
 export interface ApiForecast {
@@ -131,8 +138,24 @@ export interface ApiForecast {
     snowRatio?: Value[];
     snowRatioSource?: (SnowRatioSource | null)[];
   };
-  /** Dates are local to the point, such as "2026-02-19". */
-  daily: { dates: string[]; models: ApiDailyModel[] };
+  /**
+   * Dates are local to the point, such as "2026-02-19". Sunrise and sunset are the point's, one per
+   * date, local with their offset ("2026-02-19T06:58:00-07:00"), null when Open-Meteo didn't send
+   * them; both are missing from an API before MEDI-275.
+   */
+  daily: {
+    dates: string[];
+    models: ApiDailyModel[];
+    sunrise?: (string | null)[];
+    sunset?: (string | null)[];
+  };
+  /**
+   * One value set for the point per hour, from Open-Meteo's best match rather than each model. Only
+   * the WMO weather code (the day strip's sky word) and the feels-like temperature in °F (the
+   * "Right now" line, MEDI-299) are read. Missing when the API didn't fetch them, or from an API
+   * before MEDI-275.
+   */
+  conditions?: { weatherCode: Value[]; apparentTemperature?: Value[] };
   /** When the data came from Open-Meteo (ISO, UTC), or null when the API didn't say. */
   fetchedAt: string | null;
   source: { name: string; url: string; licence: string; licenceUrl: string };
