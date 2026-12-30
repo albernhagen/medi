@@ -15,9 +15,10 @@ import (
 
 // placeProvider is a fake Photon: it counts calls and answers with its candidates or its error.
 type placeProvider struct {
-	calls      int
-	candidates []places.Candidate
-	err        error
+	calls       int
+	candidates  []places.Candidate
+	err         error
+	noElevation bool
 }
 
 func (p *placeProvider) Search(string, int) ([]places.Candidate, error) {
@@ -25,10 +26,23 @@ func (p *placeProvider) Search(string, int) ([]places.Candidate, error) {
 	return p.candidates, p.err
 }
 
+func (p *placeProvider) Near(float64, float64, float64, int) ([]places.Candidate, error) {
+	p.calls++
+	return p.candidates, p.err
+}
+
+// ElevationFeet stands in for USGS: every place is as high as Red Mountain No 3, unless the elevation is off.
+func (p *placeProvider) ElevationFeet(float64, float64) (float64, error) {
+	if p.noElevation {
+		return 0, errors.New("usgs is down")
+	}
+	return 12890, nil
+}
+
 func newPlacesTestApp(t *testing.T, provider *placeProvider) *App {
 	t.Helper()
 	app := newMeTestApp(t, authtest.Keys{})
-	app.placesService = places.NewService(provider, func() time.Time { return meNow })
+	app.placesService = places.NewService(provider, provider, func() time.Time { return meNow })
 	return app
 }
 

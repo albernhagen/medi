@@ -862,7 +862,8 @@ button:disabled {
   max-width: 70ch;
 }
 
-/* Snow by model and measured snow depth: side by side above 1000 px. */
+/* Snow by model, nearby stations and places, the season's snowpack and the forecast accuracy: each a
+   full-width row, above a rule after the first. */
 .forecast-lower {
   display: grid;
   gap: var(--space-10);
@@ -877,35 +878,19 @@ button:disabled {
   }
 
   /* A point with no avalanche section has no danger block, so the next storm takes the whole
-     row; the same for the table with no measured depth. */
-  .forecast-top > :only-child,
-  .forecast-lower > :only-child {
+     row. */
+  .forecast-top > :only-child {
     grid-column: 1 / -1;
-  }
-
-  .forecast-lower {
-    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    column-gap: 72px;
-  }
-
-  /* With no measured depth, as in Canada, the table takes the row whatever comes under it. */
-  .forecast-lower:not(:has(> .measured-depth)) > .by-model {
-    grid-column: 1 / -1;
-  }
-
-  /* The season snowpack (MEDI-476) and forecast accuracy (MEDI-346): full-width rows of their own
-     under the two columns, each above a rule. */
-  .forecast-lower > .season-snowpack,
-  .forecast-lower > .forecast-accuracy {
-    grid-column: 1 / -1;
-    border-top: 1px solid var(--rule);
-    padding-top: var(--space-8);
   }
 }
 
+.forecast-lower > section + section {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--space-8);
+}
+
 @media (max-width: 1000px) {
-  .forecast-top > section + section,
-  .forecast-lower > section + section {
+  .forecast-top > section + section {
     border-top: 1px solid var(--rule);
     padding-top: var(--space-8);
   }
@@ -2325,8 +2310,131 @@ button:disabled {
   white-space: pre;
 }
 
-/* Measured snow depth (MEDI-192): a section on the ground under the snow field, its chart on the
-   field colour with white snow. The SVG stretches sideways; its text is HTML, so it never shrinks. */
+/* Nearby stations and places (MEDI-306): the small map, the station table and the place list. */
+.nearby-part {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.nearby .areas-map {
+  margin-block: 0;
+}
+
+.nearby .map-frame,
+.nearby .map-frame-loading {
+  height: 360px;
+}
+
+.station-table .station-name {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.station-table .station-where {
+  display: block;
+  color: var(--quiet);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.station-row-opens {
+  cursor: pointer;
+}
+
+/* A press on the station's square on the map puts focus on its row. */
+.station-row:focus {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+.station-table .station-depth td {
+  padding: var(--space-4) 0;
+  text-align: left;
+}
+
+.station-depth .measured-depth {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.station-table .cell-label {
+  display: none;
+}
+
+.nearby-places li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
+.nearby-places p {
+  margin: 0;
+}
+
+.nearby-places .map-save {
+  justify-items: end;
+}
+
+/* On a phone the seven columns don't fit, so each station stacks: its name, then its six
+   measurements in two rows of three, each under its own label. */
+@media (max-width: 700px) {
+  .station-table,
+  .station-table caption,
+  .station-table tbody {
+    display: block;
+  }
+
+  .station-table thead {
+    display: none;
+  }
+
+  .station-table .station-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .station-table .station-row th,
+  .station-table .station-row td {
+    padding: 0;
+    border-bottom: 0;
+    text-align: left;
+  }
+
+  .station-table .station-row th {
+    grid-column: 1 / -1;
+  }
+
+  .station-table .station-depth,
+  .station-table .station-depth td {
+    display: block;
+  }
+
+  .station-table .cell-label {
+    display: block;
+    color: var(--quiet);
+    font-size: var(--text-sm);
+  }
+}
+
+/* A station's last 30 days (MEDI-192), under its row: the chart is on the field colour with white
+   snow. The SVG stretches sideways; its text is HTML, so it never shrinks. */
 .depth-latest {
   display: grid;
   gap: var(--space-1);
@@ -3917,8 +4025,14 @@ main.areas {
   fill: var(--link);
 }
 
-/* A saved area's pin is a button with its label under it; the marked one has a link-colour ring. */
-.map-area {
+/* A nearby place that isn't saved: an open dot (MEDI-306). */
+.map-pin-place {
+  fill: var(--ground);
+  stroke: var(--ink);
+}
+
+/* A saved area's pin, a station's square or a place's dot is a button with its label under it; the marked one has a link-colour ring. */
+.map-area[role="button"] {
   cursor: pointer;
 }
 

@@ -14,3 +14,14 @@ export function Measure({ text }: { text: string }) {
     </>
   );
 }
+
+/** A table cell's value, or a dash when it is missing, heard as "no data", so it never reads as 0. */
+export function Cell({ text }: { text: string | null }) {
+  if (text !== null) return <Measure text={text} />;
+  return (
+    <>
+      <span aria-hidden="true">—</span>
+      <span className="visually-hidden">no data</span>
+    </>
+  );
+}

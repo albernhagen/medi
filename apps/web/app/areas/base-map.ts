@@ -1,16 +1,18 @@
-// Draws the Areas map's base map with MapLibre GL (MEDI-516): OpenFreeMap's towns, roads, water
-// and borders, shaded terrain, the avalanche zones and the saved-area pins, as map-style.ts lays
-// them out. Browser only, and loaded on demand, so no other page carries the map library. Every
-// failure (no WebGL, the style can't be fetched or isn't one, the map errors before it has drawn)
-// rejects, and the caller keeps the plain map. Panning and zooming ask the two tile hosts for
-// tiles and never Medi's API; a click hands its point to the caller, which makes the one lookup.
+// Draws the base map of zone-map.tsx (the Areas page and the forecast page's nearby section) with
+// MapLibre GL (MEDI-516): OpenFreeMap's towns, roads, water and borders, shaded terrain, the
+// avalanche zones and the pins, as map-style.ts lays them out. Browser only, and loaded on demand,
+// so no page carries the map library until it draws a map. Every failure (no WebGL, the style can't
+// be fetched or isn't one, the map errors before it has drawn) rejects, and the caller keeps the
+// plain map. Panning and zooming ask the two tile hosts for tiles and never Medi's API; a click
+// hands its point to the caller, which makes the one lookup.
 import type { Coordinates } from "../../lib/coordinates";
-import type { MapZone } from "./areas-map";
+import type { LonLat, MapZone } from "./areas-map";
 import {
   BASE_STYLE_URL,
   LAYER,
   PICKED_SOURCE,
   PINS_SOURCE,
+  STATION_IMAGE,
   ZONES_SOURCE,
   buildMapStyle,
   canDrawWebGl,
@@ -19,6 +21,7 @@ import {
   pinsGeoJson,
   zonesGeoJson,
   readMapColours,
+  stationSquare,
   type MapStyle,
   type StylePin,
 } from "./map-style";
@@ -31,6 +34,9 @@ export const WORKER_PATH = "/maplibre-gl-worker.mjs";
 
 /** Room round the first view: the zoom buttons at the right, the labels and credits at the bottom. */
 const FIT_PADDING = { top: 32, right: 64, bottom: 64, left: 56 };
+
+/** The layers a press on a pin can land on. */
+const PIN_LAYERS: string[] = [LAYER.pins, LAYER.stations, LAYER.pinLabels];
 
 /** What the page can ask of a drawn base map. */
 export interface BaseMapHandle {
@@ -79,18 +85,21 @@ export function isFatalMapError(event: object): boolean {
 
 /**
  * Draws the base map in `container` and resolves once it has drawn. `onPick` gets the point of a
- * click or tap away from a pin; `onPin` gets the area's id when a pin or its label is pressed.
+ * click or tap away from a pin; `onPin` gets the pin's id when a pin or its label is pressed.
  */
 export async function startBaseMap({
   container,
   zones,
   pins,
+  bounds,
   onPick,
   onPin,
 }: {
   container: HTMLElement;
   zones: readonly MapZone[];
   pins: readonly StylePin[];
+  /** The first view, exactly; without it, every pin with room round them. */
+  bounds?: readonly [LonLat, LonLat] | undefined;
   onPick: (point: Coordinates) => void;
   onPin: (id: string) => void;
 }): Promise<BaseMapHandle> {
@@ -103,17 +112,14 @@ export async function startBaseMap({
   ]);
   maplibre.setWorkerUrl(`${WORKER_PATH}?v=${maplibre.getVersion()}`);
   const tokens = getComputedStyle(container);
-  const style = buildMapStyle(base, {
-    zones,
-    pins,
-    colours: readMapColours((name) => tokens.getPropertyValue(name)),
-  });
+  const colours = readMapColours((name) => tokens.getPropertyValue(name));
+  const style = buildMapStyle(base, { zones, pins, colours });
   const map = new maplibre.Map({
     container,
     // Medi's own types name only the fields it writes; the shape is MapLibre's style, version 8.
     style: style as unknown as NonNullable<import("maplibre-gl").MapOptions["style"]>,
-    bounds: initialBounds(pins),
-    fitBoundsOptions: { padding: FIT_PADDING },
+    bounds: bounds ? [[...bounds[0]], [...bounds[1]]] : initialBounds(pins),
+    fitBoundsOptions: { padding: bounds ? 0 : FIT_PADDING },
     attributionControl: { compact: true },
     // North stays up and the map stays flat: nothing to get lost in.
     dragRotate: false,
@@ -148,6 +154,10 @@ export async function startBaseMap({
     throw error;
   }
 
+  // The layer that draws it redraws once the picture is there.
+  const square = stationSquare(colours);
+  map.addImage(STATION_IMAGE, square.image, { pixelRatio: square.pixelRatio });
+
   let shownZones = zones;
   const setSource = (id: string, data: unknown) => {
     const source = map.getSource(id) as { setData?: (data: unknown) => unknown } | undefined;
@@ -155,12 +165,12 @@ export async function startBaseMap({
   };
   map.on("click", (event) => {
     const [pin] = map.queryRenderedFeatures(event.point, {
-      layers: [LAYER.pins, LAYER.pinLabels],
+      layers: PIN_LAYERS,
     });
     if (pin) onPin(String(pin.properties?.id));
     else onPick({ latitude: event.lngLat.lat, longitude: event.lngLat.wrap().lng });
   });
-  for (const layer of [LAYER.pins, LAYER.pinLabels]) {
+  for (const layer of PIN_LAYERS) {
     map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
     map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
   }
@@ -207,7 +217,7 @@ export function keepBaseMap({
     /** Starts the map. Call once, when the container is in the page. */
     attach(
       container: HTMLElement,
-      on: { onPick: (point: Coordinates) => void; onPin: (id: string) => void },
+      on: Pick<Parameters<typeof startBaseMap>[0], "bounds" | "onPick" | "onPin">,
     ) {
       const mine = ++run;
       handle?.remove();

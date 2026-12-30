@@ -1,6 +1,6 @@
 # Security: Areas map
 
-Covers the Areas page map (MEDI-323), its base map style (MEDI-516), and its pin labels and `/areas-table`, the page without JavaScript (MEDI-322): `apps/web/app/areas/areas-map.ts`, `map-style.ts`, `areas-map-view.tsx`, `areas-map-slot.tsx`, `lookupPlaceAction` in `actions.ts`, and `getAvalancheZones` and `lookupPlace` in `apps/web/lib/medi-api-client.ts`.
+Covers the Areas page map (MEDI-323), its base map style (MEDI-516), and its pin labels and `/areas-table`, the page without JavaScript (MEDI-322): `apps/web/app/areas/areas-map.ts`, `map-style.ts`, `zone-map.tsx`, `areas-map-view.tsx`, `areas-map-slot.tsx`, `lookupPlaceAction` in `actions.ts`, and `getAvalancheZones` and `lookupPlace` in `apps/web/lib/medi-api-client.ts`.
 
 ## Entry points
 

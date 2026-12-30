@@ -1276,6 +1276,73 @@ const docTemplate = `{
                 }
             }
         },
+        "/places/around": {
+            "get": {
+                "description": "At most 5 named peaks, passes and ski areas in the US and Canada within 10 miles of the point in a straight line, nearest first, from Photon (OpenStreetMap data), each with its elevation from USGS, distance and direction. The place at the point itself is left out. An elevation USGS did not give is null, never 0. Each point's answer is cached for 24 hours, or 1 hour when an elevation is missing.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "places"
+                ],
+                "summary": "Get the named peaks, passes and ski areas near a point",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 37.8986,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.7123,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.PlacesAroundResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "a missing or out-of-range point (code invalid_point)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the place search source failed (code search_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/places/nearby": {
             "get": {
                 "description": "The shared places within 1 mile of the point, nearest first, at most 5, each with its distance in miles. Read from Medi's own store only: no outside call. Place names are written by users and seen by every signed-in user. Nothing in the answer says who saved a place.",
@@ -3630,6 +3697,43 @@ const docTemplate = `{
                 }
             }
         },
+        "main.PlaceAround": {
+            "type": "object",
+            "properties": {
+                "bearingDegrees": {
+                    "description": "BearingDegrees is the direction from the asked point to the place, clockwise from north.",
+                    "type": "integer",
+                    "example": 339
+                },
+                "distanceMiles": {
+                    "description": "DistanceMiles is from the asked point, in a straight line, to one decimal.",
+                    "type": "number",
+                    "example": 1
+                },
+                "elevationFeet": {
+                    "description": "ElevationFeet is null when USGS did not answer, never 0.",
+                    "type": "number",
+                    "example": 12890
+                },
+                "kind": {
+                    "description": "Kind is one of: peak, pass, ski area.",
+                    "type": "string",
+                    "example": "peak"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 37.9124
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.7187
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Red Mountain No 3"
+                }
+            }
+        },
         "main.PlaceResult": {
             "type": "object",
             "properties": {
@@ -3665,6 +3769,18 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.PlaceResult"
+                    }
+                }
+            }
+        },
+        "main.PlacesAroundResponse": {
+            "type": "object",
+            "properties": {
+                "places": {
+                    "description": "Places are at most 5, nearest first. Empty when none is within 10 miles.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.PlaceAround"
                     }
                 }
             }

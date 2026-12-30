@@ -140,10 +140,10 @@ function filesImportedBy(start: URL): URL[] {
 }
 
 /** The forecast page's own requests: a saved area also asks for its AI summary and Chris Tomer's video summary. */
-const FORECAST_PAGE_REQUESTS = 12;
+const FORECAST_PAGE_REQUESTS = 13;
 
 describe("API requests per page and action (MEDI-487)", () => {
-  it("GivenASavedUsCaicArea_WhenItsForecastOpens_ThenMakesTwelveRequestsEachOnce", async () => {
+  it("GivenASavedUsCaicArea_WhenItsForecastOpens_ThenMakesThirteenRequestsEachOnce", async () => {
     api.save("Mesa Lakes");
     const calls = await forecastLoad({ ...point, area: "a1" });
     expect(calls.sort()).toEqual([
@@ -152,7 +152,8 @@ describe("API requests per page and action (MEDI-487)", () => {
       "GET /areas/a1/video-summary",
       "GET /avalanche/discussion",
       "GET /avalanche/forecast",
-      "GET /snow/depth",
+      "GET /avalanche/zones",
+      "GET /places/around",
       "GET /snow/season",
       "GET /snow/stations",
       "GET /weather/accuracy",
@@ -169,7 +170,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(state.status).toBe("saved");
     expect(api.calls.slice(before)).toEqual(["POST /areas"]);
     // Any revalidatePath in a server action makes Next.js render the current page again in the
-    // action's answer: one more forecast page load, so 1 + 12 = 13 requests.
+    // action's answer: one more forecast page load, so 1 + 13 = 14 requests.
     expect(revalidated).toHaveLength(1);
   });
 
@@ -180,7 +181,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(api.calls.slice(before)).toEqual(["PATCH /areas/a1"]);
     expect(revalidated).toHaveLength(1);
     // The action's answer already holds the page with the new name. A router refresh after it
-    // would load every forecast request a second time (25 in all instead of 13). This repo has no
+    // would load every forecast request a second time (27 in all instead of 14). This repo has no
     // browser renderer for tests, so the guard reads the source of the controls and of every local
     // file they import, for any use of "refresh": router.refresh(), router["refresh"](), or a
     // destructured refresh, here or in a helper.

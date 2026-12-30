@@ -6,7 +6,7 @@ import type { ApiAvalancheForecast } from "./avalanche-forecast";
 import type { ApiDiscussion, ApiForecast, ForecastState } from "./forecast";
 import { ForecastScreen } from "./forecast-screen";
 import type { ApiAccuracyStation, ApiForecastAccuracy } from "./forecast-accuracy";
-import type { ApiSnowDepth } from "./measured-depth";
+import type { NearbyStation, NearbyStationsResult } from "./nearby";
 import { sampleAvalancheBody, sampleForecast, sampleTownForecastBody } from "./sample";
 import {
   avalancheLinks,
@@ -52,7 +52,15 @@ const station = {
   distance: 3,
   url: "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=682",
 };
-const depth: ApiSnowDepth = { station, days: [{ date: "2026-02-19", depth: 40 }] };
+const nearbyStation = (change: Partial<NearbyStation> = {}) =>
+  ({ ...station, network: "SNOTEL", ...change }) as NearbyStation;
+const nearby = (...stations: NearbyStation[]): NearbyStationsResult => ({
+  ok: true,
+  stations,
+  unavailable: [],
+  sourceFailed: false,
+  attributions: [],
+});
 const accuracyAt = (s: ApiAccuracyStation): ApiForecastAccuracy =>
   ({
     station: s,
@@ -247,10 +255,10 @@ describe("streamed sources", () => {
   });
 
   it("GivenAMeasuredSnowStation_WhenListed_ThenLinksTheStationsOwnPageOnce", () => {
-    const links = stationLinks(
-      { ok: true, depth },
-      { ok: true, accuracy: accuracyAt({ ...station, network: "SNOTEL" }) },
-    );
+    const links = stationLinks(nearby(nearbyStation()), {
+      ok: true,
+      accuracy: accuracyAt({ ...station, network: "SNOTEL" }),
+    });
     expect(links).toEqual([
       { text: "Mesa Lakes SNOTEL station, wcc.sc.egov.usda.gov", url: station.url },
     ]);
@@ -266,7 +274,13 @@ describe("streamed sources", () => {
     expect(stationLinks(null, { ok: true, accuracy: accuracyAt(bc) })).toEqual([
       { text: "Mount Abbott BC snow station, open.canada.ca", url: bc.url },
     ]);
+    // The province's stations share one page, so the table's are one link.
+    const inTable = nearbyStation({ url: bc.url, network: "BC snow station" });
+    expect(stationLinks(nearby(inTable, inTable), null)).toEqual([
+      { text: "British Columbia's snow stations, open.canada.ca", url: bc.url },
+    ]);
     expect(stationLinks(null, null)).toEqual([]);
+    expect(stationLinks({ ok: false }, null)).toEqual([]);
   });
 });
 

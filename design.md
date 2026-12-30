@@ -37,7 +37,7 @@ Andy approved a new order on 2026-12-29. `docs/product/redesign.md` has each par
 6. Snow by model table, then nearby stations and places with measured snow depth, then this season's snowpack.
 7. Footer: sources, the Light and Dark switch (signed-in readers only), and the Open-Meteo credit.
 
-Built today (MEDI-290, MEDI-298): the header, then weather warnings when there are any, then parts 2 to 7. The "right now" line is built too, with the season's percent of normal on a line of its own under it (MEDI-476). The nearby stations wait for their own tickets.
+Built today (MEDI-290, MEDI-298): the header, then weather warnings when there are any, then parts 2 to 7. The "right now" line is built too, with the season's percent of normal on a line of its own under it (MEDI-476). The nearby stations and places are built (MEDI-306).
 
 **14 days, day by day (MEDI-298)**
 
@@ -52,7 +52,7 @@ Built today (MEDI-290, MEDI-298): the header, then weather warnings when there a
 - Then two equal columns with a 64 px gap: "Avalanche danger" on the left, with its two days of danger and its problem rows; "Next storm" on the right, with the storm headline at the summary sentence size, its detail sentence, a quiet line about other snow, and then the AI summary. With no avalanche section, "Next storm" takes the whole row.
 - "What the avalanche center says", then "What the weather office says", each full width above a 1 px rule. The center's bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes, CAIC's Regional Discussion and public reports. The weather office's key messages show, or its first section when it has none, and "Read the full discussion" opens the rest in place. Each discussion section's heading sits in a 216 px column, its text beside it, at most 70 characters a line. For a Canadian point the town forecast takes the weather office's place. "What Chris Tomer says" (MEDI-408) comes third, above its own 1 px rule: a quiet line with the video's date and link, then one paragraph of at most 120 words. It shows only for a saved area with a summary.
 - The snow field runs the full width.
-- Below the field, two columns at 7 to 5 with a 72 px gap: the snow by model table on the left, measured snow depth on the right. With no measured depth, the table takes the whole row. Under them, each full width above a 1 px rule: this season's snowpack, then forecast accuracy.
+- Below the field, each full width: the snow by model table, then, each above a 1 px rule, nearby stations and places, this season's snowpack and forecast accuracy.
 - Sources and the Open-Meteo credit, then the Light and Dark switch, in the footer.
 
 **1000 px and narrower**
@@ -286,20 +286,28 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - **Chance of snow by day:** three rows under the day band, "1″ or more", "6″ or more" and "12″ or more", each day's cell as wide as its day on the charts. A cell is the chance in white, weight 700, over a 4 px bar: white for the chance on a 20% white track. No danger colours. A dash where the ensemble doesn't cover the whole day.
 - Under the field, a quiet note that ensembles are coarse (about 25 km) and can miss local mountain effects.
 
-### Measured snow depth
+### Nearby stations and places
 
-**MEDI-192.** The snow depth measured at the nearest SNOTEL station (the USDA's automatic mountain snow stations), in a section on the ground right under the snow field, full width. With the season's snowpack below it, it is the only measured snow on the page; everything in the field is a model's estimate.
+**MEDI-306.** A small map, a station table and a place list, on the ground under the snow by model table, full width. With the season's snowpack below it, it is the only measured snow on the page; everything in the field is a model's estimate. `docs/features/nearby-stations-and-places.md` has the words.
+
+- **Map, 360 px tall:** the Areas map's look, key and card, with the point in the middle. Shapes tell the marks apart, never colour alone: this point is the larger dot with the link-colour ring, a station is a 12 px square, another saved area a dot, and a nearby place a smaller open dot (ground inside, ink outline). A station's label is its name, then its depth.
+- **Station table:** the snow by model table's look. The station's name is a link-coloured button, with its elevation, distance and, when it isn't today's, the reading's date in quiet text under it. A dash for a missing value. The row a map press jumps to has the 2 px focus ring.
+- **On phones** (700 px and narrower) a station stacks: its name, then its six values in two rows of three, each under its label in quiet text. Nothing scrolls sideways.
+- **Places:** a row each, with the name as a link, its kind, elevation, distance and direction in quiet text, and Save at the right. Save becomes "Saved" in quiet text.
+- **States, one sentence each:** loading, failed and none in range, for the table and the list on their own.
+
+**A station's last 30 days (MEDI-192)** open under its row, one at a time:
 
 - Lead with the newest reading and its date at the large single reading size: "44″ on Sat, Dec 26". Under it, the change over 7 days in body text: "Up 3″ in 7 days", "Down 2″ in 7 days" or "No change in 7 days". Leave the change out when either day has no reading.
 - One quiet note names the station, its distance and elevation, and how far above or below the point it sits: "Red Mountain Pass SNOTEL, 0.5 miles away at 11,060 ft, 62 ft below this point." It says depth at the point can differ with elevation, wind and aspect, and links to the station's page.
 - **The chart, 160 px tall:** plain SVG in a box of the snow field colour. Solid white from 0 up to each day's depth, one column per day, 30 days. A day with no reading is a gap, never 0; a 2 px white line marks 0 under each day that has a reading, so a reading of 0 still shows. The scale starts at 0, rounds up to at least 10″, and grows for a deep pack. Gridlines white at 20%; the top one carries the unit ("60″"). Tick labels sit in a 48 px gutter right of the days, level with their gridlines, so they never cover the newest snow.
 - Date labels under the chart, a week apart, counted back from the newest day, which is always labelled. Each is centred on its day. Four fit from 360 px up; the first days get none, so no label hangs off the edge.
 - The chart is hidden from screen readers; a visually hidden table gives each day's depth, or "No reading".
-- **States, one sentence each:** loading; no station within 25 miles ("No SNOTEL snow station is within 25 miles of this point, so Medi has no measured depth here."), with no chart; the call failed; the station has no reading in 30 days, with no chart. A point outside the US has no section and makes no call.
+- **States, one sentence each:** loading; the call failed; the station has no reading in 30 days, with no chart.
 
 ### Snowpack this season
 
-**MEDI-476.** The water in the snow this winter against normal and past winters, for US and Canadian points, full width under the measured snow depth. `docs/features/season-snowpack-chart.md` has the words.
+**MEDI-476.** The water in the snow this winter against normal and past winters, for US and Canadian points, full width under the nearby stations and places. `docs/features/season-snowpack-chart.md` has the words.
 
 - **Near the top:** one line under "Right now", closed by a 1 px rule: "Snowpack is 124% of normal at Red Mountain Pass, 0.5 miles away." The first part links to the section. No line when there is no percent.
 - Lead with the percent of normal at the large single reading size, then the water, the normal and the share of the usual peak in body text. One quiet note names the station, what its normal is made from, and that the figures are water, not depth.

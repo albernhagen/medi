@@ -76,10 +76,14 @@ import {
   type SnowSeasonSource,
 } from "../app/forecast/season-snowpack";
 import type {
-  ApiStationReading,
+  NearbyPlace,
+  NearbyPlacesResult,
+  NearbyPlacesSource,
+  NearbyStation,
+  NearbyStations,
+  NearbyStationsResult,
   SnowStationsSource,
-  StationReadingResult,
-} from "../app/forecast/right-now";
+} from "../app/forecast/nearby";
 import {
   ACCURACY_PERIOD_DAYS,
   BC_ATTRIBUTION,
@@ -228,6 +232,14 @@ export const SNOW_WATER_MAX_INCHES = 500;
 export const SNOW_STATIONS_TIMEOUT_MS = 15_000;
 // The deepest SNOTEL readings are a few hundred inches; more is not a reading.
 export const SNOW_DEPTH_MAX_INCHES = 1_000;
+/** The API sends at most 3 stations, and at most 3 that didn't answer from each of 2 networks. */
+export const NEARBY_STATIONS_MAX = 6;
+/** Farther from 0 than any air temperature in the US or Canada, in degrees F. */
+export const AIR_TEMP_MAX_F = 150;
+/** The API waits up to 3 s for Photon, then 8 s for the places' elevations. */
+export const NEARBY_PLACES_TIMEOUT_MS = 15_000;
+/** The API sends at most 5 nearby places. */
+export const NEARBY_PLACES_MAX = 5;
 // The forecast accuracy's own cap (MEDI-346): the API reads the nearest station and its stored
 // scores. The page shows the rest of the forecast while it waits.
 export const ACCURACY_TIMEOUT_MS = 15_000;
@@ -323,6 +335,7 @@ export type MediApiClient = WeatherForecastSource &
   SnowDepthSource &
   SnowSeasonSource &
   SnowStationsSource &
+  NearbyPlacesSource &
   ForecastAccuracySource &
   AreasSource &
   ElevationsSource &
@@ -716,20 +729,37 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       return { ok: true, season };
     },
 
-    async getStationReading(coordinates: Coordinates): Promise<StationReadingResult> {
+    async getNearbyStations(coordinates: Coordinates): Promise<NearbyStationsResult> {
       const name = "snow stations";
       const answer = await get("/snow/stations", coordinates, name, snowStationsTimeoutMs);
       if (answer.kind === "none") return { ok: false };
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
-      const station = toNearestStation(answer.body);
-      if (station === undefined) {
+      const stations = toNearbyStations(answer.body);
+      if (!stations) {
         log(`${name} returned an unexpected shape`);
         return { ok: false };
       }
-      return { ok: true, station };
+      return { ok: true, ...stations };
+    },
+
+    async getNearbyPlaces(coordinates: Coordinates): Promise<NearbyPlacesResult> {
+      const name = "nearby places";
+      const answer = await get("/places/around", coordinates, name, NEARBY_PLACES_TIMEOUT_MS);
+      if (answer.kind === "none") return { ok: false };
+      // 503 search_unavailable and anything else: the list says the places didn't load.
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false };
+      }
+      const places = toNearbyPlaces(answer.body);
+      if (!places) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, places };
     },
 
     async getForecastAccuracy(coordinates: Coordinates): Promise<AccuracyResult> {
@@ -2390,30 +2420,122 @@ export function toApiSnowSeason(body: unknown): ApiSnowSeason | undefined {
   };
 }
 
-/**
- * The nearest station in GET /snow/stations: the first one, kept to its name and two readings.
- * An empty list is no station (null). A missing list, or a nearest station with an odd name or
- * reading, is unreadable (undefined), so the line never shows a guessed number.
- */
-export function toNearestStation(body: unknown): ApiStationReading | null | undefined {
-  if (!isRecord(body) || !Array.isArray(body.stations)) return undefined;
-  if (body.stations.length === 0) return null;
-  const first: unknown = body.stations[0];
-  if (!isRecord(first)) return undefined;
-  const name = shortText(first.name, 200)?.trim();
-  if (!name) return undefined;
-  const depthInches = first.depthInches == null ? null : amount(first.depthInches);
-  const newSnow24hInches = first.newSnow24hInches == null ? null : amount(first.newSnow24hInches);
-  if (depthInches === undefined || newSnow24hInches === undefined) return undefined;
-  if (depthInches !== null && depthInches > SNOW_DEPTH_MAX_INCHES) return undefined;
-  if (newSnow24hInches !== null && newSnow24hInches > SNOW_DEPTH_MAX_INCHES) return undefined;
-  // The day the readings are from. The API keeps a station up to 3 days behind, and the line says
-  // "Right now", so the page needs the date to leave an old reading out.
-  const date = typeof first.date === "string" ? first.date : "";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+/** A point's latitude and longitude, both in range, or undefined. */
+function pointOf(value: Record<string, unknown>): Coordinates | undefined {
+  const latitude = finite(value.latitude);
+  const longitude = finite(value.longitude);
+  if (latitude === undefined || Math.abs(latitude) > 90) return undefined;
+  if (longitude === undefined || Math.abs(longitude) > 180) return undefined;
+  return { latitude, longitude };
+}
+
+/** Inches of snow, or null when the station sent none. A field that isn't there is a null too. */
+function snowOrNull(value: unknown): Value | undefined {
+  if (value == null) return null;
+  const n = amount(value);
+  return n !== undefined && n <= SNOW_DEPTH_MAX_INCHES ? n : undefined;
+}
+
+/** A real calendar day, "2026-12-28". */
+function isDay(date: string): boolean {
+  return daysBetween(date, date) === 0;
+}
+
+function nearbyStationOf(value: unknown): NearbyStation | undefined {
+  if (!isRecord(value)) return undefined;
+  const id = shortText(value.id, 40);
+  const name = shortText(value.name)?.trim();
+  const { network } = value;
+  if (network !== "SNOTEL" && network !== "BC snow station") return undefined;
+  const url = httpsUrl(value.url);
+  const point = pointOf(value);
+  const elevationFeet = finite(value.elevationFeet);
+  const distanceMiles = amount(value.distanceMiles);
+  // The day the readings are from: the API keeps a station up to 3 days behind, so the page says
+  // the date, and leaves an old reading out of "Right now".
+  const date = text(value.date);
+  if (!id || !name || !url || !onNetworkSite(url, network) || !point || !isDay(date)) {
     return undefined;
   }
-  return { name, date, depthInches, newSnow24hInches };
+  if (elevationFeet === undefined || distanceMiles === undefined) return undefined;
+  const depthInches = snowOrNull(value.depthInches);
+  const newSnow24hInches = snowOrNull(value.newSnow24hInches);
+  const newSnow3dInches = snowOrNull(value.newSnow3dInches);
+  const newSnow7dInches = snowOrNull(value.newSnow7dInches);
+  const water = value.waterInches == null ? null : waterInches(value.waterInches);
+  const airTempF = value.airTempF == null ? null : finite(value.airTempF);
+  if (depthInches === undefined || newSnow24hInches === undefined) return undefined;
+  if (newSnow3dInches === undefined || newSnow7dInches === undefined) return undefined;
+  if (water === undefined || airTempF === undefined) return undefined;
+  if (airTempF !== null && Math.abs(airTempF) > AIR_TEMP_MAX_F) return undefined;
+  return {
+    id,
+    network,
+    name,
+    elevationFeet,
+    distanceMiles,
+    ...point,
+    url,
+    date,
+    depthInches,
+    newSnow24hInches,
+    newSnow3dInches,
+    newSnow7dInches,
+    waterInches: water,
+    airTempF,
+  };
+}
+
+/**
+ * GET /snow/stations, which is untrusted input. An empty list is no station in range. A missing
+ * list, or one station with an odd name, link, place or reading, makes the whole answer unreadable
+ * (undefined), so neither the table nor the "Right now" line shows a guessed number.
+ */
+export function toNearbyStations(body: unknown): NearbyStations | undefined {
+  if (!isRecord(body) || !Array.isArray(body.stations)) return undefined;
+  if (body.stations.length > NEARBY_STATIONS_MAX) return undefined;
+  const stations = listOf(body.stations, nearbyStationOf);
+  const unavailable = listOf(body.unavailable ?? [], (station) =>
+    isRecord(station) ? shortText(station.name)?.trim() || undefined : undefined,
+  );
+  const sources = listOf(body.sources ?? [], (source) => {
+    if (!isRecord(source)) return undefined;
+    const attribution = shortText(source.attribution ?? "", 400);
+    if (attribution === undefined) return undefined;
+    return { network: text(source.network), attribution, failed: source.status === "failed" };
+  });
+  if (!stations || !unavailable || !sources) return undefined;
+  if (unavailable.length > NEARBY_STATIONS_MAX) return undefined;
+  return {
+    stations,
+    unavailable,
+    sourceFailed: sources.some((s) => s.failed),
+    // A licence's statement goes with its stations, so only when one of them shows.
+    attributions: sources
+      .filter((s) => s.attribution && stations.some((station) => station.network === s.network))
+      .map((s) => s.attribution),
+  };
+}
+
+function nearbyPlaceOf(value: unknown): NearbyPlace | undefined {
+  if (!isRecord(value)) return undefined;
+  const name = shortText(value.name)?.trim();
+  const { kind } = value;
+  const point = pointOf(value);
+  const elevationFeet = value.elevationFeet === null ? null : finite(value.elevationFeet);
+  const distanceMiles = amount(value.distanceMiles);
+  const bearingDegrees = finite(value.bearingDegrees);
+  if (!name || (kind !== "peak" && kind !== "pass" && kind !== "ski area")) return undefined;
+  if (!point || elevationFeet === undefined) return undefined;
+  if (distanceMiles === undefined || bearingDegrees === undefined) return undefined;
+  return { name, kind, ...point, elevationFeet, distanceMiles, bearingDegrees };
+}
+
+/** GET /places/around, untrusted: at most NEARBY_PLACES_MAX places, each checked, or undefined. */
+export function toNearbyPlaces(body: unknown): NearbyPlace[] | undefined {
+  if (!isRecord(body) || !Array.isArray(body.places)) return undefined;
+  if (body.places.length > NEARBY_PLACES_MAX) return undefined;
+  return listOf(body.places, nearbyPlaceOf);
 }
 
 /** Whole days from `from` to `to`, or undefined when either isn't a date. */
