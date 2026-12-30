@@ -13,7 +13,7 @@ One in, one out: this adds no screen, setting, store or endpoint. It replaces th
 - **Snow total chart:** at the 14-day range, each model's line ends at the end of day 7, with one label there, "Chances only past day 7", in place of an "ends" label per model. The chance bands go on to day 14. With the stake past day 7, the reading beside the chart, the stake card and the closed group's header give the bands' likely range ("Likely 3.1–7.0″") and no model totals. When the bands are off or not there, the reading says so in one sentence. The model key's chips read "ended" past day 7.
 - **Other charts** (snow depth, temperature, water, wind and gusts) keep each model's line for as long as that model has data.
 - **Storm headline:** a storm, smaller snowfall or next storm with any hour past day 7 is written low to high, never "about 5″".
-- **Daily email:** unchanged. It never shows a day or total past day 7 (3 days of weather lines and a 7-day column) and makes no ensemble calls. `MaxEmailDays` in `apps/api/internal/digest/template.go` names the limit, and two tests guard it.
+- **Daily email:** unchanged. It never shows a day or total past day 7 (3 days of weather lines and a 7-day column) and makes no ensemble calls. `MaxEmailDays` in `apps/api/internal/digest/template.go` names the limit, and the weather lines go through `emailDays`, which holds any per-day list to it; a test feeds 14 days and checks none past day 7 shows.
 
 ## Architecture
 

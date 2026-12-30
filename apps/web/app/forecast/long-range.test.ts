@@ -1,6 +1,6 @@
 // Days 8 to 14 as chances and ranges, not single snow totals (MEDI-342).
 import { describe, expect, it } from "vitest";
-import { longRangeSnow, toDayCards } from "./day-strip";
+import { longRangeSnow, modelCountText, toDayCards } from "./day-strip";
 import { toHourly, type ApiForecast } from "./forecast";
 import {
   addDays,
@@ -184,5 +184,23 @@ describe("long-range day cards", () => {
       status: "unavailable",
     });
     expect(longRangeSnow(chanceDay({ snowfall: null }))).toEqual({ status: "unavailable" });
+  });
+});
+
+describe("the model count under a day card", () => {
+  it("GivenADayInTheFirstWeek_ThenItCountsTheModelsBehindTheCard", () => {
+    expect(modelCountText({ models: 5, of: 7, longRange: false })).toBe("5 of 7 models");
+  });
+
+  it("GivenADayPastDaySeven_ThenItNamesWhatTheModelsStillGive", () => {
+    expect(modelCountText({ models: 2, of: 7, longRange: true })).toBe(
+      "Sky, temps, gusts: 2 of 7 models",
+    );
+  });
+
+  it("GivenADayPastDaySevenNoModelReaches_ThenItSaysSoAndNeverZeroOfN", () => {
+    const text = modelCountText({ models: 0, of: 7, longRange: true });
+    expect(text).toBe("No model reaches this day");
+    expect(text).not.toMatch(/0 of/);
   });
 });

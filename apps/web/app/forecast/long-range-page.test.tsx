@@ -264,3 +264,24 @@ describe("the hourly charts past day 7", () => {
     expect(visible(row(html, "Snow total"))).toContain("the chance bands, which are off");
   });
 });
+
+describe("the model count on long-range cards (review of MEDI-342)", () => {
+  const plain = (html: string) => html.split(/<[^>]*>/).join("");
+
+  it("GivenACardPastDaySevenWithNoCoveringModel_WhenDrawn_ThenItNeverReadsZeroOfNModels", () => {
+    const late = view.dayCards.filter((c) => c.longRange);
+    expect(late.length).toBeGreaterThan(0);
+    const cards = view.dayCards.map((c) => (c.longRange ? { ...c, models: 0 } : c));
+    const text = plain(renderToStaticMarkup(<DayStrip cards={cards} note={view.stripNote} />));
+    expect(text).not.toMatch(/0 of \d+ models/);
+    expect(text.split("No model reaches this day").length - 1).toBe(late.length);
+  });
+
+  it("GivenACardPastDaySevenWithModels_WhenDrawn_ThenTheCountNamesSkyTempsAndGusts", () => {
+    const text = plain(strip());
+    expect(text).toContain("Sky, temps, gusts: ");
+    // Days 1 to 7 keep the plain count.
+    const first = view.dayCards[0]!;
+    expect(text).toContain(`${first.models} of ${first.of} models`);
+  });
+});

@@ -5,7 +5,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Measure } from "../../components/measure";
 import type { ProbabilityPanel } from "./charts";
-import { longRangeSnow, type DayCard, type LongRangeSnow } from "./day-strip";
+import { longRangeSnow, modelCountText, type DayCard, type LongRangeSnow } from "./day-strip";
 import { SKILL_NOTE } from "./long-range";
 import { length } from "../../lib/units";
 import { useStakeLink } from "./stake-link";
@@ -118,9 +118,7 @@ function Card({
         {card.gustMph === null ? "Gusts —" : `Gusts ${Math.round(card.gustMph)} mph`}
         <span className="visually-hidden">.</span>
       </span>
-      <span className="day-card-models">
-        {card.models} of {card.of} models
-      </span>
+      <span className="day-card-models">{modelCountText(card)}</span>
     </button>
   );
 }

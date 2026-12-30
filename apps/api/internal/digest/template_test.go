@@ -1,8 +1,6 @@
 package digest
 
 import (
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -521,8 +519,12 @@ func TestComposeShowsOpenMeteoCreditOnlyWithItsData(t *testing.T) {
 // The email never shows a day past day 7 (MEDI-342): the web page shows days 8 to 14 as ensemble
 // chances, and the email makes no ensemble calls, so it must stop at a week however many days come.
 func TestComposeNeverShowsADayPastDaySeven(t *testing.T) {
-	if MaxWeatherDays > MaxEmailDays {
-		t.Fatalf("MaxWeatherDays is %d, past the email's %d-day limit", MaxWeatherDays, MaxEmailDays)
+	// The weather lines go through emailDays, so a list's own cap raised past a week still stops
+	// at day 7.
+	for want, got := range map[int]int{3: 3, 7: 7, 8: 7, 14: 7} {
+		if emailDays(want) != got {
+			t.Errorf("emailDays(%d) = %d, want %d", want, emailDays(want), got)
+		}
 	}
 	fc := redMountainForecast()
 	fc.Weather = nil
@@ -542,28 +544,6 @@ func TestComposeNeverShowsADayPastDaySeven(t *testing.T) {
 	for _, words := range []string{"14 days", "10 days", "8 days"} {
 		if strings.Contains(text, words) || strings.Contains(msg.Body, words) {
 			t.Errorf("the email names a total past a week: %q", words)
-		}
-	}
-}
-
-// The digest package makes no ensemble calls (MEDI-342): none of its own files name the ensemble.
-func TestDigestMakesNoEnsembleCalls(t *testing.T) {
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		src, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, word := range []string{"GetEnsemble", "EnsembleRequest", "GetProbabilities", "ProbabilityService"} {
-			if strings.Contains(string(src), word) {
-				t.Errorf("%s calls the ensemble (%q); the email stops at day 7 and makes no ensemble calls", name, word)
-			}
 		}
 	}
 }

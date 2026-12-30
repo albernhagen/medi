@@ -254,3 +254,15 @@ export function stripNote(forecast: ApiForecast, now: Date, zone: string): strin
   }
   return `${lead}.`;
 }
+
+/**
+ * The count under a day card. On days 1 to 7 it counts the models behind the whole card. Past day 7
+ * the snow comes from the ensembles, so the count names what the models still give: sky,
+ * temperature and gusts. With no model reaching the day it says so, never "0 of N models" beside
+ * an ensemble range.
+ */
+export function modelCountText(card: Pick<DayCard, "models" | "of" | "longRange">): string {
+  if (!card.longRange) return `${card.models} of ${card.of} models`;
+  if (card.models === 0) return "No model reaches this day";
+  return `Sky, temps, gusts: ${card.models} of ${card.of} models`;
+}

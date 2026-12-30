@@ -37,8 +37,14 @@ const MaxWeatherDays = 3
 // MaxEmailDays is the furthest day the email ever shows, counting today as day 1 (MEDI-342).
 // Forecast skill drops past a week, so the web page shows days 8 to 14 as ensemble chances and
 // ranges; the email makes no ensemble calls and stops at day 7. The overview's widest column is
-// 7 days, and MaxWeatherDays must stay at or under this; a test guards both.
+// 7 days, and emailDays holds every per-day list to it.
 const MaxEmailDays = 7
+
+// emailDays is how many days a per-day list in the email shows when it wants `want`: never more
+// than MaxEmailDays, whatever a list's own cap is raised to.
+func emailDays(want int) int {
+	return min(want, MaxEmailDays)
+}
 
 // MaxFullTextRunes caps one area's full forecast text (MEDI-176); the rest is on the center's page.
 const MaxFullTextRunes = 12000
@@ -556,7 +562,7 @@ func areaOf(ar AreaForecast, limit int, limits textLimits) (areaView, int) {
 	}
 	loc := location(av.TimeZone)
 	for i, d := range r.Weather {
-		if i == MaxWeatherDays {
+		if i == emailDays(MaxWeatherDays) {
 			break
 		}
 		v.Weather = append(v.Weather, weatherLine(d, loc))
