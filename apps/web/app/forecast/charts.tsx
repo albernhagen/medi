@@ -283,7 +283,7 @@ const highsOf = (spreads: (Spread | null)[]) => spreads.map((s) => s?.high ?? nu
 const scaled = (values: Value[], y: (v: number) => number) =>
   values.map((v) => (v === null ? null : y(v)));
 
-/** The snow stake's pole, marked every inch in navy and white. */
+/** The snow stake's pole, marked every inch in black and white. */
 function Pole({ frame, y, top }: { frame: Frame; y: (v: number) => number; top: number }) {
   const stakeX = frame.x(frame.hour);
   return (
@@ -291,7 +291,7 @@ function Pole({ frame, y, top }: { frame: Frame; y: (v: number) => number; top: 
       {Array.from({ length: top }, (_, k) => (
         <rect
           key={k}
-          className={k % 2 === 0 ? "pole-navy" : "pole-white"}
+          className={k % 2 === 0 ? "pole-black" : "pole-white"}
           x={stakeX - 4}
           width={8}
           y={y(k + 1)}
@@ -575,7 +575,7 @@ const highsOfBands = (bands: (Band | null)[]) => bands.flatMap((b) => (b ? [b.ou
 
 /**
  * Two nested percentile bands with the median as the line (design.md: Ensemble percentiles). The
- * median is navy with a white rim, so it shows on both bands and on the bare field.
+ * median is black with a white rim, so it shows on both bands and on the bare field.
  */
 function Bands({
   frame,
