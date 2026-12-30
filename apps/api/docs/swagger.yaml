@@ -1678,7 +1678,7 @@ definitions:
         example: Red Mountain Pass
         type: string
       network:
-        description: Network is SNOTEL or "BC snow station".
+        description: Network is SNOTEL, "BC snow station" or "AB snow station".
         example: SNOTEL
         type: string
       url:
@@ -3666,12 +3666,13 @@ paths:
   /snow/season:
     get:
       description: Snow water equivalent (the water held in the snow, never depth)
-        at the nearest station within 50 miles, SNOTEL or British Columbia's together,
-        that has a water reading from the last 3 days and a normal for that day, asking
-        at most 5 SNOTEL stations, nearest first; British Columbia's cost no call
-        of their own. When one network fails, the other's stations are still used.
-        The summary gives the water now, the normal (for SNOTEL the 1991 to 2020 median
-        for the date; for British Columbia the median of every past year on record
+        at the nearest station within 50 miles, SNOTEL's, British Columbia's and Alberta's
+        together, that has a water reading from the last 3 days and a normal for that
+        day, asking at most 5 SNOTEL and 5 Alberta stations, nearest first; British
+        Columbia's cost no call of their own. When one network fails, the others'
+        stations are still used. The summary gives the water now, the normal (for
+        SNOTEL the 1991 to 2020 median for the date; for British Columbia and Alberta
+        the median of every past year on record
         for the date, with at least 10 years, and normal.years says how many), percent
         of normal as a whole number (null with reason too_early when the normal is
         under 1.0 inch), the usual peak and the water now as a percent of it. Days
@@ -3729,7 +3730,7 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: Get snow water against normal and the season's history at the nearest
-        SNOTEL or British Columbia station
+        SNOTEL, British Columbia or Alberta station
       tags:
       - snow
   /snow/stations:

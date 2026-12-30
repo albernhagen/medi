@@ -48,14 +48,14 @@ const (
 	MaxCachedRecords = 100
 )
 
-// ErrNoNormalStation means no station within NormalsMaxDistanceMiles, SNOTEL or British Columbia's, has a
-// water reading from the last MaxReadingAgeDays days with a normal for that day, among the
-// MaxNormalStationsTried nearest SNOTEL stations and every British Columbia station in range, and no source
-// failed.
+// ErrNoNormalStation means no station within NormalsMaxDistanceMiles, SNOTEL's, British Columbia's or
+// Alberta's, has a water reading from the last MaxReadingAgeDays days with a normal for that day, among the
+// MaxNormalStationsTried nearest SNOTEL and Alberta stations and every British Columbia station in range, and
+// no source failed.
 var ErrNoNormalStation = errors.New("no snow station within 50 miles has a recent snow water reading and a normal")
 
 // NormalsSource is where daily snow water and its normals come from. NewSNOTELNormals implements it on SNOTEL,
-// NewBCNormals on British Columbia's stations (MEDI-474).
+// NewRecordNormals on British Columbia's (MEDI-474) and Alberta's (MEDI-495) stations.
 type NormalsSource interface {
 	// RecentWater returns the station's daily water from begin to end, both YYYY-MM-DD and included, with each
 	// day's normal, and the station's usual peak. One small request.
@@ -193,13 +193,22 @@ type PastSeason struct {
 type seasonService struct {
 	stations StationLister
 	snotel   normalsNetwork
-	// bc is British Columbia's network, or nil; bcStations lists its stations (MEDI-474).
-	bc         *normalsNetwork
-	bcStations func() ([]NetworkStation, error)
-	logger     *slog.Logger
-	now        func() time.Time
-	recent     *ttlcache.Cache[recentAnswer]
-	records    *ttlcache.Cache[seasonHistory]
+	// records are the networks that publish each station's whole record: British Columbia's (MEDI-474) and
+	// Alberta's (MEDI-495), each only when given.
+	records   []recordNetwork
+	logger    *slog.Logger
+	now       func() time.Time
+	recent    *ttlcache.Cache[recentAnswer]
+	histories *ttlcache.Cache[seasonHistory]
+}
+
+// recordNetwork is one WaterRecordNetwork with its normals, its station list and the area it can answer for.
+type recordNetwork struct {
+	net normalsNetwork
+	// stations lists the network's stations, mapped with the network's name and time zone.
+	stations func() ([]Station, error)
+	// inArea reports whether the point could have one of its stations in range; outside, it is never asked.
+	inArea func(latitude, longitude float64) bool
 }
 
 // normalsNetwork is one station network's normals source, what its normal is and its credit.
@@ -211,6 +220,9 @@ type normalsNetwork struct {
 	// ending 1991 through 2020.
 	allYears bool
 	credit   Credit
+	// stationLimit is how many of the network's stations are asked for one answer, nearest first; 0 is no
+	// limit, for a network whose stations cost no call of their own.
+	stationLimit int
 }
 
 // recentAnswer is one station's cached summary, without the station. found is false when the station has no
@@ -229,53 +241,85 @@ type seasonHistory struct {
 }
 
 // NewSeasonService builds the season service on the real SNOTEL client and the given station list, and on
-// British Columbia's stations when bc is not nil.
-func NewSeasonService(stations StationLister, bc WaterRecordNetwork, logger *slog.Logger, userAgent string) SeasonService {
-	return NewSeasonServiceWithSources(stations, NewSNOTELNormals(snotel.NewClient(logger, userAgent)), bc, logger, time.Now)
+// British Columbia's and Alberta's stations when bc or ab is not nil.
+func NewSeasonService(stations StationLister, bc, ab WaterRecordNetwork, logger *slog.Logger, userAgent string) SeasonService {
+	return NewSeasonServiceWithNetworks(stations, NewSNOTELNormals(snotel.NewClient(logger, userAgent)), bc, ab, logger, time.Now)
 }
 
 // NewSeasonServiceWithSource builds the season service on SNOTEL only, with any station list, source and
 // clock, for tests.
 func NewSeasonServiceWithSource(stations StationLister, source NormalsSource, logger *slog.Logger, now func() time.Time) SeasonService {
-	return NewSeasonServiceWithSources(stations, source, nil, logger, now)
+	return NewSeasonServiceWithNetworks(stations, source, nil, nil, logger, now)
 }
 
 // NewSeasonServiceWithSources builds the season service on any SNOTEL station list and source, British
 // Columbia network (nil for none) and clock.
 func NewSeasonServiceWithSources(stations StationLister, source NormalsSource, bc WaterRecordNetwork, logger *slog.Logger, now func() time.Time) SeasonService {
+	return NewSeasonServiceWithNetworks(stations, source, bc, nil, logger, now)
+}
+
+// NewSeasonServiceWithNetworks builds the season service on any SNOTEL station list and source, British
+// Columbia and Alberta networks (nil for none) and clock.
+func NewSeasonServiceWithNetworks(stations StationLister, source NormalsSource, bc, ab WaterRecordNetwork, logger *slog.Logger, now func() time.Time) SeasonService {
 	s := &seasonService{
 		stations: stations,
 		snotel: normalsNetwork{
 			name: NetworkSNOTEL, source: source,
-			normal: NormalInfo{Kind: NormalKind, Period: NormalPeriod},
-			credit: Credit{Name: SourceName, URL: SourceURL},
+			normal:       NormalInfo{Kind: NormalKind, Period: NormalPeriod},
+			credit:       Credit{Name: SourceName, URL: SourceURL},
+			stationLimit: MaxNormalStationsTried,
 		},
-		logger:  logger.With("component", "snowpack-season-service"),
-		now:     now,
-		recent:  ttlcache.New[recentAnswer](MaxCachedStations),
-		records: ttlcache.New[seasonHistory](MaxCachedRecords),
+		logger:    logger.With("component", "snowpack-season-service"),
+		now:       now,
+		recent:    ttlcache.New[recentAnswer](MaxCachedStations),
+		histories: ttlcache.New[seasonHistory](MaxCachedRecords),
 	}
 	if bc != nil {
-		s.bc = &normalsNetwork{
-			name: NetworkBC, source: NewBCNormals(bc),
-			normal:   NormalInfo{Kind: NormalKind, Period: BCNormalPeriod},
-			allYears: true,
-			credit:   Credit{Name: BCSourceName, URL: BCSourceURL, Attribution: BCAttribution},
-		}
-		s.bcStations = bc.Stations
+		// One cached file pair serves every British Columbia station, so they cost no call of their own.
+		s.records = append(s.records, newRecordNetwork(bc, NetworkBC, BCNormalPeriod, bcDayZone,
+			Credit{Name: BCSourceName, URL: BCSourceURL, Attribution: BCAttribution}, inBCArea, 0))
+	}
+	if ab != nil {
+		// Each Alberta station is its own call, so they are limited like SNOTEL's.
+		s.records = append(s.records, newRecordNetwork(ab, NetworkAB, ABNormalPeriod, abDayZone,
+			Credit{Name: ABSourceName, URL: ABSourceURL, Attribution: ABAttribution}, inABArea, MaxNormalStationsTried))
 	}
 	return s
 }
 
+// newRecordNetwork wraps a WaterRecordNetwork: its normal is the median of every past season.
+func newRecordNetwork(n WaterRecordNetwork, name, period string, zone *time.Location, credit Credit,
+	inArea func(latitude, longitude float64) bool, stationLimit int) recordNetwork {
+	return recordNetwork{
+		net: normalsNetwork{
+			name: name, source: NewRecordNormals(n),
+			normal:       NormalInfo{Kind: NormalKind, Period: period},
+			allYears:     true,
+			credit:       credit,
+			stationLimit: stationLimit,
+		},
+		stations: func() ([]Station, error) {
+			raw, err := n.Stations()
+			if err != nil {
+				return nil, err
+			}
+			return mapRecordStations(raw, name, zone), nil
+		},
+		inArea: inArea,
+	}
+}
+
 // networkOf is the station's network.
 func (s *seasonService) networkOf(st Station) *normalsNetwork {
-	if st.Network == NetworkBC && s.bc != nil {
-		return s.bc
+	for i := range s.records {
+		if s.records[i].net.name == st.Network {
+			return &s.records[i].net
+		}
 	}
 	return &s.snotel
 }
 
-// stationKey names a station across networks: British Columbia's stations have no triplet.
+// stationKey names a station across networks: British Columbia's and Alberta's stations have no triplet.
 func stationKey(st Station) string {
 	if st.Triplet != "" {
 		return st.Triplet
@@ -304,13 +348,13 @@ func (s *seasonService) GetSnowSeason(latitude, longitude float64) (*SnowSeason,
 	return &SnowSeason{Summary: sum, Season: h.season, Days: h.days, PastSeasons: h.past, FetchedAt: h.fetchedAt}, nil
 }
 
-// summary is the one rule for which station: the nearest within NormalsMaxDistanceMiles, SNOTEL and British
-// Columbia's together, with a water reading from the last MaxReadingAgeDays days and a normal for that day.
-// At most MaxNormalStationsTried SNOTEL stations are asked, nearest first; British Columbia's cost no call of
-// their own, since one cached file pair serves them all. When a source fails (its station list, a station or
-// its files), no further station of that source is asked, so a passing failure never swaps in a further
-// station of the same network, but the other network's stations still are. With no station found, a failure
-// is returned before ErrNoNormalStation.
+// summary is the one rule for which station: the nearest within NormalsMaxDistanceMiles, SNOTEL's, British
+// Columbia's and Alberta's together, with a water reading from the last MaxReadingAgeDays days and a normal
+// for that day. At most MaxNormalStationsTried SNOTEL stations and as many Alberta stations are asked, nearest
+// first; British Columbia's cost no call of their own, since one cached file pair serves them all. When a
+// source fails (its station list, a station or its files), no further station of that source is asked, so a
+// passing failure never swaps in a further station of the same network, but the other networks' stations
+// still are. With no station found, a failure is returned before ErrNoNormalStation.
 func (s *seasonService) summary(latitude, longitude float64, now time.Time) (SnowpackSummary, error) {
 	if err := checkPoint(latitude, longitude); err != nil {
 		return SnowpackSummary{}, err
@@ -326,26 +370,29 @@ func (s *seasonService) summary(latitude, longitude float64, now time.Time) (Sno
 		fail(NetworkSNOTEL, err)
 		stations = nil
 	}
-	if s.bc != nil && inBCArea(latitude, longitude) {
-		raw, err := s.bcStations()
-		if err != nil {
-			s.logger.Error("failed to get the British Columbia station list", "error", err)
-			fail(NetworkBC, fmt.Errorf("failed to get the British Columbia station list: %w", err))
-		} else {
-			stations = append(append([]Station{}, stations...), mapNetworkStations(raw)...)
+	for _, r := range s.records {
+		if !r.inArea(latitude, longitude) {
+			continue
 		}
+		more, err := r.stations()
+		if err != nil {
+			s.logger.Error("failed to get a station list", "network", r.net.name, "error", err)
+			fail(r.net.name, fmt.Errorf("failed to get the %s list: %w", r.net.name, err))
+			continue
+		}
+		stations = append(append([]Station{}, stations...), more...)
 	}
-	snotelAsked := 0
+	asked := map[string]int{}
 	for _, st := range nearest(latitude, longitude, stations, NormalsMaxDistanceMiles, len(stations)) {
 		net := s.networkOf(st)
 		if failed[net.name] != nil {
 			continue
 		}
-		if net == &s.snotel {
-			if snotelAsked >= MaxNormalStationsTried {
+		if net.stationLimit > 0 {
+			if asked[net.name] >= net.stationLimit {
 				continue
 			}
-			snotelAsked++
+			asked[net.name]++
 		}
 		got, err := s.recentAt(st, net, now)
 		if err != nil {
@@ -437,7 +484,7 @@ func percent(part, whole float64) *int {
 func (s *seasonService) history(st Station, net *normalsNetwork, now time.Time) (seasonHistory, error) {
 	today := now.In(st.TimeZone())
 	endDate := today.Format(dateLayout)
-	return s.records.Load(stationKey(st)+"|"+endDate, now, func() (seasonHistory, error) {
+	return s.histories.Load(stationKey(st)+"|"+endDate, now, func() (seasonHistory, error) {
 		values, err := net.source.WaterRecord(st, endDate)
 		if err != nil {
 			s.logger.Error("failed to get the snow water record", "station", stationKey(st), "error", err)
