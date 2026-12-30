@@ -206,6 +206,7 @@ function FieldSlot({
 
 export function LiveForecast({
   view,
+  elevationSwitch,
   centerFact,
   aiSummary,
   saveArea,
@@ -220,6 +221,7 @@ export function LiveForecast({
   rightNowStation,
 }: {
   view: ForecastView;
+  elevationSwitch?: ReactNode;
   centerFact?: ReactNode;
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
@@ -300,6 +302,7 @@ export function LiveForecast({
       <div className="forecast-wrap forecast-intro">
         <header className="forecast-head">
           <h1 className={view.name.length > LONG_NAME ? "name-long" : undefined}>{view.name}</h1>
+          {elevationSwitch}
           <p className="quiet head-facts">
             {view.elevationApproximate ? "About " : ""}
             {view.elevationFeet} ft{centerFact} · {view.address}
@@ -426,6 +429,7 @@ export function LiveForecast({
  * measured snow depth section beside the snow by model table (MEDI-192); it too shows only with a
  * forecast. `accuracy` is a US point's forecast accuracy table under them (MEDI-346), also only
  * with a forecast.
+ * `elevationSwitch` is a saved area's elevation switch and "Edit elevations" (MEDI-350).
  * `savedName` heads the page when it is a saved area (MEDI-280); `centerFact` is the avalanche
  * center and zone streamed into the quiet line under the heading. `rightNowStation` is the station
  * sentence streamed into the "Right now" line (MEDI-299); the line's weather part comes from the view.
@@ -434,6 +438,7 @@ export function ForecastScreen({
   state,
   now,
   savedName = null,
+  elevationSwitch = null,
   centerFact = null,
   aiSummary = null,
   saveArea = null,
@@ -450,6 +455,7 @@ export function ForecastScreen({
   state: ForecastState;
   now: Date;
   savedName?: string | null;
+  elevationSwitch?: ReactNode;
   centerFact?: ReactNode;
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
@@ -496,6 +502,7 @@ export function ForecastScreen({
       return (
         <LiveForecast
           view={view}
+          elevationSwitch={elevationSwitch}
           centerFact={centerFact}
           aiSummary={aiSummary}
           saveArea={saveArea}

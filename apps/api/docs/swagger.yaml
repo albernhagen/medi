@@ -112,6 +112,21 @@ definitions:
         example: 3
         type: integer
     type: object
+  main.AreaGlanceElevation:
+    properties:
+      feet:
+        example: 12500
+        type: number
+      label:
+        example: Ski line
+        type: string
+      next3d:
+        $ref: '#/definitions/main.AreaGlanceSnowRange'
+      next7d:
+        $ref: '#/definitions/main.AreaGlanceSnowRange'
+      next24h:
+        $ref: '#/definitions/main.AreaGlanceSnowRange'
+    type: object
   main.AreaGlanceGust:
     properties:
       directionDeg:
@@ -135,6 +150,14 @@ definitions:
           when the point can't be looked up.
         example: 10318
         type: number
+      elevations:
+        description: |-
+          Elevations are the snow ranges at each elevation the area follows (MEDI-350), the place's own first
+          with the same numbers as weather. The others are worked out from the same stored forecast, with no
+          Open-Meteo call (ADR-0161). Empty when the weather has no numbers or the area's elevations are not known.
+        items:
+          $ref: '#/definitions/main.AreaGlanceElevation'
+        type: array
       source:
         $ref: '#/definitions/main.WeatherSource'
       station:

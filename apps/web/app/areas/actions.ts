@@ -15,6 +15,12 @@ import {
   type SaveAreaState,
 } from "./areas";
 import type { PlaceLookupResult } from "./areas-map";
+import {
+  ELEVATION_MESSAGES,
+  saveElevations,
+  type ElevationRow,
+  type ElevationsOutcome,
+} from "./elevations";
 import { withAreas } from "./load";
 
 /**
@@ -47,6 +53,24 @@ export async function renameAreaAction(id: string, name: string): Promise<RowOut
 export async function deleteAreaAction(id: string): Promise<RowOutcome> {
   const outcome = await withAreas((api) => deleteSaved(id, api));
   revalidatePath(DASHBOARD_PATH);
+  return outcome;
+}
+
+/**
+ * "Edit elevations" on a saved area's forecast page (MEDI-350). The rows come from the browser and
+ * are checked before the API is called; the API checks them again. The Areas page and the forecast
+ * page are read again after any answer from the API, so the switch and the table show what is saved.
+ */
+export async function setElevationsAction(
+  id: string,
+  rows: ElevationRow[],
+  ownFeet: number,
+): Promise<ElevationsOutcome> {
+  const outcome = await withAreas((api) => saveElevations(id, rows, ownFeet, api));
+  if (outcome.status !== "failed" || outcome.message === ELEVATION_MESSAGES.unavailable) {
+    revalidatePath(DASHBOARD_PATH);
+    revalidatePath("/forecast");
+  }
   return outcome;
 }
 

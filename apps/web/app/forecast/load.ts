@@ -11,7 +11,8 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import { parseCoordinates, type LookupInput } from "../../lib/coordinates";
 import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
-import { AREA_ID_MAX, savedNameFor, type AreasResult } from "../areas/areas";
+import { AREA_ID_MAX, savedNameFor, shownArea, type AreasResult } from "../areas/areas";
+import { chosenElevation, ELEVATION_PARAM, elevationInput } from "../areas/elevations";
 import { savedAreasQuietly } from "../areas/load";
 import type { SummaryResult } from "../areas/summary";
 import { forecastPath, SESSION_COOKIE, signInPath, type SignInStatus } from "../sign-in/session";
@@ -72,6 +73,42 @@ export const loadSavedName = cache(
   },
 );
 
+/**
+ * The elevation the page shows (MEDI-350): one of the shown area's other elevations that the
+ * address names (`&elevation=12500`), or null for the place's own. The page, its title and its area
+ * header all ask with the same values, so they share one forecast answer.
+ */
+export const loadChosenElevation = cache(
+  async (
+    latitude: string,
+    longitude: string,
+    areaId: string | null,
+    wanted: number | null,
+  ): Promise<number | null> => {
+    if (wanted === null) return null;
+    const parsed = parseCoordinates({ latitude, longitude });
+    const saved = await loadSavedAreas();
+    if (!parsed.ok || !saved.ok) return null;
+    return chosenElevation(shownArea(saved.areas, areaId, parsed.coordinates), wanted);
+  },
+);
+
+/** The elevation the address asks for, before it is checked against the area: see elevationInput. */
+export function elevationParam(params: SearchParams): number | null {
+  return elevationInput(params[ELEVATION_PARAM]);
+}
+
+/** The chosen elevation for the address's point, area and elevation (see loadChosenElevation). */
+export function chosenElevationFor(params: SearchParams): Promise<number | null> {
+  const input = pointInput(params);
+  return loadChosenElevation(
+    input.latitude,
+    input.longitude,
+    areaIdInput(params),
+    elevationParam(params),
+  );
+}
+
 /** The session cookie's token, read once per request; null when signed out. */
 const sessionToken = cache(
   async (): Promise<string | null> => (await cookies()).get(SESSION_COOKIE)?.value || null,
@@ -111,8 +148,15 @@ async function signedIn<T>(
   }
 }
 
-export const loadForecast = cache((latitude: string, longitude: string): Promise<ForecastState> =>
-  signedIn({ latitude, longitude }, (api) => lookUpForecast({ latitude, longitude }, api)),
+/**
+ * The forecast for the point, at `elevationFeet` when it is one of the area's others (MEDI-350).
+ * The elevation is always passed, null included, so every caller shares one cached answer.
+ */
+export const loadForecast = cache(
+  (latitude: string, longitude: string, elevationFeet: number | null): Promise<ForecastState> =>
+    signedIn({ latitude, longitude }, (api) =>
+      lookUpForecast({ latitude, longitude }, api, elevationFeet),
+    ),
 );
 
 /** The NWS discussion. The page streams it in, so it never holds up the forecast. */
@@ -127,9 +171,13 @@ export const loadDiscussion = cache(
  * the two calls is a failure of its own that says to reload.
  */
 export const loadProbabilities = cache(
-  (latitude: string, longitude: string): Promise<ProbabilityResult | null> =>
+  (
+    latitude: string,
+    longitude: string,
+    elevationFeet: number | null,
+  ): Promise<ProbabilityResult | null> =>
     signedIn({ latitude, longitude }, (api) =>
-      lookUpProbabilities({ latitude, longitude }, api).catch((error: unknown) => {
+      lookUpProbabilities({ latitude, longitude }, api, elevationFeet).catch((error: unknown) => {
         if (error instanceof SignedOutError) return { ok: false, failure: "signed_out" };
         throw error;
       }),

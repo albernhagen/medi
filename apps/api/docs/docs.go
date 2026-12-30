@@ -1967,6 +1967,28 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AreaGlanceElevation": {
+            "type": "object",
+            "properties": {
+                "feet": {
+                    "type": "number",
+                    "example": 12500
+                },
+                "label": {
+                    "type": "string",
+                    "example": "Ski line"
+                },
+                "next24h": {
+                    "$ref": "#/definitions/main.AreaGlanceSnowRange"
+                },
+                "next3d": {
+                    "$ref": "#/definitions/main.AreaGlanceSnowRange"
+                },
+                "next7d": {
+                    "$ref": "#/definitions/main.AreaGlanceSnowRange"
+                }
+            }
+        },
         "main.AreaGlanceGust": {
             "type": "object",
             "properties": {
@@ -1995,6 +2017,13 @@ const docTemplate = `{
                     "description": "ElevationFeet is the area's point's elevation, rounded; null when the point can't be looked up.",
                     "type": "number",
                     "example": 10318
+                },
+                "elevations": {
+                    "description": "Elevations are the snow ranges at each elevation the area follows (MEDI-350), the place's own first\nwith the same numbers as weather. The others are worked out from the same stored forecast, with no\nOpen-Meteo call (ADR-0161). Empty when the weather has no numbers or the area's elevations are not known.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaGlanceElevation"
+                    }
                 },
                 "source": {
                     "$ref": "#/definitions/main.WeatherSource"

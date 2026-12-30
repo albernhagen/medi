@@ -7,6 +7,7 @@ import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
 import { DASHBOARD_PATH, SESSION_COOKIE, signInPath } from "../sign-in/session";
 import type { ApiArea, AreasResult, AreasSource } from "./areas";
 import type { AvalancheZonesSource, PlaceLookupSource, ZonesResult } from "./areas-map";
+import type { ElevationsSource } from "./elevations";
 import type { GlanceResult, GlanceSource } from "./glance";
 
 /** The session's token, or null when signed out. */
@@ -15,7 +16,11 @@ export async function sessionToken(): Promise<string | null> {
 }
 
 /** The API routes the Areas page and its actions call. */
-export type AreasApi = AreasSource & GlanceSource & AvalancheZonesSource & PlaceLookupSource;
+export type AreasApi = AreasSource &
+  ElevationsSource &
+  GlanceSource &
+  AvalancheZonesSource &
+  PlaceLookupSource;
 
 /** The API client for the session's user. */
 export function areasApi(token: string): AreasApi {

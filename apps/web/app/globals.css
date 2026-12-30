@@ -3286,6 +3286,136 @@ main.areas {
   margin: 0;
 }
 
+/* The elevation switch under a saved area's name (MEDI-350): one segment per elevation, label over
+   feet, each with the shared button outline (1 px rule border, 6 px radius, at least 44 px tall).
+   The shown one has a 2 px border in the link colour, like the stake's day card. The segments share
+   the row's width and wrap their text, so three fit a 360 px screen with no sideways scroll.
+   "Edit elevations" sits beside them and wraps under them when there is no room. */
+.elevations {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.elevations-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.elevation-switch {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.elevation-switch ul {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.elevation-switch a {
+  display: grid;
+  align-content: center;
+  height: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.elevation-switch a[aria-current="page"] {
+  border: 2px solid var(--link);
+  padding: calc(var(--space-2) - 1px) calc(var(--space-3) - 1px);
+}
+
+.elevation-label {
+  font-weight: 700;
+}
+
+.elevation-feet {
+  font-size: var(--text-sm);
+}
+
+.elevations-edit {
+  display: grid;
+  min-width: 0;
+}
+
+.elevations-edit .area-notice {
+  min-height: 0;
+  margin: 0;
+}
+
+.elevations-form {
+  padding-block: 0;
+}
+
+.elevations-heading {
+  font-weight: 700;
+}
+
+.elevation-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.elevation-field {
+  display: grid;
+  flex: 1 1 10rem;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.elevation-field-feet {
+  flex: 0 1 7rem;
+}
+
+.elevation-own {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.elevation-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The Areas table's list of each elevation's snow, under the area's name (MEDI-350). */
+.area-elevations {
+  margin-top: var(--space-1);
+  font-weight: 400;
+}
+
+.area-elevations summary {
+  cursor: pointer;
+}
+
+.area-elevations ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
 /* A saved area's AI summary under the summary sentence (MEDI-186): plain text above a 1 px rule,
    no card and no warning colours (design.md). */
 .forecast .ai-summary {
