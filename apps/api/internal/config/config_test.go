@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -63,13 +64,22 @@ func TestLoad(t *testing.T) {
 			t.Errorf("OwnerEmail = %q", cfg.CAIC.OwnerEmail)
 		}
 	})
-	t.Run("CAIC owner that is not an email is refused without printing it", func(t *testing.T) {
-		viper.Reset()
+	t.Run("CAIC accounts are split on commas and normalised", func(t *testing.T) {
+		got := CAICConfig{OwnerEmail: " Owner@Example.com ,, friend@example.com, "}.Readers()
+		if !slices.Equal(got, []string{"owner@example.com", "friend@example.com"}) {
+			t.Errorf("Readers = %q", got)
+		}
+	})
+	t.Run("CAIC accounts that are not up to 3 emails are refused without printing them", func(t *testing.T) {
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
-		t.Setenv("MEDI_CAIC_OWNEREMAIL", "not-an-address")
-		_, err := Load()
-		if err == nil || strings.Contains(err.Error(), "not-an-address") {
-			t.Fatalf("err = %v, want a refusal that leaves the value out", err)
+		for _, value := range []string{"not-an-address", "a@example.com,not-an-address", "a@example.com b@example.com",
+			"a@example.com;b@example.com", "a@example.com,b@example.com,c@example.com,d@example.com"} {
+			viper.Reset()
+			t.Setenv("MEDI_CAIC_OWNEREMAIL", value)
+			_, err := Load()
+			if err == nil || strings.Contains(err.Error(), "example.com") || strings.Contains(err.Error(), "not-an-address") {
+				t.Errorf("%q: err = %v, want a refusal that leaves the value out", value, err)
+			}
 		}
 	})
 	t.Run("Claude summarizer defaults to no key and claude-haiku-5-5", func(t *testing.T) {

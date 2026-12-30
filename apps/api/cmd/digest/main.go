@@ -96,9 +96,9 @@ type settings struct {
 	sendCap   int
 	cutoff    time.Duration // MEDI_DIGEST_SCHEDULE_END, as time after midnight in Denver
 	logger    *slog.Logger
-	// caicOwner and regional give CAIC's Regional Discussion to the owner's email only (MEDI-177).
-	caicOwner string
-	regional  digest.RegionalDiscussions
+	// caicReaders and regional give CAIC's Regional Discussion to the named emails only (MEDI-177).
+	caicReaders []string
+	regional    digest.RegionalDiscussions
 }
 
 // mailerName says in the printed report where the mail went.
@@ -356,7 +356,7 @@ func newService(s settings) (runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.caicOwner, s.regional = caic.owner, caic.reader
+	s.caicReaders, s.regional = caic.readers, caic.reader
 	return wire(s, a, cond, av), nil
 }
 
@@ -407,7 +407,7 @@ func openForecasts(s settings, client *firestorerest.Client) (digest.Conditions,
 		store:  store,
 		now:    time.Now,
 		logger: s.logger,
-	}, avalancheLookup{avalancheSvc}, openCAIC(s, cfg.CAIC.OwnerEmail, cfg.App.UserAgent), nil
+	}, avalancheLookup{avalancheSvc}, openCAIC(s, cfg.CAIC, cfg.App.UserAgent), nil
 }
 
 // wire builds the digest service over the adapters and the forecast sources.
@@ -415,7 +415,7 @@ func wire(s settings, a adapters, cond digest.Conditions, av digest.AvalancheSou
 	return digest.NewService(a.invites, a.accounts, savedAreas{store: firestoreareas.New(a.client), portal: s.portal}, cond,
 		firestoresent.New(a.client, time.Now), a.mailer, s.logger,
 		digest.Options{SendCap: s.sendCap, Avalanche: av, Cutoff: s.cutoff, MaxFailedSends: a.maxFailedSends,
-			CAICOwner: s.caicOwner, Regional: s.regional})
+			CAICReaders: s.caicReaders, Regional: s.regional})
 }
 
 // portalOrigin reads MEDI_PUBLIC_URL, the site's address the email links to: an origin, with no path,

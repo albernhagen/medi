@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"medi/internal/auth"
@@ -42,7 +43,7 @@ type RegionalDiscussionResponse struct {
 
 // handleGetAvalancheDiscussion godoc
 // @Summary Get CAIC's Regional Discussion for a point
-// @Description For the one account MEDI_CAIC_OWNEREMAIL names, and a point whose avalanche.org center is CAIC, returns CAIC's full Regional Discussion with its title, issue and expiry times. Every other account gets status link_only and the link to CAIC's site, and the API asks CAIC nothing. status paused, none or failed also come with the link only. 404 with code not_caic means the point's center is not CAIC.
+// @Description For the accounts MEDI_CAIC_OWNEREMAIL names, and a point whose avalanche.org center is CAIC, returns CAIC's full Regional Discussion with its title, issue and expiry times. Every other account gets status link_only and the link to CAIC's site, and the API asks CAIC nothing. status paused, none or failed also come with the link only. 404 with code not_caic means the point's center is not CAIC.
 // @Tags avalanche
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
@@ -63,7 +64,7 @@ func (app *App) handleGetAvalancheDiscussion(c *gin.Context) {
 		Status: "link_only",
 		Source: AvalancheLinkResponse{Name: "Colorado Avalanche Information Center", URL: caicURL},
 	}
-	if !app.isCAICOwner(c) {
+	if !app.isCAICReader(c) {
 		c.JSON(http.StatusOK, resp)
 		return
 	}
@@ -107,12 +108,12 @@ func (app *App) handleGetAvalancheDiscussion(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// isCAICOwner reports whether the signed-in account is the one MEDI_CAIC_OWNEREMAIL names. With no
+// isCAICReader reports whether the signed-in account is one MEDI_CAIC_OWNEREMAIL names. With no
 // setting, or no service, nobody is.
-func (app *App) isCAICOwner(c *gin.Context) bool {
-	if app.caicOwner == "" || app.regionalDiscussionService == nil {
+func (app *App) isCAICReader(c *gin.Context) bool {
+	if len(app.caicReaders) == 0 || app.regionalDiscussionService == nil {
 		return false
 	}
 	user, ok := auth.UserFrom(c.Request.Context())
-	return ok && auth.NormaliseEmail(user.Email) == app.caicOwner
+	return ok && slices.Contains(app.caicReaders, auth.NormaliseEmail(user.Email))
 }

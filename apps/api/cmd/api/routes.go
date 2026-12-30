@@ -55,7 +55,7 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/avalanche/reports", app.handleGetAvalancheReports)
 	// Every US zone's outline with today's danger, for the Areas map: one shared copy (MEDI-284)
 	signedIn.GET("/avalanche/zones", app.handleGetAvalancheZones)
-	// CAIC's Regional Discussion: the full text for one account only (MEDI-84, ADR-0068)
+	// CAIC's Regional Discussion: the full text for the named accounts only (MEDI-84, ADR-0144)
 	signedIn.GET("/avalanche/discussion", app.handleGetAvalancheDiscussion)
 
 	// Saved areas, each user's own (MEDI-96, ADR-0067)

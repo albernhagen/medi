@@ -1,6 +1,6 @@
 ---
 title: CAIC's Regional Discussion is read from CAIC's own JSON for one account only
-status: accepted
+status: accepted; its one-account limit superseded by ADR-0144
 date: 2026-12-26
 ---
 

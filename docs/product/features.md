@@ -8,7 +8,7 @@ Each feature has its own file under `docs/features/`. Everything runs only on th
 - **Environment Canada town forecast and alerts:** for a Canadian point, in place of the NWS discussion, plus a link to Avalanche Canada's Mountain Weather Forecast.
 - **Avalanche forecast:** for US points from avalanche.org, for Canadian points from Avalanche Canada. It shows the danger rating, problems and the center's text, and follows the center's publish and expiry times.
 - **Avalanche Canada public reports:** for a Canadian point, public reports within 50 km and 7 days, without the posters' names.
-- **CAIC Regional Discussion:** the full text for one owner account only, on the page and in that account's digest. Everyone else gets a link.
+- **CAIC Regional Discussion:** the full text for a few accounts Andy names, on the page and in those accounts' digests. Everyone else gets a link.
 - **Saved areas and the areas dashboard:** `/areas`, the first page after sign-in, lists a user's saved areas and adds new ones. Areas can be renamed and deleted. `/forecast` offers "Save this area".
 - **Today's conditions on the dashboard:** each area row shows today's snow, strongest gust and avalanche danger, or a plain message when part of it is missing.
 - **App shell:** a top bar with the area header, navigation (a bottom bar on phones) and a light/dark switch.

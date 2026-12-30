@@ -8,7 +8,7 @@ Every weather, avalanche, location and AI call comes from the Go code in `apps/a
 - **Environment Canada** (`api.weather.gc.ca`): town forecast and alerts for Canadian points.
 - **avalanche.org:** avalanche forecasts for US points, following its publish and expiry times.
 - **Avalanche Canada:** avalanche forecasts and public reports for Canadian points.
-- **CAIC** (`avalanche.state.co.us`): the Regional Discussion, for one owner account only. It is checked against robots.txt and tried at most once an hour.
+- **CAIC** (`avalanche.state.co.us`): the Regional Discussion, for a few accounts Andy names (ADR-0144). It is checked against robots.txt and tried at most once an hour.
 - **USDA NRCS SNOTEL** (`wcc.sc.egov.usda.gov`): measured snow depth at the nearest station (ADR-0077).
 - **Claude Messages API** (Anthropic): AI condition summaries, through the `Summarizer` port, with no tools, a `max_tokens` cap, a 30-second timeout, one retry and at most 40 requests a day. Default model `claude-haiku-5-5`. Called by `GET /areas/{id}/summary` and the `summarize` command.
 - **Google Firebase:** Firebase Auth for sign-in, Google's signing keys to check ID tokens, and Firestore for stored data. On the deployed site the web server will also trade Google's sign-in code with Google and Firebase (ADR-0095). Only the emulators have been used so far.

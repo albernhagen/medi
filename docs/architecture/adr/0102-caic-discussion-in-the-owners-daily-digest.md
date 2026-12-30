@@ -1,6 +1,6 @@
 ---
 title: The owner's daily digest quotes CAIC's Regional Discussion
-status: accepted
+status: accepted; its owner-only limit superseded by ADR-0144
 date: 2026-12-27
 ---
 

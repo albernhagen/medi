@@ -53,7 +53,7 @@ func runRegional(t *testing.T, opts Options) map[string]Message {
 
 func TestRunGivesTheRegionalDiscussionToTheOwnerOnly(t *testing.T) {
 	reader := &fakeRegional{}
-	sent := runRegional(t, Options{CAICOwner: " Owner@Example.com ", Regional: reader})
+	sent := runRegional(t, Options{CAICReaders: []string{" Owner@Example.com "}, Regional: reader})
 	for to, m := range sent {
 		for name, part := range map[string]string{"text": m.Body, "html": m.HTML} {
 			has := strings.Contains(part, regionalSentence)
@@ -73,11 +73,24 @@ func TestRunGivesTheRegionalDiscussionToTheOwnerOnly(t *testing.T) {
 	}
 }
 
+func TestRunGivenTwoReadersThenBothGetTheRegionalDiscussionAndNobodyElse(t *testing.T) {
+	sent := runRegional(t, Options{CAICReaders: []string{"owner@example.com", "Friend@example.com"}, Regional: &fakeRegional{}})
+	for to, m := range sent {
+		want := to != "other@example.com"
+		if has := strings.Contains(m.Body, regionalSentence) && strings.Contains(m.HTML, regionalSentence); has != want {
+			t.Errorf("%s: has the text = %v, want %v", to, has, want)
+		}
+		if !want && strings.Contains(m.Body+m.HTML, regionalSentence) {
+			t.Errorf("%s got the text", to)
+		}
+	}
+}
+
 func TestRunGivenNoOwnerThenNobodyGetsTheRegionalDiscussion(t *testing.T) {
 	reader := &fakeRegional{}
 	for name, opts := range map[string]Options{
 		"owner unset": {Regional: reader},
-		"no reader":   {CAICOwner: "owner@example.com"},
+		"no reader":   {CAICReaders: []string{"owner@example.com"}},
 	} {
 		for to, m := range runRegional(t, opts) {
 			if strings.Contains(m.Body+m.HTML, regionalSentence) {
@@ -91,7 +104,7 @@ func TestRunGivenNoOwnerThenNobodyGetsTheRegionalDiscussion(t *testing.T) {
 }
 
 func TestRunGivenAReadFailureThenTheOwnerGetsTheLinkOnly(t *testing.T) {
-	sent := runRegional(t, Options{CAICOwner: "owner@example.com", Regional: &fakeRegional{err: errors.New("paused")}})
+	sent := runRegional(t, Options{CAICReaders: []string{"owner@example.com"}, Regional: &fakeRegional{err: errors.New("paused")}})
 	m := sent["owner@example.com"]
 	if strings.Contains(m.Body, regionalSentence) || !strings.Contains(m.Body, "CAIC writes a longer Regional Discussion") {
 		t.Errorf("want the link only:\n%s", m.Body)
@@ -104,7 +117,7 @@ func TestRunGivenAnAreaWithoutACAICForecastThenTheOwnerGetsNoDiscussion(t *testi
 	s, _ := newTestServiceWith(fakeInvites{emails: []string{"owner@example.com"}},
 		fakeAccounts{ids: map[string][]string{"owner@example.com": {"u"}}},
 		fakeAreas{byUser: map[string][]Area{"u": {alta}}}, mailer, newSentLog(),
-		Options{Now: fixedNow, CAICOwner: "owner@example.com", Regional: reader})
+		Options{Now: fixedNow, CAICReaders: []string{"owner@example.com"}, Regional: reader})
 	if _, err := s.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}

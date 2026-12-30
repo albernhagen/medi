@@ -50,9 +50,25 @@ const anthropicMaxDailyCap = 40
 
 // CAICConfig sets who sees CAIC's full Regional Discussion (MEDI-84, ADR-0068).
 type CAICConfig struct {
-	// OwnerEmail is the one account that sees the full text. MEDI_CAIC_OWNEREMAIL. Empty, the
-	// default, means nobody does and the API never asks CAIC's site. Never log it.
+	// OwnerEmail names the accounts that see the full text, separated by commas; the first is the
+	// owner's (ADR-0144). MEDI_CAIC_OWNEREMAIL. Empty, the default, means nobody does and the API
+	// never asks CAIC's site. Never log it.
 	OwnerEmail string
+}
+
+// maxCAICReaders caps the accounts that see CAIC's text. The risk with CAIC's terms is accepted
+// account by account, never for every invited user (ADR-0144).
+const maxCAICReaders = 3
+
+// Readers returns the emails in OwnerEmail, trimmed and in lower case, without empty entries.
+func (c CAICConfig) Readers() []string {
+	var readers []string
+	for _, email := range strings.Split(c.OwnerEmail, ",") {
+		if email = strings.ToLower(strings.TrimSpace(email)); email != "" {
+			readers = append(readers, email)
+		}
+	}
+	return readers
 }
 
 // FirestoreConfig sets where the API reads the invite list (MEDI-94, ADR-0066). The database is
@@ -215,9 +231,16 @@ func (c *Config) Validate() error {
 	if c.OpenMeteo.StaleTTL < c.OpenMeteo.CacheTTL || c.OpenMeteo.StaleTTL < c.OpenMeteo.EnsembleCacheTTL {
 		return fmt.Errorf("MEDI_OPENMETEO_STALETTL must be at least both cache times, such as 12h; got %v", c.OpenMeteo.StaleTTL)
 	}
-	if owner := strings.TrimSpace(c.CAIC.OwnerEmail); owner != "" && !strings.Contains(owner, "@") {
+	readers := c.CAIC.Readers()
+	if len(readers) > maxCAICReaders {
+		return fmt.Errorf("MEDI_CAIC_OWNEREMAIL must name at most %d accounts; got %d", maxCAICReaders, len(readers))
+	}
+	for _, email := range readers {
+		// One @ each, so addresses joined by a space or a semicolon are refused, not silently ignored.
 		// The value is never printed: it names a person.
-		return errors.New("MEDI_CAIC_OWNEREMAIL must be an email address, or unset")
+		if strings.Count(email, "@") != 1 || strings.ContainsAny(email, " \t\r\n;") {
+			return errors.New("MEDI_CAIC_OWNEREMAIL must be email addresses separated by commas, or unset")
+		}
 	}
 	if strings.TrimSpace(c.Anthropic.Model) == "" {
 		return errors.New("MEDI_ANTHROPIC_MODEL must name a Claude model, such as claude-haiku-5-5, or be unset")
