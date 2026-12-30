@@ -10,7 +10,7 @@ The AI summary will read one bundle per area: the weather models, the avalanche 
 - **Town forecast and alerts** (Canada): Environment Canada's nearest town forecast and the alerts that hold the point.
 - **Observations** (Canada): up to 10 Avalanche Canada public reports from the last 7 days within 50 km. US zones have no source yet and are marked missing.
 
-CAIC's Regional Discussion is never in it: the summary is shared, and that text is for one account only ([ADR-0068](../architecture/adr/0068-caic-regional-discussion-for-one-account.md)).
+CAIC's Regional Discussion is never in it: the summary is shared, and that text is for a few named accounts only ([ADR-0144](../architecture/adr/0144-caic-regional-discussion-for-named-accounts.md)).
 
 ## Missing data
 

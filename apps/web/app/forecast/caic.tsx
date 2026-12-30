@@ -43,7 +43,7 @@ function LinkLine() {
   );
 }
 
-/** The Regional Discussion section: the text for the owner's account, else the link. */
+/** The Regional Discussion section: the text for the named accounts, else the link. */
 export function CaicDiscussion({
   shown,
   zone,
