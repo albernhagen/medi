@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -24,6 +25,8 @@ type Config struct {
 	Firestore FirestoreConfig
 	CAIC      CAICConfig
 	Anthropic AnthropicConfig
+	Gemini    GeminiConfig
+	YouTube   YouTubeConfig
 	RateLimit RateLimitConfig
 	Invites   InvitesConfig
 }
@@ -44,6 +47,25 @@ type InvitesConfig struct {
 	// Resend. Validate allows it only on a developer machine.
 	SMTPAddr string
 }
+
+// GeminiConfig sets up the video transcript command, cmd/videoforecast (MEDI-420, ADR-0146).
+type GeminiConfig struct {
+	// APIKey is MEDI_GEMINI_APIKEY, a secret. Empty, the default, means the feature is off: the
+	// command logs that and exits without a request. Never log or print it.
+	APIKey string
+	// Model is MEDI_GEMINI_MODEL, default gemini-3.8-flash.
+	Model string
+}
+
+// YouTubeConfig sets how the video transcript command reads the YouTube Data API (MEDI-420).
+type YouTubeConfig struct {
+	// APIKey is MEDI_YOUTUBE_APIKEY, a secret: a Google Cloud API key allowed only the YouTube Data
+	// API. The Gemini key does not work there. Required when MEDI_GEMINI_APIKEY is set. Never log it.
+	APIKey string
+}
+
+// geminiModel is the form of a Gemini model ID; it becomes part of the request path.
+var geminiModel = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,63}$`)
 
 // RateLimitConfig sets the per-user request limit (MEDI-199).
 type RateLimitConfig struct {
@@ -181,6 +203,9 @@ func Load() (*Config, error) {
 	viper.SetDefault("anthropic.apikey", "") // known key, so MEDI_ANTHROPIC_APIKEY is read
 	viper.SetDefault("anthropic.model", "claude-haiku-5-5")
 	viper.SetDefault("anthropic.dailycap", anthropicMaxDailyCap)
+	viper.SetDefault("gemini.apikey", "") // known key, so MEDI_GEMINI_APIKEY is read
+	viper.SetDefault("gemini.model", "gemini-3.8-flash")
+	viper.SetDefault("youtube.apikey", "") // known key, so MEDI_YOUTUBE_APIKEY is read
 	viper.SetDefault("ratelimit.perminute", 60)
 	// 1 matches Cloud Run's maximum for the API in infra/prod/services.tf, so a user keeps the
 	// whole limit. Raise both in the same change.
@@ -299,6 +324,17 @@ func (c *Config) Validate() error {
 	}
 	if c.Anthropic.DailyCap <= 0 || c.Anthropic.DailyCap > anthropicMaxDailyCap {
 		return fmt.Errorf("MEDI_ANTHROPIC_DAILYCAP must be from 1 to %d Claude requests a day, which keeps spend under $5 a month; got %d", anthropicMaxDailyCap, c.Anthropic.DailyCap)
+	}
+	if !geminiModel.MatchString(c.Gemini.Model) {
+		return errors.New("MEDI_GEMINI_MODEL must name a Gemini model, such as gemini-3.8-flash, or be unset")
+	}
+	// The keys go in request headers; one with a space or line break was pasted wrong. The values
+	// are never printed.
+	if strings.ContainsAny(c.Gemini.APIKey, " \t\r\n") {
+		return errors.New("MEDI_GEMINI_APIKEY has a space or line break")
+	}
+	if strings.ContainsAny(c.YouTube.APIKey, " \t\r\n") {
+		return errors.New("MEDI_YOUTUBE_APIKEY has a space or line break")
 	}
 	if c.RateLimit.PerMinute <= 0 {
 		return fmt.Errorf("MEDI_RATELIMIT_PERMINUTE must be above 0 requests a minute; got %d", c.RateLimit.PerMinute)

@@ -8,7 +8,9 @@ rules_version = '2';
 // for every digest run). The same goes for the Open-Meteo collections (MEDI-274, ADR-0115):
 // openMeteoAnswers (saved forecast answers, shared by the API and the digest) and apiOpenMeteoCalls
 // (the API's Open-Meteo calls for the day). And the shared places (MEDI-347, ADR-0135): places, one
-// record per named point that saved areas point at, read and written only by the API.
+// record per named point that saved areas point at, read and written only by the API. And the video
+// transcript command's (MEDI-420, ADR-0146): videoTranscripts (one per video) and geminiCalls (the
+// day's Gemini requests).
 service cloud.firestore {
   match /databases/{database}/documents {
     match /{document=**} {
