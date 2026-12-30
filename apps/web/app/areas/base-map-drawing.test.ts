@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { startBaseMap, type BasePin } from "./base-map";
+import { keepBaseMap, startBaseMap, type BaseMapHandle, type BasePin } from "./base-map";
 import { LAYER, PINS_SOURCE, ZONES_SOURCE } from "./map-style";
 
 type Listener = (event: Record<string, unknown>) => void;
@@ -135,5 +135,83 @@ describe("startBaseMap", () => {
     map.hit = [{ properties: { id: "b" } }];
     map.fire("click", { point: {}, lngLat: { lat: 0, wrap: () => ({ lng: 0 }) } });
     expect(opened).toEqual(["/forecast?area=b"]);
+  });
+});
+
+describe("keepBaseMap", () => {
+  function fakeStart() {
+    const calls: string[] = [];
+    let finish: (ok: boolean) => void = () => {};
+    const handle: BaseMapHandle = {
+      zoomIn: () => calls.push("in"),
+      zoomOut: () => calls.push("out"),
+      setPicked: (point) => calls.push(`picked ${point ? point.latitude : "none"}`),
+      setAreas: (_zones, pins) => calls.push(`areas ${pins.map((p) => p.id).join(",")}`),
+      remove: () => calls.push("remove"),
+    };
+    const start = vi.fn(
+      () =>
+        new Promise<BaseMapHandle>((resolve, reject) => {
+          finish = (ok) => (ok ? resolve(handle) : reject(new Error("no map")));
+        }),
+    );
+    return { calls, start, finish: (ok: boolean) => finish(ok) };
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("GivenNewAreasAfterTheMapIsUp_ThenTheMapIsStartedOnceAndGetsThem", async () => {
+    const { calls, start, finish } = fakeStart();
+    const states: string[] = [];
+    const keeper = keepBaseMap({ onState: (state) => states.push(state), start: start as never });
+    keeper.setAreas([], [pin("a")]);
+    keeper.attach({} as HTMLElement, () => {});
+    finish(true);
+    await settle();
+
+    keeper.setAreas([], [pin("a"), pin("b")]);
+    keeper.setPicked({ latitude: 40, longitude: -105 });
+
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(states).toEqual(["ready"]);
+    expect(calls).toEqual(["areas a", "picked none", "areas a,b", "picked 40"]);
+    expect(keeper.zoom("in")).toBe(true);
+    keeper.detach();
+    expect(calls.slice(-2)).toEqual(["in", "remove"]);
+    expect(keeper.zoom("out")).toBe(false);
+  });
+
+  it("GivenASaveAndAPickWhileTheMapIsStarting_ThenTheyReachTheMapOnceItIsUp", async () => {
+    const { calls, start, finish } = fakeStart();
+    const keeper = keepBaseMap({ onState: () => {}, start: start as never });
+    keeper.attach({} as HTMLElement, () => {});
+    expect(keeper.zoom("in")).toBe(false);
+    keeper.setAreas([], [pin("b")]);
+    keeper.setPicked({ latitude: 51, longitude: -117 });
+    finish(true);
+    await settle();
+    expect(calls).toEqual(["areas b", "picked 51"]);
+  });
+
+  it("GivenTheMapCantStart_ThenThePageIsToldAndThePlainMapZooms", async () => {
+    const { start, finish } = fakeStart();
+    const states: string[] = [];
+    const keeper = keepBaseMap({ onState: (state) => states.push(state), start: start as never });
+    keeper.attach({} as HTMLElement, () => {});
+    finish(false);
+    await settle();
+    expect(states).toEqual(["failed"]);
+    expect(keeper.zoom("in")).toBe(false);
+  });
+
+  it("GivenThePageLeavesWhileTheMapIsStarting_ThenTheLateMapIsRemovedAndNothingIsReported", async () => {
+    const { calls, start, finish } = fakeStart();
+    const states: string[] = [];
+    const keeper = keepBaseMap({ onState: (state) => states.push(state), start: start as never });
+    keeper.attach({} as HTMLElement, () => {});
+    keeper.detach();
+    finish(true);
+    await settle();
+    expect(calls).toEqual(["remove"]);
+    expect(states).toEqual([]);
   });
 });

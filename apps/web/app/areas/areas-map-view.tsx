@@ -46,7 +46,7 @@ import {
   type PlaceLookupResult,
   type ZonesResult,
 } from "./areas-map";
-import { startBaseMap, type BaseMapHandle } from "./base-map";
+import { keepBaseMap } from "./base-map";
 import { BASE_MAP_UNAVAILABLE, TERRAIN_ATTRIBUTION_URL } from "./map-style";
 
 /** A saved area on the map, with the link to its forecast. */
@@ -231,7 +231,6 @@ export function AreasMap({
   // it can't load, the plain map below is the map.
   const [base, setBase] = useState<"pending" | "ready" | "failed">("pending");
   const baseContainer = useRef<HTMLDivElement | null>(null);
-  const baseMap = useRef<BaseMapHandle | null>(null);
   const pickRef = useRef<(point: Coordinates) => void>(() => {});
   const paths = useMemo(
     () =>
@@ -264,43 +263,21 @@ export function AreasMap({
   }
 
   pickRef.current = pick;
-  const areasRef = useRef({ zones, pins });
-  areasRef.current = { zones, pins };
+  // One base map for the life of this component: started once, then handed each new set of zones
+  // and pins (the page reloads its list after a save) and the picked point.
+  const [keeper] = useState(() => keepBaseMap({ onState: (state) => setBase(state) }));
+  useEffect(() => {
+    keeper.setAreas(zones.ok ? zones.zones : [], pins);
+  }, [keeper, pins, zones]);
+  useEffect(() => {
+    keeper.setPicked(picked ? picked.point : null);
+  }, [keeper, picked]);
   useEffect(() => {
     const container = baseContainer.current;
     if (!container) return;
-    let live = true;
-    startBaseMap({
-      container,
-      zones: areasRef.current.zones.ok ? areasRef.current.zones.zones : [],
-      pins: areasRef.current.pins,
-      onPick: (point) => pickRef.current(point),
-    }).then(
-      (handle) => {
-        if (!live) return handle.remove();
-        baseMap.current = handle;
-        setBase("ready");
-      },
-      () => {
-        if (live) setBase("failed");
-      },
-    );
-    return () => {
-      live = false;
-      baseMap.current?.remove();
-      baseMap.current = null;
-    };
-  }, []);
-
-  // The page reloads its list after a save, which hands in new pins and zones. The map stays where
-  // the reader left it and only its zones and pins change.
-  useEffect(() => {
-    baseMap.current?.setAreas(zones.ok ? zones.zones : [], pins);
-  }, [pins, zones, base]);
-
-  useEffect(() => {
-    baseMap.current?.setPicked(picked ? picked.point : null);
-  }, [picked, base]);
+    keeper.attach(container, (point) => pickRef.current(point));
+    return () => keeper.detach();
+  }, [keeper]);
 
   function onPointerDown(event: PointerEvent<SVGSVGElement>) {
     // A pin is a link: pressing it opens its forecast, never a lookup.
@@ -430,7 +407,9 @@ export function AreasMap({
             type="button"
             className="button-quiet"
             aria-label="Zoom in"
-            onClick={() => (baseMap.current ? baseMap.current.zoomIn() : setView(zoom(view, 2)))}
+            onClick={() => {
+              if (!keeper.zoom("in")) setView(zoom(view, 2));
+            }}
           >
             +
           </button>
@@ -438,7 +417,9 @@ export function AreasMap({
             type="button"
             className="button-quiet"
             aria-label="Zoom out"
-            onClick={() => (baseMap.current ? baseMap.current.zoomOut() : setView(zoom(view, 0.5)))}
+            onClick={() => {
+              if (!keeper.zoom("out")) setView(zoom(view, 0.5));
+            }}
           >
             −
           </button>

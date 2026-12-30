@@ -176,3 +176,61 @@ export async function startBaseMap({
     remove: () => map.remove(),
   };
 }
+
+type Areas = { zones: readonly MapZone[]; pins: readonly BasePin[] };
+
+/**
+ * Keeps one base map for the life of the Areas map. The map is started once; later zones, pins
+ * and the picked point go to that same map, also when they arrive while it is still starting.
+ */
+export function keepBaseMap({
+  onState,
+  start = startBaseMap,
+}: {
+  onState: (state: "ready" | "failed") => void;
+  start?: typeof startBaseMap;
+}) {
+  let handle: BaseMapHandle | null = null;
+  let live = false;
+  let areas: Areas = { zones: [], pins: [] };
+  let picked: Coordinates | null = null;
+  return {
+    /** Starts the map. Call once, when the container is in the page. */
+    attach(container: HTMLElement, onPick: (point: Coordinates) => void) {
+      live = true;
+      start({ container, ...areas, onPick }).then(
+        (started) => {
+          if (!live) return started.remove();
+          handle = started;
+          // What arrived while the map was starting.
+          handle.setAreas(areas.zones, areas.pins);
+          handle.setPicked(picked);
+          onState("ready");
+        },
+        () => {
+          if (live) onState("failed");
+        },
+      );
+    },
+    setAreas(zones: readonly MapZone[], pins: readonly BasePin[]) {
+      areas = { zones, pins };
+      handle?.setAreas(zones, pins);
+    },
+    setPicked(point: Coordinates | null) {
+      picked = point;
+      handle?.setPicked(point);
+    },
+    /** Zooms the base map; false when there is none, so the plain map zooms instead. */
+    zoom(direction: "in" | "out"): boolean {
+      if (!handle) return false;
+      if (direction === "in") handle.zoomIn();
+      else handle.zoomOut();
+      return true;
+    },
+    detach() {
+      live = false;
+      handle?.remove();
+      handle = null;
+    },
+  };
+}
