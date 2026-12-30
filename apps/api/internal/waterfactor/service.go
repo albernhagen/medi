@@ -16,14 +16,18 @@ const (
 	// MaxStaleDays is how many days before the run's UTC date the scores' last day may be. Older scores
 	// give no factor.
 	MaxStaleDays = 3
+	// MaxKeepDays is how many days before the run's UTC date the scores' last day may be for a stored factor
+	// to be kept while no location has fresh scores (ADR-0208).
+	MaxKeepDays = 30
 )
 
 // ErrTooManyWrites means a run would store and remove more than MaxWrites locations. Nothing is written.
 var ErrTooManyWrites = errors.New("the water factors need more writes than one run allows")
 
-// ErrNoScoresQualify means no location's scores qualified and at least one location's scores were too old
-// while factors are stored. Removing every factor then would hide a failed or paused nightly job, so
-// nothing is written. No scores at all, or only fresh "no station" answers, still remove the factors.
+// ErrNoScoresQualify means no location has fresh scores and stored factors were kept, because at least one
+// location's scores are too old by no more than MaxKeepDays: the nightly job may have failed or paused.
+// Only the factors of locations whose scores are older than MaxKeepDays are removed. No scores at all, or
+// only "no station" answers, still remove the factors.
 var ErrNoScoresQualify = errors.New("no location has scores that qualify, so the stored water factors are kept")
 
 // Point is a saved location rounded to hundredths of a degree, as the forecast cache and the forecast
@@ -104,7 +108,8 @@ func NewService(scores Scores, store Store, now func() time.Time) *Service {
 // Run is called each time the nightly scores refresh. It works out every location's factors from the
 // newest scores, stores them, and removes the factors of a location or model that no longer qualifies.
 // When the scores or the stored factors can't be read, or the factors can't be written, it returns the
-// error and the stored factors stay as they were.
+// error and the stored factors stay as they were. With ErrNoScoresQualify the report still says what the
+// run did: it may have removed expired factors.
 func (s *Service) Run(ctx context.Context) (Report, error) {
 	latest, err := s.scores.Latest(ctx)
 	if err != nil {
@@ -118,14 +123,10 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 	var report Report
 	var put []Factors
 	keep := map[Point]bool{}
-	stalled := 0
 	for _, l := range pick(latest, now) {
 		report.Locations++
 		if !qualifies(l.Result, now) {
 			report.NoStation++
-			if tooOld(l.Result, now) {
-				stalled++
-			}
 			continue
 		}
 		f := Factors{Point: l.Point, Station: l.Result.Station.Triplet, Network: l.Result.Station.Network,
@@ -148,23 +149,31 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		report.Factors += len(f.Models)
 	}
 	remove := stale(stored, keep)
-	if len(remove) > 0 && report.Stored == 0 && report.NoModel == 0 && stalled > 0 {
-		// Nothing qualifies and some scores are too old: that looks like a failed or paused nightly job,
-		// not every station going away at once, so keep the stored factors rather than remove them all.
-		// No scores at all, or only fresh "no station" answers, mean the locations were deleted or lost
-		// their station, and their factors are removed.
-		return Report{}, fmt.Errorf("%w: %d locations, %d stored", ErrNoScoresQualify, report.Locations, len(remove))
+	kept := 0
+	if waiting, expired := stalled(latest, now); len(waiting) > 0 {
+		// The job looks stopped, so keep what is stored, but not past MaxKeepDays: a station that stopped
+		// reporting looks the same when no other location has fresh scores.
+		candidates := remove
+		remove = nil
+		for _, p := range candidates {
+			if expired[p] && !waiting[p] {
+				remove = append(remove, p)
+			}
+		}
+		kept = len(candidates) - len(remove)
 	}
 	if len(put)+len(remove) > MaxWrites {
 		return Report{}, fmt.Errorf("%w: %d", ErrTooManyWrites, len(put)+len(remove))
 	}
-	if len(put) == 0 && len(remove) == 0 {
-		return report, nil
-	}
-	if err := s.store.Apply(ctx, put, remove); err != nil {
-		return Report{}, fmt.Errorf("store the water factors: %w", err)
+	if len(put)+len(remove) > 0 {
+		if err := s.store.Apply(ctx, put, remove); err != nil {
+			return Report{}, fmt.Errorf("store the water factors: %w", err)
+		}
 	}
 	report.Removed = len(remove)
+	if kept > 0 {
+		return report, fmt.Errorf("%w: %d locations, %d kept, %d removed", ErrNoScoresQualify, report.Locations, kept, report.Removed)
+	}
 	return report, nil
 }
 
@@ -186,10 +195,31 @@ func pick(latest []LocationScores, now time.Time) []LocationScores {
 	return out
 }
 
+// stalled looks for a nightly job that stopped. When any location has fresh scores the job is running, and
+// both sets are empty. Otherwise waiting holds the points whose scores are too old by no more than
+// MaxKeepDays, and expired those whose scores are older than that.
+func stalled(latest []LocationScores, now time.Time) (waiting, expired map[Point]bool) {
+	waiting, expired = map[Point]bool{}, map[Point]bool{}
+	for _, l := range latest {
+		age, ok := ageDays(l.Result, now)
+		switch {
+		case !ok || age < 0:
+		case age <= MaxStaleDays:
+			return nil, nil
+		case age <= MaxKeepDays:
+			waiting[l.Point] = true
+		default:
+			expired[l.Point] = true
+		}
+	}
+	return waiting, expired
+}
+
 // qualifies reports whether a location's scores can give factors: a station, a period of MinWindowDays to
 // MaxWindowDays, and a last day no more than MaxStaleDays before now's UTC date.
 func qualifies(r forecastscore.Result, now time.Time) bool {
-	if r.Status != forecastscore.StatusOK || r.Station == nil || r.Station.Triplet == "" {
+	age, ok := ageDays(r, now)
+	if !ok || age < 0 || age > MaxStaleDays {
 		return false
 	}
 	from, errFrom := time.Parse(time.DateOnly, r.From)
@@ -198,26 +228,21 @@ func qualifies(r forecastscore.Result, now time.Time) bool {
 		return false
 	}
 	days := int(to.Sub(from)/(24*time.Hour)) + 1
-	if days < MinWindowDays || days > MaxWindowDays {
-		return false
-	}
-	today, _ := time.Parse(time.DateOnly, now.UTC().Format(time.DateOnly))
-	age := int(today.Sub(to) / (24 * time.Hour))
-	return age >= 0 && age <= MaxStaleDays
+	return days >= MinWindowDays && days <= MaxWindowDays
 }
 
-// tooOld reports whether a location's scores have a station but a last day more than MaxStaleDays before
-// now's UTC date: the sign of a nightly job that stopped.
-func tooOld(r forecastscore.Result, now time.Time) bool {
+// ageDays is how many days before now's UTC date the scores' last day is. ok is false when the scores have
+// no station or no readable last day.
+func ageDays(r forecastscore.Result, now time.Time) (days int, ok bool) {
 	if r.Status != forecastscore.StatusOK || r.Station == nil || r.Station.Triplet == "" {
-		return false
+		return 0, false
 	}
 	to, err := time.Parse(time.DateOnly, r.To)
 	if err != nil {
-		return false
+		return 0, false
 	}
 	today, _ := time.Parse(time.DateOnly, now.UTC().Format(time.DateOnly))
-	return int(today.Sub(to)/(24*time.Hour)) > MaxStaleDays
+	return int(today.Sub(to) / (24 * time.Hour)), true
 }
 
 func hasModel(models []ModelFactor, name string) bool {
