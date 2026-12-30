@@ -5,11 +5,10 @@
 // the field to move. Without a provider (a test of the field alone) both sides do nothing.
 import {
   createContext,
-  useCallback,
   useContext,
   useMemo,
-  useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
@@ -26,6 +25,48 @@ interface StakeLink {
   moveTo: Move;
 }
 
+/**
+ * The link's state, kept outside React so its rules can be tested without a browser: where the
+ * stake is, who is listening, and the one field that can move it.
+ */
+export interface StakeLinkStore {
+  getDate: () => string | null;
+  subscribe: (listener: () => void) => () => void;
+  report: (date: string | null) => void;
+  register: (move: Move) => () => void;
+  moveTo: Move;
+}
+
+export function createStakeLinkStore(initialDate: string | null): StakeLinkStore {
+  let date = initialDate;
+  let mover: Move | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    getDate: () => date,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    report(next) {
+      if (next === date) return;
+      date = next;
+      for (const listener of listeners) listener();
+    },
+    register(move) {
+      mover = move;
+      // A field that unmounts after another one registered must not remove the newer one.
+      return () => {
+        if (mover === move) mover = null;
+      };
+    },
+    moveTo(target) {
+      mover?.(target);
+    },
+  };
+}
+
 const Context = createContext<StakeLink | null>(null);
 
 export function StakeLinkProvider({
@@ -36,18 +77,11 @@ export function StakeLinkProvider({
   initialDate: string | null;
   children: ReactNode;
 }) {
-  const [stakeDate, setStakeDate] = useState(initialDate);
-  const mover = useRef<Move | null>(null);
-  const register = useCallback((move: Move) => {
-    mover.current = move;
-    return () => {
-      if (mover.current === move) mover.current = null;
-    };
-  }, []);
-  const moveTo = useCallback((date: string) => mover.current?.(date), []);
+  const [store] = useState(() => createStakeLinkStore(initialDate));
+  const stakeDate = useSyncExternalStore(store.subscribe, store.getDate, () => initialDate);
   const value = useMemo(
-    () => ({ stakeDate, report: setStakeDate, register, moveTo }),
-    [stakeDate, register, moveTo],
+    () => ({ stakeDate, report: store.report, register: store.register, moveTo: store.moveTo }),
+    [stakeDate, store],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
