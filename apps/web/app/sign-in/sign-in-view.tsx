@@ -1,5 +1,6 @@
 // The sign-in page's markup, apart from cookies and actions so it renders in unit tests. It uses
 // the shared form, field, button and state-message styles (design.md, Components and States).
+import { LogoPlate } from "../brand/logo";
 import {
   DASHBOARD_PATH,
   returnName,
@@ -70,6 +71,7 @@ export function SignInView({
 
   return (
     <main className="sign-in">
+      <LogoPlate />
       <h1>Sign in</h1>
       <p className="muted">
         {next

@@ -3,23 +3,27 @@
 :root {
   color-scheme: light dark;
   --ground: #ffffff;
-  --ink: #0d1b45;
-  --quiet: #4a5680;
-  --rule: #cfd8ee;
+  --ink: #0a0a0a;
+  --quiet: #55575c;
+  --rule: #d5d6da;
   --link: #1747b5;
   --on-link: #ffffff;
   --raised: #ffffff;
-  --field: #1747b5;
-  --footer: #0d1b45;
+  --field: #17181b;
+  --footer: #0a0a0a;
+
+  /* The logo plate, the same in both themes. */
+  --plate: #000000;
+  --on-plate: #ffffff;
 
   /* The same in both themes: on the snow field and the footer. */
   --on-field: #ffffff;
-  --on-field-quiet: #d5e1ff;
+  --on-field-quiet: #d2d4d9;
   --field-grid: rgb(255 255 255 / 20%);
   --field-range: rgb(255 255 255 / 12%);
-  --stake-navy: #0d1b45;
+  --stake-ink: #0a0a0a;
   --on-footer: #ffffff;
-  --on-footer-quiet: #c3cfef;
+  --on-footer-quiet: #c4c6cc;
   --footer-link: #b9d6ff;
 
   --model-nbm: #ffffff;
@@ -32,7 +36,7 @@
      edges are BANDS in app/forecast/probabilities.ts; change both together. */
   --band-outer: #80a8f2;
   --band-inner: #d2e1fc;
-  --band-middle: #0d1b45;
+  --band-middle: #0a0a0a;
 
   --danger-1: #55b64f;
   --danger-2: #f4e500;
@@ -82,30 +86,30 @@
    same values for a stored "dark"; tokens.test.ts checks the two stay equal. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --ground: #0a1434;
-    --ink: #eef3ff;
-    --quiet: #b3c0e6;
-    --rule: #2a3970;
+    --ground: #0c0d0e;
+    --ink: #f4f4f5;
+    --quiet: #b6b8be;
+    --rule: #35373c;
     --link: #9cc9ff;
-    --on-link: #0a1434;
-    --raised: #101d45;
-    --field: #173f9f;
-    --footer: #060d24;
-    --danger-5-outline: #b3c0e6;
+    --on-link: #0a0a0a;
+    --raised: #18191c;
+    --field: #1f2124;
+    --footer: #000000;
+    --danger-5-outline: #b6b8be;
   }
 }
 
 :root[data-theme="dark"] {
-  --ground: #0a1434;
-  --ink: #eef3ff;
-  --quiet: #b3c0e6;
-  --rule: #2a3970;
+  --ground: #0c0d0e;
+  --ink: #f4f4f5;
+  --quiet: #b6b8be;
+  --rule: #35373c;
   --link: #9cc9ff;
-  --on-link: #0a1434;
-  --raised: #101d45;
-  --field: #173f9f;
-  --footer: #060d24;
-  --danger-5-outline: #b3c0e6;
+  --on-link: #0a0a0a;
+  --raised: #18191c;
+  --field: #1f2124;
+  --footer: #000000;
+  --danger-5-outline: #b6b8be;
   color-scheme: dark;
 }
 
@@ -311,10 +315,30 @@ button:disabled {
 
 .shell-brand {
   grid-area: brand;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--ink);
-  font-size: var(--text-label);
-  font-weight: 800;
-  text-decoration: none;
+}
+
+/* The logo (design.md, Logo): sized by height, so its shape never changes. */
+.logo-wordmark {
+  display: block;
+  width: auto;
+  height: 22px;
+}
+
+.logo-plate {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  margin-bottom: var(--space-8);
+  color: var(--on-plate);
+}
+
+.logo-tile {
+  fill: var(--plate);
 }
 
 .shell-area {
@@ -697,6 +721,12 @@ button:disabled {
   line-height: 1.25;
 }
 
+/* The storm headline's second sentence: snow level, gust and the low after it (MEDI-297). */
+.forecast .storm-detail {
+  font-size: var(--text-label);
+  line-height: 1.4;
+}
+
 .forecast .note,
 .forecast .field-quiet,
 .forecast caption {
@@ -996,8 +1026,9 @@ ul.model-key li,
   gap: var(--space-2);
   max-width: 36rem;
   padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--on-field-quiet);
   border-radius: var(--radius);
-  background: var(--stake-navy);
+  background: var(--stake-ink);
   color: var(--on-field);
 }
 
@@ -1237,7 +1268,7 @@ ul.model-key li,
   width: var(--thumb);
   height: 36px;
   margin-top: calc(-1 * var(--space-4));
-  border: 2px solid var(--stake-navy);
+  border: 2px solid var(--stake-ink);
   border-radius: var(--radius);
   background: var(--on-field);
 }
@@ -1246,7 +1277,7 @@ ul.model-key li,
   box-sizing: border-box;
   width: var(--thumb);
   height: 36px;
-  border: 2px solid var(--stake-navy);
+  border: 2px solid var(--stake-ink);
   border-radius: var(--radius);
   background: var(--on-field);
 }
@@ -1293,7 +1324,7 @@ ul.model-key li,
 }
 
 .plot .solid-label {
-  fill: var(--stake-navy);
+  fill: var(--stake-ink);
 }
 
 .plot .middle {
@@ -1346,12 +1377,12 @@ ul.model-key li,
 }
 
 .plot .pole rect {
-  stroke: var(--stake-navy);
+  stroke: var(--stake-ink);
   stroke-width: 1;
 }
 
-.plot .pole-navy {
-  fill: var(--stake-navy);
+.plot .pole-black {
+  fill: var(--stake-ink);
 }
 
 .plot .pole-white {
@@ -1359,7 +1390,7 @@ ul.model-key li,
 }
 
 .plot .dot {
-  stroke: var(--stake-navy);
+  stroke: var(--stake-ink);
   stroke-width: 2;
 }
 
@@ -1391,7 +1422,7 @@ ul.model-key li,
   fill: var(--on-field-quiet);
 }
 
-/* Percentile bands: no outline on their edges. The median is navy over a white rim, so it shows on
+/* Percentile bands: no outline on their edges. The median is black over a white rim, so it shows on
    both bands and on the bare field. */
 .plot .band-outer {
   fill: var(--band-outer);
@@ -1486,7 +1517,7 @@ ul.model-key li,
 
 .view-options label:has(input:checked) {
   background: var(--on-field);
-  color: var(--stake-navy);
+  color: var(--stake-ink);
 }
 
 .view-options label:has(input:focus-visible) {
@@ -1571,7 +1602,8 @@ ul.model-key li,
   display: grid;
   padding: 6px 10px;
   border-radius: var(--radius);
-  background: var(--stake-navy);
+  border: 1px solid var(--on-field-quiet);
+  background: var(--stake-ink);
   color: var(--on-field);
   font-size: var(--text-sm);
   line-height: 20px;
