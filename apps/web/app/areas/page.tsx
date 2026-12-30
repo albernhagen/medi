@@ -8,6 +8,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { isOwner } from "../invites/load";
+import { fullLogoAvailable } from "../settings/load";
+import { SettingsLink } from "../settings/settings-link";
 import { StreamedDailyLimitNotice } from "./area-glance";
 import { AreasMapLoading, AreasMapSlot } from "./areas-map-slot";
 import { AreasView, InvitesLink } from "./areas-view";
@@ -15,9 +17,18 @@ import { areaGlances, avalancheZones, withAreas } from "./load";
 
 export const metadata: Metadata = { title: "Areas | Medi" };
 
-/** Streams in after the list, so asking who the owner is never holds the page up. */
+/**
+ * Streams in after the list, so asking who the owner is never holds the page up. The settings link
+ * shows once the full logo is uploaded, and always for the owner, who uploads it (MEDI-392).
+ */
 async function OwnerInvitesLink() {
-  return (await isOwner()) ? <InvitesLink /> : null;
+  const [owner, available] = await Promise.all([isOwner(), fullLogoAvailable()]);
+  return (
+    <>
+      {owner ? <InvitesLink /> : null}
+      {owner || available ? <SettingsLink /> : null}
+    </>
+  );
 }
 
 export default async function AreasPage() {

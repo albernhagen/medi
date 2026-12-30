@@ -1,4 +1,7 @@
-// Medi's logo (design.md, Logo), drawn inline in the text colour so it follows the theme.
+// Medi's logo (design.md, Logo), drawn inline in the text colour so it follows the theme. An
+// account that turned the full logo on sees the owner's uploaded artwork instead (MEDI-392), only
+// ever through an img element: it is never inlined.
+import { FULL_LOGO_PATH } from "../settings/logo-settings";
 import { BARS_AND_M, LETTER_STROKE, LETTERS } from "./paths";
 
 function Wordmark() {
@@ -14,6 +17,13 @@ function Wordmark() {
       </g>
     </>
   );
+}
+
+/** The full logo artwork, served by /brand/full-logo to an account whose switch is on. */
+export function FullLogo() {
+  // A plain img: the artwork is one private file served by our own route, with nothing for
+  // next/image to resize.
+  return <img className="logo-wordmark logo-full" src={FULL_LOGO_PATH} alt="Medi" />;
 }
 
 /** The slanted bars and MEDI, for the top bar. */

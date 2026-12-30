@@ -1114,6 +1114,123 @@ const docTemplate = `{
                 }
             }
         },
+        "/logo/full": {
+            "get": {
+                "description": "Returns the uploaded PNG or SVG, only to an account whose switch is on, with nosniff and a content security policy that lets nothing load or run. Show it only through an img element.",
+                "produces": [
+                    "image/png",
+                    "image/svg+xml"
+                ],
+                "tags": [
+                    "branding"
+                ],
+                "summary": "The full logo artwork",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "full_logo_off, or not_invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no_full_logo: nothing uploaded",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "branding_unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Stores the artwork in Medi's database. Only a PNG or an SVG of at most 256 KiB, its type found from its bytes. Only for the owner; a refused upload leaves the stored file as it was.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "branding"
+                ],
+                "summary": "Upload or replace the full logo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "the file, base64",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.LogoUploadRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.LogoUploadResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "not_image, too_large or invalid_request; nothing changed",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_owner, or not_invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "branding_unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/me": {
             "get": {
                 "description": "Returns the caller the sign-in check found: a Firebase ID token (signature, issuer, audience, expiry and a verified email) for an email on the invite list. Every route but /health and /ping makes the same check and gives the same 401, 403 and 503 answers.",
@@ -1154,6 +1271,116 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Google's signing keys or the invite list could not be read",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/me/logo": {
+            "get": {
+                "description": "Returns the caller's switch for the full Medi logo, and whether the owner has uploaded it. A new account's switch is off.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "branding"
+                ],
+                "summary": "The account's full logo switch",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.LogoSettingsResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "branding_unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Stores the caller's switch for the full Medi logo, so it follows the account to every device.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "branding"
+                ],
+                "summary": "Turn the full logo on or off",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "the switch",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.LogoSettingsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.LogoSettingsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_request",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "branding_unavailable",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -3184,6 +3411,53 @@ const docTemplate = `{
                     "description": "Owner is the caller's own email, which can't be removed.",
                     "type": "string",
                     "example": "owner@example.com"
+                }
+            }
+        },
+        "main.LogoSettingsRequest": {
+            "type": "object",
+            "properties": {
+                "fullLogo": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
+        "main.LogoSettingsResponse": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "description": "Available is whether the owner has uploaded the artwork. Without it the switch is hidden.",
+                    "type": "boolean",
+                    "example": true
+                },
+                "fullLogo": {
+                    "description": "FullLogo is the account's switch; a new account's is off.",
+                    "type": "boolean",
+                    "example": false
+                }
+            }
+        },
+        "main.LogoUploadRequest": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Data is the PNG or SVG file, at most 256 KiB, in standard base64.",
+                    "type": "string",
+                    "format": "base64"
+                }
+            }
+        },
+        "main.LogoUploadResponse": {
+            "type": "object",
+            "properties": {
+                "contentType": {
+                    "type": "string",
+                    "enum": [
+                        "image/png",
+                        "image/svg+xml"
+                    ],
+                    "example": "image/png"
                 }
             }
         },

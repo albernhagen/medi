@@ -124,6 +124,15 @@ import {
   type InvitesSource,
   type RemoveInviteResult,
 } from "../app/invites/invites";
+import {
+  LOGO_TYPES,
+  MAX_LOGO_BYTES,
+  type FullLogoResult,
+  type LogoSettingsResult,
+  type LogoSource,
+  type LogoUploadFailure,
+  type LogoUploadResult,
+} from "../app/settings/logo-settings";
 import { MAX_EMAIL_LENGTH } from "../app/sign-in/session";
 import { toPlaces, type PlaceSearchResult, type PlaceSearchSource } from "../app/search/places";
 import type { Coordinates } from "./coordinates";
@@ -280,6 +289,7 @@ export type MediApiClient = WeatherForecastSource &
   SummarySource &
   PlaceSearchSource &
   InvitesSource &
+  LogoSource &
   AvalancheZonesSource &
   PlaceLookupSource;
 
@@ -337,13 +347,32 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     }
   }
 
-  /** Calls the API. `name` starts each log line, such as "weather forecast". */
+  /** Calls the API and parses its JSON body. `name` starts each log line, such as "weather forecast". */
   async function send(
     url: URL | undefined,
     name: string,
     wait: number,
     init: { method?: string; body?: string } = {},
   ): Promise<Answer> {
+    const response = await call(url, name, wait, init);
+    if ("kind" in response) return response;
+    // DELETE answers 204 with no body.
+    if (response.status === 204) return { kind: "body", body: null };
+    try {
+      return { kind: "body", body: await response.json() };
+    } catch {
+      log(`${name} returned a body that is not JSON`);
+      return { kind: "none" };
+    }
+  }
+
+  /** Calls the API: its successful response, or what went wrong. */
+  async function call(
+    url: URL | undefined,
+    name: string,
+    wait: number,
+    init: { method?: string; body?: string },
+  ): Promise<Response | Exclude<Answer, { kind: "body" }>> {
     if (!url) return { kind: "none" };
     const callHeaders: Record<string, string> =
       init.body === undefined ? { ...headers } : { ...headers, "content-type": "application/json" };
@@ -384,14 +413,26 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after")),
       };
     }
-    // DELETE answers 204 with no body.
-    if (response.status === 204) return { kind: "body", body: null };
-    try {
-      return { kind: "body", body: await response.json() };
-    } catch {
-      log(`${name} returned a body that is not JSON`);
-      return { kind: "none" };
+    return response;
+  }
+
+  /** The switch from GET or PUT /me/logo. */
+  function logoSettings(name: string, answer: Answer): LogoSettingsResult {
+    if (answer.kind === "none") return { ok: false };
+    if (answer.kind === "error") {
+      log(`${name} returned HTTP ${answer.status}`);
+      return { ok: false };
     }
+    const body = answer.body;
+    if (
+      !isRecord(body) ||
+      typeof body.fullLogo !== "boolean" ||
+      typeof body.available !== "boolean"
+    ) {
+      log(`${name} returned an unexpected shape`);
+      return { ok: false };
+    }
+    return { ok: true, fullLogo: body.fullLogo, available: body.available };
   }
 
   /** Why the API refused a change to the invite list. The log never holds the email. */
@@ -794,6 +835,68 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       if (answer.kind === "none") return { ok: false, failure: "unconfirmed" };
       if (answer.kind === "error") return { ok: false, failure: inviteFailure(name, answer) };
       return { ok: true };
+    },
+
+    async getLogoSettings(): Promise<LogoSettingsResult> {
+      const name = "logo settings";
+      return logoSettings(name, await send(apiUrl("/me/logo"), name, AREAS_TIMEOUT_MS));
+    },
+
+    async setFullLogo(on: boolean): Promise<LogoSettingsResult> {
+      const name = "logo switch";
+      const answer = await send(apiUrl("/me/logo"), name, AREAS_TIMEOUT_MS, {
+        method: "PUT",
+        body: JSON.stringify({ fullLogo: on }),
+      });
+      return logoSettings(name, answer);
+    },
+
+    async uploadFullLogo(base64: string): Promise<LogoUploadResult> {
+      const name = "logo upload";
+      const answer = await send(apiUrl("/logo/full"), name, AREAS_TIMEOUT_MS, {
+        method: "PUT",
+        body: JSON.stringify({ data: base64 }),
+      });
+      if (answer.kind === "none") return { ok: false, failure: "unavailable" };
+      if (answer.kind === "error") {
+        const refusals: Record<number, LogoUploadFailure[]> = {
+          400: ["not_image", "too_large"],
+          403: ["not_owner"],
+        };
+        const refusal = refusals[answer.status]?.find((code) => code === answer.code);
+        if (!refusal) log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false, failure: refusal ?? "unavailable" };
+      }
+      return { ok: true };
+    },
+
+    async getFullLogo(): Promise<FullLogoResult> {
+      const name = "full logo";
+      const response = await call(apiUrl("/logo/full"), name, AREAS_TIMEOUT_MS, {});
+      if ("kind" in response) {
+        if (response.kind === "error" && response.status !== 403 && response.status !== 404) {
+          log(`${name} returned HTTP ${response.status}`);
+        }
+        return { ok: false };
+      }
+      // Only a PNG or an SVG under the cap is passed on, whatever the API sent.
+      const sent = response.headers.get("content-type")?.split(";")[0]?.trim();
+      const contentType = LOGO_TYPES.find((type) => type === sent);
+      if (!contentType) {
+        log(`${name} returned an unexpected type`);
+        return { ok: false };
+      }
+      try {
+        const body = await response.arrayBuffer();
+        if (body.byteLength === 0 || body.byteLength > MAX_LOGO_BYTES) {
+          log(`${name} returned an unexpected size`);
+          return { ok: false };
+        }
+        return { ok: true, contentType, body };
+      } catch (error) {
+        log(`${name} body failed: ${error instanceof Error ? error.name : "unknown"}`);
+        return { ok: false };
+      }
     },
 
     async searchPlaces(query: string): Promise<PlaceSearchResult> {

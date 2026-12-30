@@ -15,6 +15,8 @@
   /* The logo plate, the same in both themes. */
   --plate: #000000;
   --on-plate: #ffffff;
+  /* Behind an uploaded full logo, the same in both themes. */
+  --logo-mat: #ffffff;
 
   /* The same in both themes: on the snow field and the footer. */
   --on-field: #ffffff;
@@ -323,11 +325,43 @@ button:disabled {
   color: var(--ink);
 }
 
+.settings-switch {
+  margin-bottom: var(--space-8);
+}
+
+.settings-switch label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.settings-switch input {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
 /* The logo (design.md, Logo): sized by height, so its shape never changes. */
 .logo-wordmark {
   display: block;
   width: auto;
   height: 22px;
+}
+
+/* An account's full logo (MEDI-392): the owner's own file, colours unknown, so it sits on white in
+   both themes and dark artwork never vanishes on the dark ground. */
+.logo-full {
+  box-sizing: border-box;
+  max-width: 160px;
+  height: 40px;
+  padding: 2px;
+  object-fit: contain;
+  background: var(--logo-mat);
+  border-radius: var(--radius);
 }
 
 .logo-plate {

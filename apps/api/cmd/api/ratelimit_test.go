@@ -62,13 +62,14 @@ func TestRateLimit_GivenOverTheLimit_Then429WithRetryAfterAndOthersServed(t *tes
 // apps/web/app/areas/request-count.test.tsx and listed in docs/features/rate-limit.md. A save or a
 // rename is its own request plus one more forecast page, which Next.js renders in the action's answer.
 const (
-	forecastPageRequests = 10
+	forecastPageRequests = 11 // 10 of its own and the top bar's logo settings
 	saveRequests         = 1 + forecastPageRequests
 	renameRequests       = 1 + forecastPageRequests
 )
 
-// areasPageRequests is the list, one glance per area, the owner check and the map's avalanche zones.
-func areasPageRequests(areas int) int { return 1 + areas + 1 + 1 }
+// areasPageRequests is the list, one glance per area, the owner check, the map's avalanche zones
+// and the logo settings.
+func areasPageRequests(areas int) int { return 1 + areas + 1 + 1 + 1 }
 
 // defaultLimiterRouter is the rate limit as the API builds it from the default settings.
 func defaultLimiterRouter(t *testing.T, now func() time.Time) *gin.Engine {
