@@ -7,6 +7,7 @@ import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import { length } from "../../lib/units";
 import type { ForecastState } from "./forecast";
 import { asksSnowDepth, stationName, whereText, type ApiSnowStation } from "./measured-depth";
+import type { RateLimited } from "../../lib/rate-limit";
 
 /** How far back the scores reach, in days. */
 export const ACCURACY_PERIOD_DAYS = 60;
@@ -48,7 +49,9 @@ export function accuracyEnabled(env: Record<string, string | undefined>): boolea
 }
 
 export type AccuracyResult =
-  { ok: true; accuracy: ApiForecastAccuracy } | { ok: false; failure: AccuracyFailure };
+  | { ok: true; accuracy: ApiForecastAccuracy }
+  | { ok: false; failure: AccuracyFailure }
+  | RateLimited;
 
 /** Port: where the scores come from. lib/medi-api-client.ts is the adapter. */
 export interface ForecastAccuracySource {

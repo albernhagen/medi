@@ -3,6 +3,7 @@
 // own: the forecast shows while it loads, and a failure shows here only. Server-rendered.
 import { Suspense, type ReactNode } from "react";
 import { Measure } from "../../components/measure";
+import { tooManyRequestsText } from "../../lib/rate-limit";
 import {
   ACCURACY_PERIOD_DAYS,
   MIN_SCORED_DAYS,
@@ -111,6 +112,12 @@ export async function LiveAccuracy({
         return (
           <AccuracyFrame>
             <p role="alert">The forecast accuracy didn&apos;t load. Try again in a few minutes.</p>
+          </AccuracyFrame>
+        );
+      case "rate_limited":
+        return (
+          <AccuracyFrame>
+            <p role="alert">{tooManyRequestsText(answer.retryAfterSeconds)}</p>
           </AccuracyFrame>
         );
     }

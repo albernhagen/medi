@@ -3,6 +3,7 @@
 // Pure functions only: no React, no fetch, no clock. The API decides expiry against its own clock.
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
+import type { RateLimited } from "../../lib/rate-limit";
 import type { ForecastState } from "./forecast";
 
 /** Where to look when Medi couldn't get the avalanche forecast. */
@@ -112,8 +113,11 @@ export interface ApiAvalancheForecast {
 // "no_zone", "off_season" and "no_forecast" are the API's 404 codes. "unavailable": anything else.
 export type AvalancheFailure = "no_zone" | "off_season" | "no_forecast" | "unavailable";
 
+// "rate_limited": the user's per-minute API limit, with when to try again (MEDI-487).
 export type AvalancheResult =
-  { ok: true; forecast: ApiAvalancheForecast } | { ok: false; failure: AvalancheFailure };
+  | { ok: true; forecast: ApiAvalancheForecast }
+  | { ok: false; failure: AvalancheFailure }
+  | RateLimited;
 
 /** Port: where a point's avalanche forecast comes from. lib/medi-api-client.ts is the adapter. */
 export interface AvalancheForecastSource {
@@ -485,6 +489,7 @@ export type AvalancheShown =
   | { kind: "no_zone" }
   | { kind: "off_season" }
   | { kind: "no_forecast" }
+  | { kind: "rate_limited"; retryAfterSeconds: number | null }
   | { kind: "failed" };
 
 /**
@@ -498,6 +503,9 @@ export function avalancheShown(
 ): AvalancheShown {
   if (!result) return { kind: "failed" };
   if (!result.ok) {
+    if (result.failure === "rate_limited") {
+      return { kind: "rate_limited", retryAfterSeconds: result.retryAfterSeconds };
+    }
     return result.failure === "unavailable" ? { kind: "failed" } : { kind: result.failure };
   }
   const { forecast } = result;

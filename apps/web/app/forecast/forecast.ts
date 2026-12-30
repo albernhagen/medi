@@ -3,6 +3,7 @@
 // clock. The page passes the time to judge age and expiry against, so tests stay fixed.
 
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
+import type { RateLimited } from "../../lib/rate-limit";
 
 /** A model's line style on the charts (design.md: Model colours); "other" for a model Medi doesn't know. */
 export type ModelKey =
@@ -165,8 +166,10 @@ export interface ApiForecast {
 // "daily_limit": the API has used its Open-Meteo calls for the day. "unavailable": anything else.
 export type ForecastFailure = "not_covered" | "daily_limit" | "unavailable";
 
+// "rate_limited" (MEDI-487) is apart from ForecastFailure: it carries when to try again, and the
+// probabilities, which share ForecastFailure, never answer it.
 export type ForecastResult =
-  { ok: true; forecast: ApiForecast } | { ok: false; failure: ForecastFailure };
+  { ok: true; forecast: ApiForecast } | { ok: false; failure: ForecastFailure } | RateLimited;
 
 /** Port: where the forecast for a point comes from. lib/medi-api-client.ts is the adapter. */
 export interface WeatherForecastSource {
@@ -176,6 +179,12 @@ export interface WeatherForecastSource {
 export type ForecastState =
   | { status: "form"; input: LookupInput; errors: { latitude?: string; longitude?: string } }
   | { status: "failed"; input: LookupInput; failure: ForecastFailure }
+  | {
+      status: "failed";
+      input: LookupInput;
+      failure: "rate_limited";
+      retryAfterSeconds: number | null;
+    }
   | { status: "ready"; input: LookupInput; forecast: ApiForecast };
 
 /**
@@ -192,9 +201,12 @@ export async function lookUpForecast(
   const parsed = parseCoordinates(input);
   if (!parsed.ok) return { status: "form", input, errors: parsed.errors };
   const result = await source.getWeatherForecast(parsed.coordinates);
-  return result.ok
-    ? { status: "ready", input, forecast: result.forecast }
-    : { status: "failed", input, failure: result.failure };
+  if (result.ok) return { status: "ready", input, forecast: result.forecast };
+  if (result.failure === "rate_limited") {
+    const { retryAfterSeconds } = result;
+    return { status: "failed", input, failure: "rate_limited", retryAfterSeconds };
+  }
+  return { status: "failed", input, failure: result.failure };
 }
 
 // --- The API's GET /weather/discussion answer ---
@@ -215,7 +227,7 @@ export interface ApiDiscussion {
 export type DiscussionFailure = "not_covered" | "unavailable";
 
 export type DiscussionResult =
-  { ok: true; discussion: ApiDiscussion } | { ok: false; failure: DiscussionFailure };
+  { ok: true; discussion: ApiDiscussion } | { ok: false; failure: DiscussionFailure } | RateLimited;
 
 /** Port: where the NWS discussion for a point comes from. lib/medi-api-client.ts is the adapter. */
 export interface ForecastDiscussionSource {

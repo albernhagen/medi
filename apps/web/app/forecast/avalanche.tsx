@@ -6,7 +6,7 @@
 // text alternative (MEDI-281). Danger colours appear only on a current rating, always with
 // its number and word. Both parts stream in from one API call, apart from the weather.
 import { Fragment, Suspense, type ReactNode } from "react";
-import { ErrorState } from "../../components/states";
+import { ErrorState, TooManyRequestsState } from "../../components/states";
 import {
   ASPECTS,
   AVALANCHE_CANADA_URL,
@@ -472,6 +472,15 @@ export function AvalancheTop({
             </a>{" "}
             before you go.
           </p>
+        </AvalancheFrame>
+      );
+    case "rate_limited":
+      return (
+        <AvalancheFrame>
+          <TooManyRequestsState
+            retryAfterSeconds={shown.retryAfterSeconds}
+            url={canadian ? AVALANCHE_CANADA_URL : AVALANCHE_ORG_URL}
+          />
         </AvalancheFrame>
       );
     case "failed":

@@ -3,6 +3,7 @@
 // link.
 // The API's routes, shapes and codes are in docs/features/saved-areas.md.
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
+import type { RateLimited } from "../../lib/rate-limit";
 import { forecastPath } from "../sign-in/session";
 
 /** One saved area, as GET /areas and POST /areas send it. `placeName` may be "". */
@@ -15,8 +16,11 @@ export interface ApiArea {
   createdAt: string;
 }
 
-/** Why the saved areas couldn't be read: the API or its database was down, or it sent nonsense. */
-export type AreasResult = { ok: true; areas: ApiArea[] } | { ok: false };
+/**
+ * The saved areas, or why they couldn't be read: the API or its database was down, it sent
+ * nonsense, or the user reached the API's per-minute limit (RateLimited, MEDI-487).
+ */
+export type AreasResult = { ok: true; areas: ApiArea[] } | { ok: false } | RateLimited;
 
 /** Why the API refused a new area; "unavailable" is any answer that isn't one of its codes. */
 export type CreateAreaFailure =

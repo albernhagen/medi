@@ -118,6 +118,7 @@ import { MAX_EMAIL_LENGTH } from "../app/sign-in/session";
 import { toPlaces, type PlaceSearchResult, type PlaceSearchSource } from "../app/search/places";
 import type { Coordinates } from "./coordinates";
 import { getIdentityToken } from "./identity-token";
+import { parseRetryAfter, type RateLimited } from "./rate-limit";
 
 // Cap on how long one forecast may wait for the API, so a hung API can't hold a request open. The
 // API looks the point up, then asks Open-Meteo for five models.
@@ -267,8 +268,16 @@ export type MediApiClient = WeatherForecastSource &
  */
 type Answer =
   | { kind: "body"; body: unknown }
-  | { kind: "error"; status: number; code: string | undefined }
+  | { kind: "error"; status: number; code: string | undefined; retryAfterSeconds: number | null }
   | { kind: "none" };
+
+/** The answer as a RateLimited result when it is the API's 429 rate_limited, else null. */
+function rateLimited(answer: Answer): RateLimited | null {
+  if (answer.kind !== "error" || answer.status !== 429 || answer.code !== "rate_limited") {
+    return null;
+  }
+  return { ok: false, failure: "rate_limited", retryAfterSeconds: answer.retryAfterSeconds };
+}
 
 export function createMediApiClient(options: MediApiClientOptions): MediApiClient {
   const {
@@ -347,7 +356,12 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       if (response.status === 403 && code === "not_invited") {
         throw new SignedOutError("not-invited");
       }
-      return { kind: "error", status: response.status, code };
+      return {
+        kind: "error",
+        status: response.status,
+        code,
+        retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after")),
+      };
     }
     // DELETE answers 204 with no body.
     if (response.status === 204) return { kind: "body", body: null };
@@ -413,7 +427,8 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "daily_limit" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        // 429 {"code":"rate_limited"}: the user's per-minute limit (MEDI-487).
+        return rateLimited(answer) ?? unavailable;
       }
 
       const forecast = toApiForecast(answer.body);
@@ -437,7 +452,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "not_covered" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
 
       const discussion = toApiDiscussion(answer.body);
@@ -464,7 +479,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "daily_limit" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
 
       const probabilities = toApiProbabilities(answer.body);
@@ -488,7 +503,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "not_covered" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
 
       const townForecast = toApiTownForecast(answer.body);
@@ -516,7 +531,8 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: code };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        // 429 {"code":"rate_limited"}: the user's per-minute limit (MEDI-487).
+        return rateLimited(answer) ?? unavailable;
       }
 
       const forecast = toApiAvalancheForecast(answer.body);
@@ -534,7 +550,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       // 502 {"code":"source_failed"} and any other failure: the section says it couldn't load.
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const reports = toApiPublicReports(answer.body);
       if (!reports) {
@@ -551,7 +567,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       // 404 {"code":"not_caic"} and any other failure: the section shows the link and says so.
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const parsed = toApiCaicDiscussion(answer.body);
       if (!parsed) {
@@ -573,7 +589,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           return { ok: false, failure: "no_station" };
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
       const depth = toApiSnowDepth(answer.body);
       if (!depth) {
@@ -615,7 +631,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
           }
         }
         log(`${name} returned HTTP ${answer.status}`);
-        return unavailable;
+        return rateLimited(answer) ?? unavailable;
       }
       const accuracy = toApiForecastAccuracy(answer.body);
       if (!accuracy) {
@@ -629,10 +645,11 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       const name = "saved areas";
       const answer = await send(apiUrl("/areas"), name, areasTimeoutMs);
       if (answer.kind === "none") return { ok: false };
-      // 503 {"code":"areas_unavailable"} and any other failure: the page says they didn't load.
+      // 429 {"code":"rate_limited"}: the user's per-minute limit, said as such (MEDI-487). 503
+      // {"code":"areas_unavailable"} and any other failure: the page says they didn't load.
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const areas = toApiAreas(answer.body);
       if (!areas) {
@@ -791,7 +808,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       // its conditions didn't load.
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const glance = toApiGlance(answer.body);
       if (!glance) {
@@ -808,7 +825,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       if (answer.kind === "none") return { ok: false };
       if (answer.kind === "error") {
         log(`${name} returned HTTP ${answer.status}`);
-        return { ok: false };
+        return rateLimited(answer) ?? { ok: false };
       }
       const summary = toApiSummary(answer.body);
       if (!summary) {
