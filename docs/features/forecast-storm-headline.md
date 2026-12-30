@@ -10,6 +10,7 @@ The forecast page's "Next storm" section describes the next storm as a whole: it
 - A storm already falling in the current hour starts "Snowing now:" and counts only the hours still to come: "Snowing now: 6–11″ through Sunday morning, heaviest Saturday afternoon."
 - A storm still snowing when the 14 days end is cut there, and the headline says so and gives no end: "About 5″ from Wednesday afternoon (Jan 20), still snowing when the 14 days end." Its total covers only the hours inside the 14 days. Snow within six hours past the limit counts as the same storm going on.
 - The current hour counts whole, even late in it: the models give one value an hour, so "Snowing now" holds until the hour turns.
+- A storm or snowfall with any hour past day 7 is always written low to high, never "about 5″" (MEDI-342): equal ends read "5.0–5.0″".
 - The range uses only models with a value for every hour of the storm, since a model that stops mid-storm has a total that is too low.
 - The storm's middle total is the average of those models' totals, and the heaviest 6 hours are picked by the models' average snowfall each hour, not their median.
 - **Disagreement:** the headline adds "but the models disagree on how much" only when the models' water over the storm (rain included) differs by more than half of their average. Snow that differs only through the snow ratio is not disagreement.

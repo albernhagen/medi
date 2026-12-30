@@ -55,6 +55,8 @@ func redMountainSeason() *snowpack.SnowSeason {
 				ElevationFt: 11060, DistanceMiles: 0.5, URL: "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"},
 			Date: "2026-12-29", WaterIn: 11.8, NormalIn: 9.5, PercentOfNormal: ptr(124),
 			Peak: &snowpack.UsualPeak{WaterIn: 25, Month: 4, Day: 25}, PercentOfPeak: ptr(47),
+			Normal: snowpack.NormalInfo{Kind: snowpack.NormalKind, Period: snowpack.NormalPeriod},
+			Source: snowpack.Credit{Name: snowpack.SourceName, URL: snowpack.SourceURL},
 		},
 		Season: 2027,
 		Days: []snowpack.SeasonDay{
@@ -115,11 +117,34 @@ func TestHandleGetSnowSeason_ReturnsStationSummaryNormalDaysAndPastSeasons(t *te
 	if u := part(t, body, "units"); u["water"] != "in" || u["elevation"] != "ft" || u["distance"] != "mi" {
 		t.Errorf("units = %v", u)
 	}
-	if src := part(t, body, "source"); src["name"] != "USDA NRCS SNOTEL" {
+	if src := part(t, body, "source"); src["name"] != "USDA NRCS SNOTEL" || src["attribution"] != "" {
 		t.Errorf("source = %v", src)
 	}
 	if body["fetchedAt"] != "2026-12-30T16:00:00Z" {
 		t.Errorf("fetchedAt = %v", body["fetchedAt"])
+	}
+}
+
+func TestHandleGetSnowSeason_ABCStationGivesItsYearsAndCreditsTheProvince(t *testing.T) {
+	s := redMountainSeason()
+	s.Summary.Station = snowpack.Station{ID: "2A06P", Network: snowpack.NetworkBC, Name: "Mount Revelstoke",
+		ElevationFt: 6017, DistanceMiles: 3.5, URL: snowpack.BCSourceURL}
+	s.Summary.Normal = snowpack.NormalInfo{Kind: snowpack.NormalKind, Period: snowpack.BCNormalPeriod, Years: ptr(32)}
+	s.Summary.Source = snowpack.Credit{Name: snowpack.BCSourceName, URL: snowpack.BCSourceURL, Attribution: snowpack.BCAttribution}
+	w, body := getSnowSeason(t, &stubSnowSeasonService{season: s}, "?latitude=50.998&longitude=-118.196")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+	if st := part(t, body, "station"); st["id"] != "2A06P" || st["network"] != "BC snow station" {
+		t.Errorf("station = %v", st)
+	}
+	if n := part(t, body, "normal"); n["kind"] != "median" || n["period"] != "all years on record" || n["years"] != 32.0 {
+		t.Errorf("normal = %v", n)
+	}
+	src := part(t, body, "source")
+	if !strings.Contains(src["name"].(string), "Province of British Columbia") ||
+		src["attribution"] != "Contains information licensed under the Open Government Licence - British Columbia." {
+		t.Errorf("source = %v", src)
 	}
 }
 

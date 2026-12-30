@@ -1,0 +1,5 @@
+DATE(UTC),2A06P Mount Revelstoke,1A01P Yellowhead Lake,2A98P Old Ridge,bad header
+2025-12-27 16:00,500,180,10,5
+2025-12-28 16:00,,185,-3,5
+2025-12-29 16:00,520.5,abc,9000,5
+not a date,1,1,1,1

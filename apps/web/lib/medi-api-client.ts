@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -70,6 +70,7 @@ import type {
 } from "../app/forecast/right-now";
 import {
   ACCURACY_PERIOD_DAYS,
+  BC_ATTRIBUTION,
   type AccuracyResult,
   type ApiForecastAccuracy,
   type ApiModelScore,
@@ -130,6 +131,16 @@ import {
   type InvitesSource,
   type RemoveInviteResult,
 } from "../app/invites/invites";
+import {
+  BC_NETWORK,
+  SITE_STATUSES,
+  type BenchmarkResult,
+  type BenchmarkScore,
+  type BenchmarkScores,
+  type BenchmarkScoresSource,
+  type BenchmarkSite,
+  type BenchmarkStation,
+} from "../app/benchmark/benchmark";
 import { MAX_EMAIL_LENGTH } from "../app/sign-in/session";
 import { toPlaces, type PlaceSearchResult, type PlaceSearchSource } from "../app/search/places";
 import type { Coordinates } from "./coordinates";
@@ -228,6 +239,8 @@ export const PLACE_LOOKUP_TIMEOUT_MS = 15_000;
 
 /** Inviting reads and writes the list (5 s each) and sends an email (10 s) before it answers. */
 export const INVITES_TIMEOUT_MS = 10_000;
+// The benchmark scores (MEDI-369): one scores call per site, each as slow as an area's first one.
+export const BENCHMARK_TIMEOUT_MS = 30_000;
 export const INVITE_TIMEOUT_MS = 25_000;
 /** The most the API reads. The page adds at most 100, but the invite command has no cap. */
 export const INVITES_MAX = 3_000;
@@ -287,6 +300,7 @@ export type MediApiClient = WeatherForecastSource &
   VideoSummarySource &
   PlaceSearchSource &
   InvitesSource &
+  BenchmarkScoresSource &
   AvalancheZonesSource &
   PlaceLookupSource;
 
@@ -667,6 +681,23 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return unavailable;
       }
       return { ok: true, accuracy };
+    },
+
+    async getBenchmarkScores(): Promise<BenchmarkResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "benchmark scores";
+      const answer = await send(apiUrl("/forecast-scores/benchmark"), name, BENCHMARK_TIMEOUT_MS);
+      if (answer.kind === "none") return unavailable;
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? unavailable;
+      }
+      const scores = toBenchmarkScores(answer.body);
+      if (!scores) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, scores };
     },
 
     async listAreas(): Promise<AreasResult> {
@@ -2073,6 +2104,101 @@ export function toApiForecastAccuracy(body: unknown): ApiForecastAccuracy | unde
     to,
     models,
   };
+}
+
+/** The most benchmark sites and scores the page lists; a longer answer is not shown. */
+const BENCHMARK_MAX_SITES = 50;
+const BENCHMARK_MAX_SCORES = 60;
+
+function benchmarkScoreOf(value: unknown): BenchmarkScore | undefined {
+  if (!isRecord(value)) return undefined;
+  const model = shortText(value.model, 60);
+  const daysAhead = value.daysAhead;
+  const days = value.days;
+  const measuredInches = amount(value.measuredInches);
+  const forecastInches = amount(value.forecastInches);
+  const ratio = value.ratio === null ? null : amount(value.ratio);
+  const correlation = value.correlation === null ? null : finite(value.correlation);
+  if (
+    !model ||
+    typeof daysAhead !== "number" ||
+    !Number.isInteger(daysAhead) ||
+    typeof days !== "number" ||
+    !Number.isInteger(days) ||
+    days < 0 ||
+    measuredInches === undefined ||
+    forecastInches === undefined ||
+    ratio === undefined ||
+    correlation === undefined ||
+    (correlation !== null && Math.abs(correlation) > 1)
+  ) {
+    return undefined;
+  }
+  return { model, daysAhead, days, measuredInches, forecastInches, ratio, correlation };
+}
+
+/** A benchmark site's station, its link https on its own network's site, as the forecast page's. */
+function benchmarkStationOf(value: unknown): BenchmarkStation | undefined {
+  if (!isRecord(value)) return undefined;
+  const id = shortText(value.id, 40);
+  const name = shortText(value.name, 200)?.trim();
+  const elevation = finite(value.elevation);
+  const distance = amount(value.distance);
+  const url = httpsUrl(value.url);
+  const network = value.network;
+  if (!id || !name || elevation === undefined || distance === undefined || !url) return undefined;
+  if (network !== "SNOTEL" && network !== BC_NETWORK) return undefined;
+  const host = network === "SNOTEL" ? "wcc.sc.egov.usda.gov" : "open.canada.ca";
+  if (new URL(url).hostname !== host || distance > MAX_STATION_MILES) return undefined;
+  return { id, name, network, elevation, distance, url };
+}
+
+function benchmarkSiteOf(value: unknown): BenchmarkSite | undefined {
+  if (!isRecord(value) || !Array.isArray(value.scores)) return undefined;
+  const id = shortText(value.id, 60);
+  const name = shortText(value.name, 200)?.trim();
+  const status = SITE_STATUSES.find((s) => s === value.status);
+  if (!id || !name || !status || value.scores.length > BENCHMARK_MAX_SCORES) return undefined;
+  let station: BenchmarkStation | null = null;
+  if (value.station !== null && value.station !== undefined) {
+    const checked = benchmarkStationOf(value.station);
+    if (!checked) return undefined;
+    station = checked;
+  }
+  const from = text(value.from);
+  const to = text(value.to);
+  // A site with a station has a real period, at most the 60 days the API scores.
+  if (station) {
+    const span = daysBetween(from, to);
+    if (span === undefined || span < 0 || span + 1 > ACCURACY_PERIOD_DAYS) return undefined;
+  }
+  const scores: BenchmarkScore[] = [];
+  for (const item of value.scores) {
+    const score = benchmarkScoreOf(item);
+    if (!score) return undefined;
+    scores.push(score);
+  }
+  const attribution = station?.network === BC_NETWORK ? BC_ATTRIBUTION : null;
+  return { id, name, status, station, from, to, scores, attribution };
+}
+
+/**
+ * GET /forecast-scores/benchmark's answer, which is untrusted input: every site and score checked,
+ * or undefined.
+ */
+export function toBenchmarkScores(body: unknown): BenchmarkScores | undefined {
+  if (!isRecord(body) || !Array.isArray(body.sites)) return undefined;
+  const minDays = body.minDays;
+  const minMeasuredInches = amount(body.minMeasuredInches);
+  if (typeof minDays !== "number" || !Number.isInteger(minDays)) return undefined;
+  if (minMeasuredInches === undefined || body.sites.length > BENCHMARK_MAX_SITES) return undefined;
+  const sites: BenchmarkSite[] = [];
+  for (const item of body.sites) {
+    const site = benchmarkSiteOf(item);
+    if (!site || sites.some((s) => s.id === site.id)) return undefined;
+    sites.push(site);
+  }
+  return { minDays, minMeasuredInches, sites };
 }
 
 /** The `code` of an API error body, or undefined when there is none. */

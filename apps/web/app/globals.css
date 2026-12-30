@@ -1444,6 +1444,12 @@ button:disabled {
   font-size: var(--text-sm);
 }
 
+/* Days 8 to 14 (MEDI-342): the ensembles' chance of 1″ or more, under their range. */
+.day-card-chance {
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
 .day-card-models {
   color: var(--quiet);
 }
@@ -2344,6 +2350,18 @@ button:disabled {
   display: block;
   color: var(--quiet);
   font-size: var(--text-sm);
+}
+
+/* The benchmark page (MEDI-369): each cell's days and correlation under its share, as water sits
+   under snow above. */
+.benchmark-detail {
+  display: block;
+  color: var(--quiet);
+  font-size: var(--text-sm);
+}
+
+.benchmark-site {
+  margin-top: var(--space-6);
 }
 
 .snow-table .median-row th,

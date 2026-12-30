@@ -74,12 +74,16 @@ type App struct {
 	// GET /snow/stations from the stations near a point (MEDI-285), sharing one cached station list.
 	snowDepthService snowpack.Service
 	// snowSeasonService serves GET /snow/season: snow water against normal and the season's history at the
-	// nearest SNOTEL station with a normal (MEDI-473, ADR-0171), on snowDepthService's station list.
+	// nearest SNOTEL or British Columbia station with a normal (MEDI-473, ADR-0171; MEDI-474, ADR-0187), on
+	// snowDepthService's station list and the British Columbia client.
 	snowSeasonService snowpack.SeasonService
 	// forecastScoresService serves GET /areas/{id}/forecast-scores: each model's past water forecasts
 	// against the nearest SNOTEL station (MEDI-345, ADR-0160). Its Open-Meteo calls spend from their own
 	// share of the budget, forecastScoresCapShare.
 	forecastScoresService ForecastScoresService
+	// benchmarkScores serves GET /forecast-scores/benchmark: the same scores at the fixed benchmark sites,
+	// with measured water by the nightly job's rule (MEDI-369). Same Open-Meteo share as forecastScoresService.
+	benchmarkScores forecastscore.Scorer
 	// meService checks every signed-in route: a verified Firebase ID token for an email on the
 	// Firestore invite list (ADR-0059, ADR-0066).
 	meService MeService
@@ -274,16 +278,21 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 
 	// GET /snow/stations also lists British Columbia's stations for a point near the province (MEDI-354,
 	// ADR-0174).
-	// One British Columbia client serves the stations route and the forecast scores, so they share one
-	// download and one daily call cap (ADR-0178).
+	// One British Columbia client serves the stations route, the forecast scores and the snowpack against
+	// normal (MEDI-474), so they share one download and one daily call cap (ADR-0178).
 	bcClient := bcsnow.NewClient(logger, cfg.App.UserAgent)
 	snowDepthSvc := snowpack.NewService(logger, cfg.App.UserAgent, bcClient)
 	// Forecast scores read past forecasts from Open-Meteo's Previous Runs API, one call per station a
 	// day, from a tenth of the budget so they can't stop the forecast (ADR-0160).
 	previousRuns := openmeteo.NewBudgetedPreviousRunsClient(openmeteo.NewClient(logger, cfg.App.UserAgent),
 		budget.Share(cfg.OpenMeteo.DailyCap*forecastScoresCapShare, "forecast-scores"))
-	stations, measured := newForecastScoreSources(snowDepthSvc, bcClient, snotel.NewClient(logger, cfg.App.UserAgent))
+	snotelData := snotel.NewClient(logger, cfg.App.UserAgent)
+	stations, measured := newForecastScoreSources(snowDepthSvc, bcClient, snotelData)
 	scoresSvc := forecastscore.NewService(stations, measured, sources.Forecasts{Provider: previousRuns}, time.Now)
+	// The benchmark sites' scores use the nightly job's larger-of-two rule for every network (MEDI-369), on
+	// the same station finder, clients and Open-Meteo share. Their own cache keeps the two rules apart.
+	benchmarkSvc := forecastscore.NewService(stations, newBenchmarkMeasuredWater(snotelData, bcClient),
+		sources.Forecasts{Provider: previousRuns}, time.Now)
 
 	app := &App{
 		meService:             meSvc,
@@ -311,8 +320,9 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			Logger:    logger,
 		}),
 		snowDepthService:      snowDepthSvc,
-		snowSeasonService:     snowpack.NewSeasonService(snowDepthSvc, logger, cfg.App.UserAgent),
+		snowSeasonService:     snowpack.NewSeasonService(snowDepthSvc, bcClient, logger, cfg.App.UserAgent),
 		forecastScoresService: scoresSvc,
+		benchmarkScores:       benchmarkSvc,
 	}
 
 	if readers := cfg.CAIC.Readers(); len(readers) > 0 {

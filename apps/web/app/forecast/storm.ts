@@ -6,6 +6,7 @@
 import { compassWord } from "./chart-geometry";
 import { length, lengthNumber, lengthRange } from "../../lib/units";
 import { dayName, listWords, mean, type HourlyForecast, type ModelSeries } from "./forecast";
+import { isPastSkill, spanRange } from "./long-range";
 
 /** An hour is snowy when more than half of the models that cover it have at least this, in inches. */
 export const SNOWY_HOUR_INCHES = 0.05;
@@ -243,9 +244,11 @@ function spanWords(start: DayPart, end: DayPart): string {
 
 /**
  * "6–11″", or "about 6″" when both ends round the same. Inches as people say them: one decimal
- * under 1 inch, whole inches above.
+ * under 1 inch, whole inches above. A storm with any hour past day 7 is always a low-to-high range,
+ * never one number (MEDI-342): "4.6–5.2″".
  */
-export function rangeWords(storm: Storm): string {
+export function rangeWords(storm: Storm, pastWeek = false): string {
+  if (pastWeek) return spanRange(storm.low, storm.high);
   const low = lengthNumber(storm.low);
   const high = lengthNumber(storm.high);
   return low === high ? `about ${length(storm.high)}` : lengthRange(storm.low, storm.high);
@@ -260,6 +263,9 @@ function writer(hourly: HourlyForecast, now: Date) {
   const today = hourly.times[current]?.slice(0, 10) ?? "";
   const at = (i: number) => dayPart(hourly.times[i]!, today);
   const part = (i: number) => words(at(i));
+  /** The storm's total: a range that never collapses when it reaches past day 7 (MEDI-342). */
+  const range = (storm: Storm) =>
+    rangeWords(storm, isPastSkill(hourly.times[storm.end]?.slice(0, 10) ?? "", today));
   /**
    * "from Friday evening to Sunday morning", "Friday evening", or "now through Sunday morning". A
    * storm the 14 days cut short gives no end: "from Friday evening, still snowing when the 14 days
@@ -279,7 +285,7 @@ function writer(hourly: HourlyForecast, now: Date) {
     storm.reached > 0 && storm.reached < storm.models
       ? `, ${storm.reached} of ${storm.models} models reach it`
       : "";
-  return { part, when, reach };
+  return { part, when, reach, range };
 }
 
 function detailSentence(
@@ -346,14 +352,14 @@ export function stormHeadline(
   now: Date,
 ): StormHeadline {
   const storms = findStorms(hourly, now);
-  const { part, when, reach } = writer(hourly, now);
+  const { part, when, reach, range } = writer(hourly, now);
   const index = storms.findIndex((s) => s.high >= STORM_INCHES);
   if (index < 0) {
     const next = storms[0];
     return {
       headline: `No storm in the next ${STORM_DAYS} days.`,
       detail: null,
-      more: next ? `Next snow: ${rangeWords(next)} ${when(next)}${reach(next)}.` : null,
+      more: next ? `Next snow: ${range(next)} ${when(next)}${reach(next)}.` : null,
     };
   }
 
@@ -363,18 +369,18 @@ export function stormHeadline(
   const heavy = part(storm.heaviest);
   const timing =
     storm.underWay && !storm.goesOn
-      ? `Snowing now: ${rangeWords(storm)} through ${end}`
+      ? `Snowing now: ${range(storm)} through ${end}`
       : storm.underWay
-        ? `Snowing now: ${rangeWords(storm)} in the next ${STORM_DAYS} days, still snowing when they end`
-        : capitalize(`${rangeWords(storm)} ${when(storm)}`);
+        ? `Snowing now: ${range(storm)} in the next ${STORM_DAYS} days, still snowing when they end`
+        : capitalize(`${range(storm)} ${when(storm)}`);
   const heaviest = heavy === start && heavy === end ? "" : `, heaviest ${heavy}`;
   const disagree = storm.disagree ? ", but the models disagree on how much" : "";
 
   const more: string[] = [];
   const before = storms.slice(0, index)[0];
-  if (before) more.push(`Before it: ${rangeWords(before)} ${when(before)}${reach(before)}.`);
+  if (before) more.push(`Before it: ${range(before)} ${when(before)}${reach(before)}.`);
   const next = storms.slice(index + 1).find((s) => s.high >= STORM_INCHES);
-  if (next) more.push(`Next storm: ${rangeWords(next)} ${when(next)}${reach(next)}.`);
+  if (next) more.push(`Next storm: ${range(next)} ${when(next)}${reach(next)}.`);
 
   return {
     headline: `${timing}${heaviest}${disagree}.`,

@@ -830,6 +830,47 @@ const docTemplate = `{
                 }
             }
         },
+        "/forecast-scores/benchmark": {
+            "get": {
+                "description": "For each fixed benchmark site (now Rogers Pass), in order: each model's water forecasts made 1 to 3 days ahead against the nearest SNOTEL station within 25 miles or, with none, the nearest British Columbia snow station within 25 miles, over the 60 days that end yesterday on the station's calendar. A day's measured water is the larger of the gauge gain (precipitation) and the snow pillow gain (snow water), each the day's end-of-day reading minus the day before's, floored at 0; one gain alone where there is only one. A day with no measurement or no forecast is left out, never counted as 0. A score with fewer than 20 days or less than 1 in of measured water has a null ratio and correlation. A site whose source fails is status unavailable; the other sites are still answered. Scores are cached per station for 6 hours.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "scores"
+                ],
+                "summary": "Score each weather model's water forecast at the benchmark sites",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.BenchmarkScoresResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "the scores are not set up (code source_failed)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/health": {
             "get": {
                 "description": "Returns 200 while the server is up. Container healthchecks call it.",
@@ -1432,14 +1473,14 @@ const docTemplate = `{
         },
         "/snow/season": {
             "get": {
-                "description": "Snow water equivalent (the water held in the snow, never depth) at the nearest SNOTEL station within 50 miles that has a water reading from the last 3 days and a normal for that day, asking at most 5 stations, nearest first. The summary gives the water now, the normal (the 1991 to 2020 median for the date), percent of normal as a whole number (null with reason too_early when the normal is under 1.0 inch), the usual peak and the water now as a percent of it. Days has one entry per day from October 1 to September 30 with this season's water, the normal, the 10th and 90th percentiles and the lowest and highest of past seasons; a value is null when missing, never 0, and the bands need 10 past seasons. PastSeasons has the 10 newest complete past seasons and the highest and lowest peaks on record. Summaries are cached for 1 hour and season histories for 6 hours.",
+                "description": "Snow water equivalent (the water held in the snow, never depth) at the nearest station within 50 miles, SNOTEL or British Columbia's together, that has a water reading from the last 3 days and a normal for that day, asking at most 5 SNOTEL stations, nearest first; British Columbia's cost no call of their own. When one network fails, the other's stations are still used. The summary gives the water now, the normal (for SNOTEL the 1991 to 2020 median for the date; for British Columbia the median of every past year on record for the date, with at least 10 years, and normal.years says how many), percent of normal as a whole number (null with reason too_early when the normal is under 1.0 inch), the usual peak and the water now as a percent of it. Days has one entry per day from October 1 to September 30 with this season's water, the normal, the 10th and 90th percentiles and the lowest and highest of past seasons; a value is null when missing, never 0, and the bands need 10 past seasons. PastSeasons has the 10 newest complete past seasons and the highest and lowest peaks on record. Summaries are cached for 1 hour and season histories for 6 hours.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "snow"
                 ],
-                "summary": "Get snow water against normal and the season's history at the nearest SNOTEL station",
+                "summary": "Get snow water against normal and the season's history at the nearest SNOTEL or British Columbia station",
                 "parameters": [
                     {
                         "type": "string",
@@ -1489,13 +1530,13 @@ const docTemplate = `{
                         }
                     },
                     "404": {
-                        "description": "no SNOTEL station with a recent reading and a normal within 50 miles (code no_station)",
+                        "description": "no station with a recent reading and a normal within 50 miles (code no_station)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
                     },
                     "502": {
-                        "description": "the SNOTEL source failed (code source_failed)",
+                        "description": "a snow station source failed and no other station qualified (code source_failed)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -3020,6 +3061,82 @@ const docTemplate = `{
                 }
             }
         },
+        "main.BenchmarkScoresResponse": {
+            "type": "object",
+            "properties": {
+                "minDays": {
+                    "description": "MinDays and MinMeasuredInches are what a score needs before it has a ratio and correlation.",
+                    "type": "integer",
+                    "example": 20
+                },
+                "minMeasuredInches": {
+                    "type": "number",
+                    "example": 1
+                },
+                "sites": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.BenchmarkSiteScores"
+                    }
+                }
+            }
+        },
+        "main.BenchmarkSiteScores": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "description": "From and To are the scored period on the station's calendar, YYYY-MM-DD: the 60 days that end\nyesterday. Empty with no station.",
+                    "type": "string",
+                    "example": "2026-10-31"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "rogers-pass"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 51.3009
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -117.5195
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Rogers Pass"
+                },
+                "scores": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ForecastScore"
+                    }
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ForecastScoresSource"
+                    }
+                },
+                "station": {
+                    "$ref": "#/definitions/main.ForecastScoresStation"
+                },
+                "status": {
+                    "description": "Status is ok when at least one model has a counted day; no_scored_days when a station is in range but\nno day has both a measurement and a forecast yet; no_station when no station is within 25 miles;\nunavailable when a source failed for this site. Only ok has scores worth showing.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "no_scored_days",
+                        "no_station",
+                        "unavailable"
+                    ],
+                    "example": "ok"
+                },
+                "to": {
+                    "type": "string",
+                    "example": "2026-12-29"
+                }
+            }
+        },
         "main.CreateAreaRequest": {
             "type": "object",
             "properties": {
@@ -3813,7 +3930,8 @@ const docTemplate = `{
                     "example": "1991-2020"
                 },
                 "years": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 32
                 }
             }
         },
@@ -3928,7 +4046,7 @@ const docTemplate = `{
                     "example": "2026-27"
                 },
                 "source": {
-                    "$ref": "#/definitions/main.SnowDepthSource"
+                    "$ref": "#/definitions/main.SnowSeasonSource"
                 },
                 "station": {
                     "$ref": "#/definitions/main.SnowSeasonStation"
@@ -3938,6 +4056,23 @@ const docTemplate = `{
                 },
                 "units": {
                     "$ref": "#/definitions/main.SnowSeasonUnits"
+                }
+            }
+        },
+        "main.SnowSeasonSource": {
+            "type": "object",
+            "properties": {
+                "attribution": {
+                    "type": "string",
+                    "example": "Contains information licensed under the Open Government Licence - British Columbia."
+                },
+                "name": {
+                    "type": "string",
+                    "example": "USDA NRCS SNOTEL"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://wcc.sc.egov.usda.gov/"
                 }
             }
         },
@@ -3961,6 +4096,7 @@ const docTemplate = `{
                     "example": "Red Mountain Pass"
                 },
                 "network": {
+                    "description": "Network is SNOTEL or \"BC snow station\".",
                     "type": "string",
                     "example": "SNOTEL"
                 },
