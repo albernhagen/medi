@@ -84,6 +84,38 @@ export interface ApiHourlyModel {
    * read may leave it out, and a model without it (AIGFS) sends nulls.
    */
   freezingLevel?: Value[];
+  /**
+   * Adjusted water (MEDI-357): the factor from the station fit in `ApiForecast.adjustment`, the
+   * hour's water times it, and the snow that adjusted water makes at the hour's snow ratio, in
+   * inches. All three or none: only a model with a factor has them, and only when the adjustment's
+   * status is "adjusted".
+   */
+  adjustmentFactor?: number;
+  adjustedPrecipitation?: Value[];
+  adjustedSnowfall?: Value[];
+}
+
+/** Whether the forecast's water was adjusted by a stored station fit, and why not. */
+export type WaterAdjustmentStatus = "adjusted" | "no_fit" | "no_factor" | "unavailable";
+
+export const WATER_ADJUSTMENT_STATUSES: readonly WaterAdjustmentStatus[] = [
+  "adjusted",
+  "no_fit",
+  "no_factor",
+  "unavailable",
+];
+
+/** The station fit behind the hourly models' adjusted values (MEDI-357). */
+export interface ApiWaterAdjustment {
+  status: WaterAdjustmentStatus;
+  /** Why some or all models have no adjusted values; empty when every model with water has them. */
+  reason: string;
+  /** The station the factors were fitted against, and the fit window's first and last day. */
+  stationName?: string;
+  from?: string;
+  to?: string;
+  /** Models with water but no usable factor. */
+  modelsWithoutFactor: string[];
 }
 
 export interface ApiDailyModel {
@@ -157,6 +189,11 @@ export interface ApiForecast {
    * before MEDI-275.
    */
   conditions?: { weatherCode: Value[]; apparentTemperature?: Value[] };
+  /**
+   * The station fit behind the adjusted water (MEDI-357). Missing from an older API, or when the API
+   * sent one the client can't read: then no model keeps adjusted values either.
+   */
+  adjustment?: ApiWaterAdjustment;
   /** When the data came from Open-Meteo (ISO, UTC), or null when the API didn't say. */
   fetchedAt: string | null;
   source: { name: string; url: string; licence: string; licenceUrl: string };

@@ -15,6 +15,7 @@ Covers `GET /weather/forecast` in the Go API (MEDI-86): `apps/api/cmd/api/weathe
 - Open-Meteo calls go only through the caching client: a point within about 1 km and the same elevation asked again within 3 hours reuses the answer (from memory or Firestore, ADR-0115), and calls stop at the daily cap (`MEDI_OPENMETEO_DAILYCAP`, default 8,000 weighted calls). Past the cap the route answers 503 `daily_limit` with a `Retry-After` time.
 - Error bodies are fixed sentences. Provider text, URLs and Go error strings go only to the server log, never to the client.
 - The response is built from typed domain values (numbers and fixed strings); no provider text is passed through except the place names from OpenStreetMap, which a client must escape like any text.
+- Adjusted water (MEDI-357, ADR-0183) reads only a stored station fit through the `StationFits` port: no outbound call. A factor outside above 0 to 10 is not used; a fit with no station name or a bad window is not used at all, and a failed read is logged and never fails the forecast. The station name is stored text the client must escape. No fit store exists yet; the ticket that adds one reviews its trust boundary.
 
 ## Open risks
 

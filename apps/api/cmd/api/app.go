@@ -50,6 +50,9 @@ type App struct {
 	// placesService serves GET /places/search from Photon, cached per query (MEDI-283, ADR-0114).
 	placesService  PlacesService
 	weatherService weather.Service
+	// stationFits holds each point's stored station fit, read by GET /weather/forecast for the adjusted
+	// water (MEDI-357, ADR-0183). No store exists yet, so it is weather.NoStationFits; nil reads the same.
+	stationFits weather.StationFits
 	// todayService serves the weather part of GET /areas/{id}/glance. It reads the weather service's
 	// forecast cache, else the forecast saved in Firestore, and only then calls Open-Meteo from its quarter
 	// of the daily budget (MEDI-293, ADR-0132).
@@ -286,6 +289,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		placesService:         places.NewService(photon.NewClient(logger, cfg.App.UserAgent), time.Now),
 		cfg:                   cfg,
 		weatherService:        weatherSvc,
+		stationFits:           weather.NoStationFits{},
 		todayService:          todaySvc,
 		probabilityService:    probabilitySvc,
 		avalancheService:      avalancheSvc,
