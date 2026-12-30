@@ -873,15 +873,6 @@ button:disabled {
   color: var(--on-field-quiet);
 }
 
-.model-key {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
-  font-size: var(--text-sm);
-}
-
-ul.model-key li,
 .water-key li {
   display: inline-flex;
   align-items: center;
@@ -931,80 +922,84 @@ ul.model-key li,
   stroke: var(--on-field-quiet);
 }
 
-/* The model key (MEDI-294): chips grouped as Blend, Conventional and AI. Each chip is two buttons,
-   both at least 44 px tall and wide, and the chips wrap so nothing scrolls sideways at 360 px. */
+/* The model key (MEDI-422): one row of checkboxes that sticks with the stake row. Each model has a
+   checkbox with its line sample, its name and an About button, each at least 44 px; Show all ends
+   the row. The row never wraps: at one fixed height it scrolls sideways inside itself, so the page
+   never does at 360 px. */
 .model-key[role="group"] {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.key-groups {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
-}
-
-.key-group {
-  display: grid;
-  gap: var(--space-1);
+  position: relative;
   min-width: 0;
-}
-
-.forecast .key-label {
-  margin: 0;
-  color: var(--on-field-quiet);
   font-size: var(--text-sm);
-  font-weight: 700;
 }
 
-.key-chips {
+.key-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: flex-start;
   gap: var(--space-2);
+  box-sizing: border-box;
+  height: 60px;
   margin: 0;
-  padding: 0;
+  padding: 4px 0 0;
   list-style: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
 }
 
-.chip {
+.key-item {
   display: flex;
-  min-width: 0;
-  max-width: 100%;
+  flex: none;
+  align-items: stretch;
   border: 1px solid var(--field-grid);
   border-radius: var(--radius);
 }
 
-.chip button {
+.key-end {
+  flex: none;
+}
+
+.key-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0 0 var(--space-2);
+  cursor: pointer;
+}
+
+.key-check input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--on-field);
+  cursor: pointer;
+}
+
+.key-item button,
+.key-all {
   min-height: 44px;
   border: 0;
   background: none;
   color: var(--on-field);
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.chip-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
+.key-name {
   padding: 0 var(--space-2);
-}
-
-.chip-name {
   font-weight: 700;
 }
 
-.chip-value {
-  font-variant-numeric: tabular-nums;
-}
-
-.chip .chip-about {
+.key-item .key-about {
   min-width: 44px;
   border-left: 1px solid var(--field-grid);
 }
 
-.chip-about span {
+.key-about span {
   display: inline-grid;
   place-items: center;
   width: 20px;
@@ -1016,13 +1011,25 @@ ul.model-key li,
   line-height: 1;
 }
 
-/* A line that is off: its chip goes quiet and its sample is crossed out by fading, never hidden. */
-.chip-off .chip-toggle {
+.key-all {
+  padding: 0 var(--space-3);
+  border: 1px solid var(--on-field-quiet);
+  border-radius: var(--radius);
+  font-weight: 700;
+}
+
+.key-all:disabled {
+  color: var(--on-field-quiet);
+  cursor: default;
+}
+
+/* A model that is off: its name goes quiet and struck through, and its sample fades. */
+.key-off .key-name {
   color: var(--on-field-quiet);
   text-decoration: line-through;
 }
 
-.chip-off .line-sample {
+.key-off .line-sample {
   opacity: 0.35;
 }
 
@@ -1030,6 +1037,15 @@ ul.model-key li,
   display: block;
   flex: none;
   overflow: visible;
+}
+
+/* The About card opens over the charts, so the sticky key keeps its height. */
+.model-key .model-card {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 3;
 }
 
 .model-card {
@@ -1156,16 +1172,39 @@ ul.model-key li,
    navigation is fixed, so the row sticks above it with nothing over it. */
 .field-hours {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
-.row-slider {
+/* The stake row and the model key under it stick together (MEDI-422). */
+.field-sticky {
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: var(--space-2) 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  padding: var(--space-2) 0 var(--space-1);
   border-bottom: 1px solid var(--field-grid);
   background: var(--field);
+}
+
+/* On a phone the pinned block is a third of the screen, so it is kept short: the date and time
+   alone, at the label size. The "Snow stake hour" label stays for screen readers, as the slider's. */
+@media (max-width: 700px) {
+  .field-sticky .row-heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .field-sticky .large-reading {
+    margin: 0;
+    font-size: var(--text-label);
+  }
 }
 
 .day-band {
@@ -1538,9 +1577,15 @@ ul.model-key li,
   stroke-dasharray: 6 4;
 }
 
-/* "<name> ends", where a model's run stops on the snow total chart. */
-.plot .end-label {
+/* Each line's name at its right end, or "<name> ends" where its run stops (MEDI-422), in the
+   line's colour with a rim of the field colour so it reads over other lines. */
+.plot .end-label,
+.plot .line-name {
   fill: var(--on-field);
+  stroke: var(--field);
+  stroke-width: 3px;
+  paint-order: stroke;
+  stroke-linejoin: round;
 }
 
 .plot .freezing {
@@ -1572,31 +1617,49 @@ ul.model-key li,
   stroke-width: 2;
 }
 
-.plot .dot.model-nbm {
+.plot .dot.model-nbm,
+.plot .end-label.model-nbm,
+.plot .line-name.model-nbm {
   fill: var(--model-nbm);
 }
-.plot .dot.model-ecmwf {
+.plot .dot.model-ecmwf,
+.plot .end-label.model-ecmwf,
+.plot .line-name.model-ecmwf {
   fill: var(--model-ecmwf);
 }
-.plot .dot.model-gem {
+.plot .dot.model-gem,
+.plot .end-label.model-gem,
+.plot .line-name.model-gem {
   fill: var(--model-gem);
 }
-.plot .dot.model-gfs {
+.plot .dot.model-gfs,
+.plot .end-label.model-gfs,
+.plot .line-name.model-gfs {
   fill: var(--model-gfs);
 }
-.plot .dot.model-icon {
+.plot .dot.model-icon,
+.plot .end-label.model-icon,
+.plot .line-name.model-icon {
   fill: var(--model-icon);
 }
-.plot .dot.model-rrfs {
+.plot .dot.model-rrfs,
+.plot .end-label.model-rrfs,
+.plot .line-name.model-rrfs {
   fill: var(--model-nbm);
 }
-.plot .dot.model-aifs {
+.plot .dot.model-aifs,
+.plot .end-label.model-aifs,
+.plot .line-name.model-aifs {
   fill: var(--model-ecmwf);
 }
-.plot .dot.model-aigfs {
+.plot .dot.model-aigfs,
+.plot .end-label.model-aigfs,
+.plot .line-name.model-aigfs {
   fill: var(--model-gfs);
 }
-.plot .dot.model-other {
+.plot .dot.model-other,
+.plot .end-label.model-other,
+.plot .line-name.model-other {
   fill: var(--on-field-quiet);
 }
 

@@ -188,27 +188,41 @@ The same in both themes, on the field.
 - **MEDI-294:** every model gets its own line on every chart it has data for. Each AI model takes the colour of the model it learns from, dashed. ICON's light violet is the one new token. A model Medi doesn't know is drawn in field quiet text.
 - Model lines are only drawn on the field, never on the ground colour.
 - A model keeps its colour and dash on every chart. Never reuse a danger colour here.
-- Colour is never the only cue: each model's value is written as text in the reading column beside its chart, and the key names each line.
+- Colour is never the only cue: each model's value is written as text in the reading column beside its chart, each line is named at its right end, and the key names each line with its dash.
 - Contrast on the field (light and dark): NBM and RRFS 17.8 and 16.1 to 1, ECMWF and AIFS 8.7 and 7.9 to 1, GEM 13.3 and 12.1 to 1, GFS and AIGFS 7.2 and 6.5 to 1, ICON 9.7 and 8.8 to 1 (6.8 and 6.0 over range shading). Over range shading the lowest is GFS and AIGFS, 5.0 and 4.5 to 1.
 - **Known limit:** RRFS's white dots look like the middle line's. The middle's dots are round and 5 px apart; RRFS's are square and 3 px apart, and the key and readings name it.
 
 ### Model key
 
-**MEDI-294.** Above the charts, one chip per model the forecast returned, under three labels: Blend, Conventional and AI.
+**MEDI-294, MEDI-422.** One row of checkboxes, one per model the forecast returned, in the order Blend (NBM), Conventional, then AI, with "Show all" at the row's end.
 
-- A chip is two buttons, each at least 44 px tall. The first shows the line's colour and dash, the model's name and its snow total at the stake, or "ended" past the model's last hour. Pressing it hides or shows that model's line on every chart (`aria-pressed`); a hidden line's chip goes quiet and struck through.
-- The second, "About <name>", opens a card under the key: the name, then kind, grid and range ("Blend, 2.5 km grid, 11 days."), then one or two sentences on what the model is. One card is open at a time; Escape or Close shuts it. The card is black `#0A0A0A` with a 1 px outline in field quiet text, with white text, like the stake card.
-- The shading, the middle line and the "every model has this" fill follow the lines that are on, from models in consensus only. The readings beside each chart list only the lines that are on. The 14-day strip, the headline and the snow by model table always use every model: turning a line off changes what the charts draw, not the forecast.
-- Which lines are off is kept on the device (localStorage), and every line is on when it can't be read.
-- The chips wrap, so the key never scrolls sideways at 360 px. The layer controls and the band key sit under it (see Chance bands and model lines).
+- **Where:** in the sticky block with the stake row, under the dated day band, so it is in view at every hourly chart on phone and desktop, and lets go after the last chart. The block has the field colour and a 1 px field grid line under it.
+- **One line, one height:** the row never wraps. It is 60 px tall and scrolls sideways inside itself when the models don't fit, so the page never scrolls sideways at 360 px. Opening a card never changes its height.
+- **Each model:** a checkbox (20 px, in a 44 px target) with a sample of the line in its colour and dash, then the model's name in bold, then an "About <name>" button, all in one item with a 1 px field grid outline and the 6 px radius. A checked box means the model is drawn on every chart. An unchecked model's name goes quiet and struck through, and its sample fades.
+- **Name press:** pressing a name leaves only that model on ("Show only ECMWF"). Pressing it again while it is the only one on turns every model back on ("ECMWF: show all models").
+- **Show all:** a 44 px button with a 1 px outline in field quiet text; quiet and disabled while every model is on.
+- **About card:** opens over the charts under the row: the name, then kind, grid and range ("Blend, 2.5 km grid, 11 days."), then one or two sentences on what the model is. One card at a time; Escape or Close shuts it. Black `#0A0A0A` with a 1 px outline in field quiet text and white text, like the stake card.
+- **One choice for every chart.** There is no choice per chart. The shading, the middle line and the "every model has this" fill follow the models that are on, from models in consensus only; the shading note sits above the hourly charts. The readings beside each chart list only the models that are on. The 14-day strip, the headline and the snow by model table always use every model: turning a model off changes what the charts draw, not the forecast.
+- Which models are off is kept on the device (localStorage), and every model is on when it can't be read.
+
+### Line names
+
+**MEDI-422.** Each chart with model lines (snow total, snow depth, temperature) names its own lines, so a reader never has to scroll back to the key.
+
+- A line that runs to the chart's right edge has the model's short name at the right edge, level with where the line ends, in the line's colour (14 px, with a 3 px rim of the field colour so it reads over other lines).
+- Names move up or down just enough that no two overlap, and stay inside the chart.
+- When they can't fit, or more than five lines end within 12 px of each other, only the highest and lowest lines are named; the key names the rest.
+- A line that stops early is named where it stops, "<name> ends", in its colour.
+- A name never sits on other text at the right edge: the scale's labels, the freezing label, or an "ends" label there. It moves to the nearest clear place a line away, and a name with no clear place is left out; the key still names its line.
+- On a phone the pinned block shows the stake's date and time without the "Snow stake hour" label (it stays for screen readers), so the block is about 170 px of a 640 px screen.
 
 ### Rows
 
 - The section heading is "Hour by hour" (MEDI-301). Beside it, a three-way choice: 3 days, 7 days, 14 days. Each option is at least 44 px tall, 14 px bold, with a 1 px outline in field quiet text; the chosen one is white with field-colour text. The group has the 6 px radius at its ends and wraps under the heading at 360 px. With no saved choice it is 7 days above 700 px and 3 days at 700 px and narrower; the choice is kept on the device (localStorage). A range longer than the data shows every day there is.
-- Rows share one time axis, midnight to midnight over the chosen days, with a line at each midnight. Top to bottom: the stake slider, the chance of snow by day (once the chances load), snow total, snow depth (when a model has it), temperature, water per hour, wind and gusts. Day names sit under the last row. The time scale, the day band, the slider and every chart follow the range. A stake past the end of a newly chosen range moves to its last hour.
+- Rows share one time axis, midnight to midnight over the chosen days, with a line at each midnight. Top to bottom: the stake slider with the model key under it (they stick together), the chance of snow by day (once the chances load), snow total, snow depth (when a model has it), temperature, water per hour, wind and gusts. Day names sit under the last row. The time scale, the day band, the slider and every chart follow the range. A stake past the end of a newly chosen range moves to its last hour.
 - At 14 days the day band writes two letters and the date, "Tu 29", with 1 px padding, so each cell fits about 23 px at 360 px at the usual 14 px size. Cells never scroll sideways: each keeps its share of the width and clips.
 - **Night:** every chart has a column in `--field-night` from each sunset to the next sunrise, and before the first sunrise, drawn first so the gridlines and data sit over it. A date with no sunrise or sunset has no column rather than a guessed one.
-- Under the model key, one quiet sentence: "Past about day 5 the models step every 3 to 6 hours, so later days read as blocks, not exact hours."
+- Above the hourly charts, one quiet sentence: "Past about day 5 the models step every 3 to 6 hours, so later days read as blocks, not exact hours."
 - **Chart groups:** each chart is a group whose header is one button (`aria-expanded`), at least 44 px tall, across the reading column: the chart's name at row heading size, its reading at the stake, a short quiet note, and a chevron (down open, right closed). Closed, only the header shows, so the reading stays in view. All open at first; which are closed is kept on the device.
 - One scale per row. Never put two scales on one row.
 - Units are inches, °F and mph. Write the unit once on the axis or label, not on every tick: the top tick reads "10″". Readings beside the charts carry the unit on each value ("NBM 8.5″").
@@ -257,7 +271,7 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 
 **MEDI-300, replacing the MEDI-91 view switch.** Bands and lines share the charts that have chances, and each layer can be switched off.
 
-- Under the model key: a "Model lines" checkbox, a "Chance bands from" checkbox and a select of ensembles, "All five ensembles together" first (the count follows the API), then each ensemble by name with its runs ("GFS ensemble, 31 runs"). Checkboxes are 20 px, in a 44 px tall label; the select is 44 px tall with a 1 px outline in field quiet text and a 6 px radius. All of them wrap at 360 px.
+- Above the hourly charts: a "Model lines" checkbox, a "Chance bands from" checkbox and a select of ensembles, "All five ensembles together" first (the count follows the API), then each ensemble by name with its runs ("GFS ensemble, 31 runs"). Checkboxes are 20 px, in a 44 px tall label; the select is 44 px tall with a 1 px outline in field quiet text and a 6 px radius. All of them wrap at 360 px.
 - No saved choice: both ticked, bands from all together. The checkboxes and the ensemble are kept on the device.
 - The key, two swatches with plain words: "8 in 10 runs fall in the wide band. Half fall in the bright band." A quiet line under it names the chosen ensemble and its runs.
 - Bands draw behind the lines on the snow total, and on wind and gusts when the ensemble sends gusts. Other charts show lines only. Switching a layer off never changes a row, its height or its scale.

@@ -721,10 +721,8 @@ describe("ForecastPage", () => {
     expect(out).toContain("Open-Meteo: NBM, GFS and AIFS hourly forecasts.");
     expect(out).not.toMatch(/ECMWF|GEM|HRDPS|seven/);
     const html = ready(fewer);
-    const key = html.slice(
-      html.indexOf('aria-label="Models"'),
-      html.indexOf('<div class="field-hours"'),
-    );
+    const start = html.indexOf('aria-label="Models"');
+    const key = html.slice(start, html.indexOf('<div class="field-row', start));
     expect(key).toContain("model-nbm");
     expect(key).toContain("model-gfs");
     expect(key).toContain("model-aifs");
@@ -1045,7 +1043,10 @@ describe("snow field", () => {
     const hours = out.slice(out.indexOf('class="field-hours"'));
     expect(hours).toContain(">Wind and gusts<");
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
-    expect(css).toMatch(/\.row-slider \{\s*position: sticky;\s*top: 0;/);
+    expect(css).toMatch(/\.field-sticky \{\s*position: sticky;\s*top: 0;/);
+    expect(out.slice(out.indexOf('class="field-sticky"'))).toMatch(
+      /^class="field-sticky"><div class="field-row row-slider/,
+    );
     expect(css).toMatch(/\.day-band li \{[^}]*min-width: 0;[^}]*overflow: hidden;/);
   });
 

@@ -53,7 +53,16 @@ import {
 } from "./probabilities";
 import { LineSample, ModelKey } from "./model-key";
 import { useStakeLink } from "./stake-link";
-import { endHour, endLabels, hiddenAfterLoad, toggleAndKeep } from "./model-lines";
+import {
+  endHour,
+  endLabelBaselines,
+  endLabels,
+  hiddenAfterLoad,
+  keep,
+  lineNames,
+  pressName,
+  toggleAndKeep,
+} from "./model-lines";
 import {
   COARSE_NOTE,
   RANGES,
@@ -346,6 +355,90 @@ function ModelLines({
   );
 }
 
+/**
+ * Each drawn line's name in its colour (MEDI-422): at the right edge for a line that runs to the
+ * end, or "<name> ends" where a model's run stops. model-lines.ts picks the places and, when the
+ * right edge is too crowded, which names show.
+ */
+function LineLabels({
+  frame,
+  y,
+  lines,
+  top,
+  bottom,
+  blocked = [],
+}: {
+  frame: Frame;
+  y: (v: number) => number;
+  lines: { model: ModelSeries; values: Value[] }[];
+  top: number;
+  bottom: number;
+  /** Baselines of other text at the right edge, such as the scale's labels: names keep clear. */
+  blocked?: number[];
+}) {
+  const keys = new Map(lines.map(({ model }) => [model.id, model.key]));
+  const early: { id: string; name: string; x: number; y: number }[] = [];
+  const full: { id: string; name: string; y: number }[] = [];
+  for (const { model, values } of lines) {
+    const last = values.findLastIndex((v) => v !== null);
+    if (last < 0) continue;
+    const end = endHour(values);
+    if (end === null) full.push({ id: model.id, name: model.name, y: y(values[last]!) });
+    else early.push({ id: model.id, name: model.name, x: frame.x(end), y: y(values[end]!) });
+  }
+  const stops = endLabels(early, frame.width, top);
+  const names = lineNames(full, top, bottom, [
+    ...blocked,
+    ...endLabelBaselines(stops, frame.width),
+  ]);
+  return (
+    <g>
+      {stops.map((end) => (
+        <text
+          key={end.id}
+          className={`tick end-label model-${keys.get(end.id)}`}
+          x={end.x}
+          y={end.y}
+          textAnchor={end.anchor}
+        >
+          {end.text}
+        </text>
+      ))}
+      {names.map((name) => (
+        <text
+          key={name.id}
+          className={`tick line-name model-${keys.get(name.id)}`}
+          x={frame.width - LABEL_INSET}
+          y={name.y}
+          textAnchor="end"
+        >
+          {name.text}
+        </text>
+      ))}
+    </g>
+  );
+}
+
+/**
+ * The baselines of the scale labels `TickLabels` draws at the right edge, so line names keep clear
+ * of them. None when the labels are on the left, as they are while the stake's card is in the way.
+ */
+function rightTickBaselines(
+  frame: Frame,
+  y: (v: number) => number,
+  ticks: number[],
+  preferred: "left" | "right" = "right",
+): number[] {
+  const side = labelSide(
+    frame.x(frame.hour),
+    frame.width,
+    SCALE_LABEL_WIDTH,
+    preferred,
+    frame.card,
+  );
+  return side === "left" ? [] : ticks.map((t) => y(t) - 5);
+}
+
 const lowsOf = (spreads: (Spread | null)[]) => spreads.map((s) => s?.low ?? null);
 const highsOf = (spreads: (Spread | null)[]) => spreads.map((s) => s?.high ?? null);
 const scaled = (values: Value[], y: (v: number) => number) =>
@@ -413,16 +506,6 @@ function SnowChart({
       right: solidLabelRight(xs, solidHeights, width, 28, stakeX),
     }))
     .find((n) => n.right !== null) as { text: string; right: number } | undefined;
-  const ends = endLabels(
-    modelLines.flatMap(({ model, values }) => {
-      const end = endHour(values);
-      return end === null
-        ? []
-        : [{ id: model.id, name: model.name, x: frame.x(end), y: y(values[end]!) }];
-    }),
-    frame.width,
-    top,
-  );
   return (
     <Svg frame={frame} height={height}>
       <Grid frame={frame} y={y} ticks={ticks} top={top} bottom={bottom} />
@@ -455,19 +538,14 @@ function SnowChart({
       {lines ? (
         <>
           <ModelLines frame={frame} y={y} lines={modelLines} />
-          <g>
-            {ends.map((end) => (
-              <text
-                key={end.id}
-                className="tick end-label"
-                x={end.x}
-                y={end.y}
-                textAnchor={end.anchor}
-              >
-                {end.text}
-              </text>
-            ))}
-          </g>
+          <LineLabels
+            frame={frame}
+            y={y}
+            lines={modelLines}
+            top={top}
+            bottom={bottom}
+            blocked={rightTickBaselines(frame, y, ticks)}
+          />
         </>
       ) : null}
       <TickLabels frame={frame} y={y} ticks={ticks} length="snow" />
@@ -529,7 +607,19 @@ function TemperatureChart({
         />
       ) : null}
       <line className="freezing" x1={0} x2={frame.width} y1={y(32)} y2={y(32)} />
-      {showLines ? <ModelLines frame={frame} y={y} lines={lines} /> : null}
+      {showLines ? (
+        <>
+          <ModelLines frame={frame} y={y} lines={lines} />
+          <LineLabels
+            frame={frame}
+            y={y}
+            lines={lines}
+            top={top}
+            bottom={bottom}
+            blocked={freezeLeft ? [] : [y(32) + 16]}
+          />
+        </>
+      ) : null}
       <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit="°F" side="left" />
       <text
         className="tick freezing-label"
@@ -709,6 +799,14 @@ function DepthChart({
             )}
           />
           <ModelLines frame={frame} y={y} lines={lines} />
+          <LineLabels
+            frame={frame}
+            y={y}
+            lines={lines}
+            top={top}
+            bottom={bottom}
+            blocked={rightTickBaselines(frame, y, ticks.slice(-1))}
+          />
         </>
       ) : null}
       <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} length="snow" />
@@ -1276,6 +1374,18 @@ export function SnowField({
     setHidden((started) => hiddenAfterLoad(started, storage()));
   }, []);
   const toggleLine = (id: string) => setHidden(toggleAndKeep(hidden, id, storage()));
+  const soloLine = (id: string) =>
+    setHidden(
+      keep(
+        pressName(
+          hidden,
+          hourly.models.map((m) => m.id),
+          id,
+        ),
+        storage(),
+      ),
+    );
+  const showAllLines = () => setHidden(keep([], storage()));
   const hiddenSet = new Set(hidden);
   const shown = showOnly(hourly, hiddenSet);
   const someHidden = shown.models.length < hourly.models.length;
@@ -1294,6 +1404,9 @@ export function SnowField({
   const ensemble = ready ? pickEnsemble(ready, choices.ensemble) : null;
   // Without a panel there is no checkbox, so the lines always show.
   const linesOn = !probabilities || choices.lines;
+  const shading = linesOn
+    ? shadingText(shown.models.filter((m) => m.inConsensus).map((m) => m.name))
+    : "";
   const bandsOn = ensemble !== null && choices.bands;
   // The bands cover every hour the page has; the charts draw the range's.
   const snowReady = ensemble ? ensemble.snowTotal.slice(0, hours) : null;
@@ -1378,17 +1491,7 @@ export function SnowField({
       </div>
       <p className="field-quiet">Drag the snow stake to read every chart at that hour.</p>
       <div className="field-board">
-        <ModelKey
-          models={hourly.models}
-          hidden={hiddenSet}
-          hour={hour}
-          open={openCard}
-          shading={
-            linesOn ? shadingText(shown.models.filter((m) => m.inConsensus).map((m) => m.name)) : ""
-          }
-          onToggle={toggleLine}
-          onOpen={setOpenCard}
-        />
+        {shading ? <p className="field-quiet">{shading}</p> : null}
         <p className="field-quiet coarse-note">{COARSE_NOTE}</p>
         {probabilities ? (
           <LayerControls
@@ -1398,37 +1501,53 @@ export function SnowField({
             onChange={choose}
           />
         ) : null}
-        {/* The hourly charts. The stake row sticks to the top of the screen while they scroll past,
-          and lets go after the last one. A day card scrolls them into view (MEDI-298). */}
+        {/* The hourly charts. The stake row and the model key stick to the top of the screen while
+          they scroll past, and let go after the last one (MEDI-282, MEDI-422). A day card scrolls
+          them into view (MEDI-298). */}
         <div className="field-hours" ref={hoursRef}>
-          <Row
-            className="row-slider"
-            plotRef={ref}
-            reading={
-              <>
-                <label className="row-heading" htmlFor={sliderId}>
-                  Snow stake hour
-                </label>
-                <p className="large-reading">{read.label}</p>
-              </>
-            }
-          >
-            <input
-              id={sliderId}
-              className="stake-slider"
-              type="range"
-              min={0}
-              max={hours - 1}
-              step={1}
-              value={hour}
-              aria-valuetext={hourWords(hourly.times[hour] ?? "")}
-              onChange={(e) => setHour(Number(e.currentTarget.value))}
-              style={
-                { marginLeft: box.left, width: box.width, "--thumb": `${THUMB}px` } as CSSProperties
+          <div className="field-sticky">
+            <Row
+              className="row-slider"
+              plotRef={ref}
+              reading={
+                <>
+                  <label className="row-heading" htmlFor={sliderId}>
+                    Snow stake hour
+                  </label>
+                  <p className="large-reading">{read.label}</p>
+                </>
               }
+            >
+              <input
+                id={sliderId}
+                className="stake-slider"
+                type="range"
+                min={0}
+                max={hours - 1}
+                step={1}
+                value={hour}
+                aria-valuetext={hourWords(hourly.times[hour] ?? "")}
+                onChange={(e) => setHour(Number(e.currentTarget.value))}
+                style={
+                  {
+                    marginLeft: box.left,
+                    width: box.width,
+                    "--thumb": `${THUMB}px`,
+                  } as CSSProperties
+                }
+              />
+              <DayBand times={hourly.times} short={span === 14} />
+            </Row>
+            <ModelKey
+              models={hourly.models}
+              hidden={hidden}
+              open={openCard}
+              onToggle={toggleLine}
+              onName={soloLine}
+              onShowAll={showAllLines}
+              onOpen={setOpenCard}
             />
-            <DayBand times={hourly.times} short={span === 14} />
-          </Row>
+          </div>
 
           {ensemble ? (
             <Row
