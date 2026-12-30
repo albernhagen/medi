@@ -13,7 +13,7 @@ No user-visible change yet. Mountain forecasts give too little water. Each night
 - **Limits:** every factor is 0.8 to 2.0.
 - **No factor** when the location has no station in range, the scores are for fewer than 60 or more than 90 days or more than 3 days old, or a model has fewer than 20 days with both a measured and a forecast value. NBM and RRFS cover only the US, so a point in Canada has no forecast days from them and no factor.
 - **Removed** when a location or model no longer qualifies, or the location is no longer saved.
-- **No scores at all.** When no location's scores qualify (none came back, or all are too old or have no station) and factors are stored, the run reports `ErrNoScoresQualify` and removes nothing. That looks like a failed or paused nightly job, not every station going away at once.
+- **Old scores.** When no location's scores qualify, at least one location's scores are more than 3 days old, and factors are stored, the run reports `ErrNoScoresQualify` and removes nothing. That looks like a failed or paused nightly job, not every station going away at once. No scores at all, or only fresh "no station" answers, mean the locations were deleted or lost their station: their factors are removed.
 - **Repeated location.** When the scores list one location twice, the first entry that qualifies is used.
 - **Failures.** When the scores or the stored factors can't be read, or the new ones can't be written, the run reports the error and every earlier factor stays as it was.
 

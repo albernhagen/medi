@@ -21,9 +21,9 @@ const (
 // ErrTooManyWrites means a run would store and remove more than MaxWrites locations. Nothing is written.
 var ErrTooManyWrites = errors.New("the water factors need more writes than one run allows")
 
-// ErrNoScoresQualify means no location's scores qualified (none at all, or all too old or without a
-// station) while factors are stored. Removing every factor then would hide a failed or paused nightly job,
-// so nothing is written.
+// ErrNoScoresQualify means no location's scores qualified and at least one location's scores were too old
+// while factors are stored. Removing every factor then would hide a failed or paused nightly job, so
+// nothing is written. No scores at all, or only fresh "no station" answers, still remove the factors.
 var ErrNoScoresQualify = errors.New("no location has scores that qualify, so the stored water factors are kept")
 
 // Point is a saved location rounded to hundredths of a degree, as the forecast cache and the forecast
@@ -118,10 +118,14 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 	var report Report
 	var put []Factors
 	keep := map[Point]bool{}
+	stalled := 0
 	for _, l := range pick(latest, now) {
 		report.Locations++
 		if !qualifies(l.Result, now) {
 			report.NoStation++
+			if tooOld(l.Result, now) {
+				stalled++
+			}
 			continue
 		}
 		f := Factors{Point: l.Point, Station: l.Result.Station.Triplet, Network: l.Result.Station.Network,
@@ -144,9 +148,11 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		report.Factors += len(f.Models)
 	}
 	remove := stale(stored, keep)
-	if len(remove) > 0 && report.NoStation == report.Locations {
-		// Empty or all-stale scores look like a failed or paused nightly job, not every station going
-		// away at once: keep the stored factors rather than remove them all.
+	if len(remove) > 0 && report.Stored == 0 && report.NoModel == 0 && stalled > 0 {
+		// Nothing qualifies and some scores are too old: that looks like a failed or paused nightly job,
+		// not every station going away at once, so keep the stored factors rather than remove them all.
+		// No scores at all, or only fresh "no station" answers, mean the locations were deleted or lost
+		// their station, and their factors are removed.
 		return Report{}, fmt.Errorf("%w: %d locations, %d stored", ErrNoScoresQualify, report.Locations, len(remove))
 	}
 	if len(put)+len(remove) > MaxWrites {
@@ -198,6 +204,20 @@ func qualifies(r forecastscore.Result, now time.Time) bool {
 	today, _ := time.Parse(time.DateOnly, now.UTC().Format(time.DateOnly))
 	age := int(today.Sub(to) / (24 * time.Hour))
 	return age >= 0 && age <= MaxStaleDays
+}
+
+// tooOld reports whether a location's scores have a station but a last day more than MaxStaleDays before
+// now's UTC date: the sign of a nightly job that stopped.
+func tooOld(r forecastscore.Result, now time.Time) bool {
+	if r.Status != forecastscore.StatusOK || r.Station == nil || r.Station.Triplet == "" {
+		return false
+	}
+	to, err := time.Parse(time.DateOnly, r.To)
+	if err != nil {
+		return false
+	}
+	today, _ := time.Parse(time.DateOnly, now.UTC().Format(time.DateOnly))
+	return int(today.Sub(to)/(24*time.Hour)) > MaxStaleDays
 }
 
 func hasModel(models []ModelFactor, name string) bool {
