@@ -8,12 +8,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
 	"medi/internal/auth"
 	"medi/internal/auth/authtest"
+	"medi/internal/auth/firestoreinvites/invitestest"
 	"medi/internal/config"
 
 	"github.com/gin-gonic/gin"
@@ -142,18 +142,13 @@ func TestHandleGetMe_GivenTheInviteListCantBeRead_Then503AndNobodyIn(t *testing.
 	}
 }
 
-// fakeFirestoreEmulator answers the invite document GETs: found for friend@example.com only.
+// fakeFirestoreEmulator has an invite for friend@example.com only.
 func fakeFirestoreEmulator(t *testing.T) string {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") == "Bearer owner" && strings.HasSuffix(r.URL.Path, "/documents/invites/"+auth.InviteID("friend@example.com")) {
-			_, _ = w.Write([]byte(`{}`))
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	t.Cleanup(server.Close)
-	return strings.TrimPrefix(server.URL, "http://")
+	return invitestest.Start(t, &invitestest.Server{
+		Authorization: "Bearer owner",
+		Invited:       func() []string { return []string{"friend@example.com"} },
+	}, http.NotFoundHandler())
 }
 
 func TestNewMeService_GivenEmulatorConfig_ThenAcceptsEmulatorTokensForEmulatorInvitesOnly(t *testing.T) {
@@ -194,7 +189,10 @@ func TestNewMeService_GivenAnUnreachableFirestoreEmulator_ThenInvitesUnavailable
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Me(context.Background(), authtest.Unsigned(authtest.Claims("friend@example.com", meNow))); !errors.Is(err, auth.ErrInvitesUnavailable) {
+	// Google's client tries an unreachable server again until the deadline.
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := svc.Me(ctx, authtest.Unsigned(authtest.Claims("friend@example.com", meNow))); !errors.Is(err, auth.ErrInvitesUnavailable) {
 		t.Errorf("err = %v, want ErrInvitesUnavailable", err)
 	}
 }

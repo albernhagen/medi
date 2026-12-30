@@ -154,14 +154,12 @@ func newMeService(cfg *config.Config, logger *slog.Logger, invites auth.InviteLi
 }
 
 // newInviteStore is the invite list: the Firestore emulator when config allowed it, else Firestore
-// with Cloud Run's service account token.
+// with Application Default Credentials, on Cloud Run the service account's.
 func newInviteStore(cfg *config.Config, logger *slog.Logger) (*firestoreinvites.Store, error) {
 	storeOpts := firestoreinvites.Options{ProjectID: cfg.Auth.ProjectID}
 	if cfg.Firestore.EmulatorHost != "" {
 		logger.Warn("reading the invite list from the Firestore emulator: local use only", "project", cfg.Auth.ProjectID)
 		storeOpts.EmulatorHost = cfg.Firestore.EmulatorHost
-	} else {
-		storeOpts.Tokens = firestoreinvites.NewMetadataTokens(nil, "", nil)
 	}
 	return firestoreinvites.New(storeOpts)
 }

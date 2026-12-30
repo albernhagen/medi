@@ -1,13 +1,12 @@
 # Security: invite list in Firestore
 
-Covers the `invites` collection, the API's reads of it (`apps/api/internal/auth/firestoreinvites`), the owner's invites page and its routes (`apps/api/internal/invites`, [ADR-0149](../architecture/adr/0149-the-owner-manages-invites-on-the-site.md)), the `invite` command (`apps/api/cmd/invite`) and `firestore.rules` (MEDI-94, [ADR-0066](../architecture/adr/0066-invite-list-in-firestore.md)).
+Covers the `invites` collection, the API's reads of it (`apps/api/internal/auth/firestoreinvites`), the owner's invites page and its routes (`apps/api/internal/invites`, [ADR-0149](../architecture/adr/0149-the-owner-manages-invites-on-the-site.md)), the `invite` command (`apps/api/cmd/invite`) and `firestore.rules` (MEDI-94, [ADR-0066](../architecture/adr/0066-invite-list-in-firestore.md), [ADR-0168](../architecture/adr/0168-invite-list-over-googles-go-firestore-client.md)).
 
 ## Entry points
 
 | Entry point                                                                                                      | Who can reach it                                       | Authn/authz                                                                                | Note                                                                                                           |
 | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| Outbound: Firestore REST API                                                                                     | The API, on a signed-in request without a fresh answer | Cloud Run service account token from the metadata server; emulator: admin `owner`          | 5-second timeout, 1 MB cap; any answer but found or not found is 503                                           |
-| Outbound: metadata server token                                                                                  | The API on Cloud Run                                   | `Metadata-Flavor: Google`; plain HTTP to `metadata.google.internal`                        | Token reused until a minute before expiry; 64 KB cap                                                           |
+| Outbound: Firestore (gRPC)                                                                                       | The API, on a signed-in request without a fresh answer | Application Default Credentials, Cloud Run's service account; emulator: admin `owner`      | 5-second timeout, retries included; any answer but found or not found is 503                                   |
 | `GET /invites`, `POST /invites`, `POST /invites/welcome` and `POST /invites/remove`, and the web page `/invites` | The owner                                              | Sign-in, then the verified token email equals `MEDI_OWNEREMAIL`; 403 `not_owner` otherwise | Adds, removes and lists who may sign in; at most 100 people                                                    |
 | Outbound: Resend                                                                                                 | The API, when the owner invites someone                | Bearer key `MEDI_RESEND_APIKEY` from Secret Manager                                        | One email per press, at most 20 a day, within the 50 the digest shares; see [daily-digest.md](daily-digest.md) |
 | `invite` command                                                                                                 | Whoever runs it with a token for the project           | `GOOGLE_OAUTH_ACCESS_TOKEN` (the person's gcloud token); emulator: admin `owner`           | Needs `-project`; refuses demo-/real mix-ups; prints the project it changed                                    |
@@ -15,7 +14,7 @@ Covers the `invites` collection, the API's reads of it (`apps/api/internal/auth/
 
 ## Mitigations in place
 
-- **Personal data.** The document ID is the email's SHA-256, so URLs and logs that carry an ID don't show the email. Adapter errors drop the URL. The API logs the error, never the email or the ID. The repo, tests and docs use only `example.com` addresses; there is no seed file.
+- **Personal data.** The document ID is the email's SHA-256, so URLs and logs that carry an ID don't show the email. Adapter errors hold only Firestore's status code, because its messages name the document. The API logs the error, never the email or the ID. The repo, tests and docs use only `example.com` addresses; there is no seed file.
 - **Fail closed.** A Firestore error, timeout or odd status is `ErrInvitesUnavailable`, answered 503; nobody is let in on an error. A yes is remembered for at most 60 seconds, so a removed email is refused within a minute.
 - **Only the owner changes the list.** The API checks on every call, on the email Google verified. With `MEDI_OWNEREMAIL` unset, nobody is the owner. The web app hides the page and its link, but nothing depends on that. The owner can't remove themselves.
 - **No email in an address or a log.** The routes take it in a body of at most 1 KB. Tests check that neither the API nor the web app logs one.
@@ -23,7 +22,8 @@ Covers the `invites` collection, the API's reads of it (`apps/api/internal/auth/
 - **A local mailbox only locally.** The API refuses to start with `MEDI_SMTP_ADDR` unless it is local, and the adapter accepts only a local host.
 - **Emulator only locally.** `FIRESTORE_EMULATOR_HOST` makes the API use the emulator's admin token over plain HTTP. The API refuses to start with it unless `MEDI_APP_ENVIRONMENT=local`, `K_SERVICE` is unset and the project starts with `demo-`. With the Auth emulator on, it must also be set, so a local API never reads a real database.
 - **The command can't change the wrong project quietly.** It has no default project, refuses a `demo-` project without the emulator and a real project with it, checks the email before it connects, and prints the project in every answer.
-- **Bounded work.** One read per email per 60 seconds after a yes, and per 5 seconds after a no, however many requests arrive; at most 1,000 emails remembered. `list` reads at most 3,000 documents.
+- **Bounded work.** One read per email per 60 seconds after a yes, and per 5 seconds after a no, however many requests arrive; at most 1,000 emails remembered. `list` refuses more than 3,000 documents.
+- **Google's client on the sign-in path.** Tokens and retries are Google's code, not Medi's. It brings about 27 more modules, which Dependabot and the CI scans cover.
 
 ## Open risks
 
