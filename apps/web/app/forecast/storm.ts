@@ -5,14 +5,7 @@
 
 import { compassWord } from "./chart-geometry";
 import { length, lengthNumber, lengthRange } from "../../lib/units";
-import {
-  dayName,
-  listWords,
-  mean,
-  median,
-  type HourlyForecast,
-  type ModelSeries,
-} from "./forecast";
+import { dayName, listWords, mean, type HourlyForecast, type ModelSeries } from "./forecast";
 
 /** An hour is snowy when more than half of the models that cover it have at least this, in inches. */
 export const SNOWY_HOUR_INCHES = 0.05;
@@ -119,13 +112,13 @@ function measure(
   const waters = full
     .map((m) => sumOver(hours.map((i) => m.hours[i]?.water ?? null)))
     .filter((v): v is number => v !== null);
-  const waterMiddle = waters.length ? median(waters) : 0;
+  const waterMiddle = waters.length ? mean(waters) : 0;
   const disagree =
     waters.length >= 2 &&
     waterMiddle > 0 &&
     Math.max(...waters) - Math.min(...waters) > waterMiddle / 2;
 
-  // Heaviest six hours, by the middle snowfall of the models that cover each hour.
+  // Heaviest six hours, by the average snowfall of the models that cover each hour.
   const middleSnow = hours.map((i) => {
     const present = models
       .map((m) => m.hours[i]?.snowfall ?? null)

@@ -21,7 +21,7 @@ export interface ModelInfo {
   kind: ModelKind;
   /**
    * False for a model left out of every low, middle and high across models (the shading, the
-   * headline and the median row). It still has its own table row. False only for AIGFS.
+   * headline and the average row). It still has its own table row. False only for AIGFS.
    */
   inConsensus: boolean;
 }
