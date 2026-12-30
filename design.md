@@ -213,7 +213,8 @@ The same in both themes, on the field.
 - Names move up or down just enough that no two overlap, and stay inside the chart.
 - When they can't fit, or more than five lines end within 12 px of each other, only the highest and lowest lines are named; the key names the rest.
 - A line that stops early is named where it stops, "<name> ends", in its colour.
-- **Known limit:** a name can sit on the chart's top scale label when a line ends near the top at the right edge.
+- A name never sits on other text at the right edge: the scale's labels, the freezing label, or an "ends" label there. It moves to the nearest clear place a line away, and a name with no clear place is left out; the key still names its line.
+- On a phone the pinned block shows the stake's date and time without the "Snow stake hour" label (it stays for screen readers), so the block is about 170 px of a 640 px screen.
 
 ### Rows
 

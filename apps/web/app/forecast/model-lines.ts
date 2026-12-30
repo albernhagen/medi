@@ -143,16 +143,35 @@ const NAME_MIDDLE = 5;
 const NAME_MOST = 5;
 const NAME_CROWD = 12;
 
+/** Room a line name needs to the left of the chart's right edge: "ECMWF" and "AIGFS" at 14 px. */
+export const NAME_ROOM = 60;
+
+/**
+ * The baselines of the "<name> ends" labels that reach into the right edge's name column, so
+ * `lineNames` can keep clear of them. A label anchored at its end sits there by definition; one
+ * anchored at its start does when its text runs into the last NAME_ROOM px.
+ */
+export function endLabelBaselines(labels: EndLabel[], width: number): number[] {
+  return labels
+    .filter((l) => (l.anchor === "end" ? l.x : l.x + LABEL_ROOM) > width - NAME_ROOM)
+    .map((l) => l.y);
+}
+
 /**
  * The names printed at the right end of the lines that run to the chart's right edge (MEDI-422).
  * Each starts level with its line's end, `y`, then moves up or down just far enough that no two
  * overlap, staying between `top` and `bottom`. When they can't all fit, or more than five lines end
  * within 12 px of each other, only the highest and lowest lines are named; the key names the rest.
+ *
+ * `blocked` holds the baselines of other text already at the right edge: the scale's labels and any
+ * "<name> ends" label there. A name never sits on one. It moves to the nearest clear place, and a
+ * name with no clear place left is not printed; the key still names its line.
  */
 export function lineNames(
   ends: { id: string; name: string; y: number }[],
   top: number,
   bottom: number,
+  blocked: number[] = [],
 ): NameLabel[] {
   const sorted = [...ends].sort((a, b) => a.y - b.y);
   const low = top + NAME_LINE / 2;
@@ -169,7 +188,25 @@ export function lineNames(
     const limit = i === ys.length - 1 ? high : ys[i + 1]! - NAME_LINE;
     ys[i] = Math.min(ys[i]!, limit);
   }
-  return named.map((end, i) => ({ id: end.id, text: end.name, y: ys[i]! + NAME_MIDDLE }));
+  // Then move any name that sits on other text to the nearest place clear of that text and of the
+  // names already settled, or leave it out.
+  const fixed = blocked.map((baseline) => baseline - NAME_MIDDLE);
+  const onText = (y: number) => fixed.some((o) => Math.abs(o - y) < NAME_LINE);
+  const settled: (number | null)[] = ys.map((y) => (onText(y) ? null : y));
+  const clear = (y: number) =>
+    y >= low &&
+    y <= high &&
+    !onText(y) &&
+    settled.every((o) => o === null || Math.abs(o - y) >= NAME_LINE);
+  for (const [i, want] of ys.entries()) {
+    if (settled[i] !== null) continue;
+    const places = fixed.flatMap((o) => [o - NAME_LINE, o + NAME_LINE]).filter(clear);
+    places.sort((a, b) => Math.abs(a - want) - Math.abs(b - want));
+    settled[i] = places[0] ?? null;
+  }
+  return named.flatMap((end, i) =>
+    settled[i] === null ? [] : [{ id: end.id, text: end.name, y: settled[i]! + NAME_MIDDLE }],
+  );
 }
 
 /** Whether a key press shuts the open card: Escape, while one is open. */

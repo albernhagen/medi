@@ -10,6 +10,7 @@ import {
   keep,
   keyGroups,
   keyOrder,
+  endLabelBaselines,
   lineNames,
   nameAction,
   onlyOn,
@@ -163,6 +164,59 @@ describe("names at the end of each line", () => {
     );
     expect(placed.map((n) => n.text)).toEqual(["M0", "M5"]);
     expect(lineNames([], 16, 127)).toEqual([]);
+  });
+});
+
+describe("names and the other text at the right edge", () => {
+  const ends = (ys: number[]) => ys.map((y, i) => ({ id: `m${i}`, name: `M${i}`, y }));
+  /** True when two lines of text, given by their baselines, would print on each other. */
+  const overlap = (a: number, b: number) => Math.abs(a - b) < 14;
+
+  it("GivenALineEndingAtTheTopScaleLabel_WhenNamed_ThenTheNameMovesClearOfTheLabel", () => {
+    // The top scale label's baseline is 5 px above the top gridline at 16. With the plot's top at 0,
+    // as on the depth chart, a line ending at the top would put its name right on it.
+    const tick = 11;
+    const [name] = lineNames(ends([8]), 0, 127, [tick]);
+    expect(overlap(name!.y, tick)).toBe(false);
+    // It goes to the nearest clear place, one line below the label.
+    expect(name!.y).toBe(tick + 14);
+    // Without the label it would have sat on it.
+    expect(overlap(lineNames(ends([8]), 0, 127)[0]!.y, tick)).toBe(true);
+  });
+
+  it("GivenAnEarlyEndingModelAndAFullOneAtNearbyHeights_WhenLabelled_ThenTheTextsDoNotOverlap", () => {
+    // AIFS stops at x 314 of 328, 60 px down; its "AIFS ends" label sits at the right edge.
+    const labels = endLabels([{ id: "aifs", name: "AIFS", x: 314, y: 60 }], 328, 16);
+    expect(labels[0]).toMatchObject({ anchor: "end", y: 54 });
+    const blocked = endLabelBaselines(labels, 328);
+    expect(blocked).toEqual([54]);
+    // A full-length line ends 2 px lower. Its name would print on "AIFS ends".
+    expect(overlap(lineNames(ends([58]), 16, 127)[0]!.y, 54)).toBe(true);
+    const [name] = lineNames(ends([58]), 16, 127, blocked);
+    expect(overlap(name!.y, 54)).toBe(false);
+  });
+
+  it("GivenAnEndLabelFarFromTheRightEdge_WhenNamed_ThenItBlocksNothing", () => {
+    const labels = endLabels([{ id: "rrfs", name: "RRFS", x: 80, y: 60 }], 328, 16);
+    expect(endLabelBaselines(labels, 328)).toEqual([]);
+  });
+
+  it("GivenNamesAndBlockedText_WhenPlaced_ThenNoNameSitsOnTextOrOnAnotherName", () => {
+    const blocked = [11, 64, 121];
+    const placed = lineNames(ends([20, 58, 61, 66, 118]), 16, 127, blocked);
+    for (const name of placed) {
+      for (const b of blocked) expect(overlap(name.y, b)).toBe(false);
+      for (const other of placed) if (other !== name) expect(overlap(name.y, other.y)).toBe(false);
+      expect(name.y).toBeGreaterThanOrEqual(23 + 5);
+      expect(name.y).toBeLessThanOrEqual(120 + 5);
+    }
+    // The first line's name is still there; a name with no clear place is left out, not overlapped.
+    expect(placed.map((n) => n.text)).toContain("M0");
+  });
+
+  it("GivenNoClearPlace_WhenNamed_ThenTheNameIsLeftOut", () => {
+    // A 30 px chart whose only places are both taken by other text.
+    expect(lineNames(ends([15]), 0, 30, [12, 28])).toEqual([]);
   });
 });
 

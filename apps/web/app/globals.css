@@ -1189,6 +1189,24 @@ button:disabled {
   background: var(--field);
 }
 
+/* On a phone the pinned block is a third of the screen, so it is kept short: the date and time
+   alone, at the label size. The "Snow stake hour" label stays for screen readers, as the slider's. */
+@media (max-width: 700px) {
+  .field-sticky .row-heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .field-sticky .large-reading {
+    margin: 0;
+    font-size: var(--text-label);
+  }
+}
+
 .day-band {
   display: flex;
   margin-top: var(--space-1);

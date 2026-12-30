@@ -55,6 +55,7 @@ import { LineSample, ModelKey } from "./model-key";
 import { useStakeLink } from "./stake-link";
 import {
   endHour,
+  endLabelBaselines,
   endLabels,
   hiddenAfterLoad,
   keep,
@@ -365,12 +366,15 @@ function LineLabels({
   lines,
   top,
   bottom,
+  blocked = [],
 }: {
   frame: Frame;
   y: (v: number) => number;
   lines: { model: ModelSeries; values: Value[] }[];
   top: number;
   bottom: number;
+  /** Baselines of other text at the right edge, such as the scale's labels: names keep clear. */
+  blocked?: number[];
 }) {
   const keys = new Map(lines.map(({ model }) => [model.id, model.key]));
   const early: { id: string; name: string; x: number; y: number }[] = [];
@@ -382,9 +386,14 @@ function LineLabels({
     if (end === null) full.push({ id: model.id, name: model.name, y: y(values[last]!) });
     else early.push({ id: model.id, name: model.name, x: frame.x(end), y: y(values[end]!) });
   }
+  const stops = endLabels(early, frame.width, top);
+  const names = lineNames(full, top, bottom, [
+    ...blocked,
+    ...endLabelBaselines(stops, frame.width),
+  ]);
   return (
     <g>
-      {endLabels(early, frame.width, top).map((end) => (
+      {stops.map((end) => (
         <text
           key={end.id}
           className={`tick end-label model-${keys.get(end.id)}`}
@@ -395,7 +404,7 @@ function LineLabels({
           {end.text}
         </text>
       ))}
-      {lineNames(full, top, bottom).map((name) => (
+      {names.map((name) => (
         <text
           key={name.id}
           className={`tick line-name model-${keys.get(name.id)}`}
@@ -408,6 +417,26 @@ function LineLabels({
       ))}
     </g>
   );
+}
+
+/**
+ * The baselines of the scale labels `TickLabels` draws at the right edge, so line names keep clear
+ * of them. None when the labels are on the left, as they are while the stake's card is in the way.
+ */
+function rightTickBaselines(
+  frame: Frame,
+  y: (v: number) => number,
+  ticks: number[],
+  preferred: "left" | "right" = "right",
+): number[] {
+  const side = labelSide(
+    frame.x(frame.hour),
+    frame.width,
+    SCALE_LABEL_WIDTH,
+    preferred,
+    frame.card,
+  );
+  return side === "left" ? [] : ticks.map((t) => y(t) - 5);
 }
 
 const lowsOf = (spreads: (Spread | null)[]) => spreads.map((s) => s?.low ?? null);
@@ -509,7 +538,14 @@ function SnowChart({
       {lines ? (
         <>
           <ModelLines frame={frame} y={y} lines={modelLines} />
-          <LineLabels frame={frame} y={y} lines={modelLines} top={top} bottom={bottom} />
+          <LineLabels
+            frame={frame}
+            y={y}
+            lines={modelLines}
+            top={top}
+            bottom={bottom}
+            blocked={rightTickBaselines(frame, y, ticks)}
+          />
         </>
       ) : null}
       <TickLabels frame={frame} y={y} ticks={ticks} length="snow" />
@@ -574,7 +610,14 @@ function TemperatureChart({
       {showLines ? (
         <>
           <ModelLines frame={frame} y={y} lines={lines} />
-          <LineLabels frame={frame} y={y} lines={lines} top={top} bottom={bottom} />
+          <LineLabels
+            frame={frame}
+            y={y}
+            lines={lines}
+            top={top}
+            bottom={bottom}
+            blocked={freezeLeft ? [] : [y(32) + 16]}
+          />
         </>
       ) : null}
       <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit="°F" side="left" />
@@ -756,7 +799,14 @@ function DepthChart({
             )}
           />
           <ModelLines frame={frame} y={y} lines={lines} />
-          <LineLabels frame={frame} y={y} lines={lines} top={top} bottom={bottom} />
+          <LineLabels
+            frame={frame}
+            y={y}
+            lines={lines}
+            top={top}
+            bottom={bottom}
+            blocked={rightTickBaselines(frame, y, ticks.slice(-1))}
+          />
         </>
       ) : null}
       <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} length="snow" />
