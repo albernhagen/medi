@@ -2,41 +2,29 @@
 // weather is doing at the current hour, and what the nearest SNOTEL station measures. Pure
 // functions only: no React, no fetch, no clock.
 
-import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import { length } from "../../lib/units";
-import { toHourly, type ApiForecast, type ForecastState, type Value } from "./forecast";
-import { asksSnowDepth, stationName } from "./measured-depth";
+import { toHourly, type ApiForecast, type Value } from "./forecast";
+import { stationName } from "./measured-depth";
+import type { NearbyStation, NearbyStationsResult } from "./nearby";
 
-// --- The nearest station's latest reading (GET /snow/stations) ---
+// --- The nearest station's latest reading, from the page's one GET /snow/stations answer ---
 
 /** The nearest station and its newest day's readings; a value the station didn't send is null. */
-export interface ApiStationReading {
-  name: string;
-  /** The station's day the readings are from, such as "2026-12-28". */
-  date: string;
-  /** Inches of snow on the ground. */
-  depthInches: number | null;
-  /** The rise in depth over 24 hours, in inches, never below 0. */
-  newSnow24hInches: number | null;
-}
+export type ApiStationReading = Pick<
+  NearbyStation,
+  "name" | "date" | "depthInches" | "newSnow24hInches"
+>;
 
-/** "unavailable": the call failed or its answer was unreadable. */
+/** `station` is null when none is in range; not `ok` when the stations didn't load. */
 export type StationReadingResult = { ok: true; station: ApiStationReading | null } | { ok: false };
 
-/** Port: where the nearest station's reading comes from. lib/medi-api-client.ts is the adapter. */
-export interface SnowStationsSource {
-  getStationReading(coordinates: Coordinates): Promise<StationReadingResult>;
-}
-
-/** The reading for the typed point, or null when the page has no line for it (not a US point). */
-export async function lookUpStationReading(
-  state: ForecastState,
-  source: SnowStationsSource,
-): Promise<StationReadingResult | null> {
-  if (!asksSnowDepth(state)) return null;
-  const parsed = parseCoordinates(state.input);
-  if (!parsed.ok) return null;
-  return source.getStationReading(parsed.coordinates);
+/**
+ * The nearest SNOTEL station of those the page asked for (nearby.ts), nearest first. A British
+ * Columbia station is passed over: the line calls its station SNOTEL and has no room for a licence.
+ */
+export function nearestReading(result: NearbyStationsResult): StationReadingResult {
+  if (!result.ok) return { ok: false };
+  return { ok: true, station: result.stations.find((s) => s.network === "SNOTEL") ?? null };
 }
 
 // --- The line ---
@@ -161,15 +149,21 @@ export function rightNowText(forecast: ApiForecast, now: Date): string | null {
   return `Right now: ${sentences.join(". ")}.`;
 }
 
-/** True when `date` is today or yesterday on the calendar at the point. */
-export function isCurrentReading(date: string, now: Date, timeZone: string): boolean {
-  const today = new Intl.DateTimeFormat("en-CA", {
+/** The calendar day at the point, such as "2026-12-28". */
+export function dayAt(now: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   }).format(now);
-  const days = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000;
+}
+
+/** True when `date` is today or yesterday on the calendar at the point. */
+export function isCurrentReading(date: string, now: Date, timeZone: string): boolean {
+  const days =
+    (Date.parse(`${dayAt(now, timeZone)}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) /
+    86_400_000;
   return days === 0 || days === 1;
 }
 

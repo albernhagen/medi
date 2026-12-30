@@ -137,17 +137,17 @@ describe("ForecastPage with the live discussion", () => {
     // The accuracy section is off until its API route ships; this test switches it on.
     vi.stubEnv("MEDI_ACCURACY_ENABLED", "true");
     const { page, urls } = await render(usForecast, () => reply(discussion()));
-    // The fifth call is the saved areas, for "Save this area" (MEDI-97); the sixth the measured
-    // snow depth, for a US point (MEDI-192); the seventh the forecast accuracy, also US only
-    // (MEDI-346); the eighth the nearby stations, for the "Right now" line (MEDI-299); the ninth
-    // the season snowpack (MEDI-476).
-    expect(urls).toHaveLength(9);
+    // The fifth call is the saved areas, for "Save this area" (MEDI-97); the sixth the forecast
+    // accuracy, US only (MEDI-346); the seventh the season snowpack (MEDI-476); the last three the
+    // nearby stations (also for the "Right now" line, MEDI-299), places and zones (MEDI-306).
+    expect(urls).toHaveLength(10);
     expect(urls).toContain("http://api:8080/snow/season?latitude=39.11539&longitude=-107.6584");
     expect(urls).toContain("http://api:8080/snow/stations?latitude=39.11539&longitude=-107.6584");
-    expect(urls).toContain("http://api:8080/snow/depth?latitude=39.11539&longitude=-107.6584");
+    expect(urls).toContain("http://api:8080/places/around?latitude=39.11539&longitude=-107.6584");
     expect(urls).toContain(
       "http://api:8080/weather/accuracy?latitude=39.11539&longitude=-107.6584",
     );
+    expect(urls).toContain("http://api:8080/avalanche/zones");
     expect(urls).toContain("http://api:8080/areas");
     expect(urls).toContain(
       "http://api:8080/weather/discussion?latitude=39.11539&longitude=-107.6584",
@@ -168,7 +168,7 @@ describe("ForecastPage with the live discussion", () => {
       "What the weather office says",
       "Hour by hour",
       "Snow by model",
-      "Measured snow depth",
+      "Nearby stations and places",
       "Snowpack this season",
       "Forecast accuracy",
       "Sources",
@@ -544,7 +544,7 @@ describe("ForecastPage", () => {
         aiSummary={part("ai")}
         avalancheText={part("center")}
         discussion={part("office")}
-        measuredDepth={part("depth")}
+        nearby={part("nearby")}
         sources={<li className="part-source" />}
       />,
     );
@@ -560,18 +560,18 @@ describe("ForecastPage", () => {
       "part-office",
       'class="snow-field"',
       'class="by-model"',
-      "part-depth",
+      "part-nearby",
       'id="sources-heading"',
       "part-source",
     ].map((mark) => page.indexOf(mark));
     expect(marks.every((at) => at >= 0)).toBe(true);
     expect([...marks].sort((a, b) => a - b)).toEqual(marks);
-    // The danger and the next storm share one row above 1000 px; the table and measured depth
-    // share another.
+    // The danger and the next storm share one row above 1000 px; the table and
+    // the nearby stations share the block below.
     expect(page).toContain(
       '<div class="forecast-wrap forecast-top"><section class="part-danger"></section><section id="snow" class="next-storm"',
     );
-    expect(page).toContain('<section class="part-depth"></section></div>');
+    expect(page).toContain('<section class="part-nearby"></section></div>');
     expect(page).toContain(
       '<div class="forecast-wrap forecasters"><section class="part-center"></section><section class="part-office"></section></div>',
     );

@@ -11,7 +11,7 @@ export const PAGE_SECTIONS: readonly PageSection[] = [
   { id: "avalanche", label: "Avalanche" },
   { id: "hourly", label: "Hourly" },
   { id: "discussion", label: "Discussion" },
-  { id: "measured-depth", label: "Stations" },
+  { id: "nearby", label: "Stations" },
   { id: "season-snowpack", label: "Snowpack" },
   { id: "forecast-accuracy", label: "Accuracy" },
   { id: "sources", label: "Sources" },

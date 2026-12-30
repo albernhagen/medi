@@ -4,8 +4,9 @@ import { SAVE_IDLE, type SaveAreaState } from "./areas";
 import type { MapZone, PlaceLookupResult, ZonesResult } from "./areas-map";
 import { AreaChoiceProvider } from "./area-choice";
 import { mapPins } from "./areas-map-slot";
-import { AreasMap, PlaceCard, type CardLookup } from "./areas-map-view";
+import { AreasMap } from "./areas-map-view";
 import type { ApiGlance, GlanceResult } from "./glance";
+import { PlaceCard, type CardLookup } from "./zone-map";
 
 const plain = (html: string) =>
   html
@@ -174,6 +175,14 @@ describe("PlaceCard", () => {
     // Save posts the existing add-area form: the place's name and the point.
     expect(html).toContain('name="name" value="Mesa Lakes"');
     expect(html).toContain('name="latitude" value="39.5"');
+  });
+
+  it("GivenAPlaceAlreadySaved_WhenTheCardShows_ThenItSaysSoInPlaceOfSave", () => {
+    const html = renderToStaticMarkup(
+      <PlaceCard point={point} lookup={found} zones={zones} save={save} savedAs="Our lakes" />,
+    );
+    expect(plain(html)).toContain("Saved as Our lakes.");
+    expect(html).not.toContain("<form");
   });
 
   it("GivenTheLookupIsPending_WhenTheCardShows_ThenSaysSoWithTheZoneAndNoSaveYet", () => {

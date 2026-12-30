@@ -1,0 +1,222 @@
+import { act, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  toApiSnowDepth,
+  toMapZones,
+  toNearbyPlaces,
+  toNearbyStations,
+} from "../../lib/medi-api-client";
+import type { SaveAreaState } from "../areas/areas";
+import type { PlaceLookupResult } from "../areas/areas-map";
+import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
+import type { SnowDepthResult } from "./measured-depth";
+import { placeRows, stationRows } from "./nearby";
+import { depthBody, placesBody, stationsBody, zonesBody } from "./nearby-sample";
+import { NearbyMap, PlaceList, StationTable } from "./nearby-view";
+
+// Presses in "Nearby stations and places" (MEDI-306), on the stand-in for the DOM. The base map is
+// replaced by a recorder; its own test is base-map-drawing.test.ts.
+
+const base = vi.hoisted(() => ({
+  attached: 0,
+  onPin: (() => {}) as (id: string) => void,
+}));
+vi.mock("../areas/base-map", () => ({
+  keepBaseMap: () => ({
+    attach: (_container: unknown, on: { onPin: (id: string) => void }) => {
+      base.attached++;
+      base.onPin = on.onPin;
+    },
+    setAreas: () => {},
+    setPicked: () => {},
+    centre: () => {},
+    zoom: () => false,
+    detach: () => {},
+  }),
+}));
+
+const { stations } = toNearbyStations(stationsBody())!;
+const places = toNearbyPlaces(placesBody())!;
+const rows = stationRows(stations, new Date("2026-12-29T19:00:00Z"), "America/Denver");
+const depth = (id?: string, name?: string): SnowDepthResult => ({
+  ok: true,
+  depth: toApiSnowDepth(depthBody(id, name))!,
+});
+
+let page: FakePage;
+beforeEach(async () => {
+  base.attached = 0;
+  page = await mountOnFakeDom();
+});
+afterEach(async () => {
+  await act(async () => page.root.unmount());
+  vi.unstubAllGlobals();
+});
+
+const show = (node: ReactNode) => act(async () => page.root.render(node));
+const all = (test: (node: FakeNode) => boolean) => page.container.all(test);
+const byId = (id: string) => all((n) => n.attributes.get("id") === id)[0];
+const button = (label: string) =>
+  all((n) => n.nodeName === "button" && n.textContent.startsWith(label))[0]!;
+
+describe("the station table's rows", () => {
+  const load = vi.fn<(latitude: number, longitude: number) => Promise<SnowDepthResult>>();
+  beforeEach(async () => {
+    load.mockReset();
+    load.mockResolvedValue(depth());
+    await show(<StationTable rows={rows} pointElevationFeet={10_500} loadDepth={load} />);
+  });
+
+  it("GivenARowIsPressed_ThenItsOwn30DayChartOpensUnderIt_AndASecondPressClosesIt", async () => {
+    expect(byId("station-1234-depth")).toBeUndefined();
+    await page.press(byId("station-1234")!.all((n) => n.nodeName === "td")[0]!);
+    expect(load.mock.calls).toEqual([[rows[0]!.latitude, rows[0]!.longitude]]);
+    const chart = byId("station-1234-depth")!;
+    expect(chart.textContent).toContain("44″ on Mon, Dec 28");
+    expect(chart.textContent).toContain("Up 3″ in 7 days");
+    expect(chart.textContent).toContain("2.4 miles away at 10,000 ft, 500 ft below this point");
+    // A bar per day with a reading: 28 of 30. A missing day is a gap, and reads "No reading".
+    expect(chart.all((n) => n.nodeName === "rect")).toHaveLength(28);
+    expect(chart.textContent).toContain("Sat, Dec 12No reading");
+    expect(button("Invented Mesa").attributes.get("aria-expanded")).toBe("true");
+
+    await page.press(button("Invented Mesa"));
+    expect(byId("station-1234-depth")).toBeUndefined();
+    await page.press(button("Invented Mesa"));
+    // The days it has are kept: opening it again asks for nothing.
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivenAnotherRowIsPressed_ThenOnlyThatOneIsOpen", async () => {
+    await page.press(button("Invented Mesa"));
+    load.mockResolvedValue(depth("5678", "Made Up Creek"));
+    await page.press(button("Made Up Creek"));
+    expect(byId("station-1234-depth")).toBeUndefined();
+    expect(byId("station-5678-depth")!.textContent).toContain("Made Up Creek SNOTEL");
+  });
+
+  it("GivenTheDepthsAreLoading_ThenSaysSo", async () => {
+    load.mockReturnValue(new Promise(() => {}));
+    await page.press(button("Invented Mesa"));
+    expect(byId("station-1234-depth")!.textContent).toBe(
+      "Loading 30 days of snow depth from SNOTEL.",
+    );
+  });
+
+  it("GivenTheDepthsFail_ThenSaysSoAndOpeningItAgainAsksAgain", async () => {
+    load.mockRejectedValueOnce(new Error("offline"));
+    await page.press(button("Invented Mesa"));
+    expect(byId("station-1234-depth")!.textContent).toContain("didn't load from SNOTEL");
+    await page.press(button("Invented Mesa"));
+    await page.press(button("Invented Mesa"));
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(byId("station-1234-depth")!.textContent).toContain("44″ on Mon, Dec 28");
+  });
+
+  it("GivenTheRateLimit_ThenSaysHowLongToWait", async () => {
+    load.mockResolvedValue({ ok: false, failure: "rate_limited", retryAfterSeconds: 40 });
+    await page.press(button("Invented Mesa"));
+    expect(byId("station-1234-depth")!.textContent).toContain("Try again in 40 seconds");
+  });
+});
+
+describe("the place list's Save", () => {
+  const form = () => all((n) => n.nodeName === "form")[0]!;
+
+  it("GivenSaveIsPressed_ThenThePlaceIsSavedUnderItsNameAndTheButtonBecomesSaved", async () => {
+    const saved: unknown[] = [];
+    const save = async (_state: SaveAreaState, data: FormData): Promise<SaveAreaState> => {
+      saved.push(["name", "latitude", "longitude"].map((field) => data.get(field)));
+      return { status: "saved", name: "Invented Peak" };
+    };
+    await show(<PlaceList rows={placeRows(places.slice(0, 1), [])} save={save} />);
+    expect(form().textContent).toBe("Save");
+    await page.submit(form());
+    expect(saved).toEqual([["Invented Peak", "39.13", "-107.64"]]);
+    expect(form().textContent).toBe("Saved");
+    expect(form().all((n) => n.nodeName === "button")).toEqual([]);
+  });
+
+  it("GivenTheSaveIsRefused_ThenSaysWhyAndKeepsTheButton", async () => {
+    const save = async (): Promise<SaveAreaState> => ({ status: "failed", message: "25 areas." });
+    await show(<PlaceList rows={placeRows(places.slice(0, 1), [])} save={save} />);
+    await page.submit(form());
+    expect(form().textContent).toBe("Save25 areas.");
+  });
+});
+
+describe("the small map's pins", () => {
+  const lookup = vi.fn<() => Promise<PlaceLookupResult>>();
+  const map = (
+    <>
+      <NearbyMap
+        point={{ latitude: 39.11539, longitude: -107.6584 }}
+        name="Grand Mesa"
+        stations={stations}
+        places={places}
+        areas={[]}
+        zones={{ ok: true, ...toMapZones(zonesBody())! }}
+        lookup={lookup}
+        save={async (state) => state}
+      />
+      <StationTable rows={rows} pointElevationFeet={10_500} loadDepth={async () => depth()} />
+    </>
+  );
+  const pin = (label: string) =>
+    all((n) => (n.attributes.get("aria-label") ?? "").startsWith(label) && n.nodeName === "g")[0]!;
+  const card = () => all((n) => n.attributes.get("class") === "map-card")[0];
+
+  it.each([
+    ["the plain map", () => page.press(pin("Made Up Creek"))],
+    ["the base map", () => act(async () => base.onPin("station:5678"))],
+  ])("GivenAStationIsPressedOn %s_ThenThePageScrollsToItsRow", async (_name, go) => {
+    await show(map);
+    await go();
+    expect(page.scrolls).toEqual([
+      { on: "station-5678", options: { block: "center", behavior: "smooth" } },
+    ]);
+    expect(card()).toBeUndefined();
+  });
+
+  it("GivenAPlaceIsPressed_ThenItsCardShowsZoneDangerOpenAndSaveWithNoRequest", async () => {
+    await show(map);
+    await page.press(pin("Invented Peak"));
+    const text = card()!.textContent;
+    expect(text).toContain("Invented Peak");
+    expect(text).toContain("11,234 ft");
+    expect(text).toContain("Zone: Grand Mesa, Colorado Avalanche Information Center");
+    expect(text).toContain("Danger today: 3 Considerable");
+    expect(text).toContain("Open forecast");
+    expect(text).toContain("Save");
+    expect(lookup).not.toHaveBeenCalled();
+    expect(page.scrolls).toEqual([]);
+  });
+
+  it("GivenThePointItselfIsPressedOnTheBaseMap_ThenNothingHappens", async () => {
+    await show(map);
+    await act(async () => base.onPin("point"));
+    expect(card()).toBeUndefined();
+    expect(page.scrolls).toEqual([]);
+  });
+
+  it("GivenTheMapIsFarFromTheScreen_ThenItsScriptWaitsUntilItIsNear", async () => {
+    let near: (entries: { isIntersecting: boolean }[]) => void = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(on: typeof near) {
+          near = on;
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+    await show(map);
+    near([{ isIntersecting: false }]);
+    expect(base.attached).toBe(0);
+    near([{ isIntersecting: true }]);
+    expect(base.attached).toBe(1);
+    expect(disconnect).toHaveBeenCalled();
+  });
+});

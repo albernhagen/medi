@@ -19,9 +19,10 @@ const (
 	searchUnavailableMessage = "place search is unavailable right now; try again shortly"
 )
 
-// PlacesService finds places by name (MEDI-283, ADR-0114). places.Service implements it.
+// PlacesService finds places by name (MEDI-283, ADR-0114) and round a point (MEDI-306, ADR-0206). places.Service implements it.
 type PlacesService interface {
 	Search(query string, limit int) ([]places.Place, error)
+	Nearby(latitude, longitude float64) ([]places.NearbyPlace, error)
 }
 
 // PlaceSearchResponse is the body of GET /places/search.

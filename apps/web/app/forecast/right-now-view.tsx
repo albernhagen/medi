@@ -16,7 +16,7 @@ export async function StationSentence({
   now: Date;
   zone: string;
 }) {
-  // loadStationReading rejects only with the redirect to sign-in, which must reach Next.js.
+  // loadNearbyStations rejects only with the redirect to sign-in, which must reach Next.js.
   const answer = await result;
   if (answer === null || !answer.ok || answer.station === null) return null;
   const text = stationSentence(answer.station, now, zone);

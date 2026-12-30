@@ -17,8 +17,8 @@ One in, one out: no screen, route or setting is added. The line uses the forecas
 
 ## Architecture
 
-- `apps/web/app/forecast/right-now.ts` (no React, no clock): `currentHour`, `conditionsNow`, `weatherSentences`, `rightNowText` and `stationSentence` hold the rules. It also owns the `SnowStationsSource` port and `lookUpStationReading`. Tested in `right-now.test.ts`.
+- `apps/web/app/forecast/right-now.ts` (no React, no clock): `currentHour`, `conditionsNow`, `weatherSentences`, `rightNowText` and `stationSentence` hold the rules. `nearestReading` takes the nearest SNOTEL station (never a British Columbia one, which the line would call SNOTEL) from the page's one stations answer (`nearby.ts`, MEDI-306). Tested in `right-now.test.ts`.
 - `apps/web/app/forecast/right-now-view.tsx`: `RightNow` draws the paragraph; `StationSentenceSlot` streams the station sentence into it under a `Suspense` with no fallback.
-- `apps/web/app/forecast/view.ts` builds the weather text into the view; `forecast-screen.tsx` places the line; `page.tsx` starts the station call with the other streamed calls; `load.ts` has `loadStationReading`.
-- `apps/web/lib/medi-api-client.ts`: `getStationReading` calls `GET /snow/stations` and keeps only the nearest station's name, reading date, depth and 24-hour new snow (`toNearestStation`). A failure or an unreadable answer is `{ ok: false }`; an empty list is no station. It also keeps `conditions.apparentTemperature` when the API sends it; a feels-like series it can't read is left out and the forecast still shows.
+- `apps/web/app/forecast/view.ts` builds the weather text into the view; `forecast-screen.tsx` places the line; `page.tsx` starts the stations call, shared with the [station table](nearby-stations-and-places.md), with the other streamed calls; `load.ts` has `loadNearbyStations`.
+- `apps/web/lib/medi-api-client.ts`: `getNearbyStations` calls `GET /snow/stations` and checks every station (`toNearbyStations`). A failure or an unreadable answer is `{ ok: false }`; an empty list is no station. It also keeps `conditions.apparentTemperature` when the API sends it; a feels-like series it can't read is left out and the forecast still shows.
 - Adds one API call per US page load, to a route the API caches (stations for 24 hours, readings for 1 hour). It makes no Open-Meteo call.
