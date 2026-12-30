@@ -12,6 +12,12 @@
   --field: #17181b;
   --footer: #0a0a0a;
 
+  /* The Areas base map is light in both themes (MEDI-516), so what Medi draws on it is too. */
+  --map-ground: #ffffff;
+  --map-ink: #0a0a0a;
+  --map-quiet: #55575c;
+  --map-link: #1747b5;
+
   /* The logo plate, the same in both themes. */
   --plate: #000000;
   --on-plate: #ffffff;
@@ -2990,7 +2996,7 @@ body:has(.sign-in-door) {
 /* The Areas page is a table and a map, so it gets a wider column than a reading page. Its
    sentences keep a reading width. */
 main.areas {
-  max-width: 68rem;
+  max-width: 76rem;
 }
 
 .areas-lead {
@@ -3142,16 +3148,28 @@ main.areas {
   display: block;
 }
 
-/* Numbers stay whole: "10.0–17.9″" and "21 mph SW" never break, and neither does a column's
+/* Numbers stay whole: "10.0–17.9″" and "8,200–10,400 ft" never break, and neither does a column's
    heading. A station's name under a number may wrap. */
 .areas-table .sort-button,
 .areas-table td.col-snow,
-.areas-table td.col-wind {
+.areas-table .freezing-feet {
   white-space: nowrap;
 }
 
 .areas-table td.col-snow .muted {
   white-space: normal;
+}
+
+/* On a wide screen a freezing level stays beside its day, as a danger rating does. Narrower, the
+   level goes under its day so the table never scrolls sideways. */
+@media (min-width: 1100px) {
+  .areas-table td.col-freezing {
+    white-space: nowrap;
+  }
+
+  .areas-table td.col-freezing .danger-line {
+    flex-wrap: nowrap;
+  }
 }
 
 .areas-table .col-area {
@@ -3240,7 +3258,7 @@ main.areas {
 
   .areas-table:not([data-group="snow"]) .col-snow,
   .areas-table:not([data-group="safety"]) .col-safety,
-  .areas-table:not([data-group="wind"]) .col-wind {
+  .areas-table:not([data-group="freezing"]) .col-freezing {
     display: none;
   }
 }
@@ -3480,12 +3498,38 @@ main.areas {
 .map-frame {
   position: relative;
   min-width: 0;
+  aspect-ratio: 5 / 3;
+}
+
+/* The base map (MEDI-516) lies over the plain map and shows once it has drawn. It is light in both
+   themes (design.md), so its pins, outlines and names use the --map-* tokens. */
+.base-map {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  visibility: hidden;
+  color-scheme: light;
+}
+
+.base-map > div {
+  width: 100%;
+  height: 100%;
+}
+
+.map-frame[data-base="ready"] .base-map {
+  visibility: visible;
+}
+
+.map-frame[data-base="ready"] svg {
+  visibility: hidden;
 }
 
 .map-frame svg {
   display: block;
   width: 100%;
-  aspect-ratio: 5 / 3;
+  height: 100%;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   background: var(--ground);
@@ -3525,6 +3569,7 @@ main.areas {
 }
 
 .map-zoom {
+  z-index: 1;
   position: absolute;
   top: var(--space-2);
   right: var(--space-2);

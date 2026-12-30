@@ -16,9 +16,8 @@ const weather = (over: Partial<ApiGlanceWeather> = {}): ApiGlanceWeather => ({
   next24h: null,
   next3d: null,
   next7d: null,
-  peakGust: null,
-  highF: null,
-  lowF: null,
+  freezingToday: null,
+  freezingTomorrow: null,
   ...over,
 });
 
@@ -33,6 +32,7 @@ const avalanche = (over: Partial<ApiGlanceAvalanche> = {}): ApiGlanceAvalanche =
   today: null,
   tomorrow: null,
   problems: [],
+  issuedDate: "",
   ...over,
 });
 
@@ -54,7 +54,7 @@ describe("dangerLine", () => {
   });
 
   it.each([
-    ["expired", "The avalanche forecast has expired."],
+    ["expired", "No new avalanche forecast yet."],
     ["off_season", "The avalanche center is off-season."],
     ["no_zone", "No avalanche forecast covers this area."],
     ["no_forecast", "No avalanche forecast is published here today."],

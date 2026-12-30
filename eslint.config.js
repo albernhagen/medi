@@ -11,6 +11,8 @@ export default tseslint.config(
       "**/next-env.d.ts",
       "infra/**",
       "eslint.preset.js",
+      // MapLibre's worker, copied from the package before each build (MEDI-516).
+      "apps/web/public/maplibre-gl-worker.mjs",
     ],
   },
   js.configs.recommended,

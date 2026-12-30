@@ -431,3 +431,61 @@ func TestGetToday_GivenNoOtherElevations_ThenNoElevationRanges(t *testing.T) {
 		t.Errorf("at elevations = %+v, want none", today.AtElevations)
 	}
 }
+
+func TestGetToday_GivenFreezingLevels_ThenEachDayHasTheMiddleOfTheModelsLowsAndHighs(t *testing.T) {
+	r := coldStormAnswer(2)
+	h := &r.Hourly
+	h.FreezingLevelHeightGfsSeamless, h.FreezingLevelHeightEcmwfIfs, h.FreezingLevelHeightGemSeamless = hours(48, 9000), hours(48, 8000), hours(48, 7000)
+	*h.FreezingLevelHeightGfsSeamless[14], *h.FreezingLevelHeightEcmwfIfs[15] = 11000, 10000
+	// GEM misses an hour tomorrow, so it is out of tomorrow only.
+	h.FreezingLevelHeightGemSeamless[30] = nil
+	today, err := newTestToday(&fakeForecastCache{}, &fakeFetcher{resp: r}).GetToday(todayPoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := today.FreezingToday; f == nil || f.LowFt != 8000 || f.HighFt != 10000 || f.Models != 3 {
+		t.Errorf("today = %+v, want 8000 to 10000 from 3 models", f)
+	}
+	if f := today.FreezingTomorrow; f == nil || f.LowFt != 8500 || f.HighFt != 8500 || f.Models != 2 {
+		t.Errorf("tomorrow = %+v, want 8500 from 2 models", f)
+	}
+}
+
+func TestGetToday_GivenNoFreezingLevelOrNoTomorrow_ThenNil(t *testing.T) {
+	// One day of hours and no model with a freezing level.
+	today, err := newTestToday(&fakeForecastCache{}, &fakeFetcher{resp: coldStormAnswer(1)}).GetToday(todayPoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if today.FreezingToday != nil || today.FreezingTomorrow != nil {
+		t.Errorf("today = %+v, tomorrow = %+v; want nil", today.FreezingToday, today.FreezingTomorrow)
+	}
+}
+
+func TestGetToday_GivenTheForecastStopsAnHourShortOfTomorrowsEnd_ThenNoFreezingLevelForTomorrow(t *testing.T) {
+	r := coldStormAnswer(2)
+	h := &r.Hourly
+	h.FreezingLevelHeightGfsSeamless = hours(48, 9000)
+	// 47 hours: tomorrow has 23 of its 24.
+	h.Time = h.Time[:47]
+	today, err := newTestToday(&fakeForecastCache{}, &fakeFetcher{resp: r}).GetToday(todayPoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if today.FreezingToday == nil || today.FreezingTomorrow != nil {
+		t.Errorf("today = %+v, tomorrow = %+v; want today only", today.FreezingToday, today.FreezingTomorrow)
+	}
+}
+
+func TestDayHours_GivenTheDaysTheClocksChange_ThenTheDaysOwnLength(t *testing.T) {
+	denver, err := time.LoadLocation("America/Denver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for date, want := range map[string]int{"2026-12-26": 24, "2026-03-08": 23, "2026-11-01": 25} {
+		midnight, _ := time.ParseInLocation(time.DateOnly, date, denver)
+		if got := dayHours(midnight); got != want {
+			t.Errorf("%s has %d hours, want %d", date, got, want)
+		}
+	}
+}

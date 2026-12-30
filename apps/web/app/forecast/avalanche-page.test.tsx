@@ -180,9 +180,10 @@ describe("ForecastPage with the avalanche forecast", () => {
 
   it("GivenAnExpiredForecast_WhenShown_ThenSaysSoAndShowsNoDangerRating", async () => {
     const { page, text } = await render(avalanche((b) => ({ ...b, expired: true, danger: [] })));
-    expect(text).toContain(
-      "This avalanche forecast expired Fri, Feb 20, 4:30 PM MST, so Medi shows no danger rating.",
+    expect(text).toMatch(
+      /No new avalanche forecast since [A-Z][a-z]{2}, Feb \d+, so there is no danger rating to show\./,
     );
+    expect(text).not.toMatch(/expired/i);
     expect(page).not.toMatch(DANGER_COLOUR);
     expect(text).not.toMatch(/\d (Considerable|High)|Persistent Slab/);
   });

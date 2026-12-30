@@ -40,7 +40,9 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
     "next7d": { "low": 6.0, "high": 14.0, "models": 5 },
     "peakGust": { "mph": 41, "directionDeg": 270 },
     "highF": 24,
-    "lowF": 9
+    "lowF": 9,
+    "freezingToday": { "lowFt": 8200, "highFt": 10400, "models": 6 },
+    "freezingTomorrow": { "lowFt": 6900, "highFt": 8100, "models": 6 }
   },
   "avalanche": {
     "status": "rated",
@@ -91,6 +93,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 ```
 
 - `weather.status` is `ok`, `daily_limit` (with `resetAt`), `not_covered` or `failed`. Only `ok` has values.
+- `avalanche.issuedDate` is the day the center published the forecast, `YYYY-MM-DD` in the area's time zone (the forecast's own zone, else an offline lookup of the area's point); left out when unknown. For `expired` the table says "No new avalanche forecast since Mon, Dec 28." from it, and "No new avalanche forecast yet." without it.
 - `avalanche.status` is `rated`, `no_rating`, `early_season`, `summary`, `expired`, `link_only`, `no_zone`, `off_season`, `no_forecast` or `failed`. Only `rated`, and `link_only` with the zone's map rating, have a `level`. `link_only` keeps the "whole zone" case: one `level` and no bands.
 - A value that can't be worked out is `null`, never 0: `elevationFeet` when the point can't be looked up; each window, `peakGust`, `highF` and `lowF` when no model covers it; `today` and `tomorrow` when the forecast has no such day or no ratings; a band with no rating (including early season); `station` when no SNOTEL station within 15 miles has a reading in the last 3 days, or SNOTEL fails; the station's `newSnow24hInches` and `depthInches` when it didn't measure them. `problems` is `[]` with none.
 - There are no chances (probabilities) in the answer.
@@ -104,6 +107,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 - **Across models:** only models in consensus count (AIGFS is out, ADR-0123). Today's snow is the lowest, the average (the `middle` field) and the highest of the models with the whole day (MEDI-334); the average, not the median, because precipitation is skewed. Gusts, the high and the low are the middle of those models' values. AIFS has no gusts (its column is all nulls, unit `"undefined"`), and NBM has no values outside its area: both are normal and leave the model out, never 0.
 - **Windows:** the next 24 hours, 3 days and 7 days start at the current hour in the area's time zone. A model counts in a window only when it has snowfall for every hour of it, so a model that stops after 4 days is in the 3-day range and out of the 7-day one. `models` is how many counted. A window the forecast doesn't reach at all is null.
 - **Peak gust:** each model with a gust for every hour of the next 24 gives its highest one; `mph` is the middle of those, and `directionDeg` the mean of the models' wind directions at their peaks (where the wind comes from).
+- **Freezing level:** `freezingToday` and `freezingTomorrow` are for the whole calendar day in the area's time zone. Each model with a freezing level for every hour of the day gives its lowest and its highest; `lowFt` and `highFt` are the middle of those, in feet above sea level, and `models` is how many counted. Null when no model has the whole day, or the forecast doesn't reach the end of tomorrow. A day counts only when the forecast has every one of its hours (23 or 25 on the days the clocks change). The Areas table shows these in place of the peak gust (Andy, 2026-12-30). The route still sends `peakGust`, `highF` and `lowF`, because a web build from before this change refuses a weather answer without them; no page reads them now, the web client ignores them, and they can leave the route once that build is gone. The daily email takes its gust from the weather service, not from this route.
 - **Station:** the nearest of the stations `GET /snow/stations` lists ([snow stations](snow-stations.md)), with its own caches.
 
 ### Open-Meteo calls

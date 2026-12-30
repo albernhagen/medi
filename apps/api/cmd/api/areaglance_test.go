@@ -39,6 +39,7 @@ func sampleToday() *weather.Today {
 		Next24h: &weather.SnowRange{Low: 1, High: 3, Models: 7}, Next3d: &weather.SnowRange{Low: 4, High: 9, Models: 7},
 		Next7d:   &weather.SnowRange{Low: 6, High: 14, Models: 5},
 		PeakGust: &weather.PeakGust{Mph: 41, DirectionDeg: &west}, HighF: &high, LowF: &low,
+		FreezingToday: &weather.FreezingRange{LowFt: 8200, HighFt: 10400, Models: 6},
 	}
 }
 
@@ -236,6 +237,7 @@ func TestGetAreaGlance_GivenEverySourceAnswers_ThenTheComparisonTablesNumbers(t 
 		`"next3d":{"low":4,"high":9,"models":7}`,
 		`"next7d":{"low":6,"high":14,"models":5}`,
 		`"peakGust":{"mph":41,"directionDeg":270}`,
+		`"freezingToday":{"lowFt":8200,"highFt":10400,"models":6}`, `"freezingTomorrow":null`,
 		`"highF":24`, `"lowF":9`,
 		`"centerShortName":"avalanche-canada"`,
 		`"today":{"above":3,"near":2,"below":null}`,
@@ -358,5 +360,24 @@ func TestGetAreaGlance_GivenTheWeatherFailed_ThenNoElevations(t *testing.T) {
 	w := areasRequest(app, http.MethodGet, "/areas/"+id+"/glance", tokenFor("uid-1"), "")
 	if !strings.Contains(w.Body.String(), `"elevations":[]`) {
 		t.Errorf("body = %s", w.Body)
+	}
+}
+
+func TestGetAreaGlance_GivenAnExpiredForecast_ThenTheDayItWasPublishedInItsZone(t *testing.T) {
+	expired := sampleAvalanche()
+	expired.Expired = true
+	// 9 PM on Monday in Denver, already Tuesday in UTC.
+	expired.PublishedTime = time.Date(2026, 12, 29, 4, 0, 0, 0, time.UTC)
+	expired.TimeZone = "America/Denver"
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()}, &stubAvalancheService{forecast: expired})
+	_, body := getGlance(t, app, id, "uid-1")
+	if body.Avalanche.Status != "expired" || body.Avalanche.IssuedDate != "2026-12-28" {
+		t.Errorf("avalanche = %+v, want expired with issuedDate 2026-12-28", body.Avalanche)
+	}
+	// No zone known: no day, rather than a day in the wrong zone.
+	expired.TimeZone = ""
+	_, body = getGlance(t, app, id, "uid-1")
+	if body.Avalanche.IssuedDate != "" {
+		t.Errorf("issuedDate = %q, want none", body.Avalanche.IssuedDate)
 	}
 }

@@ -120,6 +120,18 @@ type AreaGlanceWeather struct {
 	// HighF and LowF are the middle of the models' high and low temperature today, in °F; null when unknown.
 	HighF *float64 `json:"highF" example:"24"`
 	LowF  *float64 `json:"lowF" example:"9"`
+	// FreezingToday and FreezingTomorrow are each day's lowest and highest freezing level in feet above sea
+	// level, the middle of the models; null when no model has it for the whole day.
+	FreezingToday    *AreaGlanceFreezing `json:"freezingToday"`
+	FreezingTomorrow *AreaGlanceFreezing `json:"freezingTomorrow"`
+}
+
+// AreaGlanceFreezing is one day's lowest and highest freezing level, in feet above sea level.
+type AreaGlanceFreezing struct {
+	LowFt  float64 `json:"lowFt" example:"8200"`
+	HighFt float64 `json:"highFt" example:"10400"`
+	// Models is how many models have the level for every hour of the day.
+	Models int `json:"models" example:"6"`
 }
 
 // AreaGlanceSnow is the low, middle and high of the models' snowfall, in inches. The middle is the average of the
@@ -156,6 +168,9 @@ type AreaGlanceAvalanche struct {
 	Tomorrow *AreaGlanceBands `json:"tomorrow"`
 	// Problems are today's avalanche problem names, primary first; empty when there are none.
 	Problems []string `json:"problems"`
+	// IssuedDate is the day the center published the forecast, YYYY-MM-DD in the area's time zone; left out
+	// when unknown. For expired, the page says "No new avalanche forecast since" that day.
+	IssuedDate string `json:"issuedDate,omitempty" example:"2026-12-25"`
 	// ExpiresAt is when the center says the forecast stops being valid; left out when unknown.
 	ExpiresAt *time.Time `json:"expiresAt,omitempty" example:"2026-12-27T00:00:00Z"`
 	// Warning is true when the center has a special public avalanche warning in effect for the zone.
@@ -205,9 +220,25 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 			app.logger.Error("failed to get the avalanche forecast for a saved area", "error", err)
 		}
 		resp.Avalanche = newAreaGlanceAvalanche(avalanche.Glance(f, err))
+		if f != nil {
+			resp.Avalanche.IssuedDate = avalanche.PublishedDay(f.PublishedTime, app.forecastZone(f, area))
+		}
 	}()
 	wg.Wait()
 	c.JSON(http.StatusOK, resp)
+}
+
+// forecastZone is the time zone to name a forecast's days in: the forecast's own, else the area's point's
+// (an offline lookup); "" when neither is known.
+func (app *App) forecastZone(f *avalanche.AvalancheForecast, area areas.Area) string {
+	if f.TimeZone != "" || app.timezones == nil {
+		return f.TimeZone
+	}
+	zone, err := app.timezones.GetTimezone(area.Latitude, area.Longitude)
+	if err != nil {
+		return ""
+	}
+	return zone
 }
 
 // glanceWeather looks the area's point up (cached) and reads its weather, with the snow ranges at each
@@ -305,18 +336,20 @@ func newGlanceDailyLimit(err error) AreaGlanceWeather {
 
 func newAreaGlanceWeather(t *weather.Today) AreaGlanceWeather {
 	w := AreaGlanceWeather{
-		Status:         glanceWeatherOK,
-		Date:           t.Date,
-		TimeZone:       t.TimeZone,
-		FetchedAt:      fetchedAt(t.FetchedAt),
-		NoSnow:         t.NoSnow(),
-		ModelsDisagree: t.ModelsDisagree(),
-		GustMph:        t.GustMph,
-		Next24h:        newAreaGlanceSnowRange(t.Next24h),
-		Next3d:         newAreaGlanceSnowRange(t.Next3d),
-		Next7d:         newAreaGlanceSnowRange(t.Next7d),
-		HighF:          t.HighF,
-		LowF:           t.LowF,
+		Status:           glanceWeatherOK,
+		Date:             t.Date,
+		TimeZone:         t.TimeZone,
+		FetchedAt:        fetchedAt(t.FetchedAt),
+		NoSnow:           t.NoSnow(),
+		ModelsDisagree:   t.ModelsDisagree(),
+		GustMph:          t.GustMph,
+		Next24h:          newAreaGlanceSnowRange(t.Next24h),
+		Next3d:           newAreaGlanceSnowRange(t.Next3d),
+		Next7d:           newAreaGlanceSnowRange(t.Next7d),
+		HighF:            t.HighF,
+		LowF:             t.LowF,
+		FreezingToday:    newAreaGlanceFreezing(t.FreezingToday),
+		FreezingTomorrow: newAreaGlanceFreezing(t.FreezingTomorrow),
 	}
 	if t.Snow != nil {
 		w.Snow = &AreaGlanceSnow{Low: t.Snow.Low, Middle: t.Snow.Middle, High: t.Snow.High}
@@ -325,6 +358,13 @@ func newAreaGlanceWeather(t *weather.Today) AreaGlanceWeather {
 		w.PeakGust = &AreaGlanceGust{Mph: t.PeakGust.Mph, DirectionDeg: t.PeakGust.DirectionDeg}
 	}
 	return w
+}
+
+func newAreaGlanceFreezing(r *weather.FreezingRange) *AreaGlanceFreezing {
+	if r == nil {
+		return nil
+	}
+	return &AreaGlanceFreezing{LowFt: r.LowFt, HighFt: r.HighFt, Models: r.Models}
 }
 
 func newAreaGlanceSnowRange(r *weather.SnowRange) *AreaGlanceSnowRange {

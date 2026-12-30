@@ -1,17 +1,18 @@
 # Security: content security policy
 
-Covers the browser rule for which hosts a Medi page may load from or send to (MEDI-321, [ADR-0169](../architecture/adr/0169-content-security-policy.md)): `apps/web/lib/content-security-policy.ts` builds it, `apps/web/proxy.ts` sends it, and `apps/web/app/layout.tsx` puts the nonce on its inline theme script.
+Covers the browser rule for which hosts a Medi page may load from or send to (MEDI-321, [ADR-0169](../architecture/adr/0169-content-security-policy.md), [ADR-0180](../architecture/adr/0180-terrain-tiles-host.md) for the terrain host): `apps/web/lib/content-security-policy.ts` builds it, `apps/web/proxy.ts` sends it, and `apps/web/app/layout.tsx` puts the nonce on its inline theme script.
 
 ## Trust boundary
 
 The user's browser. The policy limits what a page can load and where it can send data, even if an attacker gets markup into a page. It changes no sign-in or API check.
 
-| Outside host                    | Directives                           | Why                                                                  | What it learns                                                                                   |
-| ------------------------------- | ------------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `https://tiles.openfreemap.org` | `img-src`, `connect-src`, `font-src` | Tiles, sprites and map fonts for the Areas page map (MEDI-304)       | The viewer's IP address, browser and the map area viewed; never the account, email or area names |
-| `https://accounts.google.com`   | `form-action`                        | The Google button's form ends in a redirect to Google's sign-in page | Nothing from the policy itself; the sign-in flow is unchanged (`google-sign-in.md`, ADR-0095)    |
+| Outside host                                    | Directives                           | Why                                                                     | What it learns                                                                                   |
+| ----------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `https://tiles.openfreemap.org`                 | `img-src`, `connect-src`, `font-src` | Tiles, sprites and map fonts for the Areas page map (MEDI-304)          | The viewer's IP address, browser and the map area viewed; never the account, email or area names |
+| `https://elevation-tiles-prod.s3.amazonaws.com` | `img-src`, `connect-src`             | Elevation tiles for the Areas map's shaded terrain (MEDI-516, ADR-0180) | The viewer's IP address, browser and the map area viewed; never the account, email or area names |
+| `https://accounts.google.com`                   | `form-action`                        | The Google button's form ends in a redirect to Google's sign-in page    | Nothing from the policy itself; the sign-in flow is unchanged (`google-sign-in.md`, ADR-0095)    |
 
-Every other directive allows only Medi (`'self'`), `data:` and `blob:` URLs, or nothing.
+Every other directive allows only Medi (`'self'`), `data:` and `blob:` URLs, or nothing. `worker-src` and `child-src` allow `blob:` for the map library's workers (`child-src` for browsers older than `worker-src`).
 
 ## Mitigations in place
 
