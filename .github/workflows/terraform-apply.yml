@@ -1,6 +1,6 @@
 name: Terraform apply
 
-# Applies a merged infra change after Andy approves it (ADR-0124). `check` shows what would change and
+# Applies a merged infra change after Andy approves it (ADR-0124). `live-plan` shows what would change and
 # stops there when nothing does. `apply` waits for the approval, plans again, and goes on only if the
 # result is what was approved. The repo is public, so only counts and resource names are printed.
 on:
@@ -24,7 +24,7 @@ concurrency:
 permissions: {}
 
 jobs:
-  check:
+  live-plan: # not "check": that name is a required check on main, and a stopped run would hold up every merge
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The secrets check opens this to main's own commits, as it does to PRs (ADR-0112).
@@ -70,8 +70,8 @@ jobs:
         run: infra/prod/check-spending-stop.sh
 
   apply:
-    needs: check
-    if: needs.check.outputs.needed == 'true'
+    needs: live-plan
+    if: needs.live-plan.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: apply # waits here for Andy
@@ -112,7 +112,7 @@ jobs:
         env:
           TFVARS: ${{ secrets.TFVARS }}
           STATE_BUCKET: ${{ vars.GCP_PROJECT_ID }}-tfstate
-          APPROVED: ${{ needs.check.outputs.plan }}
+          APPROVED: ${{ needs.live-plan.outputs.plan }}
         run: infra/prod/plan-summary.sh apply
       # Settings reach the services only with a deploy (ADR-0110).
       - name: Ship changed settings
