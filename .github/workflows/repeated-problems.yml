@@ -32,6 +32,6 @@ jobs:
       - name: Repeated problems
         # Informational; also lets the PR that adds this action pass while its base lacks it.
         continue-on-error: true
-        uses: albernhagen/andy-intelligence/platform/actions/repeated-problems@1a422444410d9d9b0e7263c3fe5f0c350b732020 # main
+        uses: albernhagen/andy-intelligence/platform/actions/repeated-problems@5a4eaa0c94fa22e2916650415e7fa95d2b0050d9 # main
         with:
           control-plane-url: https://ai.andybernhagen.com
