@@ -31,6 +31,10 @@ services:
       # ADR-0144). Empty by default: then nobody does and the API never asks CAIC's site. Export it in your shell to
       # turn it on, such as owner@example.com; never commit a real address.
       MEDI_CAIC_OWNEREMAIL: ${MEDI_CAIC_OWNEREMAIL:-}
+      # The test account that manages the invite list on /invites (MEDI-362, ADR-0149). Invite it
+      # first with the invite command, as any account. Welcome emails go to Mailpit.
+      MEDI_OWNEREMAIL: ${MEDI_OWNEREMAIL:-owner@example.com}
+      MEDI_SMTP_ADDR: mailpit:1025
     healthcheck:
       # Distroless image: no shell or curl, so the API binary probes GET /health itself.
       test: ["CMD", "/app/api", "healthcheck"]

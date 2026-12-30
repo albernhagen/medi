@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, and GET /places/search, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, GET /areas/{id}/glance and /summary, GET /places/search, and GET and POST /invites and POST /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiDailyModel,
@@ -100,6 +100,15 @@ import {
   type SummaryResult,
   type SummarySource,
 } from "../app/areas/summary";
+import {
+  WELCOMES,
+  type InviteFailure,
+  type InviteResult,
+  type InvitesResult,
+  type InvitesSource,
+  type RemoveInviteResult,
+} from "../app/invites/invites";
+import { MAX_EMAIL_LENGTH } from "../app/sign-in/session";
 import { toPlaces, type PlaceSearchResult, type PlaceSearchSource } from "../app/search/places";
 import type { Coordinates } from "./coordinates";
 import { getIdentityToken } from "./identity-token";
@@ -181,6 +190,12 @@ export const SUMMARY_MAX_ITEMS = 40;
 // typing user quickly.
 export const PLACES_TIMEOUT_MS = 5_000;
 
+/** Inviting reads and writes the list (5 s each) and sends an email (10 s) before it answers. */
+export const INVITES_TIMEOUT_MS = 10_000;
+export const INVITE_TIMEOUT_MS = 25_000;
+/** The most the API reads. The page adds at most 100, but the invite command has no cap. */
+export const INVITES_MAX = 3_000;
+
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /**
@@ -231,7 +246,8 @@ export type MediApiClient = WeatherForecastSource &
   AreasSource &
   GlanceSource &
   SummarySource &
-  PlaceSearchSource;
+  PlaceSearchSource &
+  InvitesSource;
 
 /**
  * What one call to the API came back with: a JSON body, an HTTP error with its code, or nothing.
@@ -328,6 +344,20 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       log(`${name} returned a body that is not JSON`);
       return { kind: "none" };
     }
+  }
+
+  /** Why the API refused a change to the invite list. The log never holds the email. */
+  function inviteFailure(
+    name: string,
+    answer: { status: number; code: string | undefined },
+  ): InviteFailure {
+    const refusals: Record<number, InviteFailure[]> = {
+      400: ["invalid_email", "own_invite"],
+      409: ["invite_limit"],
+    };
+    const refusal = refusals[answer.status]?.find((code) => code === answer.code);
+    if (!refusal) log(`${name} returned HTTP ${answer.status}`);
+    return refusal ?? "unavailable";
   }
 
   /** GET `path` for the point. */
@@ -644,6 +674,49 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         log(`${name} returned HTTP ${answer.status}`);
         return { ok: false, failure: "unavailable" };
       }
+      return { ok: true };
+    },
+
+    async listInvites(): Promise<InvitesResult> {
+      const name = "invite list";
+      const answer = await send(apiUrl("/invites"), name, INVITES_TIMEOUT_MS);
+      if (answer.kind === "none") return { ok: false, failure: "unavailable" };
+      if (answer.kind === "error") {
+        if (answer.status === 403 && answer.code === "not_owner") {
+          return { ok: false, failure: "not_owner" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false, failure: "unavailable" };
+      }
+      const list = toInviteList(answer.body);
+      if (!list) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false, failure: "unavailable" };
+      }
+      return { ok: true, ...list };
+    },
+
+    async invite(email: string): Promise<InviteResult> {
+      const name = "invite";
+      const answer = await send(apiUrl("/invites"), name, INVITE_TIMEOUT_MS, {
+        method: "POST",
+        body: JSON.stringify({ email }),
+      });
+      if (answer.kind === "none") return { ok: false, failure: "unconfirmed" };
+      if (answer.kind === "error") return { ok: false, failure: inviteFailure(name, answer) };
+      const welcome = isRecord(answer.body) ? answer.body.welcome : undefined;
+      // The person is invited whatever this says, so an odd value only means no email to speak of.
+      return { ok: true, welcome: WELCOMES.find((w) => w === welcome) ?? "failed" };
+    },
+
+    async removeInvite(email: string): Promise<RemoveInviteResult> {
+      const name = "invite removal";
+      const answer = await send(apiUrl("/invites/remove"), name, INVITES_TIMEOUT_MS, {
+        method: "POST",
+        body: JSON.stringify({ email }),
+      });
+      if (answer.kind === "none") return { ok: false, failure: "unconfirmed" };
+      if (answer.kind === "error") return { ok: false, failure: inviteFailure(name, answer) };
       return { ok: true };
     },
 
@@ -986,6 +1059,17 @@ export function toApiAreas(body: unknown): ApiArea[] | undefined {
     areas.push(area);
   }
   return areas;
+}
+
+/** The invite list from the API: every email checked, or undefined. */
+function toInviteList(body: unknown): { emails: string[]; owner: string } | undefined {
+  if (!isRecord(body) || !Array.isArray(body.emails) || body.emails.length > INVITES_MAX) {
+    return undefined;
+  }
+  const owner = shortText(body.owner, MAX_EMAIL_LENGTH);
+  const emails = body.emails.map((email) => shortText(email, MAX_EMAIL_LENGTH));
+  if (!owner || !emails.every((email) => Boolean(email))) return undefined;
+  return { emails: emails as string[], owner };
 }
 
 const CAIC_STATUSES = new Set(["shown", "link_only", "paused", "none", "failed"]);

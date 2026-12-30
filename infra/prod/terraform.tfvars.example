@@ -7,5 +7,6 @@ region             = "us-central1"
 # map_custom_domain       = true
 # google_client_id        = "1234-abc.apps.googleusercontent.com"
 # firebase_api_key        = "AIza..."
+# owner_email             = "you@example.com" # only if you sign in to Medi with another address than alert_email
 # digest_from             = "Medi <digest@example.com>"
 # digest_schedule_enabled = true

@@ -32,6 +32,13 @@ func (app *App) registerRoutes() {
 	// Sign-in: who the caller is (ADR-0059)
 	signedIn.GET("/me", app.handleGetMe)
 
+	// The invite list, for the owner only (MEDI-362, ADR-0149). An email never goes in an address, so
+	// removing one is a POST with a body.
+	ownerOnly := signedIn.Group("/invites", app.requireOwner)
+	ownerOnly.GET("", app.handleListInvites)
+	ownerOnly.POST("", app.handleInvite)
+	ownerOnly.POST("/remove", app.handleRemoveInvite)
+
 	// Location endpoints
 	signedIn.GET("/location/forecast-point", app.handleGetForecastPoint)
 	// Place search by name, for the search box (MEDI-283, ADR-0114)
