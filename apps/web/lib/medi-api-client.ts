@@ -1657,7 +1657,13 @@ export function toNearestStation(body: unknown): ApiStationReading | null | unde
   if (depthInches === undefined || newSnow24hInches === undefined) return undefined;
   if (depthInches !== null && depthInches > SNOW_DEPTH_MAX_INCHES) return undefined;
   if (newSnow24hInches !== null && newSnow24hInches > SNOW_DEPTH_MAX_INCHES) return undefined;
-  return { name, depthInches, newSnow24hInches };
+  // The day the readings are from. The API keeps a station up to 3 days behind, and the line says
+  // "Right now", so the page needs the date to leave an old reading out.
+  const date = typeof first.date === "string" ? first.date : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+    return undefined;
+  }
+  return { name, date, depthInches, newSnow24hInches };
 }
 
 /** Whole days from `from` to `to`, or undefined when either isn't a date. */
@@ -1849,8 +1855,9 @@ function localTimes(value: unknown, length: number): (string | null)[] | undefin
 }
 
 /**
- * The point's conditions, keeping only the weather code. Missing or null: none. Anything else, or
- * a code list that isn't one per hour, makes the answer unreadable like any other bad series.
+ * The point's conditions: the weather code, and the feels-like temperature when it is readable.
+ * Missing or null: none. Anything else, or a code list that isn't one per hour, makes the answer
+ * unreadable like any other bad series. A bad feels-like series is only left out.
  */
 function readConditions(
   value: unknown,
@@ -1866,8 +1873,10 @@ function readConditions(
   if (value.apparentTemperature === undefined || value.apparentTemperature === null) {
     return { ok: true, conditions: { weatherCode } };
   }
+  // Feels-like is optional and feeds one phrase of the "Right now" line, so a bad series is
+  // dropped by itself and never fails the forecast.
   const apparentTemperature = values(value.apparentTemperature, length);
-  if (!apparentTemperature) return { ok: false };
+  if (!apparentTemperature) return { ok: true, conditions: { weatherCode } };
   return { ok: true, conditions: { weatherCode, apparentTemperature } };
 }
 

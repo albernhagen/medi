@@ -11,6 +11,8 @@ import { asksSnowDepth, stationName } from "./measured-depth";
 /** The nearest station and its newest day's readings; a value the station didn't send is null. */
 export interface ApiStationReading {
   name: string;
+  /** The station's day the readings are from, such as "2026-12-28". */
+  date: string;
   /** Inches of snow on the ground. */
   depthInches: number | null;
   /** The rise in depth over 24 hours, in inches, never below 0. */
@@ -158,11 +160,30 @@ export function rightNowText(forecast: ApiForecast, now: Date): string | null {
   return `Right now: ${sentences.join(". ")}.`;
 }
 
+/** True when `date` is today or yesterday on the calendar at the point. */
+export function isCurrentReading(date: string, now: Date, timeZone: string): boolean {
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  const days = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000;
+  return days === 0 || days === 1;
+}
+
 /**
  * The station sentence: "43 in on the ground at Red Mountain Pass SNOTEL, 1 in new in 24 hours."
- * Null when the station sent neither value.
+ * Null when the station sent neither value, or when the reading is not from today or yesterday at
+ * the point: the API keeps a station up to 3 days behind, and an old reading isn't "right now".
+ * Yesterday counts because a station's daily reading is the newest there is until the next one.
  */
-export function stationSentence(station: ApiStationReading): string | null {
+export function stationSentence(
+  station: ApiStationReading,
+  now: Date,
+  timeZone: string,
+): string | null {
+  if (!isCurrentReading(station.date, now, timeZone)) return null;
   const name = stationName(station.name);
   const depth = station.depthInches === null ? null : Math.round(station.depthInches);
   const added = station.newSnow24hInches === null ? null : Math.round(station.newSnow24hInches);

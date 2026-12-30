@@ -178,8 +178,11 @@ describe("toApiForecast", () => {
     expect(Object.keys(kept)).toEqual(["weatherCode", "apparentTemperature"]);
     expect(kept.apparentTemperature?.slice(0, 3)).toEqual([8.4, null, 8.4]);
     const wrong = body();
+    // Feels-like is optional: a bad series is left out and the rest of the forecast still reads.
     wrong.conditions.apparentTemperature = [8];
-    expect(toApiForecast(wrong)).toBeUndefined();
+    const withoutFeelsLike = toApiForecast(wrong);
+    expect(withoutFeelsLike).toBeDefined();
+    expect(Object.keys(withoutFeelsLike?.conditions ?? {})).toEqual(["weatherCode"]);
 
     // An API from before MEDI-275 sends none of them: the answer still reads, without them.
     const old = body();

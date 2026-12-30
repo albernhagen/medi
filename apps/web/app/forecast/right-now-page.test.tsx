@@ -33,13 +33,24 @@ describe("RightNow", () => {
 
 describe("StationSentence", () => {
   const sentence = async (result: Parameters<typeof StationSentence>[0]["result"]) =>
-    renderToStaticMarkup(await StationSentence({ result }));
+    renderToStaticMarkup(
+      await StationSentence({
+        result,
+        now: new Date("2026-12-28T19:00:00Z"),
+        zone: "America/Denver",
+      }),
+    );
 
   it("GivenAReading_ThenTheSentence", async () => {
     const html = await sentence(
       Promise.resolve({
         ok: true,
-        station: { name: "Red Mountain Pass", depthInches: 43, newSnow24hInches: 1 },
+        station: {
+          name: "Red Mountain Pass",
+          date: "2026-12-28",
+          depthInches: 43,
+          newSnow24hInches: 1,
+        },
       }),
     );
     expect(html).toBe(" 43 in on the ground at Red Mountain Pass SNOTEL, 1 in new in 24 hours.");

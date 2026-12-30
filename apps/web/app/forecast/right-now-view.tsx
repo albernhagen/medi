@@ -7,21 +7,34 @@ import { stationSentence, type StationReadingResult } from "./right-now";
 /** The station sentence once the API has answered, or nothing. */
 export async function StationSentence({
   result,
+  now,
+  zone,
 }: {
   result: Promise<StationReadingResult | null>;
+  /** The time the page was made and the point's time zone: an old reading is left out. */
+  now: Date;
+  zone: string;
 }) {
   // loadStationReading rejects only with the redirect to sign-in, which must reach Next.js.
   const answer = await result;
   if (answer === null || !answer.ok || answer.station === null) return null;
-  const text = stationSentence(answer.station);
+  const text = stationSentence(answer.station, now, zone);
   return text ? <> {text}</> : null;
 }
 
 /** The station sentence, streamed in with nothing shown while it waits. */
-export function StationSentenceSlot({ result }: { result: Promise<StationReadingResult | null> }) {
+export function StationSentenceSlot({
+  result,
+  now,
+  zone,
+}: {
+  result: Promise<StationReadingResult | null>;
+  now: Date;
+  zone: string;
+}) {
   return (
     <Suspense fallback={null}>
-      <StationSentence result={result} />
+      <StationSentence result={result} now={now} zone={zone} />
     </Suspense>
   );
 }

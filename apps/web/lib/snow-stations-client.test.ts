@@ -22,6 +22,7 @@ const station = (change: Record<string, unknown> = {}) => ({
   name: "Red Mountain Pass",
   elevationFeet: 11060,
   distanceMiles: 0.5,
+  date: "2026-12-28",
   depthInches: 43,
   newSnow24hInches: 1,
   ...change,
@@ -34,7 +35,12 @@ describe("getStationReading", () => {
     );
     expect(await api.getStationReading(coords)).toEqual({
       ok: true,
-      station: { name: "Red Mountain Pass", depthInches: 43, newSnow24hInches: 1 },
+      station: {
+        name: "Red Mountain Pass",
+        date: "2026-12-28",
+        depthInches: 43,
+        newSnow24hInches: 1,
+      },
     });
     expect(fetch.mock.calls[0]![0]).toBe(
       "http://api:8080/snow/stations?latitude=37.8989&longitude=-107.7128",
@@ -65,7 +71,12 @@ describe("toNearestStation", () => {
   it("GivenNullReadings_ThenKeepsThemNull", () => {
     expect(
       toNearestStation({ stations: [station({ depthInches: null, newSnow24hInches: null })] }),
-    ).toEqual({ name: "Red Mountain Pass", depthInches: null, newSnow24hInches: null });
+    ).toEqual({
+      name: "Red Mountain Pass",
+      date: "2026-12-28",
+      depthInches: null,
+      newSnow24hInches: null,
+    });
   });
 
   it.each([
@@ -75,6 +86,8 @@ describe("toNearestStation", () => {
     ["a text depth", { stations: [station({ depthInches: "43" })] }],
     ["a huge new snow", { stations: [station({ newSnow24hInches: 1e6 })] }],
     ["a non-object station", { stations: [3] }],
+    ["no reading date", { stations: [station({ date: undefined })] }],
+    ["a reading date that isn't a day", { stations: [station({ date: "yesterday" })] }],
   ])("Given %s_ThenUnreadable", (_name, body) => {
     expect(toNearestStation(body)).toBeUndefined();
   });

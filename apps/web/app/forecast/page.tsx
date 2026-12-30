@@ -160,7 +160,9 @@ export default async function ForecastPage({
         ) : null
       }
       probabilities={probabilities}
-      rightNowStation={station ? <StationSentenceSlot result={station} /> : null}
+      rightNowStation={
+        station ? <StationSentenceSlot result={station} now={now} zone={zone} /> : null
+      }
       measuredDepth={
         snowDepth && state.status === "ready" ? (
           <MeasuredDepthSlot

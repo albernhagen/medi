@@ -7,8 +7,10 @@ import {
   lookUpStationReading,
   rightNowText,
   skyNow,
+  isCurrentReading,
   stationSentence,
   weatherSentences,
+  type ApiStationReading,
   type Conditions,
   type SnowStationsSource,
 } from "./right-now";
@@ -157,29 +159,54 @@ describe("conditionsNow and rightNowText", () => {
 });
 
 describe("stationSentence", () => {
-  const station = { name: "Red Mountain Pass", depthInches: 43.2, newSnow24hInches: 0.6 };
+  const station: ApiStationReading = {
+    name: "Red Mountain Pass",
+    date: "2026-12-28",
+    depthInches: 43.2,
+    newSnow24hInches: 0.6,
+  };
+  const zone = "America/Denver";
+  // Noon on the reading's day at the point.
+  const now = new Date("2026-12-28T19:00:00Z");
+  const say = (change: Partial<ApiStationReading> = {}, when = now) =>
+    stationSentence({ ...station, ...change }, when, zone);
 
   it("GivenBothReadings_ThenNamesDepthAndNewSnow", () => {
-    expect(stationSentence(station)).toBe(
-      "43 in on the ground at Red Mountain Pass SNOTEL, 1 in new in 24 hours.",
-    );
+    expect(say()).toBe("43 in on the ground at Red Mountain Pass SNOTEL, 1 in new in 24 hours.");
   });
 
   it("GivenOneReading_ThenDropsTheOther", () => {
-    expect(stationSentence({ ...station, newSnow24hInches: null })).toBe(
+    expect(say({ newSnow24hInches: null })).toBe(
       "43 in on the ground at Red Mountain Pass SNOTEL.",
     );
-    expect(stationSentence({ ...station, depthInches: null })).toBe(
-      "1 in new in 24 hours at Red Mountain Pass SNOTEL.",
-    );
+    expect(say({ depthInches: null })).toBe("1 in new in 24 hours at Red Mountain Pass SNOTEL.");
   });
 
   it("GivenZeroDepth_ThenStillSaysIt", () => {
-    expect(stationSentence({ ...station, depthInches: 0 })).toMatch(/^0 in on the ground/);
+    expect(say({ depthInches: 0 })).toMatch(/^0 in on the ground/);
   });
 
   it("GivenNoReadings_ThenNothing", () => {
-    expect(stationSentence({ ...station, depthInches: null, newSnow24hInches: null })).toBeNull();
+    expect(say({ depthInches: null, newSnow24hInches: null })).toBeNull();
+  });
+
+  it("GivenAReadingFromYesterday_ThenStillSaysIt", () => {
+    expect(say({}, new Date("2026-12-29T19:00:00Z"))).toMatch(/^43 in on the ground/);
+  });
+
+  it("GivenAReadingTwoOrMoreDaysOld_ThenNothing", () => {
+    expect(say({}, new Date("2026-12-30T19:00:00Z"))).toBeNull();
+    expect(say({}, new Date("2026-12-31T19:00:00Z"))).toBeNull();
+  });
+
+  it("GivenAReadingDatedAfterToday_ThenNothing", () => {
+    expect(say({ date: "2026-12-30" })).toBeNull();
+  });
+
+  it("GivenLateEveningAtThePoint_ThenCountsDaysOnThePointsCalendar", () => {
+    // 05:00 UTC on Dec 31 is still 10 PM on Dec 30 in Denver: Dec 29 is yesterday there.
+    expect(isCurrentReading("2026-12-29", new Date("2026-12-31T05:00:00Z"), zone)).toBe(true);
+    expect(isCurrentReading("2026-12-29", new Date("2026-12-31T08:00:00Z"), zone)).toBe(false);
   });
 });
 
