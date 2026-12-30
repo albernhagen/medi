@@ -104,7 +104,7 @@ describe("stormHeadline", () => {
     expect(headlineOf(weekendStorm()).headline).not.toContain("disagree");
   });
 
-  it("GivenWaterThatDiffersByMoreThanHalfTheMiddle_WhenWritten_ThenSaysTheModelsDisagree", () => {
+  it("GivenWaterThatDiffersByMoreThanHalfTheAverage_WhenWritten_ThenSaysTheModelsDisagree", () => {
     const models = RATES.map((rate) => ({
       snow: weekendSnow(rate),
       water: (i: number) => (weekend(i) ? rate / 10 : 0),
@@ -114,8 +114,19 @@ describe("stormHeadline", () => {
     );
   });
 
-  it("GivenWaterWithinHalfTheMiddle_WhenWritten_ThenTheModelsDoNotDisagree", () => {
+  it("GivenWaterWithinHalfTheAverage_WhenWritten_ThenTheModelsDoNotDisagree", () => {
     const water = [0.04, 0.045, 0.05, 0.055, 0.06];
+    const models = RATES.map((rate, k) => ({
+      snow: weekendSnow(rate),
+      water: (i: number) => (weekend(i) ? water[k]! : 0),
+    }));
+    expect(headlineOf(models).headline).not.toContain("disagree");
+  });
+
+  it("GivenOneWetModel_WhenWaterIsWithinHalfTheAverageButNotHalfTheMedian_ThenTheModelsDoNotDisagree", () => {
+    // Water an hour of 0.05 four times and 0.0765 once: the spread, 0.0265, is more than half the
+    // median (0.025) and less than half the average (0.0277). The total is the average, so this is too.
+    const water = [0.05, 0.05, 0.05, 0.05, 0.0765];
     const models = RATES.map((rate, k) => ({
       snow: weekendSnow(rate),
       water: (i: number) => (weekend(i) ? water[k]! : 0),
@@ -247,6 +258,29 @@ describe("findStorms", () => {
 
   it("GivenAStormThatHasEnded_WhenFound_ThenItIsLeftOut", () => {
     expect(findStorms(snowAt(between(at(0, 2), at(0, 6))), nowAt(0, 12))).toEqual([]);
+  });
+
+  it("GivenSkewedModelTotals_WhenFound_ThenTheMiddleIsTheirAverageNotTheirMedian", () => {
+    // Totals of 6.0, 7.0, 7.8, 9.0 and 11.0 in: the average is 8.16 and the median 7.8.
+    const [storm] = findStorms(toHourly(forecast(weekendStorm())), nowAt(0, 12));
+    expect(storm!.middle).toBeCloseTo(8.16, 2);
+    expect(storm!.low).toBeCloseTo(6, 2);
+    expect(storm!.high).toBeCloseTo(11, 2);
+  });
+
+  it("GivenOneModelWithAHeavyBurst_WhenFound_ThenTheHeaviestHoursAreByTheAverage", () => {
+    // Friday midnight to 6 PM. First six hours: every model 0.2 in an hour (average and median 0.2).
+    // Noon to 6 PM: 0.1, 0.1 and 1.0 (median 0.1, average 0.4). By the average the burst is heaviest.
+    const storm = between(at(1, 0), at(1, 17));
+    const early = between(at(1, 0), at(1, 5));
+    const late = between(at(1, 12), at(1, 17));
+    const rate = (burst: number) => (i: number) =>
+      !storm(i) ? 0 : early(i) ? 0.2 : late(i) ? burst : 0.1;
+    const hourly = toHourly(
+      forecast([{ snow: rate(0.1) }, { snow: rate(0.1) }, { snow: rate(1) }]),
+    );
+    const [found] = findStorms(hourly, nowAt(0, 12));
+    expect(found!.heaviest).toBe(at(1, 14));
   });
 
   it("GivenOnlyTwoOfFiveModelsSnowing_WhenChecked_ThenTheHourIsNotSnowy", () => {

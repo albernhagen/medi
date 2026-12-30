@@ -646,14 +646,14 @@ describe("ForecastPage", () => {
     expect(html).not.toContain("avalanche.state.co.us");
   });
 
-  it("GivenALiveForecast_WhenRendered_ThenTheTableHasWaterAndAMedianRowAndTheSnowMathOpensInPlace", () => {
+  it("GivenALiveForecast_WhenRendered_ThenTheTableHasWaterAndAnAverageRowAndTheSnowMathOpensInPlace", () => {
     // The page itself, not only stake.ts and snow-math.ts: dropping view.snowMath or the water
     // cells from the screen fails here (MEDI-327).
     expect(html).toMatch(/<details[^>]*>\s*<summary>How snow is worked out<\/summary>/);
     expect(text).toContain("Snow is water times a snow ratio");
     expect(text).toMatch(/Over the next (day|\d+ days), the (ratio came from|forecast didn)/);
     const table = html.slice(html.indexOf(">Snow by model</h2>"));
-    expect(table).toMatch(/<th[^>]*>Median<\/th>/);
+    expect(table).toMatch(/<th[^>]*>Average<\/th>/);
     expect(table).toMatch(/\d\.\d\d/);
   });
 
@@ -665,7 +665,7 @@ describe("ForecastPage", () => {
     for (const reading of ["NBM 8.5", "ECMWF 4.6", "GEM 3.5", "GFS 3.1"]) {
       expect(text).toContain(reading);
     }
-    expect(visible(html)).toContain("All models 3.0–8.5″, middle 3.5″");
+    expect(visible(html)).toContain("All models 3.0–8.5″, average 4.5″");
     expect(text).toContain("3.0 to 8.5 inches");
     for (const reading of ["NBM 32°F", "ECMWF 35°F", "GEM 33°F", "GFS 29°F"]) {
       expect(text).toContain(reading);
@@ -991,7 +991,7 @@ describe("snow field", () => {
       "1.7″",
     ]);
     expect(temperature).toHaveLength(11);
-    expect(water).toEqual(["Fri Feb 20, 11 AM", "0.02″ snow"]);
+    expect(water).toEqual(["Fri Feb 20, 11 AM", "0.03″ snow"]);
     expect(wind).toEqual(["Fri Feb 20, 11 AM", "Wind 5 mph", "Gusts 21"]);
   });
 

@@ -1,0 +1,391 @@
+"use client";
+// The Areas page's comparison table (MEDI-318, docs/product/redesign.md, "Areas page"): one row per
+// saved area, every column a sort button, most 7-day snow first until the user picks a sort, which
+// is kept on the device. Each row's glance is a promise from the Next.js server (the browser never
+// calls the API, ADR-0032): a row streams in on its own behind a placeholder of its own height, and
+// the table re-sorts as rows arrive. At 760 px and narrower, Snow, Safety and Wind buttons choose
+// which column group shows beside the Area column.
+import { Suspense, use, useEffect, useState, type ReactNode } from "react";
+import { Measure } from "../../components/measure";
+import { AREA_LIMIT, areaForecastPath, type ApiArea } from "./areas";
+import {
+  areaFacts,
+  COLUMN_GROUPS,
+  COLUMNS,
+  DEFAULT_SORT,
+  fetchTimeText,
+  GROUP_LABELS,
+  gustText,
+  highestDanger,
+  leadSentence,
+  measuredSnowText,
+  nextSort,
+  readSort,
+  ROW_FAILED_MESSAGE,
+  snowCellText,
+  sortRows,
+  temperatureText,
+  WARNING_MESSAGE,
+  writeSort,
+  type AreaSort,
+  type Column,
+  type ColumnGroup,
+  type SortKey,
+} from "./compare";
+import {
+  dangerLine,
+  DANGER_WORDS,
+  type ApiBandDangers,
+  type ApiGlance,
+  type GlanceResult,
+} from "./glance";
+
+/** The browser's localStorage, or null on the server or when reading it throws. */
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** The class that ties a cell to its column group, which phones show one at a time. */
+function groupClass(column: Column): string {
+  return column.group ? `col-${column.group}` : "col-area";
+}
+
+const column = (key: SortKey): Column => COLUMNS.find((c) => c.key === key) ?? COLUMNS[0]!;
+
+/** The sort's direction in words for the table's caption. */
+function sortWords(sort: AreaSort): string {
+  if (sort.key === "area") return sort.direction === "ascending" ? "A to Z" : "Z to A";
+  return sort.direction === "ascending" ? "least first" : "most first";
+}
+
+/** One cell's lines: every cell holds three, so a placeholder row is as tall as a loaded one. */
+function Lines({ children }: { children?: ReactNode }) {
+  return <span className="cell-lines">{children}</span>;
+}
+
+function Quiet({ children }: { children: ReactNode }) {
+  return <span className="muted">{children}</span>;
+}
+
+/** A day's three bands as a small mark, top band first. The words beside it carry the meaning. */
+function DangerMark({ day }: { day: ApiBandDangers }) {
+  return (
+    <span className="danger-mark" aria-hidden="true">
+      {[day.above, day.near, day.below].map((level, i) => (
+        <span
+          key={i}
+          className={level !== null && level >= 1 && level <= 5 ? `danger-swatch-${level}` : ""}
+        />
+      ))}
+    </span>
+  );
+}
+
+function DangerDay({ label, day }: { label: string; day: ApiBandDangers | null }) {
+  const level = highestDanger(day);
+  if (!day || level === null) return <Quiet>{label}: no rating</Quiet>;
+  return (
+    <span className="danger-day">
+      <DangerMark day={day} />
+      {label}{" "}
+      <strong>
+        {level} {DANGER_WORDS[level - 1]}
+      </strong>
+    </span>
+  );
+}
+
+/** Today's and tomorrow's danger with today's problems, or the center's answer in words. */
+function DangerCell({ glance }: { glance: ApiGlance }) {
+  const { avalanche } = glance;
+  if (highestDanger(avalanche.today) !== null) {
+    return (
+      <Lines>
+        <DangerDay label="Today" day={avalanche.today} />
+        <DangerDay label="Tomorrow" day={avalanche.tomorrow} />
+        {avalanche.problems.length > 0 ? <Quiet>{avalanche.problems.join(", ")}</Quiet> : null}
+      </Lines>
+    );
+  }
+  // No band ratings: the same words as the forecast page, a colour only beside a rating.
+  const line = dangerLine(avalanche);
+  return (
+    <Lines>
+      {line.level === null ? (
+        <Quiet>{line.lead}</Quiet>
+      ) : (
+        <span className="danger-day">
+          <span className={`glance-swatch danger-swatch-${line.level}`} aria-hidden="true" />
+          {line.lead} <strong>{line.rating}</strong>
+          {line.tail ? <Quiet>. {line.tail}</Quiet> : null}
+        </span>
+      )}
+    </Lines>
+  );
+}
+
+/** The 7-day range as a bar against the snowiest area, so the column reads at a glance. */
+function SnowBar({ glance, scale }: { glance: ApiGlance; scale: number }) {
+  const week = glance.weather.status === "ok" ? glance.weather.next7d : null;
+  if (!week) return null;
+  const top = Math.max(scale, week.high, 0.1);
+  return (
+    <span className="snow-bar" aria-hidden="true">
+      <span
+        style={{
+          left: `${(week.low / top) * 100}%`,
+          width: `${((week.high - week.low) / top) * 100}%`,
+        }}
+      />
+    </span>
+  );
+}
+
+function AreaCell({ area, glance }: { area: ApiArea; glance: ApiGlance | null }) {
+  const facts = glance ? areaFacts(glance) : "";
+  return (
+    <th scope="row" className="col-area">
+      <Lines>
+        <a className="area-name" href={areaForecastPath(area)}>
+          {area.name}
+        </a>
+        {facts ? <Quiet>{facts}</Quiet> : null}
+        {glance?.avalanche.warning ? (
+          <strong className="glance-warning">{WARNING_MESSAGE}</strong>
+        ) : null}
+      </Lines>
+    </th>
+  );
+}
+
+/** A row whose glance came back: every column's numbers or words. */
+function GlanceRow({
+  area,
+  result,
+  scale,
+}: {
+  area: ApiArea;
+  result: GlanceResult;
+  scale: number;
+}) {
+  if (!result.ok) {
+    return (
+      <tr className="area-failed">
+        <AreaCell area={area} glance={null} />
+        {COLUMNS.slice(1).map((c) => (
+          <td key={c.key} className={groupClass(c)}>
+            <Lines>
+              <Quiet>{ROW_FAILED_MESSAGE}</Quiet>
+            </Lines>
+          </td>
+        ))}
+      </tr>
+    );
+  }
+  const { glance } = result;
+  const station = glance.station;
+  return (
+    <tr>
+      <AreaCell area={area} glance={glance} />
+      <td className="col-safety">
+        <DangerCell glance={glance} />
+      </td>
+      <td className="col-snow">
+        <Lines>
+          <Measure text={measuredSnowText(glance)} />
+          {station && station.newSnow24hInches !== null ? <Quiet>{station.name}</Quiet> : null}
+        </Lines>
+      </td>
+      <td className="col-snow">
+        <Lines>
+          <Measure text={snowCellText(glance, "next24h")} />
+        </Lines>
+      </td>
+      <td className="col-snow">
+        <Lines>
+          <Measure text={snowCellText(glance, "next3d")} />
+        </Lines>
+      </td>
+      <td className="col-snow">
+        <Lines>
+          <Measure text={snowCellText(glance, "next7d")} />
+          <SnowBar glance={glance} scale={scale} />
+        </Lines>
+      </td>
+      <td className="col-wind">
+        <Lines>
+          {gustText(glance)}
+          {temperatureText(glance) ? <Quiet>{temperatureText(glance)}</Quiet> : null}
+        </Lines>
+      </td>
+    </tr>
+  );
+}
+
+/** Stands in for a row while its glance loads, at a loaded row's height. */
+export function PlaceholderRow({ area }: { area: ApiArea }) {
+  return (
+    <tr className="area-loading">
+      <AreaCell area={area} glance={null} />
+      {COLUMNS.slice(1).map((c, i) => (
+        <td key={c.key} className={groupClass(c)}>
+          {i === 0 ? <span className="visually-hidden">Loading</span> : null}
+          <span className="cell-lines skeletons" aria-hidden="true">
+            <span className="skeleton cell-skeleton" />
+            <span className="skeleton cell-skeleton cell-skeleton-short" />
+          </span>
+        </td>
+      ))}
+    </tr>
+  );
+}
+
+function StreamedRow({
+  area,
+  glance,
+  scale,
+}: {
+  area: ApiArea;
+  glance: Promise<GlanceResult> | undefined;
+  scale: number;
+}) {
+  // An area with no promise has nothing coming: it shows as not loaded rather than waiting.
+  const result = glance ? use(glance) : { ok: false as const };
+  return <GlanceRow area={area} result={result} scale={scale} />;
+}
+
+/** The fetch time in the browser's own time zone; UTC on the server and the first paint. */
+function FetchTime({ at }: { at: string }) {
+  const [zone, setZone] = useState<string | undefined>("UTC");
+  useEffect(() => setZone(undefined), []);
+  return <time dateTime={at}>{fetchTimeText(at, zone)}</time>;
+}
+
+/**
+ * The lead, the phone's column buttons and the table. `glances` holds each area's glance by area
+ * id; `fetchedAt` is when the server asked for them; `notice` is the page's daily-limit sentence.
+ */
+export function AreasTable({
+  areas,
+  glances,
+  fetchedAt,
+  notice,
+}: {
+  areas: readonly ApiArea[];
+  glances: Readonly<Record<string, Promise<GlanceResult>>>;
+  fetchedAt: string;
+  notice?: ReactNode;
+}) {
+  const [sort, setSort] = useState<AreaSort>(DEFAULT_SORT);
+  const [group, setGroup] = useState<ColumnGroup>("snow");
+  const [loaded, setLoaded] = useState<Readonly<Record<string, GlanceResult>>>({});
+
+  // The saved sort is read after the first paint, so the server's markup and the browser's agree.
+  useEffect(() => {
+    const saved = readSort(storage());
+    if (saved) setSort(saved);
+  }, []);
+
+  // Each glance is noted as it arrives, so the table sorts by what has loaded so far.
+  useEffect(() => {
+    let live = true;
+    for (const [id, glance] of Object.entries(glances)) {
+      const keep = (result: GlanceResult) => {
+        if (live) setLoaded((before) => ({ ...before, [id]: result }));
+      };
+      glance.then(keep, () => keep({ ok: false }));
+    }
+    return () => {
+      live = false;
+    };
+  }, [glances]);
+
+  // An area with no promise has nothing coming: it counts as not loaded, not as loading.
+  const rows = areas.map((area) => ({
+    area,
+    result: loaded[area.id] ?? (glances[area.id] ? null : ({ ok: false } as const)),
+  }));
+  const sorted = sortRows(rows, sort);
+  const sentence = leadSentence(rows);
+  const loading = rows.some((row) => row.result === null);
+  const scale = Math.max(
+    0,
+    ...rows.map(({ result }) =>
+      result?.ok && result.glance.weather.status === "ok"
+        ? (result.glance.weather.next7d?.high ?? 0)
+        : 0,
+    ),
+  );
+
+  const choose = (key: SortKey) => {
+    const next = nextSort(sort, key);
+    setSort(next);
+    writeSort(storage(), next);
+  };
+  const sortedBy = column(sort.key);
+
+  return (
+    <>
+      <p className="areas-lead muted">
+        Fetched <FetchTime at={fetchedAt} />. {areas.length} of {AREA_LIMIT} areas.
+      </p>
+      {sentence ? (
+        <p className="areas-sentence">
+          <Measure text={sentence} />
+        </p>
+      ) : loading ? (
+        <p className="areas-sentence skeletons" aria-hidden="true">
+          <span className="skeleton areas-sentence-skeleton" />
+        </p>
+      ) : null}
+      {notice}
+      <div className="areas-groups" role="group" aria-label="Columns to show">
+        {COLUMN_GROUPS.map((g) => (
+          <button key={g} type="button" aria-pressed={group === g} onClick={() => setGroup(g)}>
+            {GROUP_LABELS[g]}
+          </button>
+        ))}
+      </div>
+      <div className="areas-table-wrap">
+        <table className="areas-table" data-group={group}>
+          <caption className="visually-hidden">
+            Your areas, sorted by {sortedBy.label}, {sortWords(sort)}
+          </caption>
+          <thead>
+            <tr>
+              {COLUMNS.map((c) => {
+                const active = sort.key === c.key;
+                return (
+                  <th
+                    key={c.key}
+                    scope="col"
+                    className={groupClass(c)}
+                    aria-sort={active ? sort.direction : undefined}
+                  >
+                    <button type="button" className="sort-button" onClick={() => choose(c.key)}>
+                      {c.label}
+                      <span className="sort-mark" aria-hidden="true">
+                        {active ? (sort.direction === "ascending" ? "▲" : "▼") : ""}
+                      </span>
+                    </button>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.map(({ area }) => (
+              <Suspense key={area.id} fallback={<PlaceholderRow area={area} />}>
+                <StreamedRow area={area} glance={glances[area.id]} scale={scale} />
+              </Suspense>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

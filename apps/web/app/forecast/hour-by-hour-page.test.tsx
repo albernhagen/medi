@@ -115,8 +115,6 @@ describe("hour by hour: the range of days", () => {
   it("GivenNoSavedChoice_WhenThePageOpens_ThenPhonesShowThreeDaysAndWiderScreensSeven", () => {
     expect(bandCells(field({ phone: true }))).toHaveLength(3);
     expect(bandCells(field({ phone: false }))).toHaveLength(7);
-    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
-    expect(css).toContain("@media (max-width: 700px)");
   });
 
   it("GivenFourteenDays_WhenTheDayBandIsDrawn_ThenEachCellIsTwoLettersAndTheDate", () => {

@@ -10,9 +10,27 @@ import { dayDate, type ModelReading, type Readings } from "./stake";
 export const RANGES = [3, 7, 14] as const;
 export type RangeDays = (typeof RANGES)[number];
 
+/** The widest screen, in px, that counts as a phone. globals.css uses the same 700 px. */
+export const PHONE_MAX_WIDTH = 700;
+/** The media query the field listens to, so the range's default and the layout share one width. */
+export const PHONE_QUERY = `(max-width: ${PHONE_MAX_WIDTH}px)`;
+
+/** True at 700 px and narrower. */
+export function isPhoneWidth(width: number): boolean {
+  return width <= PHONE_MAX_WIDTH;
+}
+
 /** Above 700 px the charts open on a week; at 700 px and narrower, on 3 days. */
 export function defaultRange(phone: boolean): RangeDays {
   return phone ? 3 : 7;
+}
+
+/**
+ * The chance cells' text. At 14 days a phone's cell is about 23 px wide, too narrow for "100%",
+ * so the sign is left off there and the row's note says the numbers are percent.
+ */
+export function chanceCellText(text: string, short: boolean): string {
+  return short ? text.replace("%", "") : text;
 }
 
 /** Past this many days the models step every 3 to 6 hours. */
@@ -90,6 +108,17 @@ export function toggleClosed(
 /** How many of the first hours the range covers: the hours on its first `days` dates. */
 export function rangeHours(times: string[], dates: string[], days: RangeDays): number {
   return hoursOn(times, dates.slice(0, days));
+}
+
+/**
+ * The range that shows `date`: the current one when the date is already in it, else the smallest
+ * wider one that holds it. Null when no range does, such as a date past the hours sent. A pressed
+ * day card uses it, so a card past the chosen range widens the charts instead of doing nothing.
+ */
+export function rangeShowing(dates: string[], current: RangeDays, date: string): RangeDays | null {
+  const at = dates.indexOf(date);
+  if (at < 0) return null;
+  return RANGES.find((days) => days >= current && at < days) ?? null;
 }
 
 /** The stake's hour kept inside a range of `hours`: past its end, the range's last hour. */
@@ -170,7 +199,7 @@ export function groupHeaders(read: Readings): Record<ChartId, GroupHeader> {
       reading: read.temperature.range === null ? null : `${read.temperature.range}°F`,
       note: "Lowest to highest model",
     },
-    water: { reading: read.water, note: "Middle of the models" },
+    water: { reading: read.water, note: "Average of the models" },
     wind: {
       reading: wind.speed === null ? null : `${wind.speed} mph, ${wind.gust}`,
       note: wind.direction ? `From the ${wind.direction}` : "Direction not given",

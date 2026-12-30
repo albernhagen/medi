@@ -8,6 +8,7 @@ import { length, lengthRange } from "../../lib/units";
 import {
   dayName,
   isNoSnow,
+  mean,
   spread,
   type HourlyForecast,
   type ModelKey,
@@ -279,7 +280,7 @@ export function dayRangeText(day: SnowDay): string {
 }
 
 export interface TableRow {
-  key: ModelKey | "median";
+  key: ModelKey | "average";
   name: string;
   /** One cell per day: rounded inches with the mark, "3.1″", or null for a dash. */
   cells: (string | null)[];
@@ -291,8 +292,8 @@ const water2 = (value: Value) => (value === null ? null : length(value, WATER));
 
 /**
  * The snow by model table: every model by day, each total rounded once, with its water over the same
- * hours. A last row gives the median of the models in consensus that have a snow total that day, and
- * the median water of those same models, so the row's two numbers describe one set of models.
+ * hours. A last row gives the average of the models in consensus that have a snow total that day, and
+ * the average water of those same models, so the row's two numbers describe one set of models.
  */
 export function snowTable(days: SnowDay[]): TableRow[] {
   const first = days[0]?.byModel ?? [];
@@ -310,13 +311,15 @@ export function snowTable(days: SnowDay[]): TableRow[] {
   });
   if (rows.length === 0) return rows;
   rows.push({
-    key: "median",
-    name: "Median",
+    key: "average",
+    name: "Average",
     cells: days.map((d) => (d.snow === null ? null : snowText(d.snow.middle))),
     water: days.map((d) =>
       water2(
-        spread(d.byModel.filter((b) => b.model.inConsensus && b.total !== null).map((b) => b.water))
-          ?.middle ?? null,
+        spread(
+          d.byModel.filter((b) => b.model.inConsensus && b.total !== null).map((b) => b.water),
+          mean,
+        )?.middle ?? null,
       ),
     ),
   });

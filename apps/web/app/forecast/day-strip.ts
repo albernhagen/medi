@@ -5,6 +5,7 @@
 import { lengthRange } from "../../lib/units";
 import {
   dayName,
+  mean,
   median,
   modelInfos,
   spread,
@@ -139,7 +140,10 @@ export function toDayCards(forecast: ApiForecast): DayCard[] {
       (m) => m.partial[d] === false && typeof m.snowfall[d] === "number",
     );
     if (covering.length === 0) return [];
-    const snow = spread(covering.map((m) => m.snowfall[d] ?? null))!;
+    const snow = spread(
+      covering.map((m) => m.snowfall[d] ?? null),
+      mean,
+    )!;
     const pick = (field: "high" | "low" | "maxWindGust") =>
       middleOf(covering.map((m) => m[field]?.[d] ?? null));
     const hours = codes

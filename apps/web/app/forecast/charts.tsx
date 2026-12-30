@@ -59,7 +59,10 @@ import {
   RANGES,
   clampHour,
   dayBandWords,
+  chanceCellText,
   defaultRange,
+  PHONE_QUERY,
+  rangeShowing,
   groupHeaders,
   nightsWithin,
   rangeHours,
@@ -104,7 +107,6 @@ import {
 export const PHONE_PLOT_WIDTH = 328;
 /** The slider thumb's width in px; globals.css sizes the thumb from the same number. */
 export const THUMB = 24;
-const PHONE_QUERY = "(max-width: 700px)";
 
 /** The browser's localStorage, or null on the server or when reading it throws. */
 function storage(): Storage | null {
@@ -947,7 +949,15 @@ function LayerControls({
  * band: one cell per day, as wide as that day's hours, so each starts at the charts' midnight line.
  * Each cell is the chance as a number over a small bar, white on the field.
  */
-function ChanceRows({ ensemble, times }: { ensemble: EnsembleView; times: string[] }) {
+function ChanceRows({
+  ensemble,
+  times,
+  short = false,
+}: {
+  ensemble: EnsembleView;
+  times: string[];
+  short?: boolean;
+}) {
   const cells = dayCells(times);
   const rows = chanceRows(
     ensemble.days,
@@ -960,7 +970,10 @@ function ChanceRows({ ensemble, times }: { ensemble: EnsembleView; times: string
           <p className="chance-label">
             <Measure text={row.label} />
           </p>
-          <ol className="chance-cells" aria-label={`Chance of ${spokenLengths(row.label)}`}>
+          <ol
+            className={short ? "chance-cells short" : "chance-cells"}
+            aria-label={`Chance of ${spokenLengths(row.label)}`}
+          >
             {row.cells.map((cell, i) => {
               const text = chanceText(cell.chance);
               return (
@@ -972,8 +985,13 @@ function ChanceRows({ ensemble, times }: { ensemble: EnsembleView; times: string
                   <span className="chance-number">
                     {text === "<1%" ? (
                       <>
-                        <span aria-hidden="true">&lt;1%</span>
+                        <span aria-hidden="true">{chanceCellText("<1%", short)}</span>
                         <span className="visually-hidden">under 1%</span>
+                      </>
+                    ) : short && text ? (
+                      <>
+                        <span aria-hidden="true">{chanceCellText(text, true)}</span>
+                        <span className="visually-hidden">{text}</span>
                       </>
                     ) : (
                       <Shown text={text} />
@@ -1191,7 +1209,7 @@ export function SnowField({
 }) {
   const { ref, width, phone } = usePlotSize(startAsPhone);
   // The range: the reader's saved choice once the browser has read it, else the width's default
-  // (MEDI-301). Every chart, the day band and the slider take the range's first hours.
+  // (MEDI-301). A pressed day card past the range also sets it, without saving it. Every chart, the day band and the slider take the range's first hours.
   const [savedRange, setSavedRange] = useState<RangeDays | null>(null);
   useEffect(() => {
     setSavedRange(readRange(storage()));
@@ -1230,11 +1248,18 @@ export function SnowField({
   useEffect(
     () =>
       register?.((date) => {
-        const target = stakeHourOn(hourly.times, date);
-        if (target !== null) setHour(target);
+        // A day past the chosen range widens the charts for this visit; the saved choice stays.
+        const wider = rangeShowing(dates, span, date);
+        const shown = wider ?? span;
+        const times = allHours.times.slice(0, rangeHours(allHours.times, dates, shown));
+        const target = stakeHourOn(times, date);
+        if (target !== null) {
+          if (shown !== span) setSavedRange(shown);
+          setHour(target);
+        }
         hoursRef.current?.scrollIntoView({ block: "start" });
       }),
-    [register, hourly.times],
+    [register, allHours.times, dates, span],
   );
   const [now, setNow] = useState<number | null>(startNow);
   useEffect(() => {
@@ -1415,12 +1440,12 @@ export function SnowField({
                     From the {ensemble.id === COMBINED_ID ? "ensembles" : ensemble.name}. A dash
                     means
                     {ensemble.id === COMBINED_ID ? " they don't" : " it doesn't"} cover the whole
-                    day.
+                    day.{span === 14 ? " The numbers are percent." : null}
                   </p>
                 </>
               }
             >
-              <ChanceRows ensemble={ensemble} times={hourly.times} />
+              <ChanceRows ensemble={ensemble} times={hourly.times} short={span === 14} />
             </Row>
           ) : null}
 
@@ -1440,7 +1465,7 @@ export function SnowField({
                     {someHidden ? "Models shown" : "All models"} <Shown text={read.snow.range} />
                     {bandsOn ? null : (
                       <>
-                        , middle <Shown text={read.snow.middle} /> (dotted)
+                        , average <Shown text={read.snow.middle} /> (dotted)
                       </>
                     )}
                   </p>

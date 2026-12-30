@@ -6,10 +6,10 @@ One in, one out: the range choice is a new setting kept on the device. It replac
 
 ## Product
 
-- **The heading** is "Hour by hour". Beside it, a choice of 3 days, 7 days or 14 days. With no saved choice it is 7 days above 700 px and 3 days at 700 px and narrower. The choice is kept on the device (localStorage) and shows again after a reload.
+- **The heading** is "Hour by hour". Beside it, a choice of 3 days, 7 days or 14 days. With no saved choice it is 7 days above 700 px and 3 days at 700 px and narrower. The field's media query is built from `PHONE_MAX_WIDTH` in `hour-by-hour.ts`, the same 700 px the stylesheet uses. The choice is kept on the device (localStorage) and shows again after a reload.
 - **Every chart follows the range:** the time scale, the day band under the slider, the slider itself, the chance rows and every chart. If the stake's hour is past the end of a newly chosen range, the stake moves to the range's last hour. With fewer days of data than the range, the charts show every day there is.
 - **The stake's first hour** is the last hour of the snowiest of the first 3 days, so it is inside whichever range is chosen. Before, it was the snowiest of the 5 days shown.
-- **At 14 days** the day band writes "Tu 29": two letters and the date, so each cell fits about 23 px at 360 px. Cells keep their share of the width and clip, so the band never scrolls sideways.
+- **At 14 days** the day band writes "Tu 29": two letters and the date, so each cell fits about 23 px at 360 px. Cells keep their share of the width and clip, so the band never scrolls sideways. The chance of snow cells are as narrow, so they drop the percent sign ("100", "<1") and their padding, and the row's note adds "The numbers are percent." A screen reader still hears "100%".
 - **A model that ends inside the range** stops its line at its last hour, with "<name> ends" on the snow total chart. Missing hours are gaps, never 0.
 - **Night:** every chart has a darker column from each sunset to the next sunrise, and before the first sunrise, behind the data. The times are the API's sunrise and sunset for each date (MEDI-275). A date without them gets no column rather than a guessed one. The colour is `--field-night` in `design.md`.
 - **A note under the model key:** "Past about day 5 the models step every 3 to 6 hours, so later days read as blocks, not exact hours."

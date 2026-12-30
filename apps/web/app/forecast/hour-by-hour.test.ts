@@ -4,7 +4,12 @@ import {
   RANGE_KEY,
   clampHour,
   dayBandWords,
+  chanceCellText,
   defaultRange,
+  isPhoneWidth,
+  PHONE_MAX_WIDTH,
+  PHONE_QUERY,
+  rangeShowing,
   groupHeaders,
   nightSpans,
   nightsWithin,
@@ -49,6 +54,36 @@ describe("range of days", () => {
   it("GivenTheWidth_WhenNothingIsSaved_ThenPhonesOpenOnThreeDaysAndWiderScreensOnSeven", () => {
     expect(defaultRange(true)).toBe(3);
     expect(defaultRange(false)).toBe(7);
+  });
+
+  it("GivenAScreenWidth_WhenNothingIsSaved_ThenSevenHundredPixelsAndNarrowerIsAPhone", () => {
+    // The field listens to PHONE_QUERY, which is built from the same number as isPhoneWidth.
+    expect(PHONE_QUERY).toBe(`(max-width: ${PHONE_MAX_WIDTH}px)`);
+    expect(PHONE_MAX_WIDTH).toBe(700);
+    expect(defaultRange(isPhoneWidth(360))).toBe(3);
+    expect(defaultRange(isPhoneWidth(700))).toBe(3);
+    expect(defaultRange(isPhoneWidth(701))).toBe(7);
+    expect(defaultRange(isPhoneWidth(1280))).toBe(7);
+  });
+
+  it("GivenAPressedDay_WhenItIsPastTheRange_ThenTheSmallestRangeThatHoldsItIsShown", () => {
+    const dates = Array.from(
+      { length: 14 },
+      (_, i) => `2026-12-${String(i + 10).padStart(2, "0")}`,
+    );
+    expect(rangeShowing(dates, 3, dates[2]!)).toBe(3);
+    expect(rangeShowing(dates, 3, dates[3]!)).toBe(7);
+    expect(rangeShowing(dates, 3, dates[7]!)).toBe(14);
+    expect(rangeShowing(dates, 7, dates[13]!)).toBe(14);
+    // A day already in view never narrows the range.
+    expect(rangeShowing(dates, 14, dates[0]!)).toBe(14);
+    expect(rangeShowing(dates, 3, "2027-01-05")).toBeNull();
+  });
+
+  it("GivenFourteenDays_WhenAChanceCellIsWritten_ThenThePercentSignIsLeftOff", () => {
+    expect(chanceCellText("100%", true)).toBe("100");
+    expect(chanceCellText("<1%", true)).toBe("<1");
+    expect(chanceCellText("100%", false)).toBe("100%");
   });
 
   it("GivenAStoredValue_WhenRead_ThenOnlyThreeSevenOrFourteenCount", () => {
@@ -124,7 +159,8 @@ describe("chart groups", () => {
     expect(headers.snow).toEqual({ reading: read.snow.range, note: "Lowest to highest model" });
     expect(headers.depth.reading).toBe("9–25″");
     expect(headers.temperature.reading).toBe(`${read.temperature.range}°F`);
-    expect(headers.water.reading).toBe("0.02″ snow");
+    // The average of the models since MEDI-334, not the median.
+    expect(headers.water).toEqual({ reading: "0.03″ snow", note: "Average of the models" });
     expect(headers.wind.reading).toBe("5 mph, gusts 21");
     for (const header of Object.values(headers)) expect(header.note.length).toBeGreaterThan(0);
   });
