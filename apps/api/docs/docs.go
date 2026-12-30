@@ -1898,6 +1898,11 @@ const docTemplate = `{
                     "description": "ForecastURL links to the center's forecast.",
                     "type": "string"
                 },
+                "issuedDate": {
+                    "description": "IssuedDate is the day the center published the forecast, YYYY-MM-DD in the area's time zone; left out\nwhen unknown. For expired, the page says \"No new avalanche forecast since\" that day.",
+                    "type": "string",
+                    "example": "2026-12-25"
+                },
                 "level": {
                     "description": "Level is 1 (Low) to 5 (Extreme), or null.",
                     "type": "integer",

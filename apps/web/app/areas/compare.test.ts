@@ -66,6 +66,7 @@ function glance(
       today: null,
       tomorrow: null,
       problems: [],
+      issuedDate: "",
       ...avalanche,
     },
   };
@@ -398,7 +399,10 @@ describe("elevations on the Areas table (MEDI-350)", () => {
 
   it("GivenTwoElevations_WhenSorted_ThenTheRangeAcrossThemCounts", () => {
     const single = glance({ next7d: range(5, 6.5) });
-    const sorted = sortRows([row("Single", single), row("Two", twoElevations)], DEFAULT_SORT);
+    const sorted = sortRows([row("Single", single), row("Two", twoElevations)], {
+      key: "next7d",
+      direction: "descending",
+    });
     expect(sorted.map((r) => r.area.name)).toEqual(["Two", "Single"]);
   });
 

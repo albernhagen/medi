@@ -1158,6 +1158,7 @@ function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
     today,
     tomorrow,
     problems,
+    issuedDate: shortText(value.issuedDate ?? "", 10) ?? "",
   };
 }
 

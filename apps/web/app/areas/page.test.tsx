@@ -440,7 +440,7 @@ describe("the comparison table (MEDI-318)", () => {
     const failed = /<tr class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
     expect(plain(failed)).toContain("Area 1");
     expect(failed.split("Didn&#x27;t load").length - 1).toBe(6);
-    expect(plain(html)).toContain("The avalanche forecast has expired.");
+    expect(plain(html)).toContain("No new avalanche forecast yet.");
     expect(html).not.toContain("danger-swatch-");
   });
 

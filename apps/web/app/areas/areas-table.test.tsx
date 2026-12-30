@@ -53,6 +53,7 @@ const glance: ApiGlance = {
     today: { above: 3, near: 3, below: 2 },
     tomorrow: { above: 3, near: 2, below: null },
     problems: ["Persistent Slab", "Wind Slab"],
+    issuedDate: "",
   },
 };
 
@@ -193,6 +194,7 @@ describe("AreasTable", () => {
     const expired = {
       ...glance.avalanche,
       status: "expired" as const,
+      issuedDate: "2026-12-28",
       today: null,
       tomorrow: null,
     };
@@ -203,7 +205,8 @@ describe("AreasTable", () => {
         fetchedAt={FETCHED}
       />,
     );
-    expect(plain(html)).toContain("The avalanche forecast has expired.");
+    expect(plain(html)).toContain("No new avalanche forecast since Mon, Dec 28.");
+    expect(plain(html)).not.toMatch(/expired/i);
     expect(html).not.toContain("danger-swatch-");
   });
 });

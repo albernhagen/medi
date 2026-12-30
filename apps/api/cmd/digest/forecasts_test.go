@@ -72,8 +72,8 @@ func TestForecastFromGivenNoCurrentForecastThenOneSentenceAndNoDanger(t *testing
 		now  time.Time
 		note string
 	}{
-		"expired flag":  {expired, summarytest.ContractNow, "The avalanche forecast has expired and the center has not published a new one yet."},
-		"past expiry":   {redMountainBundle(), summarytest.ContractNow.Add(11 * time.Hour), "The avalanche forecast has expired and the center has not published a new one yet."},
+		"expired flag":  {expired, summarytest.ContractNow, "No new avalanche forecast since Sun, Dec 27."},
+		"past expiry":   {redMountainBundle(), summarytest.ContractNow.Add(11 * time.Hour), "No new avalanche forecast since Sun, Dec 27."},
 		"off-season":    {missing, summarytest.ContractNow, "The avalanche center is off-season."},
 		"weather fails": {noWeather, summarytest.ContractNow, ""},
 	}

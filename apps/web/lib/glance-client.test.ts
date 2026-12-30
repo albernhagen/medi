@@ -48,6 +48,7 @@ const answer = {
     today: { above: 3, near: 2, below: null },
     tomorrow: { above: 4, near: 3, below: 2 },
     problems: ["Persistent Slab", "Wind Slab"],
+    issuedDate: "2026-12-25",
   },
   station: {
     name: "Mesa Lakes",
@@ -90,6 +91,7 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           today: { above: 3, near: 2, below: null },
           tomorrow: { above: 4, near: 3, below: 2 },
           problems: ["Persistent Slab", "Wind Slab"],
+          issuedDate: "2026-12-25",
         },
         station: {
           name: "Mesa Lakes",
@@ -169,7 +171,7 @@ describe("toApiGlance", () => {
         freezingToday: null,
         freezingTomorrow: null,
       },
-      avalanche: { centerShortName: "", today: null, tomorrow: null, problems: [] },
+      avalanche: { centerShortName: "", today: null, tomorrow: null, problems: [], issuedDate: "" },
     });
   });
 

@@ -362,3 +362,22 @@ func TestGetAreaGlance_GivenTheWeatherFailed_ThenNoElevations(t *testing.T) {
 		t.Errorf("body = %s", w.Body)
 	}
 }
+
+func TestGetAreaGlance_GivenAnExpiredForecast_ThenTheDayItWasPublishedInItsZone(t *testing.T) {
+	expired := sampleAvalanche()
+	expired.Expired = true
+	// 9 PM on Monday in Denver, already Tuesday in UTC.
+	expired.PublishedTime = time.Date(2026, 12, 29, 4, 0, 0, 0, time.UTC)
+	expired.TimeZone = "America/Denver"
+	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{today: sampleToday()}, &stubAvalancheService{forecast: expired})
+	_, body := getGlance(t, app, id, "uid-1")
+	if body.Avalanche.Status != "expired" || body.Avalanche.IssuedDate != "2026-12-28" {
+		t.Errorf("avalanche = %+v, want expired with issuedDate 2026-12-28", body.Avalanche)
+	}
+	// No zone known: no day, rather than a day in the wrong zone.
+	expired.TimeZone = ""
+	_, body = getGlance(t, app, id, "uid-1")
+	if body.Avalanche.IssuedDate != "" {
+		t.Errorf("issuedDate = %q, want none", body.Avalanche.IssuedDate)
+	}
+}

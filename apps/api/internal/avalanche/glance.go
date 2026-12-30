@@ -36,8 +36,9 @@ type DangerGlance struct {
 	ValidDay string
 	Date     string
 	DayName  string
-	// CenterName, ExpiresAt and ForecastURL are set whenever a forecast came back.
+	// CenterName, PublishedAt, ExpiresAt and ForecastURL are set whenever a forecast came back.
 	CenterName  string
+	PublishedAt time.Time
 	ExpiresAt   time.Time
 	ForecastURL string
 	// Warning is true when the forecast carries a special public avalanche warning and hasn't expired.
@@ -74,7 +75,7 @@ func Glance(f *AvalancheForecast, err error) DangerGlance {
 	case err != nil || f == nil:
 		return DangerGlance{Status: GlanceFailed}
 	}
-	g := DangerGlance{CenterName: f.Center.Name, CenterShortName: f.Center.Id, ExpiresAt: f.ExpiresTime, ForecastURL: f.ForecastURL}
+	g := DangerGlance{CenterName: f.Center.Name, CenterShortName: f.Center.Id, PublishedAt: f.PublishedTime, ExpiresAt: f.ExpiresTime, ForecastURL: f.ForecastURL}
 	switch {
 	case f.Expired:
 		g.Status = GlanceExpired
@@ -179,4 +180,28 @@ func dayWord(validDay string) string {
 		return "today"
 	}
 	return validDay
+}
+
+// NoNewForecast is the one sentence Medi shows in place of an expired forecast: the center has not
+// posted a new one, and the day it posted the last. "Expired" alone read as if Medi were broken (Andy,
+// 2026-12-30). zone is the area's IANA time zone; with no publish time or no usable zone the day is
+// left out, since a day in the wrong zone can be the wrong day.
+func NoNewForecast(published time.Time, zone string) string {
+	if day := PublishedDay(published, zone); day != "" {
+		t, _ := time.Parse(time.DateOnly, day)
+		return "No new avalanche forecast since " + t.Format("Mon, Jan 2") + "."
+	}
+	return "No new avalanche forecast yet."
+}
+
+// PublishedDay is the day a forecast was published in zone, YYYY-MM-DD, or "" with no time or zone.
+func PublishedDay(published time.Time, zone string) string {
+	if published.IsZero() || zone == "" {
+		return ""
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return ""
+	}
+	return published.In(loc).Format(time.DateOnly)
 }

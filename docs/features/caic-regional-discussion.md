@@ -7,7 +7,7 @@ On a forecast page whose avalanche forecast comes from the Colorado Avalanche In
 - A "Regional Discussion" section sits under the avalanche forecast's text, inside "Read the full forecast" (MEDI-290), only for a point avalanche.org gives to CAIC. It loads on its own after the avalanche forecast; nothing shows while it loads.
 - A named account sees the discussion word for word: its title (such as "Central Mountains"), the issue time in the point's time zone, a link to https://avalanche.state.co.us/ and the text, in the avalanche text section's style.
 - Every other account sees one line saying CAIC writes a longer Regional Discussion on its site, with the link.
-- An expired discussion shows only that it expired, when, and the link.
+- An expired discussion shows only "No new CAIC discussion since {day}" (the day CAIC issued the last one) and the link.
 - When CAIC has asked not to be read (robots.txt, or a 401, 403 or 429), the section says Medi stopped reading CAIC's site for a day, and shows the link.
 - When the discussion fails to load, only this section says so, with the link; the rest of the avalanche forecast still shows.
 - The daily digest email no longer quotes the discussion, for anyone (MEDI-472, [ADR-0191](../architecture/adr/0191-digest-links-to-medi-for-full-text.md)). Each CAIC area's block links to CAIC's page and to the area's page in Medi, where the named accounts read the full text. From MEDI-177 until then, the named accounts' emails quoted it ([ADR-0102](../architecture/adr/0102-caic-discussion-in-the-owners-daily-digest.md)). The digest job no longer reads it at all.

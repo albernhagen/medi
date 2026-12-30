@@ -2,6 +2,7 @@
 // wind, temperature and avalanche danger the Areas page's comparison table shows (compare.ts,
 // MEDI-318). Pure functions only: no React, no fetch, no clock.
 
+import { noNewSince } from "../../lib/no-new-forecast";
 import type { RateLimited } from "../../lib/rate-limit";
 
 /** The lowest and highest model's snow over a window, in inches, and how many models cover all of it. */
@@ -87,6 +88,8 @@ export interface ApiGlanceAvalanche {
   tomorrow: ApiBandDangers | null;
   /** Today's avalanche problem names, primary first. */
   problems: string[];
+  /** The day the center published the forecast, YYYY-MM-DD in the area's time zone; "" when unknown. */
+  issuedDate: string;
 }
 
 export interface ApiGlance {
@@ -173,7 +176,7 @@ export function dangerLine(avalanche: ApiGlanceAvalanche): DangerLine {
     case "summary":
       return sentence("The avalanche center published a summary with no danger rating.");
     case "expired":
-      return sentence("The avalanche forecast has expired.");
+      return sentence(`${noNewSince(avalanche.issuedDate)}.`);
     case "off_season":
       return sentence("The avalanche center is off-season.");
     case "no_zone":
