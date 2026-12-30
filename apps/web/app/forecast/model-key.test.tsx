@@ -58,8 +58,11 @@ const field = (props: { hidden?: string[]; hour?: number; phone?: boolean } = {}
       startHidden={props.hidden ?? []}
     />,
   );
-const key = (html: string) =>
-  html.slice(html.indexOf('aria-label="Models"'), html.indexOf('<div class="field-hours"'));
+/** The key's markup: it sits in the sticky block, under the stake row and before the first chart. */
+const key = (html: string) => {
+  const start = html.indexOf('aria-label="Models"');
+  return html.slice(start, html.indexOf('<div class="field-row', start));
+};
 /** The markup of one chart row, from its heading to the next row's. */
 const row = (html: string, heading: string) => {
   const start = html.indexOf(`>${heading}<`);
@@ -72,27 +75,46 @@ const chart = (html: string, heading: string) => {
 };
 
 describe("model key", () => {
-  it("GivenTheForecast_WhenItLoads_ThenTheKeyHasOneChipPerModelGroupedByKind", () => {
+  it("GivenTheForecast_WhenItLoads_ThenTheKeyHasOneCheckedBoxPerModelInOneRow", () => {
     const html = key(field());
-    const groups = [...html.matchAll(/<h3 class="key-label"[^>]*>([^<]+)<\/h3>/g)].map((m) => m[1]);
-    expect(groups).toEqual(["Blend", "Conventional", "AI"]);
-    const chips = [...html.matchAll(/class="chip-name">([^<]+)</g)].map((m) => m[1]);
-    expect(chips).toEqual(["NBM", "ECMWF", "GEM", "GFS", "ICON", "RRFS", "AIFS", "AIGFS"]);
-    expect(html.match(/aria-pressed="true"/g)).toHaveLength(8);
+    const names = [...html.matchAll(/class="key-name"[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(names).toEqual(["NBM", "ECMWF", "GEM", "GFS", "ICON", "RRFS", "AIFS", "AIGFS"]);
+    const boxes = [...html.matchAll(/<input type="checkbox"[^>]*>/g)].map((m) => m[0]);
+    expect(boxes).toHaveLength(8);
+    for (const box of boxes) expect(box).toContain('checked=""');
+    expect(boxes[0]).toContain('aria-label="NBM line"');
+    // Each box carries the line sample, drawn as on the charts.
+    expect(html).toMatch(
+      /<label class="key-check"><input [^>]*aria-label="ECMWF line"[^>]*\/><svg class="line-sample"[^>]*><line class="line model-ecmwf"/,
+    );
+    expect(html).toContain('aria-label="Show only ECMWF"');
     expect(html).toContain('aria-label="About ECMWF"');
+    // Every model is on, so Show all has nothing to do.
+    expect(html).toMatch(/<button type="button" class="key-all" disabled="">Show all<\/button>/);
+    // No group headings: one row.
+    expect(html).not.toContain("<h3");
   });
 
-  it("GivenTheStake_WhenTheKeyIsRead_ThenEachChipShowsItsSnowTotalOrEnded", () => {
-    expect(plain(key(field({ hour: 47 })))).toContain("AIFS line,3.0″3.0 inches");
-    expect(plain(key(field({ hour: 100 })))).toContain("AIFS line,ended");
+  it("GivenTheHourlyCharts_WhenDrawn_ThenTheKeySticksWithTheStakeRowAboveEveryChart", () => {
+    const html = field({ phone: false });
+    const sticky = html.slice(html.indexOf('class="field-sticky"'), html.indexOf(">Snow total<"));
+    expect(sticky).toContain('class="field-row row-slider');
+    expect(sticky.indexOf('class="day-band')).toBeLessThan(sticky.indexOf('aria-label="Models"'));
+    expect(html.indexOf('class="field-hours"')).toBeLessThan(html.indexOf('class="field-sticky"'));
   });
 
-  it("GivenAChipPressed_WhenDrawn_ThenItsLineGoesFromEveryChartAndTheShadingFollows", () => {
+  it("GivenAModelUnchecked_WhenDrawn_ThenItsLineGoesFromEveryChartAndTheShadingFollows", () => {
     const all = field({ phone: false });
     // RRFS is a copy of NBM here, so both go to move the shading.
     const off = field({ hidden: ["NcepNbmConus", "NcepRrfsConus"], phone: false });
-    expect(key(off)).toMatch(/<li class="chip chip-off"><button[^>]*aria-pressed="false"/);
-    expect(key(off).match(/aria-pressed="false"/g)).toHaveLength(2);
+    expect(key(off)).toMatch(
+      /<li class="key-item key-off"><label class="key-check"><input type="checkbox" aria-label="NBM line"/,
+    );
+    const unchecked = [...key(off).matchAll(/<input type="checkbox"[^>]*>/g)].filter(
+      (m) => !m[0].includes("checked"),
+    );
+    expect(unchecked).toHaveLength(2);
+    expect(key(off)).toMatch(/<button type="button" class="key-all">Show all<\/button>/);
     for (const heading of ["Snow total", "Temperature"]) {
       expect(chart(all, heading)).toContain('class="line model-nbm"');
       expect(chart(off, heading)).not.toContain('class="line model-nbm"');
@@ -105,9 +127,34 @@ describe("model key", () => {
     // The readings beside each chart list only the lines that are on.
     expect(plain(row(off, "Snow total"))).not.toContain("NBM");
     expect(plain(row(off, "Snow total"))).toContain("Models shown");
-    expect(plain(key(off))).not.toMatch(/Shading: lowest to highest of NBM/);
-    // Pressed again, the line is back.
+    expect(plain(off)).not.toMatch(/Shading: lowest to highest of NBM/);
+    expect(plain(all)).toMatch(/Shading: lowest to highest of NBM/);
+    // Checked again, the line is back.
     expect(chart(field({ hidden: [] }), "Snow total")).toContain('class="line model-nbm"');
+  });
+
+  it("GivenOneModelOn_WhenTheKeyIsDrawn_ThenItsNameOffersEveryModelBack", () => {
+    const others = view.hourly.models.map((m) => m.id).filter((id) => id !== "EcmwIfs");
+    const html = key(field({ hidden: others }));
+    expect(html).toContain('aria-label="ECMWF: show all models"');
+    expect(html).toContain('aria-label="Show only NBM"');
+  });
+
+  it("GivenEachChartWithModelLines_WhenDrawn_ThenEachLineIsNamedAtItsRightEndInItsColour", () => {
+    const html = field({ phone: false });
+    for (const heading of ["Snow total", "Temperature", "Snow depth"]) {
+      const names = [
+        ...chart(html, heading).matchAll(/class="tick line-name model-([a-z]+)"[^>]*>([^<]+)</g),
+      ];
+      expect(names.length).toBeGreaterThanOrEqual(2);
+      for (const [, cls, text] of names) {
+        const model = view.hourly.models.find((m) => m.name === text)!;
+        expect(model.key).toBe(cls);
+      }
+    }
+    // An unchecked model has no name on any chart.
+    const off = field({ hidden: ["EcmwIfs"], phone: false });
+    expect(chart(off, "Temperature")).not.toContain("line-name model-ecmwf");
   });
 
   it("GivenAModelOutOfConsensus_WhenDrawn_ThenItHasItsOwnLineButNotInTheShadingNote", () => {
@@ -118,7 +165,9 @@ describe("model key", () => {
 
   it("GivenARunThatEnds_WhenTheSnowTotalIsDrawn_ThenItsLineStopsWithAnEndsLabel", () => {
     const snow = chart(field(), "Snow total");
-    expect(snow).toContain(">AIFS ends</text>");
+    expect(snow).toMatch(/class="tick end-label model-aifs"[^>]*>AIFS ends<\/text>/);
+    // A line that stops early is named by its "ends" label, not again at the right edge.
+    expect(snow).not.toMatch(/line-name model-aifs/);
     const aifs = snow.match(/class="line model-aifs" d="([^"]+)"/)![1]!;
     // The path's last point is at hour 77 of 120, never a drop to zero after it.
     const xs = [...aifs.matchAll(/[ML]([\d.]+),/g)].map((m) => Number(m[1]));
@@ -131,11 +180,11 @@ describe("model key", () => {
     const html = renderToStaticMarkup(
       <ModelKey
         models={models}
-        hidden={new Set()}
-        hour={0}
+        hidden={[]}
         open="EcmwfAifs025Single"
-        shading=""
         onToggle={() => {}}
+        onName={() => {}}
+        onShowAll={() => {}}
         onOpen={() => {}}
       />,
     );
@@ -173,13 +222,36 @@ describe("model key styles", () => {
     for (const t of tokens) expect(danger).not.toContain(t);
   });
 
-  it("GivenAChip_WhenStyled_ThenBothButtonsAre44PxAndTheChipsWrap", () => {
-    expect(rule(".chip button")).toContain("min-height: 44px");
-    expect(rule(".chip .chip-about")).toContain("min-width: 44px");
+  it("GivenTheKey_WhenStyled_ThenEveryTargetIs44PxAndTheRowIsOneLineAtAFixedHeight", () => {
+    expect(rule(".key-check")).toContain("min-height: 44px");
+    expect(rule(".key-check")).toContain("min-width: 44px");
+    expect(rule(".key-item button,\n.key-all")).toContain("min-height: 44px");
+    expect(rule(".key-item .key-about")).toContain("min-width: 44px");
     expect(rule(".model-card-close")).toContain("min-height: 44px");
-    expect(rule(".key-chips")).toContain("flex-wrap: wrap");
-    expect(rule(".key-groups")).toContain("flex-wrap: wrap");
-    expect(rule(".chip")).toContain("max-width: 100%");
+    const row = rule(".key-row");
+    expect(row).toContain("flex-wrap: nowrap");
+    expect(row).toContain("height: 60px");
+    expect(row).toContain("overflow-x: auto");
+    expect(row).toContain("overflow-y: hidden");
+    // The row scrolls inside itself; the blocks around it can't grow past the page.
+    expect(rule(".field-hours")).toContain("grid-template-columns: minmax(0, 1fr)");
+    expect(rule(".field-sticky")).toContain("grid-template-columns: minmax(0, 1fr)");
+    expect(rule('.model-key[role="group"]')).toContain("min-width: 0");
+    // The card opens over the charts, so opening it never changes the key's height.
+    expect(rule(".model-key .model-card")).toContain("position: absolute");
+  });
+
+  it("GivenTheStakeRowAndKey_WhenStyled_ThenTheyStickTogetherAtTheTop", () => {
+    const sticky = rule(".field-sticky");
+    expect(sticky).toContain("position: sticky");
+    expect(sticky).toContain("top: 0");
+    expect(sticky).toContain("background: var(--field)");
+  });
+
+  it("GivenALineName_WhenStyled_ThenItTakesItsLinesColourOverAFieldRim", () => {
+    expect(css).toMatch(/\.plot \.line-name\.model-aifs \{\s*fill: var\(--model-ecmwf\);/);
+    expect(css).toMatch(/\.plot \.line-name\.model-nbm \{\s*fill: var\(--model-nbm\);/);
+    expect(rule(".plot .end-label,\n.plot .line-name")).toContain("stroke: var(--field)");
   });
 });
 
