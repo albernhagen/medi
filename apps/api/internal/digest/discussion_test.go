@@ -1,157 +1,157 @@
 package digest
 
 import (
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
+
+// Quiet areas, Canadian blocks and the links that replace the full text (MEDI-472).
 
 func disc(office, text string) *Discussion {
 	return &Discussion{OfficeID: office, TimeZone: "America/Denver", Text: text,
 		IssuedAt: time.Date(2026, 12, 27, 13, 5, 0, 0, time.UTC)}
 }
 
-func TestComposeShowsTheFullDiscussionWithItsIssueTime(t *testing.T) {
+// quietForecast meets the quiet-area rule: no warning or alert, danger 2 at most, and 0.8 inches at
+// the top of the model range for the next 3 days.
+func quietForecast() Forecast {
 	fc := redMountainForecast()
-	fc.Discussion = disc("GJT", "A trough moves in\ntonight.\n\n&&\n\nSnow follows on Monday.\n\n$$")
-	msg := compose(t, AreaForecast{Area: redMountain, Forecast: fc})
-	for _, part := range []string{msg.Body, msg.HTML} {
-		for _, want := range []string{"NWS GJT", "Issued Sun Dec 27, 6:05 AM MST", "A trough moves in tonight.", "Snow follows on Monday."} {
-			if !strings.Contains(part, want) {
-				t.Errorf("missing %q in:\n%s", want, part)
+	fc.Avalanche.Bands = []Band{{Name: "Above treeline", Level: 2}, {Name: "Near treeline", Level: 1}, {Name: "Below treeline", Level: 1}}
+	fc.Outlook = &Outlook{Snow24h: &SnowSpan{0, 0.2}, Snow3d: &SnowSpan{0, 0.8}, Snow7d: &SnowSpan{0, 0.9}}
+	return fc
+}
+
+func TestIsQuietFollowsTheRule(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*Forecast)
+		want   bool
+	}{
+		"quiet":                      {func(*Forecast) {}, true},
+		"danger 3 in one band":       {func(f *Forecast) { f.Avalanche.Bands[2].Level = 3 }, false},
+		"no rating in one band":      {func(f *Forecast) { f.Avalanche.Bands[0].Level = 0 }, true},
+		"no bands":                   {func(f *Forecast) { f.Avalanche.Bands = nil }, true},
+		"no current rating":          {func(f *Forecast) { f.Avalanche.Note = "Off-season."; f.Avalanche.Bands[0].Level = 4 }, true},
+		"a warning":                  {func(f *Forecast) { f.Warning = true }, false},
+		"an alert":                   {func(f *Forecast) { f.Alerts = []Alert{{Type: "statement", Name: "special weather statement"}} }, false},
+		"alerts could not be read":   {func(f *Forecast) { f.AlertsNote = "Medi could not read the alerts." }, false},
+		"1 inch in 3 days":           {func(f *Forecast) { f.Outlook.Snow3d.HighIn = 1 }, false},
+		"no 3-day snow":              {func(f *Forecast) { f.Outlook.Snow3d = nil }, false},
+		"no outlook":                 {func(f *Forecast) { f.Outlook = nil }, false},
+		"forecast failed":            {func(f *Forecast) { f.Failed = true }, false},
+		"avalanche forecast not out": {func(f *Forecast) { f.NotOut = true }, false},
+	} {
+		fc := quietForecast()
+		c.change(&fc)
+		if got := isQuiet(fc); got != c.want {
+			t.Errorf("%s: isQuiet = %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestComposeGivenAQuietAreaThenItHasARowAndANameInTheQuietLineButNoBlock(t *testing.T) {
+	red := redMountainForecast()
+	red.Outlook = outlook(12)
+	msg := compose(t, AreaForecast{redMountain, red}, AreaForecast{Area{Name: "Alta"}, quietForecast()},
+		AreaForecast{Area{Name: "Brighton"}, quietForecast()})
+	rows := tableRows(t, msg.HTML)
+	if len(rows) != 4 || !strings.HasPrefix(rows[2][0], "Alta 2 Moderate") || rows[2][2] != "0–0.8″" {
+		t.Fatalf("rows %q, want a row for each quiet area", rows)
+	}
+	html, _ := visibleText(t, msg.HTML)
+	for name, part := range map[string]string{"text": msg.Body, "html": html} {
+		if n := strings.Count(part, "Avalanche danger today"); n != 1 {
+			t.Errorf("%s part: %d blocks, want 1", name, n)
+		}
+		inOrder(t, name, part, "Red Mountain Pass", "Weather", "Quiet today: Alta, Brighton.", quietRule)
+		if strings.Count(part, "Alta") != 2 {
+			t.Errorf("%s part: want Alta in its row and the quiet line only:\n%s", name, part)
+		}
+		// The quiet rows show Open-Meteo's snow, so the credit stays.
+		if !strings.Contains(part, "Weather data by Open-Meteo.com") {
+			t.Errorf("%s part lost the Open-Meteo credit", name)
+		}
+	}
+	// With no portal address a quiet area's name links to the quiet line, a busy one's to its block.
+	if !strings.Contains(msg.HTML, `href="#rest"`) || !strings.Contains(msg.HTML, `id="rest"`) || !strings.Contains(msg.HTML, `href="#area-1"`) {
+		t.Error("the table's in-page links are wrong")
+	}
+	// No quiet areas, no quiet line.
+	if one := compose(t, AreaForecast{redMountain, red}); strings.Contains(one.Body, "Quiet today") || strings.Contains(one.HTML, "Quiet today") {
+		t.Error("a quiet line with no quiet area")
+	}
+}
+
+// whistler is a Canadian area: Avalanche Canada's highlights as the bottom line, Environment Canada's
+// town forecast and alerts.
+var whistler = Area{Name: "Whistler", PortalURL: "https://medi.example/forecast?latitude=50.1&longitude=-122.9"}
+
+func whistlerForecast() Forecast {
+	return Forecast{
+		Avalanche: Avalanche{Center: "Avalanche Canada", Zone: "Sea To Sky", URL: "https://avalanche.ca/forecasts/sea-to-sky",
+			Bands:       []Band{{Name: "Alpine", Level: 3}, {Name: "Treeline", Level: 2}, {Name: "Below treeline", Level: 1}},
+			KeyMessages: strings.Repeat("Wind slabs are building in the alpine. ", 12) + "Highlights end here.",
+			TimeZone:    "America/Vancouver"},
+		Town: &TownForecast{Town: "Whistler", DistanceKm: 4, Periods: []TownPeriod{{Name: "Tonight", Text: "Snow. Low minus 5."}}},
+		Alerts: []Alert{{Type: "warning", Name: "snowfall warning", Text: "20 cm of snow expected."},
+			{Type: "statement", Name: "special weather statement", Text: "Heavy snow at times."}},
+		Outlook: &Outlook{Snow3d: &SnowSpan{0, 0.2}},
+		Weather: []WeatherDay{{Date: "2026-12-27", Today: true, SnowLowIn: f(0), SnowHighIn: f(0)}},
+	}
+}
+
+func TestComposeGivenACanadianAreaThenItsBlockUsesTheHighlightsAlertTitlesAndTheSameLinks(t *testing.T) {
+	msg := compose(t, AreaForecast{whistler, whistlerForecast()})
+	html, hrefs := visibleText(t, msg.HTML)
+	for name, part := range map[string]string{"text": msg.Body, "html": html} {
+		inOrder(t, name, part, "Avalanche danger today", "3 Considerable, alpine", "Bottom line", "Wind slabs are building",
+			cutLine, "Full forecast at Avalanche Canada", "Avalanche forecast in Medi", "Weather",
+			"Alerts", "Warning: snowfall warning; Statement: special weather statement", "Town forecast and alerts in Medi", "Open in Medi",
+			ecccCredit)
+		for _, gone := range []string{"Highlights end here.", "20 cm of snow expected.", "Snow. Low minus 5.", "Town forecast for Whistler"} {
+			if strings.Contains(part, gone) {
+				t.Errorf("%s part: %q shows", name, gone)
 			}
 		}
 	}
+	for _, want := range []string{whistler.PortalURL + "#avalanche", whistler.PortalURL + "#discussion", "https://avalanche.ca/forecasts/sea-to-sky"} {
+		if !strings.Contains(strings.Join(hrefs, " "), want) || !strings.Contains(msg.Body, want) {
+			t.Errorf("a part has no link to %s", want)
+		}
+	}
+	// The same quiet rule: with no alert and low danger and snow, a Canadian area gets no block.
+	quiet := whistlerForecast()
+	quiet.Alerts = nil
+	quiet.Avalanche.Bands[0].Level = 2
+	msg = compose(t, AreaForecast{whistler, quiet})
+	if !strings.Contains(msg.Body, "Quiet today: Whistler.") || strings.Contains(msg.Body, "Avalanche danger today") {
+		t.Errorf("a quiet Canadian area got a block:\n%s", msg.Body)
+	}
 }
 
-func TestComposeGivenTwoAreasInOneOfficeThenTheDiscussionIsOnce(t *testing.T) {
+func TestComposeGivenAUSAreaThenTheDiscussionLinkSaysSo(t *testing.T) {
 	fc := redMountainForecast()
-	fc.Discussion = disc("GJT", "Unique discussion words.")
-	other := fc
-	msg := compose(t,
-		AreaForecast{Area: Area{Name: "Aspen"}, Forecast: fc},
-		AreaForecast{Area: Area{Name: "Vail"}, Forecast: other})
-	for _, part := range []string{msg.Body, msg.HTML} {
-		if n := strings.Count(part, "Unique discussion words."); n != 1 {
-			t.Errorf("discussion shown %d times, want 1", n)
-		}
-		if !strings.Contains(part, "Used for: Aspen, Vail") {
-			t.Errorf("missing the shared areas line in:\n%s", part)
-		}
+	fc.Discussion = disc("GJT", "Snow tonight.")
+	msg := compose(t, AreaForecast{vail, fc})
+	if !strings.Contains(msg.Body, "Forecast discussion in Medi\n"+vail.PortalURL+"#discussion") || strings.Contains(msg.Body, "Snow tonight.") {
+		t.Errorf("want the discussion link and no discussion text:\n%s", msg.Body)
 	}
 }
 
-func TestComposeGivenTwoOfficesThenEachDiscussionShows(t *testing.T) {
-	a, b := redMountainForecast(), redMountainForecast()
-	a.Discussion = disc("GJT", "Grand Junction words.")
-	b.Discussion = disc("SLC", "Salt Lake words.")
-	msg := compose(t, AreaForecast{Area: Area{Name: "A"}, Forecast: a}, AreaForecast{Area: Area{Name: "B"}, Forecast: b})
-	if !strings.Contains(msg.Body, "Grand Junction words.") || !strings.Contains(msg.Body, "Salt Lake words.") {
-		t.Errorf("both discussions should show:\n%s", msg.Body)
+// A Canadian area past the size cap keeps only its row, whose Warning comes from Environment Canada's
+// alerts, so the footer still credits Environment Canada.
+func TestRenderGivenACanadianRowWithNoBlockThenTheFooterStillCreditsEnvironmentCanada(t *testing.T) {
+	msg, err := render("owner@example.com", []AreaForecast{{whistler, whistlerForecast()}}, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestComposeShowsCanadianTownForecastAndAlertsInsteadOfADiscussion(t *testing.T) {
-	fc := Forecast{
-		Avalanche: Avalanche{Note: "The center publishes this forecast on its own page.", TimeZone: "America/Denver"},
-		Town: &TownForecast{Town: "Whistler", DistanceKm: 4, TimeZone: "America/Denver",
-			IssuedAt: time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC),
-			Periods:  []TownPeriod{{Name: "Tonight", Text: "Snow. Low minus 5."}}},
-		Alerts: []Alert{{Type: "warning", Name: "snowfall warning", Text: "20 cm of snow expected.",
-			ExpiresAt: time.Date(2026, 12, 28, 14, 0, 0, 0, time.UTC), TimeZone: "America/Denver"}},
-	}
-	msg := compose(t, AreaForecast{Area: Area{Name: "Whistler"}, Forecast: fc})
-	for _, part := range []string{msg.Body, msg.HTML} {
-		for _, want := range []string{"Town forecast for Whistler (4 km away)", "Issued Sun Dec 27, 7:00 AM MST",
-			"Tonight", "Snow. Low minus 5.", "Warning: snowfall warning", "20 cm of snow expected.", "Data Source: Environment and Climate Change Canada", "Expires Mon Dec 28, 7:00 AM MST"} {
-			if !strings.Contains(part, want) {
-				t.Errorf("missing %q in:\n%s", want, part)
-			}
+	html, _ := visibleText(t, msg.HTML)
+	for name, part := range map[string]string{"text": msg.Body, "html": html} {
+		if !strings.Contains(part, "No room in this email for Whistler") || !strings.Contains(part, "Warning") {
+			t.Fatalf("%s part: want Whistler's row with a warning and no block:\n%s", name, part)
 		}
-		if strings.Contains(part, "Area forecast discussion") {
-			t.Errorf("a Canadian area must not show an NWS discussion")
+		if !strings.Contains(part, ecccCredit) {
+			t.Errorf("%s part has no Environment Canada credit", name)
 		}
-	}
-}
-
-func TestComposeEscapesDiscussionText(t *testing.T) {
-	fc := redMountainForecast()
-	fc.Discussion = disc("GJT", "<script>alert(1)</script>")
-	msg := compose(t, AreaForecast{Area: redMountain, Forecast: fc})
-	if strings.Contains(msg.HTML, "<script>") {
-		t.Error("discussion text must be escaped in HTML")
-	}
-}
-
-func TestComposeCutsAVeryLongDiscussionAndSaysSo(t *testing.T) {
-	fc := redMountainForecast()
-	fc.Discussion = disc("GJT", strings.Repeat("word ", MaxDiscussionRunes))
-	msg := compose(t, AreaForecast{Area: redMountain, Forecast: fc})
-	if !strings.Contains(msg.Body, "The discussion continues on the NWS site.") {
-		t.Error("a cut discussion should say so")
-	}
-}
-
-func TestComposeGivenABlankDiscussionThenANoteInTheArea(t *testing.T) {
-	fc := redMountainForecast()
-	fc.Discussion = disc("GJT", " \n ")
-	msg := compose(t, AreaForecast{Area: redMountain, Forecast: fc})
-	for _, part := range []string{msg.Body, msg.HTML} {
-		if !strings.Contains(part, "The forecast discussion came without text.") || strings.Contains(part, "NWS GJT") {
-			t.Errorf("want only the note:\n%s", part)
-		}
-	}
-}
-
-func TestComposeGivenCutAlertAndTownTextThenSaysWhereTheRestIs(t *testing.T) {
-	msg := compose(t, AreaForecast{Area: Area{Name: "Whistler"}, Forecast: Forecast{
-		Town:   &TownForecast{Town: "Whistler", Periods: []TownPeriod{{Name: "Tonight", Text: "Snow."}}, Cut: true},
-		Alerts: []Alert{{Type: "warning", Name: "snowfall warning", Text: strings.Repeat("snow ", MaxAlertRunes)}},
-	}})
-	for _, part := range []string{msg.Body, msg.HTML} {
-		for _, want := range []string{"Some alert text is left out here.", "The town forecast continues at weather.gc.ca."} {
-			if !strings.Contains(part, want) {
-				t.Errorf("missing %q", want)
-			}
-		}
-	}
-}
-
-// 25 areas is the most one person can save (areas.MaxAreas); 6 alerts and 6 periods are the bundle's caps.
-func TestComposeKeepsTheLargestDigestInsideTheMailersLimitWithEveryAlertTitle(t *testing.T) {
-	canada := longForecast()
-	canada.Town = &TownForecast{Town: "Whistler", DistanceKm: 4}
-	for i := range 6 {
-		canada.Town.Periods = append(canada.Town.Periods, TownPeriod{Name: "Tonight", Text: strings.Repeat("snow ", 200)})
-		canada.Alerts = append(canada.Alerts, Alert{Type: "warning", Name: "snowfall warning " + strconv.Itoa(i), Text: strings.Repeat("snow ", 400),
-			ExpiresAt: time.Date(2026, 12, 28, 14, 0, 0, 0, time.UTC)})
-	}
-	var ca, us []AreaForecast
-	for i := range 25 {
-		name := Area{Name: "Area " + strconv.Itoa(i)}
-		ca = append(ca, AreaForecast{name, canada})
-		fc := longForecast()
-		fc.Discussion = disc("O"+strconv.Itoa(i), strings.Repeat("word ", MaxDiscussionRunes/5))
-		us = append(us, AreaForecast{name, fc})
-	}
-	for name, list := range map[string][]AreaForecast{"canada": ca, "us": us} {
-		msg := compose(t, list...)
-		t.Logf("%s: HTML %d bytes, text %d bytes", name, len(msg.HTML), len(msg.Body))
-		// The mailers refuse a body over 192 KB (smtpmail.MaxBodyBytes, resendmail.MaxBodyBytes).
-		if n := len(msg.HTML) + len(msg.Body); n > 192<<10 {
-			t.Errorf("%s: both parts are %d bytes, over the mailers' 192 KB", name, n)
-		}
-		if name == "canada" && strings.Count(msg.Body, "Warning: snowfall warning ") != 25*6 {
-			t.Error("an alert title was dropped")
-		}
-	}
-}
-
-func TestComposeGivenOneAreaThenKeepsTheWholeDiscussionBesideALongForecast(t *testing.T) {
-	fc := longForecast()
-	fc.Discussion = disc("GJT", strings.Repeat("word ", 1600)+"last words")
-	if msg := compose(t, AreaForecast{redMountain, fc}); !strings.Contains(msg.HTML, "last words") {
-		t.Error("an 8,000 character discussion was cut in a one-area digest")
 	}
 }
