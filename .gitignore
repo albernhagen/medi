@@ -62,3 +62,6 @@ next-env.d.ts
 
 # The map library worker, copied from node_modules before each web build (MEDI-516)
 /apps/web/public/maplibre-gl-worker.mjs
+
+# Project baseline (andy-intelligence)
+.andy/deploy-choices.json
