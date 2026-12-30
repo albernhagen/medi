@@ -242,4 +242,16 @@ describe("table at 760 px and narrower", () => {
     }
     expect(css).toMatch(/\.areas-groups \{\s*display: none;/);
   });
+
+  it("GivenARatedDay_WhenDrawn_ThenTheDayItsMarkAndItsRatingShareOneLine", () => {
+    // The forecast page's .danger-day is a grid that stacks its parts. The table must not use it.
+    const source = readFileSync(new URL("./areas-table.tsx", import.meta.url), "utf8");
+    expect(source).not.toMatch(/className="danger-day"/);
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.danger-line \{[^}]*display: flex;/);
+    expect(css).toMatch(/\.danger-rating \{[^}]*white-space: nowrap;/);
+    // The page is wide enough for seven columns, and numbers stay whole.
+    expect(css).toMatch(/main\.areas \{[^}]*max-width: 68rem;/);
+    expect(css).toMatch(/\.areas-table td\.col-wind \{[^}]*white-space: nowrap;/);
+  });
 });

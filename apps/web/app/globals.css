@@ -2876,6 +2876,12 @@ button:disabled {
    so rows keep their height when they stream in. A danger colour shows only beside a rating's
    number and word (design.md, Avalanche danger). At 760 px and narrower the Area column stays and
    the Snow, Safety and Wind buttons choose the other columns, so a 360 px screen never scrolls. */
+/* The Areas page is a table and a map, so it gets a wider column than a reading page. Its
+   sentences keep a reading width. */
+main.areas {
+  max-width: 68rem;
+}
+
 .areas-lead {
   margin: var(--space-2) 0 0;
 }
@@ -2883,6 +2889,7 @@ button:disabled {
 .areas-sentence {
   min-height: 1.25em;
   margin: var(--space-3) 0 0;
+  max-width: 44rem;
   font-size: var(--text-summary);
   font-weight: 600;
   line-height: 1.25;
@@ -2991,8 +2998,57 @@ button:disabled {
 }
 
 .glance-warning,
-.danger-day strong {
+.danger-line strong {
   font-weight: 800;
+}
+
+/* One day's danger on one line: "Today", the three-band mark, then the number and word. The day
+   labels share a width, so today's and tomorrow's ratings line up. The mark and its rating never
+   part; on a narrow cell the rating drops under its day as a whole. */
+.danger-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+
+.danger-when {
+  flex: none;
+  min-width: 5.25em;
+}
+
+.danger-rating {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.danger-rating .danger-mark {
+  vertical-align: 0;
+}
+
+.danger-line-words {
+  display: block;
+}
+
+/* Numbers stay whole: "10.0–17.9″" and "21 mph SW" never break, and neither does a column's
+   heading. A station's name under a number may wrap. */
+.areas-table .sort-button,
+.areas-table td.col-snow,
+.areas-table td.col-wind {
+  white-space: nowrap;
+}
+
+.areas-table td.col-snow .muted {
+  white-space: normal;
+}
+
+.areas-table .col-area {
+  min-width: 11rem;
+}
+
+.areas-table tbody tr:last-child > * {
+  border-bottom: none;
 }
 
 /* A day's three bands, top band first, each in its danger colour; a band with no rating is an
@@ -3059,6 +3115,16 @@ button:disabled {
   .areas-table td {
     padding-inline: var(--space-1);
     font-size: var(--text-sm);
+  }
+
+  .areas-table .col-area {
+    min-width: 0;
+  }
+
+  /* Four snow columns beside the names need to break a range after its dash at 360 px. */
+  .areas-table .sort-button,
+  .areas-table td.col-snow {
+    white-space: normal;
   }
 
   .areas-table:not([data-group="snow"]) .col-snow,
