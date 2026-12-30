@@ -50,6 +50,7 @@ const view = buildForecastView(
 const field = (props: { hidden?: string[]; hour?: number; phone?: boolean } = {}) =>
   renderToStaticMarkup(
     <SnowField
+      startClosed={[]}
       hourly={view.hourly}
       days={view.fieldDays}
       start={props.hour ?? 47}

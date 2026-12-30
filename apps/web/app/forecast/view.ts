@@ -136,6 +136,8 @@ export function buildForecastView(
     address: fullAddress(point),
     coordinates,
     elevationFeet: Math.round(point.elevation).toLocaleString("en-US"),
+    /** The point's elevation in feet, for the freezing level chart's dashed line (MEDI-303). */
+    elevation: point.elevation,
     /** The elevation is Open-Meteo's 90 m model, not USGS: the page says "about" and why. */
     elevationApproximate: point.elevationSource === "open-meteo",
     timeZone: zone,

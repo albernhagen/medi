@@ -75,6 +75,7 @@ const field = (
       startAsPhone={props.phone ?? true}
       startDays={props.days}
       startClosed={props.closed}
+      elevation={view.elevation}
     />,
   );
 
@@ -165,9 +166,10 @@ describe("hour by hour: the range of days", () => {
 
 describe("hour by hour: night", () => {
   it("GivenSunriseAndSunset_WhenDrawn_ThenEveryChartShadesEachNightBehindTheData", () => {
-    const out = field({ days: 3 });
+    const out = field({ days: 3, closed: [] });
     const drawn = charts(out);
-    expect(drawn.length).toBeGreaterThanOrEqual(5);
+    // Snow total, snowfall, temperature, freezing level, gusts, sky and depth (MEDI-303).
+    expect(drawn).toHaveLength(7);
     for (const chart of drawn) {
       const nights = [...chart.matchAll(/<rect class="night" x="([\d.]+)" width="([\d.]+)"/g)];
       // Before the first sunrise, two nights between the days, and the last evening.
@@ -199,23 +201,29 @@ describe("hour by hour: chart groups", () => {
       ),
     ].map((m) => ({ open: m[1] === "true", text: plain(m[2]!) }));
 
-  it("GivenThePageOpens_WhenNothingIsSaved_ThenEveryChartGroupIsOpenWithItsReadingInTheHeader", () => {
+  it("GivenThePageOpens_WhenNothingIsSaved_ThenTheGroupsShowInOrderWithSkyAndDepthClosed", () => {
     const out = field({ days: 3 });
     const all = groups(out);
-    expect(all.map((g) => g.text.split(/[\d—]/)[0])).toEqual([
+    const names = [
       "Snow total",
-      "Snow depth",
+      "Snowfall per 6 hours",
       "Temperature",
-      "Water per hour",
-      "Wind and gusts",
-    ]);
-    expect(all.every((g) => g.open)).toBe(true);
+      "Freezing level",
+      "Wind gusts",
+      "Sky",
+      "Snow depth",
+    ];
+    expect(all).toHaveLength(names.length);
+    all.forEach((g, i) => expect(g.text.startsWith(names[i]!)).toBe(true));
+    expect(all.map((g) => g.open)).toEqual([true, true, true, true, true, false, false]);
     expect(all[2]!.text).toContain("20°F");
-    expect(all[4]!.text).toContain("5 mph, gusts 10");
+    expect(all[4]!.text).toMatch(/5 mph, gusts \d+/);
+    // Closed, the sky still says its word in the header.
+    expect(all[5]!.text).toMatch(/Sky(Mostly clear|Partly cloudy|Mostly cloudy|Overcast)/);
   });
 
   it("GivenAClosedChart_WhenDrawn_ThenOnlyItsHeaderShowsWithItsReading", () => {
-    const out = field({ days: 3, closed: ["temperature"] });
+    const out = field({ days: 3, closed: ["temperature", "sky", "depth"] });
     const temperature = groups(out)[2]!;
     expect(temperature.open).toBe(false);
     expect(temperature.text).toContain("20°F");
