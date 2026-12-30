@@ -673,6 +673,7 @@ describe("toApiForecast adjusted water (MEDI-357)", () => {
     const broken: ((gfs: Loose) => void)[] = [
       (gfs) => (gfs.adjustmentFactor = "0.82"),
       (gfs) => (gfs.adjustmentFactor = 0),
+      (gfs) => (gfs.adjustmentFactor = 10.5),
       (gfs) => (gfs.adjustedPrecipitation = [0.1]),
       (gfs) => (gfs.adjustedSnowfall[1] = "0.5"),
       (gfs) => delete gfs.adjustedSnowfall,

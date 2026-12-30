@@ -5,7 +5,7 @@ Every snow, water and snow depth value Medi shows carries its unit in one form (
 ## Product
 
 - Inches are the double prime with no space: 35″, 0.5″. A range writes the mark once, after its higher end: 9–15″. Medi never writes " in" or a bare number for these values.
-- This covers the forecast page (the "Right now" station sentence, storm headline, 14-day strip, chart tick labels, stake readings, chance rows, snow by model table, "How snow is worked out", measured snow depth, season snowpack, forecast accuracy), the Areas page glance, and the daily email.
+- This covers the forecast page (the "Right now" station sentence, storm headline, 14-day strip, chart tick labels, stake readings, chance rows, snow by model table and its totals, "How snow is worked out", measured snow depth, season snowpack, forecast accuracy), the Areas page glance, and the daily email.
 - On the web, screen readers hear the unit in words: "9 to 15 inches". There the visible text is hidden from them and visually hidden words stand in; in the email's overview table each snow cell has an accessible name in words. The email's per-area weather lines are plain text with the mark and no added words: wrapping every line would push a large digest past the mailers' 192 KB limit. Some mail apps may drop `role` and `aria-label` (not checked app by app); there the reader hears the visible text, which is unchanged.
 - The email's plain-text part writes a straight double quote: 35". Its HTML part uses the double prime.
 - Feet (elevation), mph and °F are unchanged.

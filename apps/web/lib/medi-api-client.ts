@@ -2632,8 +2632,8 @@ const MODEL_KINDS: readonly ModelKind[] = ["blend", "conventional", "ai"];
 const LOCAL_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * The forecast's adjustment (MEDI-357), or undefined when it is missing or unreadable. It is not
- * shown yet, so a bad one is dropped by itself and never fails the forecast.
+ * The forecast's adjustment (MEDI-357), or undefined when it is missing or unreadable. A bad one is
+ * dropped by itself and never fails the forecast: the page then says no adjustment is available.
  */
 function readAdjustment(value: unknown): ApiWaterAdjustment | undefined {
   if (!isRecord(value)) return undefined;
@@ -2651,6 +2651,9 @@ function readAdjustment(value: unknown): ApiWaterAdjustment | undefined {
   return out;
 }
 
+/** The largest factor the API uses (ADR-0183); a larger one is a bad answer. */
+const MAX_WATER_FACTOR = 10;
+
 /** A model's factor and adjusted hours, all three or nothing: a bad one drops the set, not the model. */
 function adjustedValues(
   value: Record<string, unknown>,
@@ -2659,7 +2662,8 @@ function adjustedValues(
   const factor = finite(value.adjustmentFactor);
   const adjustedPrecipitation = values(value.adjustedPrecipitation, length);
   const adjustedSnowfall = values(value.adjustedSnowfall, length);
-  if (factor === undefined || factor <= 0 || !adjustedPrecipitation || !adjustedSnowfall) return {};
+  if (factor === undefined || factor <= 0 || factor > MAX_WATER_FACTOR) return {};
+  if (!adjustedPrecipitation || !adjustedSnowfall) return {};
   return { adjustmentFactor: factor, adjustedPrecipitation, adjustedSnowfall };
 }
 

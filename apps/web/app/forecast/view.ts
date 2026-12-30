@@ -16,7 +16,8 @@ import {
 import { localDate, stripNote, toDayCards } from "./day-strip";
 import { skillHours } from "./long-range";
 import type { DiscussionView } from "./discussion";
-import { daysSpan, snowMathParagraphs, SNOW_MATH_TITLE } from "./snow-math";
+import { daysSpan, snowMathParagraphs, terrainMathParagraphs, SNOW_MATH_TITLE } from "./snow-math";
+import { forecastTotals } from "./terrain-adjustment";
 import { rightNowText } from "./right-now";
 import { stormHeadline } from "./storm";
 import { nightSpans } from "./hour-by-hour";
@@ -124,6 +125,7 @@ export function buildForecastView(
     all.times,
     tableDays.map((d) => d.date),
   );
+  const totals = forecastTotals(forecast, tableDays);
   const models = modelInfos(forecast);
   // The sources name the models in consensus, the ones the shading and the middle use.
   const names = models.filter((m) => m.inConsensus).map((m) => m.name);
@@ -164,15 +166,23 @@ export function buildForecastView(
     /** Night on the charts: each sunset to the next sunrise, in hours from the first (MEDI-301). */
     nights: nightSpans(hourly.times, forecast.daily.sunrise, forecast.daily.sunset),
     tableDays,
-    /** "How snow is worked out", for the hours of the table's days (MEDI-327). */
+    /** The table's days added up, raw and adjusted for terrain (MEDI-358); null with no day total. */
+    totals,
+    /**
+     * "How snow is worked out", for the hours of the table's days (MEDI-327), then how the adjusted
+     * total comes from the raw one (MEDI-358).
+     */
     snowMath: {
       title: SNOW_MATH_TITLE,
-      paragraphs: snowMathParagraphs(
-        all.snowRatio.slice(0, tableHours),
-        all.snowRatioSource.slice(0, tableHours),
-        daysSpan(tableDays.length),
-        models.some((m) => m.key === "nbm"),
-      ),
+      paragraphs: [
+        ...snowMathParagraphs(
+          all.snowRatio.slice(0, tableHours),
+          all.snowRatioSource.slice(0, tableHours),
+          daysSpan(tableDays.length),
+          models.some((m) => m.key === "nbm"),
+        ),
+        ...terrainMathParagraphs(totals?.adjustment ?? null),
+      ],
     },
     modelList: listWords(names),
     /** GEM came back: the sources say where its first hours come from (MEDI-74). */

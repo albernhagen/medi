@@ -232,6 +232,44 @@ export function withRunEnding(
   };
 }
 
+/**
+ * The forecast as the API sends it when a station fit is stored for the point (MEDI-357): each model
+ * in `factors` has its factor and its hours times it. Snow is the raw snowfall times the factor, as
+ * the API's is for every model but NBM and RRFS.
+ */
+export function withStationFit(
+  forecast: ApiForecast,
+  factors: Record<string, number>,
+  stationName = "Mesa Lakes",
+): ApiForecast {
+  const times = (values: Value[], factor: number) =>
+    values.map((v) => (v === null ? null : v * factor));
+  return {
+    ...forecast,
+    adjustment: {
+      status: "adjusted",
+      reason: "",
+      stationName,
+      from: "2025-12-20",
+      to: "2026-02-17",
+      modelsWithoutFactor: forecast.models.map((m) => m.id).filter((id) => !(id in factors)),
+    },
+    hourly: {
+      ...forecast.hourly,
+      models: forecast.hourly.models.map((m) => {
+        const factor = factors[m.model];
+        if (factor === undefined) return m;
+        return {
+          ...m,
+          adjustmentFactor: factor,
+          adjustedPrecipitation: times(m.precipitation, factor),
+          adjustedSnowfall: times(m.snowfall, factor),
+        };
+      }),
+    },
+  };
+}
+
 /** The forecast without the given models, as the API sends it when they have no value at all. */
 export function withoutModels(forecast: ApiForecast, ...modelIds: string[]): ApiForecast {
   const keep = <T extends { model: string }>(models: T[]) =>
