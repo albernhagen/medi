@@ -13,6 +13,7 @@ import {
   type ApiDiscussion,
   type ApiForecast,
 } from "./forecast";
+import { stripNote, toDayCards } from "./day-strip";
 import type { DiscussionView } from "./discussion";
 import { daysSpan, snowMathParagraphs, SNOW_MATH_TITLE } from "./snow-math";
 import { stormHeadline } from "./storm";
@@ -139,6 +140,9 @@ export function buildForecastView(
      * the detail sentence, and the quiet line about smaller snow before it and the storm after.
      */
     storm: stormHeadline(all, point.elevation, now),
+    /** The 14-day strip (MEDI-298): its cards and the sentence under its heading. */
+    dayCards: toDayCards(forecast),
+    stripNote: stripNote(forecast, now, zone),
     hourly,
     fieldDays,
     tableDays,

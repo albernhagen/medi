@@ -28,6 +28,23 @@ export function startHour(times: string[], days: SnowDay[]): number {
   return Math.max(0, last);
 }
 
+/** The hour a day card moves the stake to: 3 PM local (MEDI-298). */
+export const CARD_HOUR = 15;
+
+/**
+ * The hour a day card moves the stake to: 3 PM on that date, else the date's hour nearest to it.
+ * Null when the charts' hours don't include the date: the stake stays where it is.
+ */
+export function stakeHourOn(times: string[], date: string): number | null {
+  let best: number | null = null;
+  for (const [i, t] of times.entries()) {
+    if (!t.startsWith(`${date}T`)) continue;
+    const off = Math.abs(Number(t.slice(11, 13)) - CARD_HOUR);
+    if (best === null || off < Math.abs(Number(times[best]!.slice(11, 13)) - CARD_HOUR)) best = i;
+  }
+  return best;
+}
+
 const MONTHS = [
   "January",
   "February",

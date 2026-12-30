@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { EmptyState, ErrorState, NotCoveredState } from "../../components/states";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
+import { DayStrip } from "./day-strip-view";
+import { StakeLinkProvider } from "./stake-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
 import { snowTable, startHour } from "./stake";
@@ -198,6 +200,8 @@ export function LiveForecast({
   probabilities?: Promise<ProbabilityResult | null> | undefined;
 }) {
   const table = snowTable(view.tableDays);
+  const stakeDate =
+    view.hourly.times[startHour(view.hourly.times, view.fieldDays)]?.slice(0, 10) ?? null;
   const byModel = (
     <section className="by-model" aria-labelledby="by-model-heading">
       <h2 id="by-model-heading">Snow by model</h2>
@@ -249,7 +253,7 @@ export function LiveForecast({
     </section>
   );
   // The order runs from decision to detail (MEDI-290; design.md, Layout): header, warnings, danger
-  // beside the next storm, the forecasters' words, the snow field, then the reference tables.
+  // beside the next storm, the 14 days, the forecasters' words, the snow field, then the tables.
   return (
     <main className="forecast">
       <div className="forecast-wrap forecast-intro">
@@ -282,15 +286,22 @@ export function LiveForecast({
         </section>
       </div>
 
-      <Forecasters avalancheText={avalancheText} discussion={discussion} />
-
-      <section className="snow-field" aria-labelledby="field-heading">
-        <div className="forecast-wrap">
-          <h2 id="field-heading">Snow, hour by hour</h2>
-          <p className="field-quiet">Drag the snow stake to read every chart at that hour.</p>
-          <FieldSlot view={view} probabilities={probabilities} />
+      {/* The strip and the field share the stake: a day card moves it (MEDI-298). */}
+      <StakeLinkProvider initialDate={stakeDate}>
+        <div className="forecast-wrap forecast-days">
+          <DayStrip cards={view.dayCards} note={view.stripNote} />
         </div>
-      </section>
+
+        <Forecasters avalancheText={avalancheText} discussion={discussion} />
+
+        <section className="snow-field" aria-labelledby="field-heading">
+          <div className="forecast-wrap">
+            <h2 id="field-heading">Snow, hour by hour</h2>
+            <p className="field-quiet">Drag the snow stake to read every chart at that hour.</p>
+            <FieldSlot view={view} probabilities={probabilities} />
+          </div>
+        </section>
+      </StakeLinkProvider>
 
       <div className="forecast-wrap forecast-lower">
         {byModel}

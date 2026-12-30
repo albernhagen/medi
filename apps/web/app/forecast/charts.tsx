@@ -18,7 +18,6 @@ import {
 } from "react";
 import { bandPath, linearScale, linePath, markStep, niceDomain } from "./chart-geometry";
 import {
-  isNoSnow,
   listWords,
   shadingText,
   showOnly,
@@ -41,14 +40,13 @@ import {
   type ProbabilityView,
 } from "./probabilities";
 import { LineSample, ModelKey } from "./model-key";
+import { useStakeLink } from "./stake-link";
 import { endHour, endLabels, hiddenAfterLoad, toggleAndKeep } from "./model-lines";
 import {
   CARD_WIDTH,
   cardBox,
   dayCells,
   dayDate,
-  dayRangeText,
-  degrees,
   depthDomain,
   depthModels,
   dotOrder,
@@ -63,6 +61,7 @@ import {
   labelSide,
   midnightHours,
   solidLabelRight,
+  stakeHourOn,
   nowHour,
   readingsAt,
   sliderBox,
@@ -976,39 +975,6 @@ function Row({ reading, children, plot, plotRef, className = "" }: RowProps) {
   );
 }
 
-function DayRanges({ days, hours, times }: { days: SnowDay[]; hours: number; times: string[] }) {
-  return (
-    <ol className="day-ranges">
-      {days.map((day) => {
-        const count = times.filter((t) => t.startsWith(day.date)).length;
-        return (
-          <li key={day.date} style={{ flexBasis: `${(count / hours) * 100}%` }}>
-            <span className="day-name">
-              <span className="long">{day.dayName}</span>
-              <span className="short" aria-hidden="true">
-                {day.dayName.slice(0, 3)}
-              </span>
-            </span>
-            <span className={day.snow && !isNoSnow(day.snow) ? "day-range" : "day-range day-none"}>
-              {dayRangeText(day)}
-            </span>
-            <span className="day-temps">
-              <span aria-hidden="true">
-                {day.highF === null ? "—" : `${degrees(day.highF)}°`} /{" "}
-                {day.lowF === null ? "—" : `${degrees(day.lowF)}°`}
-              </span>
-              <span className="visually-hidden">
-                High {day.highF === null ? "no data" : `${degrees(day.highF)}°F`}, low{" "}
-                {day.lowF === null ? "no data" : `${degrees(day.lowF)}°F`}
-              </span>
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
 /**
  * One cell per local date, as wide as that date's hours on the charts' time scale, so each cell's
  * left edge is the charts' midnight line. Hidden from screen readers: the slider says the date.
@@ -1078,6 +1044,25 @@ export function SnowField({
 }) {
   const { ref, width, phone } = usePlotSize(startAsPhone);
   const [hour, setHour] = useState(start);
+  const hoursRef = useRef<HTMLDivElement>(null);
+  // The 14-day strip marks the stake's day and moves the stake to 3 PM on a pressed day, when the
+  // charts' hours include it; either way the charts scroll into view (MEDI-298).
+  const link = useStakeLink();
+  const stakeDate = hourly.times[hour]?.slice(0, 10) ?? null;
+  const report = link?.report;
+  const register = link?.register;
+  useEffect(() => {
+    report?.(stakeDate);
+  }, [report, stakeDate]);
+  useEffect(
+    () =>
+      register?.((date) => {
+        const target = stakeHourOn(hourly.times, date);
+        if (target !== null) setHour(target);
+        hoursRef.current?.scrollIntoView({ block: "start" });
+      }),
+    [register, hourly.times],
+  );
   const [now, setNow] = useState<number | null>(startNow);
   useEffect(() => {
     const tick = () => setNow(Date.now());
@@ -1177,21 +1162,9 @@ export function SnowField({
         onToggle={toggleLine}
         onOpen={setOpenCard}
       />
-      <Row
-        className="row-days"
-        reading={
-          <>
-            <h3 className="row-heading">Snow by day</h3>
-            <p className="field-quiet">Lowest to highest model, inches. High and low °F.</p>
-          </>
-        }
-      >
-        <DayRanges days={days} hours={hours} times={hourly.times} />
-      </Row>
-
       {/* The hourly charts. The stake row sticks to the top of the screen while they scroll past,
-          and lets go after the last one. */}
-      <div className="field-hours">
+          and lets go after the last one. A day card scrolls them into view (MEDI-298). */}
+      <div className="field-hours" ref={hoursRef}>
         <Row
           className="row-slider"
           plotRef={ref}
