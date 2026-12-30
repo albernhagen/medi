@@ -3217,13 +3217,50 @@ body:has(.sign-in-door) {
 /* The comparison table (MEDI-318): one row per area on the ground, a 1 px rule between rows, as
    the snow by model table. Every cell holds three lines, and so does a loading row's placeholder,
    so rows keep their height when they stream in. A danger colour shows only beside a rating's
-   number and word (design.md, Avalanche danger). At 760 px and narrower the Area column stays and
-   the Snow, Safety, Freezing level and Snowpack buttons choose the other columns, so a 360 px
-   screen never scrolls. */
+   number and word (design.md, Avalanche danger). Where eight columns don't fit, the Area column
+   stays and the Snow, Safety, Freezing level and Snowpack buttons choose the other columns, so
+   neither a 360 px screen nor the table beside the map scrolls. */
 /* The Areas page is a table and a map, so it gets a wider column than a reading page. Its
    sentences keep a reading width. */
 main.areas {
   max-width: 76rem;
+}
+
+/* The map comes before the table; above 1000 px it sits beside it and stays in view while the
+   table scrolls (MEDI-322). A map column taller than the screen, such as with a place's card open,
+   scrolls in its own box; its side padding keeps focus rings inside that box. */
+.areas-map-column {
+  min-width: 0;
+}
+
+/* The table's columns follow the room it has, not the screen's width. */
+.areas-list {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+@media (min-width: 1001px) {
+  /* Room for the map as well as the eight columns. */
+  main.areas {
+    max-width: calc(76rem + 420px + 2 * var(--space-8));
+    padding-inline: var(--space-8);
+  }
+
+  .areas-columns {
+    display: grid;
+    grid-template-columns: 420px minmax(0, 1fr);
+    gap: var(--space-8);
+    align-items: start;
+  }
+
+  .areas-map-column {
+    position: sticky;
+    top: 0;
+    max-height: 100vh;
+    margin-inline: calc(-1 * var(--space-1));
+    padding-inline: var(--space-1);
+    overflow-y: auto;
+  }
 }
 
 .areas-lead {
@@ -3278,11 +3315,12 @@ main.areas {
   color: var(--on-link);
 }
 
-/* The side padding keeps the sort buttons' focus ring inside the box that may scroll. */
+/* The padding keeps the sort buttons' focus ring and the marked row's border inside the box that
+   may scroll. */
 .areas-table-wrap {
   min-width: 0;
   margin: var(--space-6) calc(-1 * var(--space-1)) 0;
-  padding-inline: var(--space-1);
+  padding: 0 var(--space-1) var(--space-1);
   overflow-x: auto;
 }
 
@@ -3395,9 +3433,9 @@ main.areas {
   font-size: var(--text-sm);
 }
 
-/* On a wide screen a freezing level stays beside its day, as a danger rating does. Narrower, the
+/* In a wide table a freezing level stays beside its day, as a danger rating does. Narrower, the
    level goes under its day, which keeps the eight columns narrower. */
-@media (min-width: 1200px) {
+@container (min-width: 1168px) {
   .areas-table td.col-freezing {
     white-space: nowrap;
   }
@@ -3413,6 +3451,42 @@ main.areas {
 
 .areas-table tbody tr:last-child > * {
   border-bottom: none;
+}
+
+/* A press on a row marks its pin on the map. The marked row has the stake day's 2 px link border. */
+.areas-table tbody tr {
+  cursor: pointer;
+}
+
+.areas-table tbody tr[aria-current] {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+/* The same from the keyboard: out of sight until it has focus, then over its own cell. */
+.areas-table th.col-area {
+  position: relative;
+}
+
+.show-on-map {
+  position: absolute;
+  bottom: var(--space-1);
+  left: 0;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--ground);
+  color: var(--ink);
+}
+
+.show-on-map:not(:focus) {
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 /* A day's three bands, top band first, each in its danger colour; a band with no rating is an
@@ -3469,11 +3543,35 @@ main.areas {
   width: 55%;
 }
 
-@media (max-width: 760px) {
+@container (max-width: 1040px) {
   .areas-groups {
     display: flex;
   }
 
+  .areas-table:not([data-group="snowpack"]) .col-snowpack,
+  .areas-table:not([data-group="snow"]) .col-snow,
+  .areas-table:not([data-group="safety"]) .col-safety,
+  .areas-table:not([data-group="freezing"]) .col-freezing {
+    display: none;
+  }
+}
+
+/* The buttons need JavaScript: without it every column shows, in the table's own scrolling box. */
+@media (scripting: none) {
+  .show-on-map {
+    display: none;
+  }
+
+  .areas-groups {
+    display: none !important;
+  }
+
+  .areas-table :is(.col-snowpack, .col-snow, .col-safety, .col-freezing) {
+    display: table-cell !important;
+  }
+}
+
+@container (max-width: 728px) {
   /* Four buttons fit a 360 px screen side by side. */
   .areas-groups button {
     padding: 0 var(--space-3);
@@ -3495,13 +3593,6 @@ main.areas {
   .areas-table td.col-snow,
   .areas-table td.col-snowpack {
     white-space: normal;
-  }
-
-  .areas-table:not([data-group="snowpack"]) .col-snowpack,
-  .areas-table:not([data-group="snow"]) .col-snow,
-  .areas-table:not([data-group="safety"]) .col-safety,
-  .areas-table:not([data-group="freezing"]) .col-freezing {
-    display: none;
   }
 }
 
@@ -3728,8 +3819,8 @@ main.areas {
 }
 
 /* The Areas map (MEDI-323): avalanche zones filled with today's danger colour at half strength,
-   saved areas as pins, a temporary pin where the user clicked, and the card and key under it. The
-   frame keeps the drawing's 5:3 shape, so a click lands on the point under the pointer. */
+   saved areas as pins with their names and snow, a temporary pin where the user clicked, and the
+   card and key under it. */
 .areas-map {
   display: grid;
   gap: var(--space-3);
@@ -3737,10 +3828,27 @@ main.areas {
   margin-block: var(--space-4) var(--space-6);
 }
 
-.map-frame {
+.map-frame,
+.map-frame-loading {
   position: relative;
   min-width: 0;
-  aspect-ratio: 5 / 3;
+  height: 320px;
+  margin: 0;
+}
+
+@media (min-width: 1001px) {
+  .map-frame,
+  .map-frame-loading {
+    height: 420px;
+  }
+}
+
+/* In the map's place on /areas-table. */
+.map-off {
+  margin-block: var(--space-4) var(--space-6);
+  padding: var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
 }
 
 /* The base map (MEDI-516) lies over the plain map and shows once it has drawn. It is light in both
@@ -3782,7 +3890,6 @@ main.areas {
 .map-frame-loading {
   display: grid;
   place-items: center;
-  aspect-ratio: 5 / 3;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
 }
@@ -3808,6 +3915,29 @@ main.areas {
 
 .map-pin-new {
   fill: var(--link);
+}
+
+/* A saved area's pin is a button with its label under it; the marked one has a link-colour ring. */
+.map-area {
+  cursor: pointer;
+}
+
+.map-area:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+.map-area-chosen .map-pin {
+  stroke: var(--link);
+  stroke-width: 4;
+}
+
+.map-area text {
+  fill: var(--ink);
+  stroke: var(--ground);
+  paint-order: stroke;
+  text-anchor: middle;
+  font-weight: 600;
 }
 
 .map-zoom {

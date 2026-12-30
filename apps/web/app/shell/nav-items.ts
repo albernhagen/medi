@@ -18,6 +18,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
 export function currentNavItem(pathname: string | null): NavKey | null {
   const path = (pathname ?? "").replace(/\/+$/, "") || "/";
   if (path === "/forecast") return "forecast";
-  if (path === "/areas") return "areas";
+  if (path === "/areas" || path === "/areas-table") return "areas";
   return null;
 }

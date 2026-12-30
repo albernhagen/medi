@@ -1,0 +1,249 @@
+package waterfactor
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"medi/internal/forecastscore"
+)
+
+const (
+	// MaxWrites bounds the writes of one run: Firestore applies at most 500 in one all-or-nothing commit.
+	MaxWrites = 500
+	// MaxStaleDays is how many days before the run's UTC date the scores' last day may be. Older scores
+	// give no factor.
+	MaxStaleDays = 3
+)
+
+// ErrTooManyWrites means a run would store and remove more than MaxWrites locations. Nothing is written.
+var ErrTooManyWrites = errors.New("the water factors need more writes than one run allows")
+
+// ErrNoScoresQualify means no location's scores qualified and at least one location's scores were too old
+// while factors are stored. Removing every factor then would hide a failed or paused nightly job, so
+// nothing is written. No scores at all, or only fresh "no station" answers, still remove the factors.
+var ErrNoScoresQualify = errors.New("no location has scores that qualify, so the stored water factors are kept")
+
+// Point is a saved location rounded to hundredths of a degree, as the forecast cache and the forecast
+// records round it.
+type Point struct {
+	LatE2, LonE2 int64
+}
+
+// Latitude is the rounded latitude in degrees.
+func (p Point) Latitude() float64 { return float64(p.LatE2) / 100 }
+
+// Longitude is the rounded longitude in degrees.
+func (p Point) Longitude() float64 { return float64(p.LonE2) / 100 }
+
+// LocationScores is the newest nightly scores for one saved location: the station they paired with it, the
+// period, and each model's score for each days-ahead value (forecastscore.Result).
+type LocationScores struct {
+	Point  Point
+	Result forecastscore.Result
+}
+
+// Scores gives the newest nightly scores for every saved location.
+type Scores interface {
+	Latest(ctx context.Context) ([]LocationScores, error)
+}
+
+// Factors is what is stored for one location: its station, the scores' period and one factor per model
+// that qualifies. A location with no model that qualifies is never stored.
+type Factors struct {
+	Point Point
+	// Station is the paired station's full id, such as 713:CO:SNTL; Network names its network.
+	Station string
+	Network string
+	// From and To are the scores' first and last day, YYYY-MM-DD.
+	From string
+	To   string
+	// Models is in the scores' order.
+	Models     []ModelFactor
+	ComputedAt time.Time
+}
+
+// Store keeps one entry of factors per location.
+type Store interface {
+	// Points lists the locations that have stored factors.
+	Points(ctx context.Context) ([]Point, error)
+	// Apply replaces the factors of every location in put and removes those of every point in remove, all
+	// or nothing: when it fails, every earlier entry is as it was.
+	Apply(ctx context.Context, put []Factors, remove []Point) error
+}
+
+// Report says what one run did.
+type Report struct {
+	// Locations is how many distinct saved locations had scores.
+	Locations int
+	// Stored is how many locations got factors; Factors is how many model factors they hold in all.
+	Stored  int
+	Factors int
+	// NoStation is how many locations had no qualifying station or scores; NoModel is how many had a
+	// station but no model that qualified.
+	NoStation int
+	NoModel   int
+	// Removed is how many locations lost factors they had before.
+	Removed int
+}
+
+// Service works out and stores the factors.
+type Service struct {
+	scores Scores
+	store  Store
+	now    func() time.Time
+}
+
+// NewService returns a Service over its ports and a clock.
+func NewService(scores Scores, store Store, now func() time.Time) *Service {
+	return &Service{scores: scores, store: store, now: now}
+}
+
+// Run is called each time the nightly scores refresh. It works out every location's factors from the
+// newest scores, stores them, and removes the factors of a location or model that no longer qualifies.
+// When the scores or the stored factors can't be read, or the factors can't be written, it returns the
+// error and the stored factors stay as they were.
+func (s *Service) Run(ctx context.Context) (Report, error) {
+	latest, err := s.scores.Latest(ctx)
+	if err != nil {
+		return Report{}, fmt.Errorf("read the nightly scores: %w", err)
+	}
+	stored, err := s.store.Points(ctx)
+	if err != nil {
+		return Report{}, fmt.Errorf("read the stored water factors: %w", err)
+	}
+	now := s.now()
+	var report Report
+	var put []Factors
+	keep := map[Point]bool{}
+	stalled := 0
+	for _, l := range pick(latest, now) {
+		report.Locations++
+		if !qualifies(l.Result, now) {
+			report.NoStation++
+			if tooOld(l.Result, now) {
+				stalled++
+			}
+			continue
+		}
+		f := Factors{Point: l.Point, Station: l.Result.Station.Triplet, Network: l.Result.Station.Network,
+			From: l.Result.From, To: l.Result.To, ComputedAt: now}
+		for _, score := range l.Result.Scores {
+			if score.DaysAhead != LeadDays || hasModel(f.Models, score.Model) {
+				continue
+			}
+			if m, ok := FactorFor(score); ok {
+				f.Models = append(f.Models, m)
+			}
+		}
+		if len(f.Models) == 0 {
+			report.NoModel++
+			continue
+		}
+		keep[l.Point] = true
+		put = append(put, f)
+		report.Stored++
+		report.Factors += len(f.Models)
+	}
+	remove := stale(stored, keep)
+	if len(remove) > 0 && report.Stored == 0 && report.NoModel == 0 && stalled > 0 {
+		// Nothing qualifies and some scores are too old: that looks like a failed or paused nightly job,
+		// not every station going away at once, so keep the stored factors rather than remove them all.
+		// No scores at all, or only fresh "no station" answers, mean the locations were deleted or lost
+		// their station, and their factors are removed.
+		return Report{}, fmt.Errorf("%w: %d locations, %d stored", ErrNoScoresQualify, report.Locations, len(remove))
+	}
+	if len(put)+len(remove) > MaxWrites {
+		return Report{}, fmt.Errorf("%w: %d", ErrTooManyWrites, len(put)+len(remove))
+	}
+	if len(put) == 0 && len(remove) == 0 {
+		return report, nil
+	}
+	if err := s.store.Apply(ctx, put, remove); err != nil {
+		return Report{}, fmt.Errorf("store the water factors: %w", err)
+	}
+	report.Removed = len(remove)
+	return report, nil
+}
+
+// pick keeps one entry per point, in first-seen order: the first that qualifies, else the first.
+func pick(latest []LocationScores, now time.Time) []LocationScores {
+	index := map[Point]int{}
+	var out []LocationScores
+	for _, l := range latest {
+		i, seen := index[l.Point]
+		if !seen {
+			index[l.Point] = len(out)
+			out = append(out, l)
+			continue
+		}
+		if !qualifies(out[i].Result, now) && qualifies(l.Result, now) {
+			out[i] = l
+		}
+	}
+	return out
+}
+
+// qualifies reports whether a location's scores can give factors: a station, a period of MinWindowDays to
+// MaxWindowDays, and a last day no more than MaxStaleDays before now's UTC date.
+func qualifies(r forecastscore.Result, now time.Time) bool {
+	if r.Status != forecastscore.StatusOK || r.Station == nil || r.Station.Triplet == "" {
+		return false
+	}
+	from, errFrom := time.Parse(time.DateOnly, r.From)
+	to, errTo := time.Parse(time.DateOnly, r.To)
+	if errFrom != nil || errTo != nil {
+		return false
+	}
+	days := int(to.Sub(from)/(24*time.Hour)) + 1
+	if days < MinWindowDays || days > MaxWindowDays {
+		return false
+	}
+	today, _ := time.Parse(time.DateOnly, now.UTC().Format(time.DateOnly))
+	age := int(today.Sub(to) / (24 * time.Hour))
+	return age >= 0 && age <= MaxStaleDays
+}
+
+// tooOld reports whether a location's scores have a station but a last day more than MaxStaleDays before
+// now's UTC date: the sign of a nightly job that stopped.
+func tooOld(r forecastscore.Result, now time.Time) bool {
+	if r.Status != forecastscore.StatusOK || r.Station == nil || r.Station.Triplet == "" {
+		return false
+	}
+	to, err := time.Parse(time.DateOnly, r.To)
+	if err != nil {
+		return false
+	}
+	today, _ := time.Parse(time.DateOnly, now.UTC().Format(time.DateOnly))
+	return int(today.Sub(to)/(24*time.Hour)) > MaxStaleDays
+}
+
+func hasModel(models []ModelFactor, name string) bool {
+	for _, m := range models {
+		if m.Model == name {
+			return true
+		}
+	}
+	return false
+}
+
+// stale is the stored points that get no factors this run, in a fixed order.
+func stale(stored []Point, keep map[Point]bool) []Point {
+	var out []Point
+	seen := map[Point]bool{}
+	for _, p := range stored {
+		if !keep[p] && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].LatE2 != out[j].LatE2 {
+			return out[i].LatE2 < out[j].LatE2
+		}
+		return out[i].LonE2 < out[j].LonE2
+	})
+	return out
+}

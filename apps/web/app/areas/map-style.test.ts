@@ -143,13 +143,23 @@ describe("buildMapStyle", () => {
     expect(outline.paint).toEqual({ "line-color": "#55575c", "line-width": 1 });
   });
 
-  it("GivenPins_WhenBuilt_ThenNamesShowOnlyZoomedInInTheBaseStylesFont", () => {
+  it("GivenPins_WhenBuilt_ThenEachIsLabelledAtEveryZoomInTheBaseStylesFontTheChosenOneFirst", () => {
     const labels = style.layers.find((l) => l.id === LAYER.pinLabels)!;
-    expect(labels.minzoom).toBe(7);
+    expect(labels.minzoom).toBeUndefined();
     expect(labels.layout).toMatchObject({
-      "text-field": ["get", "name"],
+      "text-field": ["get", "label"],
       "text-font": ["Noto Sans Regular"],
-      "text-optional": true,
+      "symbol-sort-key": ["case", ["get", "chosen"], 0, 1],
+    });
+  });
+
+  it("GivenPins_WhenBuilt_ThenTheChosenOneIsLargerWithALinkColourRing", () => {
+    const circles = style.layers.find((l) => l.id === LAYER.pins)!;
+    expect(circles.paint).toEqual({
+      "circle-radius": ["case", ["get", "chosen"], 8, 6],
+      "circle-color": colours.pin,
+      "circle-stroke-color": ["case", ["get", "chosen"], colours.picked, colours.halo],
+      "circle-stroke-width": ["case", ["get", "chosen"], 4, 2],
     });
   });
 
@@ -266,10 +276,22 @@ describe("pinsGeoJson", () => {
       features: [
         {
           type: "Feature",
-          properties: { id: "a1", name: "Mesa Lakes" },
+          properties: { id: "a1", label: "Mesa Lakes", chosen: false },
           geometry: { type: "Point", coordinates: [-108.07, 39.05] },
         },
       ],
+    });
+  });
+});
+
+describe("pin labels on the base map", () => {
+  it("GivenAChosenAreaWithItsSnow_WhenConverted_ThenTheLabelIsItsNameAboveTheRange", () => {
+    const pin = { id: "a1", name: "Mesa Lakes", latitude: 39, longitude: -108 };
+    const [feature] = pinsGeoJson([{ ...pin, snow: "6.0–14.0″", chosen: true }]).features;
+    expect(feature!.properties).toEqual({
+      id: "a1",
+      label: "Mesa Lakes\n6.0–14.0″",
+      chosen: true,
     });
   });
 });

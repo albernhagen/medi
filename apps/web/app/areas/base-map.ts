@@ -29,10 +29,8 @@ export const BASE_MAP_TIMEOUT_MS = 10_000;
 /** Where the map library's worker script is served from: Medi's own origin (scripts/copy-map-worker.mjs). */
 export const WORKER_PATH = "/maplibre-gl-worker.mjs";
 
-/** A saved area on the base map: where it is, its name, and the link a press opens. */
-export interface BasePin extends StylePin {
-  href: string;
-}
+/** Room round the first view: the zoom buttons at the right, the labels and credits at the bottom. */
+const FIT_PADDING = { top: 32, right: 64, bottom: 64, left: 56 };
 
 /** What the page can ask of a drawn base map. */
 export interface BaseMapHandle {
@@ -41,7 +39,9 @@ export interface BaseMapHandle {
   /** Moves the temporary pin, or removes it with null. */
   setPicked(point: Coordinates | null): void;
   /** Swaps the zones and pins without moving the map. */
-  setAreas(zones: readonly MapZone[], pins: readonly BasePin[]): void;
+  setAreas(zones: readonly MapZone[], pins: readonly StylePin[]): void;
+  /** Moves the map to put a point in the middle, at the same zoom. */
+  centre(point: Coordinates): void;
   remove(): void;
 }
 
@@ -79,20 +79,20 @@ export function isFatalMapError(event: object): boolean {
 
 /**
  * Draws the base map in `container` and resolves once it has drawn. `onPick` gets the point of a
- * click or tap away from a pin; a press on a pin opens its forecast through `open`.
+ * click or tap away from a pin; `onPin` gets the area's id when a pin or its label is pressed.
  */
 export async function startBaseMap({
   container,
   zones,
   pins,
   onPick,
-  open = (href) => window.location.assign(href),
+  onPin,
 }: {
   container: HTMLElement;
   zones: readonly MapZone[];
-  pins: readonly BasePin[];
+  pins: readonly StylePin[];
   onPick: (point: Coordinates) => void;
-  open?: (href: string) => void;
+  onPin: (id: string) => void;
 }): Promise<BaseMapHandle> {
   if (!canDrawWebGl(document.createElement("canvas"))) throw new Error("no WebGL");
   const [maplibre, base] = await Promise.all([
@@ -113,7 +113,7 @@ export async function startBaseMap({
     // Medi's own types name only the fields it writes; the shape is MapLibre's style, version 8.
     style: style as unknown as NonNullable<import("maplibre-gl").MapOptions["style"]>,
     bounds: initialBounds(pins),
-    fitBoundsOptions: { padding: 24 },
+    fitBoundsOptions: { padding: FIT_PADDING },
     attributionControl: { compact: true },
     // North stays up and the map stays flat: nothing to get lost in.
     dragRotate: false,
@@ -148,19 +148,22 @@ export async function startBaseMap({
     throw error;
   }
 
-  let hrefs = new Map(pins.map((pin) => [pin.id, pin.href]));
+  let shownZones = zones;
   const setSource = (id: string, data: unknown) => {
     const source = map.getSource(id) as { setData?: (data: unknown) => unknown } | undefined;
     void source?.setData?.(data);
   };
   map.on("click", (event) => {
-    const [pin] = map.queryRenderedFeatures(event.point, { layers: [LAYER.pins] });
-    const href = pin ? hrefs.get(String(pin.properties?.id)) : undefined;
-    if (href) open(href);
+    const [pin] = map.queryRenderedFeatures(event.point, {
+      layers: [LAYER.pins, LAYER.pinLabels],
+    });
+    if (pin) onPin(String(pin.properties?.id));
     else onPick({ latitude: event.lngLat.lat, longitude: event.lngLat.wrap().lng });
   });
-  map.on("mouseenter", LAYER.pins, () => (map.getCanvas().style.cursor = "pointer"));
-  map.on("mouseleave", LAYER.pins, () => (map.getCanvas().style.cursor = ""));
+  for (const layer of [LAYER.pins, LAYER.pinLabels]) {
+    map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
+    map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
+  }
 
   return {
     zoomIn: () => void map.zoomIn(),
@@ -169,19 +172,22 @@ export async function startBaseMap({
       setSource(PICKED_SOURCE, pinsGeoJson(point ? [{ id: "picked", name: "", ...point }] : []));
     },
     setAreas(nextZones, nextPins) {
-      hrefs = new Map(nextPins.map((pin) => [pin.id, pin.href]));
-      setSource(ZONES_SOURCE, zonesGeoJson(nextZones));
+      // Pins change as each area's snow arrives; the zones, thousands of points, only on a reload.
+      if (nextZones !== shownZones) setSource(ZONES_SOURCE, zonesGeoJson(nextZones));
+      shownZones = nextZones;
       setSource(PINS_SOURCE, pinsGeoJson(nextPins));
     },
+    centre: ({ latitude, longitude }) => void map.easeTo({ center: [longitude, latitude] }),
     remove: () => map.remove(),
   };
 }
 
-type Areas = { zones: readonly MapZone[]; pins: readonly BasePin[] };
+type Areas = { zones: readonly MapZone[]; pins: readonly StylePin[] };
 
 /**
- * Keeps one base map for the life of the Areas map. The map is started once; later zones, pins
- * and the picked point go to that same map, also when they arrive while it is still starting.
+ * Keeps one base map for the life of the Areas map. The map is started once; later zones, pins,
+ * the picked point and the place to centre on go to that same map, also when they arrive while it
+ * is still starting.
  */
 export function keepBaseMap({
   onState,
@@ -196,19 +202,25 @@ export function keepBaseMap({
   let run = 0;
   let areas: Areas = { zones: [], pins: [] };
   let picked: Coordinates | null = null;
+  let toCentre: Coordinates | null = null;
   return {
     /** Starts the map. Call once, when the container is in the page. */
-    attach(container: HTMLElement, onPick: (point: Coordinates) => void) {
+    attach(
+      container: HTMLElement,
+      on: { onPick: (point: Coordinates) => void; onPin: (id: string) => void },
+    ) {
       const mine = ++run;
       handle?.remove();
       handle = null;
-      start({ container, ...areas, onPick }).then(
+      start({ container, ...areas, ...on }).then(
         (started) => {
           if (run !== mine) return started.remove();
           handle = started;
           // What arrived while the map was starting.
           handle.setAreas(areas.zones, areas.pins);
           handle.setPicked(picked);
+          if (toCentre) handle.centre(toCentre);
+          toCentre = null;
           onState("ready");
         },
         () => {
@@ -216,13 +228,17 @@ export function keepBaseMap({
         },
       );
     },
-    setAreas(zones: readonly MapZone[], pins: readonly BasePin[]) {
+    setAreas(zones: readonly MapZone[], pins: readonly StylePin[]) {
       areas = { zones, pins };
       handle?.setAreas(zones, pins);
     },
     setPicked(point: Coordinates | null) {
       picked = point;
       handle?.setPicked(point);
+    },
+    centre(point: Coordinates) {
+      if (handle) handle.centre(point);
+      else toCentre = point;
     },
     /** Zooms the base map; false when there is none, so the plain map zooms instead. */
     zoom(direction: "in" | "out"): boolean {

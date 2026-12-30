@@ -3,8 +3,10 @@
 // token, as a comparison table (MEDI-318). A signed-out visitor goes to sign-in and back
 // (ADR-0062). Areas are added from a forecast page's "Save this area" (MEDI-311) or the map's Save,
 // which uses the same action; this page has no coordinate form, and Rename and Delete are on each
-// area's forecast page (MEDI-317). A map above the table shades each avalanche zone by today's
-// danger and saves a clicked place (MEDI-323).
+// area's forecast page (MEDI-317). A map beside the table (above it at 1000 px and narrower) shades
+// each avalanche zone by today's danger, labels each area's pin with its snow range (MEDI-322) and
+// saves a clicked place (MEDI-323). Without JavaScript, loading.tsx sends the browser on to
+// /areas-table.
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { isOwner } from "../invites/load";
@@ -28,15 +30,16 @@ export default async function AreasPage() {
   // Every area's glance is asked for at once; each row streams in on its own (MEDI-135). The
   // promises go to the table as they are, so the browser never calls the API (ADR-0032).
   const glances = await areaGlances(result.ok ? result.areas : []);
+  const byArea = Object.fromEntries(glances);
   return (
     <AreasView
       result={result}
-      glances={Object.fromEntries(glances)}
+      glances={byArea}
       fetchedAt={fetchedAt}
       notice={<StreamedDailyLimitNotice glances={[...glances.values()]} />}
       map={
         <Suspense fallback={<AreasMapLoading />}>
-          <AreasMapSlot result={result} zones={zones} />
+          <AreasMapSlot result={result} zones={zones} glances={byArea} />
         </Suspense>
       }
       footer={

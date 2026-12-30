@@ -3,12 +3,15 @@
 // saved area, every column a sort button, names A to Z until the user picks a sort, which
 // is kept on the device. Each row's glance is a promise from the Next.js server (the browser never
 // calls the API, ADR-0032): a row streams in on its own behind a placeholder of its own height, and
-// the table re-sorts as rows arrive. At 760 px and narrower, Snow, Safety, Freezing level and Snowpack
-// buttons choose which column group shows beside the Area column.
-import { Suspense, use, useEffect, useState, type ReactNode } from "react";
+// the table re-sorts as rows arrive. Where eight columns don't fit, Snow, Safety, Freezing level and
+// Snowpack buttons choose which column group shows beside the Area column. Choosing a row marks its
+// pin on the map, and a chosen pin marks its row (MEDI-322, area-choice.tsx).
+import { Suspense, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { Measure } from "../../components/measure";
 import { tooManyRequestsText } from "../../lib/rate-limit";
+import { useAreaChoice } from "./area-choice";
 import { AREA_LIMIT, areaForecastPath, type ApiArea } from "./areas";
+import { MAP_ID } from "./areas-map";
 import {
   areaFacts,
   COLUMN_GROUPS,
@@ -45,6 +48,7 @@ import {
   type ApiGlance,
   type GlanceResult,
 } from "./glance";
+import { isPending, useLoadedGlances, type Glances } from "./loaded-glances";
 
 /** The browser's localStorage, or null on the server or when reading it throws. */
 function storage(): Storage | null {
@@ -199,6 +203,60 @@ function SnowBar({ glance, scale }: { glance: ApiGlance; scale: number }) {
   );
 }
 
+/**
+ * An area's row. A press anywhere but on its links and buttons chooses it, and "Show on map" does
+ * the same from the keyboard. The chosen row carries `aria-current` and a ring; one chosen from its
+ * pin scrolls into view.
+ */
+function AreaRow({
+  area,
+  className,
+  children,
+}: {
+  area: ApiArea;
+  className?: string;
+  children: ReactNode;
+}) {
+  const { choice, choose } = useAreaChoice();
+  const row = useRef<HTMLTableRowElement | null>(null);
+  const chosen = choice?.id === area.id;
+  useEffect(() => {
+    if (choice?.id !== area.id || choice.by !== "map") return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.current?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+  }, [choice, area.id]);
+  return (
+    <tr
+      ref={row}
+      className={className}
+      aria-current={chosen || undefined}
+      onClick={(event) => {
+        if ((event.target as Element).closest("a, button, summary")) return;
+        choose({ id: area.id, by: "table" });
+      }}
+    >
+      {children}
+    </tr>
+  );
+}
+
+/** The keyboard's and screen reader's way to choose a row: out of sight until it has focus. */
+function ShowOnMap({ area }: { area: ApiArea }) {
+  const { choose } = useAreaChoice();
+  return (
+    <button
+      type="button"
+      className="show-on-map"
+      onClick={() => {
+        choose({ id: area.id, by: "table" });
+        document.getElementById(MAP_ID)?.scrollIntoView({ block: "nearest" });
+      }}
+    >
+      Show <span className="visually-hidden">{area.name}</span> on map
+    </button>
+  );
+}
+
 function AreaCell({ area, glance }: { area: ApiArea; glance: ApiGlance | null }) {
   const facts = glance ? areaFacts(glance) : "";
   // An area that follows more than one elevation lists each one's snow (MEDI-350); the snow
@@ -227,6 +285,7 @@ function AreaCell({ area, glance }: { area: ApiArea; glance: ApiGlance | null })
           </ul>
         </details>
       ) : null}
+      <ShowOnMap area={area} />
     </th>
   );
 }
@@ -244,19 +303,19 @@ function GlanceRow({
   if (!result.ok && "failure" in result) {
     // The user's per-minute API limit held this row back (MEDI-487): say so once across the row.
     return (
-      <tr className="area-failed">
+      <AreaRow area={area} className="area-failed">
         <AreaCell area={area} glance={null} />
         <td colSpan={COLUMNS.length - 1}>
           <Lines>
             <Quiet>{tooManyRequestsText(result.retryAfterSeconds)}</Quiet>
           </Lines>
         </td>
-      </tr>
+      </AreaRow>
     );
   }
   if (!result.ok) {
     return (
-      <tr className="area-failed">
+      <AreaRow area={area} className="area-failed">
         <AreaCell area={area} glance={null} />
         {COLUMNS.slice(1).map((c) => (
           <td key={c.key} className={groupClass(c)}>
@@ -265,13 +324,13 @@ function GlanceRow({
             </Lines>
           </td>
         ))}
-      </tr>
+      </AreaRow>
     );
   }
   const { glance } = result;
   const station = glance.station;
   return (
-    <tr>
+    <AreaRow area={area}>
       <AreaCell area={area} glance={glance} />
       <td className="col-safety">
         <DangerCell glance={glance} />
@@ -304,14 +363,14 @@ function GlanceRow({
       <td className="col-freezing">
         <FreezingCell glance={glance} />
       </td>
-    </tr>
+    </AreaRow>
   );
 }
 
 /** Stands in for a row while its glance loads, at a loaded row's height. */
 export function PlaceholderRow({ area }: { area: ApiArea }) {
   return (
-    <tr className="area-loading">
+    <AreaRow area={area} className="area-loading">
       <AreaCell area={area} glance={null} />
       {COLUMNS.slice(1).map((c, i) => (
         <td key={c.key} className={groupClass(c)}>
@@ -322,7 +381,7 @@ export function PlaceholderRow({ area }: { area: ApiArea }) {
           </span>
         </td>
       ))}
-    </tr>
+    </AreaRow>
   );
 }
 
@@ -332,12 +391,10 @@ function StreamedRow({
   scale,
 }: {
   area: ApiArea;
-  glance: Promise<GlanceResult> | undefined;
+  glance: Promise<GlanceResult>;
   scale: number;
 }) {
-  // An area with no promise has nothing coming: it shows as not loaded rather than waiting.
-  const result = glance ? use(glance) : { ok: false as const };
-  return <GlanceRow area={area} result={result} scale={scale} />;
+  return <GlanceRow area={area} result={use(glance)} scale={scale} />;
 }
 
 /**
@@ -375,7 +432,7 @@ function FetchTime({ at }: { at: string }) {
 
 /**
  * The lead, the phone's column buttons and the table. `glances` holds each area's glance by area
- * id; `fetchedAt` is when the server asked for them; `notice` is the page's daily-limit sentence.
+ * id, still streaming in or already here; `fetchedAt` is when the server asked for them; `notice` is the page's daily-limit sentence.
  */
 export function AreasTable({
   areas,
@@ -384,33 +441,20 @@ export function AreasTable({
   notice,
 }: {
   areas: readonly ApiArea[];
-  glances: Readonly<Record<string, Promise<GlanceResult>>>;
+  glances: Glances;
   fetchedAt: string;
   notice?: ReactNode;
 }) {
   const [sort, setSort] = useState<AreaSort>(DEFAULT_SORT);
   const [group, setGroup] = useState<ColumnGroup>("snow");
-  const [loaded, setLoaded] = useState<Readonly<Record<string, GlanceResult>>>({});
+  // Each glance is noted as it arrives, so the table sorts by what has loaded so far.
+  const loaded = useLoadedGlances(glances);
 
   // The saved sort is read after the first paint, so the server's markup and the browser's agree.
   useEffect(() => {
     const saved = readSort(storage());
     if (saved) setSort(saved);
   }, []);
-
-  // Each glance is noted as it arrives, so the table sorts by what has loaded so far.
-  useEffect(() => {
-    let live = true;
-    for (const [id, glance] of Object.entries(glances)) {
-      const keep = (result: GlanceResult) => {
-        if (live) setLoaded((before) => ({ ...before, [id]: result }));
-      };
-      glance.then(keep, () => keep({ ok: false }));
-    }
-    return () => {
-      live = false;
-    };
-  }, [glances]);
 
   // An area with no promise has nothing coming: it counts as not loaded, not as loading.
   const rows = areas.map((area) => ({
@@ -482,11 +526,19 @@ export function AreasTable({
             </tr>
           </thead>
           <tbody>
-            {sorted.map(({ area }) => (
-              <Suspense key={area.id} fallback={<PlaceholderRow area={area} />}>
-                <StreamedRow area={area} glance={glances[area.id]} scale={scale} />
-              </Suspense>
-            ))}
+            {sorted.map(({ area }) => {
+              // An area with no glance has nothing coming: it shows as not loaded.
+              const glance = glances[area.id] ?? { ok: false };
+              // Only a row still on its way gets a boundary: React may send a boundary's content
+              // apart from the page even when it is ready, and a script puts it in place.
+              return isPending(glance) ? (
+                <Suspense key={area.id} fallback={<PlaceholderRow area={area} />}>
+                  <StreamedRow area={area} glance={glance} scale={scale} />
+                </Suspense>
+              ) : (
+                <GlanceRow key={area.id} area={area} result={glance} scale={scale} />
+              );
+            })}
           </tbody>
         </table>
       </div>
