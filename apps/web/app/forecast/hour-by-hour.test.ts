@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CHART_IDS,
   CLOSED_KEY,
+  OPENED_KEY,
   RANGE_KEY,
   clampHour,
   dayBandWords,
@@ -164,6 +165,12 @@ describe("chart groups", () => {
     const fake = store();
     toggleClosed(["sky", "depth"], "sky", fake);
     expect(readClosed(fake)).toEqual(["depth"]);
+  });
+
+  it("GivenAValidClosedListAndACorruptOpenedList_WhenRead_ThenTheClosedListIsKept", () => {
+    expect(
+      readClosed(store({ [CLOSED_KEY]: '["temperature"]', [OPENED_KEY]: "not json" })),
+    ).toEqual(["temperature", "sky", "depth"]);
   });
 
   it("GivenAListFromBeforeTheSky_WhenRead_ThenKnownIdsStayClosedAndTheSkyStartsClosed", () => {

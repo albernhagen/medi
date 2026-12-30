@@ -248,6 +248,30 @@ describe("the hourly charts past day 7", () => {
     expect(visible(snow)).not.toMatch(/\d″/);
   });
 
+  it("GivenTheSnowfallChart_WhenItPassesDaySeven_ThenItsBarsEndThere", () => {
+    const html = field(ready, 30);
+    const snowfall = row(html, "Snowfall per 6 hours");
+    const width = Number(html.match(/<svg width="(\d+)"/)![1]);
+    const xs = [...snowfall.matchAll(/<rect class="bar-(?:low|high)" x="([\d.]+)"/g)].map((m) =>
+      Number(m[1]),
+    );
+    expect(xs.length).toBeGreaterThan(0);
+    expect(Math.max(...xs)).toBeLessThan(width * 0.52);
+  });
+
+  it("GivenTheStakePastDaySeven_WhenRead_ThenTheSnowfallReadingHasNoModelSnowOrWater", () => {
+    const all = row(field(ready, DAY_NINE_NOON), "Snowfall per 6 hours");
+    const reading = visible(all.slice(0, all.indexOf('<div class="plot')));
+    expect(reading).toContain("Past day 7 this chart shows no model snowfall");
+    expect(reading).not.toMatch(/\d″/);
+    expect(reading).not.toContain("of water");
+    // Inside day 7 the reading keeps the models' range.
+    const early = row(field(ready, 30), "Snowfall per 6 hours");
+    expect(visible(early.slice(0, early.indexOf('<div class="plot')))).toMatch(
+      /\d\.\d–?\d*\.?\d*″/,
+    );
+  });
+
   it("GivenBandsSwitchedOff_WhenTheStakeIsPastDaySeven_ThenItSaysTheBandsAreOff", () => {
     const html = renderToStaticMarkup(
       <SnowField

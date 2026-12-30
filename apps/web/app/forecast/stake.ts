@@ -230,16 +230,21 @@ const reading = (m: ModelSeries, value: Value, text: (v: number) => string): Mod
 
 /**
  * Everything the reading columns show for one hour, for the models in `hourly`: pass it through
- * showOnly first and the readings list only the lines that are on.
+ * showOnly first and the readings list only the lines that are on. The snowfall reading is empty
+ * from hour `until`, the first hour of day 8 when the range shows it (MEDI-342).
  */
-export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
+export function readingsAt(
+  hourly: HourlyForecast,
+  hour: number,
+  until: number = hourly.times.length,
+): Readings {
   const named = hourly.models;
   const snowSpread = hourly.snowTotal[hour] ?? null;
   const tempSpread = hourly.temperature[hour] ?? null;
   const withDepth = depthModels(hourly);
   const wind = hourly.wind[hour] ?? null;
   const direction = hourly.direction[hour] ?? null;
-  const block = blockAt(snowBlocks(hourly), hour);
+  const block = blockAt(snowBlocks(hourly, until), hour);
   const present = (models: ModelReading[]) => models.filter((m) => m.value !== null);
   const freezing = present(
     freezingModels(hourly).map((m) => reading(m, m.hours[hour]?.freezingLevel ?? null, feetText)),

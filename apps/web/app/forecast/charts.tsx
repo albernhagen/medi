@@ -1616,8 +1616,9 @@ export function SnowField({
     card: !phone,
     nights: nightsWithin(allNights, hours),
   };
-  const read = readingsAt(shown, hour);
-  const blocks = snowBlocks(shown);
+  // Past day 7 no model's snowfall shows (MEDI-342): the blocks and the reading end at day 7.
+  const read = readingsAt(shown, hour, cut ?? hours);
+  const blocks = snowBlocks(shown, cut ?? hours);
   const gustNoteText = noGustNote(hourly);
   const sky = skyDetails(read.sky);
   // Past day 7 the snow total is the ensembles' likely range, or a dash, never a model total.
@@ -1859,6 +1860,12 @@ export function SnowField({
                 {read.snowfall.water ? <p className="field-quiet">{read.snowfall.water}</p> : null}
                 {read.snowfall.rain ? <p className="field-quiet">{read.snowfall.rain}</p> : null}
                 <p className="field-quiet">Pale bar: the highest model. Bright bar: the lowest.</p>
+                {pastSkill ? (
+                  <p className="field-quiet">
+                    Past day {SKILL_DAYS} this chart shows no model snowfall: forecast skill is too
+                    low.
+                  </p>
+                ) : null}
               </>
             }
           >

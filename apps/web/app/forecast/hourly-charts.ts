@@ -64,10 +64,17 @@ export interface SnowBlock extends HourBlock {
 /**
  * The snowfall chart's blocks (MEDI-303): for each 6 hours, each model's snow, the lowest and the
  * highest of the models in consensus, the average water and snow ratio, and the most rain any model
- * has. Pass the shown models: a hidden line leaves the bars too.
+ * has. Pass the shown models: a hidden line leaves the bars too. Blocks end at hour `until`, the
+ * first hour of day 8 when the range shows it: past day 7 no model's snow is shown (MEDI-342).
  */
-export function snowBlocks(hourly: HourlyForecast): SnowBlock[] {
-  return hourBlocks(hourly.times, SNOW_BLOCK_HOURS).map((block) => {
+export function snowBlocks(
+  hourly: HourlyForecast,
+  until: number = hourly.times.length,
+): SnowBlock[] {
+  const blocks = hourBlocks(hourly.times, SNOW_BLOCK_HOURS)
+    .filter((b) => b.from < until)
+    .map((b) => ({ from: b.from, to: Math.min(b.to, until) }));
+  return blocks.map((block) => {
     const models = hourly.models.flatMap((model) => {
       const snow = blockSum(
         model.hours.map((h) => h.snowfall),

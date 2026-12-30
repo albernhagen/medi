@@ -87,29 +87,31 @@ export type ChartId = (typeof CHART_IDS)[number];
 export const DEFAULT_CLOSED: readonly ChartId[] = ["sky", "depth"];
 
 /** A stored list of ids, or [] when it is missing or not a list. */
+/** The ids stored under `key`; none when nothing is stored, it doesn't parse or storage throws. */
 function storedIds(store: ChoiceStore | null, key: string): unknown[] {
-  const stored = store?.getItem(key) ?? null;
-  if (stored === null) return [];
-  const value: unknown = JSON.parse(stored);
-  return Array.isArray(value) ? value : [];
+  try {
+    const stored = store?.getItem(key) ?? null;
+    if (stored === null) return [];
+    const value: unknown = JSON.parse(stored);
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
 }
 
 /**
  * The closed groups, known ids only: the ones the reader closed, plus each group closed at first
  * that the reader hasn't opened. Closed and opened ones are kept apart, so a chart added later
- * starts as its default says. With nothing stored, a value that doesn't parse, or storage that
- * throws, only the groups closed at first are closed.
+ * starts as its default says. A key with nothing stored, a value that doesn't parse, or storage
+ * that throws counts as an empty list, so with neither key only the groups closed at first are closed.
  */
 export function readClosed(store: ChoiceStore | null): ChartId[] {
-  try {
-    const closed = storedIds(store, CLOSED_KEY);
-    const opened = storedIds(store, OPENED_KEY);
-    return CHART_IDS.filter(
-      (id) => closed.includes(id) || (DEFAULT_CLOSED.includes(id) && !opened.includes(id)),
-    );
-  } catch {
-    return [...DEFAULT_CLOSED];
-  }
+  // Each key is read on its own, so a bad value under one never discards the other.
+  const closed = storedIds(store, CLOSED_KEY);
+  const opened = storedIds(store, OPENED_KEY);
+  return CHART_IDS.filter(
+    (id) => closed.includes(id) || (DEFAULT_CLOSED.includes(id) && !opened.includes(id)),
+  );
 }
 
 /** Opens a closed group or closes an open one, and keeps the result on the device. */
