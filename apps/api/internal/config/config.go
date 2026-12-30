@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"medi/internal/auth"
+
 	"github.com/spf13/viper"
 )
 
@@ -23,6 +25,24 @@ type Config struct {
 	CAIC      CAICConfig
 	Anthropic AnthropicConfig
 	RateLimit RateLimitConfig
+	Invites   InvitesConfig
+}
+
+// InvitesConfig sets who manages the invite list on the site and how the welcome email is sent
+// (MEDI-362, ADR-0149).
+type InvitesConfig struct {
+	// OwnerEmail is MEDI_OWNEREMAIL: the one account that may see and change the invite list. Empty,
+	// the default, means nobody may. Never log it.
+	OwnerEmail string
+	// ResendAPIKey is MEDI_RESEND_APIKEY, a secret, and From is MEDI_DIGEST_FROM, the daily email's
+	// sender. Without both, and PublicURL, invites work but no welcome email is sent.
+	ResendAPIKey string
+	From         string
+	// PublicURL is MEDI_PUBLIC_URL, the site's address, which the welcome email links to.
+	PublicURL string
+	// SMTPAddr is MEDI_SMTP_ADDR (host:port), a local Mailpit that gets the welcome email instead of
+	// Resend. Validate allows it only on a developer machine.
+	SMTPAddr string
 }
 
 // RateLimitConfig sets the per-user request limit (MEDI-199).
@@ -173,6 +193,19 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("failed to bind FIRESTORE_EMULATOR_HOST: %w", err)
 	}
 
+	// Settings the web server and the digest read under the same names.
+	for key, name := range map[string]string{
+		"invites.owneremail":   "MEDI_OWNEREMAIL",
+		"invites.resendapikey": "MEDI_RESEND_APIKEY",
+		"invites.from":         "MEDI_DIGEST_FROM",
+		"invites.publicurl":    "MEDI_PUBLIC_URL",
+		"invites.smtpaddr":     "MEDI_SMTP_ADDR",
+	} {
+		if err := viper.BindEnv(key, name); err != nil {
+			return nil, fmt.Errorf("failed to bind %s: %w", name, err)
+		}
+	}
+
 	// Read from environment variables
 	viper.SetEnvPrefix("MEDI")
 	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
@@ -251,6 +284,15 @@ func (c *Config) Validate() error {
 		if strings.Count(email, "@") != 1 || strings.ContainsAny(email, " \t\r\n;") {
 			return errors.New("MEDI_CAIC_OWNEREMAIL must be email addresses separated by commas, or unset")
 		}
+	}
+	// The values are never printed: the owner's address names a person.
+	if owner := strings.TrimSpace(c.Invites.OwnerEmail); owner != "" {
+		if _, err := auth.CheckEmail(owner); err != nil {
+			return errors.New("MEDI_OWNEREMAIL must be one email address, or unset")
+		}
+	}
+	if strings.TrimSpace(c.Invites.SMTPAddr) != "" && !c.IsLocal() {
+		return errors.New(`MEDI_SMTP_ADDR is set, but the API is not running locally (MEDI_APP_ENVIRONMENT is not "local", or K_SERVICE is set): it is for a local test mailbox only`)
 	}
 	if strings.TrimSpace(c.Anthropic.Model) == "" {
 		return errors.New("MEDI_ANTHROPIC_MODEL must name a Claude model, such as claude-haiku-5-5, or be unset")

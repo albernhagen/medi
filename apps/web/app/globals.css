@@ -2599,6 +2599,42 @@ ul.model-key li,
   margin-top: var(--space-3);
 }
 
+/* The owner's invites page (MEDI-362) lists people with these rules and the shared form. */
+.area-list {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  margin: var(--space-6) 0 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.area-list li {
+  min-width: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.invites-link {
+  margin-top: var(--space-6);
+}
+
+.invites-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.invite-email {
+  margin: 0;
+  padding-block: var(--space-4) var(--space-2);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.invite-own {
+  margin: 0;
+  padding-bottom: var(--space-4);
+}
+
 /* The comparison table (MEDI-318): one row per area on the ground, a 1 px rule between rows, as
    the snow by model table. Every cell holds three lines, and so does a loading row's placeholder,
    so rows keep their height when they stream in. A danger colour shows only beside a rating's

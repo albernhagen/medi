@@ -3,6 +3,7 @@
 // and list rules (design.md, Components and States).
 import type { ReactNode } from "react";
 import { EmptyState } from "../../components/states";
+import { INVITES_PATH } from "../invites/invites";
 import { AreaNotice, HEADING_ID } from "./area-rows";
 import type { AreasResult } from "./areas";
 import { AreasTable } from "./areas-table";
@@ -55,14 +56,30 @@ export function SavedAreas({ result, glances, fetchedAt, notice }: SavedAreasPro
   );
 }
 
+/** The way to the invites page, which the Areas page shows only to Medi's owner (MEDI-362). */
+export function InvitesLink() {
+  return (
+    <p className="invites-link">
+      <a href={INVITES_PATH}>Invite people to Medi</a>
+    </p>
+  );
+}
+
 /** The dashboard page: the saved areas. */
-export function AreasView(props: SavedAreasProps) {
+export function AreasView({
+  footer,
+  ...props
+}: SavedAreasProps & {
+  /** Shown under the table, such as the owner's link to the invites page. */
+  footer?: ReactNode;
+}) {
   return (
     <main className="areas">
       <h1 id={HEADING_ID} tabIndex={-1}>
         Areas
       </h1>
       <SavedAreas {...props} />
+      {footer}
     </main>
   );
 }

@@ -467,7 +467,8 @@ describe("Rename and Delete on the forecast page (MEDI-317)", () => {
 describe("dashboard at 360 px", () => {
   const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
   it("GivenA60CharacterName_WhenStyled_ThenRowsAndSaveAreaWrapInsteadOfScrolling", () => {
-    expect(css).not.toMatch(/\.area-list|\.area-row|\.area-manage/);
+    // The invites page still lists people with .area-list; the old row rules are gone.
+    expect(css).not.toMatch(/\.area-row|\.area-manage/);
     expect(css).toMatch(/\.area-actions \{[^}]*flex-wrap: wrap;/);
     expect(css).toMatch(
       /\.area-edit,\n\.area-confirm \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/,

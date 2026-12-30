@@ -7,7 +7,7 @@ import { readingsAt } from "./stake";
 describe("stakeMathText", () => {
   it("GivenAnHourOfSnow_WhenRead_ThenShowsWaterTimesTheRatioAsASumThatAddsUp", () => {
     expect(stakeMathText(0.21, 0.21, 0, 14.4)).toBe(
-      "This hour's water, middle of the models: 0.21″ × 14.4 = 3.0″ of snow",
+      "This hour's water, average of the models: 0.21″ × 14.4 = 3.0″ of snow",
     );
   });
 
@@ -16,16 +16,16 @@ describe("stakeMathText", () => {
     const text = stakeMathText(0.21, 0.21, 0, 14.4)!;
     expect(text).toContain("= " + (0.21 * 14.4).toFixed(1) + "″ of snow");
     expect(stakeMathText(0.5, 0.5, 0, 12)).toBe(
-      "This hour's water, middle of the models: 0.50″ × 12 = 6.0″ of snow",
+      "This hour's water, average of the models: 0.50″ × 12 = 6.0″ of snow",
     );
   });
 
   it("GivenPartOfTheWaterIsRain_WhenRead_ThenSaysSoWithoutASum", () => {
     expect(stakeMathText(0.3, 0.1, 0.2, 9)).toBe(
-      "This hour's water, middle of the models: 0.30″, part rain",
+      "This hour's water, average of the models: 0.30″, part rain",
     );
     expect(stakeMathText(0.3, 0, 0.3, 6)).toBe(
-      "This hour's water, middle of the models: 0.30″, all rain",
+      "This hour's water, average of the models: 0.30″, all rain",
     );
   });
 
@@ -37,10 +37,10 @@ describe("stakeMathText", () => {
 
   it("GivenNoRatioOrNoRainValue_WhenRead_ThenShowsOnlyTheWater", () => {
     expect(stakeMathText(0.05, 0.05, 0, null)).toBe(
-      "This hour's water, middle of the models: 0.05″",
+      "This hour's water, average of the models: 0.05″",
     );
     expect(stakeMathText(0.05, null, null, 12)).toBe(
-      "This hour's water, middle of the models: 0.05″",
+      "This hour's water, average of the models: 0.05″",
     );
   });
 });
@@ -109,7 +109,7 @@ describe("the stake's snow math", () => {
     const hourly = toHourly(forecast);
     expect(hourly.snowRatioSource[0]).toBe("temperature");
     expect(readingsAt(hourly, 3).snowMath).toBe(
-      "This hour's water, middle of the models: 0.10″ × 15 = 1.5″ of snow",
+      "This hour's water, average of the models: 0.10″ × 15 = 1.5″ of snow",
     );
   });
 });

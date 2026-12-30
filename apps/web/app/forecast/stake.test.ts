@@ -160,7 +160,7 @@ describe("readings at the stake", () => {
       AIFS: "3.0″",
     });
     expect(read.snow.range).toBe("3.0–8.5″");
-    expect(read.snow.middle).toBe("3.5″");
+    expect(read.snow.middle).toBe("4.5″");
   });
 
   it("GivenFriday11Pm_WhenRead_ThenTemperatureWaterAndWindMatchTheModels", () => {
@@ -261,7 +261,7 @@ describe("snow by day and by model", () => {
       GEM: "3.3″",
       GFS: "3.1″",
       AIFS: "2.3″",
-      Median: "3.3″",
+      Average: "4.2″",
     });
     // A run that ends early Sunday: a dash, never 0.
     const ended = withRunEnding(forecast, "EcmwfAifs025Single", 77);
@@ -270,23 +270,23 @@ describe("snow by day and by model", () => {
     expect(snowTable([])).toEqual([]);
   });
 
-  it("GivenADay_WhenTabled_ThenEachModelHasItsWaterForTheSameHoursAndAMedianRow", () => {
+  it("GivenADay_WhenTabled_ThenEachModelHasItsWaterForTheSameHoursAndAnAverageRow", () => {
     const table = snowTable(days);
     const friday = days[1]!;
     const fridayHours = hourly.times.flatMap((t, i) => (t.startsWith(friday.date) ? [i] : []));
     const nbm = hourly.models.find((m) => m.name === "NBM")!;
     const nbmWater = fridayHours.reduce((sum, i) => sum + nbm.hours[i]!.water!, 0);
     expect(table.find((r) => r.name === "NBM")!.water[1]).toBe(`${nbmWater.toFixed(2)}″`);
-    const median = table.at(-1)!;
-    expect(median.key).toBe("median");
-    expect(median.name).toBe("Median");
+    const average = table.at(-1)!;
+    expect(average.key).toBe("average");
+    expect(average.name).toBe("Average");
     const waters = table.slice(0, -1).map((r) => Number(r.water[1]?.replace("″", "")));
     expect(waters.every((w) => w >= 0)).toBe(true);
-    expect(median.water[1]).toMatch(/^\d+\.\d{2}″$/);
+    expect(average.water[1]).toMatch(/^\d+\.\d{2}″$/);
   });
 
-  it("GivenAModelWithWaterButNoSnowTotal_WhenTabled_ThenTheMedianWaterLeavesItOutLikeTheMedianSnow", () => {
-    // A partial day: one model's snow total is missing but its water is complete. The Median row's
+  it("GivenAModelWithWaterButNoSnowTotal_WhenTabled_ThenTheAverageWaterLeavesItOutLikeTheAverageSnow", () => {
+    // A partial day: one model's snow total is missing but its water is complete. The Average row's
     // snow leaves that model out, so its water must too, or the two cells describe different models.
     const friday = days[1]!;
     const withGap = days.map((d, i) =>
@@ -297,15 +297,14 @@ describe("snow by day and by model", () => {
             byModel: d.byModel.map((b, k) => (k === 0 ? { ...b, total: null, water: 99 } : b)),
           },
     );
-    const median = snowTable(withGap).at(-1)!;
+    const average = snowTable(withGap).at(-1)!;
     const rest = friday.byModel
       .slice(1)
       .map((b) => b.water)
       .filter((w): w is number => w !== null)
       .sort((a, b) => a - b);
-    const mid = rest.length / 2;
-    const expected = rest.length % 2 ? rest[Math.floor(mid)]! : (rest[mid - 1]! + rest[mid]!) / 2;
-    expect(median.water[1]).toBe(`${expected.toFixed(2)}″`);
+    const expected = rest.reduce((a, b) => a + b, 0) / rest.length;
+    expect(average.water[1]).toBe(`${expected.toFixed(2)}″`);
   });
 
   it("GivenAModelWithNoWaterForAnHour_WhenTabled_ThenItsWaterIsADashNotZero", () => {

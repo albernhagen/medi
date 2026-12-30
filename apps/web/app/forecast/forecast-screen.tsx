@@ -231,7 +231,7 @@ export function LiveForecast({
         </thead>
         <tbody>
           {table.map((row) => (
-            <tr key={row.name} className={row.key === "median" ? "median-row" : undefined}>
+            <tr key={row.name} className={row.key === "average" ? "median-row" : undefined}>
               <th scope="row">{row.name}</th>
               {row.cells.map((cell, i) => (
                 <td
