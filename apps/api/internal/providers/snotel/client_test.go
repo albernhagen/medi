@@ -150,9 +150,27 @@ func TestGetDailyData_AsksForEveryElementInOneRequest(t *testing.T) {
 	}
 }
 
+func TestGetDailyData_AsksForTheDaysMeasuredPrecipitation(t *testing.T) {
+	var query string
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		_, _ = w.Write([]byte(`[{"stationTriplet":"713:CO:SNTL","data":[{"stationElement":{"elementCode":"PRCP","storedUnitCode":"in"},"values":[{"date":"2026-12-26","value":0.4}]}]}]`))
+	})
+	data, err := c.GetDailyData("713:CO:SNTL", []string{PrecipIncrementElement}, "2026-12-26", "2026-12-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(query, "elements=PRCP") {
+		t.Errorf("query = %s", query)
+	}
+	if len(data) != 1 || len(data[0].Data) != 1 || *data[0].Data[0].Values[0].Value != 0.4 {
+		t.Errorf("data = %+v", data)
+	}
+}
+
 func TestGetDailyData_RefusesAnUnknownElementWithoutARequest(t *testing.T) {
 	c := newTestClient(t, func(http.ResponseWriter, *http.Request) { t.Error("made a request") })
-	for _, elements := range [][]string{nil, {"PREC"}, {"SNWD", "SNWD&x=1"}} {
+	for _, elements := range [][]string{nil, {"PRES"}, {"SNWD", "SNWD&x=1"}} {
 		if _, err := c.GetDailyData("713:CO:SNTL", elements, "2026-12-17", "2026-12-27"); !errors.Is(err, ErrInvalidElement) {
 			t.Errorf("%q: err = %v, want ErrInvalidElement", elements, err)
 		}

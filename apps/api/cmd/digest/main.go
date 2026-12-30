@@ -29,6 +29,10 @@
 // scheduler's last run), and from then on gets the digest with a note. It looks forecasts up on
 // avalanche.org and Avalanche Canada with MEDI_APP_USERAGENT as its User-Agent.
 //
+// After the emails it records the water measured on the 7 days to yesterday at the SNOTEL station near each saved
+// area, once a day, in at most -awdb-cap AWDB calls (MEDI-344, ADR-0148). That step's failures are logged
+// and never change the exit code.
+//
 // It prints how many emails it sent. A failure for one person is logged and the rest still get
 // theirs; the exit code is 1 when any failed or the run stopped early. A bad setting sends nothing,
 // exits 2 and names the setting, never its value.
@@ -49,6 +53,8 @@ import (
 	"syscall"
 	"time"
 
+	"google.golang.org/api/option"
+
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/avalanche"
@@ -62,11 +68,15 @@ import (
 	"medi/internal/digest/smtpmail"
 	"medi/internal/firestorerest"
 	"medi/internal/location"
+	"medi/internal/measuredwater"
+	"medi/internal/measuredwater/firestorewater"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
+	"medi/internal/providers/snotel"
 	"medi/internal/summary"
 	"medi/internal/summary/firestoresummaries"
 	"medi/internal/timezone"
+	"medi/internal/types"
 	"medi/internal/weather"
 )
 
@@ -94,6 +104,10 @@ type settings struct {
 	from      string // -from for demo-, MEDI_DIGEST_FROM for real
 	resendKey string // MEDI_RESEND_APIKEY; real only; never printed
 	sendCap   int
+	// awdbCap is the most AWDB (SNOTEL) calls the measured water step makes a run.
+	awdbCap int
+	// userAgent is MEDI_APP_USERAGENT, sent to AWDB.
+	userAgent string
 	cutoff    time.Duration // MEDI_DIGEST_SCHEDULE_END, as time after midnight in Denver
 	logger    *slog.Logger
 	// caicReaders and regional give CAIC's Regional Discussion to the named emails only (MEDI-177).
@@ -121,8 +135,8 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr, newService))
 }
 
-const usage = `usage: digest -project demo-<id> [-smtp 127.0.0.1:1025] [-from "Medi <digest@medi.local>"] [-send-cap 25]
-       digest -project <real project id> [-send-cap 25]
+const usage = `usage: digest -project demo-<id> [-smtp 127.0.0.1:1025] [-from "Medi <digest@medi.local>"] [-send-cap 25] [-awdb-cap 10]
+       digest -project <real project id> [-send-cap 25] [-awdb-cap 10]
 a demo- project needs FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST; a real one needs MEDI_AUTH_PROJECTID,
 MEDI_RESEND_APIKEY, MEDI_DIGEST_FROM and MEDI_PUBLIC_URL; both need MEDI_APP_USERAGENT. MEDI_DIGEST_SCHEDULE_END
 (HH:MM, default 07:30) is the cutoff`
@@ -136,6 +150,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	smtpAddr := flags.String("smtp", "127.0.0.1:1025", "Mailpit's SMTP address, demo- projects only; only a local one is allowed")
 	from := flags.String("from", "Medi <digest@medi.local>", "the sender address, demo- projects only (a real project reads MEDI_DIGEST_FROM)")
 	sendCap := flags.Int("send-cap", digest.DefaultSendCap, fmt.Sprintf("the most emails one run sends, 1 to %d", digest.MaxRecipients))
+	awdbCap := flags.Int("awdb-cap", measuredwater.DefaultMaxCalls, fmt.Sprintf("the most SNOTEL (AWDB) calls the measured water step makes a run, 1 to %d", maxAWDBCalls))
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -163,6 +178,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		smtp:      strings.TrimSpace(*smtpAddr),
 		from:      strings.TrimSpace(*from),
 		sendCap:   *sendCap,
+		awdbCap:   *awdbCap,
+		userAgent: strings.TrimSpace(getenv("MEDI_APP_USERAGENT")),
 		cutoff:    time.Duration(cutoff.Hour())*time.Hour + time.Duration(cutoff.Minute())*time.Minute,
 		logger:    slog.New(slog.NewTextHandler(stderr, nil)),
 	}
@@ -183,6 +200,9 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	switch {
 	case s.sendCap < 1 || s.sendCap > digest.MaxRecipients:
 		fmt.Fprintf(stderr, "digest: -send-cap must be 1 to %d. Nothing was sent.\n", digest.MaxRecipients)
+		return 2
+	case s.awdbCap < 1 || s.awdbCap > maxAWDBCalls:
+		fmt.Fprintf(stderr, "digest: -awdb-cap must be 1 to %d. Nothing was sent.\n", maxAWDBCalls)
 		return 2
 	case strings.TrimSpace(getenv("MEDI_APP_USERAGENT")) == "":
 		fmt.Fprintln(stderr, "digest: set MEDI_APP_USERAGENT, the User-Agent for the forecast sources (a contact URL, never a personal email). Nothing was sent.")
@@ -285,10 +305,11 @@ func oneAddress(v string) bool {
 
 // endpoints replaces the outside addresses in tests; empty means the real ones.
 type endpoints struct {
-	metadata  string // the metadata server's token URL
-	firestore string // Google's Firestore REST base, ending in /v1/
-	identity  string // Google's Identity Toolkit
-	resend    string // Resend's send URL
+	metadata  string                // the metadata server's token URL
+	firestore string                // Google's Firestore REST base, ending in /v1/
+	invites   []option.ClientOption // how the invite list's client connects
+	identity  string                // Google's Identity Toolkit
+	resend    string                // Resend's send URL
 }
 
 // adapters are the data and mail adapters for one project.
@@ -324,13 +345,13 @@ func connect(s settings, e endpoints) (adapters, error) {
 		}
 		return adapters{client: client, invites: invites, accounts: accounts, mailer: mailer}, nil
 	}
-	// One token source for every Google call: the runtime service account's, from the metadata server.
+	// One token source for every REST call: the runtime service account's, from the metadata server.
 	tokens := firestorerest.NewMetadataTokens(nil, e.metadata, nil)
 	client, err := firestorerest.New(firestorerest.Options{ProjectID: s.project, Tokens: tokens, BaseURL: e.firestore})
 	if err != nil {
 		return adapters{}, err
 	}
-	invites, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: s.project, Tokens: tokens, BaseURL: e.firestore})
+	invites, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: s.project, ClientOptions: e.invites})
 	if err != nil {
 		return adapters{}, err
 	}
@@ -357,14 +378,24 @@ func newService(s settings) (runner, error) {
 		return nil, err
 	}
 	s.caicReaders, s.regional = caic.readers, caic.reader
-	return wire(s, a, cond, av), nil
+	return nightly{digest: wire(s, a, cond, av), water: openWater(s, a, cond.locate).run, logger: s.logger}, nil
+}
+
+// openWater builds the measured water step over the real AWDB client, the forecasts' location lookup and
+// Firestore.
+func openWater(s settings, a adapters, locate func(lat, lon float64) (*types.ForecastPoint, error)) waterStep {
+	store := firestorewater.New(a.client, time.Now)
+	service := measuredwater.NewService(snotel.NewClient(s.logger, s.userAgent), pointElevations{locate: locate}, store, s.logger,
+		measuredwater.Options{MaxCalls: s.awdbCap})
+	return waterStep{service: service, runs: store, invites: a.invites, accounts: a.accounts,
+		areas: firestoreareas.New(a.client), now: time.Now, logger: s.logger}
 }
 
 // openForecasts builds the weather, avalanche and location services the way the API does. The avalanche
 // service also answers whether today's forecast is out, so both share its cache. The Open-Meteo
 // budget is the digest's daily total in Firestore, shared by every run that day (MEDI-204). Forecasts
 // are read from and saved to the same Firestore answers the API uses (ADR-0115).
-func openForecasts(s settings, client *firestorerest.Client) (digest.Conditions, digest.AvalancheSource, caicSetup, error) {
+func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest.AvalancheSource, caicSetup, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return nil, nil, caicSetup{}, err

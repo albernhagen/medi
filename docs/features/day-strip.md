@@ -18,7 +18,7 @@ One in, one out: the strip replaces the "Snow by day" row that sat at the top of
   - peak gust: the middle of the models' highest gust that day, in mph;
   - "N of M models": how many models fully cover the day, of the models in consensus (every model but AIGFS).
 - Which models count: a model whose day is partial (values for only some hours), or which has no snow total that day, is left out of that day's range, values and count. A day no model fully covers has no card. A value no model has shows a dash, never 0.
-- A card is a button. Pressing it moves the snow stake to 3 PM that day (or the day's nearest hour) and scrolls the hourly charts into view. The hourly charts show 5 days today; a card past them only scrolls, and the stake stays where it was, until the separate range ticket lets the charts widen. The card for the stake's day has `aria-pressed="true"` and a 2 px border in the link colour; it follows the stake as it moves.
+- A card is a button. Pressing it moves the snow stake to 3 PM that day (or the day's nearest hour) and scrolls the hourly charts into view. The hourly charts show the reader's choice of 3, 7 or 14 days ([hourly charts](hourly-charts.md)); a card past the chosen range widens the charts to the smallest range that holds its day (7 or 14 days) for this visit, without changing the saved choice. A card past the hours the page sent only scrolls. The card for the stake's day has `aria-pressed="true"` and a 2 px border in the link colour; it follows the stake as it moves.
 - Light and dark come from the theme tokens: ink text, rule borders and a link-colour bar.
 
 ## Architecture

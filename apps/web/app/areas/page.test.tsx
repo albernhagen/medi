@@ -243,15 +243,28 @@ describe("renaming and deleting areas", () => {
   });
 });
 
-describe("today's conditions in each row (MEDI-135)", () => {
+describe("the comparison table (MEDI-318)", () => {
   const streamed = async () => {
     const { prelude } = await prerender(await AreasPage());
     return new Response(prelude).text();
   };
   const glance = (weather: Record<string, unknown>, avalanche: Record<string, unknown>) =>
     reply({
+      elevationFeet: 10318,
+      station: null,
       weather: { snow: null, noSnow: false, modelsDisagree: false, gustMph: null, ...weather },
-      avalanche: { level: null, day: "", dayName: "", center: "", ...avalanche },
+      avalanche: {
+        level: null,
+        day: "",
+        dayName: "",
+        center: "",
+        centerShortName: "",
+        warning: false,
+        today: null,
+        tomorrow: null,
+        problems: [],
+        ...avalanche,
+      },
     });
   const listed = (count: number) =>
     reply({
@@ -265,25 +278,29 @@ describe("today's conditions in each row (MEDI-135)", () => {
       })),
     });
 
-  it("GivenAnArea_WhenOpened_ThenItsRowShowsTodaysSnowWindAndDanger", async () => {
+  it("GivenAnArea_WhenOpened_ThenItsRowShowsSnowWindAndDangerFromTheGlance", async () => {
     vi.stubGlobal(
       "fetch",
       fakeApi({
         list: () => listed(1),
         glance: () =>
           glance(
-            { status: "ok", snow: { low: 1, middle: 1.4, high: 1.8 }, gustMph: 34 },
-            { status: "rated", level: 3, day: "tomorrow", dayName: "Saturday" },
+            {
+              status: "ok",
+              next7d: { low: 6, high: 14, models: 5 },
+              peakGust: { mph: 41, directionDeg: 270 },
+            },
+            { status: "rated", level: 3, today: { above: 3, near: 3, below: 2 } },
           ),
       }),
     );
     const html = await streamed();
     const text = plain(html);
-    expect(text).toContain("Snow today 1.4″, gusts 34 mph");
-    // Screen readers hear the unit in words.
-    expect(text).toContain("Snow today 1.4 inches, gusts 34 mph");
-    expect(text).toContain("Danger for Saturday: 3 Considerable");
+    expect(text).toContain("6.0–14.0″");
+    expect(text).toContain("41 mph W");
+    expect(text).toContain("Today 3 Considerable");
     expect(html).toContain("danger-swatch-3");
+    expect(text).toContain("1 of 25 areas.");
   });
 
   it("GivenAWarningInOneArea_WhenOpened_ThenOnlyThatRowSaysSo", async () => {
@@ -295,8 +312,8 @@ describe("today's conditions in each row (MEDI-135)", () => {
           glance({ status: "daily_limit" }, { status: "rated", level: 3, warning: id === "a1" }),
       }),
     );
-    const text = plain(await streamed());
-    expect(text.split("Avalanche warning in effect").length - 1).toBe(1);
+    const table = /<table[^]*<\/table>/.exec(await streamed())?.[0] ?? "";
+    expect(plain(table).split("Avalanche warning").length - 1).toBe(1);
   });
 
   it("GivenTheDailyLimitForEveryArea_WhenOpened_ThenSaysSoOnceAndStillShowsDanger", async () => {
@@ -304,12 +321,16 @@ describe("today's conditions in each row (MEDI-135)", () => {
       "fetch",
       fakeApi({
         list: () => listed(3),
-        glance: () => glance({ status: "daily_limit" }, { status: "rated", level: 2 }),
+        glance: () =>
+          glance(
+            { status: "daily_limit" },
+            { status: "rated", level: 2, today: { above: 2, near: 2, below: 1 } },
+          ),
       }),
     );
     const text = plain(await streamed());
     expect(text.split("used its weather data for the day").length - 1).toBe(1);
-    expect(text.split("Danger on the forecast day: 2 Moderate").length - 1).toBe(3);
+    expect(text.split("Today 2 Moderate").length - 1).toBe(3);
   });
 
   it("GivenOneAreaFailsAndAnotherIsExpired_WhenOpened_ThenEachSaysWhichWithNoDangerColour", async () => {
@@ -324,17 +345,17 @@ describe("today's conditions in each row (MEDI-135)", () => {
       }),
     );
     const html = await streamed();
-    const text = plain(html);
-    expect(text).toContain("Today&#x27;s conditions didn&#x27;t load.");
-    expect(text).toContain("Today&#x27;s snow and wind didn&#x27;t load.");
-    expect(text).toContain("The avalanche forecast has expired.");
+    const failed = /<tr class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
+    expect(plain(failed)).toContain("Area 1");
+    expect(failed.split("Didn&#x27;t load").length - 1).toBe(6);
+    expect(plain(html)).toContain("The avalanche forecast has expired.");
     expect(html).not.toContain("danger-swatch-");
   });
 
-  it("GivenAreas_WhenOpenedWithoutStreaming_ThenEachRowReservesItsLine", async () => {
+  it("GivenAreas_WhenOpenedWithoutStreaming_ThenEachRowIsAPlaceholder", async () => {
     vi.stubGlobal("fetch", fakeApi({ list: () => listed(2), glance: () => new Promise(() => {}) }));
     const html = await open();
-    expect(html.split('class="area-glance skeletons"').length - 1).toBe(2);
+    expect(html.split('<tr class="area-loading">').length - 1).toBe(2);
   });
 });
 
@@ -381,7 +402,7 @@ describe("ForecastPage and Save this area", () => {
     const html = await forecastPage();
     expect(html).not.toContain("Save this area");
     expect(plain(html)).not.toMatch(/Rename|Delete/);
-    expect(html).toContain("Snow, hour by hour");
+    expect(html).toContain("Hour by hour");
   });
 });
 
@@ -481,6 +502,6 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
     const head = shown.html.slice(0, shown.html.indexOf("</p>", shown.html.indexOf("head-facts")));
     expect(head).toContain("<h1>Grand Mesa</h1>");
     expect(head).not.toMatch(/role="alert"|didn|couldn/);
-    expect(shown.html).toContain("Snow, hour by hour");
+    expect(shown.html).toContain("Hour by hour");
   });
 });

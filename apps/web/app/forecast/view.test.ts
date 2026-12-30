@@ -53,13 +53,26 @@ function sixteenDays(): ApiForecast {
 }
 
 describe("buildForecastView", () => {
-  it("GivenSixteenDays_WhenBuilt_ThenTheFieldDrawsFiveAndTheTableAWeek", () => {
+  it("GivenSixteenDays_WhenBuilt_ThenTheFieldGetsFourteenAndTheTableAWeek", () => {
     const view = buildForecastView(sixteenDays(), new Date("2026-03-01T00:00:00Z"));
+    expect(FIELD_DAYS).toBe(14);
     expect(view.fieldDays).toHaveLength(FIELD_DAYS);
     expect(view.hourly.times).toHaveLength(FIELD_DAYS * 24);
-    expect(view.hourly.times.at(-1)).toBe("2026-03-05T23:00:00-07:00");
+    expect(view.hourly.times.at(-1)).toBe("2026-03-14T23:00:00-07:00");
     expect(view.tableDays).toHaveLength(TABLE_DAYS);
     expect(view.hourly.models.map((m) => m.name)).toEqual(["NBM"]);
+  });
+
+  it("GivenSunriseAndSunset_WhenBuilt_ThenNightRunsFromEachSunsetToTheNextSunrise", () => {
+    const f = sampleForecast();
+    const view = buildForecastView(f, new Date("2026-02-20T00:00:00Z"));
+    // The sample's sun rises at 7:02 AM and sets at 5:48 PM every day, over five days.
+    expect(view.nights[0]![0]).toBe(0);
+    expect(view.nights[0]![1]).toBeCloseTo(7 + 2 / 60);
+    expect(view.nights[1]![0]).toBeCloseTo(17 + 48 / 60);
+    expect(view.nights[1]![1]).toBeCloseTo(24 + 7 + 2 / 60);
+    expect(view.nights.at(-1)![1]).toBe(120);
+    expect(view.nights).toHaveLength(6);
   });
 
   it("GivenNoPlaceName_WhenBuilt_ThenNamesThePointByItsCoordinates", () => {

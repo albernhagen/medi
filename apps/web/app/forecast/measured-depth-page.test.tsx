@@ -146,7 +146,7 @@ describe("ForecastPage's measured snow depth", () => {
 
   it("GivenTheCallFails_ThenTheForecastShowsAndTheSectionSaysSo", async () => {
     const { page, text } = await render({ depth: () => reply({ code: "source_failed" }, 502) });
-    expect(text).toContain("Snow, hour by hour");
+    expect(text).toContain("Hour by hour");
     expect(plain(section(page))).toContain(
       "The measured snow depth didn't load from SNOTEL. Try again in a few minutes.",
     );
@@ -157,7 +157,7 @@ describe("ForecastPage's measured snow depth", () => {
       depth: () => new Promise<Response>(() => {}),
       finish: (node) => renderToStaticMarkup(node),
     });
-    expect(text).toContain("Snow, hour by hour");
+    expect(text).toContain("Hour by hour");
     expect(text).toContain("Loading the measured snow depth from SNOTEL.");
   });
 });

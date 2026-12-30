@@ -9,13 +9,15 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"google.golang.org/api/option"
+
+	"medi/internal/auth/firestoreinvites/invitestest"
 	"medi/internal/digest"
 )
 
@@ -261,7 +263,9 @@ func withFakeForecasts(e endpoints) func(settings) (runner, error) {
 func TestRunEndToEnd(t *testing.T) {
 	var mu sync.Mutex
 	claimed := map[string]bool{}
-	emulator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	invited := &invitestest.Server{Authorization: "Bearer owner",
+		Invited: func() []string { return []string{"a@example.com", "b@example.com", "noareas@example.com"} }}
+	host := invitestest.Start(t, invited, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		const docs = "/v1/projects/demo-medi/databases/(default)/documents/"
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == docs+"digestSent":
@@ -281,11 +285,6 @@ func TestRunEndToEnd(t *testing.T) {
 			if !claimed[strings.TrimPrefix(r.URL.Path, docs+"digestSent/")] {
 				w.WriteHeader(http.StatusNotFound)
 			}
-		case r.Method == http.MethodGet && r.URL.Path == docs+"invites":
-			_, _ = io.WriteString(w, `{"documents":[
-				{"name":"x/invites/1","fields":{"email":{"stringValue":"a@example.com"}}},
-				{"name":"x/invites/2","fields":{"email":{"stringValue":"b@example.com"}}},
-				{"name":"x/invites/3","fields":{"email":{"stringValue":"noareas@example.com"}}}]}`)
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/accounts:lookup"):
 			var body struct{ Email []string }
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -306,8 +305,6 @@ func TestRunEndToEnd(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
-	defer emulator.Close()
-	host := strings.TrimPrefix(emulator.URL, "http://")
 	smtp := startSMTP(t)
 
 	emulators := env(map[string]string{"FIRESTORE_EMULATOR_HOST": host, "FIREBASE_AUTH_EMULATOR_HOST": host, "MEDI_APP_USERAGENT": testUserAgent})
@@ -476,12 +473,6 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, docs+"/digestSent/"):
 		delete(f.claimed, strings.TrimPrefix(r.URL.Path, docs+"/digestSent/"))
 		_, _ = io.WriteString(w, `{}`)
-	case r.Method == http.MethodGet && r.URL.Path == docs+"/invites":
-		var list []string
-		for i, email := range f.invited {
-			list = append(list, `{"name":"x/invites/`+strconv.Itoa(i)+`","fields":{"email":{"stringValue":"`+email+`"}}}`)
-		}
-		_, _ = io.WriteString(w, `{"documents":[`+strings.Join(list, ",")+`]}`)
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/projects/medi-prod/accounts:lookup":
 		var body struct{ Email []string }
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -505,9 +496,10 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func startFakeGoogle(t *testing.T) (*fakeGoogle, endpoints) {
 	t.Helper()
 	f := &fakeGoogle{t: t, claimed: map[string]bool{}, invited: []string{"a@example.com", "b@example.com", "noareas@example.com"}}
-	server := httptest.NewServer(f)
-	t.Cleanup(server.Close)
-	return f, endpoints{metadata: server.URL + "/token", firestore: server.URL + "/v1/", identity: server.URL, resend: server.URL + "/emails"}
+	host := invitestest.Start(t, &invitestest.Server{Invited: func() []string { return f.invited }}, f)
+	url := "http://" + host
+	return f, endpoints{metadata: url + "/token", firestore: url + "/v1/", identity: url, resend: url + "/emails",
+		invites: []option.ClientOption{invitestest.Client(t, host)}}
 }
 
 // TestRunGivenARealProject_ThenItUsesTheServiceAccountAndResendAndSendsOnceADay runs the command as

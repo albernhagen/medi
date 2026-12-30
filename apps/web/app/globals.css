@@ -21,6 +21,8 @@
   --on-field-quiet: #d2d4d9;
   --field-grid: rgb(255 255 255 / 20%);
   --field-range: rgb(255 255 255 / 12%);
+  /* Night on the hourly charts, sunset to sunrise (MEDI-301): black at 50% over the field. */
+  --field-night: rgb(0 0 0 / 50%);
   --stake-ink: #0a0a0a;
   --on-footer: #ffffff;
   --on-footer-quiet: #c4c6cc;
@@ -1077,6 +1079,65 @@ ul.model-key li,
   background: repeating-linear-gradient(45deg, var(--on-field) 0 1px, transparent 1px 4px);
 }
 
+/* "Hour by hour" and its choice of 3, 7 or 14 days beside it (MEDI-301). They wrap at 360 px. */
+.field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.range-choice {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.range-option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--on-field-quiet);
+  color: var(--on-field);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.range-option + .range-option {
+  border-left: 0;
+}
+
+.range-option:first-of-type {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.range-option:last-of-type {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.range-option.chosen {
+  background: var(--on-field);
+  color: var(--field);
+}
+
+.range-option input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.range-option:has(input:focus-visible) {
+  outline: 2px solid var(--on-field);
+  outline-offset: 2px;
+}
+
 .field-board {
   display: grid;
   gap: var(--space-4);
@@ -1134,6 +1195,70 @@ ul.model-key li,
 
 .day-band li span:first-child {
   font-weight: 700;
+}
+
+/* At 14 days a cell is about 23 px wide at 360 px: "Tu" over "29", with 1 px padding so both
+   fit at the usual 14 px. */
+.day-band.short li {
+  padding: 0 1px;
+}
+
+/* A chart group's header (MEDI-301): name, reading at the stake and a note, as one button. */
+.group-toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--on-field);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* A chevron that points down while the chart is open, right while it is closed. */
+.group-toggle::after {
+  content: "";
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  transform: rotate(45deg);
+}
+
+.group-toggle[aria-expanded="false"]::after {
+  transform: rotate(-45deg);
+}
+
+.group-name,
+.group-reading,
+.group-note {
+  grid-column: 1;
+}
+
+.group-reading {
+  font-variant-numeric: tabular-nums;
+}
+
+.group-note {
+  color: var(--on-field-quiet);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.group-body {
+  display: grid;
+  gap: 6px;
+}
+
+.group-body[hidden] {
+  display: none;
 }
 
 .field-row + .field-row:not(.row-slider, .row-day-names) {
@@ -1349,6 +1474,10 @@ ul.model-key li,
 
 .plot .freezing-label {
   fill: var(--on-field);
+}
+
+.plot .night {
+  fill: var(--field-night);
 }
 
 .plot .grid {
@@ -1633,6 +1762,16 @@ ul.model-key li,
 .chance-cells li:first-child {
   border-left: 0;
   padding-left: 0;
+}
+
+/* At 14 days a cell is about 22 px wide at 360 px. The percent sign is left off and the padding
+   goes. "100" is 26.5 px in the usual equal-width digits, so these cells use the font's own digit
+   widths and sit 0.75 px closer: about 21 px, at the usual 14 px size. */
+.chance-cells.short li {
+  padding: 0;
+  font-variant-numeric: proportional-nums;
+  letter-spacing: -0.75px;
+  text-align: center;
 }
 
 .chance-bar {
@@ -2555,37 +2694,6 @@ ul.model-key li,
   padding: var(--space-6) 0 0;
 }
 
-.area-list {
-  display: grid;
-  list-style: none;
-  padding: 0;
-  margin: var(--space-6) 0 0;
-  border-bottom: 1px solid var(--rule);
-}
-
-.area-list li {
-  min-width: 0;
-  border-top: 1px solid var(--rule);
-}
-
-.area-row {
-  display: grid;
-  gap: var(--space-1);
-  min-width: 0;
-  min-height: 44px;
-  padding-block: var(--space-4);
-  color: var(--color-text);
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-
-.area-row .area-name {
-  color: var(--link);
-  font-size: var(--text-label);
-  font-weight: 700;
-  text-decoration: underline;
-}
-
 /* Rename and Delete sit beside the row's link, never inside it. They wrap, so a 360 px screen
    never scrolls sideways. */
 .area-actions {
@@ -2630,7 +2738,20 @@ ul.model-key li,
   margin-top: var(--space-3);
 }
 
-/* The owner's invites page (MEDI-362) uses the Areas list and the shared form. */
+/* The owner's invites page (MEDI-362) lists people with these rules and the shared form. */
+.area-list {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  margin: var(--space-6) 0 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.area-list li {
+  min-width: 0;
+  border-top: 1px solid var(--rule);
+}
+
 .invites-link {
   margin-top: var(--space-6);
 }
@@ -2653,20 +2774,201 @@ ul.model-key li,
   padding-bottom: var(--space-4);
 }
 
-/* Each row's line of today's conditions (MEDI-135): snow and wind, then avalanche danger, one line
-   each. The line and its placeholder take the same two lines, so rows don't jump when it streams
-   in. A danger colour shows only beside a rating's number and word (design.md, Avalanche danger);
-   every other answer is quiet text. */
-.area-glance {
-  display: grid;
-  grid-template-rows: repeat(2, minmax(1.5em, auto));
-  min-width: 0;
+/* The comparison table (MEDI-318): one row per area on the ground, a 1 px rule between rows, as
+   the snow by model table. Every cell holds three lines, and so does a loading row's placeholder,
+   so rows keep their height when they stream in. A danger colour shows only beside a rating's
+   number and word (design.md, Avalanche danger). At 760 px and narrower the Area column stays and
+   the Snow, Safety and Wind buttons choose the other columns, so a 360 px screen never scrolls. */
+.areas-lead {
+  margin: var(--space-2) 0 0;
+}
+
+.areas-sentence {
+  min-height: 1.25em;
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-summary);
+  font-weight: 600;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
+.areas-sentence-skeleton {
+  width: 70%;
+  height: 1em;
+  margin-block: 0.125em;
+}
+
+.areas-groups {
+  display: none;
+  margin-top: var(--space-6);
+}
+
+.areas-groups button {
+  padding: 0 var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.areas-groups button:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.areas-groups button + button {
+  border-left: none;
+}
+
+.areas-groups button:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.areas-groups button[aria-pressed="true"] {
+  border-color: var(--link);
+  background: var(--link);
+  color: var(--on-link);
+}
+
+/* The side padding keeps the sort buttons' focus ring inside the box that may scroll. */
+.areas-table-wrap {
+  min-width: 0;
+  margin: var(--space-6) calc(-1 * var(--space-1)) 0;
+  padding-inline: var(--space-1);
+  overflow-x: auto;
+}
+
+.areas-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.areas-table th,
+.areas-table td {
+  padding: var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+}
+
+.areas-table th:first-child {
+  padding-left: 0;
+}
+
+.areas-table thead th {
+  padding-block: 0;
+  vertical-align: bottom;
+}
+
+.sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-align: left;
+}
+
+.sort-mark {
+  min-width: 1em;
+}
+
+/* Words stay whole: a name or a station breaks between words, and only a single word too long for
+   its column is cut. A table still too wide scrolls inside its wrap. */
+.cell-lines {
+  display: grid;
+  grid-template-rows: repeat(3, minmax(1.5em, auto));
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.areas-table .area-name {
+  color: var(--link);
+  font-weight: 700;
+}
+
 .glance-warning,
-.glance-danger strong {
+.danger-day strong {
   font-weight: 800;
+}
+
+/* A day's three bands, top band first, each in its danger colour; a band with no rating is an
+   outline in the rule colour. */
+.danger-mark {
+  display: inline-grid;
+  grid-template-rows: repeat(3, 0.3em);
+  gap: 1px;
+  width: 0.9em;
+  margin-right: var(--space-1);
+  vertical-align: -0.1em;
+}
+
+.danger-mark > span {
+  border-radius: 1px;
+  outline: 1px solid var(--rule);
+  outline-offset: -1px;
+}
+
+.danger-mark > span[class^="danger-swatch-"] {
+  outline: none;
+}
+
+.danger-mark > .danger-swatch-5 {
+  outline: 1px solid var(--danger-5-outline);
+}
+
+.snow-bar {
+  position: relative;
+  display: block;
+  align-self: center;
+  height: 4px;
+  min-width: 48px;
+  border-radius: 2px;
+  background: var(--rule);
+}
+
+.snow-bar > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  border-radius: 2px;
+  background: var(--link);
+}
+
+.cell-skeleton {
+  height: 1.1em;
+  margin-block: 0.2em;
+  width: 80%;
+}
+
+.cell-skeleton-short {
+  width: 55%;
+}
+
+@media (max-width: 760px) {
+  .areas-groups {
+    display: flex;
+  }
+
+  /* Tighter cells on a phone, so five columns fit 360 px without cutting words. */
+  .areas-table th,
+  .areas-table td {
+    padding-inline: var(--space-1);
+    font-size: var(--text-sm);
+  }
+
+  .areas-table:not([data-group="snow"]) .col-snow,
+  .areas-table:not([data-group="safety"]) .col-safety,
+  .areas-table:not([data-group="wind"]) .col-wind {
+    display: none;
+  }
 }
 
 .glance-swatch {
@@ -2693,16 +2995,6 @@ ul.model-key li,
 .danger-swatch-5 {
   background: var(--danger-5);
   outline: 1px solid var(--danger-5-outline);
-}
-
-.glance-skeleton {
-  height: 1.1em;
-  margin-block: 0.2em;
-  width: 80%;
-}
-
-.glance-skeleton-short {
-  width: 55%;
 }
 
 .glance-limit {

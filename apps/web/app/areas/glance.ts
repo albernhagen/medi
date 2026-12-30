@@ -1,9 +1,6 @@
-// Each saved area's line on the dashboard (MEDI-135): today's snow, wind and avalanche danger from the
-// API's GET /areas/{id}/glance, turned into words. Pure functions only: no React, no fetch, no clock.
-// The API adds up the models' hours and applies the forecast page's snow rules; this only words them.
-// The glance also carries the comparison table's numbers (MEDI-293); the row uses only today's.
-
-import { length, lengthRange } from "../../lib/units";
+// Each saved area's glance (MEDI-135, MEDI-293): the API's GET /areas/{id}/glance, with the snow,
+// wind, temperature and avalanche danger the Areas page's comparison table shows (compare.ts,
+// MEDI-318). Pure functions only: no React, no fetch, no clock.
 
 /** The lowest and highest model's snow over a window, in inches, and how many models cover all of it. */
 export interface ApiSnowRange {
@@ -102,34 +99,8 @@ export interface GlanceSource {
   getAreaGlance(id: string): Promise<GlanceResult>;
 }
 
-/** One decimal, as the forecast page writes snow: "1.4″". */
-const TENTHS = { rounding: "tenths" } as const;
-
-/**
- * Today's snow and wind in one line, or null when there is nothing to say in the row: at the daily
- * limit the page says so once, above the list. The forecast page's rules: "No snow" when the high
- * rounds to 0.0; the range when the models disagree; else the average.
- */
-export function weatherText(weather: ApiGlanceWeather): string | null {
-  switch (weather.status) {
-    case "daily_limit":
-      return null;
-    case "not_covered":
-      return "No weather forecast covers this area.";
-    case "failed":
-      return "Today's snow and wind didn't load.";
-  }
-  const { snow, gustMph } = weather;
-  let snowText: string;
-  if (snow === null) snowText = "Snow: no model has all of today";
-  else if (weather.noSnow) snowText = "No snow today";
-  else if (weather.modelsDisagree) {
-    snowText = `Snow today ${lengthRange(snow.low, snow.high, TENTHS)}, models disagree`;
-  } else snowText = `Snow today ${length(snow.middle, TENTHS)}`;
-  return gustMph === null ? snowText : `${snowText}, gusts ${Math.round(gustMph)} mph`;
-}
-
-const DANGER_WORDS = ["Low", "Moderate", "Considerable", "High", "Extreme"];
+/** The danger scale's words, level 1 first. */
+export const DANGER_WORDS = ["Low", "Moderate", "Considerable", "High", "Extreme"];
 
 /** A level on the danger scale, or null for anything else. */
 function rated(level: number | null): number | null {
@@ -192,9 +163,6 @@ export function dangerLine(avalanche: ApiGlanceAvalanche): DangerLine {
   }
 }
 
-/** The row's words for a warning in effect. Never in a danger colour: those are for ratings. */
-export const WARNING_MESSAGE = "Avalanche warning in effect";
-
 /** Whether any area's snow and wind stopped at Open-Meteo's daily limit: the page says so once. */
 export function reachedDailyLimit(results: readonly GlanceResult[]): boolean {
   return results.some((r) => r.ok && r.glance.weather.status === "daily_limit");
@@ -203,7 +171,3 @@ export function reachedDailyLimit(results: readonly GlanceResult[]): boolean {
 /** The page's one sentence at the daily limit (design.md, Tone: what happened and what to do next). */
 export const DAILY_LIMIT_MESSAGE =
   "Today's snow and wind can't be shown: Medi has used its weather data for the day. They come back after midnight UTC. Avalanche danger still shows.";
-
-/** What a row says when its glance didn't load at all. */
-export const GLANCE_FAILED_MESSAGE =
-  "Today's conditions didn't load. Reload the page in a few minutes.";
