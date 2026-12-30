@@ -63,14 +63,14 @@ export function SettingsView({
           <p>Your settings didn&apos;t load. Reload the page in a few minutes.</p>
         </section>
       ) : settings.available ? (
-        <div className="field settings-switch">
+        <div className="settings-switch">
           <label>
             <input
               type="checkbox"
               checked={fullLogo}
               disabled={busy !== null}
               onChange={(event) => void toggle(event.target.checked)}
-            />{" "}
+            />
             Show the full Medi logo
           </label>
           <p className="muted">It shows in the top bar on every device you sign in on.</p>

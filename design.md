@@ -70,6 +70,7 @@ Source: the clean Medi logos Andy supplied (`apps/web/app/brand/`), and the blac
 
 - **Wordmark:** three slanted bars running into MEDI. In the top bar, 22 px tall, in ink on the ground. It replaces the word "Medi" as the link home.
 - **Plate:** the wordmark in white on a black tile with a white outline, the same in both themes. At most 320 px wide, above the heading on the sign-in page.
+- **Full logo:** the owner's uploaded file, for an account that turned it on (MEDI-392). In the top bar in place of the wordmark, 40 px tall and at most 160 px wide, on white in both themes so dark artwork stays visible.
 - **Icon:** the bars and the M in white on a black tile (`apps/web/app/icon.svg`).
 - Black and white only. Never recolour, stretch or retype it, add no outline beyond the plate's own, and don't use the slanted bars as decoration elsewhere.
 
