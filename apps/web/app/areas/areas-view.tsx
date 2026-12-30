@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { EmptyState } from "../../components/states";
 import { AreaRows, HEADING_ID, type RowActions } from "./area-rows";
+import { INVITES_PATH } from "../invites/invites";
 import { AREA_LIMIT, type AreasResult } from "./areas";
 
 /** What shows in place of the list: why it didn't load, or that it is empty. */
@@ -55,17 +56,28 @@ export function SavedAreas({
   );
 }
 
+/** The way to the invites page, which the Areas page shows only to Medi's owner (MEDI-362). */
+export function InvitesLink() {
+  return (
+    <p className="invites-link">
+      <a href={INVITES_PATH}>Invite people to Medi</a>
+    </p>
+  );
+}
+
 /** The dashboard page: the saved areas. */
 export function AreasView({
   result,
   actions,
   glances,
   notice,
+  footer,
 }: {
   result: AreasResult;
   actions: RowActions;
   glances?: Readonly<Record<string, ReactNode>> | undefined;
   notice?: ReactNode;
+  footer?: ReactNode;
 }) {
   return (
     <main className="areas">
@@ -73,6 +85,7 @@ export function AreasView({
         Areas
       </h1>
       <SavedAreas result={result} actions={actions} glances={glances} notice={notice} />
+      {footer}
     </main>
   );
 }
