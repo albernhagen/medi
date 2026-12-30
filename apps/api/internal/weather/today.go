@@ -257,15 +257,23 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, now time.Time) (*Today, erro
 	today.Next3d = snowRange(consensus, windowHours(starts, hourStart, Next3Days))
 	today.Next7d = snowRange(consensus, windowHours(starts, hourStart, Next7Days))
 	today.PeakGust = peakGust(consensus, next24)
-	today.FreezingToday = freezingRange(consensus, hours)
-	today.FreezingTomorrow = freezingRange(consensus, tomorrowHours)
+	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
+	today.FreezingToday = freezingRange(consensus, hours, dayHours(midnight))
+	today.FreezingTomorrow = freezingRange(consensus, tomorrowHours, dayHours(midnight.AddDate(0, 0, 1)))
 	return today, nil
 }
 
+// dayHours is how many hours the day starting at midnight has in its own time zone: 24, or 23 and 25 on
+// the days the clocks change.
+func dayHours(midnight time.Time) int {
+	return int(midnight.AddDate(0, 0, 1).Sub(midnight).Round(time.Hour) / time.Hour)
+}
+
 // freezingRange is the middle of the models' lowest and of their highest freezing level over idx, among
-// the models with a level for every hour of it. Nil for a day shorter than 23 hours (the answer ends).
-func freezingRange(columns []modelColumns, idx []int) *FreezingRange {
-	if len(idx) < 23 {
+// the models with a level for every hour of it. want is how many hours the day has; nil when the answer
+// has fewer, so a day the forecast stops partway through never reads as whole.
+func freezingRange(columns []modelColumns, idx []int, want int) *FreezingRange {
+	if len(idx) < want {
 		return nil
 	}
 	var lows, highs []float64

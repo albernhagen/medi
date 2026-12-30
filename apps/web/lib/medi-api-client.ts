@@ -930,9 +930,7 @@ function glanceWeatherOf(value: unknown): ApiGlanceWeather | undefined {
   const next24h = nullable(value.next24h, snowRangeOf);
   const next3d = nullable(value.next3d, snowRangeOf);
   const next7d = nullable(value.next7d, snowRangeOf);
-  const peakGust = nullable(value.peakGust, peakGustOf);
-  const highF = nullable(value.highF, temperature);
-  const lowF = nullable(value.lowF, temperature);
+  // The route also sends peakGust, highF and lowF; no page shows them, so they are not read.
   // An API from before these fields leaves them out: read that as no freezing level.
   const freezingToday = nullable(value.freezingToday ?? null, freezingRangeOf);
   const freezingTomorrow = nullable(value.freezingTomorrow ?? null, freezingRangeOf);
@@ -940,9 +938,6 @@ function glanceWeatherOf(value: unknown): ApiGlanceWeather | undefined {
     next24h === undefined ||
     next3d === undefined ||
     next7d === undefined ||
-    peakGust === undefined ||
-    highF === undefined ||
-    lowF === undefined ||
     freezingToday === undefined ||
     freezingTomorrow === undefined
   ) {
@@ -957,9 +952,6 @@ function glanceWeatherOf(value: unknown): ApiGlanceWeather | undefined {
     next24h,
     next3d,
     next7d,
-    peakGust,
-    highF,
-    lowF,
     freezingToday,
     freezingTomorrow,
   };
@@ -983,12 +975,6 @@ function nullable<T>(value: unknown, of: (v: unknown) => T | undefined): T | nul
   return value === undefined || value === null ? null : of(value);
 }
 
-/** A temperature in °F that a forecast can hold. */
-function temperature(value: unknown): number | undefined {
-  const n = finite(value);
-  return n !== undefined && n > -150 && n < 150 ? n : undefined;
-}
-
 /** How many models back a range: a whole number from 1 to 20. */
 function modelCount(value: unknown): number | undefined {
   const n = finite(value);
@@ -1003,17 +989,6 @@ function snowRangeOf(value: unknown): ApiSnowRange | undefined {
   if (low === undefined || high === undefined || models === undefined || low > high)
     return undefined;
   return { low, high, models };
-}
-
-function peakGustOf(value: unknown): ApiGlanceWeather["peakGust"] | undefined {
-  if (!isRecord(value)) return undefined;
-  const mph = amount(value.mph);
-  const directionDeg = nullable(value.directionDeg, (v) => {
-    const n = finite(v);
-    return n !== undefined && Number.isInteger(n) && n >= 0 && n < 360 ? n : undefined;
-  });
-  if (mph === undefined || directionDeg === undefined) return undefined;
-  return { mph, directionDeg };
 }
 
 function bandDangersOf(value: unknown): ApiBandDangers | undefined {

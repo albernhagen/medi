@@ -40,11 +40,6 @@ export interface ApiGlanceWeather {
   next24h: ApiSnowRange | null;
   next3d: ApiSnowRange | null;
   next7d: ApiSnowRange | null;
-  /** The middle of the models' highest gusts in the next 24 hours, with where it comes from in degrees. */
-  peakGust: { mph: number; directionDeg: number | null } | null;
-  /** Today's high and low, the middle of the models, in °F. */
-  highF: number | null;
-  lowF: number | null;
   /** Each day's lowest and highest freezing level, the middle of the models; null when none has the whole day. */
   freezingToday: ApiFreezingRange | null;
   freezingTomorrow: ApiFreezingRange | null;

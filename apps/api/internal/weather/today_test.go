@@ -413,3 +413,31 @@ func TestGetToday_GivenNoFreezingLevelOrNoTomorrow_ThenNil(t *testing.T) {
 		t.Errorf("today = %+v, tomorrow = %+v; want nil", today.FreezingToday, today.FreezingTomorrow)
 	}
 }
+
+func TestGetToday_GivenTheForecastStopsAnHourShortOfTomorrowsEnd_ThenNoFreezingLevelForTomorrow(t *testing.T) {
+	r := coldStormAnswer(2)
+	h := &r.Hourly
+	h.FreezingLevelHeightGfsSeamless = hours(48, 9000)
+	// 47 hours: tomorrow has 23 of its 24.
+	h.Time = h.Time[:47]
+	today, err := newTestToday(&fakeForecastCache{}, &fakeFetcher{resp: r}).GetToday(todayPoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if today.FreezingToday == nil || today.FreezingTomorrow != nil {
+		t.Errorf("today = %+v, tomorrow = %+v; want today only", today.FreezingToday, today.FreezingTomorrow)
+	}
+}
+
+func TestDayHours_GivenTheDaysTheClocksChange_ThenTheDaysOwnLength(t *testing.T) {
+	denver, err := time.LoadLocation("America/Denver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for date, want := range map[string]int{"2026-12-26": 24, "2026-03-08": 23, "2026-11-01": 25} {
+		midnight, _ := time.ParseInLocation(time.DateOnly, date, denver)
+		if got := dayHours(midnight); got != want {
+			t.Errorf("%s has %d hours, want %d", date, got, want)
+		}
+	}
+}
