@@ -31,8 +31,9 @@ permissions: {}
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     permissions:
+      actions: read # sees whether a Terraform apply is running
       contents: read
       id-token: write # signs in to Google Cloud as medi-deploy; no key is stored
     # Skipped until infra/prod/connect-deploys.sh has set the variables. Dependabot's own runs get no
@@ -84,6 +85,12 @@ jobs:
           tags: ${{ env.IMAGE_BASE }}/web:${{ github.sha }}
           cache-from: type=gha,scope=web
           cache-to: type=gha,scope=web,mode=max
+
+      # An approved apply that started before this deploy goes first; one that starts later waits for it.
+      - name: Wait for a running Terraform apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: infra/prod/take-turns.sh deploy
 
       # What serves now, to go back to.
       - id: before

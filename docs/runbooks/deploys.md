@@ -7,7 +7,7 @@ Watch it under Actions, [Deploy](https://github.com/albernhagen/medi/actions/wor
 ## Change the infrastructure
 
 1. Merge the PR. Its **Terraform plan** check shows the counts and the resources that would change, compared with the last apply. A PR that also changes a workflow can't be planned there.
-2. GitHub emails you that [Terraform apply](https://github.com/albernhagen/medi/actions/workflows/terraform-apply.yml) waits for you. The run's summary shows the plan against what is live. Press **Review deployments**, then **Approve and deploy**, or **Reject**.
+2. GitHub emails you that [Terraform apply](https://github.com/albernhagen/medi/actions/workflows/terraform-apply.yml) waits for you. The run's summary shows the plan against what is live. Press **Review deployments**, then **Approve and deploy**, or **Reject**. If a deploy is running, the apply waits for that one, up to about 25 minutes. Later deploys wait for the apply.
 
 It applies only what you approved. If something changed in between, it stops and says so: run the workflow again. A plan that destroys something you didn't expect, or changes a Cloud Run service or job: reject it.
 
