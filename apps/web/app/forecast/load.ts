@@ -26,6 +26,7 @@ import { lookUpReports, type PublicReportsResult } from "./avalanche-reports";
 import { lookUpCaicDiscussion, type CaicDiscussionResult } from "./caic-discussion";
 import { accuracyEnabled, lookUpAccuracy, type AccuracyResult } from "./forecast-accuracy";
 import { lookUpSnowDepth, type SnowDepthResult } from "./measured-depth";
+import { lookUpStationReading, type StationReadingResult } from "./right-now";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
 
@@ -217,6 +218,24 @@ export function loadSnowDepth(
     (error: unknown): SnowDepthResult => {
       unstable_rethrow(error);
       return { ok: false, failure: "unavailable" };
+    },
+  );
+}
+
+/**
+ * The nearest SNOTEL station's latest reading for the "Right now" line (MEDI-299), only for a US
+ * point. The page streams it in, so it never holds up the line's weather part. It rejects only with
+ * the redirect to sign-in: any other failure is a reading that didn't load, and the line leaves
+ * the station sentence out.
+ */
+export function loadStationReading(
+  point: LookupInput,
+  state: ForecastState,
+): Promise<StationReadingResult | null> {
+  return signedIn(point, (api) => lookUpStationReading(state, api)).catch(
+    (error: unknown): StationReadingResult => {
+      unstable_rethrow(error);
+      return { ok: false };
     },
   );
 }

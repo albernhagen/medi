@@ -169,8 +169,20 @@ describe("toApiForecast", () => {
     expect(parsed.daily.models[0]!.high).toHaveLength(b.daily.dates.length);
     expect(parsed.daily.models[0]!.maxWindGust).toHaveLength(b.daily.dates.length);
     expect(parsed.conditions?.weatherCode[0]).toBeNull();
-    // Only the weather code is kept from the conditions.
+    // Only the weather code and the feels-like temperature are kept from the conditions.
     expect(Object.keys(parsed.conditions!)).toEqual(["weatherCode"]);
+    const feels = body();
+    feels.conditions.apparentTemperature = feels.hourly.times.map(() => 8.4);
+    feels.conditions.apparentTemperature[1] = null;
+    const kept = toApiForecast(feels)!.conditions!;
+    expect(Object.keys(kept)).toEqual(["weatherCode", "apparentTemperature"]);
+    expect(kept.apparentTemperature?.slice(0, 3)).toEqual([8.4, null, 8.4]);
+    const wrong = body();
+    // Feels-like is optional: a bad series is left out and the rest of the forecast still reads.
+    wrong.conditions.apparentTemperature = [8];
+    const withoutFeelsLike = toApiForecast(wrong);
+    expect(withoutFeelsLike).toBeDefined();
+    expect(Object.keys(withoutFeelsLike?.conditions ?? {})).toEqual(["weatherCode"]);
 
     // An API from before MEDI-275 sends none of them: the answer still reads, without them.
     const old = body();

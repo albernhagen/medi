@@ -700,6 +700,15 @@ button:disabled {
   margin-top: calc(-1 * var(--space-2));
 }
 
+/* The "Right now" line (MEDI-299): one paragraph between two 1 px rules. It wraps at any width. */
+.forecast .right-now {
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  margin: 0;
+  overflow-wrap: anywhere;
+  padding: var(--space-4) 0;
+}
+
 .forecast h2 {
   font-size: var(--text-h2);
   font-weight: 750;
