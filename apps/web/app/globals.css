@@ -2630,6 +2630,29 @@ ul.model-key li,
   margin-top: var(--space-3);
 }
 
+/* The owner's invites page (MEDI-362) uses the Areas list and the shared form. */
+.invites-link {
+  margin-top: var(--space-6);
+}
+
+.invites-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.invite-email {
+  margin: 0;
+  padding-block: var(--space-4) var(--space-2);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.invite-own {
+  margin: 0;
+  padding-bottom: var(--space-4);
+}
+
 /* Each row's line of today's conditions (MEDI-135): snow and wind, then avalanche danger, one line
    each. The line and its placeholder take the same two lines, so rows don't jump when it streams
    in. A danger colour shows only beside a rating's number and word (design.md, Avalanche danger);

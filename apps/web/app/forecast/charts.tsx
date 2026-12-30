@@ -1245,7 +1245,7 @@ export function SnowField({
                   {someHidden ? "Models shown" : "All models"} <Shown text={read.snow.range} />
                   {bandsOn ? null : (
                     <>
-                      , middle <Shown text={read.snow.middle} /> (dotted)
+                      , average <Shown text={read.snow.middle} /> (dotted)
                     </>
                   )}
                 </p>

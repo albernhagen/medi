@@ -108,7 +108,7 @@ const TENTHS = { rounding: "tenths" } as const;
 /**
  * Today's snow and wind in one line, or null when there is nothing to say in the row: at the daily
  * limit the page says so once, above the list. The forecast page's rules: "No snow" when the high
- * rounds to 0.0; the range when the models disagree; else the middle.
+ * rounds to 0.0; the range when the models disagree; else the average.
  */
 export function weatherText(weather: ApiGlanceWeather): string | null {
   switch (weather.status) {

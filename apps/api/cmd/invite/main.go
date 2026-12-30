@@ -27,9 +27,6 @@ import (
 // timeout bounds one run, every Firestore call included.
 const timeout = 30 * time.Second
 
-// maxEmailLength is the longest address SMTP allows.
-const maxEmailLength = 254
-
 // store is what the command needs from firestoreinvites.Store.
 type store interface {
 	Add(ctx context.Context, email string) error
@@ -107,7 +104,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 			return 2
 		}
 		var err error
-		if email, err = checkEmail(rest[0]); err != nil {
+		if email, err = auth.CheckEmail(rest[0]); err != nil {
 			fmt.Fprintf(stderr, "invite: %v. Nothing was changed.\n", err)
 			return 2
 		}
@@ -159,21 +156,4 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		fmt.Fprintf(stdout, "%d invited in %s.\n", len(emails), t)
 	}
 	return 0
-}
-
-// checkEmail returns the normalised email, or why it is not one.
-func checkEmail(raw string) (string, error) {
-	email := auth.NormaliseEmail(raw)
-	local, domain, ok := strings.Cut(email, "@")
-	switch {
-	case email == "":
-		return "", errors.New("the email is empty")
-	case len(email) > maxEmailLength:
-		return "", fmt.Errorf("the email is over %d characters", maxEmailLength)
-	case !ok || local == "" || domain == "" || strings.Contains(domain, "@"):
-		return "", fmt.Errorf("%q is not an email address", raw)
-	case strings.ContainsAny(email, " \t\r\n"):
-		return "", fmt.Errorf("%q has a space in it", raw)
-	}
-	return email, nil
 }

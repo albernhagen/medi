@@ -286,3 +286,33 @@ func TestNew_GivenBadOptions_ThenAnError(t *testing.T) {
 		}
 	}
 }
+
+func TestWelcomeKey_GivenTheSameMinute_ThenOneKeyThatIsNeverTheDigests(t *testing.T) {
+	now := time.Date(2026, 12, 27, 14, 0, 10, 0, time.UTC)
+	k := resendmail.WelcomeKey(addr, now)
+	if k != resendmail.WelcomeKey(" Friend@Example.com", now.Add(40*time.Second)) {
+		t.Error("two sends in one minute got two keys")
+	}
+	if k == resendmail.WelcomeKey(addr, now.Add(time.Minute)) || k == resendmail.WelcomeKey("other@example.com", now) ||
+		k == resendmail.IdempotencyKey(addr, digest.Day(now)) || strings.Contains(k, "friend") {
+		t.Errorf("key %q is not its own", k)
+	}
+}
+
+func TestSend_GivenItsOwnKey_ThenSendsThatKey(t *testing.T) {
+	f := newFixture(t)
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.Header.Get("Idempotency-Key") }))
+	t.Cleanup(server.Close)
+	m, err := resendmail.New(resendmail.Options{APIKey: key, From: "Medi <digest@example.com>", Counter: f.counter, URL: server.URL,
+		Now: func() time.Time { return f.clock }, Key: resendmail.WelcomeKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Send(context.Background(), digest.Message{To: addr, Subject: "s", Body: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if got != resendmail.WelcomeKey(addr, f.clock) {
+		t.Errorf("Idempotency-Key = %q", got)
+	}
+}

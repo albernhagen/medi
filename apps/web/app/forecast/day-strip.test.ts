@@ -64,6 +64,23 @@ describe("toDayCards", () => {
     expect(friday.of).toBe(sample.models.filter((m) => m.inConsensus !== false).length);
   });
 
+  it("GivenSkewedModelSnow_WhenBuilt_ThenTheCardsMiddleIsTheAverageNotTheMedian", () => {
+    const f = twoModels();
+    f.models.push({
+      id: "EcmwIfs",
+      name: "ECMWF",
+      primary: false,
+      kind: "conventional",
+      inConsensus: true,
+    });
+    f.daily.models.push({ ...f.daily.models[0]!, model: "EcmwIfs", snowfall: [1, 0, 0] });
+    f.daily.models[0]!.snowfall = [2, 0, 0];
+    f.daily.models[1]!.snowfall = [9, 0, 0];
+    const [first] = toDayCards(f);
+    // 1, 2 and 9 in: the average is 4 and the median 2.
+    expect(first!.snow).toEqual({ low: 1, middle: 4, high: 9 });
+  });
+
   it("GivenAModelsPartialDay_WhenBuilt_ThenThatDayLeavesItOutOfTheRangeValuesAndCount", () => {
     const f = twoModels();
     f.daily.models[1]!.partial = [false, false, true];

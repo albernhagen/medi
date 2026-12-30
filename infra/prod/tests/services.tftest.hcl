@@ -42,7 +42,7 @@ run "foundation" {
     condition = toset(keys(google_secret_manager_secret_iam_member.reader)) == toset([
       "medi-anthropic-api-key/api", "medi-anthropic-api-key/digest",
       "medi-caic-owner-email/api", "medi-caic-owner-email/digest",
-      "medi-resend-api-key/digest", "medi-google-client-secret/web",
+      "medi-resend-api-key/api", "medi-resend-api-key/digest", "medi-google-client-secret/web",
     ])
     error_message = "Each secret may be read only by the accounts that use it."
   }
@@ -70,6 +70,14 @@ run "services_are_capped_and_only_web_is_public" {
   assert {
     condition     = toset(keys(local.api_settings.secrets)) == toset(["MEDI_ANTHROPIC_APIKEY", "MEDI_CAIC_OWNEREMAIL"])
     error_message = "The API's secrets must come from Secret Manager, not plain values."
+  }
+  assert {
+    condition     = local.api_settings.env["MEDI_OWNEREMAIL"] == "andy@example.com" && !contains(local.api_settings.publicEnv, "MEDI_OWNEREMAIL")
+    error_message = "The owner is alert_email unless owner_email says otherwise, and a deploy must not print it."
+  }
+  assert {
+    condition     = !contains(keys(local.api_settings.env), "MEDI_DIGEST_FROM")
+    error_message = "Without a sender the API must not send welcome emails."
   }
   assert {
     condition     = length(local.web_settings.secrets) == 0
@@ -150,6 +158,16 @@ run "everything_on" {
     firebase_api_key        = "test-key"
     digest_from             = "Medi <digest@example.com>"
     digest_schedule_enabled = true
+    owner_email             = "owner@example.com"
+  }
+
+  assert {
+    condition = (
+      local.api_settings.secrets["MEDI_RESEND_APIKEY"] == "medi-resend-api-key:latest" &&
+      local.api_settings.env["MEDI_DIGEST_FROM"] == "Medi <digest@example.com>" &&
+      local.api_settings.env["MEDI_OWNEREMAIL"] == "owner@example.com"
+    )
+    error_message = "The API needs the owner, and the key and sender for welcome emails."
   }
 
   assert {

@@ -19,6 +19,8 @@ type MeService interface {
 type MeResponse struct {
 	UID   string `json:"uid" example:"Hk3x9"`
 	Email string `json:"email" example:"friend@example.com"`
+	// Owner is true only for the account MEDI_OWNEREMAIL names, which manages the invite list.
+	Owner bool `json:"owner" example:"false"`
 }
 
 // handleGetMe godoc
@@ -41,5 +43,5 @@ func (app *App) handleGetMe(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "sign in first", Code: "unauthenticated"})
 		return
 	}
-	c.JSON(http.StatusOK, MeResponse{UID: user.UID, Email: user.Email})
+	c.JSON(http.StatusOK, MeResponse{UID: user.UID, Email: user.Email, Owner: app.isOwner(user)})
 }
