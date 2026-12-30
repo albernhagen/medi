@@ -1,9 +1,9 @@
-// The dashboard's markup (MEDI-97, rows' actions MEDI-98, comparison table MEDI-318), apart from
+// The dashboard's markup (MEDI-97, comparison table MEDI-318), apart from
 // cookies and the API so it renders in unit tests. It uses the shared state messages, form fields
 // and list rules (design.md, Components and States).
 import type { ReactNode } from "react";
 import { EmptyState } from "../../components/states";
-import { AreaRows, HEADING_ID, type RowActions } from "./area-rows";
+import { AreaNotice, HEADING_ID } from "./area-rows";
 import type { AreasResult } from "./areas";
 import { AreasTable } from "./areas-table";
 import type { GlanceResult } from "./glance";
@@ -28,7 +28,6 @@ function NoRows({ failed }: { failed: boolean }) {
 
 export interface SavedAreasProps {
   result: AreasResult;
-  actions: RowActions;
   /** Each area's glance by area id, asked for on the server (MEDI-135, MEDI-293). */
   glances?: Readonly<Record<string, Promise<GlanceResult>>> | undefined;
   /** When the server asked for the glances, ISO 8601. */
@@ -38,19 +37,20 @@ export interface SavedAreasProps {
 }
 
 /**
- * The comparison table with Rename and Delete under it, the empty state, or why the list didn't
- * load (never the empty state then).
+ * The comparison table, the empty state, or why the list didn't load (never the empty state
+ * then), and the status line that announces a delete made on a forecast page. Rename and Delete
+ * are on each area's forecast page (MEDI-317).
  */
-export function SavedAreas({ result, actions, glances, fetchedAt, notice }: SavedAreasProps) {
+export function SavedAreas({ result, glances, fetchedAt, notice }: SavedAreasProps) {
   const areas = result.ok ? result.areas : [];
   return (
     <>
       {areas.length > 0 ? (
         <AreasTable areas={areas} glances={glances ?? {}} fetchedAt={fetchedAt} notice={notice} />
-      ) : null}
-      <AreaRows areas={areas} actions={actions}>
+      ) : (
         <NoRows failed={!result.ok} />
-      </AreaRows>
+      )}
+      <AreaNotice />
     </>
   );
 }

@@ -207,16 +207,10 @@ describe("AreasTable", () => {
 });
 
 describe("SavedAreas with the table", () => {
-  const actions = {
-    rename: async () => "done" as const,
-    remove: async () => "done" as const,
-  };
-
   it("GivenAreas_WhenRendered_ThenTheTableRowsHaveNoRenameOrDeleteButtons", async () => {
     const html = await streamed(
       <SavedAreas
         result={{ ok: true, areas: [area("a1", "Mesa Lakes")] }}
-        actions={actions}
         glances={{ a1: ok() }}
         fetchedAt={FETCHED}
       />,
@@ -224,13 +218,14 @@ describe("SavedAreas with the table", () => {
     const table = /<table[^]*<\/table>/.exec(html)?.[0] ?? "";
     expect(table).toContain("Mesa Lakes");
     expect(table).not.toMatch(/Rename|Delete/);
-    // They sit under the table, behind a disclosure.
-    expect(html).toContain("<summary>Rename or delete an area</summary>");
+    // Nor does the rest of the page: they are on each area's forecast page (MEDI-317).
+    expect(html).not.toContain("<details");
+    expect(plain(html)).not.toMatch(/Rename or delete/);
   });
 
   it("GivenNoAreas_WhenRendered_ThenNoTableAndTheEmptyState", () => {
     const html = renderToStaticMarkup(
-      <SavedAreas result={{ ok: true, areas: [] }} actions={actions} fetchedAt={FETCHED} />,
+      <SavedAreas result={{ ok: true, areas: [] }} fetchedAt={FETCHED} />,
     );
     expect(html).not.toContain("<table");
     expect(plain(html)).toContain("No areas yet");

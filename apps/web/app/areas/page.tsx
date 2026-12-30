@@ -2,9 +2,8 @@
 // user's saved areas from the API's GET /areas, rendered on the Next.js server with the session's
 // token, as a comparison table (MEDI-318). A signed-out visitor goes to sign-in and back
 // (ADR-0062). Areas are added from a forecast page's "Save this area" (MEDI-311); this page has no
-// add form.
+// add form, and Rename and Delete are on each area's forecast page (MEDI-317).
 import type { Metadata } from "next";
-import { deleteAreaAction, renameAreaAction } from "./actions";
 import { StreamedDailyLimitNotice } from "./area-glance";
 import { AreasView } from "./areas-view";
 import { areaGlances, withAreas } from "./load";
@@ -20,7 +19,6 @@ export default async function AreasPage() {
   return (
     <AreasView
       result={result}
-      actions={{ rename: renameAreaAction, remove: deleteAreaAction }}
       glances={Object.fromEntries(glances)}
       fetchedAt={fetchedAt}
       notice={<StreamedDailyLimitNotice glances={[...glances.values()]} />}
