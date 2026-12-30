@@ -5,7 +5,14 @@
 
 import { compassWord } from "./chart-geometry";
 import { length, lengthNumber, lengthRange } from "../../lib/units";
-import { dayName, listWords, median, type HourlyForecast, type ModelSeries } from "./forecast";
+import {
+  dayName,
+  listWords,
+  mean,
+  median,
+  type HourlyForecast,
+  type ModelSeries,
+} from "./forecast";
 
 /** An hour is snowy when more than half of the models that cover it have at least this, in inches. */
 export const SNOWY_HOUR_INCHES = 0.05;
@@ -123,7 +130,7 @@ function measure(
     const present = models
       .map((m) => m.hours[i]?.snowfall ?? null)
       .filter((v): v is number => v !== null);
-    return present.length ? median(present) : 0;
+    return present.length ? mean(present) : 0;
   });
   const width = Math.min(HEAVIEST_HOURS, hours.length);
   let best = 0;
@@ -142,7 +149,7 @@ function measure(
     underWay,
     goesOn,
     low: Math.min(...safe),
-    middle: median(safe),
+    middle: mean(safe),
     high: Math.max(...safe),
     disagree,
     reached: full.length,

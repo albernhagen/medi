@@ -99,11 +99,11 @@ func TestGetToday_GivenNothingInThePagesCache_ThenTheGlancesForecastIsAddedUpPer
 	if cache.days != 16 || cache.timezone != "America/Denver" {
 		t.Errorf("cache read with %d days in %q, want the forecast's 16 in the point's zone", cache.days, cache.timezone)
 	}
-	// GEM 2.4, ECMWF 1.2, AIFS 2.4 of Open-Meteo's 7:1 snow; GFS is partial and NBM has nothing. With no
+	// GEM 2.4, ECMWF 1.2, AIFS 2.4 (average 2.0) of Open-Meteo's 7:1 snow; GFS is partial and NBM has nothing. With no
 	// temperature every hour's ratio is 12 (ADR-0109).
 	k := DefaultSnowRatio / OpenMeteoSnowRatio
-	if today.Snow == nil || !near(today.Snow.Low, 1.2*k) || !near(today.Snow.Middle, 2.4*k) || !near(today.Snow.High, 2.4*k) {
-		t.Errorf("snow = %+v, want %v, %v, %v", today.Snow, 1.2*k, 2.4*k, 2.4*k)
+	if today.Snow == nil || !near(today.Snow.Low, 1.2*k) || !near(today.Snow.Middle, 2.0*k) || !near(today.Snow.High, 2.4*k) {
+		t.Errorf("snow = %+v, want %v, %v, %v", today.Snow, 1.2*k, 2.0*k, 2.4*k)
 	}
 	// GEM 30 and ECMWF 40; AIFS has no gusts, GFS is partial, tomorrow's 90 doesn't count.
 	if today.GustMph == nil || *today.GustMph != 35 {
@@ -215,7 +215,7 @@ func TestGetToday_GivenTheSameSampleData_ThenTheAreaListAndTheForecastPageGiveTh
 			page = append(page, p.Inches)
 		}
 	}
-	want := ModelSpread{Low: minFloat(page), Middle: median(page), High: maxFloat(page)}
+	want := ModelSpread{Low: minFloat(page), Middle: mean(page), High: maxFloat(page)}
 	if today.Snow == nil || !near(today.Snow.Low, want.Low) || !near(today.Snow.Middle, want.Middle) || !near(today.Snow.High, want.High) {
 		t.Errorf("area list snow = %+v, forecast page = %+v", today.Snow, want)
 	}
@@ -371,5 +371,15 @@ func TestForecastOnly_HidesTheConditionsCall(t *testing.T) {
 	var f openmeteo.ForecastFetcher = forecastOnly{next: openmeteo.NewClient(slog.New(slog.NewTextHandler(io.Discard, nil)), "test")}
 	if _, ok := f.(openmeteo.ConditionsFetcher); ok {
 		t.Error("forecastOnly still makes the conditions call")
+	}
+}
+
+func TestMean_GivenSkewedValues_ThenIsTheAverageNotTheMiddle(t *testing.T) {
+	values := []float64{0.1, 0.2, 3.0}
+	if got := mean(values); !near(got, 1.1) {
+		t.Errorf("mean = %v, want 1.1", got)
+	}
+	if got := median(values); !near(got, 0.2) {
+		t.Errorf("median = %v, want 0.2: temperature, wind and gusts keep it", got)
 	}
 }

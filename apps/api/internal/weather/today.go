@@ -40,7 +40,9 @@ const (
 	Next7Days   = 7 * 24
 )
 
-// ModelSpread is the low, middle (median) and high of the models' values.
+// ModelSpread is the lowest, the average (Middle) and the highest of the models' values. Precipitation,
+// snowfall and snow water use the average because their values are skewed (MEDI-334); temperature,
+// wind and gusts keep the median.
 type ModelSpread struct {
 	Low    float64
 	Middle float64
@@ -227,7 +229,7 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, now time.Time) (*Today, erro
 
 	today := &Today{Date: date, TimeZone: resp.Timezone, FetchedAt: resp.FetchedAt}
 	if len(snow) > 0 {
-		today.Snow = &ModelSpread{Low: minFloat(snow), Middle: median(snow), High: maxFloat(snow)}
+		today.Snow = &ModelSpread{Low: minFloat(snow), Middle: mean(snow), High: maxFloat(snow)}
 	}
 	today.GustMph = medianOrNil(gusts)
 	today.HighF = medianOrNil(highs)
@@ -335,6 +337,15 @@ func medianOrNil(values []float64) *float64 {
 	}
 	m := median(values)
 	return &m
+}
+
+// mean is the average. values must not be empty.
+func mean(values []float64) float64 {
+	sum := 0.0
+	for _, v := range values {
+		sum += v
+	}
+	return sum / float64(len(values))
 }
 
 // median is the middle value, or the mean of the two middle ones. values must not be empty.
