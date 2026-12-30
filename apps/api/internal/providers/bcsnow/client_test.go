@@ -251,6 +251,64 @@ func TestReadings_GivenAFileFails_ThenAnErrorRetriedAfterAMinute(t *testing.T) {
 	}
 }
 
+// A source that is down for most of a day must not use up the daily cap: retries back off to once an hour,
+// so the first refresh after it recovers still gets through.
+func TestDailyWater_GivenTheSourceIsDownForHours_ThenRetriesBackOffAndTheCapIsNotReached(t *testing.T) {
+	now := time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)
+	src := newSource(t)
+	for _, f := range []string{"SW", "PC", "SD", "TA"} {
+		src.fail["/data/"+f+".csv"] = http.StatusServiceUnavailable
+	}
+	src.fail["/stations"] = http.StatusServiceUnavailable
+	c := testClient(src, &now)
+	// Asked every minute for 22 hours while every file and the list fail.
+	for i := 0; i < 22*60; i++ {
+		if _, err := c.DailyWater("2B08P"); err == nil {
+			t.Fatal("want an error while the source is down")
+		}
+		_, _ = c.Readings()
+		_, _ = c.Stations()
+		now = now.Add(time.Minute)
+	}
+	if n := src.count("/data/SW.csv"); n > 30 {
+		t.Errorf("SW.csv asked %d times in 22 hours down, want at most 30", n)
+	}
+	src.mu.Lock()
+	src.fail = map[string]int{}
+	src.mu.Unlock()
+	now = now.Add(maxRetryTTL)
+	if _, err := c.DailyWater("2B08P"); err != nil {
+		t.Fatalf("after recovery: %v", err)
+	}
+	if _, err := c.Readings(); err != nil {
+		t.Fatalf("after recovery: %v", err)
+	}
+	if _, err := c.Stations(); err != nil {
+		t.Fatalf("after recovery: %v", err)
+	}
+}
+
+func TestFailureCount_DoublesUpToTheMaxAndResetsOnSuccess(t *testing.T) {
+	f := &failureCount{inRow: map[string]int{}}
+	down := errors.New("down")
+	want := []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute,
+		32 * time.Minute, time.Hour, time.Hour}
+	for i, w := range want {
+		if got := f.ttl("SW", down, ReadingsTTL); got != w {
+			t.Errorf("failure %d: ttl = %v, want %v", i+1, got, w)
+		}
+	}
+	if got := f.ttl("PC", down, ReadingsTTL); got != time.Minute {
+		t.Errorf("another key's first failure: ttl = %v, want a minute", got)
+	}
+	if got := f.ttl("SW", nil, ReadingsTTL); got != ReadingsTTL {
+		t.Errorf("success: ttl = %v, want %v", got, ReadingsTTL)
+	}
+	if got := f.ttl("SW", down, ReadingsTTL); got != time.Minute {
+		t.Errorf("first failure after a success: ttl = %v, want a minute", got)
+	}
+}
+
 func TestGet_GivenABodyOverTheCap_ThenAnError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(strings.Repeat("x", MaxStationsBytes+1)))

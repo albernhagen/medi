@@ -37,8 +37,12 @@ const (
 	// together in one UTC day (MEDI-371, ADR-0176). With the caches, normal use is at most 4 files an hour
 	// and the list once a day, 97 calls; the rest leaves room for retries after failures.
 	DailyCallCap = 300
-	// retryTTL is how long a failure is remembered, so a source that is down is not asked on every request.
+	// retryTTL is how long a first failure is remembered, so a source that is down is not asked on every
+	// request. Each further failure in a row doubles it, up to maxRetryTTL, so a source that stays down costs
+	// at most about 29 calls a day per file and the cap keeps room for the hourly refresh once it recovers.
 	retryTTL = time.Minute
+	// maxRetryTTL is the longest a failure is remembered.
+	maxRetryTTL = time.Hour
 	// maxDays bounds the days DailyWater returns: a water year has at most 366.
 	maxDays = 366
 )
@@ -70,6 +74,7 @@ type Client struct {
 	logger          *slog.Logger
 	now             func() time.Time
 	calls           *dailyCap
+	failures        *failureCount
 
 	tables   *ttlcache.Cache[*table]
 	stations *ttlcache.Cache[[]snowpack.NetworkStation]
@@ -93,6 +98,7 @@ func newClient(httpClient *http.Client, readingsBase, stations string, logger *s
 		logger:          logger.With("component", "bcsnow-client"),
 		now:             now,
 		calls:           &dailyCap{limit: DailyCallCap},
+		failures:        &failureCount{inRow: map[string]int{}},
 		tables:          ttlcache.New[*table](4),
 		stations:        ttlcache.New[[]snowpack.NetworkStation](1),
 	}
@@ -115,10 +121,7 @@ func (c *Client) Stations() ([]snowpack.NetworkStation, error) {
 		}
 		return stations, nil
 	}, func(_ []snowpack.NetworkStation, err error) time.Duration {
-		if err != nil {
-			return retryTTL
-		}
-		return StationsTTL
+		return c.failures.ttl("stations", err, StationsTTL)
 	})
 }
 
@@ -233,10 +236,7 @@ func (c *Client) load(f File) (*table, error) {
 		}
 		return t, nil
 	}, func(_ *table, err error) time.Duration {
-		if err != nil {
-			return retryTTL
-		}
-		return ReadingsTTL
+		return c.failures.ttl(string(f), err, ReadingsTTL)
 	})
 }
 
@@ -264,6 +264,30 @@ func (d *dailyCap) take(now time.Time) (first, ok bool) {
 	}
 	d.used++
 	return false, true
+}
+
+// failureCount counts each key's failures in a row, to back off retries.
+type failureCount struct {
+	mu    sync.Mutex
+	inRow map[string]int
+}
+
+// ttl returns how long key's result is kept: ok after a success, which resets the count, else retryTTL
+// doubled for each earlier failure in a row, at most maxRetryTTL.
+func (f *failureCount) ttl(key string, err error, ok time.Duration) time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err == nil {
+		delete(f.inRow, key)
+		return ok
+	}
+	n := f.inRow[key]
+	f.inRow[key] = n + 1
+	d := retryTTL
+	for i := 0; i < n && d < maxRetryTTL; i++ {
+		d *= 2
+	}
+	return min(d, maxRetryTTL)
 }
 
 // httpsOnly refuses a redirect off HTTPS, and stops after 5 redirects like the default.
