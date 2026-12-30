@@ -172,18 +172,16 @@ describe("stationSentence", () => {
     stationSentence({ ...station, ...change }, when, zone);
 
   it("GivenBothReadings_ThenNamesDepthAndNewSnow", () => {
-    expect(say()).toBe("43 in on the ground at Red Mountain Pass SNOTEL, 1 in new in 24 hours.");
+    expect(say()).toBe("43″ on the ground at Red Mountain Pass SNOTEL, 1″ new in 24 hours.");
   });
 
   it("GivenOneReading_ThenDropsTheOther", () => {
-    expect(say({ newSnow24hInches: null })).toBe(
-      "43 in on the ground at Red Mountain Pass SNOTEL.",
-    );
-    expect(say({ depthInches: null })).toBe("1 in new in 24 hours at Red Mountain Pass SNOTEL.");
+    expect(say({ newSnow24hInches: null })).toBe("43″ on the ground at Red Mountain Pass SNOTEL.");
+    expect(say({ depthInches: null })).toBe("1″ new in 24 hours at Red Mountain Pass SNOTEL.");
   });
 
   it("GivenZeroDepth_ThenStillSaysIt", () => {
-    expect(say({ depthInches: 0 })).toMatch(/^0 in on the ground/);
+    expect(say({ depthInches: 0 })).toMatch(/^0″ on the ground/);
   });
 
   it("GivenNoReadings_ThenNothing", () => {
@@ -191,7 +189,7 @@ describe("stationSentence", () => {
   });
 
   it("GivenAReadingFromYesterday_ThenStillSaysIt", () => {
-    expect(say({}, new Date("2026-12-29T19:00:00Z"))).toMatch(/^43 in on the ground/);
+    expect(say({}, new Date("2026-12-29T19:00:00Z"))).toMatch(/^43″ on the ground/);
   });
 
   it("GivenAReadingTwoOrMoreDaysOld_ThenNothing", () => {
