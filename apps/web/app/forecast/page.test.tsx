@@ -671,7 +671,8 @@ describe("ForecastPage", () => {
       expect(text).toContain(reading);
     }
     expect(text).toContain("5 mph");
-    expect(text).toContain("From the northwest, gusts 11");
+    expect(text).toContain("5 mph, gusts 7–21");
+    expect(text).toContain("From the northwest.");
   });
 
   it("GivenFiveModels_WhenRendered_ThenTheKeyAndShadingNameThemAll", () => {
@@ -914,14 +915,20 @@ describe("snow field", () => {
 
   it("GivenTheSnowChart_WhenDrawn_ThenLayersGoRangeSolidMiddleModelsNbmLastThenStake", () => {
     const out = renderToStaticMarkup(
-      <SnowField hourly={view.hourly} days={view.fieldDays} start={47} startDays={7} />,
+      <SnowField
+        startClosed={[]}
+        hourly={view.hourly}
+        days={view.fieldDays}
+        start={47}
+        startDays={7}
+      />,
     );
     // From the snow chart itself: the readings beside it draw small line samples too.
     const chart = out.indexOf('<div class="plot', out.indexOf(">Snow total<"));
     const snow = out.slice(chart, out.indexOf(">Temperature<"));
     const order = [
       'class="range"',
-      'class="solid"',
+      'class="floor"',
       'class="middle"',
       'class="line model-aifs"',
       'class="line model-gfs"',
@@ -957,10 +964,12 @@ describe("snow field", () => {
     const cards = (hour: number, startAsPhone: boolean) =>
       renderToStaticMarkup(
         <SnowField
+          startClosed={[]}
           hourly={view.hourly}
           days={view.fieldDays}
           start={hour}
           startAsPhone={startAsPhone}
+          elevation={view.elevation}
         />,
       )
         .split('<div class="stake-card"')
@@ -972,8 +981,15 @@ describe("snow field", () => {
             .filter(Boolean),
         );
     expect(cards(35, true)).toEqual([]);
-    const [snow, depth, temperature, water, wind, ...rest] = cards(35, false);
+    const [snow, snowfall, temperature, freezing, wind, sky, depth, ...rest] = cards(35, false);
     expect(rest).toEqual([]);
+    expect(snowfall![1]).toMatch(/^\d+\.\d(–\d+\.\d)?″$/);
+    expect(freezing).toEqual(["Fri Feb 20, 11 AM", "GFS", expect.stringMatching(/ ft$/)]);
+    expect(sky).toEqual([
+      "Fri Feb 20, 11 AM",
+      "Mostly cloudy",
+      "Chance of precipitation 80%, humidity 95%, visibility 0.4 mi",
+    ]);
     expect(depth).toEqual(["Fri Feb 20, 11 AM", "ECMWF", "25″", "GFS", "21″", "GEM", "9″"]);
     expect(snow).toEqual([
       "Fri Feb 20, 11 AM",
@@ -988,9 +1004,13 @@ describe("snow field", () => {
       "GEM",
       "1.7″",
     ]);
-    expect(temperature).toHaveLength(11);
-    expect(water).toEqual(["Fri Feb 20, 11 AM", "0.03″ snow"]);
-    expect(wind).toEqual(["Fri Feb 20, 11 AM", "Wind 5 mph", "Gusts 21"]);
+    // Each model's temperature, then feels-like (MEDI-303).
+    expect(temperature).toHaveLength(12);
+    expect(temperature!.at(-1)).toMatch(/^feels like -?\d+°$/);
+    // The middle wind, then each model with gusts; AIFS sends none, so it is left out.
+    expect(wind!.slice(0, 2)).toEqual(["Fri Feb 20, 11 AM", "Wind 5 mph"]);
+    expect(wind).not.toContain("AIFS");
+    expect(wind).toContain("GFS");
   });
 
   it("GivenAClockInsideTheForecast_WhenDrawn_ThenEveryChartMarksEachMidnightAndTheCurrentHour", () => {
@@ -998,11 +1018,13 @@ describe("snow field", () => {
     const field = (startNow?: number) =>
       renderToStaticMarkup(
         <SnowField
+          startClosed={[]}
           hourly={view.hourly}
           days={view.fieldDays}
           start={47}
           startAsPhone={false}
           startNow={startNow}
+          elevation={view.elevation}
         />,
       );
     const out = field(Date.parse(view.hourly.times[hour]!) + 10 * 60 * 1000);
@@ -1010,7 +1032,8 @@ describe("snow field", () => {
       .split("<svg")
       .slice(1)
       .filter((svg) => svg.includes('class="grid'));
-    expect(charts).toHaveLength(5);
+    // Every chart, the new ones of MEDI-303 too.
+    expect(charts).toHaveLength(7);
     // Before measuring, a chart is the 328 px phone width: hour 30 of 120 is at 82 px.
     for (const chart of charts) {
       expect(chart.match(/class="grid midnight"/g)).toHaveLength(4);
@@ -1022,7 +1045,13 @@ describe("snow field", () => {
 
   it("GivenTheSample_WhenDrawn_ThenTheStickyStakeRowHasADatedBandOneCellPerDay", () => {
     const out = renderToStaticMarkup(
-      <SnowField hourly={view.hourly} days={view.fieldDays} start={47} startAsPhone={false} />,
+      <SnowField
+        startClosed={[]}
+        hourly={view.hourly}
+        days={view.fieldDays}
+        start={47}
+        startAsPhone={false}
+      />,
     );
     const row = out.slice(out.indexOf('class="field-row row-slider'), out.indexOf(">Snow total<"));
     expect(row).toContain('class="stake-slider"');
@@ -1041,7 +1070,7 @@ describe("snow field", () => {
     // Every hourly chart sits in the same block as the stake row, so the row sticks while they
     // scroll past and lets go after the last one.
     const hours = out.slice(out.indexOf('class="field-hours"'));
-    expect(hours).toContain(">Wind and gusts<");
+    expect(hours).toContain(">Wind gusts<");
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.field-sticky \{\s*position: sticky;\s*top: 0;/);
     expect(out.slice(out.indexOf('class="field-sticky"'))).toMatch(
@@ -1055,6 +1084,7 @@ describe("snow field", () => {
     const blank = <T,>(values: T[]) => values.map(() => null);
     const out = renderToStaticMarkup(
       <SnowField
+        startClosed={[]}
         days={view.fieldDays}
         start={0}
         hourly={{
@@ -1062,7 +1092,14 @@ describe("snow field", () => {
           models: hourly.models.map((m) => ({
             ...m,
             snowTotal: blank(m.snowTotal),
-            hours: m.hours.map((h) => ({ ...h, temperature: null, snowDepth: null })),
+            hours: m.hours.map((h) => ({
+              ...h,
+              temperature: null,
+              snowDepth: null,
+              snowfall: null,
+              gust: null,
+              freezingLevel: null,
+            })),
           })),
           snowTotal: blank(hourly.snowTotal),
           temperature: blank(hourly.temperature),
@@ -1075,11 +1112,19 @@ describe("snow field", () => {
           water: blank(hourly.water),
           snowRatio: blank(hourly.snowRatio),
           snowRatioSource: blank(hourly.snowRatioSource),
+          feelsLike: blank(hourly.feelsLike),
+          cloudLow: blank(hourly.cloudLow),
+          cloudMid: blank(hourly.cloudMid),
+          cloudHigh: blank(hourly.cloudHigh),
+          precipChance: blank(hourly.precipChance),
+          humidity: blank(hourly.humidity),
+          visibility: blank(hourly.visibility),
         }}
       />,
     );
     expect(out).not.toMatch(/NaN|Infinity/);
-    expect(out).toContain("gusts not given");
+    expect(out).toContain("Gusts not given");
+    expect(out).toContain("No model sends the freezing level for this point.");
     expect(out).toContain("Direction not given");
     expect(out.match(/no data/g)!.length).toBeGreaterThanOrEqual(8);
     expect(out).not.toContain('class="dot');
@@ -1087,13 +1132,19 @@ describe("snow field", () => {
     expect(out).not.toContain("Snow depth");
   });
 
-  it("GivenModelsWithSnowDepth_WhenDrawn_ThenTheRowFollowsSnowTotalWithALinePerModelAndNoPole", () => {
+  it("GivenModelsWithSnowDepth_WhenDrawn_ThenTheRowComesLastWithALinePerModelAndNoPole", () => {
     const out = renderToStaticMarkup(
-      <SnowField hourly={view.hourly} days={view.fieldDays} start={35} startAsPhone />,
+      <SnowField
+        startClosed={[]}
+        hourly={view.hourly}
+        days={view.fieldDays}
+        start={35}
+        startAsPhone
+      />,
     );
     const at = out.indexOf(">Snow depth<");
-    expect(out.indexOf(">Snow total<")).toBeLessThan(at);
-    expect(at).toBeLessThan(out.indexOf(">Temperature<"));
+    // After the sky since MEDI-303.
+    expect(out.indexOf(">Sky<")).toBeLessThan(at);
     const depth = out.slice(at, out.indexOf('<div class="field-row', at));
     expect(depth).toContain('class="range"');
     for (const key of ["ecmwf", "gem", "gfs"]) {
@@ -1119,6 +1170,7 @@ describe("snow field", () => {
       i >= 30 && i <= 40 ? { ...h, snowDepth: null } : h;
     const out = renderToStaticMarkup(
       <SnowField
+        startClosed={[]}
         days={view.fieldDays}
         start={35}
         startAsPhone

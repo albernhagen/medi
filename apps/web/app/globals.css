@@ -873,12 +873,6 @@ button:disabled {
   color: var(--on-field-quiet);
 }
 
-.water-key li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .swatch {
   display: inline-block;
   flex: none;
@@ -1082,17 +1076,6 @@ button:disabled {
   color: var(--on-field);
   font: inherit;
   cursor: pointer;
-}
-
-.snow-swatch {
-  background: var(--on-field);
-  border-radius: 0;
-}
-
-.rain-swatch {
-  border-radius: 0;
-  border: 1px solid var(--on-field);
-  background: repeating-linear-gradient(45deg, var(--on-field) 0 1px, transparent 1px 4px);
 }
 
 /* "Hour by hour" and its choice of 3, 7 or 14 days beside it (MEDI-301). They wrap at 360 px. */
@@ -1355,9 +1338,11 @@ button:disabled {
   line-height: 1.2;
 }
 
-.water-key {
-  display: flex;
-  gap: var(--space-4);
+/* A zero readout, such as "0.0″", at the normal reading size, so an empty hour doesn't shout
+   (MEDI-303). */
+.forecast .large-reading.zero {
+  font-size: var(--text-reading);
+  font-weight: 700;
 }
 
 /* The 14-day strip (MEDI-298): on the ground, above a 1 px rule, before the forecasters' words.
@@ -1542,12 +1527,28 @@ button:disabled {
   fill: var(--field-range);
 }
 
-.plot .solid {
-  fill: var(--on-field);
+/* The lowest model on the snow total, as a thin line (MEDI-303): every model has at least this. */
+.plot .floor {
+  fill: none;
+  stroke: var(--on-field);
+  stroke-width: 1.5;
 }
 
 .plot .solid-label {
-  fill: var(--stake-ink);
+  fill: var(--on-field);
+  stroke: var(--field);
+  stroke-width: 3px;
+  paint-order: stroke;
+  stroke-linejoin: round;
+}
+
+/* Feels-like on the temperature chart: one dotted line, the point's own (MEDI-303). */
+.plot .feels-like {
+  fill: none;
+  stroke: var(--on-field);
+  stroke-width: 2;
+  stroke-dasharray: 0 5;
+  stroke-linecap: round;
 }
 
 .plot .middle {
@@ -1856,23 +1857,24 @@ button:disabled {
 }
 /* end chance rows */
 
-.plot .snow-bar {
+/* Snowfall per 6 hours (MEDI-303): a pale bar to the highest model, a bright one to the lowest. */
+.plot .bar-high {
+  fill: var(--on-field);
+  fill-opacity: 0.35;
+}
+
+.plot .bar-low {
   fill: var(--on-field);
 }
 
-.plot .hatch {
-  stroke: var(--on-field);
-  stroke-width: 1.5;
+/* The sky's cloud cells (MEDI-303): white, brighter for more cloud; the chart sets the opacity. */
+.plot .sky-cell {
+  fill: var(--on-field);
 }
 
 .plot .line.wind {
   stroke: var(--on-field);
   stroke-width: 3;
-}
-
-.plot .line.gust {
-  stroke: var(--on-field);
-  stroke-width: 1.5;
 }
 
 .plot .arrow {

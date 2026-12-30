@@ -44,6 +44,8 @@ export type ChoiceStore = Pick<Storage, "getItem" | "setItem">;
 /** The localStorage keys. */
 export const RANGE_KEY = "medi.hourlyDays";
 export const CLOSED_KEY = "medi.closedCharts";
+/** The groups closed at first that the reader has opened (MEDI-303). */
+export const OPENED_KEY = "medi.openedCharts";
 
 /** A stored range, or null when it is missing or not one of the three. */
 export function parseRange(stored: string | null): RangeDays | null {
@@ -69,24 +71,44 @@ export function writeRange(store: ChoiceStore | null, days: RangeDays): void {
   }
 }
 
-/** The chart groups that open and close, in page order. */
-export const CHART_IDS = ["snow", "depth", "temperature", "water", "wind"] as const;
+/** The chart groups that open and close, in page order (MEDI-303). */
+export const CHART_IDS = [
+  "snow",
+  "snowfall",
+  "temperature",
+  "freezing",
+  "wind",
+  "sky",
+  "depth",
+] as const;
 export type ChartId = (typeof CHART_IDS)[number];
 
+/** The groups closed until the reader opens them: the sky and snow depth (MEDI-303). */
+export const DEFAULT_CLOSED: readonly ChartId[] = ["sky", "depth"];
+
+/** A stored list of ids, or [] when it is missing or not a list. */
+function storedIds(store: ChoiceStore | null, key: string): unknown[] {
+  const stored = store?.getItem(key) ?? null;
+  if (stored === null) return [];
+  const value: unknown = JSON.parse(stored);
+  return Array.isArray(value) ? value : [];
+}
+
 /**
- * The closed groups kept on the device, known ids only. Everything is open when nothing is stored,
- * the value doesn't parse, or storage throws. Closed ones are kept, not open ones, so a chart added
- * later starts open.
+ * The closed groups, known ids only: the ones the reader closed, plus each group closed at first
+ * that the reader hasn't opened. Closed and opened ones are kept apart, so a chart added later
+ * starts as its default says. With nothing stored, a value that doesn't parse, or storage that
+ * throws, only the groups closed at first are closed.
  */
 export function readClosed(store: ChoiceStore | null): ChartId[] {
   try {
-    const stored = store?.getItem(CLOSED_KEY) ?? null;
-    if (stored === null) return [];
-    const value: unknown = JSON.parse(stored);
-    if (!Array.isArray(value)) return [];
-    return CHART_IDS.filter((id) => value.includes(id));
+    const closed = storedIds(store, CLOSED_KEY);
+    const opened = storedIds(store, OPENED_KEY);
+    return CHART_IDS.filter(
+      (id) => closed.includes(id) || (DEFAULT_CLOSED.includes(id) && !opened.includes(id)),
+    );
   } catch {
-    return [];
+    return [...DEFAULT_CLOSED];
   }
 }
 
@@ -99,6 +121,7 @@ export function toggleClosed(
   const next = closed.includes(id) ? closed.filter((c) => c !== id) : [...closed, id];
   try {
     store?.setItem(CLOSED_KEY, JSON.stringify(next));
+    store?.setItem(OPENED_KEY, JSON.stringify(DEFAULT_CLOSED.filter((c) => !next.includes(c))));
   } catch {
     // Nothing to do: the groups stay as set on this page.
   }
@@ -191,18 +214,27 @@ function depthRange(models: ModelReading[]): string | null {
 
 /** What each group's header says at the stake, so a closed chart still gives its reading. */
 export function groupHeaders(read: Readings): Record<ChartId, GroupHeader> {
-  const { wind } = read;
+  const { wind, freezing } = read;
   return {
     snow: { reading: read.snow.range, note: "Lowest to highest model" },
-    depth: { reading: read.depth ? depthRange(read.depth.models) : null, note: "Model estimates" },
+    snowfall: { reading: read.snowfall.range, note: "Lowest to highest model, per 6 hours" },
     temperature: {
       reading: read.temperature.range === null ? null : `${read.temperature.range}°F`,
       note: "Lowest to highest model",
     },
-    water: { reading: read.water, note: "Average of the models" },
+    freezing: {
+      reading: freezing.range === null ? null : `${freezing.range} ft`,
+      note: !freezing.sent
+        ? "No model sends it here"
+        : freezing.models.length === 0
+          ? "Past these models' range"
+          : "Above the dashed line, rain can reach this point",
+    },
     wind: {
       reading: wind.speed === null ? null : `${wind.speed} mph, ${wind.gust}`,
       note: wind.direction ? `From the ${wind.direction}` : "Direction not given",
     },
+    sky: { reading: read.sky.word, note: "Cloud at three levels" },
+    depth: { reading: read.depth ? depthRange(read.depth.models) : null, note: "Model estimates" },
   };
 }

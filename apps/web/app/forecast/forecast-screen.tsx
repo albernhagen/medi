@@ -196,6 +196,7 @@ function FieldSlot({
     start: fieldStart(view),
     nights: view.nights,
     skillHours: view.skillHours,
+    elevation: view.elevation,
   };
   if (!panel) return <SnowField {...field} />;
   // The key starts a new field for a new point, so it never shows the last point's bands.

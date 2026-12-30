@@ -191,7 +191,7 @@ describe("the hourly charts past day 7", () => {
     expect(charts.length).toBeGreaterThanOrEqual(4);
     // Temperature and wind keep NBM's line to the last hour.
     const temperature = row(html, "Temperature");
-    const wind = row(html, "Wind and gusts");
+    const wind = row(html, "Wind gusts");
     const width = Number(charts[0]![1]);
     expect(lastX(temperature, "line model-nbm")).toBeGreaterThan(width * 0.95);
     expect(wind).toContain("<path");

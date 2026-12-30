@@ -16,6 +16,18 @@ import {
   type SnowDay,
   type Value,
 } from "./forecast";
+import {
+  blockAt,
+  feelsLikeText,
+  feetText,
+  freezingModels,
+  gustModels,
+  skyReading,
+  snowBlocks,
+  snowBlockWords,
+  type SkyReading,
+  type SnowBlockWords,
+} from "./hourly-charts";
 
 /**
  * The hour the stake starts at: the last hour of the day with the most snow (the largest middle
@@ -163,15 +175,30 @@ export interface Readings {
   snow: { models: ModelReading[]; range: string | null; middle: string | null };
   /** The hour's water times its snow ratio, or that part of it is rain; null when dry or missing. */
   snowMath: string | null;
-  temperature: { models: ModelReading[]; range: string | null };
+  /**
+   * The stake's 6-hour block on the snowfall chart (MEDI-303): its range, water and rain, and each
+   * model's snow over it, only the models with a value at every hour of the block.
+   */
+  snowfall: SnowBlockWords & { models: ModelReading[] };
+  /** feelsLike: "feels like 16°", the point's own, or null when it has no value. */
+  temperature: { models: ModelReading[]; range: string | null; feelsLike: string | null };
+  /**
+   * Freezing level (MEDI-303): each model with a value at this hour, and their range in feet.
+   * `sent` is whether any model sends it at all; with no model at the hour, past their range.
+   */
+  freezing: { models: ModelReading[]; range: string | null; sent: boolean };
   /**
    * Each model's snow depth in whole inches, only the models with depth at some hour. Null when no
    * model has depth: the field leaves the row out.
    */
   depth: { models: ModelReading[] } | null;
-  /** "0.02″ snow, 0.01″ rain", or null when no model has a value. */
-  water: string | null;
-  wind: { speed: string | null; direction: string | null; gust: string };
+  /**
+   * speed: the models' middle wind. gust: "gusts 21–30", the lowest to highest model at the hour,
+   * or "gusts not given". gusts: each model with a gust at this hour (MEDI-303).
+   */
+  wind: { speed: string | null; direction: string | null; gust: string; gusts: ModelReading[] };
+  /** The sky chart's word and its text line at the hour (MEDI-303). */
+  sky: SkyReading;
 }
 
 export function degrees(value: number): string {
@@ -179,15 +206,6 @@ export function degrees(value: number): string {
 }
 
 const WATER = { kind: "water", rounding: "hundredths" } as const;
-
-/** Water per hour: both parts when it is mixed, "0.00″" when it is dry. */
-export function waterText(snow: Value, rain: Value): string | null {
-  if (snow === null && rain === null) return null;
-  const parts: string[] = [];
-  if (snow !== null && Number(snow.toFixed(2)) > 0) parts.push(`${length(snow, WATER)} snow`);
-  if (rain !== null && Number(rain.toFixed(2)) > 0) parts.push(`${length(rain, WATER)} rain`);
-  return parts.length > 0 ? parts.join(", ") : length(0, WATER);
-}
 
 /** Snow at the stake: one decimal with its mark, "3.1″". */
 const snowText = (v: number) => length(v, { rounding: "tenths" });
@@ -220,8 +238,22 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
   const tempSpread = hourly.temperature[hour] ?? null;
   const withDepth = depthModels(hourly);
   const wind = hourly.wind[hour] ?? null;
-  const gust = hourly.gust[hour] ?? null;
   const direction = hourly.direction[hour] ?? null;
+  const block = blockAt(snowBlocks(hourly), hour);
+  const present = (models: ModelReading[]) => models.filter((m) => m.value !== null);
+  const freezing = present(
+    freezingModels(hourly).map((m) => reading(m, m.hours[hour]?.freezingLevel ?? null, feetText)),
+  );
+  const gusts = present(
+    gustModels(hourly).map((m) => reading(m, m.hours[hour]?.gust ?? null, degrees)),
+  );
+  const span = (models: ModelReading[], text: (v: number) => string) => {
+    if (models.length === 0) return null;
+    const values = models.map((m) => m.value!);
+    const [low, high] = [text(Math.min(...values)), text(Math.max(...values))];
+    return low === high ? low : `${low}–${high}`;
+  };
+  const gustSpan = span(gusts, degrees);
   return {
     label: hourLabel(hourly.times[hour] ?? ""),
     snow: {
@@ -237,9 +269,19 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
       hourly.rainWater[hour] ?? null,
       hourly.snowRatio[hour] ?? null,
     ),
+    snowfall: {
+      ...snowBlockWords(block),
+      models: (block?.models ?? []).map(({ model, snow }) => reading(model, snow, snowText)),
+    },
     temperature: {
       models: named.map((m) => reading(m, m.hours[hour]?.temperature ?? null, degrees)),
       range: tempSpread ? `${degrees(tempSpread.low)}–${degrees(tempSpread.high)}` : null,
+      feelsLike: feelsLikeText(hourly.feelsLike[hour] ?? null),
+    },
+    freezing: {
+      models: freezing,
+      range: span(freezing, (v) => feetText(v).replace(/ ft$/, "")),
+      sent: freezingModels(hourly).length > 0,
     },
     depth:
       withDepth.length === 0
@@ -247,12 +289,13 @@ export function readingsAt(hourly: HourlyForecast, hour: number): Readings {
         : {
             models: withDepth.map((m) => reading(m, m.hours[hour]?.snowDepth ?? null, depthText)),
           },
-    water: waterText(hourly.snowWater[hour] ?? null, hourly.rainWater[hour] ?? null),
     wind: {
       speed: wind === null ? null : degrees(wind),
       direction: direction === null ? null : compassWord(direction),
-      gust: gust === null ? "gusts not given" : `gusts ${degrees(gust)}`,
+      gust: gustSpan === null ? "gusts not given" : `gusts ${gustSpan}`,
+      gusts,
     },
+    sky: skyReading(hourly, hour),
   };
 }
 
