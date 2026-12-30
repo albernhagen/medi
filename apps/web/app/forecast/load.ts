@@ -27,6 +27,7 @@ import { lookUpReports, type PublicReportsResult } from "./avalanche-reports";
 import { lookUpCaicDiscussion, type CaicDiscussionResult } from "./caic-discussion";
 import { accuracyEnabled, lookUpAccuracy, type AccuracyResult } from "./forecast-accuracy";
 import { lookUpSnowDepth, type SnowDepthResult } from "./measured-depth";
+import { lookUpSnowSeason, type SnowSeasonResult } from "./season-snowpack";
 import { lookUpStationReading, type StationReadingResult } from "./right-now";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 import type { VideoSummaryResult } from "./video-summary";
@@ -265,6 +266,23 @@ export function loadSnowDepth(
 ): Promise<SnowDepthResult | null> {
   return signedIn(point, (api) => lookUpSnowDepth(state, api)).catch(
     (error: unknown): SnowDepthResult => {
+      unstable_rethrow(error);
+      return { ok: false, failure: "unavailable" };
+    },
+  );
+}
+
+/**
+ * This season's snow water against normal (MEDI-476), for a US or Canadian point. Two parts of the
+ * page wait on it, so it rejects only with the redirect to sign-in: any other failure is a season
+ * that didn't load.
+ */
+export function loadSnowSeason(
+  point: LookupInput,
+  state: ForecastState,
+): Promise<SnowSeasonResult | null> {
+  return signedIn(point, (api) => lookUpSnowSeason(state, api)).catch(
+    (error: unknown): SnowSeasonResult => {
       unstable_rethrow(error);
       return { ok: false, failure: "unavailable" };
     },

@@ -1,0 +1,266 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { prerender } from "react-dom/static";
+import { describe, expect, it, vi } from "vitest";
+import { toApiSnowSeason } from "../../lib/medi-api-client";
+import ForecastPage from "./page";
+import { sampleForecast } from "./sample";
+import { BC_PARTS, sampleSeasonBody } from "./season-sample";
+import { seasonChart } from "./season-snowpack";
+import { SeasonChartView } from "./season-snowpack-chart";
+
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => (name === "medi_session" ? { name, value: "token-1" } : undefined),
+  }),
+}));
+
+const input = { latitude: "39.11539", longitude: "-107.65840" };
+const SEASON_URL = "http://api:8080/snow/season?latitude=39.11539&longitude=-107.6584";
+const reply = (body: unknown, status = 200) =>
+  Promise.resolve(new Response(JSON.stringify(body), { status }));
+const plain = (html: string) =>
+  html
+    .split(/<[^>]*>/)
+    .join("")
+    .replaceAll("&#x27;", "'");
+const streamed = async (node: ReactNode) => {
+  const { prelude } = await prerender(node);
+  return new Response(prelude).text();
+};
+
+async function render({
+  season,
+  countryCode = "us",
+  finish = streamed,
+}: {
+  season: () => Promise<Response>;
+  countryCode?: string;
+  finish?: (node: ReactNode) => Promise<string> | string;
+}) {
+  vi.stubEnv("MEDI_API_URL", "http://api:8080");
+  const forecast = sampleForecast();
+  const fetch = vi.fn((url: string) => {
+    if (url.includes("/snow/season")) return season();
+    if (url.includes("/weather/forecast")) {
+      return reply({ ...forecast, point: { ...forecast.point, countryCode } });
+    }
+    return reply({ code: "source_failed" }, 502);
+  });
+  vi.stubGlobal("fetch", fetch);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const page = await finish(await ForecastPage({ searchParams: Promise.resolve(input) }));
+    return { page, text: plain(page), urls: fetch.mock.calls.map(([url]) => url) };
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+}
+
+/** The last copy of the section: the streamed answer follows its loading frame. */
+const section = (page: string) => {
+  const start = page.lastIndexOf('<section id="season-snowpack"');
+  return start < 0 ? "" : page.slice(start, page.indexOf("</section>", start));
+};
+
+describe("ForecastPage's season snowpack", () => {
+  it("GivenAStationWithANormal_ThenTheLineNearTheTopLinksToTheSection", async () => {
+    const { page, text, urls } = await render({ season: () => reply(sampleSeasonBody()) });
+    expect(urls.filter((url) => url === SEASON_URL)).toHaveLength(1);
+    expect(page).toContain('<a href="#season-snowpack">Snowpack is 124% of normal</a>');
+    expect(text).toContain("Snowpack is 124% of normal at Red Mountain Pass, 0.5 miles away.");
+  });
+
+  it("GivenASeason_ThenTheSectionSaysTheFiguresTheStationTheNormalAndThatItIsWater", async () => {
+    const { page } = await render({ season: () => reply(sampleSeasonBody()) });
+    const words = plain(section(page));
+    expect(words).toContain("124% of normal");
+    expect(words).toContain(
+      "11.8″ of water in the snow on Tue, Dec 29. Normal for the date is 9.5″.",
+    );
+    expect(words).toContain("47% of the usual peak, 25.0″ around April 25.");
+    expect(words).toMatch(/Red Mountain Pass SNOTEL, 0\.5 miles away at 11,060 ft, [\d,]+ ft /);
+    expect(words).toContain("Normal is the 1991 to 2020 median.");
+    expect(words).toContain("These figures are the water held in the snow, not its depth.");
+    expect(section(page)).toContain('href="https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"');
+    // After the measured depth, before the sources.
+    expect(page.indexOf('id="measured-depth"')).toBeLessThan(page.indexOf('id="season-snowpack"'));
+  });
+
+  it("GivenACanadianPoint_ThenTheSectionShowsAndSourcesCreditTheProvince", async () => {
+    const { page, text } = await render({
+      season: () => reply(sampleSeasonBody(BC_PARTS)),
+      countryCode: "ca",
+    });
+    const words = plain(section(page));
+    expect(words).toContain("Mount Revelstoke, a BC snow station, 3.5 miles away at 6,017 ft");
+    expect(words).toContain("Normal is the median of 32 years on record.");
+    expect(text).toContain(
+      "Season snowpack: Province of British Columbia, Automated Snow Weather Stations, open.canada.ca. Contains information licensed under the Open Government Licence - British Columbia.",
+    );
+  });
+
+  it("GivenASnotelStation_ThenSourcesLinkTheNetworkAndTheStation", async () => {
+    const { text } = await render({ season: () => reply(sampleSeasonBody()) });
+    expect(text).toContain(
+      "Season snowpack: USDA NRCS SNOTEL, wcc.sc.egov.usda.gov; Red Mountain Pass SNOTEL page, wcc.sc.egov.usda.gov.",
+    );
+  });
+
+  it("GivenTooEarlyInTheSeason_ThenNoLineAndTheSectionStillShows", async () => {
+    const summary = {
+      ...sampleSeasonBody().summary,
+      normalInches: 0.6,
+      percentOfNormal: null,
+      percentReason: "too_early",
+    };
+    const { page, text } = await render({ season: () => reply(sampleSeasonBody({ summary })) });
+    expect(text).not.toContain("Snowpack is ");
+    expect(plain(section(page))).toContain("Too early to compare");
+  });
+
+  it.each([
+    [
+      "no station",
+      () => reply({ code: "no_station" }, 404),
+      "No snow station within 50 miles of this point has a recent reading and a normal to compare it with, so Medi has no season snowpack here.",
+    ],
+    [
+      "a failure",
+      () => reply({ code: "source_failed" }, 502),
+      "This season's snowpack didn't load from the snow stations. Try again in a few minutes.",
+    ],
+  ])("Given %s_ThenOneSentenceNoLineAndTheRestOfThePage", async (_name, season, sentence) => {
+    const { page, text } = await render({ season });
+    expect(plain(section(page))).toContain(sentence);
+    expect(section(page)).not.toContain("<svg");
+    expect(text).not.toContain("Snowpack is ");
+    expect(text).toContain("Hour by hour");
+  });
+
+  it("GivenTheCallIsSlow_ThenTheForecastShowsWithALoadingLine", async () => {
+    const { text } = await render({
+      season: () => new Promise<Response>(() => {}),
+      finish: (node) => renderToStaticMarkup(node),
+    });
+    expect(text).toContain("Hour by hour");
+    expect(text).toContain("Loading this season's snowpack.");
+  });
+
+  it("GivenAPointInNeitherCountry_ThenNoSectionAndNoCall", async () => {
+    const { page, urls } = await render({
+      season: () => reply(sampleSeasonBody()),
+      countryCode: "",
+    });
+    expect(urls).not.toContain(SEASON_URL);
+    expect(page).not.toContain("season-snowpack-heading");
+  });
+});
+
+describe("the season chart", () => {
+  const chart = seasonChart(toApiSnowSeason(sampleSeasonBody())!);
+  const view = (day: number, chosen = "") =>
+    renderToStaticMarkup(
+      <SeasonChartView
+        chart={chart}
+        station="Red Mountain Pass SNOTEL"
+        day={day}
+        chosen={chosen}
+        onDay={() => {}}
+        onChoose={() => {}}
+      />,
+    );
+
+  it("GivenNoChoice_ThenDrawsThisSeasonTheNormalAndBothRangesWithAKeyInWords", () => {
+    const html = view(89);
+    for (const path of Object.values(chart.paths)) expect(html).toContain(`d="${path}"`);
+    expect(html).not.toContain('<path class="season-past"');
+    const key = plain(html.slice(html.indexOf('<ul class="season-key"')));
+    expect(key).toMatch(
+      /^This season, 2026-27NormalMiddle 8 in 10 past seasonsLowest to highest past season/,
+    );
+    expect(html).toContain('<option value="" selected="">None</option>');
+    expect(plain(html)).toContain("1983-84, highest peak on record");
+  });
+
+  it("GivenAChosenSeason_ThenItDrawsAsAFurtherLineAndIsInTheReadingTheKeyAndTheTable", () => {
+    const html = view(89, "2026");
+    expect(html).toContain('<path class="season-past" d="M0,300');
+    expect(html).toContain('<th scope="col">2025-26</th>');
+    expect(plain(html.slice(html.indexOf("<dl>"), html.indexOf("</dl>")))).toContain("2025-26");
+    expect(plain(html.slice(html.indexOf('<ul class="season-key"')))).toContain("Normal2025-26");
+  });
+
+  it("GivenADate_ThenTheReadingAndTheSliderGiveItsWaterNormalAndPercent", () => {
+    const html = view(89);
+    const reading = plain(
+      html.slice(html.indexOf('class="season-reading"'), html.indexOf("</dl>")),
+    );
+    for (const words of ["Tue, Dec 29", "11.8″", "9.5″", "124%"]) expect(reading).toContain(words);
+    expect(html).toMatch(/<input[^>]*type="range"[^>]*max="364"[^>]*value="89"/);
+    expect(html).toContain(
+      'aria-valuetext="Tue, Dec 29: This season 11.8 inches, normal 9.5 inches, 124% of normal"',
+    );
+    // Under an inch of normal, no percent in the reading.
+    const early = view(8);
+    expect(early.slice(0, early.indexOf("</dl>"))).not.toContain("Percent of normal");
+  });
+
+  it("GivenTheControls_WhenUsed_ThenTheyChooseTheSeasonAndTheDateWithNoRequest", () => {
+    // The repo has no DOM for tests, so this calls the rendered elements' own handlers.
+    type Control = ReactElement<{ onChange: (e: unknown) => void; children?: ReactNode }>;
+    const found: Record<string, Control> = {};
+    const collect = (node: ReactNode): void => {
+      if (Array.isArray(node)) return node.forEach(collect);
+      if (!isValidElement<{ children?: ReactNode }>(node)) return;
+      if (typeof node.type === "string") found[node.type] = node as Control;
+      collect(node.props.children);
+    };
+    const days: number[] = [];
+    const seasons: string[] = [];
+    function Probe() {
+      const tree = SeasonChartView({
+        chart,
+        station: "x",
+        day: 89,
+        chosen: "",
+        onDay: (d) => days.push(d),
+        onChoose: (s) => seasons.push(s),
+      });
+      collect(tree);
+      return tree;
+    }
+    renderToStaticMarkup(<Probe />);
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    found.select!.props.onChange({ currentTarget: { value: "1984" } });
+    found.input!.props.onChange({ currentTarget: { value: "88" } });
+    vi.unstubAllGlobals();
+    expect(seasons).toEqual(["1984"]);
+    expect(days).toEqual([88]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("GivenAScreenReader_ThenTheDrawingIsHiddenAndATableHasARowAMonth", () => {
+    const html = view(89);
+    expect(html).toContain('class="season-plot" aria-hidden="true"');
+    expect(html).toContain('<div class="visually-hidden"><table>');
+    expect(html.match(/<th scope="row">/g)).toHaveLength(12);
+    const table = plain(html.slice(html.indexOf("<table>")));
+    expect(table).toMatch(/Tue, Dec 1[\d.]+ inches[\d.]+ inches\d+%/);
+    expect(table).toContain("Fri, Jan 1Not yet");
+  });
+
+  it("GivenTheStyles_ThenThisSeasonIsTheThickestLineAndNoDangerColourIsUsed", () => {
+    const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
+    const rules = [...css.matchAll(/\.season-[^{}]*\{[^}]*\}/g)].map((m) => m[0]).join("\n");
+    expect(rules).not.toContain("--danger");
+    const width = (mark: string) =>
+      Number(new RegExp(`\\.season-${mark} \\{[^}]*stroke-width: ([\\d.]+)`).exec(css)?.[1]);
+    expect(width("water")).toBeGreaterThan(Math.max(width("normal"), width("past")));
+  });
+});

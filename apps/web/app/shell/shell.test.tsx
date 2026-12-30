@@ -215,6 +215,7 @@ describe("AppShell", () => {
       "town.tsx",
       "avalanche.tsx",
       "measured-depth-section.tsx",
+      "season-snowpack-section.tsx",
       "accuracy-section.tsx",
     ]
       .map((file) => readFileSync(join(__dirname, "..", "forecast", file), "utf8"))

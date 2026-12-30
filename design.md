@@ -34,10 +34,10 @@ Andy approved a new order on 2026-12-29. `docs/product/redesign.md` has each par
 3. 14 days, day by day.
 4. What the avalanche center says and what the weather office says, each opening in full in place, then for a saved area what Chris Tomer says.
 5. The snow field, hour by hour (see [The snow field](#the-snow-field)).
-6. Snow by model table, then nearby stations and places with measured snow depth.
+6. Snow by model table, then nearby stations and places with measured snow depth, then this season's snowpack.
 7. Footer: sources, the Light and Dark switch (signed-in readers only), and the Open-Meteo credit.
 
-Built today (MEDI-290, MEDI-298): the header, then weather warnings when there are any, then parts 2 to 7. The "right now" line and the nearby stations wait for their own tickets.
+Built today (MEDI-290, MEDI-298): the header, then weather warnings when there are any, then parts 2 to 7. The "right now" line is built too, with the season's percent of normal on a line of its own under it (MEDI-476). The nearby stations wait for their own tickets.
 
 **14 days, day by day (MEDI-298)**
 
@@ -52,7 +52,7 @@ Built today (MEDI-290, MEDI-298): the header, then weather warnings when there a
 - Then two equal columns with a 64 px gap: "Avalanche danger" on the left, with its two days of danger and its problem rows; "Next storm" on the right, with the storm headline at the summary sentence size, its detail sentence, a quiet line about other snow, and then the AI summary. With no avalanche section, "Next storm" takes the whole row.
 - "What the avalanche center says", then "What the weather office says", each full width above a 1 px rule. The center's bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes, CAIC's Regional Discussion and public reports. The weather office's key messages show, or its first section when it has none, and "Read the full discussion" opens the rest in place. Each discussion section's heading sits in a 216 px column, its text beside it, at most 70 characters a line. For a Canadian point the town forecast takes the weather office's place. "What Chris Tomer says" (MEDI-408) comes third, above its own 1 px rule: a quiet line with the video's date and link, then one paragraph of at most 120 words. It shows only for a saved area with a summary.
 - The snow field runs the full width.
-- Below the field, two columns at 7 to 5 with a 72 px gap: the snow by model table on the left, measured snow depth on the right. With no measured depth, the table takes the whole row.
+- Below the field, two columns at 7 to 5 with a 72 px gap: the snow by model table on the left, measured snow depth on the right. With no measured depth, the table takes the whole row. Under them, each full width above a 1 px rule: this season's snowpack, then forecast accuracy.
 - Sources and the Open-Meteo credit, then the Light and Dark switch, in the footer.
 
 **1000 px and narrower**
@@ -288,7 +288,7 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 
 ### Measured snow depth
 
-**MEDI-192.** The snow depth measured at the nearest SNOTEL station (the USDA's automatic mountain snow stations), in a section on the ground right under the snow field, full width. It is the only measured snow on the page; everything in the field is a model's estimate.
+**MEDI-192.** The snow depth measured at the nearest SNOTEL station (the USDA's automatic mountain snow stations), in a section on the ground right under the snow field, full width. With the season's snowpack below it, it is the only measured snow on the page; everything in the field is a model's estimate.
 
 - Lead with the newest reading and its date at the large single reading size: "44″ on Sat, Dec 26". Under it, the change over 7 days in body text: "Up 3″ in 7 days", "Down 2″ in 7 days" or "No change in 7 days". Leave the change out when either day has no reading.
 - One quiet note names the station, its distance and elevation, and how far above or below the point it sits: "Red Mountain Pass SNOTEL, 0.5 miles away at 11,060 ft, 62 ft below this point." It says depth at the point can differ with elevation, wind and aspect, and links to the station's page.
@@ -296,6 +296,20 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - Date labels under the chart, a week apart, counted back from the newest day, which is always labelled. Each is centred on its day. Four fit from 360 px up; the first days get none, so no label hangs off the edge.
 - The chart is hidden from screen readers; a visually hidden table gives each day's depth, or "No reading".
 - **States, one sentence each:** loading; no station within 25 miles ("No SNOTEL snow station is within 25 miles of this point, so Medi has no measured depth here."), with no chart; the call failed; the station has no reading in 30 days, with no chart. A point outside the US has no section and makes no call.
+
+### Snowpack this season
+
+**MEDI-476.** The water in the snow this winter against normal and past winters, for US and Canadian points, full width under the measured snow depth. `docs/features/season-snowpack-chart.md` has the words.
+
+- **Near the top:** one line under "Right now", closed by a 1 px rule: "Snowpack is 124% of normal at Red Mountain Pass, 0.5 miles away." The first part links to the section. No line when there is no percent.
+- Lead with the percent of normal at the large single reading size, then the water, the normal and the share of the usual peak in body text. One quiet note names the station, what its normal is made from, and that the figures are water, not depth.
+- **The chart, 280 px tall (220 px on phones):** plain SVG in a box of the snow field colour, October 1 to September 30, from 0 to a round number above every season it can show, so choosing one never changes the scale. Gridlines white at 20%; the top one carries the unit. Tick labels sit in the 48 px gutter on the right.
+- **Marks:** the lowest to the highest past season in range shading (white at 12%); the 10th to the 90th percentile in the same shading once more on top, so it reads stronger; the normal as a 2 px line in field quiet text, dashed (8 on, 5 off); this season as a 4 px white line, the thickest, ending in a 12 px dot at the latest reading; a compared season as a 2.5 px line in the band outer blue, dash and dot (12 on, 4 off, 2 on, 4 off). A day with no reading is a gap.
+- Contrast over both shadings (light and dark): white 8.6 and 7.7 to 1, quiet text 5.8 and 5.2 to 1, blue 3.6 and 3.2 to 1. The shadings are 1.4 to 1 against the field and each other, so the key names them. No model colour is used, because this is no model's line, and no danger colour, because a low snowpack isn't a rating.
+- Month names under the chart, each starting at its 1st; every other one on phones.
+- **Compare a season:** a select above the chart, None at first, with the highest and lowest peaks on record labelled.
+- **Reading a date:** a 2 px white marker moved by hover, drag, tap or the slider under the chart (the stake slider's look). The date and its readings sit above the chart, each beside a sample of its line. On phones the readings keep two rows, so the chart doesn't move.
+- The drawing and its key are hidden from screen readers; the slider announces the date's reading, and a visually hidden table has a row for the 1st of each month.
 
 ### Small screens and credit
 
@@ -313,7 +327,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 **Navigation**
 
 - Two items, both pages: Forecast and Areas. They are the same on every page (MEDI-431). The top bar and phone bottom bar hold page links only.
-- Jumps within a forecast sit in an "On this page" row under the area header: small plain text links (Snow, Avalanche, Hourly, Discussion, Stations, Accuracy, Sources), only for sections the page has, in page order. No pill, tab or current mark. It is not pinned; on a phone it is one line that scrolls inside itself. Section headings keep a scroll margin so a jump lands below the pinned date band.
+- Jumps within a forecast sit in an "On this page" row under the area header: small plain text links (Snow, Avalanche, Hourly, Discussion, Stations, Snowpack, Accuracy, Sources), only for sections the page has, in page order. No pill, tab or current mark. It is not pinned; on a phone it is one line that scrolls inside itself. Section headings keep a scroll margin so a jump lands below the pinned date band.
 - The header on signed-in pages, in order (MEDI-310): the Medi wordmark, which opens Areas (signed out, the sign-in page); the search box, "Search a peak, pass, town or ski area"; "Use my location"; then the page links. The area name and time sit on a line of their own under them.
 - Signed out, only the sign-in page shows, with no page links (MEDI-413) and no top bar: one column, at most 352 px wide, centred on the screen, with the plate, the heading, one sentence and the button.
 - Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline. At 1000 px and narrower the search box takes the bar's full width under the name.

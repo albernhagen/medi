@@ -170,17 +170,21 @@ export function stationName(name: string): string {
   return /\bSNOTEL\b/i.test(name) ? name : `${name} SNOTEL`;
 }
 
+/** "0.5 miles away", "1 mile away". */
+export function distanceText(distance: number): string {
+  const miles = Number(distance.toFixed(1));
+  return `${tenths.format(miles)} ${miles === 1 ? "mile" : "miles"} away`;
+}
+
 /** "0.5 miles away at 11,060 ft, 62 ft below this point". */
 export function whereText(station: ApiSnowStation, pointElevationFeet: number): string {
-  const miles = Number(station.distance.toFixed(1));
-  const distance = `${tenths.format(miles)} ${miles === 1 ? "mile" : "miles"} away`;
   const elevation = Math.round(station.elevation);
   const gap = elevation - Math.round(pointElevationFeet);
   const relative =
     gap === 0
       ? "at the same elevation as this point"
       : `${whole.format(Math.abs(gap))} ft ${gap > 0 ? "above" : "below"} this point`;
-  return `${distance} at ${whole.format(elevation)} ft, ${relative}`;
+  return `${distanceText(station.distance)} at ${whole.format(elevation)} ft, ${relative}`;
 }
 
 /**

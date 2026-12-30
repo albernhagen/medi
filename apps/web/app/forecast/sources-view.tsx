@@ -5,8 +5,19 @@
 import { Fragment, Suspense } from "react";
 import type { SourceLink } from "./sources";
 
-/** One line: "Avalanche forecast: <link>; <link>." Nothing when there are no links. */
-export function SourceLine({ lead, links }: { lead: string; links: readonly SourceLink[] }) {
+/**
+ * One line: "Avalanche forecast: <link>; <link>." Nothing when there are no links. `credit` is the
+ * statement a data licence asks to show, after the links.
+ */
+export function SourceLine({
+  lead,
+  links,
+  credit = "",
+}: {
+  lead: string;
+  links: readonly SourceLink[];
+  credit?: string;
+}) {
   if (links.length === 0) return null;
   return (
     <li>
@@ -20,22 +31,29 @@ export function SourceLine({ lead, links }: { lead: string; links: readonly Sour
           </a>
         </Fragment>
       ))}
-      .
+      .{credit ? ` ${credit}` : null}
     </li>
   );
 }
 
-async function LiveSourceLine({ lead, links }: { lead: string; links: Promise<SourceLink[]> }) {
+interface StreamedLine {
+  lead: string;
+  links: Promise<SourceLink[]>;
+  /** Never rejects: a failed call has nothing to credit. */
+  credit?: Promise<string>;
+}
+
+async function LiveSourceLine({ lead, links, credit }: StreamedLine) {
   // A failed call has no source to credit; it never breaks the section.
   const answer = await links.catch(() => []);
-  return <SourceLine lead={lead} links={answer} />;
+  return <SourceLine lead={lead} links={answer} credit={(await credit) ?? ""} />;
 }
 
 /** A line streamed in once its API answer is in. */
-export function SourceLineSlot({ lead, links }: { lead: string; links: Promise<SourceLink[]> }) {
+export function SourceLineSlot(line: StreamedLine) {
   return (
     <Suspense fallback={null}>
-      <LiveSourceLine lead={lead} links={links} />
+      <LiveSourceLine {...line} />
     </Suspense>
   );
 }

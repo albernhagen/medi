@@ -28,6 +28,7 @@ import {
   loadSavedAreas,
   loadSavedName,
   loadSnowDepth,
+  loadSnowSeason,
   loadStationReading,
   loadTownForecast,
   pointInput,
@@ -36,9 +37,19 @@ import {
 } from "./load";
 import { asksSnowDepth } from "./measured-depth";
 import { MeasuredDepthSlot } from "./measured-depth-section";
+import { asksSnowSeason } from "./season-snowpack";
+import { SeasonSnowpackSlot, SnowpackLineSlot } from "./season-snowpack-section";
 import { StationSentenceSlot } from "./right-now-view";
 import { AvalancheReportsSlot } from "./reports";
-import { avalancheLinks, caicLinks, discussionLinks, stationLinks, townLinks } from "./sources";
+import {
+  avalancheLinks,
+  caicLinks,
+  discussionLinks,
+  seasonCredit,
+  seasonLinks,
+  stationLinks,
+  townLinks,
+} from "./sources";
 import { SourceLineSlot } from "./sources-view";
 import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
 import { isCanadian } from "./town-forecast";
@@ -91,6 +102,9 @@ export async function generateMetadata({
 //   areas can't be read, the page shows as before.
 // - The snow depth measured at the nearest SNOTEL station, beside the snow by model table, only
 //   for a US point (MEDI-192). A Canadian or unknown point makes no call.
+// - This season's snow water against normal at the nearest station with a normal, for a US or a
+//   Canadian point (MEDI-476). One answer gives the line under "Right now", the "Snowpack this
+//   season" section and its line in Sources.
 // - The nearest SNOTEL station's depth and 24-hour new snow, as the last sentence of the "Right now"
 //   line, only for a US point (MEDI-299). The line's weather part shows without it.
 // - How each model's water forecast compared with that station over the last 60 days, under the
@@ -128,6 +142,7 @@ export default async function ForecastPage({
   const reports = asksReports(state) ? loadPublicReports(input, state) : null;
   const caic = avalanche ? loadCaicDiscussion(input, state, avalanche) : null;
   const snowDepth = asksSnowDepth(state) ? loadSnowDepth(input, state) : null;
+  const season = asksSnowSeason(state) ? loadSnowSeason(input, state) : null;
   const station = asksSnowDepth(state) ? loadStationReading(input, state) : null;
   const accuracy = asksAccuracy(state) ? loadAccuracy(input, state) : null;
   const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
@@ -209,6 +224,10 @@ export default async function ForecastPage({
           <MeasuredDepthSlot result={snowDepth} pointElevationFeet={ownElevation} />
         ) : null
       }
+      snowpackLine={season ? <SnowpackLineSlot result={season} /> : null}
+      seasonSnowpack={
+        season ? <SeasonSnowpackSlot result={season} pointElevationFeet={ownElevation} /> : null
+      }
       accuracy={
         accuracy && state.status === "ready" ? (
           <AccuracySlot result={accuracy} pointElevationFeet={ownElevation} />
@@ -256,6 +275,13 @@ export default async function ForecastPage({
               links={Promise.all([snowDepth, accuracy]).then(([depth, scored]) =>
                 stationLinks(depth, scored),
               )}
+            />
+          ) : null}
+          {season ? (
+            <SourceLineSlot
+              lead="Season snowpack"
+              links={season.then(seasonLinks)}
+              credit={season.then(seasonCredit, () => "")}
             />
           ) : null}
         </>

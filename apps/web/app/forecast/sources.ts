@@ -13,6 +13,7 @@ import {
 } from "./forecast";
 import type { AccuracyResult } from "./forecast-accuracy";
 import { stationName, type SnowDepthResult } from "./measured-depth";
+import { seasonStationName, type SnowSeasonResult } from "./season-snowpack";
 import { townShown, type TownForecastResult } from "./town-forecast";
 
 export interface SourceLink {
@@ -238,4 +239,19 @@ export function stationLinks(
         )
       : null,
   ]);
+}
+
+/** The season snowpack's data source, then the station's own page when it has one. */
+export function seasonLinks(result: SnowSeasonResult | null): SourceLink[] {
+  if (!result?.ok) return [];
+  const { source, station } = result.season;
+  return kept([
+    sourceLink(source.name, source.url),
+    sourceLink(`${seasonStationName(station)} page`, station.url),
+  ]);
+}
+
+/** The statement the season's data licence asks to show with it, or "" when it asks for none. */
+export function seasonCredit(result: SnowSeasonResult | null): string {
+  return result?.ok ? result.season.source.attribution : "";
 }

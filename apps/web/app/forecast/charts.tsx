@@ -53,6 +53,7 @@ import {
   type ProbabilityView,
 } from "./probabilities";
 import { LineSample, ModelKey } from "./model-key";
+import { usePlotPointer } from "./plot-pointer";
 import { useStakeLink } from "./stake-link";
 import {
   endHour,
@@ -102,7 +103,6 @@ import {
   LABEL_INSET,
   SOLID_NOTES,
   SCALE_LABEL_WIDTH,
-  isSideways,
   labelSide,
   midnightHours,
   solidLabelRight,
@@ -1761,7 +1761,6 @@ export function SnowField({
   const gustReady = ensemble?.hasGust ? ensemble.gust.slice(0, hours) : null;
   const snowBands = bandsOn ? snowReady : null;
   const gustBands = bandsOn ? gustReady : null;
-  const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
   const sliderId = useId();
   const frame: Frame = {
     width,
@@ -1826,34 +1825,7 @@ export function SnowField({
     const rect = e.currentTarget.getBoundingClientRect();
     setHour(hourAt(e.clientX - rect.left, rect.width, hours));
   };
-  // A finger that lands on a chart may only want to scroll the page, so touch moves the stake once
-  // it goes sideways, or on a tap. The browser cancels the pointer when it takes over a scroll.
-  const plot = {
-    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
-      const mouse = e.pointerType === "mouse";
-      press.current = { x: e.clientX, y: e.clientY, dragging: mouse };
-      if (!mouse) return;
-      e.currentTarget.setPointerCapture?.(e.pointerId);
-      moveTo(e);
-    },
-    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
-      const start = press.current;
-      if (start && !start.dragging && isSideways(e.clientX - start.x, e.clientY - start.y)) {
-        start.dragging = true;
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-      }
-      if (e.pointerType === "mouse" || start?.dragging) moveTo(e);
-    },
-    onPointerUp: (e: PointerEvent<HTMLDivElement>) => {
-      const start = press.current;
-      press.current = null;
-      const tap = start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6;
-      if (tap && !start.dragging) moveTo(e);
-    },
-    onPointerCancel: () => {
-      press.current = null;
-    },
-  };
+  const plot = usePlotPointer(moveTo);
 
   const card = (values: ReactNode) =>
     phone ? null : (

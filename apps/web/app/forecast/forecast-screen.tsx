@@ -211,7 +211,9 @@ export function LiveForecast({
   centerFact,
   aiSummary,
   saveArea,
+  snowpackLine,
   measuredDepth,
+  seasonSnowpack,
   accuracy,
   alerts,
   avalanche,
@@ -226,7 +228,9 @@ export function LiveForecast({
   centerFact?: ReactNode;
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
+  snowpackLine?: ReactNode;
   measuredDepth?: ReactNode;
+  seasonSnowpack?: ReactNode;
   accuracy?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
@@ -320,6 +324,7 @@ export function LiveForecast({
       </div>
 
       <RightNow text={view.rightNow} station={rightNowStation} />
+      {snowpackLine}
 
       {alerts}
 
@@ -364,6 +369,7 @@ export function LiveForecast({
       <div className="forecast-wrap forecast-lower">
         {byModel}
         {measuredDepth}
+        {seasonSnowpack}
         {accuracy}
       </div>
 
@@ -438,7 +444,9 @@ export function LiveForecast({
  * `aiSummary` is a saved area's AI summary section under the summary sentence (MEDI-186); it shows
  * only with a forecast, so the other states never ask for it. `measuredDepth` is a US point's
  * measured snow depth section beside the snow by model table (MEDI-192); it too shows only with a
- * forecast. `accuracy` is a US point's forecast accuracy table under them (MEDI-346), also only
+ * forecast. `snowpackLine` (under "Right now") and `seasonSnowpack` (after the measured depth) are
+ * this season's snow water against normal, for US and Canadian points (MEDI-476).
+ * `accuracy` is a US point's forecast accuracy table under them (MEDI-346), also only
  * with a forecast.
  * `elevationSwitch` is a saved area's elevation switch and "Edit elevations" (MEDI-350).
  * `savedName` heads the page when it is a saved area (MEDI-280); `centerFact` is the avalanche
@@ -453,7 +461,9 @@ export function ForecastScreen({
   centerFact = null,
   aiSummary = null,
   saveArea = null,
+  snowpackLine = null,
   measuredDepth = null,
+  seasonSnowpack = null,
   accuracy = null,
   alerts = null,
   avalanche = null,
@@ -470,7 +480,9 @@ export function ForecastScreen({
   centerFact?: ReactNode;
   aiSummary?: ReactNode;
   saveArea?: ReactNode;
+  snowpackLine?: ReactNode;
   measuredDepth?: ReactNode;
+  seasonSnowpack?: ReactNode;
   accuracy?: ReactNode;
   alerts?: ReactNode;
   avalanche?: ReactNode;
@@ -517,7 +529,9 @@ export function ForecastScreen({
           centerFact={centerFact}
           aiSummary={aiSummary}
           saveArea={saveArea}
+          snowpackLine={snowpackLine}
           measuredDepth={measuredDepth}
+          seasonSnowpack={seasonSnowpack}
           accuracy={accuracy}
           {...streamed}
           probabilities={probabilities}
