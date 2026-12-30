@@ -4,20 +4,15 @@
 // Every answer also carries the content security policy with a fresh nonce (MEDI-321, ADR-0169).
 import { NextResponse, type NextRequest } from "next/server";
 import { contentSecurityPolicy, NONCE_HEADER, newNonce } from "./lib/content-security-policy";
-import { ARTWORK_HEADERS } from "./app/settings/logo-settings";
 import { SESSION_COOKIE, signInRedirect } from "./app/sign-in/session";
 
 const CSP = "content-security-policy";
-const ARTWORK_PATH = "/brand/full-logo";
 
 export function proxy(request: NextRequest): NextResponse {
   const nonce = newNonce((bytes) => crypto.getRandomValues(bytes));
   const policy = contentSecurityPolicy(nonce, { dev: process.env.NODE_ENV === "development" });
   const response = route(request, nonce, policy);
-  // Next.js keeps this header over a route's own, so the full logo's artwork gets its stricter
-  // policy here (MEDI-392): it loads and runs nothing, even opened on its own.
-  const artwork = request.nextUrl.pathname === ARTWORK_PATH;
-  response.headers.set(CSP, artwork ? ARTWORK_HEADERS[CSP] : policy);
+  response.headers.set(CSP, policy);
   return response;
 }
 

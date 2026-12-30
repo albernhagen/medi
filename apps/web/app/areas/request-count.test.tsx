@@ -4,7 +4,6 @@ import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ForecastPage from "../forecast/page";
 import { sampleAvalancheBody, sampleForecast } from "../forecast/sample";
-import { showFullLogo } from "../settings/load";
 import { lookupPlaceAction, renameAreaAction, saveAreaAction } from "./actions";
 import { SAVE_IDLE } from "./areas";
 import AreasPage from "./page";
@@ -140,10 +139,7 @@ function filesImportedBy(start: URL): URL[] {
   return [...seen.values()];
 }
 
-/**
- * The forecast page's own requests: a saved area also asks for its AI summary. The top bar's logo
- * adds one on every page, counted apart below because the layout draws it.
- */
+/** The forecast page's own requests: a saved area also asks for its AI summary. */
 const FORECAST_PAGE_REQUESTS = 10;
 
 describe("API requests per page and action (MEDI-487)", () => {
@@ -171,7 +167,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(state.status).toBe("saved");
     expect(api.calls.slice(before)).toEqual(["POST /areas"]);
     // Any revalidatePath in a server action makes Next.js render the current page again in the
-    // action's answer: one more forecast page load, top bar included, so 1 + 11 = 12 requests.
+    // action's answer: one more forecast page load, so 1 + 10 = 11 requests.
     expect(revalidated).toHaveLength(1);
   });
 
@@ -182,7 +178,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(api.calls.slice(before)).toEqual(["PATCH /areas/a1"]);
     expect(revalidated).toHaveLength(1);
     // The action's answer already holds the page with the new name. A router refresh after it
-    // would load every forecast request a second time (23 in all instead of 12). This repo has no
+    // would load every forecast request a second time (21 in all instead of 11). This repo has no
     // browser renderer for tests, so the guard reads the source of the controls and of every local
     // file they import, for any use of "refresh": router.refresh(), router["refresh"](), or a
     // destructured refresh, here or in a helper.
@@ -196,22 +192,14 @@ describe("API requests per page and action (MEDI-487)", () => {
     }
   });
 
-  it("GivenTwentyFiveAreas_WhenAreasOpens_ThenTheListOneGlanceEachWhoIsSignedInTheZonesAndTheLogoSettings", async () => {
+  it("GivenTwentyFiveAreas_WhenAreasOpens_ThenTheListOneGlanceEachWhoIsSignedInAndTheZones", async () => {
     for (let i = 0; i < 25; i++) api.save(`Area ${i + 1}`);
     const calls = await areasLoad();
     expect(calls.filter((c) => c === "GET /areas")).toHaveLength(1);
     expect(calls.filter((c) => c.endsWith("/glance"))).toHaveLength(25);
     expect(calls.filter((c) => c === "GET /me")).toHaveLength(1);
     expect(calls.filter((c) => c === "GET /avalanche/zones")).toHaveLength(1);
-    // The top bar shares this answer within a page (React's cache), so it adds none here.
-    expect(calls.filter((c) => c === "GET /me/logo")).toHaveLength(1);
-    expect(calls).toHaveLength(29);
-  });
-
-  it("GivenAnyPage_WhenItsTopBarIsDrawn_ThenOneRequestForTheLogoSettings", async () => {
-    const before = api.calls.length;
-    await showFullLogo();
-    expect(api.calls.slice(before)).toEqual(["GET /me/logo"]);
+    expect(calls).toHaveLength(28);
   });
 
   it("GivenTheAreasMap_WhenTheUserClicksAPlace_ThenOneLocationLookup", async () => {
