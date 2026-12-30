@@ -44,11 +44,11 @@ describe("RootLayout", () => {
     expect(html).toMatch(/<body><a class="skip-link"[^]*<header class="shell-bar">/);
     // Signed out, no page links: every one would only lead back to sign-in (MEDI-413).
     expect(html).not.toContain("shell-nav");
-    // The Light and Dark switch is in the footer, after the page, not in the top bar (MEDI-290).
-    const bar = html.slice(html.indexOf('<header class="shell-bar">'), html.indexOf("</header>"));
-    expect(bar).not.toContain("theme-switch");
+    // Signed out, there is no Light and Dark switch and no footer bar (MEDI-483).
+    expect(html).not.toContain("theme-switch");
+    expect(html).not.toContain("shell-foot");
     expect(html).toMatch(
-      /<div id="content" class="shell-content"><p>child<\/p><\/div><footer class="shell-foot"><div class="shell-foot-inner"><div class="theme-switch" role="group" aria-label="Theme">[^]*<\/footer><\/body><\/html>$/,
+      /<div id="content" class="shell-content"><p>child<\/p><\/div><\/body><\/html>$/,
     );
     expect(metadata.title).toBe("Medi");
     expect(metadata.robots).toEqual({ index: false, follow: false });
@@ -93,5 +93,10 @@ describe("RootLayout", () => {
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(bar).toContain('placeholder="Search a peak, pass, town or ski area"');
+    // Signed in, the switch sits in the footer, after the page, not in the top bar (MEDI-290).
+    expect(bar).not.toContain("theme-switch");
+    expect(html).toMatch(
+      /<div id="content" class="shell-content"><p>child<\/p><\/div><footer class="shell-foot"><div class="shell-foot-inner"><div class="theme-switch" role="group" aria-label="Theme">[^]*<\/footer><\/body><\/html>$/,
+    );
   });
 });

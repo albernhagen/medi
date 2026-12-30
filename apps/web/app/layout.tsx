@@ -8,6 +8,7 @@ import "./globals.css";
 import { hasSession } from "./search/load";
 import { AppShell, ShellSearch } from "./shell/app-shell";
 import { Nav } from "./shell/nav";
+import { ThemeSwitch } from "./shell/theme-switch";
 
 // Sofia Sans and, for the day snow ranges only, Sofia Sans Semi Condensed (design.md, Type). Both
 // are variable fonts served by the app from app/fonts, so no page asks another site for a font.
@@ -67,6 +68,7 @@ export default async function RootLayout({
           areaHeader={area}
           search={signedIn ? <ShellSearch /> : null}
           nav={signedIn ? <Nav /> : null}
+          themeSwitch={signedIn ? <ThemeSwitch /> : null}
         >
           {children}
         </AppShell>
