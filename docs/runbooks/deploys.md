@@ -11,7 +11,7 @@ Watch it under Actions, [Deploy](https://github.com/albernhagen/medi/actions/wor
 
 It applies only what you approved. If something changed in between, it stops and says so: run the workflow again. A plan that destroys something you didn't expect, or changes a Cloud Run service or job: reject it.
 
-An open approval holds back later applies, so reject one you don't want. Why it works this way: [ADR-0124](../architecture/adr/0124-apply-terraform-from-github-after-andys-approval.md), [ADR-0112](../architecture/adr/0112-show-the-terraform-plan-on-prs.md).
+An open approval holds back later applies, so reject one you don't want. A run from before a newer infrastructure change refuses to apply: approve the newest run instead. Why it works this way: [ADR-0124](../architecture/adr/0124-apply-terraform-from-github-after-andys-approval.md), [ADR-0112](../architecture/adr/0112-show-the-terraform-plan-on-prs.md).
 
 ## Change a setting
 

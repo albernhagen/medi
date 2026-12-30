@@ -1,6 +1,6 @@
 name: Terraform apply
 
-# Applies a merged infra change after Andy approves it (ADR-0124). `check` shows what would change and
+# Applies a merged infra change after Andy approves it (ADR-0124). `live-plan` shows what would change and
 # stops there when nothing does. `apply` waits for the approval, plans again, and goes on only if the
 # result is what was approved. The repo is public, so only counts and resource names are printed.
 on:
@@ -24,7 +24,7 @@ concurrency:
 permissions: {}
 
 jobs:
-  check:
+  live-plan: # not "check": that name is a required check on main, and a stopped run would hold up every merge
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The secrets check opens this to main's own commits, as it does to PRs (ADR-0112).
@@ -44,6 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: infra/prod/refuse-stale.sh
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
@@ -69,8 +70,8 @@ jobs:
         run: infra/prod/check-spending-stop.sh
 
   apply:
-    needs: check
-    if: needs.check.outputs.needed == 'true'
+    needs: live-plan
+    if: needs.live-plan.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: apply # waits here for Andy
@@ -94,6 +95,8 @@ jobs:
           done
           echo "::error::A deploy has been running for 40 minutes. Nothing was applied. Run this again when it is done."
           exit 1
+      # After the waits: an older run that is approved late, or run again, must not undo newer infrastructure.
+      - run: infra/prod/refuse-stale.sh
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
@@ -109,7 +112,7 @@ jobs:
         env:
           TFVARS: ${{ secrets.TFVARS }}
           STATE_BUCKET: ${{ vars.GCP_PROJECT_ID }}-tfstate
-          APPROVED: ${{ needs.check.outputs.plan }}
+          APPROVED: ${{ needs.live-plan.outputs.plan }}
         run: infra/prod/plan-summary.sh apply
       # Settings reach the services only with a deploy (ADR-0110).
       - name: Ship changed settings
