@@ -2,7 +2,7 @@
 // "Save this area" on the forecast page (MEDI-311): one button that saves the point, named after
 // its place, through a server action. It posts a form, so it also works without JavaScript. While
 // the API saves, the button says so and can't be pressed again, so one press saves one area. A
-// failed save says why and keeps the button. Once saved, it links to the Areas page to rename it.
+// failed save says why and keeps the button. Once saved, it links to the Areas page.
 // When no clear answer came back the area may be saved, so the button goes and the Areas page link
 // takes its place: a second press could save the same point twice.
 import { useActionState } from "react";
@@ -51,7 +51,8 @@ export function SaveAreaFormView({
         {pending ? "Saving. A new point can take a few seconds." : null}
         {saved && !pending ? (
           <>
-            Saved as {state.name}. Rename it on your <a href={DASHBOARD_PATH}>Areas page</a>.
+            Saved as {state.name}. It is on your <a href={DASHBOARD_PATH}>Areas page</a>. Rename or
+            delete it from its forecast.
           </>
         ) : null}
       </p>

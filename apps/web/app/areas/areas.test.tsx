@@ -28,7 +28,6 @@ import {
 } from "./areas";
 import { AreasView, SavedAreas } from "./areas-view";
 import type { AreasResult } from "./areas";
-import type { RowActions } from "./area-rows";
 import { SaveArea } from "./save-area";
 import { SaveAreaFormView } from "./save-area-form";
 
@@ -66,7 +65,7 @@ function source(result: CreateAreaResult): AreasSource & { calls: unknown[] } {
   };
 }
 
-const actions: RowActions = { rename: async () => "done", remove: async () => "done" };
+const FETCHED = "2026-12-30T16:05:00Z";
 
 const posted = { name: "Mesa Lakes", latitude: "39.11539", longitude: "-107.6584" };
 
@@ -197,17 +196,17 @@ describe("shownArea and savedNameFor", () => {
 });
 
 describe("SavedAreas", () => {
-  it("GivenAreas_WhenRendered_ThenEachRowShowsNamePlaceAndPointAndLinksToItsForecast", () => {
+  it("GivenAreas_WhenRendered_ThenEachRowShowsItsNameAndLinksToItsForecast", () => {
     const bare = { ...mesa, id: "a2", name: "Skyway", placeName: "", latitude: 39.05 };
     const html = renderToStaticMarkup(
-      <SavedAreas result={{ ok: true, areas: [mesa, bare] }} actions={actions} />,
+      <SavedAreas fetchedAt={FETCHED} result={{ ok: true, areas: [mesa, bare] }} />,
+    );
+    // Each row's name links to its forecast, carrying the area's id.
+    expect(html).toContain(
+      '<a class="area-name" href="/forecast?latitude=39.11539&amp;longitude=-107.6584&amp;area=a1">Mesa Lakes</a>',
     );
     expect(html).toContain(
-      '<a class="area-row" href="/forecast?latitude=39.11539&amp;longitude=-107.6584&amp;area=a1"><span class="area-name">Mesa Lakes</span><span class="muted">Mesa Lake Shore Trail</span><span class="muted">39.11539, -107.6584</span></a>',
-    );
-    // No place: the row shows only the name and the point.
-    expect(html).toContain(
-      '<span class="area-name">Skyway</span><span class="muted">39.05, -107.6584</span>',
+      '<a class="area-name" href="/forecast?latitude=39.05&amp;longitude=-107.6584&amp;area=a2">Skyway</a>',
     );
     expect(plain(html)).toContain("2 of 25 areas.");
     expect(html).not.toContain("No areas yet");
@@ -215,7 +214,7 @@ describe("SavedAreas", () => {
 
   it("GivenNoAreas_WhenRendered_ThenTheEmptyStateSaysToSearchForAPlace", () => {
     const text = plain(
-      renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [] }} actions={actions} />),
+      renderToStaticMarkup(<SavedAreas fetchedAt={FETCHED} result={{ ok: true, areas: [] }} />),
     );
     expect(text).toContain("No areas yet");
     expect(text).toContain(
@@ -228,14 +227,14 @@ describe("SavedAreas", () => {
     // Deleting the last area swaps the list for the empty state; its status line must survive.
     for (const result of [{ ok: true, areas: [mesa] }, { ok: true, areas: [] }, { ok: false }]) {
       const html = renderToStaticMarkup(
-        <SavedAreas result={result as AreasResult} actions={actions} />,
+        <SavedAreas fetchedAt={FETCHED} result={result as AreasResult} />,
       );
       expect(html).toContain('<p class="area-notice" role="status">');
     }
   });
 
   it("GivenTheAreasDidntLoad_WhenRendered_ThenSaysSoAndNotThatThereAreNone", () => {
-    const html = renderToStaticMarkup(<SavedAreas result={{ ok: false }} actions={actions} />);
+    const html = renderToStaticMarkup(<SavedAreas fetchedAt={FETCHED} result={{ ok: false }} />);
     expect(plain(html)).toContain("Your areas didn&#x27;t load");
     expect(html).toContain('role="alert"');
     expect(html).not.toContain("No areas yet");
@@ -243,22 +242,21 @@ describe("SavedAreas", () => {
 
   it("GivenTheDashboard_WhenRendered_ThenHasItsHeadingAndNoAddForm", () => {
     const html = renderToStaticMarkup(
-      <AreasView result={{ ok: true, areas: [mesa] }} actions={actions} />,
+      <AreasView fetchedAt={FETCHED} result={{ ok: true, areas: [mesa] }} />,
     );
     expect(html).toContain('<h1 id="areas-heading" tabindex="-1">Areas</h1>');
     expect(html).not.toContain("add-area");
     expect(html).not.toContain('name="latitude"');
   });
 
-  it("GivenAreas_WhenRendered_ThenButtonsSitBesideTheLinkAndNameTheirArea", () => {
+  it("GivenAreas_WhenRendered_ThenThePageHasNoRenameOrDeleteOfItsOwn", () => {
+    // They are on each area's forecast page (MEDI-317); the Areas page keeps only the status line.
     const html = renderToStaticMarkup(
-      <SavedAreas result={{ ok: true, areas: [mesa] }} actions={actions} />,
+      <SavedAreas fetchedAt={FETCHED} result={{ ok: true, areas: [mesa] }} />,
     );
-    // No control inside the link, and each button's name includes the area's.
-    expect(html).not.toMatch(/<a [^>]*>(?:(?!<\/a>).)*<button/);
-    expect(html).toContain('Rename<span class="visually-hidden"> Mesa Lakes</span>');
-    expect(html).toContain('Delete<span class="visually-hidden"> Mesa Lakes</span>');
-    expect(plain(html)).toContain("Rename Mesa Lakes");
+    expect(html).not.toMatch(/<button[^>]*>(?:Rename|Delete)/);
+    expect(html).not.toContain("<details");
+    expect(plain(html)).not.toMatch(/Rename|Delete/);
     expect(html).toContain('role="status"');
   });
 });
@@ -366,11 +364,11 @@ describe("SaveAreaFormView", () => {
     );
   });
 
-  it("GivenASavedArea_WhenRendered_ThenSaysSoAndLinksToTheAreasPageToRenameIt", () => {
+  it("GivenASavedArea_WhenRendered_ThenSaysSoAndLinksToTheAreasPage", () => {
     const html = view({ status: "saved", name: "Grand Mesa" });
     expect(html).not.toContain("<button");
     expect(html).toContain(
-      '<p class="quiet" role="status">Saved as Grand Mesa. Rename it on your <a href="/areas">Areas page</a>.</p>',
+      '<p class="quiet" role="status">Saved as Grand Mesa. It is on your <a href="/areas">Areas page</a>. Rename or delete it from its forecast.</p>',
     );
   });
 });
@@ -469,8 +467,8 @@ describe("Rename and Delete on the forecast page (MEDI-317)", () => {
 describe("dashboard at 360 px", () => {
   const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
   it("GivenA60CharacterName_WhenStyled_ThenRowsAndSaveAreaWrapInsteadOfScrolling", () => {
-    expect(css).toMatch(/\.area-row \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
-    expect(css).toMatch(/\.area-list li \{[^}]*min-width: 0;/);
+    // The invites page still lists people with .area-list; the old row rules are gone.
+    expect(css).not.toMatch(/\.area-row|\.area-manage/);
     expect(css).toMatch(/\.area-actions \{[^}]*flex-wrap: wrap;/);
     expect(css).toMatch(
       /\.area-edit,\n\.area-confirm \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/,
@@ -480,9 +478,9 @@ describe("dashboard at 360 px", () => {
     expect(css).not.toContain(".add-area");
   });
 
-  it("GivenTodaysConditions_WhenStyled_ThenTheLineAndTheNoticeWrapAndTheLineKeepsItsSpace", () => {
+  it("GivenTheTable_WhenStyled_ThenCellsBreakBetweenWordsTheNoticeWrapsAndEveryCellKeepsThreeLines", () => {
     expect(css).toMatch(
-      /\.area-glance \{[^}]*grid-template-rows: repeat\(2, minmax\(1\.5em, auto\)\);[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/,
+      /\.cell-lines \{[^}]*grid-template-rows: repeat\(3, minmax\(1\.5em, auto\)\);[^}]*min-width: 0;[^}]*overflow-wrap: break-word;/,
     );
     expect(css).toMatch(/\.glance-limit \{[^}]*overflow-wrap: anywhere;/);
   });

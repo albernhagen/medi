@@ -17,6 +17,7 @@ Covers `GET /areas/{id}/glance` and the Open-Meteo forecast and SNOTEL readings 
 - **Bounded spend.** A forecast saved in Firestore in the last 3 hours (by the page, the digest or another instance) costs no call. Otherwise each Open-Meteo call spends from the glance's share of the `DailyBudget`, a quarter of the daily cap (`weather.GlanceCapShare`), before it is made, and from the whole cap too. One call per point at a time and a pause after a failure, as for every Open-Meteo cache. Past the share the weather part answers `daily_limit` and the forecast page keeps the rest of the cap. The glance never asks for chances (the ensemble).
 - **Errors without personal data.** The handler logs errors without the user ID, the area name or its coordinates.
 - **Untrusted answers on the web server.** The web server checks every field of the answer; an odd one counts as not loaded, and a danger level off the 1 to 5 scale is no level.
+- **What reaches the browser (MEDI-318).** The Areas page's comparison table sorts in the browser, so the web server sends each checked glance to it as data, not only as markup: the signed-in user's own areas' numbers, problem names and station name, with no token or user ID. The browser still never calls the API (ADR-0032), and React renders every string as text.
 
 ## Open risks
 
