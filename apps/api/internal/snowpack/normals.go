@@ -252,12 +252,6 @@ func NewSeasonServiceWithSource(stations StationLister, source NormalsSource, lo
 	return NewSeasonServiceWithNetworks(stations, source, nil, nil, logger, now)
 }
 
-// NewSeasonServiceWithSources builds the season service on any SNOTEL station list and source, British
-// Columbia network (nil for none) and clock.
-func NewSeasonServiceWithSources(stations StationLister, source NormalsSource, bc WaterRecordNetwork, logger *slog.Logger, now func() time.Time) SeasonService {
-	return NewSeasonServiceWithNetworks(stations, source, bc, nil, logger, now)
-}
-
 // NewSeasonServiceWithNetworks builds the season service on any SNOTEL station list and source, British
 // Columbia and Alberta networks (nil for none) and clock.
 func NewSeasonServiceWithNetworks(stations StationLister, source NormalsSource, bc, ab WaterRecordNetwork, logger *slog.Logger, now func() time.Time) SeasonService {

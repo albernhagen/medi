@@ -3672,16 +3672,15 @@ paths:
         Columbia's cost no call of their own. When one network fails, the others'
         stations are still used. The summary gives the water now, the normal (for
         SNOTEL the 1991 to 2020 median for the date; for British Columbia and Alberta
-        the median of every past year on record
-        for the date, with at least 10 years, and normal.years says how many), percent
-        of normal as a whole number (null with reason too_early when the normal is
-        under 1.0 inch), the usual peak and the water now as a percent of it. Days
-        has one entry per day from October 1 to September 30 with this season's water,
-        the normal, the 10th and 90th percentiles and the lowest and highest of past
-        seasons; a value is null when missing, never 0, and the bands need 10 past
-        seasons. PastSeasons has the 10 newest complete past seasons and the highest
-        and lowest peaks on record. Summaries are cached for 1 hour and season histories
-        for 6 hours.
+        the median of every past year on record for the date, with at least 10 years,
+        and normal.years says how many), percent of normal as a whole number (null
+        with reason too_early when the normal is under 1.0 inch), the usual peak and
+        the water now as a percent of it. Days has one entry per day from October
+        1 to September 30 with this season's water, the normal, the 10th and 90th
+        percentiles and the lowest and highest of past seasons; a value is null when
+        missing, never 0, and the bands need 10 past seasons. PastSeasons has the
+        10 newest complete past seasons and the highest and lowest peaks on record.
+        Summaries are cached for 1 hour and season histories for 6 hours.
       parameters:
       - description: Bearer <Firebase ID token>
         in: header

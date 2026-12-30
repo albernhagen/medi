@@ -39,9 +39,6 @@ func NewRecordNormals(net WaterRecordNetwork) NormalsSource {
 	return &bcNormals{net: net}
 }
 
-// NewBCNormals is NewRecordNormals on British Columbia's stations.
-func NewBCNormals(net WaterRecordNetwork) NormalsSource { return NewRecordNormals(net) }
-
 func (b *bcNormals) RecentWater(st Station, begin, end string) (RecentWater, error) {
 	from, err := time.Parse(dateLayout, begin)
 	if err != nil {
