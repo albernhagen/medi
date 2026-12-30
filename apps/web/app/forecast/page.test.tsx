@@ -838,7 +838,10 @@ describe("ForecastPage", () => {
   it("GivenTheDrawings_WhenRendered_ThenScreenReadersSkipThem", () => {
     const svgs = [...html.matchAll(/<svg[^>]*>/g)].map((m) => m[0]);
     expect(svgs.length).toBeGreaterThanOrEqual(5);
-    for (const svg of svgs) expect(svg).toContain('aria-hidden="true"');
+    // The weather row is the one drawing screen readers read: each cell names its condition
+    // (MEDI-427).
+    const read = svgs.filter((svg) => !svg.includes('aria-hidden="true"'));
+    expect(read).toEqual([expect.stringContaining('role="group" aria-label="Weather"')]);
   });
 });
 
@@ -1032,8 +1035,8 @@ describe("snow field", () => {
       .split("<svg")
       .slice(1)
       .filter((svg) => svg.includes('class="grid'));
-    // Every chart, the new ones of MEDI-303 too.
-    expect(charts).toHaveLength(7);
+    // Every chart, the new ones of MEDI-303 and the weather row (MEDI-427) too.
+    expect(charts).toHaveLength(8);
     // Before measuring, a chart is the 328 px phone width: hour 30 of 120 is at 82 px.
     for (const chart of charts) {
       expect(chart.match(/class="grid midnight"/g)).toHaveLength(4);
@@ -1160,6 +1163,7 @@ describe("snow field", () => {
           precipChance: blank(hourly.precipChance),
           humidity: blank(hourly.humidity),
           visibility: blank(hourly.visibility),
+          weatherCode: blank(hourly.weatherCode),
         }}
       />,
     );

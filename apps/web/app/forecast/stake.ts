@@ -80,10 +80,11 @@ export function dayDate(date: string): string {
   return `${dayName(date).slice(0, 3)} ${monthOf(date).slice(0, 3)} ${Number(date.slice(8, 10))}`;
 }
 
-const clockHour = (time: string) => {
-  const hour = Number(time.slice(11, 13));
-  return `${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? "AM" : "PM"}`;
-};
+/** 23 reads "11 PM", 0 reads "12 AM": an hour of the day on a 12-hour clock. */
+export const clockWords = (hour: number) =>
+  `${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? "AM" : "PM"}`;
+
+const clockHour = (time: string) => clockWords(Number(time.slice(11, 13)));
 
 /** "2026-12-30T23:00" reads "Wed Dec 30, 11 PM". */
 export function hourLabel(time: string): string {

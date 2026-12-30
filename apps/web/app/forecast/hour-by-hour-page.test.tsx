@@ -168,8 +168,9 @@ describe("hour by hour: night", () => {
   it("GivenSunriseAndSunset_WhenDrawn_ThenEveryChartShadesEachNightBehindTheData", () => {
     const out = field({ days: 3, closed: [] });
     const drawn = charts(out);
-    // Snow total, snowfall, temperature, freezing level, gusts, sky and depth (MEDI-303).
-    expect(drawn).toHaveLength(7);
+    // The weather row (MEDI-427), snow total, snowfall, temperature, freezing level, gusts, sky
+    // and depth (MEDI-303).
+    expect(drawn).toHaveLength(8);
     for (const chart of drawn) {
       const nights = [...chart.matchAll(/<rect class="night" x="([\d.]+)" width="([\d.]+)"/g)];
       // Before the first sunrise, two nights between the days, and the last evening.
@@ -232,7 +233,7 @@ describe("hour by hour: chart groups", () => {
     const row = out.slice(at, out.indexOf('<div class="field-row', at + 1));
     expect(row).not.toContain("<svg");
     expect(row).toContain('hidden=""');
-    // The other charts still draw.
-    expect(charts(out)).toHaveLength(4);
+    // The other charts and the weather row still draw.
+    expect(charts(out)).toHaveLength(5);
   });
 });
