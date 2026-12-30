@@ -379,7 +379,8 @@ func newService(s settings) (runner, error) {
 		return nil, err
 	}
 	s.caicReaders, s.regional = caic.readers, caic.reader
-	return nightly{digest: wire(s, a, cond, av), water: openWater(s, a, cond.locate).run, logger: s.logger}, nil
+	return nightly{digest: wire(s, a, cond, av), water: openWater(s, a, cond.locate).run,
+		backfill: openBackfill(s, a, cond.budget, cond.locate).run, logger: s.logger}, nil
 }
 
 // openWater builds the measured water step over the real AWDB client, the forecasts' location lookup and
@@ -439,6 +440,7 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		build:  builder.Build,
 		glance: todaySvc.GetToday,
 		store:  store,
+		budget: budget,
 		now:    time.Now,
 		logger: s.logger,
 	}, avalancheLookup{avalancheSvc}, openCAIC(s, cfg.CAIC, cfg.App.UserAgent), nil

@@ -153,3 +153,33 @@ func TestNewAPI_GivenARestart_ThenTheDaysCountIsKeptInItsOwnCollectionAndStopsAt
 		t.Error("the API's calls were counted in the digest's collection")
 	}
 }
+
+func TestNewBackfill_GivenANewRun_ThenTheSharesCountIsKeptAndTheDigestsTotalCountsItToo(t *testing.T) {
+	f := &fakeFirestore{counts: map[string]int{}}
+	server := httptest.NewServer(f)
+	t.Cleanup(server.Close)
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := func() time.Time { return time.Date(2026, 12, 29, 13, 0, 0, 0, time.UTC) }
+	share := func() *openmeteo.DailyBudget {
+		digest := openmeteo.NewDailyBudget(1500, clock, slog.New(slog.DiscardHandler)).WithSharedTotal(firestoreopenmeteo.New(client))
+		return digest.Share(300, "backfill").WithSharedTotal(firestoreopenmeteo.NewBackfill(client))
+	}
+	if err := share().Spend(290); err != nil {
+		t.Fatal(err)
+	}
+	const backfillDoc = "projects/demo-medi/databases/(default)/documents/backfillOpenMeteoCalls/2026-12-29"
+	if f.counts[backfillDoc] != 290 || f.counts[doc+"2026-12-29"] != 290 {
+		t.Fatalf("counts = %v, want 290 in both collections", f.counts)
+	}
+
+	// The next digest run starts at 0 in memory; the stored share still stops it.
+	if err := share().Spend(21.26); !errors.Is(err, openmeteo.ErrDailyLimit) {
+		t.Errorf("err %v, want openmeteo.ErrDailyLimit past the share's 300", err)
+	}
+	if f.counts[doc+"2026-12-29"] != 290 {
+		t.Errorf("a refused call was counted in the digest's total: %v", f.counts)
+	}
+}

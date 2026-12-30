@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"medi/internal/digest"
+	"medi/internal/providers/openmeteo"
 	"medi/internal/summary"
 	"medi/internal/types"
 	"medi/internal/weather"
@@ -47,7 +48,9 @@ type forecasts struct {
 	// snow and gust as dashes.
 	glance func(types.ForecastPoint) (*weather.Today, error)
 	// store is nil when there are no stored summaries to read.
-	store  summary.Store
+	store summary.Store
+	// budget is the digest's Open-Meteo budget; the water history backfill spends from a share of it.
+	budget *openmeteo.DailyBudget
 	now    func() time.Time
 	logger *slog.Logger
 
