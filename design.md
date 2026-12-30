@@ -196,11 +196,11 @@ The same in both themes, on the field.
 - The second, "About <name>", opens a card under the key: the name, then kind, grid and range ("Blend, 2.5 km grid, 11 days."), then one or two sentences on what the model is. One card is open at a time; Escape or Close shuts it. The card is black `#0A0A0A` with a 1 px outline in field quiet text, with white text, like the stake card.
 - The shading, the middle line and the "every model has this" fill follow the lines that are on, from models in consensus only. The readings beside each chart list only the lines that are on. The 14-day strip, the headline and the snow by model table always use every model: turning a line off changes what the charts draw, not the forecast.
 - Which lines are off is kept on the device (localStorage), and every line is on when it can't be read.
-- The chips wrap, so the key never scrolls sideways at 360 px. In the probability view the band key shows above it, since temperature and snow depth still draw model lines.
+- The chips wrap, so the key never scrolls sideways at 360 px. The layer controls and the band key sit under it (see Chance bands and model lines).
 
 ### Rows
 
-- Rows share one time axis, midnight to midnight over five days, with a line at each midnight. Top to bottom: the stake slider, snow total, snow depth (when a model has it), temperature, water per hour, wind and gusts. Day names sit under the last row.
+- Rows share one time axis, midnight to midnight over five days, with a line at each midnight. Top to bottom: the stake slider, the chance of snow by day (once the chances load), snow total, snow depth (when a model has it), temperature, water per hour, wind and gusts. Day names sit under the last row.
 - One scale per row. Never put two scales on one row.
 - Units are inches, °F and mph. Write the unit once on the axis or label, not on every tick.
 - Gridlines are white at 20%.
@@ -211,10 +211,11 @@ The same in both themes, on the field.
   - A dotted line for the middle (median) of all models.
   - A line per model on top. A line stops where its model's data stops, with a small "<name> ends" label there; it never drops to zero.
   - The scale starts at 0 to 10 in and grows for bigger storms.
+  - With chance bands on (MEDI-300), the bands sit behind the model lines in place of the solid fill, the range shading and the dotted middle line.
 - **Snow depth, 128 px tall (MEDI-190):** in both views, the same model lines, dots and stake card in the model colours, over range shading from the lowest to the highest model. No pole and no ensemble bands. The scale starts at 0 and rounds up to at least 10 in, with steps that fit up to 200 in. Readings in whole inches. A model with no depth at all has no line or reading; when no model has depth, the row is left out. One quiet line in the reading column says the depths are each model's estimate for its grid square, not a measurement.
 - **Temperature, 128 px tall:** the same model lines and range shading, and a dashed white line labelled "Freezing, 32°F".
 - **Water per hour, 84 px tall:** white bars for snow, with rain stacked on top as 45 degree white hatching. A key names both: "Snow" and "Rain".
-- **Wind and gusts, 136 px tall:** wind is a 3 px white line, gusts a 1.5 px white line, with range shading between them. Arrows above the row point the way the wind blows.
+- **Wind and gusts, 136 px tall:** wind is a 3 px white line, gusts a 1.5 px white line, with range shading between them. Arrows above the row point the way the wind blows. With chance bands on and an ensemble that sends gusts, the gust bands sit behind the two lines in place of the shading.
 
 ### Snow stake
 
@@ -228,7 +229,7 @@ The same in both themes, on the field.
 
 ### Ensemble percentiles
 
-**Approved by Andy on 2026-12-26 (MEDI-69), from screenshots of the live page.** When a chart shows ensemble members, draw two nested bands instead of one. The outer band runs from the 10th to the 90th percentile, the inner band from the 25th to the 75th. The median stays the middle line. Band edges have no outline. Ensemble bands and the lowest-to-highest model shading never share one chart.
+**Approved by Andy on 2026-12-26 (MEDI-69), from screenshots of the live page.** When a chart shows ensemble members, draw two nested bands instead of one. The outer (wide) band runs from the 10th to the 90th percentile, the inner (bright) band from the 25th to the 75th. The median stays the middle line. Band edges have no outline. Ensemble bands and the lowest-to-highest model shading never share one chart.
 
 Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 
@@ -243,7 +244,18 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - Tick labels keep their field-colour rim, so they stay readable over the bands.
 - The band edges live in one place (`BANDS` in `apps/web/app/forecast/probabilities.ts`) and the colours in three tokens (`--band-outer`, `--band-inner`, `--band-middle`).
 
-**The view switch (MEDI-91):** a labelled "Chart view" control at the top of the field with two choices, Models and Probability, drawn as one segmented control. The chosen one is white with black text; the other is outlined in field quiet text. Probability is turned off, with a sentence saying why, until its data arrives or when it fails. In Probability, the snow total, precipitation total and wind rows show bands; temperature and snow depth keep their model lines. Under the charts, a table gives each day's chance of at least 1, 6 and 12 inches with its member count, then a note that ensembles are coarse (about 25 km) and can miss local mountain effects.
+### Chance bands and model lines
+
+**MEDI-300, replacing the MEDI-91 view switch.** Bands and lines share the charts that have chances, and each layer can be switched off.
+
+- Under the model key: a "Model lines" checkbox, a "Chance bands from" checkbox and a select of ensembles, "All five ensembles together" first (the count follows the API), then each ensemble by name with its runs ("GFS ensemble, 31 runs"). Checkboxes are 20 px, in a 44 px tall label; the select is 44 px tall with a 1 px outline in field quiet text and a 6 px radius. All of them wrap at 360 px.
+- No saved choice: both ticked, bands from all together. The checkboxes and the ensemble are kept on the device.
+- The key, two swatches with plain words: "8 in 10 runs fall in the wide band. Half fall in the bright band." A quiet line under it names the chosen ensemble and its runs.
+- Bands draw behind the lines on the snow total, and on wind and gusts when the ensemble sends gusts. Other charts show lines only. Switching a layer off never changes a row, its height or its scale.
+- The stake's reading gives the likely range (the bright band) when bands are on, and the model range when lines are on.
+- While the chances load, or when they fail, the band checkbox and the select are turned off in field quiet text with a sentence saying why; the lines still show.
+- **Chance of snow by day:** three rows under the day band, "1 in or more", "6 in or more" and "12 in or more", each day's cell as wide as its day on the charts. A cell is the chance in white, weight 700, over a 4 px bar: white for the chance on a 20% white track. No danger colours. A dash where the ensemble doesn't cover the whole day.
+- Under the field, a quiet note that ensembles are coarse (about 25 km) and can miss local mountain effects.
 
 ### Measured snow depth
 

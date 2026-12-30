@@ -147,8 +147,9 @@ export function probabilityPanel(
 }
 
 /**
- * The snow field. With probabilities on the way, the models view shows at once and the same field
- * gains its Probability choice when they arrive. Without them there is no choice.
+ * The snow field. With probabilities on the way, the model lines show at once and the same field
+ * turns on its chance bands and chance rows when they arrive. Without them there are no band
+ * controls.
  */
 function FieldSlot({
   view,
