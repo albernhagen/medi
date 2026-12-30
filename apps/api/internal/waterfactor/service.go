@@ -21,6 +21,11 @@ const (
 // ErrTooManyWrites means a run would store and remove more than MaxWrites locations. Nothing is written.
 var ErrTooManyWrites = errors.New("the water factors need more writes than one run allows")
 
+// ErrNoScoresQualify means no location's scores qualified (none at all, or all too old or without a
+// station) while factors are stored. Removing every factor then would hide a failed or paused nightly job,
+// so nothing is written.
+var ErrNoScoresQualify = errors.New("no location has scores that qualify, so the stored water factors are kept")
+
 // Point is a saved location rounded to hundredths of a degree, as the forecast cache and the forecast
 // records round it.
 type Point struct {
@@ -113,12 +118,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 	var report Report
 	var put []Factors
 	keep := map[Point]bool{}
-	seen := map[Point]bool{}
-	for _, l := range latest {
-		if seen[l.Point] {
-			continue
-		}
-		seen[l.Point] = true
+	for _, l := range pick(latest, now) {
 		report.Locations++
 		if !qualifies(l.Result, now) {
 			report.NoStation++
@@ -144,6 +144,11 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		report.Factors += len(f.Models)
 	}
 	remove := stale(stored, keep)
+	if len(remove) > 0 && report.NoStation == report.Locations {
+		// Empty or all-stale scores look like a failed or paused nightly job, not every station going
+		// away at once: keep the stored factors rather than remove them all.
+		return Report{}, fmt.Errorf("%w: %d locations, %d stored", ErrNoScoresQualify, report.Locations, len(remove))
+	}
 	if len(put)+len(remove) > MaxWrites {
 		return Report{}, fmt.Errorf("%w: %d", ErrTooManyWrites, len(put)+len(remove))
 	}
@@ -155,6 +160,24 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 	}
 	report.Removed = len(remove)
 	return report, nil
+}
+
+// pick keeps one entry per point, in first-seen order: the first that qualifies, else the first.
+func pick(latest []LocationScores, now time.Time) []LocationScores {
+	index := map[Point]int{}
+	var out []LocationScores
+	for _, l := range latest {
+		i, seen := index[l.Point]
+		if !seen {
+			index[l.Point] = len(out)
+			out = append(out, l)
+			continue
+		}
+		if !qualifies(out[i].Result, now) && qualifies(l.Result, now) {
+			out[i] = l
+		}
+	}
+	return out
 }
 
 // qualifies reports whether a location's scores can give factors: a station, a period of MinWindowDays to

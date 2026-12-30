@@ -295,3 +295,37 @@ func TestRunWithNothingToChangeMakesNoWrite(t *testing.T) {
 		t.Errorf("report %+v, err %v, %d writes", report, err, store.applies)
 	}
 }
+
+func TestEmptyOrAllStaleScoresKeepEveryStoredFactor(t *testing.T) {
+	old := ok(score("gfs_seamless", 1, 60, 10, 8))
+	old.From, old.To = "2026-10-01", "2026-11-29" // the nightly job stopped a month ago
+	for name, latest := range map[string][]LocationScores{
+		"no scores":  nil,
+		"all stale":  {{Point: red, Result: old}, {Point: rogers, Result: old}},
+		"no station": {{Point: red, Result: forecastscore.Result{Status: forecastscore.StatusNoStation}}},
+	} {
+		store := newStore(red, rogers)
+		_, err := NewService(fakeScores{latest: latest}, store, clock).Run(context.Background())
+		if !errors.Is(err, ErrNoScoresQualify) || store.applies != 0 || len(store.entries) != 2 {
+			t.Errorf("%s: err %v, %d writes, %d entries; want ErrNoScoresQualify and both kept", name, err, store.applies, len(store.entries))
+		}
+	}
+}
+
+func TestADuplicatePointUsesTheEntryThatQualifies(t *testing.T) {
+	store := newStore(red)
+	scores := fakeScores{latest: []LocationScores{
+		{Point: red, Result: forecastscore.Result{Status: forecastscore.StatusNoStation}},
+		{Point: red, Result: ok(score("gfs_seamless", 1, 58, 12, 8))},
+	}}
+	report, err := NewService(scores, store, clock).Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Report{Locations: 1, Stored: 1, Factors: 1}); report != want {
+		t.Errorf("report = %+v, want %+v", report, want)
+	}
+	if models := store.entries[red].Models; len(models) != 1 || models[0].Model != "gfs_seamless" {
+		t.Errorf("red models = %+v, want gfs_seamless", models)
+	}
+}
