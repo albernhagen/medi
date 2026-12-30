@@ -2,7 +2,7 @@
 // cookies and the API so it renders in unit tests. It uses the shared state messages, form fields
 // and list rules (design.md, Components and States).
 import type { ReactNode } from "react";
-import { EmptyState } from "../../components/states";
+import { EmptyState, TooManyRequestsState } from "../../components/states";
 import { INVITES_PATH } from "../invites/invites";
 import { SETTINGS_PATH } from "../settings/logo-settings";
 import { AreaNotice, HEADING_ID } from "./area-rows";
@@ -10,9 +10,15 @@ import type { AreasResult } from "./areas";
 import { AreasTable } from "./areas-table";
 import type { GlanceResult } from "./glance";
 
-/** What shows in place of the table: why it didn't load, or that it is empty. */
-function NoRows({ failed }: { failed: boolean }) {
-  if (failed) {
+/**
+ * What shows in place of the table: that the API's per-minute limit held the list back and when
+ * to try again (MEDI-487), why it didn't load, or that it is empty.
+ */
+function NoRows({ result }: { result: AreasResult }) {
+  if ("failure" in result && result.failure === "rate_limited") {
+    return <TooManyRequestsState retryAfterSeconds={result.retryAfterSeconds} />;
+  }
+  if (!result.ok) {
     return (
       <section className="state-message" role="alert">
         <h2>Your areas didn&apos;t load</h2>
@@ -50,7 +56,7 @@ export function SavedAreas({ result, glances, fetchedAt, notice }: SavedAreasPro
       {areas.length > 0 ? (
         <AreasTable areas={areas} glances={glances ?? {}} fetchedAt={fetchedAt} notice={notice} />
       ) : (
-        <NoRows failed={!result.ok} />
+        <NoRows result={result} />
       )}
       <AreaNotice />
     </>

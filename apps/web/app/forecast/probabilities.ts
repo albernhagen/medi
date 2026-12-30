@@ -3,6 +3,7 @@
 // chance rows and the words the readings show. Pure functions only: no React, no fetch, no clock.
 
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
+import type { RateLimited } from "../../lib/rate-limit";
 import { length, lengthRange } from "../../lib/units";
 import { dayName, listWords, type ForecastFailure } from "./forecast";
 
@@ -66,7 +67,8 @@ export interface ApiProbabilities {
 
 export type ProbabilityResult =
   | { ok: true; probabilities: ApiProbabilities }
-  | { ok: false; failure: ForecastFailure | "signed_out" };
+  | { ok: false; failure: ForecastFailure | "signed_out" }
+  | RateLimited;
 
 /** Port: where the probabilities for a point come from. lib/medi-api-client.ts is the adapter. */
 export interface WeatherProbabilitySource {

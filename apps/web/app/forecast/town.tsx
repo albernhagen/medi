@@ -2,7 +2,7 @@
 // streams in on its own, from one API call: the forecast shows while it loads, and a failure shows
 // in its own part only. Every quoted word is a React text node, so it is never read as HTML.
 import { Suspense, type ReactNode } from "react";
-import { ErrorState } from "../../components/states";
+import { ErrorState, TooManyRequestsState } from "../../components/states";
 import {
   alertsShown,
   alertTypeLabel,
@@ -100,6 +100,13 @@ export async function LiveTownForecast({ result, zone }: { result: Result; zone:
           <p>
             Environment Canada has no town forecast within about 205 miles (330 km) of this point.
           </p>
+          <MountainWeather link={mwf} />
+        </TownForecastFrame>
+      );
+    case "rate_limited":
+      return (
+        <TownForecastFrame>
+          <TooManyRequestsState retryAfterSeconds={shown.retryAfterSeconds} url={ECCC_HOME_URL} />
           <MountainWeather link={mwf} />
         </TownForecastFrame>
       );

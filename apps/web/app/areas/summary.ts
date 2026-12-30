@@ -1,6 +1,8 @@
 // An area's AI summary and suggestions: the API's GET /areas/{id}/summary (MEDI-185). A separate
 // call from the glance, so a slow Claude call never holds up the rest of the screen (ADR-0072).
 
+import type { RateLimited } from "../../lib/rate-limit";
+
 /** ready, or why there is no new summary: the daily cap, a failure, or no Claude key. */
 export const SUMMARY_STATUSES = [
   "ready",
@@ -44,7 +46,7 @@ export type ApiSummary = {
 };
 
 /** The summary, or nothing when the API couldn't be read for this area. */
-export type SummaryResult = { ok: true; summary: ApiSummary } | { ok: false };
+export type SummaryResult = { ok: true; summary: ApiSummary } | { ok: false } | RateLimited;
 
 /** Port: the API's GET /areas/{id}/summary, for the session's user. lib/medi-api-client.ts is the adapter. */
 export interface SummarySource {

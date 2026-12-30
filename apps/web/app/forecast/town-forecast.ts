@@ -4,6 +4,7 @@
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import type { DiscussionResult, ForecastState } from "./forecast";
+import type { RateLimited } from "../../lib/rate-limit";
 
 export const ECCC_CREDIT = "Data Source: Environment and Climate Change Canada";
 export const ECCC_LICENCE_URL = "https://eccc-msc.github.io/open-data/licence/readme_en";
@@ -56,7 +57,9 @@ export interface ApiTownForecast {
 export type TownForecastFailure = "not_covered" | "unavailable";
 
 export type TownForecastResult =
-  { ok: true; townForecast: ApiTownForecast } | { ok: false; failure: TownForecastFailure };
+  | { ok: true; townForecast: ApiTownForecast }
+  | { ok: false; failure: TownForecastFailure }
+  | RateLimited;
 
 /** Port: where the town forecast for a point comes from. lib/medi-api-client.ts is the adapter. */
 export interface TownForecastSource {
@@ -99,10 +102,17 @@ function outsideNws(nws: DiscussionResult | null): boolean {
   return nws !== null && !nws.ok && nws.failure === "not_covered";
 }
 
-export type TownShown = { kind: "town"; town: ApiTown } | { kind: "none" } | { kind: "failed" };
+export type TownShown =
+  | { kind: "town"; town: ApiTown }
+  | { kind: "none" }
+  | { kind: "rate_limited"; retryAfterSeconds: number | null }
+  | { kind: "failed" };
 
 /** What the town forecast section shows. A failed call is a failed town forecast. */
 export function townShown(result: TownForecastResult): TownShown | null {
+  if (!result.ok && result.failure === "rate_limited") {
+    return { kind: "rate_limited", retryAfterSeconds: result.retryAfterSeconds };
+  }
   if (!result.ok) return result.failure === "not_covered" ? null : { kind: "failed" };
   const { town } = result.townForecast;
   if (town.status === "ok") return { kind: "town", town: town.town };

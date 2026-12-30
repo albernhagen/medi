@@ -4,7 +4,7 @@
 // only (ADR-0144); everyone sees the link to CAIC's site. The section streams in from its own API call, after the
 // avalanche forecast, so a failure here never hides the forecast.
 import { Suspense, type ReactNode } from "react";
-import { ErrorState } from "../../components/states";
+import { ErrorState, TooManyRequestsState } from "../../components/states";
 import { CenterText } from "./avalanche";
 import { CAIC_URL, caicShown, type CaicDiscussionResult, type CaicShown } from "./caic-discussion";
 import { hasWords } from "./center-html";
@@ -100,6 +100,12 @@ export function CaicDiscussion({
             reading it for a day.
           </p>
           <LinkLine />
+        </CaicFrame>
+      );
+    case "rate_limited":
+      return (
+        <CaicFrame top={top}>
+          <TooManyRequestsState retryAfterSeconds={shown.retryAfterSeconds} url={CAIC_URL} />
         </CaicFrame>
       );
     case "failed":

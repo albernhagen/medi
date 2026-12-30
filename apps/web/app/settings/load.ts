@@ -1,9 +1,15 @@
 // Entry point helpers for /settings, the top bar's logo and the artwork route: read the session
 // cookie on the Next.js server and call the API's logo routes with its token. The API decides who
 // may upload and who may see the artwork on every call; nothing here grants access.
+import { cache } from "react";
 import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
 import { sessionToken, toSignIn } from "../areas/load";
-import { showsFullLogo, SETTINGS_PATH, type LogoSource } from "./logo-settings";
+import {
+  showsFullLogo,
+  SETTINGS_PATH,
+  type LogoSettingsResult,
+  type LogoSource,
+} from "./logo-settings";
 
 const log = (message: string) => console.error(`[settings] ${message}`);
 
@@ -18,27 +24,29 @@ export function logoApi(token: string): LogoSource {
   });
 }
 
+/**
+ * The account's logo settings, asked once per page: the top bar and the Areas page share the answer
+ * (docs/features/rate-limit.md counts it). Signed out or any failure: not ok.
+ */
+const currentLogoSettings = cache(async (): Promise<LogoSettingsResult> => {
+  const token = await sessionToken();
+  if (!token) return { ok: false };
+  try {
+    return await logoApi(token).getLogoSettings();
+  } catch {
+    return { ok: false };
+  }
+});
+
 /** Whether the top bar shows the full logo for this session. Signed out or any failure: no. */
 export async function showFullLogo(): Promise<boolean> {
-  const token = await sessionToken();
-  if (!token) return false;
-  try {
-    return showsFullLogo(await logoApi(token).getLogoSettings());
-  } catch {
-    return false;
-  }
+  return showsFullLogo(await currentLogoSettings());
 }
 
 /** Whether the owner has uploaded the full logo, so the switch can show. Any failure is a no. */
 export async function fullLogoAvailable(): Promise<boolean> {
-  const token = await sessionToken();
-  if (!token) return false;
-  try {
-    const settings = await logoApi(token).getLogoSettings();
-    return settings.ok && settings.available;
-  } catch {
-    return false;
-  }
+  const settings = await currentLogoSettings();
+  return settings.ok && settings.available;
 }
 
 /** Runs one call with the session's token; a missing or refused session goes to sign-in. */

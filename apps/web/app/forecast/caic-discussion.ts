@@ -6,6 +6,7 @@
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import type { AvalancheResult } from "./avalanche-forecast";
 import type { ForecastState } from "./forecast";
+import type { RateLimited } from "../../lib/rate-limit";
 
 /** CAIC's site: the link every account sees. */
 export const CAIC_URL = "https://avalanche.state.co.us/";
@@ -30,7 +31,8 @@ export interface ApiCaicDiscussion {
   discussion: ApiRegionalDiscussion | null;
 }
 
-export type CaicDiscussionResult = { ok: true; answer: ApiCaicDiscussion } | { ok: false };
+export type CaicDiscussionResult =
+  { ok: true; answer: ApiCaicDiscussion } | { ok: false } | RateLimited;
 
 /** Port: where the Regional Discussion comes from. lib/medi-api-client.ts is the adapter. */
 export interface CaicDiscussionSource {
@@ -66,6 +68,8 @@ export type CaicShown =
   | { kind: "link" }
   /** CAIC asked not to be fetched, so Medi stopped for a day. */
   | { kind: "paused" }
+  /** The user's per-minute API limit (MEDI-487). */
+  | { kind: "rate_limited"; retryAfterSeconds: number | null }
   | { kind: "failed" };
 
 /**
@@ -73,6 +77,9 @@ export type CaicShown =
  * text, as the avalanche forecast does.
  */
 export function caicShown(result: CaicDiscussionResult | null): CaicShown {
+  if (result && !result.ok && "failure" in result) {
+    return { kind: "rate_limited", retryAfterSeconds: result.retryAfterSeconds };
+  }
   if (!result || !result.ok) return { kind: "failed" };
   const { status, discussion } = result.answer;
   switch (status) {
