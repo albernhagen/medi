@@ -397,6 +397,8 @@ export interface HourlyForecast {
   precipChance: Value[];
   humidity: Value[];
   visibility: Value[];
+  /** Open-Meteo's WMO weather code for the point (MEDI-427): the weather row's thunder and fog. */
+  weatherCode: Value[];
 }
 
 export interface SnowDay {
@@ -533,10 +535,17 @@ export function toHourly(forecast: ApiForecast): HourlyForecast {
   };
 }
 
-/** The point's own series the sky and temperature charts read (MEDI-303). */
+/** The point's own series the sky, temperature and weather rows read (MEDI-303, MEDI-427). */
 type PointSeries = Pick<
   HourlyForecast,
-  "feelsLike" | "cloudLow" | "cloudMid" | "cloudHigh" | "precipChance" | "humidity" | "visibility"
+  | "feelsLike"
+  | "cloudLow"
+  | "cloudMid"
+  | "cloudHigh"
+  | "precipChance"
+  | "humidity"
+  | "visibility"
+  | "weatherCode"
 >;
 
 const POINT_SERIES: readonly (keyof PointSeries)[] = [
@@ -547,6 +556,7 @@ const POINT_SERIES: readonly (keyof PointSeries)[] = [
   "precipChance",
   "humidity",
   "visibility",
+  "weatherCode",
 ];
 
 function pointSeries(forecast: ApiForecast): PointSeries {
@@ -560,6 +570,7 @@ function pointSeries(forecast: ApiForecast): PointSeries {
     precipChance: each(c?.precipitationProbability),
     humidity: each(c?.relativeHumidity),
     visibility: each(c?.visibility),
+    weatherCode: each(c?.weatherCode),
   };
 }
 

@@ -4,6 +4,19 @@ The forecast page's hourly section draws the charts Andy found missing against h
 
 One in, one out: the snowfall per 6 hours chart replaces "Water per hour", and the gust lines by model replace the single middle gust line. Freezing level and sky are new charts with nothing to replace: they draw values the API already sent and the page dropped. The sky and snow depth start closed, so the page opens no longer than before.
 
+## Weather row (MEDI-427)
+
+Andy found the charts still did not say at a glance whether an hour snows, rains, is cloudy or clear. The weather row does, as one compact row at the top of the hourly charts, under the pinned day band and model key. It adds no Open-Meteo call or variable: every value it reads was already in the API's answer.
+
+One in, one out: the row is new and always open, with nothing to replace; at 24 px tall it barely lengthens the page.
+
+- One cell per 3 hours from local midnight, with a small plain SVG symbol drawn in the field's text colour. When 3 hours is narrower than 12 px (7 or 14 days on a phone, 14 days on a laptop), a cell covers 6, 12 or 24 hours instead, so symbols never overlap. A first or last cell cut short because the forecast starts or ends mid-cell joins its neighbour when it is narrower than 12 px. The row has the same night columns, midnight lines, current-hour line and stake line as the charts.
+- The condition, worst first: Thunder when Open-Meteo's weather code (the point's best match) has a thunderstorm in any hour; Rain and snow when the cell has a snowy hour and a rainy hour; Light snow, Snow or Heavy snow when it has a snowy hour; Rain when it has a rainy hour; Fog when more than half the hours with a value have a fog code or visibility under 1 km; else Clear, Partly cloudy or Cloudy from the cloudiest level, averaged, in eighths of the sky (0 to 2, 3 to 5, 6 to 8).
+- A snowy hour is the storm headline's: more than half of the models in consensus with a value have 0.05 in or more. The strength is the highest middle (median) snowfall of those hours: under 0.25 in an hour is light, 1 in or more is heavy. A rainy hour is one where the middle of the models in consensus has 0.01 in of rain or more. Hiding a model's line does not change the row.
+- Night cells (the cell's middle in a night column) show the moon for Clear and Partly cloudy.
+- Each cell's accessible name is its day, hours and condition: "Fri 3 AM to 6 AM: Light snow". A 24-hour cell names both days: "Fri 12 AM to Sat 12 AM: Snow". A cell with nothing to go on has no symbol and reads "No data", never Clear.
+- The reading at the stake is the condition in words and "Chance of precipitation 80%" when the page has it.
+
 ## Product
 
 The groups, in order. Each has the night columns, a line at each midnight, the current-hour line and the stake line, and its reading at the stake as text, which is the chart's text alternative (the drawings are hidden from screen readers).
@@ -29,4 +42,5 @@ The groups, in order. Each has the night columns, a line at each midnight, the c
 - `apps/web/app/forecast/hour-by-hour.ts`: the group ids in page order, `DEFAULT_CLOSED` (sky and depth), and a second key, `medi.openedCharts`, for the closed-at-first groups the reader opened, so a closed list saved before this still reads and a new chart starts as its default says.
 - `apps/web/app/forecast/charts.tsx` draws `SnowfallChart`, `FreezingChart`, the new `WindChart` and `SkyChart`. `SnowField` takes the point's `elevation`, passed by `forecast-screen.tsx` from `view.ts`.
 - `apps/web/app/globals.css`: `.floor`, `.feels-like`, `.bar-high`, `.bar-low`, `.sky-cell` and `.large-reading.zero`; the water chart's bar, hatch and key rules are gone.
+- MEDI-427: `apps/web/app/forecast/weather-row.ts` (no React) holds the weather row's rules: the cell size, each cell's condition and night, its accessible name and the reading at the stake. It reuses `isSnowyHour` from `storm.ts` unchanged. `HourlyForecast` gains `weatherCode`, the point's WMO code per hour, cut by `firstHours` with the rest. `charts.tsx` draws `WeatherRow` and its symbols; `globals.css` adds `.weather-fill`, `.weather-line` and `.weather-cut`. Tests: `weather-row.test.ts` and `weather-row-page.test.tsx`.
 - Tests: `hourly-charts.test.ts` (the rules), `added-charts-page.test.tsx` (each chart drawn from the sample), and the existing page tests for the new order and closed groups. `sample.ts` adds made-up sky values and a GFS freezing level, since the recorded sample has none.
