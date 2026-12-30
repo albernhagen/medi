@@ -3,7 +3,8 @@
 // chance rows and the words the readings show. Pure functions only: no React, no fetch, no clock.
 
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
-import { dayName, inches, listWords, type ForecastFailure } from "./forecast";
+import { length, lengthRange } from "../../lib/units";
+import { dayName, listWords, type ForecastFailure } from "./forecast";
 
 // --- The API's answer (GET /weather/probabilities), only the fields the page uses ---
 
@@ -262,12 +263,15 @@ export function chanceRows(days: ChanceDay[], dates: string[]): ChanceRow[] {
   const byDate = new Map(days.map((d) => [d.date, d]));
   return SNOW_THRESHOLDS.map((atLeast, k) => ({
     atLeast,
-    label: `${atLeast} in or more`,
+    label: `${length(atLeast)} or more`,
     cells: dates.map((date) => ({ date, chance: byDate.get(date)?.chances[k] ?? null })),
   }));
 }
 
-/** A band at one hour in words: "3.1 to 7.0" likely, "1.0 to 9.2" possible, "5.0" the median. */
+/**
+ * A band at one hour in words: "3.1 to 7.0" likely, "1.0 to 9.2" possible, "5.0" the median. Snow
+ * carries its unit: "3.1–7.0″".
+ */
 export interface BandWords {
   likely: string;
   possible: string;
@@ -275,10 +279,13 @@ export interface BandWords {
   members: number;
 }
 
-export function bandWords(band: Band | null, format: (v: number) => string): BandWords | null {
+export function bandWords(
+  band: Band | null,
+  format: (v: number) => string,
+  span: (low: number, high: number) => string = (low, high) =>
+    format(low) === format(high) ? format(low) : `${format(low)} to ${format(high)}`,
+): BandWords | null {
   if (!band) return null;
-  const span = (low: number, high: number) =>
-    format(low) === format(high) ? format(low) : `${format(low)} to ${format(high)}`;
   return {
     likely: span(band.innerLow, band.innerHigh),
     possible: span(band.outerLow, band.outerHigh),
@@ -287,7 +294,13 @@ export function bandWords(band: Band | null, format: (v: number) => string): Ban
   };
 }
 
-export const snowWords = (band: Band | null) => bandWords(band, inches);
+const SNOW_TENTHS = { rounding: "tenths" } as const;
+export const snowWords = (band: Band | null) =>
+  bandWords(
+    band,
+    (v) => length(v, SNOW_TENTHS),
+    (low, high) => lengthRange(low, high, SNOW_TENTHS),
+  );
 export const gustWords = (band: Band | null) => bandWords(band, (v) => String(Math.round(v)));
 
 /**

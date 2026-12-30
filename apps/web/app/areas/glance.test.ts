@@ -39,14 +39,14 @@ const avalanche = (over: Partial<ApiGlanceAvalanche> = {}): ApiGlanceAvalanche =
 
 describe("weatherText", () => {
   it("GivenModelsThatAgree_ThenTheMiddleAndTheGust", () => {
-    expect(weatherText(weather())).toBe("Snow today 1.4 in, gusts 34 mph");
+    expect(weatherText(weather())).toBe("Snow today 1.4″, gusts 34 mph");
   });
 
   it("GivenModelsThatDisagree_ThenTheRange", () => {
     const text = weatherText(
       weather({ snow: { low: 0.5, middle: 1.4, high: 3 }, modelsDisagree: true }),
     );
-    expect(text).toBe("Snow today 0.5 to 3.0 in, models disagree, gusts 34 mph");
+    expect(text).toBe("Snow today 0.5–3.0″, models disagree, gusts 34 mph");
   });
 
   it("GivenNoSnow_ThenSaysNoSnow", () => {
