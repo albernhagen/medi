@@ -25,7 +25,7 @@ Forecast scores ([ADR-0160](0160-forecast-scores.md)) and the nightly measured w
 
 - A British Columbia area gets scores from the same route as a US area, with `station.network` and the licence in the answer.
 - A Canadian area costs the same one Open-Meteo Previous Runs request per station a day as a US area, from the same tenth of the budget. No new Open-Meteo call path is added.
-- The nightly job may call `www.env.gov.bc.ca` and `openmaps.gov.bc.ca` from the digest's Cloud Run job, not only from the API: at most the 4 files and the list a run, under the client's own cap of 300 calls a UTC day.
+- The nightly job may call `www.env.gov.bc.ca` and `openmaps.gov.bc.ca` from the digest's Cloud Run job, not only from the API: at most the 4 files and the list a run, under the client's own cap of 300 calls a UTC day. The cap is counted in memory, per process: the API and the digest job each have their own 300, and a restart or a second API instance starts a new count. The worst case a UTC day is 300 calls for each running API instance and each restart, plus 300 for each digest run. A shared count in Firestore would make it one cap; this change does not add one.
 - A British Columbia station near the border never replaces a SNOTEL one in the scores, even when it is closer.
 - A run whose British Columbia list or station read failed is not marked complete, so a later digest run that day tries again.
 

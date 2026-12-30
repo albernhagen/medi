@@ -5,11 +5,19 @@ import (
 	"net/http"
 
 	"medi/internal/forecastscore"
+	"medi/internal/forecastscore/sources"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/snowpack"
 
 	"github.com/gin-gonic/gin"
 )
+
+// newForecastScoreSources builds the station finder and the measured water reader for the forecast scores.
+// Both get the same British Columbia source, so a Canadian area with no SNOTEL station in range is scored
+// against the nearest British Columbia station (MEDI-373).
+func newForecastScoreSources(depths sources.SnowDepthFinder, bc sources.BCNetwork, snotelData sources.DailyDataProvider) (sources.Stations, sources.MeasuredWater) {
+	return sources.Stations{Depths: depths, BC: bc}, sources.MeasuredWater{Provider: snotelData, BC: bc}
+}
 
 // ForecastScoresService scores each model's past water forecasts for a point against the nearest SNOTEL
 // station (MEDI-345, ADR-0160). *forecastscore.Service implements it.
