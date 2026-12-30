@@ -82,7 +82,7 @@ describe("model key", () => {
   });
 
   it("GivenTheStake_WhenTheKeyIsRead_ThenEachChipShowsItsSnowTotalOrEnded", () => {
-    expect(plain(key(field({ hour: 47 })))).toContain("AIFS line,3.0 in");
+    expect(plain(key(field({ hour: 47 })))).toContain("AIFS line,3.0″3.0 inches");
     expect(plain(key(field({ hour: 100 })))).toContain("AIFS line,ended");
   });
 

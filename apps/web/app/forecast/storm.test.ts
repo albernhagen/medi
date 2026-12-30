@@ -91,7 +91,7 @@ describe("stormHeadline", () => {
   it("GivenOneStormAcrossTwoDays_WhenWritten_ThenGivesItsRangeTimingAndHeaviestPeriod", () => {
     const storm = headlineOf(weekendStorm());
     expect(storm.headline).toBe(
-      "6 to 11 in from Friday evening to Sunday morning, heaviest Saturday afternoon.",
+      "6–11″ from Friday evening to Sunday morning, heaviest Saturday afternoon.",
     );
     expect(storm.detail).toBe(
       "Freezing level stays below 8,000 ft, gusts reach 45 mph from the southwest and the low after it is 2°F.",
@@ -110,7 +110,7 @@ describe("stormHeadline", () => {
       water: (i: number) => (weekend(i) ? rate / 10 : 0),
     }));
     expect(headlineOf(models).headline).toBe(
-      "6 to 11 in from Friday evening to Sunday morning, heaviest Saturday afternoon, but the models disagree on how much.",
+      "6–11″ from Friday evening to Sunday morning, heaviest Saturday afternoon, but the models disagree on how much.",
     );
   });
 
@@ -127,7 +127,7 @@ describe("stormHeadline", () => {
     const storm = headlineOf(weekendStorm(), nowAt(1, 20));
     // Only the 38 hours still to come count: 5.8 to 10.5 in.
     expect(storm.headline).toBe(
-      "Snowing now: 6 to 11 in through Sunday morning, heaviest Saturday afternoon.",
+      "Snowing now: 6–11″ through Sunday morning, heaviest Saturday afternoon.",
     );
   });
 
@@ -138,9 +138,9 @@ describe("stormHeadline", () => {
       snow: (i: number) => (thursdayNight(i) ? 0.1 : tuesdayNight(i) ? 0.2 : weekendSnow(rate)(i)),
     }));
     const storm = headlineOf(models);
-    expect(storm.headline).toMatch(/^6 to 11 in from Friday evening to Sunday morning/);
+    expect(storm.headline).toMatch(/^6–11″ from Friday evening to Sunday morning/);
     expect(storm.more).toBe(
-      "Before it: about 0.3 in Thursday overnight. Next storm: about 3 in from Tuesday evening to Wednesday morning.",
+      "Before it: about 0.3″ Thursday overnight. Next storm: about 3″ from Tuesday evening to Wednesday morning.",
     );
   });
 
@@ -150,7 +150,7 @@ describe("stormHeadline", () => {
     expect(storm).toEqual({
       headline: "No storm in the next 14 days.",
       detail: null,
-      more: "Next snow: about 0.3 in Thursday overnight.",
+      more: "Next snow: about 0.3″ Thursday overnight.",
     });
   });
 
@@ -172,7 +172,7 @@ describe("stormHeadline", () => {
     expect(storms).toHaveLength(1);
     expect(storms[0]).toMatchObject({ reached: 4, models: 5 });
     expect(stormHeadline(hourly, ELEVATION, nowAt(0, 12)).headline).toBe(
-      "6 to 9 in from Friday evening to Sunday morning, heaviest Saturday afternoon.",
+      "6–9″ from Friday evening to Sunday morning, heaviest Saturday afternoon.",
     );
   });
 
@@ -183,7 +183,7 @@ describe("stormHeadline", () => {
         k < 3 && i > at(7, 0) ? null : tenthDay(i) ? 0.2 : weekendSnow(rate)(i),
     }));
     expect(headlineOf(models).more).toBe(
-      "Next storm: about 3 in Sunday morning to evening (Jan 17), 2 of 5 models reach it.",
+      "Next storm: about 3″ Sunday morning to evening (Jan 17), 2 of 5 models reach it.",
     );
   });
 
@@ -209,7 +209,7 @@ describe("stormHeadline", () => {
     const models = RATES.map(() => ({ snow: (i: number) => (i >= at(13, 12) ? 0.2 : 0) }));
     const storm = headlineOf(models, nowAt(0, 12));
     expect(storm.headline).toMatch(
-      /^About 5 in from Wednesday afternoon \(Jan 20\), still snowing when the 14 days end/,
+      /^About 5″ from Wednesday afternoon \(Jan 20\), still snowing when the 14 days end/,
     );
   });
 

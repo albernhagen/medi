@@ -1136,7 +1136,7 @@ const docTemplate = `{
         },
         "/weather/probabilities": {
             "get": {
-                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap.",
+                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap.",
                 "produces": [
                     "application/json"
                 ],
@@ -2624,6 +2624,35 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/main.ProbabilityChance"
                     }
+                },
+                "snowfall": {
+                    "description": "Snowfall is the range of the day's snowfall, from each member's day total.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.ProbabilityDayRange"
+                        }
+                    ]
+                }
+            }
+        },
+        "main.ProbabilityDayRange": {
+            "type": "object",
+            "properties": {
+                "members": {
+                    "type": "integer",
+                    "example": 51
+                },
+                "p10": {
+                    "type": "number",
+                    "example": 0.5
+                },
+                "p50": {
+                    "type": "number",
+                    "example": 3.2
+                },
+                "p90": {
+                    "type": "number",
+                    "example": 8.1
                 }
             }
         },

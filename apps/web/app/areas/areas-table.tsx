@@ -6,6 +6,7 @@
 // the table re-sorts as rows arrive. At 760 px and narrower, Snow, Safety and Wind buttons choose
 // which column group shows beside the Area column.
 import { Suspense, use, useEffect, useState, type ReactNode } from "react";
+import { Measure } from "../../components/measure";
 import { AREA_LIMIT, areaForecastPath, type ApiArea } from "./areas";
 import {
   areaFacts,
@@ -195,19 +196,23 @@ function GlanceRow({
       </td>
       <td className="col-snow">
         <Lines>
-          {measuredSnowText(glance)}
+          <Measure text={measuredSnowText(glance)} />
           {station && station.newSnow24hInches !== null ? <Quiet>{station.name}</Quiet> : null}
         </Lines>
       </td>
       <td className="col-snow">
-        <Lines>{snowCellText(glance, "next24h")}</Lines>
-      </td>
-      <td className="col-snow">
-        <Lines>{snowCellText(glance, "next3d")}</Lines>
+        <Lines>
+          <Measure text={snowCellText(glance, "next24h")} />
+        </Lines>
       </td>
       <td className="col-snow">
         <Lines>
-          {snowCellText(glance, "next7d")}
+          <Measure text={snowCellText(glance, "next3d")} />
+        </Lines>
+      </td>
+      <td className="col-snow">
+        <Lines>
+          <Measure text={snowCellText(glance, "next7d")} />
           <SnowBar glance={glance} scale={scale} />
         </Lines>
       </td>
@@ -329,7 +334,9 @@ export function AreasTable({
         Fetched <FetchTime at={fetchedAt} />. {areas.length} of {AREA_LIMIT} areas.
       </p>
       {sentence ? (
-        <p className="areas-sentence">{sentence}</p>
+        <p className="areas-sentence">
+          <Measure text={sentence} />
+        </p>
       ) : loading ? (
         <p className="areas-sentence skeletons" aria-hidden="true">
           <span className="skeleton areas-sentence-skeleton" />

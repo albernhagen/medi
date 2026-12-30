@@ -96,8 +96,8 @@ describe("where a model ends", () => {
 
   it("GivenTheStake_WhenAChipIsRead_ThenInchesThenEndedPastTheRunNeverZero", () => {
     const rrfs = { snowTotal: [0, 1.24, 2.5, null, null] };
-    expect(chipSnow(rrfs, 1)).toBe("1.2");
-    expect(chipSnow(rrfs, 2)).toBe("2.5");
+    expect(chipSnow(rrfs, 1)).toBe("1.2″");
+    expect(chipSnow(rrfs, 2)).toBe("2.5″");
     expect(chipSnow(rrfs, 3)).toBe("ended");
     expect(chipSnow({ snowTotal: [null, null] }, 1)).toBeNull();
   });

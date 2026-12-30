@@ -137,7 +137,7 @@ describe("chanceRows", () => {
   it("GivenTheShownDates_WhenLaidOut_ThenThreeRowsHaveACellPerDateAndADashForAMissingDay", () => {
     const days = combined(sampleProbabilities(forecast)).days;
     const rows = chanceRows(days, ["2026-02-19", "2026-02-20", "2030-01-01"]);
-    expect(rows.map((r) => r.label)).toEqual(["1 in or more", "6 in or more", "12 in or more"]);
+    expect(rows.map((r) => r.label)).toEqual(["1″ or more", "6″ or more", "12″ or more"]);
     expect(rows[0]!.cells).toEqual([
       { date: "2026-02-19", chance: 80.6 },
       { date: "2026-02-20", chance: 40.3 },
@@ -159,9 +159,9 @@ describe("band words", () => {
 
   it("GivenABand_WhenRead_ThenSaysLikelyPossibleAndTheMedian", () => {
     expect(snowWords(band)).toEqual({
-      likely: "3.1 to 7.0",
-      possible: "1.0 to 9.2",
-      middle: "5.0",
+      likely: "3.1–7.0″",
+      possible: "1.0–9.2″",
+      middle: "5.0″",
       members: 82,
     });
     expect(gustWords(band)?.likely).toBe("3 to 7");
@@ -169,7 +169,7 @@ describe("band words", () => {
 
   it("GivenABandThatRoundsToOneValue_WhenRead_ThenSaysItOnce", () => {
     const flat = { ...band, outerLow: 0, innerLow: 0, innerHigh: 0.01, outerHigh: 0.02 };
-    expect(snowWords(flat)?.likely).toBe("0.0");
+    expect(snowWords(flat)?.likely).toBe("0.0″");
     expect(bandWords(null, String)).toBeNull();
   });
 

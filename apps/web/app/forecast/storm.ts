@@ -4,6 +4,7 @@
 // offset, so every weekday and part of the day is in the point's own time zone.
 
 import { compassWord } from "./chart-geometry";
+import { length, lengthNumber, lengthRange } from "../../lib/units";
 import { dayName, listWords, median, type HourlyForecast, type ModelSeries } from "./forecast";
 
 /** An hour is snowy when more than half of the models that cover it have at least this, in inches. */
@@ -240,16 +241,14 @@ function spanWords(start: DayPart, end: DayPart): string {
   return `from ${words(start)} to ${words(end)}`;
 }
 
-/** Inches as people say them: one decimal under 1 in, whole inches above. */
-function amount(inches: number): string {
-  return inches < 0.95 ? String(Number(inches.toFixed(1))) : String(Math.round(inches));
-}
-
-/** "6 to 11 in", or "about 6 in" when both ends round the same. */
+/**
+ * "6–11″", or "about 6″" when both ends round the same. Inches as people say them: one decimal
+ * under 1 inch, whole inches above.
+ */
 export function rangeWords(storm: Storm): string {
-  const low = amount(storm.low);
-  const high = amount(storm.high);
-  return low === high ? `about ${high} in` : `${low} to ${high} in`;
+  const low = lengthNumber(storm.low);
+  const high = lengthNumber(storm.high);
+  return low === high ? `about ${length(storm.high)}` : lengthRange(storm.low, storm.high);
 }
 
 function capitalize(text: string): string {

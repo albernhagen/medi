@@ -328,17 +328,20 @@ export function sampleProbabilities(forecast: ApiForecast = sampleForecast()): A
       ),
       gust: hourly.gust.map((g) => (g === null ? null : spreadOf(g * 0.6, g, g * 1.5, members))),
     },
-    daily: forecast.daily.dates.map((date, d) => ({
-      date,
-      snow: [1, 6, 12].map((atLeast, k) => {
-        const covered = d < forecast.daily.dates.length - 1;
-        return {
+    daily: forecast.daily.dates.map((date, d) => {
+      const covered = d < forecast.daily.dates.length - 1;
+      return {
+        date,
+        snow: [1, 6, 12].map((atLeast, k) => ({
           atLeast,
           chance: covered ? [80.6, 35.3, 0.2][k]! / (d + 1) : null,
           members: covered ? members : 0,
-        };
-      }),
-    })),
+        })),
+        snowfall: covered
+          ? { p10: 0.5 / (d + 1), p50: 3 / (d + 1), p90: 8 / (d + 1), members }
+          : null,
+      };
+    }),
   });
   return {
     times: forecast.hourly.times,

@@ -82,19 +82,19 @@ describe("measuredDepthView", () => {
       answer(days((i) => (i === 29 ? null : 41 + Math.max(0, i - 21) * 0.4))),
       11122,
     );
-    expect(view.latest).toEqual({ depth: "44 in", day: "Sat, Dec 26" });
-    expect(view.change).toBe("Up 3 in in 7 days");
+    expect(view.latest).toEqual({ depth: "44″", day: "Sat, Dec 26" });
+    expect(view.change).toBe("Up 3″ in 7 days");
     expect(view.station).toBe("Red Mountain Pass SNOTEL");
     expect(view.where).toBe("0.5 miles away at 11,060 ft, 62 ft below this point");
     expect(view.url).toBe(station.url);
     expect(view.rows).toHaveLength(30);
     expect(view.rows[29]).toEqual({ day: "Sun, Dec 27", depth: "No reading" });
-    expect(view.rows[28]).toEqual({ day: "Sat, Dec 26", depth: "44 in" });
+    expect(view.rows[28]).toEqual({ day: "Sat, Dec 26", depth: "44″" });
   });
 
   it("GivenTheDayAWeekEarlierIsMissing_ThenLeavesTheChangeOut", () => {
     const view = measuredDepthView(answer(days((i) => (i === 22 ? null : 40))), 11000);
-    expect(view.latest?.depth).toBe("40 in");
+    expect(view.latest?.depth).toBe("40″");
     expect(view.change).toBeNull();
   });
 
@@ -108,8 +108,8 @@ describe("measuredDepthView", () => {
 
 describe("the words", () => {
   it.each([
-    [40, 43, "Up 3 in in 7 days"],
-    [43, 40, "Down 3 in in 7 days"],
+    [40, 43, "Up 3″ in 7 days"],
+    [43, 40, "Down 3″ in 7 days"],
     [40, 40, "No change in 7 days"],
   ])("Given %d then %d_ThenSays %j", (from, to, words) => {
     expect(changeText(from, to)).toBe(words);
@@ -150,7 +150,7 @@ describe("depthChart", () => {
   it("GivenAShallowPack_ThenTheScaleStartsAt0AndReaches10In", () => {
     const chart = depthChart(days(() => 3))!;
     const top = chart.grid[chart.grid.length - 1]!;
-    expect(top.label).toBe("10 in");
+    expect(top.label).toBe("10″");
     // A 3 in day reaches 30% of the way from the 0 line to the 10 in line.
     const bar = chart.bars[0]!;
     expect((chart.bottom - bar.y) / (chart.bottom - top.y)).toBeCloseTo(0.3);

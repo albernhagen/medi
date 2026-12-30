@@ -55,7 +55,7 @@ describe("toDayCards", () => {
     expect(friday.weekday).toBe("Fri");
     expect(friday.dateText).toBe("Feb 20");
     expect(friday.dayWords).toBe("Friday, February 20");
-    expect(friday.snowText).toMatch(/^\d+(\.\d)?–\d+ in$/);
+    expect(friday.snowText).toMatch(/^\d+(\.\d)?–\d+″$/);
     expect(friday.bar).not.toBeNull();
     expect(friday.sky).toBe("Snow");
     expect(friday.highF).not.toBeNull();
@@ -72,12 +72,12 @@ describe("toDayCards", () => {
     expect(third.models).toBe(1);
     expect(third.of).toBe(2);
     expect(third.snow).toEqual({ low: 2, middle: 2, high: 2 });
-    expect(third.snowText).toBe("2 in");
+    expect(third.snowText).toBe("2″");
     expect(third.highF).toBe(26);
     // Both models reach the first day.
     const first = toDayCards(f)[0]!;
     expect(first.models).toBe(2);
-    expect(first.snowText).toBe("5–9 in");
+    expect(first.snowText).toBe("5–9″");
     expect(first.highF).toBe(30);
     expect(first.gustMph).toBe(20);
   });
@@ -98,7 +98,7 @@ describe("toDayCards", () => {
     const first = toDayCards(f)[0]!;
     expect(first.models).toBe(1);
     expect(first.of).toBe(1);
-    expect(first.snowText).toBe("5 in");
+    expect(first.snowText).toBe("5″");
   });
 
   it("GivenSixteenDates_WhenBuilt_ThenAtMostFourteenCards", () => {
@@ -132,11 +132,11 @@ describe("toDayCards", () => {
 
 describe("snow range and bar", () => {
   it("GivenEachRange_WhenWritten_ThenLowestToHighestOrNoSnow", () => {
-    expect(snowRangeText({ low: 5.2, middle: 7, high: 8.6 })).toBe("5–9 in");
-    expect(snowRangeText({ low: 0.4, middle: 1, high: 1.6 })).toBe("0.4–2 in");
-    expect(snowRangeText({ low: 6.1, middle: 6.2, high: 6.4 })).toBe("6 in");
+    expect(snowRangeText({ low: 5.2, middle: 7, high: 8.6 })).toBe("5–9″");
+    expect(snowRangeText({ low: 0.4, middle: 1, high: 1.6 })).toBe("0.4–2″");
+    expect(snowRangeText({ low: 6.1, middle: 6.2, high: 6.4 })).toBe("6″");
     expect(snowRangeText({ low: 0, middle: 0.1, high: 0.29 })).toBe("No snow");
-    expect(snowRangeText({ low: 0, middle: 0.1, high: 0.3 })).toBe("0–0.3 in");
+    expect(snowRangeText({ low: 0, middle: 0.1, high: 0.3 })).toBe("0–0.3″");
   });
 
   it("GivenARange_WhenDrawn_ThenItSitsOnAFixed0To10InchScale", () => {

@@ -1,6 +1,7 @@
 // The live forecast screen and its other states (MEDI-88). Rendered on the server by page.tsx.
 import type { ReactNode } from "react";
 import { EmptyState, ErrorState, NotCoveredState } from "../../components/states";
+import { Measure } from "../../components/measure";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
 import { DayStrip } from "./day-strip-view";
@@ -22,7 +23,7 @@ const FORECAST_SOURCE = "The weather forecast";
 
 /** A dash for a missing value, heard as "no data", so it never reads as 0. */
 function Cell({ text }: { text: string | null }) {
-  if (text !== null) return <>{text}</>;
+  if (text !== null) return <Measure text={text} />;
   return (
     <>
       <span aria-hidden="true">—</span>
@@ -211,8 +212,8 @@ export function LiveForecast({
       <h2 id="by-model-heading">Snow by model</h2>
       <table className="snow-table">
         <caption className="note quiet">
-          Each model&apos;s snow by day, in inches, with its water below it: rain and snow as water,
-          in inches. A dash means the model has no full day of data.
+          Each model&apos;s snow by day, with its water below it: rain and snow as water. A dash
+          means the model has no full day of data.
         </caption>
         <thead>
           <tr>
@@ -251,7 +252,9 @@ export function LiveForecast({
       <details className="snow-math">
         <summary>{view.snowMath.title}</summary>
         {view.snowMath.paragraphs.map((text) => (
-          <p key={text}>{text}</p>
+          <p key={text}>
+            <Measure text={text} />
+          </p>
         ))}
       </details>
     </section>
@@ -285,9 +288,15 @@ export function LiveForecast({
         {avalanche}
         <section className="next-storm" aria-labelledby="next-storm-heading">
           <h2 id="next-storm-heading">Next storm</h2>
-          <p className="summary">{view.storm.headline}</p>
+          <p className="summary">
+            <Measure text={view.storm.headline} />
+          </p>
           {view.storm.detail ? <p className="storm-detail">{view.storm.detail}</p> : null}
-          {view.storm.more ? <p className="note quiet">{view.storm.more}</p> : null}
+          {view.storm.more ? (
+            <p className="note quiet">
+              <Measure text={view.storm.more} />
+            </p>
+          ) : null}
           {aiSummary}
         </section>
       </div>

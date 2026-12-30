@@ -3,6 +3,7 @@
 // The 14-day strip (MEDI-298; docs/features/day-strip.md). The rules are in day-strip.ts; this only
 // draws the cards and passes a press to the snow field's stake.
 import type { CSSProperties } from "react";
+import { Measure } from "../../components/measure";
 import type { DayCard } from "./day-strip";
 import { useStakeLink } from "./stake-link";
 
@@ -41,7 +42,7 @@ function Card({
         <span aria-hidden="true">{card.dateText}</span>
       </span>
       <span className={bar ? "day-card-snow" : "day-card-snow day-card-none"}>
-        {card.snowText}
+        <Measure text={card.snowText} />
         {bar ? <span className="visually-hidden"> of snow</span> : null}
         <span className="visually-hidden">.</span>
       </span>

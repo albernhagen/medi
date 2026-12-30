@@ -5,6 +5,7 @@
 // opens a short card on what the model is. The rules live in model-lines.ts; this file draws.
 
 import { useId, useRef, type KeyboardEvent } from "react";
+import { Measure } from "../../components/measure";
 import type { ModelKey, ModelSeries } from "./forecast";
 import { MODEL_GUIDES, chipSnow, closesCard, guideFacts, keyGroups } from "./model-lines";
 
@@ -26,7 +27,7 @@ function ChipValue({ text }: { text: string | null }) {
       </>
     );
   }
-  return <>{text === "ended" ? text : `${text} in`}</>;
+  return <Measure text={text} />;
 }
 
 export function ModelKey({

@@ -115,10 +115,10 @@ describe("AreasTable", () => {
       "Today 3 Considerable",
       "Tomorrow 3 Considerable",
       "Persistent Slab, Wind Slab",
-      "4.0 in",
-      "1.0–3.0 in",
-      "2.0–6.0 in",
-      "6.0–14.0 in",
+      "4.0″",
+      "1.0–3.0″",
+      "2.0–6.0″",
+      "6.0–14.0″",
       "41 mph W",
       "High 24°, low 9°",
     ]) {
@@ -173,7 +173,7 @@ describe("AreasTable", () => {
     const failed = /<tr class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
     expect(plain(failed)).toContain("Mesa Lakes");
     expect(failed.split("Didn&#x27;t load").length - 1).toBe(6);
-    expect(plain(html)).toContain("6.0–14.0 in");
+    expect(plain(html)).toContain("6.0–14.0″");
   });
 
   it("GivenTheTable_WhenRendered_ThenTheColumnButtonsAreThereAndSnowIsChosen", async () => {

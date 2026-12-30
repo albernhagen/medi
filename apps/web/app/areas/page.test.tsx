@@ -291,7 +291,7 @@ describe("the comparison table (MEDI-318)", () => {
     );
     const html = await streamed();
     const text = plain(html);
-    expect(text).toContain("6.0–14.0 in");
+    expect(text).toContain("6.0–14.0″");
     expect(text).toContain("41 mph W");
     expect(text).toContain("Today 3 Considerable");
     expect(html).toContain("danger-swatch-3");

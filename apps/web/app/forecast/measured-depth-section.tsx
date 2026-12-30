@@ -4,6 +4,8 @@
 // Server-rendered: the chart is plain SVG that stretches sideways, with its text in HTML so it
 // never shrinks.
 import { Suspense, type ReactNode } from "react";
+import { Measure } from "../../components/measure";
+import { spokenLengths } from "../../lib/units";
 import {
   MAX_STATION_MILES,
   measuredDepthView,
@@ -91,9 +93,13 @@ export function MeasuredDepth({ view }: { view: MeasuredDepthView }) {
       {view.latest ? (
         <div className="depth-latest">
           <p className="large-reading">
-            {view.latest.depth} on {view.latest.day}
+            <Measure text={`${view.latest.depth} on ${view.latest.day}`} />
           </p>
-          {view.change ? <p>{view.change}</p> : null}
+          {view.change ? (
+            <p>
+              <Measure text={view.change} />
+            </p>
+          ) : null}
         </div>
       ) : (
         <p>The station has no reading in the last 30 days.</p>
@@ -122,7 +128,8 @@ export function MeasuredDepth({ view }: { view: MeasuredDepthView }) {
                 {view.rows.map((row) => (
                   <tr key={row.day}>
                     <th scope="row">{row.day}</th>
-                    <td>{row.depth}</td>
+                    {/* Only screen readers see this table, so the unit is in words. */}
+                    <td>{spokenLengths(row.depth)}</td>
                   </tr>
                 ))}
               </tbody>

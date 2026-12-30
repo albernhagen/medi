@@ -18,6 +18,7 @@ import type {
 import { SNOW_RATIO_SOURCES } from "../app/forecast/forecast";
 import type {
   ApiChance,
+  ApiDaySnowfall,
   ApiProbabilities,
   ApiProbabilityModel,
   ApiSpread,
@@ -1509,6 +1510,24 @@ function chanceOf(value: unknown): ApiChance | undefined {
   return { atLeast, chance, members };
 }
 
+/**
+ * One day's snowfall range: three amounts in order with a member count. 0 members (with nulls),
+ * null, or no field at all from an older API, is no range.
+ */
+function daySnowfallOf(value: unknown): ApiDaySnowfall | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) return undefined;
+  const members = finite(value.members);
+  if (members === undefined || !Number.isInteger(members) || members < 0) return undefined;
+  if (members === 0) {
+    return value.p10 === null && value.p50 === null && value.p90 === null ? null : undefined;
+  }
+  const [p10, p50, p90] = [value.p10, value.p50, value.p90].map(amount);
+  if (p10 === undefined || p50 === undefined || p90 === undefined) return undefined;
+  if (!(p10 <= p50 && p50 <= p90)) return undefined;
+  return { p10, p50, p90, members };
+}
+
 function probabilityModel(value: unknown, hours: number, dates: string[]) {
   if (!isRecord(value) || typeof value.id !== "string" || typeof value.name !== "string") {
     return undefined;
@@ -1530,7 +1549,9 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
       if (!parsed) return undefined;
       snow.push(parsed);
     }
-    days.push({ date: dates[i]!, snow });
+    const snowfall = daySnowfallOf(day.snowfall);
+    if (snowfall === undefined) return undefined;
+    days.push({ date: dates[i]!, snow, snowfall });
   }
   const model: ApiProbabilityModel = {
     id: value.id,

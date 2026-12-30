@@ -139,9 +139,18 @@ func TestHandleGetWeatherProbabilities_GivenCoveredPoint_WhenCalled_ThenReturnsP
 			t.Errorf("gust chance %d = %+v, want at least %v from 82 members", i, day.Gust[i], want)
 		}
 	}
-	// The third day is only 3 hours long in the fixture: no chance.
+	for _, m := range append(body.Models, body.Combined) {
+		r := m.Daily[0].Snowfall
+		if r.P10 == nil || r.P50 == nil || r.P90 == nil || *r.P10 > *r.P50 || *r.P50 > *r.P90 || r.Members != m.Members {
+			t.Errorf("%s day 1 snowfall = %+v, want p10 <= p50 <= p90 from %d members", m.ID, r, m.Members)
+		}
+	}
+	// The third day is only 3 hours long in the fixture: no chance and no snowfall range.
 	if third := body.Combined.Daily[2].Snow[0]; third.Chance != nil || third.Members != 0 {
 		t.Errorf("part day chance = %+v, want null", third)
+	}
+	if !strings.Contains(w.Body.String(), `"snowfall":{"p10":null,"p50":null,"p90":null,"members":0}`) {
+		t.Error("the part day's snowfall range is not null with 0 members")
 	}
 	// GEM and the AI ensembles send no gusts: null, never 0.
 	for _, m := range body.Models[2:] {
@@ -206,7 +215,7 @@ func TestHandleGetWeatherProbabilities_GivenPointOutsideCoverage_WhenCalled_Then
 
 func TestSwagger_ListsWeatherProbabilitiesWithItsResponseShape(t *testing.T) {
 	doc := docs.SwaggerInfo.ReadDoc()
-	for _, want := range []string{`"/weather/probabilities"`, `"main.WeatherProbabilitiesResponse"`, `"main.ProbabilitySpread"`, `"snowTotal"`, `"atLeast"`} {
+	for _, want := range []string{`"/weather/probabilities"`, `"main.WeatherProbabilitiesResponse"`, `"main.ProbabilitySpread"`, `"main.ProbabilityDayRange"`, `"snowTotal"`, `"atLeast"`} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("swagger has no %s", want)
 		}

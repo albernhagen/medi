@@ -249,7 +249,7 @@ describe("leadSentence", () => {
       row("Aspen", glance({ next7d: range(0.5, 3) })),
     ];
     expect(leadSentence(rows)).toBe(
-      "Skyway (4.0–12.0 in) and Mesa (2.0–6.0 in) get the most snow over 7 days.",
+      "Skyway (4.0–12.0″) and Mesa (2.0–6.0″) get the most snow over 7 days.",
     );
   });
 
@@ -259,7 +259,7 @@ describe("leadSentence", () => {
       row("Skyway", glance({ next7d: range(0, 0) }, { warning: true })),
     ];
     expect(leadSentence(rows)).toBe(
-      "Mesa (2.0–6.0 in) gets the most snow over 7 days, and Skyway is under an avalanche warning.",
+      "Mesa (2.0–6.0″) gets the most snow over 7 days, and Skyway is under an avalanche warning.",
     );
   });
 
@@ -283,9 +283,9 @@ describe("leadSentence", () => {
 describe("cell words", () => {
   it("GivenWindows_ThenRangesOrOneNumberOrADash", () => {
     const g = glance({ next24h: range(0.24, 0.26), next3d: range(1, 3.25), next7d: null });
-    expect(snowCellText(g, "next24h")).toBe("0.2–0.3 in");
-    expect(snowCellText(glance({ next24h: range(1, 1) }), "next24h")).toBe("1.0 in");
-    expect(snowCellText(g, "next3d")).toBe("1.0–3.3 in");
+    expect(snowCellText(g, "next24h")).toBe("0.2–0.3″");
+    expect(snowCellText(glance({ next24h: range(1, 1) }), "next24h")).toBe("1.0″");
+    expect(snowCellText(g, "next3d")).toBe("1.0–3.3″");
     expect(snowCellText(g, "next7d")).toBe("–");
   });
 
@@ -326,7 +326,7 @@ describe("cell words", () => {
       newSnow24hInches: 4,
       depthInches: 30,
     };
-    expect(measuredSnowText(glance({}, {}, { station }))).toBe("4.0 in");
+    expect(measuredSnowText(glance({}, {}, { station }))).toBe("4.0″");
     expect(
       measuredSnowText(glance({}, {}, { station: { ...station, newSnow24hInches: null } })),
     ).toBe("–");

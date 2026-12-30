@@ -1,6 +1,7 @@
 // The Areas page's comparison table (MEDI-318, docs/product/redesign.md, "Areas page"): its
 // columns, how each sorts, the sort kept on the device, the lead sentence and each cell's words.
 // Pure functions only: no React, no fetch, no clock. The numbers come from the glance (MEDI-293).
+import { length, lengthRange } from "../../lib/units";
 import type { ApiArea } from "./areas";
 import type { ApiBandDangers, ApiGlance, ApiSnowRange, GlanceResult } from "./glance";
 
@@ -164,17 +165,12 @@ export function writeSort(store: SortStore | null, sort: AreaSort): void {
   }
 }
 
-/** "1.4", one decimal, as the forecast page writes inches. */
-function inches(value: number): string {
-  return value.toFixed(1);
-}
+/** One decimal, as the forecast page writes snow: "1.4″". */
+const TENTHS = { rounding: "tenths" } as const;
 
-/** A snow range as the day cards write it, "2.0–5.5 in", one number when they agree, or a dash. */
+/** A snow range as the day cards write it, "2.0–5.5″", one number when they agree, or a dash. */
 export function snowRangeText(range: ApiSnowRange | null): string {
-  if (!range) return "–";
-  const low = inches(range.low);
-  const high = inches(range.high);
-  return low === high ? `${high} in` : `${low}–${high} in`;
+  return range ? lengthRange(range.low, range.high, TENTHS) : "–";
 }
 
 const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
@@ -272,7 +268,7 @@ export function snowCellText(glance: ApiGlance, key: "next24h" | "next3d" | "nex
 /** The Last 24 h cell: the nearest SNOTEL station's measured new snow, or a dash. */
 export function measuredSnowText(glance: ApiGlance): string {
   const measured = glance.station?.newSnow24hInches;
-  return measured == null ? "–" : `${inches(measured)} in`;
+  return measured == null ? "–" : length(measured, TENTHS);
 }
 
 /** The peak gust in the next 24 hours with where it comes from, "41 mph W", or a dash. */
