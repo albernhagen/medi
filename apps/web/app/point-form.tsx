@@ -1,5 +1,5 @@
 // The latitude and longitude form. A plain GET form to /forecast, so it works without JavaScript
-// and the point stays in the address. The home page and /forecast without a point both show it.
+// and the point stays in the address. /forecast without a point shows it.
 import type { LookupInput } from "../lib/coordinates";
 
 export function PointForm({

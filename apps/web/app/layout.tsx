@@ -5,6 +5,7 @@ import { THEME_SCRIPT } from "../lib/theme";
 import "./globals.css";
 import { hasSession } from "./search/load";
 import { AppShell, ShellSearch } from "./shell/app-shell";
+import { Nav } from "./shell/nav";
 
 // Sofia Sans and, for the day snow ranges only, Sofia Sans Semi Condensed (design.md, Type). Both
 // are variable fonts served by the app from app/fonts, so no page asks another site for a font.
@@ -28,14 +29,18 @@ const sofiaSemiCondensed = localFont({
 export const metadata: Metadata = {
   title: "Medi",
   description: "Mountain weather and avalanche forecasts.",
+  // Medi is private: search engines should not list even the sign-in page (MEDI-413).
+  robots: { index: false, follow: false },
 };
 
 // `area` is the @area slot: the area header on /forecast, empty on every other page. The header's
-// search box shows only with a session cookie; signed out, it could find nothing (MEDI-310).
+// search box and page links show only with a session cookie; signed out, they lead nowhere
+// (MEDI-310, MEDI-413).
 export default async function RootLayout({
   children,
   area,
 }: Readonly<{ children: ReactNode; area?: ReactNode }>) {
+  const signedIn = await hasSession();
   return (
     // The head script sets data-theme on <html> before React loads, so React must not treat that
     // attribute as a mismatch.
@@ -48,7 +53,11 @@ export default async function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>
-        <AppShell areaHeader={area} search={(await hasSession()) ? <ShellSearch /> : null}>
+        <AppShell
+          areaHeader={area}
+          search={signedIn ? <ShellSearch /> : null}
+          nav={signedIn ? <Nav /> : null}
+        >
           {children}
         </AppShell>
       </body>

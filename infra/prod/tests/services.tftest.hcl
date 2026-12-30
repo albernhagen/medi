@@ -106,6 +106,22 @@ run "only_the_right_github_jobs_sign_in" {
   }
 }
 
+# Editing a comment mustn't ask for an apply, and every rule must still be sent.
+run "firestore_rules_are_sent_without_comments" {
+  command = plan
+
+  assert {
+    condition = google_firebaserules_ruleset.firestore.source[0].files[0].content == join("", [
+      for line in split("\n", trimspace(file("../../firestore.rules"))) : "${line}\n" if !startswith(trimspace(line), "//")
+    ])
+    error_message = "Only the lines that are just a comment may be left out."
+  }
+  assert {
+    condition     = strcontains(google_firebaserules_ruleset.firestore.source[0].files[0].content, "allow read, write: if false;")
+    error_message = "The rule that refuses every client must be sent."
+  }
+}
+
 # A new setting must never bring the image back under Terraform (ADR-0110).
 run "a_setting_change_leaves_the_running_revision_alone" {
   command = plan

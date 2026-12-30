@@ -1,6 +1,6 @@
 # App shell
 
-Every page renders inside the app shell (MEDI-57): a top bar with Medi's name, the search box and "Use my location" on signed-in pages ([place search](place-search.md#search-box-in-the-header-medi-310), MEDI-310), the navigation and the area header, and a footer with the light/dark theme switch (moved from the top bar by MEDI-290). The root layout (`apps/web/app/layout.tsx`) adds it, so new pages get it without doing anything. The code is in `apps/web/app/shell/`, the theme rules in `apps/web/lib/theme.ts`.
+Every page renders inside the app shell (MEDI-57): a top bar with Medi's name, the search box and "Use my location" on signed-in pages ([place search](place-search.md#search-box-in-the-header-medi-310), MEDI-310), the navigation (signed-in pages too, MEDI-413) and the area header, and a footer with the light/dark theme switch (moved from the top bar by MEDI-290). The root layout (`apps/web/app/layout.tsx`) adds it, so new pages get it without doing anything. The code is in `apps/web/app/shell/`, the theme rules in `apps/web/lib/theme.ts`.
 
 ## Product
 
