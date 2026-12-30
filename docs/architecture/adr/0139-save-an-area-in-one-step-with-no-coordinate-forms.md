@@ -17,7 +17,7 @@ Since MEDI-310 every signed-in page has a place search in its header that opens 
 - "Save this area" on a forecast page is a form with one button. It posts the point and the place name the page's heading shows to a server action, which calls the existing `POST /areas` with the session's token. No new API route. The user renames the area afterwards with the Areas page's existing rename (`PATCH /areas/{id}`).
 - The name is the place name, cut to the API's 60 characters. A place with no usable name is named by its coordinates, so the save never fails on the name.
 - The Areas page has no add form, and the home page and `/forecast` have no latitude and longitude form. `/forecast?latitude=…&longitude=…` still reads its point from the address, for the search, the Areas rows and links.
-- A signed-in visit to `/` goes to `/areas`. Signed out, `/` shows only the sign-in link.
+- A visit to `/` goes to `/areas`. Signed out, every route goes to sign-in first ([ADR-0143](0143-the-whole-web-portal-needs-sign-in.md)).
 - A save whose session is missing or refused goes to sign-in and back to the same forecast, through ADR-0070's return-path rule.
 
 This replaces ADR-0070's consequence that the home page's coordinate form stays. Its sign-in and return-path rules are unchanged.
