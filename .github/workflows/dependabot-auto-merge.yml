@@ -43,6 +43,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
-      - uses: albernhagen/andy-intelligence/platform/actions/dependabot-auto-merge@fc9c447fbd17d200becf69907781cb7cfcad3ad1 # main
+      - uses: albernhagen/andy-intelligence/platform/actions/dependabot-auto-merge@15a24d4626dc2ac2aed89346a242ac2ed9eb9576 # main
         with:
           github-token: ${{ github.token }}
