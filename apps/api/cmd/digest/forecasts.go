@@ -11,6 +11,7 @@ import (
 	"medi/internal/digest"
 	"medi/internal/summary"
 	"medi/internal/types"
+	"medi/internal/weather"
 )
 
 // summaryMaxAge is the oldest stored summary the email shows. The API makes them; a summary from
@@ -41,6 +42,10 @@ type read struct {
 type forecasts struct {
 	locate func(lat, lon float64) (*types.ForecastPoint, error)
 	build  func(types.ForecastPoint) (*summary.Bundle, error)
+	// glance is the area glance's snow and gust for the overview table (MEDI-305). It reads the
+	// forecast build just fetched, from the same cache, so it costs no call; nil leaves the table's
+	// snow and gust as dashes.
+	glance func(types.ForecastPoint) (*weather.Today, error)
 	// store is nil when there are no stored summaries to read.
 	store  summary.Store
 	now    func() time.Time
@@ -124,6 +129,15 @@ func (f *forecasts) read(ctx context.Context, a digest.Area) (digest.Forecast, e
 	}
 	now := f.now()
 	fc := forecastFrom(bundle, now)
+	if f.glance != nil {
+		today, err := f.glance(*point)
+		if err != nil {
+			// The table's snow and gust are optional: the row shows dashes.
+			f.logger.Warn("digest: could not read the area glance; the overview shows dashes", "error", err)
+		} else {
+			fc.Outlook = outlookFrom(today)
+		}
+	}
 	if f.store != nil {
 		c, _, found, err := summary.Latest(ctx, f.store, bundle, now, summaryMaxAge)
 		switch {
@@ -179,6 +193,9 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 			{Name: "Below treeline", Level: levelOf(day.Lower)},
 		}
 		out.KeyMessages = keyMessages(av)
+		for _, p := range av.Problems {
+			out.Problems = append(out.Problems, digest.Problem{Name: p.Name, Likelihood: p.Likelihood, SizeMin: p.SizeMin, SizeMax: p.SizeMax})
+		}
 		if av.ExpiresAt != nil {
 			out.ExpiresAt = *av.ExpiresAt
 		}
@@ -187,7 +204,7 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 		}
 		out.Full = fullForecast(av, b.TimeZone)
 	}
-	fc := digest.Forecast{Avalanche: out}
+	fc := digest.Forecast{Avalanche: out, Warning: out.Full != nil && hasWarning(av)}
 	fc.WeatherSource, fc.WeatherURL = weatherSource(b)
 	addForecastText(&fc, b)
 	if b.Weather.Missing != "" {
@@ -205,6 +222,38 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 		fc.Weather = append(fc.Weather, day)
 	}
 	return fc
+}
+
+// hasWarning is true when the center attached a warning to its forecast.
+func hasWarning(av summary.AvalancheSection) bool {
+	for _, n := range av.Notices {
+		if n.Kind == "warning" {
+			return true
+		}
+	}
+	return false
+}
+
+// outlookFrom is the glance's snow ranges and peak gust for the overview table; nil for no glance.
+func outlookFrom(t *weather.Today) *digest.Outlook {
+	if t == nil {
+		return nil
+	}
+	span := func(r *weather.SnowRange) *digest.SnowSpan {
+		if r == nil {
+			return nil
+		}
+		return &digest.SnowSpan{LowIn: r.Low, HighIn: r.High}
+	}
+	o := &digest.Outlook{Snow24h: span(t.Next24h), Snow3d: span(t.Next3d), Snow7d: span(t.Next7d)}
+	if g := t.PeakGust; g != nil {
+		mph := g.Mph
+		o.GustMph = &mph
+		if g.DirectionDeg != nil {
+			o.GustFrom = types.NewWindDirection(*g.DirectionDeg).Cardinal
+		}
+	}
+	return o
 }
 
 // localDate is the calendar date at the area, as YYYY-MM-DD.

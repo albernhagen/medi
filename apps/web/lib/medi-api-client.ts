@@ -1645,6 +1645,12 @@ function hourlyModel(value: unknown, length: number): ApiHourlyModel | undefined
     if (!series) return undefined;
     out[field] = series;
   }
+  // Optional, since a model may leave it out; when it is there it must be one value per hour.
+  if (value.freezingLevel !== undefined) {
+    const series = values(value.freezingLevel, length);
+    if (!series) return undefined;
+    out.freezingLevel = series;
+  }
   return out as ApiHourlyModel;
 }
 

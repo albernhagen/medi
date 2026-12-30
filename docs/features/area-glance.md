@@ -4,7 +4,7 @@ Each row on `/areas` shows today's snow, strongest gust and avalanche danger for
 
 One in, one out: nothing is replaced. The rows gain one line, and the API gains one route.
 
-The glance also carries the numbers the Areas page's comparison table and the email's overview table will show (MEDI-293, `docs/product/redesign.md`, "Areas page"): the area's elevation, snow ranges for the next 24 hours, 3 days and 7 days, the peak gust and the high and low, danger by band for today and tomorrow with today's problems, and the nearest SNOTEL station. The rows don't show them yet; the tables are their own tickets. It never carries chances of snow: they cost about five times a forecast. MEDI-293 replaces the glance's small Open-Meteo request with the saved full forecast ([ADR-0132](../architecture/adr/0132-area-glance-reads-the-saved-forecast.md)).
+The glance also carries the numbers the Areas page's comparison table and the email's overview table will show (MEDI-293, `docs/product/redesign.md`, "Areas page"): the area's elevation, snow ranges for the next 24 hours, 3 days and 7 days, the peak gust and the high and low, danger by band for today and tomorrow with today's problems, and the nearest SNOTEL station. The daily email's overview table shows the snow ranges and the peak gust (MEDI-305, [daily digest](daily-digest.md)); the Areas page's rows don't show them yet, its table is its own ticket. It never carries chances of snow: they cost about five times a forecast. MEDI-293 replaces the glance's small Open-Meteo request with the saved full forecast ([ADR-0132](../architecture/adr/0132-area-glance-reads-the-saved-forecast.md)).
 
 ## Product
 
