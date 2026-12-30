@@ -1,6 +1,8 @@
 // Package firestoreareas is the adapter for areas.Store (MEDI-96, ADR-0067, ADR-0069): each area is the
 // Firestore document users/{uid}/areas/{areaId}, holding name, latitude, longitude, placeName,
-// createdAt and, from MEDI-347, placeId (the shared place, ADR-0135) and elevationFeet. It calls Firestore's REST API through internal/firestorerest.
+// createdAt and, from MEDI-347, placeId (the shared place, ADR-0135) and elevationFeet, and from MEDI-348
+// elevations (an array of maps with label and feet). It calls Firestore's REST API through
+// internal/firestorerest.
 //
 // Create counts the user's areas and writes the new one in one transaction. The transaction also
 // reads and writes the user's document (users/{uid}, field areasChangedAt), so two creates at
@@ -66,6 +68,48 @@ type value struct {
 	DoubleValue    *float64 `json:"doubleValue,omitempty"`
 	IntegerValue   *string  `json:"integerValue,omitempty"`
 	TimestampValue *string  `json:"timestampValue,omitempty"`
+	ArrayValue     *array   `json:"arrayValue,omitempty"`
+	MapValue       *mapping `json:"mapValue,omitempty"`
+}
+
+type array struct {
+	Values []value `json:"values,omitempty"`
+}
+
+type mapping struct {
+	Fields map[string]value `json:"fields,omitempty"`
+}
+
+// elevationsValue is the area's elevations as a Firestore array of {label, feet} maps.
+func elevationsValue(list []areas.Elevation) value {
+	values := make([]value, 0, len(list))
+	for _, e := range list {
+		values = append(values, value{MapValue: &mapping{Fields: map[string]value{
+			"label": stringValue(e.Label),
+			"feet":  doubleValue(e.Feet),
+		}}})
+	}
+	return value{ArrayValue: &array{Values: values}}
+}
+
+// elevations reads the elevations array; an entry missing its label or feet is skipped.
+func (v value) elevations() []areas.Elevation {
+	if v.ArrayValue == nil {
+		return nil
+	}
+	var out []areas.Elevation
+	for _, item := range v.ArrayValue.Values {
+		if item.MapValue == nil {
+			continue
+		}
+		label := item.MapValue.Fields["label"].StringValue
+		feet, ok := item.MapValue.Fields["feet"].number()
+		if label == nil || !ok {
+			continue
+		}
+		out = append(out, areas.Elevation{Label: *label, Feet: feet})
+	}
+	return out
 }
 
 type document struct {
@@ -104,6 +148,9 @@ func fields(a areas.Area) map[string]value {
 		f["placeId"] = stringValue(a.PlaceID)
 		f["elevationFeet"] = doubleValue(a.ElevationFeet)
 	}
+	if len(a.Elevations) > 0 {
+		f["elevations"] = elevationsValue(a.Elevations)
+	}
 	return f
 }
 
@@ -132,6 +179,8 @@ func toArea(d document) (areas.Area, error) {
 	if e, ok := d.Fields["elevationFeet"].number(); ok {
 		a.ElevationFeet = e
 	}
+	// Areas saved before MEDI-348 have none; areas.Service fills in the place's own on read.
+	a.Elevations = d.Fields["elevations"].elevations()
 	return a, nil
 }
 
@@ -189,6 +238,78 @@ func (s *Store) List(ctx context.Context, userID string) ([]areas.Area, error) {
 		list = append(list, a)
 	}
 	return list, nil
+}
+
+// pointsPageSize is how many areas ListPoints reads a page: about 300 bytes each, well under
+// firestorerest.MaxBodyBytes.
+const pointsPageSize = 500
+
+// ListPoints returns the point of every user's saved areas, without the user or the name, for a job
+// that covers all of them. unreadable counts the area documents with no usable point, which are left
+// out. It refuses to read more than maxAreas.
+func (s *Store) ListPoints(ctx context.Context, maxAreas int) (points []areas.Point, unreadable int, err error) {
+	after := ""
+	for {
+		page, err := s.pointsPage(ctx, after)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, d := range page {
+			latitude, latOK := d.Fields["latitude"].number()
+			longitude, lonOK := d.Fields["longitude"].number()
+			if !latOK || !lonOK {
+				unreadable++
+				continue
+			}
+			points = append(points, areas.Point{Latitude: latitude, Longitude: longitude})
+		}
+		if len(points)+unreadable > maxAreas {
+			return nil, 0, fmt.Errorf("more than %d saved areas: refusing to read further", maxAreas)
+		}
+		if len(page) < pointsPageSize {
+			return points, unreadable, nil
+		}
+		after = page[len(page)-1].Name
+	}
+}
+
+// pointsPage reads up to pointsPageSize areas of every user, in name order, after the named one.
+func (s *Store) pointsPage(ctx context.Context, after string) ([]document, error) {
+	query := map[string]any{
+		"from": []map[string]any{{"collectionId": AreasCollection, "allDescendants": true}},
+		"select": map[string]any{"fields": []map[string]any{
+			{"fieldPath": "latitude"}, {"fieldPath": "longitude"},
+		}},
+		"orderBy": []map[string]any{{"field": map[string]any{"fieldPath": "__name__"}}},
+		"limit":   pointsPageSize,
+	}
+	if after != "" {
+		query["startAt"] = map[string]any{"values": []map[string]any{{"referenceValue": after}}, "before": false}
+	}
+	status, body, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("runQuery"), map[string]any{"structuredQuery": query})
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, &firestorerest.StatusError{Status: status}
+	}
+	var entries []struct {
+		Document *document       `json:"document"`
+		Error    json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return nil, fmt.Errorf("firestore query answer is not JSON: %w", err)
+	}
+	var page []document
+	for _, e := range entries {
+		if e.Error != nil {
+			return nil, errors.New("firestore query answer holds an error")
+		}
+		if e.Document != nil {
+			page = append(page, *e.Document)
+		}
+	}
+	return page, nil
 }
 
 // Get reads one area. A missing one, or another user's, is ErrNotFound.
@@ -338,6 +459,14 @@ func (s *Store) LinkPlace(ctx context.Context, userID, areaID, placeID string, e
 		"placeId":       stringValue(placeID),
 		"elevationFeet": doubleValue(elevationFeet),
 	})
+}
+
+// SetElevations replaces the area's elevations. The area must exist, so a missing one is ErrNotFound.
+func (s *Store) SetElevations(ctx context.Context, userID, areaID string, elevations []areas.Elevation) (areas.Area, error) {
+	if err := checkIDs(userID, areaID); err != nil {
+		return areas.Area{}, err
+	}
+	return s.patch(ctx, userID, areaID, map[string]value{"elevations": elevationsValue(elevations)})
 }
 
 // patch sets only the fields given on an existing area and returns the whole area.

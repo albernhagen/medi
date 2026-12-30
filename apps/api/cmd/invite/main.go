@@ -1,5 +1,5 @@
 // Command invite adds, removes or lists the emails on Medi's invite list in Firestore (MEDI-94,
-// ADR-0066). It needs an explicit project ID and prints which project it changed:
+// ADR-0066, ADR-0168). It needs an explicit project ID and prints which project it changed:
 //
 //	invite -project demo-medi add friend@example.com
 //	invite -project demo-medi remove friend@example.com
@@ -58,8 +58,7 @@ func newStore(t target, getenv func(string) string) (store, error) {
 		if token == "" {
 			return nil, errors.New("set GOOGLE_OAUTH_ACCESS_TOKEN, for example to $(gcloud auth print-access-token), or FIRESTORE_EMULATOR_HOST for the local emulator")
 		}
-		opts.Tokens = firestoreinvites.StaticToken(token)
-		opts.UserProject = t.project
+		opts.AccessToken = token
 	}
 	return firestoreinvites.New(opts)
 }

@@ -6,9 +6,10 @@
 # | medi-web       | the web service  | invoke the API; read the Google client secret                |
 # | medi-api       | the API          | read and write Firestore; read the Claude key and owner email |
 # | medi-digest    | the digest job   | the same as the API, plus read sign-in accounts and the Resend key |
-# | medi-scheduler | Cloud Scheduler  | start the digest job                                         |
+# | medi-forecast-check | the forecast check job | read and write Firestore                          |
+# | medi-scheduler | Cloud Scheduler  | start the three jobs                                         |
 #
-# medi-deploy, which GitHub Actions uses, is in deployer.tf, medi-tf-plan in planner.tf, and medi-tf-check and medi-tf-apply in applier.tf.
+# medi-video-forecast, which runs the video job, is in video-forecast.tf. medi-deploy, which GitHub Actions uses, is in deployer.tf, medi-tf-plan in planner.tf, and medi-tf-check and medi-tf-apply in applier.tf.
 
 resource "google_service_account" "web" {
   account_id   = "medi-web"
@@ -28,6 +29,12 @@ resource "google_service_account" "digest" {
   depends_on   = [module.project_env]
 }
 
+resource "google_service_account" "forecast_check" {
+  account_id   = "medi-forecast-check"
+  display_name = "Runtime: forecast check job"
+  depends_on   = [module.project_env]
+}
+
 resource "google_service_account" "scheduler" {
   account_id   = "medi-scheduler"
   display_name = "Starts the digest job"
@@ -37,8 +44,10 @@ resource "google_service_account" "scheduler" {
 # Firestore has no narrower grant than the project for a single database's documents.
 resource "google_project_iam_member" "firestore" {
   for_each = {
-    api    = google_service_account.api.email
-    digest = google_service_account.digest.email
+    api            = google_service_account.api.email
+    digest         = google_service_account.digest.email
+    video-forecast = google_service_account.video_forecast.email
+    forecast-check = google_service_account.forecast_check.email
   }
   project = var.project_id
   role    = "roles/datastore.user"

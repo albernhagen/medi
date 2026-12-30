@@ -59,7 +59,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Saves a named point in the US or Canada for the signed-in user. With placeId, the area takes that shared place's name, point and elevation. Without it, the name is trimmed and must be 1 to 60 characters with no control characters, and the area is linked to the shared place at its point, or a new one made from the name, kind and point when none is there (place names are seen by every signed-in user). The point is looked up (cached) for its place name. A user may save at most 25 areas. No route says which users saved a place.",
+                "description": "Saves a named point in the US or Canada for the signed-in user. With placeId, the area takes that shared place's name, point and elevation. Without it, the name is trimmed and must be 1 to 60 characters with no control characters, and the area is linked to the shared place at its point, or a new one made from the name, kind and point when none is there (place names are seen by every signed-in user). The point is looked up (cached) for its place name. A user may save at most 25 areas. No route says which users saved a place. elevations, 1 to 3, are the elevations to follow: the first is always the place's own (its feet are ignored), each other must be 0 to 20,500 ft and within 6,000 ft of it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -96,7 +96,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "bad body (invalid_request), name (invalid_name), coordinates (invalid_point), kind (invalid_kind) or an unknown placeId (place_not_found)",
+                        "description": "bad body (invalid_request), name (invalid_name), coordinates (invalid_point), kind (invalid_kind), an unknown placeId (place_not_found), more than 3 elevations (too_many_elevations), an elevation out of range or with no feet (invalid_elevation) or a bad label (invalid_elevation_label)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -245,6 +245,204 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "the saved areas can't be changed (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/areas/{id}/elevations": {
+            "put": {
+                "description": "Replaces the 1 to 3 elevations of one of the signed-in user's areas (MEDI-348). The first is always the place's own: it can be relabelled but not removed, and its feet are ignored. Each other must be 0 to 20,500 ft and within 6,000 ft of the place's own. When any entry is refused, nothing changes. Another user's area answers 404, like a missing one.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Set the elevations followed at a saved area",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Area ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The whole list",
+                        "name": "elevations",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.SetAreaElevationsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AreaResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "bad body (invalid_request), more than 3 (too_many_elevations), one out of range or with no feet (invalid_elevation) or a bad label (invalid_elevation_label)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such area for this user (code not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "the area is not linked to its place yet, so its own elevation is unknown (code no_own_elevation)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be changed (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/areas/{id}/elevations/suggested": {
+            "get": {
+                "description": "Returns the place's own elevation and 1,500 ft above it, when that is within 20,500 ft (MEDI-348). Medi holds no ski area base or top elevations yet, so none are suggested. Reads only what is stored; makes no outside call. Another user's area answers 404, like a missing one.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Suggest elevations to follow at a saved area",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Area ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.SuggestedElevationsResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such area for this user (code not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "the area is not linked to its place yet, so its own elevation is unknown (code no_own_elevation)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be read (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/areas/{id}/forecast-scores": {
+            "get": {
+                "description": "For one of the caller's saved areas: for each model and each days-ahead value (1 to 3), over the 60 days that end yesterday at the nearest SNOTEL station within 25 miles, the forecast water divided by the measured water, the daily correlation and the days counted. A day with no reading or no forecast is left out, never counted as 0. A score with fewer than 20 days or less than 1 in of measured water has a null ratio and correlation. The past forecasts are Open-Meteo's previous runs at the station's point and elevation. No station in range is a 200 with status no_station. Scores are cached per station for 6 hours.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Score each weather model's water forecast against the nearest SNOTEL station",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Area ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.ForecastScoresResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such area for this user (code not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "SNOTEL or Open-Meteo failed (code source_failed)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Open-Meteo's daily calls are used up (code daily_limit)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -1316,7 +1514,7 @@ const docTemplate = `{
         },
         "/weather/forecast": {
             "get": {
-                "description": "Looks up the point (elevation, place, time zone), then the forecast at that elevation from each weather model. Values are in US units, named in ` + "`" + `units` + "`" + `; a missing value is null, never 0. Each call can spend Open-Meteo calls, up to the daily cap.",
+                "description": "Looks up the point (elevation, place, time zone), then the forecast at that elevation from each weather model. Values are in US units, named in ` + "`" + `units` + "`" + `; a missing value is null, never 0. Each call can spend Open-Meteo calls, up to the daily cap. With elevationFeet, the forecast is worked out at that elevation from the one at the point's own (derived true): temperature, feels-like, the rain or snow split, the snow ratio and snowfall follow the height; water, wind, gusts, cloud, humidity and freezing level do not. No Open-Meteo call is made for the other elevation.",
                 "produces": [
                     "application/json"
                 ],
@@ -1344,6 +1542,13 @@ const docTemplate = `{
                         "name": "longitude",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "number",
+                        "example": 12518,
+                        "description": "Elevation in feet to work the forecast out at: 0 to 20,500 and within 6,000 of the point's own",
+                        "name": "elevationFeet",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -1354,7 +1559,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "latitude or longitude missing or out of range",
+                        "description": "latitude or longitude missing or out of range, or elevationFeet not a number or out of range (code invalid_elevation)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -1382,7 +1587,7 @@ const docTemplate = `{
         },
         "/weather/probabilities": {
             "get": {
-                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap.",
+                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation.",
                 "produces": [
                     "application/json"
                 ],
@@ -1410,6 +1615,13 @@ const docTemplate = `{
                         "name": "longitude",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "number",
+                        "example": 12518,
+                        "description": "Elevation in feet to work the chances out at: 0 to 20,500 and within 6,000 of the point's own",
+                        "name": "elevationFeet",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -1420,7 +1632,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "latitude or longitude missing or out of range",
+                        "description": "latitude or longitude missing or out of range, or elevationFeet not a number or out of range (code invalid_elevation)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -1508,6 +1720,33 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "main.AreaElevation": {
+            "type": "object",
+            "properties": {
+                "feet": {
+                    "type": "number",
+                    "example": 11018
+                },
+                "label": {
+                    "type": "string",
+                    "example": "Pass"
+                }
+            }
+        },
+        "main.AreaElevationRequest": {
+            "type": "object",
+            "properties": {
+                "feet": {
+                    "type": "number",
+                    "example": 12518
+                },
+                "label": {
+                    "description": "Label is at most 60 characters. Empty gives \"Place\" for the first and the feet for the others.",
+                    "type": "string",
+                    "example": "Skin track top"
+                }
+            }
+        },
         "main.AreaGlanceAvalanche": {
             "type": "object",
             "properties": {
@@ -1822,6 +2061,13 @@ const docTemplate = `{
                     "description": "ElevationFeet is the shared place's elevation; 0 until the area is linked.",
                     "type": "number",
                     "example": 11018
+                },
+                "elevations": {
+                    "description": "Elevations are the 1 to 3 elevations followed at the area (MEDI-348). The first is always the\nplace's own, elevationFeet; pass any of them to the forecast routes as elevationFeet. Empty while\nthe area is not linked to its place (placeId is empty), since its own elevation is not known. An\nelevation that no longer fits the limits for the place's elevation is left out.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaElevation"
+                    }
                 },
                 "id": {
                     "type": "string",
@@ -2610,6 +2856,13 @@ const docTemplate = `{
         "main.CreateAreaRequest": {
             "type": "object",
             "properties": {
+                "elevations": {
+                    "description": "Elevations are the elevations to follow, 1 to 3; the first is the place's own. Left out, the area\nfollows only the place's own.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaElevationRequest"
+                    }
+                },
                 "kind": {
                     "description": "Kind is the new place's kind: peak, pass, ski area, town, trailhead, lake or other (the\ndefault). Ignored with placeId.",
                     "type": "string",
@@ -2685,6 +2938,121 @@ const docTemplate = `{
                     "description": "URL links to the original on forecast.weather.gov.",
                     "type": "string",
                     "example": "https://forecast.weather.gov/product.php?site=GJT\u0026issuedby=GJT\u0026product=AFD"
+                }
+            }
+        },
+        "main.ForecastScore": {
+            "type": "object",
+            "properties": {
+                "correlation": {
+                    "description": "Correlation is the daily Pearson correlation, -1 to 1. Null when the ratio is, or when the daily\nwater did not vary.",
+                    "type": "number",
+                    "example": 0.81
+                },
+                "days": {
+                    "description": "Days is how many days had both a measured reading and a forecast value.",
+                    "type": "integer",
+                    "example": 54
+                },
+                "daysAhead": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "forecastInches": {
+                    "type": "number",
+                    "example": 7.1
+                },
+                "measuredInches": {
+                    "description": "MeasuredInches and ForecastInches are the water summed over those days.",
+                    "type": "number",
+                    "example": 6.2
+                },
+                "model": {
+                    "type": "string",
+                    "example": "gfs_seamless"
+                },
+                "ratio": {
+                    "description": "Ratio is forecast water divided by measured water: above 1 forecast too much. Null with fewer than\nminDays days or less than minMeasuredInches measured.",
+                    "type": "number",
+                    "example": 1.15
+                }
+            }
+        },
+        "main.ForecastScoresResponse": {
+            "type": "object",
+            "properties": {
+                "areaId": {
+                    "type": "string",
+                    "example": "q3Xk9TzP2mLwR8sVb1Yc"
+                },
+                "from": {
+                    "description": "From and To are the scored period's first and last day on the station's calendar, YYYY-MM-DD: the\n60 days that end yesterday.",
+                    "type": "string",
+                    "example": "2026-10-31"
+                },
+                "minDays": {
+                    "description": "MinDays and MinMeasuredInches are what a score needs before it has a ratio and correlation.",
+                    "type": "integer",
+                    "example": 20
+                },
+                "minMeasuredInches": {
+                    "type": "number",
+                    "example": 1
+                },
+                "scores": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ForecastScore"
+                    }
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.SnowDepthSource"
+                    }
+                },
+                "station": {
+                    "$ref": "#/definitions/main.ForecastScoresStation"
+                },
+                "status": {
+                    "description": "Status is ok, or no_station when no SNOTEL station is within 25 miles: then there is no station, no\nperiod and no scores.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "no_station"
+                    ],
+                    "example": "ok"
+                },
+                "to": {
+                    "type": "string",
+                    "example": "2026-12-29"
+                }
+            }
+        },
+        "main.ForecastScoresStation": {
+            "type": "object",
+            "properties": {
+                "distance": {
+                    "description": "Distance is from the area's point, in miles, in a straight line.",
+                    "type": "number",
+                    "example": 0.5
+                },
+                "elevation": {
+                    "description": "Elevation is in feet.",
+                    "type": "number",
+                    "example": 11060
+                },
+                "id": {
+                    "type": "string",
+                    "example": "713"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Red Mountain Pass"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"
                 }
             }
         },
@@ -3115,6 +3483,17 @@ const docTemplate = `{
                 }
             }
         },
+        "main.SetAreaElevationsRequest": {
+            "type": "object",
+            "properties": {
+                "elevations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaElevationRequest"
+                    }
+                }
+            }
+        },
         "main.SnowDepthDay": {
             "type": "object",
             "properties": {
@@ -3345,6 +3724,17 @@ const docTemplate = `{
                 "temperature": {
                     "type": "string",
                     "example": "F"
+                }
+            }
+        },
+        "main.SuggestedElevationsResponse": {
+            "type": "object",
+            "properties": {
+                "elevations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaElevation"
+                    }
                 }
             }
         },
@@ -3746,6 +4136,16 @@ const docTemplate = `{
                 "daily": {
                     "$ref": "#/definitions/main.WeatherDaily"
                 },
+                "derived": {
+                    "description": "Derived is true when the answer is for point.elevation but was worked out from the stored forecast at\nderivedFromElevation, with no new Open-Meteo call.",
+                    "type": "boolean",
+                    "example": true
+                },
+                "derivedFromElevation": {
+                    "description": "DerivedFromElevation is the place's own elevation, in feet, the answer was worked out from. Left out\nwhen the answer is not derived.",
+                    "type": "number",
+                    "example": 11018
+                },
                 "fetchedAt": {
                     "description": "FetchedAt is when the data came from Open-Meteo, in UTC. It can be up to 6 hours old while the daily\ncall limit is reached or Open-Meteo fails. Left out when unknown.",
                     "type": "string",
@@ -3759,6 +4159,18 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/main.WeatherModel"
                     }
+                },
+                "notes": {
+                    "description": "Notes are plain sentences about what moves with the height and what does not. Left out when the\nanswer is not derived.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "Worked out from the forecast at 11",
+                        "018 ft. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation",
+                        " because the models can't tell them apart."
+                    ]
                 },
                 "point": {
                     "$ref": "#/definitions/main.WeatherForecastPoint"
@@ -3939,6 +4351,16 @@ const docTemplate = `{
                 "daily": {
                     "$ref": "#/definitions/main.ProbabilityDates"
                 },
+                "derived": {
+                    "description": "Derived is true when the answer is for point.elevation but was worked out from the stored forecast at\nderivedFromElevation, with no new Open-Meteo call.",
+                    "type": "boolean",
+                    "example": true
+                },
+                "derivedFromElevation": {
+                    "description": "DerivedFromElevation is the place's own elevation, in feet, the answer was worked out from. Left out\nwhen the answer is not derived.",
+                    "type": "number",
+                    "example": 11018
+                },
                 "fetchedAt": {
                     "description": "FetchedAt is when the data came from Open-Meteo, in UTC. Left out when unknown.",
                     "type": "string",
@@ -3953,6 +4375,18 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/main.ProbabilityModel"
                     }
+                },
+                "notes": {
+                    "description": "Notes are plain sentences about what moves with the height and what does not. Left out when the\nanswer is not derived.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "Worked out from the forecast at 11",
+                        "018 ft. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation",
+                        " because the models can't tell them apart."
+                    ]
                 },
                 "percentiles": {
                     "description": "Percentiles names the percentiles in every spread, in order: p10, p25, p50, p75 and p90.",

@@ -4,9 +4,9 @@ MEDI-420, [ADR-0146](../architecture/adr/0146-video-transcripts-from-gemini.md),
 
 ## Entry point and boundaries
 
-| Entry point                              | Who can run it                                                                         | Credentials                                                                                                  |
-| ---------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `videoforecast` command (`apps/api/cmd`) | A developer on their own machine (`demo-` project); in prod, a Cloud Run job (not yet) | `MEDI_GEMINI_APIKEY`, `MEDI_YOUTUBE_APIKEY` from the environment; Firestore: the job's metadata server token |
+| Entry point                              | Who can run it                                                                                          | Credentials                                                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `videoforecast` command (`apps/api/cmd`) | A developer on their own machine (`demo-` project); in prod, a Cloud Run job started by Cloud Scheduler | `MEDI_GEMINI_APIKEY`, `MEDI_YOUTUBE_APIKEY` from the environment; Firestore: the job's metadata server token |
 
 It has no inbound port. It calls three services, each over HTTPS: `www.googleapis.com/youtube/v3` (YouTube Data API), `generativelanguage.googleapis.com` (Gemini) and Firestore. It never calls youtube.com; Gemini reads the public video itself.
 

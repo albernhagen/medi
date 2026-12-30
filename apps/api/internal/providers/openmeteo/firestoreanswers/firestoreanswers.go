@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"medi/internal/firestorerest"
@@ -102,6 +103,75 @@ func (s *Store) Get(ctx context.Context, key string) (*openmeteo.StoredAnswer, e
 		return nil, fmt.Errorf("saved open-meteo answer does not unzip: %w", err)
 	}
 	return &openmeteo.StoredAnswer{Body: raw, FetchedAt: fetchedAt}, nil
+}
+
+// maxPointAnswers is the most saved answers of one point LatestForecast looks at. A point has one per
+// elevation in use, plus one per change of the request in the last day or two. At the limit it fails:
+// the query is in key order, so the newest answer could be one it didn't get.
+const maxPointAnswers = 100
+
+// LatestForecast returns the newest forecast answer saved for point since the given time, whatever
+// elevation it was asked for, or nil when there is none. It finds it by the start of the request key, so
+// the caller needs no elevation lookup, and reads only that one answer's body.
+func (s *Store) LatestForecast(ctx context.Context, point openmeteo.RoundedPoint, since time.Time) (*openmeteo.StoredAnswer, error) {
+	from := point.ForecastKeyPrefix()
+	// The prefix ends with "|"; "}" is the next character, so this is every key that starts with it.
+	to := strings.TrimSuffix(from, "|") + "}"
+	keyFilter := func(op, v string) map[string]any {
+		return map[string]any{"fieldFilter": map[string]any{
+			"field": map[string]any{"fieldPath": "key"}, "op": op, "value": value{StringValue: &v},
+		}}
+	}
+	status, body, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("runQuery"), map[string]any{
+		"structuredQuery": map[string]any{
+			"from":   []map[string]any{{"collectionId": Collection}},
+			"select": map[string]any{"fields": []map[string]any{{"fieldPath": "key"}, {"fieldPath": "fetchedAt"}}},
+			"where": map[string]any{"compositeFilter": map[string]any{"op": "AND", "filters": []map[string]any{
+				keyFilter("GREATER_THAN_OR_EQUAL", from), keyFilter("LESS_THAN", to),
+			}}},
+			"limit": maxPointAnswers,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, &firestorerest.StatusError{Status: status}
+	}
+	var entries []struct {
+		Document *document       `json:"document"`
+		Error    json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return nil, fmt.Errorf("firestore query answer is not JSON: %w", err)
+	}
+	newest, newestKey, count := since, "", 0
+	for _, e := range entries {
+		if e.Error != nil {
+			return nil, errors.New("firestore query answer holds an error")
+		}
+		if e.Document == nil {
+			continue
+		}
+		if count++; count == maxPointAnswers {
+			return nil, fmt.Errorf("the point has %d or more saved open-meteo answers, so the newest may be missing", maxPointAnswers)
+		}
+		saved, fetched := e.Document.Fields["key"], e.Document.Fields["fetchedAt"]
+		if saved.StringValue == nil || fetched.TimestampValue == nil {
+			return nil, errors.New("saved open-meteo answer is missing a field")
+		}
+		fetchedAt, err := time.Parse(time.RFC3339Nano, *fetched.TimestampValue)
+		if err != nil {
+			return nil, errors.New("saved open-meteo answer has a bad fetchedAt")
+		}
+		if fetchedAt.After(newest) {
+			newest, newestKey = fetchedAt, *saved.StringValue
+		}
+	}
+	if newestKey == "" {
+		return nil, nil
+	}
+	return s.Get(ctx, newestKey)
 }
 
 // Put saves answer under key, gzipped, with expiresAt ExpiresAfter its fetch time. A body over

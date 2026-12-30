@@ -59,6 +59,10 @@ func (failingForecasts) GetForecast(types.ForecastPoint) (*weather.Forecast, err
 	return nil, errors.New("no forecast in this test")
 }
 
+func (failingForecasts) GetForecastAtElevation(types.ForecastPoint, float64) (*weather.Forecast, error) {
+	return nil, errors.New("no forecast in this test")
+}
+
 func newProbabilitiesTestApp(loc location.Service, provider weather.EnsembleProvider) *App {
 	gin.SetMode(gin.TestMode)
 	logger := slog.New(slog.DiscardHandler)

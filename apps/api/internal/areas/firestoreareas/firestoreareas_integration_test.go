@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -56,7 +57,7 @@ func TestEmulator_GivenCreateRenameDelete_ThenListFollows(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, err := store.List(ctx, uid)
-	if err != nil || len(list) != 1 || list[0] != created {
+	if err != nil || len(list) != 1 || !reflect.DeepEqual(list[0], created) {
 		t.Fatalf("list = %+v, %v; want %+v", list, err, created)
 	}
 	renamed, err := store.Rename(ctx, uid, created.ID, "Mesa north")

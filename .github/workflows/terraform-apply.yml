@@ -73,7 +73,7 @@ jobs:
     needs: live-plan
     if: needs.live-plan.outputs.needed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     environment: apply # waits here for Andy
     permissions:
       contents: read
@@ -83,18 +83,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # A deploy changes the services this may update.
+      # A deploy changes the services this may update. Later deploys wait for this job.
       - name: Wait for a running deploy
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          for _ in $(seq 40); do
-            running="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-prod.yml/runs?status=in_progress" --jq .total_count)"
-            [ "$running" != 0 ] || exit 0
-            sleep 60
-          done
-          echo "::error::A deploy has been running for 40 minutes. Nothing was applied. Run this again when it is done."
-          exit 1
+        run: infra/prod/take-turns.sh apply
       # After the waits: an older run that is approved late, or run again, must not undo newer infrastructure.
       - run: infra/prod/refuse-stale.sh
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0

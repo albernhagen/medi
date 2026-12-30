@@ -36,13 +36,17 @@ const (
 	WaterEquivalentElement = "WTEQ"
 	// AirTempObservedElement is AWDB's element code for the observed air temperature, in degrees F.
 	AirTempObservedElement = "TOBS"
+	// PrecipIncrementElement is AWDB's element code for the day's measured precipitation (water), in inches.
+	PrecipIncrementElement = "PRCP"
 	// PrecipitationElement is AWDB's element code for the gauge's precipitation accumulation, in inches.
 	PrecipitationElement = "PREC"
 )
 
 // allowedElements are the element codes the client asks for. Any other is refused without a request.
-var allowedElements = map[string]bool{SnowDepthElement: true, WaterEquivalentElement: true, AirTempObservedElement: true,
-	PrecipitationElement: true}
+var allowedElements = map[string]bool{
+	SnowDepthElement: true, WaterEquivalentElement: true, AirTempObservedElement: true,
+	PrecipIncrementElement: true, PrecipitationElement: true,
+}
 
 // ErrInvalidElement means an element code is not one the client asks for; no request is made.
 var ErrInvalidElement = errors.New("not a known SNOTEL element")
@@ -132,7 +136,7 @@ func (c *Client) GetDailySnowDepth(triplet, begin, end string) ([]StationData, e
 
 // GetDailyData returns one station's daily values of the given elements from begin to end, both YYYY-MM-DD
 // and included, in one request. Elements must be SnowDepthElement, WaterEquivalentElement,
-// AirTempObservedElement or PrecipitationElement.
+// AirTempObservedElement, PrecipIncrementElement or PrecipitationElement.
 func (c *Client) GetDailyData(triplet string, elements []string, begin, end string) ([]StationData, error) {
 	if !tripletPattern.MatchString(triplet) {
 		return nil, fmt.Errorf("%w: %q", ErrInvalidTriplet, triplet)

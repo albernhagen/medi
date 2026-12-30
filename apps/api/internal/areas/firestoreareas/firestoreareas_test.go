@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -267,7 +269,7 @@ func TestCreateThenList_GivenAnArea_ThenItIsStoredUnderTheUserAndReadBack(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0] != created {
+	if len(list) != 1 || !reflect.DeepEqual(list[0], created) {
 		t.Errorf("list = %+v, want %+v", list, created)
 	}
 	if f.badReads != 0 {
@@ -378,7 +380,7 @@ func TestRename_GivenAnArea_ThenOnlyItsNameChanges(t *testing.T) {
 	}
 	want := created
 	want.Name = "New"
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
@@ -393,7 +395,7 @@ func TestCreate_GivenAPlace_ThenThePlaceIDAndElevationAreReadBack(t *testing.T) 
 		t.Fatal(err)
 	}
 	got, err := store.Get(ctx, "uid-1", created.ID)
-	if err != nil || got != created || got.PlaceID != a.PlaceID || got.ElevationFeet != 11018 {
+	if err != nil || !reflect.DeepEqual(got, created) || got.PlaceID != a.PlaceID || got.ElevationFeet != 11018 {
 		t.Errorf("got %+v, %v; want %+v", got, err, created)
 	}
 }
@@ -411,7 +413,7 @@ func TestLinkPlace_GivenAnAreaWithNoPlace_ThenOnlyThePlaceAndElevationChange(t *
 	}
 	want := created
 	want.PlaceID, want.ElevationFeet = "P0000000000000000001", 9800
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	if _, err := store.LinkPlace(ctx, "uid-2", created.ID, "P0000000000000000001", 9800); !errors.Is(err, areas.ErrNotFound) {
@@ -470,7 +472,7 @@ func TestGet_GivenTheOwnerAnotherUserOrAMissingArea_ThenTheAreaOrErrNotFound(t *
 	ctx := context.Background()
 	created, _ := store.Create(ctx, "uid-1", newArea("Mine", 0), areas.MaxAreas)
 	got, err := store.Get(ctx, "uid-1", created.ID)
-	if err != nil || got != created {
+	if err != nil || !reflect.DeepEqual(got, created) {
 		t.Errorf("owner: got %+v, %v; want %+v", got, err, created)
 	}
 	for _, id := range []string{created.ID, "AAAAAAAAAAAAAAAAAAAA"} {
@@ -480,5 +482,113 @@ func TestGet_GivenTheOwnerAnotherUserOrAMissingArea_ThenTheAreaOrErrNotFound(t *
 	}
 	if _, err := store.Get(ctx, "a/b", created.ID); !errors.Is(err, areas.ErrInvalidUser) {
 		t.Errorf("bad user: %v", err)
+	}
+}
+
+func TestCreate_GivenElevations_ThenTheyAreReadBackInOrder(t *testing.T) {
+	_, store := newFake(t)
+	ctx := context.Background()
+	a := newArea("Red Mountain Pass", 0)
+	a.PlaceID, a.ElevationFeet = "P0000000000000000001", 11018
+	a.Elevations = []areas.Elevation{{Label: "Pass", Feet: 11018}, {Label: "Skin top", Feet: 12518}}
+	created, err := store.Create(ctx, "uid-1", a, areas.MaxAreas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Get(ctx, "uid-1", created.ID)
+	if err != nil || !reflect.DeepEqual(got.Elevations, a.Elevations) {
+		t.Errorf("elevations = %+v, %v; want %+v", got.Elevations, err, a.Elevations)
+	}
+}
+
+func TestSetElevations_GivenAnArea_ThenOnlyTheElevationsChange(t *testing.T) {
+	_, store := newFake(t)
+	ctx := context.Background()
+	a := newArea("Red Mountain Pass", 0)
+	a.PlaceID, a.ElevationFeet = "P0000000000000000001", 11018
+	created, _ := store.Create(ctx, "uid-1", a, areas.MaxAreas)
+	list := []areas.Elevation{{Label: "Pass", Feet: 11018}, {Label: "Top", Feet: 12518}, {Label: "Trailhead", Feet: 9800}}
+	got, err := store.SetElevations(ctx, "uid-1", created.ID, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := created
+	want.Elevations = list
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	read, err := store.Get(ctx, "uid-1", created.ID)
+	if err != nil || !reflect.DeepEqual(read, want) {
+		t.Errorf("read back %+v, %v; want %+v", read, err, want)
+	}
+	if _, err := store.SetElevations(ctx, "uid-2", created.ID, list); !errors.Is(err, areas.ErrNotFound) {
+		t.Errorf("another user's set: %v", err)
+	}
+}
+
+// pointsServer answers ListPoints' queries from pages, and keeps what was asked.
+func pointsServer(t *testing.T, pages ...string) (*firestoreareas.Store, *[]string) {
+	t.Helper()
+	var asked []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		asked = append(asked, string(body))
+		if !strings.HasSuffix(r.URL.Path, "/documents:runQuery") || len(asked) > len(pages) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(pages[len(asked)-1]))
+	}))
+	t.Cleanup(server.Close)
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return firestoreareas.New(client), &asked
+}
+
+func areaPage(first, n int) string {
+	entries := make([]string, 0, n)
+	for i := range n {
+		entries = append(entries, fmt.Sprintf(`{"document":{"name":"%susers/u/areas/%04d","fields":{"latitude":{"integerValue":"%d"},"longitude":{"doubleValue":-107.5}}}}`, root, first+i, first+i))
+	}
+	return "[" + strings.Join(entries, ",") + "]"
+}
+
+func TestListPoints_GivenMoreThanAPage_ThenItGoesOnAfterTheLastArea(t *testing.T) {
+	store, asked := pointsServer(t, areaPage(0, 500), areaPage(500, 3))
+	points, unreadable, err := store.ListPoints(context.Background(), 1000)
+	if err != nil || unreadable != 0 || len(points) != 503 {
+		t.Fatalf("%d points, %d unreadable, err %v", len(points), unreadable, err)
+	}
+	if points[502] != (areas.Point{Latitude: 502, Longitude: -107.5}) {
+		t.Errorf("last point = %+v", points[502])
+	}
+	if !strings.Contains((*asked)[0], `"allDescendants":true`) || strings.Contains((*asked)[0], "startAt") {
+		t.Errorf("first query = %s", (*asked)[0])
+	}
+	if !strings.Contains((*asked)[1], root+"users/u/areas/0499") {
+		t.Errorf("second query = %s", (*asked)[1])
+	}
+}
+
+func TestListPoints_GivenABadAreaTooManyOrAnError(t *testing.T) {
+	store, _ := pointsServer(t, `[{"document":{"name":"x","fields":{"latitude":{"doubleValue":1}}}},{"document":{"name":"y","fields":{"latitude":{"doubleValue":1},"longitude":{"doubleValue":2}}}}]`)
+	if points, unreadable, err := store.ListPoints(context.Background(), 10); err != nil || unreadable != 1 || len(points) != 1 {
+		t.Errorf("points = %v, unreadable = %d, err = %v", points, unreadable, err)
+	}
+	store, _ = pointsServer(t, areaPage(0, 11))
+	if _, _, err := store.ListPoints(context.Background(), 10); err == nil {
+		t.Error("want an error past the most areas")
+	}
+	for _, body := range []string{"not json", `[{"error":{"code":500}}]`} {
+		store, _ = pointsServer(t, body)
+		if _, _, err := store.ListPoints(context.Background(), 10); err == nil {
+			t.Errorf("answer %q: want an error", body)
+		}
+	}
+	store, _ = pointsServer(t)
+	if _, _, err := store.ListPoints(context.Background(), 10); err == nil {
+		t.Error("want an error when Firestore refuses")
 	}
 }

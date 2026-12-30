@@ -103,6 +103,15 @@ type Station struct {
 	timeZone *time.Location
 }
 
+// TimeZone is the fixed offset the station's days are dated in. A Station not built from the station list
+// has none: UTC.
+func (st Station) TimeZone() *time.Location {
+	if st.timeZone == nil {
+		return time.UTC
+	}
+	return st.timeZone
+}
+
 // Day is one day's snow depth in inches. DepthIn is nil when there is no reading: never 0.
 type Day struct {
 	Date    string
