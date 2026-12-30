@@ -53,6 +53,8 @@ import (
 	"syscall"
 	"time"
 
+	"google.golang.org/api/option"
+
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/avalanche"
@@ -303,10 +305,11 @@ func oneAddress(v string) bool {
 
 // endpoints replaces the outside addresses in tests; empty means the real ones.
 type endpoints struct {
-	metadata  string // the metadata server's token URL
-	firestore string // Google's Firestore REST base, ending in /v1/
-	identity  string // Google's Identity Toolkit
-	resend    string // Resend's send URL
+	metadata  string                // the metadata server's token URL
+	firestore string                // Google's Firestore REST base, ending in /v1/
+	invites   []option.ClientOption // how the invite list's client connects
+	identity  string                // Google's Identity Toolkit
+	resend    string                // Resend's send URL
 }
 
 // adapters are the data and mail adapters for one project.
@@ -342,13 +345,13 @@ func connect(s settings, e endpoints) (adapters, error) {
 		}
 		return adapters{client: client, invites: invites, accounts: accounts, mailer: mailer}, nil
 	}
-	// One token source for every Google call: the runtime service account's, from the metadata server.
+	// One token source for every REST call: the runtime service account's, from the metadata server.
 	tokens := firestorerest.NewMetadataTokens(nil, e.metadata, nil)
 	client, err := firestorerest.New(firestorerest.Options{ProjectID: s.project, Tokens: tokens, BaseURL: e.firestore})
 	if err != nil {
 		return adapters{}, err
 	}
-	invites, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: s.project, Tokens: tokens, BaseURL: e.firestore})
+	invites, err := firestoreinvites.New(firestoreinvites.Options{ProjectID: s.project, ClientOptions: e.invites})
 	if err != nil {
 		return adapters{}, err
 	}
