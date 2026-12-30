@@ -61,31 +61,35 @@ func (w waterStep) run(ctx context.Context) {
 		w.logger.Info("measured water: already recorded today")
 	default:
 		w.logger.Info("measured water: recorded", "areas", report.Areas, "stations", report.Stations,
-			"unmatched", report.Unmatched, "no_elevation", report.NoElevation, "awdb_calls", report.Calls,
+			"unmatched", report.Unmatched, "no_elevation", report.NoElevation, "not_looked_up", report.NotLookedUp,
+			"people_left_out", report.PeopleLeftOut, "complete", report.Complete(), "awdb_calls", report.Calls,
 			"days_written", report.Written, "stations_skipped", report.Skipped, "cap_reached", report.CapReached)
 	}
 }
 
 // list reads the saved areas of every invited person. A person whose areas can't be read is logged and left
-// out; the rest still count.
-func (w waterStep) list(ctx context.Context) ([]measuredwater.Area, error) {
+// out; the rest still count. leftOut is how many people were left out, so the run is not marked done for the
+// day and the next run reads them again.
+func (w waterStep) list(ctx context.Context) (out []measuredwater.Area, leftOut int, err error) {
 	emails, err := w.invites.List(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if len(emails) > digest.MaxRecipients {
-		return nil, digest.ErrTooManyRecipients
+		return nil, 0, digest.ErrTooManyRecipients
 	}
-	var out []measuredwater.Area
 	for _, email := range emails {
 		ids, err := w.accounts.UserIDs(ctx, email)
 		if err != nil {
+			leftOut++
 			w.logger.Warn("measured water: could not look up an account; its areas are left out", "recipient", digest.RecipientID(email), "error", err)
 			continue
 		}
+		failed := false
 		for _, id := range ids {
 			list, err := w.areas.List(ctx, id)
 			if err != nil {
+				failed = true
 				w.logger.Warn("measured water: could not read saved areas; they are left out", "recipient", digest.RecipientID(email), "error", err)
 				continue
 			}
@@ -93,8 +97,11 @@ func (w waterStep) list(ctx context.Context) ([]measuredwater.Area, error) {
 				out = append(out, measuredwater.Area{Latitude: a.Latitude, Longitude: a.Longitude})
 			}
 		}
+		if failed {
+			leftOut++
+		}
 	}
-	return out, nil
+	return out, leftOut, nil
 }
 
 // pointElevations adapts the location service's point lookup, the ADR-0061 elevation lookup (USGS, then

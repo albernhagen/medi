@@ -15,10 +15,10 @@ type RunLog interface {
 }
 
 // Nightly runs at most once a day: it skips a day the log marks done, reads the areas, runs, and marks the
-// day done when the run was complete. A run that hit the cap or skipped a station is not marked, so the next
-// run tries again. skipped is true when the day was already done. When the log can't be read, it runs
+// day done when the run was complete. areas also says how many people's areas it could not read; a run with
+// anyone left out, or one that hit the cap or skipped a station, is not marked, so the next run tries again. skipped is true when the day was already done. When the log can't be read, it runs
 // anyway: a rerun only overwrites the same documents.
-func (s *Service) Nightly(ctx context.Context, day string, runs RunLog, areas func(context.Context) ([]Area, error)) (report Report, skipped bool, err error) {
+func (s *Service) Nightly(ctx context.Context, day string, runs RunLog, areas func(context.Context) (list []Area, peopleLeftOut int, err error)) (report Report, skipped bool, err error) {
 	done, err := runs.Done(ctx, day)
 	switch {
 	case err != nil:
@@ -26,11 +26,12 @@ func (s *Service) Nightly(ctx context.Context, day string, runs RunLog, areas fu
 	case done:
 		return Report{}, true, nil
 	}
-	list, err := areas(ctx)
+	list, leftOut, err := areas(ctx)
 	if err != nil {
 		return Report{}, false, fmt.Errorf("read the saved areas: %w", err)
 	}
 	report, err = s.Run(ctx, list)
+	report.PeopleLeftOut = leftOut
 	if err != nil {
 		return report, false, err
 	}

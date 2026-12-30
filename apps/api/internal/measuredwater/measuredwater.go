@@ -31,6 +31,9 @@ const (
 	// Days is how many dates, ending yesterday on the station's calendar, one run writes. Reruns rewrite
 	// them, so a reading AWDB fills in late is picked up.
 	Days = 7
+	// DefaultLookupBudget is how long one run may spend finding the areas' elevations before it goes on
+	// with the stations matched so far.
+	DefaultLookupBudget = 20 * time.Second
 	// MaxAreas bounds the areas one run looks at: 25 areas for each of 10 people.
 	MaxAreas = 250
 
@@ -56,6 +59,7 @@ type Elevations interface {
 }
 
 // Store keeps the measured days. Put overwrites a day that is already stored for the same station and date.
+// A run never hands Put a day with no reading, so a stored reading is never replaced by a missing one.
 type Store interface {
 	Put(ctx context.Context, days []Day) error
 }
@@ -86,6 +90,8 @@ type Options struct {
 	// BatchSize is how many stations one data call asks for; 0 or more than snotel.MaxBatchTriplets means
 	// snotel.MaxBatchTriplets.
 	BatchSize int
+	// LookupBudget is how long one run may spend finding elevations; 0 means DefaultLookupBudget.
+	LookupBudget time.Duration
 	// Now gives the run's time; nil means time.Now.
 	Now func() time.Time
 }
@@ -98,11 +104,16 @@ type Report struct {
 	Unmatched int
 	// NoElevation is how many got no station because their elevation could not be found.
 	NoElevation int
+	// NotLookedUp is how many were left for the next run because the elevation lookups used up their time.
+	NotLookedUp int
+	// PeopleLeftOut is how many people's saved areas could not be read, so their areas are not in Areas.
+	PeopleLeftOut int
 	// Stations is how many distinct stations the areas matched.
 	Stations int
 	// Calls is how many AWDB calls the run made.
 	Calls int
-	// Written is how many station days were stored.
+	// Written is how many station days were stored. A date with no reading is not stored, so an outage
+	// at the station never replaces an earlier reading with a missing one.
 	Written int
 	// Skipped is how many stations got nothing stored: their call failed, was over the cap, or the store
 	// failed.
@@ -111,9 +122,11 @@ type Report struct {
 	CapReached bool
 }
 
-// Complete is true when every area was looked up and every matched station was stored. An area with no
-// station in range still counts as complete: asking again won't find one.
-func (r Report) Complete() bool { return r.Skipped == 0 && r.NoElevation == 0 && !r.CapReached }
+// Complete is true when every person's areas were read, every area was looked up and every matched station
+// was stored. An area with no station in range still counts as complete: asking again won't find one.
+func (r Report) Complete() bool {
+	return r.Skipped == 0 && r.NoElevation == 0 && r.NotLookedUp == 0 && r.PeopleLeftOut == 0 && !r.CapReached
+}
 
 // Service runs one night's recording.
 type Service struct {
@@ -123,6 +136,7 @@ type Service struct {
 	logger     *slog.Logger
 	maxCalls   int
 	batchSize  int
+	lookup     time.Duration
 	now        func() time.Time
 }
 
@@ -134,11 +148,14 @@ func NewService(provider Provider, elevations Elevations, store Store, logger *s
 	if opts.BatchSize <= 0 || opts.BatchSize > snotel.MaxBatchTriplets {
 		opts.BatchSize = snotel.MaxBatchTriplets
 	}
+	if opts.LookupBudget <= 0 {
+		opts.LookupBudget = DefaultLookupBudget
+	}
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
 	return &Service{provider: provider, elevations: elevations, store: store, logger: logger.With("component", "measured-water"),
-		maxCalls: opts.MaxCalls, batchSize: opts.BatchSize, now: opts.Now}
+		maxCalls: opts.MaxCalls, batchSize: opts.BatchSize, lookup: opts.LookupBudget, now: opts.Now}
 }
 
 // station is a SNOTEL station a run can match.
@@ -156,7 +173,9 @@ var ErrNoStations = errors.New("the SNOTEL station list could not be read")
 // Run matches each area to its station, fetches the stations' days in batched calls, and stores them. It
 // returns an error only when nothing could be done: the station list failed, or ctx ended. A failed call or
 // store is logged, its stations are skipped, and the run goes on. At MaxCalls it logs the stations left and
-// stops calling AWDB, with no error.
+// stops calling AWDB, with no error. The elevation lookups have their own time budget: when it is used up,
+// the areas left wait for the next run and the stations matched so far are still fetched and stored, so slow
+// lookups can't keep a run from recording anything.
 func (s *Service) Run(ctx context.Context, areas []Area) (Report, error) {
 	areas = uniqueAreas(areas)
 	if len(areas) > MaxAreas {
@@ -180,12 +199,28 @@ func (s *Service) Run(ctx context.Context, areas []Area) (Report, error) {
 	}
 
 	matched := map[string]station{}
-	for _, a := range areas {
+	lookups, stopLookups := context.WithTimeout(ctx, s.lookup)
+	defer stopLookups()
+	outOfTime := func(left int) {
+		report.NotLookedUp = left
+		s.logger.Warn("measured water: the elevation lookups used up their time; the areas left wait for the next run",
+			"left", left, "budget", s.lookup.String())
+	}
+	for i, a := range areas {
 		if err := ctx.Err(); err != nil {
 			return report, err
 		}
-		elev, err := s.elevations.ElevationFeet(ctx, a.Latitude, a.Longitude)
+		if lookups.Err() != nil {
+			outOfTime(len(areas) - i)
+			break
+		}
+		elev, err := s.elevations.ElevationFeet(lookups, a.Latitude, a.Longitude)
 		if err != nil {
+			if ctx.Err() == nil && lookups.Err() != nil {
+				// The budget ended during this lookup: it waits for the next run with the rest.
+				outOfTime(len(areas) - i)
+				break
+			}
 			report.NoElevation++
 			s.logger.Warn("measured water: no elevation for an area; it gets no station this run", "error", err)
 			continue
@@ -229,6 +264,7 @@ func (s *Service) Run(ctx context.Context, areas []Area) (Report, error) {
 			continue
 		}
 		var days []Day
+		stored := 0
 		for _, t := range batch {
 			got, ok := mapDays(t, data, stationEnd(matched[t], now))
 			if !ok {
@@ -236,13 +272,21 @@ func (s *Service) Run(ctx context.Context, areas []Area) (Report, error) {
 				s.logger.Warn("measured water: AWDB sent nothing for a station; skipping it", "station", t)
 				continue
 			}
-			days = append(days, got...)
+			// A date with no reading is not written: it would replace a reading stored on an earlier run
+			// with a missing one when the station has an outage or fills its data in late.
+			known := withReadings(got)
+			if len(known) == 0 {
+				s.logger.Warn("measured water: a station had no readings for the last days; nothing is stored for it", "station", t)
+				continue
+			}
+			stored++
+			days = append(days, known...)
 		}
 		if len(days) == 0 {
 			continue
 		}
 		if err := s.store.Put(ctx, days); err != nil {
-			report.Skipped += len(days) / Days
+			report.Skipped += stored
 			s.logger.Error("measured water: failed to store the stations' days", "stations", batch, "error", err)
 			continue
 		}
@@ -345,6 +389,17 @@ func mapDays(triplet string, data []snotel.StationData, end time.Time) ([]Day, b
 		days[i] = Day{Triplet: triplet, Date: date, PRECGainIn: prec, WTEQGainIn: wteq, WaterIn: water}
 	}
 	return days, true
+}
+
+// withReadings keeps the days that have at least one gain.
+func withReadings(days []Day) []Day {
+	out := make([]Day, 0, len(days))
+	for _, d := range days {
+		if d.PRECGainIn != nil || d.WTEQGainIn != nil {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // mapStations keeps SNOTEL stations with a valid id, elevation and position. A triplet the client would refuse

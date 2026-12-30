@@ -65,7 +65,11 @@ func (s stubAccounts) UserIDs(_ context.Context, email string) ([]string, error)
 	return s[email], nil
 }
 
-type waterProvider struct{ calls int }
+type waterProvider struct {
+	calls int
+	// answers makes the data call answer with a reading for each of the last days; otherwise it fails.
+	answers bool
+}
 
 func (p *waterProvider) GetWaterStations() ([]snotel.Station, error) {
 	p.calls++
@@ -74,7 +78,21 @@ func (p *waterProvider) GetWaterStations() ([]snotel.Station, error) {
 
 func (p *waterProvider) GetDailyDataBatch(triplets, _ []string, _, _ string) ([]snotel.StationData, error) {
 	p.calls++
-	return nil, errors.New("/data answered more than 2097152 bytes")
+	if !p.answers {
+		return nil, errors.New("/data answered more than 2097152 bytes")
+	}
+	var values []snotel.Value
+	for day := 22; day <= 29; day++ {
+		v := float64(day) / 2
+		values = append(values, snotel.Value{Date: time.Date(2026, 12, day, 0, 0, 0, 0, time.UTC).Format(time.DateOnly), Value: &v})
+	}
+	out := make([]snotel.StationData, len(triplets))
+	for i, t := range triplets {
+		out[i] = snotel.StationData{StationTriplet: t, Data: []snotel.ElementData{
+			{StationElement: snotel.StationElement{ElementCode: snotel.PrecipitationElement}, Values: values},
+		}}
+	}
+	return out, nil
 }
 
 type memoryWater struct {
@@ -119,6 +137,56 @@ func TestWaterStep_ReadsEveryInvitedPersonsAreasAndSurvivesAFailedCall(t *testin
 	// The data call failed: nothing is stored and the day is not marked done, so the next run tries again.
 	if len(store.days) != 0 || store.done["2026-12-30"] {
 		t.Errorf("days %v, done %v", store.days, store.done)
+	}
+}
+
+func TestWaterStep_WhenOnePersonsAccountCantBeRead_ThenTheDayIsNotMarkedDone(t *testing.T) {
+	store := &memoryWater{done: map[string]bool{}}
+	provider := &waterProvider{answers: true}
+	locate := func(lat, lon float64) (*types.ForecastPoint, error) {
+		return &types.ForecastPoint{Elevation: types.NewElevationFromFeet(10800)}, nil
+	}
+	logger := slog.New(slog.DiscardHandler)
+	now := func() time.Time { return time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC) }
+	step := func(invites stubInvites, list areasList) waterStep {
+		return waterStep{
+			service:  measuredwater.NewService(provider, pointElevations{locate: locate}, store, logger, measuredwater.Options{Now: now}),
+			runs:     store,
+			invites:  invites,
+			accounts: stubAccounts{"a@example.com": {"uid-a"}, "b@example.com": {"uid-b"}},
+			areas:    list,
+			now:      now, logger: logger,
+		}
+	}
+	one := areasList(func(context.Context, string) ([]areas.Area, error) {
+		return []areas.Area{{Latitude: 37.9, Longitude: -107.7}}, nil
+	})
+
+	// Everything else works, so only the person left out keeps the day open.
+	step(stubInvites{"a@example.com", "broken@example.com"}, one).run(context.Background())
+	if len(store.days) == 0 {
+		t.Fatal("the areas that could be read were not recorded")
+	}
+	if store.done["2026-12-30"] {
+		t.Fatal("the day was marked done with one person's areas left out, so they'd get no data today")
+	}
+
+	// The same when the account is found but its areas can't be listed.
+	failing := areasList(func(_ context.Context, uid string) ([]areas.Area, error) {
+		if uid == "uid-b" {
+			return nil, errors.New("firestore answered 503")
+		}
+		return one(context.Background(), uid)
+	})
+	step(stubInvites{"a@example.com", "b@example.com"}, failing).run(context.Background())
+	if store.done["2026-12-30"] {
+		t.Fatal("the day was marked done with one person's areas unread")
+	}
+
+	// Once everyone can be read, the day is marked.
+	step(stubInvites{"a@example.com", "b@example.com"}, one).run(context.Background())
+	if !store.done["2026-12-30"] {
+		t.Error("a complete run did not mark the day done")
 	}
 }
 

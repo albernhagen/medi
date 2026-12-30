@@ -38,10 +38,19 @@ func (f *fakeProvider) GetDailyDataBatch(triplets, elements []string, begin, end
 	out := make([]snotel.StationData, len(triplets))
 	for i, t := range triplets {
 		out[i] = snotel.StationData{StationTriplet: t, Data: []snotel.ElementData{
-			{StationElement: snotel.StationElement{ElementCode: "PREC"}, Values: []snotel.Value{{Date: "2026-12-28", Value: ptr(10)}, {Date: "2026-12-29", Value: ptr(10.5)}}},
+			{StationElement: snotel.StationElement{ElementCode: "PREC"}, Values: precValues()},
 		}}
 	}
 	return out, nil
+}
+
+// precValues is a gauge reading for each of the 8 dates a run asks for, rising 0.5 in a day.
+func precValues() []snotel.Value {
+	out := make([]snotel.Value, 0, Days+1)
+	for i := 0; i <= Days; i++ {
+		out = append(out, snotel.Value{Date: time.Date(2026, 12, 22+i, 0, 0, 0, 0, time.UTC).Format(dateLayout), Value: ptr(7 + 0.5*float64(i))})
+	}
+	return out
 }
 
 type fakeElevations map[[2]float64]float64
@@ -235,14 +244,78 @@ func TestRun_SkipsAFailedBatchAndKeepsGoing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Skipped != 1 || r.Written != 2*Days || len(p.batches) != 3 {
-		t.Errorf("report = %+v", r)
+	// A station that answered with no readings gets nothing stored: a missing day is never written, so it
+	// can't replace a reading stored on an earlier run, and it is never 0.
+	if r.Skipped != 1 || r.Written != 0 || len(store.days) != 0 || len(p.batches) != 3 {
+		t.Errorf("report = %+v, stored %d days", r, len(store.days))
 	}
-	// A station that answered with no readings is stored as missing days, never 0.
-	for _, d := range store.days {
-		if d.WaterIn != nil {
-			t.Errorf("day %+v has water", d)
-		}
+}
+
+func TestRun_AnOutageDoesNotReplaceStoredReadingsWithMissingOnes(t *testing.T) {
+	stations, elev, areas := manyStations(1)
+	p := &fakeProvider{stations: stations}
+	// The station answers, but only its two newest dates have a reading: one day has a gain.
+	p.answer = func(triplets []string) ([]snotel.StationData, error) {
+		return []snotel.StationData{{StationTriplet: triplets[0], Data: []snotel.ElementData{
+			{StationElement: snotel.StationElement{ElementCode: "PREC"}, Values: []snotel.Value{{Date: "2026-12-28", Value: ptr(10)}, {Date: "2026-12-29", Value: ptr(10.5)}}},
+		}}}, nil
+	}
+	store := &fakeStore{}
+	r, err := newTestService(p, elev, store, Options{}).Run(context.Background(), areas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Written != 1 || len(store.days) != 1 || store.days[0].Date != "2026-12-29" || *store.days[0].WaterIn != 0.5 {
+		t.Errorf("report = %+v, stored %+v", r, store.days)
+	}
+	if !r.Complete() {
+		t.Error("a station with late readings made the run incomplete")
+	}
+}
+
+// slowElevations answers the first lookup after a wait and counts the calls.
+type slowElevations struct {
+	fakeElevations
+	wait  time.Duration
+	calls int
+}
+
+func (s *slowElevations) ElevationFeet(ctx context.Context, lat, lon float64) (float64, error) {
+	s.calls++
+	if s.calls == 2 {
+		time.Sleep(s.wait)
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return s.fakeElevations.ElevationFeet(ctx, lat, lon)
+}
+
+func TestRun_WhenLookupsUseUpTheirTime_ThenStoresTheStationsFoundSoFar(t *testing.T) {
+	stations, elev, areas := manyStations(4)
+	p := &fakeProvider{stations: stations}
+	store := &fakeStore{}
+	slow := &slowElevations{fakeElevations: elev, wait: 60 * time.Millisecond}
+	r, err := newTestService(p, slow, store, Options{LookupBudget: 20 * time.Millisecond}).Run(context.Background(), areas)
+	if err != nil {
+		t.Fatalf("the run stopped instead of going on with what it had: %v", err)
+	}
+	// The first area was looked up; the second ran out of time, so it and the two after it wait.
+	if r.Stations != 1 || r.NotLookedUp != 3 || r.Written != Days || slow.calls != 2 {
+		t.Errorf("report = %+v, %d lookups", r, slow.calls)
+	}
+	if r.Complete() {
+		t.Error("a run that left areas for later counted as complete")
+	}
+}
+
+func TestRun_WhenTheWholeRunIsCancelled_ThenItStopsWithTheError(t *testing.T) {
+	stations, elev, areas := manyStations(2)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := newTestService(&fakeProvider{stations: stations}, elev, &fakeStore{}, Options{}).Run(ctx, areas)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v", err)
 	}
 }
 
@@ -287,7 +360,7 @@ func TestNightly_RunsOnceADayAfterACompleteRun(t *testing.T) {
 	p := &fakeProvider{stations: stations}
 	s := newTestService(p, elev, &fakeStore{}, Options{})
 	runs := &fakeRuns{done: map[string]bool{}}
-	list := func(context.Context) ([]Area, error) { return areas, nil }
+	list := func(context.Context) ([]Area, int, error) { return areas, 0, nil }
 	if _, skipped, err := s.Nightly(context.Background(), "2026-12-30", runs, list); err != nil || skipped {
 		t.Fatalf("first run: skipped %v, err %v", skipped, err)
 	}
@@ -303,8 +376,26 @@ func TestNightly_DoesNotMarkAnIncompleteRun(t *testing.T) {
 	stations, elev, areas := manyStations(3)
 	s := newTestService(&fakeProvider{stations: stations}, elev, &fakeStore{}, Options{MaxCalls: 2, BatchSize: 1})
 	runs := &fakeRuns{done: map[string]bool{}}
-	r, _, err := s.Nightly(context.Background(), "2026-12-30", runs, func(context.Context) ([]Area, error) { return areas, nil })
+	r, _, err := s.Nightly(context.Background(), "2026-12-30", runs, func(context.Context) ([]Area, int, error) { return areas, 0, nil })
 	if err != nil || !r.CapReached || runs.done["2026-12-30"] {
 		t.Errorf("report %+v, err %v, done %v", r, err, runs.done)
+	}
+}
+
+func TestNightly_DoesNotMarkADayWhenSomeonesAreasCouldNotBeRead(t *testing.T) {
+	stations, elev, areas := manyStations(1)
+	p := &fakeProvider{stations: stations}
+	s := newTestService(p, elev, &fakeStore{}, Options{})
+	runs := &fakeRuns{done: map[string]bool{}}
+	leftOut := 1
+	list := func(context.Context) ([]Area, int, error) { return areas, leftOut, nil }
+	r, _, err := s.Nightly(context.Background(), "2026-12-30", runs, list)
+	if err != nil || r.PeopleLeftOut != 1 || r.Complete() || runs.done["2026-12-30"] {
+		t.Fatalf("report %+v, err %v, done %v", r, err, runs.done)
+	}
+	// The next run reads everyone, records again and marks the day.
+	leftOut = 0
+	if _, skipped, _ := s.Nightly(context.Background(), "2026-12-30", runs, list); skipped || !runs.done["2026-12-30"] || len(p.batches) != 2 {
+		t.Errorf("second run: skipped %v, done %v, %d batches", skipped, runs.done, len(p.batches))
 	}
 }
