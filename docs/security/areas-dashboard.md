@@ -1,6 +1,6 @@
 # Security: areas dashboard
 
-Covers the `/areas` page and the forecast page's "Save this area" button and its server action (MEDI-97, MEDI-311 made the save one step and removed the Areas page's add form; [ADR-0070](../architecture/adr/0070-areas-dashboard-after-sign-in.md)). The API routes behind them are in [saved-areas.md](saved-areas.md).
+Covers the `/areas` page and the forecast page's "Save this area" button and its server action (MEDI-97, MEDI-311 made the save one step and removed the Areas page's add form; [ADR-0070](../architecture/adr/0070-areas-dashboard-after-sign-in.md)). That one-step save now runs only without JavaScript; the sheet that replaced it is in [add-a-place.md](add-a-place.md) (MEDI-349). The API routes behind them are in [saved-areas.md](saved-areas.md).
 
 ## Entry points
 

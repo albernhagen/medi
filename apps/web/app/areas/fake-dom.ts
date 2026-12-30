@@ -82,6 +82,18 @@ export class FakeNode {
   focus() {
     if (this.ownerDocument) Object.assign(this.ownerDocument, { activeElement: this });
   }
+  /** A dialog's own. */
+  open = false;
+  showModal() {
+    this.open = true;
+  }
+  close() {
+    this.open = false;
+  }
+  /** React looks for a radio button's group in its form. */
+  querySelectorAll(): FakeNode[] {
+    return [];
+  }
   /** React resets a form after its action; its hidden inputs keep their values. */
   reset() {}
   scrollIntoView(options: unknown) {
@@ -113,6 +125,8 @@ export interface FakePage {
   press: (target: FakeNode) => Promise<void>;
   /** Sends a form, as a press on its submit button does. */
   submit: (form: FakeNode) => Promise<void>;
+  /** Types over what is in a field. */
+  type: (field: FakeNode, value: string) => Promise<void>;
 }
 
 /** Puts the stand-ins in place and mounts an empty React root. Undo with `vi.unstubAllGlobals()`. */
@@ -133,6 +147,8 @@ export async function mountOnFakeDom(): Promise<FakePage> {
         Object.assign(new FakeNode(3, "#text", document), { nodeValue: text }),
       getElementById: (id: string) => document.all((n) => n.attributes.get("id") === id)[0] ?? null,
       activeElement: null,
+      // React asks whether the browser sends input events.
+      oninput: null,
       defaultView: globalThis,
     }),
   );
@@ -178,5 +194,7 @@ export async function mountOnFakeDom(): Promise<FakePage> {
     scrolls,
     press: (target) => send("click", target),
     submit: (form) => send("submit", form),
+    // A browser gives an input with no type the type "text", which React looks at.
+    type: (field, value) => send("input", Object.assign(field, { type: "text", value })),
   };
 }

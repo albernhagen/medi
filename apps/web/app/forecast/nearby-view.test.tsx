@@ -35,6 +35,15 @@ vi.mock("../areas/base-map", () => ({
   }),
 }));
 
+// The add-place sheet's look-ups; add-place-sheet.test.tsx covers the sheet itself.
+const shared = vi.hoisted(() => vi.fn(async () => ({ ok: true, places: [] })));
+vi.mock("../areas/actions", () => ({
+  sharedPlacesAction: shared,
+  placesAroundAction: vi.fn(),
+  lookupPlaceAction: vi.fn(),
+  addPlaceAction: vi.fn(),
+}));
+
 const { stations } = toNearbyStations(stationsBody())!;
 const places = toNearbyPlaces(placesBody())!;
 const rows = stationRows(stations, new Date("2026-12-29T19:00:00Z"), "America/Denver");
@@ -123,25 +132,18 @@ describe("the station table's rows", () => {
 describe("the place list's Save", () => {
   const form = () => all((n) => n.nodeName === "form")[0]!;
 
-  it("GivenSaveIsPressed_ThenThePlaceIsSavedUnderItsNameAndTheButtonBecomesSaved", async () => {
-    const saved: unknown[] = [];
-    const save = async (_state: SaveAreaState, data: FormData): Promise<SaveAreaState> => {
-      saved.push(["name", "latitude", "longitude"].map((field) => data.get(field)));
-      return { status: "saved", name: "Invented Peak" };
-    };
+  // Without JavaScript the form posts itself; page.test.tsx covers that save.
+  it("GivenSaveIsPressed_ThenTheAddPlaceSheetOpensForThatPlaceAndNothingIsSavedYet", async () => {
+    const save = vi.fn(async (state: SaveAreaState) => state);
     await show(<PlaceList rows={placeRows(places.slice(0, 1), [])} save={save} />);
     expect(form().textContent).toBe("Save");
+    expect(all((n) => n.nodeName === "dialog")).toEqual([]);
     await page.submit(form());
-    expect(saved).toEqual([["Invented Peak", "39.13", "-107.64"]]);
-    expect(form().textContent).toBe("Saved");
-    expect(form().all((n) => n.nodeName === "button")).toEqual([]);
-  });
-
-  it("GivenTheSaveIsRefused_ThenSaysWhyAndKeepsTheButton", async () => {
-    const save = async (): Promise<SaveAreaState> => ({ status: "failed", message: "25 areas." });
-    await show(<PlaceList rows={placeRows(places.slice(0, 1), [])} save={save} />);
-    await page.submit(form());
-    expect(form().textContent).toBe("Save25 areas.");
+    expect(save).not.toHaveBeenCalled();
+    expect(shared).toHaveBeenCalledExactlyOnceWith(39.13, -107.64);
+    const [sheet] = all((n) => n.nodeName === "dialog");
+    expect(sheet!.open).toBe(true);
+    expect(sheet!.textContent).toContain("step 1 of 3");
   });
 });
 

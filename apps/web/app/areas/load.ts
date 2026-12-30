@@ -8,6 +8,8 @@ import { DASHBOARD_PATH, SESSION_COOKIE, signInPath } from "../sign-in/session";
 import type { ApiArea, AreasResult, AreasSource } from "./areas";
 import type { AvalancheZonesSource, PlaceLookupSource, ZonesResult } from "./areas-map";
 import type { ElevationsSource } from "./elevations";
+import type { NearbyPlacesSource } from "../forecast/nearby";
+import type { SharedPlacesSource } from "./add-place";
 import type { GlanceResult, GlanceSource } from "./glance";
 
 /** The session's token, or null when signed out. */
@@ -20,7 +22,9 @@ export type AreasApi = AreasSource &
   ElevationsSource &
   GlanceSource &
   AvalancheZonesSource &
-  PlaceLookupSource;
+  PlaceLookupSource &
+  SharedPlacesSource &
+  NearbyPlacesSource;
 
 /** The API client for the session's user. */
 export function areasApi(token: string): AreasApi {

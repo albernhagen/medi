@@ -4,7 +4,9 @@
 // The API's routes, shapes and codes are in docs/features/saved-areas.md.
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
 import type { RateLimited } from "../../lib/rate-limit";
+import type { PlaceKind } from "../search/places";
 import { forecastPath } from "../sign-in/session";
+import type { ElevationRequest } from "./elevations";
 
 /** One elevation an area follows (MEDI-348): the user's label and the height in feet. */
 export interface AreaElevation {
@@ -35,7 +37,13 @@ export type AreasResult = { ok: true; areas: ApiArea[] } | { ok: false } | RateL
 
 /** Why the API refused a new area; "unavailable" is any answer that isn't one of its codes. */
 export type CreateAreaFailure =
-  "not_covered" | "area_limit" | "invalid_name" | "invalid_point" | "unavailable";
+  | "not_covered"
+  | "area_limit"
+  | "invalid_name"
+  | "invalid_point"
+  | "invalid_elevation"
+  | "place_not_found"
+  | "unavailable";
 
 export type CreateAreaResult =
   { ok: true; area: ApiArea } | { ok: false; failure: CreateAreaFailure };
@@ -51,10 +59,20 @@ export type DeleteAreaFailure = "not_found" | "unavailable";
 
 export type DeleteAreaResult = { ok: true } | { ok: false; failure: DeleteAreaFailure };
 
+/**
+ * What POST /areas takes. With `placeId`, the area takes that shared place's name, point and
+ * elevation (MEDI-347). Left out, `elevations` is the place's own only (MEDI-348).
+ */
+export type NewAreaInput = { name: string } & Coordinates & {
+    kind?: PlaceKind | undefined;
+    placeId?: string | undefined;
+    elevations?: ElevationRequest[] | undefined;
+  };
+
 /** Port: the API's saved-area routes, for the session's user. */
 export interface AreasSource {
   listAreas(): Promise<AreasResult>;
-  createArea(input: { name: string } & Coordinates): Promise<CreateAreaResult>;
+  createArea(input: NewAreaInput): Promise<CreateAreaResult>;
   renameArea(id: string, name: string): Promise<RenameAreaResult>;
   deleteArea(id: string): Promise<DeleteAreaResult>;
 }
@@ -74,6 +92,10 @@ export const CREATE_MESSAGES: Record<CreateAreaFailure, string> = {
   area_limit: `You have ${AREA_LIMIT} areas, the most Medi keeps. Open one from the Areas page and delete it there, then save this one.`,
   invalid_name: "Medi couldn't use this place's name, so the area wasn't saved.",
   invalid_point: "Medi couldn't read this point. Search for the place again.",
+  invalid_elevation:
+    "Medi couldn't use these elevations, so the area wasn't saved. Go to the elevations step, change or remove them, then save.",
+  place_not_found:
+    "That place is no longer on Medi, so the area wasn't saved. Go back to the first step and save yours as a new place.",
   // The API may have saved it after the wait ran out, so this doesn't say that it wasn't.
   unavailable:
     "Medi couldn't confirm that this area was saved. If it isn't on your Areas page, open this forecast again in a few minutes and save it.",
@@ -271,8 +293,11 @@ export function areaForecastPath(area: { id: string } & Coordinates): string {
 /** Points closer than this, in degrees (about a metre), are the same point. */
 const SAME_POINT = 1e-5;
 
-/** The saved area at this point, or undefined. */
-export function savedAt(areas: readonly ApiArea[], point: Coordinates): ApiArea | undefined {
+/** The saved area (or other place) at this point, or undefined. */
+export function savedAt<T extends Coordinates>(
+  areas: readonly T[],
+  point: Coordinates,
+): T | undefined {
   return areas.find(
     (a) =>
       Math.abs(a.latitude - point.latitude) < SAME_POINT &&

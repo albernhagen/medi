@@ -1,6 +1,6 @@
 # Shared places
 
-Medi keeps one list of places shared by all users (MEDI-347, [ADR-0135](../architecture/adr/0135-shared-place-registry.md)). A saved area points at a place, so two people who save "Red Mountain Pass" can share one place. Before saving a new point, a client can ask for the places already near it and offer them first. This ticket is the API only; the web add-place sheet is a separate ticket.
+Medi keeps one list of places shared by all users (MEDI-347, [ADR-0135](../architecture/adr/0135-shared-place-registry.md)). A saved area points at a place, so two people who save "Red Mountain Pass" can share one place. Before saving a new point, a client can ask for the places already near it and offer them first. The web offers them in the first step of its [add-place sheet](add-a-place.md) (MEDI-349).
 
 One in, one out: this adds the `places` data store and the `GET /places/nearby` route. Nothing is replaced: Medi had no shared places before, and areas keep their own documents.
 

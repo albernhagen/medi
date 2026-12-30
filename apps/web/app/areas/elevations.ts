@@ -11,6 +11,9 @@ export const MAX_ELEVATION_FEET = 20_500;
 /** The furthest an elevation can be from the place's own, up or down. */
 export const MAX_ELEVATION_OFFSET_FEET = 6_000;
 
+/** How far above the place the suggested elevation is, as in the API. */
+export const SUGGESTED_CLIMB_FEET = 1_500;
+
 /** The address parameter holding the chosen elevation, in whole feet: `&elevation=12500`. */
 export const ELEVATION_PARAM = "elevation";
 
@@ -111,6 +114,12 @@ export function editorRows(area: ApiArea): ElevationRow[] {
   return elevationsOf(area).map((e) => ({ label: e.label, feet: String(Math.round(e.feet)) }));
 }
 
+/** A suggested elevation's feet: 1,500 ft above the place, the API's own suggestion, or "" out of range. */
+export function suggestedFeet(ownFeet: number): string {
+  const up = Math.round(ownFeet) + SUGGESTED_CLIMB_FEET;
+  return up <= MAX_ELEVATION_FEET ? String(up) : "";
+}
+
 /** The plain sentence for each reason new elevations weren't saved (design.md, Tone). */
 export const ELEVATION_MESSAGES: Record<Exclude<SetElevationsFailure, "not_found">, string> = {
   too_many_elevations: `An area can follow at most ${MAX_ELEVATIONS} elevations. Remove one, then save.`,
@@ -195,7 +204,7 @@ export async function saveElevations(
 }
 
 /** Rows posted from the browser, which is untrusted input: at most 3 of {label, feet} text. */
-function readRows(value: unknown): ElevationRow[] | null {
+export function readRows(value: unknown): ElevationRow[] | null {
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_ELEVATIONS) return null;
   const rows: ElevationRow[] = [];
   for (const item of value) {
