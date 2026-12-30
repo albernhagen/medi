@@ -27,4 +27,12 @@ func TestClient_Integration(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d days of water for %s", len(days), stations[0].ID)
+	// Mount Revelstoke: 371 mm against a median of 549.5 mm on 2026-12-28, 32 years (MEDI-474).
+	history, err := c.WaterHistory("2A06P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(history) > 0 {
+		t.Logf("%d days of record for 2A06P, %s to %s", len(history), history[0].Date, history[len(history)-1].Date)
+	}
 }
