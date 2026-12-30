@@ -138,3 +138,110 @@ func TestForecasts_SumsWholeStationDaysAndLeavesOutDaysWithAMissingHour(t *testi
 		t.Errorf("Dec 2 = %v, want no value", gfs1["2026-12-02"])
 	}
 }
+
+type fakeBC struct {
+	stations    []snowpack.NetworkStation
+	days        []snowpack.DailyWater
+	err         error
+	stationCall int
+	asked       string
+}
+
+func (f *fakeBC) Stations() ([]snowpack.NetworkStation, error) {
+	f.stationCall++
+	return f.stations, f.err
+}
+
+func (f *fakeBC) DailyWater(id string) ([]snowpack.DailyWater, error) {
+	f.asked = id
+	return f.days, f.err
+}
+
+// bcStation is about 2.6 miles from a point at Rogers Pass, BC (51.30, -117.52).
+var bcStation = snowpack.NetworkStation{ID: "2A99P", Name: "Glacier Ridge", ElevationFt: 6200, Latitude: 51.33, Longitude: -117.48, URL: snowpack.BCSourceURL}
+
+func TestStations_GivenNoSnotelStationNearBC_ThenTheNearestBCStationInUTC(t *testing.T) {
+	bc := &fakeBC{stations: []snowpack.NetworkStation{bcStation, {ID: "1A01P", Name: "Far Away", Latitude: 52.86, Longitude: -118.53}}}
+	st, err := Stations{Depths: fakeDepths{err: snowpack.ErrNoStation}, BC: bc}.NearestStation(51.30, -117.52)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.ID != "2A99P" || st.Triplet != "BC:2A99P" || st.Network != snowpack.NetworkBC || st.TimeZone != time.UTC || st.DistanceMiles <= 0 || st.DistanceMiles > 5 {
+		t.Errorf("station = %+v", st)
+	}
+}
+
+func TestStations_GivenASnotelStation_ThenBCIsNeverAsked(t *testing.T) {
+	bc := &fakeBC{stations: []snowpack.NetworkStation{bcStation}}
+	st, err := Stations{Depths: fakeDepths{depth: &snowpack.SnowDepth{Station: snowpack.Station{ID: "713", Triplet: "713:CO:SNTL"}}}, BC: bc}.NearestStation(49.0, -117.5)
+	if err != nil || st.Network != snowpack.NetworkSNOTEL || bc.stationCall != 0 {
+		t.Errorf("station = %+v, err = %v, BC asked %d times", st, err, bc.stationCall)
+	}
+}
+
+func TestStations_GivenNoBCStationInRangeOrAPointFarFromBC_ThenErrNoStation(t *testing.T) {
+	bc := &fakeBC{stations: []snowpack.NetworkStation{bcStation}}
+	// Calgary is near the province but has no station within 25 miles; Colorado is far from it, so BC is
+	// asked only for Calgary.
+	for _, p := range [][2]float64{{51.05, -114.07}, {39.1, -107.6}} {
+		_, err := Stations{Depths: fakeDepths{err: snowpack.ErrNoStation}, BC: bc}.NearestStation(p[0], p[1])
+		if !errors.Is(err, forecastscore.ErrNoStation) {
+			t.Errorf("%v: err = %v, want ErrNoStation", p, err)
+		}
+	}
+	if bc.stationCall != 1 {
+		t.Errorf("BC asked %d times, want once (Calgary only)", bc.stationCall)
+	}
+}
+
+func TestStations_GivenTheBCListFails_ThenAnErrorNotNoStation(t *testing.T) {
+	cause := errors.New("cap")
+	_, err := Stations{Depths: fakeDepths{err: snowpack.ErrNoStation}, BC: &fakeBC{err: cause}}.NearestStation(51.30, -117.52)
+	if !errors.Is(err, cause) || errors.Is(err, forecastscore.ErrNoStation) {
+		t.Errorf("err = %v, want the cause", err)
+	}
+}
+
+func TestMeasuredWater_GivenABCStation_ThenTheLargerGainFlooredAtZero(t *testing.T) {
+	bc := &fakeBC{days: []snowpack.DailyWater{
+		{Date: "2026-12-25", WaterIn: ptr(10), PrecipIn: ptr(20)},
+		// Gauge +0.4, pillow +0.6: 0.6.
+		{Date: "2026-12-26", WaterIn: ptr(10.6), PrecipIn: ptr(20.4)},
+		// No gauge: the pillow alone, -0.2 floored at 0.
+		{Date: "2026-12-27", WaterIn: ptr(10.4)},
+		// No reading at all: missing, not 0.
+		{Date: "2026-12-28"},
+		// The day before had no reading: missing.
+		{Date: "2026-12-29", WaterIn: ptr(11), PrecipIn: ptr(21)},
+		// Outside the period.
+		{Date: "2026-12-30", WaterIn: ptr(12), PrecipIn: ptr(22)},
+	}}
+	st := forecastscore.Station{ID: "2A99P", Triplet: "BC:2A99P", Network: snowpack.NetworkBC}
+	got, err := MeasuredWater{BC: bc}.DailyWater(st, "2026-12-26", "2026-12-29")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bc.asked != "2A99P" {
+		t.Errorf("asked %q, want the station id", bc.asked)
+	}
+	want := map[string]float64{"2026-12-26": 0.6, "2026-12-27": 0}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for d, v := range want {
+		if g, ok := got[d]; !ok || g != v {
+			t.Errorf("%s = %v (present %v), want %v", d, g, ok, v)
+		}
+	}
+}
+
+func TestMeasuredWater_GivenABCStationAndTheSourceFails_ThenAnError(t *testing.T) {
+	cause := errors.New("down")
+	st := forecastscore.Station{ID: "2A99P", Network: snowpack.NetworkBC}
+	if _, err := (MeasuredWater{BC: &fakeBC{err: cause}}).DailyWater(st, "2026-12-26", "2026-12-29"); !errors.Is(err, cause) {
+		t.Errorf("err = %v, want the cause", err)
+	}
+	if _, err := (MeasuredWater{}).DailyWater(st, "2026-12-26", "2026-12-29"); err == nil {
+		t.Error("no BC source: want an error")
+	}
+}

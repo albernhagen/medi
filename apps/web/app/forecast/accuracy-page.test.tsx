@@ -58,6 +58,7 @@ const accuracyBody = (
 async function render({
   accuracy,
   countryCode = "us",
+  province,
   finish = streamed,
   enabled = "true",
 }: {
@@ -65,6 +66,8 @@ async function render({
   /** MEDI_ACCURACY_ENABLED: the section is on only for "true". */
   enabled?: string;
   countryCode?: string;
+  /** The point's state or province; the sample's when unset. */
+  province?: string;
   finish?: (node: ReactNode) => Promise<string> | string;
 }) {
   vi.stubEnv("MEDI_API_URL", "http://api:8080");
@@ -73,7 +76,10 @@ async function render({
   const fetch = vi.fn((url: string) => {
     if (url.includes("/weather/accuracy")) return accuracy();
     if (url.includes("/weather/forecast")) {
-      return reply({ ...forecast, point: { ...forecast.point, countryCode } });
+      return reply({
+        ...forecast,
+        point: { ...forecast.point, countryCode, state: province ?? forecast.point.state },
+      });
     }
     return reply({ code: "source_failed" }, 502);
   });
@@ -119,7 +125,7 @@ describe("ForecastPage's forecast accuracy", () => {
     const { page } = await render({ accuracy: () => reply({ code: "no_station" }, 404) });
     const html = section(page);
     expect(plain(html)).toContain(
-      "No SNOTEL snow station is within 25 miles of this point, so Medi has no measured water to compare the models against.",
+      "No snow station is within 25 miles of this point, so Medi has no measured water to compare the models against.",
     );
     expect(html).not.toContain("<table");
   });
@@ -139,7 +145,7 @@ describe("ForecastPage's forecast accuracy", () => {
   it("GivenTheApiSaysNotEnoughData_ThenTheSameEmptyState", async () => {
     const { page } = await render({ accuracy: () => reply({ code: "not_enough_data" }, 404) });
     expect(plain(section(page))).toContain(
-      "The nearest SNOTEL station doesn't have enough data yet to score the models.",
+      "The nearest snow station doesn't have enough data yet to score the models.",
     );
   });
 
@@ -184,10 +190,54 @@ describe("ForecastPage's forecast accuracy", () => {
     expect(plain(page)).toContain("Snow by model");
   });
 
-  it("GivenACanadianPoint_ThenNoSectionAndNoCall", async () => {
+  it("GivenABritishColumbiaPointWithScores_ThenTheStationItsNetworkAndTheLicence", async () => {
+    const bc = accuracyBody();
+    const body = {
+      ...bc,
+      station: {
+        ...bc.station,
+        id: "2A06P",
+        name: "Invented Ridge",
+        network: "BC snow station",
+        url: "https://open.canada.ca/data/en/dataset/3a34bdd1-61b2-4687-8b55-c5db5e13ff50",
+      },
+    };
+    const { page, urls } = await render({
+      accuracy: () => reply(body),
+      countryCode: "ca",
+      province: "British Columbia",
+    });
+    expect(urls).toContain(ACCURACY_URL);
+    const html = section(page);
+    const words = plain(html);
+    expect(words).toMatch(/Invented Ridge, a BC snow station, 2\.4 miles away at 10,000 ft/);
+    expect(words).toContain(
+      "Contains information licensed under the Open Government Licence - British Columbia.",
+    );
+    expect(html.match(/<th scope="row">/g)).toHaveLength(2);
+  });
+
+  it("GivenAUsPoint_ThenNoLicenceLine", async () => {
+    const { page } = await render({ accuracy: () => reply(accuracyBody()) });
+    expect(plain(section(page))).not.toContain("Open Government Licence");
+  });
+
+  it("GivenAnAlbertaPoint_ThenTheSectionSaysAlbertaIsNotCoveredWithNoCall", async () => {
     const { page, urls } = await render({
       accuracy: () => reply(accuracyBody()),
       countryCode: "ca",
+      province: "Alberta",
+    });
+    expect(urls.some((url) => url.includes("/weather/accuracy"))).toBe(false);
+    expect(plain(section(page))).toContain("Alberta is not covered yet");
+    expect(section(page)).not.toContain("<table");
+  });
+
+  it("GivenACanadianPointOutsideBritishColumbiaAndAlberta_ThenNoSectionAndNoCall", async () => {
+    const { page, urls } = await render({
+      accuracy: () => reply(accuracyBody()),
+      countryCode: "ca",
+      province: "Quebec",
     });
     expect(urls.some((url) => url.includes("/weather/accuracy"))).toBe(false);
     expect(page).not.toContain("forecast-accuracy-heading");

@@ -14,7 +14,8 @@ type RunLog interface {
 	MarkDone(ctx context.Context, day string) error
 }
 
-// Nightly runs at most once a day: it skips a day the log marks done, reads the areas, runs, and marks the
+// Nightly runs at most once a day: it skips a day the log marks done, reads the areas, adds BenchmarkSites,
+// runs, and marks the
 // day done when the run was complete. areas also says how many people's areas it could not read; a run with
 // anyone left out, or one that hit the cap or skipped a station, is not marked, so the next run tries again. skipped is true when the day was already done. When the log can't be read, it runs
 // anyway: a rerun only overwrites the same documents.
@@ -30,7 +31,9 @@ func (s *Service) Nightly(ctx context.Context, day string, runs RunLog, areas fu
 	if err != nil {
 		return Report{}, false, fmt.Errorf("read the saved areas: %w", err)
 	}
-	report, err = s.Run(ctx, list)
+	// The benchmark sites are recorded every night, after the saved areas so they never take an area's
+	// place under MaxAreas.
+	report, err = s.Run(ctx, append(list, BenchmarkSites...))
 	report.PeopleLeftOut = leftOut
 	if err != nil {
 		return report, false, err

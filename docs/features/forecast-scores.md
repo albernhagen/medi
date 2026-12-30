@@ -1,6 +1,6 @@
 # Forecast scores per area
 
-For one saved area, the API says how close each weather model's water forecast has been to the water measured at the nearest SNOTEL station (the USDA's automatic mountain snow stations), over the last 60 days, for forecasts made 1, 2 and 3 days ahead (MEDI-345, [ADR-0160](../architecture/adr/0160-forecast-scores.md)). This is the API only: no page or email shows it yet.
+For one saved area, the API says how close each weather model's water forecast has been to the water measured at the nearest SNOTEL station (the USDA's automatic mountain snow stations), over the last 60 days, for forecasts made 1, 2 and 3 days ahead (MEDI-345, [ADR-0160](../architecture/adr/0160-forecast-scores.md)). This is the API only: no page or email shows it yet. With no SNOTEL station in range, an area near British Columbia is scored against the nearest British Columbia station ([BC forecast scores](bc-forecast-scores.md)).
 
 One in, one out: this adds one API route and replaces nothing. No other route says how good a model has been.
 
@@ -26,6 +26,7 @@ Example (one score shown):
   "station": {
     "id": "713",
     "name": "Red Mountain Pass",
+    "network": "SNOTEL",
     "elevation": 11060,
     "distance": 0.5,
     "url": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"

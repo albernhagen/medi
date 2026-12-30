@@ -1,5 +1,7 @@
 // Domain for the forecast page's accuracy table (MEDI-346): how each weather model's water forecast
-// has compared with the water measured at the nearest SNOTEL station over the last 60 days. The
+// has compared with the water measured at the nearest SNOTEL station over the last 60 days, or, in
+// British Columbia, at the nearest provincial snow station (MEDI-373). Alberta has no feed Medi can
+// read (docs/spikes/MEDI-372.md), so an Alberta point is told it isn't covered. The
 // API's GET /weather/accuracy answer (docs/features/forecast-accuracy.md), when to ask for it and
 // what the section shows. Pure functions only: no React, no fetch, no clock.
 
@@ -27,17 +29,30 @@ export interface ApiModelScore {
   meanAbsoluteError: number;
 }
 
+/** The networks a scored station can belong to, as the API names them. */
+export type StationNetwork = "SNOTEL" | "BC snow station";
+
+/** The licence statement British Columbia's data must carry wherever it is shown. */
+export const BC_ATTRIBUTION =
+  "Contains information licensed under the Open Government Licence - British Columbia.";
+
+export interface ApiAccuracyStation extends ApiSnowStation {
+  /** SNOTEL, or a British Columbia station; an answer that names none is SNOTEL. */
+  network: StationNetwork;
+}
+
 export interface ApiForecastAccuracy {
-  station: ApiSnowStation;
+  station: ApiAccuracyStation;
   /** The period's first and last day, "2026-10-30" and "2026-12-28". */
   from: string;
   to: string;
   models: ApiModelScore[];
 }
 
-// "no_station": no SNOTEL station within 25 miles. "not_enough_data": the API says the station has
-// too few scored days. "unavailable": anything else, a missing route included.
-export type AccuracyFailure = "no_station" | "not_enough_data" | "unavailable";
+// "no_station": no snow station within 25 miles. "not_enough_data": the API says the station has
+// too few scored days. "not_covered": an Alberta point, which no source covers; no call is made.
+// "unavailable": anything else, a missing route included.
+export type AccuracyFailure = "no_station" | "not_enough_data" | "not_covered" | "unavailable";
 
 /**
  * Whether the section is switched on: MEDI_ACCURACY_ENABLED is "true". It is off until the API
@@ -58,14 +73,36 @@ export interface ForecastAccuracySource {
   getForecastAccuracy(coordinates: Coordinates): Promise<AccuracyResult>;
 }
 
-/** The same points as the measured snow depth: SNOTEL is a US network. */
+/** Whether the point is in Canada and in the named province, as the forecast's place names it. */
+function inProvince(state: ForecastState, province: string): boolean {
+  if (state.status !== "ready") return false;
+  const { point } = state.forecast;
+  return (
+    point.countryCode.toUpperCase() === "CA" &&
+    point.state.trim().toLowerCase() === province.toLowerCase()
+  );
+}
+
+/**
+ * Whether the point is in Alberta. The Alberta spike (MEDI-372) found no feed Medi can read, so
+ * the section says Alberta is not covered.
+ */
+export function inAlberta(state: ForecastState): boolean {
+  return inProvince(state, "Alberta");
+}
+
+/**
+ * The points with a section: the US (SNOTEL, the same points as the measured snow depth), British
+ * Columbia (the province's stations), and Alberta (to say it isn't covered).
+ */
 export function asksAccuracy(state: ForecastState): boolean {
-  return asksSnowDepth(state);
+  return asksSnowDepth(state) || inProvince(state, "British Columbia") || inAlberta(state);
 }
 
 /**
  * The scores for the typed point, or null when the page has no section for it: the section is
- * switched off, or the point is outside the US.
+ * switched off, or the point is outside the US and British Columbia. An Alberta point is
+ * "not_covered", with no call.
  */
 export async function lookUpAccuracy(
   state: ForecastState,
@@ -73,6 +110,7 @@ export async function lookUpAccuracy(
   enabled: boolean,
 ): Promise<AccuracyResult | null> {
   if (!enabled || !asksAccuracy(state)) return null;
+  if (inAlberta(state)) return { ok: false, failure: "not_covered" };
   const parsed = parseCoordinates(state.input);
   if (!parsed.ok) return null;
   return source.getForecastAccuracy(parsed.coordinates);
@@ -96,7 +134,7 @@ export interface AccuracyRow {
 export type AccuracyView =
   | {
       kind: "table";
-      /** "Red Mountain Pass SNOTEL". */
+      /** "Red Mountain Pass SNOTEL" or "Mount Abbott, a BC snow station". */
       station: string;
       /** "0.5 miles away at 11,060 ft, 62 ft below this point". */
       where: string;
@@ -105,6 +143,8 @@ export type AccuracyView =
       period: string;
       /** Smallest typical miss first. */
       rows: AccuracyRow[];
+      /** The licence statement the station's data must carry, or null when it asks for none. */
+      attribution: string | null;
     }
   | { kind: "not_enough_data"; station: string };
 
@@ -136,6 +176,13 @@ export function periodText(from: string, to: string): string {
   return `${shortDate(from)} to ${shortDate(to)}`;
 }
 
+/** The station's name with its network: "Red Mountain Pass SNOTEL", "Mount Abbott, a BC snow station". */
+export function accuracyStationName(station: ApiAccuracyStation): string {
+  return station.network === "BC snow station"
+    ? `${station.name}, a BC snow station`
+    : stationName(station.name);
+}
+
 /**
  * Everything the section writes: a row for each model with enough scored days, smallest typical
  * miss first, or "not enough data" when no model has enough.
@@ -144,7 +191,7 @@ export function accuracyView(
   accuracy: ApiForecastAccuracy,
   pointElevationFeet: number,
 ): AccuracyView {
-  const station = stationName(accuracy.station.name);
+  const station = accuracyStationName(accuracy.station);
   const scored = accuracy.models
     .filter((m) => m.days >= MIN_SCORED_DAYS)
     .sort((a, b) => a.meanAbsoluteError - b.meanAbsoluteError || a.name.localeCompare(b.name));
@@ -155,6 +202,7 @@ export function accuracyView(
     where: whereText(accuracy.station, pointElevationFeet),
     url: accuracy.station.url,
     period: periodText(accuracy.from, accuracy.to),
+    attribution: accuracy.station.network === "BC snow station" ? BC_ATTRIBUTION : null,
     rows: scored.map((m) => ({
       id: m.model,
       name: m.name,

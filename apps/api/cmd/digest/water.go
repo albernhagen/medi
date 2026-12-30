@@ -63,7 +63,8 @@ func (w waterStep) run(ctx context.Context) {
 		w.logger.Info("measured water: recorded", "areas", report.Areas, "stations", report.Stations,
 			"unmatched", report.Unmatched, "no_elevation", report.NoElevation, "not_looked_up", report.NotLookedUp,
 			"people_left_out", report.PeopleLeftOut, "complete", report.Complete(), "awdb_calls", report.Calls,
-			"days_written", report.Written, "stations_skipped", report.Skipped, "cap_reached", report.CapReached)
+			"days_written", report.Written, "stations_skipped", report.Skipped, "cap_reached", report.CapReached,
+			"bc_stations", report.BCStations, "bc_list_failed", report.BCListFailed)
 	}
 }
 
