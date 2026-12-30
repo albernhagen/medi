@@ -1,0 +1,125 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"medi/internal/areas"
+	"medi/internal/digest"
+	"medi/internal/measuredwater"
+	"medi/internal/types"
+)
+
+// waterTimeout bounds the measured water step (MEDI-344), which runs after the emails. With the digest's
+// own 9 minutes it keeps a run under the job's 10.
+const waterTimeout = 45 * time.Second
+
+// maxAWDBCalls is the highest -awdb-cap allows.
+const maxAWDBCalls = 50
+
+// nightly runs the digest, then records the measured SNOTEL water near the saved areas (MEDI-344,
+// ADR-0148). The water step never changes the report or the exit code: its failures are logged only.
+type nightly struct {
+	digest runner
+	// water is nil when the step is off.
+	water  func(ctx context.Context)
+	logger *slog.Logger
+}
+
+func (n nightly) Run(ctx context.Context) (digest.Report, error) {
+	report, err := n.digest.Run(ctx)
+	if n.water != nil {
+		if ctx.Err() != nil {
+			n.logger.Warn("measured water: the run's time is up; skipping it this run")
+		} else {
+			wctx, cancel := context.WithTimeout(ctx, waterTimeout)
+			n.water(wctx)
+			cancel()
+		}
+	}
+	return report, err
+}
+
+// waterStep reads every invited person's saved areas and runs the measured water service once a day.
+type waterStep struct {
+	service  *measuredwater.Service
+	runs     measuredwater.RunLog
+	invites  digest.Invites
+	accounts digest.Accounts
+	areas    areaLister
+	now      func() time.Time
+	logger   *slog.Logger
+}
+
+func (w waterStep) run(ctx context.Context) {
+	report, skipped, err := w.service.Nightly(ctx, digest.Day(w.now()), w.runs, w.list)
+	switch {
+	case err != nil:
+		w.logger.Error("measured water: the run stopped", "error", err)
+	case skipped:
+		w.logger.Info("measured water: already recorded today")
+	default:
+		w.logger.Info("measured water: recorded", "areas", report.Areas, "stations", report.Stations,
+			"unmatched", report.Unmatched, "no_elevation", report.NoElevation, "awdb_calls", report.Calls,
+			"days_written", report.Written, "stations_skipped", report.Skipped, "cap_reached", report.CapReached)
+	}
+}
+
+// list reads the saved areas of every invited person. A person whose areas can't be read is logged and left
+// out; the rest still count.
+func (w waterStep) list(ctx context.Context) ([]measuredwater.Area, error) {
+	emails, err := w.invites.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(emails) > digest.MaxRecipients {
+		return nil, digest.ErrTooManyRecipients
+	}
+	var out []measuredwater.Area
+	for _, email := range emails {
+		ids, err := w.accounts.UserIDs(ctx, email)
+		if err != nil {
+			w.logger.Warn("measured water: could not look up an account; its areas are left out", "recipient", digest.RecipientID(email), "error", err)
+			continue
+		}
+		for _, id := range ids {
+			list, err := w.areas.List(ctx, id)
+			if err != nil {
+				w.logger.Warn("measured water: could not read saved areas; they are left out", "recipient", digest.RecipientID(email), "error", err)
+				continue
+			}
+			for _, a := range list {
+				out = append(out, measuredwater.Area{Latitude: a.Latitude, Longitude: a.Longitude})
+			}
+		}
+	}
+	return out, nil
+}
+
+// pointElevations adapts the location service's point lookup, the ADR-0061 elevation lookup (USGS, then
+// Open-Meteo within the shared budget), to measuredwater.Elevations. The digest's forecasts use the same
+// service, so a point they looked up costs no second call.
+type pointElevations struct {
+	locate func(lat, lon float64) (*types.ForecastPoint, error)
+}
+
+func (p pointElevations) ElevationFeet(ctx context.Context, lat, lon float64) (float64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	point, err := p.locate(lat, lon)
+	if err != nil {
+		return 0, err
+	}
+	return point.Elevation.Feet, nil
+}
+
+var _ areaLister = areasList(nil)
+
+// areasList lets a test hand areas in without a store.
+type areasList func(ctx context.Context, userID string) ([]areas.Area, error)
+
+func (f areasList) List(ctx context.Context, userID string) ([]areas.Area, error) {
+	return f(ctx, userID)
+}

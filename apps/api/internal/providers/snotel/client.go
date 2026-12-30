@@ -26,16 +26,23 @@ const (
 	maxStationsBytes = 8 << 20
 	// maxDataBytes caps one station's daily values. 30 days of one element is about 2 KB.
 	maxDataBytes = 1 << 20
+	// MaxBatchTriplets is the most stations one batched data request asks for.
+	MaxBatchTriplets = 25
+	// maxBatchBytes caps a batched data answer: 25 stations, 2 elements, 10 days is about 40 KB.
+	maxBatchBytes = 2 << 20
 	// SnowDepthElement is AWDB's element code for snow depth, in inches.
 	SnowDepthElement = "SNWD"
 	// WaterEquivalentElement is AWDB's element code for snow water equivalent, in inches.
 	WaterEquivalentElement = "WTEQ"
 	// AirTempObservedElement is AWDB's element code for the observed air temperature, in degrees F.
 	AirTempObservedElement = "TOBS"
+	// PrecipitationElement is AWDB's element code for the gauge's precipitation accumulation, in inches.
+	PrecipitationElement = "PREC"
 )
 
 // allowedElements are the element codes the client asks for. Any other is refused without a request.
-var allowedElements = map[string]bool{SnowDepthElement: true, WaterEquivalentElement: true, AirTempObservedElement: true}
+var allowedElements = map[string]bool{SnowDepthElement: true, WaterEquivalentElement: true, AirTempObservedElement: true,
+	PrecipitationElement: true}
 
 // ErrInvalidElement means an element code is not one the client asks for; no request is made.
 var ErrInvalidElement = errors.New("not a known SNOTEL element")
@@ -43,8 +50,14 @@ var ErrInvalidElement = errors.New("not a known SNOTEL element")
 // tripletPattern is a SNOTEL station triplet, such as 713:CO:SNTL.
 var tripletPattern = regexp.MustCompile(`^[0-9A-Za-z]{1,12}:[A-Z]{2}:SNTL$`)
 
+// ValidTriplet reports whether t is a SNOTEL station triplet the client will send.
+func ValidTriplet(t string) bool { return tripletPattern.MatchString(t) }
+
 // ErrInvalidTriplet means a station triplet is not a SNOTEL one; no request is made.
 var ErrInvalidTriplet = errors.New("not a SNOTEL station triplet")
+
+// ErrBatchSize means a batched request names no station or more than MaxBatchTriplets; no request is made.
+var ErrBatchSize = fmt.Errorf("a batch must name 1 to %d stations", MaxBatchTriplets)
 
 // Client calls the AWDB REST API.
 type Client struct {
@@ -74,18 +87,70 @@ func (c *Client) GetSnowDepthStations() ([]Station, error) {
 	return stations, nil
 }
 
+// GetWaterStations returns every active SNOTEL station that reports snow water equivalent or
+// precipitation, in one request.
+func (c *Client) GetWaterStations() ([]Station, error) {
+	q := url.Values{}
+	q.Set("stationTriplets", "*:*:SNTL")
+	q.Set("elements", WaterEquivalentElement+","+PrecipitationElement)
+	q.Set("activeOnly", "true")
+	var stations []Station
+	if err := c.get("/stations", q, maxStationsBytes, &stations); err != nil {
+		return nil, err
+	}
+	return stations, nil
+}
+
+// GetDailyDataBatch returns several stations' daily values of the given elements from begin to end, both
+// YYYY-MM-DD and included, in one request. Every triplet must match the SNOTEL triplet pattern, and there
+// must be 1 to MaxBatchTriplets of them; otherwise no request is made.
+func (c *Client) GetDailyDataBatch(triplets []string, elements []string, begin, end string) ([]StationData, error) {
+	if len(triplets) == 0 || len(triplets) > MaxBatchTriplets {
+		return nil, fmt.Errorf("%w: got %d", ErrBatchSize, len(triplets))
+	}
+	for _, t := range triplets {
+		if !tripletPattern.MatchString(t) {
+			return nil, fmt.Errorf("%w: %q", ErrInvalidTriplet, t)
+		}
+	}
+	q, err := dataQuery(elements, begin, end)
+	if err != nil {
+		return nil, err
+	}
+	q.Set("stationTriplets", strings.Join(triplets, ","))
+	var data []StationData
+	if err := c.get("/data", q, maxBatchBytes, &data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
 // GetDailySnowDepth returns one station's daily snow depth from begin to end, both YYYY-MM-DD and included.
 func (c *Client) GetDailySnowDepth(triplet, begin, end string) ([]StationData, error) {
 	return c.GetDailyData(triplet, []string{SnowDepthElement}, begin, end)
 }
 
 // GetDailyData returns one station's daily values of the given elements from begin to end, both YYYY-MM-DD
-// and included, in one request. Elements must be SnowDepthElement, WaterEquivalentElement or
-// AirTempObservedElement.
+// and included, in one request. Elements must be SnowDepthElement, WaterEquivalentElement,
+// AirTempObservedElement or PrecipitationElement.
 func (c *Client) GetDailyData(triplet string, elements []string, begin, end string) ([]StationData, error) {
 	if !tripletPattern.MatchString(triplet) {
 		return nil, fmt.Errorf("%w: %q", ErrInvalidTriplet, triplet)
 	}
+	q, err := dataQuery(elements, begin, end)
+	if err != nil {
+		return nil, err
+	}
+	q.Set("stationTriplets", triplet)
+	var data []StationData
+	if err := c.get("/data", q, maxDataBytes, &data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// dataQuery checks the elements and builds the daily data query without its stations.
+func dataQuery(elements []string, begin, end string) (url.Values, error) {
 	if len(elements) == 0 {
 		return nil, fmt.Errorf("%w: none given", ErrInvalidElement)
 	}
@@ -95,16 +160,11 @@ func (c *Client) GetDailyData(triplet string, elements []string, begin, end stri
 		}
 	}
 	q := url.Values{}
-	q.Set("stationTriplets", triplet)
 	q.Set("elements", strings.Join(elements, ","))
 	q.Set("duration", "DAILY")
 	q.Set("beginDate", begin)
 	q.Set("endDate", end)
-	var data []StationData
-	if err := c.get("/data", q, maxDataBytes, &data); err != nil {
-		return nil, err
-	}
-	return data, nil
+	return q, nil
 }
 
 // httpsOnly refuses a redirect off HTTPS, and stops after 5 redirects like the default.
