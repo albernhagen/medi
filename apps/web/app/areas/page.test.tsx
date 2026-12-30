@@ -166,6 +166,15 @@ describe("AreasPage", () => {
     expect(redirectTarget(saving)).toBe(
       `/sign-in?next=${encodeURIComponent("/forecast?latitude=39.1&longitude=-107.6")}`,
     );
+    // A point typed another way ("39.10", "+", a space) comes back as posted, encoded, so the
+    // return path is still accepted and opens the same forecast.
+    const odd = await saveAreaAction(
+      SAVE_IDLE,
+      form({ name: "Mesa", latitude: "39.10", longitude: " -107.60" }),
+    ).catch((e: unknown) => e);
+    const next = new URL(redirectTarget(odd)!, "http://medi.invalid").searchParams.get("next");
+    expect(next).toBe("/forecast?latitude=39.10&longitude=+-107.60");
+    expect(new URL(next!, "http://medi.invalid").searchParams.get("longitude")).toBe(" -107.60");
   });
 });
 

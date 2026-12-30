@@ -17,8 +17,8 @@
 - **Navigation:** the Areas item opens `/areas` and is marked there.
 - **Save this area (MEDI-311):** a forecast page for a point that isn't saved shows a "Save this area" button under its heading. One press saves the point through `POST /areas`, named after the place the heading shows (cut to 60 characters; a place with no usable name is named by its coordinates). While it saves the button reads "Saving…" and can't be pressed again, so one press saves one area. After a save the button goes and a line says "Saved as Grand Mesa. Rename it on your Areas page.", where the existing Rename changes the name. When no clear answer comes back (a timeout or 5xx) the area may have been saved, so the button goes too: the line says Medi couldn't confirm the save and links to the Areas page, and a second press can't save the same point twice. Opening the forecast again shows the button if the area isn't there. Any other failed save says why, announced as an alert, and keeps the button to try again:
   - a point outside the US and Canada (`not_covered`) or one the API can't read (`invalid_point`);
-  - 25 areas already (`area_limit`): delete one on the Areas page first;
-  - no clear answer from the API: the area may have been saved, so the message says to check the Areas page, and that list is read again.
+  - 25 areas already (`area_limit`): delete one on the Areas page first.
+    After a save with no clear answer the Areas list is read again too.
     When the saved areas can't be read, the forecast page shows as before, without the button. The button posts a form, so it also works without JavaScript.
 - The page fits a 360 px screen with no sideways scrolling, also with a 60-character name: names, places and the save messages wrap.
 
