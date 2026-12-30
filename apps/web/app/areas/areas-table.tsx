@@ -88,14 +88,22 @@ function DangerMark({ day }: { day: ApiBandDangers }) {
 
 function DangerDay({ label, day }: { label: string; day: ApiBandDangers | null }) {
   const level = highestDanger(day);
-  if (!day || level === null) return <Quiet>{label}: no rating</Quiet>;
+  if (!day || level === null) {
+    return (
+      <span className="danger-line">
+        <span className="danger-when muted">{label}</span> <Quiet>No rating</Quiet>
+      </span>
+    );
+  }
   return (
-    <span className="danger-day">
-      <DangerMark day={day} />
-      {label}{" "}
-      <strong>
-        {level} {DANGER_WORDS[level - 1]}
-      </strong>
+    <span className="danger-line">
+      <span className="danger-when muted">{label}</span>{" "}
+      <span className="danger-rating">
+        <DangerMark day={day} />
+        <strong>
+          {level} {DANGER_WORDS[level - 1]}
+        </strong>
+      </span>
     </span>
   );
 }
@@ -119,7 +127,7 @@ function DangerCell({ glance }: { glance: ApiGlance }) {
       {line.level === null ? (
         <Quiet>{line.lead}</Quiet>
       ) : (
-        <span className="danger-day">
+        <span className="danger-line danger-line-words">
           <span className={`glance-swatch danger-swatch-${line.level}`} aria-hidden="true" />
           {line.lead} <strong>{line.rating}</strong>
           {line.tail ? <Quiet>. {line.tail}</Quiet> : null}
