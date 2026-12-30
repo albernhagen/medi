@@ -31,6 +31,7 @@ type WeatherProbabilitiesResponse struct {
 	// FetchedAt is when the data came from Open-Meteo, in UTC. Left out when unknown.
 	FetchedAt *time.Time    `json:"fetchedAt,omitempty" example:"2026-12-25T17:00:00Z"`
 	Source    WeatherSource `json:"source"`
+	DerivedElevationInfo
 }
 
 // ProbabilityTimes lists the hours. Every model's hourly arrays have one entry per time.
@@ -118,13 +119,14 @@ var probabilityUnits = ProbabilityUnits{Snowfall: "in", Precipitation: "in", Win
 
 // handleGetWeatherProbabilities godoc
 // @Summary Get ensemble percentiles and chances of snow, precipitation and gusts for a point
-// @Description Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap.
+// @Description Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation.
 // @Tags weather
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
 // @Param longitude query number true "Longitude in decimal degrees" minimum(-180) maximum(180) example(-107.65840)
+// @Param elevationFeet query number false "Elevation in feet to work the chances out at: 0 to 20,500 and within 6,000 of the point's own" example(12518)
 // @Success 200 {object} WeatherProbabilitiesResponse
-// @Failure 400 {object} ErrorResponse "latitude or longitude missing or out of range"
+// @Failure 400 {object} ErrorResponse "latitude or longitude missing or out of range, or elevationFeet not a number or out of range (code invalid_elevation)"
 // @Failure 404 {object} ErrorResponse "the point is outside the US and Canada (code not_covered)"
 // @Failure 502 {object} ErrorResponse "a provider failed, or no ensemble had data"
 // @Failure 503 {object} ErrorResponse "the Open-Meteo daily call limit refused both requests (code daily_limit); Retry-After says when calls start again"
@@ -136,13 +138,28 @@ func (app *App) handleGetWeatherProbabilities(c *gin.Context) {
 		return
 	}
 
+	elevation, ok := elevationQuery(c)
+	if !ok {
+		return
+	}
+
 	point, ok := app.forecastPointFor(c, input)
 	if !ok {
 		return
 	}
 
-	probabilities, err := app.probabilityService.GetProbabilities(*point)
+	var probabilities *weather.Probabilities
+	var err error
+	if elevation != nil {
+		probabilities, err = app.probabilityService.GetProbabilitiesAtElevation(*point, *elevation)
+	} else {
+		probabilities, err = app.probabilityService.GetProbabilities(*point)
+	}
 	if err != nil {
+		if errors.Is(err, weather.ErrElevationOutOfRange) {
+			writeElevationOutOfRange(c)
+			return
+		}
 		if errors.Is(err, openmeteo.ErrDailyLimit) {
 			writeDailyLimit(c, err)
 			return
@@ -165,6 +182,8 @@ func newWeatherProbabilitiesResponse(p *weather.Probabilities) WeatherProbabilit
 		Models:      make([]ProbabilityModel, 0, len(p.Models)),
 		FetchedAt:   fetchedAt(p.FetchedAt),
 		Source:      openMeteoSource,
+
+		DerivedElevationInfo: newDerivedElevationInfo(p.Derived),
 	}
 	resp.Hourly.Times = make([]string, len(p.Hours))
 	for i, h := range p.Hours {

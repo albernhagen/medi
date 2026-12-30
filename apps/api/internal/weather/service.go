@@ -26,6 +26,10 @@ type ForecastDiscussionProvider interface {
 
 type Service interface {
 	GetForecast(point types.ForecastPoint) (*Forecast, error)
+	// GetForecastAtElevation is the point's forecast at another elevation, worked out from the forecast at
+	// the point's own elevation with no Open-Meteo call for the other one (MEDI-348). ErrElevationOutOfRange
+	// means the elevation is outside 0 to 20,500 ft or more than 6,000 ft from the point's own.
+	GetForecastAtElevation(point types.ForecastPoint, elevationFeet float64) (*Forecast, error)
 	// GetForecastDiscussion returns the NWS forecast discussion for a point. ErrNotCovered means NWS has
 	// none for the point; ErrInvalidLatitude and ErrInvalidLongitude mean the coordinates are out of range.
 	GetForecastDiscussion(latitude, longitude float64) (*ForecastDiscussion, error)
@@ -160,6 +164,16 @@ func (s *weatherService) GetForecast(forecastPoint types.ForecastPoint) (*Foreca
 // The days are the dates of the hours, in order. The point's conditions come from apiResponse.Conditions,
 // matched to the hours by time; without them the forecast is the same with no conditions.
 func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primaryModel string, apiResponse *openmeteo.ForecastAPIResponse, now time.Time) (*Forecast, error) {
+	// Snowfall is snow depth from each model's water at the hour's ratio, not Open-Meteo's 7:1 (ADR-0109).
+	columns, ratios, ratioSources := snowColumns(apiResponse)
+	return mapForecastColumns(forecastPoint, primaryModel, apiResponse, now, columns, ratios, ratioSources, apiResponse.Conditions)
+}
+
+// mapForecastColumns maps the answer's times with the given model columns, snow ratios and point
+// conditions: the answer's own, or ones worked out for another elevation (MEDI-348).
+func mapForecastColumns(forecastPoint types.ForecastPoint, primaryModel string, apiResponse *openmeteo.ForecastAPIResponse, now time.Time,
+	columns []modelColumns, ratios []float64, ratioSources []SnowRatioSource, pointConditions *openmeteo.ConditionsAPIResponse,
+) (*Forecast, error) {
 	forecast := &Forecast{
 		Timestamp:     now.UTC(),
 		FetchedAt:     apiResponse.FetchedAt,
@@ -175,9 +189,7 @@ func mapForecastAPIResponseToForecast(forecastPoint types.ForecastPoint, primary
 	}
 	currentTime := now.In(location)
 
-	// Snowfall is snow depth from each model's water at the hour's ratio, not Open-Meteo's 7:1 (ADR-0109).
-	columns, ratios, ratioSources := snowColumns(apiResponse)
-	conditions := newConditionsIndex(apiResponse.Conditions, location)
+	conditions := newConditionsIndex(pointConditions, location)
 
 	// Parse the hourly times once. Index of the most recent hour at or before now, and the hours of each day.
 	nowIndex := 0
