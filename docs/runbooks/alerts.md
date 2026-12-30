@@ -20,6 +20,16 @@ Read the errors of `medi-api` or `medi-web`, as the email says, in the same plac
 
 One failed run that a later run made up for needs nothing. To send what is missing, press **Execute**. Nobody gets a second email on the same day.
 
+## Chris Tomer's video
+
+[Cloud Run jobs](https://console.cloud.google.com/run/jobs), `medi-video-forecast`: open a failed run's logs. The line "video transcript not stored" gives the service and the status.
+
+- **Gemini 402:** the prepaid balance is empty. Add funds in [AI Studio](https://aistudio.google.com/billing).
+- **Gemini 401 or 403:** the key was refused. Make a new one, save it as the GitHub secret `GEMINI_API_KEY`, then run [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml).
+- **Anything else** usually ends on its own. It tries a video at most 3 times a day and starts again the next day.
+
+The rest of Medi works without it.
+
 ## The spending stop
 
 At $20 in a month, `medi-web` goes offline and the job schedules pause. Find what cost the money first: [Billing](https://console.cloud.google.com/billing), **Reports**, grouped by service.
@@ -27,7 +37,7 @@ At $20 in a month, `medi-web` goes offline and the job schedules pause. Find wha
 If the month is still above the limit, raise the default of `spending_stop_usd` in `infra/prod/variables.tf` in a PR, merge it and approve the apply. Otherwise the next budget message stops the site again. Then turn it back on:
 
 1. [Cloud Run](https://console.cloud.google.com/run), `medi-web`: edit the service's scaling, and change **Manual** to **Auto scaling**.
-2. [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler): select the three `medi-digest-*` jobs and `medi-forecast-check`, then **Resume**.
+2. [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler): select the three `medi-digest-*` jobs, `medi-video-forecast` and `medi-forecast-check`, then **Resume**.
 3. Deploys fail on purpose while the site is offline. Ship what was merged meanwhile: Actions, [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml), **Run workflow**.
 
 The first requests can fail for about a minute.

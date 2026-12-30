@@ -17,6 +17,7 @@ on:
       - "pnpm-workspace.yaml"
       - "tsconfig*.json"
       - "infra/prod/deploy-job.sh"
+      - "infra/prod/deploy-gemini-key.sh"
       - ".github/workflows/deploy-prod.yml"
   workflow_dispatch:
 
@@ -103,6 +104,17 @@ jobs:
         env:
           IMAGE: ${{ env.IMAGE_BASE }}/api@${{ steps.api-image.outputs.digest }}
         run: infra/prod/deploy-job.sh medi-digest
+
+      - name: Copy the Gemini key when it changed
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: infra/prod/deploy-gemini-key.sh
+
+      # Nobody waits for this job, so a problem with it never holds up or undoes a release.
+      - name: Update the video job
+        env:
+          IMAGE: ${{ env.IMAGE_BASE }}/api@${{ steps.api-image.outputs.digest }}
+        run: infra/prod/deploy-job.sh medi-video-forecast || echo "::warning::The video job wasn't updated. If Terraform apply still waits for approval, approve it, and a deploy follows."
 
       - uses: albernhagen/andy-intelligence/platform/actions/cloud-run-safe-deploy@782efb04573cead95155f26a1d2cfee79e47976e # main
         with:

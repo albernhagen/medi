@@ -1,4 +1,4 @@
-// One script deploys both jobs: each must get its own settings, and only its own.
+// One script deploys every job: each must get its own settings, and only its own.
 // gcloud is a stand-in; needs bash and jq.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -58,7 +58,7 @@ done
 test("updates the named job with that job's own settings", () => {
   const saved = {
     "medi-digest": settings("medi-digest"),
-    "medi-forecast-check": settings("medi-forecast-check"),
+    "medi-video-forecast": settings("medi-video-forecast"),
   };
   for (const job of Object.keys(saved)) {
     const { status, update, env } = run([job], saved);
@@ -90,11 +90,11 @@ test("a job with no env and no secrets has both cleared", () => {
 test("only the digest is warned about a missing sender", () => {
   const warned = (job) => run([job], { [job]: settings(job) }).stdout.includes("digest_from");
   expect(warned("medi-digest")).toBe(true);
-  expect(warned("medi-forecast-check")).toBe(false);
+  expect(warned("medi-video-forecast")).toBe(false);
 });
 
 test("stops without updating on a missing job name, unknown settings or no settings", () => {
-  const job = "medi-forecast-check";
+  const job = "medi-video-forecast";
   for (const [args, saved] of [
     [[], {}],
     [[job], { [job]: settings(job, { version: 2 }) }],

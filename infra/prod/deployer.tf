@@ -1,6 +1,6 @@
 # Who deploys (ADR-0110): GitHub Actions, as medi-deploy, with a short-lived token and no key. Only
 # deploy-prod.yml on main of this one repo can become it. It can't change IAM or run Terraform. It
-# has no grant on the app's secrets or database, but it can run any image as the accounts that do,
+# has no grant on the app's secrets (but the Gemini key, which it copies) or database, but it can run any image as the accounts that do,
 # so guard it like them (R-MEDI-DEPLOY).
 
 resource "google_iam_workload_identity_pool" "github" {
@@ -69,6 +69,13 @@ resource "google_cloud_run_v2_job_iam_member" "deployer" {
   member   = "serviceAccount:${google_service_account.deployer.email}"
 }
 
+resource "google_cloud_run_v2_job_iam_member" "deployer_video_forecast" {
+  name     = google_cloud_run_v2_job.video_forecast.name
+  location = google_cloud_run_v2_job.video_forecast.location
+  role     = "roles/run.developer"
+  member   = "serviceAccount:${google_service_account.deployer.email}"
+}
+
 resource "google_cloud_run_v2_job_iam_member" "deployer_forecast_check" {
   name     = google_cloud_run_v2_job.forecast_check.name
   location = google_cloud_run_v2_job.forecast_check.location
@@ -82,6 +89,7 @@ resource "google_service_account_iam_member" "deployer_acts_as" {
     api            = google_service_account.api.name
     web            = google_service_account.web.name
     digest         = google_service_account.digest.name
+    video-forecast = google_service_account.video_forecast.name
     forecast-check = google_service_account.forecast_check.name
   }
   service_account_id = each.value
@@ -109,6 +117,7 @@ locals {
     medi-api            = local.api_settings
     medi-web            = local.web_settings
     medi-digest         = local.digest_settings
+    medi-video-forecast = local.video_forecast_settings
     medi-forecast-check = local.forecast_check_settings
   }
 }

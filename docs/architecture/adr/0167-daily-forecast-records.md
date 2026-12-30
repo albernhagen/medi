@@ -19,7 +19,7 @@ To say which model does well where, Medi needs what each model forecast 1, 2 or 
 - **One document per rounded point and issue date,** `forecastRecords/{latE2}_{lonE2}_{YYYY-MM-DD}`, replaced by a rerun. The issue date is the local date, in the answer's time zone, on which it was fetched, and is day 0. Days 0 to 14 are kept.
 - **Water, and snow as the page shows it** (ADR-0109), as one total per model and day. A model is left out of a day unless it has every hour of it.
 - **Records never expire.** `firestore.rules` refuse every client, and the `models` field has no index, because Firestore would otherwise write about 500 index entries a record.
-- **`deploy-digest.sh` becomes `deploy-job.sh <job>`** and updates both jobs. A deploy that can't update this job only warns.
+- **`deploy-job.sh`** (ADR-0153) updates this job too. If that fails, the deploy only warns.
 
 ## Consequences
 
