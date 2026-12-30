@@ -1,0 +1,310 @@
+// The Areas page's comparison table (MEDI-318, docs/product/redesign.md, "Areas page"): its
+// columns, how each sorts, the sort kept on the device, the lead sentence and each cell's words.
+// Pure functions only: no React, no fetch, no clock. The numbers come from the glance (MEDI-293).
+import type { ApiArea } from "./areas";
+import type { ApiBandDangers, ApiGlance, ApiSnowRange, GlanceResult } from "./glance";
+
+export const SORT_KEYS = [
+  "area",
+  "danger",
+  "last24h",
+  "next24h",
+  "next3d",
+  "next7d",
+  "wind",
+] as const;
+export type SortKey = (typeof SORT_KEYS)[number];
+export type SortDirection = "ascending" | "descending";
+export interface AreaSort {
+  key: SortKey;
+  direction: SortDirection;
+}
+
+/** The column groups a phone switches between; the Area column always shows. */
+export const COLUMN_GROUPS = ["snow", "safety", "wind"] as const;
+export type ColumnGroup = (typeof COLUMN_GROUPS)[number];
+export const GROUP_LABELS: Record<ColumnGroup, string> = {
+  snow: "Snow",
+  safety: "Safety",
+  wind: "Wind",
+};
+
+export interface Column {
+  key: SortKey;
+  label: string;
+  /** null for the Area column, which shows in every group. */
+  group: ColumnGroup | null;
+  /** The direction a first press sorts in: names A to Z, numbers most first. */
+  first: SortDirection;
+}
+
+export const COLUMNS: readonly Column[] = [
+  { key: "area", label: "Area", group: null, first: "ascending" },
+  { key: "danger", label: "Danger today, tomorrow", group: "safety", first: "descending" },
+  { key: "last24h", label: "Last 24 h", group: "snow", first: "descending" },
+  { key: "next24h", label: "Next 24 h", group: "snow", first: "descending" },
+  { key: "next3d", label: "3 days", group: "snow", first: "descending" },
+  { key: "next7d", label: "7 days", group: "snow", first: "descending" },
+  { key: "wind", label: "Peak gust, temp", group: "wind", first: "descending" },
+];
+
+/** The sort with no choice saved on the device: most 7-day snow first. */
+export const DEFAULT_SORT: Readonly<AreaSort> = { key: "next7d", direction: "descending" };
+
+/** One table row: the saved area and its glance, or null while the glance loads. */
+export interface CompareRow {
+  area: ApiArea;
+  result: GlanceResult | null;
+}
+
+/** The loaded glance of a row, or null while it loads or when it failed. */
+function glanceOf(row: CompareRow): ApiGlance | null {
+  return row.result?.ok ? row.result.glance : null;
+}
+
+/** The highest rated band of a day, or null when no band has a rating on the scale. */
+export function highestDanger(day: ApiBandDangers | null): number | null {
+  if (!day) return null;
+  const levels = [day.above, day.near, day.below].filter(
+    (l): l is number => l !== null && Number.isInteger(l) && l >= 1 && l <= 5,
+  );
+  return levels.length > 0 ? Math.max(...levels) : null;
+}
+
+/** The weather window's range, only when the weather answered. */
+function windowOf(glance: ApiGlance, key: "next24h" | "next3d" | "next7d"): ApiSnowRange | null {
+  return glance.weather.status === "ok" ? glance.weather[key] : null;
+}
+
+/**
+ * What a row sorts by in a column, or null when it has no value there (loading, failed or no
+ * data). Snow sorts by the highest model, then the lowest; danger by today, then tomorrow.
+ */
+export function sortValue(row: CompareRow, key: SortKey): number | string | null {
+  if (key === "area") return row.area.name.toLocaleLowerCase("en-US");
+  const glance = glanceOf(row);
+  if (!glance) return null;
+  switch (key) {
+    case "danger": {
+      const today = highestDanger(glance.avalanche.today);
+      return today === null ? null : today + (highestDanger(glance.avalanche.tomorrow) ?? 0) / 10;
+    }
+    case "last24h":
+      return glance.station?.newSnow24hInches ?? null;
+    case "wind":
+      return glance.weather.status === "ok" ? (glance.weather.peakGust?.mph ?? null) : null;
+    default: {
+      const range = windowOf(glance, key);
+      return range ? range.high + range.low / 1000 : null;
+    }
+  }
+}
+
+/**
+ * The rows in the chosen order. A row with no value in the column (still loading, failed, no data)
+ * goes last in either direction; ties keep the saved order (oldest first).
+ */
+export function sortRows<T extends CompareRow>(rows: readonly T[], sort: AreaSort): T[] {
+  const sign = sort.direction === "ascending" ? 1 : -1;
+  return rows
+    .map((row, index) => ({ row, index, value: sortValue(row, sort.key) }))
+    .sort((a, b) => {
+      if (a.value === null || b.value === null) {
+        return a.value === b.value ? a.index - b.index : a.value === null ? 1 : -1;
+      }
+      const order =
+        typeof a.value === "string" || typeof b.value === "string"
+          ? String(a.value).localeCompare(String(b.value), "en-US")
+          : a.value - b.value;
+      return order === 0 ? a.index - b.index : sign * order;
+    })
+    .map(({ row }) => row);
+}
+
+/** The sort after pressing a column's header: the same column turns round, a new one starts at its first direction. */
+export function nextSort(current: AreaSort, key: SortKey): AreaSort {
+  if (current.key === key) {
+    return {
+      key,
+      direction: current.direction === "ascending" ? "descending" : "ascending",
+    };
+  }
+  const column = COLUMNS.find((c) => c.key === key);
+  return { key, direction: column?.first ?? "descending" };
+}
+
+/** The localStorage key holding the chosen sort. */
+export const SORT_STORAGE_KEY = "medi.areasSort";
+
+/** The part of the browser's storage the sort uses, so tests can pass a fake. */
+export type SortStore = Pick<Storage, "getItem" | "setItem">;
+
+/** The saved sort, or null when the device holds none, it is not one this page knows, or storage throws. */
+export function readSort(store: SortStore | null): AreaSort | null {
+  try {
+    const stored = store?.getItem(SORT_STORAGE_KEY);
+    if (!stored) return null;
+    const value = JSON.parse(stored) as Record<string, unknown> | null;
+    const key = value?.key;
+    const direction = value?.direction;
+    if (!SORT_KEYS.includes(key as SortKey)) return null;
+    if (direction !== "ascending" && direction !== "descending") return null;
+    return { key: key as SortKey, direction };
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps the sort on the device; when storage is missing or throws, it lasts until the page closes. */
+export function writeSort(store: SortStore | null, sort: AreaSort): void {
+  try {
+    store?.setItem(SORT_STORAGE_KEY, JSON.stringify(sort));
+  } catch {
+    // Nothing to do: the sort stays as chosen on this page.
+  }
+}
+
+/** "1.4", one decimal, as the forecast page writes inches. */
+function inches(value: number): string {
+  return value.toFixed(1);
+}
+
+/** A snow range as the day cards write it, "2.0–5.5 in", one number when they agree, or a dash. */
+export function snowRangeText(range: ApiSnowRange | null): string {
+  if (!range) return "–";
+  const low = inches(range.low);
+  const high = inches(range.high);
+  return low === high ? `${high} in` : `${low}–${high} in`;
+}
+
+const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+/** Where the wind comes from as one of eight compass points, or "" when unknown. */
+export function compassPoint(degrees: number | null): string {
+  if (degrees === null || !Number.isFinite(degrees)) return "";
+  const index = Math.round((((degrees % 360) + 360) % 360) / 45) % 8;
+  return COMPASS[index] ?? "";
+}
+
+/** "A", "A and B", "A, B and C". */
+function listNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** Snow under 0.05 in rounds to 0.0: no snow to name. */
+const SNOW_TO_NAME = 0.05;
+
+/**
+ * The lead sentence once every row has loaded: the snowiest one or two areas over 7 days, then any
+ * area under an avalanche warning. Null while rows load, or when there is nothing to say.
+ */
+export function leadSentence(rows: readonly CompareRow[]): string | null {
+  if (rows.some((row) => row.result === null)) return null;
+  const loaded = rows.flatMap((row) => {
+    const glance = glanceOf(row);
+    return glance ? [{ name: row.area.name, glance }] : [];
+  });
+  const withWeek = loaded.flatMap(({ name, glance }) => {
+    const week = windowOf(glance, "next7d");
+    return week ? [{ name, week }] : [];
+  });
+  const snowiest = withWeek
+    .filter(({ week }) => week.high >= SNOW_TO_NAME)
+    .sort((a, b) => b.week.high - a.week.high || b.week.low - a.week.low)
+    .slice(0, 2);
+  let snow: string | null = null;
+  if (snowiest.length > 0) {
+    const named = snowiest.map(({ name, week }) => `${name} (${snowRangeText(week)})`);
+    snow = `${listNames(named)} ${snowiest.length === 1 ? "gets" : "get"} the most snow over 7 days`;
+  } else if (withWeek.length > 0) {
+    snow = "No area has snow in the next 7 days";
+  }
+  const warned = loaded.filter(({ glance }) => glance.avalanche.warning).map(({ name }) => name);
+  const warning =
+    warned.length === 0
+      ? null
+      : warned.length === 1
+        ? `${warned[0]} is under an avalanche warning`
+        : `${listNames(warned)} are under avalanche warnings`;
+  if (snow && warning) return `${snow}, and ${warning}.`;
+  const only = snow ?? warning;
+  return only ? `${only}.` : null;
+}
+
+/** The time the page fetched its data, such as "9:41 AM MST", in the given time zone. */
+export function fetchTimeText(iso: string, timeZone?: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+    ...(timeZone ? { timeZone } : {}),
+  });
+}
+
+/** What a cell says when its row's glance didn't load. */
+export const ROW_FAILED_MESSAGE = "Didn't load";
+
+/**
+ * What every weather cell says when the weather part has no numbers, or null when it has them. At
+ * the daily limit the page says why once, above the table, so the cells only show a dash.
+ */
+function weatherProblem(glance: ApiGlance): string | null {
+  switch (glance.weather.status) {
+    case "ok":
+      return null;
+    case "daily_limit":
+      return "–";
+    case "not_covered":
+      return "No forecast";
+    default:
+      return ROW_FAILED_MESSAGE;
+  }
+}
+
+/** A forecast snow cell: the window's range, a dash when no model covers it, or why there is none. */
+export function snowCellText(glance: ApiGlance, key: "next24h" | "next3d" | "next7d"): string {
+  return weatherProblem(glance) ?? snowRangeText(glance.weather[key]);
+}
+
+/** The Last 24 h cell: the nearest SNOTEL station's measured new snow, or a dash. */
+export function measuredSnowText(glance: ApiGlance): string {
+  const measured = glance.station?.newSnow24hInches;
+  return measured == null ? "–" : `${inches(measured)} in`;
+}
+
+/** The peak gust in the next 24 hours with where it comes from, "41 mph W", or a dash. */
+export function gustText(glance: ApiGlance): string {
+  const problem = weatherProblem(glance);
+  if (problem) return problem;
+  const gust = glance.weather.peakGust;
+  if (!gust) return "–";
+  const from = compassPoint(gust.directionDeg);
+  return `${Math.round(gust.mph)} mph${from ? ` ${from}` : ""}`;
+}
+
+/** Today's high and low, "High 24°, low 9°", or "" when the weather has neither. */
+export function temperatureText(glance: ApiGlance): string {
+  if (weatherProblem(glance)) return "";
+  const { highF, lowF } = glance.weather;
+  const parts = [
+    highF === null ? "" : `High ${Math.round(highF)}°`,
+    lowF === null ? "" : `low ${Math.round(lowF)}°`,
+  ].filter(Boolean);
+  const text = parts.join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** The Area cell's quiet line: elevation and avalanche center, "10,318 ft, CAIC". */
+export function areaFacts(glance: ApiGlance): string {
+  const elevation =
+    glance.elevationFeet === null
+      ? ""
+      : `${Math.round(glance.elevationFeet).toLocaleString("en-US")} ft`;
+  return [elevation, glance.avalanche.centerShortName.trim()].filter(Boolean).join(", ");
+}
+
+/** The Area cell's words for a warning in effect. Never in a danger colour: those are for ratings. */
+export const WARNING_MESSAGE = "Avalanche warning";

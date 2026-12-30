@@ -63,6 +63,8 @@ function source(result: CreateAreaResult): AreasSource & { calls: unknown[] } {
 
 const actions: RowActions = { rename: async () => "done", remove: async () => "done" };
 
+const FETCHED = "2026-12-30T16:05:00Z";
+
 const posted = { name: "Mesa Lakes", latitude: "39.11539", longitude: "-107.6584" };
 
 describe("saveArea", () => {
@@ -195,7 +197,11 @@ describe("SavedAreas", () => {
   it("GivenAreas_WhenRendered_ThenEachRowShowsNamePlaceAndPointAndLinksToItsForecast", () => {
     const bare = { ...mesa, id: "a2", name: "Skyway", placeName: "", latitude: 39.05 };
     const html = renderToStaticMarkup(
-      <SavedAreas result={{ ok: true, areas: [mesa, bare] }} actions={actions} />,
+      <SavedAreas
+        fetchedAt={FETCHED}
+        result={{ ok: true, areas: [mesa, bare] }}
+        actions={actions}
+      />,
     );
     expect(html).toContain(
       '<a class="area-row" href="/forecast?latitude=39.11539&amp;longitude=-107.6584&amp;area=a1"><span class="area-name">Mesa Lakes</span><span class="muted">Mesa Lake Shore Trail</span><span class="muted">39.11539, -107.6584</span></a>',
@@ -210,7 +216,9 @@ describe("SavedAreas", () => {
 
   it("GivenNoAreas_WhenRendered_ThenTheEmptyStateSaysToSearchForAPlace", () => {
     const text = plain(
-      renderToStaticMarkup(<SavedAreas result={{ ok: true, areas: [] }} actions={actions} />),
+      renderToStaticMarkup(
+        <SavedAreas fetchedAt={FETCHED} result={{ ok: true, areas: [] }} actions={actions} />,
+      ),
     );
     expect(text).toContain("No areas yet");
     expect(text).toContain(
@@ -223,14 +231,16 @@ describe("SavedAreas", () => {
     // Deleting the last area swaps the list for the empty state; its status line must survive.
     for (const result of [{ ok: true, areas: [mesa] }, { ok: true, areas: [] }, { ok: false }]) {
       const html = renderToStaticMarkup(
-        <SavedAreas result={result as AreasResult} actions={actions} />,
+        <SavedAreas fetchedAt={FETCHED} result={result as AreasResult} actions={actions} />,
       );
       expect(html).toContain('<p class="area-notice" role="status">');
     }
   });
 
   it("GivenTheAreasDidntLoad_WhenRendered_ThenSaysSoAndNotThatThereAreNone", () => {
-    const html = renderToStaticMarkup(<SavedAreas result={{ ok: false }} actions={actions} />);
+    const html = renderToStaticMarkup(
+      <SavedAreas fetchedAt={FETCHED} result={{ ok: false }} actions={actions} />,
+    );
     expect(plain(html)).toContain("Your areas didn&#x27;t load");
     expect(html).toContain('role="alert"');
     expect(html).not.toContain("No areas yet");
@@ -238,7 +248,7 @@ describe("SavedAreas", () => {
 
   it("GivenTheDashboard_WhenRendered_ThenHasItsHeadingAndNoAddForm", () => {
     const html = renderToStaticMarkup(
-      <AreasView result={{ ok: true, areas: [mesa] }} actions={actions} />,
+      <AreasView fetchedAt={FETCHED} result={{ ok: true, areas: [mesa] }} actions={actions} />,
     );
     expect(html).toContain('<h1 id="areas-heading" tabindex="-1">Areas</h1>');
     expect(html).not.toContain("add-area");
@@ -247,7 +257,7 @@ describe("SavedAreas", () => {
 
   it("GivenAreas_WhenRendered_ThenButtonsSitBesideTheLinkAndNameTheirArea", () => {
     const html = renderToStaticMarkup(
-      <SavedAreas result={{ ok: true, areas: [mesa] }} actions={actions} />,
+      <SavedAreas fetchedAt={FETCHED} result={{ ok: true, areas: [mesa] }} actions={actions} />,
     );
     // No control inside the link, and each button's name includes the area's.
     expect(html).not.toMatch(/<a [^>]*>(?:(?!<\/a>).)*<button/);
@@ -408,9 +418,9 @@ describe("dashboard at 360 px", () => {
     expect(css).not.toContain(".add-area");
   });
 
-  it("GivenTodaysConditions_WhenStyled_ThenTheLineAndTheNoticeWrapAndTheLineKeepsItsSpace", () => {
+  it("GivenTheTable_WhenStyled_ThenCellsAndTheNoticeWrapAndEveryCellKeepsThreeLines", () => {
     expect(css).toMatch(
-      /\.area-glance \{[^}]*grid-template-rows: repeat\(2, minmax\(1\.5em, auto\)\);[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/,
+      /\.cell-lines \{[^}]*grid-template-rows: repeat\(3, minmax\(1\.5em, auto\)\);[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/,
     );
     expect(css).toMatch(/\.glance-limit \{[^}]*overflow-wrap: anywhere;/);
   });

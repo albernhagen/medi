@@ -3,8 +3,9 @@
 // buttons sit beside it, never inside it. Rename turns the name into a field in the row; Delete asks
 // in the row, naming the area (no browser confirm window). Everything works with the keyboard, and
 // focus always moves somewhere on the list: the row's Rename button after Save or Cancel, the next
-// row (or the "Areas" heading) after a delete. The outcome is announced in a status line. Each
-// row's line of today's conditions (MEDI-135) comes in from the server, already rendered.
+// row (or the "Areas" heading) after a delete. The outcome is announced in a status line. Since
+// the comparison table (MEDI-318) the rows sit under it, behind "Rename or delete an area", so the
+// table's rows carry no buttons.
 import {
   useEffect,
   useRef,
@@ -64,12 +65,10 @@ function AreaRow({
   area,
   actions,
   onNotice,
-  glance,
 }: {
   area: ApiArea;
   actions: RowActions;
   onNotice: (text: string) => void;
-  glance?: ReactNode;
 }) {
   const [mode, setMode] = useState<Mode>("view");
   const [draft, setDraft] = useState(area.name);
@@ -199,7 +198,6 @@ function AreaRow({
             <span className="area-name">{name}</span>
             {area.placeName ? <span className="muted">{area.placeName}</span> : null}
             <span className="muted">{areaCoordinates(area)}</span>
-            {glance}
           </a>
           {mode === "confirm" ? (
             <div
@@ -257,20 +255,17 @@ function AreaRow({
 }
 
 /**
- * One row per area, or `children` when there is none, with a status line under it that says what a
- * rename or delete did. The status line stays when the last row goes, so that delete is announced.
- * `glances` holds each area's line of today's conditions by area id, rendered on the server
- * (MEDI-135); a row without one shows none.
+ * One row per area, behind a native disclosure, or `children` when there is none, with a status
+ * line under it that says what a rename or delete did. The status line stays when the last row
+ * goes, so that delete is announced.
  */
 export function AreaRows({
   areas,
   actions,
-  glances = {},
   children,
 }: {
   areas: readonly ApiArea[];
   actions: RowActions;
-  glances?: Readonly<Record<string, ReactNode>> | undefined;
   children?: ReactNode;
 }) {
   const [notice, setNotice] = useState("");
@@ -279,17 +274,14 @@ export function AreaRows({
       {areas.length === 0 ? (
         children
       ) : (
-        <ul className="area-list" aria-label="Your areas">
-          {areas.map((area) => (
-            <AreaRow
-              key={area.id}
-              area={area}
-              actions={actions}
-              onNotice={setNotice}
-              glance={glances[area.id]}
-            />
-          ))}
-        </ul>
+        <details className="read-more area-manage">
+          <summary>Rename or delete an area</summary>
+          <ul className="area-list" aria-label="Your areas">
+            {areas.map((area) => (
+              <AreaRow key={area.id} area={area} actions={actions} onNotice={setNotice} />
+            ))}
+          </ul>
+        </details>
       )}
       <p className="area-notice" role="status">
         {notice}

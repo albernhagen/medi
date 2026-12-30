@@ -1,0 +1,250 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { prerender } from "react-dom/static";
+import { describe, expect, it } from "vitest";
+import type { ApiArea } from "./areas";
+import { AreasTable } from "./areas-table";
+import { SavedAreas } from "./areas-view";
+import type { ApiGlance, GlanceResult } from "./glance";
+
+const plain = (html: string) => html.split(/<[^>]*>/).join("");
+const FETCHED = "2026-12-30T16:05:00Z";
+
+const area = (id: string, name: string): ApiArea => ({
+  id,
+  name,
+  latitude: 39.1,
+  longitude: -107.6,
+  placeName: "",
+  createdAt: "2026-12-26T09:00:00Z",
+});
+
+const glance: ApiGlance = {
+  elevationFeet: 10318,
+  station: {
+    name: "Mesa Lakes",
+    distanceMiles: 2,
+    date: "2026-12-30",
+    newSnow24hInches: 4,
+    depthInches: 30,
+  },
+  weather: {
+    status: "ok",
+    snow: null,
+    noSnow: false,
+    modelsDisagree: false,
+    gustMph: null,
+    next24h: { low: 1, high: 3, models: 5 },
+    next3d: { low: 2, high: 6, models: 5 },
+    next7d: { low: 6, high: 14, models: 5 },
+    peakGust: { mph: 41, directionDeg: 270 },
+    highF: 24,
+    lowF: 9,
+  },
+  avalanche: {
+    status: "rated",
+    level: 3,
+    day: "today",
+    dayName: "",
+    center: "Colorado Avalanche Information Center",
+    warning: true,
+    centerShortName: "CAIC",
+    today: { above: 3, near: 3, below: 2 },
+    tomorrow: { above: 3, near: 2, below: null },
+    problems: ["Persistent Slab", "Wind Slab"],
+  },
+};
+
+const ok = (g: ApiGlance = glance): Promise<GlanceResult> =>
+  Promise.resolve({ ok: true, glance: g });
+const never = () => new Promise<GlanceResult>(() => {});
+
+const streamed = async (node: ReactNode) => {
+  const { prelude } = await prerender(node);
+  return new Response(prelude).text();
+};
+
+describe("AreasTable", () => {
+  it("GivenSavedAreas_WhenRendered_ThenOneTableWithTheSevenColumnsInOrder", async () => {
+    const html = await streamed(
+      <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} fetchedAt={FETCHED} />,
+    );
+    expect(html.split("<table").length - 1).toBe(1);
+    const headers = [...html.matchAll(/<th scope="col"[^>]*>(.*?)<\/th>/g)].map((m) =>
+      plain(m[1]!).replace(/[▲▼]/g, ""),
+    );
+    expect(headers).toEqual([
+      "Area",
+      "Danger today, tomorrow",
+      "Last 24 h",
+      "Next 24 h",
+      "3 days",
+      "7 days",
+      "Peak gust, temp",
+    ]);
+  });
+
+  it("GivenNoChosenSort_WhenRendered_ThenEveryHeaderIsAButtonAnd7DaysCarriesAriaSortDescending", async () => {
+    const html = await streamed(
+      <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} fetchedAt={FETCHED} />,
+    );
+    expect(html.split('<button type="button" class="sort-button">').length - 1).toBe(7);
+    expect(html.match(/aria-sort="[^"]*"/g)).toEqual(['aria-sort="descending"']);
+    expect(html).toMatch(
+      /<th scope="col" class="col-snow" aria-sort="descending"><button[^>]*>7 days/,
+    );
+    expect(plain(html)).toContain("sorted by 7 days, most first");
+  });
+
+  it("GivenALoadedArea_WhenRendered_ThenItsRowShowsEveryColumnsNumbers", async () => {
+    const text = plain(
+      await streamed(
+        <AreasTable
+          areas={[area("a1", "Mesa Lakes")]}
+          glances={{ a1: ok() }}
+          fetchedAt={FETCHED}
+        />,
+      ),
+    );
+    for (const part of [
+      "Mesa Lakes",
+      "10,318 ft, CAIC",
+      "Avalanche warning",
+      "Today 3 Considerable",
+      "Tomorrow 3 Considerable",
+      "Persistent Slab, Wind Slab",
+      "4.0 in",
+      "1.0–3.0 in",
+      "2.0–6.0 in",
+      "6.0–14.0 in",
+      "41 mph W",
+      "High 24°, low 9°",
+    ]) {
+      expect(text).toContain(part);
+    }
+  });
+
+  it("GivenTheLead_WhenRendered_ThenShowsTheFetchTimeAndTheCount", async () => {
+    const html = await streamed(
+      <AreasTable
+        areas={[area("a1", "Mesa Lakes"), area("a2", "Skyway")]}
+        glances={{ a1: ok(), a2: ok() }}
+        fetchedAt={FETCHED}
+      />,
+    );
+    expect(plain(html)).toContain("Fetched 4:05 PM UTC. 2 of 25 areas.");
+    expect(html).toContain(`<time dateTime="${FETCHED}">`);
+  });
+
+  it("GivenAreasStillLoading_WhenRendered_ThenEachRowIsAPlaceholderWithTheSameThreeLines", () => {
+    const html = renderToStaticMarkup(
+      <AreasTable
+        areas={[area("a1", "Mesa Lakes"), area("a2", "Skyway")]}
+        glances={{ a1: never(), a2: never() }}
+        fetchedAt={FETCHED}
+      />,
+    );
+    expect(html.split('<tr class="area-loading">').length - 1).toBe(2);
+    // Six placeholder cells a row, each with the cell's three-line box.
+    expect(html.split('class="cell-lines skeletons"').length - 1).toBe(12);
+    // The names show while the numbers load, and the lead sentence keeps its space.
+    expect(plain(html)).toContain("Mesa Lakes");
+    expect(html).toContain("areas-sentence skeletons");
+  });
+
+  it("GivenAnAreaWithNoGlanceComing_WhenRendered_ThenItsRowSaysItDidntLoadAndNothingWaitsOnIt", () => {
+    const html = renderToStaticMarkup(
+      <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{}} fetchedAt={FETCHED} />,
+    );
+    expect(html).toContain('<tr class="area-failed">');
+    expect(html).not.toContain("skeletons");
+  });
+
+  it("GivenOneAreaFailsAndAnotherLoads_WhenRendered_ThenTheFailedRowsCellsSaySoAndTheOtherFillsIn", async () => {
+    const html = await streamed(
+      <AreasTable
+        areas={[area("a1", "Mesa Lakes"), area("a2", "Skyway")]}
+        glances={{ a1: Promise.resolve({ ok: false }), a2: ok() }}
+        fetchedAt={FETCHED}
+      />,
+    );
+    const failed = /<tr class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
+    expect(plain(failed)).toContain("Mesa Lakes");
+    expect(failed.split("Didn&#x27;t load").length - 1).toBe(6);
+    expect(plain(html)).toContain("6.0–14.0 in");
+  });
+
+  it("GivenTheTable_WhenRendered_ThenTheColumnButtonsAreThereAndSnowIsChosen", async () => {
+    const html = await streamed(
+      <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} fetchedAt={FETCHED} />,
+    );
+    expect(html).toContain('role="group" aria-label="Columns to show"');
+    expect(html).toContain('<button type="button" aria-pressed="true">Snow</button>');
+    expect(html).toContain('<button type="button" aria-pressed="false">Safety</button>');
+    expect(html).toContain('<button type="button" aria-pressed="false">Wind</button>');
+    expect(html).toContain('<table class="areas-table" data-group="snow">');
+  });
+
+  it("GivenAnUnratedForecast_WhenRendered_ThenTheDangerCellSaysSoWithNoDangerColour", async () => {
+    const expired = {
+      ...glance.avalanche,
+      status: "expired" as const,
+      today: null,
+      tomorrow: null,
+    };
+    const html = await streamed(
+      <AreasTable
+        areas={[area("a1", "Mesa Lakes")]}
+        glances={{ a1: ok({ ...glance, avalanche: { ...expired, warning: false } }) }}
+        fetchedAt={FETCHED}
+      />,
+    );
+    expect(plain(html)).toContain("The avalanche forecast has expired.");
+    expect(html).not.toContain("danger-swatch-");
+  });
+});
+
+describe("SavedAreas with the table", () => {
+  const actions = {
+    rename: async () => "done" as const,
+    remove: async () => "done" as const,
+  };
+
+  it("GivenAreas_WhenRendered_ThenTheTableRowsHaveNoRenameOrDeleteButtons", async () => {
+    const html = await streamed(
+      <SavedAreas
+        result={{ ok: true, areas: [area("a1", "Mesa Lakes")] }}
+        actions={actions}
+        glances={{ a1: ok() }}
+        fetchedAt={FETCHED}
+      />,
+    );
+    const table = /<table[^]*<\/table>/.exec(html)?.[0] ?? "";
+    expect(table).toContain("Mesa Lakes");
+    expect(table).not.toMatch(/Rename|Delete/);
+    // They sit under the table, behind a disclosure.
+    expect(html).toContain("<summary>Rename or delete an area</summary>");
+  });
+
+  it("GivenNoAreas_WhenRendered_ThenNoTableAndTheEmptyState", () => {
+    const html = renderToStaticMarkup(
+      <SavedAreas result={{ ok: true, areas: [] }} actions={actions} fetchedAt={FETCHED} />,
+    );
+    expect(html).not.toContain("<table");
+    expect(plain(html)).toContain("No areas yet");
+  });
+});
+
+describe("table at 760 px and narrower", () => {
+  const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
+  it("GivenANarrowScreen_WhenStyled_ThenTheColumnButtonsShowAndOnlyTheChosenGroupDoes", () => {
+    const narrow = /@media \(max-width: 760px\) \{([^]*?)\n\}/.exec(css)?.[1] ?? "";
+    expect(narrow).toMatch(/\.areas-groups \{\s*display: flex;/);
+    for (const group of ["snow", "safety", "wind"]) {
+      expect(narrow).toContain(`.areas-table:not([data-group="${group}"]) .col-${group}`);
+    }
+    expect(css).toMatch(/\.areas-groups \{\s*display: none;/);
+  });
+});

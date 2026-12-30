@@ -1,11 +1,14 @@
-// The dashboard's markup (MEDI-97, rows' actions MEDI-98), apart from cookies and the API so it renders in unit tests. It
-// uses the shared state messages, form fields and list rules (design.md, Components and States).
+// The dashboard's markup (MEDI-97, rows' actions MEDI-98, comparison table MEDI-318), apart from
+// cookies and the API so it renders in unit tests. It uses the shared state messages, form fields
+// and list rules (design.md, Components and States).
 import type { ReactNode } from "react";
 import { EmptyState } from "../../components/states";
 import { AreaRows, HEADING_ID, type RowActions } from "./area-rows";
-import { AREA_LIMIT, type AreasResult } from "./areas";
+import type { AreasResult } from "./areas";
+import { AreasTable } from "./areas-table";
+import type { GlanceResult } from "./glance";
 
-/** What shows in place of the list: why it didn't load, or that it is empty. */
+/** What shows in place of the table: why it didn't load, or that it is empty. */
 function NoRows({ failed }: { failed: boolean }) {
   if (failed) {
     return (
@@ -23,56 +26,43 @@ function NoRows({ failed }: { failed: boolean }) {
   );
 }
 
-/**
- * The list, the empty state, or why the list didn't load (never the empty state then). `glances`
- * are the rows' lines of today's conditions by area id, and `notice` the page's one sentence about
- * them (MEDI-135), both rendered on the server.
- */
-export function SavedAreas({
-  result,
-  actions,
-  glances,
-  notice,
-}: {
+export interface SavedAreasProps {
   result: AreasResult;
   actions: RowActions;
-  glances?: Readonly<Record<string, ReactNode>> | undefined;
+  /** Each area's glance by area id, asked for on the server (MEDI-135, MEDI-293). */
+  glances?: Readonly<Record<string, Promise<GlanceResult>>> | undefined;
+  /** When the server asked for the glances, ISO 8601. */
+  fetchedAt: string;
+  /** The page's one sentence when the weather stopped at the daily limit, rendered on the server. */
   notice?: ReactNode;
-}) {
+}
+
+/**
+ * The comparison table with Rename and Delete under it, the empty state, or why the list didn't
+ * load (never the empty state then).
+ */
+export function SavedAreas({ result, actions, glances, fetchedAt, notice }: SavedAreasProps) {
   const areas = result.ok ? result.areas : [];
   return (
     <>
-      <AreaRows areas={areas} actions={actions} glances={glances}>
+      {areas.length > 0 ? (
+        <AreasTable areas={areas} glances={glances ?? {}} fetchedAt={fetchedAt} notice={notice} />
+      ) : null}
+      <AreaRows areas={areas} actions={actions}>
         <NoRows failed={!result.ok} />
       </AreaRows>
-      {areas.length > 0 ? notice : null}
-      {areas.length > 0 ? (
-        <p className="muted area-count">
-          {areas.length} of {AREA_LIMIT} areas. Open one to see its forecast.
-        </p>
-      ) : null}
     </>
   );
 }
 
 /** The dashboard page: the saved areas. */
-export function AreasView({
-  result,
-  actions,
-  glances,
-  notice,
-}: {
-  result: AreasResult;
-  actions: RowActions;
-  glances?: Readonly<Record<string, ReactNode>> | undefined;
-  notice?: ReactNode;
-}) {
+export function AreasView(props: SavedAreasProps) {
   return (
     <main className="areas">
       <h1 id={HEADING_ID} tabIndex={-1}>
         Areas
       </h1>
-      <SavedAreas result={result} actions={actions} glances={glances} notice={notice} />
+      <SavedAreas {...props} />
     </main>
   );
 }
