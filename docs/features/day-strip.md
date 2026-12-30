@@ -1,0 +1,33 @@
+# 14 days, day by day
+
+The forecast page shows a strip of up to 14 day cards between the danger and next storm section and the forecasters' words (MEDI-298). Andy asked to see up to 14 days, and to read them by day as well as by hour. The plan is `docs/product/redesign.md`, "Forecast page", item 5.
+
+One in, one out: the strip replaces the "Snow by day" row that sat at the top of the snow field.
+
+## Product
+
+- Heading "14 days, day by day". Under it one sentence: later days have fewer models, so their range narrows because models drop out, not because they agree. When the API sent today's sunrise and sunset, the same sentence ends with them: "today the sun rises at 7:02 AM and sets at 5:48 PM."
+- One card per day, up to the first 14 dates. 7 across above 1000 px, 5 up to 1000 px, 3 up to 700 px and 2 at 480 px and narrower, so a 360 px phone shows 2 across with no sideways scroll.
+- Each card shows:
+  - weekday and date, "Fri Feb 20";
+  - the snow from the lowest to the highest model, "5–9 in", or "No snow" when the highest model has under 0.3 in. Under 1 in an end has one decimal ("0.4–2 in"); when both ends round alike it is one number ("6 in");
+  - a thin bar of that range on a fixed 0 to 10 in scale, so days compare at a glance. A range past 10 in stops at the end;
+  - a sky word from the point's hourly weather codes: Snow or Rain when that falls in at least 3 of the day's hours (Snow wins a tie), else the sky seen most between 6 AM and 6 PM (Sunny, Partly cloudy or Cloudy; a tie goes to the cloudier word);
+  - high and low: the middle of the models' daily highs and lows, in °F;
+  - peak gust: the middle of the models' highest gust that day, in mph;
+  - "N of M models": how many models fully cover the day, of the models in consensus (every model but AIGFS).
+- Which models count: a model whose day is partial (values for only some hours), or which has no snow total that day, is left out of that day's range, values and count. A day no model fully covers has no card. A value no model has shows a dash, never 0.
+- A card is a button. Pressing it moves the snow stake to 3 PM that day (or the day's nearest hour) and scrolls the hourly charts into view. The hourly charts show 5 days today; a card past them only scrolls, and the stake stays where it was, until the separate range ticket lets the charts widen. The card for the stake's day has `aria-pressed="true"` and a 2 px border in the link colour; it follows the stake as it moves.
+- Light and dark come from the theme tokens: ink text, rule borders and a link-colour bar.
+
+## Architecture
+
+- `apps/web/app/forecast/day-strip.ts` (no React, no clock): `toDayCards` builds the cards from the API's per-model daily values (`partial`, `snowfall`, `high`, `low`, `maxWindGust`) and the point's hourly `conditions.weatherCode`; `daySky`, `snowRangeText`, `snowBar` and `stripNote` hold the rules. Tested in `day-strip.test.ts`.
+- `apps/web/app/forecast/stake.ts`: `stakeHourOn` picks the hour a pressed card moves the stake to, or null for a day past the charts.
+- `apps/web/app/forecast/stake-link.tsx`: a small store (`createStakeLinkStore`, tested without a browser in `stake-link.test.ts`) behind a React context. The snow field owns the stake's hour, tells the context which date it is on, and registers how to move it; a card asks the context to move. The server passes the stake's first date, so the first render already marks the right card.
+- `apps/web/app/forecast/day-strip-view.tsx`: draws the strip. `forecast-screen.tsx` places it and wraps it, the forecasters and the snow field in the context.
+- `apps/web/lib/medi-api-client.ts` reads the new fields, all optional so an API from before MEDI-275 still reads: daily `high`, `low`, `maxWindGust`, `sunrise`, `sunset`, and `conditions.weatherCode`. A field that is there but the wrong type or length rejects the whole answer, as for every other series.
+- `apps/web/app/forecast/sample.ts`: the test fixture computes the daily values from its hours and makes up weather codes, sunrise and sunset, since the sample has none.
+- `apps/web/app/globals.css`: `.day-strip`, `.day-cards` and `.day-card`.
+- Tests: `day-strip.test.ts` (cards, partial days, uncovered days, 14 at most, words, bar, sky, sentence, the stake hour), `day-strip-page.test.tsx` (the page's strip, card contents, the pressed card, no "Snow by day" row, the layout rules) and `weather-forecast-client.test.ts` (the new fields).
+- No API change: the Go API already sends these fields (MEDI-275).

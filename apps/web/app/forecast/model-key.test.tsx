@@ -58,7 +58,7 @@ const field = (props: { hidden?: string[]; hour?: number; phone?: boolean } = {}
     />,
   );
 const key = (html: string) =>
-  html.slice(html.indexOf('aria-label="Models"'), html.indexOf(">Snow by day<"));
+  html.slice(html.indexOf('aria-label="Models"'), html.indexOf('<div class="field-hours"'));
 /** The markup of one chart row, from its heading to the next row's. */
 const row = (html: string, heading: string) => {
   const start = html.indexOf(`>${heading}<`);

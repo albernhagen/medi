@@ -1777,7 +1777,42 @@ function dailyModel(value: unknown, length: number): ApiDailyModel | undefined {
   const partial = flags(value.partial, length);
   const snowfall = values(value.snowfall, length);
   if (!partial || !snowfall) return undefined;
-  return { model: value.model, partial, snowfall };
+  const out: ApiDailyModel = { model: value.model, partial, snowfall };
+  // Optional, since an API before MEDI-275 sends none; when there they must be one value per date.
+  for (const field of ["high", "low", "maxWindGust"] as const) {
+    if (value[field] === undefined) continue;
+    const series = values(value[field], length);
+    if (!series) return undefined;
+    out[field] = series;
+  }
+  return out;
+}
+
+/** One local time or null per date; undefined when it is anything else. */
+function localTimes(value: unknown, length: number): (string | null)[] | undefined {
+  if (!Array.isArray(value) || value.length !== length) return undefined;
+  const out: (string | null)[] = [];
+  for (const v of value) {
+    if (v === null) out.push(null);
+    else if (typeof v === "string" && LOCAL_TIME.test(v)) out.push(v);
+    else return undefined;
+  }
+  return out;
+}
+
+/**
+ * The point's conditions, keeping only the weather code. Missing or null: none. Anything else, or
+ * a code list that isn't one per hour, makes the answer unreadable like any other bad series.
+ */
+function readConditions(
+  value: unknown,
+  length: number,
+): { ok: true; conditions?: { weatherCode: Value[] } } | { ok: false } {
+  if (value === undefined || value === null) return { ok: true };
+  if (!isRecord(value)) return { ok: false };
+  if (value.weatherCode === undefined) return { ok: true };
+  const weatherCode = values(value.weatherCode, length);
+  return weatherCode ? { ok: true, conditions: { weatherCode } } : { ok: false };
 }
 
 /**
@@ -1787,7 +1822,7 @@ function dailyModel(value: unknown, length: number): ApiDailyModel | undefined {
  */
 export function toApiForecast(body: unknown): ApiForecast | undefined {
   if (!isRecord(body)) return undefined;
-  const { point, models, hourly, daily, fetchedAt, source } = body;
+  const { point, models, hourly, daily, fetchedAt, source, conditions } = body;
   if (!isRecord(point) || !isRecord(hourly) || !isRecord(daily) || !isRecord(source)) {
     return undefined;
   }
@@ -1820,6 +1855,15 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
       : ratioSources(hourly.snowRatioSource, times.length);
   if (hourly.snowRatio !== undefined && !snowRatio) return undefined;
   if (hourly.snowRatioSource !== undefined && !snowRatioSource) return undefined;
+
+  // Sunrise, sunset and the conditions are optional too (MEDI-275), checked the same way.
+  const sunrise = daily.sunrise === undefined ? undefined : localTimes(daily.sunrise, dates.length);
+  const sunset = daily.sunset === undefined ? undefined : localTimes(daily.sunset, dates.length);
+  if ((daily.sunrise !== undefined && !sunrise) || (daily.sunset !== undefined && !sunset)) {
+    return undefined;
+  }
+  const read = readConditions(conditions, times.length);
+  if (!read.ok) return undefined;
 
   const modelList: ApiForecast["models"] = [];
   for (const m of models) {
@@ -1872,7 +1916,13 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
       ...(snowRatio ? { snowRatio } : {}),
       ...(snowRatioSource ? { snowRatioSource } : {}),
     },
-    daily: { dates, models: dailyModels },
+    daily: {
+      dates,
+      models: dailyModels,
+      ...(sunrise ? { sunrise } : {}),
+      ...(sunset ? { sunset } : {}),
+    },
+    ...(read.conditions ? { conditions: read.conditions } : {}),
     fetchedAt: fetched ? fetchedAt : null,
     source: {
       name: text(source.name) || "Open-Meteo",

@@ -1187,34 +1187,51 @@ ul.model-key li,
   gap: var(--space-4);
 }
 
-.day-ranges {
-  display: flex;
+/* The 14-day strip (MEDI-298): on the ground, above a 1 px rule, before the forecasters' words.
+   Each day is a button with the shared button outline (design.md, Components), not a raised card:
+   7 across above 1000 px, 5 to 1000 px, 3 to 700 px and 2 at 480 px and narrower. */
+.forecast-days:has(.day-strip) {
+  padding-bottom: var(--space-14);
 }
 
-.day-ranges li {
+.day-strip {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--space-10);
+}
+
+.day-cards {
   display: grid;
-  gap: 2px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.day-card {
+  display: grid;
+  gap: var(--space-1);
   align-content: start;
-  min-width: 0;
-  padding: 0 var(--space-1);
-  border-left: 1px solid var(--field-grid);
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  padding: var(--space-3);
+  border: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 400;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
-.day-ranges li:first-child {
-  border-left: 0;
-  padding-left: 0;
+/* The stake's day: a 2 px border in the link colour, padding 1 px less so nothing moves. */
+.day-card[aria-pressed="true"] {
+  border: 2px solid var(--link);
+  padding: calc(var(--space-3) - 1px);
 }
 
-.day-name {
-  font-size: var(--text-label);
+.day-card-date {
   font-weight: 700;
 }
 
-.day-name .short {
-  display: none;
-}
-
-.day-range {
+.day-card-snow {
   font-family: var(--font-condensed);
   font-size: var(--text-h2);
   font-weight: 800;
@@ -1222,17 +1239,40 @@ ul.model-key li,
   white-space: nowrap;
 }
 
-.day-range.day-none {
+.day-card-snow.day-card-none {
   font-family: inherit;
-  font-size: var(--text-label);
+  font-size: var(--text-md);
   font-weight: 500;
   line-height: 31px;
-  color: var(--on-field-quiet);
+  color: var(--quiet);
 }
 
-.day-temps {
+/* The range on a fixed 0 to 10 in scale: a thin track in the rule colour, the range in link blue. */
+.day-card-bar {
+  position: relative;
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rule);
+}
+
+.day-card-bar > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 4px;
+  border-radius: 2px;
+  background: var(--link);
+}
+
+.day-card-temps,
+.day-card-gust,
+.day-card-models {
   font-size: var(--text-sm);
-  color: var(--on-field-quiet);
+}
+
+.day-card-models {
+  color: var(--quiet);
 }
 
 /* The stake slider. The thumb width comes from charts.tsx (THUMB), so the offset it sets keeps
@@ -2136,13 +2176,12 @@ ul.model-key li,
     grid-template-columns: 176px minmax(0, 1fr);
   }
 
-  .day-range {
+  .day-card-snow {
     font-size: var(--text-quote);
   }
 
-  .day-range.day-none {
-    font-size: var(--text-md);
-    line-height: 22px;
+  .day-cards {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 
@@ -2234,29 +2273,19 @@ ul.model-key li,
     font-size: var(--text-reading);
   }
 
-  .day-name .long {
-    display: none;
-  }
-
-  .day-name .short {
-    display: inline;
-  }
-
-  .day-name {
-    font-size: var(--text-sm);
-  }
-
-  .day-range {
+  .day-card-snow {
     font-size: var(--text-md);
   }
 
-  .day-range.day-none {
-    font-size: var(--text-sm);
-    line-height: 18px;
+  .day-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
 
-  .day-ranges li {
-    padding: 0 2px;
+/* A phone held upright, 360 px included: two cards across in 328 px. */
+@media (max-width: 480px) {
+  .day-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

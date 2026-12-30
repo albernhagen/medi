@@ -37,7 +37,14 @@ Andy approved a new order on 2026-12-29. `docs/product/redesign.md` has each par
 6. Snow by model table, then nearby stations and places with measured snow depth.
 7. Footer: sources, the Light and Dark switch, and the Open-Meteo credit.
 
-Built today (MEDI-290): the header, then weather warnings when there are any, then parts 2, 4, 5, 6 and 7. The "right now" line, the 14 days and the nearby stations wait for their own tickets.
+Built today (MEDI-290, MEDI-298): the header, then weather warnings when there are any, then parts 2 to 7. The "right now" line and the nearby stations wait for their own tickets.
+
+**14 days, day by day (MEDI-298)**
+
+- On the ground, above a 1 px rule. A quiet note under the heading says why later ranges narrow, with today's sunrise and sunset.
+- Each day is a button with the shared button outline (1 px rule border, 6 px radius, at least 44 px tall), not a raised card: no fill and no shadow. The stake's day has a 2 px border in the link colour and `aria-pressed`.
+- 7 across above 1000 px, 5 to 1000 px, 3 to 700 px, 2 at 480 px and narrower.
+- In order: weekday and date, the snow range at the day range size, a 4 px bar of the range in the link colour on a rule-coloured track from 0 to 10 in, the sky word, high and low, peak gust, and "N of M models" in quiet text.
 
 **Above 1000 px**
 
@@ -187,13 +194,13 @@ The same in both themes, on the field.
 
 - A chip is two buttons, each at least 44 px tall. The first shows the line's colour and dash, the model's name and its snow total at the stake, or "ended" past the model's last hour. Pressing it hides or shows that model's line on every chart (`aria-pressed`); a hidden line's chip goes quiet and struck through.
 - The second, "About <name>", opens a card under the key: the name, then kind, grid and range ("Blend, 2.5 km grid, 11 days."), then one or two sentences on what the model is. One card is open at a time; Escape or Close shuts it. The card is black `#0A0A0A` with a 1 px outline in field quiet text, with white text, like the stake card.
-- The shading, the middle line and the "every model has this" fill follow the lines that are on, from models in consensus only. The readings beside each chart list only the lines that are on. The "Snow by day" row, the headline and the snow by model table always use every model: turning a line off changes what the charts draw, not the forecast.
+- The shading, the middle line and the "every model has this" fill follow the lines that are on, from models in consensus only. The readings beside each chart list only the lines that are on. The 14-day strip, the headline and the snow by model table always use every model: turning a line off changes what the charts draw, not the forecast.
 - Which lines are off is kept on the device (localStorage), and every line is on when it can't be read.
 - The chips wrap, so the key never scrolls sideways at 360 px. In the probability view the band key shows above it, since temperature and snow depth still draw model lines.
 
 ### Rows
 
-- Rows share one time axis, midnight to midnight over five days, with a line at each midnight. Top to bottom: day ranges, the stake slider, snow total, snow depth (when a model has it), temperature, water per hour, wind and gusts. Day names sit under the last row.
+- Rows share one time axis, midnight to midnight over five days, with a line at each midnight. Top to bottom: the stake slider, snow total, snow depth (when a model has it), temperature, water per hour, wind and gusts. Day names sit under the last row.
 - One scale per row. Never put two scales on one row.
 - Units are inches, °F and mph. Write the unit once on the axis or label, not on every tick.
 - Gridlines are white at 20%.

@@ -24,6 +24,7 @@ function apiBody() {
       times: f.hourly.times,
       models: f.hourly.models.map((m) => ({ ...m, cloudCover: m.temperature.map(() => 50) })),
     },
+    conditions: { ...f.conditions, isDay: f.hourly.times.map(() => true) },
   };
 }
 
@@ -117,6 +118,12 @@ describe("toApiForecast", () => {
       (b) => (b.hourly.snowRatioSource = ["nbm"]),
       (b) => (b.hourly.models[0].freezingLevel = [9000]),
       (b) => (b.hourly.models[0].freezingLevel = b.hourly.times.map(() => "9000")),
+      (b) => (b.daily.models[0].high = [30]),
+      (b) => (b.daily.models[0].maxWindGust = b.daily.dates.map(() => "40")),
+      (b) => (b.daily.sunrise = ["2026-02-19T06:58:00-07:00"]),
+      (b) => (b.daily.sunset = b.daily.dates.map(() => "evening")),
+      (b) => (b.conditions = "snowy"),
+      (b) => (b.conditions.weatherCode = [73]),
     ];
     for (const breakIt of broken) {
       const b = body();
@@ -150,6 +157,38 @@ describe("toApiForecast", () => {
     const parsed = toApiForecast(b)!;
     expect(parsed.hourly.models[0]!.freezingLevel?.slice(0, 2)).toEqual([null, 8200]);
     expect(parsed.hourly.models[1]!.freezingLevel).toBeUndefined();
+  });
+
+  it("GivenTheDayStripFields_WhenChecked_ThenKeepsThemAndAnOlderAnswerWithoutThemStillReads", () => {
+    const b = body();
+    b.daily.sunrise[1] = null;
+    b.conditions.weatherCode[0] = null;
+    const parsed = toApiForecast(b)!;
+    expect(parsed.daily.sunrise?.slice(0, 2)).toEqual(["2026-02-19T07:02:00-07:00", null]);
+    expect(parsed.daily.sunset?.[0]).toBe("2026-02-19T17:48:00-07:00");
+    expect(parsed.daily.models[0]!.high).toHaveLength(b.daily.dates.length);
+    expect(parsed.daily.models[0]!.maxWindGust).toHaveLength(b.daily.dates.length);
+    expect(parsed.conditions?.weatherCode[0]).toBeNull();
+    // Only the weather code is kept from the conditions.
+    expect(Object.keys(parsed.conditions!)).toEqual(["weatherCode"]);
+
+    // An API from before MEDI-275 sends none of them: the answer still reads, without them.
+    const old = body();
+    delete old.daily.sunrise;
+    delete old.daily.sunset;
+    delete old.conditions;
+    for (const m of old.daily.models) {
+      delete m.high;
+      delete m.low;
+      delete m.maxWindGust;
+    }
+    const read = toApiForecast(old)!;
+    expect(read.daily.sunrise).toBeUndefined();
+    expect(read.conditions).toBeUndefined();
+    expect(read.daily.models[0]!.high).toBeUndefined();
+    // The API sends null conditions when it didn't fetch them.
+    old.conditions = null;
+    expect(toApiForecast(old)!.conditions).toBeUndefined();
   });
 
   it("GivenEachElevationSource_WhenChecked_ThenKeepsItAndCallsAMissingOneUsgs", () => {

@@ -152,9 +152,10 @@ describe("ForecastPage with the live discussion", () => {
     // The section's place, held by its loading frame, sits after the danger and the summary and
     // before the snow field (MEDI-290).
     // The streamed text follows the page and replaces it in the browser.
-    expect(headings(page).slice(0, 8)).toEqual([
+    expect(headings(page).slice(0, 9)).toEqual([
       "Avalanche danger",
       "Next storm",
+      "14 days, day by day",
       "What the weather office says",
       "Snow, hour by hour",
       "Snow by model",
@@ -510,7 +511,13 @@ describe("ForecastPage", () => {
 
   it("GivenALiveForecast_WhenRendered_ThenShowsTheFieldTableAndSourcesInDesignOrder", () => {
     const headings = [...html.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
-    expect(headings).toEqual(["Next storm", "Snow, hour by hour", "Snow by model", "Sources"]);
+    expect(headings).toEqual([
+      "Next storm",
+      "14 days, day by day",
+      "Snow, hour by hour",
+      "Snow by model",
+      "Sources",
+    ]);
     expect(html).toContain("<h1>Grand Mesa</h1>");
     expect(text).toContain("Grand Mesa, Mesa County, Colorado, United States");
     expect(text).toContain("models disagree on how much");
@@ -538,6 +545,7 @@ describe("ForecastPage", () => {
       'id="next-storm-heading"',
       'class="summary"',
       "part-ai",
+      'class="day-strip"',
       "part-center",
       "part-office",
       'class="snow-field"',
@@ -705,7 +713,10 @@ describe("ForecastPage", () => {
     expect(out).toContain("Open-Meteo: NBM, GFS and AIFS hourly forecasts.");
     expect(out).not.toMatch(/ECMWF|GEM|HRDPS|seven/);
     const html = ready(fewer);
-    const key = html.slice(html.indexOf('aria-label="Models"'), html.indexOf(">Snow by day<"));
+    const key = html.slice(
+      html.indexOf('aria-label="Models"'),
+      html.indexOf('<div class="field-hours"'),
+    );
     expect(key).toContain("model-nbm");
     expect(key).toContain("model-gfs");
     expect(key).toContain("model-aifs");
