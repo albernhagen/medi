@@ -32,7 +32,7 @@ ahead() {
 
 # GitHub can take a moment to list a job that has just started.
 sleep "$pause"
-for _ in $(seq $((minutes * 4))); do
+for _ in $(seq "${TURN_LOOKS:-$((minutes * 4))}"); do
   if turn="$(ahead)"; then
     [ -n "$turn" ] || exit 0
     echo "Waiting for the $other that started first: $turn"

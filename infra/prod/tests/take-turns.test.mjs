@@ -41,6 +41,7 @@ jq -r "$4" "$file"
       GITHUB_RUN_ID: "1",
       GITHUB_RUN_ATTEMPT: "2",
       TURN_PAUSE: "0",
+      TURN_LOOKS: "4",
     },
   });
   return { status, waits: stdout.split("\n").filter((l) => l.startsWith("Waiting")).length };
