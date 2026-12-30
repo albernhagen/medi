@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"sort"
 	"sync"
 	"time"
 
@@ -34,9 +33,19 @@ const (
 	ReadingsTTL = time.Hour
 	// StationsTTL is how long the station list is reused.
 	StationsTTL = 24 * time.Hour
+	// DailyCallCap is the most calls one API process makes to www.env.gov.bc.ca and openmaps.gov.bc.ca
+	// together in one UTC day (MEDI-371, ADR-0176). With the caches, normal use is at most 4 files an hour
+	// and the list once a day, 97 calls; the rest leaves room for retries after failures.
+	DailyCallCap = 300
 	// retryTTL is how long a failure is remembered, so a source that is down is not asked on every request.
 	retryTTL = time.Minute
+	// maxDays bounds the days DailyWater returns: a water year has at most 366.
+	maxDays = 366
 )
+
+// ErrDailyCap means the day's calls to British Columbia's hosts are used up; none is made until the next UTC
+// day.
+var ErrDailyCap = errors.New("reached the daily cap of calls to British Columbia's snow data hosts")
 
 // File is one of the readings files.
 type File string
@@ -60,6 +69,7 @@ type Client struct {
 	stationsURL     string
 	logger          *slog.Logger
 	now             func() time.Time
+	calls           *dailyCap
 
 	tables   *ttlcache.Cache[*table]
 	stations *ttlcache.Cache[[]snowpack.NetworkStation]
@@ -82,6 +92,7 @@ func newClient(httpClient *http.Client, readingsBase, stations string, logger *s
 		stationsURL:     stations,
 		logger:          logger.With("component", "bcsnow-client"),
 		now:             now,
+		calls:           &dailyCap{limit: DailyCallCap},
 		tables:          ttlcache.New[*table](4),
 		stations:        ttlcache.New[[]snowpack.NetworkStation](1),
 	}
@@ -143,33 +154,48 @@ func (c *Client) Readings() (snowpack.NetworkReadings, error) {
 }
 
 // DailyWater returns one station's snow water and cumulative precipitation for each UTC day of the water
-// year, the last reading of the day, oldest first. It fails when either file fails.
+// year, the last reading of the day, oldest first. There is one entry for every day from the station's first
+// reading to the files' newest day (at most maxDays); a value with no valid reading that day is nil, never 0.
+// Both files are read from the cache, so asking for many stations downloads each file once. It fails when
+// either file fails.
 func (c *Client) DailyWater(stationID string) ([]snowpack.DailyWater, error) {
 	tables, err := c.loadAll([]File{SnowWater, Precipitation})
 	if err != nil {
 		return nil, err
 	}
-	byDate := map[string]*snowpack.DailyWater{}
+	values := make([]map[string]float64, len(tables))
+	first, last := "", ""
 	for i, t := range tables {
+		values[i] = map[string]float64{}
 		for _, d := range t.daily[stationID] {
-			day := byDate[d.date]
-			if day == nil {
-				day = &snowpack.DailyWater{Date: d.date}
-				byDate[d.date] = day
-			}
-			v := d.value
-			if i == 0 {
-				day.WaterIn = &v
-			} else {
-				day.PrecipIn = &v
+			values[i][d.date] = d.value
+			if first == "" || d.date < first {
+				first = d.date
 			}
 		}
+		if t.lastDate > last {
+			last = t.lastDate
+		}
 	}
-	out := make([]snowpack.DailyWater, 0, len(byDate))
-	for _, d := range byDate {
-		out = append(out, *d)
+	out := []snowpack.DailyWater{}
+	from, err1 := time.Parse(dateLayout, first)
+	to, err2 := time.Parse(dateLayout, last)
+	if err1 != nil || err2 != nil || from.After(to) {
+		return out, nil
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Date < out[j].Date })
+	if earliest := to.AddDate(0, 0, -(maxDays - 1)); from.Before(earliest) {
+		from = earliest
+	}
+	value := func(i int, date string) *float64 {
+		if v, ok := values[i][date]; ok {
+			return &v
+		}
+		return nil
+	}
+	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
+		date := d.Format(dateLayout)
+		out = append(out, snowpack.DailyWater{Date: date, WaterIn: value(0, date), PrecipIn: value(1, date)})
+	}
 	return out, nil
 }
 
@@ -214,6 +240,32 @@ func (c *Client) load(f File) (*table, error) {
 	})
 }
 
+// dailyCap counts calls to both hosts per UTC day.
+type dailyCap struct {
+	mu      sync.Mutex
+	limit   int
+	day     string
+	used    int
+	refused bool
+}
+
+// take spends one call of now's UTC day. ok is false when the day's calls are used up; first is true on the
+// day's first refusal, so it is logged once.
+func (d *dailyCap) take(now time.Time) (first, ok bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if day := now.UTC().Format(dateLayout); day != d.day {
+		d.day, d.used, d.refused = day, 0, false
+	}
+	if d.used >= d.limit {
+		first = !d.refused
+		d.refused = true
+		return first, false
+	}
+	d.used++
+	return false, true
+}
+
 // httpsOnly refuses a redirect off HTTPS, and stops after 5 redirects like the default.
 func httpsOnly(req *http.Request, via []*http.Request) error {
 	if req.URL.Scheme != "https" {
@@ -227,6 +279,13 @@ func httpsOnly(req *http.Request, via []*http.Request) error {
 
 // get fetches u and returns its body, at most maxBytes.
 func (c *Client) get(u string, maxBytes int64) ([]byte, error) {
+	if first, ok := c.calls.take(c.now()); !ok {
+		if first {
+			c.logger.Warn("reached the daily cap of calls to British Columbia's snow data hosts; none until the next UTC day",
+				"cap", c.calls.limit)
+		}
+		return nil, fmt.Errorf("%w (%d calls); no more until the next UTC day", ErrDailyCap, c.calls.limit)
+	}
 	resp, err := c.httpClient.Get(u)
 	if err != nil {
 		c.logger.Error("failed to fetch British Columbia snow data", "url", u, "error", err)

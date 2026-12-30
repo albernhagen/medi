@@ -1,6 +1,7 @@
 package bcsnow
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -189,7 +190,7 @@ func TestStations_GivenTheSample_ThenOnlyActiveStationsInFeetOnceADay(t *testing
 	}
 }
 
-func TestDailyWater_GivenTheSamples_ThenTheLastReadingOfEachUTCDay(t *testing.T) {
+func TestDailyWater_GivenTheSamples_ThenTheLastReadingOfEachUTCDayAndEveryDayInBetween(t *testing.T) {
 	now := sampleNow
 	c := testClient(newSource(t), &now)
 	got, err := c.DailyWater("2B08P")
@@ -199,6 +200,8 @@ func TestDailyWater_GivenTheSamples_ThenTheLastReadingOfEachUTCDay(t *testing.T)
 	f := func(v float64) *float64 { return &v }
 	want := []snowpack.DailyWater{
 		{Date: "2026-12-20", WaterIn: f(13.8)},
+		// No valid reading from Dec 21 to 25: each day is there, missing, never 0.
+		{Date: "2026-12-21"}, {Date: "2026-12-22"}, {Date: "2026-12-23"}, {Date: "2026-12-24"}, {Date: "2026-12-25"},
 		{Date: "2026-12-26", WaterIn: f(14.6)},
 		{Date: "2026-12-27", WaterIn: f(14.8)},
 		{Date: "2026-12-28", WaterIn: f(14.8), PrecipIn: f(30.3)}, // 377 mm; 770 mm at 12:00, 23:00 empty
@@ -314,5 +317,102 @@ func TestStations_GivenNoActiveStation_ThenAnErrorRetriedAfterAMinute(t *testing
 	defer mu.Unlock()
 	if calls != 2 {
 		t.Errorf("station list asked %d times, want 2 (once, then once after the minute)", calls)
+	}
+}
+
+func TestDailyWater_GivenManyStations_ThenEachFileIsDownloadedOnce(t *testing.T) {
+	now := sampleNow
+	src := newSource(t)
+	c := testClient(src, &now)
+	for _, id := range []string{"1A01P", "2B08P", "2B99P", "9Z99Z"} {
+		if _, err := c.DailyWater(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"SW", "PC"} {
+		if n := src.count("/data/" + f + ".csv"); n != 1 {
+			t.Errorf("%s.csv asked %d times for 4 stations, want 1", f, n)
+		}
+	}
+}
+
+func TestDailyWater_GivenAStationWithAGapAtTheEnd_ThenTheLastDaysAreMissing(t *testing.T) {
+	// 2B99P's only valid snow water is on Dec 20; its later cells are empty or negative.
+	now := sampleNow
+	c := testClient(newSource(t), &now)
+	got, err := c.DailyWater("2B99P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 10 || got[0].Date != "2026-12-20" || got[9].Date != "2026-12-29" {
+		t.Fatalf("days = %+v, want Dec 20 to 29", got)
+	}
+	if got[0].WaterIn == nil || *got[0].WaterIn != 3.9 {
+		t.Errorf("Dec 20 = %v, want 3.9 (100 mm)", deref(got[0].WaterIn))
+	}
+	for _, d := range got[1:] {
+		if d.WaterIn != nil || d.PrecipIn != nil {
+			t.Errorf("%s = %v %v, want missing", d.Date, deref(d.WaterIn), deref(d.PrecipIn))
+		}
+	}
+}
+
+func TestGet_GivenTheDailyCapIsReached_ThenNoMoreCallsUntilTheNextUTCDay(t *testing.T) {
+	now := sampleNow
+	src := newSource(t)
+	c := testClient(src, &now)
+	c.calls.limit = 3
+	// The list and two files: the whole day's cap, across both hosts.
+	if _, err := c.Stations(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.DailyWater("2B08P"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.Readings()
+	if !errors.Is(err, ErrDailyCap) || !strings.Contains(err.Error(), "daily cap") {
+		t.Fatalf("err = %v, want the daily cap", err)
+	}
+	now = now.Add(2 * time.Minute) // past the failure's retry time, same UTC day
+	if _, err := c.Readings(); !errors.Is(err, ErrDailyCap) {
+		t.Fatalf("err = %v, want the daily cap still", err)
+	}
+	for _, f := range []string{"SD", "TA"} {
+		if n := src.count("/data/" + f + ".csv"); n != 0 {
+			t.Errorf("%s.csv asked %d times over the cap, want 0", f, n)
+		}
+	}
+	now = time.Date(2026, 12, 30, 0, 30, 0, 0, time.UTC)
+	if _, err := c.Readings(); err != nil {
+		t.Errorf("the next UTC day: %v", err)
+	}
+	if n := src.count("/data/SD.csv"); n != 1 {
+		t.Errorf("SD.csv asked %d times on the next day, want 1", n)
+	}
+}
+
+func TestGet_GivenASlowAnswer_ThenTheRequestIsAbandoned(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+	hc := httpclient.New("medi-test")
+	hc.Timeout = 50 * time.Millisecond
+	now := sampleNow
+	c := newClient(hc, srv.URL+"/data/", srv.URL+"/stations", slog.New(slog.DiscardHandler), func() time.Time { return now })
+	start := time.Now()
+	if _, err := c.Stations(); err == nil {
+		t.Fatal("want an error for a request over the timeout")
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("took %v, want the request abandoned", took)
+	}
+	if got := NewClient(slog.New(slog.DiscardHandler), "medi-test").httpClient.Timeout; got != Timeout {
+		t.Errorf("the real client's timeout = %v, want %v", got, Timeout)
 	}
 }
