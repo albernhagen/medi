@@ -16,6 +16,7 @@ import {
 import { stripNote, toDayCards } from "./day-strip";
 import type { DiscussionView } from "./discussion";
 import { daysSpan, snowMathParagraphs, SNOW_MATH_TITLE } from "./snow-math";
+import { rightNowText } from "./right-now";
 import { stormHeadline } from "./storm";
 
 /**
@@ -143,6 +144,8 @@ export function buildForecastView(
     /** The 14-day strip (MEDI-298): its cards and the sentence under its heading. */
     dayCards: toDayCards(forecast),
     stripNote: stripNote(forecast, now, zone),
+    /** The "Right now" line's weather part (MEDI-299), or null when no value is known for now. */
+    rightNow: rightNowText(forecast, now),
     hourly,
     fieldDays,
     tableDays,

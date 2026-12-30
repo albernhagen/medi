@@ -133,8 +133,9 @@ describe("ForecastPage with the live discussion", () => {
     const { page, urls } = await render(usForecast, () => reply(discussion()));
     // The fifth call is the saved areas, for "Save this area" (MEDI-97); the sixth the measured
     // snow depth, for a US point (MEDI-192); the seventh the forecast accuracy, also US only
-    // (MEDI-346).
-    expect(urls).toHaveLength(7);
+    // (MEDI-346); the eighth the nearby stations, for the "Right now" line (MEDI-299).
+    expect(urls).toHaveLength(8);
+    expect(urls).toContain("http://api:8080/snow/stations?latitude=39.11539&longitude=-107.6584");
     expect(urls).toContain("http://api:8080/snow/depth?latitude=39.11539&longitude=-107.6584");
     expect(urls).toContain(
       "http://api:8080/weather/accuracy?latitude=39.11539&longitude=-107.6584",

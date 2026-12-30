@@ -151,10 +151,11 @@ export interface ApiForecast {
   };
   /**
    * One value set for the point per hour, from Open-Meteo's best match rather than each model. Only
-   * the WMO weather code is read, for the day strip's sky word. Missing when the API didn't fetch
-   * them, or from an API before MEDI-275.
+   * the WMO weather code (the day strip's sky word) and the feels-like temperature in °F (the
+   * "Right now" line, MEDI-299) are read. Missing when the API didn't fetch them, or from an API
+   * before MEDI-275.
    */
-  conditions?: { weatherCode: Value[] };
+  conditions?: { weatherCode: Value[]; apparentTemperature?: Value[] };
   /** When the data came from Open-Meteo (ISO, UTC), or null when the API didn't say. */
   fetchedAt: string | null;
   source: { name: string; url: string; licence: string; licenceUrl: string };

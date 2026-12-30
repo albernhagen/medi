@@ -4,6 +4,7 @@ import { EmptyState, ErrorState, NotCoveredState } from "../../components/states
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
 import { DayStrip } from "./day-strip-view";
+import { RightNow } from "./right-now-view";
 import { StakeLinkProvider } from "./stake-link";
 import { FORECAST_CACHE_HOURS, type ForecastFailure, type ForecastState } from "./forecast";
 import { probabilityFailureText, toProbabilityView, type ProbabilityResult } from "./probabilities";
@@ -185,6 +186,7 @@ export function LiveForecast({
   discussion,
   sources,
   probabilities,
+  rightNowStation,
 }: {
   view: ForecastView;
   centerFact?: ReactNode;
@@ -198,6 +200,7 @@ export function LiveForecast({
   discussion?: ReactNode;
   sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
+  rightNowStation?: ReactNode;
 }) {
   const table = snowTable(view.tableDays);
   const stakeDate =
@@ -272,6 +275,8 @@ export function LiveForecast({
           ) : null}
         </header>
       </div>
+
+      <RightNow text={view.rightNow} station={rightNowStation} />
 
       {alerts}
 
@@ -372,7 +377,8 @@ export function LiveForecast({
  * forecast. `accuracy` is a US point's forecast accuracy table under them (MEDI-346), also only
  * with a forecast.
  * `savedName` heads the page when it is a saved area (MEDI-280); `centerFact` is the avalanche
- * center and zone streamed into the quiet line under the heading.
+ * center and zone streamed into the quiet line under the heading. `rightNowStation` is the station
+ * sentence streamed into the "Right now" line (MEDI-299); the line's weather part comes from the view.
  */
 export function ForecastScreen({
   state,
@@ -389,6 +395,7 @@ export function ForecastScreen({
   discussion = null,
   sources = null,
   probabilities,
+  rightNowStation = null,
 }: {
   state: ForecastState;
   now: Date;
@@ -404,6 +411,7 @@ export function ForecastScreen({
   discussion?: ReactNode;
   sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
+  rightNowStation?: ReactNode;
 }) {
   const streamed = { alerts, avalanche, avalancheText, discussion, sources };
   switch (state.status) {
@@ -441,6 +449,7 @@ export function ForecastScreen({
           accuracy={accuracy}
           {...streamed}
           probabilities={probabilities}
+          rightNowStation={rightNowStation}
         />
       );
     }
