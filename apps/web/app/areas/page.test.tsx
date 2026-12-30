@@ -370,7 +370,7 @@ describe("the comparison table (MEDI-318)", () => {
       })),
     });
 
-  it("GivenAnArea_WhenOpened_ThenItsRowShowsSnowWindAndDangerFromTheGlance", async () => {
+  it("GivenAnArea_WhenOpened_ThenItsRowShowsSnowFreezingLevelAndDangerFromTheGlance", async () => {
     vi.stubGlobal(
       "fetch",
       fakeApi({
@@ -380,7 +380,7 @@ describe("the comparison table (MEDI-318)", () => {
             {
               status: "ok",
               next7d: { low: 6, high: 14, models: 5 },
-              peakGust: { mph: 41, directionDeg: 270 },
+              freezingToday: { lowFt: 8200, highFt: 10400, models: 6 },
             },
             { status: "rated", level: 3, today: { above: 3, near: 3, below: 2 } },
           ),
@@ -389,7 +389,7 @@ describe("the comparison table (MEDI-318)", () => {
     const html = await streamed();
     const text = plain(html);
     expect(text).toContain("6.0–14.0″");
-    expect(text).toContain("41 mph W");
+    expect(text).toContain("Today 8,200–10,400 ft");
     expect(text).toContain("Today 3 Considerable");
     expect(html).toContain("danger-swatch-3");
     expect(text).toContain("1 of 25 areas.");
@@ -440,7 +440,7 @@ describe("the comparison table (MEDI-318)", () => {
     const failed = /<tr class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
     expect(plain(failed)).toContain("Area 1");
     expect(failed.split("Didn&#x27;t load").length - 1).toBe(7);
-    expect(plain(html)).toContain("The avalanche forecast has expired.");
+    expect(plain(html)).toContain("No new avalanche forecast yet.");
     expect(html).not.toContain("danger-swatch-");
   });
 

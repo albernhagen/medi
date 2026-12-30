@@ -39,9 +39,8 @@ const glance: ApiGlance = {
     next24h: { low: 1, high: 3, models: 5 },
     next3d: { low: 2, high: 6, models: 5 },
     next7d: { low: 6, high: 14, models: 5 },
-    peakGust: { mph: 41, directionDeg: 270 },
-    highF: 24,
-    lowF: 9,
+    freezingToday: { lowFt: 8240, highFt: 10360, models: 6 },
+    freezingTomorrow: { lowFt: 6900, highFt: 8100, models: 6 },
   },
   avalanche: {
     status: "rated",
@@ -54,6 +53,7 @@ const glance: ApiGlance = {
     today: { above: 3, near: 3, below: 2 },
     tomorrow: { above: 3, near: 2, below: null },
     problems: ["Persistent Slab", "Wind Slab"],
+    issuedDate: "",
   },
   snowpack: {
     percentOfNormal: 124,
@@ -94,20 +94,20 @@ describe("AreasTable", () => {
       "Next 24 h",
       "3 days",
       "7 days",
-      "Peak gust, temp",
+      "Freezing level",
     ]);
   });
 
-  it("GivenNoChosenSort_WhenRendered_ThenEveryHeaderIsAButtonAnd7DaysCarriesAriaSortDescending", async () => {
+  it("GivenNoChosenSort_WhenRendered_ThenEveryHeaderIsAButtonAndAreaCarriesAriaSortAscending", async () => {
     const html = await streamed(
       <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok() }} fetchedAt={FETCHED} />,
     );
     expect(html.split('<button type="button" class="sort-button">').length - 1).toBe(8);
-    expect(html.match(/aria-sort="[^"]*"/g)).toEqual(['aria-sort="descending"']);
+    expect(html.match(/aria-sort="[^"]*"/g)).toEqual(['aria-sort="ascending"']);
     expect(html).toMatch(
-      /<th scope="col" class="col-snow" aria-sort="descending"><button[^>]*>7 days/,
+      /<th scope="col" class="col-area" aria-sort="ascending"><button[^>]*>Area/,
     );
-    expect(plain(html)).toContain("sorted by 7 days, most first");
+    expect(plain(html)).toContain("sorted by Area, A to Z");
   });
 
   it("GivenALoadedArea_WhenRendered_ThenItsRowShowsEveryColumnsNumbers", async () => {
@@ -131,14 +131,17 @@ describe("AreasTable", () => {
       "1.0–3.0″",
       "2.0–6.0″",
       "6.0–14.0″",
-      "41 mph W",
-      "High 24°, low 9°",
       "124% of normal",
       "11.8″ water",
       "Red Mountain Pass, 0.5 mi",
+      "Today 8,200–10,400 ft",
+      "Tomorrow 6,900–8,100 ft",
+      "Crosses this area today",
     ]) {
       expect(text).toContain(part);
     }
+    // Wind and temperature are on each area's own page, not here.
+    expect(text).not.toMatch(/mph|High 24°/);
   });
 
   it("GivenTheLead_WhenRendered_ThenShowsTheFetchTimeAndTheCount", async () => {
@@ -198,7 +201,7 @@ describe("AreasTable", () => {
     expect(html).toContain('role="group" aria-label="Columns to show"');
     expect(html).toContain('<button type="button" aria-pressed="true">Snow</button>');
     expect(html).toContain('<button type="button" aria-pressed="false">Safety</button>');
-    expect(html).toContain('<button type="button" aria-pressed="false">Wind</button>');
+    expect(html).toContain('<button type="button" aria-pressed="false">Freezing level</button>');
     expect(html).toContain('<button type="button" aria-pressed="false">Snowpack</button>');
     expect(html).toContain('<table class="areas-table" data-group="snow">');
   });
@@ -289,6 +292,7 @@ describe("AreasTable", () => {
     const expired = {
       ...glance.avalanche,
       status: "expired" as const,
+      issuedDate: "2026-12-28",
       today: null,
       tomorrow: null,
     };
@@ -299,7 +303,8 @@ describe("AreasTable", () => {
         fetchedAt={FETCHED}
       />,
     );
-    expect(plain(html)).toContain("The avalanche forecast has expired.");
+    expect(plain(html)).toContain("No new avalanche forecast since Mon, Dec 28.");
+    expect(plain(html)).not.toMatch(/expired/i);
     expect(html).not.toContain("danger-swatch-");
   });
 });
@@ -335,7 +340,7 @@ describe("table at 760 px and narrower", () => {
   it("GivenANarrowScreen_WhenStyled_ThenTheColumnButtonsShowAndOnlyTheChosenGroupDoes", () => {
     const narrow = /@media \(max-width: 760px\) \{([^]*?)\n\}/.exec(css)?.[1] ?? "";
     expect(narrow).toMatch(/\.areas-groups \{\s*display: flex;/);
-    for (const group of ["snow", "safety", "wind", "snowpack"]) {
+    for (const group of ["snow", "safety", "freezing", "snowpack"]) {
       expect(narrow).toContain(`.areas-table:not([data-group="${group}"]) .col-${group}`);
     }
     expect(css).toMatch(/\.areas-groups \{\s*display: none;/);
@@ -348,8 +353,8 @@ describe("table at 760 px and narrower", () => {
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.danger-line \{[^}]*display: flex;/);
     expect(css).toMatch(/\.danger-rating \{[^}]*white-space: nowrap;/);
-    // The page is wide enough for seven columns, and numbers stay whole.
-    expect(css).toMatch(/main\.areas \{[^}]*max-width: 68rem;/);
-    expect(css).toMatch(/\.areas-table td\.col-wind \{[^}]*white-space: nowrap;/);
+    // The page is wide enough for eight columns, and numbers stay whole.
+    expect(css).toMatch(/main\.areas \{[^}]*max-width: 76rem;/);
+    expect(css).toMatch(/\.areas-table \.freezing-feet \{[^}]*white-space: nowrap;/);
   });
 });

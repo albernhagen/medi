@@ -1898,6 +1898,11 @@ const docTemplate = `{
                     "description": "ForecastURL links to the center's forecast.",
                     "type": "string"
                 },
+                "issuedDate": {
+                    "description": "IssuedDate is the day the center published the forecast, YYYY-MM-DD in the area's time zone; left out\nwhen unknown. For expired, the page says \"No new avalanche forecast since\" that day.",
+                    "type": "string",
+                    "example": "2026-12-25"
+                },
                 "level": {
                     "description": "Level is 1 (Low) to 5 (Extreme), or null.",
                     "type": "integer",
@@ -1986,6 +1991,24 @@ const docTemplate = `{
                 },
                 "next7d": {
                     "$ref": "#/definitions/main.AreaGlanceSnowRange"
+                }
+            }
+        },
+        "main.AreaGlanceFreezing": {
+            "type": "object",
+            "properties": {
+                "highFt": {
+                    "type": "number",
+                    "example": 10400
+                },
+                "lowFt": {
+                    "type": "number",
+                    "example": 8200
+                },
+                "models": {
+                    "description": "Models is how many models have the level for every hour of the day.",
+                    "type": "integer",
+                    "example": 6
                 }
             }
         },
@@ -2172,6 +2195,17 @@ const docTemplate = `{
                     "description": "FetchedAt is when the data came from Open-Meteo, in UTC.",
                     "type": "string",
                     "example": "2026-12-26T15:00:00Z"
+                },
+                "freezingToday": {
+                    "description": "FreezingToday and FreezingTomorrow are each day's lowest and highest freezing level in feet above sea\nlevel, the middle of the models; null when no model has it for the whole day.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceFreezing"
+                        }
+                    ]
+                },
+                "freezingTomorrow": {
+                    "$ref": "#/definitions/main.AreaGlanceFreezing"
                 },
                 "gustMph": {
                     "description": "GustMph is the middle of the models' strongest gusts today; null when no model has gusts.",

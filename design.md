@@ -163,6 +163,8 @@ The five levels of the North American Public Avalanche Danger Scale. The colours
 - Danger colours are used only for danger ratings. Never use them for anything else, such as errors, temperatures, snow amounts or the snowpack's percent of normal (a low snowpack isn't a rating).
 - A danger colour always appears with the level number and the word, such as "3 Considerable". Colour is never the only cue.
 - "No rating" (the API's level -1) shows the words "No rating" in quiet text with no danger colour (Medi's choice).
+- **On the Areas map's base map (MEDI-516, Claude's starting values):** a zone is its danger colour at 45% over the base map, with a 1 px outline in quiet text, under the base map's labels so town names stay readable. "No rating" is the outline with no fill.
+- **Base map in dark theme:** the base map is OpenFreeMap's light "liberty" style in both themes; no dark OpenFreeMap style was confirmed on its quick start page. The map's own colours (pins, outlines, the clicked point) use the light values over it in both themes, so they stay readable on the light base.
 
 ## The snow field
 
@@ -367,7 +369,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 ## States
 
 - Every screen that loads data has a loading, empty and error state, each with one plain sentence.
-- When an avalanche forecast has expired or has not been published, say so in one sentence and show no danger colour.
+- When an avalanche forecast has expired or has not been published, say so in one sentence and show no danger colour. For an expired one the sentence is "No new avalanche forecast since Mon, Dec 28" (the day the center published the last one), never the word "expired", which reads as if Medi were broken. The area page, the Areas table and the email use the same words (`lib/no-new-forecast.ts`, `avalanche.NoNewForecast`).
 - Destructive actions ask for confirmation or can be undone.
 
 ## Accessibility

@@ -31,6 +31,8 @@ const answer = {
     peakGust: { mph: 41, directionDeg: 270 },
     highF: 24,
     lowF: -3,
+    freezingToday: { lowFt: 8200, highFt: 10400, models: 6 },
+    freezingTomorrow: null,
   },
   avalanche: {
     status: "rated",
@@ -46,6 +48,7 @@ const answer = {
     today: { above: 3, near: 2, below: null },
     tomorrow: { above: 4, near: 3, below: 2 },
     problems: ["Persistent Slab", "Wind Slab"],
+    issuedDate: "2026-12-25",
   },
   station: {
     name: "Mesa Lakes",
@@ -123,9 +126,8 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           next24h: { low: 1, high: 3, models: 7 },
           next3d: { low: 4, high: 9, models: 7 },
           next7d: { low: 6, high: 14, models: 5 },
-          peakGust: { mph: 41, directionDeg: 270 },
-          highF: 24,
-          lowF: -3,
+          freezingToday: { lowFt: 8200, highFt: 10400, models: 6 },
+          freezingTomorrow: null,
         },
         avalanche: {
           status: "rated",
@@ -138,6 +140,7 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           today: { above: 3, near: 2, below: null },
           tomorrow: { above: 4, near: 3, below: 2 },
           problems: ["Persistent Slab", "Wind Slab"],
+          issuedDate: "2026-12-25",
         },
         station: {
           name: "Mesa Lakes",
@@ -216,11 +219,10 @@ describe("toApiGlance", () => {
         next24h: null,
         next3d: null,
         next7d: null,
-        peakGust: null,
-        highF: null,
-        lowF: null,
+        freezingToday: null,
+        freezingTomorrow: null,
       },
-      avalanche: { centerShortName: "", today: null, tomorrow: null, problems: [] },
+      avalanche: { centerShortName: "", today: null, tomorrow: null, problems: [], issuedDate: "" },
     });
   });
 
@@ -234,8 +236,8 @@ describe("toApiGlance", () => {
       { weather: { ...answer.weather, next7d: { low: 5, high: 2, models: 3 } } },
     ],
     [
-      "a gust direction off the compass",
-      { weather: { ...answer.weather, peakGust: { mph: 30, directionDeg: 400 } } },
+      "a freezing level low above high",
+      { weather: { ...answer.weather, freezingToday: { lowFt: 9000, highFt: 8000, models: 3 } } },
     ],
     [
       "a band off the scale",
@@ -246,6 +248,12 @@ describe("toApiGlance", () => {
     ["an elevation that isn't a number", { elevationFeet: "high" }],
   ])("Given %s_ThenUndefined", (_name, over) => {
     expect(toApiGlance({ ...answer, ...over })).toBeUndefined();
+  });
+
+  it("GivenABadGustOrTemperatureNoPageShows_ThenTheRowStillHasItsWeather", () => {
+    // The route still sends these; the table stopped showing them, so they can't fail a row.
+    const odd = { ...answer.weather, peakGust: { mph: 30, directionDeg: 400 }, highF: "warm" };
+    expect(toApiGlance({ ...answer, weather: odd })?.weather.status).toBe("ok");
   });
 
   it("GivenADateButNoDayName_ThenTheDateNamesTheDay", () => {

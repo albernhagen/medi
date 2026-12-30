@@ -1,0 +1,249 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { keepBaseMap, startBaseMap, type BaseMapHandle, type BasePin } from "./base-map";
+import { LAYER, PINS_SOURCE, ZONES_SOURCE } from "./map-style";
+
+type Listener = (event: Record<string, unknown>) => void;
+
+/** A stand-in for MapLibre's map: it records listeners and source data and draws nothing. */
+class FakeMap {
+  static last: FakeMap;
+  listeners = new Map<string, Listener[]>();
+  data = new Map<string, unknown>();
+  removed = false;
+  hit: unknown[] = [];
+  touchZoomRotate = { disableRotation: () => {} };
+  keyboard = { disableRotation: () => {} };
+  constructor() {
+    FakeMap.last = this;
+  }
+  on(type: string, a: unknown, b?: unknown) {
+    const listener = (typeof a === "function" ? a : b) as Listener;
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  once(type: string, listener: Listener) {
+    this.on(type, listener);
+  }
+  fire(type: string, event: Record<string, unknown> = {}) {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  }
+  getSource(id: string) {
+    return { setData: (data: unknown) => this.data.set(id, data) };
+  }
+  queryRenderedFeatures(_point: unknown, options: { layers: string[] }) {
+    expect(options.layers).toEqual([LAYER.pins]);
+    return this.hit;
+  }
+  getCanvas() {
+    return { style: {} };
+  }
+  zoomIn() {}
+  zoomOut() {}
+  remove() {
+    this.removed = true;
+  }
+}
+
+vi.mock("maplibre-gl", () => ({
+  Map: FakeMap,
+  setWorkerUrl: () => {},
+  getVersion: () => "0.0.0",
+}));
+
+const pin = (id: string): BasePin => ({
+  id,
+  name: id,
+  latitude: 37.9,
+  longitude: -107.7,
+  href: `/forecast?area=${id}`,
+});
+const style = { version: 8, sources: {}, layers: [{ id: "land", type: "background" }] };
+
+async function start(pins: BasePin[], opened: string[] = [], picked: unknown[] = []) {
+  const starting = startBaseMap({
+    container: {} as HTMLElement,
+    zones: [],
+    pins,
+    onPick: (point) => picked.push(point),
+    open: (href) => opened.push(href),
+  });
+  // The map is made once the library and the style have both arrived.
+  await vi.waitFor(() => expect(FakeMap.last).toBeDefined());
+  return { starting, map: FakeMap.last };
+}
+
+beforeEach(() => {
+  vi.stubGlobal("document", { createElement: () => ({ getContext: () => ({}) }) });
+  vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "#000000" }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ ok: true, json: async () => style })),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  FakeMap.last = undefined as unknown as FakeMap;
+});
+
+describe("startBaseMap", () => {
+  it("GivenAWholeSourceFailsBeforeTheFirstDrawing_ThenItRejectsAndRemovesTheMap", async () => {
+    const { starting, map } = await start([pin("a")]);
+    map.fire("error", { sourceId: "openmaptiles", error: new Error("no source") });
+    await expect(starting).rejects.toThrow("no source");
+    expect(map.removed).toBe(true);
+  });
+
+  it("GivenOneTileFailsBeforeTheFirstDrawing_ThenTheMapStillStarts", async () => {
+    const { starting, map } = await start([pin("a")]);
+    map.fire("error", { sourceId: "openmaptiles", tile: {}, error: new Error("one tile") });
+    map.fire("error", { error: new Error("one icon") });
+    map.fire("load");
+    await expect(starting).resolves.toBeDefined();
+    expect(map.removed).toBe(false);
+  });
+
+  it("GivenAPressOnAPin_ThenThatAreaOpens_ElseThePointIsPicked", async () => {
+    const opened: string[] = [];
+    const picked: unknown[] = [];
+    const { starting, map } = await start([pin("a")], opened, picked);
+    map.fire("load");
+    await starting;
+    const press = { point: {}, lngLat: { lat: 40, wrap: () => ({ lng: -105 }) } };
+
+    map.hit = [{ properties: { id: "a" } }];
+    map.fire("click", press);
+    map.hit = [];
+    map.fire("click", press);
+
+    expect(opened).toEqual(["/forecast?area=a"]);
+    expect(picked).toEqual([{ latitude: 40, longitude: -105 }]);
+  });
+
+  it("GivenNewAreasAfterASave_ThenTheSameMapSwapsItsZonesAndPinsAndOpensTheNewPin", async () => {
+    const opened: string[] = [];
+    const { starting, map } = await start([pin("a")], opened);
+    map.fire("load");
+    const handle = await starting;
+
+    handle.setAreas([], [pin("a"), pin("b")]);
+
+    expect(FakeMap.last).toBe(map);
+    expect(map.removed).toBe(false);
+    expect(map.data.get(ZONES_SOURCE)).toMatchObject({ features: [] });
+    const pins = map.data.get(PINS_SOURCE) as { features: { properties: { id: string } }[] };
+    expect(pins.features.map((f) => f.properties.id)).toEqual(["a", "b"]);
+    map.hit = [{ properties: { id: "b" } }];
+    map.fire("click", { point: {}, lngLat: { lat: 0, wrap: () => ({ lng: 0 }) } });
+    expect(opened).toEqual(["/forecast?area=b"]);
+  });
+});
+
+describe("keepBaseMap", () => {
+  function fakeStart() {
+    const calls: string[] = [];
+    let finish: (ok: boolean) => void = () => {};
+    const handle: BaseMapHandle = {
+      zoomIn: () => calls.push("in"),
+      zoomOut: () => calls.push("out"),
+      setPicked: (point) => calls.push(`picked ${point ? point.latitude : "none"}`),
+      setAreas: (_zones, pins) => calls.push(`areas ${pins.map((p) => p.id).join(",")}`),
+      remove: () => calls.push("remove"),
+    };
+    const start = vi.fn(
+      () =>
+        new Promise<BaseMapHandle>((resolve, reject) => {
+          finish = (ok) => (ok ? resolve(handle) : reject(new Error("no map")));
+        }),
+    );
+    return { calls, start, finish: (ok: boolean) => finish(ok) };
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("GivenNewAreasAfterTheMapIsUp_ThenTheMapIsStartedOnceAndGetsThem", async () => {
+    const { calls, start, finish } = fakeStart();
+    const states: string[] = [];
+    const keeper = keepBaseMap({ onState: (state) => states.push(state), start: start as never });
+    keeper.setAreas([], [pin("a")]);
+    keeper.attach({} as HTMLElement, () => {});
+    finish(true);
+    await settle();
+
+    keeper.setAreas([], [pin("a"), pin("b")]);
+    keeper.setPicked({ latitude: 40, longitude: -105 });
+
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(states).toEqual(["ready"]);
+    expect(calls).toEqual(["areas a", "picked none", "areas a,b", "picked 40"]);
+    expect(keeper.zoom("in")).toBe(true);
+    keeper.detach();
+    expect(calls.slice(-2)).toEqual(["in", "remove"]);
+    expect(keeper.zoom("out")).toBe(false);
+  });
+
+  it("GivenASaveAndAPickWhileTheMapIsStarting_ThenTheyReachTheMapOnceItIsUp", async () => {
+    const { calls, start, finish } = fakeStart();
+    const keeper = keepBaseMap({ onState: () => {}, start: start as never });
+    keeper.attach({} as HTMLElement, () => {});
+    expect(keeper.zoom("in")).toBe(false);
+    keeper.setAreas([], [pin("b")]);
+    keeper.setPicked({ latitude: 51, longitude: -117 });
+    finish(true);
+    await settle();
+    expect(calls).toEqual(["areas b", "picked 51"]);
+  });
+
+  it("GivenTheMapCantStart_ThenThePageIsToldAndThePlainMapZooms", async () => {
+    const { start, finish } = fakeStart();
+    const states: string[] = [];
+    const keeper = keepBaseMap({ onState: (state) => states.push(state), start: start as never });
+    keeper.attach({} as HTMLElement, () => {});
+    finish(false);
+    await settle();
+    expect(states).toEqual(["failed"]);
+    expect(keeper.zoom("in")).toBe(false);
+  });
+
+  it("GivenThePageLeavesWhileTheMapIsStarting_ThenTheLateMapIsRemovedAndNothingIsReported", async () => {
+    const { calls, start, finish } = fakeStart();
+    const states: string[] = [];
+    const keeper = keepBaseMap({ onState: (state) => states.push(state), start: start as never });
+    keeper.attach({} as HTMLElement, () => {});
+    keeper.detach();
+    finish(true);
+    await settle();
+    expect(calls).toEqual(["remove"]);
+    expect(states).toEqual([]);
+  });
+
+  it("GivenAttachDetachAttachWithBothStartsPending_ThenOnlyTheSecondMapStays", async () => {
+    const removed: string[] = [];
+    const finish: (() => void)[] = [];
+    const start = vi.fn(() => {
+      const name = `map ${finish.length + 1}`;
+      return new Promise<BaseMapHandle>((resolve) => {
+        finish.push(() =>
+          resolve({
+            zoomIn: () => {},
+            zoomOut: () => {},
+            setPicked: () => {},
+            setAreas: () => {},
+            remove: () => removed.push(name),
+          }),
+        );
+      });
+    });
+    const states: string[] = [];
+    const keeper = keepBaseMap({ onState: (state) => states.push(state), start: start as never });
+    keeper.attach({} as HTMLElement, () => {});
+    keeper.detach();
+    keeper.attach({} as HTMLElement, () => {});
+    finish[0]?.();
+    finish[1]?.();
+    await settle();
+
+    expect(removed).toEqual(["map 1"]);
+    expect(states).toEqual(["ready"]);
+    keeper.detach();
+    expect(removed).toEqual(["map 1", "map 2"]);
+  });
+});

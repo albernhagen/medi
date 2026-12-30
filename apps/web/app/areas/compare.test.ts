@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { ApiArea } from "./areas";
 import {
   areaFacts,
-  compassPoint,
   DEFAULT_SORT,
   elevationLines,
   fetchTimeText,
-  gustText,
+  freezingAgainstArea,
+  freezingText,
   leadSentence,
   measuredSnowText,
   nextSort,
@@ -16,7 +16,6 @@ import {
   snowpackSources,
   sortRows,
   SORT_STORAGE_KEY,
-  temperatureText,
   windowOf,
   writeSort,
   type CompareRow,
@@ -40,6 +39,7 @@ const area = (id: string, name: string): ApiArea => ({
 });
 
 const range = (low: number, high: number): ApiSnowRange => ({ low, high, models: 5 });
+const feet = (lowFt: number, highFt: number) => ({ lowFt, highFt, models: 6 });
 
 function glance(
   weather: Partial<ApiGlanceWeather> = {},
@@ -59,9 +59,8 @@ function glance(
       next24h: null,
       next3d: null,
       next7d: null,
-      peakGust: null,
-      highF: null,
-      lowF: null,
+      freezingToday: null,
+      freezingTomorrow: null,
       ...weather,
     },
     avalanche: {
@@ -75,6 +74,7 @@ function glance(
       today: null,
       tomorrow: null,
       problems: [],
+      issuedDate: "",
       ...avalanche,
     },
   };
@@ -89,16 +89,26 @@ const names = (rows: CompareRow[]) => rows.map((r) => r.area.name);
 
 describe("sortRows", () => {
   const rows = [
-    row("Mesa", glance({ next7d: range(2, 6), peakGust: { mph: 30, directionDeg: 270 } })),
-    row("Skyway", glance({ next7d: range(4, 12), peakGust: { mph: 50, directionDeg: 0 } })),
+    row("Mesa", glance({ next7d: range(2, 6), freezingToday: feet(7000, 9000) })),
+    row("Skyway", glance({ next7d: range(4, 12), freezingToday: feet(8000, 11000) })),
     row("Loading", null),
     row("Broken", "failed"),
-    row("Aspen", glance({ next7d: range(1, 6), peakGust: null })),
+    row("Aspen", glance({ next7d: range(1, 6), freezingToday: null })),
   ];
 
-  it("GivenNoChoice_WhenSorted_ThenMost7DaySnowFirstWithLoadingAndFailedRowsLast", () => {
-    expect(DEFAULT_SORT).toEqual({ key: "next7d", direction: "descending" });
+  it("GivenNoChoice_WhenSorted_ThenByNameAToZWhateverHasLoaded", () => {
+    expect(DEFAULT_SORT).toEqual({ key: "area", direction: "ascending" });
     expect(names(sortRows(rows, DEFAULT_SORT))).toEqual([
+      "Aspen",
+      "Broken",
+      "Loading",
+      "Mesa",
+      "Skyway",
+    ]);
+  });
+
+  it("GivenThe7DayColumn_WhenSorted_ThenMostSnowFirstWithLoadingAndFailedRowsLast", () => {
+    expect(names(sortRows(rows, { key: "next7d", direction: "descending" }))).toEqual([
       "Skyway",
       "Mesa",
       "Aspen",
@@ -108,7 +118,7 @@ describe("sortRows", () => {
   });
 
   it("GivenAscending_WhenSorted_ThenRowsWithNoValueStayLast", () => {
-    expect(names(sortRows(rows, { key: "wind", direction: "ascending" }))).toEqual([
+    expect(names(sortRows(rows, { key: "freezing", direction: "ascending" }))).toEqual([
       "Mesa",
       "Skyway",
       "Loading",
@@ -166,7 +176,10 @@ describe("sortRows", () => {
       row("Limited", glance({ status: "daily_limit", next7d: range(9, 20) })),
       row("Mesa", glance({ next7d: range(0, 1) })),
     ];
-    expect(names(sortRows(limited, DEFAULT_SORT))).toEqual(["Mesa", "Limited"]);
+    expect(names(sortRows(limited, { key: "next7d", direction: "descending" }))).toEqual([
+      "Mesa",
+      "Limited",
+    ]);
   });
 
   it("GivenMeasuredSnow_WhenSortedByLast24Hours_ThenTheStationsNewSnow", () => {
@@ -242,8 +255,8 @@ describe("the Snowpack column (MEDI-475)", () => {
     ]);
   });
 
-  it("GivenNoChoice_WhenSorted_ThenTheDefaultStaysMost7DaySnow", () => {
-    expect(DEFAULT_SORT).toEqual({ key: "next7d", direction: "descending" });
+  it("GivenNoChoice_WhenSorted_ThenTheDefaultStaysByNameAToZ", () => {
+    expect(DEFAULT_SORT).toEqual({ key: "area", direction: "ascending" });
   });
 
   it("GivenASnowpack_ThenThePercentTheWaterAndTheStation", () => {
@@ -288,11 +301,14 @@ describe("the Snowpack column (MEDI-475)", () => {
 
 describe("nextSort", () => {
   it("GivenTheSortedColumn_WhenPressed_ThenItTurnsRound", () => {
-    expect(nextSort(DEFAULT_SORT, "next7d")).toEqual({ key: "next7d", direction: "ascending" });
+    expect(nextSort(DEFAULT_SORT, "area")).toEqual({ key: "area", direction: "descending" });
   });
 
   it("GivenAnotherColumn_WhenPressed_ThenNamesStartAToZAndNumbersMostFirst", () => {
-    expect(nextSort(DEFAULT_SORT, "area")).toEqual({ key: "area", direction: "ascending" });
+    expect(nextSort({ key: "next7d", direction: "descending" }, "area")).toEqual({
+      key: "area",
+      direction: "ascending",
+    });
     expect(nextSort(DEFAULT_SORT, "danger")).toEqual({ key: "danger", direction: "descending" });
   });
 });
@@ -311,14 +327,14 @@ describe("readSort and writeSort", () => {
 
   it("GivenAChosenSort_WhenWrittenAndReadBack_ThenItIsTheSame", () => {
     const device = store();
-    writeSort(device, { key: "wind", direction: "ascending" });
-    expect(readSort(device)).toEqual({ key: "wind", direction: "ascending" });
+    writeSort(device, { key: "freezing", direction: "ascending" });
+    expect(readSort(device)).toEqual({ key: "freezing", direction: "ascending" });
     writeSort(device, { key: "snowpack", direction: "descending" });
     expect(readSort(device)).toEqual({ key: "snowpack", direction: "descending" });
   });
 
   it("GivenASortSavedBeforeTheSnowpackColumn_WhenRead_ThenItStillWorks", () => {
-    for (const key of ["area", "danger", "last24h", "next24h", "next3d", "next7d", "wind"]) {
+    for (const key of ["area", "danger", "last24h", "next24h", "next3d", "next7d", "freezing"]) {
       expect(readSort(store(`{"key":"${key}","direction":"ascending"}`))).toEqual({
         key,
         direction: "ascending",
@@ -331,7 +347,9 @@ describe("readSort and writeSort", () => {
     expect(readSort(null)).toBeNull();
     expect(readSort(store("not json"))).toBeNull();
     expect(readSort(store('{"key":"price","direction":"ascending"}'))).toBeNull();
-    expect(readSort(store('{"key":"wind","direction":"up"}'))).toBeNull();
+    expect(readSort(store('{"key":"freezing","direction":"up"}'))).toBeNull();
+    // A sort saved for the old gust column is no longer one this page knows.
+    expect(readSort(store('{"key":"wind","direction":"descending"}'))).toBeNull();
     expect(readSort(store("null"))).toBeNull();
   });
 
@@ -406,31 +424,33 @@ describe("cell words", () => {
 
   it("GivenTheWeatherHasNoNumbers_ThenEachWeatherCellSaysWhy", () => {
     expect(snowCellText(glance({ status: "failed" }), "next7d")).toBe("Didn't load");
-    expect(gustText(glance({ status: "not_covered" }))).toBe("No forecast");
+    expect(freezingText(glance({ status: "not_covered" }), "freezingToday")).toBe("No forecast");
     expect(snowCellText(glance({ status: "daily_limit" }), "next3d")).toBe("–");
-    expect(temperatureText(glance({ status: "failed", highF: 20 }))).toBe("");
+    expect(freezingAgainstArea(glance({ status: "failed", freezingToday: feet(1, 2) }))).toBe("");
   });
 
-  it("GivenAGustAndTemperatures_ThenTheGustWithItsDirectionAndTheHighAndLow", () => {
-    const g = glance({ peakGust: { mph: 41.4, directionDeg: 268 }, highF: 24.4, lowF: -3.6 });
-    expect(gustText(g)).toBe("41 mph W");
-    expect(temperatureText(g)).toBe("High 24°, low -4°");
-    expect(temperatureText(glance({ lowF: 9 }))).toBe("Low 9°");
-    expect(gustText(glance({ peakGust: { mph: 12, directionDeg: null } }))).toBe("12 mph");
-    expect(gustText(glance())).toBe("–");
+  it("GivenADaysFreezingLevel_ThenLowestToHighestToTheNearestHundredFeet", () => {
+    const g = glance({ freezingToday: feet(8240, 10360), freezingTomorrow: feet(9010, 9040) });
+    expect(freezingText(g, "freezingToday")).toBe("8,200–10,400 ft");
+    expect(freezingText(g, "freezingTomorrow")).toBe("9,000 ft");
+    expect(freezingText(glance(), "freezingTomorrow")).toBe("–");
   });
 
-  it("GivenDegrees_ThenTheNearestOfEightPoints", () => {
-    expect([0, 44, 46, 180, 337, 359, -90].map(compassPoint)).toEqual([
-      "N",
-      "NE",
-      "NE",
-      "S",
-      "NW",
-      "N",
-      "W",
-    ]);
-    expect(compassPoint(null)).toBe("");
+  it("GivenTodaysFreezingLevelAndTheAreasElevation_ThenWhereItSits", () => {
+    // The area is at 10,318 ft.
+    expect(freezingAgainstArea(glance({ freezingToday: feet(10400, 11800) }))).toBe(
+      "Above this area all day",
+    );
+    expect(freezingAgainstArea(glance({ freezingToday: feet(7000, 9000) }))).toBe(
+      "Below this area all day",
+    );
+    expect(freezingAgainstArea(glance({ freezingToday: feet(9000, 10318) }))).toBe(
+      "Crosses this area today",
+    );
+    expect(freezingAgainstArea(glance())).toBe("");
+    expect(
+      freezingAgainstArea(glance({ freezingToday: feet(1, 2) }, {}, { elevationFeet: null })),
+    ).toBe("");
   });
 
   it("GivenAStation_ThenItsMeasuredNewSnowOrADash", () => {
@@ -492,7 +512,10 @@ describe("elevations on the Areas table (MEDI-350)", () => {
 
   it("GivenTwoElevations_WhenSorted_ThenTheRangeAcrossThemCounts", () => {
     const single = glance({ next7d: range(5, 6.5) });
-    const sorted = sortRows([row("Single", single), row("Two", twoElevations)], DEFAULT_SORT);
+    const sorted = sortRows([row("Single", single), row("Two", twoElevations)], {
+      key: "next7d",
+      direction: "descending",
+    });
     expect(sorted.map((r) => r.area.name)).toEqual(["Two", "Single"]);
   });
 

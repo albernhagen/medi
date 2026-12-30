@@ -5,6 +5,10 @@
  * and the map area viewed, never the account or area names. */
 export const TILE_HOST = "https://tiles.openfreemap.org";
 
+/** Elevation tiles for the Areas map's shaded terrain (MEDI-516, ADR-0180): Terrain Tiles on AWS.
+ * Like the tile host, it learns the viewer's IP address and the map area viewed, nothing else. */
+export const TERRAIN_HOST = "https://elevation-tiles-prod.s3.amazonaws.com";
+
 /** Google's sign-in page: the Google button's form ends in a redirect there (ADR-0095). */
 export const GOOGLE_SIGN_IN_HOST = "https://accounts.google.com";
 
@@ -27,10 +31,12 @@ export function contentSecurityPolicy(nonce: string, { dev }: { dev: boolean }):
     "default-src": ["'self'"],
     "script-src": ["'self'", `'nonce-${nonce}'`, ...(dev ? ["'unsafe-eval'"] : [])],
     "style-src": ["'self'", "'unsafe-inline'"],
-    "img-src": ["'self'", "data:", "blob:", TILE_HOST],
+    "img-src": ["'self'", "data:", "blob:", TILE_HOST, TERRAIN_HOST],
     "font-src": ["'self'", TILE_HOST],
-    "connect-src": ["'self'", TILE_HOST],
+    "connect-src": ["'self'", TILE_HOST, TERRAIN_HOST],
     "worker-src": ["'self'", "blob:"],
+    // The map library's workers, for browsers older than worker-src (Safari before 15.5).
+    "child-src": ["'self'", "blob:"],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
     "form-action": ["'self'", GOOGLE_SIGN_IN_HOST],

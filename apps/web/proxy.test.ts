@@ -88,6 +88,8 @@ function directives(policy: string): Map<string, string[]> {
 // The only outside hosts the browser may reach, and where (MEDI-321, ADR-0169).
 const OUTSIDE_HOSTS: Record<string, string[]> = {
   "https://tiles.openfreemap.org": ["img-src", "connect-src", "font-src"],
+  // Terrain Tiles on AWS, for the Areas map's shaded terrain (MEDI-516, ADR-0180).
+  "https://elevation-tiles-prod.s3.amazonaws.com": ["img-src", "connect-src"],
   "https://accounts.google.com": ["form-action"],
 };
 
@@ -118,6 +120,7 @@ describe("content security policy", () => {
         expect.stringMatching(/^'nonce-.{24}'$/),
       ]);
       expect(policy.get("worker-src")).toEqual(["'self'", "blob:"]);
+      expect(policy.get("child-src")).toEqual(["'self'", "blob:"]);
       expect(policy.get("form-action")).toEqual(["'self'", "https://accounts.google.com"]);
       expect(policy.get("object-src")).toEqual(["'none'"]);
       for (const [name, sources] of policy) {

@@ -92,6 +92,10 @@ type Today struct {
 	// AtElevations are the snow ranges at the other elevations GetToday was asked for, in the order asked,
 	// worked out from the same forecast (ADR-0161). An elevation out of range is left out.
 	AtElevations []ElevationSnow
+	// FreezingToday and FreezingTomorrow are each day's lowest and highest freezing level; nil when no
+	// model has it for every hour of the day.
+	FreezingToday    *FreezingRange
+	FreezingTomorrow *FreezingRange
 }
 
 // ElevationSnow is the glance's snow ranges at another elevation of the same place.
@@ -100,6 +104,14 @@ type ElevationSnow struct {
 	Next24h *SnowRange
 	Next3d  *SnowRange
 	Next7d  *SnowRange
+}
+
+// FreezingRange is one day's lowest and highest freezing level in feet above sea level: the middle of
+// the models' lows and the middle of their highs.
+type FreezingRange struct {
+	LowFt  float64
+	HighFt float64
+	Models int
 }
 
 // NoSnow is the forecast page's rule: the high rounds to 0.0 inches. False when no model has the day.
@@ -252,16 +264,20 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, now time.Time) (*Today, erro
 	local := now.In(location)
 	date := local.Format(time.DateOnly)
 	hourStart := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), 0, 0, 0, location)
+	tomorrow := local.AddDate(0, 0, 1).Format(time.DateOnly)
 	starts := make(map[int]time.Time, len(resp.Hourly.Time))
-	var hours []int
+	var hours, tomorrowHours []int
 	for i, t := range resp.Hourly.Time {
 		parsed, err := time.ParseInLocation("2006-01-02T15:04", t, location)
 		if err != nil {
 			continue
 		}
 		starts[i] = parsed
-		if parsed.Format(time.DateOnly) == date {
+		switch parsed.Format(time.DateOnly) {
+		case date:
 			hours = append(hours, i)
+		case tomorrow:
+			tomorrowHours = append(tomorrowHours, i)
 		}
 	}
 	if len(hours) == 0 {
@@ -304,7 +320,36 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, now time.Time) (*Today, erro
 	today.Next3d = snowRange(consensus, windowHours(starts, hourStart, Next3Days))
 	today.Next7d = snowRange(consensus, windowHours(starts, hourStart, Next7Days))
 	today.PeakGust = peakGust(consensus, next24)
+	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
+	today.FreezingToday = freezingRange(consensus, hours, dayHours(midnight))
+	today.FreezingTomorrow = freezingRange(consensus, tomorrowHours, dayHours(midnight.AddDate(0, 0, 1)))
 	return today, nil
+}
+
+// dayHours is how many hours the day starting at midnight has in its own time zone: 24, or 23 and 25 on
+// the days the clocks change.
+func dayHours(midnight time.Time) int {
+	return int(midnight.AddDate(0, 0, 1).Sub(midnight).Round(time.Hour) / time.Hour)
+}
+
+// freezingRange is the middle of the models' lowest and of their highest freezing level over idx, among
+// the models with a level for every hour of it. want is how many hours the day has; nil when the answer
+// has fewer, so a day the forecast stops partway through never reads as whole.
+func freezingRange(columns []modelColumns, idx []int, want int) *FreezingRange {
+	if len(idx) < want {
+		return nil
+	}
+	var lows, highs []float64
+	for _, c := range columns {
+		if values, ok := covered(c.hourly.freezingLevelHeight, idx); ok {
+			lows = append(lows, minFloat(values))
+			highs = append(highs, maxFloat(values))
+		}
+	}
+	if len(lows) == 0 {
+		return nil
+	}
+	return &FreezingRange{LowFt: median(lows), HighFt: median(highs), Models: len(lows)}
 }
 
 // consensusColumns keeps the columns of the models in consensus.

@@ -1,8 +1,9 @@
 Every weather, avalanche, location and AI call comes from the Go code in `apps/api` (the API and its commands) over HTTPS. Weather, avalanche and location requests carry a User-Agent set from `MEDI_APP_USERAGENT` (a contact URL). Every answer is treated as untrusted input. The browser never calls them.
 
-**From the browser.** Every page sends a content security policy (the browser rule for which hosts a page may load from) that allows only Medi itself and two outside hosts ([ADR-0169](adr/0169-content-security-policy.md), [security](../security/content-security-policy.md)):
+**From the browser.** Every page sends a content security policy (the browser rule for which hosts a page may load from) that allows only Medi itself and three outside hosts ([ADR-0169](adr/0169-content-security-policy.md), [ADR-0180](adr/0180-terrain-tiles-host.md), [security](../security/content-security-policy.md)):
 
-- **OpenFreeMap** (`tiles.openfreemap.org`): map tiles, sprites and map fonts for the Areas page map (MEDI-304). It is the browser's one outside data host. It learns the viewer's IP address and the map area viewed, never the account or area names.
+- **OpenFreeMap** (`tiles.openfreemap.org`): map tiles, sprites and map fonts for the Areas page map (MEDI-304). It learns the viewer's IP address and the map area viewed, never the account or area names.
+- **Terrain Tiles on AWS** (`elevation-tiles-prod.s3.amazonaws.com`): elevation tiles (PNG, "terrarium" encoding) for the Areas map's shaded terrain (MEDI-516, ADR-0180). No key. Like OpenFreeMap, it learns only the viewer's IP address and the tile addresses in view.
 - **Google sign-in** (`accounts.google.com`): only as the place the Google button's form is redirected to (ADR-0095). The browser loads nothing from it under Medi's policy.
 
 - **Open-Meteo** (forecast, ensemble and elevation): weather from several models, ensemble probabilities, a smaller snow and gust request for the dashboard, and elevation when USGS fails. Free non-commercial tier with attribution, under a daily cap of weighted calls (default 8,000 of 10,000).

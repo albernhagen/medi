@@ -1,10 +1,10 @@
 "use client";
 // The Areas page's comparison table (MEDI-318, docs/product/redesign.md, "Areas page"): one row per
-// saved area, every column a sort button, most 7-day snow first until the user picks a sort, which
+// saved area, every column a sort button, names A to Z until the user picks a sort, which
 // is kept on the device. Each row's glance is a promise from the Next.js server (the browser never
 // calls the API, ADR-0032): a row streams in on its own behind a placeholder of its own height, and
-// the table re-sorts as rows arrive. At 760 px and narrower, Snow, Safety, Wind and Snowpack buttons
-// choose which column group shows beside the Area column.
+// the table re-sorts as rows arrive. At 760 px and narrower, Snow, Safety, Freezing level and Snowpack
+// buttons choose which column group shows beside the Area column.
 import { Suspense, use, useEffect, useState, type ReactNode } from "react";
 import { Measure } from "../../components/measure";
 import { tooManyRequestsText } from "../../lib/rate-limit";
@@ -16,8 +16,9 @@ import {
   DEFAULT_SORT,
   elevationLines,
   fetchTimeText,
+  freezingAgainstArea,
+  freezingText,
   GROUP_LABELS,
-  gustText,
   highestDanger,
   leadSentence,
   measuredSnowText,
@@ -28,7 +29,6 @@ import {
   snowpackCell,
   snowpackSources,
   sortRows,
-  temperatureText,
   WARNING_MESSAGE,
   windowOf,
   writeSort,
@@ -157,6 +157,31 @@ function SnowpackCell({ glance }: { glance: ApiGlance }) {
   );
 }
 
+/** Today's and tomorrow's freezing level, each lowest to highest, then how today sits against the area. */
+function FreezingCell({ glance }: { glance: ApiGlance }) {
+  if (glance.weather.status !== "ok") {
+    return (
+      <Lines>
+        <Quiet>{freezingText(glance, "freezingToday")}</Quiet>
+      </Lines>
+    );
+  }
+  const against = freezingAgainstArea(glance);
+  return (
+    <Lines>
+      <span className="danger-line">
+        <span className="danger-when muted">Today</span>{" "}
+        <span className="freezing-feet">{freezingText(glance, "freezingToday")}</span>
+      </span>
+      <span className="danger-line">
+        <span className="danger-when muted">Tomorrow</span>{" "}
+        <span className="freezing-feet">{freezingText(glance, "freezingTomorrow")}</span>
+      </span>
+      {against ? <Quiet>{against}</Quiet> : null}
+    </Lines>
+  );
+}
+
 /** The 7-day range as a bar against the snowiest area, so the column reads at a glance. */
 function SnowBar({ glance, scale }: { glance: ApiGlance; scale: number }) {
   const week = windowOf(glance, "next7d");
@@ -276,11 +301,8 @@ function GlanceRow({
           <SnowBar glance={glance} scale={scale} />
         </Lines>
       </td>
-      <td className="col-wind">
-        <Lines>
-          {gustText(glance)}
-          {temperatureText(glance) ? <Quiet>{temperatureText(glance)}</Quiet> : null}
-        </Lines>
+      <td className="col-freezing">
+        <FreezingCell glance={glance} />
       </td>
     </tr>
   );

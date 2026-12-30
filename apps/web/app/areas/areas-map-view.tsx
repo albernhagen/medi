@@ -5,8 +5,10 @@
 // server action), the zone and danger (from the zones already loaded), and Open forecast and Save.
 // Dragging pans and the buttons zoom; neither asks for a lookup. The browser never calls the API
 // (ADR-0032). Rules and projection live in areas-map.ts.
+import "maplibre-gl/dist/maplibre-gl.css";
 import {
   useActionState,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -44,6 +46,8 @@ import {
   type PlaceLookupResult,
   type ZonesResult,
 } from "./areas-map";
+import { keepBaseMap } from "./base-map";
+import { BASE_MAP_UNAVAILABLE, TERRAIN_ATTRIBUTION_URL } from "./map-style";
 
 /** A saved area on the map, with the link to its forecast. */
 export interface MapPin extends Coordinates {
@@ -223,6 +227,11 @@ export function AreasMap({
   const [card, setCard] = useState<CardLookup>({ status: "loading" });
   const drag = useRef<Drag | null>(null);
   const seq = useRef(0);
+  // The base map (MEDI-516) draws over the plain map once it has loaded. Until then, and whenever
+  // it can't load, the plain map below is the map.
+  const [base, setBase] = useState<"pending" | "ready" | "failed">("pending");
+  const baseContainer = useRef<HTMLDivElement | null>(null);
+  const pickRef = useRef<(point: Coordinates) => void>(() => {});
   const paths = useMemo(
     () =>
       zones.ok
@@ -252,6 +261,23 @@ export function AreasMap({
     seq.current++;
     setPicked(null);
   }
+
+  pickRef.current = pick;
+  // One base map for the life of this component: started once, then handed each new set of zones
+  // and pins (the page reloads its list after a save) and the picked point.
+  const [keeper] = useState(() => keepBaseMap({ onState: (state) => setBase(state) }));
+  useEffect(() => {
+    keeper.setAreas(zones.ok ? zones.zones : [], pins);
+  }, [keeper, pins, zones]);
+  useEffect(() => {
+    keeper.setPicked(picked ? picked.point : null);
+  }, [keeper, picked]);
+  useEffect(() => {
+    const container = baseContainer.current;
+    if (!container) return;
+    keeper.attach(container, (point) => pickRef.current(point));
+    return () => keeper.detach();
+  }, [keeper]);
 
   function onPointerDown(event: PointerEvent<SVGSVGElement>) {
     // A pin is a link: pressing it opens its forecast, never a lookup.
@@ -324,7 +350,20 @@ export function AreasMap({
       <h2 id="areas-map-heading" className="visually-hidden">
         Map
       </h2>
-      <div className="map-frame">
+      <div className="map-frame" data-base={base}>
+        <div
+          className="base-map"
+          aria-hidden={base === "ready" ? undefined : true}
+          inert={base !== "ready"}
+        >
+          {/* The map library styles its own container, so it gets one of its own. */}
+          <div
+            ref={baseContainer}
+            role="application"
+            aria-label="Map of your areas and avalanche zones, with towns, roads and terrain"
+            aria-describedby="areas-map-help"
+          />
+        </div>
         <svg
           viewBox={viewBox(view)}
           role="application"
@@ -368,7 +407,9 @@ export function AreasMap({
             type="button"
             className="button-quiet"
             aria-label="Zoom in"
-            onClick={() => setView(zoom(view, 2))}
+            onClick={() => {
+              if (!keeper.zoom("in")) setView(zoom(view, 2));
+            }}
           >
             +
           </button>
@@ -376,7 +417,9 @@ export function AreasMap({
             type="button"
             className="button-quiet"
             aria-label="Zoom out"
-            onClick={() => setView(zoom(view, 0.5))}
+            onClick={() => {
+              if (!keeper.zoom("out")) setView(zoom(view, 0.5));
+            }}
           >
             −
           </button>
@@ -385,6 +428,19 @@ export function AreasMap({
       <p id="areas-map-help" className="map-note quiet">
         Select a place on the map to see its avalanche zone and danger. Drag to move the map.
       </p>
+      {base === "failed" ? (
+        <p className="map-note" role="status">
+          {BASE_MAP_UNAVAILABLE}
+        </p>
+      ) : null}
+      {base === "ready" ? (
+        <p className="map-note quiet">
+          Base map from <a href="https://openfreemap.org">OpenFreeMap</a>,{" "}
+          <a href="https://www.openmaptiles.org/">© OpenMapTiles</a>, data from{" "}
+          <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Terrain from{" "}
+          <a href={TERRAIN_ATTRIBUTION_URL}>Terrain Tiles</a>.
+        </p>
+      ) : null}
       {picked ? (
         <PlaceCard
           key={picked.seq}
