@@ -246,6 +246,66 @@
                 }
             }
         },
+        "/areas/{id}/forecast-scores": {
+            "get": {
+                "description": "For one of the caller's saved areas: for each model and each days-ahead value (1 to 3), over the 60 days that end yesterday at the nearest SNOTEL station within 25 miles, the forecast water divided by the measured water, the daily correlation and the days counted. A day with no reading or no forecast is left out, never counted as 0. A score with fewer than 20 days or less than 1 in of measured water has a null ratio and correlation. The past forecasts are Open-Meteo's previous runs at the station's point and elevation. No station in range is a 200 with status no_station. Scores are cached per station for 6 hours.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Score each weather model's water forecast against the nearest SNOTEL station",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Area ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.ForecastScoresResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such area for this user (code not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "SNOTEL or Open-Meteo failed (code source_failed)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Open-Meteo's daily calls are used up (code daily_limit)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/areas/{id}/glance": {
             "get": {
                 "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust, high and low in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the peak gust in the next 24 hours with its direction; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with today's problems; and the nearest SNOTEL station's new snow and depth. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
@@ -2433,6 +2493,121 @@
                     "description": "URL links to the original on forecast.weather.gov.",
                     "type": "string",
                     "example": "https://forecast.weather.gov/product.php?site=GJT\u0026issuedby=GJT\u0026product=AFD"
+                }
+            }
+        },
+        "main.ForecastScore": {
+            "type": "object",
+            "properties": {
+                "correlation": {
+                    "description": "Correlation is the daily Pearson correlation, -1 to 1. Null when the ratio is, or when the daily\nwater did not vary.",
+                    "type": "number",
+                    "example": 0.81
+                },
+                "days": {
+                    "description": "Days is how many days had both a measured reading and a forecast value.",
+                    "type": "integer",
+                    "example": 54
+                },
+                "daysAhead": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "forecastInches": {
+                    "type": "number",
+                    "example": 7.1
+                },
+                "measuredInches": {
+                    "description": "MeasuredInches and ForecastInches are the water summed over those days.",
+                    "type": "number",
+                    "example": 6.2
+                },
+                "model": {
+                    "type": "string",
+                    "example": "gfs_seamless"
+                },
+                "ratio": {
+                    "description": "Ratio is forecast water divided by measured water: above 1 forecast too much. Null with fewer than\nminDays days or less than minMeasuredInches measured.",
+                    "type": "number",
+                    "example": 1.15
+                }
+            }
+        },
+        "main.ForecastScoresResponse": {
+            "type": "object",
+            "properties": {
+                "areaId": {
+                    "type": "string",
+                    "example": "q3Xk9TzP2mLwR8sVb1Yc"
+                },
+                "from": {
+                    "description": "From and To are the scored period's first and last day on the station's calendar, YYYY-MM-DD: the\n60 days that end yesterday.",
+                    "type": "string",
+                    "example": "2026-10-31"
+                },
+                "minDays": {
+                    "description": "MinDays and MinMeasuredInches are what a score needs before it has a ratio and correlation.",
+                    "type": "integer",
+                    "example": 20
+                },
+                "minMeasuredInches": {
+                    "type": "number",
+                    "example": 1
+                },
+                "scores": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ForecastScore"
+                    }
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.SnowDepthSource"
+                    }
+                },
+                "station": {
+                    "$ref": "#/definitions/main.ForecastScoresStation"
+                },
+                "status": {
+                    "description": "Status is ok, or no_station when no SNOTEL station is within 25 miles: then there is no station, no\nperiod and no scores.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "no_station"
+                    ],
+                    "example": "ok"
+                },
+                "to": {
+                    "type": "string",
+                    "example": "2026-12-29"
+                }
+            }
+        },
+        "main.ForecastScoresStation": {
+            "type": "object",
+            "properties": {
+                "distance": {
+                    "description": "Distance is from the area's point, in miles, in a straight line.",
+                    "type": "number",
+                    "example": 0.5
+                },
+                "elevation": {
+                    "description": "Elevation is in feet.",
+                    "type": "number",
+                    "example": 11060
+                },
+                "id": {
+                    "type": "string",
+                    "example": "713"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Red Mountain Pass"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"
                 }
             }
         },

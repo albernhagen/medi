@@ -11,6 +11,8 @@ import (
 	"medi/internal/config"
 	"medi/internal/digest/firestoreopenmeteo"
 	"medi/internal/firestorerest"
+	"medi/internal/forecastscore"
+	"medi/internal/forecastscore/sources"
 	"medi/internal/location"
 	"medi/internal/placeregistry"
 	"medi/internal/placeregistry/firestoreplaces"
@@ -19,6 +21,7 @@ import (
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/providers/photon"
+	"medi/internal/providers/snotel"
 	"medi/internal/ratelimit"
 	"medi/internal/snowpack"
 	"medi/internal/summary"
@@ -58,6 +61,10 @@ type App struct {
 	// snowDepthService serves GET /snow/depth from the nearest SNOTEL station (MEDI-191, ADR-0077) and
 	// GET /snow/stations from the stations near a point (MEDI-285), sharing one cached station list.
 	snowDepthService snowpack.Service
+	// forecastScoresService serves GET /areas/{id}/forecast-scores: each model's past water forecasts
+	// against the nearest SNOTEL station (MEDI-345, ADR-0160). Its Open-Meteo calls spend from their own
+	// share of the budget, forecastScoresCapShare.
+	forecastScoresService ForecastScoresService
 	// meService checks every signed-in route: a verified Firebase ID token for an email on the
 	// Firestore invite list (ADR-0059, ADR-0066).
 	meService MeService
@@ -81,6 +88,10 @@ type App struct {
 	// limiter caps each signed-in user's requests per minute (MEDI-199). Nil means no limit.
 	limiter *ratelimit.Limiter
 }
+
+// forecastScoresCapShare is the part of the Open-Meteo daily cap the forecast scores may spend: 800 of the
+// default 8,000, about 75 stations a day at 10.6 each (ADR-0160).
+const forecastScoresCapShare = 0.1
 
 // newAreasService keeps saved areas in the same Firestore database as the invite list: the
 // emulator when config allowed it, else Firestore with Cloud Run's service account token. Points
@@ -207,6 +218,18 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// cache, so the page's own forecast is normally reused (ADR-0109).
 	probabilitySvc := weather.NewProbabilityService(cfg, logger, budget, weatherSvc, answers)
 
+	snowDepthSvc := snowpack.NewService(logger, cfg.App.UserAgent)
+	// Forecast scores read past forecasts from Open-Meteo's Previous Runs API, one call per station a
+	// day, from a tenth of the budget so they can't stop the forecast (ADR-0160).
+	previousRuns := openmeteo.NewBudgetedPreviousRunsClient(openmeteo.NewClient(logger, cfg.App.UserAgent),
+		budget.Share(cfg.OpenMeteo.DailyCap*forecastScoresCapShare, "forecast-scores"))
+	scoresSvc := forecastscore.NewService(
+		sources.Stations{Depths: snowDepthSvc},
+		sources.MeasuredWater{Provider: snotel.NewClient(logger, cfg.App.UserAgent)},
+		sources.Forecasts{Provider: previousRuns},
+		time.Now,
+	)
+
 	app := &App{
 		meService:             meSvc,
 		areasService:          areasSvc,
@@ -224,7 +247,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		reportsService:        reportsSvc,
 		townForecastService:   townSvc,
 		limiter:               ratelimit.New(ratelimit.PerInstance(cfg.RateLimit.PerMinute, cfg.RateLimit.MaxInstances), time.Now),
-		snowDepthService:      snowpack.NewService(logger, cfg.App.UserAgent),
+		snowDepthService:      snowDepthSvc,
+		forecastScoresService: scoresSvc,
 	}
 
 	if readers := cfg.CAIC.Readers(); len(readers) > 0 {

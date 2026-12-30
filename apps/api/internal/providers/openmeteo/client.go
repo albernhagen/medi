@@ -105,6 +105,8 @@ type Client struct {
 	baseURL      string
 	ensembleURL  string
 	elevationURL string
+	// previousRunsURL is the Previous Runs API (previous_runs.go).
+	previousRunsURL string
 	// elevationHTTPClient gives up after ElevationTimeout.
 	elevationHTTPClient *http.Client
 	logger              *slog.Logger
@@ -120,6 +122,7 @@ func NewClient(logger *slog.Logger, userAgent string) *Client {
 		baseURL:             baseForecastURL,
 		ensembleURL:         baseEnsembleURL,
 		elevationURL:        baseElevationURL,
+		previousRunsURL:     basePreviousRunsURL,
 		logger:              logger.With("component", "openmeteo-client"),
 	}
 }
