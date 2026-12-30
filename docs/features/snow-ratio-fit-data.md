@@ -10,7 +10,7 @@ A GitHub workflow fetches 60 days of past forecasts at 12 mountain points and op
 - Points: six maritime (Schweitzer Basin, Mt Hood, Snowslide Canyon, Palisades Tahoe, Stevens Pass, Mt Baker) and six inland (Red Mountain Pass, Berthoud Summit, Alta, Teton Pass, Wolf Creek Pass, Big Sky). The first three are where the review found the curve too high. Stevens Pass, Mt Baker, Wolf Creek Pass and Big Sky are held out: MEDI-337 checks its fit on them and leaves them out of the fit. The Snowslide Canyon coordinates are an estimate; confirm them before the fit.
 - The run makes 24 requests, about 134 weighted calls, and stops before it would pass 300. It checks the whole plan before the first call, then counts each call before making it.
 - If any call fails or an answer is short or empty, the run fails and nothing is committed or uploaded.
-- When the fetch works, the workflow pushes the branch `MEDI-470/snow-ratio-data-<run id>` and opens a PR. If the workflow's token can't push or open a PR, it uploads the file as the artifact `snow-ratio-fit-data` (kept 30 days) and says so in the run summary.
+- When the fetch works, the workflow pushes the branch `MEDI-470/snow-ratio-data-<run id>-<attempt>` and opens a PR. If the push or the PR fails, it uploads the file as the artifact `snow-ratio-fit-data` (kept 30 days) and says so in the run summary.
 
 ## The file
 

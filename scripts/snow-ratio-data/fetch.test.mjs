@@ -113,10 +113,15 @@ describe("dateRange", () => {
     expect(dateRange(NOW)).toEqual({ startDate: "2026-10-30", endDate: "2026-12-28", days: 60 });
   });
 
-  test("takes a set end date and refuses a bad or future one", () => {
+  test("takes a set end date and refuses a bad one or one the archive may not have in full", () => {
     expect(dateRange(NOW, 60, "2026-03-31").startDate).toBe("2026-01-31");
     expect(() => dateRange(NOW, 60, "2026-3-31")).toThrow(/YYYY-MM-DD/);
-    expect(() => dateRange(NOW, 60, "2027-01-05")).toThrow(/future/);
+    expect(dateRange(NOW, 60, "2026-12-28").endDate).toBe("2026-12-28");
+    for (const recent of ["2026-12-29", "2026-12-30", "2027-01-05"]) {
+      expect(() => dateRange(NOW, 60, recent)).toThrow(
+        /too recent: the last full day is 2026-12-28/,
+      );
+    }
   });
 });
 

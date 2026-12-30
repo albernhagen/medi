@@ -4,7 +4,7 @@ name: Snow ratio data
 # that adds them under apps/api/internal/weather/testdata/snowratiofit/. Runs when the script or
 # this file lands on main, or from the Actions page, so nobody runs it on a laptop. The script stops
 # before 300 weighted Open-Meteo calls. If any call fails, the job fails before anything is
-# committed. If the token can't push or open the PR, the file is uploaded as an artifact instead.
+# committed. If the push or the PR fails, the file is uploaded as an artifact instead.
 
 on:
   push:
@@ -53,7 +53,8 @@ jobs:
           set -euo pipefail
           start="$(jq -r .startDate "$DATA_FILE")"
           end="$(jq -r .endDate "$DATA_FILE")"
-          branch="MEDI-470/snow-ratio-data-${GITHUB_RUN_ID}"
+          # The attempt keeps a re-run from pushing to the branch an earlier attempt left.
+          branch="MEDI-470/snow-ratio-data-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
@@ -84,7 +85,7 @@ jobs:
         if: steps.pr.outputs.opened != 'true'
         run: |
           {
-            echo "This workflow's token could not push a branch or open a PR here, so the data is uploaded"
+            echo "Pushing the branch or opening the PR failed. The step's log says why. The data is uploaded"
             echo "as the artifact \`snow-ratio-fit-data\` (kept 30 days). Download it from this run and add it"
             echo "at \`${DATA_FILE}\` in a PR."
           } >> "$GITHUB_STEP_SUMMARY"

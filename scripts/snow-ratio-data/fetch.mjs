@@ -89,16 +89,20 @@ function isoDate(date) {
 
 /** The first and last day fetched: `days` days ending `endDate`, or END_LAG_DAYS before `today`. */
 export function dateRange(today, days = DAYS, endDate = undefined) {
-  let end;
-  if (endDate === undefined) {
-    end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
-    end.setUTCDate(end.getUTCDate() - END_LAG_DAYS);
-  } else {
+  const latest = new Date(
+    Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()),
+  );
+  latest.setUTCDate(latest.getUTCDate() - END_LAG_DAYS);
+  let end = latest;
+  if (endDate !== undefined) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate) || Number.isNaN(Date.parse(`${endDate}T00:00:00Z`))) {
       throw new Error(`end date must be YYYY-MM-DD, got ${JSON.stringify(endDate)}`);
     }
     end = new Date(`${endDate}T00:00:00Z`);
-    if (end > today) throw new Error(`end date ${endDate} is in the future`);
+    // The archive fills the hours it doesn't have yet with null, so a later day would look complete.
+    if (end > latest) {
+      throw new Error(`end date ${endDate} is too recent: the last full day is ${isoDate(latest)}`);
+    }
   }
   const start = new Date(end);
   start.setUTCDate(start.getUTCDate() - (days - 1));
