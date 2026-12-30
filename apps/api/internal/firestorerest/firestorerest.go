@@ -39,6 +39,9 @@ const (
 	// emulatorToken is the bearer token the Firestore emulator treats as an admin, skipping the
 	// security rules, as the server SDKs do.
 	emulatorToken = "owner"
+	// batchDocuments is how many documents one GetDocuments call asks for. A forecast record, the largest
+	// document read this way, is about 30 KB of JSON, so a batch stays under MaxBodyBytes.
+	batchDocuments = 20
 	// maxDocumentIDBytes is Firestore's limit on a document ID.
 	maxDocumentIDBytes = 1500
 )
@@ -215,6 +218,65 @@ func (c *Client) Do(ctx context.Context, method, target string, body any) (int, 
 		return 0, nil, errors.New("firestore answer is too large")
 	}
 	return resp.StatusCode, data, nil
+}
+
+// GetDocuments reads the documents with these IDs in one collection, in calls of at most batchDocuments,
+// and returns each one's fields, in Firestore's JSON shape, by ID. fieldPaths limits the fields read. A
+// document that does not exist has no entry; an answer that leaves one out without saying so is an error.
+func (c *Client) GetDocuments(ctx context.Context, collection string, ids []string, fieldPaths ...string) (map[string]json.RawMessage, error) {
+	out := make(map[string]json.RawMessage, len(ids))
+	for i := 0; i < len(ids); i += batchDocuments {
+		batch := ids[i:min(i+batchDocuments, len(ids))]
+		names := make([]string, len(batch))
+		unanswered := make(map[string]string, len(batch))
+		for j, id := range batch {
+			if !ValidDocumentID(id) {
+				return nil, fmt.Errorf("firestorerest: %q can't be a document ID", id)
+			}
+			names[j] = c.Name(collection, id)
+			unanswered[names[j]] = id
+		}
+		request := map[string]any{"documents": names}
+		if len(fieldPaths) > 0 {
+			request["mask"] = map[string]any{"fieldPaths": fieldPaths}
+		}
+		status, body, err := c.Do(ctx, http.MethodPost, c.ActionURL("batchGet"), request)
+		if err != nil {
+			return nil, err
+		}
+		if status != http.StatusOK {
+			return nil, &StatusError{Status: status}
+		}
+		var answers []struct {
+			Found *struct {
+				Name   string          `json:"name"`
+				Fields json.RawMessage `json:"fields"`
+			} `json:"found"`
+			Missing string `json:"missing"`
+		}
+		if err := json.Unmarshal(body, &answers); err != nil {
+			return nil, errors.New("firestore batchGet answer could not be read")
+		}
+		for _, a := range answers {
+			if a.Found == nil {
+				delete(unanswered, a.Missing)
+				continue
+			}
+			id, asked := unanswered[a.Found.Name]
+			if !asked {
+				continue
+			}
+			delete(unanswered, a.Found.Name)
+			if len(a.Found.Fields) == 0 {
+				a.Found.Fields = json.RawMessage(`{}`)
+			}
+			out[id] = a.Found.Fields
+		}
+		if len(unanswered) > 0 {
+			return nil, fmt.Errorf("firestore batchGet answered for %d of %d documents", len(batch)-len(unanswered), len(batch))
+		}
+	}
+	return out, nil
 }
 
 // Tx is one read-write transaction: pass ID to reads in their JSON

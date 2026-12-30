@@ -137,3 +137,32 @@ func TestPutFails(t *testing.T) {
 		t.Errorf("err = %v after %d requests, want a refusal before any request", err, len(requests))
 	}
 }
+
+func TestWaterAheadReadsOneLeadByIssueDateAndModel(t *testing.T) {
+	const name = "projects/demo-medi/databases/(default)/documents/forecastRecords/3790_-10771_"
+	answer := `[{"found": {"name": "` + name + `2026-12-28", "fields": {"models": {"mapValue": {"fields": {
+			"GfsSeamless": {"mapValue": {"fields": {
+				"waterIn": {"mapValue": {"fields": {"0": {"doubleValue": 9}, "1": {"doubleValue": 0.25}}}},
+				"snowIn": {"mapValue": {"fields": {"1": {"doubleValue": 3}}}}}}},
+			"NcepNbmConus": {"mapValue": {"fields": {"waterIn": {"mapValue": {"fields": {"0": {"doubleValue": 9}}}}}}}
+		}}}}}},
+		{"missing": "` + name + `2026-12-29"}]`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, answer)
+	}))
+	defer server.Close()
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := firestorerecords.New(client, time.Now)
+	dates := []string{"2026-12-28", "2026-12-29"}
+	got, err := store.WaterAhead(context.Background(), 3790, -10771, dates, 1)
+	if want := map[string]map[string]float64{"2026-12-28": {"GfsSeamless": 0.25}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("water = %v, %v; want %v", got, err, want)
+	}
+	answer = strings.Replace(answer, `"doubleValue": 0.25`, `"doubleValue": []`, 1)
+	if got, err := store.WaterAhead(context.Background(), 3790, -10771, dates, 1); err == nil {
+		t.Errorf("an unreadable value gave %v and no error", got)
+	}
+}

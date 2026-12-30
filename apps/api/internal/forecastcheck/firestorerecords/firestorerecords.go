@@ -38,7 +38,11 @@ func New(client *firestorerest.Client, now func() time.Time) *Store {
 
 // DocumentID is a record's document ID, such as 3790_-10772_2026-12-30.
 func DocumentID(r forecastcheck.Record) string {
-	return fmt.Sprintf("%d_%d_%s", r.Point.LatE2, r.Point.LonE2, r.IssueDate)
+	return documentID(r.Point.LatE2, r.Point.LonE2, r.IssueDate)
+}
+
+func documentID(latE2, lonE2 int64, issueDate string) string {
+	return fmt.Sprintf("%d_%d_%s", latE2, lonE2, issueDate)
 }
 
 func text(s string) map[string]any    { return map[string]any{"stringValue": s} }
@@ -92,6 +96,57 @@ func (s *Store) Create(ctx context.Context, r forecastcheck.Record) (bool, error
 	default:
 		return false, &firestorerest.StatusError{Status: status}
 	}
+}
+
+// WaterAhead returns the water in inches each model forecast for the day ahead days after each issue date,
+// by issue date and then Medi's model ID, for the point in hundredths of a degree. An issue date with no
+// record, and a model with no value for that day, have no key.
+func (s *Store) WaterAhead(ctx context.Context, latE2, lonE2 int64, issueDates []string, ahead int) (map[string]map[string]float64, error) {
+	ids := make([]string, len(issueDates))
+	for i, d := range issueDates {
+		ids[i] = documentID(latE2, lonE2, d)
+	}
+	docs, err := s.client.GetDocuments(ctx, Collection, ids, "models")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]float64{}
+	for i, d := range issueDates {
+		raw, stored := docs[ids[i]]
+		if !stored {
+			continue
+		}
+		var fields struct {
+			Models struct {
+				Map struct {
+					Fields map[string]struct {
+						Map struct {
+							Fields struct {
+								WaterIn struct {
+									Map struct {
+										Fields map[string]struct {
+											Double *float64 `json:"doubleValue"`
+										} `json:"fields"`
+									} `json:"mapValue"`
+								} `json:"waterIn"`
+							} `json:"fields"`
+						} `json:"mapValue"`
+					} `json:"fields"`
+				} `json:"mapValue"`
+			} `json:"models"`
+		}
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return nil, fmt.Errorf("firestorerecords: %s could not be read", ids[i])
+		}
+		byModel := map[string]float64{}
+		for model, m := range fields.Models.Map.Fields {
+			if v := m.Map.Fields.WaterIn.Map.Fields[strconv.Itoa(ahead)].Double; v != nil {
+				byModel[model] = *v
+			}
+		}
+		out[d] = byModel
+	}
+	return out, nil
 }
 
 // alreadyExists tells a 409 for a document that exists from one for contention (ABORTED), where nothing
