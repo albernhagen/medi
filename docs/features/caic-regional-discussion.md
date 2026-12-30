@@ -1,6 +1,6 @@
 # CAIC Regional Discussion
 
-On a forecast page whose avalanche forecast comes from the Colorado Avalanche Information Center (CAIC), a few accounts Andy names (at most 3) see CAIC's full Regional Discussion and everyone else sees a link to CAIC's site (MEDI-84). CAIC's terms prohibit automated reading. Andy accepted that risk on 2026-12-26 for Andy's own account; naming another account extends it ([ADR-0068](../architecture/adr/0068-caic-regional-discussion-for-one-account.md), [ADR-0144](../architecture/adr/0144-caic-regional-discussion-for-named-accounts.md)).
+On a forecast page whose avalanche forecast comes from the Colorado Avalanche Information Center (CAIC), a few accounts Andy names (at most 3) see CAIC's full Regional Discussion and everyone else sees a link to CAIC's site (MEDI-84). CAIC's terms prohibit automated reading. Andy accepted that risk on 2026-12-26 for Andy's own account and on 2026-12-30 for one second account; naming a third extends it again ([ADR-0068](../architecture/adr/0068-caic-regional-discussion-for-one-account.md), [ADR-0144](../architecture/adr/0144-caic-regional-discussion-for-named-accounts.md)).
 
 ## Product
 

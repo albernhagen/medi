@@ -1,6 +1,6 @@
 ---
 title: CAIC's Regional Discussion is shown to a few named accounts
-status: proposed
+status: accepted
 date: 2026-12-30
 ---
 
@@ -10,7 +10,7 @@ Supersedes the one-account limit in [ADR-0068](0068-caic-regional-discussion-for
 
 ## Context
 
-Andy asked on 2026-12-30 for a second person to have full access to the avalanche reports. The only avalanche text an invited account doesn't get is CAIC's Regional Discussion, which ADR-0068 limits to one account. CAIC's terms prohibit automated reading with no exception for personal use, and Andy accepted that risk while the text went to Andy only.
+Andy asked on 2026-12-30 for a second person to have full access to the avalanche reports. The only avalanche text an invited account doesn't get is CAIC's Regional Discussion, which ADR-0068 limits to one account. CAIC's terms prohibit automated reading with no exception for personal use, and Andy accepted that risk while the text went to Andy only. On 2026-12-30 Andy was asked again and accepted it for one second person.
 
 ## Decision
 
