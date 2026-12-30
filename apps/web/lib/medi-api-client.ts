@@ -7,6 +7,7 @@ import type {
   ApiDiscussion,
   ApiForecast,
   ApiHourlyModel,
+  ApiWaterAdjustment,
   ModelKind,
   DiscussionResult,
   ForecastDiscussionSource,
@@ -15,7 +16,7 @@ import type {
   Value,
   WeatherForecastSource,
 } from "../app/forecast/forecast";
-import { SNOW_RATIO_SOURCES } from "../app/forecast/forecast";
+import { SNOW_RATIO_SOURCES, WATER_ADJUSTMENT_STATUSES } from "../app/forecast/forecast";
 import type {
   ApiChance,
   ApiDaySnowfall,
@@ -2192,7 +2193,39 @@ const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 const MODEL_KINDS: readonly ModelKind[] = ["blend", "conventional", "ai"];
 const LOCAL_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-function hourlyModel(value: unknown, length: number): ApiHourlyModel | undefined {
+/**
+ * The forecast's adjustment (MEDI-357), or undefined when it is missing or unreadable. It is not
+ * shown yet, so a bad one is dropped by itself and never fails the forecast.
+ */
+function readAdjustment(value: unknown): ApiWaterAdjustment | undefined {
+  if (!isRecord(value)) return undefined;
+  const status = WATER_ADJUSTMENT_STATUSES.find((s) => s === value.status);
+  if (!status) return undefined;
+  const modelsWithoutFactor =
+    value.modelsWithoutFactor === undefined || value.modelsWithoutFactor === null
+      ? []
+      : strings(value.modelsWithoutFactor);
+  if (!modelsWithoutFactor) return undefined;
+  const out: ApiWaterAdjustment = { status, reason: text(value.reason), modelsWithoutFactor };
+  if (text(value.stationName)) out.stationName = text(value.stationName);
+  if (LOCAL_DATE.test(text(value.from))) out.from = text(value.from);
+  if (LOCAL_DATE.test(text(value.to))) out.to = text(value.to);
+  return out;
+}
+
+/** A model's factor and adjusted hours, all three or nothing: a bad one drops the set, not the model. */
+function adjustedValues(
+  value: Record<string, unknown>,
+  length: number,
+): Pick<ApiHourlyModel, "adjustmentFactor" | "adjustedPrecipitation" | "adjustedSnowfall"> {
+  const factor = finite(value.adjustmentFactor);
+  const adjustedPrecipitation = values(value.adjustedPrecipitation, length);
+  const adjustedSnowfall = values(value.adjustedSnowfall, length);
+  if (factor === undefined || factor <= 0 || !adjustedPrecipitation || !adjustedSnowfall) return {};
+  return { adjustmentFactor: factor, adjustedPrecipitation, adjustedSnowfall };
+}
+
+function hourlyModel(value: unknown, length: number, adjusted = false): ApiHourlyModel | undefined {
   if (!isRecord(value) || typeof value.model !== "string") return undefined;
   const fields = [
     "temperature",
@@ -2216,6 +2249,10 @@ function hourlyModel(value: unknown, length: number): ApiHourlyModel | undefined
     const series = values(value.freezingLevel, length);
     if (!series) return undefined;
     out.freezingLevel = series;
+  }
+  // Adjusted values only count when the forecast's adjustment says "adjusted".
+  if (adjusted && value.adjustmentFactor !== undefined) {
+    Object.assign(out, adjustedValues(value, length));
   }
   return out as ApiHourlyModel;
 }
@@ -2345,9 +2382,10 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
       inConsensus: m.inConsensus !== false,
     });
   }
+  const adjustment = readAdjustment(body.adjustment);
   const hourlyModels: ApiHourlyModel[] = [];
   for (const m of hourly.models) {
-    const parsed = hourlyModel(m, times.length);
+    const parsed = hourlyModel(m, times.length, adjustment?.status === "adjusted");
     if (!parsed) return undefined;
     hourlyModels.push(parsed);
   }
@@ -2390,6 +2428,7 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
       ...(sunset ? { sunset } : {}),
     },
     ...(read.conditions ? { conditions: read.conditions } : {}),
+    ...(adjustment ? { adjustment } : {}),
     fetchedAt: fetched ? fetchedAt : null,
     source: {
       name: text(source.name) || "Open-Meteo",

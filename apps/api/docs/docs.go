@@ -1814,7 +1814,7 @@ const docTemplate = `{
         },
         "/weather/forecast": {
             "get": {
-                "description": "Looks up the point (elevation, place, time zone), then the forecast at that elevation from each weather model. Values are in US units, named in ` + "`" + `units` + "`" + `; a missing value is null, never 0. Each call can spend Open-Meteo calls, up to the daily cap. With elevationFeet, the forecast is worked out at that elevation from the one at the point's own (derived true): temperature, feels-like, the rain or snow split, the snow ratio and snowfall follow the height; water, wind, gusts, cloud, humidity and freezing level do not. No Open-Meteo call is made for the other elevation.",
+                "description": "Looks up the point (elevation, place, time zone), then the forecast at that elevation from each weather model. Values are in US units, named in ` + "`" + `units` + "`" + `; a missing value is null, never 0. Each call can spend Open-Meteo calls, up to the daily cap. With elevationFeet, the forecast is worked out at that elevation from the one at the point's own (derived true): temperature, feels-like, the rain or snow split, the snow ratio and snowfall follow the height; water, wind, gusts, cloud, humidity and freezing level do not. No Open-Meteo call is made for the other elevation. When a station fit is stored for the point, each model with a factor also gets adjustedPrecipitation (water times its factor) and adjustedSnowfall (snow water times its factor times the hour's snowRatio); adjustment names the station and the fit window, or says why there are no adjusted values. The fit is read from storage: it costs no Open-Meteo or station call.",
                 "produces": [
                     "application/json"
                 ],
@@ -4590,6 +4590,51 @@ const docTemplate = `{
                 }
             }
         },
+        "main.WeatherAdjustment": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "description": "From and To are the fit window's first and last day, YYYY-MM-DD. Left out for no_fit and unavailable.",
+                    "type": "string",
+                    "example": "2026-10-31"
+                },
+                "modelsWithoutFactor": {
+                    "description": "ModelsWithoutFactor are the models with water in this forecast but no usable factor in the fit.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "EcmwIfs"
+                    ]
+                },
+                "reason": {
+                    "description": "Reason says in a sentence why some or all models have no adjusted values. Left out when every model\nwith water has them.",
+                    "type": "string",
+                    "example": "The station fit has no factor for the models listed, so they have no adjusted values."
+                },
+                "stationName": {
+                    "description": "StationName is the measuring station the factors were fitted against. Left out for no_fit and unavailable.",
+                    "type": "string",
+                    "example": "Red Mountain Pass"
+                },
+                "status": {
+                    "description": "Status is adjusted when at least one model has adjusted values; no_fit when no station fit is stored\nfor the point; no_factor when the fit has no usable factor for any model in the forecast; unavailable\nwhen the stored fit could not be read. Only adjusted comes with adjusted values.",
+                    "type": "string",
+                    "enum": [
+                        "adjusted",
+                        "no_fit",
+                        "no_factor",
+                        "unavailable"
+                    ],
+                    "example": "adjusted"
+                },
+                "to": {
+                    "type": "string",
+                    "example": "2026-12-29"
+                }
+            }
+        },
         "main.WeatherConditions": {
             "type": "object",
             "properties": {
@@ -4794,6 +4839,14 @@ const docTemplate = `{
         "main.WeatherForecastResponse": {
             "type": "object",
             "properties": {
+                "adjustment": {
+                    "description": "Adjustment says whether the models' water was adjusted by a stored station fit, and with which fit\n(MEDI-357). The adjusted values are in each hourly model.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.WeatherAdjustment"
+                        }
+                    ]
+                },
                 "conditions": {
                     "description": "Conditions is one value set for the point per hour, aligned with hourly.times. Left out when Open-Meteo\ndid not send it: the models' forecast is still there.",
                     "allOf": [
@@ -4901,6 +4954,25 @@ const docTemplate = `{
         "main.WeatherHourlyModel": {
             "type": "object",
             "properties": {
+                "adjustedPrecipitation": {
+                    "description": "AdjustedPrecipitation is precipitation times adjustmentFactor, in inches, one per time.",
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "adjustedSnowfall": {
+                    "description": "AdjustedSnowfall is snowWater times adjustmentFactor times the hour's snowRatio, in inches, one per\ntime: the snow the adjusted water makes at the same ratio as snowfall. Rain water makes no snow.",
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "adjustmentFactor": {
+                    "description": "AdjustmentFactor is what this model's water is multiplied by, from the station fit in adjustment.\nLeft out, with both adjusted arrays, when the model has no factor.",
+                    "type": "number",
+                    "example": 0.82
+                },
                 "cloudCover": {
                     "type": "array",
                     "items": {

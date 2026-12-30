@@ -1980,6 +1980,49 @@ definitions:
         example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538
         type: string
     type: object
+  main.WeatherAdjustment:
+    properties:
+      from:
+        description: From and To are the fit window's first and last day, YYYY-MM-DD.
+          Left out for no_fit and unavailable.
+        example: "2026-10-31"
+        type: string
+      modelsWithoutFactor:
+        description: ModelsWithoutFactor are the models with water in this forecast
+          but no usable factor in the fit.
+        example:
+        - EcmwIfs
+        items:
+          type: string
+        type: array
+      reason:
+        description: |-
+          Reason says in a sentence why some or all models have no adjusted values. Left out when every model
+          with water has them.
+        example: The station fit has no factor for the models listed, so they have
+          no adjusted values.
+        type: string
+      stationName:
+        description: StationName is the measuring station the factors were fitted
+          against. Left out for no_fit and unavailable.
+        example: Red Mountain Pass
+        type: string
+      status:
+        description: |-
+          Status is adjusted when at least one model has adjusted values; no_fit when no station fit is stored
+          for the point; no_factor when the fit has no usable factor for any model in the forecast; unavailable
+          when the stored fit could not be read. Only adjusted comes with adjusted values.
+        enum:
+        - adjusted
+        - no_fit
+        - no_factor
+        - unavailable
+        example: adjusted
+        type: string
+      to:
+        example: "2026-12-29"
+        type: string
+    type: object
   main.WeatherConditions:
     properties:
       apparentTemperature:
@@ -2126,6 +2169,12 @@ definitions:
     type: object
   main.WeatherForecastResponse:
     properties:
+      adjustment:
+        allOf:
+        - $ref: '#/definitions/main.WeatherAdjustment'
+        description: |-
+          Adjustment says whether the models' water was adjusted by a stored station fit, and with which fit
+          (MEDI-357). The adjusted values are in each hourly model.
       conditions:
         allOf:
         - $ref: '#/definitions/main.WeatherConditions'
@@ -2217,6 +2266,25 @@ definitions:
     type: object
   main.WeatherHourlyModel:
     properties:
+      adjustedPrecipitation:
+        description: AdjustedPrecipitation is precipitation times adjustmentFactor,
+          in inches, one per time.
+        items:
+          type: number
+        type: array
+      adjustedSnowfall:
+        description: |-
+          AdjustedSnowfall is snowWater times adjustmentFactor times the hour's snowRatio, in inches, one per
+          time: the snow the adjusted water makes at the same ratio as snowfall. Rain water makes no snow.
+        items:
+          type: number
+        type: array
+      adjustmentFactor:
+        description: |-
+          AdjustmentFactor is what this model's water is multiplied by, from the station fit in adjustment.
+          Left out, with both adjusted arrays, when the model has no factor.
+        example: 0.82
+        type: number
       cloudCover:
         items:
           type: integer
@@ -3859,7 +3927,12 @@ paths:
         at that elevation from the one at the point''s own (derived true): temperature,
         feels-like, the rain or snow split, the snow ratio and snowfall follow the
         height; water, wind, gusts, cloud, humidity and freezing level do not. No
-        Open-Meteo call is made for the other elevation.'
+        Open-Meteo call is made for the other elevation. When a station fit is stored
+        for the point, each model with a factor also gets adjustedPrecipitation (water
+        times its factor) and adjustedSnowfall (snow water times its factor times
+        the hour''s snowRatio); adjustment names the station and the fit window, or
+        says why there are no adjusted values. The fit is read from storage: it costs
+        no Open-Meteo or station call.'
       parameters:
       - description: Latitude in decimal degrees
         example: 39.11539
