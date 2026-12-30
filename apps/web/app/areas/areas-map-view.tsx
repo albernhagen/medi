@@ -264,14 +264,16 @@ export function AreasMap({
   }
 
   pickRef.current = pick;
+  const areasRef = useRef({ zones, pins });
+  areasRef.current = { zones, pins };
   useEffect(() => {
     const container = baseContainer.current;
     if (!container) return;
     let live = true;
     startBaseMap({
       container,
-      zones: zones.ok ? zones.zones : [],
-      pins,
+      zones: areasRef.current.zones.ok ? areasRef.current.zones.zones : [],
+      pins: areasRef.current.pins,
       onPick: (point) => pickRef.current(point),
     }).then(
       (handle) => {
@@ -288,8 +290,13 @@ export function AreasMap({
       baseMap.current?.remove();
       baseMap.current = null;
     };
-    // The page reloads its list after a save, which hands in new pins and zones: draw afresh.
-  }, [pins, zones]);
+  }, []);
+
+  // The page reloads its list after a save, which hands in new pins and zones. The map stays where
+  // the reader left it and only its zones and pins change.
+  useEffect(() => {
+    baseMap.current?.setAreas(zones.ok ? zones.zones : [], pins);
+  }, [pins, zones, base]);
 
   useEffect(() => {
     baseMap.current?.setPicked(picked ? picked.point : null);

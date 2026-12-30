@@ -10,11 +10,14 @@ import {
   BASE_STYLE_URL,
   LAYER,
   PICKED_SOURCE,
+  PINS_SOURCE,
+  ZONES_SOURCE,
   buildMapStyle,
   canDrawWebGl,
   initialBounds,
   isMapStyle,
   pinsGeoJson,
+  zonesGeoJson,
   readMapColours,
   type MapStyle,
   type StylePin,
@@ -37,6 +40,8 @@ export interface BaseMapHandle {
   zoomOut(): void;
   /** Moves the temporary pin, or removes it with null. */
   setPicked(point: Coordinates | null): void;
+  /** Swaps the zones and pins without moving the map. */
+  setAreas(zones: readonly MapZone[], pins: readonly BasePin[]): void;
   remove(): void;
 }
 
@@ -61,6 +66,15 @@ export async function loadBaseStyle(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Whether a map error before the first drawing means there is no usable map. A whole source that
+ * can't load does. One tile, icon or font range that fails does not: it only leaves a gap.
+ */
+export function isFatalMapError(event: object): boolean {
+  const { sourceId, tile } = event as { sourceId?: unknown; tile?: unknown };
+  return typeof sourceId === "string" && tile === undefined;
 }
 
 /**
@@ -121,9 +135,10 @@ export async function startBaseMap({
         clearTimeout(timer);
         resolve();
       });
-      // Before the first drawing, an error means no usable map. After it, a missing tile is only
-      // a gap in the picture and the map stays.
-      map.once("error", (event) => {
+      // A source that can't load at all before the first drawing means no usable map. One
+      // missing tile, icon or font range only leaves a gap, so the map stays.
+      map.on("error", (event) => {
+        if (!isFatalMapError(event)) return;
         clearTimeout(timer);
         reject(event.error ?? new Error("the map failed"));
       });
@@ -133,7 +148,11 @@ export async function startBaseMap({
     throw error;
   }
 
-  const hrefs = new Map(pins.map((pin) => [pin.id, pin.href]));
+  let hrefs = new Map(pins.map((pin) => [pin.id, pin.href]));
+  const setSource = (id: string, data: unknown) => {
+    const source = map.getSource(id) as { setData?: (data: unknown) => unknown } | undefined;
+    void source?.setData?.(data);
+  };
   map.on("click", (event) => {
     const [pin] = map.queryRenderedFeatures(event.point, { layers: [LAYER.pins] });
     const href = pin ? hrefs.get(String(pin.properties?.id)) : undefined;
@@ -147,8 +166,12 @@ export async function startBaseMap({
     zoomIn: () => void map.zoomIn(),
     zoomOut: () => void map.zoomOut(),
     setPicked(point) {
-      const source = map.getSource(PICKED_SOURCE) as { setData?: (data: unknown) => unknown };
-      void source?.setData?.(pinsGeoJson(point ? [{ id: "picked", name: "", ...point }] : []));
+      setSource(PICKED_SOURCE, pinsGeoJson(point ? [{ id: "picked", name: "", ...point }] : []));
+    },
+    setAreas(nextZones, nextPins) {
+      hrefs = new Map(nextPins.map((pin) => [pin.id, pin.href]));
+      setSource(ZONES_SOURCE, zonesGeoJson(nextZones));
+      setSource(PINS_SOURCE, pinsGeoJson(nextPins));
     },
     remove: () => map.remove(),
   };

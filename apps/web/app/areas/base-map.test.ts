@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { BASE_MAP_TIMEOUT_MS, WORKER_PATH, loadBaseStyle } from "./base-map";
+import { BASE_MAP_TIMEOUT_MS, WORKER_PATH, isFatalMapError, loadBaseStyle } from "./base-map";
 import { BASE_STYLE_URL } from "./map-style";
 
 const style = { version: 8, sources: {}, layers: [{ id: "land", type: "background" }] };
@@ -46,6 +46,19 @@ describe("loadBaseStyle", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("isFatalMapError", () => {
+  it("GivenAWholeSourceCantLoad_ThenThePlainMapStays", () => {
+    expect(isFatalMapError({ sourceId: "openmaptiles" })).toBe(true);
+  });
+
+  it.each([
+    ["one tile", { sourceId: "openmaptiles", tile: {} }],
+    ["an icon or a font range", {}],
+  ])("Given %s fails_ThenTheBaseMapStaysWithAGap", (_name, event) => {
+    expect(isFatalMapError(event)).toBe(false);
   });
 });
 
