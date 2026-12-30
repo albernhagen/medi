@@ -45,6 +45,42 @@ func TestLoad(t *testing.T) {
 			t.Error("0 requests a minute was accepted")
 		}
 	})
+	t.Run("rate limit instances default to 1, read MEDI_RATELIMIT_MAXINSTANCES and refuse 0 or more than the limit", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The default matches prod's one API instance, so a user keeps the whole limit.
+		if cfg.RateLimit.MaxInstances != 1 {
+			t.Errorf("MaxInstances = %d, want 1", cfg.RateLimit.MaxInstances)
+		}
+		viper.Reset()
+		t.Setenv("MEDI_RATELIMIT_MAXINSTANCES", "3")
+		if cfg, err = Load(); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.RateLimit.MaxInstances != 3 {
+			t.Errorf("MaxInstances = %d, want 3", cfg.RateLimit.MaxInstances)
+		}
+		viper.Reset()
+		t.Setenv("MEDI_RATELIMIT_MAXINSTANCES", "0")
+		if _, err = Load(); err == nil {
+			t.Error("0 instances was accepted")
+		}
+		viper.Reset()
+		t.Setenv("MEDI_RATELIMIT_MAXINSTANCES", "101")
+		if _, err = Load(); err == nil {
+			t.Error("101 instances was accepted")
+		}
+		viper.Reset()
+		t.Setenv("MEDI_RATELIMIT_MAXINSTANCES", "3")
+		t.Setenv("MEDI_RATELIMIT_PERMINUTE", "2")
+		if _, err = Load(); err == nil {
+			t.Error("a limit of 2 over 3 instances was accepted")
+		}
+	})
 	t.Run("CAIC owner defaults to nobody and reads MEDI_CAIC_OWNEREMAIL", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")

@@ -1,6 +1,6 @@
 ---
 title: The per-user rate limit is counted in memory, for one API instance
-status: proposed
+status: proposed; its one-instance limit superseded by ADR-0140
 date: 2026-12-27
 ---
 

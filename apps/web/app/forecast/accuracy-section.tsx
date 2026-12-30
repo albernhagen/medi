@@ -1,0 +1,137 @@
+// The forecast accuracy section (MEDI-346): a table of how each weather model's water forecast has
+// compared with the nearest SNOTEL station over the last 60 days. The page streams it in on its
+// own: the forecast shows while it loads, and a failure shows here only. Server-rendered.
+import { Suspense, type ReactNode } from "react";
+import {
+  ACCURACY_PERIOD_DAYS,
+  MIN_SCORED_DAYS,
+  accuracyView,
+  type AccuracyResult,
+  type AccuracyView,
+} from "./forecast-accuracy";
+import { MAX_STATION_MILES } from "./measured-depth";
+
+const HEADING_ID = "forecast-accuracy-heading";
+
+export function AccuracyFrame({ children }: { children: ReactNode }) {
+  return (
+    <section id="forecast-accuracy" className="forecast-accuracy" aria-labelledby={HEADING_ID}>
+      <h2 id={HEADING_ID}>Forecast accuracy</h2>
+      {children}
+    </section>
+  );
+}
+
+function notEnoughData(station: string): string {
+  return `${station} doesn't have enough data yet to score the models. Medi needs at least ${MIN_SCORED_DAYS} days with both a forecast and a reading in the last ${ACCURACY_PERIOD_DAYS} days.`;
+}
+
+export function AccuracyTable({ view }: { view: AccuracyView }) {
+  if (view.kind === "not_enough_data") {
+    return (
+      <AccuracyFrame>
+        <p>{notEnoughData(view.station)}</p>
+      </AccuracyFrame>
+    );
+  }
+  return (
+    <AccuracyFrame>
+      <p>
+        Each day, Medi compares every model&apos;s water forecast for this point (rain and snow as
+        water) with the water the station measured. The typical miss is the average gap a day, so
+        smaller is better; the lean says whether a model tends to forecast too much or too little.
+      </p>
+      <p className="note quiet">
+        {view.station}, {view.where}, from {view.period}.{" "}
+        <a href={view.url} rel="noreferrer">
+          Station page
+        </a>
+      </p>
+      <table className="snow-table accuracy-table">
+        <caption className="visually-hidden">
+          Water forecast against {view.station}, {view.period}, smallest typical miss first
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Model</th>
+            <th scope="col">Typical miss a day</th>
+            <th scope="col">Lean</th>
+            <th scope="col">Days</th>
+          </tr>
+        </thead>
+        <tbody>
+          {view.rows.map((row) => (
+            <tr key={row.id}>
+              <th scope="row">{row.name}</th>
+              <td>{row.miss}</td>
+              <td>{row.lean}</td>
+              <td>{row.days}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </AccuracyFrame>
+  );
+}
+
+/** The section once the API has answered: the table, why there is none, or nothing. */
+export async function LiveAccuracy({
+  result,
+  pointElevationFeet,
+}: {
+  result: Promise<AccuracyResult | null>;
+  pointElevationFeet: number;
+}) {
+  // loadAccuracy rejects only with the redirect to sign-in, which must reach Next.js.
+  const answer = await result;
+  if (answer === null) return null;
+  if (!answer.ok) {
+    switch (answer.failure) {
+      case "no_station":
+        return (
+          <AccuracyFrame>
+            <p>
+              No SNOTEL snow station is within {MAX_STATION_MILES} miles of this point, so Medi has
+              no measured water to compare the models against.
+            </p>
+          </AccuracyFrame>
+        );
+      case "not_enough_data":
+        return (
+          <AccuracyFrame>
+            <p>{notEnoughData("The nearest SNOTEL station")}</p>
+          </AccuracyFrame>
+        );
+      case "unavailable":
+        return (
+          <AccuracyFrame>
+            <p role="alert">The forecast accuracy didn&apos;t load. Try again in a few minutes.</p>
+          </AccuracyFrame>
+        );
+    }
+  }
+  return <AccuracyTable view={accuracyView(answer.accuracy, pointElevationFeet)} />;
+}
+
+/** The section, streamed in apart from the rest of the page, with a loading line while it waits. */
+export function AccuracySlot({
+  result,
+  pointElevationFeet,
+}: {
+  result: Promise<AccuracyResult | null>;
+  pointElevationFeet: number;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <AccuracyFrame>
+          <p className="note quiet" role="status">
+            Loading the forecast accuracy.
+          </p>
+        </AccuracyFrame>
+      }
+    >
+      <LiveAccuracy result={result} pointElevationFeet={pointElevationFeet} />
+    </Suspense>
+  );
+}
