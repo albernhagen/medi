@@ -418,9 +418,9 @@ describe("dashboard at 360 px", () => {
     expect(css).not.toContain(".add-area");
   });
 
-  it("GivenTheTable_WhenStyled_ThenCellsAndTheNoticeWrapAndEveryCellKeepsThreeLines", () => {
+  it("GivenTheTable_WhenStyled_ThenCellsBreakBetweenWordsTheNoticeWrapsAndEveryCellKeepsThreeLines", () => {
     expect(css).toMatch(
-      /\.cell-lines \{[^}]*grid-template-rows: repeat\(3, minmax\(1\.5em, auto\)\);[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/,
+      /\.cell-lines \{[^}]*grid-template-rows: repeat\(3, minmax\(1\.5em, auto\)\);[^}]*min-width: 0;[^}]*overflow-wrap: break-word;/,
     );
     expect(css).toMatch(/\.glance-limit \{[^}]*overflow-wrap: anywhere;/);
   });
