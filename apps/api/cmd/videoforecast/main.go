@@ -123,7 +123,13 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		fmt.Fprintf(stdout, "No transcript stored for %s: %v\n", describe(result.Video), err)
 		return 1
 	}
-	logger.Info("video transcript run", "outcome", string(result.Outcome), "video", result.Video.ID)
+	if result.Outcome == videoforecast.LimitReached {
+		// The newest video isn't stored, so earlier runs today used up the requests and failed.
+		logger.Warn("video transcript not stored: today's Gemini requests are used up, so earlier runs today failed",
+			"video", result.Video.ID, "limit", videoforecast.MaxAttemptsPerDay)
+	} else {
+		logger.Info("video transcript run", "outcome", string(result.Outcome), "video", result.Video.ID)
+	}
 	switch result.Outcome {
 	case videoforecast.Stored:
 		fmt.Fprintf(stdout, "Stored the transcript of %s.\n", describe(result.Video))

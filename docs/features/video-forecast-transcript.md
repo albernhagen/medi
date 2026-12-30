@@ -4,7 +4,7 @@ MEDI-420, [ADR-0146](../architecture/adr/0146-video-transcripts-from-gemini.md).
 
 ## Product
 
-Chris Tomer posts a "Mountain Weather Update" video on the YouTube channel @TheChristomer most days. This is the data half of showing his forecast in Medi: a command stores a transcript of his newest video, plus the numbers his on-screen maps show. Users see nothing yet. MEDI-408 will show summaries of it.
+Chris Tomer posts a "Mountain Weather Update" video on the YouTube channel @TheChristomer most days. This is the data half of showing that forecast in Medi: a command stores a transcript of the newest video, plus the numbers its on-screen maps show. Users see nothing yet. MEDI-408 will show summaries of it.
 
 ## How it works
 
@@ -17,6 +17,10 @@ Chris Tomer posts a "Mountain Weather Update" video on the YouTube channel @TheC
 5. Only an answer that finished (`STOP`) with a non-empty transcript of at most 512 KB is stored, with the video ID, title, publish time, model and time stored. At most 200 numbers are kept. A cut-off, blocked, empty or malformed answer stores nothing.
 
 On any error (YouTube, Gemini including HTTP 402 for an empty prepaid balance, or Firestore), nothing is stored or deleted, so the last stored transcript stays. The log has the HTTP status and never the key.
+
+A run that finds the day's 3 requests used up logs a warning, because the newest video is still not stored and earlier runs that day must have failed.
+
+A stored transcript is never refreshed, even if the channel changes the video under the same ID. To store it again, delete `videoTranscripts/{videoId}` in the Firestore console; the next run asks Gemini again if the day's requests allow it.
 
 The domain rules are in `internal/videoforecast`; Firestore is `internal/videoforecast/firestorevideos`.
 
@@ -36,6 +40,12 @@ Exit codes: 0 for stored, already stored, no matching video, the day's limit rea
 ## Why a separate YouTube key
 
 The Gemini key answers 401 on the YouTube Data API. The Cloud Run service account's metadata token carries the `cloud-platform` scope, and the YouTube Data API wants a YouTube scope for OAuth calls, so the command reads public data with an API key instead, sent in the `X-Goog-Api-Key` header. The infra ticket creates that key, restricted to the YouTube Data API, as a secret.
+
+## What a live test showed
+
+On 2026-12-30 this exact request (schema, JSON answer, low thinking) ran once against the live Gemini API on a 27-minute video: 60 seconds, 137,398 tokens in, 10,564 out, finish reason `STOP`, a full transcript and 130 on-screen numbers.
+
+**The on-screen numbers are not reliable.** An earlier request for the same video, with another prompt, read several map totals differently: one resort was 15 inches in one answer and 24 in the other. Don't show these numbers to users. The spoken forecast matched in the passages compared.
 
 ## Cost
 

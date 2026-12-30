@@ -64,6 +64,17 @@ func TestOffWithoutGeminiKey(t *testing.T) {
 	}
 }
 
+func TestLimitReachedLogsWarning(t *testing.T) {
+	f := &fakeRefresher{result: videoforecast.Result{Outcome: videoforecast.LimitReached, Video: videoforecast.Video{ID: "aaaaaaaaaa1"}}}
+	code, _, logs, _ := runWith(t, []string{"-project", "demo-medi"}, goodEnv(), f)
+	if code != 0 {
+		t.Errorf("code = %d, want 0", code)
+	}
+	if !strings.Contains(logs, "level=WARN") || !strings.Contains(logs, "earlier runs today failed") {
+		t.Errorf("logs = %q, want a warning that earlier runs failed", logs)
+	}
+}
+
 func TestBadSettingsExit2WithoutPrintingValues(t *testing.T) {
 	cases := map[string]struct {
 		args  []string
