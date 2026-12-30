@@ -56,7 +56,7 @@ export const NAME_MESSAGE = `Enter a name of 1 to ${NAME_MAX} characters, such a
  */
 export const CREATE_MESSAGES: Record<CreateAreaFailure, string> = {
   not_covered: "Medi covers the US and Canada only, so it can't save this point.",
-  area_limit: `You have ${AREA_LIMIT} areas, the most Medi keeps. Delete one on the Areas page, then save this one.`,
+  area_limit: `You have ${AREA_LIMIT} areas, the most Medi keeps. Open one from the Areas page and delete it there, then save this one.`,
   invalid_name: "Medi couldn't use this place's name, so the area wasn't saved.",
   invalid_point: "Medi couldn't read this point. Search for the place again.",
   // The API may have saved it after the wait ran out, so this doesn't say that it wasn't.
@@ -111,7 +111,7 @@ export function placeAreaName(place: string, point: Coordinates): string {
 
 /**
  * "Save this area" (MEDI-311): saves the forecast page's point in one step, named after its place.
- * The user renames it afterwards on the Areas page. The API checks the name and point again; its
+ * The user renames it afterwards on its forecast page. The API checks the name and point again; its
  * refusals come back as the sentences above.
  */
 export async function saveArea(input: AreaInput, source: AreasSource): Promise<SaveAreaState> {
