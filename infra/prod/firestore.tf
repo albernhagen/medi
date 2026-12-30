@@ -19,11 +19,17 @@ resource "google_firestore_backup_schedule" "daily" {
 
 # firestore.rules refuses every browser and mobile client. Medi's own services use IAM, which the
 # rules don't apply to.
+#
+# Lines that are only a comment stay out of what is sent, so that editing one doesn't ask for an apply.
+locals {
+  firestore_rules = replace(file("${path.module}/../../firestore.rules"), "/(?m)^[ \\t]*//.*\\n/", "")
+}
+
 resource "google_firebaserules_ruleset" "firestore" {
   source {
     files {
       name    = "firestore.rules"
-      content = file("${path.module}/../../firestore.rules")
+      content = local.firestore_rules
     }
   }
 

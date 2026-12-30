@@ -30,6 +30,7 @@ describe("Home", () => {
   it("GivenFirstVisit_WhenRendered_ThenTheFormLeadsToTheForecastPage", () => {
     const html = renderToStaticMarkup(<Home />);
     expect(html).toContain("<h1>Medi</h1>");
+    expect(html).toMatch(/<svg class="logo-plate"[^>]*role="img" aria-label="Medi">/);
     expect(html).toMatch(/<form [^>]*action="\/forecast" method="get"/);
     expect(html).toContain('<label for="latitude">Latitude</label>');
     expect(html).toContain('<label for="longitude">Longitude</label>');
@@ -84,7 +85,9 @@ describe("RootLayout", () => {
       }),
     );
     // Signed out, Medi goes home: /areas would only bounce a visitor to sign-in.
-    expect(html).toMatch(/<a class="shell-brand" href="\/">Medi<\/a><nav /);
+    expect(html).toMatch(
+      /<a class="shell-brand" href="\/"><svg class="logo-wordmark"[^>]*aria-label="Medi">[^]*<\/svg><\/a><nav /,
+    );
     expect(html).toMatch(/<\/nav><p class="shell-area">Grand Mesa[^]*<\/header>/);
   });
 

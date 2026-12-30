@@ -1,6 +1,7 @@
 // Command digest sends the daily email (MEDI-170, ADR-0081): one email to each invited user with
-// at least one saved area. Each area shows its avalanche danger and key messages, the stored AI
-// summary and key weather, as HTML with a plain-text part (MEDI-174). The forecasts come from the
+// at least one saved area. It opens with a table of the areas, then each area's avalanche danger,
+// bottom line, the stored AI summary and key weather, then the full forecast text, as HTML with a
+// plain-text part (MEDI-174, MEDI-305). The forecasts come from the
 // same live sources as the API, in this process, so it reads the API's settings too; it never calls
 // the API.
 //
@@ -371,7 +372,15 @@ func openForecasts(s settings, client *firestorerest.Client) (digest.Conditions,
 	var store summary.Store = firestoresummaries.New(client)
 	budget := openmeteo.NewDailyBudget(min(cfg.OpenMeteo.DailyCap, digestOpenMeteoCap), time.Now, s.logger).
 		WithSharedTotal(firestoreopenmeteo.New(client))
-	weatherSvc, err := weather.NewWeatherService(cfg, s.logger, budget, firestoreanswers.New(client))
+	// The area glance reads the forecast cache the weather service fills, as the API's Areas page
+	// does, so the overview table's snow and gust cost no Open-Meteo call of their own (MEDI-305).
+	answers := firestoreanswers.New(client)
+	forecastCache := weather.NewForecastCache(cfg, s.logger, budget, answers)
+	weatherSvc, err := weather.NewWeatherServiceWithCache(cfg, s.logger, forecastCache)
+	if err != nil {
+		return nil, nil, caicSetup{}, err
+	}
+	todaySvc, err := weather.NewTodayService(cfg, s.logger, budget, forecastCache, answers)
 	if err != nil {
 		return nil, nil, caicSetup{}, err
 	}
@@ -394,6 +403,7 @@ func openForecasts(s settings, client *firestorerest.Client) (digest.Conditions,
 	return &forecasts{
 		locate: location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
 		build:  builder.Build,
+		glance: todaySvc.GetToday,
 		store:  store,
 		now:    time.Now,
 		logger: s.logger,

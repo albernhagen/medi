@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { ApiForecast } from "../forecast/forecast";
 import { fetchedTime, headingName } from "../forecast/view";
 import type { ShellArea } from "./area-header";
+import { LogoWordmark } from "../brand/logo";
 import { DASHBOARD_PATH } from "../sign-in/session";
 import { Nav } from "./nav";
 import { PlaceSearch } from "./place-search";
@@ -29,7 +30,7 @@ export function ShellSearch() {
 }
 
 /**
- * The frame around every page: a top bar with Medi's name (it opens Areas; signed out, the home page), the search box and
+ * The frame around every page: a top bar with Medi's logo (it opens Areas; signed out, the home page), the search box and
  * "Use my location" on signed-in pages (MEDI-310), the navigation, and the area header (filled by
  * the root layout's `area` slot on /forecast, empty elsewhere) on a line of its own; and a footer
  * with the theme switch (MEDI-290). On phones the search box takes the bar's full width under the
@@ -56,7 +57,7 @@ export function AppShell({
       <header className="shell-bar">
         <div className="shell-bar-inner">
           <a className="shell-brand" href={search ? DASHBOARD_PATH : "/"}>
-            Medi
+            <LogoWordmark />
           </a>
           {search}
           {nav}

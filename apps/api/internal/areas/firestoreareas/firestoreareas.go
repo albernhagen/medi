@@ -1,6 +1,6 @@
 // Package firestoreareas is the adapter for areas.Store (MEDI-96, ADR-0067, ADR-0069): each area is the
-// Firestore document users/{uid}/areas/{areaId}, holding name, latitude, longitude, placeName and
-// createdAt. It calls Firestore's REST API through internal/firestorerest.
+// Firestore document users/{uid}/areas/{areaId}, holding name, latitude, longitude, placeName,
+// createdAt and, from MEDI-347, placeId (the shared place, ADR-0135) and elevationFeet. It calls Firestore's REST API through internal/firestorerest.
 //
 // Create counts the user's areas and writes the new one in one transaction. The transaction also
 // reads and writes the user's document (users/{uid}, field areasChangedAt), so two creates at
@@ -93,13 +93,18 @@ func (v value) number() (float64, bool) {
 }
 
 func fields(a areas.Area) map[string]value {
-	return map[string]value{
+	f := map[string]value{
 		"name":      stringValue(a.Name),
 		"latitude":  doubleValue(a.Latitude),
 		"longitude": doubleValue(a.Longitude),
 		"placeName": stringValue(a.PlaceName),
 		"createdAt": timestampValue(a.CreatedAt),
 	}
+	if a.PlaceID != "" {
+		f["placeId"] = stringValue(a.PlaceID)
+		f["elevationFeet"] = doubleValue(a.ElevationFeet)
+	}
+	return f
 }
 
 // toArea reads a document; one missing a field it needs is an error.
@@ -119,6 +124,13 @@ func toArea(d document) (areas.Area, error) {
 	a := areas.Area{ID: id, Name: *name.StringValue, Latitude: latitude, Longitude: longitude, CreatedAt: createdAt}
 	if p := d.Fields["placeName"].StringValue; p != nil {
 		a.PlaceName = *p
+	}
+	// Areas saved before MEDI-347 have no place yet; areas.Service links them on read.
+	if p := d.Fields["placeId"].StringValue; p != nil {
+		a.PlaceID = *p
+	}
+	if e, ok := d.Fields["elevationFeet"].number(); ok {
+		a.ElevationFeet = e
 	}
 	return a, nil
 }
@@ -313,10 +325,30 @@ func (s *Store) Rename(ctx context.Context, userID, areaID, name string) (areas.
 	if err := checkIDs(userID, areaID); err != nil {
 		return areas.Area{}, err
 	}
-	query := url.Values{"updateMask.fieldPaths": {"name"}, "currentDocument.exists": {"true"}}
+	return s.patch(ctx, userID, areaID, map[string]value{"name": stringValue(name)})
+}
+
+// LinkPlace sets the area's placeId and elevationFeet. The area must exist, so a missing one is
+// ErrNotFound.
+func (s *Store) LinkPlace(ctx context.Context, userID, areaID, placeID string, elevationFeet float64) (areas.Area, error) {
+	if err := checkIDs(userID, areaID); err != nil {
+		return areas.Area{}, err
+	}
+	return s.patch(ctx, userID, areaID, map[string]value{
+		"placeId":       stringValue(placeID),
+		"elevationFeet": doubleValue(elevationFeet),
+	})
+}
+
+// patch sets only the fields given on an existing area and returns the whole area.
+func (s *Store) patch(ctx context.Context, userID, areaID string, set map[string]value) (areas.Area, error) {
+	query := url.Values{"currentDocument.exists": {"true"}}
+	for field := range set {
+		query.Add("updateMask.fieldPaths", field)
+	}
 	status, body, err := s.client.Do(ctx, http.MethodPatch,
 		s.client.URL(UsersCollection, userID, AreasCollection, areaID)+"?"+query.Encode(),
-		map[string]any{"fields": map[string]value{"name": stringValue(name)}})
+		map[string]any{"fields": set})
 	if err != nil {
 		return areas.Area{}, err
 	}
@@ -328,7 +360,7 @@ func (s *Store) Rename(ctx context.Context, userID, areaID, name string) (areas.
 	}
 	var d document
 	if err := json.Unmarshal(body, &d); err != nil {
-		return areas.Area{}, fmt.Errorf("firestore rename answer is not JSON: %w", err)
+		return areas.Area{}, fmt.Errorf("firestore update answer is not JSON: %w", err)
 	}
 	return toArea(d)
 }
