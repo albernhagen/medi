@@ -90,6 +90,17 @@ export function hourLabel(time: string): string {
   return `${dayDate(time.slice(0, 10))}, ${clockHour(time)}`;
 }
 
+/**
+ * The same label in two parts, "Wed" and "Dec 30, 11 PM", so the pinned stake row can drop the
+ * weekday where its column is narrow and keep the date and hour (MEDI-423).
+ */
+export function hourLabelParts(time: string): { weekday: string; dateTime: string } {
+  const label = hourLabel(time);
+  const space = label.indexOf(" ");
+  if (space < 0) return { weekday: "", dateTime: label };
+  return { weekday: label.slice(0, space), dateTime: label.slice(space + 1) };
+}
+
 /** The same hour in whole words for screen readers: "Wednesday, December 30, 11 PM". */
 export function hourWords(time: string): string {
   const date = time.slice(0, 10);

@@ -472,13 +472,22 @@ button:disabled {
   padding: var(--space-6) 0 0;
 }
 
+/* A 60-character name wraps, breaking a long word if it must, so 360 px never scrolls sideways.
+   The header is not pinned, so a second line here never moves the page as it scrolls. */
 .shell-area-name {
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
+/* "Wed, Sep 30, 12:00 PM AKDT" is about 190 px at 14 px, so it fits one line at 360 px; on a
+   narrower screen the end (the time zone) is cut with an ellipsis rather than wrapping (MEDI-423). */
 .shell-area-time {
+  overflow: hidden;
   color: var(--quiet);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .shell-nav {
@@ -1203,8 +1212,31 @@ button:disabled {
   background: var(--field);
 }
 
+/* The stake's date and time in the pinned block (MEDI-423): one line at the stake reading size on
+   every screen. It never wraps, so the block keeps its height while the stake moves; a label too
+   long for its column is cut with an ellipsis instead. The extra ".forecast" outranks the phone
+   size ".forecast .large-reading" sets further down. */
+.forecast .field-sticky .large-reading {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-reading);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 701 to 1000 px: the reading column is 176 px, so the date and time drop the weekday. The day
+   band under the slider still names the day. */
+@media (min-width: 701px) and (max-width: 1000px) {
+  .field-sticky .stake-weekday {
+    display: none;
+  }
+}
+
 /* On a phone the pinned block is a third of the screen, so it is kept short: the date and time
-   alone, at the label size. The "Snow stake hour" label stays for screen readers, as the slider's. */
+   alone. The "Snow stake hour" label stays for screen readers, as the slider's. */
 @media (max-width: 700px) {
   .field-sticky .row-heading {
     position: absolute;
@@ -1213,11 +1245,6 @@ button:disabled {
     overflow: hidden;
     clip: rect(0 0 0 0);
     white-space: nowrap;
-  }
-
-  .field-sticky .large-reading {
-    margin: 0;
-    font-size: var(--text-label);
   }
 }
 
@@ -1237,6 +1264,7 @@ button:disabled {
   padding: 0 var(--space-1);
   border-left: 1px solid var(--field-grid);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
   line-height: 1.25;
   white-space: nowrap;
 }
