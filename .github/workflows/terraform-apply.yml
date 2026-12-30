@@ -68,6 +68,9 @@ jobs:
         env:
           REGION: ${{ vars.GCP_REGION }}
         run: infra/prod/check-spending-stop.sh
+      - name: Show the last runs of Chris Tomer's video job
+        continue-on-error: true
+        run: infra/prod/check-video-job.sh
 
   apply:
     needs: live-plan
