@@ -38,21 +38,37 @@ export async function attempt(call: () => Promise<RowOutcome>): Promise<RowOutco
 /** Where the forecast page leaves the sentence the Areas page announces after a delete. */
 const NOTICE_KEY = "medi:areas-notice";
 
-/** Leaves a sentence for the Areas page to announce. Storage may be off; then nothing is said. */
-export function leaveNotice(text: string): void {
+/** How long a left sentence stays good: long enough for a slow page change, no longer. */
+export const NOTICE_MAX_AGE_MS = 30_000;
+
+/**
+ * Leaves a sentence for the Areas page to announce, with the time it was left. Storage may be off;
+ * then nothing is said.
+ */
+export function leaveNotice(text: string, now: number = Date.now()): void {
   try {
-    window.sessionStorage.setItem(NOTICE_KEY, text);
+    window.sessionStorage.setItem(NOTICE_KEY, JSON.stringify({ text, at: now }));
   } catch {
     // No storage: the Areas list still shows what is saved.
   }
 }
 
-/** The sentence a forecast page left for the Areas page, once; "" when there is none. */
-export function takeNotice(): string {
+/**
+ * The sentence a forecast page left for the Areas page, once; "" when there is none. A sentence
+ * older than NOTICE_MAX_AGE_MS is dropped unsaid: the move to the Areas page was interrupted (Back,
+ * or a redirect to sign-in), and "Deleted X." much later would be out of place.
+ */
+export function takeNotice(now: number = Date.now()): string {
   try {
-    const text = window.sessionStorage.getItem(NOTICE_KEY) ?? "";
+    const raw = window.sessionStorage.getItem(NOTICE_KEY);
     window.sessionStorage.removeItem(NOTICE_KEY);
-    return text;
+    if (raw === null) return "";
+    const left: unknown = JSON.parse(raw);
+    if (typeof left !== "object" || left === null) return "";
+    const { text, at } = left as { text?: unknown; at?: unknown };
+    if (typeof text !== "string" || typeof at !== "number") return "";
+    const age = now - at;
+    return age >= 0 && age <= NOTICE_MAX_AGE_MS ? text : "";
   } catch {
     return "";
   }
