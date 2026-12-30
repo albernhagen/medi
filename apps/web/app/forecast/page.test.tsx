@@ -128,11 +128,17 @@ describe("ForecastPage with the live discussion", () => {
     [...page.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((m) => m[1]);
 
   it("GivenAUsPoint_WhenThePageOpens_ThenShowsTheWholeDiscussionWithItsOfficeTimeAndLink", async () => {
+    // The accuracy section is off until its API route ships; this test switches it on.
+    vi.stubEnv("MEDI_ACCURACY_ENABLED", "true");
     const { page, urls } = await render(usForecast, () => reply(discussion()));
     // The fifth call is the saved areas, for "Save this area" (MEDI-97); the sixth the measured
-    // snow depth, for a US point (MEDI-192).
-    expect(urls).toHaveLength(6);
+    // snow depth, for a US point (MEDI-192); the seventh the forecast accuracy, also US only
+    // (MEDI-346).
+    expect(urls).toHaveLength(7);
     expect(urls).toContain("http://api:8080/snow/depth?latitude=39.11539&longitude=-107.6584");
+    expect(urls).toContain(
+      "http://api:8080/weather/accuracy?latitude=39.11539&longitude=-107.6584",
+    );
     expect(urls).toContain("http://api:8080/areas");
     expect(urls).toContain(
       "http://api:8080/weather/discussion?latitude=39.11539&longitude=-107.6584",
@@ -146,13 +152,14 @@ describe("ForecastPage with the live discussion", () => {
     // The section's place, held by its loading frame, sits after the danger and the summary and
     // before the snow field (MEDI-290).
     // The streamed text follows the page and replaces it in the browser.
-    expect(headings(page).slice(0, 7)).toEqual([
+    expect(headings(page).slice(0, 8)).toEqual([
       "Avalanche danger",
       "Next storm",
       "What the weather office says",
       "Snow, hour by hour",
       "Snow by model",
       "Measured snow depth",
+      "Forecast accuracy",
       "Sources",
     ]);
     expect(page.split('<section id="discussion"')).toHaveLength(3);

@@ -24,6 +24,7 @@ import {
 import { lookUpAvalanche, type AvalancheResult } from "./avalanche-forecast";
 import { lookUpReports, type PublicReportsResult } from "./avalanche-reports";
 import { lookUpCaicDiscussion, type CaicDiscussionResult } from "./caic-discussion";
+import { accuracyEnabled, lookUpAccuracy, type AccuracyResult } from "./forecast-accuracy";
 import { lookUpSnowDepth, type SnowDepthResult } from "./measured-depth";
 import { lookUpProbabilities, type ProbabilityResult } from "./probabilities";
 import { lookUpTownForecast, type TownForecastResult } from "./town-forecast";
@@ -214,6 +215,23 @@ export function loadSnowDepth(
 ): Promise<SnowDepthResult | null> {
   return signedIn(point, (api) => lookUpSnowDepth(state, api)).catch(
     (error: unknown): SnowDepthResult => {
+      unstable_rethrow(error);
+      return { ok: false, failure: "unavailable" };
+    },
+  );
+}
+
+/**
+ * How each model's water forecast compared with the nearest SNOTEL station (MEDI-346), only for a
+ * US point. The page streams it in, so it never holds up the forecast. It rejects only with the
+ * redirect to sign-in: any other failure is scores that didn't load.
+ */
+export function loadAccuracy(
+  point: LookupInput,
+  state: ForecastState,
+): Promise<AccuracyResult | null> {
+  return signedIn(point, (api) => lookUpAccuracy(state, api, accuracyEnabled(process.env))).catch(
+    (error: unknown): AccuracyResult => {
       unstable_rethrow(error);
       return { ok: false, failure: "unavailable" };
     },

@@ -3,15 +3,18 @@ import { Suspense } from "react";
 import { parseCoordinates } from "../../lib/coordinates";
 import { savedNameFor } from "../areas/areas";
 import { SaveAreaSlot } from "../areas/save-area";
+import { AccuracySlot } from "./accuracy-section";
 import { AiSummarySlot } from "./ai-summary";
 import { AvalancheDetailsSlot, AvalancheSlot, CenterFactSlot } from "./avalanche";
 import { asksAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
 import { CaicDiscussionSlot } from "./caic";
 import { DiscussionSlot } from "./discussion";
+import { asksAccuracy } from "./forecast-accuracy";
 import { ForecastScreen } from "./forecast-screen";
 import {
   areaIdInput,
+  loadAccuracy,
   loadAreaSummary,
   loadAvalanche,
   loadCaicDiscussion,
@@ -76,6 +79,8 @@ export async function generateMetadata({
 //   point that isn't saved (MEDI-97). When they can't be read, the page shows as before.
 // - The snow depth measured at the nearest SNOTEL station, beside the snow by model table, only
 //   for a US point (MEDI-192). A Canadian or unknown point makes no call.
+// - How each model's water forecast compared with that station over the last 60 days, under the
+//   snow by model table, also only for a US point (MEDI-346).
 // - The heading: a saved area's own name, when the point is one of the user's areas; else the
 //   place (MEDI-280). The link's area id only picks between two areas at one point. The saved
 //   areas are read alongside the forecast, so the name costs no extra wait in most cases.
@@ -102,6 +107,7 @@ export default async function ForecastPage({
   const reports = asksReports(state) ? loadPublicReports(input, state) : null;
   const caic = avalanche ? loadCaicDiscussion(input, state, avalanche) : null;
   const snowDepth = asksSnowDepth(state) ? loadSnowDepth(input, state) : null;
+  const accuracy = asksAccuracy(state) ? loadAccuracy(input, state) : null;
   const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
     state.status === "ready" ? loadProbabilities(input.latitude, input.longitude) : undefined;
@@ -150,6 +156,11 @@ export default async function ForecastPage({
             result={snowDepth}
             pointElevationFeet={state.forecast.point.elevation}
           />
+        ) : null
+      }
+      accuracy={
+        accuracy && state.status === "ready" ? (
+          <AccuracySlot result={accuracy} pointElevationFeet={state.forecast.point.elevation} />
         ) : null
       }
       alerts={<AlertsSlot result={town} zone={zone} announce={canadian} />}
