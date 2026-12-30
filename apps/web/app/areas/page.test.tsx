@@ -274,7 +274,9 @@ describe("today's conditions in each row (MEDI-135)", () => {
     );
     const html = await streamed();
     const text = plain(html);
-    expect(text).toContain("Snow today 1.4 in, gusts 34 mph");
+    expect(text).toContain("Snow today 1.4″, gusts 34 mph");
+    // Screen readers hear the unit in words.
+    expect(text).toContain("Snow today 1.4 inches, gusts 34 mph");
     expect(text).toContain("Danger for Saturday: 3 Considerable");
     expect(html).toContain("danger-swatch-3");
   });

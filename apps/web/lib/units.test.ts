@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import {
+  hasLength,
+  length,
+  lengthNumber,
+  lengthRange,
+  spokenLengths,
+  unitSuffix,
+  UNIT_SYSTEM,
+} from "./units";
+
+describe("imperial lengths", () => {
+  it("GivenTheDefault_ThenTheSystemIsImperial", () => {
+    expect(UNIT_SYSTEM).toBe("imperial");
+    expect(length(35)).toBe("35″");
+  });
+
+  it("GivenOneLength_ThenTheDoublePrimeWithNoSpace", () => {
+    expect(length(35, { system: "imperial" })).toBe("35″");
+    expect(length(0.5, { system: "imperial" })).toBe("0.5″");
+    expect(length(0)).toBe("0″");
+  });
+
+  it("GivenPeopleRounding_ThenOneDecimalUnder1AndWholeAbove", () => {
+    expect(length(0.44)).toBe("0.4″");
+    expect(length(0.04)).toBe("0″");
+    expect(length(0.96)).toBe("1″");
+    expect(length(6.4)).toBe("6″");
+    expect(length(10.5)).toBe("11″");
+  });
+
+  it("GivenEachRounding_ThenKeepsThePlacesRules", () => {
+    expect(length(3.14, { rounding: "tenths" })).toBe("3.1″");
+    expect(length(3, { rounding: "tenths" })).toBe("3.0″");
+    expect(length(0.114, { kind: "water", rounding: "hundredths" })).toBe("0.11″");
+    expect(length(43.6, { rounding: "whole" })).toBe("44″");
+  });
+
+  it("GivenARange_ThenTheMarkOnceAfterTheHigherEnd", () => {
+    expect(lengthRange(9.2, 14.6)).toBe("9–15″");
+    expect(lengthRange(0.4, 1.6)).toBe("0.4–2″");
+    expect(lengthRange(0.7, 7.9, { rounding: "tenths" })).toBe("0.7–7.9″");
+  });
+
+  it("GivenARangeWhoseEndsRoundAlike_ThenOneNumber", () => {
+    expect(lengthRange(6.1, 6.4)).toBe("6″");
+  });
+
+  it("GivenTheUnitAlone_ThenTheMarkForAnAxisLabel", () => {
+    expect(unitSuffix()).toBe("″");
+    expect(lengthNumber(35)).toBe("35");
+  });
+});
+
+describe("metric lengths", () => {
+  const metric = { system: "metric" } as const;
+
+  it("GivenSnow_ThenCentimetresWithASpace", () => {
+    expect(length(35, metric)).toBe("89 cm");
+    expect(length(0.2, metric)).toBe("0.5 cm");
+    expect(unitSuffix(metric)).toBe(" cm");
+  });
+
+  it("GivenARange_ThenTheUnitOnceAfterTheHigherEnd", () => {
+    expect(lengthRange(9, 15, metric)).toBe("23–38 cm");
+    expect(lengthRange(6.2, 6.3, metric)).toBe("16 cm");
+  });
+
+  it("GivenWater_ThenMillimetres", () => {
+    expect(length(0.43, { ...metric, kind: "water" })).toBe("11 mm");
+    expect(length(0.02, { ...metric, kind: "water", rounding: "hundredths" })).toBe("0.5 mm");
+    expect(unitSuffix({ ...metric, kind: "water" })).toBe(" mm");
+  });
+
+  it("GivenAnyImperialRounding_ThenMetricRoundsThePeopleWay", () => {
+    expect(length(3.14, { ...metric, rounding: "tenths" })).toBe("8 cm");
+    expect(length(43.6, { ...metric, rounding: "whole" })).toBe("111 cm");
+  });
+});
+
+describe("spoken lengths", () => {
+  it("GivenALength_ThenSaysInchesInWords", () => {
+    expect(spokenLengths("35″")).toBe("35 inches");
+    expect(spokenLengths("1″ or more")).toBe("1 inch or more");
+    expect(spokenLengths("0.02″ snow, 0.01″ rain")).toBe("0.02 inches snow, 0.01 inches rain");
+  });
+
+  it("GivenARange_ThenSaysToBetweenTheEnds", () => {
+    expect(spokenLengths("9–15″ from Saturday morning")).toBe(
+      "9 to 15 inches from Saturday morning",
+    );
+  });
+
+  it("GivenMetric_ThenSaysTheUnitInWords", () => {
+    expect(spokenLengths("23–38 cm")).toBe("23 to 38 centimetres");
+    expect(spokenLengths("11 mm")).toBe("11 millimetres");
+  });
+
+  it("GivenTextWithNoLength_ThenUnchanged", () => {
+    expect(spokenLengths("No snow")).toBe("No snow");
+    expect(hasLength("No snow")).toBe(false);
+    expect(hasLength("Gusts 21 mph")).toBe(false);
+    expect(hasLength("Up 3″ in 7 days")).toBe(true);
+  });
+});

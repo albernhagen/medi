@@ -6,6 +6,7 @@ import (
 	htmltemplate "html/template"
 	"math"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -318,7 +319,8 @@ type rowView struct {
 	Name string
 	// Danger is today's highest rating, or "–" with no colour when there is none.
 	Danger bandView
-	// Snow24h, Snow3d and Snow7d are "lowest–highest" inches, such as "2–9", or "–".
+	// Snow24h, Snow3d and Snow7d are "lowest–highest" inches with the inch mark, such as "2–9″",
+	// or "–".
 	Snow24h, Snow3d, Snow7d string
 	// Gust is the peak gust in mph with its direction, such as "45 WNW", or "–".
 	Gust string
@@ -664,16 +666,54 @@ func rowOf(ar AreaForecast, area areaView) rowView {
 	return r
 }
 
-// snowCell is "lowest–highest" inches, such as "0.3–4", or one number when they show the same.
+// snowCell is "lowest–highest" inches, such as "0.3–4″", or one number when they show the same.
 func snowCell(s *SnowSpan) string {
 	if s == nil {
 		return dash
 	}
-	low, high := inches(s.LowIn), inches(s.HighIn)
+	return inchRange(inches(s.LowIn), inches(s.HighIn))
+}
+
+// inchMark is the double prime the HTML part writes after inches, with no space (design.md, Numbers
+// and units). The plain-text part writes a straight double quote instead; see straightQuote.
+const inchMark = "″"
+
+// inchRange is "low–high″" with the mark once, after the higher end, or "n″" when both ends show
+// the same.
+func inchRange(low, high string) string {
 	if low == high {
-		return low
+		return low + inchMark
 	}
-	return low + "–" + high
+	return low + "–" + high + inchMark
+}
+
+// straightQuote writes inches as the plain-text part does: 35" for 35″, since a plain-text mail
+// app may not have the double prime in its font.
+func straightQuote(s string) string {
+	return strings.ReplaceAll(s, inchMark, `"`)
+}
+
+var (
+	inchRangeWords = regexp.MustCompile(`(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?)″`)
+	inchWords      = regexp.MustCompile(`(\d+(?:\.\d+)?)″`)
+)
+
+// spokenInches is what a screen reader should say for text holding inches: "2–9″" is "2 to 9
+// inches", "1″" is "1 inch". The HTML part gives it as the accessible name of a value standing alone.
+func spokenInches(s string) string {
+	s = inchRangeWords.ReplaceAllString(s, "$1 to $2″")
+	return inchWords.ReplaceAllStringFunc(s, func(m string) string {
+		n := strings.TrimSuffix(m, inchMark)
+		if n == "1" {
+			return n + " inch"
+		}
+		return n + " inches"
+	})
+}
+
+// hasInches is true when the text holds a value with the inch mark.
+func hasInches(s string) bool {
+	return inchWords.MatchString(s)
 }
 
 // inches shows snow in whole inches, a tenth under 1 inch, and 0 under a twentieth, so a cell stays
@@ -1037,7 +1077,7 @@ func paragraphs(s string, limit int) ([]string, string) {
 	return out, ""
 }
 
-// weatherLine is one day, such as "Today: 0.7 to 7.9 in of snow, gusts 20 to 35 mph from NW".
+// weatherLine is one day, such as "Today: 0.7–7.9″ of snow, gusts 20 to 35 mph from NW".
 func weatherLine(d WeatherDay, loc *time.Location) string {
 	label := "Today"
 	if !d.Today {
@@ -1053,7 +1093,8 @@ func weatherLine(d WeatherDay, loc *time.Location) string {
 	case *d.SnowHighIn < 0.05:
 		parts = append(parts, "no snow")
 	default:
-		parts = append(parts, span(*d.SnowLowIn, *d.SnowHighIn, "%.1f")+" in of snow")
+		low, high := fmt.Sprintf("%.1f", *d.SnowLowIn), fmt.Sprintf("%.1f", *d.SnowHighIn)
+		parts = append(parts, inchRange(low, high)+" of snow")
 	}
 	if d.GustLowMph != nil && d.GustHighMph != nil {
 		g := "gusts " + span(math.Round(*d.GustLowMph), math.Round(*d.GustHighMph), "%.0f") + " mph"
@@ -1099,7 +1140,9 @@ func httpURL(s string) string {
 
 // The plain-text part, in the HTML part's order. Each line here has the same words as the HTML part,
 // but for the overview table, which is one line per area; links follow on their own line.
-var textTemplate = texttemplate.Must(texttemplate.New("text").Parse(`Your Medi areas
+var textTemplate = texttemplate.Must(texttemplate.New("text").Funcs(texttemplate.FuncMap{
+	"straight": straightQuote,
+}).Parse(`Your Medi areas
 {{.Count}}
 
 ` + overviewTitle + `
@@ -1107,7 +1150,7 @@ var textTemplate = texttemplate.Must(texttemplate.New("text").Parse(`Your Medi a
 {{range $i, $r := .Rows}}{{if $i}}
 {{end}}{{with $r}}
 {{.Name}}
-Danger today {{.Danger.Rating}}. Snow 24 h {{.Snow24h}}, 3 days {{.Snow3d}}, 7 days {{.Snow7d}}. Gust {{.Gust}}.{{if .Warning}} {{.Warning}}.{{end}}
+Danger today {{.Danger.Rating}}. Snow 24 h {{straight .Snow24h}}, 3 days {{straight .Snow3d}}, 7 days {{straight .Snow7d}}. Gust {{.Gust}}.{{if .Warning}} {{.Warning}}.{{end}}
 {{- end}}{{end}}
 {{- if .NotOut}}
 
@@ -1163,7 +1206,7 @@ Summary
 
 Weather
 {{- range .Weather}}
-{{.}}
+{{straight .}}
 {{- end}}
 {{- if .WeatherNote}}
 {{.WeatherNote}}
@@ -1326,7 +1369,10 @@ const (
 // the email fits a phone; max-width only keeps lines short on a wide screen. The overview is a real
 // table with inline styles, which Gmail, Apple Mail and Outlook all keep, narrow enough for 320 px:
 // the numbers are short and every cell can wrap.
-var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE html>
+var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate.FuncMap{
+	"hasInches": hasInches,
+	"spoken":    spokenInches,
+}).Parse(`{{define "snow"}}{{if hasInches .}}<span role="img" aria-label="{{spoken .}}">{{.}}</span>{{else}}{{.}}{{end}}{{end}}<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -1351,9 +1397,9 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE h
 {{- range .Rows}}
 <tr style="border-top:1px solid #D5D6DA">
 <td style="padding:8px 4px;overflow-wrap:anywhere"><a href="{{.Link}}" style="color:#1747B5;font-weight:700">{{.Name}}</a><br>{{with .Danger}}{{if .Colour}}<span aria-hidden="true" style="display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;background:{{.Colour}};{{if .Outline}}border:1px solid #B6B8BE;{{end}}"></span><strong style="font-weight:800">{{.Rating}}</strong>{{else}}<span style="color:#55575C">{{.Rating}}</span>{{end}}{{end}}{{if .Warning}}<br><strong style="font-weight:800">{{.Warning}}</strong>{{end}}</td>
-<td align="right" style="padding:8px 4px">{{.Snow24h}}</td>
-<td align="right" style="padding:8px 4px">{{.Snow3d}}</td>
-<td align="right" style="padding:8px 4px">{{.Snow7d}}</td>
+<td align="right" style="padding:8px 4px">{{template "snow" .Snow24h}}</td>
+<td align="right" style="padding:8px 4px">{{template "snow" .Snow3d}}</td>
+<td align="right" style="padding:8px 4px">{{template "snow" .Snow7d}}</td>
 <td align="right" style="padding:8px 4px">{{.Gust}}</td>
 </tr>
 {{- end}}

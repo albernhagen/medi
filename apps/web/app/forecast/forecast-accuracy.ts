@@ -4,6 +4,7 @@
 // what the section shows. Pure functions only: no React, no fetch, no clock.
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
+import { length } from "../../lib/units";
 import type { ForecastState } from "./forecast";
 import { asksSnowDepth, stationName, whereText, type ApiSnowStation } from "./measured-depth";
 
@@ -81,9 +82,9 @@ export interface AccuracyRow {
   id: string;
   /** "NBM". */
   name: string;
-  /** "0.11 in". */
+  /** "0.11″". */
   miss: string;
-  /** "Too much by 0.02 in", "Too little by 0.03 in" or "About right". */
+  /** "Too much by 0.02″", "Too little by 0.03″" or "About right". */
   lean: string;
   /** "52". */
   days: string;
@@ -104,14 +105,9 @@ export type AccuracyView =
     }
   | { kind: "not_enough_data"; station: string };
 
-const water = new Intl.NumberFormat("en-US", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-/** "0.11 in": daily water is small, so two decimals. */
+/** "0.11″": daily water is small, so two decimals. */
 export function waterText(inches: number): string {
-  return `${water.format(inches)} in`;
+  return length(inches, { kind: "water", rounding: "hundredths" });
 }
 
 /** Whether the model tends to forecast too much or too little water. */

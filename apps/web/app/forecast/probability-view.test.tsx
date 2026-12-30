@@ -24,6 +24,12 @@ const ready = probabilityPanel(
 );
 const readyView = ready.status === "ready" ? ready.view : null;
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
+/** What a sighted reader sees: the text without the words only screen readers get. */
+const visible = (html: string) =>
+  html
+    .replace(/<span class="visually-hidden">[^<]*<\/span>/g, "")
+    .split(/<[^>]*>/)
+    .join("");
 
 const field = (
   panel: ProbabilityPanel | undefined,
@@ -144,11 +150,14 @@ describe("chance bands and model lines", () => {
   it("GivenTheStake_WhenBandsAreOn_ThenReadsTheLikelyRangeAndWithLinesOnTheModelRange", () => {
     const band = readyView!.ensembles[0]!.snowTotal[35]!;
     const f = (v: number) => v.toFixed(1);
-    const likely = `Likely ${f(band.innerLow)} to ${f(band.innerHigh)} in`;
-    const both = plain(row(field(ready, {}, false), "Snow total"));
+    const likely = `Likely ${f(band.innerLow)}–${f(band.innerHigh)}″`;
+    const both = visible(row(field(ready, {}, false), "Snow total"));
+    expect(plain(row(field(ready, {}, false), "Snow total"))).toContain(
+      `${f(band.innerLow)} to ${f(band.innerHigh)} inches`,
+    );
     expect(both).toContain(likely);
     expect(both).toMatch(/All models \d/);
-    const bandsOnly = plain(row(field(ready, { lines: false }, false), "Snow total"));
+    const bandsOnly = visible(row(field(ready, { lines: false }, false), "Snow total"));
     expect(bandsOnly).toContain(likely);
     expect(bandsOnly).not.toContain("All models");
     const linesOnly = plain(row(field(ready, { bands: false }, false), "Snow total"));
@@ -156,7 +165,7 @@ describe("chance bands and model lines", () => {
     expect(linesOnly).toContain("(dotted)");
     // The card beside the stake says the same.
     const card = field(ready, {}, false).split('<div class="stake-card"')[1]!;
-    expect(plain(card)).toContain(likely);
+    expect(visible(card)).toContain(likely);
   });
 
   it("GivenOneEnsembleChosen_WhenDrawn_ThenTheBandsAndChanceRowsAreItsAloneAndItIsNamed", () => {
@@ -169,7 +178,7 @@ describe("chance bands and model lines", () => {
     const html = field(panel, { ensemble: "GfsEnsemble" }, false);
     expect(html).toMatch(/<option value="GfsEnsemble" selected="">/);
     expect(html).toMatch(/role="status">From the GFS ensemble, 31 runs\.</);
-    expect(plain(row(html, "Snow total"))).toContain("Likely 0.4 to 0.6 in");
+    expect(visible(row(html, "Snow total"))).toContain("Likely 0.4–0.6″");
     const chances = plain(html.slice(html.indexOf('class="chance-rows"')));
     expect(chances).toContain("Thu Feb 19: 12%");
     expect(plain(row(html, "Chance of snow by day"))).toContain("From the GFS ensemble.");
@@ -178,8 +187,11 @@ describe("chance bands and model lines", () => {
   it("GivenTheChances_WhenReady_ThenThreeRowsOf1612InchesHaveACellPerDayAlignedWithTheDayBand", () => {
     const html = field(ready);
     const rows = html.slice(html.indexOf('class="chance-rows"'));
-    const labels = [...rows.matchAll(/<p class="chance-label">([^<]*)</g)].map((m) => m[1]);
-    expect(labels).toEqual(["1 in or more", "6 in or more", "12 in or more"]);
+    const labels = [...rows.matchAll(/<p class="chance-label">(.*?)<\/p>/g)].map((m) =>
+      visible(m[1]!),
+    );
+    expect(labels).toEqual(["1″ or more", "6″ or more", "12″ or more"]);
+    expect(rows).toContain('aria-label="Chance of 1 inch or more"');
     // The chance rows sit right under the stake row with its day band.
     expect(html.indexOf('class="day-band"')).toBeLessThan(html.indexOf('class="chance-rows"'));
     expect(html.indexOf('class="chance-rows"')).toBeLessThan(html.indexOf(">Snow total<"));

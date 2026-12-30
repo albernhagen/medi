@@ -1,0 +1,120 @@
+/**
+ * Lengths of snow, water and snow depth as Medi writes them (MEDI-424). The API sends inches; this
+ * module is the one place that turns them into text, so a later setting can switch every page to
+ * metric by changing the system passed in.
+ *
+ * Imperial: the double prime, no space, once after a range: 35″, 0.5″, 9–15″.
+ * Metric: centimetres with a space (89 cm, 23–38 cm); water in millimetres (11 mm).
+ */
+
+/** The unit systems Medi can write. */
+export type UnitSystem = "imperial" | "metric";
+
+/**
+ * The system every page uses today. One constant, read in one place per page, so a per-account
+ * setting can replace it without touching each call.
+ */
+export const UNIT_SYSTEM: UnitSystem = "imperial";
+
+/** What the length measures: water is written in millimetres in metric, snow and depth in centimetres. */
+export type LengthKind = "snow" | "water";
+
+/**
+ * How an inch value is rounded, as each place on the page already does:
+ * - "people": one decimal under 1, whole numbers from there ("0.4", "6").
+ * - "tenths": always one decimal ("3.1").
+ * - "hundredths": always two decimals, for water ("0.11").
+ * - "whole": whole numbers ("44").
+ * Metric always rounds the "people" way, after converting.
+ */
+export type Rounding = "people" | "tenths" | "hundredths" | "whole";
+
+export type LengthOptions = {
+  system?: UnitSystem;
+  kind?: LengthKind;
+  rounding?: Rounding;
+};
+
+/** The inch mark: a double prime, U+2033. */
+export const INCH = "″";
+
+const CM_PER_INCH = 2.54;
+
+/** "0.4", "6": one decimal under 1, whole numbers from there; a trailing ".0" is dropped. */
+function peopleNumber(value: number): string {
+  return value < 0.95 ? String(Number(value.toFixed(1))) : String(Math.round(value));
+}
+
+function rounded(value: number, rounding: Rounding): string {
+  switch (rounding) {
+    case "people":
+      return peopleNumber(value);
+    case "tenths":
+      return value.toFixed(1);
+    case "hundredths":
+      return value.toFixed(2);
+    case "whole":
+      return String(Math.round(value));
+  }
+}
+
+/** The metric unit for a kind of length, and how many of it make an inch. */
+function metricUnit(kind: LengthKind): { unit: string; perInch: number } {
+  return kind === "water"
+    ? { unit: "mm", perInch: CM_PER_INCH * 10 }
+    : { unit: "cm", perInch: CM_PER_INCH };
+}
+
+/** The number alone, rounded and converted for the system, with no unit: "35", "89". */
+export function lengthNumber(inches: number, options: LengthOptions = {}): string {
+  const { system = UNIT_SYSTEM, kind = "snow", rounding = "people" } = options;
+  if (system === "imperial") return rounded(inches, rounding);
+  return peopleNumber(inches * metricUnit(kind).perInch);
+}
+
+/** The unit as it follows a number: "″" in imperial, " cm" or " mm" in metric. */
+export function unitSuffix(options: Pick<LengthOptions, "system" | "kind"> = {}): string {
+  const { system = UNIT_SYSTEM, kind = "snow" } = options;
+  return system === "imperial" ? INCH : ` ${metricUnit(kind).unit}`;
+}
+
+/** One length with its unit: "35″", "0.5″", "89 cm", "11 mm". */
+export function length(inches: number, options: LengthOptions = {}): string {
+  return lengthNumber(inches, options) + unitSuffix(options);
+}
+
+/**
+ * A range with the unit once, after the higher end: "9–15″", "23–38 cm". When both ends write the
+ * same, one number: "6″".
+ */
+export function lengthRange(low: number, high: number, options: LengthOptions = {}): string {
+  const l = lengthNumber(low, options);
+  const h = lengthNumber(high, options);
+  return (l === h ? h : `${l}–${h}`) + unitSuffix(options);
+}
+
+/** Unit words a screen reader should say for each written unit. */
+const SPOKEN_UNITS: [RegExp, string, string][] = [
+  [/″/g, " inch", " inches"],
+  [/ cm\b/g, " centimetre", " centimetres"],
+  [/ mm\b/g, " millimetre", " millimetres"],
+];
+
+/**
+ * The words a screen reader should say for text holding lengths: "9–15″ from Saturday" becomes
+ * "9 to 15 inches from Saturday", "1″" becomes "1 inch". Text with no length comes back unchanged.
+ */
+export function spokenLengths(text: string): string {
+  let out = text.replace(/(\d+(?:\.\d+)?)–(?=\d+(?:\.\d+)?(?:″| cm\b| mm\b))/g, "$1 to ");
+  for (const [mark, one, many] of SPOKEN_UNITS) {
+    out = out.replace(new RegExp(`(\\d+(?:\\.\\d+)?)${mark.source}`, "g"), (_, n: string) =>
+      Number(n) === 1 ? `${n}${one}` : `${n}${many}`,
+    );
+  }
+  return out;
+}
+
+/** True when the text holds a length that a screen reader would misread, such as "35″". */
+export function hasLength(text: string): boolean {
+  return /\d(?:″| cm\b| mm\b)/.test(text);
+}

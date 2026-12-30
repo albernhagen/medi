@@ -86,8 +86,8 @@ func TestComposeOpensWithTheOverviewTable(t *testing.T) {
 	got := tableRows(t, msg.HTML)
 	want := [][]string{
 		{"Area", "24 h", "3 days", "7 days", "Gust"},
-		{"Wolf Creek Pass 4 High Warning", "0–0.6", "2–9", "10–20", "45 WNW"},
-		{"Red Mountain Pass 3 Considerable", "0–0.6", "2–9", "6–12", "45 WNW"},
+		{"Wolf Creek Pass 4 High Warning", "0–0.6″", "2–9″", "10–20″", "45 WNW"},
+		{"Red Mountain Pass 3 Considerable", "0–0.6″", "2–9″", "6–12″", "45 WNW"},
 		{"Vail Pass –", "–", "–", "–", "–"},
 	}
 	if len(got) != len(want) {
@@ -100,8 +100,8 @@ func TestComposeOpensWithTheOverviewTable(t *testing.T) {
 	}
 	// The plain-text part has the same rows, one line each, in the same order.
 	inOrder(t, "text", msg.Body, overviewTitle, overviewKey,
-		"Wolf Creek Pass\nDanger today 4 High. Snow 24 h 0–0.6, 3 days 2–9, 7 days 10–20. Gust 45 WNW. Warning.",
-		"Red Mountain Pass\nDanger today 3 Considerable. Snow 24 h 0–0.6, 3 days 2–9, 7 days 6–12. Gust 45 WNW.",
+		"Wolf Creek Pass\nDanger today 4 High. Snow 24 h 0–0.6\", 3 days 2–9\", 7 days 10–20\". Gust 45 WNW. Warning.",
+		"Red Mountain Pass\nDanger today 3 Considerable. Snow 24 h 0–0.6\", 3 days 2–9\", 7 days 6–12\". Gust 45 WNW.",
 		"Vail Pass\nDanger today –. Snow 24 h –, 3 days –, 7 days –. Gust –.")
 	// The danger colour sits beside the rating in the row. Each name links to the area's page in
 	// Medi, because Gmail drops in-page links; an area with no page address links to its short block.
@@ -363,7 +363,7 @@ func TestSnowCellIsNarrow(t *testing.T) {
 	for _, c := range []struct {
 		low, high float64
 		want      string
-	}{{0, 0, "0"}, {0, 0.04, "0"}, {0.04, 0.6, "0–0.6"}, {0.3, 0.96, "0.3–1"}, {2.04, 8.96, "2–9"}, {10.4, 10.2, "10"}, {0.2, 104.4, "0.2–104"}} {
+	}{{0, 0, "0″"}, {0, 0.04, "0″"}, {0.04, 0.6, "0–0.6″"}, {0.3, 0.96, "0.3–1″"}, {2.04, 8.96, "2–9″"}, {10.4, 10.2, "10″"}, {0.2, 104.4, "0.2–104″"}} {
 		if got := snowCell(&SnowSpan{c.low, c.high}); got != c.want {
 			t.Errorf("snowCell(%v, %v) = %q, want %q", c.low, c.high, got, c.want)
 		}
@@ -397,5 +397,41 @@ func TestComposeShowsNoProblemsWithoutACurrentRating(t *testing.T) {
 	fc.Avalanche.Problems = []Problem{{Name: "Wind Slab"}}
 	if msg := compose(t, AreaForecast{redMountain, fc}); strings.Contains(msg.Body, "Wind Slab") {
 		t.Fatal("an expired forecast's problems show")
+	}
+}
+
+func TestComposeWritesInchesWithTheMarkInHTMLAndAStraightQuoteInText(t *testing.T) {
+	msg := compose(t, threeAreas()...)
+	// The HTML part: the double prime, no space, once after a range, and the value's name in words.
+	row := msg.HTML[strings.Index(msg.HTML, "<table"):strings.Index(msg.HTML, "</table>")]
+	for _, want := range []string{`<span role="img" aria-label="2 to 9 inches">2–9″</span>`,
+		`<span role="img" aria-label="0 to 0.6 inches">0–0.6″</span>`} {
+		if !strings.Contains(row, want) {
+			t.Errorf("overview table has no %q:\n%s", want, row)
+		}
+	}
+	if strings.Contains(msg.HTML, " in of snow") || strings.Contains(msg.Body, " in of snow") {
+		t.Error(`a part still writes " in" as the unit`)
+	}
+	// The plain-text part: a straight double quote, and never the double prime.
+	if !strings.Contains(msg.Body, `Snow 24 h 0–0.6", 3 days 2–9"`) {
+		t.Errorf("plain text has no straight-quote inches:\n%s", msg.Body)
+	}
+	if strings.Contains(msg.Body, inchMark) {
+		t.Error("plain text has the double prime")
+	}
+}
+
+func TestSpokenInchesSaysTheUnitInWords(t *testing.T) {
+	for in, want := range map[string]string{
+		"2–9″": "2 to 9 inches", "1″": "1 inch", "0.6″": "0.6 inches",
+		"Mon Dec 28: 2.0–9.0″ of snow": "Mon Dec 28: 2.0 to 9.0 inches of snow", "–": "–",
+	} {
+		if got := spokenInches(in); got != want {
+			t.Errorf("spokenInches(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if hasInches("–") || !hasInches("10″") {
+		t.Error("hasInches is wrong")
 	}
 }
