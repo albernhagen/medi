@@ -25,6 +25,17 @@ export interface ApiChance {
   members: number;
 }
 
+/**
+ * One day's snowfall across members, from each member's day total: the 10th, 50th and 90th
+ * percentile, in inches, and how many members fully cover the day.
+ */
+export interface ApiDaySnowfall {
+  p10: number;
+  p50: number;
+  p90: number;
+  members: number;
+}
+
 /** How an ensemble is made: physics, or machine-learned. */
 export type EnsembleKind = "conventional" | "ai";
 
@@ -40,7 +51,8 @@ export interface ApiProbabilityModel {
     /** Only from the ensembles that send gusts (GFS and ECMWF). */
     gust: (ApiSpread | null)[];
   };
-  daily: { date: string; snow: ApiChance[] }[];
+  /** `snowfall` is null when no member fully covers the day, or an older API sent none. */
+  daily: { date: string; snow: ApiChance[]; snowfall: ApiDaySnowfall | null }[];
 }
 
 export interface ApiProbabilities {
