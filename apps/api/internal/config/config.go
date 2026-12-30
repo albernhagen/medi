@@ -146,7 +146,9 @@ func Load() (*Config, error) {
 	viper.SetDefault("anthropic.model", "claude-haiku-5-5")
 	viper.SetDefault("anthropic.dailycap", anthropicMaxDailyCap)
 	viper.SetDefault("ratelimit.perminute", 60)
-	viper.SetDefault("ratelimit.maxinstances", 3)
+	// 1 matches Cloud Run's maximum for the API in infra/prod/services.tf, so a user keeps the
+	// whole limit. Raise both in the same change.
+	viper.SetDefault("ratelimit.maxinstances", 1)
 	// The standard Firebase name, so the API and the web server read the same setting.
 	if err := viper.BindEnv("auth.emulatorhost", "FIREBASE_AUTH_EMULATOR_HOST"); err != nil {
 		return nil, fmt.Errorf("failed to bind FIREBASE_AUTH_EMULATOR_HOST: %w", err)

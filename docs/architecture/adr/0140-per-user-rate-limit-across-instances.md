@@ -14,9 +14,9 @@ Medi should be able to run more than one copy (instance) of its API on Cloud Run
 
 ## Decision
 
-- **Split the limit.** Each instance allows `MEDI_RATELIMIT_PERMINUTE / MEDI_RATELIMIT_MAXINSTANCES` requests per user per minute, rounded down (`ratelimit.PerInstance`). The defaults are 60 and 3, so each instance allows 20. Andy chose this over raising the total to 180.
+- **Split the limit.** Each instance allows `MEDI_RATELIMIT_PERMINUTE / MEDI_RATELIMIT_MAXINSTANCES` requests per user per minute, rounded down (`ratelimit.PerInstance`). With 60 and 3, each instance allows 20. Andy chose this over raising the total to 180. The defaults are 60 and 1, because prod runs one instance today, so nothing changes for a user until the instance count is raised.
 - **No shared storage.** Nothing is read or written per request. Each instance keeps its own counts, so an instance always limits its users, whatever happens to Firestore or the other instances.
-- **The bound.** In one fixed window the instances together allow at most 3 × 20 = 60. Any 60 seconds overlaps at most two windows of each instance, so at most 120, twice the limit. Unit tests check both a steady stream and the worst burst at a window's end.
+- **The bound.** In one fixed window 3 instances together allow at most 3 × 20 = 60. Any 60 seconds overlaps at most two windows of each instance, so at most 120, twice the limit. Unit tests check both a steady stream and the worst burst at a window's end.
 - **Startup checks.** `MEDI_RATELIMIT_MAXINSTANCES` must be from 1 to 100, and the limit must be at least the instance count, so every instance allows at least 1.
 
 Rejected: counting in Firestore in batches. It needs a flush loop, a merge rule and a fallback when Firestore fails, and still lets a user past the limit between flushes. The split meets the bound with one division.
@@ -43,7 +43,8 @@ Each is safe with 3 instances for the reason given.
 
 ## Consequences
 
-- With one instance running, as prod is today, a user gets 20 requests a minute, not 60. It guards against a runaway page or script, not normal use; raise `MEDI_RATELIMIT_PERMINUTE` if real use hits it.
-- `MEDI_RATELIMIT_MAXINSTANCES` must be at least Cloud Run's maximum instances. Raising the maximum in `infra/prod/services.tf` past 3 needs this setting raised first, or the bound no longer holds.
+- The setting defaults to 1, the API's maximum instances in `infra/prod/services.tf`, so a user keeps the whole 60 a minute: the Areas page alone sends one request per saved area, up to 25. Set to 3 while one instance runs, a user would get 20.
+- Raising Cloud Run's maximum instances and this setting is one change. Until then the code is ready for more instances but prod behaves as before.
+- `MEDI_RATELIMIT_MAXINSTANCES` must be at least Cloud Run's maximum instances. Raising the maximum in `infra/prod/services.tf` past the setting needs the setting raised first, or the bound no longer holds.
 - A restart clears the counts, as before.
 - The Environment Canada caps change ADR-0053's 15,000 to 14,000.
