@@ -6,6 +6,7 @@ module "project_env" {
   source     = "../modules/project-env"
   project_id = var.project_id
   services = [
+    "apikeys.googleapis.com", # makes the YouTube key
     "artifactregistry.googleapis.com",
     "billingbudgets.googleapis.com",
     "cloudbilling.googleapis.com",
@@ -25,6 +26,7 @@ module "project_env" {
     "storage.googleapis.com",
     "sts.googleapis.com", # deploys sign in from GitHub
     "workflows.googleapis.com",
+    "youtube.googleapis.com", # finds the newest forecast video
   ]
 }
 
