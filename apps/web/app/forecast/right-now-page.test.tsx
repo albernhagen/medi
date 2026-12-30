@@ -25,9 +25,9 @@ describe("RightNow", () => {
 
   it("GivenTextAndAStation_ThenOneParagraphWithBoth", () => {
     const html = renderToStaticMarkup(
-      <RightNow text="Right now: 19°F." station={<> 43 in on the ground.</>} />,
+      <RightNow text="Right now: 19°F." station={<> 43″ on the ground.</>} />,
     );
-    expect(html).toContain('<p class="right-now">Right now: 19°F. 43 in on the ground.</p>');
+    expect(html).toContain('<p class="right-now">Right now: 19°F. 43″ on the ground.</p>');
   });
 });
 
@@ -53,7 +53,12 @@ describe("StationSentence", () => {
         },
       }),
     );
-    expect(html).toBe(" 43 in on the ground at Red Mountain Pass SNOTEL, 1 in new in 24 hours.");
+    expect(html).toContain("43″ on the ground at Red Mountain Pass SNOTEL, 1″ new in 24 hours.");
+    expect(html).not.toMatch(/\d in /);
+    // A screen reader hears the unit in words.
+    expect(html).toContain(
+      "43 inches on the ground at Red Mountain Pass SNOTEL, 1 inch new in 24 hours.",
+    );
   });
 
   it.each([

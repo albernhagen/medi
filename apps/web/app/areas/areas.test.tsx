@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  afterPageDelete,
+  afterPageRename,
   areaForecastPath,
   deleteMessage,
   deleteSaved,
@@ -29,6 +31,9 @@ import type { AreasResult } from "./areas";
 import type { RowActions } from "./area-rows";
 import { SaveArea } from "./save-area";
 import { SaveAreaFormView } from "./save-area-form";
+
+// The forecast page's Rename and Delete use the app router, which only a Next.js page mounts.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh: () => {} }) }));
 
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
 
@@ -391,16 +396,83 @@ describe("SaveArea", () => {
     expect(html).toContain('<button type="submit">Save this area</button>');
   });
 
-  it("GivenASavedPointOrUnreadableAreas_WhenRendered_ThenShowsNothing", () => {
+  it("GivenASavedPoint_WhenRendered_ThenShowsRenameAndDeleteNamingTheAreaAndNoSaveButton", () => {
     const saved = { latitude: mesa.latitude, longitude: mesa.longitude };
-    expect(
-      renderToStaticMarkup(
-        <SaveArea result={{ ok: true, areas: [mesa] }} point={saved} place="Grand Mesa" />,
-      ),
-    ).toBe("");
+    const html = renderToStaticMarkup(
+      <SaveArea result={{ ok: true, areas: [mesa] }} point={saved} place="Grand Mesa" />,
+    );
+    expect(html).not.toContain("Save this area");
+    expect(html).toContain('<div class="area-controls">');
+    expect(plain(html)).toContain("Rename Mesa Lakes");
+    expect(plain(html)).toContain("Delete Mesa Lakes");
+    // Nothing is deleted or renamed by opening the page: no confirm step and no field yet.
+    expect(html).not.toContain("<input");
+    expect(html).not.toContain("can&#x27;t be undone");
+    expect(html).toContain('<p class="area-notice" role="status"></p>');
+  });
+
+  it("GivenTwoAreasAtOnePoint_WhenTheLinkNamesOne_ThenTheControlsAreForThatOne", () => {
+    const twin = { ...mesa, id: "a2", name: "Mesa North" };
+    const saved = { latitude: mesa.latitude, longitude: mesa.longitude };
+    const html = renderToStaticMarkup(
+      <SaveArea result={{ ok: true, areas: [mesa, twin] }} point={saved} place="X" areaId="a2" />,
+    );
+    expect(plain(html)).toContain("Rename Mesa North");
+    expect(plain(html)).not.toContain("Mesa Lakes");
+  });
+
+  it("GivenUnreadableAreas_WhenRendered_ThenShowsNothing", () => {
     expect(
       renderToStaticMarkup(<SaveArea result={{ ok: false }} point={point} place="Grand Mesa" />),
     ).toBe("");
+  });
+});
+
+describe("Rename and Delete on the forecast page (MEDI-317)", () => {
+  it("GivenARename_WhenDone_ThenStaysOnThePageAndAnnouncesIt", () => {
+    expect(afterPageRename("done", "Mesa Lakes", "Skyway")).toEqual({
+      step: "stay",
+      notice: "Renamed Mesa Lakes to Skyway.",
+    });
+  });
+
+  it.each(["refused", "unconfirmed"] as const)(
+    "GivenARename_When %s_ThenTheFieldKeepsTheNameWithTheReason",
+    (outcome) => {
+      const step = afterPageRename(outcome, "Mesa Lakes", "Skyway");
+      expect(step.step).toBe("error");
+      if (step.step !== "error") return;
+      if (outcome === "refused") expect(step.message).toBe(NAME_MESSAGE);
+      else expect(step.message).toContain("couldn't confirm that Mesa Lakes was renamed");
+      // The forecast page has no list to point at.
+      expect(step.message).not.toContain("list");
+    },
+  );
+
+  it("GivenADelete_WhenDone_ThenGoesToTheAreasPageWhichAnnouncesWhichArea", () => {
+    expect(afterPageDelete("done", "Mesa Lakes")).toEqual({
+      step: "areas",
+      notice: "Deleted Mesa Lakes.",
+    });
+  });
+
+  it("GivenTheAreaIsAlreadyGone_WhenRenamedOrDeleted_ThenGoesToTheAreasPageAndSaysSo", () => {
+    for (const step of [
+      afterPageRename("gone", "Mesa Lakes", "Skyway"),
+      afterPageDelete("gone", "Mesa Lakes"),
+    ]) {
+      expect(step.step).toBe("areas");
+      expect(step.step === "areas" && step.notice).toContain("Mesa Lakes was already gone");
+    }
+  });
+
+  it("GivenNoClearAnswerToADelete_WhenAnswered_ThenStaysOnThePageAndSaysSo", () => {
+    const step = afterPageDelete("unconfirmed", "Mesa Lakes");
+    expect(step.step).toBe("stay");
+    expect(step.step === "stay" && step.notice).toContain(
+      "couldn't confirm that Mesa Lakes was deleted",
+    );
+    expect(step.step === "stay" && step.notice).not.toContain("list");
   });
 });
 

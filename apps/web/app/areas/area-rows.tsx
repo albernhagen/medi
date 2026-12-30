@@ -5,7 +5,8 @@
 // focus always moves somewhere on the list: the row's Rename button after Save or Cancel, the next
 // row (or the "Areas" heading) after a delete. The outcome is announced in a status line. Since
 // the comparison table (MEDI-318) the rows sit under it, behind "Rename or delete an area", so the
-// table's rows carry no buttons.
+// table's rows carry no buttons. A saved area's forecast page has the same Rename and Delete
+// (area-controls.tsx, MEDI-317); a delete there comes back here, and the status line announces it.
 import {
   useEffect,
   useRef,
@@ -22,29 +23,17 @@ import {
   NAME_MAX,
   renameMessage,
   type ApiArea,
-  type RowOutcome,
 } from "./areas";
+import { attempt, takeNotice, type AreaActions } from "./area-controls";
 
 /** The server actions the rows call, passed in so tests can fake them. */
-export type RowActions = {
-  rename: (id: string, name: string) => Promise<RowOutcome>;
-  remove: (id: string) => Promise<RowOutcome>;
-};
+export type RowActions = AreaActions;
 
 /** The id of the page's "Areas" heading: where focus goes when no row is left. */
 export const HEADING_ID = "areas-heading";
 
 type Mode = "view" | "edit" | "confirm";
 type Focus = "rename" | "delete" | "input" | "cancel";
-
-/** An action that threw (a dropped connection, say) is an answer that never came. */
-async function attempt(call: () => Promise<RowOutcome>): Promise<RowOutcome> {
-  try {
-    return await call();
-  } catch {
-    return "unconfirmed";
-  }
-}
 
 /**
  * Ask before the server action: the refreshed list may drop the row before the action answers, and
@@ -269,6 +258,11 @@ export function AreaRows({
   children?: ReactNode;
 }) {
   const [notice, setNotice] = useState("");
+  // A delete from an area's forecast page (MEDI-317) is announced here, after the page opens.
+  useEffect(() => {
+    const left = takeNotice();
+    if (left) setNotice(left);
+  }, []);
   return (
     <>
       {areas.length === 0 ? (

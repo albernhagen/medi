@@ -79,7 +79,8 @@ export async function generateMetadata({
 //   Probability choice turns on when they arrive (MEDI-91).
 // - The user's saved areas, asked for at the start, so the page can offer "Save this area" for a
 //   point that isn't saved (MEDI-97). It saves in one step, named after the place the heading
-//   shows (MEDI-311). When the areas can't be read, the page shows as before.
+//   shows (MEDI-311). A saved area gets Rename and Delete there instead (MEDI-317). When the
+//   areas can't be read, the page shows as before.
 // - The snow depth measured at the nearest SNOTEL station, beside the snow by model table, only
 //   for a US point (MEDI-192). A Canadian or unknown point makes no call.
 // - The nearest SNOTEL station's depth and 24-hour new snow, as the last sentence of the "Right now"
@@ -155,6 +156,7 @@ export default async function ForecastPage({
               result={saved}
               point={parsed.coordinates}
               place={headingName(state.forecast.point)}
+              areaId={areaIdInput(params)}
             />
           </Suspense>
         ) : null
