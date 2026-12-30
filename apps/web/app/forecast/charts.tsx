@@ -54,8 +54,15 @@ import {
   dotOrder,
   hourAt,
   hourWords,
+  FREEZING_LABEL_WIDTH,
+  FREEZING_LEFT_X,
+  LABEL_INSET,
+  SOLID_NOTES,
+  SCALE_LABEL_WIDTH,
   isSideways,
+  labelSide,
   midnightHours,
+  solidLabelRight,
   nowHour,
   readingsAt,
   sliderBox,
@@ -112,6 +119,8 @@ interface Frame {
   hour: number;
   /** The hour the reader's clock is in, or null when it is outside the forecast. */
   now: number | null;
+  /** Whether the stake's readout box is drawn over the charts (not on phones). */
+  card: boolean;
 }
 
 function Svg({ frame, height, children }: { frame: Frame; height: number; children: ReactNode }) {
@@ -158,7 +167,7 @@ function TickLabels({
   y,
   ticks,
   unit,
-  side = "right",
+  side: preferred = "right",
 }: {
   frame: Frame;
   y: (v: number) => number;
@@ -166,13 +175,20 @@ function TickLabels({
   unit: string;
   side?: "left" | "right";
 }) {
+  const side = labelSide(
+    frame.x(frame.hour),
+    frame.width,
+    SCALE_LABEL_WIDTH,
+    preferred,
+    frame.card,
+  );
   return (
     <g>
       {ticks.map((t, i) => (
         <text
           key={t}
           className="tick"
-          x={side === "left" ? 4 : frame.width}
+          x={side === "left" ? LABEL_INSET : frame.width}
           y={y(t) - 5}
           textAnchor={side === "left" ? "start" : "end"}
         >
@@ -305,6 +321,14 @@ function SnowChart({
   const xs = frame.times.map((_, i) => frame.x(i));
   const lows = lowsOf(hourly.snowTotal);
   const lines = hourly.models.map((model) => ({ model, values: model.snowTotal }));
+  const solidHeights = lows.map((v) => (v === null ? null : bottom - y(v)));
+  const stakeX = frame.x(frame.hour);
+  const note = SOLID_NOTES.slice(phone ? 1 : 0)
+    .map(({ text, width }) => ({
+      text,
+      right: solidLabelRight(xs, solidHeights, width, 28, stakeX),
+    }))
+    .find((n) => n.right !== null) as { text: string; right: number } | undefined;
   const ends = endLabels(
     lines.flatMap(({ model, values }) => {
       const end = endHour(values);
@@ -315,8 +339,6 @@ function SnowChart({
     frame.width,
     top,
   );
-  const lastLow = lows.findLastIndex((v) => v !== null);
-  const solidTop = lastLow < 0 ? bottom : y(lows[lastLow]!);
   return (
     <Svg frame={frame} height={height}>
       <Grid frame={frame} y={y} ticks={ticks} top={top} bottom={bottom} />
@@ -332,9 +354,9 @@ function SnowChart({
           scaled(lows, y),
         )}
       />
-      {bottom - solidTop >= 24 ? (
-        <text className="solid-label" x={frame.x(lastLow) - 10} y={bottom - 12} textAnchor="end">
-          {phone ? "Every model has this" : "Every model has at least this much"}
+      {note ? (
+        <text className="solid-label" x={note.right} y={bottom - 12} textAnchor="end">
+          {note.text}
         </text>
       ) : null}
       <path
@@ -372,6 +394,15 @@ function TemperatureChart({ frame, hourly }: { frame: Frame; hourly: HourlyForec
     (t) => t % 20 === 0 && Math.abs(t - 32) >= 12,
   );
   const xs = frame.times.map((_, i) => frame.x(i));
+  const freezeLeft =
+    labelSide(
+      frame.x(frame.hour),
+      frame.width,
+      FREEZING_LABEL_WIDTH,
+      "right",
+      frame.card,
+      FREEZING_LEFT_X,
+    ) === "left";
   const lines = hourly.models.map((model) => ({
     model,
     values: model.hours.map((h) => h.temperature),
@@ -390,7 +421,12 @@ function TemperatureChart({ frame, hourly }: { frame: Frame; hourly: HourlyForec
       <line className="freezing" x1={0} x2={frame.width} y1={y(32)} y2={y(32)} />
       <ModelLines frame={frame} y={y} lines={lines} />
       <TickLabels frame={frame} y={y} ticks={ticks.slice(-1)} unit="°F" side="left" />
-      <text className="tick freezing-label" x={frame.width} y={y(32) + 16} textAnchor="end">
+      <text
+        className="tick freezing-label"
+        x={freezeLeft ? FREEZING_LEFT_X : frame.width}
+        y={y(32) + 16}
+        textAnchor={freezeLeft ? "start" : "end"}
+      >
         Freezing, 32°F
       </text>
       <StakeLine frame={frame} top={0} bottom={height} />
@@ -1072,6 +1108,7 @@ export function SnowField({
     times: hourly.times,
     hour,
     now: now === null ? null : nowHour(hourly.times, now),
+    card: !phone,
   };
   const read = readingsAt(shown, hour);
   const words = bands
