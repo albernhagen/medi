@@ -175,6 +175,8 @@ export interface PastSeasonLine {
   /** "1982-83, lowest peak on record", for the choice. */
   name: string;
   water: Value[];
+  /** Its February 29 is an empty day put in to line it up, not a missing reading. */
+  leapDayAdded: boolean;
 }
 
 /** Everything the chart needs, small enough to send to the browser once. */
@@ -249,8 +251,7 @@ function pastName(past: ApiPastSeason): string {
 
 /** The compared season's line. It crosses February 29 when only this season has one. */
 export function pastSeasonPath(chart: SeasonChart, past: PastSeasonLine): string {
-  const added = chart.water.length === 366 && past.water[LEAP_DAY] === null;
-  return valuesPath(past.water, chart.top, (day) => added && day === LEAP_DAY);
+  return valuesPath(past.water, chart.top, (day) => past.leapDayAdded && day === LEAP_DAY);
 }
 
 export function seasonChart(season: ApiSnowSeason): SeasonChart {
@@ -271,6 +272,7 @@ export function seasonChart(season: ApiSnowSeason): SeasonChart {
     label: p.label,
     name: pastName(p),
     water: alignPast(p.water, days.length),
+    leapDayAdded: p.water.length < days.length,
   }));
   // The scale holds every season there is to compare, so choosing one never rescales the chart.
   let highest = 10;

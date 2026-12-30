@@ -207,4 +207,19 @@ describe("a compared season", () => {
     expect(past.water.slice(150, 153)).toEqual([150, null, 151]);
     expect(pastSeasonPath(chart, past).match(/M/g)).toHaveLength(1);
   });
+
+  it("GivenTwoLeapSeasonsAndNoReadingOnThePastFebruary29_ThenItsLineLeavesAGap", () => {
+    const missing = numbered(2024);
+    const waterInches = missing.waterInches.map((v, i) => (i === 151 ? null : v));
+    const leap = season({
+      season: 2028,
+      seasonLabel: "2027-28",
+      days: sampleSeasonDays(2028),
+      pastSeasons: [{ ...missing, waterInches }],
+    });
+    const chart = seasonChart(leap);
+    const past = chart.past[0]!;
+    expect(past.water.slice(150, 153)).toEqual([150, null, 152]);
+    expect(pastSeasonPath(chart, past).match(/M/g)).toHaveLength(2);
+  });
 });
