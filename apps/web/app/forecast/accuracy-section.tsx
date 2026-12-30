@@ -1,5 +1,5 @@
 // The forecast accuracy section (MEDI-346): a table of how each weather model's water forecast has
-// compared with the nearest SNOTEL station over the last 60 days. The page streams it in on its
+// compared with the nearest SNOTEL or British Columbia snow station (MEDI-373) over the last 60 days. The page streams it in on its
 // own: the forecast shows while it loads, and a failure shows here only. Server-rendered.
 import { Suspense, type ReactNode } from "react";
 import { Measure } from "../../components/measure";
@@ -49,6 +49,7 @@ export function AccuracyTable({ view }: { view: AccuracyView }) {
           Station page
         </a>
       </p>
+      {view.attribution ? <p className="note quiet">{view.attribution}</p> : null}
       <table className="snow-table accuracy-table">
         <caption className="visually-hidden">
           Water forecast against {view.station}, {view.period}, smallest typical miss first
@@ -97,15 +98,24 @@ export async function LiveAccuracy({
         return (
           <AccuracyFrame>
             <p>
-              No SNOTEL snow station is within {MAX_STATION_MILES} miles of this point, so Medi has
-              no measured water to compare the models against.
+              No snow station is within {MAX_STATION_MILES} miles of this point, so Medi has no
+              measured water to compare the models against.
             </p>
           </AccuracyFrame>
         );
       case "not_enough_data":
         return (
           <AccuracyFrame>
-            <p>{notEnoughData("The nearest SNOTEL station")}</p>
+            <p>{notEnoughData("The nearest snow station")}</p>
+          </AccuracyFrame>
+        );
+      case "not_covered":
+        return (
+          <AccuracyFrame>
+            <p>
+              Alberta is not covered yet: Medi has no Alberta snow station data it can read, so it
+              can&apos;t score the models here.
+            </p>
           </AccuracyFrame>
         );
       case "unavailable":

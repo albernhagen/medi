@@ -1022,7 +1022,7 @@ definitions:
         type: array
       sources:
         items:
-          $ref: '#/definitions/main.SnowDepthSource'
+          $ref: '#/definitions/main.ForecastScoresSource'
         type: array
       station:
         $ref: '#/definitions/main.ForecastScoresStation'
@@ -1037,6 +1037,19 @@ definitions:
         type: string
       to:
         example: "2026-12-29"
+        type: string
+    type: object
+  main.ForecastScoresSource:
+    properties:
+      attribution:
+        example: Contains information licensed under the Open Government Licence -
+          British Columbia.
+        type: string
+      name:
+        example: USDA NRCS SNOTEL
+        type: string
+      url:
+        example: https://wcc.sc.egov.usda.gov/
         type: string
     type: object
   main.ForecastScoresStation:
@@ -1054,6 +1067,13 @@ definitions:
         type: string
       name:
         example: Red Mountain Pass
+        type: string
+      network:
+        description: 'Network is the station''s network: SNOTEL or BC snow station.'
+        enum:
+        - SNOTEL
+        - BC snow station
+        example: SNOTEL
         type: string
       url:
         example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713
@@ -2711,13 +2731,16 @@ paths:
     get:
       description: 'For one of the caller''s saved areas: for each model and each
         days-ahead value (1 to 3), over the 60 days that end yesterday at the nearest
-        SNOTEL station within 25 miles, the forecast water divided by the measured
-        water, the daily correlation and the days counted. A day with no reading or
-        no forecast is left out, never counted as 0. A score with fewer than 20 days
-        or less than 1 in of measured water has a null ratio and correlation. The
-        past forecasts are Open-Meteo''s previous runs at the station''s point and
-        elevation. No station in range is a 200 with status no_station. Scores are
-        cached per station for 6 hours.'
+        SNOTEL station within 25 miles (or, with none, the nearest British Columbia
+        snow station within 25 miles, its days in UTC and its water the larger of
+        the day''s precipitation and snow water gains; its source carries the Open
+        Government Licence - British Columbia attribution), the forecast water divided
+        by the measured water, the daily correlation and the days counted. A day with
+        no reading or no forecast is left out, never counted as 0. A score with fewer
+        than 20 days or less than 1 in of measured water has a null ratio and correlation.
+        The past forecasts are Open-Meteo''s previous runs at the station''s point
+        and elevation. No station in range is a 200 with status no_station. Scores
+        are cached per station for 6 hours.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -2745,7 +2768,8 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
         "502":
-          description: SNOTEL or Open-Meteo failed (code source_failed)
+          description: SNOTEL, British Columbia's source or Open-Meteo failed (code
+            source_failed)
           schema:
             $ref: '#/definitions/main.ErrorResponse'
         "503":
@@ -2753,7 +2777,7 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: Score each weather model's water forecast against the nearest SNOTEL
-        station
+        or British Columbia station
       tags:
       - areas
   /areas/{id}/glance:

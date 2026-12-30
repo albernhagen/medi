@@ -29,16 +29,19 @@ type ForecastScoresResponse struct {
 	From string `json:"from,omitempty" example:"2026-10-31"`
 	To   string `json:"to,omitempty" example:"2026-12-29"`
 	// MinDays and MinMeasuredInches are what a score needs before it has a ratio and correlation.
-	MinDays           int               `json:"minDays" example:"20"`
-	MinMeasuredInches float64           `json:"minMeasuredInches" example:"1"`
-	Scores            []ForecastScore   `json:"scores"`
-	Sources           []SnowDepthSource `json:"sources"`
+	MinDays           int                    `json:"minDays" example:"20"`
+	MinMeasuredInches float64                `json:"minMeasuredInches" example:"1"`
+	Scores            []ForecastScore        `json:"scores"`
+	Sources           []ForecastScoresSource `json:"sources"`
 }
 
-// ForecastScoresStation is the SNOTEL station the scores compare against.
+// ForecastScoresStation is the station the scores compare against: SNOTEL, or a British Columbia station
+// where no SNOTEL station is in range (MEDI-373).
 type ForecastScoresStation struct {
 	ID   string `json:"id" example:"713"`
 	Name string `json:"name" example:"Red Mountain Pass"`
+	// Network is the station's network: SNOTEL or BC snow station.
+	Network string `json:"network" example:"SNOTEL" enums:"SNOTEL,BC snow station"`
 	// Elevation is in feet.
 	Elevation float64 `json:"elevation" example:"11060"`
 	// Distance is from the area's point, in miles, in a straight line.
@@ -63,14 +66,27 @@ type ForecastScore struct {
 	Correlation *float64 `json:"correlation" example:"0.81"`
 }
 
-var forecastScoresSources = []SnowDepthSource{
-	{Name: snowpack.SourceName, URL: snowpack.SourceURL},
-	{Name: openMeteoSource.Name, URL: openMeteoSource.URL},
+// ForecastScoresSource credits one source. Attribution is the licence's statement, which must be shown
+// with the data; it is empty when the source asks for none.
+type ForecastScoresSource struct {
+	Name        string `json:"name" example:"USDA NRCS SNOTEL"`
+	URL         string `json:"url" example:"https://wcc.sc.egov.usda.gov/"`
+	Attribution string `json:"attribution,omitempty" example:"Contains information licensed under the Open Government Licence - British Columbia."`
+}
+
+// forecastScoresSources credits the station's network, then Open-Meteo. No station means SNOTEL's, as
+// before British Columbia's stations were added.
+func forecastScoresSources(network string) []ForecastScoresSource {
+	measured := ForecastScoresSource{Name: snowpack.SourceName, URL: snowpack.SourceURL}
+	if network == snowpack.NetworkBC {
+		measured = ForecastScoresSource{Name: snowpack.BCSourceName, URL: snowpack.BCSourceURL, Attribution: snowpack.BCAttribution}
+	}
+	return []ForecastScoresSource{measured, {Name: openMeteoSource.Name, URL: openMeteoSource.URL}}
 }
 
 // handleGetForecastScores godoc
-// @Summary Score each weather model's water forecast against the nearest SNOTEL station
-// @Description For one of the caller's saved areas: for each model and each days-ahead value (1 to 3), over the 60 days that end yesterday at the nearest SNOTEL station within 25 miles, the forecast water divided by the measured water, the daily correlation and the days counted. A day with no reading or no forecast is left out, never counted as 0. A score with fewer than 20 days or less than 1 in of measured water has a null ratio and correlation. The past forecasts are Open-Meteo's previous runs at the station's point and elevation. No station in range is a 200 with status no_station. Scores are cached per station for 6 hours.
+// @Summary Score each weather model's water forecast against the nearest SNOTEL or British Columbia station
+// @Description For one of the caller's saved areas: for each model and each days-ahead value (1 to 3), over the 60 days that end yesterday at the nearest SNOTEL station within 25 miles (or, with none, the nearest British Columbia snow station within 25 miles, its days in UTC and its water the larger of the day's precipitation and snow water gains; its source carries the Open Government Licence - British Columbia attribution), the forecast water divided by the measured water, the daily correlation and the days counted. A day with no reading or no forecast is left out, never counted as 0. A score with fewer than 20 days or less than 1 in of measured water has a null ratio and correlation. The past forecasts are Open-Meteo's previous runs at the station's point and elevation. No station in range is a 200 with status no_station. Scores are cached per station for 6 hours.
 // @Tags areas
 // @Produce json
 // @Param Authorization header string true "Bearer <Firebase ID token>"
@@ -78,7 +94,7 @@ var forecastScoresSources = []SnowDepthSource{
 // @Success 200 {object} ForecastScoresResponse
 // @Failure 401 {object} ErrorResponse "no valid token"
 // @Failure 404 {object} ErrorResponse "no such area for this user (code not_found)"
-// @Failure 502 {object} ErrorResponse "SNOTEL or Open-Meteo failed (code source_failed)"
+// @Failure 502 {object} ErrorResponse "SNOTEL, British Columbia's source or Open-Meteo failed (code source_failed)"
 // @Failure 503 {object} ErrorResponse "Open-Meteo's daily calls are used up (code daily_limit)"
 // @Router /areas/{id}/forecast-scores [get]
 func (app *App) handleGetForecastScores(c *gin.Context) {
@@ -112,11 +128,16 @@ func newForecastScoresResponse(areaID string, r forecastscore.Result) ForecastSc
 	resp := ForecastScoresResponse{
 		AreaID: areaID, Status: r.Status, From: r.From, To: r.To,
 		MinDays: forecastscore.MinDays, MinMeasuredInches: forecastscore.MinMeasuredInches,
-		Scores: make([]ForecastScore, 0, len(r.Scores)), Sources: forecastScoresSources,
+		Scores: make([]ForecastScore, 0, len(r.Scores)), Sources: forecastScoresSources(""),
 	}
 	if r.Station != nil {
 		st := r.Station
-		resp.Station = &ForecastScoresStation{ID: st.ID, Name: st.Name, Elevation: st.ElevationFt, Distance: st.DistanceMiles, URL: st.URL}
+		network := st.Network
+		if network == "" {
+			network = snowpack.NetworkSNOTEL
+		}
+		resp.Station = &ForecastScoresStation{ID: st.ID, Name: st.Name, Network: network, Elevation: st.ElevationFt, Distance: st.DistanceMiles, URL: st.URL}
+		resp.Sources = forecastScoresSources(network)
 	}
 	for _, s := range r.Scores {
 		resp.Scores = append(resp.Scores, ForecastScore{

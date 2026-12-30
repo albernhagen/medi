@@ -1988,7 +1988,7 @@ function modelScoreOf(value: unknown, periodDays: number): ApiModelScore | undef
 
 /**
  * The API's forecast accuracy JSON is untrusted input. The station is checked like the snow
- * depth's: its link https on the NRCS site. The period is two real dates, oldest first, at most
+ * depth's: its link https on the NRCS site, or, for a British Columbia station, on open.canada.ca. The period is two real dates, oldest first, at most
  * 60 days and a day of slack; each model's scored days fit in it, each model appears once, and the
  * gaps are finite inches. One odd field makes the whole answer unreadable, so the table never
  * shows a guessed score.
@@ -2006,7 +2006,12 @@ export function toApiForecastAccuracy(body: unknown): ApiForecastAccuracy | unde
   }
   // The page tells the user the station is within this distance, so a farther one is not shown.
   if (distance > MAX_STATION_MILES) return undefined;
-  if (new URL(url).hostname !== "wcc.sc.egov.usda.gov") return undefined;
+  // No network is SNOTEL, the answer before British Columbia's stations were added (MEDI-373). Each
+  // network's link must be on its own site.
+  const network = station.network ?? "SNOTEL";
+  if (network !== "SNOTEL" && network !== "BC snow station") return undefined;
+  const host = network === "SNOTEL" ? "wcc.sc.egov.usda.gov" : "open.canada.ca";
+  if (new URL(url).hostname !== host) return undefined;
   const from = text(body.from);
   const to = text(body.to);
   const span = daysBetween(from, to);
@@ -2019,7 +2024,7 @@ export function toApiForecastAccuracy(body: unknown): ApiForecastAccuracy | unde
     models.push(score);
   }
   return {
-    station: { id, name: stationName, elevation, distance, url },
+    station: { id, name: stationName, network, elevation, distance, url },
     from,
     to,
     models,

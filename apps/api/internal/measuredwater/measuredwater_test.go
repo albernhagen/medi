@@ -171,7 +171,7 @@ func TestRun_StoresDaysForMatchedStationsAndSkipsUnmatchedAreas(t *testing.T) {
 	store := &fakeStore{}
 	elev := fakeElevations{{37.9, -107.7}: 10500, {40.0, -105.0}: 5400, {37.9, -107.71}: 11100}
 	s := newTestService(p, elev, store, Options{})
-	areas := []Area{{37.9, -107.7}, {40.0, -105.0}, {37.9, -107.71}, {37.9, -107.7}, {45, -100}}
+	areas := []Area{{37.9, -107.7, 0}, {40.0, -105.0, 0}, {37.9, -107.71, 0}, {37.9, -107.7, 0}, {45, -100, 0}}
 	r, err := s.Run(context.Background(), areas)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +199,7 @@ func manyStations(n int) ([]snotel.Station, fakeElevations, []Area) {
 		lat, lon := 40+float64(i), -110.0
 		stations = append(stations, rawStation(fmt.Sprintf("%d:UT:SNTL", 100+i), lat, lon, 9000))
 		elev[[2]float64{lat, lon}] = 9000
-		areas = append(areas, Area{lat, lon})
+		areas = append(areas, Area{Latitude: lat, Longitude: lon})
 	}
 	return stations, elev, areas
 }
@@ -330,7 +330,7 @@ func TestRun_StoreFailureSkipsThoseStations(t *testing.T) {
 
 func TestRun_StationListFailureIsAnError(t *testing.T) {
 	p := &fakeProvider{stationsErr: errors.New("/stations returned status 500")}
-	_, err := newTestService(p, fakeElevations{}, &fakeStore{}, Options{}).Run(context.Background(), []Area{{40, -105}})
+	_, err := newTestService(p, fakeElevations{}, &fakeStore{}, Options{}).Run(context.Background(), []Area{{Latitude: 40, Longitude: -105}})
 	if !errors.Is(err, ErrNoStations) || len(p.batches) != 0 {
 		t.Errorf("err = %v", err)
 	}

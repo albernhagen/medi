@@ -1,8 +1,10 @@
 // Package firestorewater is the Firestore adapter for measuredwater.Store and measuredwater.RunLog
 // (MEDI-344, ADR-0148). It calls Firestore's REST API through internal/firestorerest.
 //
-//   - measuredWater/{triplet}_{YYYY-MM-DD}: one document per SNOTEL station and date, holding the triplet,
-//     the date, the pillow (WTEQ) and gauge (PREC) gains, the measured water and when it was written. A
+//   - measuredWater/{triplet}_{YYYY-MM-DD}: one document per station and date, holding the triplet (a
+//     British Columbia station's is BC:{id}, MEDI-373), its network (SNOTEL or BC snow station; a document
+//     written before MEDI-373 has none and is SNOTEL's), the date, the pillow (WTEQ) and gauge (PREC) gains,
+//     the measured water and when it was written. A
 //     missing value is null, never 0. Put writes up to maxWrites documents per commit, each a full
 //     overwrite, so a rerun replaces a day rather than adding one.
 //   - measuredWaterRuns/{YYYY-MM-DD}: the days that had a complete run, so the digest's several morning
@@ -82,6 +84,7 @@ func (s *Store) Put(ctx context.Context, days []measuredwater.Day) error {
 			"name": s.client.Name(Collection, id),
 			"fields": map[string]any{
 				"triplet":    map[string]any{"stringValue": d.Triplet},
+				"network":    map[string]any{"stringValue": d.Network},
 				"date":       map[string]any{"stringValue": d.Date},
 				"wteqGainIn": number(d.WTEQGainIn),
 				"precGainIn": number(d.PRECGainIn),

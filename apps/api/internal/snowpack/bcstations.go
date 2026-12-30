@@ -109,6 +109,21 @@ func inBCArea(latitude, longitude float64) bool {
 		longitude >= bcArea.minLon && longitude <= bcArea.maxLon
 }
 
+// InBCArea reports whether the point could have a British Columbia station in range. Callers outside this
+// package use it so a US point never asks the British Columbia source (MEDI-373).
+func InBCArea(latitude, longitude float64) bool { return inBCArea(latitude, longitude) }
+
+// NearestBCStation returns the British Columbia station nearest the point within maxMiles, with
+// DistanceMiles set and Network NetworkBC, or false when none is in range. Stations with no id or an
+// impossible position are left out.
+func NearestBCStation(raw []NetworkStation, latitude, longitude, maxMiles float64) (Station, bool) {
+	near := nearest(latitude, longitude, mapNetworkStations(raw), maxMiles, 1)
+	if len(near) == 0 {
+		return Station{}, false
+	}
+	return near[0], true
+}
+
 // mapNetworkStations keeps stations with an id and a position in range.
 func mapNetworkStations(raw []NetworkStation) []Station {
 	out := make([]Station, 0, len(raw))

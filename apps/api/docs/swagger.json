@@ -386,14 +386,14 @@
         },
         "/areas/{id}/forecast-scores": {
             "get": {
-                "description": "For one of the caller's saved areas: for each model and each days-ahead value (1 to 3), over the 60 days that end yesterday at the nearest SNOTEL station within 25 miles, the forecast water divided by the measured water, the daily correlation and the days counted. A day with no reading or no forecast is left out, never counted as 0. A score with fewer than 20 days or less than 1 in of measured water has a null ratio and correlation. The past forecasts are Open-Meteo's previous runs at the station's point and elevation. No station in range is a 200 with status no_station. Scores are cached per station for 6 hours.",
+                "description": "For one of the caller's saved areas: for each model and each days-ahead value (1 to 3), over the 60 days that end yesterday at the nearest SNOTEL station within 25 miles (or, with none, the nearest British Columbia snow station within 25 miles, its days in UTC and its water the larger of the day's precipitation and snow water gains; its source carries the Open Government Licence - British Columbia attribution), the forecast water divided by the measured water, the daily correlation and the days counted. A day with no reading or no forecast is left out, never counted as 0. A score with fewer than 20 days or less than 1 in of measured water has a null ratio and correlation. The past forecasts are Open-Meteo's previous runs at the station's point and elevation. No station in range is a 200 with status no_station. Scores are cached per station for 6 hours.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "areas"
                 ],
-                "summary": "Score each weather model's water forecast against the nearest SNOTEL station",
+                "summary": "Score each weather model's water forecast against the nearest SNOTEL or British Columbia station",
                 "parameters": [
                     {
                         "type": "string",
@@ -430,7 +430,7 @@
                         }
                     },
                     "502": {
-                        "description": "SNOTEL or Open-Meteo failed (code source_failed)",
+                        "description": "SNOTEL, British Columbia's source or Open-Meteo failed (code source_failed)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -3075,7 +3075,7 @@
                 "sources": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/main.SnowDepthSource"
+                        "$ref": "#/definitions/main.ForecastScoresSource"
                     }
                 },
                 "station": {
@@ -3093,6 +3093,23 @@
                 "to": {
                     "type": "string",
                     "example": "2026-12-29"
+                }
+            }
+        },
+        "main.ForecastScoresSource": {
+            "type": "object",
+            "properties": {
+                "attribution": {
+                    "type": "string",
+                    "example": "Contains information licensed under the Open Government Licence - British Columbia."
+                },
+                "name": {
+                    "type": "string",
+                    "example": "USDA NRCS SNOTEL"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://wcc.sc.egov.usda.gov/"
                 }
             }
         },
@@ -3116,6 +3133,15 @@
                 "name": {
                     "type": "string",
                     "example": "Red Mountain Pass"
+                },
+                "network": {
+                    "description": "Network is the station's network: SNOTEL or BC snow station.",
+                    "type": "string",
+                    "enum": [
+                        "SNOTEL",
+                        "BC snow station"
+                    ],
+                    "example": "SNOTEL"
                 },
                 "url": {
                     "type": "string",
