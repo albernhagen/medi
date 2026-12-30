@@ -1,4 +1,4 @@
-// Package firestorefactors is the Firestore adapter for waterfactor.Store (MEDI-355, ADR-0181). Each saved
+// Package firestorefactors is the Firestore adapter for waterfactor.Store (MEDI-355, ADR-0209). Each saved
 // location's factors are the document waterFactors/{latE2}_{lonE2}: the point in hundredths of a degree.
 // Its fields are latitude, longitude, station, network, from, to, computedAt and models: a map from the
 // model's name (such as gfs_seamless) to factor, days, measuredIn and forecastIn.

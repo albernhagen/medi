@@ -10,7 +10,7 @@
 - `videoTranscripts/{videoId}`: a transcript of each Chris Tomer video, and `geminiCalls/{YYYY-MM-DD}`, the day's Gemini requests (ADR-0146).
 - `videoSummaries/{videoId}-{place hash}`: what one video says for one county, written once; an empty text means it says nothing, or that two answers could not be used. `videoSummaryRuns/{videoId}` holds a hash of the saved points the job wrote that video for, so later runs look up no places. `videoSummaryCalls/{YYYY-MM-DD}` counts the Claude requests made for them, at most 15 a day, which `claudeCalls` counts too (ADR-0189).
 - `forecastRecords/{point}_{date}`: what each model forecast for one saved point (rounded to 0.01 degrees) on one date, as daily water and snow for up to 15 days. The `forecastcheck` job writes them from the saved forecasts. They never expire (ADR-0167).
-- `waterFactors/{point}`: one saved point's water factor per weather model (measured water over forecast water, 0.8 to 2.0), its station and period. Worked out from the nightly forecast scores and replaced each run; removed when the point no longer qualifies (ADR-0181).
+- `waterFactors/{point}`: one saved point's water factor per weather model (measured water over forecast water, 0.8 to 2.0), its station and period. Worked out from the nightly forecast scores and replaced each run; removed when the point no longer qualifies, but never because the scores list is empty (ADR-0209).
 
 **Firebase Auth** holds user accounts (its emulator today). The web server keeps the Firebase ID token in an HttpOnly cookie (`medi_session`, at most an hour).
 

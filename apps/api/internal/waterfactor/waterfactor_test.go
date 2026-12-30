@@ -311,16 +311,25 @@ func TestAllStaleScoresKeepEveryStoredFactor(t *testing.T) {
 	}
 }
 
-func TestTheLastLocationsFactorsAreRemovedWhenItIsDeletedOrLosesItsStation(t *testing.T) {
+func TestAnEmptyScoresListKeepsEveryStoredFactor(t *testing.T) {
 	for name, latest := range map[string][]LocationScores{
-		"only saved location deleted": nil,
-		"station out of range":        {{Point: red, Result: forecastscore.Result{Status: forecastscore.StatusNoStation}}},
+		"nil list":   nil,
+		"empty list": {},
 	} {
-		store := newStore(red)
-		report, err := NewService(fakeScores{latest: latest}, store, clock).Run(context.Background())
-		if err != nil || report.Removed != 1 || len(store.entries) != 0 {
-			t.Errorf("%s: report %+v, err %v, %d entries; want red removed", name, report, err, len(store.entries))
+		store := newStore(red, rogers)
+		_, err := NewService(fakeScores{latest: latest}, store, clock).Run(context.Background())
+		if !errors.Is(err, ErrNoScoresQualify) || store.applies != 0 || len(store.entries) != 2 {
+			t.Errorf("%s: err %v, %d writes, %d entries; want ErrNoScoresQualify and both kept", name, err, store.applies, len(store.entries))
 		}
+	}
+}
+
+func TestTheLastLocationsFactorsAreRemovedWhenItLosesItsStation(t *testing.T) {
+	store := newStore(red)
+	latest := []LocationScores{{Point: red, Result: forecastscore.Result{Status: forecastscore.StatusNoStation}}}
+	report, err := NewService(fakeScores{latest: latest}, store, clock).Run(context.Background())
+	if err != nil || report.Removed != 1 || len(store.entries) != 0 {
+		t.Errorf("report %+v, err %v, %d entries; want red removed", report, err, len(store.entries))
 	}
 }
 

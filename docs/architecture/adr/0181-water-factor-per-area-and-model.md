@@ -1,6 +1,6 @@
 ---
 title: Store a water factor per saved location and model, worked out from the nightly scores
-status: proposed
+status: superseded by ADR-0209
 date: 2026-12-30
 ---
 
