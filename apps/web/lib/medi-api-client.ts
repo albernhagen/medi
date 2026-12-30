@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiConditions,
@@ -65,6 +65,16 @@ import type {
   SnowDepthResult,
   SnowDepthSource,
 } from "../app/forecast/measured-depth";
+import {
+  SEASON_MAX_STATION_MILES,
+  type ApiPastSeason,
+  type ApiSeasonDay,
+  type ApiSeasonSummary,
+  type ApiSnowSeason,
+  type SeasonNetwork,
+  type SnowSeasonResult,
+  type SnowSeasonSource,
+} from "../app/forecast/season-snowpack";
 import type {
   ApiStationReading,
   SnowStationsSource,
@@ -205,6 +215,13 @@ export const REPORT_COMMENTS_MAX_CHARS = 20_000;
 export const SNOW_DEPTH_TIMEOUT_MS = 15_000;
 // The API always sends 30 days; more than this is not its answer.
 export const SNOW_DEPTH_MAX_DAYS = 60;
+// The season snowpack's own cap (MEDI-476): with nothing cached the API reads the station list, up to
+// 10 stations' recent water and one station's whole record. It streams in apart from the rest.
+export const SNOW_SEASON_TIMEOUT_MS = 20_000;
+// The API sends 10 past seasons plus the highest and lowest; more than this is not its answer.
+export const SNOW_SEASON_MAX_PAST = 20;
+// The deepest snowpacks on record hold under 200 inches of water; more is not a reading.
+export const SNOW_WATER_MAX_INCHES = 500;
 // The nearby stations' own cap (MEDI-299): the API reads up to 3 stations at the same time, each
 // with its own timeout. The "Right now" line streams in apart from the weather, so this only
 // bounds how long its station sentence can stay missing.
@@ -288,6 +305,7 @@ export type MediApiClientOptions = {
   reportsTimeoutMs?: number;
   caicDiscussionTimeoutMs?: number;
   snowDepthTimeoutMs?: number;
+  snowSeasonTimeoutMs?: number;
   snowStationsTimeoutMs?: number;
   accuracyTimeoutMs?: number;
   areasTimeoutMs?: number;
@@ -303,6 +321,7 @@ export type MediApiClient = WeatherForecastSource &
   PublicReportsSource &
   CaicDiscussionSource &
   SnowDepthSource &
+  SnowSeasonSource &
   SnowStationsSource &
   ForecastAccuracySource &
   AreasSource &
@@ -344,6 +363,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     reportsTimeoutMs = REPORTS_TIMEOUT_MS,
     caicDiscussionTimeoutMs = CAIC_DISCUSSION_TIMEOUT_MS,
     snowDepthTimeoutMs = SNOW_DEPTH_TIMEOUT_MS,
+    snowSeasonTimeoutMs = SNOW_SEASON_TIMEOUT_MS,
     snowStationsTimeoutMs = SNOW_STATIONS_TIMEOUT_MS,
     accuracyTimeoutMs = ACCURACY_TIMEOUT_MS,
     areasTimeoutMs = AREAS_TIMEOUT_MS,
@@ -672,6 +692,28 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return unavailable;
       }
       return { ok: true, depth };
+    },
+
+    async getSnowSeason(coordinates: Coordinates): Promise<SnowSeasonResult> {
+      const unavailable = { ok: false, failure: "unavailable" } as const;
+      const name = "snow season";
+      const answer = await get("/snow/season", coordinates, name, snowSeasonTimeoutMs);
+      if (answer.kind === "none") return unavailable;
+      // 404 {"code":"no_station"}: no station with a recent reading and a normal within 50 miles.
+      // 502 {"code":"source_failed"} and any other failure: "unavailable".
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "no_station") {
+          return { ok: false, failure: "no_station" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? unavailable;
+      }
+      const season = toApiSnowSeason(answer.body);
+      if (!season) {
+        log(`${name} returned an unexpected shape`);
+        return unavailable;
+      }
+      return { ok: true, season };
     },
 
     async getStationReading(coordinates: Coordinates): Promise<StationReadingResult> {
@@ -1206,8 +1248,11 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
   return { elevationFeet, weather, avalanche, station, elevations, snowpack };
 }
 
-/** A whole percent, 0 or more. No ceiling: the API sets none, and an early storm can pass 1,000. */
-function wholePercent(value: unknown): number | undefined {
+/**
+ * A whole number, 0 or more, such as a percent. No ceiling: the API sets none, and an early storm
+ * can pass 1,000%.
+ */
+function wholeNumber(value: unknown): number | undefined {
   const n = amount(value);
   return n !== undefined && Number.isInteger(n) ? n : undefined;
 }
@@ -1215,9 +1260,9 @@ function wholePercent(value: unknown): number | undefined {
 /** The glance's snowpack (MEDI-475), or undefined when any field is off. */
 function glanceSnowpackOf(value: unknown): ApiGlanceSnowpack | undefined {
   if (!isRecord(value)) return undefined;
-  const percentOfNormal = nullable(value.percentOfNormal, wholePercent);
+  const percentOfNormal = nullable(value.percentOfNormal, wholeNumber);
   const percentReason = nullable(value.percentReason, (v) => shortText(v, 40));
-  const percentOfPeak = nullable(value.percentOfPeak, wholePercent);
+  const percentOfPeak = nullable(value.percentOfPeak, wholeNumber);
   const waterInches = amount(value.waterInches);
   const normalInches = amount(value.normalInches);
   const date = shortText(value.date ?? "", 20);
@@ -2162,6 +2207,187 @@ export function toApiSnowDepth(body: unknown): ApiSnowDepth | undefined {
     days.push(day);
   }
   return { station: { id, name: name.trim(), elevation, distance, url }, days };
+}
+
+/** Inches of water a station can report. */
+function waterInches(value: unknown): number | undefined {
+  const n = amount(value);
+  return n !== undefined && n <= SNOW_WATER_MAX_INCHES ? n : undefined;
+}
+
+/** Inches of water, or null for a day with none. A field that isn't there at all is not a null. */
+function waterOrNull(value: unknown): Value | undefined {
+  return value === null ? null : waterInches(value);
+}
+
+/** Each network's own site, the only one its links may go to. */
+function onNetworkSite(url: string, network: SeasonNetwork): boolean {
+  const { hostname } = new URL(url);
+  switch (network) {
+    case "SNOTEL":
+      return hostname === "wcc.sc.egov.usda.gov";
+    // The API links the province's dataset page, which Canada's open data site hosts.
+    case "BC snow station":
+      return (
+        hostname === "open.canada.ca" || hostname === "gov.bc.ca" || hostname.endsWith(".gov.bc.ca")
+      );
+    case "AB snow station":
+      return hostname === "rivers.alberta.ca";
+  }
+}
+
+function seasonNetworkOf(value: unknown): SeasonNetwork | undefined {
+  return value === "SNOTEL" || value === "BC snow station" || value === "AB snow station"
+    ? value
+    : undefined;
+}
+
+/** Undefined when it is not a peak; the page writes its date, so the day must be in the month. */
+function usualPeakOf(value: unknown): NonNullable<ApiSeasonSummary["usualPeak"]> | undefined {
+  if (!isRecord(value)) return undefined;
+  const water = waterInches(value.waterInches);
+  const month = finite(value.month);
+  const day = finite(value.day);
+  if (water === undefined || month === undefined || day === undefined) return undefined;
+  if (!Number.isInteger(month) || !Number.isInteger(day)) return undefined;
+  // 2024 is a leap year, so February 29 passes.
+  const date = new Date(Date.UTC(2024, month - 1, day));
+  if (month < 1 || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
+  return { water, month, day };
+}
+
+function seasonSummaryOf(value: unknown): ApiSeasonSummary | undefined {
+  if (!isRecord(value)) return undefined;
+  const date = text(value.date);
+  const water = waterInches(value.waterInches);
+  const normal = waterInches(value.normalInches);
+  const percentOfNormal = nullable(value.percentOfNormal, wholeNumber);
+  const usualPeak = nullable(value.usualPeak, usualPeakOf);
+  const percentOfPeak = nullable(value.percentOfPeak, wholeNumber);
+  if (daysBetween(date, date) === undefined || water === undefined || normal === undefined) {
+    return undefined;
+  }
+  if (percentOfNormal === undefined || usualPeak === undefined || percentOfPeak === undefined) {
+    return undefined;
+  }
+  // The page says "too early" for a missing percent, so that must be why it is missing.
+  if (percentOfNormal === null && value.percentReason !== "too_early") return undefined;
+  return { date, water, normal, percentOfNormal, usualPeak, percentOfPeak };
+}
+
+function seasonDayOf(value: unknown): ApiSeasonDay | undefined {
+  if (!isRecord(value)) return undefined;
+  const date = text(value.date);
+  const water = waterOrNull(value.waterInches);
+  const normal = waterOrNull(value.normalInches);
+  const p10 = waterOrNull(value.p10Inches);
+  const p90 = waterOrNull(value.p90Inches);
+  const lowest = waterOrNull(value.lowestInches);
+  const highest = waterOrNull(value.highestInches);
+  if (water === undefined || normal === undefined) return undefined;
+  if (p10 === undefined || p90 === undefined) return undefined;
+  if (lowest === undefined || highest === undefined) return undefined;
+  return { date, water, normal, p10, p90, lowest, highest };
+}
+
+/** How many days the season ending in this year has: 365, or 366 with a February 29. */
+function seasonLength(season: number): number | undefined {
+  const span = daysBetween(`${season - 1}-10-01`, `${season}-09-30`);
+  return span === undefined ? undefined : span + 1;
+}
+
+/** A season's label as the API writes it: "2026-27" for 2027. */
+function isSeasonLabel(label: unknown, season: number): label is string {
+  return label === `${season - 1}-${String(season % 100).padStart(2, "0")}`;
+}
+
+function pastSeasonOf(value: unknown): ApiPastSeason | undefined {
+  if (!isRecord(value) || !Array.isArray(value.waterInches)) return undefined;
+  const season = finite(value.season);
+  if (season === undefined || !isSeasonLabel(value.label, season)) return undefined;
+  if (value.start !== `${season - 1}-10-01`) return undefined;
+  if (value.waterInches.length !== seasonLength(season)) return undefined;
+  if (typeof value.highestPeak !== "boolean" || typeof value.lowestPeak !== "boolean") {
+    return undefined;
+  }
+  const water: Value[] = [];
+  for (const item of value.waterInches) {
+    const inches = waterOrNull(item);
+    if (inches === undefined) return undefined;
+    water.push(inches);
+  }
+  const { label, highestPeak, lowestPeak } = value;
+  return { season, label, water, highestPeak, lowestPeak };
+}
+
+/**
+ * The API's season snowpack JSON is untrusted input. The station's and the source's links must be
+ * https on the network's own site; the days every date from October 1 to September 30, each value
+ * inches or null; each past season whole and listed once. One odd field makes the whole answer
+ * unreadable, so the page never draws or writes a guessed number.
+ */
+export function toApiSnowSeason(body: unknown): ApiSnowSeason | undefined {
+  if (!isRecord(body) || !isRecord(body.station) || !isRecord(body.source)) return undefined;
+  if (!isRecord(body.normal) || !Array.isArray(body.days) || !Array.isArray(body.pastSeasons)) {
+    return undefined;
+  }
+  const id = shortText(body.station.id, 40);
+  const name = shortText(body.station.name, 200)?.trim();
+  const network = seasonNetworkOf(body.station.network);
+  const elevation = finite(body.station.elevationFeet);
+  const distance = amount(body.station.distanceMiles);
+  const url = httpsUrl(body.station.url);
+  if (!id || !name || !network || !url || elevation === undefined || distance === undefined) {
+    return undefined;
+  }
+  if (!onNetworkSite(url, network) || distance > SEASON_MAX_STATION_MILES) return undefined;
+
+  const sourceName = shortText(body.source.name, 200)?.trim();
+  const sourceUrl = httpsUrl(body.source.url);
+  const attribution = shortText(body.source.attribution, 500);
+  if (!sourceName || !sourceUrl || attribution === undefined) return undefined;
+  if (!onNetworkSite(sourceUrl, network)) return undefined;
+
+  const summary = seasonSummaryOf(body.summary);
+  const period = shortText(body.normal.period, 100)?.trim();
+  const years = nullable(body.normal.years, wholeNumber);
+  // The page calls the normal a median, so it must be one.
+  if (!summary || body.normal.kind !== "median" || !period || years === undefined) return undefined;
+  if (years === 0) return undefined;
+
+  const season = finite(body.season);
+  if (season === undefined || !isSeasonLabel(body.seasonLabel, season)) return undefined;
+  if (body.days.length !== seasonLength(season)) return undefined;
+  const days: ApiSeasonDay[] = [];
+  for (const item of body.days) {
+    const day = seasonDayOf(item);
+    if (!day) return undefined;
+    const previous = days[days.length - 1]?.date;
+    // October 1 first, then every calendar day once: the chart counts entries as days.
+    if (previous ? !isNextDay(previous, day.date) : day.date !== `${season - 1}-10-01`) {
+      return undefined;
+    }
+    days.push(day);
+  }
+
+  if (body.pastSeasons.length > SNOW_SEASON_MAX_PAST) return undefined;
+  const pastSeasons: ApiPastSeason[] = [];
+  for (const item of body.pastSeasons) {
+    const past = pastSeasonOf(item);
+    if (!past || past.season >= season) return undefined;
+    if (pastSeasons.some((p) => p.season === past.season)) return undefined;
+    pastSeasons.push(past);
+  }
+  return {
+    station: { id, name, network, elevation, distance, url },
+    summary,
+    normal: { period, years },
+    season,
+    label: body.seasonLabel,
+    days,
+    pastSeasons,
+    source: { name: sourceName, url: sourceUrl, attribution },
+  };
 }
 
 /**

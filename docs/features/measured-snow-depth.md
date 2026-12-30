@@ -1,6 +1,6 @@
 # Measured snow depth on the forecast page
 
-A US point's forecast page shows how deep the snow has actually been: the last 30 days measured at the nearest SNOTEL station (the USDA's automatic mountain snow stations), in a "Measured snow depth" section under the snow field, beside the snow by model table above 1000 px (MEDI-192; moved by MEDI-290). Everything else on the page is a model's estimate. Nothing is replaced: this is the only measured snow on the page.
+A US point's forecast page shows how deep the snow has actually been: the last 30 days measured at the nearest SNOTEL station (the USDA's automatic mountain snow stations), in a "Measured snow depth" section under the snow field, beside the snow by model table above 1000 px (MEDI-192; moved by MEDI-290). The forecast itself is every model's estimate. Nothing is replaced. The season's water in the snow is a section of its own below it ([season snowpack chart](season-snowpack-chart.md)).
 
 ## Product
 

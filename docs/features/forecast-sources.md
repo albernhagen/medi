@@ -18,6 +18,7 @@ Each line starts with what the source is, then its links, separated by semicolon
 | Avalanche forecast       | An avalanche forecast loaded                                | The center's forecast for this zone, then the center's home page. A zone name that only repeats the center's id ("CAIC zone") is left out of the text.                                                           |
 | Regional Discussion      | The point's avalanche forecast is CAIC's                    | CAIC's site, where the Regional Discussion is.                                                                                                                                                                   |
 | Measured snow            | The snow depth or forecast accuracy table found a station   | Each station's own page: a SNOTEL station on the NRCS site, a British Columbia station on open.canada.ca. A station both use is linked once.                                                                     |
+| Season snowpack          | The season snowpack loaded (US and Canadian points)         | The data's source, then the station's page when it is a different one, then the licence's statement: the Province of British Columbia is credited when its station is used.                                      |
 
 The Environment Canada credit line stays as it was, with its licence link now reading "open data licence, eccc-msc.github.io".
 
@@ -29,7 +30,7 @@ The list is `MORE_FORECASTS` in `apps/web/app/forecast/sources-more-forecasts.ts
 
 ## Architecture
 
-- `apps/web/app/forecast/sources.ts` (domain, pure functions) turns each API answer into links: `forecastSourceLinks` for the models, the Open-Meteo point page, the elevation source and More forecasts (built into the page's view in `view.ts`); `discussionLinks`, `townLinks`, `avalancheLinks`, `caicLinks` and `stationLinks` for the streamed answers. Every link goes through `sourceLink`, which keeps it only when `httpsUrl` (`apps/web/lib/https-url.ts`, shared with the API client) accepts it.
+- `apps/web/app/forecast/sources.ts` (domain, pure functions) turns each API answer into links: `forecastSourceLinks` for the models, the Open-Meteo point page, the elevation source and More forecasts (built into the page's view in `view.ts`); `discussionLinks`, `townLinks`, `avalancheLinks`, `caicLinks`, `stationLinks` and `seasonLinks` for the streamed answers. Every link goes through `sourceLink`, which keeps it only when `httpsUrl` (`apps/web/lib/https-url.ts`, shared with the API client) accepts it.
 - `apps/web/app/forecast/sources-view.tsx` renders a line (`SourceLine`), a streamed line (`SourceLineSlot`, in its own Suspense boundary, so a slow answer never holds up the others) and More forecasts.
 - `page.tsx` passes the streamed lines to the screen from the answers it already asks for. No new API call or field: every URL was already in an API answer, or is a fixed address, or is built from the point's latitude and longitude.
 - Tests: `sources.test.tsx`.

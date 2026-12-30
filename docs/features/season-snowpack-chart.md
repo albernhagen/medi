@@ -1,0 +1,35 @@
+# Season snowpack chart on the forecast page
+
+The forecast page says how this winter's snowpack compares with normal and draws the season's chart: the water in the snow climbing against the normal, over the range of past winters (MEDI-476). It works for US and Canadian points alike. The numbers come from `GET /snow/season` ([snowpack against normal](snowpack-normals.md)). They are snow water equivalent, the water held in the snow, never depth.
+
+One in, one out: the section adds one link, "Snowpack", to the "On this page" row and replaces nothing. The measured snow depth section stays, because depth has no published normal and covers only 30 days.
+
+## Product
+
+- **Near the top**, directly under "Right now": "Snowpack is 124% of normal at Red Mountain Pass, 0.5 miles away." It links to the section. There is no line while it loads, when it is too early in the season to compare, when no station is in range, or when the call fails.
+- **"Snowpack this season"**, after "Measured snow depth", full width:
+  - "124% of normal", or "Too early to compare" when the normal is under 1 inch. Then "11.8″ of water in the snow on Tue, Dec 29. Normal for the date is 9.5″." and "47% of the usual peak, 25.0″ around April 25.", left out when the station has no usual peak.
+  - The station with its network, distance and elevation, a link to its page, what the normal is made from ("Normal is the 1991 to 2020 median." for SNOTEL, "Normal is the median of 32 years on record." for British Columbia and Alberta), and that the figures are water, not depth.
+- **The chart** runs from October 1 to September 30, in inches of water from 0. A pale area covers the lowest to the highest past season and a stronger one the 10th to the 90th percentile. The normal is a dashed line. This season is the thickest line and ends in a dot at the latest reading. A day with no reading is a gap, never 0. A key names each mark in words. In Alberta only the last 5 days of this season exist, so its line is that short.
+- **Compare a season**: a choice of the past seasons in the answer, with the highest and lowest peaks on record labelled. The chosen one is a further line in its own colour and dash, None at first. Every season is already on the page, so choosing one makes no request. Seasons line up by calendar date across leap years.
+- **Reading a date**: hover, drag, tap, or use the slider under the chart, which takes the arrow keys. The reading gives the date, this season, normal, percent of normal and the compared season. The percent is hidden when the normal is under 1 inch. A date after the latest reading says "Not yet"; an earlier one with none says "No reading".
+- **Screen readers** skip the drawing. The slider announces each date's reading with units in words, and a hidden table has one row per month, the 1st.
+- **States**, one sentence each: loading; no station within 50 miles with a recent reading and a normal; too many requests; the call failed. The rest of the page shows in every case.
+- **Sources** links the data's source and the station's page, with the statement the licence asks for. A British Columbia station credits the Province of British Columbia.
+- A point outside the US and Canada, or with no known country, has no section and makes no call.
+- Design rules: `design.md`, Snowpack this season.
+
+## Architecture
+
+- `apps/web/app/forecast/season-snowpack.ts` (domain): the answer's types, the `SnowSeasonSource` port, when to ask (`asksSnowSeason`), the words, the chart's paths and scale, a date's reading, and lining a past season up with this one. Pure functions; tested in `season-snowpack.test.ts`.
+- The API keeps its summary for an hour and its history for six, so the summary can be a day ahead. The chart takes the summary's figures for its day, so the words and the chart agree.
+- `apps/web/lib/medi-api-client.ts` (adapter): `getSnowSeason` calls `GET /snow/season` with a 20-second timeout. 404 `no_station` becomes "no station"; 429 the rate limit's sentence; anything else that fails is "unavailable". `toApiSnowSeason` checks the untrusted answer: links https and on the network's own site (`wcc.sc.egov.usda.gov` for SNOTEL; `open.canada.ca`, where the API's link to the province's dataset goes, or `gov.bc.ca` for British Columbia; `rivers.alberta.ca` for Alberta), a station within 50 miles, every day from October 1 to September 30 once, each value 0 to 500 inches or null, and at most 20 past seasons, each whole. One odd field makes the whole answer unreadable. Tests: `apps/web/lib/snow-season-client.test.ts`.
+- `apps/web/app/forecast/season-snowpack-section.tsx`: the line and the section, each in its own Suspense boundary, from one shared answer.
+- `apps/web/app/forecast/season-snowpack-chart.tsx`: the one browser component. The SVG stretches to its box with strokes that keep their width, and its text is HTML, so it never shrinks or scrolls sideways at 360 px.
+- `apps/web/app/forecast/plot-pointer.ts`: the mouse and touch rules for moving a chart's marker, shared with the snow stake.
+- `load.ts`, `page.tsx` and `forecast-screen.tsx` ask for it once the forecast is in and place it. It adds one API request to a forecast page ([rate limit](rate-limit.md)).
+- Page tests: `season-snowpack-page.test.tsx`.
+
+## Security
+
+No new trust boundary: the Next.js server calls Medi's own API with the session's token, and the browser never calls it. Links are limited to the hosts above and text is rendered as text. See [forecast sources](../security/forecast-sources.md).

@@ -5,29 +5,29 @@ The API answers at most 120 requests a minute per signed-in user, however many A
 ## Product
 
 - Each signed-in user has a count of requests in a one-minute window on each API instance. The window starts at that user's first request to that instance.
-- Each instance allows its share: the limit divided by the most instances that may run, rounded down. With the default of 1 instance that is the whole 120. Set to 3, each instance allows 40 a minute, so 3 together allow 120 ([ADR-0140](../architecture/adr/0140-per-user-rate-limit-across-instances.md)), and with only one of them running a user gets 40, about four forecast pages: raise the setting only together with Cloud Run's maximum instances.
+- Each instance allows its share: the limit divided by the most instances that may run, rounded down. With the default of 1 instance that is the whole 120. Set to 3, each instance allows 40 a minute, so 3 together allow 120 ([ADR-0140](../architecture/adr/0140-per-user-rate-limit-across-instances.md)), and with only one of them running a user gets 40, about three forecast pages: raise the setting only together with Cloud Run's maximum instances.
 - Past the limit the API answers HTTP 429 with `{"error": "...", "code": "rate_limited"}` and a `Retry-After` header in whole seconds until the window ends. The handler does not run.
 - Around a window's end a user can send up to twice the limit within a few seconds, never more in any minute; the daily caps bound the cost ([ADR-0093](../architecture/adr/0093-per-user-rate-limit-in-memory.md)).
 - Other users are not affected. When the window ends, the user is served again.
 - `GET /health`, `GET /ping` and, on a developer machine, `/swagger` have no limit. Requests that fail sign-in are not counted: the limit sits after the sign-in check and keys on the Firebase user ID.
 - Every signed-in route shares one limit. Routes that call Claude have no lower limit yet.
 - The limit is sized from what the web app sends ([ADR-0172](../architecture/adr/0172-per-user-rate-limit-sized-from-page-requests.md), MEDI-487). Opening, saving and renaming five areas within three minutes, then opening Areas, stays under it, and so does Areas with 25 areas followed by three forecast pages in a minute.
-- When the limit is reached, each part of the forecast page and the Areas page says there were too many requests and when to try again, from `Retry-After` ("Try again in 40 seconds"; "in a minute" without it). That covers the forecast, the avalanche forecast, both discussions, the chance bands, the measured snow depth, the accuracy table, the AI summary, the Canadian town forecast, the public reports, the Areas list and each Areas row. None of them says the data didn't load. Place search says so in its own words. The "Right now" line leaves its station sentence out, as it does on any failure.
+- When the limit is reached, each part of the forecast page and the Areas page says there were too many requests and when to try again, from `Retry-After` ("Try again in 40 seconds"; "in a minute" without it). That covers the forecast, the avalanche forecast, both discussions, the chance bands, the measured snow depth, the season snowpack, the accuracy table, the AI summary, the Canadian town forecast, the public reports, the Areas list and each Areas row. None of them says the data didn't load. Place search says so in its own words. The "Right now" line leaves its station sentence out, as it does on any failure.
 
 ## Requests per page
 
 Counted by `apps/web/app/areas/request-count.test.tsx` against a fake API. Change these numbers, the test and the scenario tests in `apps/api/cmd/api/ratelimit_test.go` together.
 
-| What the user does                   | API requests | Which                                                                                                                                                                         |
-| ------------------------------------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Opens a forecast page                | up to 11     | Saved areas, forecast, NWS discussion, avalanche forecast, CAIC discussion, snow depth, nearest station, accuracy, probabilities, a saved area's AI summary and video summary |
-| Saves an area from a forecast page   | 12           | `POST /areas`, then the forecast page once more: Next.js renders the current page again in a server action's answer when the action revalidates a path                        |
-| Renames an area on its forecast page | 12           | `PATCH /areas/{id}`, then the forecast page once more. The page no longer refreshes itself after a rename, which loaded it a second time (23)                                 |
-| Opens Areas with 25 saved areas      | 28           | The list, one glance per area, `GET /me` for the owner's invites link, and `GET /avalanche/zones` for the map                                                                 |
-| Clicks a place on the Areas map      | 1            | `GET /location/forecast-point`. Panning and zooming make none                                                                                                                 |
-| Saves a place from the Areas map     | up to 29     | `POST /areas`, then the Areas page once more (28 when the save makes 25 areas), for the same reason as a save from a forecast page                                            |
+| What the user does                   | API requests | Which                                                                                                                                                                                          |
+| ------------------------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Opens a forecast page                | up to 12     | Saved areas, forecast, NWS discussion, avalanche forecast, CAIC discussion, snow depth, season snowpack, nearest station, accuracy, probabilities, a saved area's AI summary and video summary |
+| Saves an area from a forecast page   | 13           | `POST /areas`, then the forecast page once more: Next.js renders the current page again in a server action's answer when the action revalidates a path                                         |
+| Renames an area on its forecast page | 13           | `PATCH /areas/{id}`, then the forecast page once more. The page no longer refreshes itself after a rename, which loaded it a second time (25)                                                  |
+| Opens Areas with 25 saved areas      | 28           | The list, one glance per area, `GET /me` for the owner's invites link, and `GET /avalanche/zones` for the map                                                                                  |
+| Clicks a place on the Areas map      | 1            | `GET /location/forecast-point`. Panning and zooming make none                                                                                                                                  |
+| Saves a place from the Areas map     | up to 29     | `POST /areas`, then the Areas page once more (28 when the save makes 25 areas), for the same reason as a save from a forecast page                                                             |
 
-A Canadian point makes fewer: no NWS discussion, snow depth, station or accuracy, but the town forecast and public reports. The page title, the area header and the page share one answer per call within a request.
+A Canadian point makes fewer: no NWS discussion, snow depth, station or accuracy, but the season snowpack, the town forecast and public reports. The page title, the area header and the page share one answer per call within a request.
 
 ## Settings
 
