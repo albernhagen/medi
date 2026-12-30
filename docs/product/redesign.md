@@ -109,6 +109,16 @@ AI models use the colour of the model they learn from, with a dashed line. Past 
 
 **Station table.** Up to three SNOTEL stations within 15 miles, nearest first: name, elevation, distance, depth, new snow over 24 hours, 3 days and 7 days, water content and air temperature. Each opens its 30-day depth chart.
 
+## Elevations
+
+Andy, 2026-12-29: "i'm curious at the pass but i'm also curious 1500ft up to where I'd skin to go ski." A saved area follows up to three elevations of its place, the place's own first (MEDI-348, MEDI-350). See `docs/features/forecast-elevations.md`.
+
+- **Forecast header.** Under the area name, one segment per elevation, label over feet ("Pass" over "11,018 ft"). The place's own is first and shown by default. The choice is in the address (`&elevation=12500`). An area with one elevation shows no switch. "Edit elevations" sits beside it: up to three rows of a label and feet, the first fixed at the place's own feet.
+- **What moves.** Right now, the storm headline, the 14 days, hour by hour with its chances, and the snow by model table are worked out at the chosen elevation from the place's own forecast, with no Open-Meteo call. The avalanche danger, the forecasters' words and the stations stay the place's. The danger drawing marks the chosen elevation's band only when the center gives band elevations; none does yet, so it marks nothing.
+- **The note.** While another elevation is shown, a quiet line under the switch says it was worked out from the forecast at the place's own elevation, that temperature and the rain or snow line follow the height, and that water and wind are the same at every elevation.
+- **Areas table.** For an area with more than one elevation, each snow column is the lowest to highest across them ("4–7"), and "Snow at N elevations" under the name lists each one's numbers. The glance works them out from the stored forecast: no Open-Meteo call.
+- **Daily email.** Unchanged: the place's own elevation only.
+
 ## Daily email
 
 1. A table with a row per area: danger today, snow for the next 24 hours, 3 days and 7 days, peak gust, and any warning.

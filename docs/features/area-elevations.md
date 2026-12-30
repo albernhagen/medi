@@ -1,6 +1,6 @@
 # Area elevations
 
-A saved area can follow up to three elevations of one place, and the forecast and chances routes can answer for any of them without asking Open-Meteo again (MEDI-348, [ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)). A tourer at Red Mountain Pass (11,018 ft) can follow the pass and the slope 1,500 ft above it. The API holds the elevations; the web elevation switch is a later ticket. Security notes: [area-elevations.md](../security/area-elevations.md).
+A saved area can follow up to three elevations of one place, and the forecast and chances routes can answer for any of them without asking Open-Meteo again (MEDI-348, [ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)). A tourer at Red Mountain Pass (11,018 ft) can follow the pass and the slope 1,500 ft above it. The API holds the elevations; the web's switch, editor and Areas table ranges are [forecast-elevations.md](forecast-elevations.md) (MEDI-350). Security notes: [area-elevations.md](../security/area-elevations.md).
 
 One in, one out: adds a field to areas and two area routes. Nothing goes: the area's single `elevationFeet` stays, since it is the place's own elevation and the first entry of the list.
 

@@ -25,8 +25,10 @@ type CachedForecastProvider interface {
 // TodayService gives a saved area's weather for its glance on the Areas page (MEDI-135, MEDI-293): today's
 // snow, gust, high and low, and the snow ranges for the next 24 hours, 3 days and 7 days. ErrDailyLimit
 // (errors.Is with openmeteo.ErrDailyLimit) means the glance's calls are used up and nothing recent is saved.
+// Each of elevationsFeet gets its own snow ranges in Today.AtElevations (MEDI-350), worked out from the
+// same forecast at the point's own elevation, so they cost no Open-Meteo call.
 type TodayService interface {
-	GetToday(point types.ForecastPoint) (*Today, error)
+	GetToday(point types.ForecastPoint, elevationsFeet ...float64) (*Today, error)
 }
 
 // GlanceCapShare is the part of the daily Open-Meteo cap the glance may spend on forecasts that are not
@@ -87,6 +89,17 @@ type Today struct {
 	// model has the whole day.
 	HighF *float64
 	LowF  *float64
+	// AtElevations are the snow ranges at the other elevations GetToday was asked for, in the order asked,
+	// worked out from the same forecast (ADR-0161). An elevation out of range is left out.
+	AtElevations []ElevationSnow
+}
+
+// ElevationSnow is the glance's snow ranges at another elevation of the same place.
+type ElevationSnow struct {
+	Feet    float64
+	Next24h *SnowRange
+	Next3d  *SnowRange
+	Next7d  *SnowRange
 }
 
 // NoSnow is the forecast page's rule: the high rounds to 0.0 inches. False when no model has the day.
@@ -153,19 +166,22 @@ func NewTodayServiceWithProviders(forecasts CachedForecastProvider, fetcher Fore
 // GetToday uses the page's full forecast when it is in memory and fresh. Otherwise it asks fetcher, which
 // serves a saved forecast with no call. When fetcher fails, the page's forecast up to the stale time old
 // is used.
-func (s *todayService) GetToday(point types.ForecastPoint) (*Today, error) {
+func (s *todayService) GetToday(point types.ForecastPoint, elevationsFeet ...float64) (*Today, error) {
 	lat, lon, elev := point.Coordinates.Latitude, point.Coordinates.Longitude, point.Elevation.Meters
 	tz, err := s.timezoneService.GetTimezone(lat, lon)
 	if err != nil {
 		return nil, fmt.Errorf("failed to determine timezone: %w", err)
 	}
+	from := func(resp *openmeteo.ForecastAPIResponse) (*Today, error) {
+		return todayAt(resp, s.now(), point.Elevation.Feet, elevationsFeet)
+	}
 	if full := s.forecasts.Cached(lat, lon, elev, s.forecastDays, tz); full != nil {
-		return todayFrom(full, s.now())
+		return from(full)
 	}
 	full, err := s.fetcher.GetForecast(lat, lon, elev, s.forecastDays, tz)
 	if err != nil {
 		if stale := s.forecasts.CachedStale(lat, lon, elev, s.forecastDays, tz); stale != nil {
-			return todayFrom(stale, s.now())
+			return from(stale)
 		}
 		if errors.Is(err, openmeteo.ErrDailyLimit) {
 			s.logger.Warn("open-meteo daily limit reached", "error", err)
@@ -174,7 +190,54 @@ func (s *todayService) GetToday(point types.ForecastPoint) (*Today, error) {
 		}
 		return nil, fmt.Errorf("failed to get the forecast: %w", err)
 	}
-	return todayFrom(full, s.now())
+	return from(full)
+}
+
+// todayAt is todayFrom plus the snow ranges at each of elevationsFeet, worked out from the same answer at
+// ownFeet with the forecast route's derived columns (derivedSnowColumns). The answer is never changed.
+func todayAt(resp *openmeteo.ForecastAPIResponse, now time.Time, ownFeet float64, elevationsFeet []float64) (*Today, error) {
+	today, err := todayFrom(resp, now)
+	if err != nil || len(elevationsFeet) == 0 {
+		return today, err
+	}
+	starts, hourStart, err := hourStarts(resp, now)
+	if err != nil {
+		return nil, err
+	}
+	next24 := windowHours(starts, hourStart, Next24Hours)
+	next3d := windowHours(starts, hourStart, Next3Days)
+	next7d := windowHours(starts, hourStart, Next7Days)
+	for _, feet := range elevationsFeet {
+		if !ValidElevation(ownFeet, feet) {
+			continue
+		}
+		columns, _, _ := derivedSnowColumns(resp, TemperatureShiftF(ownFeet, feet))
+		consensus := consensusColumns(columns)
+		today.AtElevations = append(today.AtElevations, ElevationSnow{
+			Feet:    feet,
+			Next24h: snowRange(consensus, next24),
+			Next3d:  snowRange(consensus, next3d),
+			Next7d:  snowRange(consensus, next7d),
+		})
+	}
+	return today, nil
+}
+
+// hourStarts parses the answer's hours in its time zone, with the start of the current hour there.
+func hourStarts(resp *openmeteo.ForecastAPIResponse, now time.Time) (map[int]time.Time, time.Time, error) {
+	location, err := time.LoadLocation(resp.Timezone)
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("failed to load timezone location %s: %w", resp.Timezone, err)
+	}
+	local := now.In(location)
+	hourStart := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), 0, 0, 0, location)
+	starts := make(map[int]time.Time, len(resp.Hourly.Time))
+	for i, t := range resp.Hourly.Time {
+		if parsed, err := time.ParseInLocation("2006-01-02T15:04", t, location); err == nil {
+			starts[i] = parsed
+		}
+	}
+	return starts, hourStart, nil
 }
 
 // todayFrom adds up the answer's hours in its time zone with the code the forecast page uses

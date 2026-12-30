@@ -64,6 +64,7 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
       ok: true,
       glance: {
         elevationFeet: 10318,
+        elevations: [],
         weather: {
           status: "ok",
           snow: { low: 0.5, middle: 1.4, high: 3 },
@@ -199,5 +200,34 @@ describe("toApiGlance", () => {
   it("GivenADateButNoDayName_ThenTheDateNamesTheDay", () => {
     const glance = toApiGlance({ ...answer, avalanche: { ...answer.avalanche, dayName: "" } });
     expect(glance?.avalanche.dayName).toBe("2026-12-27");
+  });
+});
+
+describe("the glance's elevations (MEDI-350)", () => {
+  const pass = {
+    label: "Pass",
+    feet: 11018,
+    next24h: { low: 1, high: 3, models: 7 },
+    next3d: null,
+    next7d: null,
+  };
+
+  it("GivenElevationsInTheAnswer_WhenRead_ThenKeepsEach", () => {
+    expect(toApiGlance({ ...answer, elevations: [pass] })?.elevations).toEqual([pass]);
+  });
+
+  it("GivenAnOlderApi_WhenRead_ThenNoElevations", () => {
+    expect("elevations" in answer).toBe(false);
+    expect(toApiGlance(answer)?.elevations).toEqual([]);
+  });
+
+  it("GivenAnOddElevation_WhenRead_ThenTheGlanceIsUnreadable", () => {
+    for (const odd of [
+      [{ ...pass, next24h: "lots" }],
+      [{ ...pass, feet: "high" }],
+      [pass, pass, pass, pass],
+    ]) {
+      expect(toApiGlance({ ...answer, elevations: odd })).toBeUndefined();
+    }
   });
 });

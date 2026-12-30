@@ -72,9 +72,35 @@ export function highestDanger(day: ApiBandDangers | null): number | null {
   return levels.length > 0 ? Math.max(...levels) : null;
 }
 
-/** The weather window's range, only when the weather answered. */
-function windowOf(glance: ApiGlance, key: "next24h" | "next3d" | "next7d"): ApiSnowRange | null {
-  return glance.weather.status === "ok" ? glance.weather[key] : null;
+export type SnowWindow = "next24h" | "next3d" | "next7d";
+
+/**
+ * The weather window's range, only when the weather answered. For an area that follows more than
+ * one elevation (MEDI-350) it is the lowest to the highest across them: the lowest model at any
+ * elevation to the highest model at any. The API works the other elevations out from the stored
+ * forecast, so they cost no Open-Meteo call. An elevation with no range for the window adds nothing.
+ */
+export function windowOf(glance: ApiGlance, key: SnowWindow): ApiSnowRange | null {
+  if (glance.weather.status !== "ok") return null;
+  const elevations = glance.elevations ?? [];
+  if (elevations.length < 2) return glance.weather[key];
+  const ranges = elevations.flatMap((e) => (e[key] ? [e[key]] : []));
+  if (ranges.length === 0) return glance.weather[key];
+  return {
+    low: Math.min(...ranges.map((r) => r.low)),
+    high: Math.max(...ranges.map((r) => r.high)),
+    models: Math.max(...ranges.map((r) => r.models)),
+  };
+}
+
+/** One line per followed elevation for the row's detail, or none for an area with one elevation. */
+export function elevationLines(glance: ApiGlance): string[] {
+  const elevations = glance.elevations ?? [];
+  if (glance.weather.status !== "ok" || elevations.length < 2) return [];
+  return elevations.map(
+    (e) =>
+      `${e.label}, ${Math.round(e.feet).toLocaleString("en-US")} ft: next 24 h ${snowRangeText(e.next24h)}, 3 days ${snowRangeText(e.next3d)}, 7 days ${snowRangeText(e.next7d)}`,
+  );
 }
 
 /**
@@ -261,8 +287,8 @@ function weatherProblem(glance: ApiGlance): string | null {
 }
 
 /** A forecast snow cell: the window's range, a dash when no model covers it, or why there is none. */
-export function snowCellText(glance: ApiGlance, key: "next24h" | "next3d" | "next7d"): string {
-  return weatherProblem(glance) ?? snowRangeText(glance.weather[key]);
+export function snowCellText(glance: ApiGlance, key: SnowWindow): string {
+  return weatherProblem(glance) ?? snowRangeText(windowOf(glance, key));
 }
 
 /** The Last 24 h cell: the nearest SNOTEL station's measured new snow, or a dash. */

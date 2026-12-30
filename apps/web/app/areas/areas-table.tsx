@@ -14,6 +14,7 @@ import {
   COLUMN_GROUPS,
   COLUMNS,
   DEFAULT_SORT,
+  elevationLines,
   fetchTimeText,
   GROUP_LABELS,
   gustText,
@@ -27,6 +28,7 @@ import {
   sortRows,
   temperatureText,
   WARNING_MESSAGE,
+  windowOf,
   writeSort,
   type AreaSort,
   type Column,
@@ -139,7 +141,7 @@ function DangerCell({ glance }: { glance: ApiGlance }) {
 
 /** The 7-day range as a bar against the snowiest area, so the column reads at a glance. */
 function SnowBar({ glance, scale }: { glance: ApiGlance; scale: number }) {
-  const week = glance.weather.status === "ok" ? glance.weather.next7d : null;
+  const week = windowOf(glance, "next7d");
   if (!week) return null;
   const top = Math.max(scale, week.high, 0.1);
   return (
@@ -156,6 +158,9 @@ function SnowBar({ glance, scale }: { glance: ApiGlance; scale: number }) {
 
 function AreaCell({ area, glance }: { area: ApiArea; glance: ApiGlance | null }) {
   const facts = glance ? areaFacts(glance) : "";
+  // An area that follows more than one elevation lists each one's snow (MEDI-350); the snow
+  // columns show the range across them.
+  const elevations = glance ? elevationLines(glance) : [];
   return (
     <th scope="row" className="col-area">
       <Lines>
@@ -167,6 +172,18 @@ function AreaCell({ area, glance }: { area: ApiArea; glance: ApiGlance | null })
           <strong className="glance-warning">{WARNING_MESSAGE}</strong>
         ) : null}
       </Lines>
+      {elevations.length > 0 ? (
+        <details className="area-elevations">
+          <summary>Snow at {elevations.length} elevations</summary>
+          <ul>
+            {elevations.map((line) => (
+              <li key={line}>
+                <Measure text={line} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
     </th>
   );
 }
@@ -336,11 +353,7 @@ export function AreasTable({
   const loading = rows.some((row) => row.result === null);
   const scale = Math.max(
     0,
-    ...rows.map(({ result }) =>
-      result?.ok && result.glance.weather.status === "ok"
-        ? (result.glance.weather.next7d?.high ?? 0)
-        : 0,
-    ),
+    ...rows.map(({ result }) => (result?.ok ? (windowOf(result.glance, "next7d")?.high ?? 0) : 0)),
   );
 
   const choose = (key: SortKey) => {

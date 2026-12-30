@@ -65,6 +65,22 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
     "newSnow24hInches": 4,
     "depthInches": 48
   },
+  "elevations": [
+    {
+      "label": "Lake",
+      "feet": 10318,
+      "next24h": { "low": 1, "high": 3, "models": 7 },
+      "next3d": { "low": 4, "high": 9, "models": 7 },
+      "next7d": { "low": 6, "high": 14, "models": 5 }
+    },
+    {
+      "label": "Ridge",
+      "feet": 11800,
+      "next24h": { "low": 2, "high": 4, "models": 7 },
+      "next3d": { "low": 5, "high": 11, "models": 7 },
+      "next7d": { "low": 8, "high": 17, "models": 5 }
+    }
+  ],
   "source": {
     "name": "Open-Meteo",
     "url": "https://open-meteo.com/",
@@ -78,6 +94,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 - `avalanche.status` is `rated`, `no_rating`, `early_season`, `summary`, `expired`, `link_only`, `no_zone`, `off_season`, `no_forecast` or `failed`. Only `rated`, and `link_only` with the zone's map rating, have a `level`. `link_only` keeps the "whole zone" case: one `level` and no bands.
 - A value that can't be worked out is `null`, never 0: `elevationFeet` when the point can't be looked up; each window, `peakGust`, `highF` and `lowF` when no model covers it; `today` and `tomorrow` when the forecast has no such day or no ratings; a band with no rating (including early season); `station` when no SNOTEL station within 15 miles has a reading in the last 3 days, or SNOTEL fails; the station's `newSnow24hInches` and `depthInches` when it didn't measure them. `problems` is `[]` with none.
 - There are no chances (probabilities) in the answer.
+- `elevations` (MEDI-350, [forecast elevations](forecast-elevations.md)) has the three snow windows at each elevation the area follows, the place's own first with the same numbers as `weather`. The others are worked out from the same full forecast with the forecast route's derived columns ([ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)), in the same request and with no Open-Meteo call. It is `[]` when the weather part has no numbers or the area's elevations aren't known yet.
 
 ### How today's snow and wind are worked out
 

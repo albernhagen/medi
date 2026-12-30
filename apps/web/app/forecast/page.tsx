@@ -10,10 +10,12 @@ import { asksAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
 import { CaicDiscussionSlot } from "./caic";
 import { DiscussionSlot } from "./discussion";
+import { ElevationSwitchSlot } from "./elevation-switch";
 import { asksAccuracy } from "./forecast-accuracy";
 import { ForecastScreen } from "./forecast-screen";
 import {
   areaIdInput,
+  chosenElevationFor,
   loadAccuracy,
   loadAreaSummary,
   loadAvalanche,
@@ -52,7 +54,8 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const params = await searchParams;
   const input = pointInput(params);
-  const state = await loadForecast(input.latitude, input.longitude);
+  const elevation = await chosenElevationFor(params);
+  const state = await loadForecast(input.latitude, input.longitude, elevation);
   if (state.status !== "ready") return { title: "Forecast | Medi", description: DESCRIPTION };
   const saved = await loadSavedName(input.latitude, input.longitude, areaIdInput(params));
   return { title: `${headingName(state.forecast.point, saved)} | Medi`, description: DESCRIPTION };
@@ -92,6 +95,10 @@ export async function generateMetadata({
 //   areas are read alongside the forecast, so the name costs no extra wait in most cases.
 // - A saved area's AI summary, under the summary sentence, asked for only once the saved areas say
 //   the point is one and the forecast is ready (MEDI-186). Any other point makes no summary call.
+// - The elevation (MEDI-350): with `&elevation=` in the address, the saved areas are read first, and
+//   only one of the shown area's other elevations is asked for. The API works the forecast and its
+//   probabilities out at that elevation, with no Open-Meteo call for it. The avalanche forecast, the
+//   forecasters' words and the stations are the place's, whatever the elevation.
 export default async function ForecastPage({
   searchParams,
 }: {
@@ -103,7 +110,8 @@ export default async function ForecastPage({
   await requireSession(input);
   const parsed = parseCoordinates(input);
   const saved = parsed.ok ? loadSavedAreas() : null;
-  const state = await loadForecast(input.latitude, input.longitude);
+  const elevation = parsed.ok ? await chosenElevationFor(params) : null;
+  const state = await loadForecast(input.latitude, input.longitude, elevation);
   const canadian = isCanadian(state);
   const discussion = canadian
     ? Promise.resolve(null)
@@ -117,7 +125,14 @@ export default async function ForecastPage({
   const accuracy = asksAccuracy(state) ? loadAccuracy(input, state) : null;
   const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
-    state.status === "ready" ? loadProbabilities(input.latitude, input.longitude) : undefined;
+    state.status === "ready"
+      ? loadProbabilities(input.latitude, input.longitude, elevation)
+      : undefined;
+  // The stations are compared with the place's own elevation, whichever elevation is shown.
+  const ownElevation =
+    state.status === "ready"
+      ? (state.forecast.derived?.fromFeet ?? state.forecast.point.elevation)
+      : 0;
   const now = new Date();
   // The page's other avalanche text. It sits inside the center's text when there is some; `top`
   // is the same text shown on its own, with its sections headed one level higher (MEDI-290).
@@ -161,21 +176,31 @@ export default async function ForecastPage({
           </Suspense>
         ) : null
       }
+      elevationSwitch={
+        saved && parsed.ok && state.status === "ready" ? (
+          <Suspense fallback={null}>
+            <ElevationSwitchSlot
+              result={saved}
+              point={parsed.coordinates}
+              areaId={areaIdInput(params)}
+              chosen={elevation}
+              derived={state.forecast.derived}
+            />
+          </Suspense>
+        ) : null
+      }
       probabilities={probabilities}
       rightNowStation={
         station ? <StationSentenceSlot result={station} now={now} zone={zone} /> : null
       }
       measuredDepth={
         snowDepth && state.status === "ready" ? (
-          <MeasuredDepthSlot
-            result={snowDepth}
-            pointElevationFeet={state.forecast.point.elevation}
-          />
+          <MeasuredDepthSlot result={snowDepth} pointElevationFeet={ownElevation} />
         ) : null
       }
       accuracy={
         accuracy && state.status === "ready" ? (
-          <AccuracySlot result={accuracy} pointElevationFeet={state.forecast.point.elevation} />
+          <AccuracySlot result={accuracy} pointElevationFeet={ownElevation} />
         ) : null
       }
       alerts={<AlertsSlot result={town} zone={zone} announce={canadian} />}
