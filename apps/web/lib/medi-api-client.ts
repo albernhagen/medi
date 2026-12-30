@@ -1186,10 +1186,10 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
   return { elevationFeet, weather, avalanche, station, elevations, snowpack };
 }
 
-/** A whole percent the snowpack can hold: 0 to 1,000. */
+/** A whole percent, 0 or more. No ceiling: the API sets none, and an early storm can pass 1,000. */
 function wholePercent(value: unknown): number | undefined {
-  const n = finite(value);
-  return n !== undefined && Number.isInteger(n) && n >= 0 && n <= 1000 ? n : undefined;
+  const n = amount(value);
+  return n !== undefined && Number.isInteger(n) ? n : undefined;
 }
 
 /** The glance's snowpack (MEDI-475), or undefined when any field is off. */

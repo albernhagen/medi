@@ -76,6 +76,18 @@ describe("the glance's snowpack (MEDI-475)", () => {
     expect(toApiGlance({ ...answer, snowpack: early })?.snowpack).toEqual(early);
   });
 
+  it("GivenAnEarlyStormFarOverNormal_WhenRead_ThenThePercentsHaveNoCeiling", () => {
+    // 12 in of water on a 1.1 in normal is 1091%; the API bounds neither percent.
+    const storm = {
+      ...snowpack,
+      waterInches: 12,
+      normalInches: 1.1,
+      percentOfNormal: 1091,
+      percentOfPeak: 1200,
+    };
+    expect(toApiGlance({ ...answer, snowpack: storm })?.snowpack).toEqual(storm);
+  });
+
   it("GivenNullOrAMalformedSnowpack_WhenRead_ThenNoSnowpackAndTheRestOfTheGlanceStill", () => {
     expect(toApiGlance({ ...answer, snowpack: null })?.snowpack).toBeNull();
     for (const bad of [
