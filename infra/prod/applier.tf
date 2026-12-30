@@ -29,10 +29,18 @@ resource "google_project_iam_member" "checker" {
     "roles/secretmanager.viewer",
     "roles/firebaserules.viewer",
     "roles/serviceusage.serviceUsageConsumer",
+    "roles/serviceusage.apiKeysViewer", # compares the YouTube key
   ])
   project = var.project_id
   role    = each.value
   member  = "serviceAccount:${google_service_account.checker.email}"
+}
+
+# Terraform wrote this value too (video-forecast.tf), so it compares it.
+resource "google_secret_manager_secret_iam_member" "checker_reads_youtube_key" {
+  secret_id = google_secret_manager_secret.this["medi-youtube-api-key"].id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.checker.email}"
 }
 
 resource "google_storage_bucket_iam_member" "checker_reads_state" {
