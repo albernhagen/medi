@@ -79,7 +79,7 @@ type RateLimitConfig struct {
 }
 
 // defaultRateLimitPerMinute is MEDI_RATELIMIT_PERMINUTE's default: room for a burst of normal use.
-// A forecast page makes about 11 API requests, and a save or rename 12, so 120 lets a user open,
+// A forecast page makes about 10 API requests, and a save or rename 11, so 120 lets a user open,
 // save and rename areas at a quick pace without a refusal (MEDI-487, ADR-0172). The daily
 // Open-Meteo and Claude caps still bound the cost.
 const defaultRateLimitPerMinute = 120

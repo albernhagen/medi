@@ -29,8 +29,6 @@ Counted by `apps/web/app/areas/request-count.test.tsx` against a fake API. Chang
 
 A Canadian point makes fewer: no NWS discussion, snow depth, station or accuracy, but the town forecast and public reports. The page title, the area header and the page share one answer per call within a request.
 
-Every signed-in page load adds one to these counts, `GET /me/logo` for the top bar ([full logo](full-logo.md), MEDI-392); the Areas page shares that answer. An account with the full logo on also fetches the artwork, at most once every five minutes per browser.
-
 ## Settings
 
 | Variable                      | Default | Meaning                                                                                                                          |

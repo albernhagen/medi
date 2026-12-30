@@ -1,10 +1,12 @@
 ---
 title: A per-account switch for the full Medi logo, with the artwork uploaded by the owner and kept in Firestore
-status: accepted
+status: withdrawn 2026-12-30; the feature was removed the day it merged
 date: 2026-12-30
 ---
 
 # ADR-0162: A per-account switch for the full Medi logo, with the artwork uploaded by the owner and kept in Firestore
+
+> Withdrawn on 2026-12-30: Andy decided the one logo everyone sees is enough. The switch, the upload, `/settings` and the routes below are gone from the code. Nothing reads or writes `users/{uid}.fullLogo` or `branding/fullLogo` any more.
 
 ## Context
 

@@ -141,13 +141,6 @@ describe("content security policy", () => {
     expect(response.headers.get("x-middleware-request-content-security-policy")).toBe(policy);
   });
 
-  it("GivenTheFullLogoArtwork_WhenServed_ThenItKeepsItsOwnStrictPolicy", () => {
-    const response = visit("/brand/full-logo", { session: "token-1" });
-    expect(response.headers.get("content-security-policy")).toBe(
-      "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-    );
-  });
-
   it("GivenTwoRequests_WhenServed_ThenEachGetsItsOwnNonce", () => {
     const nonces = [1, 2].map(
       () =>

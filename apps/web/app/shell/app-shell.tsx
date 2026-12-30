@@ -37,15 +37,12 @@ export function ShellSearch() {
  * name, and the navigation moves to a bar at the bottom of the screen (design.md, Navigation).
  */
 export function AppShell({
-  logo = <LogoWordmark />,
   areaHeader = null,
   search = null,
   nav = <Nav />,
   themeSwitch = <ThemeSwitch />,
   children,
 }: {
-  /** The top bar's logo: the clean wordmark, or for an account that turned it on, the full one. */
-  logo?: ReactNode;
   areaHeader?: ReactNode;
   search?: ReactNode;
   nav?: ReactNode;
@@ -60,7 +57,7 @@ export function AppShell({
       <header className="shell-bar">
         <div className="shell-bar-inner">
           <a className="shell-brand" href={search ? DASHBOARD_PATH : "/"}>
-            {logo}
+            <LogoWordmark />
           </a>
           {search}
           {nav}
