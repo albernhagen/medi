@@ -1,6 +1,6 @@
 # Avalanche zone outlines with today's danger
 
-`GET /avalanche/zones` returns the outline of every US and Canadian avalanche forecast zone with its danger for today, so the Areas page map can shade each zone (MEDI-284; Canadian zones MEDI-352). The map itself is a later ticket; until then no page calls the route.
+`GET /avalanche/zones` returns the outline of every US and Canadian avalanche forecast zone with its danger for today, so the Areas page map can shade each zone (MEDI-284; Canadian zones MEDI-352). The [Areas map](areas-map.md) (MEDI-323) calls it once per page load.
 
 ## Product
 

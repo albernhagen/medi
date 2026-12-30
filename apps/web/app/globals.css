@@ -3125,3 +3125,137 @@ button:disabled {
   display: grid;
   gap: var(--space-2);
 }
+
+/* The Areas map (MEDI-323): avalanche zones filled with today's danger colour at half strength,
+   saved areas as pins, a temporary pin where the user clicked, and the card and key under it. The
+   frame keeps the drawing's 5:3 shape, so a click lands on the point under the pointer. */
+.areas-map {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-block: var(--space-4) var(--space-6);
+}
+
+.map-frame {
+  position: relative;
+  min-width: 0;
+}
+
+.map-frame svg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 3;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--ground);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.map-frame-loading {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 5 / 3;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.map-zone-unrated {
+  fill: transparent;
+}
+
+.map-zone {
+  fill-opacity: 0.5;
+  fill-rule: evenodd;
+  stroke: var(--quiet);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.map-pin {
+  fill: var(--ink);
+  stroke: var(--ground);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.map-pin-new {
+  fill: var(--link);
+}
+
+.map-zoom {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: grid;
+  gap: var(--space-1);
+}
+
+.map-zoom button {
+  min-width: 44px;
+  padding: 0;
+  background: var(--ground);
+}
+
+.map-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.map-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-key-unrated {
+  outline: 1px solid var(--quiet);
+}
+
+/* The clicked place: on the raised colour with a 1 px rule, like the search list, no shadow. */
+.map-card {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 480px;
+  padding: var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--raised);
+  overflow-wrap: anywhere;
+}
+
+.map-card p {
+  margin: 0;
+}
+
+.map-card-name {
+  font-weight: 700;
+}
+
+.map-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.map-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.map-save {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}

@@ -1,9 +1,10 @@
 "use server";
-// Entry point: the forecast page's "Save this area" (MEDI-311) and the Areas rows' rename and
-// delete (MEDI-98). They run on the Next.js server, which passes the session's token to the API's
+// Entry point: the forecast page's "Save this area" (MEDI-311), the Areas rows' rename and
+// delete (MEDI-98), and the Areas map's place lookup (MEDI-323). They run on the Next.js server, which passes the session's token to the API's
 // POST, PATCH and DELETE /areas routes; the browser never calls the API (ADR-0032). Next.js checks
 // each action's Origin header against the host.
 import { revalidatePath } from "next/cache";
+import { parseCoordinates } from "../../lib/coordinates";
 import { DASHBOARD_PATH, forecastPath } from "../sign-in/session";
 import {
   areaInput,
@@ -13,6 +14,7 @@ import {
   type RowOutcome,
   type SaveAreaState,
 } from "./areas";
+import type { PlaceLookupResult } from "./areas-map";
 import { withAreas } from "./load";
 
 /**
@@ -46,4 +48,21 @@ export async function deleteAreaAction(id: string): Promise<RowOutcome> {
   const outcome = await withAreas((api) => deleteSaved(id, api));
   revalidatePath(DASHBOARD_PATH);
   return outcome;
+}
+
+/**
+ * The Areas map's card (MEDI-323): the place name and elevation for a clicked point, from the API's
+ * GET /location/forecast-point. One click makes one call; the point is checked first, so an odd one
+ * never reaches the API. A signed-out visitor goes to sign in and back to the Areas page.
+ */
+export async function lookupPlaceAction(
+  latitude: unknown,
+  longitude: unknown,
+): Promise<PlaceLookupResult> {
+  const point = parseCoordinates({
+    latitude: typeof latitude === "number" ? String(latitude) : "",
+    longitude: typeof longitude === "number" ? String(longitude) : "",
+  });
+  if (!point.ok) return { ok: false, failure: "unavailable" };
+  return withAreas((api) => api.lookupPlace(point.coordinates));
 }

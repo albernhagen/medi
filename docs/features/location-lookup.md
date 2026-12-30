@@ -1,6 +1,6 @@
 # Location lookup
 
-The API's `GET /location/forecast-point` returns the place name, elevation and time zone for a latitude and longitude (MEDI-17). The weather and avalanche routes use the same lookup. The web home page once showed its answer; since MEDI-88 the form leads to the [live forecast](live-forecast.md), which shows the same facts, so the web app no longer calls this route.
+The API's `GET /location/forecast-point` returns the place name, elevation and time zone for a latitude and longitude (MEDI-17). The weather and avalanche routes use the same lookup. The web home page once showed its answer; since MEDI-88 the form leads to the [live forecast](live-forecast.md), which shows the same facts. Since MEDI-323 the [Areas map](areas-map.md) calls it once per click, for the clicked place's name and elevation.
 
 The web app's rules for a typed point are in `apps/web/lib/coordinates.ts`: plain decimal degrees, latitude -90 to 90 and longitude -180 to 180. Anything else gets a message under its field and the API is not called.
 
