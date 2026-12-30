@@ -19,6 +19,9 @@ import (
 const (
 	dailyWaterFile   = "SWDaily.csv"
 	waterArchiveFile = "SW_DailyArchive.csv"
+	// precipArchiveFile is every past season's cumulative precipitation (MEDI-366, ADR-0205). Its name, and
+	// that it is hourly, are not checked against the live source yet (R-MEDI-366).
+	precipArchiveFile = "PC_Archive.csv"
 
 	// MaxDailyWaterBytes caps this season's daily file. It was 47 KB for 121 stations on 2026-12-30 and
 	// grows by one row a day.
@@ -28,22 +31,45 @@ const (
 	MaxArchiveBytes = 20 << 20
 	// DailyWaterTTL is how long this season's daily file is reused.
 	DailyWaterTTL = time.Hour
-	// ArchiveTTL is how long the archive is reused. The province refreshes it about weekly.
+	// ArchiveTTL is how long an archive is reused. The province refreshes them about weekly.
 	ArchiveTTL = 24 * time.Hour
 
 	// maxDailyRows and maxArchiveRows bound the files: a season has at most 366 days, and the archive held
 	// 25,683 days from 1967.
 	maxDailyRows   = 1000
 	maxArchiveRows = 60000
+
+	// The precipitation archive's limits are estimates: about 25 years of hourly rows of about 600 bytes is
+	// about 130 MB, over a minute at the speed the snow water archive came at. It is read as a stream and
+	// only one number a station a day is kept.
+	MaxPrecipArchiveBytes = 256 << 20
+	maxPrecipArchiveRows  = 600000
+	// PrecipArchiveTimeout bounds the precipitation archive's request; every other request has Timeout.
+	PrecipArchiveTimeout = 3 * time.Minute
+)
+
+// dailyFile is one file kept as a value a station a day, with its unit and limits.
+type dailyFile struct {
+	name     string
+	unit     File
+	maxBytes int64
+	maxRows  int
+}
+
+var (
+	seasonWater   = dailyFile{dailyWaterFile, SnowWater, MaxDailyWaterBytes, maxDailyRows}
+	waterArchive  = dailyFile{waterArchiveFile, SnowWater, MaxArchiveBytes, maxArchiveRows}
+	precipArchive = dailyFile{precipArchiveFile, Precipitation, MaxPrecipArchiveBytes, maxPrecipArchiveRows}
 )
 
 // epoch is day 0 of the compact day numbers.
 var epoch = time.Date(1960, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-// waterFile is one daily snow water file, kept as numbers: for each station, the value of each day from its
-// first day on, in millimetres, NaN when missing.
+// waterFile is one daily file, kept as numbers: for each station, the value of each day from its first day
+// on, in millimetres, NaN when missing. columns is every station with a column, even one with no value.
 type waterFile struct {
 	stations  map[string]*stationWater
+	columns   map[string]bool
 	fetchedAt time.Time
 }
 
@@ -74,10 +100,10 @@ func (s *stationWater) set(day int32, mm float32) {
 	}
 }
 
-// archiveCache keeps the last archive that came back, served when a refresh fails.
+// archiveCache keeps the last copy of each archive that came back, by file name, served when a refresh fails.
 type archiveCache struct {
 	mu       sync.Mutex
-	lastGood *waterFile
+	lastGood map[string]*waterFile
 }
 
 // archiveResult is the archive, stale when a refresh failed and the last good one is served.
@@ -101,7 +127,7 @@ func (c *Client) WaterHistory(stationID string) ([]snowpack.WaterValue, error) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		archive, archiveErr = c.loadArchive()
+		archive, archiveErr = c.loadArchive(waterArchive)
 	}()
 	go func() {
 		defer wg.Done()
@@ -143,26 +169,26 @@ func (c *Client) WaterHistory(stationID string) ([]snowpack.WaterValue, error) {
 func (c *Client) loadDailyWater() (*waterFile, error) {
 	now := c.now()
 	return c.dailyWater.Load(dailyWaterFile, now, func() (*waterFile, error) {
-		return c.fetchWaterFile(dailyWaterFile, MaxDailyWaterBytes, maxDailyRows, now)
+		return c.fetchWaterFile(seasonWater, now)
 	}, func(_ *waterFile, err error) time.Duration {
 		return c.failures.ttl(dailyWaterFile, err, DailyWaterTTL)
 	})
 }
 
-// loadArchive returns the archive, from the cache or the source once a day. When a refresh fails it serves
-// the last good archive, and tries again after the failure back-off.
-func (c *Client) loadArchive() (*waterFile, error) {
+// loadArchive returns one archive, from the cache or the source once a day. When a refresh fails it serves
+// the last good copy, and tries again after the failure back-off.
+func (c *Client) loadArchive(a dailyFile) (*waterFile, error) {
 	now := c.now()
-	got, err := c.archive.Load(waterArchiveFile, now, func() (archiveResult, error) {
-		f, err := c.fetchWaterFile(waterArchiveFile, MaxArchiveBytes, maxArchiveRows, now)
+	got, err := c.archive.Load(a.name, now, func() (archiveResult, error) {
+		f, err := c.fetchWaterFile(a, now)
 		c.archiveLast.mu.Lock()
 		defer c.archiveLast.mu.Unlock()
 		if err == nil {
-			c.archiveLast.lastGood = f
+			c.archiveLast.lastGood[a.name] = f
 			return archiveResult{file: f}, nil
 		}
-		if old := c.archiveLast.lastGood; old != nil {
-			c.logger.Warn("failed to refresh the British Columbia snow water archive: serving the last good one", "error", err)
+		if old := c.archiveLast.lastGood[a.name]; old != nil {
+			c.logger.Warn("failed to refresh a British Columbia archive: serving the last good one", "file", a.name, "error", err)
 			return archiveResult{file: old, stale: true}, nil
 		}
 		return archiveResult{}, err
@@ -170,33 +196,38 @@ func (c *Client) loadArchive() (*waterFile, error) {
 		if err == nil && r.stale {
 			err = errStale
 		}
-		return c.failures.ttl(waterArchiveFile, err, ArchiveTTL)
+		return c.failures.ttl(a.name, err, ArchiveTTL)
 	})
 	return got.file, err
 }
 
 // fetchWaterFile downloads and reads one file as a stream.
-func (c *Client) fetchWaterFile(name string, maxBytes int64, maxRows int, now time.Time) (*waterFile, error) {
+func (c *Client) fetchWaterFile(d dailyFile, now time.Time) (*waterFile, error) {
+	client := c.httpClient
+	if d.name == precipArchiveFile {
+		client = c.slowClient
+	}
 	var f *waterFile
-	err := c.stream(c.readingsBaseURL+name, maxBytes, func(r io.Reader) error {
+	err := c.stream(client, c.readingsBaseURL+d.name, d.maxBytes, func(r io.Reader) error {
 		var err error
-		f, err = parseWaterFile(r, maxRows, now)
+		f, err = parseWaterFile(r, d.unit, d.maxRows, now)
 		return err
 	})
 	if err != nil {
-		c.logger.Error("failed to read a British Columbia snow water file", "file", name, "error", err)
-		return nil, fmt.Errorf("failed to read %s: %w", name, err)
+		c.logger.Error("failed to read a British Columbia daily file", "file", d.name, "error", err)
+		return nil, fmt.Errorf("failed to read %s: %w", d.name, err)
 	}
 	return f, nil
 }
 
-// parseWaterFile reads one wide daily CSV file: a DATE(UTC) column, then one column per station headed
-// "<id> <name>". A row's day is the calendar date at the start of its first column; its time is ignored. An
-// empty cell, a value that is not a number, and a value below 0 or over 5,000 mm are missing. A column whose
-// header has no valid id, or repeats one, is skipped; columns are matched to stations by id, never position.
-// On a repeated day the later row wins.
-func parseWaterFile(body io.Reader, maxRows int, fetchedAt time.Time) (*waterFile, error) {
-	u := units[SnowWater]
+// parseWaterFile reads one wide CSV file as one value a station a day: a DATE(UTC) column, then one column
+// per station headed "<id> <name>". A row's day is the calendar date at the start of its first column; its
+// time is ignored. An empty cell, a value that is not a number, and a value outside f's plausible range are
+// missing. A column whose header has no valid id, or repeats one, is skipped; columns are matched to stations
+// by id, never position. On a repeated day the later row with a value wins, so an hourly file gives each
+// day's last reading.
+func parseWaterFile(body io.Reader, f File, maxRows int, fetchedAt time.Time) (*waterFile, error) {
+	u := units[f]
 	r := csv.NewReader(body)
 	r.FieldsPerRecord = -1
 	r.ReuseRecord = true
@@ -221,7 +252,7 @@ func parseWaterFile(body io.Reader, maxRows int, fetchedAt time.Time) (*waterFil
 		ids[i] = id
 	}
 
-	out := &waterFile{stations: map[string]*stationWater{}, fetchedAt: fetchedAt}
+	out := &waterFile{stations: map[string]*stationWater{}, columns: seen, fetchedAt: fetchedAt}
 	for rows := 0; ; rows++ {
 		record, err := r.Read()
 		if errors.Is(err, io.EOF) {

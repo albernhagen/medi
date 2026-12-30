@@ -2,8 +2,9 @@
 // its open map service, the current water year's hourly readings from four CSV files, and every station's
 // daily snow water from two more, this season's and the archive back to 1967 (MEDI-474). None needs a key.
 // The data is under the Open Government Licence - British Columbia, which asks for attribution (MEDI-354,
-// ADR-0174). It implements snowpack.HourlyNetwork and snowpack.WaterRecordNetwork and converts every value to
-// inches, feet and degrees F.
+// ADR-0174). It implements snowpack.HourlyNetwork, snowpack.WaterRecordNetwork and benchmark.StationHistory
+// (which also reads the precipitation archive, ADR-0205) and converts every value to inches, feet and
+// degrees F.
 package bcsnow
 
 import (
@@ -37,7 +38,7 @@ const (
 	StationsTTL = 24 * time.Hour
 	// DailyCallCap is the most calls one API process makes to www.env.gov.bc.ca and openmaps.gov.bc.ca
 	// together in one UTC day (MEDI-371, ADR-0176). With the caches, normal use is at most 5 files an hour
-	// (the 4 readings files and the daily snow water), the archive and the list once a day, 122 calls; the
+	// (the 4 readings files and the daily snow water), the 2 archives and the list once a day, 123 calls; the
 	// rest leaves room for retries after failures.
 	DailyCallCap = 300
 	// retryTTL is how long a first failure is remembered, so a source that is down is not asked on every
@@ -71,7 +72,9 @@ const (
 
 // Client fetches and caches the station list and readings files.
 type Client struct {
-	httpClient      *http.Client
+	httpClient *http.Client
+	// slowClient is httpClient with PrecipArchiveTimeout, for the precipitation archive.
+	slowClient      *http.Client
 	readingsBaseURL string
 	stationsURL     string
 	logger          *slog.Logger
@@ -81,8 +84,8 @@ type Client struct {
 
 	tables   *ttlcache.Cache[*table]
 	stations *ttlcache.Cache[[]snowpack.NetworkStation]
-	// dailyWater and archive are the daily snow water files (MEDI-474); archiveLast keeps the last good
-	// archive.
+	// dailyWater is this season's daily snow water (MEDI-474). archive holds the snow water and precipitation
+	// archives, and archiveLast the last good copy of each.
 	dailyWater  *ttlcache.Cache[*waterFile]
 	archive     *ttlcache.Cache[archiveResult]
 	archiveLast *archiveCache
@@ -99,8 +102,11 @@ func NewClient(logger *slog.Logger, userAgent string) *Client {
 }
 
 func newClient(httpClient *http.Client, readingsBase, stations string, logger *slog.Logger, now func() time.Time) *Client {
+	slow := *httpClient
+	slow.Timeout = PrecipArchiveTimeout
 	return &Client{
 		httpClient:      httpClient,
+		slowClient:      &slow,
 		readingsBaseURL: readingsBase,
 		stationsURL:     stations,
 		logger:          logger.With("component", "bcsnow-client"),
@@ -110,8 +116,8 @@ func newClient(httpClient *http.Client, readingsBase, stations string, logger *s
 		tables:          ttlcache.New[*table](4),
 		stations:        ttlcache.New[[]snowpack.NetworkStation](1),
 		dailyWater:      ttlcache.New[*waterFile](1),
-		archive:         ttlcache.New[archiveResult](1),
-		archiveLast:     &archiveCache{},
+		archive:         ttlcache.New[archiveResult](2),
+		archiveLast:     &archiveCache{lastGood: map[string]*waterFile{}},
 	}
 }
 
@@ -315,7 +321,7 @@ func httpsOnly(req *http.Request, via []*http.Request) error {
 // get fetches u and returns its body, at most maxBytes.
 func (c *Client) get(u string, maxBytes int64) ([]byte, error) {
 	var body []byte
-	err := c.stream(u, maxBytes, func(r io.Reader) error {
+	err := c.stream(c.httpClient, u, maxBytes, func(r io.Reader) error {
 		var err error
 		body, err = io.ReadAll(r)
 		if err != nil {
@@ -326,9 +332,9 @@ func (c *Client) get(u string, maxBytes int64) ([]byte, error) {
 	return body, err
 }
 
-// stream fetches u and hands its body to read as it arrives. A body over maxBytes fails, whatever read
-// returned.
-func (c *Client) stream(u string, maxBytes int64, read func(io.Reader) error) error {
+// stream fetches u with client and hands its body to read as it arrives. A body over maxBytes fails,
+// whatever read returned.
+func (c *Client) stream(client *http.Client, u string, maxBytes int64, read func(io.Reader) error) error {
 	if first, ok := c.calls.take(c.now()); !ok {
 		if first {
 			c.logger.Warn("reached the daily cap of calls to British Columbia's snow data hosts; none until the next UTC day",
@@ -336,7 +342,7 @@ func (c *Client) stream(u string, maxBytes int64, read func(io.Reader) error) er
 		}
 		return fmt.Errorf("%w (%d calls); no more until the next UTC day", ErrDailyCap, c.calls.limit)
 	}
-	resp, err := c.httpClient.Get(u)
+	resp, err := client.Get(u)
 	if err != nil {
 		c.logger.Error("failed to fetch British Columbia snow data", "url", u, "error", err)
 		return fmt.Errorf("failed to fetch %s: %w", u, err)

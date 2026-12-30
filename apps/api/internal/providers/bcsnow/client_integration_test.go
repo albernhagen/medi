@@ -6,6 +6,9 @@ import (
 	"log/slog"
 	"os"
 	"testing"
+	"time"
+
+	"medi/internal/benchmark"
 )
 
 // TestClient_Integration asks the real British Columbia source and logs what came back, to check the
@@ -35,4 +38,43 @@ func TestClient_Integration(t *testing.T) {
 	if len(history) > 0 {
 		t.Logf("%d days of record for 2A06P, %s to %s", len(history), history[0].Date, history[len(history)-1].Date)
 	}
+}
+
+// TestWaterBetween_Integration reads Glacier NP Rogers Pass Lower from the live files, across the start of
+// this water year. It is the first check of the precipitation archive's name, size and shape (R-MEDI-366).
+func TestWaterBetween_Integration(t *testing.T) {
+	c := NewClient(slog.New(slog.NewTextHandler(os.Stderr, nil)), "medi-integration-test")
+	yesterday := time.Now().UTC().AddDate(0, 0, -1)
+	yearStart := time.Date(yesterday.Year(), time.October, 1, 0, 0, 0, 0, time.UTC)
+	if yesterday.Before(yearStart) {
+		yearStart = yearStart.AddDate(-1, 0, 0)
+	}
+	check := func(name string, from, to time.Time) {
+		t.Helper()
+		days, err := c.WaterBetween(benchmark.RogersPassStationID, from.Format(dateLayout), to.Format(dateLayout))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			return
+		}
+		if want := int(to.Sub(from).Hours()/24) + 1; len(days) != want {
+			t.Errorf("%s: got %d days, want %d", name, len(days), want)
+		}
+		water, precip := 0, 0
+		for _, d := range days {
+			if d.WaterIn != nil {
+				water++
+			}
+			if d.PrecipIn != nil {
+				precip++
+			}
+		}
+		t.Logf("%s: %d days, %d with snow water, %d with precipitation", name, len(days), water, precip)
+		if water == 0 || precip == 0 {
+			t.Errorf("%s: want at least one day of each value", name)
+		}
+	}
+	check("this season", yearStart, yesterday)
+	check("last January", time.Date(yearStart.Year(), time.January, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(yearStart.Year(), time.January, 31, 0, 0, 0, 0, time.UTC))
+	check("across October 1", yearStart.AddDate(0, 0, -30), yesterday)
 }

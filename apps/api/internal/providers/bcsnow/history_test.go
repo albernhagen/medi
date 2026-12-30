@@ -164,7 +164,7 @@ func TestWaterHistory_FailsWithNoArchiveOrNoDailyFile(t *testing.T) {
 func TestFetchWaterFile_RefusesAFileOverItsCap(t *testing.T) {
 	now := sampleNow
 	c := testClient(newSource(t), &now)
-	_, err := c.fetchWaterFile(dailyWaterFile, 50, maxDailyRows, now)
+	_, err := c.fetchWaterFile(dailyFile{dailyWaterFile, SnowWater, 50, maxDailyRows}, now)
 	if err == nil || !strings.Contains(err.Error(), "more than 50 bytes") {
 		t.Errorf("err = %v, want the byte cap", err)
 	}
@@ -174,15 +174,15 @@ func TestFetchWaterFile_RefusesAFileOverItsCap(t *testing.T) {
 }
 
 func TestParseWaterFile_RefusesABadHeaderAndTooManyRows(t *testing.T) {
-	if _, err := parseWaterFile(strings.NewReader("TIME,1A01P X\n"), 10, sampleNow); err == nil {
+	if _, err := parseWaterFile(strings.NewReader("TIME,1A01P X\n"), SnowWater, 10, sampleNow); err == nil {
 		t.Error("want an error for a first column that is not DATE(UTC)")
 	}
 	body := "DATE(UTC),1A01P X\n2026-12-01 00:00,1\n2026-12-02 00:00,2\n2026-12-03 00:00,3\n"
-	if _, err := parseWaterFile(strings.NewReader(body), 2, sampleNow); err == nil {
+	if _, err := parseWaterFile(strings.NewReader(body), SnowWater, 2, sampleNow); err == nil {
 		t.Error("want an error for more rows than the cap")
 	}
 	// Days out of order still land on their dates.
-	f, err := parseWaterFile(strings.NewReader("DATE(UTC),1A01P X\n2026-12-03 00:00,3\n2026-12-01 00:00,1\n"), 10, sampleNow)
+	f, err := parseWaterFile(strings.NewReader("DATE(UTC),1A01P X\n2026-12-03 00:00,3\n2026-12-01 00:00,1\n"), SnowWater, 10, sampleNow)
 	if err != nil {
 		t.Fatal(err)
 	}
