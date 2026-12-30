@@ -112,6 +112,28 @@ describe("AppShell", () => {
     }
   });
 
+  it("GivenALongAsOfTime_WhenStyled_ThenItStaysOneLineWithTabularNumbersAndALongNameNeverScrollsSideways", () => {
+    const rule = (selector: string) => {
+      const start = css.indexOf(`\n${selector} {`);
+      expect(start).toBeGreaterThan(-1);
+      return css.slice(start, css.indexOf("}", start));
+    };
+    const time = rule(".shell-area-time");
+    for (const line of [
+      "white-space: nowrap;",
+      "overflow: hidden;",
+      "text-overflow: ellipsis;",
+      "font-variant-numeric: tabular-nums;",
+    ]) {
+      expect(time).toContain(line);
+    }
+    // A 60-character name with no space still breaks, so a 360 px screen never scrolls sideways.
+    expect(rule(".shell-area-name")).toContain("overflow-wrap: anywhere;");
+    // The header is not pinned: it scrolls away with the page, so its height can't make it jump.
+    expect(rule(".shell-bar")).not.toContain("sticky");
+    expect(rule(".shell-area")).not.toContain("sticky");
+  });
+
   it("GivenATabletOrPhone_WhenStyled_ThenTheSearchBoxTakesTheBarsFullWidthUnderTheName", () => {
     // Tablets reuse the 1000 px block that styles the bar; phones the 700 px one.
     for (const media of [shellMedia(1000), shellMedia(700)]) {

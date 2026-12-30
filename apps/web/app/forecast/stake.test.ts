@@ -7,6 +7,7 @@ import {
   dayRangeText,
   hourAt,
   hourLabel,
+  hourLabelParts,
   hourWords,
   isSideways,
   midnightHours,
@@ -69,6 +70,15 @@ describe("stake start", () => {
     expect(hourLabel("2026-12-30T23:00:00-07:00")).toBe("Wed Dec 30, 11 PM");
     expect(hourLabel("2027-01-01T01:00:00-07:00")).toBe("Fri Jan 1, 1 AM");
     expect(hourWords("2026-12-30T23:00:00-07:00")).toBe("Wednesday, December 30, 11 PM");
+  });
+
+  it("GivenAnHour_WhenSplitForThePinnedRow_ThenTheWeekdayCanDropAndTheDateAndHourStay", () => {
+    expect(hourLabelParts("2026-09-30T12:00:00-08:00")).toEqual({
+      weekday: "Wed",
+      dateTime: "Sep 30, 12 PM",
+    });
+    const { weekday, dateTime } = hourLabelParts("2026-12-30T23:00:00-07:00");
+    expect(`${weekday} ${dateTime}`).toBe(hourLabel("2026-12-30T23:00:00-07:00"));
   });
 });
 

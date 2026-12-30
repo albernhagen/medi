@@ -1055,7 +1055,7 @@ describe("snow field", () => {
     );
     const row = out.slice(out.indexOf('class="field-row row-slider'), out.indexOf(">Snow total<"));
     expect(row).toContain('class="stake-slider"');
-    expect(row).toContain("Fri Feb 20, 11 PM");
+    expect(plain(row)).toContain("Fri Feb 20, 11 PM");
     const cells = [...row.matchAll(/<li style="flex-basis:([\d.]+)%">(.*?)<\/li>/g)].map((m) => [
       m[1],
       plain(m[2]!).replace(/\s+/g, " "),
@@ -1077,6 +1077,47 @@ describe("snow field", () => {
       /^class="field-sticky"><div class="field-row row-slider/,
     );
     expect(css).toMatch(/\.day-band li \{[^}]*min-width: 0;[^}]*overflow: hidden;/);
+  });
+
+  it("GivenTheStickyStakeRow_WhenTheStakeMoves_ThenItsDateAndTimeStayOnOneLineOfFixedHeight", () => {
+    const out = renderToStaticMarkup(
+      <SnowField
+        startClosed={[]}
+        hourly={view.hourly}
+        days={view.fieldDays}
+        start={47}
+        startAsPhone={false}
+      />,
+    );
+    const sticky = out.slice(out.indexOf('class="field-sticky"'), out.indexOf('class="model-key"'));
+    // The weekday has its own span so a narrow reading column can drop it and keep the date.
+    expect(sticky).toContain(
+      '<p class="large-reading stake-time"><span class="stake-weekday">Fri </span>Feb 20, 11 PM</p>',
+    );
+    const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    const rule = (selector: string) => {
+      const start = css.indexOf(`\n${selector} {`);
+      expect(start).toBeGreaterThan(-1);
+      return css.slice(start, css.indexOf("}", start));
+    };
+    // One line at the stake reading size on every screen: the text never wraps, so the pinned
+    // block keeps its height as the stake moves. Stronger than ".forecast .large-reading", which
+    // phones size up later in the file.
+    const label = rule(".forecast .field-sticky .large-reading");
+    for (const line of [
+      "font-size: var(--text-reading);",
+      "white-space: nowrap;",
+      "overflow: hidden;",
+      "text-overflow: ellipsis;",
+      "font-variant-numeric: tabular-nums;",
+    ]) {
+      expect(label).toContain(line);
+    }
+    // The 176 px reading column of 701 to 1000 px screens drops the weekday, never the date.
+    expect(css).toMatch(
+      /@media \(min-width: 701px\) and \(max-width: 1000px\) \{\s*\.field-sticky \.stake-weekday \{\s*display: none;/,
+    );
+    expect(rule(".day-band li")).toContain("font-variant-numeric: tabular-nums;");
   });
 
   it("GivenNoModelHasAnyValue_WhenDrawn_ThenShowsDashesAndNoBrokenShapes", () => {

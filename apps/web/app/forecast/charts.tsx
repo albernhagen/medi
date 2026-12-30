@@ -95,6 +95,7 @@ import {
   depthModels,
   dotOrder,
   hourAt,
+  hourLabelParts,
   hourWords,
   FREEZING_LABEL_WIDTH,
   FREEZING_LEFT_X,
@@ -1618,6 +1619,7 @@ export function SnowField({
   };
   // Past day 7 no model's snowfall shows (MEDI-342): the blocks and the reading end at day 7.
   const read = readingsAt(shown, hour, cut ?? hours);
+  const stakeTime = hourLabelParts(hourly.times[hour] ?? "");
   const blocks = snowBlocks(shown, cut ?? hours);
   const gustNoteText = noGustNote(hourly);
   const sky = skyDetails(read.sky);
@@ -1727,7 +1729,12 @@ export function SnowField({
                   <label className="row-heading" htmlFor={sliderId}>
                     Snow stake hour
                   </label>
-                  <p className="large-reading">{read.label}</p>
+                  {/* One line that never wraps, so the pinned block keeps its height as the
+                    stake moves (MEDI-423). A narrow column drops the weekday, never the date. */}
+                  <p className="large-reading stake-time">
+                    <span className="stake-weekday">{stakeTime.weekday} </span>
+                    {stakeTime.dateTime}
+                  </p>
                 </>
               }
             >
