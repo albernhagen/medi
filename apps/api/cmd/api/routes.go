@@ -40,6 +40,13 @@ func (app *App) registerRoutes() {
 	ownerOnly.POST("/welcome", app.handleSendWelcome)
 	ownerOnly.POST("/remove", app.handleRemoveInvite)
 
+	// The full Medi logo (MEDI-392, ADR-0162): each account's switch, the artwork for an account
+	// whose switch is on, and its upload, for the owner only.
+	signedIn.GET("/me/logo", app.handleGetLogoSettings)
+	signedIn.PUT("/me/logo", app.handlePutLogoSettings)
+	signedIn.GET("/logo/full", app.handleGetFullLogo)
+	signedIn.PUT("/logo/full", app.requireOwner, app.handleUploadFullLogo)
+
 	// Location endpoints
 	signedIn.GET("/location/forecast-point", app.handleGetForecastPoint)
 	// Place search by name, for the search box (MEDI-283, ADR-0114)

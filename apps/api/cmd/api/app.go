@@ -8,6 +8,8 @@ import (
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/auth/googlekeys"
 	"medi/internal/avalanche"
+	"medi/internal/branding"
+	"medi/internal/branding/firestorebranding"
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/firestoreopenmeteo"
@@ -88,6 +90,8 @@ type App struct {
 	ownerEmail string
 	// invitesService lists and changes the invite list and sends the welcome email (MEDI-362).
 	invitesService InvitesService
+	// brandingService serves the full logo switch and artwork over Firestore (MEDI-392, ADR-0162).
+	brandingService BrandingService
 	// limiter caps each signed-in user's requests per minute (MEDI-199). Nil means no limit.
 	limiter *ratelimit.Limiter
 }
@@ -276,6 +280,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		}),
 		snowDepthService: snowpack.NewService(logger, cfg.App.UserAgent),
 	}
+	brandingStore := firestorebranding.New(fsClient)
+	app.brandingService = branding.NewService(brandingStore, brandingStore)
 
 	if readers := cfg.CAIC.Readers(); len(readers) > 0 {
 		app.caicReaders = readers

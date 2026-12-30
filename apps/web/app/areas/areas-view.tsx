@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { EmptyState } from "../../components/states";
 import { AreaRows, HEADING_ID, type RowActions } from "./area-rows";
 import { INVITES_PATH } from "../invites/invites";
+import { SETTINGS_PATH } from "../settings/logo-settings";
 import { AREA_LIMIT, type AreasResult } from "./areas";
 
 /** What shows in place of the list: why it didn't load, or that it is empty. */
@@ -61,6 +62,15 @@ export function InvitesLink() {
   return (
     <p className="invites-link">
       <a href={INVITES_PATH}>Invite people to Medi</a>
+    </p>
+  );
+}
+
+/** The link to the settings page, for the full logo switch (MEDI-392). */
+export function SettingsLink() {
+  return (
+    <p className="invites-link">
+      <a href={SETTINGS_PATH}>Settings</a>
     </p>
   );
 }

@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { THEME_SCRIPT } from "../lib/theme";
+import { FullLogo, LogoWordmark } from "./brand/logo";
 import "./globals.css";
 import { hasSession } from "./search/load";
 import { AppShell, ShellSearch } from "./shell/app-shell";
 import { Nav } from "./shell/nav";
+import { showFullLogo } from "./settings/load";
 
 // Sofia Sans and, for the day snow ranges only, Sofia Sans Semi Condensed (design.md, Type). Both
 // are variable fonts served by the app from app/fonts, so no page asks another site for a font.
@@ -33,6 +35,14 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+/**
+ * The top bar's logo for a signed-in account: the full one when its switch is on and the artwork
+ * is uploaded (MEDI-392), else the clean one. It streams in, so the page never waits for it.
+ */
+async function AccountLogo() {
+  return (await showFullLogo()) ? <FullLogo /> : <LogoWordmark />;
+}
+
 // `area` is the @area slot: the area header on /forecast, empty on every other page. The header's
 // search box and page links show only with a session cookie; signed out, they lead nowhere
 // (MEDI-310, MEDI-413).
@@ -54,6 +64,15 @@ export default async function RootLayout({
       </head>
       <body>
         <AppShell
+          logo={
+            signedIn ? (
+              <Suspense fallback={<LogoWordmark />}>
+                <AccountLogo />
+              </Suspense>
+            ) : (
+              <LogoWordmark />
+            )
+          }
           areaHeader={area}
           search={signedIn ? <ShellSearch /> : null}
           nav={signedIn ? <Nav /> : null}
