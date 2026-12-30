@@ -380,7 +380,8 @@ export function LiveForecast({
  * Canadian page's other streamed parts. `avalanche` (the danger section beside the summary) and
  * `avalancheText` (the center's words, before the weather office's) are the page's avalanche
  * forecast, from one call of their own. `probabilities` is the ensemble answer the snow field
- * waits for on its own. `saveArea` is the "Save this area" button in the header (MEDI-97, MEDI-311).
+ * waits for on its own. `saveArea` is the header's "Save this area" button (MEDI-97, MEDI-311), or
+ * a saved area's Rename and Delete (MEDI-317).
  * `aiSummary` is a saved area's AI summary section under the summary sentence (MEDI-186); it shows
  * only with a forecast, so the other states never ask for it. `measuredDepth` is a US point's
  * measured snow depth section beside the snow by model table (MEDI-192); it too shows only with a

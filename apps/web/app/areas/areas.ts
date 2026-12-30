@@ -166,8 +166,19 @@ export async function deleteSaved(id: unknown, source: AreasSource): Promise<Row
   return result.failure === "not_found" ? "gone" : "unconfirmed";
 }
 
+/**
+ * Where a rename or delete was asked for: a row of the Areas list, or a saved area's forecast page
+ * (MEDI-317). Only the sentence for no clear answer differs: the forecast page has no list.
+ */
+export type AskedFrom = "list" | "forecast";
+
 /** The sentence under a rename's outcome. `name` is the area's name before, `next` the new one. */
-export function renameMessage(outcome: RowOutcome, name: string, next: string): string {
+export function renameMessage(
+  outcome: RowOutcome,
+  name: string,
+  next: string,
+  from: AskedFrom = "list",
+): string {
   switch (outcome) {
     case "done":
       return `Renamed ${name} to ${next}.`;
@@ -177,20 +188,53 @@ export function renameMessage(outcome: RowOutcome, name: string, next: string): 
       return NAME_MESSAGE;
     default:
       // The API may have saved it after the wait ran out, so this doesn't say that it wasn't.
-      return `Medi couldn't confirm that ${name} was renamed. The list shows what is saved. Try again if the name is wrong.`;
+      return from === "forecast"
+        ? `Medi couldn't confirm that ${name} was renamed. Reload the page to see the saved name, and try again if it is wrong.`
+        : `Medi couldn't confirm that ${name} was renamed. The list shows what is saved. Try again if the name is wrong.`;
   }
 }
 
 /** The sentence under a delete's outcome. */
-export function deleteMessage(outcome: RowOutcome, name: string): string {
+export function deleteMessage(outcome: RowOutcome, name: string, from: AskedFrom = "list"): string {
   switch (outcome) {
     case "done":
       return `Deleted ${name}.`;
     case "gone":
       return `${name} was already gone. The list is up to date.`;
     default:
-      return `Medi couldn't confirm that ${name} was deleted. The list shows what is saved. Try again if it is still there.`;
+      return from === "forecast"
+        ? `Medi couldn't confirm that ${name} was deleted. Reload the page to see if it is still saved, and try again if it is.`
+        : `Medi couldn't confirm that ${name} was deleted. The list shows what is saved. Try again if it is still there.`;
   }
+}
+
+/**
+ * What the forecast page's Rename and Delete do with an answer (MEDI-317): `stay` on the page and
+ * announce the sentence; keep the typed name in the field with the sentence as its `error`; or go
+ * to the Areas page, which announces the sentence (the area is gone, so its page has nothing left
+ * to rename or delete).
+ */
+export type PageStep =
+  | { step: "stay"; notice: string }
+  | { step: "error"; message: string }
+  | { step: "areas"; notice: string };
+
+export function afterPageRename(outcome: RowOutcome, name: string, next: string): PageStep {
+  const text = renameMessage(outcome, name, next, "forecast");
+  if (outcome === "done") return { step: "stay", notice: text };
+  if (outcome === "gone") return { step: "areas", notice: text };
+  return { step: "error", message: text };
+}
+
+export function afterPageDelete(
+  outcome: RowOutcome,
+  name: string,
+): Exclude<PageStep, { step: "error" }> {
+  const text = deleteMessage(outcome, name, "forecast");
+  // Without a clear answer the area may still be saved: stay, to try again.
+  return outcome === "unconfirmed"
+    ? { step: "stay", notice: text }
+    : { step: "areas", notice: text };
 }
 
 const degrees = new Intl.NumberFormat("en-US", { maximumFractionDigits: 5 });
