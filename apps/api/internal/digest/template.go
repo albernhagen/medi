@@ -200,10 +200,10 @@ type FullForecast struct {
 	Sections []TextSection
 	// Cut says the source text was longer than Medi keeps, so the rest is on the center's page.
 	Cut bool
-	// RegionalDiscussionURL links CAIC's Regional Discussion. Only the owner's email quotes it.
+	// RegionalDiscussionURL links CAIC's Regional Discussion. Only the named accounts' emails quote it.
 	RegionalDiscussionURL string
-	// RegionalDiscussion is CAIC's Regional Discussion in full. Nil for everyone but the owner
-	// (ADR-0068, MEDI-177); the Service sets it on a copy, never on a shared FullForecast.
+	// RegionalDiscussion is CAIC's Regional Discussion in full. Nil for everyone but the named accounts
+	// (ADR-0144, MEDI-177); the Service sets it on a copy, never on a shared FullForecast.
 	RegionalDiscussion *RegionalDiscussion
 }
 
@@ -393,7 +393,7 @@ type fullView struct {
 	Sections []sectionView
 	Cut      string
 	CAICURL  string
-	// Regional is CAIC's full Regional Discussion; set for the owner only.
+	// Regional is CAIC's full Regional Discussion; set for the named accounts only.
 	Regional *regionalView
 }
 

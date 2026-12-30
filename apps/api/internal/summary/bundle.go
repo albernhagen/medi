@@ -3,7 +3,7 @@
 //
 // The bundle holds nothing about a user or an area's name, so every area that shares a forecast point
 // and avalanche zone can share one summary. It never holds CAIC's Regional Discussion: that text is for
-// one account only (ADR-0068), and this package has no port that could fetch it.
+// a few named accounts only (ADR-0068, ADR-0144), and this package has no port that could fetch it.
 package summary
 
 import "time"

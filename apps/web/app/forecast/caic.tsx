@@ -1,7 +1,7 @@
 // CAIC's Regional Discussion under the avalanche forecast, for a CAIC zone only (MEDI-84). Server
 // components, in the avalanche text section's style, inside its "Read the full forecast" part
-// (MEDI-290), so its heading is a level below the section's. The API sends the text to one account only;
-// everyone sees the link to CAIC's site. The section streams in from its own API call, after the
+// (MEDI-290), so its heading is a level below the section's. The API sends the text to a few named accounts
+// only (ADR-0144); everyone sees the link to CAIC's site. The section streams in from its own API call, after the
 // avalanche forecast, so a failure here never hides the forecast.
 import { Suspense, type ReactNode } from "react";
 import { ErrorState } from "../../components/states";
@@ -43,7 +43,7 @@ function LinkLine() {
   );
 }
 
-/** The Regional Discussion section: the text for the owner's account, else the link. */
+/** The Regional Discussion section: the text for the named accounts, else the link. */
 export function CaicDiscussion({
   shown,
   zone,
