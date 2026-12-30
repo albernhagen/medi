@@ -1,0 +1,77 @@
+import { renderToReadableStream } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import AreasLoading from "../areas/loading";
+import AreasTablePage from "./page";
+
+// The page reads the session cookie through next/headers, which needs a Next.js request.
+const session = vi.hoisted(() => ({ token: "token-1" as string | null }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) =>
+      name === "medi_session" && session.token ? { name, value: session.token } : undefined,
+  }),
+}));
+
+const reply = (body: unknown, status = 200) =>
+  Promise.resolve(new Response(JSON.stringify(body), { status }));
+const area = (n: number) => ({
+  id: `a${n}`,
+  name: "Mesa Lakes",
+  latitude: 39.1,
+  longitude: -107.6,
+  placeName: "",
+  createdAt: "2026-12-26T09:00:00Z",
+});
+/** The most areas a user can save: enough for React to split any row it is allowed to. */
+const areas = Array.from({ length: 25 }, (_, i) => area(i + 1));
+const html = async () => new Response(await renderToReadableStream(await AreasTablePage())).text();
+
+let calls: string[] = [];
+beforeEach(() => {
+  calls = [];
+  vi.stubEnv("MEDI_API_URL", "http://api:8080");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.stubGlobal("fetch", (url: string) => {
+    const { pathname } = new URL(url);
+    calls.push(pathname);
+    return pathname === "/areas" ? reply({ areas }) : reply({}, 502);
+  });
+});
+afterEach(() => {
+  session.token = "token-1";
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("/areas-table, the Areas page without JavaScript (MEDI-322)", () => {
+  it("GivenNoJavaScript_WhenOpened_ThenAPlainMessageInTheMapsPlaceAndEveryRowInTheFirstAnswer", async () => {
+    const page = await html();
+    expect(page).toContain("The map needs JavaScript.");
+    expect(page).not.toContain("map-frame");
+    expect(page).toContain('href="/forecast?latitude=39.1&amp;longitude=-107.6&amp;area=a1"');
+    // Each row's glance failed: its words are there, not a placeholder a script would replace.
+    expect(page.split('class="area-failed"')).toHaveLength(26);
+    expect(page).toContain("Didn&#x27;t load");
+    expect(page).not.toMatch(/skeleton|<template|<script/);
+  });
+
+  it("GivenThePage_WhenOpened_ThenItAsksForTheListAndOneGlanceEachAndNoZones", async () => {
+    await html();
+    expect(calls).toEqual(["/areas", ...areas.map((a) => `/areas/${a.id}/glance`)]);
+  });
+
+  it("GivenASignedOutVisitor_WhenOpened_ThenGoesToSignInAndCallsNoApi", async () => {
+    session.token = null;
+    const error = await html().catch((e: unknown) => e);
+    expect(String((error as { digest?: unknown }).digest)).toContain("/sign-in?next=%2Fareas");
+    expect(calls).toEqual([]);
+  });
+
+  it("GivenNoJavaScript_WhenAreasOpens_ThenItsLoadingPageSendsTheBrowserHere", async () => {
+    const page = await new Response(await renderToReadableStream(<AreasLoading />)).text();
+    const without = /<noscript>(.*?)<\/noscript>/.exec(page)?.[1] ?? "";
+    expect(without).toContain('<meta http-equiv="refresh" content="0; url=/areas-table"/>');
+    expect(without).toContain('<a href="/areas-table">');
+  });
+});

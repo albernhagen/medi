@@ -4,9 +4,10 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { describe, expect, it } from "vitest";
+import { AreaChoiceProvider } from "./area-choice";
 import type { ApiArea } from "./areas";
 import { AreasTable, SnowpackCredit } from "./areas-table";
-import { SavedAreas } from "./areas-view";
+import { AreasView, SavedAreas } from "./areas-view";
 import type { ApiGlance, GlanceResult } from "./glance";
 
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
@@ -335,10 +336,75 @@ describe("SavedAreas with the table", () => {
   });
 });
 
-describe("table at 760 px and narrower", () => {
+describe("the table and the map's pins (MEDI-322)", () => {
+  const two = [area("a1", "Mesa Lakes"), area("a2", "Skyway")];
+  const rows = (html: string) => html.match(/<tr(?: [^>]*)?>/g) ?? [];
+
+  it("GivenAChosenArea_WhenRendered_ThenOnlyItsRowIsMarked", async () => {
+    const html = await streamed(
+      <AreaChoiceProvider first={{ id: "a2", by: "map" }}>
+        <AreasTable areas={two} glances={{ a1: ok(), a2: ok() }} fetchedAt={FETCHED} />
+      </AreaChoiceProvider>,
+    );
+    expect(rows(html).filter((row) => row.includes('aria-current="true"'))).toHaveLength(1);
+    expect(html).toMatch(/<tr aria-current="true"><th scope="row"[^>]*>.*?Skyway/);
+  });
+
+  it("GivenNoChoiceYet_WhenRendered_ThenNoRowIsMarkedAndEachHasAShowOnMapButton", async () => {
+    const html = await streamed(
+      <AreasTable areas={two} glances={{ a1: ok(), a2: ok() }} fetchedAt={FETCHED} />,
+    );
+    expect(html).not.toContain("aria-current");
+    const buttons = html.match(/<button type="button" class="show-on-map">.*?<\/button>/g) ?? [];
+    expect(buttons.map(plain)).toEqual(["Show Mesa Lakes on map", "Show Skyway on map"]);
+  });
+
+  it("GivenEveryGlanceIsAlreadyHere_WhenRendered_ThenTheRowsNeedNoScriptToShow", () => {
+    // /areas-table waits for the glances on the server, so a plain render holds every number.
+    const html = renderToStaticMarkup(
+      <AreasTable
+        areas={two}
+        glances={{ a1: { ok: true, glance }, a2: { ok: false } }}
+        fetchedAt={FETCHED}
+      />,
+    );
+    expect(plain(html)).toContain("6.0–14.0″");
+    expect(plain(html)).toContain("gets the most snow over 7 days");
+    expect(html).toContain('<tr class="area-failed">');
+    expect(html).not.toContain("skeleton");
+  });
+
+  it("GivenThePage_WhenRendered_ThenTheMapComesBeforeTheTableInTheSameGrid", async () => {
+    const html = await streamed(
+      <AreasView
+        result={{ ok: true, areas: two }}
+        glances={{ a1: ok(), a2: ok() }}
+        fetchedAt={FETCHED}
+        map={<p>the map</p>}
+      />,
+    );
+    expect(html).toMatch(
+      /<div class="areas-columns"><div class="areas-map-column"><p>the map<\/p><\/div><div class="areas-list">.*<table/,
+    );
+  });
+
+  it("GivenAWideOrNarrowScreen_WhenStyled_ThenTheMapIsStickyBesideTheTableOr320PxTallAboveIt", () => {
+    const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
+    const wide = [...css.matchAll(/@media \(min-width: 1001px\) \{([^]*?)\n\}/g)]
+      .map((m) => m[1])
+      .join("");
+    expect(wide).toMatch(
+      /\.areas-columns \{\s*display: grid;\s*grid-template-columns: 420px minmax\(0, 1fr\);/,
+    );
+    expect(wide).toMatch(/\.areas-map-column \{\s*position: sticky;/);
+    expect(css).toMatch(/\n\.map-frame,\n\.map-frame-loading \{[^}]*height: 320px;/);
+  });
+});
+
+describe("table where eight columns don't fit", () => {
   const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
-  it("GivenANarrowScreen_WhenStyled_ThenTheColumnButtonsShowAndOnlyTheChosenGroupDoes", () => {
-    const narrow = /@media \(max-width: 760px\) \{([^]*?)\n\}/.exec(css)?.[1] ?? "";
+  it("GivenANarrowTable_WhenStyled_ThenTheColumnButtonsShowAndOnlyTheChosenGroupDoes", () => {
+    const narrow = /@container \(max-width: \d+px\) \{([^]*?)\n\}/.exec(css)?.[1] ?? "";
     expect(narrow).toMatch(/\.areas-groups \{\s*display: flex;/);
     for (const group of ["snow", "safety", "freezing", "snowpack"]) {
       expect(narrow).toContain(`.areas-table:not([data-group="${group}"]) .col-${group}`);

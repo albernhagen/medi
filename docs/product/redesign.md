@@ -59,7 +59,7 @@ Top to bottom:
 | 7 days         | Snow, lowest to highest model, with a bar of the range against the snowiest area                                |
 | Freezing level | Today's and tomorrow's lowest to highest level, then where today's sits against the area's elevation            |
 
-At 760 px and narrower the table keeps Area and shows one group at a time, chosen with four buttons: Snow, Safety, Freezing level, Snowpack. Rename and Delete move off the row into the area's own page.
+Where the eight columns don't fit (a table of 1040 px or narrower, which includes the space beside the map on most laptops) the table keeps Area and shows one group at a time, chosen with four buttons: Snow, Safety, Freezing level, Snowpack. Rename and Delete move off the row into the area's own page.
 
 ## Forecast page
 
