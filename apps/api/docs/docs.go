@@ -776,6 +776,47 @@ const docTemplate = `{
                 }
             }
         },
+        "/forecast-scores/benchmark": {
+            "get": {
+                "description": "For each fixed benchmark site (now Rogers Pass), in order: each model's water forecasts made 1 to 3 days ahead against the nearest SNOTEL station within 25 miles or, with none, the nearest British Columbia snow station within 25 miles, over the 60 days that end yesterday on the station's calendar. A day's measured water is the larger of the gauge gain (precipitation) and the snow pillow gain (snow water), each the day's end-of-day reading minus the day before's, floored at 0; one gain alone where there is only one. A day with no measurement or no forecast is left out, never counted as 0. A score with fewer than 20 days or less than 1 in of measured water has a null ratio and correlation. A site whose source fails is status unavailable; the other sites are still answered. Scores are cached per station for 6 hours.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "scores"
+                ],
+                "summary": "Score each weather model's water forecast at the benchmark sites",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.BenchmarkScoresResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "the scores are not set up (code source_failed)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/health": {
             "get": {
                 "description": "Returns 200 while the server is up. Container healthchecks call it.",
@@ -2923,6 +2964,82 @@ const docTemplate = `{
                 "type": {
                     "type": "string",
                     "example": "FeatureCollection"
+                }
+            }
+        },
+        "main.BenchmarkScoresResponse": {
+            "type": "object",
+            "properties": {
+                "minDays": {
+                    "description": "MinDays and MinMeasuredInches are what a score needs before it has a ratio and correlation.",
+                    "type": "integer",
+                    "example": 20
+                },
+                "minMeasuredInches": {
+                    "type": "number",
+                    "example": 1
+                },
+                "sites": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.BenchmarkSiteScores"
+                    }
+                }
+            }
+        },
+        "main.BenchmarkSiteScores": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "description": "From and To are the scored period on the station's calendar, YYYY-MM-DD: the 60 days that end\nyesterday. Empty with no station.",
+                    "type": "string",
+                    "example": "2026-10-31"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "rogers-pass"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 51.3009
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -117.5195
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Rogers Pass"
+                },
+                "scores": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ForecastScore"
+                    }
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ForecastScoresSource"
+                    }
+                },
+                "station": {
+                    "$ref": "#/definitions/main.ForecastScoresStation"
+                },
+                "status": {
+                    "description": "Status is ok when at least one model has a counted day; no_scored_days when a station is in range but\nno day has both a measurement and a forecast yet; no_station when no station is within 25 miles;\nunavailable when a source failed for this site. Only ok has scores worth showing.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "no_scored_days",
+                        "no_station",
+                        "unavailable"
+                    ],
+                    "example": "ok"
+                },
+                "to": {
+                    "type": "string",
+                    "example": "2026-12-29"
                 }
             }
         },
