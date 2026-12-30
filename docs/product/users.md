@@ -6,6 +6,6 @@
 What limits them:
 
 - Coverage is US and Canadian points only. A point elsewhere is "not covered".
-- Avalanche data comes from the centers Medi supports so far: avalanche.org centers (CAIC first, Bridger-Teton), Avalanche Canada, and CAIC's Regional Discussion for one account only.
+- Avalanche data comes from the centers Medi supports so far: avalanche.org centers (CAIC first, Bridger-Teton), Avalanche Canada, and CAIC's Regional Discussion for a few accounts Andy names.
 - Every user shares the same free-tier call limits (Open-Meteo, Claude), so heavy use by one person can use up the day's budget for everyone.
 - Mobile apps and offline use are not offered. The web portal must work on a 360 px phone screen.

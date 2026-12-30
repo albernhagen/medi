@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"medi/internal/avalanche"
+	"medi/internal/config"
 	"medi/internal/digest"
 )
 
@@ -53,12 +55,12 @@ func TestRegionalLookupPassesErrorsOn(t *testing.T) {
 
 func TestOpenCAICGivenNoOwnerThenThereIsNoReader(t *testing.T) {
 	s := settings{logger: slog.Default()}
-	for _, owner := range []string{"", "  "} {
-		if c := openCAIC(s, owner, "ua"); c.reader != nil || c.owner != "" {
+	for _, owner := range []string{"", "  ", " , "} {
+		if c := openCAIC(s, config.CAICConfig{OwnerEmail: owner}, "ua"); c.reader != nil || len(c.readers) != 0 {
 			t.Errorf("owner %q: got %+v", owner, c)
 		}
 	}
-	if c := openCAIC(s, " Owner@Example.com ", "ua"); c.reader == nil || c.owner != "owner@example.com" {
+	if c := openCAIC(s, config.CAICConfig{OwnerEmail: " Owner@Example.com ,friend@example.com"}, "ua"); c.reader == nil || !slices.Equal(c.readers, []string{"owner@example.com", "friend@example.com"}) {
 		t.Errorf("got %+v", c)
 	}
 }

@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // the America/Denver zone, also where the system has no zone files
@@ -119,7 +120,7 @@ type Conditions interface {
 }
 
 // RegionalDiscussions reads CAIC's Regional Discussion for an area (MEDI-177, ADR-0068). The Service
-// asks it only for the owner's email and only for an area with a CAIC forecast. Nil (no
+// asks it only for the named readers' emails and only for an area with a CAIC forecast. Nil (no
 // current discussion) or an error leaves the link in the email.
 type RegionalDiscussions interface {
 	For(ctx context.Context, area Area) (*RegionalDiscussion, error)
@@ -210,10 +211,10 @@ type Options struct {
 	// MaxFailedSends stops the run after this many sends in a row fail, so a failing mail provider
 	// can't use up the day's send cap (MEDI-204). ErrAlreadySent is not a failure. 0 means no limit.
 	MaxFailedSends int
-	// CAICOwner is the one email (MEDI_CAIC_OWNEREMAIL) whose digest quotes CAIC's Regional
+	// CAICReaders are the emails (MEDI_CAIC_OWNEREMAIL) whose digest quotes CAIC's Regional
 	// Discussion in full; everyone else gets the link. Empty means nobody does.
-	CAICOwner string
-	// Regional reads the discussion. Nil means nobody gets it, whatever CAICOwner says.
+	CAICReaders []string
+	// Regional reads the discussion. Nil means nobody gets it, whatever CAICReaders says.
 	Regional RegionalDiscussions
 }
 
@@ -264,7 +265,7 @@ type Service struct {
 	avalanche AvalancheSource
 	cutoff    time.Duration
 	maxFailed int
-	owner     string
+	readers   []string
 	regional  RegionalDiscussions
 }
 
@@ -279,9 +280,13 @@ func NewService(invites Invites, accounts Accounts, areas Areas, cond Conditions
 	if opts.Cutoff <= 0 {
 		opts.Cutoff = DefaultCutoff
 	}
+	readers := make([]string, 0, len(opts.CAICReaders))
+	for _, email := range opts.CAICReaders {
+		readers = append(readers, strings.ToLower(strings.TrimSpace(email)))
+	}
 	return &Service{invites: invites, accounts: accounts, areas: areas, cond: cond, sent: sent, mailer: mailer, logger: logger,
 		sendCap: opts.SendCap, now: opts.Now, avalanche: opts.Avalanche, cutoff: opts.Cutoff, maxFailed: opts.MaxFailedSends,
-		owner: strings.ToLower(strings.TrimSpace(opts.CAICOwner)), regional: opts.Regional}
+		readers: readers, regional: opts.Regional}
 }
 
 // Run sends one digest to each invited email with at least one saved area that has no sent record
@@ -484,16 +489,16 @@ func (s *Service) compose(ctx context.Context, email string, list []Area, missin
 	if unread > 0 && !pastCutoff {
 		return Message{}, unread, nil // the caller waits; no email is written, no discussion read
 	}
-	if s.isCAICOwner(email) {
+	if s.isCAICReader(email) {
 		s.addRegional(ctx, reports, who)
 	}
 	msg, err := Compose(email, reports)
 	return msg, unread, err
 }
 
-// isCAICOwner is true only when an owner is set, a reader is wired and the email is the owner's.
-func (s *Service) isCAICOwner(email string) bool {
-	return s.owner != "" && s.regional != nil && strings.ToLower(strings.TrimSpace(email)) == s.owner
+// isCAICReader is true only when the discussion can be read and the email is one of the named ones.
+func (s *Service) isCAICReader(email string) bool {
+	return email != "" && s.regional != nil && slices.Contains(s.readers, strings.ToLower(strings.TrimSpace(email)))
 }
 
 // addRegional quotes CAIC's Regional Discussion in each CAIC area. The Full forecast may be shared

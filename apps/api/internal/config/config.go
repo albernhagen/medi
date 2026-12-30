@@ -28,9 +28,16 @@ type Config struct {
 // RateLimitConfig sets the per-user request limit (MEDI-199).
 type RateLimitConfig struct {
 	// PerMinute is MEDI_RATELIMIT_PERMINUTE: requests one signed-in user may send in a minute.
-	// Default 60.
+	// Default 60, for the whole API however many instances run.
 	PerMinute int
+	// MaxInstances is MEDI_RATELIMIT_MAXINSTANCES: the most API instances that may run at once.
+	// Each instance allows PerMinute / MaxInstances, so together they allow at most PerMinute
+	// (MEDI-278, ADR-0140). Default 3. Keep it at or above Cloud Run's maximum instances.
+	MaxInstances int
 }
+
+// rateLimitMaxInstances is the highest MEDI_RATELIMIT_MAXINSTANCES.
+const rateLimitMaxInstances = 100
 
 // AnthropicConfig sets up the Claude summarizer (MEDI-181, ADR-0075).
 type AnthropicConfig struct {
@@ -50,9 +57,25 @@ const anthropicMaxDailyCap = 40
 
 // CAICConfig sets who sees CAIC's full Regional Discussion (MEDI-84, ADR-0068).
 type CAICConfig struct {
-	// OwnerEmail is the one account that sees the full text. MEDI_CAIC_OWNEREMAIL. Empty, the
-	// default, means nobody does and the API never asks CAIC's site. Never log it.
+	// OwnerEmail names the accounts that see the full text, separated by commas; the first is the
+	// owner's (ADR-0144). MEDI_CAIC_OWNEREMAIL. Empty, the default, means nobody does and the API
+	// never asks CAIC's site. Never log it.
 	OwnerEmail string
+}
+
+// maxCAICReaders caps the accounts that see CAIC's text. The risk with CAIC's terms is accepted
+// account by account, never for every invited user (ADR-0144).
+const maxCAICReaders = 3
+
+// Readers returns the emails in OwnerEmail, trimmed and in lower case, without empty entries.
+func (c CAICConfig) Readers() []string {
+	var readers []string
+	for _, email := range strings.Split(c.OwnerEmail, ",") {
+		if email = strings.ToLower(strings.TrimSpace(email)); email != "" {
+			readers = append(readers, email)
+		}
+	}
+	return readers
 }
 
 // FirestoreConfig sets where the API reads the invite list (MEDI-94, ADR-0066). The database is
@@ -139,6 +162,9 @@ func Load() (*Config, error) {
 	viper.SetDefault("anthropic.model", "claude-haiku-5-5")
 	viper.SetDefault("anthropic.dailycap", anthropicMaxDailyCap)
 	viper.SetDefault("ratelimit.perminute", 60)
+	// 1 matches Cloud Run's maximum for the API in infra/prod/services.tf, so a user keeps the
+	// whole limit. Raise both in the same change.
+	viper.SetDefault("ratelimit.maxinstances", 1)
 	// The standard Firebase name, so the API and the web server read the same setting.
 	if err := viper.BindEnv("auth.emulatorhost", "FIREBASE_AUTH_EMULATOR_HOST"); err != nil {
 		return nil, fmt.Errorf("failed to bind FIREBASE_AUTH_EMULATOR_HOST: %w", err)
@@ -215,9 +241,16 @@ func (c *Config) Validate() error {
 	if c.OpenMeteo.StaleTTL < c.OpenMeteo.CacheTTL || c.OpenMeteo.StaleTTL < c.OpenMeteo.EnsembleCacheTTL {
 		return fmt.Errorf("MEDI_OPENMETEO_STALETTL must be at least both cache times, such as 12h; got %v", c.OpenMeteo.StaleTTL)
 	}
-	if owner := strings.TrimSpace(c.CAIC.OwnerEmail); owner != "" && !strings.Contains(owner, "@") {
+	readers := c.CAIC.Readers()
+	if len(readers) > maxCAICReaders {
+		return fmt.Errorf("MEDI_CAIC_OWNEREMAIL must name at most %d accounts; got %d", maxCAICReaders, len(readers))
+	}
+	for _, email := range readers {
+		// One @ each, so addresses joined by a space or a semicolon are refused, not silently ignored.
 		// The value is never printed: it names a person.
-		return errors.New("MEDI_CAIC_OWNEREMAIL must be an email address, or unset")
+		if strings.Count(email, "@") != 1 || strings.ContainsAny(email, " \t\r\n;") {
+			return errors.New("MEDI_CAIC_OWNEREMAIL must be email addresses separated by commas, or unset")
+		}
 	}
 	if strings.TrimSpace(c.Anthropic.Model) == "" {
 		return errors.New("MEDI_ANTHROPIC_MODEL must name a Claude model, such as claude-haiku-5-5, or be unset")
@@ -227,6 +260,12 @@ func (c *Config) Validate() error {
 	}
 	if c.RateLimit.PerMinute <= 0 {
 		return fmt.Errorf("MEDI_RATELIMIT_PERMINUTE must be above 0 requests a minute; got %d", c.RateLimit.PerMinute)
+	}
+	if c.RateLimit.MaxInstances < 1 || c.RateLimit.MaxInstances > rateLimitMaxInstances {
+		return fmt.Errorf("MEDI_RATELIMIT_MAXINSTANCES must be from 1 to %d API instances; got %d", rateLimitMaxInstances, c.RateLimit.MaxInstances)
+	}
+	if c.RateLimit.PerMinute < c.RateLimit.MaxInstances {
+		return fmt.Errorf("MEDI_RATELIMIT_PERMINUTE (%d) must be at least MEDI_RATELIMIT_MAXINSTANCES (%d), so each instance allows at least 1 request a minute", c.RateLimit.PerMinute, c.RateLimit.MaxInstances)
 	}
 	return c.validateAuth()
 }

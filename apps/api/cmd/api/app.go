@@ -67,11 +67,11 @@ type App struct {
 	// ADR-0135). It makes no outside call.
 	nearbyPlacesService NearbyPlacesService
 	// regionalDiscussionService reads CAIC's Regional Discussion for GET /avalanche/discussion
-	// (MEDI-84, ADR-0068). Nil when caicOwner is empty, so nothing can ask CAIC.
+	// (MEDI-84, ADR-0068). Nil when caicReaders is empty, so nothing can ask CAIC.
 	regionalDiscussionService avalanche.RegionalDiscussionService
-	// caicOwner is MEDI_CAIC_OWNEREMAIL, normalised: the one account that sees the full text.
-	// Empty means nobody. Never log it.
-	caicOwner string
+	// caicReaders is MEDI_CAIC_OWNEREMAIL, normalised: the accounts that see the full text
+	// (ADR-0144). Empty means nobody. Never log it.
+	caicReaders []string
 	// summaryService serves GET /areas/{id}/summary (MEDI-185). Nil when no Claude key is set: the
 	// route answers not_configured and nothing builds a bundle.
 	summaryService SummaryService
@@ -223,12 +223,12 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		avalancheZonesService: avalanche.NewZonesService(logger, cfg.App.UserAgent),
 		reportsService:        reportsSvc,
 		townForecastService:   townSvc,
-		limiter:               ratelimit.New(cfg.RateLimit.PerMinute, time.Now),
+		limiter:               ratelimit.New(ratelimit.PerInstance(cfg.RateLimit.PerMinute, cfg.RateLimit.MaxInstances), time.Now),
 		snowDepthService:      snowpack.NewService(logger, cfg.App.UserAgent),
 	}
 
-	if owner := auth.NormaliseEmail(cfg.CAIC.OwnerEmail); owner != "" {
-		app.caicOwner = owner
+	if readers := cfg.CAIC.Readers(); len(readers) > 0 {
+		app.caicReaders = readers
 		app.regionalDiscussionService = avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent)
 	}
 

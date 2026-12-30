@@ -28,10 +28,11 @@ const (
 	maxCityPageBytes = 8 << 20
 	// maxAlertBytes caps an alert response. Alerts for one point are a few KB; the whole country is 1.4 MB.
 	maxAlertBytes = 2 << 20
-	// TownDailyCap and AlertDailyCap are the most requests the client sends in one UTC day, together well
-	// under the policy's 86,400. They are counted apart, so town lookups can't use up the alerts' calls.
-	TownDailyCap  = 15000
-	AlertDailyCap = 15000
+	// TownDailyCap and AlertDailyCap are the most requests one API instance sends in one UTC day. They are
+	// counted in memory, apart, so town lookups can't use up the alerts' calls. Up to 3 instances together
+	// send at most 84,000, under the policy's 86,400 (ADR-0140).
+	TownDailyCap  = 14000
+	AlertDailyCap = 14000
 	// maxFeatures is asked for in every request. It is the API's own default, sent so that a change there
 	// can't cut an answer short; a cut answer fails.
 	maxFeatures = 500

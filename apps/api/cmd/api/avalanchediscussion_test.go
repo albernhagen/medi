@@ -13,6 +13,7 @@ import (
 
 	"medi/internal/auth"
 	"medi/internal/avalanche"
+	"medi/internal/config"
 
 	"github.com/gin-gonic/gin"
 )
@@ -36,7 +37,8 @@ func caicForecast() *avalanche.AvalancheForecast {
 
 func newDiscussionTestApp(owner string, forecasts avalanche.Service, regional *stubRegionalService, logs *bytes.Buffer) *App {
 	gin.SetMode(gin.TestMode)
-	app := &App{router: gin.New(), logger: slog.New(slog.NewTextHandler(logs, nil)), avalancheService: forecasts, caicOwner: owner}
+	readers := config.CAICConfig{OwnerEmail: owner}.Readers()
+	app := &App{router: gin.New(), logger: slog.New(slog.NewTextHandler(logs, nil)), avalancheService: forecasts, caicReaders: readers}
 	if regional != nil {
 		app.regionalDiscussionService = regional
 	}
@@ -90,6 +92,16 @@ func TestDiscussion_GivenTheOwner_ThenTheFullText(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(logs.String()), "owner@example.com") {
 		t.Error("logs hold the owner's email")
+	}
+}
+
+func TestDiscussion_GivenTwoNamedAccounts_ThenBothGetTheTextAndNobodyElse(t *testing.T) {
+	var logs bytes.Buffer
+	for email, want := range map[string]string{testOwner: "shown", "Friend@example.com": "shown", "other@example.com": "link_only", "": "link_only"} {
+		app := newDiscussionTestApp(testOwner+", friend@example.com", &stubAvalancheService{forecast: caicForecast()}, shownRegional(), &logs)
+		if body := decodeDiscussion(t, getCAICDiscussion(app, email)); body.Status != want {
+			t.Errorf("email %q: status = %q, want %q", email, body.Status, want)
+		}
 	}
 }
 

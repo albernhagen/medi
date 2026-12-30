@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +45,42 @@ func TestLoad(t *testing.T) {
 			t.Error("0 requests a minute was accepted")
 		}
 	})
+	t.Run("rate limit instances default to 1, read MEDI_RATELIMIT_MAXINSTANCES and refuse 0 or more than the limit", func(t *testing.T) {
+		viper.Reset()
+		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The default matches prod's one API instance, so a user keeps the whole limit.
+		if cfg.RateLimit.MaxInstances != 1 {
+			t.Errorf("MaxInstances = %d, want 1", cfg.RateLimit.MaxInstances)
+		}
+		viper.Reset()
+		t.Setenv("MEDI_RATELIMIT_MAXINSTANCES", "3")
+		if cfg, err = Load(); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.RateLimit.MaxInstances != 3 {
+			t.Errorf("MaxInstances = %d, want 3", cfg.RateLimit.MaxInstances)
+		}
+		viper.Reset()
+		t.Setenv("MEDI_RATELIMIT_MAXINSTANCES", "0")
+		if _, err = Load(); err == nil {
+			t.Error("0 instances was accepted")
+		}
+		viper.Reset()
+		t.Setenv("MEDI_RATELIMIT_MAXINSTANCES", "101")
+		if _, err = Load(); err == nil {
+			t.Error("101 instances was accepted")
+		}
+		viper.Reset()
+		t.Setenv("MEDI_RATELIMIT_MAXINSTANCES", "3")
+		t.Setenv("MEDI_RATELIMIT_PERMINUTE", "2")
+		if _, err = Load(); err == nil {
+			t.Error("a limit of 2 over 3 instances was accepted")
+		}
+	})
 	t.Run("CAIC owner defaults to nobody and reads MEDI_CAIC_OWNEREMAIL", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
@@ -63,13 +100,22 @@ func TestLoad(t *testing.T) {
 			t.Errorf("OwnerEmail = %q", cfg.CAIC.OwnerEmail)
 		}
 	})
-	t.Run("CAIC owner that is not an email is refused without printing it", func(t *testing.T) {
-		viper.Reset()
+	t.Run("CAIC accounts are split on commas and normalised", func(t *testing.T) {
+		got := CAICConfig{OwnerEmail: " Owner@Example.com ,, friend@example.com, "}.Readers()
+		if !slices.Equal(got, []string{"owner@example.com", "friend@example.com"}) {
+			t.Errorf("Readers = %q", got)
+		}
+	})
+	t.Run("CAIC accounts that are not up to 3 emails are refused without printing them", func(t *testing.T) {
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
-		t.Setenv("MEDI_CAIC_OWNEREMAIL", "not-an-address")
-		_, err := Load()
-		if err == nil || strings.Contains(err.Error(), "not-an-address") {
-			t.Fatalf("err = %v, want a refusal that leaves the value out", err)
+		for _, value := range []string{"not-an-address", "a@example.com,not-an-address", "a@example.com b@example.com",
+			"a@example.com;b@example.com", "a@example.com,b@example.com,c@example.com,d@example.com"} {
+			viper.Reset()
+			t.Setenv("MEDI_CAIC_OWNEREMAIL", value)
+			_, err := Load()
+			if err == nil || strings.Contains(err.Error(), "example.com") || strings.Contains(err.Error(), "not-an-address") {
+				t.Errorf("%q: err = %v, want a refusal that leaves the value out", value, err)
+			}
 		}
 	})
 	t.Run("Claude summarizer defaults to no key and claude-haiku-5-5", func(t *testing.T) {
