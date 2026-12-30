@@ -18,6 +18,7 @@ import type {
 import { SNOW_RATIO_SOURCES } from "../app/forecast/forecast";
 import type {
   ApiChance,
+  ApiDaySnowfall,
   ApiProbabilities,
   ApiProbabilityModel,
   ApiSpread,
@@ -61,6 +62,11 @@ import type {
   SnowDepthResult,
   SnowDepthSource,
 } from "../app/forecast/measured-depth";
+import type {
+  ApiStationReading,
+  SnowStationsSource,
+  StationReadingResult,
+} from "../app/forecast/right-now";
 import {
   ACCURACY_PERIOD_DAYS,
   type AccuracyResult,
@@ -160,6 +166,10 @@ export const REPORT_COMMENTS_MAX_CHARS = 20_000;
 export const SNOW_DEPTH_TIMEOUT_MS = 15_000;
 // The API always sends 30 days; more than this is not its answer.
 export const SNOW_DEPTH_MAX_DAYS = 60;
+// The nearby stations' own cap (MEDI-299): the API reads up to 3 stations at the same time, each
+// with its own timeout. The "Right now" line streams in apart from the weather, so this only
+// bounds how long its station sentence can stay missing.
+export const SNOW_STATIONS_TIMEOUT_MS = 15_000;
 // The deepest SNOTEL readings are a few hundred inches; more is not a reading.
 export const SNOW_DEPTH_MAX_INCHES = 1_000;
 // The forecast accuracy's own cap (MEDI-346): the API reads the nearest station and its stored
@@ -228,6 +238,7 @@ export type MediApiClientOptions = {
   reportsTimeoutMs?: number;
   caicDiscussionTimeoutMs?: number;
   snowDepthTimeoutMs?: number;
+  snowStationsTimeoutMs?: number;
   accuracyTimeoutMs?: number;
   areasTimeoutMs?: number;
   createAreaTimeoutMs?: number;
@@ -242,6 +253,7 @@ export type MediApiClient = WeatherForecastSource &
   PublicReportsSource &
   CaicDiscussionSource &
   SnowDepthSource &
+  SnowStationsSource &
   ForecastAccuracySource &
   AreasSource &
   GlanceSource &
@@ -269,6 +281,7 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     reportsTimeoutMs = REPORTS_TIMEOUT_MS,
     caicDiscussionTimeoutMs = CAIC_DISCUSSION_TIMEOUT_MS,
     snowDepthTimeoutMs = SNOW_DEPTH_TIMEOUT_MS,
+    snowStationsTimeoutMs = SNOW_STATIONS_TIMEOUT_MS,
     accuracyTimeoutMs = ACCURACY_TIMEOUT_MS,
     areasTimeoutMs = AREAS_TIMEOUT_MS,
     createAreaTimeoutMs = CREATE_AREA_TIMEOUT_MS,
@@ -568,6 +581,22 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return unavailable;
       }
       return { ok: true, depth };
+    },
+
+    async getStationReading(coordinates: Coordinates): Promise<StationReadingResult> {
+      const name = "snow stations";
+      const answer = await get("/snow/stations", coordinates, name, snowStationsTimeoutMs);
+      if (answer.kind === "none") return { ok: false };
+      if (answer.kind === "error") {
+        log(`${name} returned HTTP ${answer.status}`);
+        return { ok: false };
+      }
+      const station = toNearestStation(answer.body);
+      if (station === undefined) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false };
+      }
+      return { ok: true, station };
     },
 
     async getForecastAccuracy(coordinates: Coordinates): Promise<AccuracyResult> {
@@ -1574,6 +1603,24 @@ function chanceOf(value: unknown): ApiChance | undefined {
   return { atLeast, chance, members };
 }
 
+/**
+ * One day's snowfall range: three amounts in order with a member count. 0 members (with nulls),
+ * null, or no field at all from an older API, is no range.
+ */
+function daySnowfallOf(value: unknown): ApiDaySnowfall | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) return undefined;
+  const members = finite(value.members);
+  if (members === undefined || !Number.isInteger(members) || members < 0) return undefined;
+  if (members === 0) {
+    return value.p10 === null && value.p50 === null && value.p90 === null ? null : undefined;
+  }
+  const [p10, p50, p90] = [value.p10, value.p50, value.p90].map(amount);
+  if (p10 === undefined || p50 === undefined || p90 === undefined) return undefined;
+  if (!(p10 <= p50 && p50 <= p90)) return undefined;
+  return { p10, p50, p90, members };
+}
+
 function probabilityModel(value: unknown, hours: number, dates: string[]) {
   if (!isRecord(value) || typeof value.id !== "string" || typeof value.name !== "string") {
     return undefined;
@@ -1595,7 +1642,9 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
       if (!parsed) return undefined;
       snow.push(parsed);
     }
-    days.push({ date: dates[i]!, snow });
+    const snowfall = daySnowfallOf(day.snowfall);
+    if (snowfall === undefined) return undefined;
+    days.push({ date: dates[i]!, snow, snowfall });
   }
   const model: ApiProbabilityModel = {
     id: value.id,
@@ -1703,6 +1752,32 @@ export function toApiSnowDepth(body: unknown): ApiSnowDepth | undefined {
     days.push(day);
   }
   return { station: { id, name: name.trim(), elevation, distance, url }, days };
+}
+
+/**
+ * The nearest station in GET /snow/stations: the first one, kept to its name and two readings.
+ * An empty list is no station (null). A missing list, or a nearest station with an odd name or
+ * reading, is unreadable (undefined), so the line never shows a guessed number.
+ */
+export function toNearestStation(body: unknown): ApiStationReading | null | undefined {
+  if (!isRecord(body) || !Array.isArray(body.stations)) return undefined;
+  if (body.stations.length === 0) return null;
+  const first: unknown = body.stations[0];
+  if (!isRecord(first)) return undefined;
+  const name = shortText(first.name, 200)?.trim();
+  if (!name) return undefined;
+  const depthInches = first.depthInches == null ? null : amount(first.depthInches);
+  const newSnow24hInches = first.newSnow24hInches == null ? null : amount(first.newSnow24hInches);
+  if (depthInches === undefined || newSnow24hInches === undefined) return undefined;
+  if (depthInches !== null && depthInches > SNOW_DEPTH_MAX_INCHES) return undefined;
+  if (newSnow24hInches !== null && newSnow24hInches > SNOW_DEPTH_MAX_INCHES) return undefined;
+  // The day the readings are from. The API keeps a station up to 3 days behind, and the line says
+  // "Right now", so the page needs the date to leave an old reading out.
+  const date = typeof first.date === "string" ? first.date : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+    return undefined;
+  }
+  return { name, date, depthInches, newSnow24hInches };
 }
 
 /** Whole days from `from` to `to`, or undefined when either isn't a date. */
@@ -1870,7 +1945,53 @@ function dailyModel(value: unknown, length: number): ApiDailyModel | undefined {
   const partial = flags(value.partial, length);
   const snowfall = values(value.snowfall, length);
   if (!partial || !snowfall) return undefined;
-  return { model: value.model, partial, snowfall };
+  const out: ApiDailyModel = { model: value.model, partial, snowfall };
+  // Optional, since an API before MEDI-275 sends none; when there they must be one value per date.
+  for (const field of ["high", "low", "maxWindGust"] as const) {
+    if (value[field] === undefined) continue;
+    const series = values(value[field], length);
+    if (!series) return undefined;
+    out[field] = series;
+  }
+  return out;
+}
+
+/** One local time or null per date; undefined when it is anything else. */
+function localTimes(value: unknown, length: number): (string | null)[] | undefined {
+  if (!Array.isArray(value) || value.length !== length) return undefined;
+  const out: (string | null)[] = [];
+  for (const v of value) {
+    if (v === null) out.push(null);
+    else if (typeof v === "string" && LOCAL_TIME.test(v)) out.push(v);
+    else return undefined;
+  }
+  return out;
+}
+
+/**
+ * The point's conditions: the weather code, and the feels-like temperature when it is readable.
+ * Missing or null: none. Anything else, or a code list that isn't one per hour, makes the answer
+ * unreadable like any other bad series. A bad feels-like series is only left out.
+ */
+function readConditions(
+  value: unknown,
+  length: number,
+):
+  | { ok: true; conditions?: { weatherCode: Value[]; apparentTemperature?: Value[] } }
+  | { ok: false } {
+  if (value === undefined || value === null) return { ok: true };
+  if (!isRecord(value)) return { ok: false };
+  if (value.weatherCode === undefined) return { ok: true };
+  const weatherCode = values(value.weatherCode, length);
+  if (!weatherCode) return { ok: false };
+  if (value.apparentTemperature === undefined || value.apparentTemperature === null) {
+    return { ok: true, conditions: { weatherCode } };
+  }
+  // Feels-like is optional and feeds one phrase of the "Right now" line, so a bad series is
+  // dropped by itself and never fails the forecast.
+  const apparentTemperature = values(value.apparentTemperature, length);
+  if (!apparentTemperature) return { ok: true, conditions: { weatherCode } };
+  return { ok: true, conditions: { weatherCode, apparentTemperature } };
 }
 
 /**
@@ -1880,7 +2001,7 @@ function dailyModel(value: unknown, length: number): ApiDailyModel | undefined {
  */
 export function toApiForecast(body: unknown): ApiForecast | undefined {
   if (!isRecord(body)) return undefined;
-  const { point, models, hourly, daily, fetchedAt, source } = body;
+  const { point, models, hourly, daily, fetchedAt, source, conditions } = body;
   if (!isRecord(point) || !isRecord(hourly) || !isRecord(daily) || !isRecord(source)) {
     return undefined;
   }
@@ -1913,6 +2034,15 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
       : ratioSources(hourly.snowRatioSource, times.length);
   if (hourly.snowRatio !== undefined && !snowRatio) return undefined;
   if (hourly.snowRatioSource !== undefined && !snowRatioSource) return undefined;
+
+  // Sunrise, sunset and the conditions are optional too (MEDI-275), checked the same way.
+  const sunrise = daily.sunrise === undefined ? undefined : localTimes(daily.sunrise, dates.length);
+  const sunset = daily.sunset === undefined ? undefined : localTimes(daily.sunset, dates.length);
+  if ((daily.sunrise !== undefined && !sunrise) || (daily.sunset !== undefined && !sunset)) {
+    return undefined;
+  }
+  const read = readConditions(conditions, times.length);
+  if (!read.ok) return undefined;
 
   const modelList: ApiForecast["models"] = [];
   for (const m of models) {
@@ -1965,7 +2095,13 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
       ...(snowRatio ? { snowRatio } : {}),
       ...(snowRatioSource ? { snowRatioSource } : {}),
     },
-    daily: { dates, models: dailyModels },
+    daily: {
+      dates,
+      models: dailyModels,
+      ...(sunrise ? { sunrise } : {}),
+      ...(sunset ? { sunset } : {}),
+    },
+    ...(read.conditions ? { conditions: read.conditions } : {}),
     fetchedAt: fetched ? fetchedAt : null,
     source: {
       name: text(source.name) || "Open-Meteo",

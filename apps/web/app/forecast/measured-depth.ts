@@ -4,6 +4,7 @@
 // functions only: no React, no fetch, no clock.
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
+import { length, lengthNumber } from "../../lib/units";
 import { linearScale, niceDomain } from "./chart-geometry";
 import type { ForecastState } from "./forecast";
 
@@ -97,7 +98,7 @@ export interface DepthChartView {
 export interface SnowDayRow {
   /** "Sat, Dec 26". */
   day: string;
-  /** "44 in", or "No reading". */
+  /** "44″", or "No reading". */
   depth: string;
 }
 
@@ -107,9 +108,9 @@ export interface MeasuredDepthView {
   /** "0.5 miles away at 11,060 ft, 62 ft below this point". */
   where: string;
   url: string;
-  /** "44 in on Sat, Dec 26"; null when none of the days has a reading. */
+  /** "44″ on Sat, Dec 26"; null when none of the days has a reading. */
   latest: { depth: string; day: string } | null;
-  /** "Up 3 in in 7 days"; null when either day has no reading. */
+  /** "Up 3″ in 7 days"; null when either day has no reading. */
   change: string | null;
   /** Null when no day has a reading: there is nothing to draw. */
   chart: DepthChartView | null;
@@ -149,12 +150,14 @@ function shortDate(date: string): string {
   }).format(day);
 }
 
-/** "44 in": SNOTEL reports whole inches, so the page shows them. */
+const WHOLE = { rounding: "whole" } as const;
+
+/** "44″": SNOTEL reports whole inches, so the page shows them. */
 export function inchesText(depth: number): string {
-  return `${whole.format(depth)} in`;
+  return length(depth, WHOLE);
 }
 
-/** "Up 3 in in 7 days", "Down 2 in in 7 days" or "No change in 7 days". */
+/** "Up 3″ in 7 days", "Down 2″ in 7 days" or "No change in 7 days". */
 export function changeText(from: number, to: number): string {
   const diff = Math.round(to) - Math.round(from);
   if (diff === 0) return `No change in ${CHANGE_DAYS} days`;
@@ -214,7 +217,7 @@ export function depthChart(days: ApiSnowDay[]): DepthChartView | null {
     ),
     grid: ticks
       .filter((t) => t > 0)
-      .map((t) => ({ y: y(t), label: t === top ? `${whole.format(t)} in` : whole.format(t) })),
+      .map((t) => ({ y: y(t), label: t === top ? length(t, WHOLE) : lengthNumber(t, WHOLE) })),
     dates: dateLabels(days),
   };
 }

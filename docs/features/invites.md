@@ -7,7 +7,7 @@ Medi lets in only the emails on its invite list. The list lives in the Firestore
 The owner is the one account `MEDI_OWNEREMAIL` names. Their Areas page ends with "Invite people to Medi", which opens `/invites`. For anyone else there is no link, and the page is a 404.
 
 - **Invite a friend:** type the email of their Google account and press Invite. They can sign in at once, or within 5 seconds if they just tried, and get a welcome email with their address, a link to Medi and how to start.
-- **The email didn't go:** the person is still invited, and the page says why no email was sent. "Send welcome again" sends another. Two presses within a minute send one email, and at most 20 go out in a UTC day.
+- **The email didn't go:** the person is still invited, and the page says why no email was sent. "Send welcome again" sends another. Two presses within a minute send one email, and at most 20 go out in a UTC day; every press counts.
 - **Remove a friend:** press Remove, then confirm. Within 60 seconds every API request with their token gets 403 `not_invited`, and the sign-in page says the email isn't invited. Their saved areas are kept. The owner can't remove themselves.
 - **See the list:** every invited email in alphabetical order, with the count. The page stops at 100 people, because the daily email refuses to run past that.
 - **The change failed:** the page says it didn't go through. When no answer came back, it says it couldn't confirm the change; the list shows what is saved.

@@ -2,6 +2,7 @@
 // compared with the nearest SNOTEL station over the last 60 days. The page streams it in on its
 // own: the forecast shows while it loads, and a failure shows here only. Server-rendered.
 import { Suspense, type ReactNode } from "react";
+import { Measure } from "../../components/measure";
 import {
   ACCURACY_PERIOD_DAYS,
   MIN_SCORED_DAYS,
@@ -63,8 +64,12 @@ export function AccuracyTable({ view }: { view: AccuracyView }) {
           {view.rows.map((row) => (
             <tr key={row.id}>
               <th scope="row">{row.name}</th>
-              <td>{row.miss}</td>
-              <td>{row.lean}</td>
+              <td>
+                <Measure text={row.miss} />
+              </td>
+              <td>
+                <Measure text={row.lean} />
+              </td>
               <td>{row.days}</td>
             </tr>
           ))}

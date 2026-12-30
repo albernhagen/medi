@@ -1,9 +1,10 @@
-// Domain for the probability view of the snow field (MEDI-91): turns the API's
-// GET /weather/probabilities answer into bands the charts draw and words the readings show. Pure
-// functions only: no React, no fetch, no clock.
+// Domain for the chance bands on the snow field (MEDI-91, MEDI-300): turns the API's
+// GET /weather/probabilities answer into one view per ensemble, the bands the charts draw, the
+// chance rows and the words the readings show. Pure functions only: no React, no fetch, no clock.
 
 import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
-import { dayName, inches, type ForecastFailure } from "./forecast";
+import { length, lengthRange } from "../../lib/units";
+import { dayName, listWords, type ForecastFailure } from "./forecast";
 
 // --- The API's answer (GET /weather/probabilities), only the fields the page uses ---
 
@@ -24,6 +25,17 @@ export interface ApiChance {
   members: number;
 }
 
+/**
+ * One day's snowfall across members, from each member's day total: the 10th, 50th and 90th
+ * percentile, in inches, and how many members fully cover the day.
+ */
+export interface ApiDaySnowfall {
+  p10: number;
+  p50: number;
+  p90: number;
+  members: number;
+}
+
 /** How an ensemble is made: physics, or machine-learned. */
 export type EnsembleKind = "conventional" | "ai";
 
@@ -39,7 +51,8 @@ export interface ApiProbabilityModel {
     /** Only from the ensembles that send gusts (GFS and ECMWF). */
     gust: (ApiSpread | null)[];
   };
-  daily: { date: string; snow: ApiChance[] }[];
+  /** `snowfall` is null when no member fully covers the day, or an older API sent none. */
+  daily: { date: string; snow: ApiChance[]; snowfall: ApiDaySnowfall | null }[];
 }
 
 export interface ApiProbabilities {
@@ -72,20 +85,24 @@ export async function lookUpProbabilities(
 // --- The band style, in one place (design.md: Ensemble percentiles) ---
 
 /**
- * Which percentiles make each band. The colours are the --band-outer, --band-inner and
- * --band-middle tokens in globals.css. Change both here to restyle the bands.
+ * Which percentiles make each band, and the key's words for it. The colours are the
+ * --band-outer, --band-inner and --band-middle tokens in globals.css. Change both here to restyle
+ * the bands.
  */
 export const BANDS = {
-  outer: { low: "p10", high: "p90", words: "10th to 90th percentile" },
-  inner: { low: "p25", high: "p75", words: "25th to 75th percentile" },
-  middle: { at: "p50", words: "Median" },
+  outer: { low: "p10", high: "p90", words: "8 in 10 runs fall in the wide band." },
+  inner: { low: "p25", high: "p75", words: "Half fall in the bright band." },
+  middle: { at: "p50" },
 } as const;
 
-/** The snow amounts the chances table lists, in inches, as the API sends them. */
+/** The snow amounts the chance rows list, in inches, as the API sends them. */
 export const SNOW_THRESHOLDS = [1, 6, 12] as const;
 
 /** The ensembles' grid, for the note that they can miss local mountain effects. */
 export const ENSEMBLE_GRID_KM = 25;
+
+/** The id of the choice that mixes every ensemble's runs. */
+export const COMBINED_ID = "combined";
 
 // --- What the page draws ---
 
@@ -107,15 +124,30 @@ export interface ChanceDay {
   members: number;
 }
 
-export interface ProbabilityView {
+/** One choice in the ensemble select: all of them together, or one ensemble. */
+export interface EnsembleView {
+  /** COMBINED_ID, or the API's model id, such as "GfsEnsemble". */
+  id: string;
+  /** The API's name, such as "GFS ensemble"; "All models" for all together. */
+  name: string;
+  /** The select's words: "All five ensembles together", or "GFS ensemble, 31 runs". */
+  label: string;
+  /** The line under the key: "From all five ensembles together, 82 runs." */
+  source: string;
+  members: number;
   /** One per hour of the snow field, lined up by local time; null when no member has a value. */
   snowTotal: (Band | null)[];
-  precipitationTotal: (Band | null)[];
   gust: (Band | null)[];
+  /** Whether any shown hour has a gust band. AI ensembles send no gusts. */
+  hasGust: boolean;
   days: ChanceDay[];
-  /** The ensembles behind the combined numbers, such as "GFS ensemble". */
-  modelNames: string[];
-  members: number;
+}
+
+export interface ProbabilityView {
+  /** All together first, then each ensemble in the API's order. */
+  ensembles: EnsembleView[];
+  /** The names of the ensembles that send gusts, such as "GFS ensemble". */
+  gustNames: string[];
 }
 
 function toBand(spread: ApiSpread | null | undefined): Band | null {
@@ -135,10 +167,21 @@ function hourKey(time: string): string {
   return time.slice(0, 16) + time.slice(16).replace(/^:\d{2}(\.\d+)?/, "");
 }
 
+const COUNT_WORDS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
+/** "All five ensembles together", from the number of ensembles the API sent, never a fixed count. */
+export function combinedLabel(count: number): string {
+  if (count === 2) return "Both ensembles together";
+  if (count < 2) return "All ensembles together";
+  return `All ${COUNT_WORDS[count] ?? String(count)} ensembles together`;
+}
+
+const runs = (members: number) => `${members} ${members === 1 ? "run" : "runs"}`;
+
 /**
- * The combined ensemble lined up with the snow field's hours. Totals run from each answer's first
- * hour, so the two must start at the same hour, or the bands would sit on a different baseline
- * from the models: then this returns null, and the page says the probabilities didn't load.
+ * Every ensemble lined up with the snow field's hours. Totals run from each answer's first hour,
+ * so the two must start at the same hour, or the bands would sit on a different baseline from the
+ * models: then this returns null, and the page says the chances didn't load.
  */
 export function toProbabilityView(api: ApiProbabilities, times: string[]): ProbabilityView | null {
   if (times.length === 0 || api.times.length === 0) return null;
@@ -147,32 +190,100 @@ export function toProbabilityView(api: ApiProbabilities, times: string[]): Proba
   api.times.forEach((t, i) => {
     if (!index.has(hourKey(t))) index.set(hourKey(t), i);
   });
-  const { combined } = api;
   const line = (series: (ApiSpread | null)[]) =>
     times.map((t) => {
       const i = index.get(hourKey(t));
       return i === undefined ? null : toBand(series[i]);
     });
-  const days = combined.daily.map((day): ChanceDay => {
-    const picked = SNOW_THRESHOLDS.map((at) => day.snow.find((c) => c.atLeast === at));
+  const ensemble = (
+    model: ApiProbabilityModel,
+    id: string,
+    label: string,
+    source: string,
+  ): EnsembleView => {
+    const gust = line(model.hourly.gust);
     return {
-      date: day.date,
-      dayName: dayName(day.date),
-      chances: picked.map((c) => (c && c.members > 0 ? c.chance : null)),
-      members: Math.max(0, ...picked.map((c) => c?.members ?? 0)),
+      id,
+      name: model.name,
+      label,
+      source,
+      members: model.members,
+      snowTotal: line(model.hourly.snowTotal),
+      gust,
+      hasGust: gust.some((b) => b !== null),
+      days: model.daily.map((day): ChanceDay => {
+        const picked = SNOW_THRESHOLDS.map((at) => day.snow.find((c) => c.atLeast === at));
+        return {
+          date: day.date,
+          dayName: dayName(day.date),
+          chances: picked.map((c) => (c && c.members > 0 ? c.chance : null)),
+          members: Math.max(0, ...picked.map((c) => c?.members ?? 0)),
+        };
+      }),
     };
-  });
+  };
+  const together = combinedLabel(api.models.length);
+  const ensembles = [
+    ensemble(
+      api.combined,
+      COMBINED_ID,
+      together,
+      `From ${together.toLowerCase()}, ${runs(api.combined.members)}.`,
+    ),
+    ...api.models.map((m) =>
+      ensemble(m, m.id, `${m.name}, ${runs(m.members)}`, `From the ${m.name}, ${runs(m.members)}.`),
+    ),
+  ];
   return {
-    snowTotal: line(combined.hourly.snowTotal),
-    precipitationTotal: line(combined.hourly.precipitationTotal),
-    gust: line(combined.hourly.gust),
-    days,
-    modelNames: api.models.map((m) => m.name),
-    members: combined.members,
+    ensembles,
+    gustNames: api.models.filter((_, i) => ensembles[i + 1]!.hasGust).map((m) => m.name),
   };
 }
 
-/** A band at one hour in words: "3.1 to 7.0" likely, "1.0 to 9.2" possible, "5.0" the median. */
+/** The chosen ensemble, or all of them together when the choice is unset or no longer sent. */
+export function pickEnsemble(view: ProbabilityView, id: string | null): EnsembleView {
+  return view.ensembles.find((e) => e.id === id) ?? view.ensembles[0]!;
+}
+
+/**
+ * The quiet line on the gust row: why it has no bands, or which ensembles its bands come from
+ * when only some send gusts. Empty when every ensemble behind the bands sends gusts.
+ */
+export function gustNote(view: ProbabilityView, ensemble: EnsembleView): string {
+  if (!ensemble.hasGust) {
+    return ensemble.id === COMBINED_ID
+      ? "No ensemble sends gusts here, so this row has no bands."
+      : `The ${ensemble.name} sends no gusts, so this row has no bands.`;
+  }
+  if (ensemble.id !== COMBINED_ID) return "";
+  if (view.gustNames.length >= view.ensembles.length - 1) return "";
+  return `Gust bands come from the ${listWords(view.gustNames)} only.`;
+}
+
+/** One row of the chance rows: a threshold and a cell for each day the charts show. */
+export interface ChanceRow {
+  atLeast: number;
+  label: string;
+  cells: { date: string; chance: number | null }[];
+}
+
+/**
+ * The chance of at least 1, 6 and 12 inches for each date the charts show, in the charts' order.
+ * A date the ensemble has no day for, or doesn't cover, has a null chance: a dash.
+ */
+export function chanceRows(days: ChanceDay[], dates: string[]): ChanceRow[] {
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  return SNOW_THRESHOLDS.map((atLeast, k) => ({
+    atLeast,
+    label: `${length(atLeast)} or more`,
+    cells: dates.map((date) => ({ date, chance: byDate.get(date)?.chances[k] ?? null })),
+  }));
+}
+
+/**
+ * A band at one hour in words: "3.1 to 7.0" likely, "1.0 to 9.2" possible, "5.0" the median. Snow
+ * carries its unit: "3.1–7.0″".
+ */
 export interface BandWords {
   likely: string;
   possible: string;
@@ -180,10 +291,13 @@ export interface BandWords {
   members: number;
 }
 
-export function bandWords(band: Band | null, format: (v: number) => string): BandWords | null {
+export function bandWords(
+  band: Band | null,
+  format: (v: number) => string,
+  span: (low: number, high: number) => string = (low, high) =>
+    format(low) === format(high) ? format(low) : `${format(low)} to ${format(high)}`,
+): BandWords | null {
   if (!band) return null;
-  const span = (low: number, high: number) =>
-    format(low) === format(high) ? format(low) : `${format(low)} to ${format(high)}`;
   return {
     likely: span(band.innerLow, band.innerHigh),
     possible: span(band.outerLow, band.outerHigh),
@@ -192,12 +306,17 @@ export function bandWords(band: Band | null, format: (v: number) => string): Ban
   };
 }
 
-export const snowWords = (band: Band | null) => bandWords(band, inches);
-export const waterWords = (band: Band | null) => bandWords(band, (v) => v.toFixed(2));
+const SNOW_TENTHS = { rounding: "tenths" } as const;
+export const snowWords = (band: Band | null) =>
+  bandWords(
+    band,
+    (v) => length(v, SNOW_TENTHS),
+    (low, high) => lengthRange(low, high, SNOW_TENTHS),
+  );
 export const gustWords = (band: Band | null) => bandWords(band, (v) => String(Math.round(v)));
 
 /**
- * "35%", or "<1%" for a chance that rounds to 0 but isn't 0 (short, so the table fits 360 px;
+ * "35%", or "<1%" for a chance that rounds to 0 but isn't 0 (short, so a day's cell fits 360 px;
  * screen readers hear "under 1%"), or null for a dash.
  */
 export function chanceText(chance: number | null): string | null {
@@ -206,19 +325,19 @@ export function chanceText(chance: number | null): string | null {
   return `${Math.round(chance)}%`;
 }
 
-/** Why the probability view isn't there, in one plain sentence with what to do next. */
+/** Why the chance bands aren't there, in one plain sentence with what to do next. */
 export function probabilityFailureText(
   failure: ForecastFailure | "out_of_step" | "signed_out",
 ): string {
   switch (failure) {
     case "daily_limit":
-      return "Medi has used all of today's weather data calls, so the probabilities didn't load. Try again tomorrow. The models view still works.";
+      return "Medi has used all of today's weather data calls, so the chance bands didn't load. Try again tomorrow. The model lines still show.";
     case "signed_out":
-      return "Your sign-in ended before the probabilities loaded. Reload the page to sign in again. The models view still works.";
+      return "Your sign-in ended before the chance bands loaded. Reload the page to sign in again. The model lines still show.";
     case "out_of_step":
-      return "The probabilities didn't line up with this forecast's hours, so Medi isn't showing them. Try again in a few minutes. The models view still works.";
+      return "The chance bands didn't line up with this forecast's hours, so Medi isn't showing them. Try again in a few minutes. The model lines still show.";
     case "not_covered":
     case "unavailable":
-      return "Medi couldn't load the probabilities. Try again in a few minutes. The models view still works.";
+      return "Medi couldn't load the chance bands. Try again in a few minutes. The model lines still show.";
   }
 }

@@ -2,7 +2,8 @@
 // key groups the models, each chip's snow total at the stake, where a model's line ends, and which
 // lines the reader switched off, kept on the device. No React, so all of it is unit tested.
 
-import { inches, type ModelKind, type ModelSeries, type Value } from "./forecast";
+import { length } from "../../lib/units";
+import type { ModelKind, ModelSeries, Value } from "./forecast";
 
 /** What the About card says about a model. */
 export interface ModelGuide {
@@ -89,12 +90,12 @@ export function endHour(values: Value[]): number | null {
 }
 
 /**
- * A chip's snow total at the stake: inches, "ended" past the last hour the model has, or null for a
+ * A chip's snow total at the stake: "3.1″", "ended" past the last hour the model has, or null for a
  * dash when it has no value there.
  */
 export function chipSnow(model: Pick<ModelSeries, "snowTotal">, hour: number): string | null {
   const v = model.snowTotal[hour] ?? null;
-  if (v !== null) return inches(v);
+  if (v !== null) return length(v, { rounding: "tenths" });
   const end = endHour(model.snowTotal);
   return end !== null && hour > end ? "ended" : null;
 }

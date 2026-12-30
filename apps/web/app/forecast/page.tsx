@@ -25,6 +25,7 @@ import {
   loadSavedAreas,
   loadSavedName,
   loadSnowDepth,
+  loadStationReading,
   loadTownForecast,
   pointInput,
   requireSession,
@@ -32,6 +33,7 @@ import {
 } from "./load";
 import { asksSnowDepth } from "./measured-depth";
 import { MeasuredDepthSlot } from "./measured-depth-section";
+import { StationSentenceSlot } from "./right-now-view";
 import { AvalancheReportsSlot } from "./reports";
 import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
 import { isCanadian } from "./town-forecast";
@@ -77,9 +79,12 @@ export async function generateMetadata({
 //   Probability choice turns on when they arrive (MEDI-91).
 // - The user's saved areas, asked for at the start, so the page can offer "Save this area" for a
 //   point that isn't saved (MEDI-97). It saves in one step, named after the place the heading
-//   shows (MEDI-311). When the areas can't be read, the page shows as before.
+//   shows (MEDI-311). A saved area gets Rename and Delete there instead (MEDI-317). When the
+//   areas can't be read, the page shows as before.
 // - The snow depth measured at the nearest SNOTEL station, beside the snow by model table, only
 //   for a US point (MEDI-192). A Canadian or unknown point makes no call.
+// - The nearest SNOTEL station's depth and 24-hour new snow, as the last sentence of the "Right now"
+//   line, only for a US point (MEDI-299). The line's weather part shows without it.
 // - How each model's water forecast compared with that station over the last 60 days, under the
 //   snow by model table, also only for a US point (MEDI-346).
 // - The heading: a saved area's own name, when the point is one of the user's areas; else the
@@ -108,6 +113,7 @@ export default async function ForecastPage({
   const reports = asksReports(state) ? loadPublicReports(input, state) : null;
   const caic = avalanche ? loadCaicDiscussion(input, state, avalanche) : null;
   const snowDepth = asksSnowDepth(state) ? loadSnowDepth(input, state) : null;
+  const station = asksSnowDepth(state) ? loadStationReading(input, state) : null;
   const accuracy = asksAccuracy(state) ? loadAccuracy(input, state) : null;
   const zone = state.status === "ready" ? knownZone(state.forecast.point.timeZone) : "UTC";
   const probabilities =
@@ -150,11 +156,15 @@ export default async function ForecastPage({
               result={saved}
               point={parsed.coordinates}
               place={headingName(state.forecast.point)}
+              areaId={areaIdInput(params)}
             />
           </Suspense>
         ) : null
       }
       probabilities={probabilities}
+      rightNowStation={
+        station ? <StationSentenceSlot result={station} now={now} zone={zone} /> : null
+      }
       measuredDepth={
         snowDepth && state.status === "ready" ? (
           <MeasuredDepthSlot

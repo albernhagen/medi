@@ -126,7 +126,8 @@ func TestComposeGivesBothPartsTheSameContent(t *testing.T) {
 			if !found {
 				t.Errorf("link %q is not in the HTML part", line)
 			}
-		case !strings.Contains(text, line):
+		// The plain-text part writes inches with a straight quote, the HTML part with ″.
+		case !strings.Contains(text, line) && !strings.Contains(text, strings.ReplaceAll(line, `"`, inchMark)):
 			t.Errorf("line %q is not in the HTML part:\n%s", line, text)
 		}
 		lines++
@@ -137,10 +138,10 @@ func TestComposeGivesBothPartsTheSameContent(t *testing.T) {
 	// The other way round: each HTML paragraph's words are in the plain-text part.
 	plain := strings.Join(strings.Fields(msg.Body), " ")
 	for _, want := range []string{"3 Considerable, above treeline", "2 Moderate, below treeline", "Avoid steep slopes below ridgelines.",
-		"Today: no snow, gusts 18 to 31 mph from SW", "Mon Dec 28: 2.0 to 9.0 in of snow, gusts 35 to 52 mph from W",
-		"Tue Dec 29: 0.5 to 1.2 in of snow", "CAIC, Northern San Juan. Expires Sun Dec 27, 4:00 PM MST.", failedLine,
+		"Today: no snow, gusts 18 to 31 mph from SW", "Mon Dec 28: 2.0–9.0″ of snow, gusts 35 to 52 mph from W",
+		"Tue Dec 29: 0.5–1.2″ of snow", "CAIC, Northern San Juan. Expires Sun Dec 27, 4:00 PM MST.", failedLine,
 		"Weather data by Open-Meteo.com, CC BY 4.0"} {
-		if !strings.Contains(plain, want) || !strings.Contains(text, want) {
+		if !strings.Contains(plain, straightQuote(want)) || !strings.Contains(text, want) {
 			t.Errorf("%q missing from a part", want)
 		}
 	}

@@ -91,16 +91,16 @@ describe("accuracyView", () => {
         {
           id: "NcepNbmConus",
           name: "NBM",
-          miss: "0.11 in",
-          lean: "Too much by 0.02 in",
+          miss: "0.11″",
+          lean: "Too much by 0.02″",
           days: "52",
         },
-        { id: "EcmwIfs", name: "ECMWF", miss: "0.15 in", lean: "About right", days: "52" },
+        { id: "EcmwIfs", name: "ECMWF", miss: "0.15″", lean: "About right", days: "52" },
         {
           id: "GfsSeamless",
           name: "GFS",
-          miss: "0.20 in",
-          lean: "Too little by 0.03 in",
+          miss: "0.20″",
+          lean: "Too little by 0.03″",
           days: "52",
         },
       ],
@@ -126,15 +126,15 @@ describe("accuracyView", () => {
 
 describe("words", () => {
   it("GivenWater_ThenTwoDecimalInches", () => {
-    expect(waterText(0.1)).toBe("0.10 in");
-    expect(waterText(1.234)).toBe("1.23 in");
+    expect(waterText(0.1)).toBe("0.10″");
+    expect(waterText(1.234)).toBe("1.23″");
   });
 
   it("GivenALean_ThenSaysTooMuchTooLittleOrAboutRight", () => {
     expect(leanText(0.004)).toBe("About right");
     expect(leanText(-0.004)).toBe("About right");
-    expect(leanText(0.05)).toBe("Too much by 0.05 in");
-    expect(leanText(-0.126)).toBe("Too little by 0.13 in");
+    expect(leanText(0.05)).toBe("Too much by 0.05″");
+    expect(leanText(-0.126)).toBe("Too little by 0.13″");
   });
 
   it("GivenAPeriod_ThenItsDaysInWords", () => {
