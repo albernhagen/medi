@@ -362,7 +362,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 ## States
 
 - Every screen that loads data has a loading, empty and error state, each with one plain sentence.
-- When an avalanche forecast has expired or has not been published, say so in one sentence and show no danger colour.
+- When an avalanche forecast has expired or has not been published, say so in one sentence and show no danger colour. For an expired one the sentence is "No new avalanche forecast since Mon, Dec 28" (the day the center published the last one), never the word "expired", which reads as if Medi were broken. The area page, the Areas table and the email use the same words (`lib/no-new-forecast.ts`, `avalanche.NoNewForecast`).
 - Destructive actions ask for confirmation or can be undone.
 
 ## Accessibility

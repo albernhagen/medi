@@ -18,7 +18,7 @@ export const SUMMARY_SENTENCES = {
   unavailable: "The AI summary isn't available right now. Try again in a few minutes.",
   failed: "The AI summary didn't load. Try again in a few minutes.",
   expired:
-    "The avalanche forecast has expired, so there is no AI summary until the center publishes a new one.",
+    "There is no new avalanche forecast, so there is no AI summary until the center publishes one.",
 } as const;
 
 /** Said in place of suggestions when the page has no center ratings to show beside them. */

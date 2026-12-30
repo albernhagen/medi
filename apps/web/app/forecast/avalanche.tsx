@@ -5,6 +5,7 @@
 // readers; each likelihood and size bar is one image with its own
 // text alternative (MEDI-281). Danger colours appear only on a current rating, always with
 // its number and word. Both parts stream in from one API call, apart from the weather.
+import { dayIn, noNewSince } from "../../lib/no-new-forecast";
 import { Fragment, Suspense, type ReactNode } from "react";
 import { ErrorState, TooManyRequestsState } from "../../components/states";
 import {
@@ -421,10 +422,8 @@ export function AvalancheTop({
         <AvalancheFrame>
           <ZoneLine forecast={forecast} />
           <p>
-            {forecast.expiresAt
-              ? `This avalanche forecast expired ${formatTime(forecast.expiresAt, zone)}, so Medi shows no danger rating.`
-              : "This avalanche forecast has no expiry time, so Medi counts it as expired and shows no danger rating."}{" "}
-            Check the center for a newer one:{" "}
+            {noNewSince(dayIn(forecast.issuedAt, zone))}, so there is no danger rating to show.
+            Check the center:{" "}
             <a href={forecast.forecastUrl} rel="noreferrer">
               {forecast.center.name}
             </a>

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"medi/internal/avalanche"
 	"medi/internal/digest"
 	"medi/internal/summary"
 	"medi/internal/types"
@@ -181,7 +182,11 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 			out.Note = "No avalanche forecast for this area."
 		}
 	case av.Expired || (av.ExpiresAt != nil && !now.Before(*av.ExpiresAt)):
-		out.Note = "The avalanche forecast has expired and the center has not published a new one yet."
+		var published time.Time
+		if av.PublishedAt != nil {
+			published = *av.PublishedAt
+		}
+		out.Note = avalanche.NoNewForecast(published, b.TimeZone)
 	case av.LinkOnly:
 		out.Note = "The center publishes this forecast on its own page."
 	case !current:

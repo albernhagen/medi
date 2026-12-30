@@ -3,6 +3,7 @@
 // (MEDI-290), so its heading is a level below the section's. The API sends the text to a few named accounts
 // only (ADR-0144); everyone sees the link to CAIC's site. The section streams in from its own API call, after the
 // avalanche forecast, so a failure here never hides the forecast.
+import { dayIn, noNewSince } from "../../lib/no-new-forecast";
 import { Suspense, type ReactNode } from "react";
 import { ErrorState, TooManyRequestsState } from "../../components/states";
 import { CenterText } from "./avalanche";
@@ -78,10 +79,8 @@ export function CaicDiscussion({
       return (
         <CaicFrame top={top}>
           <p>
-            {discussion.expiresAt
-              ? `CAIC's discussion (${discussion.title}) expired ${formatTime(discussion.expiresAt, zone)}, so Medi doesn't show it.`
-              : `CAIC's discussion (${discussion.title}) has no expiry time, so Medi counts it as expired and doesn't show it.`}{" "}
-            Check <SiteLink>CAIC&apos;s site</SiteLink> for a newer one.
+            {noNewSince(dayIn(discussion.issuedAt ?? "", zone), "CAIC discussion")}. Check{" "}
+            <SiteLink>CAIC&apos;s site</SiteLink>.
           </p>
         </CaicFrame>
       );

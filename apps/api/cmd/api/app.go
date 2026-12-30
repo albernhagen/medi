@@ -57,6 +57,7 @@ type App struct {
 	// probabilityService serves GET /weather/probabilities from the Open-Meteo ensemble.
 	probabilityService weather.ProbabilityService
 	avalancheService   avalanche.Service
+	timezones          timezone.Service
 	// avalancheZonesService serves GET /avalanche/zones: one shared copy of avalanche.org's zone
 	// map, refreshed at most every 30 minutes (MEDI-284).
 	avalancheZonesService avalanche.ZonesService
@@ -289,6 +290,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		todayService:          todaySvc,
 		probabilityService:    probabilitySvc,
 		avalancheService:      avalancheSvc,
+		timezones:             tzSvc,
 		avalancheZonesService: avalanche.NewZonesService(logger, cfg.App.UserAgent),
 		reportsService:        reportsSvc,
 		townForecastService:   townSvc,

@@ -65,6 +65,7 @@ function glance(
       today: null,
       tomorrow: null,
       problems: [],
+      issuedDate: "",
       ...avalanche,
     },
   };

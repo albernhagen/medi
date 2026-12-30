@@ -129,3 +129,26 @@ func TestGlance_GivenAnEveningForecastOrALinkOnlyOne_ThenNoBandsForMissingDays(t
 		t.Errorf("link-only glance = %+v, want the whole zone's level and no bands", g)
 	}
 }
+
+func TestNoNewForecast_GivenAPublishTimeAndZone_ThenNamesTheDayInThatZone(t *testing.T) {
+	// 9 PM on Monday in Denver is already Tuesday in UTC.
+	published := time.Date(2026, 12, 29, 4, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name      string
+		published time.Time
+		zone      string
+		want      string
+	}{
+		{"the area's zone", published, "America/Denver", "No new avalanche forecast since Mon, Dec 28."},
+		{"no publish time", time.Time{}, "America/Denver", "No new avalanche forecast yet."},
+		{"no zone", published, "", "No new avalanche forecast yet."},
+		{"an unknown zone", published, "Mars/Olympus", "No new avalanche forecast yet."},
+	} {
+		if got := NoNewForecast(tc.published, tc.zone); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	if day := PublishedDay(published, "America/Denver"); day != "2026-12-28" {
+		t.Errorf("published day = %q, want 2026-12-28", day)
+	}
+}
