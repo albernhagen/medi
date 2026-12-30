@@ -682,3 +682,49 @@ func TestHandleGetWeatherForecast_GivenNoStationFit_WhenCalled_ThenNoAdjustedVal
 		})
 	}
 }
+
+func TestHandleGetWeatherForecast_GivenStationFitAndElevationFeet_WhenCalled_ThenAdjustedSnowFollowsTheDerivedSplit(t *testing.T) {
+	fits := &stationFitsStub{found: true, fit: weather.StationFit{
+		StationName: "Red Mountain Pass", From: "2026-10-31", To: "2026-12-29",
+		Factors: map[string]float64{weather.ModelGfsSeamless: 0.5},
+	}}
+	app, _ := snapshotForecastApp(t, fits)
+
+	w, own := getForecast(t, app, forecastURL)
+	if w.Code != http.StatusOK {
+		t.Fatalf("own: status = %d, want 200: %s", w.Code, w.Body)
+	}
+	w, up := getForecast(t, app, forecastURL+"&elevationFeet=13000")
+	if w.Code != http.StatusOK {
+		t.Fatalf("derived: status = %d, want 200: %s", w.Code, w.Body)
+	}
+	if !up.Derived || up.Adjustment.Status != "adjusted" {
+		t.Fatalf("derived = %v, adjustment = %+v; want a derived, adjusted answer", up.Derived, up.Adjustment)
+	}
+	gfsOwn, gfs := hourlyFor(t, own, weather.ModelGfsSeamless), hourlyFor(t, up, weather.ModelGfsSeamless)
+	if len(gfs.AdjustedSnowfall) != len(up.Hourly.Times) {
+		t.Fatalf("adjusted snow %d long, want %d", len(gfs.AdjustedSnowfall), len(up.Hourly.Times))
+	}
+	snowHours, changedHours := 0, 0
+	for i := range up.Hourly.Times {
+		if gfs.SnowWater[i] == nil || gfs.AdjustedSnowfall[i] == nil {
+			continue
+		}
+		want := *gfs.SnowWater[i] * 0.5 * up.Hourly.SnowRatio[i]
+		if math.Abs(*gfs.AdjustedSnowfall[i]-want) > 0.02 {
+			t.Errorf("hour %d: adjusted snow %v, want %v (derived snow water times 0.5 times the derived ratio)", i, *gfs.AdjustedSnowfall[i], want)
+		}
+		if *gfs.SnowWater[i] > 0 {
+			snowHours++
+		}
+		if gfsOwn.AdjustedSnowfall[i] != nil && math.Abs(*gfsOwn.AdjustedSnowfall[i]-*gfs.AdjustedSnowfall[i]) > 0.001 {
+			changedHours++
+		}
+	}
+	if snowHours == 0 {
+		t.Error("the derived answer has no GFS snow hour, so adjusted snow went untested")
+	}
+	if changedHours == 0 {
+		t.Error("adjusted snow is the same at 13,000 ft as at the point's own, want it to follow the derived split")
+	}
+}
