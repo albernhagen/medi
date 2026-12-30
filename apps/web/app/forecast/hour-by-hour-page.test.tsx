@@ -138,7 +138,7 @@ describe("hour by hour: the range of days", () => {
   it("GivenAStakePastTheRange_WhenTheRangeIsShort_ThenTheStakeSitsOnItsLastHour", () => {
     expect(sliderValue(field({ days: 14, start: 200 }))).toBe(200);
     expect(sliderValue(field({ days: 3, start: 200 }))).toBe(71);
-    expect(field({ days: 3, start: 200 })).toContain("Wed Dec 30, 11 PM");
+    expect(plain(field({ days: 3, start: 200 }))).toContain("Wed Dec 30, 11 PM");
   });
 
   it("GivenARangePastAModelsLastHour_WhenDrawn_ThenItsLineStopsThereAndNeverDropsToZero", () => {
