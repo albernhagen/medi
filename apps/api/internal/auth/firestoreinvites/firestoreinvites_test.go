@@ -37,14 +37,12 @@ func (f *fakeDocuments) call(ctx context.Context, id string) error {
 	return f.err
 }
 
-func (f *fakeDocuments) get(ctx context.Context, id string) error {
+func (f *fakeDocuments) exists(ctx context.Context, id string) (bool, error) {
 	if err := f.call(ctx, id); err != nil {
-		return err
+		return false, err
 	}
-	if _, ok := f.docs[id]; !ok {
-		return status.Errorf(codes.NotFound, "%q not found", id)
-	}
-	return nil
+	_, ok := f.docs[id]
+	return ok, nil
 }
 
 func (f *fakeDocuments) set(ctx context.Context, id string, inv invite) error {
@@ -56,8 +54,10 @@ func (f *fakeDocuments) set(ctx context.Context, id string, inv invite) error {
 }
 
 func (f *fakeDocuments) remove(ctx context.Context, id string) error {
-	if err := f.get(ctx, id); err != nil {
+	if ok, err := f.exists(ctx, id); err != nil {
 		return err
+	} else if !ok {
+		return status.Errorf(codes.NotFound, "%q not found", id)
 	}
 	delete(f.docs, id)
 	return nil
@@ -129,6 +129,7 @@ func TestStore_GivenAFailure_ThenAnErrorWithoutTheEmailOrItsHash(t *testing.T) {
 		"unavailable": status.Error(codes.Unavailable, secret),
 		"timeout":     fmt.Errorf("%s: %w", secret, context.DeadlineExceeded),
 		"cancelled":   fmt.Errorf("%s: %w", secret, context.Canceled),
+		"no database": status.Error(codes.NotFound, secret),
 		"no status":   errors.New(secret),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -192,6 +193,23 @@ func TestNew_GivenAnEmulatorHost_ThenTheClientReadsItAsAdmin(t *testing.T) {
 	}
 	if emails, err := store.List(ctx); err != nil || len(emails) != 1 || emails[0] != friend {
 		t.Errorf("list = %v, err = %v", emails, err)
+	}
+}
+
+// A missing database answers NotFound too, as a missing invite does. It must not read as "not invited".
+func TestStore_GivenNoDatabase_ThenAnErrorNotNotInvited(t *testing.T) {
+	for _, missing := range []bool{true, false} {
+		host := invitestest.Start(t, &invitestest.Server{NoDatabase: missing, Invited: func() []string { return nil }}, http.NotFoundHandler())
+		store, err := New(Options{ProjectID: "demo-medi", EmulatorHost: host})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := store.IsInvited(context.Background(), friend); ok || (err != nil) != missing {
+			t.Errorf("no database %v: IsInvited = %v, %v", missing, ok, err)
+		}
+		if removed, err := store.Remove(context.Background(), friend); removed || (err != nil) != missing {
+			t.Errorf("no database %v: Remove = %v, %v", missing, removed, err)
+		}
 	}
 }
 

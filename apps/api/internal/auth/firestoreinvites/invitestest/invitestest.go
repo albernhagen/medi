@@ -27,6 +27,8 @@ type Server struct {
 	firestorepb.UnimplementedFirestoreServer
 	// Invited gives the emails on the list.
 	Invited func() []string
+	// NoDatabase makes every call fail as Firestore does when the project has no database.
+	NoDatabase bool
 	// Authorization, when set, is what every call must carry.
 	Authorization string
 }
@@ -68,6 +70,9 @@ func (s *Server) check(ctx context.Context) error {
 	if got := strings.Join(md.Get("authorization"), ","); s.Authorization != "" && got != s.Authorization {
 		return status.Error(codes.Unauthenticated, "wrong authorization")
 	}
+	if s.NoDatabase {
+		return status.Error(codes.NotFound, "The database (default) does not exist")
+	}
 	return nil
 }
 
@@ -76,6 +81,14 @@ func document(name, email string) *firestorepb.Document {
 	return &firestorepb.Document{Name: name, CreateTime: now, UpdateTime: now, Fields: map[string]*firestorepb.Value{
 		"email": {ValueType: &firestorepb.Value_StringValue{StringValue: email}},
 	}}
+}
+
+// Commit answers a delete of an invite that must exist, and changes nothing.
+func (s *Server) Commit(ctx context.Context, _ *firestorepb.CommitRequest) (*firestorepb.CommitResponse, error) {
+	if err := s.check(ctx); err != nil {
+		return nil, err
+	}
+	return nil, status.Error(codes.NotFound, "No document to update")
 }
 
 // BatchGetDocuments answers a read of one invite.

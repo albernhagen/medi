@@ -6,15 +6,21 @@ import (
 	"cloud.google.com/go/firestore"
 	"google.golang.org/api/iterator"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 )
 
 // collection is documents over Google's client.
 type collection struct{ ref *firestore.CollectionRef }
 
-func (c collection) get(ctx context.Context, id string) error {
-	_, err := c.ref.Doc(id).Get(ctx)
-	return err
+func (c collection) exists(ctx context.Context, id string) (bool, error) {
+	doc, err := c.ref.Doc(id).Get(ctx)
+	// For a missing document the client gives both a snapshot and NotFound; for a failed call, no snapshot.
+	if doc != nil && status.Code(err) == codes.NotFound {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (c collection) set(ctx context.Context, id string, inv invite) error {

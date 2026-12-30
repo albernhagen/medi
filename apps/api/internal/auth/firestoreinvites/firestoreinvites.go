@@ -60,10 +60,11 @@ type invite struct {
 // documents is what the Store needs from the collection. Its errors carry gRPC status codes, as the
 // client's do.
 type documents interface {
-	// get returns NotFound when there is no such document.
-	get(ctx context.Context, id string) error
+	// exists says whether there is such a document. Any failure is an error, one with NotFound too: that
+	// is Firestore's answer when the database itself is missing.
+	exists(ctx context.Context, id string) (bool, error)
 	set(ctx context.Context, id string, inv invite) error
-	// remove returns NotFound when there is no such document.
+	// remove returns NotFound when there is no such document, or no such database.
 	remove(ctx context.Context, id string) error
 	// emails returns the email of at most limit documents.
 	emails(ctx context.Context, limit int) ([]string, error)
@@ -78,7 +79,7 @@ type Store struct {
 var _ auth.InviteList = (*Store)(nil)
 
 // New returns a Store, or an error when the options can't reach any database. It makes no call to
-// Firestore.
+// Firestore. Make one for the life of the process: it holds a connection that only exit closes.
 func New(opts Options) (*Store, error) {
 	if strings.TrimSpace(opts.ProjectID) == "" {
 		return nil, errors.New("firestoreinvites: a project ID is required")
@@ -115,7 +116,8 @@ func New(opts Options) (*Store, error) {
 func (s *Store) IsInvited(ctx context.Context, email string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	return found(s.docs.get(ctx, auth.InviteID(email)))
+	ok, err := s.docs.exists(ctx, auth.InviteID(email))
+	return ok && err == nil, codeOnly(err)
 }
 
 // Add writes the email's invite document, replacing one that is already there.
@@ -132,7 +134,14 @@ func (s *Store) Add(ctx context.Context, email string) error {
 func (s *Store) Remove(ctx context.Context, email string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	return found(s.docs.remove(ctx, auth.InviteID(email)))
+	id := auth.InviteID(email)
+	err := s.docs.remove(ctx, id)
+	if status.Code(err) == codes.NotFound {
+		// No such document, or no such database: only the first is "not invited".
+		_, err = s.docs.exists(ctx, id)
+		return false, codeOnly(err)
+	}
+	return err == nil, codeOnly(err)
 }
 
 // List returns every invited email, or an error when there are more than MaxListed.
@@ -147,14 +156,6 @@ func (s *Store) List(ctx context.Context) ([]string, error) {
 		return nil, fmt.Errorf("more than %d invites: refusing to read further", MaxListed)
 	}
 	return emails, nil
-}
-
-// found turns the answer to a call on one document into whether it was there.
-func found(err error) (bool, error) {
-	if status.Code(err) == codes.NotFound {
-		return false, nil
-	}
-	return err == nil, codeOnly(err)
 }
 
 // codeOnly drops everything from err but its status code: Firestore's message can name the document,
