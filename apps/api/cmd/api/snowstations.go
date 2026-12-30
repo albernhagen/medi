@@ -10,8 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// SnowStationsResponse is the body of GET /snow/stations: the SNOTEL stations near a point with their latest
-// readings.
+// SnowStationsResponse is the body of GET /snow/stations: the SNOTEL stations, and near British Columbia the
+// province's, near a point with their latest readings.
 type SnowStationsResponse struct {
 	// Stations has at most 3 entries, nearest first, all within 15 miles. Empty, not an error, when none is.
 	Stations []SnowStation `json:"stations"`
@@ -19,22 +19,42 @@ type SnowStationsResponse struct {
 	// Empty when every station answered. A station with no reading in the last 3 days is not listed here.
 	Unavailable []UnavailableSnowStation `json:"unavailable"`
 	Units       SnowStationsUnits        `json:"units"`
-	Source      SnowDepthSource          `json:"source"`
+	// Source is SNOTEL's credit, kept for callers that read one source. Sources lists every source asked.
+	Source SnowDepthSource `json:"source"`
+	// Sources are the sources asked, SNOTEL first, each with its credit and whether it failed this time.
+	// British Columbia's is listed only for a point near the province; its attribution must be shown with
+	// its stations.
+	Sources []SnowStationsSource `json:"sources"`
+}
+
+// SnowStationsSource is one station source and its credit.
+type SnowStationsSource struct {
+	// Network is the network name its stations carry.
+	Network string `json:"network" example:"BC snow station"`
+	Name    string `json:"name" example:"Province of British Columbia, Automated Snow Weather Stations"`
+	URL     string `json:"url" example:"https://open.canada.ca/data/en/dataset/3a34bdd1-61b2-4687-8b55-c5db5e13ff50"`
+	// Attribution is the licence's statement to show with the data; empty when there is none.
+	Attribution string `json:"attribution" example:"Contains information licensed under the Open Government Licence - British Columbia."`
+	// Status is ok, or failed when its station list or readings could not be fetched this time.
+	Status string `json:"status" enums:"ok,failed" example:"ok"`
 }
 
 // UnavailableSnowStation is a nearby station whose source call failed, so it has no readings in this answer.
 type UnavailableSnowStation struct {
 	ID            string  `json:"id" example:"538"`
+	Network       string  `json:"network" example:"SNOTEL"`
 	Name          string  `json:"name" example:"Idarado"`
 	ElevationFeet float64 `json:"elevationFeet" example:"9800"`
 	DistanceMiles float64 `json:"distanceMiles" example:"2.6"`
 	URL           string  `json:"url" example:"https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538"`
 }
 
-// SnowStation is one SNOTEL station and its latest daily readings. A value the station did not send is
-// null, never 0.
+// SnowStation is one SNOTEL or British Columbia station and its latest readings. A value the station did
+// not send is null, never 0.
 type SnowStation struct {
-	ID            string  `json:"id" example:"713"`
+	ID string `json:"id" example:"713"`
+	// Network is "SNOTEL" or "BC snow station".
+	Network       string  `json:"network" example:"SNOTEL"`
 	Name          string  `json:"name" example:"Red Mountain Pass"`
 	ElevationFeet float64 `json:"elevationFeet" example:"11060"`
 	// DistanceMiles is from the asked point, in a straight line, to one decimal.
@@ -42,11 +62,14 @@ type SnowStation struct {
 	Latitude      float64 `json:"latitude" example:"37.89168"`
 	Longitude     float64 `json:"longitude" example:"-107.71389"`
 	URL           string  `json:"url" example:"https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"`
-	// Date is the station's day the readings are from, at most 3 days before its today.
+	// Date is the station's day the readings are from: for SNOTEL at most 3 days before its today, for a
+	// British Columbia station the day, in UTC-8, of its newest depth (or else newest reading), at most 48
+	// hours old.
 	Date string `json:"date" example:"2026-12-26"`
 	// DepthInches is the snow depth.
 	DepthInches *float64 `json:"depthInches" example:"48"`
-	// NewSnow24hInches is the rise in depth from the day before Date, never below 0.
+	// NewSnow24hInches is the rise in depth from the day before Date (for a British Columbia station, from
+	// 24 hours before its newest depth), never below 0.
 	NewSnow24hInches *float64 `json:"newSnow24hInches" example:"4"`
 	// NewSnow3dInches is the rise in depth from 3 days before Date, never below 0.
 	NewSnow3dInches *float64 `json:"newSnow3dInches" example:"5"`
@@ -68,8 +91,8 @@ type SnowStationsUnits struct {
 }
 
 // handleGetSnowStations godoc
-// @Summary Get the SNOTEL stations near a point with their latest readings
-// @Description Up to 3 active SNOTEL stations that report snow depth, within 15 miles in a straight line, nearest first. Each has its newest day's snow depth, the rise in depth over 24 hours, 3 days and 7 days (never below 0), snow water equivalent and observed air temperature. A value the station did not send is null, never 0. A station with no reading in the last 3 days is left out. A station whose source call failed is left out of stations and named in unavailable; when every station in range fails the answer is 502. The stations are asked at the same time. No station in range, as in Canada or the eastern US, is an empty list. The station list is cached for 24 hours and each station's readings for 1 hour.
+// @Summary Get the SNOTEL and British Columbia snow stations near a point with their latest readings
+// @Description Up to 3 active stations that report snow, within 15 miles in a straight line, nearest first: SNOTEL stations and, near British Columbia, the province's Automated Snow Weather Stations (network "BC snow station"). Each has its snow depth, the rise in depth over 24 hours, 3 days and 7 days (never below 0), snow water equivalent and air temperature. A value the station did not send is null, never 0. A SNOTEL station with no reading in the last 3 days, or a British Columbia station with none in the last 48 hours, is left out. A station whose source call failed is left out of stations and named in unavailable. sources lists each source asked with its credit, and marks it failed when its list or readings could not be fetched; the other source's stations still come back. When no station comes back and a source or every station in range failed, the answer is 502. No station in range, as in the eastern US, is an empty list. Station lists are cached for 24 hours and readings for 1 hour.
 // @Tags snow
 // @Produce json
 // @Param Authorization header string true "Bearer <Firebase ID token>"
@@ -78,7 +101,7 @@ type SnowStationsUnits struct {
 // @Success 200 {object} SnowStationsResponse
 // @Failure 400 {object} ErrorResponse "latitude or longitude missing or out of range"
 // @Failure 401 {object} ErrorResponse "no valid token"
-// @Failure 502 {object} ErrorResponse "the SNOTEL source failed (code source_failed)"
+// @Failure 502 {object} ErrorResponse "the station sources failed (code source_failed)"
 // @Router /snow/stations [get]
 func (app *App) handleGetSnowStations(c *gin.Context) {
 	var input GetForecastDiscussionInput
@@ -94,7 +117,7 @@ func (app *App) handleGetSnowStations(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
 		default:
 			app.logger.Error("failed to get snow stations", "latitude", *input.Latitude, "longitude", *input.Longitude, "error", err)
-			c.JSON(http.StatusBadGateway, ErrorResponse{Error: "the SNOTEL source failed", Code: "source_failed"})
+			c.JSON(http.StatusBadGateway, ErrorResponse{Error: "the snow station source failed", Code: "source_failed"})
 		}
 		return
 	}
@@ -108,11 +131,21 @@ func newSnowStationsResponse(nearby snowpack.NearbyStations) SnowStationsRespons
 		Unavailable: make([]UnavailableSnowStation, len(nearby.Unavailable)),
 		Units:       SnowStationsUnits{Snow: "in", Temperature: "F", Elevation: "ft", Distance: "mi"},
 		Source:      SnowDepthSource{Name: snowpack.SourceName, URL: snowpack.SourceURL},
+		Sources:     make([]SnowStationsSource, len(nearby.Sources)),
+	}
+	for i, src := range nearby.Sources {
+		status := "ok"
+		if src.Failed {
+			status = "failed"
+		}
+		resp.Sources[i] = SnowStationsSource{
+			Network: src.Network, Name: src.Name, URL: src.URL, Attribution: src.Attribution, Status: status,
+		}
 	}
 	for i, r := range got {
 		st := r.Station
 		resp.Stations[i] = SnowStation{
-			ID: st.ID, Name: st.Name, ElevationFeet: st.ElevationFt, DistanceMiles: st.DistanceMiles,
+			ID: st.ID, Network: st.Network, Name: st.Name, ElevationFeet: st.ElevationFt, DistanceMiles: st.DistanceMiles,
 			Latitude: st.Latitude, Longitude: st.Longitude, URL: st.URL,
 			Date: r.Date, DepthInches: r.DepthIn,
 			NewSnow24hInches: r.NewSnow24hIn, NewSnow3dInches: r.NewSnow3dIn, NewSnow7dInches: r.NewSnow7dIn,
@@ -121,7 +154,8 @@ func newSnowStationsResponse(nearby snowpack.NearbyStations) SnowStationsRespons
 	}
 	for i, st := range nearby.Unavailable {
 		resp.Unavailable[i] = UnavailableSnowStation{
-			ID: st.ID, Name: st.Name, ElevationFeet: st.ElevationFt, DistanceMiles: st.DistanceMiles, URL: st.URL,
+			ID: st.ID, Network: st.Network, Name: st.Name, ElevationFeet: st.ElevationFt, DistanceMiles: st.DistanceMiles,
+			URL: st.URL,
 		}
 	}
 	return resp

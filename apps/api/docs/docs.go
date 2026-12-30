@@ -1451,14 +1451,14 @@ const docTemplate = `{
         },
         "/snow/stations": {
             "get": {
-                "description": "Up to 3 active SNOTEL stations that report snow depth, within 15 miles in a straight line, nearest first. Each has its newest day's snow depth, the rise in depth over 24 hours, 3 days and 7 days (never below 0), snow water equivalent and observed air temperature. A value the station did not send is null, never 0. A station with no reading in the last 3 days is left out. A station whose source call failed is left out of stations and named in unavailable; when every station in range fails the answer is 502. The stations are asked at the same time. No station in range, as in Canada or the eastern US, is an empty list. The station list is cached for 24 hours and each station's readings for 1 hour.",
+                "description": "Up to 3 active stations that report snow, within 15 miles in a straight line, nearest first: SNOTEL stations and, near British Columbia, the province's Automated Snow Weather Stations (network \"BC snow station\"). Each has its snow depth, the rise in depth over 24 hours, 3 days and 7 days (never below 0), snow water equivalent and air temperature. A value the station did not send is null, never 0. A SNOTEL station with no reading in the last 3 days, or a British Columbia station with none in the last 48 hours, is left out. A station whose source call failed is left out of stations and named in unavailable. sources lists each source asked with its credit, and marks it failed when its list or readings could not be fetched; the other source's stations still come back. When no station comes back and a source or every station in range failed, the answer is 502. No station in range, as in the eastern US, is an empty list. Station lists are cached for 24 hours and readings for 1 hour.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "snow"
                 ],
-                "summary": "Get the SNOTEL stations near a point with their latest readings",
+                "summary": "Get the SNOTEL and British Columbia snow stations near a point with their latest readings",
                 "parameters": [
                     {
                         "type": "string",
@@ -1508,7 +1508,7 @@ const docTemplate = `{
                         }
                     },
                     "502": {
-                        "description": "the SNOTEL source failed (code source_failed)",
+                        "description": "the station sources failed (code source_failed)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -3876,7 +3876,7 @@ const docTemplate = `{
                     "example": 14
                 },
                 "date": {
-                    "description": "Date is the station's day the readings are from, at most 3 days before its today.",
+                    "description": "Date is the station's day the readings are from: for SNOTEL at most 3 days before its today, for a\nBritish Columbia station the day, in UTC-8, of its newest depth (or else newest reading), at most 48\nhours old.",
                     "type": "string",
                     "example": "2026-12-26"
                 },
@@ -3914,8 +3914,13 @@ const docTemplate = `{
                     "type": "string",
                     "example": "Red Mountain Pass"
                 },
+                "network": {
+                    "description": "Network is \"SNOTEL\" or \"BC snow station\".",
+                    "type": "string",
+                    "example": "SNOTEL"
+                },
                 "newSnow24hInches": {
-                    "description": "NewSnow24hInches is the rise in depth from the day before Date, never below 0.",
+                    "description": "NewSnow24hInches is the rise in depth from the day before Date (for a British Columbia station, from\n24 hours before its newest depth), never below 0.",
                     "type": "number",
                     "example": 4
                 },
@@ -3944,7 +3949,19 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "source": {
-                    "$ref": "#/definitions/main.SnowDepthSource"
+                    "description": "Source is SNOTEL's credit, kept for callers that read one source. Sources lists every source asked.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.SnowDepthSource"
+                        }
+                    ]
+                },
+                "sources": {
+                    "description": "Sources are the sources asked, SNOTEL first, each with its credit and whether it failed this time.\nBritish Columbia's is listed only for a point near the province; its attribution must be shown with\nits stations.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.SnowStationsSource"
+                    }
                 },
                 "stations": {
                     "description": "Stations has at most 3 entries, nearest first, all within 15 miles. Empty, not an error, when none is.",
@@ -3962,6 +3979,38 @@ const docTemplate = `{
                 },
                 "units": {
                     "$ref": "#/definitions/main.SnowStationsUnits"
+                }
+            }
+        },
+        "main.SnowStationsSource": {
+            "type": "object",
+            "properties": {
+                "attribution": {
+                    "description": "Attribution is the licence's statement to show with the data; empty when there is none.",
+                    "type": "string",
+                    "example": "Contains information licensed under the Open Government Licence - British Columbia."
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Province of British Columbia, Automated Snow Weather Stations"
+                },
+                "network": {
+                    "description": "Network is the network name its stations carry.",
+                    "type": "string",
+                    "example": "BC snow station"
+                },
+                "status": {
+                    "description": "Status is ok, or failed when its station list or readings could not be fetched this time.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "failed"
+                    ],
+                    "example": "ok"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://open.canada.ca/data/en/dataset/3a34bdd1-61b2-4687-8b55-c5db5e13ff50"
                 }
             }
         },
@@ -4230,6 +4279,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string",
                     "example": "Idarado"
+                },
+                "network": {
+                    "type": "string",
+                    "example": "SNOTEL"
                 },
                 "url": {
                     "type": "string",

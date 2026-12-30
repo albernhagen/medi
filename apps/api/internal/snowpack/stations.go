@@ -3,6 +3,7 @@ package snowpack
 import (
 	"fmt"
 	"math"
+	"sort"
 	"sync"
 	"time"
 
@@ -58,26 +59,66 @@ type stationReadings struct {
 	fetchedAt time.Time
 }
 
-// NearbyStations is the answer for one point: the stations that have readings, and the ones in range whose
-// readings could not be fetched this time.
+// NearbyStations is the answer for one point: the stations that have readings, the ones in range whose
+// readings could not be fetched this time, and the sources asked.
 type NearbyStations struct {
 	// Stations are the stations with a recent reading, nearest first.
 	Stations []StationReadings
 	// Unavailable are the stations in range whose source call failed, nearest first. They are named so a
 	// caller can tell "the source failed for this station" from "this station has no recent reading".
 	Unavailable []Station
+	// Sources are the sources asked, SNOTEL first, each marked failed when its station list or readings
+	// could not be fetched. British Columbia's is listed only for a point near the province.
+	Sources []SourceStatus
 }
 
 func (s *service) GetNearbyStations(latitude, longitude float64) (NearbyStations, error) {
+	return s.nearbyStations(latitude, longitude, true)
+}
+
+func (s *service) GetNearbySNOTELStations(latitude, longitude float64) (NearbyStations, error) {
+	return s.nearbyStations(latitude, longitude, false)
+}
+
+// nearbyStations answers GetNearbyStations; withBC false leaves British Columbia's stations out, so they never
+// take a SNOTEL station's place in the nearest MaxNearbyStations.
+func (s *service) nearbyStations(latitude, longitude float64, withBC bool) (NearbyStations, error) {
 	if err := checkPoint(latitude, longitude); err != nil {
 		return NearbyStations{}, err
 	}
 	now := s.now()
+	snotelSource := SourceStatus{Network: NetworkSNOTEL, Name: SourceName, URL: SourceURL}
+	askBC := withBC && s.bc != nil && inBCArea(latitude, longitude)
 	stations, err := s.stationList(now)
+	var firstErr error
 	if err != nil {
-		return NearbyStations{}, err
+		if !askBC {
+			return NearbyStations{}, err
+		}
+		// Near British Columbia the province's stations may still answer.
+		snotelSource.Failed = true
+		firstErr = err
 	}
 	near := nearest(latitude, longitude, stations, NearbyMaxDistanceMiles, MaxNearbyStations)
+	sources := []SourceStatus{snotelSource}
+
+	// British Columbia's stations in range, all of them: the nearest MaxNearbyStations are picked after the
+	// ones with no recent reading are left out. Their readings are one cached answer for the whole network.
+	var bcNear []Station
+	if askBC {
+		bcSource := SourceStatus{Network: NetworkBC, Name: BCSourceName, URL: BCSourceURL, Attribution: BCAttribution}
+		raw, err := s.bc.Stations()
+		if err != nil {
+			s.logger.Error("failed to get the British Columbia station list", "error", err)
+			bcSource.Failed = true
+			if firstErr == nil {
+				firstErr = fmt.Errorf("failed to get the British Columbia station list: %w", err)
+			}
+		} else {
+			bcNear = nearest(latitude, longitude, mapNetworkStations(raw), NearbyMaxDistanceMiles, math.MaxInt)
+		}
+		sources = append(sources, bcSource)
+	}
 
 	// The stations are asked at the same time, so a slow source holds the request for one call's timeout,
 	// not one per station. len(near) is at most MaxNearbyStations.
@@ -86,6 +127,8 @@ func (s *service) GetNearbyStations(latitude, longitude float64) (NearbyStations
 		err      error
 	}
 	answers := make([]answer, len(near))
+	var bcReadings NetworkReadings
+	var bcErr error
 	var wg sync.WaitGroup
 	for i, st := range near {
 		wg.Add(1)
@@ -96,22 +139,57 @@ func (s *service) GetNearbyStations(latitude, longitude float64) (NearbyStations
 			answers[i] = answer{readings: got, err: err}
 		}()
 	}
+	if len(bcNear) > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			bcReadings, bcErr = s.bc.Readings()
+		}()
+	}
 	wg.Wait()
 
-	out := NearbyStations{Stations: []StationReadings{}, Unavailable: []Station{}}
-	var firstErr error
+	var found []StationReadings
+	var unavailable []Station
+	snotelErrs := 0
 	for i, a := range answers {
 		switch {
 		case a.err != nil:
-			out.Unavailable = append(out.Unavailable, near[i])
+			snotelErrs++
+			unavailable = append(unavailable, near[i])
 			if firstErr == nil {
 				firstErr = a.err
 			}
 		case a.readings != nil:
-			out.Stations = append(out.Stations, *a.readings)
+			found = append(found, *a.readings)
 		}
 	}
-	if len(near) > 0 && len(out.Unavailable) == len(near) {
+	if bcErr != nil {
+		s.logger.Error("failed to get British Columbia station readings", "error", bcErr)
+		sources[len(sources)-1].Failed = true
+		if firstErr == nil {
+			firstErr = fmt.Errorf("failed to get British Columbia station readings: %w", bcErr)
+		}
+		unavailable = append(unavailable, bcNear[:min(len(bcNear), MaxNearbyStations)]...)
+	} else {
+		for _, st := range bcNear {
+			if r, ok := mapHourly(bcReadings.Stations[st.ID], now); ok {
+				r.Station = st
+				r.FetchedAt = bcReadings.FetchedAt
+				found = append(found, r)
+			}
+		}
+	}
+	sort.SliceStable(found, func(i, j int) bool { return found[i].Station.DistanceMiles < found[j].Station.DistanceMiles })
+	sort.SliceStable(unavailable, func(i, j int) bool { return unavailable[i].DistanceMiles < unavailable[j].DistanceMiles })
+
+	out := NearbyStations{Stations: []StationReadings{}, Unavailable: []Station{}, Sources: sources}
+	out.Stations = append(out.Stations, found[:min(len(found), MaxNearbyStations)]...)
+	out.Unavailable = append(out.Unavailable, unavailable[:min(len(unavailable), MaxNearbyStations)]...)
+	// With nothing to show, the answer is an error when SNOTEL's list failed, or when every station in range
+	// failed. British Columbia's list failing alone is not: SNOTEL answered, and a US point inside bcArea
+	// often has no British Columbia station in range. The source is still marked failed.
+	everyStationFailed := len(near)+len(bcNear) > 0 && snotelErrs == len(near) && (len(bcNear) == 0 || bcErr != nil)
+	if len(out.Stations) == 0 && (snotelSource.Failed || everyStationFailed) {
 		return NearbyStations{}, firstErr
 	}
 	return out, nil
