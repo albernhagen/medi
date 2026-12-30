@@ -78,6 +78,9 @@ type App struct {
 	// against the nearest SNOTEL station (MEDI-345, ADR-0160). Its Open-Meteo calls spend from their own
 	// share of the budget, forecastScoresCapShare.
 	forecastScoresService ForecastScoresService
+	// benchmarkScores serves GET /forecast-scores/benchmark: the same scores at the fixed benchmark sites,
+	// with measured water by the nightly job's rule (MEDI-369). Same Open-Meteo share as forecastScoresService.
+	benchmarkScores forecastscore.Scorer
 	// meService checks every signed-in route: a verified Firebase ID token for an email on the
 	// Firestore invite list (ADR-0059, ADR-0066).
 	meService MeService
@@ -277,8 +280,13 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// day, from a tenth of the budget so they can't stop the forecast (ADR-0160).
 	previousRuns := openmeteo.NewBudgetedPreviousRunsClient(openmeteo.NewClient(logger, cfg.App.UserAgent),
 		budget.Share(cfg.OpenMeteo.DailyCap*forecastScoresCapShare, "forecast-scores"))
-	stations, measured := newForecastScoreSources(snowDepthSvc, bcClient, snotel.NewClient(logger, cfg.App.UserAgent))
+	snotelData := snotel.NewClient(logger, cfg.App.UserAgent)
+	stations, measured := newForecastScoreSources(snowDepthSvc, bcClient, snotelData)
 	scoresSvc := forecastscore.NewService(stations, measured, sources.Forecasts{Provider: previousRuns}, time.Now)
+	// The benchmark sites' scores use the nightly job's larger-of-two rule for every network (MEDI-369), on
+	// the same station finder, clients and Open-Meteo share. Their own cache keeps the two rules apart.
+	benchmarkSvc := forecastscore.NewService(stations, newBenchmarkMeasuredWater(snotelData, bcClient),
+		sources.Forecasts{Provider: previousRuns}, time.Now)
 
 	app := &App{
 		meService:             meSvc,
@@ -308,6 +316,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		snowDepthService:      snowDepthSvc,
 		snowSeasonService:     snowpack.NewSeasonService(snowDepthSvc, bcClient, logger, cfg.App.UserAgent),
 		forecastScoresService: scoresSvc,
+		benchmarkScores:       benchmarkSvc,
 	}
 
 	if readers := cfg.CAIC.Readers(); len(readers) > 0 {
