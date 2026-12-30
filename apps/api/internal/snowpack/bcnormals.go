@@ -15,9 +15,9 @@ const (
 	BCNormalPeriod = "all years on record"
 )
 
-// WaterRecordNetwork is a station network that publishes every station's whole daily snow water record at
-// once: British Columbia's, through bcsnow.Client. The adapter converts to inches and drops values that are
-// not plausible, and caches its own files.
+// WaterRecordNetwork is a station network that gives each station's whole daily snow water record: British
+// Columbia's, through bcsnow.Client, and Alberta's, through absnow.Client (MEDI-495). The adapter converts to
+// inches and drops values that are not plausible, and caches its own answers.
 type WaterRecordNetwork interface {
 	// Stations returns the network's active stations.
 	Stations() ([]NetworkStation, error)
@@ -31,10 +31,11 @@ type bcNormals struct {
 	net WaterRecordNetwork
 }
 
-// NewBCNormals is the NormalsSource on British Columbia's stations: the normal for a date is the median of
-// every past season's value on that calendar day, and the usual peak is the median of the past seasons'
-// highest values on the median day they fall on.
-func NewBCNormals(net WaterRecordNetwork) NormalsSource {
+// NewRecordNormals is the NormalsSource on a network that publishes each station's whole record, British
+// Columbia's or Alberta's (MEDI-495): the normal for a date is the median of every past season's value on that
+// calendar day, and the usual peak is the median of the past seasons' highest values on the median day they
+// fall on.
+func NewRecordNormals(net WaterRecordNetwork) NormalsSource {
 	return &bcNormals{net: net}
 }
 
