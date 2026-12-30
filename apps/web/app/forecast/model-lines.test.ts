@@ -2,13 +2,19 @@ import { describe, expect, it } from "vitest";
 import {
   HIDDEN_KEY,
   MODEL_GUIDES,
-  chipSnow,
+  allOn,
   closesCard,
   endHour,
   endLabels,
   guideFacts,
+  keep,
   keyGroups,
+  keyOrder,
+  lineNames,
+  nameAction,
+  onlyOn,
   parseHidden,
+  pressName,
   readHidden,
   storedChoice,
   hiddenAfterLoad,
@@ -77,6 +83,7 @@ describe("model guides", () => {
       "Conventional",
       "AI",
     ]);
+    expect(keyOrder(models).map((m) => m.id)).toEqual(["c", "a", "d", "b"]);
   });
 
   it("GivenAnOpenCard_WhenEscapeIsPressed_ThenItCloses", () => {
@@ -92,14 +99,6 @@ describe("where a model ends", () => {
     expect(endHour([1, 2, 3])).toBeNull();
     expect(endHour([null, null])).toBeNull();
     expect(endHour([])).toBeNull();
-  });
-
-  it("GivenTheStake_WhenAChipIsRead_ThenInchesThenEndedPastTheRunNeverZero", () => {
-    const rrfs = { snowTotal: [0, 1.24, 2.5, null, null] };
-    expect(chipSnow(rrfs, 1)).toBe("1.2″");
-    expect(chipSnow(rrfs, 2)).toBe("2.5″");
-    expect(chipSnow(rrfs, 3)).toBe("ended");
-    expect(chipSnow({ snowTotal: [null, null] }, 1)).toBeNull();
   });
 
   it("GivenEndsCloseTogether_WhenLabelled_ThenTheyStackAndStayInsideTheChart", () => {
@@ -118,6 +117,89 @@ describe("where a model ends", () => {
     expect(icon!.y).toBe(90);
     // Near the right edge it sits left of the end, and never above the chart's top.
     expect(gem).toMatchObject({ x: 316, y: 32, anchor: "end" });
+  });
+});
+
+describe("names at the end of each line", () => {
+  // A 128 px chart with its plot from 16 to 127: names centre between 23 and 120.
+  const names = (ys: number[]) =>
+    lineNames(
+      ys.map((y, i) => ({ id: `m${i}`, name: `M${i}`, y })),
+      16,
+      127,
+    );
+
+  it("GivenLinesEndingFarApart_WhenNamed_ThenEachNameSitsLevelWithItsLine", () => {
+    expect(names([40, 100])).toEqual([
+      { id: "m0", text: "M0", y: 45 },
+      { id: "m1", text: "M1", y: 105 },
+    ]);
+  });
+
+  it("GivenLinesEndingClose_WhenNamed_ThenTheNamesMoveApartAndStayInsideTheChart", () => {
+    const placed = names([60, 62, 66, 124, 126]);
+    expect(placed.map((n) => n.text)).toEqual(["M0", "M1", "M2", "M3", "M4"]);
+    const ys = placed.map((n) => n.y);
+    for (let i = 1; i < ys.length; i++) expect(ys[i]! - ys[i - 1]!).toBeGreaterThanOrEqual(14);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(120 + 5);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(23 + 5);
+    // A name above the plot's top comes down into it.
+    expect(names([2])[0]!.y).toBe(28);
+  });
+
+  it("GivenMoreThanFiveLinesEndingWithin12Px_WhenNamed_ThenOnlyTheHighestAndLowestShow", () => {
+    const placed = names([70, 72, 74, 76, 78, 80, 30]);
+    expect(placed.map((n) => n.text)).toEqual(["M6", "M5"]);
+    // Five within 12 px still fit, so all five are named.
+    expect(names([70, 73, 76, 79, 82])).toHaveLength(5);
+  });
+
+  it("GivenMoreNamesThanTheChartHolds_WhenNamed_ThenOnlyTheHighestAndLowestShow", () => {
+    // Eight names need 98 px; a 60 px chart has 46.
+    const placed = lineNames(
+      [10, 20, 30, 40, 50, 60, 15, 25].map((y, i) => ({ id: `m${i}`, name: `M${i}`, y })),
+      0,
+      60,
+    );
+    expect(placed.map((n) => n.text)).toEqual(["M0", "M5"]);
+    expect(lineNames([], 16, 127)).toEqual([]);
+  });
+});
+
+describe("what the key's presses do", () => {
+  const ids = ["NcepNbmConus", "EcmwIfs", "GfsSeamless"];
+
+  it("GivenEveryModelOn_WhenANameIsPressed_ThenOnlyThatModelStaysOn", () => {
+    expect(allOn([], ids)).toBe(true);
+    expect(nameAction([], ids, "EcmwIfs")).toBe("only");
+    const only = pressName([], ids, "EcmwIfs");
+    expect(only).toEqual(["NcepNbmConus", "GfsSeamless"]);
+    expect(onlyOn(only, ids, "EcmwIfs")).toBe(true);
+    expect(allOn(only, ids)).toBe(false);
+  });
+
+  it("GivenOneModelOn_WhenItsNameIsPressedAgain_ThenEveryModelIsOn", () => {
+    const only = pressName([], ids, "EcmwIfs");
+    expect(nameAction(only, ids, "EcmwIfs")).toBe("all");
+    expect(pressName(only, ids, "EcmwIfs")).toEqual([]);
+    // Another model's name moves the one model on to it.
+    expect(pressName(only, ids, "GfsSeamless")).toEqual(["NcepNbmConus", "EcmwIfs"]);
+  });
+
+  it("GivenSomeModelsOff_WhenANameIsPressed_ThenOnlyThatModelIsOn", () => {
+    expect(nameAction(["GfsSeamless"], ids, "NcepNbmConus")).toBe("only");
+    expect(pressName(["GfsSeamless"], ids, "NcepNbmConus")).toEqual(["EcmwIfs", "GfsSeamless"]);
+    // An id from an older forecast, no longer drawn, doesn't count against "every model on".
+    expect(allOn(["Gone"], ids)).toBe(true);
+  });
+
+  it("GivenANamePressOrShowAll_WhenKept_ThenTheChoiceIsWrittenForTheNextLoad", () => {
+    const s = store();
+    keep(pressName([], ids, "EcmwIfs"), s);
+    expect(hiddenAfterLoad([], s)).toEqual(["NcepNbmConus", "GfsSeamless"]);
+    expect(keep([], s)).toEqual([]);
+    expect(s.data.get(HIDDEN_KEY)).toBe("[]");
+    expect(keep(["EcmwIfs"], store(true))).toEqual(["EcmwIfs"]);
   });
 });
 
