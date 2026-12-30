@@ -93,7 +93,6 @@ func uploads() *fakeUploads {
 func goodAnswer() Answer {
 	return Answer{
 		Text:     "  00:00 An invented forecast: snow on the test peaks.  ",
-		Numbers:  []Number{{Label: "Testville 48h", Value: "6-10 in"}, {Label: " ", Value: "1"}},
 		Complete: true, FinishReason: "STOP",
 	}
 }
@@ -110,9 +109,6 @@ func TestRefreshStoresTheNewestMatchingVideo(t *testing.T) {
 	got := st.stored["cccccccccc3"]
 	if got.Text != "00:00 An invented forecast: snow on the test peaks." {
 		t.Errorf("text = %q", got.Text)
-	}
-	if len(got.Numbers) != 1 || got.Numbers[0] != (Number{Label: "Testville 48h", Value: "6-10 in"}) {
-		t.Errorf("numbers = %v", got.Numbers)
 	}
 	if got.Video.Title != "MOUNTAIN WEATHER UPDATE 12/30: a test storm" || !got.Video.PublishedAt.Equal(day.Add(-2*time.Hour)) {
 		t.Errorf("video = %+v", got.Video)
@@ -233,16 +229,5 @@ func TestNewestSkipsBadIDs(t *testing.T) {
 	}
 	if len(v.Title) > MaxTitleBytes || !strings.HasSuffix(v.Title, "é") {
 		t.Errorf("title not cut on a character: %d bytes", len(v.Title))
-	}
-}
-
-func TestCheckCapsNumbers(t *testing.T) {
-	a := Answer{Text: "x", Complete: true}
-	for range MaxNumbers + 5 {
-		a.Numbers = append(a.Numbers, Number{Label: strings.Repeat("l", MaxNumberBytes+10), Value: "1"})
-	}
-	tr, err := Check(Video{}, a)
-	if err != nil || len(tr.Numbers) != MaxNumbers || len(tr.Numbers[0].Label) != MaxNumberBytes {
-		t.Fatalf("Check = %d numbers, %v", len(tr.Numbers), err)
 	}
 }

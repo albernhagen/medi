@@ -114,7 +114,7 @@ func TestPutThenHas(t *testing.T) {
 	published := time.Date(2026, 12, 30, 13, 0, 0, 0, time.UTC)
 	err := store.Put(ctx, videoforecast.Transcript{
 		Video: videoforecast.Video{ID: "aaaaaaaaaa1", Title: "Mountain Weather Update (invented)", PublishedAt: published},
-		Text:  "00:00 Invented text.", Numbers: []videoforecast.Number{{Label: "Testville", Value: "4 in"}},
+		Text:  "00:00 Invented text.",
 		Model: "gemini-test", StoredAt: published.Add(time.Hour),
 	})
 	if err != nil {
@@ -123,8 +123,7 @@ func TestPutThenHas(t *testing.T) {
 	fields := f.docs["/videoTranscripts/aaaaaaaaaa1"]
 	raw, _ := json.Marshal(fields)
 	for _, want := range []string{`"transcript":{"stringValue":"00:00 Invented text."}`, `"publishedAt":{"timestampValue":"2026-12-30T13:00:00Z"}`,
-		`"videoId":{"stringValue":"aaaaaaaaaa1"}`, `"model":{"stringValue":"gemini-test"}`,
-		`"onScreenNumbers":{"arrayValue":{"values":[{"mapValue":{"fields":{"label":{"stringValue":"Testville"},"value":{"stringValue":"4 in"}}}}]}}`} {
+		`"videoId":{"stringValue":"aaaaaaaaaa1"}`, `"model":{"stringValue":"gemini-test"}`} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("document %s lacks %s", raw, want)
 		}

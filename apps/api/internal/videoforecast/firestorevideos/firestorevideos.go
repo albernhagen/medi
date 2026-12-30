@@ -2,7 +2,7 @@
 // Firestore's REST API through internal/firestorerest.
 //
 //   - Each transcript is the document videoTranscripts/{videoId}, with the fields videoId, title,
-//     publishedAt (a timestamp), transcript (text), onScreenNumbers (a list of {label, value}), model
+//     publishedAt (a timestamp), transcript (text), model
 //     and storedAt (a timestamp). Put replaces the whole document with one PATCH. Old transcripts
 //     stay, so the newest is the one with the latest publishedAt.
 //   - Each UTC day's Gemini requests are the document geminiCalls/{YYYY-MM-DD}, whose integer field
@@ -72,21 +72,14 @@ func (s *Store) Put(ctx context.Context, t videoforecast.Transcript) error {
 	if !videoforecast.ValidVideoID(t.Video.ID) {
 		return ErrBadID
 	}
-	numbers := make([]any, 0, len(t.Numbers))
-	for _, n := range t.Numbers {
-		numbers = append(numbers, map[string]any{"mapValue": map[string]any{"fields": map[string]any{
-			"label": str(n.Label), "value": str(n.Value),
-		}}})
-	}
 	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(TranscriptCollection, t.Video.ID), map[string]any{
 		"fields": map[string]any{
-			"videoId":         str(t.Video.ID),
-			"title":           str(t.Video.Title),
-			"publishedAt":     timestamp(t.Video.PublishedAt),
-			"transcript":      str(t.Text),
-			"onScreenNumbers": map[string]any{"arrayValue": map[string]any{"values": numbers}},
-			"model":           str(t.Model),
-			"storedAt":        timestamp(t.StoredAt),
+			"videoId":     str(t.Video.ID),
+			"title":       str(t.Video.Title),
+			"publishedAt": timestamp(t.Video.PublishedAt),
+			"transcript":  str(t.Text),
+			"model":       str(t.Model),
+			"storedAt":    timestamp(t.StoredAt),
 		},
 	})
 	if err != nil {

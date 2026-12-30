@@ -29,8 +29,8 @@ import (
 // BaseURL is the Gemini API.
 const BaseURL = "https://generativelanguage.googleapis.com/v1beta"
 
-// DefaultModel is used when MEDI_GEMINI_MODEL is unset. It read the on-screen snowfall map in a test;
-// gemini-3.5-flash-lite did not.
+// DefaultModel is used when MEDI_GEMINI_MODEL is unset. In a side-by-side test
+// gemini-3.5-flash-lite skipped minutes of speech and misheard an amount; this one did not.
 const DefaultModel = "gemini-3.8-flash"
 
 // MaxOutputTokens caps each answer's tokens, thinking included. A 27-minute video took about 8,200
@@ -214,8 +214,5 @@ func mapResponse(r generateResponse) (videoforecast.Answer, error) {
 	}
 	a.Complete = true
 	a.Text = parsed.Transcript
-	for _, n := range parsed.OnScreenNumbers {
-		a.Numbers = append(a.Numbers, videoforecast.Number{Label: n.Label, Value: n.Value})
-	}
 	return a, nil
 }

@@ -16,7 +16,7 @@ It has no inbound port. It calls three services, each over HTTPS: `www.googleapi
 - Spend cap: at most 3 Gemini requests a UTC day, counted in Firestore before each request; no request when the count can't be read. Each request caps output at 32,768 tokens and times out after 5 minutes. The YouTube side costs 3 quota units a run.
 - When the newest video is stored, the run stops before Gemini, so a frequent schedule costs nothing more.
 - The video ID must be 11 YouTube ID characters before it becomes a watch address or a Firestore document ID. The model name must be a plain model ID before it becomes part of the request path.
-- Answers are capped (YouTube 1 MB, Gemini 2 MB), and only a finished JSON answer is stored: transcript at most 512 KB, at most 200 numbers of 200 bytes each, title cut to 300 bytes.
+- Answers are capped (YouTube 1 MB, Gemini 2 MB), and only a finished JSON answer is stored: transcript at most 512 KB, title cut to 300 bytes.
 - `firestore.rules` refuse `videoTranscripts` and `geminiCalls` to every client.
 - Fixtures are invented text; the repo never holds a real transcript.
 

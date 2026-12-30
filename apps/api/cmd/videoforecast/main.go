@@ -1,7 +1,6 @@
 // Command videoforecast stores a transcript of Chris Tomer's newest "Mountain Weather Update" video
 // (MEDI-420, ADR-0146). It finds the video with the YouTube Data API, asks Gemini for the transcript
-// and the numbers shown on screen, and stores them in Firestore (videoTranscripts/{videoId}). Nobody
-// sees them yet; MEDI-408 will.
+// and stores it in Firestore (videoTranscripts/{videoId}). Nobody sees it yet; MEDI-408 will show it.
 //
 // It is safe to run many times a day: it stops before any Gemini request when the newest video is
 // already stored, and it sends at most 3 Gemini requests a UTC day in all, counted in Firestore

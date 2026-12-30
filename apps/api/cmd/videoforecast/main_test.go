@@ -151,7 +151,7 @@ func TestBuildEndToEnd(t *testing.T) {
 			_, _ = w.Write([]byte(`{"items":[{"id":"aaaaaaaaaa1","snippet":{"title":"Mountain Weather Update (invented)","publishedAt":"2026-12-30T13:00:00Z","liveBroadcastContent":"none"},"status":{"privacyStatus":"public","uploadStatus":"processed"}}]}`))
 		case strings.HasPrefix(p, "/gm/models/"):
 			geminiCalls++
-			text, _ := json.Marshal(`{"transcript":"00:00 Invented words.","onScreenNumbers":[]}`)
+			text, _ := json.Marshal(`{"transcript":"00:00 Invented words."}`)
 			_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":` + string(text) + `}]},"finishReason":"STOP"}]}`))
 		case strings.HasSuffix(p, ":beginTransaction"):
 			_, _ = w.Write([]byte(`{"transaction":"tx"}`))

@@ -24,7 +24,7 @@ func answerJSON(finish, text string) string {
 "usageMetadata":{"promptTokenCount":1000,"candidatesTokenCount":200,"thoughtsTokenCount":50}}`
 }
 
-const goodText = `{"transcript":"00:00 Invented forecast for the test range.","onScreenNumbers":[{"label":"Testville 48h","value":"6-10 in"}]}`
+const goodText = `{"transcript":"00:00 Invented forecast for the test range."}`
 
 type capture struct {
 	path   string
@@ -64,7 +64,7 @@ func TestTranscribeSendsTheVideoAndReadsTheJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !a.Complete || a.Text != "00:00 Invented forecast for the test range." || len(a.Numbers) != 1 || a.Numbers[0].Value != "6-10 in" {
+	if !a.Complete || a.Text != "00:00 Invented forecast for the test range." {
 		t.Fatalf("answer = %+v", a)
 	}
 	if a.InputTokens != 1000 || a.OutputTokens != 200 || a.ThinkingTokens != 50 {

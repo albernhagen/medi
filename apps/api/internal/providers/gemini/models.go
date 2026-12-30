@@ -55,11 +55,7 @@ type generateResponse struct {
 
 // transcriptJSON is the JSON the prompt and the response schema ask the model for.
 type transcriptJSON struct {
-	Transcript      string `json:"transcript"`
-	OnScreenNumbers []struct {
-		Label string `json:"label"`
-		Value string `json:"value"`
-	} `json:"onScreenNumbers"`
+	Transcript string `json:"transcript"`
 }
 
 // responseSchema makes the model answer in transcriptJSON's shape.
@@ -67,17 +63,6 @@ var responseSchema = map[string]any{
 	"type": "OBJECT",
 	"properties": map[string]any{
 		"transcript": map[string]any{"type": "STRING"},
-		"onScreenNumbers": map[string]any{
-			"type": "ARRAY",
-			"items": map[string]any{
-				"type": "OBJECT",
-				"properties": map[string]any{
-					"label": map[string]any{"type": "STRING"},
-					"value": map[string]any{"type": "STRING"},
-				},
-				"required": []string{"label", "value"},
-			},
-		},
 	},
-	"required": []string{"transcript", "onScreenNumbers"},
+	"required": []string{"transcript"},
 }

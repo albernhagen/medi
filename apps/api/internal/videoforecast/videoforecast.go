@@ -1,7 +1,7 @@
 // Package videoforecast keeps a transcript of Chris Tomer's newest "Mountain Weather Update" video
 // (MEDI-420, ADR-0146). Refresh finds the channel's newest matching upload through the Uploads port
-// (the YouTube Data API), asks the Transcriber port (Gemini) for its transcript and the numbers shown
-// on screen, and keeps them through the Store port (Firestore).
+// (the YouTube Data API), asks the Transcriber port (Gemini) for its transcript, and keeps it
+// through the Store port (Firestore).
 //
 // Refresh is safe to run many times a day. It stops before any Gemini request when the newest video
 // is already stored, and it sends at most MaxAttemptsPerDay Gemini requests a UTC day in all, counted
@@ -29,7 +29,7 @@ const ChannelHandle = "TheChristomer"
 const TitleMatch = "mountain weather update"
 
 // MaxAttemptsPerDay caps the Gemini requests sent per UTC day, retries and every video included. It
-// bounds the spend: a 27-minute video was about 137,000 tokens in and 16,000 out on gemini-3.8-flash.
+// bounds the spend: a 27-minute video was about 137,000 tokens in and 5,700 out on gemini-3.8-flash.
 const MaxAttemptsPerDay = 3
 
 // UploadsToRead is how many of the channel's newest uploads are read to find a match: one page of the
@@ -39,8 +39,6 @@ const UploadsToRead = 50
 // Limits on what is stored, so one answer can't fill a Firestore document (1 MiB).
 const (
 	MaxTranscriptBytes = 512 << 10
-	MaxNumbers         = 200
-	MaxNumberBytes     = 200
 	MaxTitleBytes      = 300
 )
 
@@ -51,16 +49,9 @@ type Video struct {
 	PublishedAt time.Time
 }
 
-// Number is one figure the video shows on screen, such as a town on a snowfall map and its amount.
-type Number struct {
-	Label string
-	Value string
-}
-
 // Answer is the Transcriber's answer for one video.
 type Answer struct {
-	Text    string
-	Numbers []Number
+	Text string
 	// Complete is true only when the model finished on its own: not cut off at the token cap, not
 	// blocked.
 	Complete bool
@@ -75,7 +66,6 @@ type Answer struct {
 type Transcript struct {
 	Video    Video
 	Text     string
-	Numbers  []Number
 	Model    string
 	StoredAt time.Time
 }
@@ -129,10 +119,10 @@ func ValidVideoID(id string) bool { return videoID.MatchString(id) }
 // WatchURL is the public YouTube address of a video, which the Transcriber passes to the model.
 func WatchURL(id string) string { return "https://www.youtube.com/watch?v=" + id }
 
-// Prompt asks the model for the transcript and the on-screen numbers as JSON.
-const Prompt = `Transcribe this weather forecast video in full, in English, as plain text with a timestamp (mm:ss) at the start of each paragraph. Leave out filler words and sponsor messages.
-Also list every number the video shows on screen, such as snowfall amounts on a map: give each as a label (the place or item and the period, if shown) and a value (the number with its unit or range, as shown).
-Answer with JSON only: {"transcript": "...", "onScreenNumbers": [{"label": "...", "value": "..."}]}.`
+// Prompt asks the model for the transcript as JSON. It asks for speech only: two readings of the same
+// on-screen snowfall map gave different numbers.
+const Prompt = `Transcribe this weather forecast video in full, in English, as plain text with a timestamp (mm:ss) at the start of each paragraph. Leave out filler words and sponsor messages. Write each number as the speaker says it.
+Answer with JSON only: {"transcript": "..."}.`
 
 // Outcome says what one Refresh did.
 type Outcome string
@@ -236,8 +226,7 @@ func Newest(videos []Video) (Video, bool) {
 }
 
 // Check turns a complete answer into a Transcript. A cut-off, blocked or empty answer, or one over
-// MaxTranscriptBytes, is ErrNoTranscript. Numbers with an empty label or value are dropped; the rest
-// are cut to MaxNumbers of at most MaxNumberBytes each.
+// MaxTranscriptBytes, is ErrNoTranscript.
 func Check(video Video, a Answer) (Transcript, error) {
 	if !a.Complete {
 		return Transcript{}, fmt.Errorf("%w: the answer stopped early (%s)", ErrNoTranscript, a.FinishReason)
@@ -249,18 +238,7 @@ func Check(video Video, a Answer) (Transcript, error) {
 	if len(text) > MaxTranscriptBytes {
 		return Transcript{}, fmt.Errorf("%w: the transcript is %d bytes, over %d", ErrNoTranscript, len(text), MaxTranscriptBytes)
 	}
-	var numbers []Number
-	for _, n := range a.Numbers {
-		label, value := strings.TrimSpace(n.Label), strings.TrimSpace(n.Value)
-		if label == "" || value == "" {
-			continue
-		}
-		if len(numbers) == MaxNumbers {
-			break
-		}
-		numbers = append(numbers, Number{Label: cut(label, MaxNumberBytes), Value: cut(value, MaxNumberBytes)})
-	}
-	return Transcript{Video: video, Text: text, Numbers: numbers}, nil
+	return Transcript{Video: video, Text: text}, nil
 }
 
 // cut shortens s to at most max bytes without splitting a character.
