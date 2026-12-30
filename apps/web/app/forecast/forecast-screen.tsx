@@ -1,6 +1,11 @@
 // The live forecast screen and its other states (MEDI-88). Rendered on the server by page.tsx.
 import type { ReactNode } from "react";
-import { EmptyState, ErrorState, NotCoveredState } from "../../components/states";
+import {
+  EmptyState,
+  ErrorState,
+  NotCoveredState,
+  TooManyRequestsState,
+} from "../../components/states";
 import { Measure } from "../../components/measure";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { StreamedSnowField } from "./streamed-snow-field";
@@ -33,9 +38,20 @@ function Cell({ text }: { text: string | null }) {
   );
 }
 
-/** A separate message for each reason the forecast didn't come back. */
-export function FailureMessage({ failure }: { failure: ForecastFailure }) {
+/**
+ * A separate message for each reason the forecast didn't come back. `retryAfterSeconds` is the
+ * wait the API gave with "rate_limited" (MEDI-487).
+ */
+export function FailureMessage({
+  failure,
+  retryAfterSeconds = null,
+}: {
+  failure: ForecastFailure | "rate_limited";
+  retryAfterSeconds?: number | null;
+}) {
   switch (failure) {
+    case "rate_limited":
+      return <TooManyRequestsState retryAfterSeconds={retryAfterSeconds} url={OPEN_METEO_URL} />;
     case "not_covered":
       return <NotCoveredState source="Medi's weather forecast" covers="the US and Canada" />;
     case "daily_limit":
@@ -443,7 +459,11 @@ export function ForecastScreen({
     case "failed":
       return (
         <Ask {...streamed}>
-          <FailureMessage failure={state.failure} />
+          {state.failure === "rate_limited" ? (
+            <FailureMessage failure="rate_limited" retryAfterSeconds={state.retryAfterSeconds} />
+          ) : (
+            <FailureMessage failure={state.failure} />
+          )}
         </Ask>
       );
     case "ready": {
