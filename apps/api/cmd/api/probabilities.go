@@ -13,8 +13,9 @@ import (
 )
 
 // WeatherProbabilitiesResponse is the body of GET /weather/probabilities: ensemble percentiles per hour
-// and chances per local day, for each model and for all models together, for 14 days. Totals are worked out inside
-// each member before percentiles are taken. A value with no members behind it is null.
+// and chances and snowfall ranges per local day, for each model and for all models together, for 14
+// days. Totals are worked out inside each member before percentiles are taken. A value with no members
+// behind it is null.
 type WeatherProbabilitiesResponse struct {
 	Point WeatherForecastPoint `json:"point"`
 	Units ProbabilityUnits     `json:"units"`
@@ -90,6 +91,8 @@ type ProbabilityDay struct {
 	Date string `json:"date" example:"2026-12-25"`
 	// Snow is the chance the day's snowfall is at least 1, 6 and 12 inches.
 	Snow []ProbabilityChance `json:"snow"`
+	// Snowfall is the range of the day's snowfall, from each member's day total.
+	Snowfall ProbabilityDayRange `json:"snowfall"`
 	// Gust is the chance the day's highest gust is at least 30 and 50 mph, from the models that send gusts.
 	Gust []ProbabilityChance `json:"gust"`
 }
@@ -102,11 +105,20 @@ type ProbabilityChance struct {
 	Members int      `json:"members" example:"51"`
 }
 
+// ProbabilityDayRange is the 10th, 50th and 90th percentile of one day's total across members. Each is
+// null, and Members 0, when no member fully covers the day.
+type ProbabilityDayRange struct {
+	P10     *float64 `json:"p10" example:"0.5"`
+	P50     *float64 `json:"p50" example:"3.2"`
+	P90     *float64 `json:"p90" example:"8.1"`
+	Members int      `json:"members" example:"51"`
+}
+
 var probabilityUnits = ProbabilityUnits{Snowfall: "in", Precipitation: "in", WindSpeed: "mph", Chance: "%"}
 
 // handleGetWeatherProbabilities godoc
 // @Summary Get ensemble percentiles and chances of snow, precipitation and gusts for a point
-// @Description Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap.
+// @Description Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap.
 // @Tags weather
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
@@ -189,9 +201,10 @@ func newProbabilityModel(m weather.ModelProbabilities, name string, dates []stri
 	}
 	for i, d := range m.Days {
 		out.Daily[i] = ProbabilityDay{
-			Date: dates[i],
-			Snow: chances(d.SnowAtLeast, weather.SnowThresholdsInches),
-			Gust: chances(d.GustAtLeast, weather.GustThresholdsMph),
+			Date:     dates[i],
+			Snow:     chances(d.SnowAtLeast, weather.SnowThresholdsInches),
+			Snowfall: dayRange(d.Snowfall),
+			Gust:     chances(d.GustAtLeast, weather.GustThresholdsMph),
 		}
 	}
 	return out
@@ -209,6 +222,17 @@ func spreads(in []weather.Spread) []*ProbabilitySpread {
 		}
 	}
 	return out
+}
+
+func dayRange(s weather.Spread) ProbabilityDayRange {
+	if s.Members == 0 || len(s.Values) != 5 {
+		return ProbabilityDayRange{}
+	}
+	at := func(i int) *float64 {
+		v := round2(s.Values[i])
+		return &v
+	}
+	return ProbabilityDayRange{P10: at(0), P50: at(2), P90: at(4), Members: s.Members}
 }
 
 func chances(in []weather.Chance, thresholds []float64) []ProbabilityChance {
