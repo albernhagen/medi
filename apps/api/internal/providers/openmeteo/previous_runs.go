@@ -19,6 +19,10 @@ const basePreviousRunsURL = "https://previous-runs-api.open-meteo.com/v1/forecas
 // PreviousRunsDaysAhead are the days-ahead values asked for: precipitation_previous_day1 to _day3.
 var PreviousRunsDaysAhead = []int{1, 2, 3}
 
+// BackfillDaysAhead are the days-ahead values the one-off history backfill asks for (MEDI-356, ADR-0182):
+// precipitation_previous_day1 to _day6, the short-lead days a water factor is learned from.
+var BackfillDaysAhead = []int{1, 2, 3, 4, 5, 6}
+
 // maxPreviousRunsDays bounds one request's span, so a caller can't ask for a costly range.
 const maxPreviousRunsDays = 70
 
@@ -33,6 +37,12 @@ func PreviousRunsRequestCost(days int) float64 {
 	return RequestCost(len(PreviousRunsDaysAhead), len(modelVars), days)
 }
 
+// BackfillRequestCost is the weighted call count of one backfill request spanning days days: 6 variables
+// × 8 models, so 4.8 × days / 14; 21.3 for 62 days.
+func BackfillRequestCost(days int) float64 {
+	return RequestCost(len(BackfillDaysAhead), len(modelVars), days)
+}
+
 // PreviousRuns is one previous runs answer: hourly precipitation, in inches, by model and days ahead. A nil
 // value is an hour Open-Meteo has no value for.
 type PreviousRuns struct {
@@ -43,9 +53,19 @@ type PreviousRuns struct {
 }
 
 // GetPreviousRuns fetches hourly precipitation from the previous runs of every model in PreviousRunsModels,
-// for UTC days startDate to endDate (YYYY-MM-DD, both included), at the point and elevation. It spends
-// nothing: wrap it in a BudgetedPreviousRunsClient.
+// for UTC days startDate to endDate (YYYY-MM-DD, both included), at the point and elevation, for
+// PreviousRunsDaysAhead. It spends nothing: wrap it in a BudgetedPreviousRunsClient.
 func (c *Client) GetPreviousRuns(latitude, longitude, elevationMeters float64, startDate, endDate string) (*PreviousRuns, error) {
+	return c.getPreviousRuns(latitude, longitude, elevationMeters, startDate, endDate, PreviousRunsDaysAhead)
+}
+
+// GetBackfillRuns is GetPreviousRuns for BackfillDaysAhead, the one-off history backfill's request
+// (MEDI-356, ADR-0182). It spends nothing: wrap it in a BudgetedBackfillRunsClient.
+func (c *Client) GetBackfillRuns(latitude, longitude, elevationMeters float64, startDate, endDate string) (*PreviousRuns, error) {
+	return c.getPreviousRuns(latitude, longitude, elevationMeters, startDate, endDate, BackfillDaysAhead)
+}
+
+func (c *Client) getPreviousRuns(latitude, longitude, elevationMeters float64, startDate, endDate string, daysAhead []int) (*PreviousRuns, error) {
 	days, err := spanDays(startDate, endDate)
 	if err != nil {
 		return nil, err
@@ -58,7 +78,7 @@ func (c *Client) GetPreviousRuns(latitude, longitude, elevationMeters float64, s
 	q.Set("latitude", fmt.Sprintf("%f", latitude))
 	q.Set("longitude", fmt.Sprintf("%f", longitude))
 	q.Set("elevation", fmt.Sprintf("%f", elevationMeters))
-	q.Set("hourly", strings.Join(previousRunsVars(), ","))
+	q.Set("hourly", strings.Join(previousRunsVars(daysAhead), ","))
 	q.Set("models", strings.Join(modelVars, ","))
 	q.Set("start_date", startDate)
 	q.Set("end_date", endDate)
@@ -67,11 +87,11 @@ func (c *Client) GetPreviousRuns(latitude, longitude, elevationMeters float64, s
 	q.Set("precipitation_unit", "inch")
 	u.RawQuery = q.Encode()
 	c.logger.Debug("fetching previous runs", "url", u.String())
-	body, err := c.fetch(u.String(), PreviousRunsRequestCost(days))
+	body, err := c.fetch(u.String(), RequestCost(len(daysAhead), len(modelVars), days))
 	if err != nil {
 		return nil, err
 	}
-	return decodePreviousRuns(body)
+	return decodePreviousRuns(body, daysAhead)
 }
 
 // spanDays returns how many days startDate to endDate covers, both included, or an error for a bad range.
@@ -91,9 +111,9 @@ func spanDays(startDate, endDate string) (int, error) {
 	return days, nil
 }
 
-func previousRunsVars() []string {
-	vars := make([]string, len(PreviousRunsDaysAhead))
-	for i, d := range PreviousRunsDaysAhead {
+func previousRunsVars(daysAhead []int) []string {
+	vars := make([]string, len(daysAhead))
+	for i, d := range daysAhead {
 		vars[i] = "precipitation_previous_day" + strconv.Itoa(d)
 	}
 	return vars
@@ -101,7 +121,7 @@ func previousRunsVars() []string {
 
 // decodePreviousRuns reads the hourly columns, named like precipitation_previous_day1_gfs_seamless. A
 // column whose length is not the time column's is dropped, as if the model sent none.
-func decodePreviousRuns(body []byte) (*PreviousRuns, error) {
+func decodePreviousRuns(body []byte, daysAhead []int) (*PreviousRuns, error) {
 	var raw struct {
 		Hourly map[string]json.RawMessage `json:"hourly"`
 	}
@@ -123,7 +143,7 @@ func decodePreviousRuns(body []byte) (*PreviousRuns, error) {
 		out.Times[i] = ts
 	}
 	for _, model := range modelVars {
-		for _, d := range PreviousRunsDaysAhead {
+		for _, d := range daysAhead {
 			col, ok := raw.Hourly["precipitation_previous_day"+strconv.Itoa(d)+"_"+model]
 			if !ok {
 				continue
@@ -150,7 +170,49 @@ type PreviousRunsFetcher interface {
 // BudgetedElevationClient: no call when the budget is used up, Open-Meteo's daily-limit 429 stops every
 // caller of the budget until midnight UTC, and its minute or hour 429 stops these calls for as long.
 type BudgetedPreviousRunsClient struct {
-	next   PreviousRunsFetcher
+	next PreviousRunsFetcher
+	gate *previousRunsGate
+}
+
+// NewBudgetedPreviousRunsClient wraps next. budget should be a Share of the one shared budget.
+func NewBudgetedPreviousRunsClient(next PreviousRunsFetcher, budget *DailyBudget) *BudgetedPreviousRunsClient {
+	return &BudgetedPreviousRunsClient{next: next, gate: &previousRunsGate{budget: budget, now: time.Now}}
+}
+
+// GetPreviousRuns returns next's answer, or an error without a call when the budget is used up.
+func (c *BudgetedPreviousRunsClient) GetPreviousRuns(latitude, longitude, elevationMeters float64, startDate, endDate string) (*PreviousRuns, error) {
+	return c.gate.call(startDate, endDate, PreviousRunsRequestCost, func() (*PreviousRuns, error) {
+		return c.next.GetPreviousRuns(latitude, longitude, elevationMeters, startDate, endDate)
+	})
+}
+
+// BackfillRunsFetcher is the call BudgetedBackfillRunsClient wraps. *Client implements it.
+type BackfillRunsFetcher interface {
+	GetBackfillRuns(latitude, longitude, elevationMeters float64, startDate, endDate string) (*PreviousRuns, error)
+}
+
+// BudgetedBackfillRunsClient spends BackfillRequestCost from a DailyBudget before every backfill call, by
+// the same rules as BudgetedPreviousRunsClient (MEDI-356).
+type BudgetedBackfillRunsClient struct {
+	next BackfillRunsFetcher
+	gate *previousRunsGate
+}
+
+// NewBudgetedBackfillRunsClient wraps next. budget should be a Share of the one shared budget, so the
+// backfill can never use up what the forecasts need.
+func NewBudgetedBackfillRunsClient(next BackfillRunsFetcher, budget *DailyBudget) *BudgetedBackfillRunsClient {
+	return &BudgetedBackfillRunsClient{next: next, gate: &previousRunsGate{budget: budget, now: time.Now}}
+}
+
+// GetBackfillRuns returns next's answer, or an error without a call when the budget is used up.
+func (c *BudgetedBackfillRunsClient) GetBackfillRuns(latitude, longitude, elevationMeters float64, startDate, endDate string) (*PreviousRuns, error) {
+	return c.gate.call(startDate, endDate, BackfillRequestCost, func() (*PreviousRuns, error) {
+		return c.next.GetBackfillRuns(latitude, longitude, elevationMeters, startDate, endDate)
+	})
+}
+
+// previousRunsGate spends a request's cost before the call and keeps Open-Meteo's minute or hour pause.
+type previousRunsGate struct {
 	budget *DailyBudget
 	now    func() time.Time
 
@@ -158,34 +220,28 @@ type BudgetedPreviousRunsClient struct {
 	paused pause
 }
 
-// NewBudgetedPreviousRunsClient wraps next. budget should be a Share of the one shared budget.
-func NewBudgetedPreviousRunsClient(next PreviousRunsFetcher, budget *DailyBudget) *BudgetedPreviousRunsClient {
-	return &BudgetedPreviousRunsClient{next: next, budget: budget, now: time.Now}
-}
-
-// GetPreviousRuns returns next's answer, or an error without a call when the budget is used up.
-func (c *BudgetedPreviousRunsClient) GetPreviousRuns(latitude, longitude, elevationMeters float64, startDate, endDate string) (*PreviousRuns, error) {
+func (g *previousRunsGate) call(startDate, endDate string, cost func(days int) float64, next func() (*PreviousRuns, error)) (*PreviousRuns, error) {
 	days, err := spanDays(startDate, endDate)
 	if err != nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	paused := c.paused
-	c.mu.Unlock()
-	if c.now().Before(paused.until) {
+	g.mu.Lock()
+	paused := g.paused
+	g.mu.Unlock()
+	if g.now().Before(paused.until) {
 		return nil, paused.err
 	}
-	if err := c.budget.Spend(PreviousRunsRequestCost(days)); err != nil {
+	if err := g.budget.Spend(cost(days)); err != nil {
 		return nil, err
 	}
-	got, err := c.next.GetPreviousRuns(latitude, longitude, elevationMeters, startDate, endDate)
+	got, err := next()
 	if errors.Is(err, ErrUpstreamDailyLimit) {
-		return nil, c.budget.Refused()
+		return nil, g.budget.Refused()
 	}
-	if p, ok := rateLimitPause(c.now(), err); ok {
-		c.mu.Lock()
-		c.paused = p
-		c.mu.Unlock()
+	if p, ok := rateLimitPause(g.now(), err); ok {
+		g.mu.Lock()
+		g.paused = p
+		g.mu.Unlock()
 	}
 	return got, err
 }

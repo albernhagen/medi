@@ -107,3 +107,72 @@ func TestPreviousRunsRequestCost_Is10Point6For62Days(t *testing.T) {
 		t.Errorf("cost = %v", got)
 	}
 }
+
+func TestGetBackfillRuns_AsksForDaysAheadOneToSix(t *testing.T) {
+	var q url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q = r.URL.Query()
+		_, _ = w.Write([]byte(`{"hourly":{"time":["2026-12-01T00:00"],"precipitation_previous_day6_gfs_seamless":[0.4]}}`))
+	}))
+	defer srv.Close()
+	c := NewClient(slog.New(slog.NewTextHandler(io.Discard, nil)), "medi-test")
+	c.previousRunsURL = srv.URL
+
+	got, err := c.GetBackfillRuns(39, -108, 3048, "2026-12-01", "2026-12-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "precipitation_previous_day1,precipitation_previous_day2,precipitation_previous_day3," +
+		"precipitation_previous_day4,precipitation_previous_day5,precipitation_previous_day6"
+	if q.Get("hourly") != want {
+		t.Errorf("hourly = %q, want %q", q.Get("hourly"), want)
+	}
+	if v := got.Values["gfs_seamless"][6]; len(v) != 1 || v[0] == nil || *v[0] != 0.4 {
+		t.Errorf("day 6 = %v", got.Values["gfs_seamless"])
+	}
+}
+
+type fakeBackfillRuns struct {
+	err   error
+	calls int
+}
+
+func (f *fakeBackfillRuns) GetBackfillRuns(float64, float64, float64, string, string) (*PreviousRuns, error) {
+	f.calls++
+	return &PreviousRuns{}, f.err
+}
+
+func TestBudgetedBackfillRuns_SpendsAbout21For62DaysAndStopsAtTheShare(t *testing.T) {
+	now := func() time.Time { return time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC) }
+	whole := NewDailyBudget(1000, now, slog.New(slog.DiscardHandler))
+	share := whole.Share(30, "backfill")
+	next := &fakeBackfillRuns{}
+	c := NewBudgetedBackfillRunsClient(next, share)
+
+	if _, err := c.GetBackfillRuns(39, -108, 0, "2026-10-29", "2026-12-29"); err != nil {
+		t.Fatal(err)
+	}
+	if got := whole.Used(); got < 21.2 || got > 21.3 {
+		t.Errorf("whole budget used = %v, want about 21.26", got)
+	}
+	if _, err := c.GetBackfillRuns(39, -108, 0, "2026-10-29", "2026-12-29"); !errors.Is(err, ErrDailyLimit) {
+		t.Errorf("err = %v, want ErrDailyLimit", err)
+	}
+	if next.calls != 1 {
+		t.Errorf("calls = %d, want 1", next.calls)
+	}
+	if err := whole.Spend(900); err != nil {
+		t.Errorf("the rest of the whole budget should still spend: %v", err)
+	}
+}
+
+func TestBudgetedBackfillRuns_GivenOpenMeteosDailyLimit_ThenTheBudgetStopsEveryCaller(t *testing.T) {
+	budget := NewDailyBudget(1000, nil, slog.New(slog.DiscardHandler))
+	c := NewBudgetedBackfillRunsClient(&fakeBackfillRuns{err: ErrUpstreamDailyLimit}, budget.Share(300, "backfill"))
+	if _, err := c.GetBackfillRuns(39, -108, 0, "2026-12-01", "2026-12-02"); !errors.Is(err, ErrDailyLimit) {
+		t.Errorf("err = %v, want ErrDailyLimit", err)
+	}
+	if err := budget.Spend(1); !errors.Is(err, ErrDailyLimit) {
+		t.Errorf("after the 429: spend err = %v, want ErrDailyLimit", err)
+	}
+}
