@@ -87,6 +87,13 @@ func TestEmulator_GivenTwoPeoplesAreasAtOnePoint_ThenOneRecordThatARerunReplaces
 		t.Fatalf("rerun: report = %+v, err = %v; want %+v", report, err, want)
 	}
 
+	// The next morning nobody has asked for a new forecast: the answer in reach is the day before's.
+	saved := now
+	now = now.Add(23 * time.Hour)
+	if report, err := service.Run(ctx); err != nil || report != (forecastcheck.Report{Points: 2, Kept: 1, NoAnswer: 1}) {
+		t.Fatalf("next day: report = %+v, err = %v", report, err)
+	}
+
 	status, body, err := client.Do(ctx, http.MethodGet, client.URL(firestorerecords.Collection), nil)
 	if err != nil || status != http.StatusOK {
 		t.Fatalf("list: %d, %v", status, err)
@@ -117,8 +124,8 @@ func TestEmulator_GivenTwoPeoplesAreasAtOnePoint_ThenOneRecordThatARerunReplaces
 		t.Fatalf("documents = %+v, want one", list.Documents)
 	}
 	doc := list.Documents[0].Fields
-	if !doc.FetchedAt.TimestampValue.Equal(now) {
-		t.Errorf("fetchedAt = %v, want the newer answer's %v", doc.FetchedAt.TimestampValue, now)
+	if !doc.FetchedAt.TimestampValue.Equal(saved) {
+		t.Errorf("fetchedAt = %v, want the newer answer's %v", doc.FetchedAt.TimestampValue, saved)
 	}
 	models := doc.Models.MapValue.Fields
 	if n := len(models["GfsSeamless"].MapValue.Fields["waterIn"].MapValue.Fields); n != 15 {

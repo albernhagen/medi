@@ -13,7 +13,7 @@ No user-visible change. Once a day Medi writes down what each weather model fore
 1. It reads the point of every user's saved areas and rounds each to 0.01 degrees, as the forecast cache does. Areas that round to the same point, whoever saved them, share one record.
 2. For each point it takes the newest forecast saved in `openMeteoAnswers` in the last 24 hours. It never calls Open-Meteo. A point with none is logged and skipped.
 3. It adds up each model's hours by local date: water, and the snow depth the forecast page shows. Day 0 is the local date, in the area's time zone, on which Medi fetched the forecast.
-4. It stores one document per point and issue date in `forecastRecords`. Running again the same day replaces it.
+4. It stores one document per point and issue date in `forecastRecords`. Running again the same day replaces it. A forecast fetched on an earlier date, such as by someone who opened the page the evening before, is stored only if that date has no record yet, so the morning's record stays.
 
 A model is left out of a day it has no value for, or covers only in part, because a total over part of a day is too low. It is never stored as 0. The page asks for 14 days, so records hold days 0 to 13 today; day 14 is kept if the forecast ever reaches it.
 
@@ -34,4 +34,4 @@ A model is left out of a day it has no value for, or covers only in part, becaus
 
 0 when every point was recorded or had no saved forecast. 1 when a point failed (the log names the point and the error, and the other points are still recorded) or the run stopped early. 2 for a bad setting.
 
-No email is sent when the job fails. Its runs and logs are in [Cloud Run jobs](https://console.cloud.google.com/run/jobs), `medi-forecast-check`.
+A failed run sends an email ([what to do](../runbooks/alerts.md#forecast-records)). Its runs and logs are in [Cloud Run jobs](https://console.cloud.google.com/run/jobs), `medi-forecast-check`.

@@ -78,6 +78,15 @@ func (f *fakes) Put(_ context.Context, r Record) error {
 	return nil
 }
 
+func (f *fakes) Create(ctx context.Context, r Record) (bool, error) {
+	for _, have := range f.records {
+		if have.Point == r.Point && have.IssueDate == r.IssueDate {
+			return false, nil
+		}
+	}
+	return true, f.Put(ctx, r)
+}
+
 var now = time.Date(2026, 12, 30, 14, 50, 0, 0, time.UTC)
 
 func runWith(t *testing.T, f *fakes) (Report, string, error) {
@@ -216,6 +225,26 @@ func TestRunGoesOnPastPointsThatFailOrHaveNoAnswer(t *testing.T) {
 		if !strings.Contains(logs, want) {
 			t.Errorf("logs lack %q:\n%s", want, logs)
 		}
+	}
+}
+
+// Someone opens the page last evening, after that day's run, and nobody does today.
+func TestRunNeverReplacesAnEarlierDaysRecord(t *testing.T) {
+	p := openmeteo.RoundPoint(37.9, -107.7)
+	evening := time.Date(2026, 12, 30, 1, 0, 0, 0, time.UTC) // 18:00 on the 29th in Denver
+	f := &fakes{
+		points:  []areas.Point{{Latitude: 37.9, Longitude: -107.7}},
+		answers: map[openmeteo.RoundedPoint]*openmeteo.StoredAnswer{p: answer(t, "America/Denver", "2026-12-29", 14, 0, evening)},
+	}
+	report, _, err := runWith(t, f)
+	if err != nil || report != (Report{Points: 1, Written: 1}) || len(f.records) != 1 || f.records[0].IssueDate != "2026-12-29" {
+		t.Fatalf("with no record for the 29th: report = %+v, err = %v, records = %+v", report, err, f.records)
+	}
+	morning := evening.Add(-10 * time.Hour)
+	f.records[0].FetchedAt = morning
+	report, _, err = runWith(t, f)
+	if err != nil || report != (Report{Points: 1, Kept: 1}) || len(f.records) != 1 || !f.records[0].FetchedAt.Equal(morning) {
+		t.Errorf("with the morning's record: report = %+v, err = %v, records = %+v", report, err, f.records)
 	}
 }
 

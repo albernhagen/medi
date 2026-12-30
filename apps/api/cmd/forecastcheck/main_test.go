@@ -57,8 +57,8 @@ func TestExitCode(t *testing.T) {
 		code   int
 		out    string
 	}{
-		"no areas":            {`[{"readTime":"2026-12-30T00:00:00Z"}]`, 200, 0, "0 points, 0 written"},
-		"no saved forecast":   {"[" + area(`{"doubleValue":37.9}`) + "]", 200, 0, "1 points, 0 written, 1 with no saved forecast, 0 failed"},
+		"no areas":            {`[{"readTime":"2026-12-30T00:00:00Z"}]`, 200, 0, "0 points, 0 written, 0 kept"},
+		"no saved forecast":   {"[" + area(`{"doubleValue":37.9}`) + "]", 200, 0, "1 points, 0 written, 0 kept, 1 with no saved forecast, 0 failed"},
 		"an area with no lat": {"[" + area(`{"stringValue":"x"}`) + "]", 200, 1, "1 failed"},
 		"Firestore refuses":   {"", 403, 1, "0 points"},
 	} {

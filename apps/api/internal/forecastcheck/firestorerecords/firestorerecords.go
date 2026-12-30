@@ -1,16 +1,18 @@
 // Package firestorerecords is the Firestore adapter for forecastcheck.Store (MEDI-343, ADR-0167). Each
 // record is the document forecastRecords/{latE2}_{lonE2}_{YYYY-MM-DD}: the point in hundredths of a
 // degree and the issue date. Its fields are latitude, longitude, issueDate, timeZone, fetchedAt,
-// elevationM, recordedAt and models: a map from Medi's model ID (such as GfsSeamless) to waterIn and snowIn, each a map from days
-// ahead ("0" to "14") to inches. A day the model has no value for is absent.
+// elevationM, recordedAt and models: a map from Medi's model ID (such as GfsSeamless) to waterIn and
+// snowIn, each a map from days ahead ("0" to "14") to inches. A day the model has no value for is absent.
 //
-// Put replaces the whole document. The documents never expire, and firestore.rules deny every client.
+// Put replaces the whole document; Create leaves one that exists alone. The documents never expire, and firestore.rules deny every client.
 package firestorerecords
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -58,14 +60,61 @@ func byDay(inches map[int]float64) map[string]any {
 
 // Put replaces the record's document.
 func (s *Store) Put(ctx context.Context, r forecastcheck.Record) error {
+	body, err := s.document(r)
+	if err != nil {
+		return err
+	}
+	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(Collection, DocumentID(r)), body)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return &firestorerest.StatusError{Status: status}
+	}
+	return nil
+}
+
+// Create makes the record's document, or returns false when there is one.
+func (s *Store) Create(ctx context.Context, r forecastcheck.Record) (bool, error) {
+	body, err := s.document(r)
+	if err != nil {
+		return false, err
+	}
+	target := s.client.URL(Collection) + "?" + url.Values{"documentId": {DocumentID(r)}}.Encode()
+	status, answer, err := s.client.Do(ctx, http.MethodPost, target, body)
+	switch {
+	case err != nil:
+		return false, err
+	case status == http.StatusOK:
+		return true, nil
+	case status == http.StatusConflict && alreadyExists(answer):
+		return false, nil
+	default:
+		return false, &firestorerest.StatusError{Status: status}
+	}
+}
+
+// alreadyExists tells a 409 for a document that exists from one for contention (ABORTED), where nothing
+// was stored.
+func alreadyExists(answer []byte) bool {
+	var body struct {
+		Error struct {
+			Status string `json:"status"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(answer, &body) == nil && body.Error.Status == "ALREADY_EXISTS"
+}
+
+// document is the record in Firestore's JSON shape.
+func (s *Store) document(r forecastcheck.Record) (map[string]any, error) {
 	if _, err := time.Parse(time.DateOnly, r.IssueDate); err != nil {
-		return fmt.Errorf("firestorerecords: %q is not a date", r.IssueDate)
+		return nil, fmt.Errorf("firestorerecords: %q is not a date", r.IssueDate)
 	}
 	models := make(map[string]any, len(r.Models))
 	for name, days := range r.Models {
 		models[name] = mapValue(map[string]any{"waterIn": byDay(days.Water), "snowIn": byDay(days.Snow)})
 	}
-	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(Collection, DocumentID(r)), map[string]any{
+	return map[string]any{
 		"fields": map[string]any{
 			"latitude":   number(r.Point.Latitude()),
 			"longitude":  number(r.Point.Longitude()),
@@ -76,12 +125,5 @@ func (s *Store) Put(ctx context.Context, r forecastcheck.Record) error {
 			"recordedAt": timestamp(s.now()),
 			"models":     mapValue(models),
 		},
-	})
-	if err != nil {
-		return err
-	}
-	if status != http.StatusOK {
-		return &firestorerest.StatusError{Status: status}
-	}
-	return nil
+	}, nil
 }

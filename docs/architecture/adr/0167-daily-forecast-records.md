@@ -16,9 +16,10 @@ To say which model does well where, Medi needs what each model forecast 1, 2 or 
 - **It reads only forecasts Medi already saved.** It has no Open-Meteo client, so it can't spend from the daily budget. It starts at 07:50 Denver time, after the digest's last run at 07:30 has fetched the forecast for each area it emails.
 - **It finds an answer by the start of its key,** the kind of answer and the rounded point, and takes the newest from the last 24 hours. The full key also holds the elevation, which would need an outside lookup. Two people's areas in one rounded point can have different elevations; the water is the same, and the record says which elevation the snow is for.
 - **All saved areas come from one query over every `areas` subcollection,** not from the invite list and the sign-in accounts as in the digest. The job's account then needs Firestore only.
-- **One document per rounded point and issue date,** `forecastRecords/{latE2}_{lonE2}_{YYYY-MM-DD}`, replaced by a rerun. The issue date is the local date, in the answer's time zone, on which it was fetched, and is day 0. Days 0 to 14 are kept.
+- **One document per rounded point and issue date,** `forecastRecords/{latE2}_{lonE2}_{YYYY-MM-DD}`, replaced by a rerun that day. A later day's run never replaces it: when the newest saved forecast is from the evening before, it is stored only if that date has no record. The issue date is the local date, in the answer's time zone, on which it was fetched, and is day 0. Days 0 to 14 are kept.
 - **Water, and snow as the page shows it** (ADR-0109), as one total per model and day. A model is left out of a day unless it has every hour of it.
 - **Records never expire.** `firestore.rules` refuse every client, and the `models` field has no index, because Firestore would otherwise write about 500 index entries a record.
+- **One failed run sends an email,** because the day can't be recorded later.
 - **`deploy-job.sh`** (ADR-0153) updates this job too. If that fails, the deploy only warns.
 
 ## Consequences

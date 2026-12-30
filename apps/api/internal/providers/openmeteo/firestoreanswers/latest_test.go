@@ -72,6 +72,19 @@ func TestLatestForecast_GivenTwoElevations_ThenTheNewestAnswer(t *testing.T) {
 	}
 }
 
+func TestLatestForecast_GivenAsManyAnswersAsItReads_ThenAnErrorAndNotAnOlderAnswer(t *testing.T) {
+	point := openmeteo.RoundPoint(39.11, -107.65)
+	key := point.ForecastKeyPrefix() + "elev=3000"
+	saved := map[string]openmeteo.StoredAnswer{key: {Body: []byte("x"), FetchedAt: fetched}}
+	for n, wantErr := range map[int]bool{99: false, 100: true} {
+		answers := "[" + strings.TrimSuffix(strings.Repeat(found(key, fetched)+",", n), ",") + "]"
+		store, _ := latestStore(t, answers, saved)
+		if _, err := store.LatestForecast(context.Background(), point, time.Time{}); (err != nil) != wantErr {
+			t.Errorf("%d answers: err = %v, want an error: %v", n, err, wantErr)
+		}
+	}
+}
+
 func TestLatestForecast_GivenNoneOrABadAnswer(t *testing.T) {
 	point := openmeteo.RoundPoint(39.11, -107.65)
 	store, _ := latestStore(t, `[{"readTime":"2026-12-30T00:00:00Z"}]`, nil)

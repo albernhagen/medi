@@ -122,6 +122,10 @@ run "the_forecast_check_job_is_bounded_and_its_records_stay" {
     condition     = google_firestore_field.forecast_records_models.collection == "forecastRecords" && length(google_firestore_field.forecast_records_models.ttl_config) == 0
     error_message = "Forecast records must never expire."
   }
+  assert {
+    condition     = google_monitoring_alert_policy.forecast_check.conditions[0].condition_threshold[0].threshold_value == 0
+    error_message = "One failed run must send an email: the day can't be recorded later."
+  }
 }
 
 run "only_the_right_github_jobs_sign_in" {

@@ -30,6 +30,10 @@ One failed run that a later run made up for needs nothing. To send what is missi
 
 The rest of Medi works without it.
 
+## Forecast records
+
+[Cloud Run jobs](https://console.cloud.google.com/run/jobs), `medi-forecast-check`: open the failed run's logs. Each line "no forecast record for the point" gives the place and the error. Fix the cause, then press **Execute** the same day: saved forecasts are deleted after a day. Running it twice does no harm. The rest of Medi works without it.
+
 ## The spending stop
 
 At $20 in a month, `medi-web` goes offline and the job schedules pause. Find what cost the money first: [Billing](https://console.cloud.google.com/billing), **Reports**, grouped by service.

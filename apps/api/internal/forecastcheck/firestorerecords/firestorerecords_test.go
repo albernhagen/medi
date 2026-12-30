@@ -86,6 +86,43 @@ func TestPutReplacesTheWholeDocument(t *testing.T) {
 	}
 }
 
+func TestCreateLeavesADocumentThatExistsAlone(t *testing.T) {
+	cases := []struct {
+		name    string
+		status  int
+		body    string
+		created bool
+		wantErr bool
+	}{
+		{"none yet", http.StatusOK, `{}`, true, false},
+		{"one exists", http.StatusConflict, `{"error":{"code":409,"status":"ALREADY_EXISTS"}}`, false, false},
+		// Nothing was stored, so this must not read as "one exists".
+		{"contention", http.StatusConflict, `{"error":{"code":409,"status":"ABORTED"}}`, false, true},
+		{"refused", http.StatusForbidden, `{}`, false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/documents/forecastRecords") ||
+					r.URL.Query().Get("documentId") != "3790_-10771_2026-12-30" {
+					t.Errorf("%s %s", r.Method, r.URL)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			t.Cleanup(server.Close)
+			client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: strings.TrimPrefix(server.URL, "http://")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			created, err := firestorerecords.New(client, time.Now).Create(context.Background(), record())
+			if created != tc.created || (err != nil) != tc.wantErr {
+				t.Errorf("created = %v, err = %v", created, err)
+			}
+		})
+	}
+}
+
 func TestPutFails(t *testing.T) {
 	var requests []*http.Request
 	var bodies [][]byte

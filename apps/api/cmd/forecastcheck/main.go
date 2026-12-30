@@ -79,8 +79,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, co
 	if err != nil {
 		logger.Error("forecast records: the run stopped early", "error", err)
 	}
-	fmt.Fprintf(stdout, "Forecast records: %d points, %d written, %d with no saved forecast, %d failed.\n",
-		report.Points, report.Written, report.NoAnswer, report.Failed)
+	fmt.Fprintf(stdout, "Forecast records: %d points, %d written, %d kept, %d with no saved forecast, %d failed.\n",
+		report.Points, report.Written, report.Kept, report.NoAnswer, report.Failed)
 	if err != nil || report.Failed > 0 {
 		return 1
 	}

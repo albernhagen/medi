@@ -79,3 +79,38 @@ resource "google_cloud_scheduler_job" "forecast_check" {
 
   depends_on = [google_cloud_run_v2_job_iam_member.scheduler_runs_forecast_check]
 }
+
+# A day this job misses can't be recorded later, and it runs once a day, so one failed run is worth an email.
+resource "google_monitoring_alert_policy" "forecast_check" {
+  display_name          = "Medi: forecast records"
+  combiner              = "OR"
+  severity              = "WARNING"
+  notification_channels = [google_monitoring_notification_channel.email.id]
+
+  conditions {
+    display_name = "A run failed"
+    condition_threshold {
+      filter          = "resource.type = \"cloud_run_job\" AND resource.labels.job_name = \"${google_cloud_run_v2_job.forecast_check.name}\" AND metric.type = \"run.googleapis.com/job/completed_execution_count\" AND metric.labels.result = \"failed\""
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+      duration        = "0s"
+      aggregations {
+        alignment_period     = "3600s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+      trigger {
+        count = 1
+      }
+    }
+  }
+
+  alert_strategy {
+    auto_close = "86400s"
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    content   = "Medi couldn't write down today's forecast for one or more saved areas. What to do: docs/runbooks/alerts.md in the medi repo, \"Forecast records\"."
+  }
+}
