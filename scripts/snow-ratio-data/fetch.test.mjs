@@ -85,13 +85,25 @@ describe("CallBudget", () => {
 });
 
 describe("points", () => {
-  test("six inland and six maritime, each with a held-out flag", () => {
-    expect(POINTS.filter((p) => p.climate === "inland")).toHaveLength(6);
-    expect(POINTS.filter((p) => p.climate === "maritime")).toHaveLength(6);
+  test("seven inland and five maritime, each with a held-out flag", () => {
+    expect(POINTS.filter((p) => p.climate === "inland")).toHaveLength(7);
+    expect(POINTS.filter((p) => p.climate === "maritime")).toHaveLength(5);
     for (const p of POINTS) expect(typeof p.heldOut).toBe("boolean");
     expect(POINTS.some((p) => p.heldOut && p.climate === "inland")).toBe(true);
     expect(POINTS.some((p) => p.heldOut && p.climate === "maritime")).toBe(true);
     expect(new Set(POINTS.map((p) => p.id)).size).toBe(POINTS.length);
+  });
+
+  test("place Snowslide Canyon at SNOTEL station 927 in Arizona", () => {
+    expect(POINTS.find((p) => p.id === "snowslide-canyon")).toEqual({
+      id: "snowslide-canyon",
+      name: "Snowslide Canyon, AZ",
+      climate: "inland",
+      latitude: 35.342,
+      longitude: -111.651,
+      elevation: 2963,
+      heldOut: false,
+    });
   });
 
   test("include the review's sites and the named inland ones", () => {
