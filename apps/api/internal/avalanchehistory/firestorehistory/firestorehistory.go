@@ -125,7 +125,7 @@ func (s *Store) CreateTiles(ctx context.Context, tiles []avalanchehistory.MapTil
 // Progress returns how far a backfill has come, or a zero Progress when it has not begun.
 func (s *Store) Progress(ctx context.Context, name string) (avalanchehistory.Progress, error) {
 	var p avalanchehistory.Progress
-	docs, err := s.client.GetDocuments(ctx, BackfillCollection, []string{name}, "nextDay", "lastDay")
+	docs, err := s.client.GetDocuments(ctx, BackfillCollection, []string{name}, "nextDay", "lastDay", "unreadSince")
 	if err != nil || len(docs) == 0 {
 		return p, err
 	}
@@ -135,10 +135,13 @@ func (s *Store) Progress(ctx context.Context, name string) (avalanchehistory.Pro
 	if err := json.Unmarshal(docs[name], &fields); err != nil {
 		return p, fmt.Errorf("firestorehistory: %s/%s could not be read", BackfillCollection, name)
 	}
-	var nextErr, lastErr error
+	var nextErr, lastErr, unreadErr error
 	p.NextDay, nextErr = time.Parse(time.DateOnly, fields["nextDay"].Text)
 	p.LastDay, lastErr = time.Parse(time.DateOnly, fields["lastDay"].Text)
-	if err := errors.Join(nextErr, lastErr); err != nil {
+	if since := fields["unreadSince"].Text; since != "" {
+		p.UnreadSince, unreadErr = time.Parse(time.DateOnly, since)
+	}
+	if err := errors.Join(nextErr, lastErr, unreadErr); err != nil {
 		return avalanchehistory.Progress{}, fmt.Errorf("firestorehistory: %s/%s has a bad day: %w", BackfillCollection, name, err)
 	}
 	return p, nil
@@ -146,11 +149,15 @@ func (s *Store) Progress(ctx context.Context, name string) (avalanchehistory.Pro
 
 // SaveProgress writes how far a backfill has come, replacing what was there.
 func (s *Store) SaveProgress(ctx context.Context, name string, p avalanchehistory.Progress) error {
-	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(BackfillCollection, name), value{"fields": value{
+	fields := value{
 		"nextDay":   text(p.NextDay.Format(time.DateOnly)),
 		"lastDay":   text(p.LastDay.Format(time.DateOnly)),
 		"updatedAt": timestamp(s.now()),
-	}})
+	}
+	if !p.UnreadSince.IsZero() {
+		fields["unreadSince"] = text(p.UnreadSince.Format(time.DateOnly))
+	}
+	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(BackfillCollection, name), value{"fields": fields})
 	if err != nil {
 		return err
 	}

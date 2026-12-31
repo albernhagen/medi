@@ -248,6 +248,17 @@ func TestProgress_IsReadBackAsSaved(t *testing.T) {
 	if got, err := s.Progress(ctx, "CA"); err != nil || got != want {
 		t.Errorf("progress = %v, %v; want %v", got, err, want)
 	}
+	want.UnreadSince = time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	if err := s.SaveProgress(ctx, "CA", want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Progress(ctx, "CA"); err != nil || got != want {
+		t.Errorf("progress with a failed read = %v, %v; want %v", got, err, want)
+	}
+	saved = []byte(`{"fields":{"nextDay":{"stringValue":"2026-10-11"},"lastDay":{"stringValue":"2026-12-30"},"unreadSince":{"stringValue":"soon"}}}`)
+	if got, err := s.Progress(ctx, "CA"); err == nil {
+		t.Errorf("a document with a bad failure day gave %v, want an error", got)
+	}
 	// A document that can't be read must not start the backfill again.
 	saved = []byte(`{"fields":{"nextDay":{"stringValue":"2026-10-11"}}}`)
 	if got, err := s.Progress(ctx, "CA"); err == nil {

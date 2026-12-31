@@ -30,6 +30,9 @@ type Past interface {
 type Progress struct {
 	// NextDay is the first day not saved yet, and LastDay the last one to ask for. Both are midnight UTC.
 	NextDay, LastDay time.Time
+	// UnreadSince is the day a forecast's problems first could not be read in the days being saved now, midnight
+	// UTC. It is zero when none failed yet. Only the US backfill sets it.
+	UnreadSince time.Time
 }
 
 // BackfillStore is Store plus each backfill's Progress, by name: "CA", or a US center's such as "US_CAIC".

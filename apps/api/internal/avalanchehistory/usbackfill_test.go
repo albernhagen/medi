@@ -244,6 +244,48 @@ func TestUSBackfill_GivenProblemsThatNeverRead_ThenTheForecastIsStoredWithoutThe
 	}
 }
 
+// The wait counts from the first failure in a week, not from the center's first run.
+func TestUSBackfill_GivenOneFailedReadLongAfterTheFirstRun_ThenItIsTriedAgain(t *testing.T) {
+	us := &feed{fakeUS{records: map[string][]avalanchehistory.Record{"A": seasonOf("A", 13, "1")}, errs: map[string]error{"1 2026-10-02": errors.New("status 500")}}}
+	store, seen := newBackfillMemory(), []avalanchehistory.SeenCenter{seenCenter("A", "1")}
+	if _, err := usBackfill(us, store, october(14), 100, seen, inFirstZone); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.progress["US_A"].UnreadSince; !got.Equal(time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("the first failure is saved as %s, want October 14", got)
+	}
+	// On October 28 the first week is given up on, and a forecast of the second week fails for the first time.
+	us.errs["1 2026-10-08"] = errors.New("status 502")
+	late := forecast("A", "1", "2026-10-08").ID()
+	got, err := usBackfill(us, store, october(28), 100, seen, inFirstZone)
+	if _, ok := store.records[late]; err != nil || ok || got.Weeks != 1 || got.WithoutProblems != 1 || got.ProductsFailed != 2 {
+		t.Fatalf("report = %+v, %v with %+v; want October 8 left for the next run", got, err, store.records[late])
+	}
+	us.errs = nil
+	got, err = usBackfill(us, store, october(28), 100, seen, inFirstZone)
+	if err != nil || got.Finished != 1 || got.WithoutProblems != 0 || store.records[late].Problems == nil || store.records[late].ProblemsSkipped {
+		t.Errorf("report = %+v, %v with %+v", got, err, store.records[late])
+	}
+}
+
+func TestUSBackfill_GivenAForecastStoredForSomeOfItsZones_ThenTheNextRunStoresTheOthersWithProblems(t *testing.T) {
+	// Zone 1 has a saved area and zone 2 has none. They share a forecast.
+	shared := []avalanchehistory.Record{forecast("A", "1", "2026-10-01"), forecast("A", "2", "2026-10-01")}
+	shared[1].ProductID = shared[0].ProductID
+	us := &feed{fakeUS{records: map[string][]avalanchehistory.Record{"A": shared}}}
+	store, seen := newBackfillMemory(), []avalanchehistory.SeenCenter{seenCenter("A", "1", "2")}
+	store.putErr = map[string]error{"2": errors.New("status 503")}
+	if got, err := usBackfill(us, store, october(2), 100, seen, inFirstZone); err != nil || got.Stored != 1 || got.NotStored != 1 || got.Finished != 0 {
+		t.Fatalf("first run = %+v, %v", got, err)
+	}
+	store.putErr = nil
+	got, err := usBackfill(us, store, october(2), 100, seen, inFirstZone)
+	r := store.records[shared[1].ID()]
+	if err != nil || got.Stored != 1 || got.WithoutProblems != 0 || got.Finished != 1 || r.ProblemsSkipped || len(r.Problems) != 1 {
+		t.Errorf("next run = %+v, %v with %+v", got, err, r)
+	}
+}
+
 func TestUSBackfill_GivenABlockOrUnreadableAreas_ThenItStops(t *testing.T) {
 	seen := []avalanchehistory.SeenCenter{seenCenter("A", "1"), seenCenter("B", "9")}
 	block := fmt.Errorf("%w: status 429", avalanchehistory.ErrBlocked)

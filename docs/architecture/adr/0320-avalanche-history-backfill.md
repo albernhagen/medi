@@ -15,15 +15,15 @@ avalanche.org doesn't fit that. It answers one center at a time, for a range of 
 ## Decision
 
 - **A second backfill, `USBackfill`, in the same package** (`internal/avalanchehistory`), over the same ports, record mapping and store as the nightly run. The `digest` command's avalanche history step runs it last, after Canada's.
-- **Center by center, each with its own progress document**, `avalancheBackfills/US_{center}`. It holds the next day and the last one, as Canada's does. A center that fails is logged and the others go on.
+- **Center by center, each with its own progress document**, `avalancheBackfills/US_{center}`. It holds the next day and the last one, as Canada's does, and the day a forecast's problems first could not be read in the current week. A center that fails is logged and the others go on.
 - **A list covers 7 days, as the nightly run's does, and settles 6 of them.** The first day is there for forecasts issued the evening before. The feed was checked with 7-day ranges, and one day answered nothing, so the range never gets shorter.
 - **At most 40 calls a run**, half a second apart, in at most a minute.
-- **Problems are read only for a forecast that covers a zone with a saved area.** Every zone on that forecast gets them, because they come with the same call. The other records have `problemsSkipped: true`, so that "not read" can't pass for "none".
+- **Problems are read only for a forecast that covers a zone with a saved area.** Every zone on that forecast gets them, because they come with the same call, also when a run stops after storing only some of its zones. The other records have `problemsSkipped: true`, so that "not read" can't pass for "none". `GET /history` gives `null` for them, and the season figures and the AI summary count such a day as one with no stored forecast.
 - **Colorado's map merges its small areas under the ID of one of them.** So a saved area there stands for every zone on that ID's newest forecast. The point is in one of them, and nothing says which.
 - **A zone and day that has any record is left alone.** The nightly run may have stored an earlier issue than the one the feed lists now. A second record, without problems, would hide the first one's.
 - **The saved areas must all be readable.** If one person's can't be read, the backfill waits for the next run: a record is never changed, so its problems could not be added later.
 - **It uses what the nightly run just read:** the zone map and each center's newest forecasts. A center whose nightly list failed waits, and a 403 or 429 in the nightly part means no backfill in that run.
-- **A forecast whose problems can't be read holds up its week for 14 days** from the center's first run. Then it is stored without them. Else one broken forecast would keep the center's later weeks away for good.
+- **A forecast whose problems can't be read holds up its week for 14 days** from the first such failure in that week. Then it is stored without them. The date is cleared when the week is done, so one failed call weeks later is tried again. Else one broken forecast would keep the center's later weeks away for good.
 
 ## Consequences
 

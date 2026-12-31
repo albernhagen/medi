@@ -16,15 +16,15 @@ The avalanche history step of the `digest` command runs it last, on every run of
 2. It lists the center's forecasts for 7 days and takes those valid on the 6 days from the next day on.
 3. It leaves out each zone and day that has a record already, from the nightly run or an earlier backfill run.
 4. For a forecast that covers a zone with a saved area, it reads the avalanche problems with one more call.
-5. It creates the records and saves the next day to ask for.
+5. It creates the records, the problems on every zone the forecast covers, and saves the next day to ask for.
 
 It stops after 40 calls or a minute. The next run, 15 minutes later, goes on at the same week. It lists that week again but reads no forecast it has stored.
 
-- **A record without problems read** has `problemsSkipped: true`. Its empty `problems` means not known, not none.
+- **A record without problems read** has `problemsSkipped: true`. Its empty `problems` means not known, not none. For such a day `GET /history` gives `problems: null`, and a count of days in a row stops there, as at a day with no forecast.
 - **Zones with a saved area** are those whose outline holds a point that an invited person has saved. Colorado's map merges small areas, so there every zone on the merged zone's newest forecast counts.
 - **An area saved later** doesn't add problems to weeks already filled in.
 - **A center that fails** is logged, and the others go on. The next run asks for its week again.
-- **A forecast whose problems can't be read** keeps its week open for 14 days. Then it is stored without them.
+- **A forecast whose problems can't be read** keeps its week open for 14 days from the first such failure in that week (`unreadSince` in the progress document). Then it is stored without them.
 - **A 403 or 429** ends the run. So does a person whose saved areas can't be read.
 
 ## Checking it

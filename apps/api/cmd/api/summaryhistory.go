@@ -44,7 +44,7 @@ func pastAvalanche(a *history.Avalanches) *summary.PastAvalanche {
 	if a == nil {
 		return nil
 	}
-	out := &summary.PastAvalanche{Problems: make([]string, len(a.Problems))}
+	out := &summary.PastAvalanche{Problems: make([]string, len(a.Problems)), ProblemsUnknown: a.ProblemsSkipped}
 	for i, p := range a.Problems {
 		out.Problems[i] = p.Name
 	}
