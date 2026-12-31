@@ -135,7 +135,7 @@ Andy, 2026-12-29: "Maybe there should be some onboarding for a location to pick 
 
 ## Daily email
 
-1. A table with a row per area: danger today, snow for the next 24 hours, 3 days and 7 days, peak gust, and any warning.
+1. A table with a row per area: danger today and tomorrow, average snow with its likely range for the next 24 hours, 3 days and 7 days, any warning, and a rain, thaw or good-snow note when there is one.
 2. A short block per area: bottom line, problems with likelihood and size, three days of weather, and a link into Medi.
 3. A link to the Areas map.
 4. The full avalanche forecast and discussion text for each area, at the end.

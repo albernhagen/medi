@@ -94,7 +94,7 @@ export function windowOf(glance: ApiGlance, key: SnowWindow): ApiSnowRange | nul
 /**
  * What a row sorts by in a column, or null when it has no value there (loading, failed or no
  * data). Snow sorts by the models' average at the area's own elevation; danger by today, then
- * tomorrow.
+ * tomorrow, or by tomorrow alone when today has no rating (an evening forecast).
  */
 export function sortValue(row: CompareRow, key: SortKey): number | string | null {
   if (key === "area") return row.area.name.toLocaleLowerCase("en-US");
@@ -103,7 +103,9 @@ export function sortValue(row: CompareRow, key: SortKey): number | string | null
   switch (key) {
     case "danger": {
       const today = highestDanger(glance.avalanche.today);
-      return today === null ? null : today + (highestDanger(glance.avalanche.tomorrow) ?? 0) / 10;
+      const tomorrow = highestDanger(glance.avalanche.tomorrow);
+      const first = today ?? tomorrow;
+      return first === null ? null : first + (tomorrow ?? 0) / 10;
     }
     case "last24h":
       return glance.station?.newSnow24hInches ?? null;

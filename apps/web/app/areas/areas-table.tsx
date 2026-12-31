@@ -107,7 +107,10 @@ function DangerDay({ label, day }: { label: string; day: ApiBandDangers | null }
   );
 }
 
-/** Today's and tomorrow's danger with today's problems, or the center's answer in words. */
+/**
+ * Today's and tomorrow's danger with the problems when either day is rated (an evening forecast
+ * starts tomorrow), or the center's answer in words.
+ */
 function DangerLines({ avalanche }: { avalanche: ApiGlance["avalanche"] }) {
   if (hasRatedDay(avalanche)) {
     return (

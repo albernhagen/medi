@@ -18,17 +18,27 @@ var (
 	wolfCreek = Area{Name: "Wolf Creek Pass", PortalURL: "https://medi.example/forecast?latitude=37.48&longitude=-106.8"}
 )
 
-func outlook(week float64) *Outlook {
-	return &Outlook{Snow24h: &SnowSpan{0, 0.6}, Snow3d: &SnowSpan{2.04, 8.96}, Snow7d: &SnowSpan{week / 2, week},
-		GustMph: f(44.6), GustFrom: "WNW"}
+// snowSpan is snow averaging avg, likely low to high, with the highest model at most.
+func snowSpan(avg, low, high, most float64) *SnowSpan {
+	return &SnowSpan{AverageIn: avg, LikelyLowIn: low, LikelyHighIn: high, HighIn: most}
 }
 
-// threeAreas has Red Mountain Pass with 12 inches in 7 days, Wolf Creek with 20, and Vail Pass with no outlook.
+// outlook averages week inches over 7 days.
+func outlook(week float64) *Outlook {
+	return &Outlook{Snow24h: snowSpan(0.34, 0, 0.6, 1.2), Snow3d: snowSpan(5.7, 3.9, 8.2, 14), Snow7d: snowSpan(week, week/2, week*1.5, week*2)}
+}
+
+// threeAreas has Red Mountain Pass with 12 inches in 7 days, danger 2 today and 3 tomorrow and good snow; Wolf
+// Creek with 20, danger 4 today, no rating tomorrow, a warning and rain; and Vail Pass with no outlook or rating.
 func threeAreas() []AreaForecast {
 	red := redMountainForecast()
 	red.Outlook = outlook(12)
+	red.Outlook.GoodSnow = "6″ of dry snow by Friday, light wind"
+	red.DangerToday, red.DangerTomorrow = 2, 3
 	wolf := redMountainForecast()
 	wolf.Outlook = outlook(20)
+	wolf.Outlook.ThawNote = "Rain possible Thu afternoon"
+	wolf.DangerToday = 4
 	wolf.Warning = true
 	wolf.Avalanche.Bands = []Band{{Name: "Above treeline", Level: 4}, {Name: "Near treeline", Level: 3}, {Name: "Below treeline", Level: 2}}
 	return []AreaForecast{{vail, Forecast{Avalanche: Avalanche{Note: "The avalanche center is off-season."}}}, {redMountain, red}, {wolfCreek, wolf}}
@@ -86,10 +96,10 @@ func TestComposeOpensWithTheOverviewTable(t *testing.T) {
 	}
 	got := tableRows(t, msg.HTML)
 	want := [][]string{
-		{"Area", "24 h", "3 days", "7 days", "Gust"},
-		{"Wolf Creek Pass 4 High Warning", "0–0.6″", "2–9″", "10–20″", "45 WNW"},
-		{"Red Mountain Pass 3 Considerable", "0–0.6″", "2–9″", "6–12″", "45 WNW"},
-		{"Vail Pass –", "–", "–", "–", "–"},
+		{"Area and danger", "24 h", "3 days", "7 days"},
+		{"Wolf Creek Pass Today 4 High Tomorrow – Warning Rain possible Thu afternoon", "0.3″ 0–0.6″", "6″ 4–8″", "20″ 10–30″"},
+		{"Red Mountain Pass Today 2 Moderate Tomorrow 3 Considerable Good snow: 6″ of dry snow by Friday, light wind", "0.3″ 0–0.6″", "6″ 4–8″", "12″ 6–18″"},
+		{"Vail Pass Today – Tomorrow –", "–", "–", "–"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("rows %q, want %q", got, want)
@@ -101,16 +111,16 @@ func TestComposeOpensWithTheOverviewTable(t *testing.T) {
 	}
 	// The plain-text part has the same rows, one line each, in the same order.
 	inOrder(t, "text", msg.Body, overviewTitle, overviewKey,
-		"Wolf Creek Pass\nDanger today 4 High. Snow 24 h 0–0.6\", 3 days 2–9\", 7 days 10–20\". Gust 45 WNW. Warning.",
-		"Red Mountain Pass\nDanger today 3 Considerable. Snow 24 h 0–0.6\", 3 days 2–9\", 7 days 6–12\". Gust 45 WNW.",
-		"Vail Pass\nDanger today –. Snow 24 h –, 3 days –, 7 days –. Gust –.")
-	// The danger colour sits beside the rating in the row. Each name links to the area's page in
+		"Wolf Creek Pass\nDanger today 4 High, tomorrow –. Snow 24 h 0.3\" (likely 0–0.6\"), 3 days 6\" (likely 4–8\"), 7 days 20\" (likely 10–30\"). Warning. Rain possible Thu afternoon.\n",
+		"Red Mountain Pass\nDanger today 2 Moderate, tomorrow 3 Considerable. Snow 24 h 0.3\" (likely 0–0.6\"), 3 days 6\" (likely 4–8\"), 7 days 12\" (likely 6–18\"). Good snow: 6\" of dry snow by Friday, light wind.\n",
+		"Vail Pass\nDanger today –, tomorrow –. Snow 24 h –, 3 days –, 7 days –.\n")
+	// The colour of the higher day's danger is the row's left border, beside its number and word. Each name links to the area's page in
 	// Medi, because Gmail drops in-page links; an area with no page address links to its short block.
 	row := msg.HTML[strings.Index(msg.HTML, "<table"):strings.Index(msg.HTML, "</table>")]
 	for _, want := range []string{
 		`href="https://medi.example/forecast?latitude=37.48&amp;longitude=-106.8"`, `href="#area-2"`,
 		`href="https://medi.example/forecast?latitude=39.53&amp;longitude=-106.21"`,
-		"background:#E32321", "background:#FF9933",
+		"border-left:6px solid #E32321", "border-left:6px solid #FF9933",
 	} {
 		if !strings.Contains(row, want) {
 			t.Errorf("table lacks %s", want)
@@ -119,6 +129,57 @@ func TestComposeOpensWithTheOverviewTable(t *testing.T) {
 	for _, want := range []string{`id="area-1"`, `id="area-2"`, `id="area-3"`} {
 		if !strings.Contains(msg.HTML, want) {
 			t.Errorf("no short block with %s", want)
+		}
+	}
+}
+
+// The row's colour is the higher day's, always beside the number and word, and there is none with no rating.
+func TestComposeGivenEachDaysDangerThenTheRowHasTheHigherDaysColour(t *testing.T) {
+	for _, c := range []struct {
+		today, tomorrow int
+		cell            string
+		colour          int
+	}{
+		{1, 2, "Vail Pass Today 1 Low Tomorrow 2 Moderate", 2},
+		{5, 3, "Vail Pass Today 5 Extreme Tomorrow 3 Considerable", 5},
+		{0, 4, "Vail Pass Today – Tomorrow 4 High", 4},
+		{3, 0, "Vail Pass Today 3 Considerable Tomorrow –", 3},
+		{0, 0, "Vail Pass Today – Tomorrow –", 0},
+		{-1, 6, "Vail Pass Today – Tomorrow –", 0},
+	} {
+		fc := Forecast{DangerToday: c.today, DangerTomorrow: c.tomorrow}
+		msg := compose(t, AreaForecast{vail, fc})
+		if got := tableRows(t, msg.HTML)[1][0]; got != c.cell {
+			t.Errorf("%d, %d: cell %q, want %q", c.today, c.tomorrow, got, c.cell)
+		}
+		table, _, _ := strings.Cut(msg.HTML, "</table>")
+		for level, d := range danger {
+			if got := strings.Contains(table, d.colour); got != (level == c.colour) {
+				t.Errorf("%d, %d: danger %d's colour in the table is %v", c.today, c.tomorrow, level, got)
+			}
+		}
+	}
+	// An area whose forecast failed shows dashes only, whatever else came with it.
+	failed := compose(t, AreaForecast{vail, Forecast{Failed: true, DangerToday: 4, Outlook: outlook(9)}})
+	if got := strings.Join(tableRows(t, failed.HTML)[1], " | "); got != "Vail Pass Today – Tomorrow – | – | – | –" || strings.Contains(failed.HTML, "#E32321") {
+		t.Errorf("failed area's row %q", got)
+	}
+}
+
+// One period the models don't cover is a dash, and the others still show.
+func TestComposeGivenAMissingPeriodThenADashNeverZero(t *testing.T) {
+	fc := redMountainForecast()
+	fc.Outlook = &Outlook{Snow24h: snowSpan(0, 0, 0, 0), Snow3d: snowSpan(1, 0.5, 2, 3)}
+	msg := compose(t, AreaForecast{vail, fc})
+	if got := strings.Join(tableRows(t, msg.HTML)[1][1:], " | "); got != "0″ 0″ | 1″ 0.5–2″ | –" {
+		t.Errorf("snow cells %q", got)
+	}
+	if !strings.Contains(msg.Body, `Snow 24 h 0" (likely 0"), 3 days 1" (likely 0.5–2"), 7 days –.`) {
+		t.Errorf("plain text:\n%s", msg.Body)
+	}
+	for _, part := range []string{msg.HTML, msg.Body} {
+		if strings.Contains(part, "Good snow") || strings.Contains(part, "Rain possible") || strings.Contains(part, "Thaw") {
+			t.Error("a note shows although the area has none")
 		}
 	}
 }
@@ -187,10 +248,10 @@ func TestComposeOrdersTheTableAndTheBlocksByMostWeekSnow(t *testing.T) {
 		inOrder(t, name, blocks, "Wolf Creek Pass", "Red Mountain Pass", "Aardvark", "Vail Pass")
 		inOrder(t, name, part, "Wolf Creek Pass", "Red Mountain Pass", "Aardvark", "Vail Pass")
 	}
-	// Ties go to the higher low, then the name.
+	// Ties go to the higher top model, then the name.
 	a, b := redMountainForecast(), redMountainForecast()
 	a.Outlook, b.Outlook = outlook(10), outlook(10)
-	b.Outlook.Snow7d.LowIn = 8
+	b.Outlook.Snow7d.HighIn = 25
 	sorted := []AreaForecast{{Area{Name: "A"}, a}, {Area{Name: "C"}, a}, {Area{Name: "B"}, b}}
 	sortByWeekSnow(sorted)
 	if got := sorted[0].Area.Name + sorted[1].Area.Name + sorted[2].Area.Name; got != "BAC" {
@@ -269,7 +330,7 @@ const emPerChar = 0.6
 var fontSize = regexp.MustCompile(`font-size:\s*([0-9.]+)px`)
 
 // minContentPx estimates a cell's narrowest width: its longest word, as browsers wrap at spaces and
-// after an en dash, plus the swatch beside a rating. Names may also wrap anywhere (overflow-wrap).
+// after an en dash. Names may also wrap anywhere (overflow-wrap).
 func minContentPx(cell string, px float64) float64 {
 	longest := 0
 	for _, word := range strings.Fields(strings.ReplaceAll(cell, "–", "– ")) {
@@ -284,8 +345,8 @@ func minContentPx(cell string, px float64) float64 {
 func TestComposeOverviewTableIsReadableAt320px(t *testing.T) {
 	list := threeAreas()
 	list = append(list, AreaForecast{Area{Name: "Rogers Pass, Glacier National Park"}, Forecast{Outlook: &Outlook{
-		Snow24h: &SnowSpan{0.3, 12.4}, Snow3d: &SnowSpan{10.2, 38.6}, Snow7d: &SnowSpan{0.04, 104}, GustMph: f(102), GustFrom: "WNW"},
-		Avalanche: Avalanche{Bands: []Band{{Name: "Above treeline", Level: 3}}}, Warning: true}})
+		Snow24h: snowSpan(6.1, 0.3, 12.4, 20), Snow3d: snowSpan(24, 10.2, 38.6, 60), Snow7d: snowSpan(102, 100.2, 104, 140),
+		GoodSnow: "102″ of dry snow by Wednesday, light wind"}, DangerToday: 3, DangerTomorrow: 3, Warning: true}})
 	msg := compose(t, list...)
 	table := msg.HTML[strings.Index(msg.HTML, "<table"):strings.Index(msg.HTML, "</table>")]
 	open := table[:strings.Index(table, ">")]
@@ -299,6 +360,9 @@ func TestComposeOverviewTableIsReadableAt320px(t *testing.T) {
 	if px < 14 {
 		t.Fatalf("table text is %v px, want at least 14 (design.md)", px)
 	}
+	if strings.Contains(table, "class=") || strings.Contains(msg.HTML, "<style") || strings.Contains(table, "<div") {
+		t.Error("the table's layout is not only cells with inline styles")
+	}
 	for _, m := range fontSize.FindAllStringSubmatch(table, -1) {
 		if n, _ := strconv.ParseFloat(m[1], 64); n < 14 {
 			t.Errorf("text at %v px in the table", n)
@@ -309,17 +373,17 @@ func TestComposeOverviewTableIsReadableAt320px(t *testing.T) {
 			t.Errorf("%s:%spx in the table, over a phone's width", m[1], m[2])
 		}
 	}
-	const cellPadding, swatch = 8, 20 // 4 px each side; 14 px swatch and its 6 px margin
-	widest := make([]float64, 5)
+	const cellPadding, edge, average = 8, 10, 16 // 4 px each side; the 6 px border and 4 px more beside it; the average's px
+	widest := make([]float64, 4)
 	for _, row := range tableRows(t, msg.HTML) {
-		if len(row) != 5 {
-			t.Fatalf("row %q has %d cells, want 5", row, len(row))
+		if len(row) != 4 {
+			t.Fatalf("row %q has %d cells, want 4", row, len(row))
 		}
 		for i, cell := range row {
-			w := minContentPx(cell, px) + cellPadding
+			w := minContentPx(cell, average) + cellPadding
 			if i == 0 {
-				// The name wraps anywhere; the rating's word and the swatch with its number don't.
-				w = max(minContentPx("Considerable", px), swatch+minContentPx("3", px)) + cellPadding
+				// The name wraps anywhere, so the cell needs its longest word: a rating's.
+				w = minContentPx("Considerable", px) + cellPadding + edge
 			}
 			widest[i] = max(widest[i], w)
 		}
@@ -336,15 +400,18 @@ func TestComposeOverviewTableIsReadableAt320px(t *testing.T) {
 
 func TestSnowCellIsNarrow(t *testing.T) {
 	for _, c := range []struct {
-		low, high float64
-		want      string
-	}{{0, 0, "0″"}, {0, 0.04, "0″"}, {0.04, 0.6, "0–0.6″"}, {0.3, 0.96, "0.3–1″"}, {2.04, 8.96, "2–9″"}, {10.4, 10.2, "10″"}, {0.2, 104.4, "0.2–104″"}} {
-		if got := snowCell(&SnowSpan{c.low, c.high}); got != c.want {
-			t.Errorf("snowCell(%v, %v) = %q, want %q", c.low, c.high, got, c.want)
+		avg, low, high float64
+		want           snowView
+	}{
+		{0, 0, 0.04, snowView{"0″", "0″"}}, {0.3, 0.04, 0.6, snowView{"0.3″", "0–0.6″"}}, {0.96, 0.3, 0.96, snowView{"1″", "0.3–1″"}},
+		{5.5, 2.04, 8.96, snowView{"6″", "2–9″"}}, {10.3, 10.2, 10.4, snowView{"10″", "10″"}}, {50, 0.2, 104.4, snowView{"50″", "0.2–104″"}},
+	} {
+		if got := snowCell(snowSpan(c.avg, c.low, c.high, 200)); got != c.want {
+			t.Errorf("snowCell(%v, %v, %v) = %q, want %q", c.avg, c.low, c.high, got, c.want)
 		}
 	}
-	if snowCell(nil) != dash {
-		t.Error("a missing range is not a dash")
+	if snowCell(nil) != (snowView{Average: dash}) {
+		t.Error("a missing period is not a dash alone")
 	}
 }
 
@@ -379,8 +446,8 @@ func TestComposeWritesInchesWithTheMarkInHTMLAndAStraightQuoteInText(t *testing.
 	msg := compose(t, threeAreas()...)
 	// The HTML part: the double prime, no space, once after a range, and the value's name in words.
 	row := msg.HTML[strings.Index(msg.HTML, "<table"):strings.Index(msg.HTML, "</table>")]
-	for _, want := range []string{`<span role="img" aria-label="2 to 9 inches">2–9″</span>`,
-		`<span role="img" aria-label="0 to 0.6 inches">0–0.6″</span>`} {
+	for _, want := range []string{`<strong role="img" aria-label="6 inches" style="font-size:16px">6″</strong>`,
+		`<span role="img" aria-label="likely 0 to 0.6 inches" style="color:#55575C">0–0.6″</span>`} {
 		if !strings.Contains(row, want) {
 			t.Errorf("overview table has no %q:\n%s", want, row)
 		}
@@ -397,7 +464,7 @@ func TestComposeWritesInchesWithTheMarkInHTMLAndAStraightQuoteInText(t *testing.
 		t.Error(`a part still writes " in" as the unit`)
 	}
 	// The plain-text part: a straight double quote, and never the double prime.
-	if !strings.Contains(msg.Body, `Snow 24 h 0–0.6", 3 days 2–9"`) {
+	if !strings.Contains(msg.Body, `Snow 24 h 0.3" (likely 0–0.6"), 3 days 6" (likely 4–8")`) {
 		t.Errorf("plain text has no straight-quote inches:\n%s", msg.Body)
 	}
 	if strings.Contains(msg.Body, inchMark) {
@@ -413,8 +480,5 @@ func TestSpokenInchesSaysTheUnitInWords(t *testing.T) {
 		if got := spokenInches(in); got != want {
 			t.Errorf("spokenInches(%q) = %q, want %q", in, got, want)
 		}
-	}
-	if hasInches("–") || !hasInches("10″") {
-		t.Error("hasInches is wrong")
 	}
 }

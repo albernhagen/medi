@@ -1,6 +1,6 @@
 ---
 title: A clock change day is whole with 24 hours, and the glance route drops its gust and temperatures
-status: proposed
+status: proposed; the peak gust it kept for the email is gone since MEDI-638, only the good-snow flag's stays
 date: 2026-12-31
 ---
 

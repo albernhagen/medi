@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -32,15 +33,13 @@ func (s *stubTodayService) GetToday(_ types.ForecastPoint, elevationsFeet ...flo
 }
 
 func sampleToday() *weather.Today {
-	gust, west := 34.0, 270
+	gust := 34.0
 	return &weather.Today{
 		Date: "2026-12-26", TimeZone: "America/Denver", FetchedAt: time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC),
 		Snow: &weather.SnowRange{Low: 0.5, High: 3.0, Average: 1.4, LikelyLow: 0.9, LikelyHigh: 2.1, Models: 7}, GustMph: &gust,
-		Next24h: &weather.SnowRange{Low: 1, High: 3, Models: 7},
-		Next3d:  &weather.SnowRange{Low: 4, High: 9, Average: 6.5, LikelyLow: 5, LikelyHigh: 7.5, Split: true, Models: 7},
-		Next7d:  &weather.SnowRange{Low: 6, High: 14, Models: 5},
-		// The email reads the peak gust; the route must not send it.
-		PeakGust:      &weather.PeakGust{Mph: 41, DirectionDeg: &west},
+		Next24h:       &weather.SnowRange{Low: 1, High: 3, Models: 7},
+		Next3d:        &weather.SnowRange{Low: 4, High: 9, Average: 6.5, LikelyLow: 5, LikelyHigh: 7.5, Split: true, Models: 7},
+		Next7d:        &weather.SnowRange{Low: 6, High: 14, Models: 5},
 		FreezingToday: &weather.FreezingRange{LowFt: 8200, HighFt: 10400, Models: 6},
 	}
 }
@@ -550,6 +549,51 @@ func TestGetAreaGlance_GivenGoodSnow_ThenTheReasonOnlyWhenTheDangerIsKnownAndBel
 			}
 			if !strings.Contains(raw, tc.rowDanger) || (tc.rowDanger == "") == strings.Contains(raw, "rowDanger") {
 				t.Errorf("body lacks %q: %s", tc.rowDanger, raw)
+			}
+		})
+	}
+}
+
+// US ratings say only "current" and "tomorrow". A forecast can still be valid when its "current" day is not
+// today, so the answer names each rating for the day it is now. The email's table has the same cases (cmd/digest).
+func TestGetAreaGlance_GivenAnUndatedForecastFromAnotherDay_ThenItsRatingsAreOnTheirOwnDays(t *testing.T) {
+	low, high := &AreaGlanceBands{Above: new(int), Near: new(int), Below: new(int)}, &AreaGlanceBands{Above: new(int), Near: new(int), Below: new(int)}
+	for _, b := range []*int{low.Above, low.Near, low.Below} {
+		*b = 1
+	}
+	for _, b := range []*int{high.Above, high.Near, high.Below} {
+		*b = 4
+	}
+	denver, err := time.LoadLocation("America/Denver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(day, hour int) time.Time { return time.Date(2026, 12, day, hour, 0, 0, 0, denver) }
+	for _, tc := range []struct {
+		name                    string
+		published, expires, now time.Time
+		today, tomorrow         *AreaGlanceBands
+		day                     string
+		level                   int
+	}{
+		{"on its day", at(25, 7), at(26, 7), at(25, 9), low, high, "today", 1},
+		{"a morning forecast the next day", at(25, 7), at(26, 7), at(26, 6), high, nil, "today", 4},
+		{"an evening forecast on its evening", at(25, 17), at(26, 17), at(25, 18), nil, low, "tomorrow", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := sampleAvalanche()
+			f.PublishedTime, f.ExpiresTime = tc.published, tc.expires
+			f.DangerRatings = []avalanche.DangerRating{{ValidDay: "current", Upper: 1, Middle: 1, Lower: 1}, {ValidDay: "tomorrow", Upper: 4, Middle: 4, Lower: 4}}
+			f.Problems = []avalanche.AvalancheProblem{{Name: "Wind Slab", Rank: 1}}
+			app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{err: errors.New("open-meteo down")}, &stubAvalancheService{forecast: f})
+			app.timezones, app.glanceNow = denverTimezone{}, func() time.Time { return tc.now }
+			_, body := getGlance(t, app, id, "uid-1")
+			a := body.Avalanche
+			if !reflect.DeepEqual(a.Today, tc.today) || !reflect.DeepEqual(a.Tomorrow, tc.tomorrow) || a.Day != tc.day || a.Level == nil || *a.Level != tc.level {
+				t.Errorf("avalanche = %+v (today %+v, tomorrow %+v), want level %d %s", a, a.Today, a.Tomorrow, tc.level, tc.day)
+			}
+			if !reflect.DeepEqual(a.Problems, []string{"Wind Slab"}) {
+				t.Errorf("problems = %v, want them on every day the forecast covers", a.Problems)
 			}
 		})
 	}
