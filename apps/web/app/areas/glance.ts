@@ -81,7 +81,7 @@ export interface ApiGlanceAvalanche {
   /** Each day's danger by band; null when the forecast has no such day or no ratings. */
   today: ApiBandDangers | null;
   tomorrow: ApiBandDangers | null;
-  /** Today's avalanche problem names, primary first. */
+  /** The forecast's avalanche problem names, primary first. */
   problems: string[];
   /** The day the center published the forecast, YYYY-MM-DD in the area's time zone; "" when unknown. */
   issuedDate: string;
