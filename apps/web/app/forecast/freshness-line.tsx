@@ -29,10 +29,13 @@ function useNow(): number | null {
 /** Text for inside a paragraph, with no full stop. Quiet when fresh; in ink and "Old:" past its limit. */
 export function FreshnessLine({
   what,
+  whatOld = what,
   at,
 }: {
   /** What the time is of, with its verb or preposition: "Weather forecast from", "Issued". */
   what: string;
+  /** In place of `what` past the limit, when `what` is only true before it, such as "still in force". */
+  whatOld?: string;
   at: Dated;
 }) {
   const now = useNow();
@@ -41,7 +44,7 @@ export function FreshnessLine({
   return (
     <span className={old ? "freshness old" : "freshness"}>
       {old ? "Old: " : null}
-      {what} <time dateTime={at.iso}>{at.text}</time>
+      {old ? whatOld : what} <time dateTime={at.iso}>{at.text}</time>
       {age ? ` (${age})` : null}
       {at.expires ? (
         <>

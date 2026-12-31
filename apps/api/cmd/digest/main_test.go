@@ -248,7 +248,9 @@ func (fakeForecasts) For(context.Context, digest.Area) (digest.Forecast, error) 
 	return digest.Forecast{}, nil
 }
 
-func (fakeForecasts) Summary(context.Context, digest.Area) string { return "Snow arrives tonight." }
+func (fakeForecasts) Summary(context.Context, digest.Area) (string, time.Time) {
+	return "Snow arrives tonight.", time.Time{}
+}
 
 // withFakeForecasts is newService with fakeForecasts in place of the live sources, and e in place of
 // the outside addresses.

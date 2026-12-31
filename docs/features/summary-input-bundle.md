@@ -11,6 +11,7 @@ The AI summary will read one bundle per area: the weather models, the avalanche 
 - **Town forecast and alerts** (Canada): Environment Canada's nearest town forecast and the alerts that hold the point.
 - **History** (MEDI-688, [ADR-0308](../architecture/adr/0308-history-in-the-summary-input.md)): the 7 days before the one the current avalanche forecast is for. See below.
 - **Observations** (Canada): up to 10 Avalanche Canada public reports from the last 7 days within 50 km. US zones have no source yet and are marked missing.
+- **Mountain region** (MEDI-776, [ADR-0332](../architecture/adr/0332-mountain-region-in-the-summary-input.md)): the region the point is in, from the [mountain regions](mountain-regions.md) table: its name, corner of the state, other names and well-known places. The county comes from the cached [location lookup](location-lookup.md), asked about the rounded point for the place only, with no elevation. It is left out when the lookup fails or the county isn't in the table.
 
 CAIC's Regional Discussion is never in it: the summary is shared, and that text is for a few named accounts only ([ADR-0144](../architecture/adr/0144-caic-regional-discussion-for-named-accounts.md)).
 

@@ -60,10 +60,10 @@ type Options struct {
 	Logger *slog.Logger
 	// Now gives the time; nil is time.Now.
 	Now func() time.Time
-	// Key makes each request's Idempotency-Key from the recipient and the time. Nil is the digest's
+	// Key makes each request's Idempotency-Key from the message and the time. Nil is the digest's
 	// one email per person and day (IdempotencyKey). Another kind of email needs its own, or it would
-	// use up the recipient's digest for that day (WelcomeKey).
-	Key func(to string, now time.Time) string
+	// use up the recipient's digest for that day (WelcomeKey, AlertKey).
+	Key func(msg digest.Message, now time.Time) string
 	// URL replaces Endpoint, for tests.
 	URL string
 	// HTTPClient makes the call; nil gets one with Timeout and no redirects.
@@ -77,7 +77,7 @@ type Mailer struct {
 	counter digest.SendCounter
 	logger  *slog.Logger
 	now     func() time.Time
-	idemKey func(to string, now time.Time) string
+	idemKey func(msg digest.Message, now time.Time) string
 	url     string
 	http    *http.Client
 }
@@ -108,7 +108,7 @@ func New(opts Options) (*Mailer, error) {
 	if m.idemKey == nil {
 		// The digest's own day, not the UTC one: a run on a Denver evening is already the next UTC day,
 		// and its key would block the next morning's email.
-		m.idemKey = func(to string, now time.Time) string { return IdempotencyKey(to, digest.Day(now)) }
+		m.idemKey = func(msg digest.Message, now time.Time) string { return IdempotencyKey(msg.To, digest.Day(now)) }
 	}
 	if m.url == "" {
 		m.url = Endpoint
@@ -150,9 +150,17 @@ func IdempotencyKey(to, day string) string {
 // WelcomeKey is the Options.Key for the invite welcome email (MEDI-362, ADR-0149): one email per
 // recipient and minute, so a double press sends once and "Send again" a minute later still sends. Its
 // prefix differs from the digest's, so a welcome never blocks that day's digest.
-func WelcomeKey(to string, now time.Time) string {
-	sum := sha256.Sum256([]byte("medi-welcome\n" + strings.ToLower(strings.TrimSpace(to)) + "\n" + now.UTC().Format("2006-01-02T15:04")))
+func WelcomeKey(msg digest.Message, now time.Time) string {
+	sum := sha256.Sum256([]byte("medi-welcome\n" + strings.ToLower(strings.TrimSpace(msg.To)) + "\n" + now.UTC().Format("2006-01-02T15:04")))
 	return "medi-welcome-" + hex.EncodeToString(sum[:16])
+}
+
+// AlertKey is the Options.Key for the alert email (MEDI-587, ADR-0323): one per recipient, content and
+// digest.Day. A person can get several alert emails a day, and one that is sent again after its answer was
+// lost has the same content, so Resend doesn't send it twice.
+func AlertKey(msg digest.Message, now time.Time) string {
+	sum := sha256.Sum256([]byte("medi-alert\n" + strings.ToLower(strings.TrimSpace(msg.To)) + "\n" + digest.Day(now) + "\n" + msg.Subject + "\n" + msg.Body))
+	return "medi-alert-" + hex.EncodeToString(sum[:16])
 }
 
 // Send takes one send from the daily count, then posts the message once.
@@ -190,7 +198,7 @@ func (m *Mailer) Send(ctx context.Context, msg digest.Message) error {
 	}
 	req.Header.Set("Authorization", "Bearer "+m.key)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Idempotency-Key", m.idemKey(msg.To, now))
+	req.Header.Set("Idempotency-Key", m.idemKey(msg, now))
 	resp, err := m.http.Do(req)
 	if err != nil {
 		// A transport error can quote the URL and so on; say only what kind it was.

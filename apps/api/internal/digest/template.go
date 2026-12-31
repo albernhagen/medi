@@ -55,6 +55,8 @@ type Forecast struct {
 	Avalanche Avalanche
 	// Summary is the AI summary. Empty leaves the summary section out.
 	Summary string
+	// SummaryMadeAt is when the AI summary was made; zero when unknown.
+	SummaryMadeAt time.Time
 	// Video is what Chris Tomer's newest video says for the area (MEDI-408); nil leaves it out.
 	Video *Video
 	// Weather is one entry per day, earliest first.
@@ -66,7 +68,8 @@ type Forecast struct {
 	// WeatherNote is one sentence when there is no weather, such as "The weather source failed."
 	WeatherNote string
 	// NotOut means the area's avalanche forecast for today was not out when the digest was sent, past
-	// the cutoff. The email names these areas in a note at the top.
+	// the cutoff. The email names these areas in a note at the top, but for one whose block says that an
+	// older forecast is still in force, or has today's after all (the run's lookup failed, the read worked).
 	NotOut bool
 	// Stopped means there is no avalanche forecast for today and the run did not wait for one: the
 	// center's newest is older than the day before, or it has none. The note at the top leaves the area
@@ -110,9 +113,10 @@ type Video struct {
 	// once a state.
 	RestOfState, State string
 	// URL is the video on YouTube.
-	URL         string
+	URL string
+	// PublishedAt is when the video came out; zero when unknown.
 	PublishedAt time.Time
-	// TimeZone is the area's IANA zone, for the video's date.
+	// TimeZone is the area's IANA zone, for the video's day and time.
 	TimeZone string
 }
 
@@ -353,7 +357,7 @@ type snowView struct{ Average, Likely string }
 type videoView struct {
 	Takeaway string // empty when only lines are shown
 	Lines    []videoLine
-	Note     string // "Summarized by AI from his video of Wed Dec 30."
+	Note     string // "Chris Tomer, yesterday 9:08 AM. Summarized by AI from his video."
 	URL      string // empty for a bad link
 	// Rest is the label of the line for the rest of the state, such as "Rest of Colorado"; empty without one.
 	Rest string
@@ -427,6 +431,8 @@ type areaView struct {
 	Place       string
 	Failed      string
 	Notices     []string // "Avalanche watch in effect. Read it on the center's page, linked below."
+	Fresh       string   // "Avalanche forecast for today, issued yesterday 4:30 PM."; empty when not known
+	NewerDue    bool     // Fresh says "for today", but that forecast ends this morning and a newer one is due
 	Note        string
 	Bands       []bandView
 	Quote       []string
@@ -470,19 +476,21 @@ type bandView struct {
 // Gmail clips a message over about 102 KB. Only when the email would still reach MaxHTMLBytes (many
 // busy areas, each at its limits) does it end the blocks early: the areas past the last block that
 // fits keep their table row and are named in one line, like the quiet areas.
-func Compose(to string, list []AreaForecast) (Message, error) {
-	return writeEmail(to, list, false)
+//
+// now is when the email is sent, which "today" and "yesterday" in its freshness lines count from.
+func Compose(to string, list []AreaForecast, now time.Time) (Message, error) {
+	return writeEmail(to, list, now, false)
 }
 
 // writeEmail is Compose for a person who may have areas left out of the email because their daily email is
 // off (MEDI-586). With someLeftOut the opening line counts only the areas in the email.
-func writeEmail(to string, list []AreaForecast, someLeftOut bool) (Message, error) {
+func writeEmail(to string, list []AreaForecast, now time.Time, someLeftOut bool) (Message, error) {
 	sorted := append([]AreaForecast(nil), list...)
 	sortByWeekSnow(sorted)
 	var msg Message
 	for blocks := len(sorted); blocks >= 0; blocks-- {
 		var err error
-		msg, err = render(to, sorted, blocks, someLeftOut)
+		msg, err = render(to, sorted, now, blocks, someLeftOut)
 		if err != nil || len(msg.HTML) < MaxHTMLBytes {
 			return msg, err
 		}
@@ -491,7 +499,7 @@ func writeEmail(to string, list []AreaForecast, someLeftOut bool) (Message, erro
 }
 
 // render writes both parts, with at most maxBlocks short blocks.
-func render(to string, sorted []AreaForecast, maxBlocks int, someLeftOut bool) (Message, error) {
+func render(to string, sorted []AreaForecast, now time.Time, maxBlocks int, someLeftOut bool) (Message, error) {
 	v := view{Count: fmt.Sprintf("You have %d saved areas in Medi.", len(sorted))}
 	switch {
 	case someLeftOut:
@@ -503,12 +511,14 @@ func render(to string, sorted []AreaForecast, maxBlocks int, someLeftOut bool) (
 	states := map[string]bool{} // whose "Rest of" line is already in a block
 	v.AreasURL, v.NotificationsURL = portalPage(sorted, "/areas"), portalPage(sorted, "/notifications")
 	for _, ar := range sorted {
-		area := areaOf(ar)
+		area := areaOf(ar, now)
 		if !area.Quiet && len(v.Areas) < maxBlocks {
 			area.Anchor = fmt.Sprintf("area-%d", len(v.Areas)+1)
 		}
 		v.Rows = append(v.Rows, rowOf(ar, area))
-		if ar.Forecast.NotOut {
+		// A block that says its forecast is an older one, or has the day's, needs no note. An area with no
+		// block does, and so does one whose "for today" forecast ends this morning.
+		if ar.Forecast.NotOut && (area.Fresh == "" || area.NewerDue || area.Anchor == "") {
 			notOut = append(notOut, area.Name)
 		}
 		// A row with no block still shows Open-Meteo's snow, so its weather counts for the credit.
@@ -562,8 +572,8 @@ func isQuiet(r Forecast) bool {
 	return o != nil && o.Snow3d != nil && o.Snow3d.HighIn < quietSnowIn
 }
 
-// areaOf is one area's short block.
-func areaOf(ar AreaForecast) areaView {
+// areaOf is one area's short block in an email sent at now.
+func areaOf(ar AreaForecast, now time.Time) areaView {
 	a, r := ar.Area, ar.Forecast
 	v := areaView{Name: clean(a.Name), Place: clean(a.PlaceName)}
 	if v.Name == "" {
@@ -583,6 +593,8 @@ func areaOf(ar AreaForecast) areaView {
 		}
 	}
 	av := r.Avalanche
+	loc := location(av.TimeZone)
+	v.Fresh, v.NewerDue = avalancheFreshness(av, now)
 	v.Note = clean(av.Note)
 	if v.Note == "" {
 		for _, b := range av.Bands {
@@ -609,19 +621,18 @@ func areaOf(ar AreaForecast) areaView {
 		v.Notices = append(v.Notices, line+".")
 	}
 	if s := clean(r.Summary); s != "" {
-		v.Summary, v.SummaryNote = s, summaryNote
+		v.Summary, v.SummaryNote = s, strings.TrimSpace(summaryNote+" "+summaryFreshness(r.SummaryMadeAt, now, loc))
 	}
 	if vid := r.Video; vid != nil {
 		takeaway, lines := clean(vid.Takeaway), videoLines(*vid)
 		if takeaway != "" || len(lines) > 0 {
 			v.Video = &videoView{
 				Takeaway: takeaway, Lines: lines,
-				Note: "Summarized by AI from his video of " + vid.PublishedAt.In(location(vid.TimeZone)).Format("Mon Jan 2") + ".",
+				Note: strings.TrimSpace(videoFreshness(*vid, now) + " Summarized by AI from his video."),
 				URL:  httpURL(vid.URL), Rest: restLabel(*vid),
 			}
 		}
 	}
-	loc := location(av.TimeZone)
 	for i, d := range r.Weather {
 		if i == emailDays(MaxWeatherDays) {
 			break
@@ -1048,6 +1059,9 @@ Avalanche danger today
 {{- range .Notices}}
 {{.}}
 {{- end}}
+{{- if .Fresh}}
+{{.Fresh}}
+{{- end}}
 {{- if .Note}}
 {{.Note}}
 {{- end}}
@@ -1227,6 +1241,9 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 <h3 style="margin:16px 0 8px;font-size:18px">Avalanche danger today</h3>
 {{- range .Notices}}
 <p style="margin:0 0 8px;font-weight:700">{{.}}</p>
+{{- end}}
+{{- if .Fresh}}
+<p style="margin:0 0 8px;font-size:14px;color:#55575C">{{.Fresh}}</p>
 {{- end}}
 {{- if .Note}}
 <p style="margin:0;color:#55575C">{{.Note}}</p>

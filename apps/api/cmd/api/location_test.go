@@ -24,6 +24,13 @@ func (s *stubLocationService) GetForecastPoint(latitude, longitude float64) (*ty
 	return s.fp, s.err
 }
 
+func (s *stubLocationService) GetLocationInfo(latitude, longitude float64) (types.LocationInfo, error) {
+	if s.err != nil || s.fp == nil {
+		return types.LocationInfo{}, s.err
+	}
+	return s.fp.Location, nil
+}
+
 func newTestApp(svc *stubLocationService) *App {
 	gin.SetMode(gin.TestMode)
 	app := &App{

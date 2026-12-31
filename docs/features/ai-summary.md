@@ -14,6 +14,8 @@ For one point, the summary has:
 - **watch**: up to 2 things to keep an eye on today.
 - **gaps**: data that is missing or expires before the day is over.
 
+A forecast discussion covers a large area: the Grand Junction office writes for western Colorado and eastern Utah. The summary is told the area's [mountain region](mountain-regions.md), such as the San Juans in southwest Colorado for Red Mountain Pass. It is to use what is said for that region, one of its places or a wider area that holds it, never another region's numbers as the area's own, and to name the area a number is for when only a wider one has it (MEDI-776). The prompt asks this; no code checks it in the answer. An area whose county isn't in the table gets its summary without a region.
+
 When the weather models and the forecaster's discussion disagree on snow or wind, the summary gives both numbers, such as "models 1.5 to 4 in, discussion 4 to 8 in". A model that sends no gusts is missing data, never a calm day.
 
 It can also say what changed over the last 7 days, such as "third day at Considerable" or "first new snow in 5 days" (MEDI-688, [ADR-0308](../architecture/adr/0308-history-in-the-summary-input.md)). The prompt allows the past days for that only: today's danger comes from the current forecast, and a level from a past day is not named unless today's forecast gives it too. With fewer than 3 stored days, or for danger with no current rating, the input says that no trend is available, and the prompt forbids claiming one. Past days never change the suggestions.
@@ -52,7 +54,7 @@ go run ./cmd/summarize -lat 37.8989 -lon -107.7128                        # MEDI
 go run ./cmd/summarize -lat 37.8989 -lon -107.7128 -model claude-sonnet-5-5
 ```
 
-It prints the model, the point, whether the avalanche forecast is current, the input and output token counts, then the summary, ride, avoid, watch, gaps and any suggestion the safety check dropped with its reason. An answer that fails the check prints the token counts and the reason on stderr, and exits 1. Each run calls the weather, avalanche and location sources once and sends one Claude request (two if the first fails and is retried). It doesn't read Firestore, so its summary has no past days.
+It prints the model, the point, whether the avalanche forecast is current, the input and output token counts, then the summary, ride, avoid, watch, gaps and any suggestion the safety check dropped with its reason. An answer that fails the check prints the token counts and the reason on stderr, and exits 1. Each run calls the weather and avalanche sources once, looks up the point's location, then the county of the rounded point for its mountain region, and sends one Claude request (two if the first fails and is retried). It doesn't read Firestore, so its summary has no past days.
 
 ## Architecture
 

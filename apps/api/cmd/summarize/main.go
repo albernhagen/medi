@@ -5,9 +5,10 @@
 //	go run ./cmd/summarize -lat 37.8989 -lon -107.7128 -model claude-sonnet-5-5
 //
 // It reads the same settings as the API: MEDI_APP_USERAGENT and MEDI_ANTHROPIC_APIKEY are required,
-// and -model overrides MEDI_ANTHROPIC_MODEL. Each run calls the weather, avalanche and location
-// sources once and sends one Claude request (two with the adapter's retry). A run needs no Firestore, so
-// it doesn't count against the API's daily cap: runCounter allows the two requests and no more.
+// and -model overrides MEDI_ANTHROPIC_MODEL. Each run calls the weather and avalanche sources once, looks
+// up the point's location, then the county of the rounded point for its mountain region, and sends one
+// Claude request (two with the adapter's retry). A run needs no Firestore, so it doesn't count against the
+// API's daily cap: runCounter allows the two requests and no more.
 package main
 
 import (
@@ -94,6 +95,7 @@ func openDeps(model string) (*deps, error) {
 		TownForecast: townSvc,
 		USAlerts:     usAlertSvc,
 		Observations: avalanche.NewReportsService(logger, avalancheLog, tzSvc, time.Now),
+		Locations:    locationSvc,
 	}, time.Now)
 	client := anthropic.NewClient(logger, anthropic.Options{
 		APIKey:    cfg.Anthropic.APIKey,

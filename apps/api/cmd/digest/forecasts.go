@@ -71,8 +71,8 @@ type forecasts struct {
 	mu     sync.Mutex
 	memo   map[[2]float64]read
 	points map[[2]float64]located
-	// summaries is the text each share key gave, "" for none.
-	summaries map[string]string
+	// summaries is what each share key gave.
+	summaries map[string]datedSummary
 }
 
 // located is what looking up one point gave.
@@ -262,6 +262,16 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 	if out.Center == "" {
 		out.Center = av.CenterID
 	}
+	expired := av.Expired || (av.ExpiresAt != nil && !now.Before(*av.ExpiresAt))
+	if av.Missing == "" && !expired {
+		// Also for a forecast with no rating to show: the email says how fresh any forecast in force is.
+		if av.ExpiresAt != nil {
+			out.ExpiresAt = *av.ExpiresAt
+		}
+		if av.PublishedAt != nil {
+			out.PublishedAt = *av.PublishedAt
+		}
+	}
 	day, current := summary.CurrentDanger(b, now)
 	switch {
 	case av.Missing != "":
@@ -269,7 +279,7 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 		if out.Note == "" {
 			out.Note = "No avalanche forecast for this area."
 		}
-	case av.Expired || (av.ExpiresAt != nil && !now.Before(*av.ExpiresAt)):
+	case expired:
 		var published time.Time
 		if av.PublishedAt != nil {
 			published = *av.PublishedAt
@@ -288,12 +298,6 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 		out.KeyMessages = keyMessages(av)
 		for _, p := range av.Problems {
 			out.Problems = append(out.Problems, digest.Problem{Name: p.Name, Likelihood: p.Likelihood, SizeMin: p.SizeMin, SizeMax: p.SizeMax})
-		}
-		if av.ExpiresAt != nil {
-			out.ExpiresAt = *av.ExpiresAt
-		}
-		if av.PublishedAt != nil {
-			out.PublishedAt = *av.PublishedAt
 		}
 		out.Full = fullForecast(av, b.TimeZone)
 	}

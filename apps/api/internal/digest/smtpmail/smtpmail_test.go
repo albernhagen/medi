@@ -259,7 +259,7 @@ func TestTheLargestDigestFitsTheBodyCap(t *testing.T) {
 			},
 		}
 	}
-	msg, err := digest.Compose("friend@example.com", list)
+	msg, err := digest.Compose("friend@example.com", list, time.Date(2026, 12, 27, 13, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}

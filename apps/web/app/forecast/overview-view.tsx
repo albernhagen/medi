@@ -21,6 +21,7 @@ import {
   type AvalancheShown,
   type DangerDayShown,
   type DangerRow,
+  type ForecastDay,
 } from "./avalanche-forecast";
 import { hasWords } from "./center-html";
 import {
@@ -180,13 +181,21 @@ export function ForecasterLink({
 
 // --- Danger ---
 
-/** Whose forecast it is: the center, its zone, when it was issued and expires, and the original. */
-function CenterLine({ forecast, zone }: { forecast: ApiAvalancheForecast; zone: string }) {
+/** Whose forecast it is: the center, its zone, its day, when it was issued and expires, and the original. */
+function CenterLine({
+  forecast,
+  forDay,
+  zone,
+}: {
+  forecast: ApiAvalancheForecast;
+  forDay: ForecastDay | null;
+  zone: string;
+}) {
   const name = zoneName(forecast);
   return (
     <p className="note quiet zone-name">
       {forecast.center.name}
-      {name ? ` · ${name}` : null}. <IssuedLine forecast={forecast} zone={zone} />.{" "}
+      {name ? ` · ${name}` : null}. <IssuedLine forecast={forecast} forDay={forDay} zone={zone} />
       <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
         Original forecast
       </a>
@@ -276,7 +285,7 @@ export function DangerSummary({
       const { forecast, days } = shown;
       return (
         <AvalancheFrame>
-          <CenterLine forecast={forecast} zone={zone} />
+          <CenterLine forecast={forecast} forDay={shown.forDay} zone={zone} />
           {days.length === 0 ? (
             <NoDays forecast={forecast} text={text} />
           ) : (
@@ -300,7 +309,7 @@ export function DangerSummary({
       const { forecast, overall } = shown;
       return (
         <AvalancheFrame>
-          <CenterLine forecast={forecast} zone={zone} />
+          <CenterLine forecast={forecast} forDay={shown.forDay} zone={zone} />
           <ul className="short-bands">
             <DangerLevel row={overall} />
           </ul>
@@ -318,7 +327,7 @@ export function DangerSummary({
       const { forecast } = shown;
       return (
         <AvalancheFrame>
-          <CenterLine forecast={forecast} zone={zone} />
+          <CenterLine forecast={forecast} forDay={shown.forDay} zone={zone} />
           <p>
             {forecast.center.name} published a summary and gave no danger ratings. Its full text is
             under {text}, in the Avalanche view.

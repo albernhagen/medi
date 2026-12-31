@@ -10,7 +10,8 @@ A Go command sends each invited user with at least one saved area one email. It 
 - A person with every area off gets no email. The closing line counts them apart, not as failed.
 - When two accounts share an email address, an area saved in both is in the email if either has it on.
 - If any of a person's stored `daily` email choices can't be read, their email has every area, whatever the other switches say, and the run logs `could not read the daily email choices`. The choices are part of the saved areas' own documents, so when Firestore doesn't answer, the areas read itself fails (see below).
-- The steps after the emails (measured water, water history, avalanche history) still cover every saved area, whatever the switch says.
+- The water and avalanche history steps after the emails still cover every saved area, whatever the switch says.
+- **Right after the emails** the run checks for [avalanche alerts](avalanche-alerts.md) and sends the phone's morning summary (MEDI-587), for at most a minute. A failure there is logged and changes neither the emails nor the exit code.
 - **The switch also affects the [forecast records](forecast-records.md)**, the daily copy of what each weather model forecast. They are made only from forecasts Medi already fetched. An area with its email off gets no record on a day nobody opens it in Medi, unless another area at the same rounded point is fetched. That day can't be filled in later, so it is a gap when forecasts are scored. [ADR-0167](../architecture/adr/0167-daily-forecast-records.md) accepts this.
 - A user who still has saved areas but whose email was removed from the invite list gets nothing.
 - If the account lookup, the areas read or the send fails for one person, the command logs it and goes on with the rest. It exits with code 1 when anything failed.
@@ -45,9 +46,9 @@ The digest carries the avalanche forecast for the day it describes, so it waits 
 - When the newest forecast is older than that, or the center has none, the run does not wait, and the note below does not name the area. Its block says `No new avalanche forecast since Mon, Dec 28.` (or `No avalanche forecast is published now.`), and the area is never quiet, so the block stays.
 - When no area is waited for, the run sends.
 - When one is not out, the run sends that person nothing and claims no sent record, so a later run tries again. The run counts them as "waiting".
-- From the cutoff on (07:30 Denver by default), the run sends anyway. The email starts with `The avalanche forecast was not out yet for <areas>. Check your avalanche center before you go.` The run counts these as late.
+- From the cutoff on (07:30 Denver by default), the run sends anyway. The email starts with `The avalanche forecast was not out yet for <areas>. Check your avalanche center before you go.` The run counts these as late. The note leaves out an area whose block says `Yesterday's avalanche forecast, still in force.` ([freshness lines](#freshness-lines), MEDI-781); it still names one with no room for a block, and one whose block says "for today" about a forecast that ends by noon in Denver, since a newer one was expected.
 - An area with no forecast zone, or whose center is off-season, needs no forecast: no wait and no note.
-- A lookup that fails (avalanche.org down) counts as not out: the run waits, then sends with the note.
+- A lookup that fails (avalanche.org down) counts as not out: the run waits, then sends with the note, unless the read for the block then works and finds today's forecast.
 - An area Medi can't look up (OpenStreetMap or the elevation source fails): before the cutoff the run looks up every area's point before it claims the day or reads any forecast. If one fails, it sends nothing and counts the person as waiting, so the next run tries again. Waiting costs no forecast calls. If a lookup works and the forecast then fails, the run gives its claim back and the person waits too; if the claim can't be given back, the person counts as failed. An area that fails all morning delays that person's email to the cutoff. From the cutoff on, it sends the areas it could read, and the email says `Medi could not read this area's forecast this morning` for the others. The run's log and closing line give the count (`2 areas could not be read and were sent with a note, past the cutoff.`).
 - The cutoff is `MEDI_DIGEST_SCHEDULE_END` (`HH:MM`, default `07:30`), the same setting as the scheduler's last run, so the last run always sends. It is read in America/Denver, `00:00` is refused, and so is any other `MEDI_DIGEST_SCHEDULE_TIMEZONE`: the last run could then come before the cutoff. The first try is the scheduler's `MEDI_DIGEST_SCHEDULE_START` (default `05:30`; [digest schedule](digest-schedule.md)).
 
@@ -86,15 +87,16 @@ For a project that is not `demo-` the command:
 
 Settings, all from the environment:
 
-| Setting                 | Needed for a real project | What it is                                                                                             |
-| ----------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `MEDI_AUTH_PROJECTID`   | yes                       | The Firebase project; must be the same as `-project`                                                   |
-| `MEDI_RESEND_APIKEY`    | yes                       | The Resend API key (a secret)                                                                          |
-| `MEDI_DIGEST_FROM`      | yes                       | The sender, such as `Medi <digest@example.com>`                                                        |
-| `MEDI_PUBLIC_URL`       | yes                       | The portal's https address alone, no path; every link starts with it                                   |
-| `MEDI_APP_USERAGENT`    | yes                       | The User-Agent for the forecast sources                                                                |
-| `MEDI_CAIC_OWNEREMAIL`  | no                        | Checked as the API checks it; not used since MEDI-472                                                  |
-| `MEDI_ANTHROPIC_APIKEY` | no                        | Claude's API key, for missing [summaries](#summaries) (a secret); without it only stored ones are sent |
+| Setting                 | Needed for a real project | What it is                                                                                                          |
+| ----------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `MEDI_AUTH_PROJECTID`   | yes                       | The Firebase project; must be the same as `-project`                                                                |
+| `MEDI_RESEND_APIKEY`    | yes                       | The Resend API key (a secret)                                                                                       |
+| `MEDI_DIGEST_FROM`      | yes                       | The sender, such as `Medi <digest@example.com>`                                                                     |
+| `MEDI_PUBLIC_URL`       | yes                       | The portal's https address alone, no path; every link starts with it                                                |
+| `MEDI_APP_USERAGENT`    | yes                       | The User-Agent for the forecast sources                                                                             |
+| `MEDI_CAIC_OWNEREMAIL`  | no                        | Checked as the API checks it; not used since MEDI-472                                                               |
+| `MEDI_PUSH_PRIVATEKEY`  | no                        | The key that signs phone notifications (a secret), for the [alerts](avalanche-alerts.md); without it only emails go |
+| `MEDI_ANTHROPIC_APIKEY` | no                        | Claude's API key, for missing [summaries](#summaries) (a secret); without it only stored ones are sent              |
 
 It refuses `FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST`, `-smtp` and `-from`. A missing or bad setting sends nothing and exits 2 with a message that names the setting but not its value, such as `digest: set MEDI_DIGEST_FROM, the sender, such as Medi <digest@example.com>. Nothing was sent.` It prints `... in project <id> through Resend; ...`.
 
@@ -124,14 +126,14 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the sam
 
    There is no gust or freezing level column. In the plain-text part each row is the name and one line with the same values, such as `Danger today 3 Considerable, tomorrow 3 Considerable. Snow 24 h 0.3" (likely 0–0.6"), 3 days 6" (likely 4–8"), 7 days 9" (likely 7–11"). Rain possible Mon afternoon.` It writes inches with a straight double quote, since a plain-text mail app may lack the double prime.
 
-2. The note naming areas whose avalanche forecast was not out yet, when the digest went past the cutoff without one.
+2. The note naming areas whose avalanche forecast was not out yet, when the digest went past the cutoff without one. An area whose block says it has yesterday's forecast, or an older one, still in force, is not named. One whose "for today" forecast ends this morning is.
 3. **One short block per area** that is not quiet, in the table's order (MEDI-472):
-   - **Avalanche danger today**: one line per elevation band, top band first, such as `3 Considerable, above treeline`, with the danger colour beside the number and word. This is the only place the block states danger. With no current forecast (expired, off-season, no zone, link only, or the source failed), one sentence says so and no colour shows. Above the ratings, or that sentence, one line names each avalanche warning, watch or special bulletin in effect, such as `Avalanche watch in effect. Read it on the center's page, linked below.` The email never quotes its text, so the line is the same when Medi couldn't read it.
+   - **Avalanche danger today**: one line per elevation band, top band first, such as `3 Considerable, above treeline`, with the danger colour beside the number and word. This is the only place the block states danger. With no current forecast (expired, off-season, no zone, link only, or the source failed), one sentence says so and no colour shows. Above the ratings, or that sentence, one line names each avalanche warning, watch or special bulletin in effect, such as `Avalanche watch in effect. Read it on the center's page, linked below.` Under that, a [freshness line](#freshness-lines) says which day the forecast is for and when it was issued. The email never quotes its text, so the line is the same when Medi couldn't read it.
    - **Bottom line**: the center's bottom line (Avalanche Canada's highlights for a Canadian area), quoted as plain text after the API's sanitizer, cut at 400 characters at a word with a line saying it continues.
    - **Problems**: one line each, with likelihood and size in words, such as `Wind Slab: likely, small to large (size 1 to 2)`. Size 1 is small, 2 large, 3 very large, 4 and 5 historic; a half size takes the word above it.
    - The center, zone and expiry time in the area's time zone; a link to the center's forecast; and **Avalanche forecast in Medi**, a link to the area's forecast page at its avalanche section (`#avalanche`).
-   - **Summary**: the area's AI summary, made from its current avalanche forecast ([how it is made or found](#summaries)). Left out when there is none.
-   - **What Chris Tomer says**: the stored takeaway from his newest video, then its labelled lines (Storms, How much, Rest of the state, How sure he is, What changed, Wind and temperature), only those with content, as on the page. The label for the rest of the state names it, such as "Rest of Colorado", and that line shows once a state: in the first block that has it. When the takeaway could not be checked, the lines come alone. Then the video's date and link. Left out when there is none ([how it is made](tomer-video-summary.md)).
+   - **Summary**: the area's AI summary, made from its current avalanche forecast ([how it is made or found](#summaries)), and when it was made. Left out when there is none.
+   - **What Chris Tomer says**: the stored takeaway from his newest video, then its labelled lines (Storms, How much, Rest of the state, How sure he is, What changed, Wind and temperature), only those with content, as on the page. The label for the rest of the state names it, such as "Rest of Colorado", and that line shows once a state: in the first block that has it. When the takeaway could not be checked, the lines come alone. Then the video's day and time, and its link. Left out when there is none ([how it is made](tomer-video-summary.md)).
    - **Weather**: today and the next 2 days, one line each, such as `Mon Dec 28: 2.0–9.0″ of snow (Light), gusts 35 to 52 mph from W`: the lowest and highest model, the word for the kind of snow, and the wind direction most models give. The word is the forecast page's for that day ([how it is picked](forecast-water-and-snow-math.md), MEDI-426); a day with under 0.5″ of average snow and no rain has none. The overview table shows neither the word nor a ratio. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one. The email never shows a day or total past day 7 (`MaxEmailDays`), and makes no ensemble calls; tests guard both (MEDI-342, [days 8 to 14](long-range-chances.md)).
    - **Alerts**: every weather alert's title on one line, or a sentence when they could not be read or were not checked: Environment Canada's alerts for a Canadian area, the [NWS warnings and watches](us-weather-warnings.md) for a US one. An NWS avalanche warning is left out when the center's own is in effect. The Canadian text is in Medi; the US text is on the NWS forecast page linked under the weather.
    - **Forecast discussion in Medi** (for a Canadian area, **Town forecast and alerts in Medi**): a link to the area's forecast page at its discussion section (`#discussion`).
@@ -140,6 +142,25 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the sam
 5. **See all areas on the map**: a link to the portal's Areas page.
 
 Medi's site needs sign-in, so a link into Medi opens the sign-in page first for a signed-out reader. The web app keeps the `#avalanche` or `#discussion` part through sign-in when JavaScript runs ([sign-in.md](sign-in.md)).
+
+### Freshness lines
+
+Each block says when its sources are from (MEDI-781), so a reader can tell yesterday's from today's. The HTML and plain-text parts have the same words.
+
+| Source             | Line                                                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| Avalanche forecast | `Avalanche forecast for today, issued yesterday 4:30 PM.` or `Yesterday's avalanche forecast, still in force.` |
+| Chris Tomer        | `Chris Tomer, yesterday 9:08 AM.`                                                                              |
+| AI summary         | `Made today 5:31 AM.`                                                                                          |
+
+- "Today" and "yesterday" are the area's calendar days when the email is sent; an older time has its date, `Mon, Dec 28, 4:30 PM`. Never an age such as "13 hours ago", which goes wrong when the email is opened later.
+- Times are in the area's time zone. If Medi doesn't know the zone they are in UTC and say so.
+- A forecast is for the days whose noon, in the area's time zone, falls while it is in force. One with no noon in it, such as 8 PM to 8 AM, is for the date halfway through. The area page has the same rule. If Medi doesn't know the zone, noon is Denver's.
+- A forecast for several days that ends this morning is older than yesterday's, so its line gives the date: `Avalanche forecast still in force, issued Thu, Dec 24, 4:00 PM.`
+- The run [waits](#waiting-for-the-avalanche-forecast) by noon in Denver for every area, so it can still wait for a newer forecast when the line says "for today": for one that ends before noon, or between the area's noon and Denver's. The note at the top then names the area.
+- A forecast that has run out keeps `No new avalanche forecast since Mon, Dec 28.` and gets no freshness line. Neither does a source with no published time.
+- A quiet area has no block, so no lines ([ADR-0191](../architecture/adr/0191-digest-links-to-medi-for-full-text.md)). The area page has them, in [its own form](forecast-freshness.md).
+- The rules are in `internal/digest/freshness.go`.
 
 **No full text in the email.** Until MEDI-472 the email ended with a "Full forecasts" section: each area's full avalanche forecast, the NWS discussion, Environment Canada's town forecast and alert text, and CAIC's Regional Discussion for the named accounts, kept by Andy's 2025-12-25 decision (MEDI-8). Andy chose on 2026-12-30 to cut it and link to Medi instead ([ADR-0191](../architecture/adr/0191-digest-links-to-medi-for-full-text.md)), which replaces that decision. The steps that shrank that section to fit (`textSteps`) went with it.
 
@@ -174,6 +195,7 @@ Red Mountain Pass
 Ouray County, Colorado
 
 Avalanche danger today
+Avalanche forecast for today, issued yesterday 5:30 PM.
 3 Considerable, above treeline
 3 Considerable, near treeline
 2 Moderate, below treeline

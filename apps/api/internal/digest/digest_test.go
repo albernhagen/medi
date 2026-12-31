@@ -87,11 +87,11 @@ func (f fakeConditions) For(_ context.Context, a Area) (Forecast, error) {
 	return fc, f.errs[a.Name]
 }
 
-func (f fakeConditions) Summary(_ context.Context, a Area) string {
+func (f fakeConditions) Summary(_ context.Context, a Area) (string, time.Time) {
 	if f.asked != nil {
 		f.asked(a.Name)
 	}
-	return f.byName[a.Name].Summary
+	return f.byName[a.Name].Summary, f.byName[a.Name].SummaryMadeAt
 }
 
 // fakeSentLog keeps sent records in memory. Claim is atomic under its lock, as Firestore's create
@@ -876,8 +876,8 @@ func TestLikelyThisMorning(t *testing.T) {
 		"no times": {AvalancheForecast{}, false},
 	}
 	for name, c := range cases {
-		if got := likelyThisMorning("2026-12-27", c.newest); got != c.want {
-			t.Errorf("%s: likelyThisMorning = %v, want %v", name, got, c.want)
+		if got := LikelyThisMorning("2026-12-27", c.newest); got != c.want {
+			t.Errorf("%s: LikelyThisMorning = %v, want %v", name, got, c.want)
 		}
 	}
 }
@@ -927,7 +927,7 @@ func TestValidFor(t *testing.T) {
 }
 
 func TestComposeGivenAreasWhoseForecastIsNotOut_ThenBothPartsNameThemAtTheTop(t *testing.T) {
-	msg, err := Compose("a@example.com", []AreaForecast{{Area: berthoud, Forecast: Forecast{NotOut: true}}, {Area: alta, Forecast: Forecast{NotOut: true}}})
+	msg, err := Compose("a@example.com", []AreaForecast{{Area: berthoud, Forecast: Forecast{NotOut: true}}, {Area: alta, Forecast: Forecast{NotOut: true}}}, sentAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -938,7 +938,7 @@ func TestComposeGivenAreasWhoseForecastIsNotOut_ThenBothPartsNameThemAtTheTop(t 
 			t.Errorf("%s: note at %d, first area at %d; want the note first:\n%s", part, note, first, body)
 		}
 	}
-	plain, err := Compose("a@example.com", []AreaForecast{{Area: alta}})
+	plain, err := Compose("a@example.com", []AreaForecast{{Area: alta}}, sentAt)
 	if err != nil || strings.Contains(plain.Body+plain.HTML, notOutLine) {
 		t.Fatalf("err %v; a digest with every forecast has a note:\n%s", err, plain.Body)
 	}
@@ -1149,9 +1149,9 @@ func (c askedConditions) For(_ context.Context, a Area) (Forecast, error) {
 	return quietForecast(), nil
 }
 
-func (c askedConditions) Summary(_ context.Context, a Area) string {
+func (c askedConditions) Summary(_ context.Context, a Area) (string, time.Time) {
 	c.asked[a.Name] = true
-	return ""
+	return "", time.Time{}
 }
 
 // choicesRun is one run at now for one person, whose accounts have the areas given. Only

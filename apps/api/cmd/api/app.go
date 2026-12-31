@@ -452,6 +452,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			USAlerts:     usAlertSvc,
 			Observations: reportsSvc,
 			History:      history.SummaryDays{Service: app.historyService, Logger: logger},
+			Locations:    locationSvc,
 		}, time.Now)
 		app.summaryService = summary.NewService(firestoresummaries.New(fsClient), summary.NewWriter(claude, time.Now), time.Now, 0)
 		// Video summaries count in their own daily cap as well as the shared one.

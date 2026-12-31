@@ -241,7 +241,8 @@ describe("Overview", () => {
     const html = section(await open("overview", answers), "avalanche");
     expect(plain(html)).toContain(
       "Avalanche dangerColorado Avalanche Information Center · Grand Mesa. " +
-        "Issued Thu, Feb 19, 4:30 PM MST, expires Fri, Feb 20, 4:30 PM MST. Original forecast",
+        "Avalanche forecast for today, issued Thu, Feb 19, 4:30 PM MST, expires Fri, Feb 20, 4:30 PM MST. " +
+        "Original forecast",
     );
     expect(html).toContain(
       '<a class="standalone-link" href="https://avalanche.state.co.us/?lat=39.11539&amp;lng=-107.6584" rel="noreferrer">Original forecast</a>',
@@ -407,6 +408,64 @@ describe("the order inside the other views", () => {
       expect(plain(outside)).not.toContain(words);
     },
   );
+});
+
+// The page's clock is Friday at noon.
+describe("which day the avalanche forecast is for (MEDI-781)", () => {
+  const BOTH = ["overview", "avalanche"] as const;
+  const danger = async (view: AreaView, change: object) => {
+    const forecast = { ...sampleAvalancheBody(), ...change };
+    const html = await open(view, { "/avalanche/forecast": () => reply(forecast) });
+    return plain(section(html, "avalanche"));
+  };
+
+  it.each([
+    [
+      "today's",
+      { issuedAt: "2026-02-20T13:55:00Z", expiresAt: "2026-02-21T13:55:00Z" },
+      "Avalanche forecast for today, issued Fri, Feb 20, 6:55 AM MST, expires Sat, Feb 21, 6:55 AM MST. ",
+    ],
+    [
+      "tomorrow's",
+      { issuedAt: "2026-02-20T19:00:01Z", expiresAt: "2026-02-21T23:30:00Z" },
+      "Avalanche forecast for tomorrow, issued Fri, Feb 20, 12:00 PM MST, expires Sat, Feb 21, 4:30 PM MST. ",
+    ],
+  ])("Given%s_ThenBothViewsSayTheDayAndWhenItWasIssued", async (_, times, line) => {
+    for (const view of BOTH) expect(await danger(view, times)).toContain(line);
+  });
+
+  it("GivenYesterdaysStillInForce_ThenBothViewsSaySo", async () => {
+    vi.setSystemTime(new Date("2026-02-20T13:00:00Z")); // 6 AM
+    const times = { issuedAt: "2026-02-19T14:00:00Z", expiresAt: "2026-02-20T14:00:00Z" };
+    for (const view of BOTH) {
+      expect(await danger(view, times)).toContain(
+        "Yesterday's avalanche forecast, still in force, issued Thu, Feb 19, 7:00 AM MST, " +
+          "expires Fri, Feb 20, 7:00 AM MST. ",
+      );
+    }
+  });
+
+  it("GivenOneForSeveralDaysEndingThisMorning_ThenNeitherViewCallsItYesterdays", async () => {
+    vi.setSystemTime(new Date("2026-02-20T13:00:00Z")); // 6 AM
+    const times = { issuedAt: "2026-02-17T23:00:00Z", expiresAt: "2026-02-20T14:00:00Z" };
+    for (const view of BOTH) {
+      const words = await danger(view, times);
+      expect(words).toContain(
+        "Avalanche forecast still in force, issued Tue, Feb 17, 4:00 PM MST, " +
+          "expires Fri, Feb 20, 7:00 AM MST. ",
+      );
+      expect(words).not.toContain("Yesterday's");
+    }
+  });
+
+  it("GivenNoPublishTime_ThenTheLineIsLeftOutAndTheDangerStays", async () => {
+    for (const view of BOTH) {
+      const words = await danger(view, { issuedAt: "0001-01-01T00:00:00Z" });
+      expect(words).not.toMatch(/issued|expires|Avalanche forecast for|\. \./i);
+      expect(words).toContain("4 High");
+      expect(words).toContain("Original forecast");
+    }
+  });
 });
 
 describe("when each source is from (MEDI-756)", () => {

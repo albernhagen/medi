@@ -49,6 +49,7 @@ var (
 	ErrLimitReached    = errors.New("you have the most devices allowed; remove one first")
 	ErrNotFound        = errors.New("no such device")
 	ErrNotInvited      = errors.New("this person is not invited")
+	ErrNoDevices       = errors.New("this person has no device that takes notifications")
 	ErrDailyLimit      = errors.New("the day's notifications are used up")
 	// ErrGone means the push server says the device no longer takes notifications (404 or 410).
 	ErrGone = errors.New("the device no longer accepts notifications")
@@ -77,8 +78,12 @@ type Device struct {
 // Urgency tells the push server whether the notification may wait to save the device's battery.
 type Urgency string
 
-// UrgencyHigh is for a notification someone is waiting for.
-const UrgencyHigh Urgency = "high"
+const (
+	// UrgencyHigh is for a notification someone is waiting for, or a warning.
+	UrgencyHigh Urgency = "high"
+	// UrgencyNormal is for one that can wait a little.
+	UrgencyNormal Urgency = "normal"
+)
 
 // Message is one notification. Navigate is the full address it opens. TTL is how long the push server
 // keeps it for a device that is offline.
@@ -271,6 +276,47 @@ func (s *Service) SendTest(ctx context.Context, user auth.User, deviceID string)
 		TTL:      testTTL,
 		Urgency:  UrgencyHigh,
 	})
+}
+
+// HasDevices reports whether the person has any device signed up.
+func (s *Service) HasDevices(ctx context.Context, userID string) (bool, error) {
+	list, err := s.opts.Store.List(ctx, userID)
+	return len(list) > 0, err
+}
+
+// Notify sends the message to every device the person has (MEDI-587). It worked when at least one push
+// server took it: sending again would repeat it there. Otherwise nothing went out, and the error is
+// ErrNoDevices when no device is left, or wraps what stopped the sends, such as ErrNotInvited or
+// ErrDailyLimit.
+func (s *Service) Notify(ctx context.Context, user auth.User, message Message) error {
+	devices, err := s.List(ctx, user.UID)
+	if err != nil {
+		return err
+	}
+	took := 0
+	var failed []error
+	for _, d := range devices {
+		err := s.send(ctx, user, d.ID, message)
+		switch {
+		case err == nil:
+			took++
+		case !errors.Is(err, ErrGone) && !errors.Is(err, ErrNotFound):
+			failed = append(failed, err)
+		}
+		if errors.Is(err, ErrNotInvited) || errors.Is(err, ErrDailyLimit) {
+			break // the same for every other device
+		}
+	}
+	switch {
+	case took > 0:
+		if len(failed) > 0 {
+			s.opts.Logger.Warn("some of a person's devices did not get a notification", "took", took, "failed", len(failed), "error", errors.Join(failed...))
+		}
+		return nil
+	case len(failed) > 0:
+		return errors.Join(failed...)
+	}
+	return ErrNoDevices
 }
 
 // send is the one way out to a push server. It asks the invite list itself, with no remembered answer,

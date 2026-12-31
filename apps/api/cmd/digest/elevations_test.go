@@ -130,7 +130,7 @@ func TestForecastsForGivenTwoDefaultsAtOnePointThenEachAreasWeatherIsAtItsOwn(t 
 		t.Errorf("own elevation changed to %+v, was %+v", again, own)
 	}
 
-	msg, err := digest.Compose("owner@example.com", []digest.AreaForecast{{Area: at(15018), Forecast: higher}})
+	msg, err := digest.Compose("owner@example.com", []digest.AreaForecast{{Area: at(15018), Forecast: higher}}, time.Date(2026, 12, 27, 13, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}

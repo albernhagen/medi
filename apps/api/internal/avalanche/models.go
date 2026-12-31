@@ -96,6 +96,9 @@ const (
 // Notice is a center's warning, watch, bulletin or note for the zone.
 type Notice struct {
 	Kind NoticeKind
+	// ID is the source's own ID for the notice. Empty when the source gives none, as Avalanche Canada, or
+	// it could not be read.
+	ID string
 	// Content is the center's text, HTML. Empty when the source says the notice is in effect but its
 	// text could not be read: say so, never drop the notice.
 	Content string
