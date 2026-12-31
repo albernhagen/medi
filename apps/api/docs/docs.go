@@ -458,7 +458,7 @@ const docTemplate = `{
         },
         "/areas/{id}/glance": {
             "get": {
-                "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with the forecast's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. The area's elevations each have their snow ranges, and one is marked default: the snow, goodSnow and thawNote are worked out at that elevation (defaultElevationFeet of the area, else the place's own). The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with the forecast's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. Today, tomorrow and the day after each have, at the default elevation, the high and low temperature, the strongest gust with its hour and direction, the daytime wind and the daytime high freezing level, each as the models' average and likely range, and the most common daytime sky word with how many models agree. The area's elevations each have their snow ranges, and one is marked default: the snow, goodSnow and thawNote are worked out at that elevation (defaultElevationFeet of the area, else the place's own). The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null, or left out of a day. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
@@ -1888,7 +1888,7 @@ const docTemplate = `{
         },
         "/weather/probabilities": {
             "get": {
-                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's water multiplied by its parent model's factor from the point's stored station fit; they equal the raw ones when there is no factor, and adjustment says why. Hourly percentiles and gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.",
+                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's water multiplied by its parent model's factor from the point's stored station fit; they equal the raw ones when there is no factor, and adjustment says why. Where a factor applies, each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are left out where none does. Gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.",
                 "produces": [
                     "application/json"
                 ],
@@ -2164,6 +2164,54 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AreaGlanceDay": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "description": "Date is the day, YYYY-MM-DD in the area's time zone.",
+                    "type": "string",
+                    "example": "2026-12-26"
+                },
+                "freezing": {
+                    "description": "Freezing is the highest freezing level from 06:00 to 18:00, in feet above sea level.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceLikely"
+                        }
+                    ]
+                },
+                "gust": {
+                    "description": "Gust is the day's strongest gust, in mph.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceGust"
+                        }
+                    ]
+                },
+                "high": {
+                    "description": "High and Low are the day's highest and lowest temperature, in °F.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceLikely"
+                        }
+                    ]
+                },
+                "low": {
+                    "$ref": "#/definitions/main.AreaGlanceLikely"
+                },
+                "sky": {
+                    "$ref": "#/definitions/main.AreaGlanceSky"
+                },
+                "wind": {
+                    "description": "Wind is the average sustained wind from 06:00 to 18:00, in mph.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceLikely"
+                        }
+                    ]
+                }
+            }
+        },
         "main.AreaGlanceElevation": {
             "type": "object",
             "properties": {
@@ -2216,6 +2264,52 @@ const docTemplate = `{
                     "description": "Reason is one short plain sentence.",
                     "type": "string",
                     "example": "9″ of dry snow by Friday, light wind"
+                }
+            }
+        },
+        "main.AreaGlanceGust": {
+            "type": "object",
+            "properties": {
+                "average": {
+                    "type": "number",
+                    "example": 24.5
+                },
+                "likelyHigh": {
+                    "type": "number",
+                    "example": 27.5
+                },
+                "likelyLow": {
+                    "description": "LikelyLow and LikelyHigh are the 25th and 75th percentile of the models' values; the lowest and highest\nwith fewer than 4 models.",
+                    "type": "number",
+                    "example": 22
+                },
+                "peaksAt": {
+                    "description": "PeaksAt is the start of the hour the average of the models is highest, local with its UTC offset (RFC 3339).",
+                    "type": "string",
+                    "example": "2026-12-26T14:00:00-07:00"
+                },
+                "windFromDeg": {
+                    "description": "WindFromDeg is where the wind comes from in that hour, in degrees, the mean of the models; left out when\nno model has a direction or they cancel out.",
+                    "type": "integer",
+                    "example": 270
+                }
+            }
+        },
+        "main.AreaGlanceLikely": {
+            "type": "object",
+            "properties": {
+                "average": {
+                    "type": "number",
+                    "example": 24.5
+                },
+                "likelyHigh": {
+                    "type": "number",
+                    "example": 27.5
+                },
+                "likelyLow": {
+                    "description": "LikelyLow and LikelyHigh are the 25th and 75th percentile of the models' values; the lowest and highest\nwith fewer than 4 models.",
+                    "type": "number",
+                    "example": 22
                 }
             }
         },
@@ -2288,6 +2382,31 @@ const docTemplate = `{
                             "$ref": "#/definitions/main.AreaGlanceWeather"
                         }
                     ]
+                }
+            }
+        },
+        "main.AreaGlanceSky": {
+            "type": "object",
+            "properties": {
+                "agree": {
+                    "description": "Agree is how many of the Models models have this word.",
+                    "type": "integer",
+                    "example": 5
+                },
+                "models": {
+                    "type": "integer",
+                    "example": 7
+                },
+                "word": {
+                    "type": "string",
+                    "enum": [
+                        "Snow",
+                        "Rain",
+                        "Cloudy",
+                        "Partly cloudy",
+                        "Sunny"
+                    ],
+                    "example": "Partly cloudy"
                 }
             }
         },
@@ -2467,6 +2586,13 @@ const docTemplate = `{
                     "description": "Date is today, YYYY-MM-DD in TimeZone.",
                     "type": "string",
                     "example": "2026-12-26"
+                },
+                "days": {
+                    "description": "Days are today, tomorrow and the day after in TimeZone, in that order; left out unless status is ok.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaGlanceDay"
+                    }
                 },
                 "fetchedAt": {
                     "description": "FetchedAt is when the data came from Open-Meteo, in UTC.",
@@ -4056,6 +4182,20 @@ const docTemplate = `{
         "main.ProbabilityHourly": {
             "type": "object",
             "properties": {
+                "adjustedPrecipitationTotal": {
+                    "description": "AdjustedPrecipitationTotal is precipitationTotal with the same adjustment. Left out with adjustedSnowTotal.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
+                "adjustedSnowTotal": {
+                    "description": "AdjustedSnowTotal is snowTotal with each member's water multiplied by its parent model's station fit\nfactor before the snow is worked out, as the days' adjusted chances are. Left out when no ensemble behind\nit has a factor.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
                 "gust": {
                     "description": "Gust is the highest gust in the hour, from the models that send gusts (GFS and ECMWF) only.",
                     "type": "array",
@@ -5520,7 +5660,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "adjustment": {
-                    "description": "Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station\nfit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the adjusted\nnumbers equal the raw ones.",
+                    "description": "Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station\nfit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the days'\nadjusted numbers equal the raw ones and the hours have no adjusted totals.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/main.WeatherAdjustment"

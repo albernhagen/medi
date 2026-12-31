@@ -208,7 +208,8 @@ describe("lookUpProbabilities", () => {
   });
 });
 
-// The sample with a station and a factor on GFS only, and higher adjusted chances (MEDI-339).
+// The sample with a station and a factor on GFS only, and higher adjusted chances and bands
+// (MEDI-339, MEDI-633). As in the API's answer, ECMWF has no adjusted bands.
 function withAdjustment(): ApiProbabilities {
   const api = structuredClone(sampleProbabilities(forecast));
   api.adjustment = { stationName: "Red Mountain Pass" };
@@ -220,6 +221,13 @@ function withAdjustment(): ApiProbabilities {
         chance: c.chance === null ? null : Math.min(100, c.chance + 10),
       }));
     }
+  }
+  for (const model of [api.models[0]!, api.combined]) {
+    model.hourly.adjustedSnowTotal = model.hourly.snowTotal.map((s) =>
+      s
+        ? { p10: s.p10, p25: s.p25, p50: s.p50, p75: s.p75 + 1, p90: 20, members: s.members }
+        : null,
+    );
   }
   return api;
 }
@@ -233,6 +241,28 @@ describe("toProbabilityView adjusted chances", () => {
       "Adjusted for terrain: before snow is worked out, each run's water is multiplied by its model's factor (× 1.30), from Red Mountain Pass. A factor compares the water that snow station measured with what the model forecast. No factor for the ECMWF ensemble, so its runs are not adjusted.",
     );
     expect(all.unadjustedNote).toBe("");
+  });
+
+  it("GivenAFactor_WhenLinedUp_ThenTheAdjustedBandsAreOnTheFieldsHoursBesideTheRawOnes", () => {
+    const api = withAdjustment();
+    const raw = api.combined.hourly.snowTotal[40]!;
+    const all = combined(api);
+    expect(all.adjusted!.snowTotal).toHaveLength(times.length);
+    expect(all.adjusted!.snowTotal[40]).toMatchObject({
+      innerHigh: raw.p75 + 1,
+      outerHigh: 20,
+      members: 82,
+    });
+    expect(all.snowTotal).toEqual(combined(sampleProbabilities(forecast)).snowTotal);
+    // Paired by time, not by position: a field that skips hours still gets the right band.
+    const skipped = toProbabilityView(api, [times[0]!, times[40]!])!.ensembles[0]!;
+    expect(skipped.adjusted!.snowTotal[1]).toEqual(all.adjusted!.snowTotal[40]);
+  });
+
+  it("GivenAdjustedChancesWithoutAdjustedBands_WhenLinedUp_ThenShowsNeitherSoTheyNeverDisagree", () => {
+    const api = withAdjustment();
+    delete api.combined.hourly.adjustedSnowTotal;
+    expect(combined(api).adjusted).toBeNull();
   });
 
   it("GivenFactorsThatDiffer_WhenExplained_ThenGivesTheLowestToHighest", () => {

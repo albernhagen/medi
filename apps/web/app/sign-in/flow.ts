@@ -1,6 +1,7 @@
 // What the sign-in and sign-out actions do, apart from Next.js: the actions in actions.ts pass in
 // the adapters and apply the result to the cookie and the redirect.
 import type { FirebaseTokens, Session } from "../../lib/session-renewal";
+import { navSlotMark } from "../shell/nav-slot";
 import {
   afterSignIn,
   DASHBOARD_PATH,
@@ -23,6 +24,8 @@ export type SignInDeps = {
 export type SignInResult = {
   session: Session | null;
   location: string;
+  /** What the navigation's cookie says about the account signed in (shell/nav-slot.ts). */
+  navSlot?: string;
 };
 
 /**
@@ -57,13 +60,17 @@ export async function keepIfInvited(
   deps: Pick<SignInDeps, "getMe" | "nowSeconds">,
   next: string | null,
 ): Promise<SignInResult> {
-  const answer = afterSignIn(await deps.getMe(idToken));
+  const me = await deps.getMe(idToken);
+  const answer = afterSignIn(me);
   const maxAge = sessionSeconds(idToken, deps.nowSeconds);
   if (!answer.keepSession) return { session: null, location: signInPath(next, answer.status) };
   if (maxAge === 0) return { session: null, location: signInPath(next, "failed") };
+  // Known before the first page, so its navigation has the room it needs from the first paint.
+  const navSlot = navSlotMark(idToken, me.kind === "signed-in" && me.owner === true);
   return {
     session: { token: idToken, maxAge, refreshToken },
     location: next ?? DASHBOARD_PATH,
+    ...(navSlot ? { navSlot } : {}),
   };
 }
 

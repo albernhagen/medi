@@ -10,18 +10,12 @@
 // /areas-table.
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { isOwner } from "../admin/load";
 import { StreamedDailyLimitNotice } from "./area-glance";
 import { AreasMapLoading, AreasMapSlot } from "./areas-map-slot";
-import { AdminLink, AreasView } from "./areas-view";
+import { AreasView } from "./areas-view";
 import { areaGlances, avalancheZones, withAreas } from "./load";
 
 export const metadata: Metadata = { title: "Areas | Medi" };
-
-/** Streams in after the list, so asking who the owner is never holds the page up. */
-async function OwnerAdminLink() {
-  return (await isOwner()) ? <AdminLink /> : null;
-}
 
 export default async function AreasPage() {
   // One zones request per page load, asked for alongside the list; it never rejects.
@@ -41,11 +35,6 @@ export default async function AreasPage() {
       map={
         <Suspense fallback={<AreasMapLoading />}>
           <AreasMapSlot result={result} zones={zones} glances={byArea} />
-        </Suspense>
-      }
-      footer={
-        <Suspense fallback={null}>
-          <OwnerAdminLink />
         </Suspense>
       }
     />

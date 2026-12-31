@@ -536,6 +536,17 @@ button:disabled {
   border-bottom-color: var(--ink);
 }
 
+/* The owner's Admin item and the room kept for it (MEDI-639) have one width in the top bar, so
+   Forecast and Areas stay put when the item arrives. Phones share the bottom bar in equal parts. */
+.nav-admin,
+.nav-slot {
+  width: 3.5rem;
+}
+
+.nav-admin a {
+  justify-content: center;
+}
+
 .nav-icon {
   display: none;
   fill: none;
@@ -891,25 +902,23 @@ button:disabled {
   border-radius: var(--radius);
 }
 
+/* Lines only: since MEDI-294 every model's key and readings draw a line sample, not a swatch.
+   No background: these classes also sit on each line's name (SVG text, filled below), where a
+   contrast scan would read it as the colour behind the name (MEDI-708).
+   RRFS is white and dotted; the AI models take the colour of the model they learn from, dashed.
+   A model Medi doesn't know is drawn in quiet text. */
 .model-nbm {
   stroke: var(--model-nbm);
-  background: var(--model-nbm);
 }
 .model-ecmwf {
   stroke: var(--model-ecmwf);
-  background: var(--model-ecmwf);
 }
 .model-gem {
   stroke: var(--model-gem);
-  background: var(--model-gem);
 }
 .model-gfs {
   stroke: var(--model-gfs);
-  background: var(--model-gfs);
 }
-/* Lines only: since MEDI-294 every model's key and readings draw a line sample, not a swatch.
-   RRFS is white and dotted; the AI models take the colour of the model they learn from, dashed.
-   A model Medi doesn't know is drawn in quiet text. */
 .model-icon {
   stroke: var(--model-icon);
 }
@@ -3457,16 +3466,6 @@ body:has(.sign-in-door) {
 .area-list li {
   min-width: 0;
   border-top: 1px solid var(--rule);
-}
-
-.admin-link {
-  margin-top: var(--space-6);
-}
-
-.admin-link a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
 }
 
 .invite-email {

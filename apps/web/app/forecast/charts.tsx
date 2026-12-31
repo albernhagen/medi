@@ -475,7 +475,8 @@ function Pole({ frame, y, top }: { frame: Frame; y: (v: number) => number; top: 
 /**
  * The snow total row. Chance bands, when given, sit behind the model lines; the models' own
  * shading and middle line then step aside, since bands and model shading never share a chart. The
- * scale takes in both layers, so ticking one on or off never rescales the row.
+ * scale takes in both layers, so ticking one on or off never rescales the row. It also draws the
+ * bands adjusted for terrain, in a row of their own without lines (MEDI-633).
  */
 function SnowChart({
   frame,
@@ -491,7 +492,7 @@ function SnowChart({
   lines: boolean;
   /** The bands to draw, or null when they are off or not loaded. */
   bands: (Band | null)[] | null;
-  /** The bands of the chosen ensemble, drawn or not, for the scale. */
+  /** The bands of the chosen ensemble, drawn or not, for the scale: raw and adjusted together. */
   bandsReady: (Band | null)[] | null;
 }) {
   const height = phone ? 230 : 300;
@@ -1748,6 +1749,9 @@ export function SnowField({
   // The bands cover every hour the page has; the charts draw the range's.
   const snowReady = ensemble ? ensemble.snowTotal.slice(0, hours) : null;
   const gustReady = ensemble?.hasGust ? ensemble.gust.slice(0, hours) : null;
+  const adjustedReady = ensemble?.adjusted?.snowTotal.slice(0, hours) ?? null;
+  // The raw and the adjusted chart share one scale, so their bands compare by eye.
+  const snowScale = snowReady && adjustedReady ? [...snowReady, ...adjustedReady] : snowReady;
   const snowBands = bandsOn ? snowReady : null;
   const gustBands = bandsOn ? gustReady : null;
   const sliderId = useId();
@@ -1788,6 +1792,7 @@ export function SnowField({
     ? {
         snow: snowWords(ensemble.snowTotal[hour] ?? null),
         gust: gustWords(ensemble.gust[hour] ?? null),
+        adjusted: snowWords(ensemble.adjusted?.snowTotal[hour] ?? null),
       }
     : null;
   const modelsShown = someHidden ? "Models shown" : "All models";
@@ -2017,7 +2022,7 @@ export function SnowField({
               phone={phone}
               lines={linesOn}
               bands={snowBands}
-              bandsReady={snowReady}
+              bandsReady={snowScale}
             />
             {card(
               "snow",
@@ -2031,6 +2036,49 @@ export function SnowField({
               </>,
             )}
           </GroupRow>
+
+          {/* The bands behind the adjusted chances (MEDI-633). They open and close with the snow total,
+            and the raw bands above stay the main ones. */}
+          {adjustedReady && !closed.includes("snow") ? (
+            <Row
+              plot={plot}
+              reading={
+                <>
+                  <h3 className="row-heading">Snow total, adjusted for terrain</h3>
+                  {bandsOn && words ? (
+                    <p className="field-quiet band-reading">
+                      <Held longest={[`Likely ${LONGEST.snowSpan}`]}>
+                        <LikelyText words={words.adjusted} />
+                      </Held>
+                    </p>
+                  ) : (
+                    <p className="field-quiet">Chance bands are off.</p>
+                  )}
+                  <p className="field-quiet">
+                    From the same runs as the adjusted chances of snow by day. The model lines are
+                    not adjusted, so they are not drawn here.
+                  </p>
+                </>
+              }
+            >
+              <SnowChart
+                frame={frame}
+                hourly={shown}
+                phone={phone}
+                lines={false}
+                bands={bandsOn ? adjustedReady : null}
+                bandsReady={snowScale}
+              />
+              {bandsOn && words
+                ? card(
+                    "snow",
+                    <strong>
+                      <LikelyText words={words.adjusted} />
+                    </strong>,
+                  )
+                : null}
+            </Row>
+          ) : null}
 
           <GroupRow
             group={group("snowfall", "Snowfall per 6 hours")}

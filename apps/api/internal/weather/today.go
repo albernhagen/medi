@@ -24,8 +24,8 @@ type CachedForecastProvider interface {
 }
 
 // TodayService gives a saved area's weather for its glance on the Areas page (MEDI-135, MEDI-293): today's
-// snow and gust, and the snow ranges for the next 24 hours, 3 days and 7 days. ErrDailyLimit
-// (errors.Is with openmeteo.ErrDailyLimit) means the glance's calls are used up and nothing recent is saved.
+// snow and gust, the snow ranges for the next 24 hours, 3 days and 7 days, and three days of weather and wind
+// (MEDI-640). ErrDailyLimit (errors.Is with openmeteo.ErrDailyLimit) means the glance's calls are used up and nothing recent is saved.
 // Each of elevationsFeet gets its own values in Today.AtElevations (MEDI-350, MEDI-652), worked out from the
 // same forecast at the point's own elevation, so they cost no Open-Meteo call.
 type TodayService interface {
@@ -43,7 +43,7 @@ const (
 	Next7Days   = 7 * 24
 )
 
-// The rules for a snow period's likely range and split flag (MEDI-636): starting values, easy to tune.
+// The rules for a likely range (MEDI-636, MEDI-640) and a snow period's split flag: starting values, easy to tune.
 const (
 	// likelyMinModels is the fewest models percentiles are taken from; with fewer, the likely range is the
 	// lowest and highest model.
@@ -57,7 +57,7 @@ const (
 
 // SnowRange is the models' snow totals over a period, in inches. A model with any hour missing in the
 // period is left out. The main number is the average, not the median, because snowfall is skewed
-// (MEDI-334); temperature, wind and gusts keep the median.
+// (MEDI-334).
 type SnowRange struct {
 	// Low and High are the lowest and highest model.
 	Low  float64
@@ -79,10 +79,10 @@ func newSnowRange(totals []float64) *SnowRange {
 	if len(totals) == 0 {
 		return nil
 	}
-	r := &SnowRange{Low: minFloat(totals), High: maxFloat(totals), Average: mean(totals), Models: len(totals)}
-	r.LikelyLow, r.LikelyHigh = r.Low, r.High
-	if len(totals) >= likelyMinModels {
-		r.LikelyLow, r.LikelyHigh = percentile(totals, likelyLowShare), percentile(totals, likelyHighShare)
+	likely := newLikelyRange(totals)
+	r := &SnowRange{
+		Low: minFloat(totals), High: maxFloat(totals), Models: len(totals),
+		Average: likely.Average, LikelyLow: likely.LikelyLow, LikelyHigh: likely.LikelyHigh,
 	}
 	r.Split = r.High >= r.Low*splitMinTimes && r.High-r.Low >= splitMinInches
 	return r
@@ -116,10 +116,13 @@ type Today struct {
 	GoodSnow *GoodSnowInputs
 	// Thaw is the first day in the next 3 the freezing level is above the point; nil when it never is.
 	Thaw *ThawNote
+	// Days are today, tomorrow and the day after (MEDI-640).
+	Days []GlanceDay
 }
 
-// ElevationToday is the glance at another elevation of the same place. Snow, the good-snow numbers and the
-// thaw note are for Feet; gusts and freezing levels are the place's, since the models can't tell heights apart.
+// ElevationToday is the glance at another elevation of the same place. Snow, the good-snow numbers, the
+// thaw note and the days' temperatures and sky are for Feet; wind, gusts and freezing levels are the place's,
+// since the models can't tell heights apart.
 type ElevationToday struct {
 	Feet float64
 	Today
@@ -332,6 +335,7 @@ func todayFrom(resp *openmeteo.ForecastAPIResponse, columns []modelColumns, now 
 	today.FreezingTomorrow = freezingRange(consensus, resp.Hourly.Time, tomorrowHours, midnight.AddDate(0, 0, 1))
 	today.GoodSnow = goodSnowInputs(consensus, starts, next3d, feet)
 	today.Thaw = thawNote(consensus, starts, next3d, feet)
+	today.Days = glanceDays(resp, consensus, local)
 	return today, nil
 }
 
