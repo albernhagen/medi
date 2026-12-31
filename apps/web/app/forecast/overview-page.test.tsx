@@ -3,7 +3,7 @@ import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stationsBody } from "./nearby-sample";
 import ForecastPage from "./page";
-import type { AreaView } from "./page-sections";
+import { AREA_VIEWS, type AreaView } from "./page-sections";
 import {
   sampleAvalancheBody,
   sampleCanadianAvalancheBody,
@@ -197,9 +197,24 @@ describe("Overview", () => {
     expect(links(await open("overview", { "/avalanche/forecast": warned }))).toMatchObject({
       "Read the warning": "&view=avalanche#avalanche",
       "Problems, the center's forecast and recent avalanches": "&view=avalanche#avalanche",
-      "Hour by hour, by elevation and by model": "&view=weather#hourly",
+      "Hour by hour, by elevation and by model": "&view=charts#hourly",
+      "What the weather office says": "&view=discussion#discussion",
+      "What Chris Tomer says": "&view=tomer#video-summary",
       "Snowpack is 124% of normal": "&view=snowpack#season-snowpack",
     });
+  });
+
+  it.each([
+    ["no video summary", { "/areas/a1/video-summary": () => reply({ areaId: "a1", video: null }) }],
+    ["a video summary that didn't load", { "/areas/a1/video-summary": () => reply({}, 502) }],
+    ["a place that isn't saved", { "/areas": () => reply({ areas: [] }) }],
+  ])("Given %s_ThenNoTomerTabOrLink_AndItsAddressOpensOverview (MEDI-757)", async (_, answers) => {
+    for (const view of ["overview", "tomer"] as const) {
+      const html = await open(view, answers);
+      expect(html).toContain('<section id="snow"');
+      expect(plain(html)).not.toContain("Tomer");
+      expect(links(html)).toHaveProperty("What the weather office says");
+    }
   });
 
   it("GivenACurrentForecast_ThenEachBandIsHeardAsNumberWordAndBandWithTheProblemsInWords", async () => {
@@ -327,13 +342,12 @@ describe("Overview", () => {
 });
 
 describe("the order inside the other views", () => {
-  it("GivenWeather_ThenHoursModelsTheOfficeThenChrisTomer", async () => {
-    expectOrder(await open("weather"), [
-      '<section id="hourly"',
-      '<section id="by-model"',
-      '<section id="discussion"',
-      '<section id="video-summary"',
-    ]);
+  it("GivenCharts_ThenHoursThenModels_AndNoForecaster (MEDI-757)", async () => {
+    const html = await open("charts");
+    expectOrder(html, ['<section id="hourly"', '<section id="by-model"']);
+    expect(html).not.toMatch(/<section id="(discussion|video-summary)"/);
+    // Sources lists only what the view shown used.
+    expect(html).not.toMatch(/Weather office|Chris Tomer&#x27;s video/);
   });
 
   it("GivenAvalanche_ThenTheWarningDangerProblemsSuggestionsTheCentersWordsThenReports", async () => {
@@ -375,7 +389,7 @@ describe("the order inside the other views", () => {
 
   it.each([
     ["overview", ["days"], "their range narrows because models drop out"],
-    ["weather", ["hourly", "by-model"], "Drag the snow stake to read every chart at that hour."],
+    ["charts", ["hourly", "by-model"], "Drag the snow stake to read every chart at that hour."],
     ["snowpack", ["season-snowpack", "nearby"], "New snow is the rise in the measured depth"],
   ] as const)(
     "Given_%s_ThenEachSectionsExplanationIsInOneClosedDisclosure",
@@ -424,7 +438,7 @@ describe("when each source is from (MEDI-756)", () => {
     );
   });
 
-  it("GivenTheWeatherView_ThenTheForecastsTimeIsUnderBothHeadingsAndEachWriterHasItsOwn", async () => {
+  it("GivenChartsAndTheForecastersViews_ThenTheForecastsTimeIsUnderBothHeadingsAndEachWriterHasItsOwn", async () => {
     const discussion = {
       officeId: "GJT",
       productName: "Area Forecast Discussion",
@@ -432,11 +446,12 @@ describe("when each source is from (MEDI-756)", () => {
       text: ".SHORT TERM...\nSnow.\n",
       url: "https://forecast.weather.gov/product.php?site=GJT",
     };
-    const html = await open("weather", { "/weather/discussion": () => reply(discussion) });
+    const html = await open("charts");
     expect(plain(section(html, "hourly"))).toContain(WEATHER);
     expect(plain(section(html, "by-model"))).toMatch(new RegExp(`^Snow by model${WEATHER}`));
-    expect(plain(section(html, "discussion"))).toContain("Issued Fri, Feb 20, 11:00 AM MST.");
-    expect(plain(section(html, "video-summary"))).toContain(
+    const office = await open("discussion", { "/weather/discussion": () => reply(discussion) });
+    expect(plain(section(office, "discussion"))).toContain("Issued Fri, Feb 20, 11:00 AM MST.");
+    expect(plain(section(await open("tomer"), "video-summary"))).toContain(
       "Video from Thu, Feb 19, 6:00 PM MST. Watch it on YouTube",
     );
   });
@@ -450,7 +465,7 @@ describe("when each source is from (MEDI-756)", () => {
   });
 
   it("GivenAnyView_ThenTheHeaderHasTheForecastsTimeOnce", async () => {
-    for (const view of ["overview", "weather", "avalanche", "snowpack", "history"] as const) {
+    for (const view of AREA_VIEWS) {
       const html = await open(view);
       const head = plain(/<header class="forecast-head">[^]*?<\/header>/.exec(html)![0]);
       expect(head.split(WEATHER)).toHaveLength(2);

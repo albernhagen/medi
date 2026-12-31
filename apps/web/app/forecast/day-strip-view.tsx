@@ -49,7 +49,7 @@ function Card({ card, chosen, query }: { card: DayCard; chosen: boolean; query: 
     <div className="day-card">
       <ViewLink
         query={query}
-        view="weather"
+        view="charts"
         section="hourly"
         day={card.date}
         className="day-card-press"

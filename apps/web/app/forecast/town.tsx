@@ -82,27 +82,19 @@ export function TownForecastText({ town, zone }: { town: ApiTown; zone: string }
   );
 }
 
-/** The section once the API has answered: the forecast, why there is none, or nothing. */
+/** The section once the API has answered: the forecast, why it didn't load, or nothing. */
 export async function LiveTownForecast({ result, zone }: { result: Result; zone: string }) {
   const answer = await result;
   if (!answer) return null;
   const shown = townShown(answer);
-  if (!shown) return null;
+  // With no town near enough the point has no Discussion view (MEDI-757).
+  if (!shown || shown.kind === "none") return null;
   const mwf = answer.ok ? answer.townForecast.mountainWeatherForecast : null;
   switch (shown.kind) {
     case "town":
       return (
         <TownForecastFrame>
           <TownForecastText town={shown.town} zone={zone} />
-          <MountainWeather link={mwf} />
-        </TownForecastFrame>
-      );
-    case "none":
-      return (
-        <TownForecastFrame>
-          <p>
-            Environment Canada has no town forecast within about 205 miles (330 km) of this point.
-          </p>
           <MountainWeather link={mwf} />
         </TownForecastFrame>
       );

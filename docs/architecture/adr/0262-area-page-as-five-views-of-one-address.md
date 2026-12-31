@@ -1,6 +1,6 @@
 ---
 title: The area page is five views of one address, chosen by a query parameter
-status: proposed
+status: proposed; its list of views superseded by ADR-0315
 date: 2026-12-31
 ---
 

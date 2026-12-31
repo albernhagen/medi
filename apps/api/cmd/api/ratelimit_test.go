@@ -62,12 +62,13 @@ func TestRateLimit_GivenOverTheLimit_Then429WithRetryAfterAndOthersServed(t *tes
 // apps/web/app/areas/request-count.test.tsx and listed in docs/features/rate-limit.md. A save
 // is counted with five nearby places added after it (MEDI-665), 20 requests: 5 for the save and the
 // list of places, then 3 for each Add. A rename is one. A save's Done then opens a forecast page,
-// counted as two of its views (MEDI-706), each loaded in full: Overview, 7 requests, then Snowpack,
-// the busiest, 8. A view loaded in full includes the owner check (MEDI-639). Next.js renders one
-// view in the rename's answer (ADR-0263).
+// counted as two of its views (MEDI-706), each loaded in full: Overview, 8 requests, then Snowpack,
+// the busiest, 10 for a Canadian area. A view loaded in full includes the owner check (MEDI-639), and
+// every view asks what the sub nav's Discussion and Tomer tabs need (MEDI-757, ADR-0315). Next.js
+// renders one view in the rename's answer (ADR-0263).
 const (
-	busiestViewRequests  = 8
-	forecastPageRequests = 7 + busiestViewRequests
+	busiestViewRequests  = 10
+	forecastPageRequests = 8 + busiestViewRequests
 	saveRequests         = 20 + forecastPageRequests
 	renameRequests       = 1 + busiestViewRequests
 )
@@ -138,7 +139,7 @@ func TestRateLimit_GivenTheDefaultLimit_WhenOneUserKeepsSending_Then429PastTheLi
 		}
 		served++
 	}
-	if served != 120 {
-		t.Fatalf("served %d requests in one minute, want 120 then 429", served)
+	if served != 140 {
+		t.Fatalf("served %d requests in one minute, want 140 then 429", served)
 	}
 }

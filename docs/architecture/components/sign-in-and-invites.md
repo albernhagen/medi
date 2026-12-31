@@ -12,7 +12,7 @@ On the deployed site the same server runs Google's OAuth code flow instead: `/si
 
 The same check, one middleware, sits in front of every API route but `GET /health` and `GET /ping`, and puts the user in the request context; `/forecast` sends the cookie's token on every API call and sends a signed-out visitor to `/sign-in` and back ([ADR-0062](../adr/0062-every-api-route-needs-sign-in.md), [feature](../../features/signed-in-api.md)).
 
-After it, a second middleware allows each user 120 requests a minute, counted in each instance's memory: each instance allows the limit divided by `MEDI_RATELIMIT_MAXINSTANCES` (1 by default), so the limit holds across instances with no shared storage ([ADR-0093](../adr/0093-per-user-rate-limit-in-memory.md), [ADR-0140](../adr/0140-per-user-rate-limit-across-instances.md), [ADR-0172](../adr/0172-per-user-rate-limit-sized-from-page-requests.md), [feature](../../features/rate-limit.md)).
+After it, a second middleware allows each user 140 requests a minute, counted in each instance's memory: each instance allows the limit divided by `MEDI_RATELIMIT_MAXINSTANCES` (1 by default), so the limit holds across instances with no shared storage ([ADR-0093](../adr/0093-per-user-rate-limit-in-memory.md), [ADR-0140](../adr/0140-per-user-rate-limit-across-instances.md), [ADR-0172](../adr/0172-per-user-rate-limit-sized-from-page-requests.md), [feature](../../features/rate-limit.md)).
 
 In prod, with `MEDI_API_AUDIENCE` set, the web server adds a second token to each call: its own Google identity token in `X-Serverless-Authorization`, which lets it through to the private API ([ADR-0086](../adr/0086-web-sends-a-google-identity-token-to-the-private-api.md)).
 

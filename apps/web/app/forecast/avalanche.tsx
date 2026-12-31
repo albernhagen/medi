@@ -577,19 +577,22 @@ async function LiveDanger({ result, now, zone }: Pick<SlotProps, "result" | "now
   const [number, word] = dangerLabel(level).split(" ");
   return (
     <span className="area-nav-danger">
-      <span className="visually-hidden">, danger </span>
-      <span className={`danger-chip danger-swatch-${level}`}>{number}</span> {word}
+      <span>
+        <span className="visually-hidden">, danger </span>
+        <span className={`danger-chip danger-swatch-${level}`}>{number}</span> {word}
+      </span>
     </span>
   );
 }
 
 /**
  * Today's highest danger beside the sub nav's "Avalanche" (MEDI-706), so the link is named
- * "Avalanche, danger 4 High". Nothing until the forecast loads, or without a current rating.
+ * "Avalanche, danger 4 High". Until the forecast loads, an empty space as wide as the longest word, so
+ * the tabs after it don't move when the rating arrives (MEDI-757). Without a current rating, nothing.
  */
 export function DangerChipSlot(props: Pick<SlotProps, "result" | "now" | "zone">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<span className="area-nav-danger" />}>
       <LiveDanger {...props} />
     </Suspense>
   );

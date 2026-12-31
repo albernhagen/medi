@@ -1,7 +1,7 @@
 // The area page's address and its sub nav's rules (MEDI-706): which view an address opens, the links
 // between views, where an old link to a section goes, and when the bar is pinned. No React and no
 // browser: area-nav.tsx reads the page and passes it in.
-import { AREA_VIEWS, sectionNamed, type AreaView } from "./page-sections";
+import { AREA_VIEWS, OLD_VIEW_NAMES, sectionNamed, type AreaView } from "./page-sections";
 
 export const VIEW_PARAM = "view";
 /** The day chosen on the snow stake, such as "2026-02-20", so it carries from view to view. */
@@ -9,8 +9,9 @@ export const DAY_PARAM = "day";
 
 type Params = Record<string, string | string[] | undefined>;
 
-/** The view a parameter names, or null when it names none. */
+/** The view a parameter names, by its name now or an old one, or null when it names none. */
 export function viewNamed(value: string | null | undefined): AreaView | null {
+  if (value && Object.hasOwn(OLD_VIEW_NAMES, value)) return OLD_VIEW_NAMES[value]!;
   return AREA_VIEWS.find((view) => view === value) ?? null;
 }
 
@@ -24,18 +25,15 @@ export function queryText(params: Params): string {
   return query.toString();
 }
 
-/** The view to show: the one asked for when this point has it, else Overview. */
-export function chooseView(asked: string | null, tabs: readonly AreaView[]): AreaView {
-  const view = viewNamed(asked);
-  return view && tabs.includes(view) ? view : "overview";
-}
-
 /** The day the address names when the forecast has it, or null. */
 export function chooseDay(asked: string | null, dates: readonly string[]): string | null {
   return asked !== null && dates.includes(asked) ? asked : null;
 }
 
-/** This page's address with some parameters changed (null removes one) and every other one kept. */
+/**
+ * This page's address with some parameters changed (null removes one) and every other one kept. A
+ * view's old name becomes its name now.
+ */
 export function forecastHref(
   query: string,
   changes: Record<string, string | null>,
@@ -46,6 +44,8 @@ export function forecastHref(
     if (value === null) params.delete(name);
     else params.set(name, value);
   }
+  const view = viewNamed(params.get(VIEW_PARAM));
+  if (view) params.set(VIEW_PARAM, view);
   return `/forecast?${params}${section ? `#${section}` : ""}`;
 }
 
@@ -58,6 +58,8 @@ export function viewHref(query: string, view: AreaView, section: string | null =
  * The view an address's #section needs, or null when the page already shows it, the id is no
  * section's, or this point doesn't have that view. A link without a view (the daily email's, or an
  * old bookmark) opens the section's home; one that names a view showing the section stays there.
+ * `tabs` may hold a view the point turns out not to have. The server then shows Overview for an
+ * address that names it, and the page stays there, so it never loops.
  */
 export function viewForSection(
   hash: string,
@@ -67,6 +69,7 @@ export function viewForSection(
 ): AreaView | null {
   const section = sectionNamed(hash.replace(/^#/, ""));
   if (!section || section.view === shown || !tabs.includes(section.view)) return null;
+  if (viewNamed(asked) === section.view) return null;
   if (viewNamed(asked) === shown && section.alsoIn?.includes(shown)) return null;
   return section.view;
 }
