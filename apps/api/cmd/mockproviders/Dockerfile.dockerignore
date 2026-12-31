@@ -1,0 +1,14 @@
+# Build context for cmd/mockproviders/Dockerfile. Docker reads this instead of apps/api/.dockerignore, which
+# leaves out the recorded answers this image needs.
+bin/
+cmd/api/api
+**/*_test.go
+**/testdata/
+!internal/avalanche/testdata/
+coverage.*
+*.out
+.run/
+.idea/
+.vscode/
+**/.env
+**/.env.*

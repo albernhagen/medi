@@ -64,6 +64,7 @@ This is a Go backend API that aggregates weather, avalanche, and location data f
 - **Mock providers** are defined inline in test files as simple structs implementing the provider interfaces.
 - **Snapshot-based tests** load JSON from `testdata/` directories via `os.ReadFile`, unmarshal to provider response types, and feed them through domain mapping functions.
 - **Integration tests** use `//go:build integration` build tag and make real HTTP calls. They are excluded from `make test` / `go test ./...`, which needs no network. `cmd/snapshot` (refreshes `testdata/` from the live APIs) is integration-only for the same reason.
+- **Made-up data for the whole app**: `cmd/mockproviders` answers for every outside host, and its `stack_test.go` runs the real API and jobs against it (ADR-0259, `docs/features/mock-data.md`). A new host in `internal/providers` needs a stand-in in the same PR; a test names the missing one.
 - **No real clock in mapping code**: `mapForecastAPIResponseToForecast` takes `now`; the weather service gets it from its `now` field (defaults to `time.Now`). Tests pass a fixed time so "current conditions" give the same result every day.
 - **Testdata request files** (`*_request.json`) document the HTTP request details (URL, method, query params) alongside response snapshots for reference.
 

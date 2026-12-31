@@ -52,7 +52,7 @@ Dependencies point inward: an outer layer may use an inner one, never the revers
 
 ## Components
 
-The local stack has four components plus the outside providers, and the digest command runs against it. Only `web`, `api` and the command are product code; the emulators and Mailpit are local tools.
+The local stack has four components plus the outside providers, and the digest command runs against it. Only `web`, `api` and the command are product code; the emulators and Mailpit are local tools. So is `mockproviders`, which `compose.mock.yaml` adds to answer for every outside provider with made-up data ([ADR-0259](adr/0259-made-up-data-through-a-proxy.md)).
 
 ```mermaid
 flowchart LR
@@ -65,6 +65,7 @@ flowchart LR
   api -->|summaries, API key| claude[Claude Messages API]
   user -.->|:4000 UI| emu[firebase-emulators: Auth 9099, Firestore 8081]
   user -.->|:8025 inbox| mail[mailpit: SMTP 1025]
+  api -.->|local tests only, HTTPS_PROXY: made-up answers for every provider, ADR-0259| mock[mockproviders]
   web -->|sign-in, local only| emu
   web -->|deployed sign-in: code exchange, signInWithIdp, session renewal| gauth[Google OAuth and Firebase Auth]
   web -.->|planned: data| emu

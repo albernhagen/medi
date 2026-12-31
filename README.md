@@ -7,6 +7,7 @@ Medi is a personal weather and avalanche forecasting tool: a Go API and a Next.j
 - `apps/api`: Go API. See `apps/api/CLAUDE.md`.
 - `apps/web`: Next.js web portal (App Router, TypeScript strict).
 - `compose.yaml`: the local stack (api, web, Firebase emulators, Mailpit, digest-cron).
+- `compose.mock.yaml`: added to it, the same stack with made-up data, test people and no keys ([docs/features/mock-data.md](docs/features/mock-data.md)).
 - `docs/runbooks/local-dev.md`: start, stop, reset and troubleshooting.
 - `docs/runbooks/first-deploy.md`: the ordered steps from an empty GCP account to the live site and its daily email.
 - `docs/runbooks/deploys.md`: how a merge to `main` goes live, and what to do about a bad release.

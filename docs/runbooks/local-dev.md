@@ -17,6 +17,8 @@ For the commands, URLs and variables see the [README](../../README.md). This pag
 
 Start part of the stack: `docker compose up api web` or `docker compose up firebase-emulators mailpit`.
 
+To run all of this with made-up data, already seeded with test people and with no keys, use `docker compose -f compose.yaml -f compose.mock.yaml up --build` instead: [docs/features/mock-data.md](../features/mock-data.md).
+
 ## Stop
 
 - `docker compose down` stops and removes the containers.
@@ -52,6 +54,8 @@ To rebuild images from scratch: `docker compose build --no-cache`. To free disk:
 | `web` never starts                                                                                                         | It waits for `api` to be healthy. Run `docker compose logs api`.                                                                                                                                                              |
 | Lookup page shows an error                                                                                                 | `MEDI_API_URL` is unset or wrong (running web by hand), or the API is down. Check `curl http://localhost:8080/health`. USGS or OpenStreetMap may also be down or rate-limiting; the API logs say which.                       |
 | `firebase-emulators` stays `starting`                                                                                      | The first start downloads the emulator UI and starts a JVM. Wait up to 90 seconds; read `docker compose logs firebase-emulators`. No network at first start also fails.                                                       |
+| With `compose.mock.yaml`, a page misses a part or the API logs `Bad Gateway`                                               | A service has no stand-in for that request. `curl -s http://localhost:8090/_mock/log` lists it under `unmocked` ([mock-data.md](../features/mock-data.md#add-a-stand-in-for-a-new-source)).                                   |
+| With `compose.mock.yaml`, the API logs `certificate signed by unknown authority`                                           | `mockproviders` restarted and made a new certificate. Run `docker compose -f compose.yaml -f compose.mock.yaml restart api digest-cron video-cron forecastcheck-cron`.                                                        |
 | Image pull fails or digest mismatch                                                                                        | Check the network and Docker login. Do not edit a digest to make it pass; see [container-base-image-digests.md](container-base-image-digests.md).                                                                             |
 | Port 8080 conflict with Firestore                                                                                          | Firestore is on 8081 by design; the API owns 8080.                                                                                                                                                                            |
 | Hooks fail on commit                                                                                                       | Run `pnpm lint && pnpm typecheck && pnpm test && pnpm build` and fix what it names. Do not use `--no-verify`.                                                                                                                 |

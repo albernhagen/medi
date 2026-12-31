@@ -1,0 +1,164 @@
+# Medi with made-up data (MEDI-669, docs/features/mock-data.md): no keys, no real account, and no internet
+# once the images are built.
+#
+#   docker compose -f compose.yaml -f compose.mock.yaml up --build
+#
+# It adds a stand-in for every outside service (mockproviders), points the API and the jobs at it, and seeds
+# the emulators with test people. The product has no mock mode: Go's own HTTP client reads the proxy settings
+# below. Every key here is the word "mock".
+x-made-up-data: &made-up-data
+  HTTPS_PROXY: http://mockproviders:8090
+  HTTP_PROXY: http://mockproviders:8090
+  NO_PROXY: localhost,127.0.0.1,firebase-emulators,mailpit
+  SSL_CERT_FILE: /mock-ca/ca.pem
+  MEDI_ANTHROPIC_APIKEY: mock
+  MEDI_GEMINI_APIKEY: mock
+  MEDI_YOUTUBE_APIKEY: mock
+
+x-needs: &needs
+  firebase-emulators:
+    condition: service_healthy
+  mailpit:
+    condition: service_healthy
+  mockproviders:
+    condition: service_healthy
+    restart: true
+  mockseed:
+    condition: service_completed_successfully
+
+# A scheduled job: the production image, run by its scheduler (docs/features/digest-schedule.md).
+x-job: &job
+  build:
+    context: apps/api
+  entrypoint: ["/app/digestcron", "--"]
+  depends_on: *needs
+  volumes:
+    - mock-ca:/mock-ca:ro
+  healthcheck:
+    disable: true
+  stop_grace_period: 20s
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-job-settings: &job-settings
+  MEDI_DIGEST_SCHEDULE_TIMEZONE: America/Denver
+  MEDI_APP_ENVIRONMENT: local
+  MEDI_APP_USERAGENT: "medi (+https://github.com/albernhagen/medi)"
+  FIRESTORE_EMULATOR_HOST: firebase-emulators:8081
+
+services:
+  # Answers every outside call the API and the jobs make, and makes none itself. Its log of calls, and of
+  # requests it has no answer for, is at http://localhost:8090/_mock/log.
+  mockproviders:
+    build: &mock-tools
+      context: apps/api
+      dockerfile: cmd/mockproviders/Dockerfile
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - mock-ca:/ca
+    healthcheck:
+      test: ["CMD", "/app/mockproviders", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      start_interval: 1s
+      retries: 5
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Runs once: the test accounts, the invite list and friend1's areas. Running it again adds only what is
+  # missing.
+  mockseed:
+    build: *mock-tools
+    entrypoint: ["/app/mockseed"]
+    command: ["-project", "demo-medi"]
+    environment:
+      FIRESTORE_EMULATOR_HOST: firebase-emulators:8081
+      FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
+    depends_on:
+      firebase-emulators:
+        condition: service_healthy
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  api:
+    environment:
+      <<: *made-up-data
+      # A test opens many pages as one person.
+      MEDI_RATELIMIT_PERMINUTE: "6000"
+      # friend1 has areas in Colorado, so friend1 sees CAIC's (made-up) Regional Discussion.
+      MEDI_CAIC_OWNEREMAIL: friend1@example.com
+    volumes:
+      - mock-ca:/mock-ca:ro
+    depends_on: *needs
+
+  digest-cron:
+    environment:
+      <<: *made-up-data
+      MEDI_CAIC_OWNEREMAIL: friend1@example.com
+    volumes:
+      - mock-ca:/mock-ca:ro
+    depends_on: *needs
+
+  # The video job, on production's schedule: hourly from 05:05 to 14:05 (infra/prod/video-forecast.tf).
+  video-cron:
+    <<: *job
+    command: ["/app/videoforecast", "-project", "demo-medi"]
+    environment:
+      <<: [*made-up-data, *job-settings]
+      MEDI_DIGEST_SCHEDULE_START: "05:05"
+      MEDI_DIGEST_SCHEDULE_END: "14:05"
+      MEDI_DIGEST_SCHEDULE_INTERVAL: 60m
+
+  # The forecast record job, on production's schedule: once a day at 07:50 (infra/prod/forecastcheck.tf).
+  forecastcheck-cron:
+    <<: *job
+    command: ["/app/forecastcheck", "-project", "demo-medi"]
+    environment:
+      <<: [*made-up-data, *job-settings]
+      MEDI_DIGEST_SCHEDULE_START: "07:50"
+      MEDI_DIGEST_SCHEDULE_END: "07:50"
+
+  # The same emulators without their web page (port 4000): the Firebase CLI downloads that page each time a
+  # container is made, so without internet the container would stop.
+  firebase-emulators:
+    command:
+      - emulators:start
+      - --only=auth,firestore
+      - --project=demo-medi
+      - --config=/srv/firebase/firebase.mock.json
+    configs:
+      - source: firebase-no-ui
+        target: /srv/firebase/firebase.mock.json
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4400/emulators').then((r) => r.json()).then((e) => process.exit(e.auth && e.firestore ? 0 : 1), () => process.exit(1))"
+
+configs:
+  # firebase.json with the web page off.
+  firebase-no-ui:
+    content: |
+      {
+        "firestore": { "rules": "firestore.rules" },
+        "emulators": {
+          "singleProjectMode": true,
+          "auth": { "host": "0.0.0.0", "port": 9099 },
+          "firestore": { "host": "0.0.0.0", "port": 8081, "websocketPort": 9150 },
+          "ui": { "enabled": false },
+          "hub": { "host": "0.0.0.0", "port": 4400 },
+          "logging": { "host": "0.0.0.0", "port": 4500 }
+        }
+      }
+
+volumes:
+  # The stand-in's CA certificate, made new at each start. Its key never leaves that process.
+  mock-ca:

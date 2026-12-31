@@ -8,6 +8,8 @@ Each app builds into its own container image (`apps/<name>/Dockerfile`), and `co
 
 The same file starts two local-only tools from pinned third-party images: `firebase-emulators` (Firebase Auth and Firestore, project `demo-medi`, UI on port 4000) and `mailpit` (SMTP on 1025, inbox UI on 8025), so later sign-in, data and email work locally without a cloud project ([ADR-0034](../adr/0034-local-firebase-emulators-and-mailpit.md)).
 
+`compose.mock.yaml` is an override for tests with made-up data. It adds `mockproviders`, an HTTPS proxy that answers for every outside service, and `mockseed`, which makes the test people, and points the unchanged API and jobs at the proxy ([ADR-0259](../adr/0259-made-up-data-through-a-proxy.md), [feature](../../features/mock-data.md)). Both are built into an image of their own that is never deployed.
+
 ## Prod project
 
 The cloud side is one prod GCP project in `us-central1`, set up by hand from [docs/runbooks/first-deploy.md](../../runbooks/first-deploy.md) with a $10 monthly budget that sends alerts ([ADR-0082](../adr/0082-prod-terraform-root-with-gcs-state-and-a-budget.md)).
