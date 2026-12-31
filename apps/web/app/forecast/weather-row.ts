@@ -188,6 +188,14 @@ export interface WeatherReading {
   chance: string | null;
 }
 
+const chanceWords = (percent: number) => `Chance of precipitation ${Math.round(percent)}%`;
+
+/** The row's longest readings, so its block keeps one height (MEDI-620; LONGEST in stake.ts). */
+export const LONGEST_WEATHER = {
+  words: [WEATHER_WORDS["partly-cloudy"], WEATHER_WORDS["rain-and-snow"]],
+  chance: chanceWords(100),
+};
+
 export function weatherReading(
   cells: WeatherCell[],
   precipChance: Value[],
@@ -197,6 +205,6 @@ export function weatherReading(
   const chance = precipChance[hour] ?? null;
   return {
     word: cell?.kind ? WEATHER_WORDS[cell.kind] : null,
-    chance: chance === null ? null : `Chance of precipitation ${Math.round(chance)}%`,
+    chance: chance === null ? null : chanceWords(chance),
   };
 }
