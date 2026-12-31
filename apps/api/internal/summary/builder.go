@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"medi/internal/avalanche"
+	"medi/internal/region"
 	"medi/internal/timezone"
 	"medi/internal/types"
 	"medi/internal/weather"
@@ -49,6 +50,11 @@ type ObservationSource interface {
 	GetPublicReports(latitude, longitude float64) (*avalanche.PublicReports, error)
 }
 
+// LocationSource says which county and state a point is in. location.Service satisfies it, with its cache.
+type LocationSource interface {
+	GetForecastPoint(latitude, longitude float64) (*types.ForecastPoint, error)
+}
+
 // Sources are the ports the builder reads. A nil source is treated as missing.
 type Sources struct {
 	Forecast     ForecastSource
@@ -58,6 +64,7 @@ type Sources struct {
 	USAlerts     AlertSource
 	Observations ObservationSource
 	History      HistorySource
+	Locations    LocationSource
 }
 
 // Builder gathers one area's bundle.
@@ -145,6 +152,7 @@ func (b *Builder) Build(point types.ForecastPoint) (*Bundle, error) {
 	}
 
 	bundle.History = b.history(exact.Latitude, exact.Longitude, bundle)
+	bundle.MountainRegion = b.mountainRegion(lat, lon)
 
 	bundle.ShareKey = ShareKey(bundle)
 	hash, err := ContentHash(bundle)
@@ -174,6 +182,24 @@ func (b *Builder) avalanche(lat, lon float64) (AvalancheSection, string) {
 		return empty(missingReason(err)), ""
 	}
 	return mapAvalanche(f), f.TimeZone
+}
+
+// mountainRegion is the region of the county the point is in, or nil when the lookup fails or the county
+// isn't in the table. It is given the rounded point, not the county of the point the caller looked up, so
+// areas that share a summary get the same region even across a county line.
+func (b *Builder) mountainRegion(lat, lon float64) *region.Region {
+	if b.sources.Locations == nil {
+		return nil
+	}
+	p, err := b.sources.Locations.GetForecastPoint(lat, lon)
+	if err != nil || p == nil {
+		return nil
+	}
+	in, _, ok := region.Of(p.Location.County, p.Location.State, p.Location.CountryCode)
+	if !ok {
+		return nil
+	}
+	return &in
 }
 
 func (b *Builder) discussion(lat, lon float64) DiscussionSection {

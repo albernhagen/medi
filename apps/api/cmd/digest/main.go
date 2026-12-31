@@ -492,6 +492,7 @@ func openForecasts(s settings, client *firestorerest.Client, bc *bcsnow.Client, 
 		Own: firestorecalls.NewIn(client, digestClaudeCalls), Shared: firestorecalls.New(client), Max: digestClaudeCap,
 	}, store, "", time.Now)
 	summaryTime := &timeBudget{left: summaryBudget}
+	locations := location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget)
 	sources := summary.Sources{
 		Forecast:     weatherSvc,
 		Discussion:   weatherSvc,
@@ -500,7 +501,8 @@ func openForecasts(s settings, client *firestorerest.Client, bc *bcsnow.Client, 
 		USAlerts:     usAlertSvc,
 		Observations: avalanche.NewReportsService(s.logger, avalancheLog, tzSvc, time.Now),
 	}
-	if ask != nil { // only a new summary uses the past days
+	if ask != nil { // only a new summary uses the past days and the mountain region
+		sources.Locations = locations
 		stations := snowpack.NewHistoryService(snowpack.NewService(s.logger, cfg.App.UserAgent, bc), bc, ab,
 			firestorestationwater.New(client, time.Now), s.logger, cfg.App.UserAgent)
 		sources.History = history.SummaryDays{Logger: s.logger, Service: timedHistory{budget: summaryTime,
@@ -510,7 +512,7 @@ func openForecasts(s settings, client *firestorerest.Client, bc *bcsnow.Client, 
 	builder := summary.NewBuilder(sources, time.Now)
 	atHeights := heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}
 	return &forecasts{
-		locate:      location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
+		locate:      locations.GetForecastPoint,
 		build:       builder.Build,
 		glance:      func(p types.ForecastPoint) (*weather.Today, error) { return atHeights.glance(p, todaySvc) },
 		heights:     atHeights.hold,
