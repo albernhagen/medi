@@ -1,11 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { areaTabs } from "./area-tabs";
+import { areaTabs, openView, type AreaTab, type SlowViews } from "./area-tabs";
 import {
   centred,
   chooseDay,
-  chooseView,
   cutEdges,
   forecastHref,
   placeBar,
@@ -13,9 +12,11 @@ import {
   viewForSection,
   viewHref,
 } from "./area-view";
+import { dangerLabel } from "./avalanche-forecast";
 import type { ForecastState } from "./forecast";
 import { AREA_VIEWS, PAGE_SECTIONS, showsSection } from "./page-sections";
 import { sampleForecast } from "./sample";
+import { hasOfficeWords, type ApiTownForecast } from "./town-forecast";
 
 const input = { latitude: "39.1", longitude: "-107.6" };
 const at = (countryCode: string): ForecastState => {
@@ -23,16 +24,45 @@ const at = (countryCode: string): ForecastState => {
   return { status: "ready", input, forecast: { ...f, point: { ...f.point, countryCode } } };
 };
 
+const EVERY_TAB: AreaTab[] = AREA_VIEWS.map((view) => ({ view, has: true }));
+const NONE: SlowViews = { discussion: null, tomer: null };
+const named = (tabs: AreaTab[]) => tabs.map((tab) => tab.view);
+
 describe("which view an address opens (MEDI-706)", () => {
-  it("GivenNoViewOrAnUnknownOne_ThenOverview", () => {
-    for (const asked of [null, "", "nope", "Weather"]) {
-      expect(chooseView(asked, AREA_VIEWS)).toBe("overview");
+  it("GivenNoViewOrAnUnknownOne_ThenOverview", async () => {
+    for (const asked of [null, "", "nope", "Charts"]) {
+      expect(await openView(asked, EVERY_TAB)).toEqual({ shown: "overview", tabs: EVERY_TAB });
     }
-    for (const view of AREA_VIEWS) expect(chooseView(view, AREA_VIEWS)).toBe(view);
+    for (const view of AREA_VIEWS) expect((await openView(view, EVERY_TAB)).shown).toBe(view);
   });
 
-  it("GivenAViewThisPointDoesntHave_ThenOverview", () => {
-    expect(chooseView("history", ["overview", "weather"])).toBe("overview");
+  it("GivenTheOldNameWeather_ThenChartsOpens_AndLinksWriteItsNameNow (MEDI-757)", async () => {
+    expect((await openView("weather", EVERY_TAB)).shown).toBe("charts");
+    expect(forecastHref("latitude=1&view=weather", { day: "2026-02-21" })).toBe(
+      "/forecast?latitude=1&view=charts&day=2026-02-21",
+    );
+    expect(forecastHref("view=nope", {})).toBe("/forecast?view=nope");
+  });
+
+  it("GivenAViewThisPointDoesntHave_ThenOverviewWithoutItsTab", async () => {
+    const overview: AreaTab = { view: "overview", has: true };
+    expect((await openView("history", [overview])).shown).toBe("overview");
+    const late = [overview, { view: "tomer", has: Promise.resolve(false) } as const];
+    expect(await openView("tomer", late)).toEqual({ shown: "overview", tabs: [overview] });
+  });
+
+  it("GivenAViewThatWaitsForAnAnswer_ThenOnlyAnAddressThatNamesItWaits", async () => {
+    const never = new Promise<boolean>(() => {});
+    const tabs: AreaTab[] = [
+      { view: "overview", has: true },
+      { view: "discussion", has: Promise.resolve(true) },
+      { view: "tomer", has: never },
+    ];
+    expect((await openView(null, tabs)).shown).toBe("overview");
+    const opened = await openView("discussion", tabs);
+    expect(opened.shown).toBe("discussion");
+    // Its own tab is settled, so it shows with the page's first paint.
+    expect(opened.tabs.map((tab) => tab.has)).toEqual([true, true, never]);
   });
 
   it("GivenADay_ThenOnlyOneTheForecastHasCounts", () => {
@@ -43,21 +73,67 @@ describe("which view an address opens (MEDI-706)", () => {
 });
 
 describe("the views a point has", () => {
-  it("GivenAForecast_ThenHistoryShowsOnlyWithItsSection", () => {
-    expect(areaTabs(at("US"), true)).toEqual([...AREA_VIEWS]);
-    expect(areaTabs(at("US"), false)).toEqual(["overview", "weather", "avalanche", "snowpack"]);
+  const yes = () => Promise.resolve(true);
+
+  it("GivenAForecast_ThenHistoryShowsOnlyWithItsSection_AndTomerOnlyForASavedArea", () => {
+    const saved = { discussion: null, tomer: yes() };
+    expect(named(areaTabs(at("US"), true, saved))).toEqual([...AREA_VIEWS]);
+    expect(named(areaTabs(at("US"), false, NONE))).toEqual([
+      "overview",
+      "charts",
+      "avalanche",
+      "discussion",
+      "snowpack",
+    ]);
+  });
+
+  it("GivenAUsPoint_ThenItsDiscussionTabWaitsForNothing_AndACanadianOnesForTheAnswer", async () => {
+    const discussion = (state: ForecastState, slow: SlowViews) =>
+      areaTabs(state, false, slow).find((tab) => tab.view === "discussion")?.has;
+    expect(discussion(at("US"), NONE)).toBe(true);
+    expect(discussion(at("CA"), NONE)).toBeUndefined();
+    const has = discussion(at("CA"), { discussion: yes(), tomer: null });
+    expect(has).toBeInstanceOf(Promise);
+    expect(await has).toBe(true);
+  });
+
+  it("GivenAnAnswerThatFails_ThenItsTabDoesntShowAndNothingIsThrown", async () => {
+    const failed = { discussion: null, tomer: Promise.reject(new Error("signed out")) };
+    const tomer = areaTabs(at("US"), false, failed).find((tab) => tab.view === "tomer");
+    expect(await tomer?.has).toBe(false);
   });
 
   it("GivenNoForecast_ThenOnlyTheViewsThatStillHaveSomething", () => {
-    expect(areaTabs({ status: "failed", input, failure: "unavailable" }, true)).toEqual([
+    const failing = (failure: "unavailable" | "not_covered", slow: SlowViews) =>
+      named(areaTabs({ status: "failed", input, failure }, true, slow));
+    expect(failing("unavailable", { discussion: yes(), tomer: yes() })).toEqual([
       "overview",
-      "weather",
       "avalanche",
+      "discussion",
+      "tomer",
     ]);
-    expect(areaTabs({ status: "failed", input, failure: "not_covered" }, true)).toEqual([
-      "overview",
-    ]);
-    expect(areaTabs({ status: "form", input, errors: {} }, true)).toEqual([]);
+    expect(failing("not_covered", NONE)).toEqual(["overview"]);
+    expect(areaTabs({ status: "form", input, errors: {} }, true, NONE)).toEqual([]);
+  });
+
+  it("GivenATownForecastAnswer_ThenTheDiscussionViewShowsUnlessThereIsNone (MEDI-757)", async () => {
+    const answer = (town: ApiTownForecast["town"]) =>
+      Promise.resolve({
+        ok: true as const,
+        townForecast: {
+          town,
+          alerts: { status: "failed" },
+          mountainWeatherForecast: null,
+        } as const,
+      });
+    const nws = Promise.resolve(null);
+    const none = Promise.resolve(null);
+    const town = { name: "x", region: "", distanceKm: 1, issuedAt: "", url: "", periods: [] };
+    expect(await hasOfficeWords(at("CA"), nws, answer({ status: "ok", town }))).toBe(true);
+    expect(await hasOfficeWords(at("CA"), nws, answer({ status: "none" }))).toBe(false);
+    // It didn't load, which the view says: that isn't an answer of none.
+    expect(await hasOfficeWords(at("CA"), nws, answer({ status: "failed" }))).toBe(true);
+    expect(await hasOfficeWords(at(""), nws, none)).toBe(false);
   });
 });
 
@@ -73,7 +149,7 @@ describe("links between views", () => {
   };
 
   it("GivenTheAddress_WhenAnotherViewIsLinked_ThenEverythingElseStays", () => {
-    const href = viewHref(queryText({ ...params, view: "weather" }), "snowpack");
+    const href = viewHref(queryText({ ...params, view: "charts" }), "snowpack");
     expect(Object.fromEntries(new URL(href, "http://x").searchParams)).toEqual({
       latitude: "39.1",
       longitude: "-107.6",
@@ -95,8 +171,9 @@ describe("links between views", () => {
 describe("old links to a section", () => {
   it.each([
     ["#avalanche", "avalanche"],
-    ["#discussion", "weather"],
-    ["#hourly", "weather"],
+    ["#discussion", "discussion"],
+    ["#video-summary", "tomer"],
+    ["#hourly", "charts"],
     ["#nearby", "snowpack"],
     ["#nearby-map", "snowpack"],
     ["#season-snowpack", "snowpack"],
@@ -104,7 +181,7 @@ describe("old links to a section", () => {
   ])("GivenAnAddressEndingIn%s_WhenItNamesNoView_ThenItOpens_%s", (hash, view) => {
     expect(viewForSection(hash, null, "overview", AREA_VIEWS)).toBe(view);
     // Once there, the page stays.
-    expect(viewForSection(hash, view, view as "weather", AREA_VIEWS)).toBeNull();
+    expect(viewForSection(hash, view, view as "charts", AREA_VIEWS)).toBeNull();
   });
 
   it("GivenSnowSourcesOrNoSection_ThenThePageStaysOnOverview", () => {
@@ -115,13 +192,15 @@ describe("old links to a section", () => {
 
   it("GivenAViewThatShowsTheSectionToo_ThenItStays_AndAnyOtherViewMoves", () => {
     expect(viewForSection("#avalanche", "overview", "overview", AREA_VIEWS)).toBeNull();
-    expect(viewForSection("#avalanche", "weather", "weather", AREA_VIEWS)).toBe("avalanche");
+    expect(viewForSection("#avalanche", "charts", "charts", AREA_VIEWS)).toBe("avalanche");
     expect(viewForSection("#snow", "history", "history", AREA_VIEWS)).toBe("overview");
   });
 
   it("GivenThePointHasNoSuchView_ThenThePageStaysSoItNeverLoops", () => {
-    const tabs = ["overview", "weather"] as const;
+    const tabs = ["overview", "charts"] as const;
     expect(viewForSection("#forecast-accuracy", "history", "overview", tabs)).toBeNull();
+    // Its tab may still be waiting for an answer: the server showed Overview for that address.
+    expect(viewForSection("#video-summary", "tomer", "overview", AREA_VIEWS)).toBeNull();
   });
 
   it("GivenTheDailyEmailAndTheSignInReturn_ThenEverySectionTheyNameHasAView", () => {
@@ -154,7 +233,7 @@ describe("the list of sections", () => {
   it("GivenTheDangerSection_ThenOverviewAndAvalancheBothShowIt_AndOthersOnlyTheirHome", () => {
     const views = (id: "avalanche" | "hourly") => AREA_VIEWS.filter((v) => showsSection(v, id));
     expect(views("avalanche")).toEqual(["overview", "avalanche"]);
-    expect(views("hourly")).toEqual(["weather"]);
+    expect(views("hourly")).toEqual(["charts"]);
   });
 });
 
@@ -228,9 +307,20 @@ describe("the sub nav's styles", () => {
     expect(css).toMatch(/\.area-nav \{\s*position: sticky;\s*top: env\(safe-area-inset-top\);/);
     expect(css).toMatch(/\.area-nav\.away \{\s*position: static;/);
     expect(css).toMatch(/\.area-nav-row \{[^}]*min-width: 0;[^}]*overflow-x: auto;/);
-    expect(css).toMatch(/\.area-nav a \{[^}]*min-width: 44px;[^}]*height: 48px;/);
-    expect(css).toMatch(/\.area-nav a \{[^}]*white-space: nowrap;/);
+    expect(css).toMatch(
+      /\.area-nav a,\s*\.area-nav-held::before \{[^}]*min-width: 44px;[^}]*min-height: 48px;/,
+    );
+    expect(css).toMatch(/\.area-nav a,\s*\.area-nav-held::before \{[^}]*white-space: nowrap;/);
     expect(css).toMatch(/\[aria-current="page"\] \{\s*border-bottom-color: var\(--ink\);/);
+    // The danger's place is as wide as the longest danger word, whatever the rating (MEDI-757).
+    const longest = [1, 2, 3, 4, 5]
+      .map((level) => dangerLabel(level).split(" ")[1]!)
+      .reduce((a, b) => (b.length > a.length ? b : a));
+    expect(css).toMatch(
+      new RegExp(
+        `\\.area-nav-danger::before \\{[^}]*visibility: hidden;\\s*content: "${longest}";`,
+      ),
+    );
     // Tokens only.
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|box-shadow/i);
   });

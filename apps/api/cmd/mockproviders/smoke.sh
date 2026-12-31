@@ -36,7 +36,7 @@ page /areas "Red Mountain Pass" "Berthoud Pass" "Snoqualmie Pass" "Rogers Pass"
 us="/forecast?latitude=37.8986&longitude=-107.7123"
 canada="/forecast?latitude=51.3009&longitude=-117.5195"
 page "$us" "Red Mountain Pass"
-page "$us&view=weather" "Made-up discussion for testing"
+page "$us&view=discussion" "Made-up discussion for testing"
 page "$us&view=avalanche" "Made-up forecast for testing"
 page "$canada" "Rogers Pass"
 page "$canada&view=avalanche" "Made-up forecast for testing" "Made-up report" "Heavy snowfall is expected"
@@ -72,7 +72,7 @@ seasonal "latitude=51.3009&longitude=-117.5195" "Rogers Pass" 43
 "${compose[@]}" stop digest-cron
 job() { "${compose[@]}" run --rm -T --no-deps --entrypoint "/app/$1" digest-cron "${@:2}"; }
 job videoforecast -project demo-medi
-page "$us&view=weather" "What Chris Tomer says"
+page "$us&view=tomer" "What Chris Tomer says"
 
 digest=$(job digest -project demo-medi -smtp mailpit:1025 -avalanche-samples)
 echo "$digest"

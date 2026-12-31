@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { parseCoordinates } from "../../lib/coordinates";
-import { shownArea } from "../areas/areas";
+import { savedAt, shownArea } from "../areas/areas";
 import { ManageArea, SaveArea } from "../areas/save-area";
 import { DataAge } from "../reload/data-age";
 import { AccuracySlot } from "./accuracy-section";
 import { AiSummarySlot } from "./ai-summary";
-import { areaTabs } from "./area-tabs";
-import { chooseView, DAY_PARAM, queryText, VIEW_PARAM } from "./area-view";
+import { areaTabs, openView } from "./area-tabs";
+import { DAY_PARAM, queryText, VIEW_PARAM } from "./area-view";
 import { AvalancheDetailsSlot, AvalancheSlot, DangerChipSlot } from "./avalanche";
 import { asksAvalanche } from "./avalanche-forecast";
 import { asksReports } from "./avalanche-reports";
@@ -61,7 +61,7 @@ import {
 } from "./sources";
 import { SourceLineSlot } from "./sources-view";
 import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
-import { countryUnknown, isCanadian } from "./town-forecast";
+import { countryUnknown, hasOfficeWords, isCanadian } from "./town-forecast";
 import { videoSummaryFor } from "./video-summary";
 import { VideoSourceSlot, VideoSummarySlot } from "./video-summary-section";
 import { knownZone } from "./time-text";
@@ -91,12 +91,16 @@ export async function generateMetadata({
 // The point comes from the address (/forecast?latitude=..&longitude=..), so every request renders
 // on the server from the API's answer. A signed-out visitor goes to /sign-in first (ADR-0062). The browser never calls the API (ADR-0032). The forecast is
 // awaited first, because it says which of the other calls the point needs; each of those streams
-// into its own part of the page, so a slow or failed one never holds up or hides the forecast. The
-// page shows one of five views (MEDI-706, ADR-0262) and makes only the calls that view needs:
-// - The NWS discussion, for every point but a Canadian one, which NWS doesn't cover.
-// - Environment Canada's town forecast and alerts, for a Canadian point (MEDI-120). When the
-//   forecast can't say which country the point is in, a warning must still show, so a point NWS says
-//   it doesn't cover is asked about too. A US point never calls the route.
+// into its own part of the page, so a slow or failed one never holds up or hides the forecast. Only an
+// address that names Discussion or Tomer waits, when just the answer can say if the point has that
+// view. The page shows one of seven views (MEDI-706, ADR-0262) and makes only the calls that view and
+// the sub nav need (ADR-0315):
+// - The NWS discussion, for every point but a Canadian one, which NWS doesn't cover. Only the
+//   Discussion view asks for a US point.
+// - Environment Canada's town forecast and alerts, for a Canadian point (MEDI-120), in every view: the
+//   answer says if there is a Discussion tab. When the forecast can't say which country the point is
+//   in, a warning must still show, so a point NWS says it doesn't cover is asked about too. A US point
+//   never calls the route.
 // - The avalanche forecast from avalanche.org or Avalanche Canada (MEDI-102, MEDI-76). It
 //   is asked for even when the weather forecast failed, so it still shows at the daily limit. The
 //   danger is a short summary on Overview and a section of its own in the Avalanche view, where the
@@ -130,8 +134,8 @@ export async function generateMetadata({
 // - A saved area's AI summary, its paragraph on Overview and its suggestions in the Avalanche view,
 //   asked for only once the saved areas say the point is one and the forecast is ready (MEDI-186).
 //   Any other point makes no summary call.
-// - What Chris Tomer's newest video says for a saved area, after the weather office's words, with its
-//   own line in Sources (MEDI-408). Both show nothing when there is no summary.
+// - What Chris Tomer's newest video says for a saved area, with its own line in Sources (MEDI-408).
+//   Every view asks, because without a summary there is no Tomer tab.
 // - The elevation (MEDI-350): with `&elevation=` in the address, the saved areas are read first, and
 //   only one of the shown area's other elevations is asked for. The API works the forecast and its
 //   probabilities out at that elevation, with no Open-Meteo call for it. The avalanche forecast, the
@@ -155,21 +159,35 @@ export default async function ForecastPage({
   const state = await loadForecast(input.latitude, input.longitude, elevation);
   const query = queryText(params);
   const asked = new URLSearchParams(query);
-  const tabs = areaTabs(state, accuracyEnabled(process.env));
-  const shown = chooseView(asked.get(VIEW_PARAM), tabs);
-  const shows = (id: SectionId) => showsSection(shown, id);
-  const ready = state.status === "ready";
-  const canadian = isCanadian(state);
-  // Overview has a line for each warning, the Avalanche view its full text.
-  const warns = shown === "overview" || shows("alerts");
-  // They need the NWS answer only to learn that a point with no known country isn't its own.
-  const discussion =
-    !canadian && (shows("discussion") || (warns && countryUnknown(state)))
-      ? loadDiscussion(input.latitude, input.longitude)
-      : Promise.resolve(null);
-  const town = warns || shows("discussion") ? loadTownForecast(input, state, discussion) : null;
   // Every view: the sub nav's Avalanche link carries today's danger.
   const avalanche = asksAvalanche(state) ? loadAvalanche(input, state) : null;
+  const canadian = isCanadian(state);
+  // When the forecast can't say the country, the NWS answer says if the point may be Canadian.
+  const unsure = countryUnknown(state);
+  const nws = unsure ? loadDiscussion(input.latitude, input.longitude) : Promise.resolve(null);
+  const town = canadian || unsure ? loadTownForecast(input, state, nws) : null;
+  // When the areas can't be read, the page offers neither Save nor Manage.
+  const areas = await saved;
+  const video =
+    saved && parsed.ok && areas?.ok && savedAt(areas.areas, parsed.coordinates)
+      ? videoSummaryFor(saved, parsed.coordinates, (areaId) => loadAreaVideoSummary(input, areaId))
+      : null;
+  // It waits for an answer only when the address names a view that depends on one.
+  const { shown, tabs } = await openView(
+    asked.get(VIEW_PARAM),
+    areaTabs(state, accuracyEnabled(process.env), {
+      discussion: town && hasOfficeWords(state, nws, town),
+      tomer: video && video.then((summary) => summary !== null),
+    }),
+  );
+  const shows = (id: SectionId) => showsSection(shown, id);
+  const ready = state.status === "ready";
+  // Overview has a line for each warning, the Avalanche view its full text.
+  const warns = shown === "overview" || shows("alerts");
+  const discussion =
+    shows("discussion") && !canadian && !unsure
+      ? loadDiscussion(input.latitude, input.longitude)
+      : nws;
   const centerText = shows("avalanche-text") ? avalanche : null;
   const reports = centerText && asksReports(state) ? loadPublicReports(input, state) : null;
   const caic = centerText ? loadCaicDiscussion(input, state, centerText) : null;
@@ -196,13 +214,7 @@ export default async function ForecastPage({
   const ownElevation = ready
     ? (state.forecast.derived?.fromFeet ?? state.forecast.point.elevation)
     : 0;
-  const video =
-    saved && parsed.ok && ready && shows("video-summary")
-      ? videoSummaryFor(saved, parsed.coordinates, (areaId) => loadAreaVideoSummary(input, areaId))
-      : null;
   const now = new Date();
-  // When the areas can't be read, the page offers neither Save nor Manage.
-  const areas = await saved;
   const area =
     areas?.ok && parsed.ok
       ? (shownArea(areas.areas, areaIdInput(params), parsed.coordinates) ?? null)
@@ -335,13 +347,15 @@ export default async function ForecastPage({
         ) : null
       }
       discussion={
-        town && shows("discussion") ? (
+        shows("discussion") ? (
           <>
             {canadian ? null : <DiscussionSlot state={state} discussion={discussion} />}
-            <TownForecastSlot result={town} zone={zone} announce={canadian} />
-            {video ? <VideoSummarySlot result={video} zone={zone} /> : null}
+            {town ? <TownForecastSlot result={town} zone={zone} announce={canadian} /> : null}
           </>
         ) : null
+      }
+      videoSummary={
+        video && shows("video-summary") ? <VideoSummarySlot result={video} zone={zone} /> : null
       }
       sources={
         <>
@@ -351,9 +365,13 @@ export default async function ForecastPage({
               links={discussion.then((result) => discussionLinks(state, result))}
             />
           ) : null}
-          {town ? <SourceLineSlot lead="Town forecast" links={town.then(townLinks)} /> : null}
-          {town ? <TownSourceSlot result={town} /> : null}
-          {video ? <VideoSourceSlot result={video} zone={zone} /> : null}
+          {town && (warns || shows("discussion")) ? (
+            <>
+              <SourceLineSlot lead="Town forecast" links={town.then(townLinks)} />
+              <TownSourceSlot result={town} />
+            </>
+          ) : null}
+          {video && shows("video-summary") ? <VideoSourceSlot result={video} zone={zone} /> : null}
           {avalanche ? (
             <SourceLineSlot lead="Avalanche forecast" links={avalanche.then(avalancheLinks)} />
           ) : null}

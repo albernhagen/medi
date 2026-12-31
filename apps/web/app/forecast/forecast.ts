@@ -323,7 +323,7 @@ export async function lookUpDiscussion(
 
 /**
  * Whether the page has a discussion section, and what it shows. A US forecast always has one (the
- * text, or why it didn't load). With no forecast, or no country for the point, the section shows
+ * text, or why it didn't load), since an NWS office writes one for every part of the US. With no forecast, or no country for the point, the section shows
  * only when the text came back, since the page can't tell a US point from another. Elsewhere there
  * is none.
  */
@@ -335,7 +335,7 @@ export function discussionShown(
   if (forecast.status !== "ready" || forecast.forecast.point.countryCode.toUpperCase() !== "US") {
     return "none";
   }
-  return discussion?.failure === "not_covered" ? "none" : "failure";
+  return "failure";
 }
 
 // --- What the page draws ---

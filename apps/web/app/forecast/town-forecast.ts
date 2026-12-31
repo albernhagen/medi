@@ -3,7 +3,7 @@
 // Pure functions only: no React, no fetch, no clock.
 
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
-import type { DiscussionResult, ForecastState } from "./forecast";
+import { discussionShown, type DiscussionResult, type ForecastState } from "./forecast";
 import type { RateLimited } from "../../lib/rate-limit";
 
 export const ECCC_CREDIT = "Data Source: Environment and Climate Change Canada";
@@ -117,6 +117,21 @@ export function townShown(result: TownForecastResult): TownShown | null {
   const { town } = result.townForecast;
   if (town.status === "ok") return { kind: "town", town: town.town };
   return { kind: town.status };
+}
+
+/**
+ * Whether the Discussion view has something for the point (MEDI-757): the weather office's words, the
+ * town forecast, or that one of them didn't load.
+ */
+export async function hasOfficeWords(
+  state: ForecastState,
+  nws: Promise<DiscussionResult | null>,
+  town: Promise<TownForecastResult | null>,
+): Promise<boolean> {
+  if (discussionShown(state, await nws) !== "none") return true;
+  const answer = await town;
+  const shown = answer && townShown(answer);
+  return shown !== null && shown.kind !== "none";
 }
 
 export type AlertsShown = { kind: "alerts"; items: ApiAlert[] } | { kind: "failed" } | null;

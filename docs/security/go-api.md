@@ -8,7 +8,7 @@ Covers the Go API as a whole (`apps/api`) and what it calls. Each route has its 
 - **Who can reach it:** Private Cloud Run service, called only by the web service (ADR-0085); locally binds `:8080` on all interfaces
 - **Authn/authz:** Every route but `GET /health` and `GET /ping` needs a Firebase ID token for an invited email, checked by one middleware (ADR-0062, `signed-in-api.md`); `GET /swagger/*` only when local, without a token
 - **Notes:**
-  - Per-user rate limit of 120 requests a minute after sign-in, in memory (R-MEDI-199 in `rate-limit.md`)
+  - Per-user rate limit of 140 requests a minute after sign-in, in memory (R-MEDI-199 in `rate-limit.md`)
   - Unsigned requests are not limited (R-MEDI-199-3)
   - `/weather/forecast` and `/weather/probabilities` spend Open-Meteo calls up to one shared daily cap, and probabilities at most half of it (R-MEDI-86 in `weather-forecast-api.md`, R-MEDI-89 in `weather-probabilities.md`)
   - Avalanche route: `avalanche-forecast.md`
