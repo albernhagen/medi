@@ -19,12 +19,14 @@ locals {
       MEDI_LOG_FORMAT     = "json"
       MEDI_PUBLIC_URL     = local.public_url
       MEDI_DIGEST_FROM    = var.digest_from
+      # The medi-alerts job looks for alerts all day (alertcheck.tf). In these settings, so that the digest
+      # stops looking only once an apply has made that job.
+      MEDI_DIGEST_ALERTS = "off"
     }
     # The Resend key has a value only once there is a sender (runbook step 12).
     secrets = merge({
       MEDI_ANTHROPIC_APIKEY = "${google_secret_manager_secret.this["medi-anthropic-api-key"].secret_id}:latest"
       MEDI_CAIC_OWNEREMAIL  = "${google_secret_manager_secret.this["medi-caic-owner-email"].secret_id}:latest"
-      MEDI_PUSH_PRIVATEKEY  = "${google_secret_manager_secret.this["medi-push-private-key"].secret_id}:latest"
       }, var.digest_from == "" ? {} : {
       MEDI_RESEND_APIKEY = "${google_secret_manager_secret.this["medi-resend-api-key"].secret_id}:latest"
     })

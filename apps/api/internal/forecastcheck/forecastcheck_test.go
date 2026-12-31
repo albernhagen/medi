@@ -293,8 +293,8 @@ func TestRunWorksSnowOutWithTheUpperAirSavedBesideTheForecast(t *testing.T) {
 		if report, _, err := runWith(t, f); err != nil || report.Written != 1 {
 			t.Fatalf("%s: report = %+v, err = %v", name, report, err)
 		}
-		// 0.01 in an hour of Open-Meteo's 7:1 snow.
-		if got, want := f.records[0].Models[gfs].Snow[0], 0.24/7*tc.ratio; math.Abs(got-want) > 1e-9 {
+		// 0.01 in an hour of water, all snow at 20°F.
+		if got, want := f.records[0].Models[gfs].Snow[0], 0.24*tc.ratio; math.Abs(got-want) > 1e-9 {
 			t.Errorf("%s: day 0 snow = %v, want %v", name, got, want)
 		}
 	}

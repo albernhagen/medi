@@ -1,6 +1,6 @@
 ---
 title: Five ensembles, conventional and AI, in two Open-Meteo requests for 14 days
-status: proposed
+status: proposed; its two requests' variables and cost amended by ADR-0341 (temperature on both)
 date: 2026-12-29
 ---
 

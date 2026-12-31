@@ -7,9 +7,10 @@ import (
 	"medi/internal/types"
 )
 
-// Snow depth from snow water (ADR-0109, MEDI-273). Open-Meteo's snowfall for every model but NBM, and for
-// every ensemble, is the model's snow water times a fixed 7. Medi divides by 7 to get that water back, then
-// multiplies by a ratio worked out for each hour: NBM's own ratio in a cold, wet 6-hour block, else one from
+// Snow depth from snow water (ADR-0109, MEDI-273). Medi splits each hour's water into rain and snow
+// by the models' median temperature (splitSnowfall, ADR-0330), for every model but NBM and RRFS and for every
+// ensemble member, and keeps the snow water times 7, as Open-Meteo sends it. It divides by 7, then multiplies by
+// a ratio worked out for each hour: NBM's own ratio in a cold, wet 6-hour block, else one from
 // the models' median temperature and the wind and temperature aloft (ADR-0278). NBM and RRFS send their own
 // snowfall, with their own ratios, and are never changed (MEDI-275).
 const (

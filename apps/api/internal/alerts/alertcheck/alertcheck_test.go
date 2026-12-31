@@ -294,6 +294,30 @@ func TestRun_GivenAWarningAndANewForecast_ThenEachOnceAndGrouped(t *testing.T) {
 	}
 }
 
+// The job in prod checks at 10 and 40 past every hour (infra/prod/alertcheck.tf, ADR-0337).
+func TestRun_GivenAWarningPublishedInTheAfternoon_ThenChecksAllDayTellItOnceWithinHalfAnHour(t *testing.T) {
+	w := newWorld()
+	w.areas["uid-1"] = []alertcheck.Area{area("Alta", 40.6, on{alerts.AvalancheWarning: both})}
+	published := at(15, 12)
+	var told []time.Time
+	for w.now = at(0, 10); w.now.Before(at(0, 0).AddDate(0, 0, 1)); w.now = w.now.Add(30 * time.Minute) {
+		f := rated(at(6, 0), 4, 4)
+		if !w.now.Before(published) {
+			f.Notices = []avalanche.Notice{{Kind: avalanche.NoticeWarning, ID: "7"}}
+		}
+		w.forecasts[40.6] = f
+		if r := w.check(t); r != (alertcheck.Report{}) {
+			told = append(told, w.now)
+			if r != (alertcheck.Report{Emails: 1, Notifications: 1}) {
+				t.Errorf("%s: %+v", w.now, r)
+			}
+		}
+	}
+	if len(told) != 1 || !told[0].Equal(at(15, 40)) {
+		t.Errorf("told at %v, want 15:40 only", told)
+	}
+}
+
 func TestRun_GivenAWarningTold_ThenACheckThatCantReadItsTextDoesNotTellItAgain(t *testing.T) {
 	w := newWorld()
 	w.areas["uid-1"] = []alertcheck.Area{area("Alta", 40.6, on{alerts.AvalancheWarning: both})}

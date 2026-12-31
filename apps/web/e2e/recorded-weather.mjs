@@ -56,7 +56,10 @@ const present = (values) => values.filter((value) => value !== null);
 const sum = (values) => values.reduce((total, value) => total + value, 0);
 const orNull = (values, of) => (values.length > 0 ? of(values) : null);
 
-/** The API's split of an hour's water: snow water is the snowfall over 7, at most the hour's water. */
+/**
+ * About the API's split of an hour's water. The API splits by temperature (ADR-0330); here snow water is
+ * the recorded snowfall over 7, at most the hour's water, so it matches the snowfall shown.
+ */
 function hourlyModel({ id, suffix }) {
   const series = (name) => recorded[`${name}_${suffix}`];
   const precipitation = series("precipitation");
@@ -220,6 +223,7 @@ export function probabilitiesAnswer({ hourly, daily }) {
     hourly.models.map((model) => runningTotal(model.precipitation)),
   );
   const gust = spreads(hourly.models.map((model) => model.windGust));
+  const temperature = spreads(hourly.models.map((model) => model.temperature));
   const days = daily.dates.map((date, d) => {
     const snowfall = present(daily.models.map((m) => (m.partial[d] ? null : m.snowfall[d])));
     return { date, snowfall: snowfall.sort((a, b) => a - b) };
@@ -233,6 +237,7 @@ export function probabilitiesAnswer({ hourly, daily }) {
         snowTotal: counted(snowTotal),
         precipitationTotal: counted(precipitationTotal),
         gust: counted(gust),
+        temperature: counted(temperature),
       },
       daily: days.map(({ date, snowfall }) => {
         const covered = snowfall.length > 1;

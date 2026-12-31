@@ -63,6 +63,7 @@ flowchart LR
   api -->|HTTPS, User-Agent| providers[USGS, OpenStreetMap, Open-Meteo, NWS, Environment Canada, avalanche.org, Avalanche Canada, CAIC, SNOTEL, BC snow stations, Photon]
   api -->|HTTPS, signing keys| google[Google certificates for Firebase ID tokens]
   api -->|summaries, API key| claude[Claude Messages API]
+  api -->|who is signing in to /mcp, ADR-0333| claudeai[Client documents on claude.ai and claude.com]
   user -.->|:4000 UI| emu[firebase-emulators: Auth 9099, Firestore 8081]
   user -.->|:8025 inbox| mail[mailpit: SMTP 1025]
   web -->|sign-in, local only| emu
@@ -88,7 +89,7 @@ flowchart LR
   benchmark -->|forecast records, saved forecasts, daily count: emulator locally, Firestore in prod| emu
 ```
 
-Solid lines exist today. Dotted lines are the developer's own access to the tools, or planned wiring. The web server calls the Auth emulator only to sign a test account in and to renew its session (`apps/web/proxy.ts`, [ADR-0223](adr/0223-session-renewal-with-a-refresh-cookie.md)); the API reads the invite list from the Firestore emulator; the digest command and the API's welcome emails send mail to Mailpit. The digest command also runs the [alert check](../features/avalanche-alerts.md), which the `alerts` command runs on its own over the same Firestore, avalanche centers, weather services, Resend and push servers. In emulator mode the API checks the emulator's unsigned tokens itself and doesn't fetch Google's keys.
+Solid lines exist today. Dotted lines are the developer's own access to the tools, or planned wiring. The web server calls the Auth emulator only to sign a test account in and to renew its session (`apps/web/proxy.ts`, [ADR-0223](adr/0223-session-renewal-with-a-refresh-cookie.md)); the API reads the invite list from the Firestore emulator; the digest command and the API's welcome emails send mail to Mailpit. The digest command also runs the [alert check](../features/avalanche-alerts.md), which the `alerts` command runs on its own over the same Firestore, avalanche centers, weather services, Resend and push servers. In prod only the `alerts` command runs it, every 30 minutes ([ADR-0337](adr/0337-alert-check-every-30-minutes.md)). In emulator mode the API checks the emulator's unsigned tokens itself and doesn't fetch Google's keys.
 
 For testing, `compose.mock.yaml` adds a proxy that answers for every outside provider with made-up data, and a step that adds test accounts to the emulators. `web`, `api` and the commands run unchanged ([ADR-0285](adr/0285-mock-data-comes-from-a-proxy.md)).
 

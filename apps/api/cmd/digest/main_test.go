@@ -219,6 +219,30 @@ func TestRunRefusesABadSettingForARealProjectAndNeverPrintsItsValue(t *testing.T
 	}
 }
 
+func TestRunReadsWhetherAnotherJobRunsTheAlertCheck(t *testing.T) {
+	for value, want := range map[string]struct {
+		code int
+		off  bool
+	}{
+		"": {0, false}, "off": {0, true}, " off ": {0, true}, "on": {2, false}, "false": {2, false},
+	} {
+		var got settings
+		var errOut strings.Builder
+		opened := false
+		code := run([]string{"-project", "medi-prod"}, realEnv(map[string]string{"MEDI_DIGEST_ALERTS": value}), io.Discard, &errOut,
+			func(s settings) (runner, error) {
+				got, opened = s, true
+				return &fakeRunner{}, nil
+			})
+		if code != want.code || opened != (code == 0) || got.alertsOff != want.off {
+			t.Errorf("%q: code %d, opened %v, alertsOff %v", value, code, opened, got.alertsOff)
+		}
+		if code != 0 && !strings.Contains(errOut.String(), "MEDI_DIGEST_ALERTS") {
+			t.Errorf("%q: the message doesn't name the setting: %q", value, errOut.String())
+		}
+	}
+}
+
 func TestRunGivenARealProject_ThenItReadsTheSettingsFromTheEnvironment(t *testing.T) {
 	var got settings
 	code := run([]string{"-project", "medi-prod"}, realEnv(nil), io.Discard, io.Discard, func(s settings) (runner, error) {

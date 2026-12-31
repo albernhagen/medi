@@ -220,10 +220,14 @@ func TestHandleGetWeatherProbabilities_GivenPointOutsideCoverage_WhenCalled_Then
 
 func TestSwagger_ListsWeatherProbabilitiesWithItsResponseShape(t *testing.T) {
 	doc := docs.SwaggerInfo.ReadDoc()
-	for _, want := range []string{`"/weather/probabilities"`, `"main.WeatherProbabilitiesResponse"`, `"main.ProbabilitySpread"`, `"main.ProbabilityDayRange"`, `"snowTotal"`, `"atLeast"`} {
+	for _, want := range []string{`"/weather/probabilities"`, `"main.WeatherProbabilitiesResponse"`, `"main.ProbabilitySpread"`, `"main.ProbabilityDayRange"`, `"snowTotal"`, `"atLeast"`, `"anchorFactor"`, `"rawSnowTotal"`, `"rawPrecipitationTotal"`, `"rawSnow"`, `"rawSnowfall"`} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("swagger has no %s", want)
 		}
+	}
+	// The adjusted numbers start from the anchored members, so without a factor they equal those, not the raw ones.
+	if !strings.Contains(doc, "equal the unadjusted ones (snow, not rawSnow") || strings.Contains(doc, "equal the raw ones") {
+		t.Error("swagger does not say that the adjusted numbers equal the unadjusted ones when no factor applies")
 	}
 }
 
@@ -312,4 +316,126 @@ func chanceValues(chances []ProbabilityChance) []string {
 		}
 	}
 	return out
+}
+
+// wetGfsForecast is a forecast on the ensemble snapshot's hours, 25°F and 0.1 in of water an hour from GFS, and
+// no water from any other model.
+type wetGfsForecast struct{ failingForecasts }
+
+func (wetGfsForecast) GetForecast(types.ForecastPoint) (*weather.Forecast, error) {
+	denver, err := time.LoadLocation("America/Denver")
+	if err != nil {
+		return nil, err
+	}
+	day := weather.DailyForecast{}
+	for i := range 51 {
+		day.HourlyForecasts = append(day.HourlyForecasts, weather.HourlyForecast{
+			Start:         time.Date(2026, 12, 25, i, 0, 0, 0, denver),
+			SnowRatio:     13,
+			Temperature:   weather.ModelValues[types.Temperature]{weather.ModelGfsSeamless: types.NewTemperatureFromFahrenheit(25)},
+			Precipitation: weather.ModelValues[types.Precipitation]{weather.ModelGfsSeamless: types.NewPrecipitationFromInches(0.1)},
+		})
+	}
+	return &weather.Forecast{DailyForecasts: []weather.DailyForecast{day}}, nil
+}
+
+// tenfoldWater is the ensemble snapshot with ten times the water: the recorded days are too dry to anchor.
+type tenfoldWater struct{ ensembleSnapshot }
+
+func (p *tenfoldWater) GetEnsemble(request openmeteo.EnsembleRequest, latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*openmeteo.EnsembleAPIResponse, error) {
+	resp, err := p.ensembleSnapshot.GetEnsemble(request, latitude, longitude, elevationMeters, forecastDays, timezone)
+	if err != nil {
+		return nil, err
+	}
+	for name, column := range resp.Hourly.Columns {
+		if strings.HasPrefix(name, openmeteo.EnsemblePrecipitation) {
+			for _, v := range column {
+				if v != nil {
+					*v *= 10
+				}
+			}
+		}
+	}
+	return resp, nil
+}
+
+func TestHandleGetWeatherProbabilities_GivenAParentForecast_WhenCalled_ThenReturnsTheAnchorFactorWithTheRawPercentiles(t *testing.T) {
+	app := newProbabilitiesTestApp(&stubLocationService{fp: testPoint()}, &ensembleSnapshot{t: t})
+	app.probabilityService = weather.NewProbabilityServiceWithProvider(&tenfoldWater{ensembleSnapshot{t: t}}, wetGfsForecast{}, nil, app.logger)
+
+	w, body := getProbabilities(t, app)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+	n := len(body.Hourly.Times)
+	for _, m := range append(body.Models, body.Combined) {
+		day, h := m.Daily[0], m.Hourly
+		if len(h.RawSnowTotal) != n || len(h.RawPrecipitationTotal) != n || len(day.RawSnow) != 3 || day.RawSnowfall.P50 == nil {
+			t.Fatalf("%s: %d and %d raw hours, day %+v; want the raw members' numbers for each", m.ID, len(h.RawSnowTotal), len(h.RawPrecipitationTotal), day)
+		}
+		if m.ID != "GfsEnsemble" {
+			if day.AnchorFactor != nil {
+				t.Errorf("%s anchor factor = %v, want none: its parent sent no water", m.ID, *day.AnchorFactor)
+			}
+			continue
+		}
+		// 2.4 in from the parent is over 2.5 times the ensemble's mean, so the factor stops at the ceiling.
+		if day.AnchorFactor == nil || *day.AnchorFactor != weather.MaxAnchorFactor {
+			t.Fatalf("GFS anchor factor = %v, want %v", day.AnchorFactor, weather.MaxAnchorFactor)
+		}
+		for name, pair := range map[string][2]float64{
+			"water":        {h.PrecipitationTotal[23].P90, h.RawPrecipitationTotal[23].P90},
+			"snow":         {h.SnowTotal[23].P90, h.RawSnowTotal[23].P90},
+			"day snowfall": {*day.Snowfall.P90, *day.RawSnowfall.P90},
+		} {
+			// Each is rounded to 0.01.
+			if anchored, raw := pair[0], pair[1]; raw <= 0 || anchored < 2.5*raw-0.02 || anchored > 2.5*raw+0.02 {
+				t.Errorf("GFS %s = %v anchored and %v raw, want 2.5 times", name, anchored, raw)
+			}
+		}
+	}
+}
+
+// withTemperature is the ensemble snapshot, recorded before Medi asked for temperature, with one: 20.004°F for
+// the GFS ensemble's control run and 30°F for its first member, every hour.
+type withTemperature struct{ ensembleSnapshot }
+
+func (p *withTemperature) GetEnsemble(request openmeteo.EnsembleRequest, latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*openmeteo.EnsembleAPIResponse, error) {
+	resp, err := p.ensembleSnapshot.GetEnsemble(request, latitude, longitude, elevationMeters, forecastDays, timezone)
+	if err != nil || request.Name != openmeteo.EnsembleWithGusts.Name {
+		return resp, err
+	}
+	for name, v := range map[string]float64{"temperature_2m_": 20.004, "temperature_2m_member01_": 30} {
+		column := make([]*float64, len(resp.Hourly.Time))
+		for i := range column {
+			column[i] = &v
+		}
+		resp.Hourly.Columns[name+openmeteo.EnsembleKeyGFS] = column
+	}
+	return resp, nil
+}
+
+func TestHandleGetWeatherProbabilities_GivenOneEnsembleWithTemperature_WhenCalled_ThenOnlyItAndAllHaveASpread(t *testing.T) {
+	app := newProbabilitiesTestApp(&stubLocationService{fp: testPoint()}, &withTemperature{ensembleSnapshot{t: t}})
+
+	w, body := getProbabilities(t, app)
+
+	if w.Code != http.StatusOK || body.Units.Temperature != "°F" {
+		t.Fatalf("status = %d, unit %q: %s", w.Code, body.Units.Temperature, w.Body)
+	}
+	want := ProbabilitySpread{P10: 20, P25: 20, P50: 25, P75: 30, P90: 30, Members: 2}
+	for _, m := range append(body.Models, body.Combined) {
+		got := m.Hourly.Temperature
+		if len(got) != len(body.Hourly.Times) {
+			t.Fatalf("%s: %d temperatures for %d hours", m.ID, len(got), len(body.Hourly.Times))
+		}
+		if m.ID == "GfsEnsemble" || m.ID == "All" {
+			if got[12] == nil || *got[12] != want {
+				t.Errorf("%s temperature = %+v, want %+v", m.ID, got[12], want)
+			}
+		} else if got[12] != nil {
+			t.Errorf("%s temperature = %+v, want null: it sent none", m.ID, got[12])
+		}
+	}
 }

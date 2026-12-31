@@ -351,7 +351,13 @@ function probabilitiesBody(): Loose {
   });
   return structuredClone({
     point: sampleForecast().point,
-    units: { snowfall: "in", precipitation: "in", windSpeed: "mph", chance: "%" },
+    units: {
+      snowfall: "in",
+      precipitation: "in",
+      windSpeed: "mph",
+      temperature: "°F",
+      chance: "%",
+    },
     percentiles: [10, 25, 50, 75, 90],
     hourly: { times: p.times },
     daily: { dates: p.dates },
@@ -545,6 +551,29 @@ describe("toApiProbabilities kinds", () => {
       expect(parsed.combined.hourly).not.toHaveProperty("adjustedSnowTotal");
       expect(parsed.combined.hourly.snowTotal).toEqual(b.combined.hourly.snowTotal);
     }
+  });
+
+  it("GivenNoOrBadTemperatureBands_WhenChecked_ThenDropsThemAndKeepsTheOthers", () => {
+    for (const bad of [undefined, [], [{ p10: 2, p25: 1 }]]) {
+      const b = probabilitiesBody();
+      b.combined.hourly.temperature = bad;
+      const parsed = toApiProbabilities(b)!;
+      expect(parsed.combined.hourly).not.toHaveProperty("temperature");
+      expect(parsed.combined.hourly.gust).toEqual(b.combined.hourly.gust);
+      expect(parsed.models[0]!.hourly.temperature).toEqual(b.models[0].hourly.temperature);
+    }
+    const cold = probabilitiesBody();
+    cold.combined.hourly.temperature[0] = {
+      p10: -9,
+      p25: -5,
+      p50: -2,
+      p75: 0,
+      p90: 3,
+      members: 82,
+    };
+    expect(toApiProbabilities(cold)!.combined.hourly.temperature![0]).toEqual(
+      cold.combined.hourly.temperature[0],
+    );
   });
 
   it("GivenBadAdjustedFields_WhenChecked_ThenDropsThemAndKeepsTheRawChances", () => {

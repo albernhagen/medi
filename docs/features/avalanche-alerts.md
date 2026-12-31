@@ -18,7 +18,7 @@ One in, one out: adds a command and two Firestore collections. Nothing goes, bec
 - **No danger alert** when the forecast has expired, has no rating, says "early season" or can't be read. Nor for a zone whose center publishes only on its own page, such as Utah's: its one rating names no day.
 - **Quiet hours:** from 21:00 to 06:00 in the area's own time zone nothing goes. What still holds at 06:00 goes then.
 - **Grouped:** everything new for a person in one check is one email, and one notification for each area.
-- **For now the check runs only in the morning**, with the daily email: every 15 minutes from 05:30 to 07:30 America/Denver.
+- **The check runs every 30 minutes, day and night**, at 10 and 40 minutes past the hour (MEDI-590, [ADR-0337](../architecture/adr/0337-alert-check-every-30-minutes.md)). So an avalanche warning or a forecast published in the afternoon arrives within about 45 minutes, outside quiet hours.
 
 A notification has the area's name as its title and opens the area's page:
 
@@ -44,7 +44,7 @@ At the cutoff, an area whose forecast is missing says `avalanche forecast not ou
 - Every send asks the invite list first. Someone taken off it gets nothing.
 - Each point's avalanche forecast is read once a check, however many people saved it, through the avalanche service's own cache (one entry for each US zone).
 - No Open-Meteo or Claude call in the check; the digest saves the [snow alert's forecasts](snow-and-weather-alerts.md#limits) before it. A test runs the whole check and fails on a request to any host but Firestore, Resend and the push servers. The avalanche forecasts and weather warnings come from fakes there.
-- A check stops after 4 minutes, or 2 minutes inside the digest.
+- A check stops after 4 minutes, or 2 minutes inside the digest. In prod Cloud Run stops the job at 4 minutes 45 seconds.
 
 ## Run it
 
@@ -57,7 +57,7 @@ MEDI_APP_USERAGENT=https://example.org/contact FIRESTORE_EMULATOR_HOST=127.0.0.1
 
 It reads the live avalanche forecasts and weather warnings and sends email to Mailpit (http://localhost:8025). For notifications also set `MEDI_PUSH_PRIVATEKEY` and an https `MEDI_PUBLIC_URL`, the same as the API's ([how](phone-notifications.md#try-it-locally)). It prints, for example, `Alerts in project demo-medi: 1 emails, 2 notifications, 0 stopped by a daily cap, 0 failed.` To send again, delete the `alertSent` collection in the emulator UI.
 
-Any other project is the real one: `/app/alerts -project <id>` in the API image, with the digest's settings ([daily-digest.md](daily-digest.md#in-prod)) and `MEDI_PUSH_PRIVATEKEY`. Never run that by hand. Exit codes: 0 when nothing failed, 1 when a read or send failed or it stopped early, 2 for a bad setting, which it names without its value.
+Any other project is the real one: `/app/alerts -project <id>` in the API image, with the digest's settings ([daily-digest.md](daily-digest.md#in-prod)) and `MEDI_PUSH_PRIVATEKEY`. In prod the Cloud Run job `medi-alerts` runs it (`infra/prod/alertcheck.tf`); [what to do when it fails](../runbooks/alerts.md#avalanche-alerts). Never run it by hand on your machine. Exit codes: 0 when nothing failed, 1 when a read or send failed or it stopped early, 2 for a bad setting, which it names without its value.
 
 ## Architecture
 
@@ -67,6 +67,7 @@ All in `apps/api`:
 - `internal/alerts/firestorealerts`: the claims, `alertSent` in [data.md](../architecture/data.md).
 - `internal/alerts/alertjob`: wires both to Firestore, Resend, the push servers, the saved Open-Meteo answers and the weather services. `cmd/alerts` and `cmd/digest/alerts.go` use it.
 - `push.Service.Notify` sends to every device of a person. It worked when one push server took it, so a failing second device never makes the first one ring twice.
-- In the digest the check runs after the emails and the snow alert's forecasts and shares the run's avalanche forecasts. It logs `alerts: checked` with its counts. When it fails or breaks off, that is logged and the digest's report and exit code stay the same. A push key it can't read turns off only the notifications.
+- In prod only the `medi-alerts` job runs the check: the digest's settings hold `MEDI_DIGEST_ALERTS=off`. The digest still saves the snow alert's forecasts. Until the Terraform apply that makes the job, the digest's settings lack that line and it goes on checking each morning. The two can also overlap: each alert is claimed first, so it is sent once.
+- In the digest, as on the local stack, the check runs after the emails and the snow alert's forecasts and shares the run's avalanche forecasts. It logs `alerts: checked` with its counts. When it fails or breaks off, that is logged and the digest's report and exit code stay the same. A push key it can't read turns off only the notifications.
 
 Tests: `alertcheck/rules_test.go` and `alertcheck_test.go` (every rule and sending once, in memory), `alertjob_test.go` (the whole check over a fake Firestore, Resend and push server), `cmd/alerts/main_test.go` and `cmd/digest/alerts_test.go`.

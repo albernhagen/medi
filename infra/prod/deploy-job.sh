@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Points a Cloud Run job at a new image, with the settings Terraform wrote (digest.tf, video-forecast.tf,
-# forecastcheck.tf, benchmark.tf).
+# forecastcheck.tf, benchmark.tf, alertcheck.tf).
 # Run by deploy-prod.yml as `deploy-job.sh <job>`, with IMAGE (by digest) and REGION set. It doesn't
 # start the job.
 set -euo pipefail

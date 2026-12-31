@@ -33,5 +33,5 @@ The alert check ([ADR-0323](0323-avalanche-alerts.md)) sends each event once by 
 
 - **The average.** It matches the pages' main number, but models of 2, 2, 3, 3 and 20 in average 6.
 - **Steps instead of the inches told** (6, 9, 13.5 in). It needs no stored number, but going from 8.9 to 9 in would send a second alert.
-- **Only the messages an update names.** The check runs in the morning only. A warning can be replaced several times before the next one, and it isn't known whether the newest message still names the one that was told.
+- **Only the messages an update names.** Nothing is checked in an area's quiet hours, from 21:00 to 06:00. A warning can be replaced several times before the next check, and it isn't known whether the newest message still names the one that was told.
 - **A hash of the warning's name and end time.** An extension changes the end time, so it would be told again.

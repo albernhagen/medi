@@ -226,7 +226,7 @@ func TestCheck_EndToEnd_CallsNoForecastOrClaudeHost(t *testing.T) {
 		t.Fatalf("report %+v, err %v, log:\n%s", report, err, log.String())
 	}
 	text, _ := b.emails[0]["text"].(string)
-	for _, want := range []string{"Avalanche danger today 4 High.", "Snow in the next 24 hours: 5 to 26 in, most models near 10.", "Weather warning: Winter Storm Warning."} {
+	for _, want := range []string{"Avalanche danger today 4 High.", "Snow in the next 24 hours: 4 to 18 in, most models near 7.", "Weather warning: Winter Storm Warning."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the email lacks %q:\n%s", want, text)
 		}

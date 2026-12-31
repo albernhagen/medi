@@ -43,13 +43,13 @@ func (s *Store) UpdateState(_ context.Context, source string, change func(avalan
 	return nil
 }
 
-// Near returns the reports in the box and the days.
-func (s *Store) Near(_ context.Context, box avalanchelog.Box, from, to string) ([]avalanchelog.Report, error) {
+// Near returns the reports in the box and the days that access allows.
+func (s *Store) Near(_ context.Context, box avalanchelog.Box, from, to string, access avalanchelog.Access) ([]avalanchelog.Report, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []avalanchelog.Report
 	for _, r := range s.reports {
-		if r.ObservedOn >= from && r.ObservedOn <= to &&
+		if access.Allows(r.Source) && r.ObservedOn >= from && r.ObservedOn <= to &&
 			r.Latitude >= box.MinLatitude && r.Latitude <= box.MaxLatitude &&
 			r.Longitude >= box.MinLongitude && r.Longitude <= box.MaxLongitude {
 			out = append(out, r)
@@ -65,7 +65,24 @@ func (s *Store) Marks(_ context.Context, source, from, to string) (map[string]av
 	out := map[string]avalanchelog.Mark{}
 	for k, r := range s.reports {
 		if k.source == source && r.ObservedOn >= from && r.ObservedOn <= to {
-			out[k.id] = avalanchelog.Mark{ObservedOn: r.ObservedOn, Hash: r.Hash(), Removed: !r.RemovedAt.IsZero()}
+			out[k.id] = mark(r)
+		}
+	}
+	return out, nil
+}
+
+func mark(r avalanchelog.Report) avalanchelog.Mark {
+	return avalanchelog.Mark{ObservedOn: r.ObservedOn, Hash: r.Hash(), Removed: !r.RemovedAt.IsZero(), CollectedAt: r.CollectedAt}
+}
+
+// MarksOf returns the marks of the source's reports with these IDs that are stored.
+func (s *Store) MarksOf(_ context.Context, source string, sourceIDs []string) (map[string]avalanchelog.Mark, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]avalanchelog.Mark{}
+	for _, id := range sourceIDs {
+		if r, ok := s.reports[key{source, id}]; ok {
+			out[id] = mark(r)
 		}
 	}
 	return out, nil

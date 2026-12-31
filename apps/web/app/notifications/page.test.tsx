@@ -153,10 +153,11 @@ describe("opening the Alerts page", () => {
     expect(requests.sort()).toEqual(["GET /areas", "GET /areas/alert-choices"]);
   });
 
-  it("GivenAnyAreas_WhenOpened_ThenSaysThatMediChecksOnlyInTheMorning", async () => {
+  it("GivenAnyAreas_WhenOpened_ThenNoNoteSaysThatAlertsAreLimitedOrComing", async () => {
     save("Mesa Lakes");
     const text = plain(renderToStaticMarkup(await pageFor()));
-    expect(text).toContain("For now, Medi checks for these alerts only in the morning.");
+    expect(text).toContain("Choose what Medi tells you about each area.");
+    expect(text).not.toContain("only in the morning");
     expect(text).not.toContain("are coming");
   });
 

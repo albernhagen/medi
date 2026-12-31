@@ -5,19 +5,21 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
 // API Docs: https://open-meteo.com/en/docs/ensemble-api
-// Sample request: https://ensemble-api.open-meteo.com/v1/ensemble?latitude=39.12&longitude=-107.66&hourly=snowfall,precipitation,wind_gusts_10m&models=gfs_seamless,ecmwf_ifs025&forecast_days=14&timezone=America%2FDenver&timeformat=iso8601&wind_speed_unit=mph&precipitation_unit=inch
+// Sample request: https://ensemble-api.open-meteo.com/v1/ensemble?latitude=39.12&longitude=-107.66&hourly=snowfall,precipitation,temperature_2m,wind_gusts_10m&models=gfs_seamless,ecmwf_ifs025&forecast_days=14&timezone=America%2FDenver&timeformat=iso8601&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch
 const baseEnsembleURL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 
 // Ensemble variables Medi asks for. Each is a key prefix in the response.
 const (
 	EnsembleSnowfall      = "snowfall"
 	EnsemblePrecipitation = "precipitation"
+	EnsembleTemperature   = "temperature_2m"
 	EnsembleWindGusts     = "wind_gusts_10m"
 )
 
@@ -50,18 +52,19 @@ func (r EnsembleRequest) Cost(days int) float64 {
 
 var (
 	// EnsembleWithGusts is GFS (gfs_seamless: the 0.25 degree GEFS for 10 days, then the 0.5 degree one)
-	// and ECMWF: the control run plus 30 and 50 members. 3 × 82 / 10 = 24.6 weighted calls for 14 days.
+	// and ECMWF: the control run plus 30 and 50 members. 4 × 82 / 10 = 32.8 weighted calls for 14 days
+	// (ADR-0341).
 	EnsembleWithGusts = EnsembleRequest{
 		Name:          "with-gusts",
-		Variables:     []string{EnsembleSnowfall, EnsemblePrecipitation, EnsembleWindGusts},
+		Variables:     []string{EnsembleSnowfall, EnsemblePrecipitation, EnsembleTemperature, EnsembleWindGusts},
 		Models:        []string{"gfs_seamless", "ecmwf_ifs025"},
 		MemberColumns: 31 + 51,
 	}
 	// EnsembleWithoutGusts is GEM and the ECMWF and GFS AI ensembles, none of which send gusts: the control
-	// run plus 20, 50 and 30 members. 2 × 103 / 10 = 20.6 weighted calls for 14 days.
+	// run plus 20, 50 and 30 members. 3 × 103 / 10 = 30.9 weighted calls for 14 days (ADR-0341).
 	EnsembleWithoutGusts = EnsembleRequest{
 		Name:          "without-gusts",
-		Variables:     []string{EnsembleSnowfall, EnsemblePrecipitation},
+		Variables:     []string{EnsembleSnowfall, EnsemblePrecipitation, EnsembleTemperature},
 		Models:        []string{"gem_global", "ecmwf_aifs025", "ncep_aigefs025"},
 		MemberColumns: 21 + 51 + 31,
 	}
@@ -144,7 +147,7 @@ func (r *EnsembleAPIResponse) Members(variable, modelKey string) map[int][]*floa
 }
 
 // GetEnsemble fetches one ensemble request for the point: its variables from every member of its models,
-// hourly, in inches and mph.
+// hourly, in inches, mph and °F.
 func (c *Client) GetEnsemble(request EnsembleRequest, latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*EnsembleAPIResponse, error) {
 	body, err := c.GetEnsembleRaw(request, latitude, longitude, elevationMeters, forecastDays, timezone)
 	if err != nil {
@@ -177,6 +180,9 @@ func (c *Client) GetEnsembleRaw(request EnsembleRequest, latitude, longitude, el
 	q.Set("timeformat", "iso8601")
 	q.Set("wind_speed_unit", "mph")
 	q.Set("precipitation_unit", "inch")
+	if slices.Contains(request.Variables, EnsembleTemperature) {
+		q.Set("temperature_unit", "fahrenheit")
+	}
 	u.RawQuery = q.Encode()
 
 	fullUrl := u.String()

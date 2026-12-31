@@ -15,10 +15,12 @@ On a forecast page whose avalanche forecast comes from the Colorado Avalanche In
 
 ## Who reads it
 
-- **The switch.** On the [Admin page](invites.md) every invited person has a switch, "CAIC's full Regional Discussion", on or off (MEDI-607). Turning it on asks first, because CAIC's terms prohibit automated reading. A change works within 60 seconds, with no deploy. Removing someone from the invite list deletes their choice, so inviting them again starts at off.
+- **The switch.** On the [Admin page](invites.md) every invited person has a switch, "CAIC's full Regional Discussion and Colorado's reported avalanches", on or off (MEDI-607). Turning it on asks first, because CAIC's terms prohibit automated reading. A change works within 60 seconds, with no deploy. Removing someone from the invite list deletes their choice, so inviting them again starts at off.
 - **The setting.** Someone `MEDI_CAIC_OWNEREMAIL` names always reads the text. The Admin page shows them as on, says the server's settings decide it, and has no switch.
 - **The limit is 3 people in all**, counting everyone the setting names, invited or not. The API refuses to turn on a fourth, and the page says the limit is 3. If more end up chosen, because the setting grew later, people the setting names come first and then the chosen ones by email. The rest get the link, and the page says so beside their switch.
 - **When the choices can't be read,** everyone the setting doesn't name gets the link. The rest of the forecast page isn't affected.
+
+The same accounts, and nobody else, get the avalanches reported to CAIC from `GET /avalanche/activity` ([avalanche activity](avalanche-activity.md), MEDI-691).
 
 ## Setup
 

@@ -1,6 +1,6 @@
 "use client";
 // The invite list's form and rows (MEDI-362), shown in the Admin page's Invites section. One change runs at
-// a time. Removing someone, and showing them CAIC's full Regional Discussion (MEDI-607), ask in the row
+// a time. Removing someone, and showing them what CAIC's readers see (MEDI-607), ask in the row
 // first, as deleting an area does. What each change came to shows in the status line above the
 // list; a refused address shows under its field.
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -21,6 +21,9 @@ export type InviteActions = {
   turnCaicOn: (email: string) => Promise<InviteOutcome>;
   turnCaicOff: (email: string) => Promise<InviteOutcome>;
 };
+
+/** Everything the CAIC switch turns on for a person. */
+const CAIC_SHOWS = "CAIC's full Regional Discussion and Colorado's reported avalanches";
 
 const NO_ANSWER: InviteOutcome = {
   ok: false,
@@ -73,11 +76,11 @@ function InviteRow({
           cancelFor: ` removing ${email}`,
         }
       : {
-          title: `Show CAIC's full Regional Discussion to ${email}?`,
-          text: `CAIC's terms prohibit automated reading, so showing its full Regional Discussion to ${email} means accepting that risk for one more person.`,
+          title: `Show ${CAIC_SHOWS} to ${email}?`,
+          text: `CAIC's terms prohibit automated reading, so showing its full Regional Discussion and Colorado's reported avalanches to ${email} means accepting that risk for one more person.`,
           yes: doing("turnCaicOn") ? "Turning on…" : "Turn on",
-          yesFor: ` CAIC's full Regional Discussion for ${email}`,
-          cancelFor: ` turning on CAIC's full Regional Discussion for ${email}`,
+          yesFor: ` ${CAIC_SHOWS} for ${email}`,
+          cancelFor: ` turning on ${CAIC_SHOWS} for ${email}`,
         };
   return (
     <li>
@@ -113,7 +116,7 @@ function InviteRow({
         <>
           {caic === "setting" ? (
             <p className="muted invite-caic">
-              CAIC&apos;s full Regional Discussion: on. The server&apos;s settings decide this.
+              {CAIC_SHOWS}: on. The server&apos;s settings decide this.
             </p>
           ) : caic ? (
             <div className="invite-caic">
@@ -128,7 +131,7 @@ function InviteRow({
                 disabled={busy !== null}
                 onClick={() => (chosen ? onRun("turnCaicOff") : onAsk("turnCaicOn"))}
               >
-                CAIC&apos;s full Regional Discussion
+                {CAIC_SHOWS}
                 <span className="visually-hidden"> for {email}</span>
                 <span aria-hidden="true">
                   {doing("turnCaicOff") ? ": turning off…" : chosen ? ": on" : ": off"}

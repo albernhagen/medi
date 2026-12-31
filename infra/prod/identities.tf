@@ -8,7 +8,8 @@
 # | medi-digest    | the digest job   | the same as the API, plus read sign-in accounts and the Resend key |
 # | medi-forecast-check | the forecast check job | read and write Firestore                          |
 # | medi-benchmark | the benchmark job | read and write Firestore                                    |
-# | medi-scheduler | Cloud Scheduler  | start the four jobs                                          |
+# | medi-alerts    | the alert check job | read and write Firestore; read sign-in accounts, the Resend key and the phone notification key |
+# | medi-scheduler | Cloud Scheduler  | start the five jobs                                          |
 #
 # medi-video-forecast, which runs the video job, is in video-forecast.tf. medi-deploy, which GitHub Actions uses, is in deployer.tf, medi-tf-plan in planner.tf, and medi-tf-check and medi-tf-apply in applier.tf.
 
@@ -42,6 +43,12 @@ resource "google_service_account" "benchmark" {
   depends_on   = [module.project_env]
 }
 
+resource "google_service_account" "alert_check" {
+  account_id   = "medi-alerts"
+  display_name = "Runtime: alert check job"
+  depends_on   = [module.project_env]
+}
+
 resource "google_service_account" "scheduler" {
   account_id   = "medi-scheduler"
   display_name = "Starts the digest job"
@@ -56,6 +63,7 @@ resource "google_project_iam_member" "firestore" {
     video-forecast = google_service_account.video_forecast.email
     forecast-check = google_service_account.forecast_check.email
     benchmark      = google_service_account.benchmark.email
+    alert-check    = google_service_account.alert_check.email
   }
   project = var.project_id
   role    = "roles/datastore.user"
@@ -67,4 +75,11 @@ resource "google_project_iam_member" "digest_reads_accounts" {
   project = var.project_id
   role    = "roles/firebaseauth.viewer"
   member  = "serviceAccount:${google_service_account.digest.email}"
+}
+
+# The alert check does too. Read only.
+resource "google_project_iam_member" "alert_check_reads_accounts" {
+  project = var.project_id
+  role    = "roles/firebaseauth.viewer"
+  member  = "serviceAccount:${google_service_account.alert_check.email}"
 }

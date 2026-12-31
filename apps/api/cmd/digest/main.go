@@ -47,7 +47,9 @@
 // last 3 hours, for a minute at most, from the same 60 points a run and Open-Meteo total as the emails (MEDI-589,
 // ADR-0335). Then it runs the alert check that cmd/alerts runs (MEDI-587, ADR-0323), for 2 minutes at
 // most, on the same terms: avalanche alerts by email and phone, and the phone's morning summary when
-// MEDI_PUSH_PRIVATEKEY is set. The check itself calls neither Open-Meteo nor Claude.
+// MEDI_PUSH_PRIVATEKEY is set. The check itself calls neither Open-Meteo nor Claude. MEDI_DIGEST_ALERTS=off
+// leaves out the check but not the forecasts, as in prod, where a job of its own runs the check every 30
+// minutes and reads them (MEDI-590, ADR-0337).
 //
 // Last, it records when it finished and whether it worked, for the owner's Admin page (MEDI-609, ADR-0258);
 // that record never changes the exit code either.
@@ -140,6 +142,8 @@ type settings struct {
 	from      string // -from for demo-, MEDI_DIGEST_FROM for real
 	resendKey string // MEDI_RESEND_APIKEY; real only; never printed
 	pushKey   string // MEDI_PUSH_PRIVATEKEY, for the alert check; never printed
+	// alertsOff leaves out the alert check, because another job runs it (MEDI_DIGEST_ALERTS=off).
+	alertsOff bool
 	sendCap   int
 	// awdbCap is the most AWDB (SNOTEL) calls the measured water step makes a run.
 	awdbCap int
@@ -175,7 +179,7 @@ const usage = `usage: digest -project demo-<id> [-smtp 127.0.0.1:1025] [-from "M
        digest -project <real project id> [-send-cap 25] [-awdb-cap 10]
 a demo- project needs FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST; a real one needs MEDI_AUTH_PROJECTID,
 MEDI_RESEND_APIKEY, MEDI_DIGEST_FROM and MEDI_PUBLIC_URL; both need MEDI_APP_USERAGENT. MEDI_DIGEST_SCHEDULE_END
-(HH:MM, default 07:30) is the cutoff`
+(HH:MM, default 07:30) is the cutoff. MEDI_DIGEST_ALERTS=off leaves out the alert check`
 
 // run is the whole command; it returns the exit code. It checks every setting before it builds
 // anything, so a bad command sends nothing.
@@ -203,6 +207,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	}
 	zone := strings.TrimSpace(getenv("MEDI_DIGEST_SCHEDULE_TIMEZONE"))
 	cutoff, cutoffErr := time.Parse("15:04", cutoffText)
+	alertCheck := strings.TrimSpace(getenv("MEDI_DIGEST_ALERTS"))
 	projectName := strings.TrimSpace(*project)
 	real := projectName != "" && !strings.HasPrefix(projectName, "demo-")
 	portal, portalErr := portalOrigin(getenv("MEDI_PUBLIC_URL"), real)
@@ -219,6 +224,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		avalancheSamples: *avalancheSamples,
 		userAgent:        strings.TrimSpace(getenv("MEDI_APP_USERAGENT")),
 		pushKey:          strings.TrimSpace(getenv("MEDI_PUSH_PRIVATEKEY")),
+		alertsOff:        alertCheck == "off",
 		cutoff:           time.Duration(cutoff.Hour())*time.Hour + time.Duration(cutoff.Minute())*time.Minute,
 		logger:           slog.New(slog.NewTextHandler(stderr, nil)),
 	}
@@ -254,6 +260,9 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		return 2
 	case cutoffErr != nil:
 		fmt.Fprintln(stderr, "digest: MEDI_DIGEST_SCHEDULE_END is not HH:MM. Nothing was sent.")
+		return 2
+	case alertCheck != "" && alertCheck != "off":
+		fmt.Fprintln(stderr, `digest: MEDI_DIGEST_ALERTS can only be "off", or unset to check for alerts after the emails. Nothing was sent.`)
 		return 2
 	case portalErr != nil:
 		fmt.Fprintf(stderr, "digest: %v. Nothing was sent.\n", portalErr)

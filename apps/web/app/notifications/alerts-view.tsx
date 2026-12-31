@@ -65,10 +65,6 @@ export function AlertsView({
         ) : (
           <>
             <p>Choose what Medi tells you about each area.</p>
-            {/* What is true today (docs/features/notifications-page.md). */}
-            <p className="muted alerts-coming">
-              For now, Medi checks for these alerts only in the morning.
-            </p>
             <AlertsList areas={list} openArea={openArea} actions={actions} />
           </>
         )}

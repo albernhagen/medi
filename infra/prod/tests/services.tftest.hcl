@@ -44,6 +44,7 @@ run "foundation" {
       "medi-caic-owner-email/api", "medi-caic-owner-email/digest",
       "medi-resend-api-key/api", "medi-resend-api-key/digest", "medi-google-client-secret/web",
       "medi-push-private-key/api", "medi-push-private-key/digest",
+      "medi-resend-api-key/alert-check", "medi-push-private-key/alert-check",
       "medi-gemini-api-key/video-forecast", "medi-youtube-api-key/video-forecast",
     ])
     error_message = "Each secret may be read only by the accounts that use it."
@@ -55,8 +56,8 @@ run "foundation" {
     error_message = "A deploy may add the notification key and see that it exists, never read it."
   }
   assert {
-    condition     = length(google_cloud_run_domain_mapping.web) == 0 && length(google_cloud_scheduler_job.digest) == 0
-    error_message = "The domain and the schedule come in later steps."
+    condition     = length(google_cloud_run_domain_mapping.web) == 0 && length(google_cloud_scheduler_job.digest) == 0 && length(google_cloud_scheduler_job.alert_check) == 0
+    error_message = "The domain and the schedules that send email come in later steps."
   }
 }
 
@@ -82,6 +83,10 @@ run "services_are_capped_and_only_web_is_public" {
   assert {
     condition     = local.api_settings.env["MEDI_OWNEREMAIL"] == "andy@example.com" && !contains(local.api_settings.publicEnv, "MEDI_OWNEREMAIL")
     error_message = "The owner is alert_email unless owner_email says otherwise, and a deploy must not print it."
+  }
+  assert {
+    condition     = local.api_settings.env["MEDI_CAIC_COLLECT"] == "true" && !contains(keys(local.digest_settings.env), "MEDI_CAIC_COLLECT")
+    error_message = "Only the API collects CAIC's avalanches."
   }
   assert {
     condition     = !contains(keys(local.api_settings.env), "MEDI_DIGEST_FROM")
@@ -272,12 +277,77 @@ run "everything_on" {
     error_message = "A digest run must not retry or outlast the 15 minutes to the next one."
   }
   assert {
-    condition     = toset(keys(local.digest_settings.secrets)) == toset(["MEDI_ANTHROPIC_APIKEY", "MEDI_CAIC_OWNEREMAIL", "MEDI_PUSH_PRIVATEKEY", "MEDI_RESEND_APIKEY"])
+    condition     = toset(keys(local.digest_settings.secrets)) == toset(["MEDI_ANTHROPIC_APIKEY", "MEDI_CAIC_OWNEREMAIL", "MEDI_RESEND_APIKEY"])
     error_message = "The job's secrets must come from Secret Manager, not plain values."
   }
   assert {
     condition     = length(google_monitoring_alert_policy.site_down) == 1 && length(google_monitoring_alert_policy.digest) == 1 && length(google_cloud_scheduler_job.digest) == 3 && alltrue([for j in google_cloud_scheduler_job.digest : j.time_zone == "America/Denver"])
     error_message = "The digest must start from 05:30 to 07:30 Denver time, with the site and the digest alerting."
+  }
+}
+
+run "the_alert_job_runs_all_day_with_only_its_two_keys" {
+  command = plan
+
+  variables {
+    digest_from             = "Medi <digest@example.com>"
+    digest_schedule_enabled = true
+  }
+
+  assert {
+    condition     = google_cloud_scheduler_job.alert_check[0].schedule == "10,40 * * * *" && google_cloud_scheduler_job.alert_check[0].time_zone == "America/Denver" && length(google_cloud_scheduler_job.alert_check[0].retry_config) == 0
+    error_message = "The job must start every 30 minutes, day and night, with no scheduler retries."
+  }
+  assert {
+    condition = (
+      google_cloud_run_v2_job.alert_check.name == "medi-alerts" &&
+      google_cloud_run_v2_job.alert_check.template[0].task_count == 1 &&
+      google_cloud_run_v2_job.alert_check.template[0].parallelism == 1 &&
+      local.alert_check_settings.maxRetries == 0 &&
+      tonumber(trimsuffix(local.alert_check_settings.timeout, "s")) < 300
+    )
+    error_message = "A run must be one task under 5 minutes, with no retry."
+  }
+  assert {
+    condition     = local.alert_check_settings.command == "/app/alerts" && toset(keys(local.alert_check_settings.env)) == toset(["MEDI_APP_USERAGENT", "MEDI_AUTH_PROJECTID", "MEDI_DIGEST_FROM", "MEDI_PUBLIC_URL"])
+    error_message = "Each deploy must ship the alert command and every setting it refuses to start without."
+  }
+  assert {
+    condition = (
+      toset(keys(local.alert_check_settings.secrets)) == toset(["MEDI_PUSH_PRIVATEKEY", "MEDI_RESEND_APIKEY"]) &&
+      local.alert_check_settings.secrets["MEDI_PUSH_PRIVATEKEY"] == "medi-push-private-key:latest" &&
+      local.alert_check_settings.secrets["MEDI_RESEND_APIKEY"] == "medi-resend-api-key:latest"
+    )
+    error_message = "The job gets the Resend key and the notification key, and no other secret."
+  }
+  assert {
+    condition = (
+      google_service_account.alert_check.account_id == "medi-alerts" &&
+      google_project_iam_member.firestore["alert-check"].role == "roles/datastore.user" &&
+      google_project_iam_member.alert_check_reads_accounts.role == "roles/firebaseauth.viewer"
+    )
+    error_message = "The job needs an account of its own that uses Firestore and only reads sign-in accounts."
+  }
+  assert {
+    condition     = google_cloud_run_v2_job_iam_member.scheduler_runs_alert_check.name == "medi-alerts" && google_cloud_run_v2_job_iam_member.scheduler_runs_alert_check.role == "roles/run.invoker"
+    error_message = "The scheduler's account must be able to start the job, and nothing more."
+  }
+  assert {
+    condition = (
+      google_cloud_run_v2_job_iam_member.deployer_alert_check.name == "medi-alerts" &&
+      google_cloud_run_v2_job_iam_member.deployer_alert_check.role == "roles/run.developer" &&
+      google_service_account_iam_member.deployer_acts_as["alert-check"].role == "roles/iam.serviceAccountUser" &&
+      contains(keys(google_secret_manager_secret.runtime_settings), "medi-alerts")
+    )
+    error_message = "A deploy must be able to update the job, act as its account and find its settings."
+  }
+  assert {
+    condition     = google_monitoring_alert_policy.alert_check[0].conditions[0].condition_threshold[0].threshold_value == 2 && google_monitoring_alert_policy.alert_check[0].conditions[0].condition_threshold[0].aggregations[0].alignment_period == "4800s"
+    error_message = "3 failures in 80 minutes, which hold at most 3 runs, must send an email, and fewer must not."
+  }
+  assert {
+    condition     = local.digest_settings.env["MEDI_DIGEST_ALERTS"] == "off"
+    error_message = "The digest must stop running the alert check once the job exists."
   }
 }
 

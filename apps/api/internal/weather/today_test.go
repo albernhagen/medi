@@ -438,13 +438,13 @@ func TestMean_GivenSkewedValues_ThenIsTheAverageNotTheMiddle(t *testing.T) {
 	}
 }
 
-// rainAnswer is days days of rain at 35°F from GEM and ECMWF: no snow at the place's own elevation.
+// rainAnswer is days days of rain at 38°F from GEM and ECMWF: no snow at the place's own elevation.
 func rainAnswer(days int) *openmeteo.ForecastAPIResponse {
 	r := coldStormAnswer(days)
 	n := days * 24
 	h := &r.Hourly
-	h.SnowfallGemSeamless, h.Temperature2MGemSeamless = hours(n, 0), hours(n, 35)
-	h.SnowfallEcmwfIfs, h.Temperature2MEcmwfIfs = hours(n, 0), hours(n, 35)
+	h.SnowfallGemSeamless, h.Temperature2MGemSeamless = hours(n, 0), hours(n, 38)
+	h.SnowfallEcmwfIfs, h.Temperature2MEcmwfIfs = hours(n, 0), hours(n, 38)
 	h.SnowfallNcepNbmConus, h.PrecipitationNcepNbmConus, h.Temperature2MNcepNbmConus = nil, nil, nil
 	return r
 }
@@ -461,7 +461,7 @@ func TestGetToday_GivenOtherElevations_ThenTheirSnowIsWorkedOutFromTheSameForeca
 		t.Errorf("calls = %d, want 1: other elevations must not fetch", fetcher.calls)
 	}
 	if today.Next24h == nil || today.Next24h.High != 0 {
-		t.Fatalf("own 24 h = %+v, want no snow at 35°F", today.Next24h)
+		t.Fatalf("own 24 h = %+v, want no snow at 38°F", today.Next24h)
 	}
 	// 17,000 ft is more than 6,000 ft above the place's own, so it is left out.
 	if len(today.AtElevations) != 1 || today.AtElevations[0].Feet != 12000 {
@@ -473,12 +473,12 @@ func TestGetToday_GivenOtherElevations_ThenTheirSnowIsWorkedOutFromTheSameForeca
 	} else if r := up.Next7d; r.Average < r.Low || r.Average > r.High || r.LikelyLow < r.Low || r.LikelyHigh > r.High || r.LikelyHigh <= 0 {
 		t.Errorf("12,000 ft 7 days = %+v, want its own average and likely range", r)
 	}
-	if *fetcher.resp.Hourly.Temperature2MGemSeamless[0] != 35 {
+	if *fetcher.resp.Hourly.Temperature2MGemSeamless[0] != 38 {
 		t.Error("the stored answer was changed")
 	}
 }
 
-// Rain at 35°F at 10,000 ft with the freezing level at 11,000 ft: 2,000 ft up it is dry snow, below freezing.
+// Rain at 38°F at 10,000 ft with the freezing level at 11,000 ft: 2,000 ft up it is dry snow, below freezing.
 func TestGetToday_GivenAnotherElevation_ThenEveryValueThatDependsOnHeightIsForIt(t *testing.T) {
 	r := rainAnswer(8)
 	h, n := &r.Hourly, 8*24

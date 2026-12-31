@@ -302,6 +302,7 @@ describe("the readings as the stake moves (MEDI-620)", () => {
       ...e,
       snowTotal: cut(e.snowTotal),
       gust: cut(e.gust),
+      temperature: cut(e.temperature),
     }));
     return { status: "ready", view: { ...panel.view, ensembles } };
   };

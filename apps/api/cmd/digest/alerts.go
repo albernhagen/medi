@@ -43,8 +43,11 @@ func (a alertStep) run(ctx context.Context) {
 
 // openAlerts builds the step over the digest's adapters and its avalanche service, whose cache the check
 // shares. It returns nil, with the reason logged, when it can't: the digest runs all the same. A push key it
-// can't read turns off only the notifications.
+// can't read turns off only the notifications. It is also nil when MEDI_DIGEST_ALERTS is "off".
 func openAlerts(s settings, a adapters, forecast func(lat, lon float64) (*avalanche.AvalancheForecast, error), resendURL string) func(ctx context.Context) {
+	if s.alertsOff {
+		return nil
+	}
 	mailer := a.mailer
 	if s.real {
 		var err error
