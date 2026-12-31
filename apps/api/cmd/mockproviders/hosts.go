@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"medi/internal/avalanchelog/caiclog/caiclogtest"
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/eccc"
 )
@@ -40,7 +41,8 @@ func (p *proxy) standIns() map[string]*http.ServeMux {
 		},
 		"api.avalanche.state.co.us": {
 			"GET /robots.txt":                    p.coloradoRobots,
-			"GET /api/v2/avalanche_observations": p.coloradoAvalanches,
+			"GET /api/v2/avalanche_observations": p.coloradoFeed(caiclogtest.Answer),
+			"GET /api/v2/observation_reports":    p.coloradoFeed(caiclogtest.Reports),
 		},
 		"api.weather.gov": {
 			"GET /points/{point}":                               p.nwsPoint,

@@ -58,6 +58,7 @@ func TestPage_MapsTheUsableRecordsAndDropsTheOthers(t *testing.T) {
 				DestructiveSize: avalanchelogtest.Number(2.0), RelativeSize: avalanchelogtest.Number(3.0),
 				Trigger: "person", Type: "slab", Problem: "stormSlab", Aspects: []string{"N"}, Elevations: []string{"aboveTreeline"},
 				Given: avalanchelog.Given{Size: "D2 R3", Aspect: "N", Elevation: ">TL", Trigger: "AS", Problem: "storm"}}},
+			FieldReport: "report_invented-report-skier",
 		},
 		{
 			Source: "caic", SourceID: "9000001", URL: caiclog.PageURL, ObservedOn: "2026-12-23",
@@ -66,6 +67,7 @@ func TestPage_MapsTheUsableRecordsAndDropsTheOthers(t *testing.T) {
 			Avalanches: []avalanchelog.Avalanche{{
 				DestructiveSize: avalanchelogtest.Number(1.5), Trigger: "natural", Type: "loose", Aspects: []string{}, Elevations: []string{"belowTreeline"},
 				Given: avalanchelog.Given{Size: "D1.5", Aspect: "All", Elevation: "<TL", Trigger: "N", Problem: "moon_slab"}}},
+			FieldReport: "report_invented-report-natural",
 		},
 	}
 	if !reflect.DeepEqual(page.Reports, want) {
@@ -189,15 +191,16 @@ func TestAllowed_FollowsRobots(t *testing.T) {
 		blocked bool
 		failed  bool
 	}{
-		"no rules":          {200, "", false, false},
-		"no file":           {404, "", false, false},
-		"another path":      {200, "User-agent: *\nDisallow: /admin", false, false},
-		"disallowed":        {200, "User-agent: *\nDisallow: /api/", true, false},
-		"disallowed for us": {200, "User-agent: medi-test\nDisallow: /", true, false},
-		"401":               {401, "", true, false},
-		"403":               {403, "", true, false},
-		"429":               {429, "", true, false},
-		"503":               {503, "", false, true},
+		"no rules":                 {200, "", false, false},
+		"no file":                  {404, "", false, false},
+		"another path":             {200, "User-agent: *\nDisallow: /admin", false, false},
+		"disallowed":               {200, "User-agent: *\nDisallow: /api/", true, false},
+		"disallowed field reports": {200, "User-agent: *\nDisallow: /api/v2/observation_reports", true, false},
+		"disallowed for us":        {200, "User-agent: medi-test\nDisallow: /", true, false},
+		"401":                      {401, "", true, false},
+		"403":                      {403, "", true, false},
+		"429":                      {429, "", true, false},
+		"503":                      {503, "", false, true},
 	} {
 		feed.Robots(tc.status, tc.body)
 		err := source.Allowed(context.Background())

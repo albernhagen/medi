@@ -69,6 +69,20 @@ const (
 	ProblemGlide              = "glide"
 )
 
+// Signs of instability. SignNone means the observer looked and saw neither of the others.
+const (
+	SignCracking   = "cracking"
+	SignCollapsing = "collapsing"
+	SignNone       = "none"
+)
+
+// Sign is a sign of instability in Medi's code.
+type Sign struct {
+	Code string
+	// Strength is the source's own word for how strong it was, such as "Moderate"; empty when not given.
+	Strength string
+}
+
 // Aspects are the compass points a slope faces, in order.
 var Aspects = []string{"N", "NE", "E", "SE", "S", "SW", "W", "NW"}
 
@@ -104,6 +118,16 @@ type Report struct {
 	// Incident is true when the source marked the report as an accident or a close call. False is left out of
 	// the hash, so reports stored before this field keep theirs.
 	Incident bool `json:",omitempty"`
+	// Signs are cracking, collapsing or both, or none; empty when the source said nothing about either. Like
+	// Incident, each field from here to FieldReport is left out of the hash when it is empty.
+	Signs []Sign `json:",omitempty"`
+	// WeakLayers are the weak layers the report names, as plain text.
+	WeakLayers string `json:",omitempty"`
+	// Approximate is true when the source doesn't give the exact place.
+	Approximate bool `json:",omitempty"`
+	// FieldReport is the SourceID of the report this avalanche was seen in, for a source that gives its
+	// avalanches one by one. Service.Near puts the two together.
+	FieldReport string `json:",omitempty"`
 	// CollectedAt is when Medi last wrote it.
 	CollectedAt time.Time `json:"-"`
 	// RemovedAt is when Medi found the source no longer had it. Zero means it is shown.
@@ -202,8 +226,39 @@ type Nearby struct {
 // DistanceMiles is the distance to 0.1 mile.
 func (n Nearby) DistanceMiles() float64 { return math.Round(n.DistanceKm/kmPerMile*10) / 10 }
 
-// Summary counts the avalanches of some reports.
+// joinFieldReports moves the avalanches a source gave one by one into the field report they were seen in, when
+// that is in the list too, so one event shows once. The report keeps its own place and day, and gains the
+// avalanche's words after its own. It changes nothing the store holds.
+func joinFieldReports(reports []Nearby) []Nearby {
+	type name struct{ source, id string }
+	fieldReports := map[name]*Nearby{}
+	for i, r := range reports {
+		if r.FieldReport == "" {
+			fieldReports[name{r.Source, r.SourceID}] = &reports[i]
+		}
+	}
+	joined := map[name]bool{}
+	for _, a := range reports {
+		r := fieldReports[name{a.Source, a.FieldReport}]
+		if a.FieldReport == "" || r == nil {
+			continue
+		}
+		joined[name{a.Source, a.SourceID}] = true
+		r.Avalanches = slices.Concat(r.Avalanches, a.Avalanches)
+		r.SawAvalanche, r.Incident = true, r.Incident || a.Incident
+		if !strings.Contains(r.Text, a.Text) {
+			r.Text = strings.TrimSpace(r.Text + "\n\n" + a.Text)
+		}
+	}
+	return slices.DeleteFunc(reports, func(r Nearby) bool { return joined[name{r.Source, r.SourceID}] })
+}
+
+// Summary counts some reports and their avalanches.
 type Summary struct {
+	Reports int
+	// Cracking and Collapsing are how many reports have that sign.
+	Cracking   int
+	Collapsing int
 	Avalanches int
 	// LargestSize is the largest destructive size; nil when no avalanche has one.
 	LargestSize *float64
@@ -221,11 +276,17 @@ type RoseCount struct {
 	Count     int
 }
 
-// Summarise counts the avalanches of the reports.
+// Summarise counts the reports and their avalanches.
 func Summarise(reports []Nearby) Summary {
-	s := Summary{Rose: []RoseCount{}}
+	s := Summary{Reports: len(reports), Rose: []RoseCount{}}
 	cells := map[[2]string]int{}
 	for _, r := range reports {
+		if r.shows(SignCracking) {
+			s.Cracking++
+		}
+		if r.shows(SignCollapsing) {
+			s.Collapsing++
+		}
 		for _, a := range r.Avalanches {
 			s.Avalanches++
 			if a.Trigger == TriggerPerson {
@@ -250,6 +311,10 @@ func Summarise(reports []Nearby) Summary {
 		}
 	}
 	return s
+}
+
+func (r Report) shows(code string) bool {
+	return slices.ContainsFunc(r.Signs, func(s Sign) bool { return s.Code == code })
 }
 
 func orUnknown(codes []string) []string {

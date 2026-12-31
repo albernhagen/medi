@@ -142,6 +142,23 @@ func TestCollect_GivenTheOlderValuesSeenInRealAnswers_ThenAllAreMapped(t *testin
 	}
 }
 
+func TestCollect_MapsTheInstabilityCodesToSigns(t *testing.T) {
+	cracking, collapsing, none := avalanchelog.Sign{Code: "cracking"}, avalanchelog.Sign{Code: "collapsing"}, avalanchelog.Sign{Code: "none"}
+	for codes, want := range map[string][]avalanchelog.Sign{
+		`["whumpfing","shootingCracks"]`: {cracking, collapsing},
+		`["shootingCracks","newSnow"]`:   {cracking},
+		`["none"]`:                       {none},
+		`["windLoading"]`:                nil,
+		`["none","windLoading"]`:         nil,
+		`null`:                           nil,
+	} {
+		r := collect(t, `{"submissionID":"a","date":"2026-12-24","location":{"latitude":51.3,"longitude":-117.5},"instability":`+codes+`}`).Reports[0]
+		if !reflect.DeepEqual(r.Signs, want) {
+			t.Errorf("%s: %+v, want %+v", codes, r.Signs, want)
+		}
+	}
+}
+
 func TestCollect_PicksTheDay(t *testing.T) {
 	for _, tc := range []struct{ name, fields, want string }{
 		{"the typed day", `"date":"2026-12-24","submissionDatetime":"2026-12-25T03:00:00Z"`, "2026-12-24"},

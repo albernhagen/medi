@@ -128,8 +128,8 @@ type CAICConfig struct {
 	// owner's (ADR-0144). MEDI_CAIC_OWNEREMAIL. Empty, the default, names nobody; the owner can also
 	// choose people on the Admin page (ADR-0239). Never log it.
 	OwnerEmail string
-	// Collect is MEDI_CAIC_COLLECT: whether the API reads the avalanches reported to CAIC and stores them
-	// (MEDI-691, ADR-0327). Off by default, on in prod. It has nothing to do with who may see them.
+	// Collect is MEDI_CAIC_COLLECT: whether the API reads the avalanches and field reports sent to CAIC and
+	// stores them (MEDI-691, ADR-0327). Off by default, on in prod. It has nothing to do with who may see them.
 	Collect bool
 }
 

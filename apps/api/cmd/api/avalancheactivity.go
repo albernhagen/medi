@@ -52,9 +52,18 @@ type ActivityReportResponse struct {
 	Longitude     float64 `json:"longitude" example:"-117.52"`
 	DistanceMiles float64 `json:"distanceMiles" example:"4.2"`
 	Title         string  `json:"title"`
-	Region        string  `json:"region" example:"Selkirks"`
+	// Region is the mountain region or backcountry zone.
+	Region string `json:"region" example:"Selkirks"`
+	// ApproximateLocation is true when the source doesn't give the exact place. Distance and position are then
+	// approximate too.
+	ApproximateLocation bool `json:"approximateLocation"`
 	// Text keeps its line breaks.
-	Text         string `json:"text"`
+	Text string `json:"text"`
+	// InstabilitySigns are cracking, collapsing (whumpfing) or both, or none when the observer saw neither.
+	// Empty means the report says nothing about them.
+	InstabilitySigns []ActivitySignResponse `json:"instabilitySigns"`
+	// WeakLayers are the weak layers the report names, as a stranger's plain text; empty when it names none.
+	WeakLayers   string `json:"weakLayers" example:"Facets near the ground"`
 	SawAvalanche bool   `json:"sawAvalanche"`
 	// Caught and Killed count people over the whole report; null when the source didn't say.
 	Caught *int `json:"caught" extensions:"x-nullable"`
@@ -62,6 +71,13 @@ type ActivityReportResponse struct {
 	// Incident is true when the source marked the report as an accident or a close call. Only CAIC does.
 	Incident   bool                        `json:"incident"`
 	Avalanches []ActivityAvalancheResponse `json:"avalanches"`
+}
+
+// ActivitySignResponse is one sign of instability, in Medi's codes, the same for every source.
+type ActivitySignResponse struct {
+	Code string `json:"code" enums:"cracking,collapsing,none"`
+	// Strength is the source's own word for how strong it was; empty when not given. Only CAIC gives it.
+	Strength string `json:"strength" example:"Moderate"`
 }
 
 // ActivityAvalancheResponse is one avalanche, in Medi's codes, the same for every source.
@@ -81,9 +97,14 @@ type ActivityAvalancheResponse struct {
 	Elevations []string `json:"elevations" example:"aboveTreeline"`
 }
 
-// ActivitySummaryResponse counts every avalanche found, listed or not.
+// ActivitySummaryResponse counts every report and avalanche found, listed or not.
 type ActivitySummaryResponse struct {
-	Avalanches int `json:"avalanches" example:"5"`
+	// Reports is the same number as total.
+	Reports int `json:"reports" example:"12"`
+	// ReportsWithCracking and ReportsWithCollapsing are how many reports have that sign of instability.
+	ReportsWithCracking   int `json:"reportsWithCracking" example:"2"`
+	ReportsWithCollapsing int `json:"reportsWithCollapsing" example:"1"`
+	Avalanches            int `json:"avalanches" example:"5"`
 	// LargestSize is the largest destructive size; null when no avalanche has one.
 	LargestSize *float64 `json:"largestSize" extensions:"x-nullable" example:"2.5"`
 	// PersonTriggered is how many avalanches people set off.
@@ -116,7 +137,7 @@ type ActivitySourceResponse struct {
 
 // handleGetAvalancheActivity godoc
 // @Summary Get avalanche activity near a point
-// @Description Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The sources are Avalanche Canada's public reports and, in and near Colorado, the avalanches reported to CAIC. Only the accounts that may read CAIC's Regional Discussion get CAIC's: for any other account they are not in the reports, the counts or the sources. 503 with code store_unavailable means the store can't be read.
+// @Description Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The sources are Avalanche Canada's public reports and, in and near Colorado, the avalanches and field reports CAIC has. A report comes with or without an avalanche, and a CAIC avalanche is listed inside its field report when Medi has both. Only the accounts that may read CAIC's Regional Discussion get CAIC's: for any other account they are not in the reports, the counts or the sources. 503 with code store_unavailable means the store can't be read.
 // @Tags avalanche
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(51.3014)
@@ -150,7 +171,8 @@ func toAvalancheActivityResponse(found avalanchelog.Found, days int) AvalancheAc
 	resp := AvalancheActivityResponse{
 		Days: days, RadiusKm: avalanchelog.RadiusKm, Total: len(found.Reports),
 		Reports: []ActivityReportResponse{}, Sources: []ActivitySourceResponse{},
-		Summary: ActivitySummaryResponse{Avalanches: summary.Avalanches, LargestSize: summary.LargestSize,
+		Summary: ActivitySummaryResponse{Reports: summary.Reports, ReportsWithCracking: summary.Cracking,
+			ReportsWithCollapsing: summary.Collapsing, Avalanches: summary.Avalanches, LargestSize: summary.LargestSize,
 			PersonTriggered: summary.PersonTriggered, Rose: []ActivityRoseResponse{}},
 	}
 	for _, cell := range summary.Rose {
@@ -168,7 +190,11 @@ func toAvalancheActivityResponse(found avalanchelog.Found, days int) AvalancheAc
 			Source: r.Source, ID: r.SourceID, URL: r.URL, Date: r.ObservedOn, Latitude: r.Latitude, Longitude: r.Longitude,
 			DistanceMiles: r.DistanceMiles(),
 			Title:         r.Title, Region: r.Region, Text: r.Text, SawAvalanche: r.SawAvalanche, Caught: r.Caught, Killed: r.Killed, Incident: r.Incident,
+			ApproximateLocation: r.Approximate, InstabilitySigns: []ActivitySignResponse{}, WeakLayers: r.WeakLayers,
 			Avalanches: []ActivityAvalancheResponse{},
+		}
+		for _, sign := range r.Signs {
+			item.InstabilitySigns = append(item.InstabilitySigns, ActivitySignResponse(sign))
 		}
 		for _, a := range r.Avalanches {
 			item.Avalanches = append(item.Avalanches, ActivityAvalancheResponse{

@@ -99,6 +99,23 @@ func reportFields(r avalanchelog.Report) fields {
 	if r.Incident {
 		f["incident"] = value{BooleanValue: &r.Incident}
 	}
+	if len(r.Signs) > 0 {
+		f["signs"] = listOf(r.Signs, func(s avalanchelog.Sign) value {
+			sign := fields{}
+			sign.text("code", s.Code)
+			sign.text("strength", s.Strength)
+			return value{MapValue: &mapValue{Fields: sign}}
+		})
+	}
+	if r.WeakLayers != "" {
+		f.text("weakLayers", r.WeakLayers)
+	}
+	if r.Approximate {
+		f["approximate"] = value{BooleanValue: &r.Approximate}
+	}
+	if r.FieldReport != "" {
+		f.text("fieldReport", r.FieldReport)
+	}
 	f.text("hash", r.Hash())
 	f.time("collectedAt", r.CollectedAt)
 	f.time("removedAt", r.RemovedAt)
@@ -233,8 +250,13 @@ func (d document) report() (avalanchelog.Report, error) {
 		Activities: f["activities"].texts(), Instability: f["instability"].texts(),
 		SawAvalanche: f["sawAvalanche"].yes(), Incident: f["incident"].yes(),
 		Caught: f["caught"].count(), Killed: f["killed"].count(),
+		WeakLayers: f["weakLayers"].text(), Approximate: f["approximate"].yes(), FieldReport: f["fieldReport"].text(),
 		Avalanches:  []avalanchelog.Avalanche{},
 		CollectedAt: collected, RemovedAt: removed,
+	}
+	for _, item := range f["signs"].list() {
+		sign := item.object()
+		r.Signs = append(r.Signs, avalanchelog.Sign{Code: sign["code"].text(), Strength: sign["strength"].text()})
 	}
 	for _, item := range f["avalanches"].list() {
 		a := item.object()

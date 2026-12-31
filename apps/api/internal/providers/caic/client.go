@@ -1,7 +1,7 @@
 // Package caic reads the Colorado Avalanche Information Center: the Regional Discussion from the JSON its
-// own map page reads (MEDI-84, ADR-0068), and the reported avalanches from its unpublished feed on another
-// host (MEDI-691, ADR-0327). It only makes requests; when to ask, the account check, robots.txt rules and
-// caching live in internal/avalanche, and in internal/avalanchelog for the avalanches.
+// own map page reads (MEDI-84, ADR-0068), and the reported avalanches and field reports from its unpublished
+// feed on another host (MEDI-691, ADR-0327, MEDI-763, ADR-0339). It only makes requests; when to ask, the account check, robots.txt rules and
+// caching live in internal/avalanche, and in internal/avalanchelog for the feed.
 package caic
 
 import (
@@ -19,7 +19,7 @@ import (
 const (
 	// BaseURL is CAIC's site.
 	BaseURL = "https://avalanche.state.co.us"
-	// APIBaseURL is the host of the reported avalanches. It has its own robots.txt.
+	// APIBaseURL is the host of the reported avalanches and field reports. It has its own robots.txt.
 	APIBaseURL = "https://api.avalanche.state.co.us"
 )
 

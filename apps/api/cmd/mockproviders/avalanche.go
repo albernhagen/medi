@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"medi/internal/avalanchelog/avcanlog/avcanlogtest"
-	"medi/internal/avalanchelog/caiclog/caiclogtest"
 	"medi/internal/providers/avcan"
 )
 
@@ -306,19 +305,21 @@ func (p *proxy) coloradoRobots(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte("User-agent: *\nAllow: /\n"))
 }
 
-// coloradoAvalanches is one page of made-up avalanches near Berthoud Pass, and nothing after it. The API asks
-// for it only with MEDI_CAIC_COLLECT on.
-func (p *proxy) coloradoAvalanches(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Query().Get("page") != "1" {
-		writeJSON(w, json.RawMessage(`[]`))
-		return
+// coloradoFeed is one page of made-up avalanches or field reports near Berthoud Pass, and nothing after it. The
+// API asks for them only with MEDI_CAIC_COLLECT on.
+func (p *proxy) coloradoFeed(first func(time.Time) ([]byte, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") != "1" {
+			writeJSON(w, json.RawMessage(`[]`))
+			return
+		}
+		body, err := first(p.now())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, json.RawMessage(body))
 	}
-	body, err := caiclogtest.Answer(p.now())
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, json.RawMessage(body))
 }
 
 func (p *proxy) coloradoAreas(w http.ResponseWriter, _ *http.Request) {

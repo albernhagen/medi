@@ -510,13 +510,12 @@ func TestBackfill_GivenAMonthWithNoUsableReport_ThenItStaysThere(t *testing.T) {
 	}
 }
 
-// Version 1 read the short elevation band codes of older reports as no band (MEDI-822), so a finished
-// version 1 backfill is read again, once.
-func TestBackfill_GivenAVersion1Backfill_ThenItStartsAgainFromTodayOnce(t *testing.T) {
+// Version 2 stored no signs of instability (MEDI-763), so a finished version 2 backfill is read again, once.
+func TestBackfill_GivenAVersion2Backfill_ThenItStartsAgainFromTodayOnce(t *testing.T) {
 	source := &fakeSource{}
 	service, store, c, _ := setup(source, true)
 	_ = store.UpdateState(context.Background(), "avcan", func(state avalanchelog.State) (avalanchelog.State, bool) {
-		state.CollectedAt, state.BackfilledTo, state.BackfillVersion = avalanchelogtest.At.Add(-time.Hour), avalanchelog.BackfillUntil, "1"
+		state.CollectedAt, state.BackfilledTo, state.BackfillVersion = avalanchelogtest.At.Add(-time.Hour), avalanchelog.BackfillUntil, "2"
 		return state, true
 	})
 	near(t, service, 7)
@@ -580,7 +579,7 @@ func TestSummarise_CountsAvalanchesSizesPeopleAndTheRose(t *testing.T) {
 		{Trigger: avalanchelog.TriggerUnknown},
 	}
 	got := avalanchelog.Summarise([]avalanchelog.Nearby{r, {Report: report("b", "2026-12-24")}})
-	want := avalanchelog.Summary{Avalanches: 3, LargestSize: avalanchelogtest.Number(3.0), PersonTriggered: 1, Rose: []avalanchelog.RoseCount{
+	want := avalanchelog.Summary{Reports: 2, Avalanches: 3, LargestSize: avalanchelogtest.Number(3.0), PersonTriggered: 1, Rose: []avalanchelog.RoseCount{
 		{Aspect: "N", Elevation: "aboveTreeline", Count: 2}, {Aspect: "NE", Elevation: "aboveTreeline", Count: 1},
 		{Aspect: "unknown", Elevation: "unknown", Count: 1}}}
 	if !reflect.DeepEqual(got, want) {

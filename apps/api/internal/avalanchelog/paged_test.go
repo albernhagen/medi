@@ -33,6 +33,8 @@ type fakePages struct {
 	beforeHistory int
 	outside       bool
 	gate          chan struct{}
+	// others are the source's other feeds.
+	others []avalanchelog.Feed
 }
 
 func (f *fakePages) Info() avalanchelog.Info {
@@ -46,6 +48,10 @@ func (f *fakePages) Allowed(context.Context) error {
 		<-f.gate
 	}
 	return f.robots
+}
+
+func (f *fakePages) Feeds() []avalanchelog.Feed {
+	return append([]avalanchelog.Feed{{ID: avalanchelog.CAIC, RecentPages: 5, OlderPages: 5, Page: f.Page}}, f.others...)
 }
 
 func (f *fakePages) Page(_ context.Context, number int) (avalanchelog.Page, error) {

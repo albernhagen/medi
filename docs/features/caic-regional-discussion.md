@@ -20,7 +20,7 @@ On a forecast page whose avalanche forecast comes from the Colorado Avalanche In
 - **The limit is 3 people in all**, counting everyone the setting names, invited or not. The API refuses to turn on a fourth, and the page says the limit is 3. If more end up chosen, because the setting grew later, people the setting names come first and then the chosen ones by email. The rest get the link, and the page says so beside their switch.
 - **When the choices can't be read,** everyone the setting doesn't name gets the link. The rest of the forecast page isn't affected.
 
-The same accounts, and nobody else, get the avalanches reported to CAIC from `GET /avalanche/activity` ([avalanche activity](avalanche-activity.md), MEDI-691).
+The same accounts, and nobody else, get the avalanches and field reports sent to CAIC from `GET /avalanche/activity` ([avalanche activity](avalanche-activity.md), MEDI-691, MEDI-763).
 
 ## Setup
 

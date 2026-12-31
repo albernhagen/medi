@@ -487,7 +487,9 @@ func TestTheAvalancheLogFillsFromTheStandInForCAIC(t *testing.T) {
 		Paged: caiclog.New(caic.NewAPIClient(quiet, userAgent), userAgent, time.Now),
 		Sleep: func(context.Context, time.Duration) error { return nil }})
 	found, err := stored.Near(t.Context(), 39.7982, -105.7770, 7, avalanchelog.Access{CAIC: true})
-	if err != nil || len(found.Reports) != 2 || !found.Reports[0].Incident || found.Credits[0].Status == avalanchelog.StatusFailed {
+	// Today's report has cracks and no avalanche, and the skier's avalanche of the day before is in its report.
+	if err != nil || len(found.Reports) < 2 || found.Reports[0].SawAvalanche || len(found.Reports[0].Signs) != 2 ||
+		!found.Reports[1].Incident || len(found.Reports[1].Avalanches) != 1 || found.Credits[0].Status == avalanchelog.StatusFailed {
 		t.Errorf("%+v, %v", found, err)
 	}
 }

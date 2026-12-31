@@ -1,6 +1,7 @@
 // Package caiclog is the Colorado Avalanche Information Center's adapter for avalanchelog.PagedSource
-// (MEDI-691, ADR-0327): it reads the avalanches reported to CAIC from its unpublished feed and turns CAIC's
-// codes into Medi's. This is the only place that knows both.
+// (MEDI-691, ADR-0327): it reads the avalanches reported to CAIC, and the field reports with and without one
+// (MEDI-763, ADR-0339), from its unpublished feed and turns CAIC's codes into Medi's. This is the only place
+// that knows both.
 //
 // It knows nothing about who may read the reports. avalanchelog.Access decides that when they are served.
 package caiclog
@@ -47,14 +48,15 @@ const (
 	west, east   = -109.7, -101.4
 )
 
-// Client reads CAIC's feed. caic.Client satisfies it. Both methods give a refusal as its status:
-// GetAvalancheObservations as a *caic.StatusError.
+// Client reads CAIC's feed. caic.Client satisfies it. Each method gives a refusal as its status: the two that
+// read a page as a *caic.StatusError.
 type Client interface {
 	GetRobots() (*caic.RobotsResponse, error)
 	GetAvalancheObservations(ctx context.Context, page int) (caic.ObservationPage, error)
+	GetFieldReports(ctx context.Context, page int) (caic.ReportPage, error)
 }
 
-// Source is the avalanches reported to CAIC.
+// Source is the avalanches and field reports CAIC has.
 type Source struct {
 	client    Client
 	userAgent string
@@ -78,7 +80,15 @@ func (s *Source) Covers(latitude, longitude float64) bool {
 	return latitude >= south && latitude <= north && longitude >= west && longitude <= east
 }
 
-// Allowed reads robots.txt. A 401, 403 or 429 is a refusal. Any other 4xx means there are no rules, and a
+// Feeds are the avalanches, of every winter Medi wants, and the field reports, of the current one.
+func (s *Source) Feeds() []avalanchelog.Feed {
+	return []avalanchelog.Feed{
+		{ID: avalanchelog.CAIC, RecentPages: 5, OlderPages: 5, Page: s.Page},
+		{ID: ReportsFeed, RecentPages: 3, OlderPages: 3, Page: s.ReportPage},
+	}
+}
+
+// Allowed reads robots.txt, which must allow both feeds. A 401, 403 or 429 is a refusal. Any other 4xx means there are no rules, and a
 // 5xx or no answer is a failure (RFC 9309).
 func (s *Source) Allowed(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
@@ -90,7 +100,7 @@ func (s *Source) Allowed(ctx context.Context) error {
 		return err
 	case refused(robots.StatusCode):
 		return fmt.Errorf("%w: robots.txt answered HTTP %d", avalanchelog.ErrBlocked, robots.StatusCode)
-	case robots.StatusCode == http.StatusOK && !avalanche.RobotsAllows(robots.Body, s.userAgent, caic.ObservationsPath(1)):
+	case robots.StatusCode == http.StatusOK && !s.robotsAllow(robots.Body):
 		return fmt.Errorf("%w: robots.txt disallows it", avalanchelog.ErrBlocked)
 	case robots.StatusCode == http.StatusOK, robots.StatusCode >= 400 && robots.StatusCode < 500:
 		return nil
@@ -99,24 +109,42 @@ func (s *Source) Allowed(ctx context.Context) error {
 	}
 }
 
+func (s *Source) robotsAllow(robots string) bool {
+	return avalanche.RobotsAllows(robots, s.userAgent, caic.ObservationsPath(1)) && avalanche.RobotsAllows(robots, s.userAgent, caic.ReportsPath(1))
+}
+
 func refused(status int) bool {
 	return status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusTooManyRequests
 }
 
 var validID = regexp.MustCompile(`^[A-Za-z0-9-]{1,100}$`)
 
-// Page reads one page.
+// refusal marks an error of the client as ErrBlocked when CAIC refused the request.
+func refusal(err error) error {
+	var status *caic.StatusError
+	if errors.As(err, &status) && refused(status.StatusCode) {
+		return fmt.Errorf("%w: %w", avalanchelog.ErrBlocked, err)
+	}
+	return err
+}
+
+// observedDay is the day of an observation in Colorado: an evening there is the next day in UTC. False when it
+// has no usable time or is dated too far ahead.
+func (s *Source) observedDay(at caic.Text) (string, bool) {
+	observed, err := time.Parse(time.RFC3339, strings.TrimSpace(string(at)))
+	if err != nil || observed.After(s.now().Add(maxAhead)) {
+		return "", false
+	}
+	return observed.In(denver).Format(time.DateOnly), true
+}
+
+// Page reads one page of avalanches.
 func (s *Source) Page(ctx context.Context, number int) (avalanchelog.Page, error) {
 	list, err := s.client.GetAvalancheObservations(ctx, number)
 	if err != nil {
-		var status *caic.StatusError
-		if errors.As(err, &status) && refused(status.StatusCode) {
-			return avalanchelog.Page{}, fmt.Errorf("%w: %w", avalanchelog.ErrBlocked, err)
-		}
-		return avalanchelog.Page{}, err
+		return avalanchelog.Page{}, refusal(err)
 	}
 	page := avalanchelog.Page{Batch: avalanchelog.Batch{Unreadable: list.Skipped}, BeforeHistory: len(list.Items) > 0}
-	latest := s.now().Add(maxAhead)
 	for _, o := range list.Items {
 		// Only when every report is too old: one wrong year must not end the history.
 		if year, err := strconv.Atoi(string(o.WaterYear)); err != nil || year >= firstWaterYear {
@@ -132,12 +160,10 @@ func (s *Source) Page(ctx context.Context, number int) (avalanchelog.Page, error
 			continue
 		}
 		page.IDs = append(page.IDs, id)
-		observed, err := time.Parse(time.RFC3339, strings.TrimSpace(string(o.ObservedAt)))
-		if err != nil || observed.After(latest) {
+		day, ok := s.observedDay(o.ObservedAt)
+		if !ok {
 			continue
 		}
-		// The day it was in Colorado: an evening there is the next day in UTC.
-		day := observed.In(denver).Format(time.DateOnly)
 		if page.Oldest == "" || day < page.Oldest {
 			page.Oldest = day
 		}
@@ -169,7 +195,8 @@ func toReport(id, day string, o caic.AvalancheObservation) (avalanchelog.Report,
 		Region: plainText(o.Area, maxAreaBytes), Text: plainText(o.Comments, maxTextBytes),
 		Activities: []string{}, Instability: []string{},
 		SawAvalanche: true, Incident: o.IsIncident == "true",
-		Avalanches: []avalanchelog.Avalanche{toAvalanche(o)},
+		Avalanches:  []avalanchelog.Avalanche{toAvalanche(o)},
+		FieldReport: fieldReportID(o.ObservationReport.ID),
 	}, true
 }
 

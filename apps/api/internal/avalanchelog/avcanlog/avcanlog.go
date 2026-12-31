@@ -98,7 +98,7 @@ func toReport(id string, sub avcan.Submission, today string) (avalanchelog.Repor
 		Source: avalanchelog.AvalancheCanada, SourceID: id, URL: PageURL,
 		ObservedOn: observed, PostedAt: posted.UTC(), Latitude: lat, Longitude: lon,
 		Title: text(sub.Title, maxTitleBytes), Region: text(sub.Region, maxTitleBytes), Text: text(sub.Comments, maxTextBytes),
-		Activities: codes(sub.Activities), Instability: codes(sub.Instability),
+		Activities: codes(sub.Activities), Instability: codes(sub.Instability), Signs: toSigns(codes(sub.Instability)),
 		SawAvalanche: strings.EqualFold(strings.TrimSpace(sub.SawAvalanche), "yes"),
 		Avalanches:   []avalanchelog.Avalanche{},
 	}
@@ -179,6 +179,23 @@ func plain(code string) string {
 		}
 		return -1
 	}, code)
+}
+
+// toSigns gives the instability codes Medi has a sign for. Wind loading and new snow are not signs of their
+// own. "none" counts only when it is the whole answer.
+func toSigns(instability []string) []avalanchelog.Sign {
+	var out []avalanchelog.Sign
+	for _, s := range []struct{ given, code string }{
+		{"shootingcracks", avalanchelog.SignCracking}, {"whumpfing", avalanchelog.SignCollapsing},
+	} {
+		if slices.ContainsFunc(instability, func(c string) bool { return plain(c) == s.given }) {
+			out = append(out, avalanchelog.Sign{Code: s.code})
+		}
+	}
+	if len(instability) == 1 && plain(instability[0]) == "none" {
+		out = append(out, avalanchelog.Sign{Code: avalanchelog.SignNone})
+	}
+	return out
 }
 
 // triggers are Avalanche Canada's codes in both shapes, and the likely spellings of the same things.

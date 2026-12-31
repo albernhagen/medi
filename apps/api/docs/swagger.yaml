@@ -47,6 +47,11 @@ definitions:
     type: object
   main.ActivityReportResponse:
     properties:
+      approximateLocation:
+        description: |-
+          ApproximateLocation is true when the source doesn't give the exact place. Distance and position are then
+          approximate too.
+        type: boolean
       avalanches:
         items:
           $ref: '#/definitions/main.ActivityAvalancheResponse'
@@ -70,6 +75,13 @@ definitions:
         description: Incident is true when the source marked the report as an accident
           or a close call. Only CAIC does.
         type: boolean
+      instabilitySigns:
+        description: |-
+          InstabilitySigns are cracking, collapsing (whumpfing) or both, or none when the observer saw neither.
+          Empty means the report says nothing about them.
+        items:
+          $ref: '#/definitions/main.ActivitySignResponse'
+        type: array
       killed:
         type: integer
         x-nullable: true
@@ -80,6 +92,7 @@ definitions:
         example: -117.52
         type: number
       region:
+        description: Region is the mountain region or backcountry zone.
         example: Selkirks
         type: string
       sawAvalanche:
@@ -98,6 +111,11 @@ definitions:
           has no known address.
         example: https://avalanche.ca/min
         type: string
+      weakLayers:
+        description: WeakLayers are the weak layers the report names, as a stranger's
+          plain text; empty when it names none.
+        example: Facets near the ground
+        type: string
     type: object
   main.ActivityRoseResponse:
     properties:
@@ -111,6 +129,20 @@ definitions:
       elevation:
         description: Elevation is belowTreeline, nearTreeline, aboveTreeline or unknown.
         example: aboveTreeline
+        type: string
+    type: object
+  main.ActivitySignResponse:
+    properties:
+      code:
+        enum:
+        - cracking
+        - collapsing
+        - none
+        type: string
+      strength:
+        description: Strength is the source's own word for how strong it was; empty
+          when not given. Only CAIC gives it.
+        example: Moderate
         type: string
     type: object
   main.ActivitySourceResponse:
@@ -153,6 +185,18 @@ definitions:
       personTriggered:
         description: PersonTriggered is how many avalanches people set off.
         example: 1
+        type: integer
+      reports:
+        description: Reports is the same number as total.
+        example: 12
+        type: integer
+      reportsWithCollapsing:
+        example: 1
+        type: integer
+      reportsWithCracking:
+        description: ReportsWithCracking and ReportsWithCollapsing are how many reports
+          have that sign of instability.
+        example: 2
         type: integer
       rose:
         description: |-
@@ -4660,10 +4704,12 @@ paths:
         store, which is collected again when it is more than 30 minutes old; when
         that fails the stored reports come back with the source marked stale. The
         sources are Avalanche Canada''s public reports and, in and near Colorado,
-        the avalanches reported to CAIC. Only the accounts that may read CAIC''s Regional
-        Discussion get CAIC''s: for any other account they are not in the reports,
-        the counts or the sources. 503 with code store_unavailable means the store
-        can''t be read.'
+        the avalanches and field reports CAIC has. A report comes with or without
+        an avalanche, and a CAIC avalanche is listed inside its field report when
+        Medi has both. Only the accounts that may read CAIC''s Regional Discussion
+        get CAIC''s: for any other account they are not in the reports, the counts
+        or the sources. 503 with code store_unavailable means the store can''t be
+        read.'
       parameters:
       - description: Latitude in decimal degrees
         example: 51.3014

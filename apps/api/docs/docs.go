@@ -831,7 +831,7 @@ const docTemplate = `{
         },
         "/avalanche/activity": {
             "get": {
-                "description": "Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The sources are Avalanche Canada's public reports and, in and near Colorado, the avalanches reported to CAIC. Only the accounts that may read CAIC's Regional Discussion get CAIC's: for any other account they are not in the reports, the counts or the sources. 503 with code store_unavailable means the store can't be read.",
+                "description": "Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The sources are Avalanche Canada's public reports and, in and near Colorado, the avalanches and field reports CAIC has. A report comes with or without an avalanche, and a CAIC avalanche is listed inside its field report when Medi has both. Only the accounts that may read CAIC's Regional Discussion get CAIC's: for any other account they are not in the reports, the counts or the sources. 503 with code store_unavailable means the store can't be read.",
                 "produces": [
                     "application/json"
                 ],
@@ -2861,6 +2861,10 @@ const docTemplate = `{
         "main.ActivityReportResponse": {
             "type": "object",
             "properties": {
+                "approximateLocation": {
+                    "description": "ApproximateLocation is true when the source doesn't give the exact place. Distance and position are then\napproximate too.",
+                    "type": "boolean"
+                },
                 "avalanches": {
                     "type": "array",
                     "items": {
@@ -2889,6 +2893,13 @@ const docTemplate = `{
                     "description": "Incident is true when the source marked the report as an accident or a close call. Only CAIC does.",
                     "type": "boolean"
                 },
+                "instabilitySigns": {
+                    "description": "InstabilitySigns are cracking, collapsing (whumpfing) or both, or none when the observer saw neither.\nEmpty means the report says nothing about them.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ActivitySignResponse"
+                    }
+                },
                 "killed": {
                     "type": "integer",
                     "x-nullable": true
@@ -2902,6 +2913,7 @@ const docTemplate = `{
                     "example": -117.52
                 },
                 "region": {
+                    "description": "Region is the mountain region or backcountry zone.",
                     "type": "string",
                     "example": "Selkirks"
                 },
@@ -2924,6 +2936,11 @@ const docTemplate = `{
                     "description": "URL is the original report, or the source's page when the report has no known address.",
                     "type": "string",
                     "example": "https://avalanche.ca/min"
+                },
+                "weakLayers": {
+                    "description": "WeakLayers are the weak layers the report names, as a stranger's plain text; empty when it names none.",
+                    "type": "string",
+                    "example": "Facets near the ground"
                 }
             }
         },
@@ -2943,6 +2960,24 @@ const docTemplate = `{
                     "description": "Elevation is belowTreeline, nearTreeline, aboveTreeline or unknown.",
                     "type": "string",
                     "example": "aboveTreeline"
+                }
+            }
+        },
+        "main.ActivitySignResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "enum": [
+                        "cracking",
+                        "collapsing",
+                        "none"
+                    ]
+                },
+                "strength": {
+                    "description": "Strength is the source's own word for how strong it was; empty when not given. Only CAIC gives it.",
+                    "type": "string",
+                    "example": "Moderate"
                 }
             }
         },
@@ -2994,6 +3029,20 @@ const docTemplate = `{
                     "description": "PersonTriggered is how many avalanches people set off.",
                     "type": "integer",
                     "example": 1
+                },
+                "reports": {
+                    "description": "Reports is the same number as total.",
+                    "type": "integer",
+                    "example": 12
+                },
+                "reportsWithCollapsing": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "reportsWithCracking": {
+                    "description": "ReportsWithCracking and ReportsWithCollapsing are how many reports have that sign of instability.",
+                    "type": "integer",
+                    "example": 2
                 },
                 "rose": {
                     "description": "Rose counts avalanches by aspect and elevation band, without the empty cells. An avalanche on two\naspects counts under both.",

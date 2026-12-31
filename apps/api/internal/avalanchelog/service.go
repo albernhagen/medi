@@ -28,8 +28,8 @@ const (
 	BackfillUntil = "2016-01-01"
 	// backfillVersion is raised to read the whole history again, for example when a field name in a source's
 	// older answers turns out to be wrong. 2: version 1 stored older avalanches without their elevation
-	// bands (MEDI-822).
-	backfillVersion = "2"
+	// bands (MEDI-822). 3: version 2 stored no signs of instability (MEDI-763).
+	backfillVersion = "3"
 	// backfillDays is how far back one backfill request goes. Both ends count, so it asks for 31 days, the
 	// most Avalanche Canada allows. Each request starts from the day the last one ended on, so no day is lost
 	// if the source leaves its last day out.
@@ -97,8 +97,8 @@ type State struct {
 	// GapFrom and GapTo are days no collection has read, because the source was not read for more than
 	// recentDays. They are read from GapTo back, and both are empty when there is no gap.
 	GapFrom, GapTo string
-	// GapPage, GapSince and the Backfill fields below are the place of a PagedSource, whose history is read
-	// by page. GapPage is the last page read of a gap, 0 when there is none, and GapSince when the
+	// GapPage, GapSince and the Backfill fields below are the place in one Feed of a PagedSource, whose history
+	// is read by page. GapPage is the last page read of a gap, 0 when there is none, and GapSince when the
 	// collection that left the gap started. GapTo is then the oldest day read of it, and GapFrom is empty.
 	GapPage  int
 	GapSince time.Time
@@ -195,9 +195,22 @@ type Credit struct {
 	CollectedAt time.Time
 }
 
+// with is the credit of two feeds of one source together: ok only when both are, failed only when neither was
+// ever read, and the older of the two times.
+func (c Credit) with(other Credit) Credit {
+	if c.Status != other.Status {
+		c.Status = StatusStale
+	}
+	if c.CollectedAt.IsZero() || (!other.CollectedAt.IsZero() && other.CollectedAt.Before(c.CollectedAt)) {
+		c.CollectedAt = other.CollectedAt
+	}
+	return c
+}
+
 // Found is what was reported near a point.
 type Found struct {
-	// Reports are all of them, newest first, without the removed ones.
+	// Reports are all of them, newest first, without the removed ones. An avalanche with a field report of its
+	// own in the list is in that report.
 	Reports []Nearby
 	Credits []Credit
 }
@@ -234,7 +247,17 @@ func (s *Service) Near(ctx context.Context, latitude, longitude float64, days in
 		if errs[i] != nil {
 			return Found{}, fmt.Errorf("avalanche log state: %w", errs[i])
 		}
-		found.Credits = append(found.Credits, Credit{Info: info, Status: s.status(states[i], from), CollectedAt: states[i].CollectedAt})
+		credit := Credit{Info: info, Status: s.status(states[i], from), CollectedAt: states[i].CollectedAt}
+		if paged, ok := source.(PagedSource); ok {
+			for _, feed := range paged.Feeds()[1:] {
+				state, err := s.store.State(ctx, feed.ID)
+				if err != nil {
+					return Found{}, fmt.Errorf("avalanche log state: %w", err)
+				}
+				credit = credit.with(Credit{Status: s.status(state, from), CollectedAt: state.CollectedAt})
+			}
+		}
+		found.Credits = append(found.Credits, credit)
 	}
 	if math.Abs(latitude) > maxLatitude {
 		return found, nil
@@ -250,6 +273,7 @@ func (s *Service) Near(ctx context.Context, latitude, longitude float64, days in
 		}
 	}
 	slices.SortFunc(found.Reports, newestFirst)
+	found.Reports = joinFieldReports(found.Reports)
 	return found, nil
 }
 
@@ -362,9 +386,7 @@ func (s *Service) collect(source named) {
 	lease := rand.Text()
 
 	claimed := false
-	var before State
 	err := s.store.UpdateState(ctx, id, func(state State) (State, bool) {
-		before = state
 		if claimed = s.due(source, state); claimed {
 			state.Lease, state.LeaseUntil = lease, started.Add(leaseFor)
 		}
@@ -382,7 +404,7 @@ func (s *Service) collect(source named) {
 	case Source:
 		err = s.collectDays(ctx, source, lease, started)
 	case PagedSource:
-		err = s.collectPages(ctx, source, lease, before, started)
+		err = s.collectFeeds(ctx, source, lease, started)
 	}
 	switch {
 	case errors.Is(err, ErrBlocked):

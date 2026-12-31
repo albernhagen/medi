@@ -1,0 +1,260 @@
+[
+  {
+    "id": "invented-report-ahead",
+    "observed_at": "2028-11-27T19:00:00.000Z",
+    "water_year": 2027,
+    "status": "approved",
+    "firstname": "Invented",
+    "lastname": "Observer",
+    "full_name": "Invented Observer",
+    "organization": "Invented Guides",
+    "latitude": 39.8,
+    "longitude": -105.78,
+    "is_anonymous_location": false,
+    "backcountry_zone": {
+      "id": "invented-zone",
+      "title": "Front Range"
+    },
+    "area": "Invented Basin",
+    "route": "Invented Route",
+    "description": "Made up: a report dated almost two years ahead.",
+    "comments_caic": "Invented staff comment",
+    "saw_avalanche": false,
+    "triggered_avalanche": false,
+    "caught_in_avalanche": null,
+    "related_report_links": {
+      "external_canonical_report": "https://avalanche.state.co.us/invented/report-ahead"
+    },
+    "avalanche_observations_count": 0,
+    "snowpack_observations": [],
+    "assets": [
+      {
+        "full_url": "https://example.invalid/invented-photo.jpg",
+        "caption": "Invented caption",
+        "full_name": "Invented Observer",
+        "organization": "Invented Guides"
+      }
+    ]
+  },
+  {
+    "id": 9100001,
+    "observed_at": "2026-12-26T18:00:00.000Z",
+    "water_year": 2027,
+    "status": "approved",
+    "firstname": "Invented",
+    "lastname": "Observer",
+    "full_name": "Invented Observer",
+    "organization": "Invented Guides",
+    "latitude": "39.81",
+    "longitude": "-105.77",
+    "is_anonymous_location": false,
+    "backcountry_zone": {
+      "id": "invented-zone",
+      "title": "Front Range"
+    },
+    "area": "Invented Basin",
+    "route": "Invented Route",
+    "description": "<p>Made up: cracks shot out &gt; 10 feet &amp; stopped at a tree.</p><p>We turned around.</p>",
+    "comments_caic": "Invented staff comment",
+    "saw_avalanche": null,
+    "triggered_avalanche": false,
+    "caught_in_avalanche": null,
+    "related_report_links": {
+      "external_canonical_report": "https://avalanche.state.co.us/invented/report-9100001"
+    },
+    "avalanche_observations_count": 0,
+    "snowpack_observations": [
+      {
+        "id": "invented-snowpack",
+        "cracking": "Moderate",
+        "collapsing": "Rumbling",
+        "weak_layers": "Facets near the ground",
+        "comments": "<p>Made up: a hand pit on the way down.</p>",
+        "latitude": 39.8,
+        "longitude": -105.78
+      },
+      {
+        "id": "invented-snowpack",
+        "cracking": "Severe",
+        "collapsing": "None",
+        "weak_layers": "Buried surface hoar",
+        "comments": null,
+        "latitude": 39.8,
+        "longitude": -105.78
+      }
+    ],
+    "assets": [
+      {
+        "full_url": "https://example.invalid/invented-photo.jpg",
+        "caption": "Invented caption",
+        "full_name": "Invented Observer",
+        "organization": "Invented Guides"
+      }
+    ]
+  },
+  {
+    "id": "invented-report-skier",
+    "observed_at": "2026-12-26T02:30:00.000Z",
+    "water_year": 2027,
+    "status": "approved",
+    "firstname": "Invented",
+    "lastname": "Observer",
+    "full_name": "Invented Observer",
+    "organization": "Invented Guides",
+    "latitude": 39.8,
+    "longitude": -105.78,
+    "is_anonymous_location": false,
+    "backcountry_zone": {
+      "id": "invented-zone",
+      "title": "Front Range"
+    },
+    "area": "Invented Basin",
+    "route": "Invented Route",
+    "description": "<p>Made up: we set off a slab on the ridge.</p>",
+    "comments_caic": "Invented staff comment",
+    "saw_avalanche": true,
+    "triggered_avalanche": true,
+    "caught_in_avalanche": null,
+    "related_report_links": {
+      "external_canonical_report": "https://avalanche.state.co.us/invented/report-skier"
+    },
+    "avalanche_observations_count": 1,
+    "snowpack_observations": [
+      {
+        "id": "invented-snowpack",
+        "cracking": "Moderate",
+        "collapsing": "None",
+        "weak_layers": null,
+        "comments": null,
+        "latitude": 39.8,
+        "longitude": -105.78
+      }
+    ],
+    "assets": [
+      {
+        "full_url": "https://example.invalid/invented-photo.jpg",
+        "caption": "Invented caption",
+        "full_name": "Invented Observer",
+        "organization": "Invented Guides"
+      }
+    ]
+  },
+  {
+    "id": "invented-report-unapproved",
+    "observed_at": "2026-12-25T18:00:00.000Z",
+    "water_year": 2027,
+    "status": "pending",
+    "firstname": "Invented",
+    "lastname": "Observer",
+    "full_name": "Invented Observer",
+    "organization": "Invented Guides",
+    "latitude": 39.8,
+    "longitude": -105.78,
+    "is_anonymous_location": false,
+    "backcountry_zone": {
+      "id": "invented-zone",
+      "title": "Front Range"
+    },
+    "area": "Invented Basin",
+    "route": "Invented Route",
+    "description": "Made up: CAIC has not checked this one.",
+    "comments_caic": "Invented staff comment",
+    "saw_avalanche": false,
+    "triggered_avalanche": false,
+    "caught_in_avalanche": null,
+    "related_report_links": {
+      "external_canonical_report": "https://avalanche.state.co.us/invented/report-unapproved"
+    },
+    "avalanche_observations_count": 0,
+    "snowpack_observations": [],
+    "assets": [
+      {
+        "full_url": "https://example.invalid/invented-photo.jpg",
+        "caption": "Invented caption",
+        "full_name": "Invented Observer",
+        "organization": "Invented Guides"
+      }
+    ]
+  },
+  {
+    "id": "invented-report-nowhere",
+    "observed_at": "2026-12-25T17:00:00.000Z",
+    "water_year": 2027,
+    "status": "approved",
+    "firstname": "Invented",
+    "lastname": "Observer",
+    "full_name": "Invented Observer",
+    "organization": "Invented Guides",
+    "latitude": null,
+    "longitude": null,
+    "is_anonymous_location": false,
+    "backcountry_zone": {
+      "id": "invented-zone",
+      "title": "Front Range"
+    },
+    "area": "Invented Basin",
+    "route": "Invented Route",
+    "description": "Made up: nobody said where.",
+    "comments_caic": "Invented staff comment",
+    "saw_avalanche": false,
+    "triggered_avalanche": false,
+    "caught_in_avalanche": null,
+    "related_report_links": {
+      "external_canonical_report": "https://avalanche.state.co.us/invented/report-nowhere"
+    },
+    "avalanche_observations_count": 0,
+    "snowpack_observations": [],
+    "assets": [
+      {
+        "full_url": "https://example.invalid/invented-photo.jpg",
+        "caption": "Invented caption",
+        "full_name": "Invented Observer",
+        "organization": "Invented Guides"
+      }
+    ]
+  },
+  {
+    "id": "invented-report-quiet",
+    "observed_at": "2026-12-24T20:00:00.000Z",
+    "water_year": 2027,
+    "status": "approved",
+    "firstname": "Invented",
+    "lastname": "Observer",
+    "full_name": "Invented Observer",
+    "organization": "Invented Guides",
+    "latitude": 39.75,
+    "longitude": -105.8,
+    "is_anonymous_location": true,
+    "backcountry_zone": null,
+    "area": "Invented Basin",
+    "route": "Invented Route",
+    "description": "Made up: a quiet day in the trees.",
+    "comments_caic": "Invented staff comment",
+    "saw_avalanche": false,
+    "triggered_avalanche": false,
+    "caught_in_avalanche": null,
+    "related_report_links": {
+      "external_canonical_report": "https://avalanche.state.co.us/invented/report-quiet"
+    },
+    "avalanche_observations_count": 0,
+    "snowpack_observations": [
+      {
+        "id": "invented-snowpack",
+        "cracking": "None",
+        "collapsing": "None",
+        "weak_layers": "",
+        "comments": null,
+        "latitude": 39.8,
+        "longitude": -105.78
+      }
+    ],
+    "assets": [
+      {
+        "full_url": "https://example.invalid/invented-photo.jpg",
+        "caption": "Invented caption",
+        "full_name": "Invented Observer",
+        "organization": "Invented Guides"
+      }
+    ]
+  }
+]
