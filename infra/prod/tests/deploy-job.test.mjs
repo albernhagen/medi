@@ -111,7 +111,13 @@ test("deploy-prod.yml points every job at the new image and starts none", () => 
   const updated = [...workflow.matchAll(/run: infra\/prod\/deploy-job\.sh (\S+)/g)].map(
     (m) => m[1],
   );
+  // Before the digest job: its new settings stop the digest's own alert check.
+  expect(updated.indexOf("medi-alerts")).toBeGreaterThanOrEqual(0);
+  expect(updated.indexOf("medi-alerts")).toBeLessThan(updated.indexOf("medi-digest"));
+  // The job exists only once an apply is approved, so without it the deploy goes on with a warning.
+  expect(workflow).toMatch(/deploy-job\.sh medi-alerts \|\| echo "::warning::/);
   expect(updated.sort()).toEqual([
+    "medi-alerts",
     "medi-benchmark",
     "medi-digest",
     "medi-forecast-check",

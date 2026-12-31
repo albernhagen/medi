@@ -64,6 +64,13 @@ func TestAlertStep_GivenTheCheckFails_ThenTheDigestsReportAndExitCodeAreTheSame(
 	}
 }
 
+func TestOpenAlerts_GivenAnotherJobRunsTheCheck_ThenTheDigestHasNoSuchStep(t *testing.T) {
+	// Nothing to build the check from: any use of it would crash.
+	if openAlerts(settings{alertsOff: true}, adapters{}, nil, "") != nil {
+		t.Error("the digest still runs the alert check")
+	}
+}
+
 func TestOpenAlerts_GivenAPushKeyItCantRead_ThenTheCheckStillRunsWithoutIt(t *testing.T) {
 	_, e := startFakeGoogle(t)
 	var log bytes.Buffer

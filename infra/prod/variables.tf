@@ -109,7 +109,7 @@ variable "digest_from" {
 }
 
 variable "digest_schedule_enabled" {
-  description = "Start the digest job every morning. Turn on after a manual run worked (runbook step 12)."
+  description = "Start the digest job every morning and the alert check every 30 minutes. Turn on after a manual run worked (runbook step 12)."
   type        = bool
   default     = false
 
