@@ -31,6 +31,15 @@ type Config struct {
 	RateLimit RateLimitConfig
 	Invites   InvitesConfig
 	Benchmark BenchmarkConfig
+	Push      PushConfig
+}
+
+// PushConfig sets up phone notifications (MEDI-583, ADR-0251).
+type PushConfig struct {
+	// PrivateKey is MEDI_PUSH_PRIVATEKEY, a secret: the P-256 private key, in PEM, that signs every
+	// notification. Empty, the default, means notifications are off. The API reads it when it starts and
+	// refuses to start when it can't. Never log or print it.
+	PrivateKey string
 }
 
 // BenchmarkConfig lists the fixed places whose forecasts cmd/benchmark keeps for good (MEDI-367). Only
@@ -49,7 +58,8 @@ type InvitesConfig struct {
 	// sender. Without both, and PublicURL, invites work but no welcome email is sent.
 	ResendAPIKey string
 	From         string
-	// PublicURL is MEDI_PUBLIC_URL, the site's address, which the welcome email links to.
+	// PublicURL is MEDI_PUBLIC_URL, the site's address, which the welcome email links to. Phone
+	// notifications open it and give it to push servers as Medi's contact.
 	PublicURL string
 	// SMTPAddr is MEDI_SMTP_ADDR (host:port), a local Mailpit that gets the welcome email instead of
 	// Resend. Validate allows it only on a developer machine.
@@ -219,7 +229,8 @@ func Load() (*Config, error) {
 	viper.SetDefault("anthropic.dailycap", anthropicMaxDailyCap)
 	viper.SetDefault("gemini.apikey", "") // known key, so MEDI_GEMINI_APIKEY is read
 	viper.SetDefault("gemini.model", "gemini-3.8-flash")
-	viper.SetDefault("youtube.apikey", "") // known key, so MEDI_YOUTUBE_APIKEY is read
+	viper.SetDefault("youtube.apikey", "")  // known key, so MEDI_YOUTUBE_APIKEY is read
+	viper.SetDefault("push.privatekey", "") // known key, so MEDI_PUSH_PRIVATEKEY is read
 	viper.SetDefault("ratelimit.perminute", defaultRateLimitPerMinute)
 	// 1 matches Cloud Run's maximum for the API in infra/prod/services.tf, so a user keeps the
 	// whole limit. Raise both in the same change.
