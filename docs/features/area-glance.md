@@ -16,6 +16,7 @@ The Areas page's table ([areas-dashboard.md](areas-dashboard.md)) shows the glan
 - **Daily limit:** when Open-Meteo's daily calls are used up and nothing recent is cached, the weather cells show a dash, and one sentence above the table says so for the whole page.
 - **Loading:** each row streams in on its own, so a slow area doesn't hold up the table.
 - **Snowpack** (MEDI-475): the table's Snowpack column. When there is no station in range, the snowpack source fails or it is slow, that cell is a dash and the rest of the row shows as usual.
+- **Sent but not shown yet** (MEDI-636): each snow period's average and likely range, a good-snow flag with its reason, a rain or thaw note and the row's danger. The table and the email still read the lowest and highest model; their own tickets switch them over. How each is worked out is under "API" below.
 
 To check it: `docker compose up --build`, sign in, add two areas, open `/areas`. Each row fills in; open one area's forecast and back, and the dashboard reuses that forecast.
 
@@ -32,13 +33,45 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
     "date": "2026-12-26",
     "timeZone": "America/Denver",
     "fetchedAt": "2026-12-26T15:00:00Z",
-    "snow": { "low": 0.5, "middle": 1.4, "high": 3.0 },
+    "snow": {
+      "low": 0.5,
+      "middle": 1.4,
+      "high": 3.0,
+      "average": 1.4,
+      "likelyLow": 0.9,
+      "likelyHigh": 2.1,
+      "modelsSplit": false
+    },
     "noSnow": false,
     "modelsDisagree": true,
     "gustMph": 34,
-    "next24h": { "low": 1.0, "high": 3.0, "models": 7 },
-    "next3d": { "low": 4.0, "high": 9.0, "models": 7 },
-    "next7d": { "low": 6.0, "high": 14.0, "models": 5 },
+    "next24h": {
+      "low": 1.0,
+      "high": 3.0,
+      "models": 7,
+      "average": 1.9,
+      "likelyLow": 1.4,
+      "likelyHigh": 2.3,
+      "modelsSplit": false
+    },
+    "next3d": {
+      "low": 4.0,
+      "high": 9.0,
+      "models": 7,
+      "average": 6.4,
+      "likelyLow": 5.2,
+      "likelyHigh": 7.6,
+      "modelsSplit": true
+    },
+    "next7d": {
+      "low": 6.0,
+      "high": 14.0,
+      "models": 5,
+      "average": 9.8,
+      "likelyLow": 8,
+      "likelyHigh": 11.5,
+      "modelsSplit": true
+    },
     "peakGust": { "mph": 41, "directionDeg": 270 },
     "highF": 24,
     "lowF": 9,
@@ -68,6 +101,13 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
     "newSnow24hInches": 4,
     "depthInches": 48
   },
+  "goodSnow": { "reason": "6″ of dry snow by Tuesday, light wind" },
+  "thawNote": {
+    "date": "2026-12-29",
+    "precipitation": true,
+    "text": "Rain possible Tue afternoon"
+  },
+  "rowDanger": 3,
   "elevations": [
     {
       "label": "Lake",
@@ -114,6 +154,8 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 - A value that can't be worked out is `null`, never 0: `elevationFeet` when the point can't be looked up; each window, `peakGust`, `highF` and `lowF` when no model covers it; `today` and `tomorrow` when the forecast has no such day or no ratings; a band with no rating (including early season); `station` when no SNOTEL station within 15 miles has a reading in the last 3 days, or SNOTEL fails; the station's `newSnow24hInches` and `depthInches` when it didn't measure them. `problems` is `[]` with none.
 - There are no chances (probabilities) in the answer.
 - `snowpack` (MEDI-475) is the summary of `GET /snow/season` ([snowpack against normal](snowpack-normals.md)) at the same station that route would pick: the nearest SNOTEL, British Columbia or Alberta station within 50 miles with a recent water reading and a normal. It comes from the summary call only (the recent-water call, cached 1 hour), never the station's full record. `percentOfNormal` is `null` with `percentReason` `too_early` when the normal is under 1 inch; `percentOfPeak` is `null` when the station has no usual peak. `source` credits the station's network, with the licence's statement in `attribution` for British Columbia and Alberta (empty for SNOTEL). The whole part is `null` when no station qualifies, the source fails, or it hasn't answered 4 seconds after the request began once the other parts are done; a late answer still fills the cache, so the next load has it. It runs beside the other parts and never changes them.
+- `average`, `likelyLow`, `likelyHigh` and `modelsSplit` (MEDI-636) are on every snow period: today (`weather.snow`, where `average` equals `middle`), the next 24 hours, 3 days and 7 days, and the same three windows in `elevations` (left out of the example there). The old `low` and `high` stay until the web no longer reads them.
+- `goodSnow`, `thawNote` and `rowDanger` (MEDI-636) are left out, not null, when they don't apply. The example shows all three only to show their shape: an area with a thaw note never has `goodSnow`.
 - `elevations` (MEDI-350, [forecast elevations](forecast-elevations.md)) has the three snow windows at each elevation the area follows, the place's own first with the same numbers as `weather`. The others are worked out from the same full forecast with the forecast route's derived columns ([ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)), in the same request and with no Open-Meteo call. It is `[]` when the weather part has no numbers or the area's elevations aren't known yet.
 
 ### How today's snow and wind are worked out
@@ -125,6 +167,17 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 - **Windows:** the next 24 hours, 3 days and 7 days start at the current hour in the area's time zone. A model counts in a window only when it has snowfall for every hour of it, so a model that stops after 4 days is in the 3-day range and out of the 7-day one. `models` is how many counted. A window the forecast doesn't reach at all is null.
 - **Peak gust:** each model with a gust for every hour of the next 24 gives its highest one; `mph` is the middle of those, and `directionDeg` the mean of the models' wind directions at their peaks (where the wind comes from).
 - **Freezing level:** `freezingToday` and `freezingTomorrow` are for the whole calendar day in the area's time zone. Each model with a freezing level for every hour of the day gives its lowest and its highest; `lowFt` and `highFt` are the middle of those, in feet above sea level, and `models` is how many counted. Null when no model has the whole day, or the forecast doesn't reach the end of tomorrow. A day counts only when the forecast has every one of its hours (23 or 25 on the days the clocks change). The Areas table shows these in place of the peak gust (Andy, 2026-12-30). The route still sends `peakGust`, `highF` and `lowF`, because a web build from before this change refuses a weather answer without them; no page reads them now, the web client ignores them, and they can leave the route once that build is gone. The daily email takes its gust from the weather service, not from this route.
+- **Likely range** (MEDI-636): one model far from the rest made the lowest-to-highest range too wide to use. `average` is the mean of the models' totals. `likelyLow` and `likelyHigh` are their 25th and 75th percentile, straight-line between the two closest models; with fewer than 4 models they are the lowest and highest. `modelsSplit` is true when the highest model is at least twice the lowest and 4 inches or more above it. The limits are constants in `today.go`.
+- **Good snow** (MEDI-636): `goodSnow.reason` is one sentence, such as "9″ of dry snow by Friday, light wind", sent only when all of these hold. They are starting values, kept as constants in `goodsnow.go`:
+  - 6 inches or more average over the next 3 days;
+  - a snow ratio of 12:1 or drier: the models' snow over their snow water for the 3 days, as the email's snow type word works it out;
+  - peak gusts under 25 mph over the 3 days, the middle of the models' highest;
+  - the freezing level below the area's own elevation in every hour of the 3 days, each hour the middle of the models that have one;
+  - avalanche danger today and tomorrow both known and below High, with no avalanche warning in effect. Danger that isn't known (no zone, off-season, expired, a link-only center, or a forecast that rates only one of the days) never counts as low. A day is known only when all three bands are rated.
+  - US ratings carry no date, only "current" and "tomorrow". For a morning forecast they count only on the day it was published, in the area's time zone. It is still valid after midnight, but its "tomorrow" is by then today, so the new tomorrow is not known. An evening forecast is one published at 15:00 or later that lasts until noon the next day or longer. Its "current" day is the day after it was published, so its ratings count only on that day. On the evening it comes out, today's rating is no longer in it, so today is not known and the flag is left out until midnight.
+  - An avalanche watch doesn't hold the flag back: the rule reads the center's ratings for today and tomorrow, and the row says "Avalanche watch" beside it.
+- **Rain or thaw note** (MEDI-636): `thawNote` is for the first day in the next 3 with an hour whose freezing level (the middle of the models, by hour) is above the area's own elevation. `precipitation` is true when, in such an hour of that day, the models average 0.01 inches of water or more. `text` names the first wet hour's part of the day, "Rain possible Thu afternoon", or the first hour's when it is dry, "Thaw Thu afternoon". Before 06:00 it says "early Thu"; from 18:00, "Thu evening". Rain on a later day is not mentioned.
+- **Row danger** (MEDI-636): `rowDanger` is the highest band of today and tomorrow, 1 to 5. It is left out when neither day is rated. A link-only zone's map rating names no day, so it is only in `avalanche.level`.
 - **Station:** the nearest of the stations `GET /snow/stations` lists ([snow stations](snow-stations.md)), with its own caches.
 
 ### Open-Meteo calls
@@ -140,7 +193,7 @@ A forecast costs about 9 weighted calls (10 variables, 8 models, 16 days). A poi
 
 ## Architecture
 
-- **API domain:** `internal/weather/today.go` (`TodayService`: the cache check, the glance's own forecast client, the day's totals, the windows, the peak gust and the high and low) and `internal/avalanche/glance.go` (`Glance`: the highest rating of the first rated day, each day's bands, the problems, and the status of every answer without one). Both have unit tests with fakes and a fixed clock.
+- **API domain:** `internal/weather/today.go` (`TodayService`: the cache check, the glance's own forecast client, the day's totals, the windows, the peak gust and the high and low), `internal/weather/goodsnow.go` (the good-snow rule with its constants, and the rain or thaw note; the entry point gives it the avalanche danger as plain numbers) and `internal/avalanche/glance.go` (`Glance`: the highest rating of the first rated day, each day's bands, the row's danger, the problems, and the status of every answer without one). All have unit tests with fakes and a fixed clock.
 - **API adapters:** `internal/providers/openmeteo`'s `CachingClient`, twice: the page's, read with `Cached` and `CachedStale` (no call), and the glance's, built in `weather.NewTodayService` over the client's forecast call alone, with a quarter of the shared budget and the same Firestore store. `cmd/api/app.go` builds the page's forecast cache and gives it to both services. The small snow and wind request the glance once made is deleted.
 - **Saved areas:** the `areas.Store` port gains `Get` (one document read, another user's area is not found), with the Firestore adapter and the in-memory fake.
 - **API entry point:** `cmd/api/areaglance.go` reads the area, then asks for the weather, the avalanche danger, the nearest station and the snowpack (`snowpack.SeasonService.GetSnowpackSummary`) at once. The snowpack writes only to its own channel and the answer waits for it at most `glanceSnowpackWait` (4 seconds from the start).
@@ -148,4 +201,4 @@ A forecast costs about 9 weighted calls (10 variables, 8 models, 16 days). A poi
 - **Web adapter:** `getAreaGlance` in `lib/medi-api-client.ts` (20-second timeout). The answer is untrusted: every field is checked; a negative amount, a low above the high, an unknown status or an odd shape counts as not loaded, and a level off the scale is no level. A table field the API leaves out or sends as null is null. A malformed `snowpack` is dropped to null and the row still loads; any other field that is there but malformed (a range with no models, a band off the scale, a direction past 359) counts as not loaded.
 - **Web entry point:** `app/areas/page.tsx` asks for every area's glance at once after reading the list and passes the promises to the table (`areas-table.tsx`), where each row has its own Suspense boundary, so the browser never calls the API (ADR-0032). The daily-limit sentence (`area-glance.tsx`) has its own boundary and waits for every glance, holding up nothing else.
 - **Rename and delete** refresh the page, so every row's glance is asked for again; each answer then comes from the API's caches (the two forecast caches, the avalanche and station caches, and the location lookup), not from Open-Meteo.
-- Tests: `internal/weather/today_test.go`, `internal/avalanche/glance_test.go`, `cmd/api/areaglance_test.go`, the areas store tests; `app/areas/glance.test.ts`, `app/areas/compare.test.ts`, `lib/glance-client.test.ts`, and the page tests in `app/areas/page.test.tsx`.
+- Tests: `internal/weather/today_test.go`, `internal/weather/goodsnow_test.go`, `internal/avalanche/glance_test.go`, `cmd/api/areaglance_test.go`, the areas store tests; `app/areas/glance.test.ts`, `app/areas/compare.test.ts`, `lib/glance-client.test.ts`, and the page tests in `app/areas/page.test.tsx`.

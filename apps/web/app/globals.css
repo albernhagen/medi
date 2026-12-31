@@ -4008,8 +4008,8 @@ main.areas {
 }
 
 /* The add-place sheet (MEDI-349): on the raised colour with a 1 px rule and no shadow, like the
-   search list. At the foot of a phone's screen, in the middle of a wider one. The steps scroll above the
-   buttons, which stay in view and wrap, so a 360 px screen never scrolls sideways. */
+   search list. At the foot of a phone's screen, in the middle of a wider one. Its fields scroll above
+   the two buttons, which stay in view and wrap, so a 360 px screen never scrolls sideways. */
 .place-sheet {
   width: 100%;
   max-width: 100%;
@@ -4049,11 +4049,7 @@ main.areas {
   min-width: 0;
 }
 
-.place-sheet-body > button {
-  justify-self: start;
-}
-
-/* The heading takes focus at each step, so a screen reader reads it; it is not a control. */
+/* The heading takes focus when the sheet opens, so a screen reader reads it; it is not a control. */
 .place-sheet h2:focus-visible {
   outline: none;
 }
@@ -4103,6 +4099,10 @@ main.areas {
   font-weight: 400;
 }
 
+.place-sheet-own {
+  margin: 0;
+}
+
 .place-sheet-actions {
   display: flex;
   flex-wrap: wrap;
@@ -4110,6 +4110,13 @@ main.areas {
   padding: var(--space-4);
   padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
   border-top: 1px solid var(--rule);
+}
+
+/* A refused save says why above the buttons, where it is in view however far the fields scroll. */
+.place-sheet-actions .error {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin: 0;
 }
 
 .place-sheet-actions button {

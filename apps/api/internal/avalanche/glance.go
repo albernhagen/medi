@@ -61,6 +61,60 @@ type BandDangers struct {
 	Upper  DangerLevel // above treeline
 	Middle DangerLevel // near treeline
 	Lower  DangerLevel // below treeline
+	// Date is the day, YYYY-MM-DD, when the source gives one; avalanche.org's days have none.
+	Date string
+}
+
+// Highest is the day's highest rated band, DangerNone when no band is rated or there is no such day.
+func (b *BandDangers) Highest() DangerLevel {
+	if b == nil {
+		return DangerNone
+	}
+	return max(DangerNone, b.Upper, b.Middle, b.Lower)
+}
+
+// RowDanger is the higher of today's and tomorrow's danger, DangerNone when neither is known (MEDI-636). A
+// link-only zone's single map rating names no day, so it doesn't count.
+func (g DangerGlance) RowDanger() DangerLevel {
+	return max(g.Today.Highest(), g.Tomorrow.Highest())
+}
+
+// eveningIssueHour is the local hour from which a US forecast's "current" day is the day after it was
+// published. Centers that publish the evening before do it from about 16:30; the others in the morning.
+const eveningIssueHour = 15
+
+// KnownDanger is the danger today and tomorrow for a rule that must not take an unknown rating as low
+// (MEDI-636): each day's highest band, or DangerNone when a band has no rating or the rating may be for
+// another day. date is the area's current day, YYYY-MM-DD, and zone its IANA time zone.
+func (g DangerGlance) KnownDanger(date, zone string) (today, tomorrow DangerLevel) {
+	undatedCurrent := g.undatedDaysAreCurrent(date, zone)
+	known := func(b *BandDangers) DangerLevel {
+		if b == nil || !b.Upper.Rated() || !b.Middle.Rated() || !b.Lower.Rated() || (b.Date == "" && !undatedCurrent) {
+			return DangerNone
+		}
+		return b.Highest()
+	}
+	return known(g.Today), known(g.Tomorrow)
+}
+
+// undatedDaysAreCurrent is whether days that say only "current" and "tomorrow" still mean date and the day
+// after. A forecast's "current" day is the day it was published, or the day after for an evening forecast: one
+// published from eveningIssueHour that lasts past noon the next day. On any other day its ratings are for
+// other days, even while it is valid: a morning forecast after midnight, or an evening one that same evening.
+func (g DangerGlance) undatedDaysAreCurrent(date, zone string) bool {
+	if g.PublishedAt.IsZero() || zone == "" {
+		return false
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return false
+	}
+	current := g.PublishedAt.In(loc)
+	nextNoon := time.Date(current.Year(), current.Month(), current.Day()+1, 12, 0, 0, 0, loc)
+	if current.Hour() >= eveningIssueHour && !g.ExpiresAt.Before(nextNoon) {
+		current = nextNoon
+	}
+	return current.Format(time.DateOnly) == date
 }
 
 var dayOrder = map[string]int{"current": 0, "today": 0, "tomorrow": 1, "later": 2}
@@ -154,6 +208,7 @@ func bandDangers(ratings []DangerRating, day string) *BandDangers {
 				Upper:  rated(d.Upper, d.UpperDetail),
 				Middle: rated(d.Middle, d.MiddleDetail),
 				Lower:  rated(d.Lower, d.LowerDetail),
+				Date:   d.Date,
 			}
 		}
 	}
