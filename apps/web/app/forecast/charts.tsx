@@ -1666,7 +1666,7 @@ export function SnowField({
    */
   startDays?: RangeDays | undefined;
   /**
-   * The chart groups closed on the first render: the sky and snow depth unless a test says
+   * The chart groups closed on the first render: snow depth unless a test says
    * otherwise. After it, the reader's saved choice replaces them. Only tests pass this.
    */
   startClosed?: readonly ChartId[] | undefined;
@@ -1723,7 +1723,7 @@ export function SnowField({
     writeRange(storage(), next);
     setHour((h) => clampHour(h, rangeHours(allHours.times, dates, next)));
   };
-  // Which chart groups are closed: the sky and depth at first, then the reader's saved choice.
+  // Which chart groups are closed: snow depth at first, then the reader's saved choice.
   const [closed, setClosed] = useState<ChartId[]>([...startClosed]);
   useEffect(() => {
     setClosed(readClosed(storage()));

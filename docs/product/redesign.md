@@ -87,7 +87,7 @@ Top to bottom:
 3. Two checkboxes, "Model lines" and "Chance bands from", and a choice of ensemble: all together, or each one. A key in plain words: "8 in 10 runs fall in the wide band. Half fall in the bright band."
 4. The stake's date and hour, its slider, and a band of days with dates. This block sticks to the top of the screen while the charts scroll.
 5. Chance of 1, 6 and 12 inches for each day, as a number over a small bar.
-6. Chart groups that open and close. Each header shows the reading at the stake when closed. Open at first: Snow total, Snowfall per 6 hours, Temperature, Freezing level, Wind gusts. Closed at first: Sky. The choice is remembered on the device.
+6. Chart groups that open and close. Each header shows the reading at the stake when closed. Open at first: Snow total, Snowfall per 6 hours, Temperature, Freezing level, Wind gusts, Sky (closed at first until MEDI-621). The choice is remembered on the device.
 
 Every chart has darker columns for night, a line at each midnight, a dotted line at the current hour and the stake line.
 

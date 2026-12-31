@@ -306,7 +306,13 @@ describe("chance bands and model lines", () => {
         />,
       );
     const wide = draw(14);
-    const rows = wide.slice(wide.indexOf('class="chance-rows"'));
+    // The chance rows alone: the charts below, such as the sky's humidity, write percents too.
+    const chances = (html: string) =>
+      html.slice(
+        html.indexOf('class="chance-rows"'),
+        html.indexOf('<div class="field-row', html.indexOf('class="chance-rows"')),
+      );
+    const rows = chances(wide);
     expect(rows).toContain('class="chance-cells short"');
     expect(rows).toContain('<span aria-hidden="true">100</span>');
     expect(visible(rows)).not.toContain("%");
@@ -315,7 +321,7 @@ describe("chance bands and model lines", () => {
     expect(plain(row(wide, "Chance of snow by day"))).toContain("The numbers are percent.");
     const week = draw(7);
     expect(week).not.toContain('class="chance-cells short"');
-    expect(visible(week.slice(week.indexOf('class="chance-rows"')))).toContain("100%");
+    expect(visible(chances(week))).toContain("100%");
     expect(week).not.toContain("The numbers are percent.");
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.chance-cells\.short li \{[^}]*padding: 0;/);
