@@ -11,6 +11,9 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/avalanche/firestorediscussions"
 	"medi/internal/avalanchehistory/firestorehistory"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/firestorelog"
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/firestoreopenmeteo"
@@ -29,6 +32,7 @@ import (
 	"medi/internal/places"
 	"medi/internal/providers/absnow"
 	"medi/internal/providers/anthropic"
+	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
@@ -83,7 +87,10 @@ type App struct {
 	// avalancheZonesService serves GET /avalanche/zones: one shared copy of avalanche.org's zone
 	// map, refreshed at most every 30 minutes (MEDI-284).
 	avalancheZonesService avalanche.ZonesService
-	// reportsService serves GET /avalanche/reports from Avalanche Canada's public reports (MEDI-77).
+	// avalancheLog serves GET /avalanche/activity from the stored reports of every source (MEDI-690,
+	// ADR-0287). A read collects a source again when its last collection is more than 30 minutes old.
+	avalancheLog AvalancheLog
+	// reportsService serves GET /avalanche/reports from Avalanche Canada's reports in avalancheLog (MEDI-77).
 	reportsService avalanche.ReportsService
 	// townForecastService serves GET /weather/town-forecast from Environment Canada.
 	townForecastService weather.TownForecastService
@@ -272,6 +279,12 @@ func newPushService(cfg *config.Config, logger *slog.Logger, store push.Store, i
 	}), nil
 }
 
+// newAvalancheLog is the stored avalanche reports, filled from Avalanche Canada.
+func newAvalancheLog(cfg *config.Config, logger *slog.Logger, store avalanchelog.Store) *avalanchelog.Service {
+	return avalanchelog.NewService(store, []avalanchelog.Source{avcanlog.New(avcan.NewClient(logger, cfg.App.UserAgent), time.Now)},
+		avalanchelog.Options{Now: time.Now, Logger: logger})
+}
+
 // NewApp creates a new application with injected dependencies
 func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// Set Gin mode from configuration
@@ -342,7 +355,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	registry := placeregistry.NewService(firestoreplaces.New(fsClient), time.Now)
 	areasSvc := newAreasService(fsClient, registry, areaLocator{locations: locationSvc})
 	avalancheSvc := avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc)
-	reportsSvc := avalanche.NewReportsService(logger, cfg.App.UserAgent, tzSvc)
+	avalancheLog := newAvalancheLog(cfg, logger, firestorelog.New(fsClient))
+	reportsSvc := avalanche.NewReportsService(logger, avalancheLog, tzSvc, time.Now)
 
 	// The ensembles take their hourly snow ratios from the point's forecast, through the same forecast
 	// cache, so the page's own forecast is normally reused (ADR-0109).
@@ -391,6 +405,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		avalancheService:      avalancheSvc,
 		timezones:             tzSvc,
 		avalancheZonesService: avalanche.NewZonesService(logger, cfg.App.UserAgent),
+		avalancheLog:          avalancheLog,
 		reportsService:        reportsSvc,
 		townForecastService:   townSvc,
 		usAlertService:        usAlertSvc,

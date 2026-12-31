@@ -13,12 +13,16 @@ import (
 	"time"
 
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/memorylog"
 	"medi/internal/config"
 	"medi/internal/forecastscore"
 	"medi/internal/forecastscore/sources"
 	"medi/internal/location"
 	"medi/internal/providers/absnow"
 	"medi/internal/providers/anthropic"
+	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/gemini"
 	"medi/internal/providers/nac"
@@ -235,7 +239,9 @@ func TestTheAreasMapReportsSearchAndDiscussionAnswer(t *testing.T) {
 	if err != nil || len(zones.Zones) < 100 {
 		t.Fatalf("%v zones, %v", zones, err)
 	}
-	reports, err := avalanche.NewReportsService(quiet, userAgent, timezones(t)).GetPublicReports(51.3009, -117.5195)
+	stored := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(avcan.NewClient(quiet, userAgent), time.Now)},
+		avalanchelog.Options{Now: time.Now, Logger: quiet, RecentOnly: true})
+	reports, err := avalanche.NewReportsService(quiet, stored, timezones(t), time.Now).GetPublicReports(51.3009, -117.5195)
 	if err != nil || len(reports.Reports) != 2 {
 		t.Errorf("public reports %+v, %v", reports, err)
 	}
@@ -261,6 +267,27 @@ func (noSavedDiscussions) Save(context.Context, []avalanche.SavedDiscussion) err
 
 func (noSavedDiscussions) Get(context.Context, string, string) (avalanche.SavedDiscussion, bool, error) {
 	return avalanche.SavedDiscussion{}, false, nil
+}
+
+// The API's own client, decoder and backfill run against both of the made-up answer's shapes.
+func TestTheAvalancheLogFillsFromTheStandInInBothShapes(t *testing.T) {
+	mustNotMissAny(t)
+	client := avcan.NewClient(quiet, userAgent)
+	stored := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(client, time.Now)},
+		avalanchelog.Options{Now: time.Now, Logger: quiet})
+	found, err := stored.Near(t.Context(), 51.3009, -117.5195, 30)
+	if err != nil || len(found.Reports) != 4 || avalanchelog.Summarise(found.Reports).Avalanches != 3 || found.Credits[0].Status != avalanchelog.StatusOK {
+		t.Fatalf("%+v, %v", found, err)
+	}
+	if newest, oldest := found.Reports[0], found.Reports[3]; newest.Title != "Sample: storm slab on the ridge" || oldest.Title != "Sample: older report with an avalanche" {
+		t.Errorf("newest %q, oldest %q", newest.Title, oldest.Title)
+	}
+	if got, err := client.GetSubmissions("2026-01-01", "2026-01-31"); err != nil || len(got.Items) != 0 {
+		t.Errorf("31 days without a sample: %+v, %v", got, err)
+	}
+	if _, err := client.GetSubmissions("2026-01-01", "2026-02-01"); err == nil {
+		t.Error("32 days were answered; Avalanche Canada refuses them")
+	}
 }
 
 func TestGivenUSGSFailing_ThenOpenMeteosElevationStandsIn(t *testing.T) {

@@ -63,6 +63,9 @@ import (
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/avalanche"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/firestorelog"
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/authaccounts"
@@ -75,6 +78,7 @@ import (
 	"medi/internal/location"
 	"medi/internal/measuredwater"
 	"medi/internal/measuredwater/firestorewater"
+	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
@@ -444,13 +448,17 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		return nil, nil, err
 	}
 	avalancheSvc := avalanche.NewAvalancheService(s.logger, cfg.App.UserAgent, tzSvc)
+	// The same stored reports the API reads.
+	reports := avcanlog.New(avcan.NewClient(s.logger, cfg.App.UserAgent), time.Now)
+	avalancheLog := avalanchelog.NewService(firestorelog.New(client), []avalanchelog.Source{reports},
+		avalanchelog.Options{Now: time.Now, Logger: s.logger})
 	builder := summary.NewBuilder(summary.Sources{
 		Forecast:     weatherSvc,
 		Discussion:   weatherSvc,
 		Avalanche:    avalancheSvc,
 		TownForecast: townSvc,
 		USAlerts:     usAlertSvc,
-		Observations: avalanche.NewReportsService(s.logger, cfg.App.UserAgent, tzSvc),
+		Observations: avalanche.NewReportsService(s.logger, avalancheLog, tzSvc, time.Now),
 	}, time.Now)
 	atHeights := heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}
 	return &forecasts{

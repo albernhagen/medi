@@ -1,0 +1,43 @@
+{
+  "items": [
+    {
+      "submissionID": "00000000-0000-4000-8000-000000000011",
+      "title": "Sample: older report with words only",
+      "datetime": "2026-12-14T07:00:00.000Z",
+      "submissionDatetime": "2026-12-14T23:00:00.000Z",
+      "tags": ["quick"],
+      "location": { "latitude": 51.28, "longitude": -117.6 },
+      "region": "Glacier",
+      "userID": "sample-user-id",
+      "username": "sample_username",
+      "observations": {
+        "quick": {
+          "comment": "Sample report, made up for local use.\nWind affected snow above treeline.",
+          "ridingConditions": ["windAffected"]
+        }
+      }
+    },
+    {
+      "submissionID": "00000000-0000-4000-8000-000000000012",
+      "title": "Sample: older report with an avalanche",
+      "datetime": "2026-12-10T07:00:00.000Z",
+      "submissionDatetime": "2026-12-10T23:00:00.000Z",
+      "tags": ["quick", "avalanche"],
+      "location": { "latitude": 51.33, "longitude": -117.45 },
+      "region": "Glacier",
+      "userID": "sample-user-id",
+      "username": "sample_username",
+      "observations": {
+        "quick": { "comment": "Sample report, made up for local use." },
+        "avalanche": {
+          "avalancheSize": "3",
+          "avalancheCharacter": ["Persistent slab"],
+          "triggerType": "Snowmobile",
+          "startZoneAspect": ["SE"],
+          "startZoneElevationBand": ["Treeline", "Below treeline"],
+          "comment": "Ran to the valley floor."
+        }
+      }
+    }
+  ]
+}

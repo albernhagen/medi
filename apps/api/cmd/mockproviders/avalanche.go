@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"medi/internal/avalanchelog/avcanlog/avcanlogtest"
 	"medi/internal/providers/avcan"
 )
 
@@ -234,23 +235,29 @@ func (p *proxy) canadaForecast(from avcan.PointForecastResponse) map[string]any 
 	}
 }
 
-// canadaReports are two made-up public reports near Rogers Pass.
-func (p *proxy) canadaReports(w http.ResponseWriter, _ *http.Request) {
-	report := func(id, title, saw string, hoursAgo int, lat, lon float64, avalanches []map[string]any) map[string]any {
-		at := p.now().Add(-time.Duration(hoursAgo) * time.Hour).UTC()
-		return map[string]any{
-			"submissionID": id, "title": title, "date": at.Format(time.DateOnly), "submissionDatetime": at.Format(time.RFC3339),
-			"activities": []string{"skiing"}, "location": map[string]any{"latitude": lat, "longitude": lon}, "region": "Selkirks",
-			"sawAvalanche": saw, "instability": []string{"whumpfing"}, "comments": "Made up for testing.",
-			"avalanches": avalanches,
-		}
+// canadaReports is the made-up public reports near Rogers Pass and Whistler, in both of Avalanche Canada's
+// shapes, dated inside the days asked for. More than 31 days get its real refusal.
+func (p *proxy) canadaReports(w http.ResponseWriter, r *http.Request) {
+	from, to := r.URL.Query().Get("fromdate"), r.URL.Query().Get("todate")
+	first, err := time.Parse(time.DateOnly, from)
+	last := first
+	if err == nil && to != "" {
+		last, err = time.Parse(time.DateOnly, to)
 	}
-	writeJSON(w, map[string]any{"items": []map[string]any{
-		report("00000000-0000-4000-8000-000000000001", "Made-up report: slab on a north face", "yes", 20, 51.31, -117.50, []map[string]any{{
-			"startedBy": []string{"natural"}, "aspect": []string{"N"}, "elevation": "treeline", "size": "1.5", "problem": "stormSlab",
-		}}),
-		report("00000000-0000-4000-8000-000000000002", "Made-up report: good snow in the trees", "no", 44, 51.28, -117.55, []map[string]any{}),
-	}})
+	if err != nil {
+		p.unknown(w, r, "public reports without days as YYYY-MM-DD")
+		return
+	}
+	if last.Sub(first) > 30*24*time.Hour { // both days count
+		http.Error(w, `{"error":"the date range can't exceed 31 days"}`, http.StatusBadRequest)
+		return
+	}
+	body, err := avcanlogtest.Answer(p.now(), from, to)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, json.RawMessage(body))
 }
 
 // coloradoRegion is the one region of the made-up Regional Discussion: a box round Colorado's mountains.

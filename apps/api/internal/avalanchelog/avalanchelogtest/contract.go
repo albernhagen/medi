@@ -1,0 +1,195 @@
+// Package avalanchelogtest holds the tests every avalanchelog.Store must pass: the one in memory, the one
+// in Firestore against a fake, and the same against the emulator.
+package avalanchelogtest
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"medi/internal/avalanchelog"
+)
+
+// At is a time with no more precision than Firestore keeps.
+var At = time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+
+// Report is a report with no avalanche at Rogers Pass.
+func Report(source, id, observedOn string) avalanchelog.Report {
+	return avalanchelog.Report{
+		Source: source, SourceID: id, URL: "https://example.invalid/" + id, ObservedOn: observedOn,
+		Latitude: 51.3, Longitude: -117.52, Title: "Report " + id, Region: "Selkirks", Text: "Line one\nLine two",
+		Activities: []string{}, Instability: []string{}, Avalanches: []avalanchelog.Avalanche{}, CollectedAt: At,
+	}
+}
+
+// Number returns a pointer to n.
+func Number[T int | float64](n T) *T { return &n }
+
+// Box is 50 km or so around Rogers Pass, over four degree cells.
+var Box = avalanchelog.Box{MinLatitude: 50.8, MaxLatitude: 51.8, MinLongitude: -118.3, MaxLongitude: -116.8}
+
+// RunStoreContract checks a store. newStore returns an empty one.
+func RunStoreContract(t *testing.T, newStore func(t *testing.T) avalanchelog.Store) {
+	ctx := context.Background()
+	save := func(t *testing.T, s avalanchelog.Store, reports ...avalanchelog.Report) {
+		t.Helper()
+		if err := s.Save(ctx, reports); err != nil {
+			t.Fatal(err)
+		}
+	}
+	near := func(t *testing.T, s avalanchelog.Store, from, to string) []avalanchelog.Report {
+		t.Helper()
+		got, err := s.Near(ctx, Box, from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.SortFunc(got, func(a, b avalanchelog.Report) int { return strings.Compare(a.Source+a.SourceID, b.Source+b.SourceID) })
+		return got
+	}
+	ids := func(reports []avalanchelog.Report) string {
+		var out []string
+		for _, r := range reports {
+			out = append(out, r.SourceID)
+		}
+		return strings.Join(out, " ")
+	}
+
+	t.Run("a report comes back as it was saved", func(t *testing.T) {
+		s := newStore(t)
+		full := Report("avcan", "full", "2026-12-24")
+		full.PostedAt, full.SawAvalanche = At.Add(-time.Hour), true
+		full.Activities, full.Instability = []string{"skiing"}, []string{"whumpfing", "shootingCracks"}
+		full.Caught, full.Killed = Number(1), Number(0)
+		full.Avalanches = []avalanchelog.Avalanche{
+			{DestructiveSize: Number(2.5), RelativeSize: Number(3.0), Trigger: avalanchelog.TriggerPerson, Type: avalanchelog.TypeSlab,
+				Problem: avalanchelog.ProblemStormSlab, Aspects: []string{"N", "NE"}, Elevations: []string{avalanchelog.AboveTreeline},
+				Given: avalanchelog.Given{Size: "2.5", Aspect: "N, NE", Elevation: "alpine", Trigger: "skier", Problem: "stormSlab"}},
+			{Trigger: avalanchelog.TriggerUnknown, Aspects: []string{}, Elevations: []string{}},
+		}
+		bare := Report("other", "bare", "2026-12-24")
+		save(t, s, full, bare)
+		if got := near(t, s, "2026-12-24", "2026-12-24"); !reflect.DeepEqual(got, []avalanchelog.Report{full, bare}) {
+			t.Errorf("got  %+v\nwant %+v", got, []avalanchelog.Report{full, bare})
+		}
+	})
+
+	t.Run("near keeps to the box and the days, both ends included", func(t *testing.T) {
+		s := newStore(t)
+		west, far := Report("avcan", "west", "2026-12-20"), Report("avcan", "far", "2026-12-20")
+		west.Latitude, west.Longitude = 50.9, -118.2
+		far.Latitude, far.Longitude = 49.1, -123.1
+		save(t, s, Report("avcan", "a-early", "2026-12-18"), Report("avcan", "b-first", "2026-12-19"), west, far,
+			Report("avcan", "c-last", "2026-12-26"), Report("avcan", "d-late", "2026-12-27"))
+		if got := ids(near(t, s, "2026-12-19", "2026-12-26")); got != "b-first c-last west" {
+			t.Errorf("got %q", got)
+		}
+	})
+
+	t.Run("more reports than one page all come back once", func(t *testing.T) {
+		s := newStore(t)
+		var many []avalanchelog.Report
+		var want []string
+		for i := range 330 {
+			id := fmt.Sprintf("r%03d", i)
+			many, want = append(many, Report("avcan", id, fmt.Sprintf("2026-12-%02d", 20+i%3))), append(want, id)
+		}
+		save(t, s, many...)
+		if got := ids(near(t, s, "2026-12-20", "2026-12-22")); got != strings.Join(want, " ") {
+			t.Errorf("near returned %d ids: %s", len(strings.Fields(got)), got)
+		}
+		if marks, err := s.Marks(ctx, "avcan", "2026-12-20", "2026-12-22"); err != nil || len(marks) != len(want) {
+			t.Errorf("%d marks, %v; want %d", len(marks), err, len(want))
+		}
+	})
+
+	t.Run("marks are one source's, and a removed report stays until it is saved again", func(t *testing.T) {
+		s := newStore(t)
+		kept, gone := Report("avcan", "kept", "2026-12-24"), Report("avcan", "gone", "2026-12-24")
+		save(t, s, kept, gone, Report("other", "gone", "2026-12-24"), Report("avcan", "old", "2026-12-01"))
+		if err := s.MarkRemoved(ctx, "avcan", []string{"gone"}, At); err != nil {
+			t.Fatal(err)
+		}
+		marks, err := s.Marks(ctx, "avcan", "2026-12-20", "2026-12-26")
+		want := map[string]avalanchelog.Mark{
+			"kept": {ObservedOn: "2026-12-24", Hash: kept.Hash()}, "gone": {ObservedOn: "2026-12-24", Hash: gone.Hash(), Removed: true}}
+		if err != nil || !reflect.DeepEqual(marks, want) {
+			t.Errorf("marks = %+v, %v; want %+v", marks, err, want)
+		}
+		removed := gone
+		removed.RemovedAt = At
+		if got := near(t, s, "2026-12-24", "2026-12-24"); len(got) != 3 || !reflect.DeepEqual(got[0], removed) || !got[2].RemovedAt.IsZero() {
+			t.Errorf("after marking: %+v", got)
+		}
+		gone.Title = "Changed"
+		save(t, s, gone)
+		if got := near(t, s, "2026-12-24", "2026-12-24"); !got[0].RemovedAt.IsZero() || got[0].Title != "Changed" {
+			t.Errorf("after saving again: %+v", got[0])
+		}
+	})
+
+	t.Run("nothing to save or mark is no error", func(t *testing.T) {
+		s := newStore(t)
+		save(t, s)
+		if err := s.MarkRemoved(ctx, "avcan", nil, At); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("state starts empty and changes only when asked", func(t *testing.T) {
+		s := newStore(t)
+		if got, err := s.State(ctx, "avcan"); err != nil || got != (avalanchelog.State{}) {
+			t.Fatalf("state = %+v, %v; want none", got, err)
+		}
+		want := avalanchelog.State{CollectedAt: At, FailedAt: At.Add(time.Minute), BackfilledTo: "2026-11-26",
+			BackfillVersion: "1", GapFrom: "2026-12-01", GapTo: "2026-12-13", Lease: "x", LeaseUntil: At.Add(2 * time.Minute)}
+		for _, change := range []bool{true, false} {
+			err := s.UpdateState(ctx, "avcan", func(avalanchelog.State) (avalanchelog.State, bool) {
+				if change {
+					return want, true
+				}
+				return avalanchelog.State{}, false
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := s.State(ctx, "avcan"); err != nil || got != want {
+				t.Errorf("state = %+v, %v; want %+v", got, err, want)
+			}
+		}
+		if got, err := s.State(ctx, "other"); err != nil || got != (avalanchelog.State{}) {
+			t.Errorf("another source's state = %+v, %v; want none", got, err)
+		}
+	})
+
+	t.Run("one of two at once gets the lease", func(t *testing.T) {
+		s := newStore(t)
+		var claims atomic.Int32
+		var wg sync.WaitGroup
+		for i := range 2 {
+			wg.Go(func() {
+				mine := false
+				err := s.UpdateState(ctx, "avcan", func(state avalanchelog.State) (avalanchelog.State, bool) {
+					if mine = state.Lease == ""; mine {
+						state.Lease = fmt.Sprint("lease", i)
+					}
+					return state, mine
+				})
+				if err != nil {
+					t.Error(err)
+				} else if mine {
+					claims.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if n := claims.Load(); n != 1 {
+			t.Errorf("%d claims, want 1", n)
+		}
+	})
+}

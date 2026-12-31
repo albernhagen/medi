@@ -1,6 +1,6 @@
 # Security: made-up data
 
-Covers the two test tools behind the made-up-data stack (MEDI-669, [ADR-0285](../architecture/adr/0285-mock-data-comes-from-a-proxy.md), [feature](../features/mock-data.md)): `mockproviders`, an HTTPS proxy that answers for the outside services, and `mockseed`, which adds test accounts and a [made-up season](../features/mock-season.md) of stored history to the emulators. Both run on a developer's machine or in CI, never in production.
+Covers the two test tools behind the made-up-data stack (MEDI-669, [ADR-0285](../architecture/adr/0285-mock-data-comes-from-a-proxy.md), [feature](../features/mock-data.md)): `mockproviders`, an HTTPS proxy that answers for the outside services, and `mockseed`, which adds test accounts and a [made-up season](../features/mock-season.md) of stored history, and made-up avalanche reports when asked, to the emulators. Both run on a developer's machine or in CI, never in production.
 
 ## Entry points
 
@@ -13,7 +13,7 @@ Covers the two test tools behind the made-up-data stack (MEDI-669, [ADR-0285](..
 ## Mitigations in place
 
 - **Not in production:** the tools have their own image. The production Dockerfile copies named programs, and its `.dockerignore` leaves out both tools' source and the made-up season. A Go test fails if either changes.
-- **No switch in the product:** the API, the web app and the jobs have no mock or test-user setting, and the checks that keep the emulators local are unchanged. Test accounts exist only in the Auth emulator.
+- **No switch in the product:** the API, the web app and the jobs have no mock or test-user setting, and the checks that keep the emulators local are unchanged. Test accounts exist only in the Auth emulator. The made-up avalanche reports are in a package that only the two tools and the tests may use; `TestNoProductCommandHoldsTheSamples` checks every command.
 - **No way out:** the proxy has no code that opens an outside connection. An unknown host, path or port answers 502. A test puts a real server behind such a request and checks that nothing reaches it.
 - **Certificate authority:** made at each start and valid for 90 days. Its key stays in memory and is never written. The certificate goes to a volume that only this stack mounts. Medi's docs never tell anyone to add it to a system's or everyday browser's trusted list. The Chrome command for the map accepts any certificate, so it uses a throwaway profile.
 - **Only made-up danger:** no recorded rating, warning or forecast text is served, so an old real one can't pass for a current one. The made-up texts say they are made up, and so do the zone names of the stored history.

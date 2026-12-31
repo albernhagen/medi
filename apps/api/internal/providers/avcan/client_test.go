@@ -111,7 +111,7 @@ func TestGetSubmissions_SendsFromDateAndDropsTheUserFields(t *testing.T) {
 
 	c := NewClient(quietLogger(), "medi-test")
 	c.baseURL = srv.URL
-	got, err := c.GetSubmissions("2026-12-19")
+	got, err := c.GetSubmissions("2026-12-19", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,10 +119,10 @@ func TestGetSubmissions_SendsFromDateAndDropsTheUserFields(t *testing.T) {
 		t.Errorf("path=%q query=%q", path, query)
 	}
 	// The fifth item has an object for a latitude: it is skipped, not the whole answer.
-	if len(got) != 4 {
-		t.Fatalf("got %d reports, want 4", len(got))
+	if len(got.Items) != 4 || got.Skipped != 1 {
+		t.Fatalf("got %d reports and %d skipped, want 4 and 1", len(got.Items), got.Skipped)
 	}
-	first := got[0]
+	first := got.Items[0]
 	if first.Title != "Tree skiing near the pass" || first.SawAvalanche != "yes" || len(first.Avalanches) != 1 ||
 		first.Avalanches[0].Size != "1" || first.Location.Latitude != "51.30" {
 		t.Errorf("first = %+v", first)
@@ -132,6 +132,50 @@ func TestGetSubmissions_SendsFromDateAndDropsTheUserFields(t *testing.T) {
 		if strings.Contains(string(encoded), secret) {
 			t.Errorf("decoded reports still hold %q", secret)
 		}
+	}
+}
+
+func TestGetSubmissions_GivenAnEndDate_ThenBothDatesAreSent(t *testing.T) {
+	var query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	}))
+	defer srv.Close()
+	c := NewClient(quietLogger(), "medi-test")
+	c.baseURL = srv.URL
+	if _, err := c.GetSubmissions("2024-01-01", "2024-01-31"); err != nil {
+		t.Fatal(err)
+	}
+	if query != "fromdate=2024-01-01&todate=2024-01-31" {
+		t.Errorf("query = %q", query)
+	}
+}
+
+func TestDecodeSubmissions_GivenTheOlderShape_ThenOddValuesCostNothingButThemselves(t *testing.T) {
+	got, err := DecodeSubmissions([]byte(`{"items":[
+		{"submissionID":"a","datetime":"2024-01-09T07:00:00.000Z","tags":["quick"],"username":"secret_name",
+		 "observations":{"quick":{"comment":"Windy.","ridingConditions":{"open":true}},
+		 "avalanche":{"avalancheSize":"2.5","triggerType":{"Skier":true,"Natural":false},"startZoneAspect":["N","NE"],"startZoneElevationBand":7,"comment":[1]}}},
+		{"submissionID":"b","activities":{"skiing":true},"caught":"2","observations":{"quick":{"comment":null}}},
+		{"submissionID":"c","caught":1,"observations":null},
+		{"submissionID":"d","observations":"none"}]}`))
+	if err != nil || len(got.Items) != 3 || got.Skipped != 1 {
+		t.Fatalf("got %+v, %v; want 3 reports and 1 skipped", got, err)
+	}
+	a, b, c := got.Items[0], got.Items[1], got.Items[2]
+	av := a.Observations.Avalanche
+	if a.Datetime != "2024-01-09T07:00:00.000Z" || a.Observations.Quick.Comment != "Windy." || av == nil {
+		t.Fatalf("a = %+v", a)
+	}
+	if av.Size[0] != "2.5" || len(av.Trigger) != 1 || av.Trigger[0] != "Skier" || len(av.Aspect) != 2 || av.Elevation != nil || av.Comment != "" {
+		t.Errorf("avalanche = %+v", av)
+	}
+	if len(b.Activities) != 1 || b.Caught.Given || b.Observations.Quick.Comment != "" {
+		t.Errorf("b = %+v", b)
+	}
+	if c.Caught != (Count{N: 1, Given: true}) || c.Observations.Quick != nil {
+		t.Errorf("c = %+v", c)
 	}
 }
 
@@ -148,7 +192,7 @@ func TestGetSubmissions_GivenAnOversizedBodyOrAnError_ThenItFails(t *testing.T) 
 		srv := httptest.NewServer(handler)
 		c := NewClient(quietLogger(), "medi-test")
 		c.baseURL = srv.URL
-		if _, err := c.GetSubmissions("2026-12-19"); err == nil {
+		if _, err := c.GetSubmissions("2026-12-19", ""); err == nil {
 			t.Errorf("%s: want an error", name)
 		}
 		srv.Close()
@@ -165,11 +209,11 @@ func TestGetSubmissions_ReadsAspectAndTriggerAsAListATextOrNull(t *testing.T) {
 	defer srv.Close()
 	c := NewClient(quietLogger(), "medi-test")
 	c.baseURL = srv.URL
-	got, err := c.GetSubmissions("2026-12-19")
-	if err != nil || len(got) != 1 || len(got[0].Avalanches) != 3 {
+	got, err := c.GetSubmissions("2026-12-19", "")
+	if err != nil || len(got.Items) != 1 || len(got.Items[0].Avalanches) != 3 {
 		t.Fatalf("got %+v, error %v; want one report with three avalanches", got, err)
 	}
-	a := got[0].Avalanches
+	a := got.Items[0].Avalanches
 	if len(a[0].Aspect) != 2 || len(a[0].StartedBy) != 1 || len(a[1].Aspect) != 1 || len(a[1].StartedBy) != 0 || len(a[2].Aspect) != 0 {
 		t.Errorf("avalanches = %+v", a)
 	}

@@ -72,7 +72,7 @@ func TestDo_GivenAnAnswer_ThenItSendsTheTokenAndCapsTheBody(t *testing.T) {
 	if auth != "Bearer tok" || userProject != "medi" {
 		t.Errorf("headers: %q %q", auth, userProject)
 	}
-	if _, _, err := c.Do(context.Background(), http.MethodGet, server.URL+"/big", nil); err == nil {
+	if _, _, err := c.Do(context.Background(), http.MethodGet, server.URL+"/big", nil); !errors.Is(err, firestorerest.ErrTooLarge) {
 		t.Error("an answer over the cap was read")
 	}
 }

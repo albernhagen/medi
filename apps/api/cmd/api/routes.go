@@ -71,6 +71,8 @@ func (app *App) registerRoutes() {
 	// Avalanche endpoints
 	signedIn.GET("/avalanche/forecast", app.handleGetAvalancheForecast)
 	signedIn.GET("/avalanche/reports", app.handleGetAvalancheReports)
+	// Avalanches and field reports near a point, from every stored source (MEDI-690, ADR-0287)
+	signedIn.GET("/avalanche/activity", app.handleGetAvalancheActivity)
 	// Every US zone's outline with today's danger, for the Areas map: one shared copy (MEDI-284)
 	signedIn.GET("/avalanche/zones", app.handleGetAvalancheZones)
 	// CAIC's Regional Discussion: the full text for the named accounts only (MEDI-84, ADR-0144)
