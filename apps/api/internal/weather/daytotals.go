@@ -1,6 +1,7 @@
 package weather
 
 import (
+	"strings"
 	"time"
 
 	"medi/internal/providers/openmeteo"
@@ -47,7 +48,7 @@ func DailyWaterAndSnow(resp *openmeteo.ForecastAPIResponse) []DayTotals {
 			if values, ok := covered(c.hourly.snowfall, hours[date]); ok {
 				day.Snow[c.model] = sum(values)
 			}
-			if inches, ok := daySnowWater(c, hours[date]); ok {
+			if inches, _, ok := daySplitWater(c, hours[date]); ok {
 				day.SnowWater[c.model] = inches
 			}
 		}
@@ -56,15 +57,80 @@ func DailyWaterAndSnow(resp *openmeteo.ForecastAPIResponse) []DayTotals {
 	return days
 }
 
-// daySnowWater is the model's snow water over the hours, and false when any hour lacks a value it needs.
-func daySnowWater(c modelColumns, hours []int) (float64, bool) {
-	total := 0.0
+// daySplitWater is the model's snow water and rain water over the hours, and false when any hour lacks a
+// value it needs.
+func daySplitWater(c modelColumns, hours []int) (snow, rain float64, ok bool) {
 	for _, i := range hours {
-		snow, _, ok := splitWater(modelInfo(c.model).OwnSnowfall, c.hourly, i)
+		s, r, ok := splitWater(modelInfo(c.model).OwnSnowfall, c.hourly, i)
 		if !ok {
-			return 0, false
+			return 0, 0, false
 		}
-		total += snow
+		snow, rain = snow+s, rain+r
 	}
-	return total, true
+	return snow, rain, len(hours) > 0
 }
+
+// DayWeather is one model's wind, temperature, rain and freezing level over one local date (MEDI-675). A
+// field is nil when a column it needs lacks any hour of the date, so it is never 0 for a missing value.
+type DayWeather struct {
+	// GustMph is the strongest gust, and WindMph the mean of the hourly wind speeds.
+	GustMph *float64
+	WindMph *float64
+	// WindFromDeg is where the wind comes from, in degrees, at the hour of the strongest gust. Without a
+	// GustMph it is at the hour of the strongest wind speed: AIFS and AIGFS send no gusts.
+	WindFromDeg *int
+	// LowF and HighF are at the answer's elevation.
+	LowF  *float64
+	HighF *float64
+	// RainIn is the water that falls as rain, split as the forecast page does (splitWater).
+	RainIn *float64
+	// FreezingLowFt and FreezingHighFt are the lowest and highest freezing level, in feet above sea level.
+	FreezingLowFt  *float64
+	FreezingHighFt *float64
+}
+
+// WeatherOn is each model's DayWeather on a local date, YYYY-MM-DD. A model with no value for it has no key.
+func WeatherOn(resp *openmeteo.ForecastAPIResponse, date string) map[string]DayWeather {
+	var hours []int
+	for i, t := range resp.Hourly.Time {
+		if strings.HasPrefix(t, date+"T") {
+			hours = append(hours, i)
+		}
+	}
+	out := map[string]DayWeather{}
+	for _, c := range columnsByModel(resp) {
+		if w := dayWeather(c, hours); w != (DayWeather{}) {
+			out[c.model] = w
+		}
+	}
+	return out
+}
+
+func dayWeather(c modelColumns, hours []int) DayWeather {
+	var w DayWeather
+	h := c.hourly
+	strongest := -1 // the hour WindFromDeg is for
+	if speeds, ok := covered(h.windSpeed, hours); ok {
+		w.WindMph = pointer(mean(speeds))
+		strongest = highestAt(h.windSpeed, hours)
+	}
+	if gusts, ok := covered(h.windGusts, hours); ok {
+		w.GustMph = pointer(maxFloat(gusts))
+		strongest = highestAt(h.windGusts, hours)
+	}
+	if _, ok := covered(h.windDirection, hours); ok && strongest >= 0 {
+		w.WindFromDeg = pointer(*h.windDirection[strongest])
+	}
+	if temperatures, ok := covered(h.temperature, hours); ok {
+		w.LowF, w.HighF = pointer(minFloat(temperatures)), pointer(maxFloat(temperatures))
+	}
+	if _, rain, ok := daySplitWater(c, hours); ok {
+		w.RainIn = &rain
+	}
+	if levels, ok := covered(h.freezingLevelHeight, hours); ok {
+		w.FreezingLowFt, w.FreezingHighFt = pointer(minFloat(levels)), pointer(maxFloat(levels))
+	}
+	return w
+}
+
+func pointer[T any](v T) *T { return &v }

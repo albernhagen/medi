@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"reflect"
 	"strings"
 	"testing"
@@ -16,7 +17,10 @@ import (
 	"medi/internal/forecastcheck"
 	"medi/internal/forecastcheck/firestorerecords"
 	"medi/internal/providers/openmeteo"
+	"medi/internal/weather"
 )
+
+func ptr[T any](v T) *T { return &v }
 
 func record() forecastcheck.Record {
 	return forecastcheck.Record{
@@ -26,7 +30,10 @@ func record() forecastcheck.Record {
 		FetchedAt:       time.Date(2026, 12, 30, 12, 31, 0, 0, time.UTC),
 		ElevationMeters: 3400,
 		Models: map[string]forecastcheck.ModelDays{
-			"GfsSeamless":  {Water: map[int]float64{0: 0, 14: 0.5}, Snow: map[int]float64{0: 0, 14: 6.25}},
+			"GfsSeamless": {Water: map[int]float64{0: 0, 14: 0.5}, Snow: map[int]float64{0: 0, 14: 6.25}, Today: weather.DayWeather{
+				GustMph: ptr(40.5), WindMph: ptr(12.0), WindFromDeg: ptr(270), LowF: ptr(-3.5), HighF: ptr(21.25), RainIn: ptr(0.0),
+				FreezingLowFt: ptr(800.0), FreezingHighFt: ptr(4100.5)}},
+			"IconSeamless": {Today: weather.DayWeather{LowF: ptr(5.0)}},
 			"NcepNbmConus": {Water: map[int]float64{1: 0.25}},
 		},
 	}
@@ -73,7 +80,13 @@ func TestPutReplacesTheWholeDocument(t *testing.T) {
 		"models": {"mapValue": {"fields": {
 			"GfsSeamless": {"mapValue": {"fields": {
 				"waterIn": {"mapValue": {"fields": {"0": {"doubleValue": 0}, "14": {"doubleValue": 0.5}}}},
-				"snowIn": {"mapValue": {"fields": {"0": {"doubleValue": 0}, "14": {"doubleValue": 6.25}}}}}}},
+				"snowIn": {"mapValue": {"fields": {"0": {"doubleValue": 0}, "14": {"doubleValue": 6.25}}}},
+				"today": {"mapValue": {"fields": {"gustMph": {"doubleValue": 40.5}, "windMph": {"doubleValue": 12},
+					"windFromDeg": {"doubleValue": 270}, "lowF": {"doubleValue": -3.5}, "highF": {"doubleValue": 21.25},
+					"rainIn": {"doubleValue": 0}, "freezingLowFt": {"doubleValue": 800}, "freezingHighFt": {"doubleValue": 4100.5}}}}}}},
+			"IconSeamless": {"mapValue": {"fields": {
+				"waterIn": {"mapValue": {"fields": {}}}, "snowIn": {"mapValue": {"fields": {}}},
+				"today": {"mapValue": {"fields": {"lowF": {"doubleValue": 5}}}}}}},
 			"NcepNbmConus": {"mapValue": {"fields": {
 				"waterIn": {"mapValue": {"fields": {"1": {"doubleValue": 0.25}}}},
 				"snowIn": {"mapValue": {"fields": {}}}}}}
@@ -143,7 +156,8 @@ func TestWaterAheadReadsOneLeadByIssueDateAndModel(t *testing.T) {
 	answer := `[{"found": {"name": "` + name + `2026-12-28", "fields": {"models": {"mapValue": {"fields": {
 			"GfsSeamless": {"mapValue": {"fields": {
 				"waterIn": {"mapValue": {"fields": {"0": {"doubleValue": 9}, "1": {"doubleValue": 0.25}}}},
-				"snowIn": {"mapValue": {"fields": {"1": {"doubleValue": 3}}}}}}},
+				"snowIn": {"mapValue": {"fields": {"1": {"doubleValue": 3}}}},
+				"today": {"mapValue": {"fields": {"rainIn": {"doubleValue": 7}, "windFromDeg": {"integerValue": "270"}}}}}}},
 			"NcepNbmConus": {"mapValue": {"fields": {"waterIn": {"mapValue": {"fields": {"0": {"doubleValue": 9}}}}}}}
 		}}}}}},
 		{"missing": "` + name + `2026-12-29"}]`
@@ -164,5 +178,83 @@ func TestWaterAheadReadsOneLeadByIssueDateAndModel(t *testing.T) {
 	answer = strings.Replace(answer, `"doubleValue": 0.25`, `"doubleValue": []`, 1)
 	if got, err := store.WaterAhead(context.Background(), 3790, -10771, dates, 1); err == nil {
 		t.Errorf("an unreadable value gave %v and no error", got)
+	}
+}
+
+// The largest records the job can store, 20 to a read, must stay under the client's cap on one answer. The
+// answer is laid out as Firestore sends it, indented by two spaces, and that is most of its size.
+func TestWaterAheadReadsAFullBatchOfFullRecords(t *testing.T) {
+	const long = 1.0 / 30000 // 0.00003333333333333333, about as long as a stored number gets
+	models := map[string]forecastcheck.ModelDays{}
+	for _, m := range weather.AllModels {
+		days := forecastcheck.ModelDays{Water: map[int]float64{}, Snow: map[int]float64{}, Today: weather.DayWeather{
+			GustMph: ptr(long), WindMph: ptr(long), WindFromDeg: ptr(359), LowF: ptr(-long), HighF: ptr(-long), RainIn: ptr(long),
+			FreezingLowFt: ptr(long), FreezingHighFt: ptr(long)}}
+		for day := range forecastcheck.MaxDaysAhead + 1 {
+			days.Water[day], days.Snow[day] = long, long
+		}
+		models[m.ID] = days
+	}
+	stored := map[string]map[string]any{} // fields by document ID
+	var answers []int                     // the size of each answer
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			var doc struct{ Fields map[string]any }
+			if err := json.NewDecoder(r.Body).Decode(&doc); err != nil {
+				t.Error(err)
+			}
+			stored[path.Base(r.URL.Path)] = doc.Fields
+			return
+		}
+		var request struct {
+			Documents []string
+			Mask      struct{ FieldPaths []string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+		}
+		var found []any
+		for _, name := range request.Documents {
+			fields := map[string]any{}
+			for _, f := range request.Mask.FieldPaths {
+				fields[f] = stored[path.Base(name)][f]
+			}
+			found = append(found, map[string]any{"readTime": "2026-12-30T14:50:00.123456Z", "found": map[string]any{"name": name,
+				"fields": fields, "createTime": "2026-12-30T14:50:00.123456Z", "updateTime": "2026-12-30T14:50:00.123456Z"}})
+		}
+		body, err := json.MarshalIndent(found, "", "  ")
+		if err != nil {
+			t.Error(err)
+		}
+		answers = append(answers, len(body))
+		_, _ = w.Write(body)
+	}))
+	defer server.Close()
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "a-project-id-of-thirty-letters", EmulatorHost: strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := firestorerecords.New(client, time.Now)
+	var dates []string
+	for day := range 20 {
+		r := record()
+		r.IssueDate, r.Models = time.Date(2026, 12, 1+day, 0, 0, 0, 0, time.UTC).Format(time.DateOnly), models
+		if err := store.Put(context.Background(), r); err != nil {
+			t.Fatal(err)
+		}
+		dates = append(dates, r.IssueDate)
+	}
+	got, err := store.WaterAhead(context.Background(), 3790, -10771, dates, 1)
+	if err != nil {
+		t.Fatalf("%v; answers of %v bytes, the cap is %d", err, answers, firestorerest.MaxBodyBytes)
+	}
+	if len(answers) != 1 {
+		t.Errorf("%d reads, want one for 20 records", len(answers))
+	}
+	t.Logf("one answer of %d bytes", answers[0])
+	for _, d := range dates {
+		if len(got[d]) != len(weather.AllModels) || got[d][weather.ModelGfsSeamless] != long {
+			t.Errorf("%s = %v, want every model's water", d, got[d])
+		}
 	}
 }

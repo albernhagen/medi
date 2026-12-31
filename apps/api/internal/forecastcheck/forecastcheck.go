@@ -57,7 +57,8 @@ type Record struct {
 	FetchedAt time.Time
 	// ElevationMeters is the elevation the answer was for. It changes temperature and so snow, not water.
 	ElevationMeters float64
-	// Models is keyed by Medi's model ID (weather.AllModels). A model with no whole day is not in it.
+	// Models is keyed by Medi's model ID (weather.AllModels). A model with neither a whole day of water or
+	// snow nor any Today value is not in it.
 	Models map[string]ModelDays
 
 	zone *time.Location
@@ -71,6 +72,9 @@ func (r Record) localDate(t time.Time) string { return t.In(r.zone).Format(time.
 type ModelDays struct {
 	Water map[int]float64
 	Snow  map[int]float64
+	// Today is the model's wind, temperature, rain and freezing level on the issue date (ADR-0247). Records
+	// from before it have none.
+	Today weather.DayWeather
 }
 
 // Report says what one run did.
@@ -182,7 +186,7 @@ func (s *Service) record(ctx context.Context, p openmeteo.RoundedPoint, since ti
 	return written, nil
 }
 
-// newRecord sorts an answer's daily totals by days ahead of its issue date.
+// newRecord sorts an answer's daily totals by days ahead of its issue date, and adds that date's weather.
 func newRecord(p openmeteo.RoundedPoint, resp *openmeteo.ForecastAPIResponse) (Record, error) {
 	zone, err := time.LoadLocation(resp.Timezone)
 	if err != nil {
@@ -214,7 +218,13 @@ func newRecord(p openmeteo.RoundedPoint, resp *openmeteo.ForecastAPIResponse) (R
 	}
 	if len(r.Models) == 0 {
 		// Storing it could replace a good record of the same date with an empty one.
-		return Record{}, errors.New("the saved forecast has no whole day from any model")
+		return Record{}, errors.New("the saved forecast has no whole day of water or snow from any model")
+	}
+	// After the check, so that weather alone never makes a record: scoring needs water.
+	for name, today := range weather.WeatherOn(resp, r.IssueDate) {
+		days := model(name)
+		days.Today = today
+		r.Models[name] = days
 	}
 	return r, nil
 }

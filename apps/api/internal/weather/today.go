@@ -381,9 +381,21 @@ func windowHours(starts map[int]time.Time, from time.Time, n int) []int {
 }
 
 // covered returns the column's values at every index, or false when any is missing.
-func covered(column []*float64, idx []int) ([]float64, bool) {
+func covered[T any](column []*T, idx []int) ([]T, bool) {
 	values := presentAt(column, idx)
 	return values, len(idx) > 0 && len(values) == len(idx)
+}
+
+// highestAt is the first index of idx with the column's highest value. The column must have every index
+// (covered).
+func highestAt(column []*float64, idx []int) int {
+	at := idx[0]
+	for _, i := range idx {
+		if *column[i] > *column[at] {
+			at = i
+		}
+	}
+	return at
 }
 
 // snowRange is the lowest and highest snow total over idx among the models with every hour of it.
@@ -410,12 +422,7 @@ func peakGust(columns []modelColumns, idx []int) *PeakGust {
 		if _, ok := covered(c.hourly.windGusts, idx); !ok {
 			continue
 		}
-		peakAt := idx[0]
-		for _, i := range idx {
-			if *c.hourly.windGusts[i] > *c.hourly.windGusts[peakAt] {
-				peakAt = i
-			}
-		}
+		peakAt := highestAt(c.hourly.windGusts, idx)
 		peaks = append(peaks, *c.hourly.windGusts[peakAt])
 		if d, ok := valueAt(c.hourly.windDirection, peakAt); ok {
 			rad := float64(d) * math.Pi / 180
