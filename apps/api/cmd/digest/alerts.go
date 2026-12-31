@@ -64,8 +64,8 @@ func openAlerts(s settings, a adapters, forecast func(lat, lon float64) (*avalan
 		s.logger.Error("alerts: phone notifications are off this run", "error", err)
 	}
 	return alertStep{logger: s.logger, check: alertjob.New(alertjob.Options{Client: a.client, Invites: a.invites,
-		Accounts: a.accounts, Avalanche: forecast, Zones: zones, Mailer: mailer, Phone: phone, Portal: s.portal,
-		Cutoff: s.cutoff, Now: time.Now, Logger: s.logger})}.run
+		Accounts: a.accounts, Avalanche: forecast, Warnings: alertjob.NewWarnings(s.userAgent, zones, time.Now, s.logger),
+		Zones: zones, Mailer: mailer, Phone: phone, Portal: s.portal, Cutoff: s.cutoff, Now: time.Now, Logger: s.logger})}.run
 }
 
 // inviteList is what the digest and the alert check need of the invite list.

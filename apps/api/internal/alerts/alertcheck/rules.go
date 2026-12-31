@@ -26,18 +26,27 @@ func Quiet(now time.Time, zone *time.Location) bool {
 // Event is one thing to tell a person about an area.
 type Event struct {
 	Type alerts.Type
-	// ID names the event, so that it is sent once: the area's date and level, the warning, or the forecast's
-	// publish time.
+	// ID names the event, so that it is sent once: the area's date and level, the warning, the forecast's
+	// publish time, or for snow the area's date, to which the check adds which telling of the day it is.
 	ID string
 	// ToldBy are the IDs of events that make this one old news. For danger, the same day's higher levels: a fall
-	// is no alert. For a warning whose text can't be read, a warning told the day before.
+	// is no alert. For an avalanche warning whose text can't be read, a warning told the day before. For a
+	// weather warning, the earlier messages about it.
 	ToldBy []string
 	// Seen is a second ID recorded for a warning on each day it holds. A later check that can't read the
 	// warning's text, and so not which one it is, then still knows that a warning was told.
 	Seen string
+	// Inches is the snow the alert tells of, kept so that it goes again that day only once it has grown; 0 for
+	// every other alert.
+	Inches float64
 	// Text is the sentence that tells it.
 	Text string
+	// Credit is what the source's licence asks an email to say; empty when it asks nothing.
+	Credit Credit
 }
+
+// Credit is a source's credit line and its address.
+type Credit struct{ Text, URL string }
 
 // Due is what the area's avalanche forecast gives a person with these choices to be told at now, whether or
 // not it was told before. A nil forecast, one that could not be read, gives nothing.

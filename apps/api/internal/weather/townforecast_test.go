@@ -338,6 +338,51 @@ func TestGetTownForecast_DropsCachedAlertsOnceExpired(t *testing.T) {
 	}
 }
 
+func TestCanadianGetAlerts_GivenAPoint_ThenItsAlertsWithNoTownLookup(t *testing.T) {
+	p := newFakeTownProvider(t)
+	now := townTestNow
+	service := func(zone string) CanadianAlertService {
+		return NewCanadianAlertServiceWithProvider(p, fakeTimezoneService{tz: zone}, testLogger(), func() time.Time { return now })
+	}
+	svc := service("America/Vancouver")
+	alerts, err := svc.GetAlerts(rogersLat, rogersLon)
+	if err != nil || len(alerts) != 2 || p.townCalls != 0 {
+		t.Fatalf("alerts %+v, err %v, %d town calls", alerts, err, p.townCalls)
+	}
+	if w := alerts[0]; w.Kind != "sfw" || w.Colour != "orange" || w.Level() != 2 {
+		t.Errorf("warning = kind %q, colour %q, level %d", w.Kind, w.Colour, w.Level())
+	}
+	if s := alerts[1]; s.Kind != "special weather statement" || s.Colour != "" || s.Level() != 0 {
+		t.Errorf("statement = kind %q, colour %q, level %d", s.Kind, s.Colour, s.Level())
+	}
+	if _, err := service("America/Denver").GetAlerts(39.1, -107.7); !errors.Is(err, ErrNotInCanada) || p.alertCalls != 1 {
+		t.Errorf("a US point: err %v, %d calls", err, p.alertCalls)
+	}
+	if _, err := svc.GetAlerts(91, 0); !errors.Is(err, ErrInvalidLatitude) {
+		t.Errorf("a bad latitude: %v", err)
+	}
+	p.alertErr, now = errors.New("timeout"), now.Add(AlertCacheTTL)
+	if alerts, err := svc.GetAlerts(rogersLat, rogersLon); err == nil || alerts != nil {
+		t.Errorf("a failed read: %v, %v; want an error, never an empty list", alerts, err)
+	}
+}
+
+func TestECCCKindAndColour_GivenNoFieldForThem_ThenFromTheName(t *testing.T) {
+	for _, c := range []struct {
+		p            eccc.AlertProperties
+		kind, colour string
+	}{
+		{eccc.AlertProperties{AlertNameEn: "Yellow Warning - Snowfall"}, "warning - snowfall", "yellow"},
+		{eccc.AlertProperties{AlertNameEn: "red warning - snowfall"}, "warning - snowfall", "red"},
+		{eccc.AlertProperties{AlertNameEn: "snowfall warning", RiskColourEn: " Orange "}, "snowfall warning", "orange"},
+		{eccc.AlertProperties{AlertNameEn: "snowfall warning", RiskColourEn: "grey"}, "snowfall warning", ""},
+	} {
+		if kind, colour := ecccKind(c.p), ecccColour(c.p); kind != c.kind || colour != c.colour {
+			t.Errorf("%+v: kind %q, colour %q", c.p, kind, colour)
+		}
+	}
+}
+
 func TestTownURL_KeepsOnlyWeatherGcCaLinks(t *testing.T) {
 	for raw, want := range map[string]string{
 		"https://weather.gc.ca/en/location/index.html?coords=51.0,-118.2": "https://weather.gc.ca/en/location/index.html?coords=51.0,-118.2",

@@ -1,7 +1,8 @@
 // Command alerts runs the alert check once (MEDI-587, ADR-0323): it tells each invited person, by email or
 // phone as they chose for each saved area, about avalanche danger at or above their level, an avalanche
-// warning and a new avalanche forecast, and sends the phone's morning summary. The digest command runs the
-// same check after its emails; both may run at once, since each alert is claimed in Firestore first.
+// warning, a new avalanche forecast, their amount of snow in the next 24 hours and a weather warning (MEDI-589,
+// ADR-0335), and sends the phone's morning summary. The digest command runs the same check after its emails;
+// both may run at once, since each alert is claimed in Firestore first.
 //
 // The project decides where it runs, as for the digest (ADR-0103):
 //
@@ -18,9 +19,9 @@
 // MEDI_DIGEST_SCHEDULE_END (default 07:30, America/Denver) is when the morning summary stops waiting for an
 // avalanche forecast.
 //
-// It reads avalanche.org and Avalanche Canada and never calls Open-Meteo or Claude. Exit codes: 0 when
-// nothing failed; 1 when a read or send failed or the run stopped early; 2 for a bad setting, which it names
-// without its value.
+// It reads avalanche.org, Avalanche Canada, the National Weather Service and Environment Canada, and never calls
+// Open-Meteo or Claude: snow comes from forecasts already saved in Firestore. Exit codes: 0 when nothing failed;
+// 1 when a read or send failed or the run stopped early; 2 for a bad setting, which it names without its value.
 package main
 
 import (
@@ -157,7 +158,7 @@ func settingsProblem(s settings, given map[string]bool, authProject string) stri
 	case s.project == "":
 		return "-project is required"
 	case s.userAgent == "":
-		return "set MEDI_APP_USERAGENT, the User-Agent for the avalanche centers (a contact URL, never a personal email)"
+		return "set MEDI_APP_USERAGENT, the User-Agent for the avalanche centers and weather services (a contact URL, never a personal email)"
 	case !s.real && (s.firestore == "" || s.auth == ""):
 		return "set FIRESTORE_EMULATOR_HOST (127.0.0.1:8081 with compose) and FIREBASE_AUTH_EMULATOR_HOST (127.0.0.1:9099)"
 	case !s.real && s.resendKey != "":
@@ -243,5 +244,5 @@ func open(s settings, e endpoints) (checker, error) {
 	}
 	return alertjob.New(alertjob.Options{Client: store, Invites: invites, Accounts: auth,
 		Avalanche: avalanche.NewAvalancheService(s.logger, s.userAgent, zones).GetForecast, Zones: zones,
-		Mailer: mailer, Phone: phone, Portal: s.portal, Cutoff: s.cutoff, Now: s.now, Logger: s.logger}), nil
+		Warnings: alertjob.NewWarnings(s.userAgent, zones, s.now, s.logger), Mailer: mailer, Phone: phone, Portal: s.portal, Cutoff: s.cutoff, Now: s.now, Logger: s.logger}), nil
 }

@@ -1,6 +1,6 @@
 # Avalanche alerts
 
-Medi tells a person, by email or phone, about high avalanche danger, an avalanche warning or a new avalanche forecast at the areas they chose, and sends the morning summary to their phone (MEDI-587, [ADR-0323](../architecture/adr/0323-avalanche-alerts.md)). People choose on the [Alerts page](notifications-page.md). Security: [avalanche-alerts.md](../security/avalanche-alerts.md).
+Medi tells a person, by email or phone, about high avalanche danger, an avalanche warning or a new avalanche forecast at the areas they chose, and sends the morning summary to their phone (MEDI-587, [ADR-0323](../architecture/adr/0323-avalanche-alerts.md)). The same check sends the [snow and weather warning alerts](snow-and-weather-alerts.md). People choose on the [Alerts page](notifications-page.md). Security: [avalanche-alerts.md](../security/avalanche-alerts.md).
 
 One in, one out: adds a command and two Firestore collections. Nothing goes, because Medi sent no alerts. It takes the Alerts page's line saying that phone alerts are coming.
 
@@ -18,7 +18,6 @@ One in, one out: adds a command and two Firestore collections. Nothing goes, bec
 - **No danger alert** when the forecast has expired, has no rating, says "early season" or can't be read. Nor for a zone whose center publishes only on its own page, such as Utah's: its one rating names no day.
 - **Quiet hours:** from 21:00 to 06:00 in the area's own time zone nothing goes. What still holds at 06:00 goes then.
 - **Grouped:** everything new for a person in one check is one email, and one notification for each area.
-- **Snow and weather warning alerts** can be chosen but are not sent yet.
 - **For now the check runs only in the morning**, with the daily email: every 15 minutes from 05:30 to 07:30 America/Denver.
 
 A notification has the area's name as its title and opens the area's page:
@@ -44,7 +43,7 @@ At the cutoff, an area whose forecast is missing says `avalanche forecast not ou
 - At most 20 alert emails a UTC day, inside the 50 that all of Medi's emails share. At most 200 notifications a person a day ([phone notifications](phone-notifications.md)). An alert that a limit stops is logged and tried again by later checks while it still holds.
 - Every send asks the invite list first. Someone taken off it gets nothing.
 - Each point's avalanche forecast is read once a check, however many people saved it, through the avalanche service's own cache (one entry for each US zone).
-- No Open-Meteo or Claude call. A test runs the whole check and fails on a request to any host but Firestore, Resend and the push servers.
+- No Open-Meteo or Claude call. A test runs the whole check and fails on a request to any host but Firestore, Resend and the push servers. The avalanche forecasts and weather warnings come from fakes there.
 - A check stops after 4 minutes, or 1 minute inside the digest.
 
 ## Run it
@@ -56,7 +55,7 @@ MEDI_APP_USERAGENT=https://example.org/contact FIRESTORE_EMULATOR_HOST=127.0.0.1
   FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 go run ./cmd/alerts -project demo-medi
 ```
 
-It reads the live avalanche forecasts and sends email to Mailpit (http://localhost:8025). For notifications also set `MEDI_PUSH_PRIVATEKEY` and an https `MEDI_PUBLIC_URL`, the same as the API's ([how](phone-notifications.md#try-it-locally)). It prints, for example, `Alerts in project demo-medi: 1 emails, 2 notifications, 0 stopped by a daily cap, 0 failed.` To send again, delete the `alertSent` collection in the emulator UI.
+It reads the live avalanche forecasts and weather warnings and sends email to Mailpit (http://localhost:8025). For notifications also set `MEDI_PUSH_PRIVATEKEY` and an https `MEDI_PUBLIC_URL`, the same as the API's ([how](phone-notifications.md#try-it-locally)). It prints, for example, `Alerts in project demo-medi: 1 emails, 2 notifications, 0 stopped by a daily cap, 0 failed.` To send again, delete the `alertSent` collection in the emulator UI.
 
 Any other project is the real one: `/app/alerts -project <id>` in the API image, with the digest's settings ([daily-digest.md](daily-digest.md#in-prod)) and `MEDI_PUSH_PRIVATEKEY`. Never run that by hand. Exit codes: 0 when nothing failed, 1 when a read or send failed or it stopped early, 2 for a bad setting, which it names without its value.
 
@@ -64,9 +63,9 @@ Any other project is the real one: `/app/alerts -project <id>` in the API image,
 
 All in `apps/api`:
 
-- `internal/alerts/alertcheck`: the rules (`rules.go`: `Due`, `Quiet`), the wording (`message.go`) and one check (`alertcheck.go`) over its own ports: saved areas, avalanche forecasts, time zones, claims, email, phone and saved snow.
+- `internal/alerts/alertcheck`: the rules (`rules.go`: `Due`, `Quiet`; `weather.go` for [snow and weather warnings](snow-and-weather-alerts.md)), the wording (`message.go`) and one check (`alertcheck.go`) over its own ports: saved areas, avalanche forecasts, time zones, claims, email, phone, saved snow and weather warnings. A source that fails takes only its own alerts with it.
 - `internal/alerts/firestorealerts`: the claims, `alertSent` in [data.md](../architecture/data.md).
-- `internal/alerts/alertjob`: wires both to Firestore, Resend, the push servers and the saved Open-Meteo answers. `cmd/alerts` and `cmd/digest/alerts.go` use it.
+- `internal/alerts/alertjob`: wires both to Firestore, Resend, the push servers, the saved Open-Meteo answers and the weather services. `cmd/alerts` and `cmd/digest/alerts.go` use it.
 - `push.Service.Notify` sends to every device of a person. It worked when one push server took it, so a failing second device never makes the first one ring twice.
 - In the digest the check runs right after the emails and shares the run's avalanche forecasts. It logs `alerts: checked` with its counts. When it fails or breaks off, that is logged and the digest's report and exit code stay the same. A push key it can't read turns off only the notifications.
 

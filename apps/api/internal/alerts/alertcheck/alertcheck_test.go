@@ -32,11 +32,16 @@ type world struct {
 	forecasts map[float64]*avalanche.AvalancheForecast
 	readErr   error
 	reads     int
-	claims    map[alertcheck.Key]bool
+	claims    map[alertcheck.Key]float64 // the inches each was given
 	claimErr  error
 	noDevices bool
 	snow      map[string]alertcheck.SnowRange
 	snowReads int
+	snowErr   error
+	warnings  map[float64][]alertcheck.WeatherWarning // by latitude
+	warnReads int
+	warnErr   error
+	warnTakes time.Duration
 	mail      []digest.Message
 	mailErr   error
 	pushed    []push.Message
@@ -87,18 +92,28 @@ func (w *world) forecast(lat, _ float64) (*avalanche.AvalancheForecast, error) {
 func (w *world) Sent(_ context.Context, k alertcheck.Key) (bool, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.claims[k], nil
+	_, sent := w.claims[k]
+	return sent, nil
 }
 
-func (w *world) Claim(_ context.Context, k alertcheck.Key) (bool, error) {
+func (w *world) Inches(_ context.Context, k alertcheck.Key) (float64, bool, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	inches, sent := w.claims[k]
+	return inches, sent, nil
+}
+
+func (w *world) Claim(_ context.Context, k alertcheck.Key, inches float64) (bool, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.claimErr != nil {
 		return false, w.claimErr
 	}
-	won := !w.claims[k]
-	w.claims[k] = true
-	return won, nil
+	if _, sent := w.claims[k]; sent {
+		return false, nil
+	}
+	w.claims[k] = inches
+	return true, nil
 }
 
 func (w *world) Release(_ context.Context, k alertcheck.Key) error {
@@ -129,20 +144,32 @@ func (w *world) Notify(_ context.Context, to auth.User, m push.Message) error {
 
 func (w *world) Next24h(_ context.Context, a alertcheck.Area) (*alertcheck.SnowRange, error) {
 	w.snowReads++
+	if w.snowErr != nil {
+		return nil, w.snowErr
+	}
 	if r, ok := w.snow[a.Name]; ok {
 		return &r, nil
 	}
 	return nil, nil
 }
 
+func (w *world) Warnings(lat, _ float64) ([]alertcheck.WeatherWarning, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.warnReads++
+	w.now = w.now.Add(w.warnTakes)
+	return w.warnings[lat], w.warnErr
+}
+
 func newWorld() *world {
 	return &world{invited: []string{friend}, accounts: map[string][]string{friend: {"uid-1"}}, areas: map[string][]alertcheck.Area{},
-		forecasts: map[float64]*avalanche.AvalancheForecast{}, claims: map[alertcheck.Key]bool{}, now: at(9, 0)}
+		forecasts: map[float64]*avalanche.AvalancheForecast{}, claims: map[alertcheck.Key]float64{},
+		warnings: map[float64][]alertcheck.WeatherWarning{}, now: at(9, 0)}
 }
 
 func (w *world) service() *alertcheck.Service {
 	return alertcheck.NewService(alertcheck.Options{Invites: w, Accounts: w, Areas: areaList{w}, Avalanche: w.forecast, Zones: w,
-		Sent: w, Mailer: w, Phone: w, Snow: w, Portal: "https://medi.example", Now: func() time.Time { return w.now },
+		Sent: w, Mailer: w, Phone: w, Snow: w, Warnings: w, Portal: "https://medi.example", Now: func() time.Time { return w.now },
 		Logger: slog.New(slog.NewTextHandler(&w.log, nil))})
 }
 
@@ -527,7 +554,7 @@ func TestMorning_GivenAnAreaInQuietHours_ThenFromTheCutoffTheOthersGoWithoutIt(t
 	}
 
 	// With every area in quiet hours it waits for the first to leave them.
-	w.areas["uid-1"], w.claims, w.pushed = []alertcheck.Area{alaska}, map[alertcheck.Key]bool{}, nil
+	w.areas["uid-1"], w.claims, w.pushed = []alertcheck.Area{alaska}, map[alertcheck.Key]float64{}, nil
 	w.now = at(7, 30)
 	if r := w.check(t); r != (alertcheck.Report{}) || len(w.claims) != 0 {
 		t.Errorf("only an area in quiet hours: %+v", r)

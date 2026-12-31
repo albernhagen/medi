@@ -1,6 +1,6 @@
 # National Weather Service warnings for a US point
 
-`GET /weather/alerts?latitude=&longitude=` returns the National Weather Service (NWS) warnings and watches in force at a US point, such as a Winter Storm Warning (MEDI-584). The daily email shows them for a US saved area as it shows Environment Canada's alerts for a Canadian one, and the [summary input](summary-input-bundle.md) has them. A Canadian point's alerts stay in [`GET /weather/town-forecast`](town-forecast.md), in the same shape. The route replaces nothing: no other one has US warnings. No web page shows them yet.
+`GET /weather/alerts?latitude=&longitude=` returns the National Weather Service (NWS) warnings and watches in force at a US point, such as a Winter Storm Warning (MEDI-584). The daily email shows them for a US saved area as it shows Environment Canada's alerts for a Canadian one, and the [summary input](summary-input-bundle.md) has them. A Canadian point's alerts stay in [`GET /weather/town-forecast`](town-forecast.md), in the same shape. The [weather warning alert](snow-and-weather-alerts.md) tells people of new ones (MEDI-589). The route replaces nothing: no other one has US warnings. No web page shows them yet.
 
 ## Product
 
@@ -29,6 +29,6 @@ In the email a failed read shows as "Medi could not read the National Weather Se
 - **In the US** is decided offline from the point's time zone (`internal/timezone/us.go`), as for Canada. Nothing guarantees that NWS refuses a foreign point rather than answering with an empty list, which would read as "no warnings".
 - `apps/api/internal/providers/nws` (adapter) calls `https://api.weather.gov/alerts/active?point=lat,lon`, reads at most 2 MB and sends at most 20,000 alert requests a UTC day per process. An answer that isn't a list of alerts, or an alert with no id or name, is an error.
 - `apps/api/internal/summary/builder.go` puts the alerts in a US area's bundle, which the daily email reads. A new or updated warning changes the bundle's hash, so it can lead to a new AI summary under the same limits as any other change.
-- The API and the email job each keep their own cache in memory.
+- The API, the email job and the alert check each keep their own cache in memory.
 - The test data is made up in NWS's documented shape, not recorded.
 - Decision: [ADR-0226](../architecture/adr/0226-nws-warnings-share-the-canadian-alert-type.md). Security: [US weather warnings](../security/us-weather-warnings.md).

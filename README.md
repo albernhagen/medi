@@ -70,7 +70,7 @@ It looks up each area's avalanche forecast and holds a digest until that forecas
 
 See [docs/features/daily-digest.md](docs/features/daily-digest.md). Compose also runs it on a schedule, every 15 minutes from 05:30 to 07:30 America/Denver (`docker compose logs digest-cron`; [docs/features/digest-schedule.md](docs/features/digest-schedule.md)).
 
-The digest also sends avalanche alerts by email and phone after its emails. To check for them once by itself, run `go run ./cmd/alerts -project demo-medi` with the same settings ([docs/features/avalanche-alerts.md](docs/features/avalanche-alerts.md)).
+The digest also sends the alerts people chose, such as avalanche danger or snow, by email and phone after its emails. To check for them once by itself, run `go run ./cmd/alerts -project demo-medi` with the same settings ([docs/features/avalanche-alerts.md](docs/features/avalanche-alerts.md)).
 
 Every port binds to 127.0.0.1 only. The emulators use the project ID `demo-medi`, which needs no credentials ([docs/features/local-emulators.md](docs/features/local-emulators.md)). Stop with `docker compose down`. For reset and failures see [docs/runbooks/local-dev.md](docs/runbooks/local-dev.md). Image digests: [docs/runbooks/container-base-image-digests.md](docs/runbooks/container-base-image-digests.md).
 

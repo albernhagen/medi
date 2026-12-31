@@ -1,8 +1,8 @@
 // Package alertjob wires the alert check (internal/alerts/alertcheck, MEDI-587, ADR-0323) to Firestore,
 // Resend and the push servers, for the two commands that run it: cmd/alerts, and cmd/digest after its emails.
 //
-// Nothing here can call Open-Meteo or Claude: the snow in the phone's morning summary is worked out from
-// answers already saved in Firestore, and no client of theirs is built.
+// Nothing here can call Open-Meteo or Claude: the snow is worked out from answers already saved in Firestore,
+// and no client of theirs is built.
 package alertjob
 
 import (
@@ -32,7 +32,7 @@ import (
 	"medi/internal/weather"
 )
 
-// maxAnswerAge is the oldest saved forecast the morning summary takes snow from, as old as the pages show.
+// maxAnswerAge is the oldest saved forecast the check takes snow from, as old as the pages show.
 const maxAnswerAge = 12 * time.Hour
 
 // Options is what the commands give the check.
@@ -42,8 +42,10 @@ type Options struct {
 	Accounts digest.Accounts
 	// Avalanche is the avalanche service's GetForecast.
 	Avalanche func(latitude, longitude float64) (*avalanche.AvalancheForecast, error)
-	Zones     alertcheck.Zones
-	Mailer    digest.Mailer
+	// Warnings is NewWarnings's answer; nil sends no weather warning.
+	Warnings alertcheck.Warnings
+	Zones    alertcheck.Zones
+	Mailer   digest.Mailer
 	// Phone is NewPhone's answer; nil leaves notifications off.
 	Phone  alertcheck.Phone
 	Portal string
@@ -63,6 +65,7 @@ func New(o Options) *alertcheck.Service {
 		Sent:      firestorealerts.New(o.Client, o.Now),
 		Mailer:    o.Mailer,
 		Phone:     o.Phone,
+		Warnings:  o.Warnings,
 		Snow:      savedSnow{answers: firestoreanswers.New(o.Client), now: o.Now},
 		Portal:    o.Portal,
 		Cutoff:    o.Cutoff,
@@ -137,7 +140,7 @@ type savedSnow struct {
 	now     func() time.Time
 }
 
-// Next24h is the likely range the daily email's table shows, at the area's default elevation.
+// Next24h is the snow the Areas page's glance and the daily email's table show, at the area's default elevation.
 func (s savedSnow) Next24h(ctx context.Context, a alertcheck.Area) (*alertcheck.SnowRange, error) {
 	point, since := openmeteo.RoundPoint(a.Latitude, a.Longitude), s.now().Add(-maxAnswerAge)
 	answer, err := s.answers.LatestForecast(ctx, point, since)
@@ -174,5 +177,7 @@ func (s savedSnow) Next24h(ctx context.Context, a alertcheck.Area) (*alertcheck.
 	if today.Next24h == nil {
 		return nil, errors.New("the saved forecast does not cover the next 24 hours")
 	}
-	return &alertcheck.SnowRange{LowIn: today.Next24h.LikelyLow, HighIn: today.Next24h.LikelyHigh}, nil
+	snow := today.Next24h
+	return &alertcheck.SnowRange{LowIn: snow.LikelyLow, HighIn: snow.LikelyHigh,
+		LowestIn: snow.Low, MiddleIn: snow.Median, HighestIn: snow.High, Models: snow.Models}, nil
 }

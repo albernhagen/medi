@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -104,6 +105,14 @@ type TownForecastPeriod struct {
 	Text string
 }
 
+// CanadianAlertService returns Environment Canada's alerts for a Canadian point, without the town forecast.
+type CanadianAlertService interface {
+	// GetAlerts returns the alerts whose area holds the point, warnings first; an empty list means Environment
+	// Canada answered and has none. It returns ErrNotInCanada outside Canada, ErrInvalidLatitude or
+	// ErrInvalidLongitude for coordinates out of range, and any other error when they could not be read.
+	GetAlerts(latitude, longitude float64) ([]WeatherAlert, error)
+}
+
 type townForecastService struct {
 	provider TownForecastProvider
 	tz       timezone.Service
@@ -132,6 +141,15 @@ func NewTownForecastServiceWithProvider(provider TownForecastProvider, tz timezo
 // NewTownForecastServiceWithClock is NewTownForecastServiceWithProvider with the clock it reads, for tests
 // in other packages.
 func NewTownForecastServiceWithClock(provider TownForecastProvider, tz timezone.Service, logger *slog.Logger, now func() time.Time) TownForecastService {
+	return newTownForecastService(provider, tz, logger, now)
+}
+
+// NewCanadianAlertServiceWithProvider builds the alerts' service on any provider and clock.
+func NewCanadianAlertServiceWithProvider(provider TownForecastProvider, tz timezone.Service, logger *slog.Logger, now func() time.Time) CanadianAlertService {
+	return newTownForecastService(provider, tz, logger, now)
+}
+
+func newTownForecastService(provider TownForecastProvider, tz timezone.Service, logger *slog.Logger, now func() time.Time) *townForecastService {
 	return &townForecastService{
 		provider: provider,
 		tz:       tz,
@@ -153,12 +171,8 @@ func validateCoordinates(latitude, longitude float64) error {
 }
 
 func (s *townForecastService) GetTownForecast(latitude, longitude float64) (*TownForecastReport, error) {
-	if err := validateCoordinates(latitude, longitude); err != nil {
+	if err := s.checkPoint(latitude, longitude); err != nil {
 		return nil, err
-	}
-	zone, err := s.tz.GetTimezone(latitude, longitude)
-	if err != nil || !timezone.IsCanadian(zone) {
-		return nil, ErrNotInCanada
 	}
 
 	row, col := townCell(latitude, longitude)
@@ -185,23 +199,46 @@ func (s *townForecastService) GetTownForecast(latitude, longitude float64) (*Tow
 	}()
 	go func() {
 		defer wg.Done()
-		resp, err := s.alerts.Load(key, now,
-			func() (*eccc.AlertResponse, error) { return s.fetchAlerts(row, col) },
-			func(_ *eccc.AlertResponse, err error) time.Duration {
-				if err != nil {
-					return retryTTL
-				}
-				return AlertCacheTTL
-			})
-		if err != nil {
-			report.AlertsErr = err
-			return
-		}
-		// Mapped on every answer, so a cached alert goes as soon as it expires.
-		report.Alerts = mapAlerts(latitude, longitude, resp, now)
+		report.Alerts, report.AlertsErr = s.loadAlerts(latitude, longitude, now)
 	}()
 	wg.Wait()
 	return report, nil
+}
+
+func (s *townForecastService) GetAlerts(latitude, longitude float64) ([]WeatherAlert, error) {
+	if err := s.checkPoint(latitude, longitude); err != nil {
+		return nil, err
+	}
+	return s.loadAlerts(latitude, longitude, s.now())
+}
+
+// checkPoint returns an error for coordinates out of range and ErrNotInCanada for a point outside Canada.
+func (s *townForecastService) checkPoint(latitude, longitude float64) error {
+	if err := validateCoordinates(latitude, longitude); err != nil {
+		return err
+	}
+	if zone, err := s.tz.GetTimezone(latitude, longitude); err != nil || !timezone.IsCanadian(zone) {
+		return ErrNotInCanada
+	}
+	return nil
+}
+
+// loadAlerts returns the point's alerts from the cell's cached answer, or from a new one.
+func (s *townForecastService) loadAlerts(latitude, longitude float64, now time.Time) ([]WeatherAlert, error) {
+	row, col := townCell(latitude, longitude)
+	resp, err := s.alerts.Load(fmt.Sprintf("%d,%d", row, col), now,
+		func() (*eccc.AlertResponse, error) { return s.fetchAlerts(row, col) },
+		func(_ *eccc.AlertResponse, err error) time.Duration {
+			if err != nil {
+				return retryTTL
+			}
+			return AlertCacheTTL
+		})
+	if err != nil {
+		return nil, err
+	}
+	// Mapped on every answer, so a cached alert goes as soon as it expires.
+	return mapAlerts(latitude, longitude, resp, now), nil
 }
 
 // townCell returns the cell that holds the point: its centre is (row, col) * townCellDegrees.
@@ -400,6 +437,8 @@ func mapAlerts(latitude, longitude float64, resp *eccc.AlertResponse, now time.T
 			ExpiresAt:   timePtr(p.ExpirationDatetime),
 			EventEndsAt: timePtr(p.EventEndDatetime),
 			Issuer:      ecccIssuer,
+			Kind:        ecccKind(p),
+			Colour:      ecccColour(p),
 			// With no link of its own, townURL builds the point's weather.gc.ca page, which lists its alerts.
 			URL: townURL("", latitude, longitude),
 		}
@@ -419,6 +458,28 @@ func mapAlerts(latitude, longitude float64, resp *eccc.AlertResponse, now time.T
 	}
 	sortByAlertType(alerts)
 	return alerts
+}
+
+// colours are Environment Canada's levels, least bad first.
+var colours = []string{"yellow", "orange", "red"}
+
+// ecccColour is the alert's colour from its own field, or from its name, such as "orange warning - snowfall".
+func ecccColour(p eccc.AlertProperties) string {
+	for _, word := range append([]string{strings.TrimSpace(p.RiskColourEn)}, strings.Fields(p.AlertNameEn)...) {
+		if word = strings.ToLower(word); slices.Contains(colours, word) {
+			return word
+		}
+	}
+	return ""
+}
+
+// ecccKind is the alert's code, or its name without the colour, so that a change of colour keeps it.
+func ecccKind(p eccc.AlertProperties) string {
+	if code := strings.TrimSpace(p.AlertCode); code != "" {
+		return strings.ToLower(code)
+	}
+	words := slices.DeleteFunc(strings.Fields(strings.ToLower(p.AlertNameEn)), func(w string) bool { return slices.Contains(colours, w) })
+	return strings.Join(words, " ")
 }
 
 func appendArea(areas []string, name string) []string {

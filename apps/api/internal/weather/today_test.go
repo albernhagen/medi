@@ -588,15 +588,16 @@ func TestNewSnowRange_GivenTheModelsTotals_ThenTheAverageTheLikelyRangeAndTheSpl
 		totals []float64
 		want   SnowRange
 	}{
-		{"one model", []float64{3}, SnowRange{Low: 3, High: 3, Average: 3, LikelyLow: 3, LikelyHigh: 3, Models: 1}},
-		{"3 models give the lowest and highest", []float64{6, 2, 4}, SnowRange{Low: 2, High: 6, Average: 4, LikelyLow: 2, LikelyHigh: 6, Split: true, Models: 3}},
-		{"4 models give the percentiles", []float64{8, 1, 4, 3}, SnowRange{Low: 1, High: 8, Average: 4, LikelyLow: 2.5, LikelyHigh: 5, Split: true, Models: 4}},
-		{"5 models, on the ranks", []float64{5, 1, 4, 2, 3}, SnowRange{Low: 1, High: 5, Average: 3, LikelyLow: 2, LikelyHigh: 4, Split: true, Models: 5}},
-		{"twice and 4 inches exactly", []float64{4, 8}, SnowRange{Low: 4, High: 8, Average: 6, LikelyLow: 4, LikelyHigh: 8, Split: true, Models: 2}},
-		{"twice but under 4 inches apart", []float64{3, 6.5}, SnowRange{Low: 3, High: 6.5, Average: 4.75, LikelyLow: 3, LikelyHigh: 6.5, Models: 2}},
-		{"4 inches apart but under twice", []float64{5, 9}, SnowRange{Low: 5, High: 9, Average: 7, LikelyLow: 5, LikelyHigh: 9, Models: 2}},
-		{"one model has none", []float64{0, 4}, SnowRange{Low: 0, High: 4, Average: 2, LikelyLow: 0, LikelyHigh: 4, Split: true, Models: 2}},
+		{"one model", []float64{3}, SnowRange{Low: 3, High: 3, Average: 3, Median: 3, LikelyLow: 3, LikelyHigh: 3, Models: 1}},
+		{"3 models give the lowest and highest", []float64{6, 2, 4}, SnowRange{Low: 2, High: 6, Average: 4, Median: 4, LikelyLow: 2, LikelyHigh: 6, Split: true, Models: 3}},
+		{"4 models give the percentiles", []float64{8, 1, 4, 3}, SnowRange{Low: 1, High: 8, Average: 4, Median: 3.5, LikelyLow: 2.5, LikelyHigh: 5, Split: true, Models: 4}},
+		{"5 models, on the ranks", []float64{5, 1, 4, 2, 3}, SnowRange{Low: 1, High: 5, Average: 3, Median: 3, LikelyLow: 2, LikelyHigh: 4, Split: true, Models: 5}},
+		{"twice and 4 inches exactly", []float64{4, 8}, SnowRange{Low: 4, High: 8, Average: 6, Median: 6, LikelyLow: 4, LikelyHigh: 8, Split: true, Models: 2}},
+		{"twice but under 4 inches apart", []float64{3, 6.5}, SnowRange{Low: 3, High: 6.5, Average: 4.75, Median: 4.75, LikelyLow: 3, LikelyHigh: 6.5, Models: 2}},
+		{"4 inches apart but under twice", []float64{5, 9}, SnowRange{Low: 5, High: 9, Average: 7, Median: 7, LikelyLow: 5, LikelyHigh: 9, Models: 2}},
+		{"one model has none", []float64{0, 4}, SnowRange{Low: 0, High: 4, Average: 2, Median: 2, LikelyLow: 0, LikelyHigh: 4, Split: true, Models: 2}},
 		{"no snow at all", []float64{0, 0, 0, 0}, SnowRange{Models: 4}},
+		{"one high model moves the average, not the median", []float64{2, 2, 3, 3, 20}, SnowRange{Low: 2, High: 20, Average: 6, Median: 3, LikelyLow: 2, LikelyHigh: 3, Split: true, Models: 5}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := newSnowRange(tc.totals); got == nil || *got != tc.want {

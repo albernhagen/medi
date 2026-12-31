@@ -2,14 +2,16 @@
 // for each alert a person was told by one route, alertSent/{sha256 of the claim's parts}. It calls Firestore's
 // REST API through internal/firestorerest, whose CreateOnce is the atomic claim.
 //
-// The document holds the kind of alert, the route and when it was claimed. The person, area and event are only
-// in the ID, as a hash. Old documents stay; each is a few bytes.
+// The document holds the kind of alert, the route, when it was claimed and, for snow, the inches it told of. The
+// person, area and event are only in the ID, as a hash. Old documents stay; each is a few bytes.
 package firestorealerts
 
 import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -49,13 +51,40 @@ func (l *Log) Sent(ctx context.Context, key alertcheck.Key) (bool, error) {
 	return l.client.Exists(ctx, Collection, DocumentID(key))
 }
 
+// Inches is the snow the claim's document holds, and whether the document exists. One without it is an error, so
+// that it can't pass for 0 inches, which any snow outgrows.
+func (l *Log) Inches(ctx context.Context, key alertcheck.Key) (float64, bool, error) {
+	id := DocumentID(key)
+	docs, err := l.client.GetDocuments(ctx, Collection, []string{id}, "inches")
+	if err != nil {
+		return 0, false, err
+	}
+	raw, ok := docs[id]
+	if !ok {
+		return 0, false, nil
+	}
+	var fields struct {
+		Inches struct {
+			Value *float64 `json:"doubleValue"`
+		} `json:"inches"`
+	}
+	if err := json.Unmarshal(raw, &fields); err != nil || fields.Inches.Value == nil {
+		return 0, true, errors.New("an alert's record has no readable inches")
+	}
+	return *fields.Inches.Value, true, nil
+}
+
 // Claim creates the claim's document. It returns false, with no error, when it already exists.
-func (l *Log) Claim(ctx context.Context, key alertcheck.Key) (bool, error) {
-	return l.client.CreateOnce(ctx, Collection, DocumentID(key), map[string]any{
+func (l *Log) Claim(ctx context.Context, key alertcheck.Key, inches float64) (bool, error) {
+	fields := map[string]any{
 		"alert":     map[string]any{"stringValue": string(key.Alert)},
 		"route":     map[string]any{"stringValue": string(key.Route)},
 		"claimedAt": map[string]any{"timestampValue": l.now().UTC().Format(time.RFC3339Nano)},
-	})
+	}
+	if inches > 0 {
+		fields["inches"] = map[string]any{"doubleValue": inches}
+	}
+	return l.client.CreateOnce(ctx, Collection, DocumentID(key), fields)
 }
 
 // Release deletes the claim's document.

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"medi/internal/alerts"
 	"medi/internal/avalanche"
 	"medi/internal/digest"
 )
@@ -17,39 +18,65 @@ import (
 const morningTitle = "Morning summary: danger and 24-hour snow"
 
 const (
-	// maxNameRunes cuts a center's name, which comes from outside. An area's own is at most 60 characters.
+	// maxNameRunes cuts a center's or a warning's name, which comes from outside. An area's own is at most 60
+	// characters.
 	maxNameRunes = 100
-	// maxSummaryBytes caps the morning summary's text as JSON. A push server takes 4,096 bytes in all.
-	maxSummaryBytes = 3000
+	// maxBodyBytes caps a notification's text as JSON. A push server takes 4,096 bytes in all.
+	maxBodyBytes = 3000
 )
 
 // areaAlerts is what one message tells about one area.
 type areaAlerts struct {
 	Name string
-	// Lines are the events' sentences.
+	// Lines are the avalanche alerts' sentences, which come from Center.
 	Lines  []string
 	Center string
-	URL    string
+	// Weather are the snow's and the weather warnings' sentences.
+	Weather []string
+	URL     string
+	// Credits are the credit lines of what Weather tells.
+	Credits []Credit
 }
 
 // newAreaAlerts writes the events as sentences, each once.
 func newAreaAlerts(name, center, url string, events []Event) areaAlerts {
 	out := areaAlerts{Name: clean(name), Center: clean(center), URL: url}
 	for _, e := range events {
-		if !slices.Contains(out.Lines, e.Text) {
-			out.Lines = append(out.Lines, e.Text)
+		lines := &out.Lines
+		if e.Type == alerts.Snow || e.Type == alerts.WeatherWarning {
+			lines = &out.Weather
 		}
+		if !slices.Contains(*lines, e.Text) {
+			*lines = append(*lines, e.Text)
+		}
+		out.Credits = addCredit(out.Credits, e.Credit)
+	}
+	if len(out.Lines) == 0 {
+		out.Center = ""
 	}
 	return out
 }
 
+// addCredit adds a credit line unless it is empty or there already.
+func addCredit(list []Credit, c Credit) []Credit {
+	if c.Text == "" || slices.Contains(list, c) {
+		return list
+	}
+	return append(list, c)
+}
+
+// sentences are everything told of the area, in order.
+func (a areaAlerts) sentences() []string {
+	out := slices.Clone(a.Lines)
+	if a.Center != "" {
+		out = append(out, "From "+a.Center+".")
+	}
+	return append(out, a.Weather...)
+}
+
 // phoneText is the body of the area's notification; its title is the area's name.
 func (a areaAlerts) phoneText() string {
-	text := strings.Join(a.Lines, " ")
-	if a.Center != "" {
-		text += " From " + a.Center + "."
-	}
-	return text
+	return fitted(a.sentences())
 }
 
 // writeEmail is one email about every area in list.
@@ -62,11 +89,12 @@ func writeEmail(to string, list []areaAlerts, portal string) (digest.Message, er
 	if portal != "" {
 		choose = portal + "/notifications"
 	}
+	var credits []Credit
 	var text strings.Builder
 	for _, a := range list {
-		text.WriteString(a.Name + "\n" + strings.Join(a.Lines, "\n") + "\n")
-		if a.Center != "" {
-			text.WriteString("From " + a.Center + ".\n")
+		text.WriteString(a.Name + "\n" + strings.Join(a.sentences(), "\n") + "\n")
+		for _, c := range a.Credits {
+			credits = addCredit(credits, c)
 		}
 		if a.URL != "" {
 			text.WriteString("Forecast in Medi\n" + a.URL + "\n")
@@ -76,8 +104,11 @@ func writeEmail(to string, list []areaAlerts, portal string) (digest.Message, er
 	if choose != "" {
 		text.WriteString("Choose what Medi sends you\n" + choose + "\n")
 	}
+	for _, c := range credits {
+		text.WriteString("\n" + c.Text + "\n" + c.URL + "\n")
+	}
 	var html strings.Builder
-	if err := emailHTML.Execute(&html, map[string]any{"Title": subject, "Areas": list, "Choose": choose}); err != nil {
+	if err := emailHTML.Execute(&html, map[string]any{"Title": subject, "Areas": list, "Choose": choose, "Credits": credits}); err != nil {
 		return digest.Message{}, fmt.Errorf("write the alert email: %w", err)
 	}
 	return digest.Message{To: to, Subject: subject, Body: text.String(), HTML: html.String()}, nil
@@ -103,6 +134,9 @@ var emailHTML = template.Must(template.New("alert").Parse(`<!DOCTYPE html>
 {{- if .Center}}
 <p style="margin:4px 0 0;font-size:14px;color:#55575C">From {{.Center}}.</p>
 {{- end}}
+{{- range .Weather}}
+<p style="margin:0">{{.}}</p>
+{{- end}}
 {{- if .URL}}
 <p style="margin:4px 0 0"><a href="{{.URL}}" style="color:#1747B5;font-weight:700">Forecast in Medi</a></p>
 {{- end}}
@@ -110,6 +144,9 @@ var emailHTML = template.Must(template.New("alert").Parse(`<!DOCTYPE html>
 {{- end}}
 {{- if .Choose}}
 <p style="margin:0;font-size:14px"><a href="{{.Choose}}" style="color:#1747B5">Choose what Medi sends you</a></p>
+{{- end}}
+{{- range .Credits}}
+<p style="margin:4px 0 0;font-size:14px"><a href="{{.URL}}" style="color:#1747B5">{{.Text}}</a></p>
 {{- end}}
 </div>
 </body>
@@ -155,23 +192,28 @@ func (s *SnowRange) words() string {
 	if s == nil {
 		return ""
 	}
-	low, high := math.Round(s.LowIn), math.Round(s.HighIn)
-	switch {
-	case high < 1:
+	if math.Round(s.HighIn) < 1 {
 		return ""
-	case low == high:
-		return fmt.Sprintf("%.0f in", high)
 	}
-	return fmt.Sprintf("%.0f to %.0f in", low, high)
+	return wholeInches(s.LowIn, s.HighIn)
 }
 
-// morningText is the summary's body. When every area does not fit in a notification it says how many are left.
+// morningText is the summary's body.
 func morningText(list []morningArea) string {
-	text := ""
+	sentences := make([]string, len(list))
 	for i, a := range list {
-		next := strings.TrimSpace(text + " " + a.text())
-		if raw, err := json.Marshal(next); err != nil || len(raw) > maxSummaryBytes {
-			return strings.TrimSpace(fmt.Sprintf("%s And %d more in Medi.", text, len(list)-i))
+		sentences[i] = a.text()
+	}
+	return fitted(sentences)
+}
+
+// fitted joins the parts. When not every one fits in a notification it ends with how many are left.
+func fitted(parts []string) string {
+	text := ""
+	for i, part := range parts {
+		next := strings.TrimSpace(text + " " + part)
+		if raw, err := json.Marshal(next); err != nil || len(raw) > maxBodyBytes {
+			return strings.TrimSpace(fmt.Sprintf("%s And %d more in Medi.", text, len(parts)-i))
 		}
 		text = next
 	}

@@ -29,8 +29,17 @@ func newLog(t *testing.T) (*Log, map[string]string) {
 		defer mu.Unlock()
 		_, id, _ := strings.Cut(r.URL.Path, "/documents/alertSent")
 		id = strings.TrimPrefix(id, "/")
-		switch r.Method {
-		case http.MethodPost:
+		switch {
+		case strings.HasSuffix(r.URL.Path, ":batchGet"):
+			var asked struct{ Documents []string }
+			_ = json.NewDecoder(r.Body).Decode(&asked)
+			name := asked.Documents[0]
+			if doc, ok := docs[name[strings.LastIndex(name, "/")+1:]]; ok {
+				_, _ = io.WriteString(w, `[{"found":{"name":"`+name+`",`+strings.TrimPrefix(doc, "{")+`}]`)
+				return
+			}
+			_, _ = io.WriteString(w, `[{"missing":"`+name+`"}]`)
+		case r.Method == http.MethodPost:
 			id = r.URL.Query().Get("documentId")
 			if _, ok := docs[id]; ok {
 				w.WriteHeader(http.StatusConflict)
@@ -39,11 +48,11 @@ func newLog(t *testing.T) (*Log, map[string]string) {
 			}
 			body, _ := io.ReadAll(r.Body)
 			docs[id] = string(body)
-		case http.MethodGet:
+		case r.Method == http.MethodGet:
 			if _, ok := docs[id]; !ok {
 				w.WriteHeader(http.StatusNotFound)
 			}
-		case http.MethodDelete:
+		case r.Method == http.MethodDelete:
 			delete(docs, id)
 		}
 	}))
@@ -65,7 +74,7 @@ func TestClaim_GivenManyAtOnce_ThenOneWinsUntilItIsGivenBack(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 10 {
 		wg.Go(func() {
-			ok, err := log.Claim(ctx, key)
+			ok, err := log.Claim(ctx, key, 0)
 			if err != nil {
 				t.Error(err)
 			}
@@ -92,8 +101,30 @@ func TestClaim_GivenManyAtOnce_ThenOneWinsUntilItIsGivenBack(t *testing.T) {
 	if err := log.Release(ctx, key); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := log.Claim(ctx, key); err != nil || !ok {
+	if ok, err := log.Claim(ctx, key, 0); err != nil || !ok {
 		t.Errorf("after a release: %v, %v", ok, err)
+	}
+}
+
+func TestInches_GivenASnowClaim_ThenItsInchesAndNeverZeroForAnotherRecord(t *testing.T) {
+	log, _ := newLog(t)
+	ctx := context.Background()
+	snow := key
+	snow.Alert, snow.Event = alerts.Snow, "2026-12-30/1"
+	if inches, sent, err := log.Inches(ctx, snow); inches != 0 || sent || err != nil {
+		t.Errorf("before the claim: %v, %v, %v", inches, sent, err)
+	}
+	if ok, err := log.Claim(ctx, snow, 6.4); err != nil || !ok {
+		t.Fatalf("claim: %v, %v", ok, err)
+	}
+	if inches, sent, err := log.Inches(ctx, snow); inches != 6.4 || !sent || err != nil {
+		t.Errorf("after the claim: %v, %v, %v", inches, sent, err)
+	}
+	if _, err := log.Claim(ctx, key, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := log.Inches(ctx, key); err == nil {
+		t.Error("a record without inches: want an error")
 	}
 }
 

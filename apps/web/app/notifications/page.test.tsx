@@ -153,13 +153,11 @@ describe("opening the Alerts page", () => {
     expect(requests.sort()).toEqual(["GET /areas", "GET /areas/alert-choices"]);
   });
 
-  it("GivenAnyAreas_WhenOpened_ThenSaysWhichAlertsMediSendsNowAndWhichAreComing", async () => {
+  it("GivenAnyAreas_WhenOpened_ThenSaysThatMediChecksOnlyInTheMorning", async () => {
     save("Mesa Lakes");
     const text = plain(renderToStaticMarkup(await pageFor()));
-    expect(text).toContain("For now, Medi checks for avalanche alerts only in the morning.");
-    expect(text).toContain(
-      "Alerts for snow and weather warnings are coming, and you can choose them now.",
-    );
+    expect(text).toContain("For now, Medi checks for these alerts only in the morning.");
+    expect(text).not.toContain("are coming");
   });
 
   it("GivenAnAreaInTheAddress_WhenOpened_ThenItIsOpenWithItsSixAlertsAndInView", async () => {

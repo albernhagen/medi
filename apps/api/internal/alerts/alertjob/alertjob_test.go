@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/push"
 	"medi/internal/push/pushtest"
+	"medi/internal/weather"
 )
 
 const root = "/v1/projects/demo-medi/databases/(default)/documents"
@@ -138,19 +140,23 @@ type denver struct{}
 
 func (denver) GetTimezone(float64, float64) (string, error) { return "America/Denver", nil }
 
-// savedAnswer is an Open-Meteo answer of three days from 2026-12-30 with 0.02 in of water and 0.2 in of snow
-// an hour from GFS.
+// savedAnswer is an Open-Meteo answer of three days from 2026-12-30: 0.01, 0.02 and 0.05 in of water an hour
+// from three models, all of it snow in the cold.
 func savedAnswer(t *testing.T, fetchedAt time.Time) openmeteo.StoredAnswer {
 	t.Helper()
 	first := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
 	var times []string
-	var water, snow, cold []float64
+	var cold []float64
 	for i := range 72 {
 		times = append(times, first.Add(time.Duration(i)*time.Hour).Format("2006-01-02T15:04"))
-		water, snow, cold = append(water, 0.02), append(snow, 0.2), append(cold, 20)
+		cold = append(cold, 20)
 	}
-	body, err := json.Marshal(map[string]any{"timezone": "America/Denver", "elevation": 3400, "hourly": map[string]any{
-		"time": times, "precipitation_gfs_seamless": water, "snowfall_gfs_seamless": snow, "temperature_2m_gfs_seamless": cold}})
+	hourly := map[string]any{"time": times}
+	for model, inches := range map[string]float64{"ecmwf_ifs": 0.01, "gfs_seamless": 0.02, "icon_seamless": 0.05} {
+		water, snow := slices.Repeat([]float64{inches}, len(times)), slices.Repeat([]float64{inches * 10}, len(times))
+		hourly["precipitation_"+model], hourly["snowfall_"+model], hourly["temperature_2m_"+model] = water, snow, cold
+	}
+	body, err := json.Marshal(map[string]any{"timezone": "America/Denver", "elevation": 3400, "hourly": hourly})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,8 +166,8 @@ func savedAnswer(t *testing.T, fetchedAt time.Time) openmeteo.StoredAnswer {
 func str(v string) map[string]any { return map[string]any{"stringValue": v} }
 
 // TestCheck_EndToEnd_CallsNoForecastOrClaudeHost runs the check as the commands wire it, over a fake
-// Firestore, Resend and push server: an email, an alert on the phone and a morning summary with its snow go out
-// once, and no request goes anywhere else.
+// Firestore, Resend and push server: an email with the danger, the snow and a weather warning, an alert on the
+// phone and a morning summary with its snow go out once, and no request goes anywhere else.
 func TestCheck_EndToEnd_CallsNoForecastOrClaudeHost(t *testing.T) {
 	watch := &watched{next: http.DefaultTransport, hosts: map[string]int{}}
 	http.DefaultTransport = watch
@@ -184,7 +190,8 @@ func TestCheck_EndToEnd_CallsNoForecastOrClaudeHost(t *testing.T) {
 	}
 	b.docs["users/uid-1/areas/A1"] = map[string]any{"name": str("Red Mountain Pass"), "latitude": map[string]any{"doubleValue": 37.8989},
 		"longitude": map[string]any{"doubleValue": -107.7128}, "createdAt": map[string]any{"timestampValue": "2026-12-01T00:00:00Z"},
-		"alertChoices": map[string]any{"mapValue": map[string]any{"fields": map[string]any{"danger": flag("email"), "daily": flag("phone")}}}}
+		"alertChoices": map[string]any{"mapValue": map[string]any{"fields": map[string]any{"danger": flag("email"), "snow": flag("email"),
+			"weatherWarning": flag("email"), "daily": flag("phone")}}}}
 	point := openmeteo.RoundPoint(37.8989, -107.7128)
 	if err := firestoreanswers.New(client).Put(context.Background(), point.ForecastKeyPrefix()+"test", savedAnswer(t, now.Add(-time.Hour))); err != nil {
 		t.Fatal(err)
@@ -211,14 +218,18 @@ func TestCheck_EndToEnd_CallsNoForecastOrClaudeHost(t *testing.T) {
 		DangerRatings: []avalanche.DangerRating{{ValidDay: "current", Upper: 4, Middle: 4, Lower: 3}}}
 	check := New(Options{Client: client, Invites: invites, Accounts: accounts{}, Zones: denver{}, Mailer: mailer, Phone: phone,
 		Avalanche: func(float64, float64) (*avalanche.AvalancheForecast, error) { return forecast, nil },
+		Warnings:  warnings{us: weatherAlerts{list: []weather.WeatherAlert{{ID: "1", Type: "warning", Name: "Winter Storm Warning"}}}},
 		Portal:    "https://medi.example", Now: clock, Logger: logger})
 
 	report, err := check.Run(context.Background())
 	if err != nil || report != (alertcheck.Report{Emails: 1, Notifications: 2}) {
 		t.Fatalf("report %+v, err %v, log:\n%s", report, err, log.String())
 	}
-	if text, _ := b.emails[0]["text"].(string); !strings.Contains(text, "Avalanche danger today 4 High.") {
-		t.Errorf("email %v", b.emails[0])
+	text, _ := b.emails[0]["text"].(string)
+	for _, want := range []string{"Avalanche danger today 4 High.", "Snow in the next 24 hours: 5 to 26 in, most models near 10.", "Weather warning: Winter Storm Warning."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the email lacks %q:\n%s", want, text)
+		}
 	}
 	var told []string
 	for _, r := range pushServer.Requests() {
@@ -303,7 +314,8 @@ func TestNext24h_GivenNoFreshAnswer_ThenNoSnowAndNoError(t *testing.T) {
 		t.Fatal(err)
 	}
 	own, err := snow.Next24h(context.Background(), area)
-	if err != nil || own == nil || own.HighIn < 3 {
+	if err != nil || own == nil || own.HighIn < 3 || own.Models != 3 || !(own.LowestIn < own.MiddleIn && own.MiddleIn < own.HighestIn) ||
+		own.HighestIn-own.MiddleIn < 2*(own.MiddleIn-own.LowestIn) {
 		t.Fatalf("a fresh answer: %v, %v; want the snow of 0.48 in of water in the cold", own, err)
 	}
 	lower := 6000.0 // about 18 degrees F warmer, so partly rain

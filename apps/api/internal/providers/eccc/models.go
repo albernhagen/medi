@@ -87,7 +87,11 @@ type AlertFeature struct {
 
 // AlertProperties holds the fields Medi reads from an alert.
 type AlertProperties struct {
-	AlertType           string `json:"alert_type"`
+	AlertType string `json:"alert_type"`
+	// AlertCode names the kind of event and RiskColourEn its level (yellow, orange or red). Either can be missing:
+	// the name says the same in words.
+	AlertCode           string `json:"alert_code"`
+	RiskColourEn        string `json:"risk_colour_en"`
 	AlertNameEn         string `json:"alert_name_en"`
 	AlertTextEn         string `json:"alert_text_en"`
 	PublicationDatetime string `json:"publication_datetime"`

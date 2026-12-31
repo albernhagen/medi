@@ -44,6 +44,8 @@
       },
       "properties": {
         "alert_type": "warning",
+        "alert_code": "SFW",
+        "risk_colour_en": "Orange",
         "alert_name_en": "snowfall warning",
         "alert_text_en": "Heavy snowfall is expected. Total snowfall: 25 to 35 cm.",
         "publication_datetime": "2026-12-25T16:00:00Z",
@@ -80,6 +82,8 @@
       },
       "properties": {
         "alert_type": "warning",
+        "alert_code": "SFW",
+        "risk_colour_en": "Orange",
         "alert_name_en": "snowfall warning",
         "alert_text_en": "Heavy snowfall is expected. Total snowfall: 25 to 35 cm.",
         "publication_datetime": "2026-12-25T16:00:00Z",
@@ -106,6 +110,8 @@
       },
       "properties": {
         "alert_type": "warning",
+        "alert_code": "SFW",
+        "risk_colour_en": "Orange",
         "alert_name_en": "snowfall warning",
         "alert_text_en": "Heavy snowfall is expected. Total snowfall: 25 to 35 cm.",
         "publication_datetime": "2026-12-25T16:00:00Z",

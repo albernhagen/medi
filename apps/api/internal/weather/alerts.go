@@ -41,6 +41,11 @@ type WeatherAlert struct {
 	// Severity is extreme, severe, moderate or minor; empty when the source gives none, as Environment
 	// Canada does.
 	Severity string
+	// Kind names the kind of event the same way in every message about it, whatever its colour, such as
+	// "snowfall warning". Only Environment Canada's alerts have it: they give no Replaces.
+	Kind string
+	// Colour is Environment Canada's level: yellow, orange or red; empty when it gives none, and from NWS.
+	Colour string
 	// Areas are the names of the alert's areas: from Environment Canada only those that hold the point, from
 	// NWS every area the message covers.
 	Areas       []string
@@ -60,13 +65,23 @@ type WeatherAlert struct {
 	Avalanche bool
 }
 
+// Level is how bad the source says the event is, so that two messages from one source about it can be compared:
+// NWS's severity from 1 (minor) to 4 (extreme), or Environment Canada's colour from 1 (yellow) to 3 (red). 0
+// means the source gives none.
+func (a WeatherAlert) Level() int {
+	if a.Colour != "" {
+		return slices.Index(colours, a.Colour) + 1
+	}
+	return len(severities) - severityRank(a.Severity)
+}
+
 // AlertProvider is the National Weather Service's active alerts.
 type AlertProvider interface {
 	GetActiveAlerts(latitude, longitude float64) (*nws.AlertsAPIResponse, error)
 }
 
 // USAlertService returns the National Weather Service's warnings and watches for a US point.
-// TownForecastService has the Canadian alerts, in the same type.
+// CanadianAlertService has the Canadian ones, in the same type.
 type USAlertService interface {
 	// GetAlerts returns the warnings and watches in force at the point, warnings first; an empty list means
 	// NWS answered and has none. It returns ErrNotCovered outside the US, ErrInvalidLatitude or

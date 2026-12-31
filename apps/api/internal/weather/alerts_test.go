@@ -176,6 +176,17 @@ func TestGetAlerts_GivenAPointOutsideTheUS_ThenNotCoveredAndNoCall(t *testing.T)
 	}
 }
 
+func TestWeatherAlertLevel_GivenASeverityOrColour_ThenHigherIsWorse(t *testing.T) {
+	for want, alerts := range [][]WeatherAlert{{{}, {Severity: "unknown"}}, {{Severity: "minor"}, {Colour: "yellow"}},
+		{{Severity: "moderate"}, {Colour: "orange"}}, {{Severity: "severe"}, {Colour: "red"}}, {{Severity: "extreme"}}} {
+		for _, a := range alerts {
+			if got := a.Level(); got != want {
+				t.Errorf("%+v: level %d, want %d", a, got, want)
+			}
+		}
+	}
+}
+
 // A Canadian alert fills the same fields as far as Environment Canada has them.
 func TestGetTownForecast_GivenAnAlert_ThenItHasAnIDIssuerAndLink(t *testing.T) {
 	now := townTestNow

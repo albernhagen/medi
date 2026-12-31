@@ -70,6 +70,23 @@ func TestGetAlerts_SendsTheBoxAndALimit(t *testing.T) {
 	}
 }
 
+func TestGetAlerts_DecodesTheCodeAndColourWhenTheyAreThere(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"type":"FeatureCollection","features":[{"id":"a","properties":{"alert_type":"warning","alert_code":"SFW","risk_colour_en":"Orange"}},` +
+			`{"id":"b","properties":{"alert_type":"warning","alert_name_en":"wind warning","alert_code":null}}]}`))
+	})
+	resp, err := c.GetAlerts(-117.55, 51.25, -117.45, 51.35)
+	if err != nil || len(resp.Features) != 2 {
+		t.Fatalf("%+v, %v", resp, err)
+	}
+	if p := resp.Features[0].Properties; p.AlertCode != "SFW" || p.RiskColourEn != "Orange" {
+		t.Errorf("first = %+v", p)
+	}
+	if p := resp.Features[1].Properties; p.AlertCode != "" || p.RiskColourEn != "" || p.AlertNameEn != "wind warning" {
+		t.Errorf("second = %+v", p)
+	}
+}
+
 func TestClient_FailsOnErrorStatusAndOversizeBody(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "down", http.StatusServiceUnavailable)
