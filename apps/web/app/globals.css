@@ -1351,7 +1351,7 @@ button:disabled {
   display: none;
 }
 
-.field-row + .field-row:not(.row-slider, .row-day-names) {
+.field-row + .field-row:not(.row-slider) {
   border-top: 1px solid var(--field-grid);
   padding-top: var(--space-4);
 }
@@ -1560,12 +1560,6 @@ button:disabled {
 .day-card-gust,
 .day-card-models {
   font-size: var(--text-sm);
-}
-
-/* Days 8 to 14 (MEDI-342): the ensembles' chance of 1″ or more, under their range. */
-.day-card-chance {
-  font-size: var(--text-sm);
-  font-weight: 700;
 }
 
 .day-card-models {
@@ -3055,10 +3049,6 @@ button:disabled {
   /* Today's and tomorrow's danger stack at 700 px and narrower. */
   .danger-days {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .row-day-names .reading {
-    display: none;
   }
 
   .model-readings {

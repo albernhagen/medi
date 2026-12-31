@@ -258,7 +258,6 @@ function FieldSlot({
     days: view.fieldDays,
     start: fieldStart(view),
     nights: view.nights,
-    skillHours: view.skillHours,
     elevation: view.elevation,
   };
   if (!panel) return <SnowField {...field} />;
@@ -304,8 +303,8 @@ export function LiveForecast({
   rightNowStation?: ReactNode;
 }) {
   const table = snowTable(view.tableDays);
-  // One answer for the strip's days 8 to 14 and the field's bands (MEDI-342). A rejected promise
-  // would reach the browser as an error, so it becomes a failed panel here.
+  // The field's bands. A rejected promise would reach the browser as an error, so it becomes a
+  // failed panel here.
   const panel = probabilities?.then(
     (result) => probabilityPanel(result, view.hourly.times),
     () => probabilityPanel(null, view.hourly.times),
@@ -418,12 +417,7 @@ export function LiveForecast({
       {/* The strip and the field share the stake: a day card moves it (MEDI-298). */}
       <StakeLinkProvider initialDate={stakeDate}>
         <div className="forecast-wrap forecast-days">
-          <DayStrip
-            key={view.coordinates}
-            cards={view.dayCards}
-            note={view.stripNote}
-            panel={panel}
-          />
+          <DayStrip key={view.coordinates} cards={view.dayCards} note={view.stripNote} />
         </div>
 
         <Forecasters avalancheText={avalancheText} discussion={discussion} />

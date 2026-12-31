@@ -6,7 +6,7 @@ One in, one out: this adds one API field (`hourly.snowRatioSource`) and no scree
 
 ## Product
 
-- **Snow type.** One word for the snow on each of days 1 to 7 and for the next storm, from the middle snow ratio: the models' average snow over their average water that fell as snow.
+- **Snow type.** One word for the snow on each of the 14 days and for the next storm, from the middle snow ratio: the models' average snow over their average water that fell as snow.
 
   | Inches of snow per inch of water | Word       |
   | -------------------------------- | ---------- |
@@ -18,7 +18,7 @@ One in, one out: this adds one API field (`hourly.snowRatioSource`) and no scree
   - Under 0.5″ of average snow there is no word. With rain the word is "Rain and snow", or "Rain" when the day says "No snow". A day has rain when the middle (median) model has at least 0.01″ of it, so one model's rain doesn't turn a snowy day into a rainy one.
   - The word counts the models the day's snow does: in consensus, with the whole day. With no model that splits its water into snow and rain there is no word, never a guess.
   - Pressing, focusing or hovering the word shows its numbers in one line: "0.8″ of water at about 14 to 1 makes 11″ of snow". With rain: "0.30″ of rain, and 0.5″ of water at about 9 to 1 makes 4.5″ of snow". Water has two decimals under 0.5″ and one from there; snow has one under 10″.
-  - Days 8 to 14, and a storm that runs past day 7, have no word: they show a range and no single total ([days 8 to 14](long-range-chances.md)), so there is no sum to give.
+  - A storm that runs past day 7 has no word: its headline is a range and no single total ([days 8 to 14](long-range-chances.md)), so there is no sum to give.
   - The [daily email](daily-digest.md) shows the same word beside each day's snow.
 
 - **Water is an ingredient.** No heading sets a water total beside a snow total. Water that fell as snow reads "Water in it: 0.8″". Where a table of water stays, it is named "Water (rain and melted snow)", and its note says "Water is smaller than snow because an inch of water makes about 10 to 20 inches of snow." The season snowpack's note says the same of its depth, and that new snow settles.

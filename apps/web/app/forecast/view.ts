@@ -13,8 +13,7 @@ import {
   type ApiDiscussion,
   type ApiForecast,
 } from "./forecast";
-import { localDate, stripNote, toDayCards } from "./day-strip";
-import { skillHours } from "./long-range";
+import { stripNote, toDayCards } from "./day-strip";
 import type { DiscussionView } from "./discussion";
 import { daysSpan, snowMathParagraphs, terrainMathParagraphs, SNOW_MATH_TITLE } from "./snow-math";
 import { forecastTotals } from "./terrain-adjustment";
@@ -132,8 +131,6 @@ export function buildForecastView(
   const coordinates = coordinatesText(point);
   const name = headingName(point, givenName);
   const fetched = fetchedTime(forecast);
-  /** Day 1 of the forecast: the point's local date now (MEDI-342). */
-  const today = localDate(now, zone);
   return {
     name,
     /** The place, in full, for the quiet line under the heading. */
@@ -152,17 +149,12 @@ export function buildForecastView(
      */
     storm: stormHeadline(all, point.elevation, now),
     /** The 14-day strip (MEDI-298): its cards and the sentence under its heading. */
-    dayCards: toDayCards(forecast, today),
+    dayCards: toDayCards(forecast),
     stripNote: stripNote(forecast, now, zone),
     /** The "Right now" line's weather part (MEDI-299), or null when no value is known for now. */
     rightNow: rightNowText(forecast, now),
     hourly,
     fieldDays,
-    /**
-     * The hours inside days 1 to 7 (MEDI-342): the snow total chart's model lines end here, and
-     * past it the chart shows only the ensembles' chance bands.
-     */
-    skillHours: skillHours(hourly.times, today),
     /** Night on the charts: each sunset to the next sunrise, in hours from the first (MEDI-301). */
     nights: nightSpans(hourly.times, forecast.daily.sunrise, forecast.daily.sunset),
     tableDays,

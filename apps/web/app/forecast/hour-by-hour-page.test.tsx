@@ -90,7 +90,7 @@ const bandCells = (html: string) => {
 const sliderMax = (html: string) => Number(/class="stake-slider"[^>]*max="(\d+)"/.exec(html)![1]);
 const sliderValue = (html: string) =>
   Number(/class="stake-slider"[^>]*value="(\d+)"/.exec(html)![1]);
-/** The chart drawings: every svg with gridlines, not the day names under the last chart. */
+/** The chart drawings: every svg with gridlines. */
 const charts = (html: string) =>
   html
     .split("<svg")
@@ -164,6 +164,46 @@ describe("hour by hour: the range of days", () => {
   });
 });
 
+describe("hour by hour: under the last chart", () => {
+  const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+
+  it("GivenAnyRange_WhenDrawn_ThenNoDayNamesRowFollowsTheLastChart", () => {
+    for (const days of [3, 7, 14] as const) {
+      const out = field({ days, closed: [] });
+      expect(out).not.toContain("row-day-names");
+      // Nothing drawn after the snow depth chart, the last one: every svg has gridlines.
+      const last = out.slice(out.indexOf(">Snow depth<"));
+      expect(last.match(/<svg width/g)).toHaveLength(1);
+      expect(last).not.toContain('class="field-row');
+      // The day band names each day once, above the charts.
+      expect(bandCells(out)).toHaveLength(days);
+    }
+    expect(css).not.toContain("row-day-names");
+  });
+
+  it("GivenTheStickyBlock_WhenTheLastChartScrollsPast_ThenItLetsGoSinceTheirBlockEndsThere", () => {
+    const out = field({ days: 14, closed: [] });
+    // Walk the divs from the block that holds the sticky one to its closing tag. A sticky element
+    // stays inside its parent, so it lets go where the parent ends.
+    const inside = out.slice(out.indexOf('<div class="field-hours"'));
+    let depth = 0;
+    let end = 0;
+    for (const tag of inside.matchAll(/<(\/?)div\b/g)) {
+      depth += tag[1] ? -1 : 1;
+      if (depth === 0) {
+        end = tag.index;
+        break;
+      }
+    }
+    const block = inside.slice(0, end);
+    expect(block.startsWith('<div class="field-hours"><div class="field-sticky">')).toBe(true);
+    expect(block).toContain('class="day-band short"');
+    const rows = block.split('<div class="field-row').slice(1);
+    expect(rows.at(-1)).toContain(">Snow depth<");
+    expect(css).toMatch(/\.field-sticky \{\s*position: sticky;/);
+  });
+});
+
 describe("hour by hour: night", () => {
   it("GivenSunriseAndSunset_WhenDrawn_ThenEveryChartShadesEachNightBehindTheData", () => {
     const out = field({ days: 3, closed: [] });
@@ -180,9 +220,6 @@ describe("hour by hour: night", () => {
       // Night comes first in the drawing, so the gridlines and data sit over it.
       expect(chart.indexOf('class="night"')).toBeLessThan(chart.indexOf('class="grid'));
     }
-    // The day names under the last chart have no night.
-    const names = out.slice(out.indexOf('class="field-row row-day-names'));
-    expect(names).not.toContain('class="night"');
   });
 
   it("GivenTheNightToken_WhenRead_ThenItIsDefinedOnceAndUsedForTheColumns", () => {

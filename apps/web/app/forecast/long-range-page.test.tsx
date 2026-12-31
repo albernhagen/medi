@@ -1,6 +1,5 @@
-// Days 8 to 14 on the forecast page (MEDI-342): the 14-day strip shows the ensembles' chance and
-// range past day 7, and the snow total chart goes on as chance bands while every other chart keeps
-// its model lines.
+// Days 8 to 14 on the forecast page (MEDI-619): the day cards and every chart show each model's snow
+// for as long as the model runs, like days 1 to 7, and nothing says snow is hidden past day 7.
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -8,15 +7,10 @@ import { SnowField, type ProbabilityPanel } from "./charts";
 import { DayStrip } from "./day-strip-view";
 import type { ApiForecast, HourlyForecast, Value } from "./forecast";
 import { ForecastScreen, probabilityPanel } from "./forecast-screen";
-import { addDays, SKILL_NOTE } from "./long-range";
+import { addDays } from "./long-range";
 import { sampleForecast, sampleProbabilities } from "./sample";
 import { buildForecastView } from "./view";
 
-const plain = (html: string) =>
-  html
-    .split(/<[^>]*>/)
-    .join("")
-    .replaceAll("&#x27;", "'");
 /** What a sighted reader sees: the text without the words only screen readers get. */
 const visible = (html: string) =>
   html
@@ -72,7 +66,7 @@ function fourteenDays(): ApiForecast {
 }
 
 const forecast = fourteenDays();
-// Noon UTC on Monday is 5 AM at the point: Monday is day 1, Sunday January 3 is day 7.
+// Noon UTC on Monday is 5 AM at the point: Monday is day 1, Monday January 4 is day 8.
 const NOW = new Date("2026-12-28T12:00:00Z");
 const view = buildForecastView(forecast, NOW);
 // The sample's ensembles cover every day but the last.
@@ -83,63 +77,30 @@ const ready = probabilityPanel(
 const failed: ProbabilityPanel = { status: "failed", message: "Medi couldn't load them." };
 
 const cards = (html: string) => html.split('<div class="day-card"').slice(1);
-const strip = (panel?: ProbabilityPanel) =>
-  renderToStaticMarkup(<DayStrip cards={view.dayCards} note={view.stripNote} startPanel={panel} />);
+const strip = renderToStaticMarkup(<DayStrip cards={view.dayCards} note={view.stripNote} />);
 
-describe("the 14-day strip past day 7", () => {
-  it("GivenTheEnsembles_WhenTheStripShows_ThenDaysOneToSevenKeepTheirSingleTotal", () => {
-    const shown = cards(strip(ready)).slice(0, 7);
-    expect(shown).toHaveLength(7);
-    for (const card of shown) {
+/** Words that would say snow is hidden, or worth less, past day 7. */
+const HIDDEN = /past day 7|chances only|forecast skill|chance unavailable|loading chance/i;
+
+describe("the 14-day strip on days 8 to 14", () => {
+  it("GivenFourteenDays_WhenTheStripShows_ThenEveryCardHasASnowAmountABarATypeAndAModelCount", () => {
+    const shown = cards(strip);
+    expect(shown).toHaveLength(14);
+    shown.forEach((card, d) => {
       expect(visible(card)).toContain("2″");
-      expect(card).not.toContain("chance of");
-    }
+      expect(card).toMatch(/style="left:[\d.]+%;width:[\d.]+%"/);
+      expect(card).toContain('class="snow-type-word"');
+      // ECMWF stops at the end of day 10.
+      expect(visible(card)).toContain(`${d < 10 ? 2 : 1} of 2 models`);
+    });
   });
 
-  it("GivenTheEnsembles_WhenTheStripShows_ThenDaysEightToFourteenShowTheChanceAndTheRangeOnly", () => {
-    const late = cards(strip(ready)).slice(7, 13);
-    expect(late).toHaveLength(6);
-    for (const card of late) {
-      const text = visible(card);
-      expect(text).toMatch(/\d+% chance of 1″ or more/);
-      expect(text).toMatch(/\d+(\.\d)?–\d+(\.\d)?″/);
-      expect(text).not.toContain("2″");
-      expect(plain(card)).toContain("in 8 of 10 ensemble runs.");
-    }
+  it("GivenFourteenDays_WhenTheStripShows_ThenNoCardHasAChanceAndNothingSaysSnowIsHidden", () => {
+    expect(visible(strip)).not.toContain("chance of");
+    expect(visible(strip)).not.toMatch(HIDDEN);
   });
 
-  it("GivenTheEnsemblesHaveNoDataForADay_WhenTheStripShows_ThenItsChanceIsUnavailableWithNoModelTotal", () => {
-    const last = cards(strip(ready))[13]!;
-    expect(visible(last)).toContain("Chance unavailable");
-    expect(visible(last)).not.toMatch(/\d″/);
-    for (const card of cards(strip(failed)).slice(7)) {
-      expect(visible(card)).toContain("Chance unavailable");
-      expect(visible(card)).not.toMatch(/\d″/);
-    }
-  });
-
-  it("GivenTheEnsemblesAreLoading_WhenTheStripShows_ThenLateDaysSaySoWithNoModelTotal", () => {
-    for (const card of cards(strip({ status: "loading" })).slice(7)) {
-      expect(visible(card)).toContain("Loading chance");
-    }
-  });
-
-  it("GivenDaysPastSeven_WhenTheStripShows_ThenOneLineSaysSkillPastAWeekIsLow", () => {
-    const html = strip(ready);
-    expect(html.split('class="note quiet skill-note"')).toHaveLength(2);
-    expect(visible(html)).toContain(SKILL_NOTE);
-    expect(SKILL_NOTE).toMatch(/skill is low past a week/);
-  });
-
-  it("GivenOnlySevenDays_WhenTheStripShows_ThenThereIsNoSkillLine", () => {
-    const short = buildForecastView(forecast, new Date("2027-01-04T12:00:00Z"));
-    const html = renderToStaticMarkup(
-      <DayStrip cards={short.dayCards.slice(0, 7)} note={short.stripNote} />,
-    );
-    expect(html).not.toContain("skill-note");
-  });
-
-  it("GivenThePage_WhenTheEnsemblesAreOnTheirWay_ThenTheStripWaitsForThemAndThePageShowsTheSkillLineOnce", () => {
+  it("GivenThePage_WhenTheEnsemblesAreOnTheirWay_ThenEveryCardShowsItsSnowAndNothingSaysItIsHidden", () => {
     const html = renderToStaticMarkup(
       <ForecastScreen
         state={{ status: "ready", input: { latitude: "39.1", longitude: "-107.6" }, forecast }}
@@ -147,22 +108,23 @@ describe("the 14-day strip past day 7", () => {
         probabilities={new Promise(() => {})}
       />,
     );
-    expect(html.split("skill-note")).toHaveLength(2);
-    expect(visible(html)).toContain("Loading chance");
+    expect(cards(html)).toHaveLength(14);
+    for (const card of cards(html)) expect(visible(card)).toContain("2″");
+    expect(visible(html)).not.toMatch(HIDDEN);
   });
 });
 
-const field = (panel: ProbabilityPanel | undefined, start: number, phone = false) =>
+const field = (panel: ProbabilityPanel | undefined, start: number, choices = {}) =>
   renderToStaticMarkup(
     <SnowField
       hourly={view.hourly}
       days={view.fieldDays}
       start={start}
       nights={view.nights}
-      startAsPhone={phone}
+      startAsPhone={false}
       startDays={14}
       probabilities={panel}
-      skillHours={view.skillHours}
+      startChoices={choices}
     />,
   );
 
@@ -180,113 +142,91 @@ const lastX = (html: string, className: string) => {
   return xs.length ? Math.max(...xs) : -1;
 };
 
-describe("the hourly charts past day 7", () => {
-  const DAY_EIGHT = 7 * 24;
+/** The reading beside a chart, without the chart's own labels. */
+const reading = (html: string, heading: string) => {
+  const all = row(html, heading);
+  return visible(all.slice(0, all.indexOf('<div class="plot')));
+};
+
+describe("the hourly charts on days 8 to 14", () => {
   const DAY_NINE_NOON = 8 * 24 + 12;
+  const DAY_TWELVE_NOON = 11 * 24 + 12;
+  const HOURS = 14 * 24;
+  /** Hour `h` in px on the 14-day time scale. */
+  const xAt = (html: string, h: number) =>
+    (h / HOURS) * Number(html.match(/<svg width="(\d+)"/)![1]);
 
-  it("GivenTheFourteenDayRange_WhenShown_ThenEveryChartDrawsAllFourteenDays", () => {
-    expect(view.skillHours).toBe(DAY_EIGHT);
-    const html = field(ready, 30);
-    expect(html).toContain(`max="${14 * 24 - 1}"`);
-    const charts = [...html.matchAll(/<svg width="(\d+)" height="(\d+)"/g)];
-    expect(charts.length).toBeGreaterThanOrEqual(4);
-    // Temperature and wind keep NBM's line to the last hour.
-    const temperature = row(html, "Temperature");
-    const wind = row(html, "Wind gusts");
-    const width = Number(charts[0]![1]);
-    expect(lastX(temperature, "line model-nbm")).toBeGreaterThan(width * 0.95);
-    expect(wind).toContain("<path");
+  it("GivenTheFourteenDayRange_WhenShown_ThenEachSnowTotalLineRunsAsFarAsItsModel", () => {
+    for (const panel of [ready, failed, undefined]) {
+      const html = field(panel, 30);
+      expect(html).toContain(`max="${HOURS - 1}"`);
+      const snow = row(html, "Snow total");
+      expect(lastX(snow, "line model-nbm")).toBeCloseTo(xAt(html, HOURS - 1), 0);
+      // ECMWF stops at the end of day 10, and says so there.
+      expect(lastX(snow, "line model-ecmwf")).toBeCloseTo(xAt(html, 239), 0);
+      expect(visible(snow)).toContain("ECMWF ends");
+      expect(visible(snow)).not.toContain("NBM ends");
+    }
   });
 
-  it("GivenTheSnowTotalChart_WhenItPassesDaySeven_ThenEachModelLineEndsThereAndTheBandsGoOn", () => {
+  it("GivenTheEnsembles_WhenTheSnowTotalChartShows_ThenTheChanceBandsStillRunToDayFourteen", () => {
     const html = field(ready, 30);
-    const snow = row(html, "Snow total");
-    const width = Number(html.match(/<svg width="(\d+)"/)![1]);
-    const end = lastX(snow, "line model-nbm");
-    // Day 7 ends halfway across 14 days.
-    expect(end).toBeGreaterThan(width * 0.45);
-    expect(end).toBeLessThan(width * 0.52);
-    expect(lastX(snow, "band-outer")).toBeGreaterThan(width * 0.95);
-    expect(plain(snow)).toContain("Chances only past day 7");
-    // One label at day 7 in place of an "ends" label per model.
-    expect(plain(snow)).not.toContain("NBM ends");
+    expect(lastX(row(html, "Snow total"), "band-outer")).toBeGreaterThan(xAt(html, 13 * 24));
   });
 
-  it("GivenTheOtherCharts_WhenTheyPassDaySeven_ThenEachModelLineRunsAsFarAsItsData", () => {
+  it("GivenTheFourteenDayRange_WhenShown_ThenTheSnowfallBarsRunToTheLastBlock", () => {
     const html = field(ready, 30);
-    const temperature = row(html, "Temperature");
-    const width = Number(html.match(/<svg width="(\d+)"/)![1]);
-    // ECMWF stops at the end of day 10, past day 7; NBM runs to day 14.
-    const ecmwf = lastX(temperature, "line model-ecmwf");
-    expect(ecmwf).toBeGreaterThan(width * 0.7);
-    expect(ecmwf).toBeLessThan(width * 0.75);
+    const xs = (bar: string) =>
+      [
+        ...row(html, "Snowfall per 6 hours").matchAll(
+          new RegExp(`<rect class="${bar}" x="([\\d.]+)"`, "g"),
+        ),
+      ].map((m) => Number(m[1]));
+    for (const bar of ["bar-high", "bar-low"]) {
+      // Four 6-hour blocks a day.
+      expect(xs(bar)).toHaveLength(14 * 4);
+      expect(Math.max(...xs(bar))).toBeCloseTo(xAt(html, HOURS - 6) + 1, 0);
+    }
   });
 
-  it("GivenTheStakePastDaySeven_WhenRead_ThenTheSnowTotalIsTheBandsRangeWithNoModelTotal", () => {
+  it("GivenTheStakeOnDayNine_WhenRead_ThenTheSnowTotalHasEachModelTheLikelyRangeAndTheWater", () => {
     const html = field(ready, DAY_NINE_NOON);
-    const snow = row(html, "Snow total");
-    expect(visible(snow)).toMatch(/Likely \d+\.\d–\d+\.\d″/);
-    expect(visible(snow)).toContain(
-      "Past day 7 this chart shows only the ensembles' chance bands.",
-    );
-    expect(visible(snow)).not.toMatch(/NBM \d/);
-    // The temperature reading keeps each model's value.
-    expect(visible(row(html, "Temperature"))).toMatch(/NBM\s*20°F/);
+    const snow = reading(html, "Snow total");
+    // 0.1″ an hour for 205 hours.
+    expect(snow).toMatch(/NBM\s*20\.5″/);
+    expect(snow).toMatch(/ECMWF\s*20\.5″/);
+    expect(snow).toContain("Likely 20.5″");
+    expect(snow).toContain("Lowest to highest model");
+    expect(snow).toContain("average of the models: 0.01″");
+    // The stake's card on the chart has the same totals.
+    const plot = row(html, "Snow total");
+    expect(visible(plot.slice(plot.indexOf('class="stake-card"')))).toContain("NBM20.5″");
   });
 
-  it("GivenTheStakeInsideDaySeven_WhenRead_ThenTheSnowTotalKeepsEachModelsTotal", () => {
-    const snow = row(field(ready, 30), "Snow total");
-    expect(visible(snow)).toMatch(/NBM\s*\d+(\.\d)?″/);
-    expect(visible(snow)).not.toContain("Past day 7");
+  it("GivenTheStakeOnDayNine_WhenRead_ThenTheSnowfallReadingHasTheModelsRangeAndItsWater", () => {
+    const snowfall = reading(field(ready, DAY_NINE_NOON), "Snowfall per 6 hours");
+    expect(snowfall).toContain("0.6″");
+    expect(snowfall).toContain("Water in it: about 0.06″");
   });
 
-  it("GivenNoEnsembleData_WhenTheStakeIsPastDaySeven_ThenTheChanceIsUnavailableWithNoModelTotal", () => {
-    const all = row(field(failed, DAY_NINE_NOON), "Snow total");
-    // The reading beside the chart, without the chart's tick labels.
-    const snow = all.slice(0, all.indexOf('<div class="plot'));
-    expect(visible(snow)).toContain("which are unavailable for this hour");
-    expect(visible(snow)).not.toMatch(/NBM \d/);
-    expect(visible(snow)).not.toMatch(/\d″/);
+  it("GivenTheStakePastAModelsLastHour_WhenRead_ThenThatModelHasADashAndTheOthersTheirTotal", () => {
+    const snow = reading(field(ready, DAY_TWELVE_NOON), "Snow total");
+    expect(snow).toMatch(/NBM\s*27\.7″/);
+    expect(snow).toMatch(/ECMWF\s*—/);
   });
 
-  it("GivenTheSnowfallChart_WhenItPassesDaySeven_ThenItsBarsEndThere", () => {
-    const html = field(ready, 30);
-    const snowfall = row(html, "Snowfall per 6 hours");
-    const width = Number(html.match(/<svg width="(\d+)"/)![1]);
-    const xs = [...snowfall.matchAll(/<rect class="bar-(?:low|high)" x="([\d.]+)"/g)].map((m) =>
-      Number(m[1]),
-    );
-    expect(xs.length).toBeGreaterThan(0);
-    expect(Math.max(...xs)).toBeLessThan(width * 0.52);
-  });
-
-  it("GivenTheStakePastDaySeven_WhenRead_ThenTheSnowfallReadingHasNoModelSnowOrWater", () => {
-    const all = row(field(ready, DAY_NINE_NOON), "Snowfall per 6 hours");
-    const reading = visible(all.slice(0, all.indexOf('<div class="plot')));
-    expect(reading).toContain("Past day 7 this chart shows no model snowfall");
-    expect(reading).not.toMatch(/\d″/);
-    expect(reading).not.toContain("Water in it");
-    // Inside day 7 the reading keeps the models' range.
-    const early = row(field(ready, 30), "Snowfall per 6 hours");
-    expect(visible(early.slice(0, early.indexOf('<div class="plot')))).toMatch(
-      /\d\.\d–?\d*\.?\d*″/,
-    );
-  });
-
-  it("GivenBandsSwitchedOff_WhenTheStakeIsPastDaySeven_ThenItSaysTheBandsAreOff", () => {
-    const html = renderToStaticMarkup(
-      <SnowField
-        hourly={view.hourly}
-        days={view.fieldDays}
-        start={DAY_NINE_NOON}
-        startAsPhone={false}
-        startDays={14}
-        probabilities={ready}
-        startChoices={{ bands: false }}
-        skillHours={view.skillHours}
-      />,
-    );
-    expect(visible(row(html, "Snow total"))).toContain("the chance bands, which are off");
+  it("GivenAnyLayersAndChances_WhenTheStakeIsPastDaySeven_ThenNothingSaysSnowIsHidden", () => {
+    const states: [ProbabilityPanel | undefined, object][] = [
+      [ready, {}],
+      [ready, { bands: false }],
+      [ready, { lines: false }],
+      [ready, { lines: false, bands: false }],
+      [failed, {}],
+      [undefined, {}],
+    ];
+    for (const [panel, choices] of states) {
+      expect(visible(field(panel, DAY_NINE_NOON, choices))).not.toMatch(HIDDEN);
+    }
   });
 });
 
@@ -366,7 +306,6 @@ describe("the readings as the stake moves (MEDI-620)", () => {
         startClosed={[]}
         probabilities={panel}
         startChoices={choices}
-        skillHours={view.skillHours}
         elevation={view.elevation}
       />,
     )
@@ -448,7 +387,7 @@ describe("the readings as the stake moves (MEDI-620)", () => {
   );
 
   it("GivenModelsWithNoValueAtTheHour_WhenRead_ThenEachKeepsItsRowWithADash", () => {
-    // Noon on day 11: ECMWF's run has ended, and past day 7 no model's snow total shows.
+    // Noon on day 11: ECMWF's run has ended.
     const html = readings(10 * 24 + 12, holes(ready)).join("");
     const lists = html.split('<ul class="model-readings">').slice(1);
     const rows = lists.map((list) =>
@@ -459,7 +398,7 @@ describe("the readings as the stake moves (MEDI-620)", () => {
     // Snow total, temperature, freezing level, gusts and depth.
     expect(rows).toHaveLength(5);
     const [snow, temperature, freezing, gusts, depth] = rows;
-    expect(snow).toEqual(["NBM —", "ECMWF —"]);
+    expect(snow).toEqual([expect.stringMatching(/^NBM \d+\.\d″$/), "ECMWF —"]);
     expect(temperature).toEqual([expect.stringMatching(/^NBM -?\d+°F$/), "ECMWF —"]);
     expect(freezing).toEqual(["NBM —", "ECMWF —"]);
     expect(gusts).toEqual([expect.stringMatching(/^NBM \d+ mph$/), "ECMWF —"]);
@@ -490,26 +429,5 @@ describe("the readings as the stake moves (MEDI-620)", () => {
     ]) {
       expect(value).toContain(line);
     }
-  });
-});
-
-describe("the model count on long-range cards (review of MEDI-342)", () => {
-  const plain = (html: string) => html.split(/<[^>]*>/).join("");
-
-  it("GivenACardPastDaySevenWithNoCoveringModel_WhenDrawn_ThenItNeverReadsZeroOfNModels", () => {
-    const late = view.dayCards.filter((c) => c.longRange);
-    expect(late.length).toBeGreaterThan(0);
-    const cards = view.dayCards.map((c) => (c.longRange ? { ...c, models: 0 } : c));
-    const text = plain(renderToStaticMarkup(<DayStrip cards={cards} note={view.stripNote} />));
-    expect(text).not.toMatch(/0 of \d+ models/);
-    expect(text.split("No model reaches this day").length - 1).toBe(late.length);
-  });
-
-  it("GivenACardPastDaySevenWithModels_WhenDrawn_ThenTheCountNamesSkyTempsAndGusts", () => {
-    const text = plain(strip());
-    expect(text).toContain("Sky, temps, gusts: ");
-    // Days 1 to 7 keep the plain count.
-    const first = view.dayCards[0]!;
-    expect(text).toContain(`${first.models} of ${first.of} models`);
   });
 });
