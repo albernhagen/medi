@@ -35,7 +35,7 @@ type RegionalDiscussion struct {
 }
 
 // RegionalDiscussionService gives the Regional Discussion for a point. Callers decide who may see
-// it; the service only fetches, caches and keeps to CAIC's rules.
+// it; the service only fetches, caches, keeps a dated copy and keeps to CAIC's rules.
 type RegionalDiscussionService interface {
 	GetRegionalDiscussion(latitude, longitude float64) (*RegionalDiscussion, error)
 }
@@ -71,6 +71,7 @@ var regionalPaths = []string{
 
 type regionalService struct {
 	provider  RegionalDiscussionProvider
+	history   DiscussionStore
 	userAgent string
 	logger    *slog.Logger
 	now       func() time.Time
@@ -84,16 +85,18 @@ type regionalService struct {
 	pausedUntil time.Time
 }
 
-// NewRegionalDiscussionService reads CAIC's site with the API's normal User-Agent.
-func NewRegionalDiscussionService(logger *slog.Logger, userAgent string) RegionalDiscussionService {
-	return NewRegionalDiscussionServiceWithProvider(logger, caic.NewClient(logger, userAgent), userAgent, time.Now)
+// NewRegionalDiscussionService reads CAIC's site with the API's normal User-Agent and keeps a copy of
+// each answer in history.
+func NewRegionalDiscussionService(logger *slog.Logger, userAgent string, history DiscussionStore) RegionalDiscussionService {
+	return NewRegionalDiscussionServiceWithProvider(logger, caic.NewClient(logger, userAgent), history, userAgent, time.Now)
 }
 
-// NewRegionalDiscussionServiceWithProvider takes the provider and clock. userAgent picks the
+// NewRegionalDiscussionServiceWithProvider takes the provider, store and clock. userAgent picks the
 // robots.txt group that applies. Tests pass fakes.
-func NewRegionalDiscussionServiceWithProvider(logger *slog.Logger, provider RegionalDiscussionProvider, userAgent string, now func() time.Time) RegionalDiscussionService {
+func NewRegionalDiscussionServiceWithProvider(logger *slog.Logger, provider RegionalDiscussionProvider, history DiscussionStore, userAgent string, now func() time.Time) RegionalDiscussionService {
 	return &regionalService{
 		provider:  provider,
+		history:   history,
 		userAgent: userAgent,
 		logger:    logger.With("component", "caic-regional-discussion"),
 		now:       now,
@@ -155,7 +158,11 @@ func (s *regionalService) GetRegionalDiscussion(latitude, longitude float64) (*R
 		return nil, ErrNoDiscussion
 	}
 
-	products, err := s.products.Load("products", now, s.provider.GetRegionalDiscussions, func(p []caic.Product, err error) time.Duration {
+	fetched := false // true only for the caller that asked CAIC, so each answer is saved once
+	products, err := s.products.Load("products", now, func() ([]caic.Product, error) {
+		fetched = true
+		return s.provider.GetRegionalDiscussions()
+	}, func(p []caic.Product, err error) time.Duration {
 		if err != nil {
 			return retryOrPause(err)
 		}
@@ -163,6 +170,10 @@ func (s *regionalService) GetRegionalDiscussion(latitude, longitude float64) (*R
 	})
 	if err != nil {
 		return nil, s.failed(now, "regional discussions", err)
+	}
+	if fetched {
+		// After Load, so callers waiting for the same text don't wait for the save.
+		s.saveDiscussions(products)
 	}
 	var found *caic.Product
 	for i := range products {

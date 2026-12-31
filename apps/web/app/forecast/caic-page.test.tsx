@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
 import { describe, expect, it, vi } from "vitest";
@@ -55,9 +56,11 @@ const ownerAnswer = () =>
 async function render({
   discussion,
   avalanche = () => reply(sampleAvalancheBody()),
+  view = "avalanche",
 }: {
   discussion: () => Promise<Response>;
   avalanche?: () => Promise<Response>;
+  view?: string;
 }) {
   vi.stubEnv("MEDI_API_URL", "http://api:8080");
   const fetch = vi.fn((url: string) => {
@@ -70,7 +73,7 @@ async function render({
   vi.spyOn(console, "error").mockImplementation(() => {});
   try {
     const page = await streamed(
-      await ForecastPage({ searchParams: Promise.resolve({ ...input, view: "avalanche" }) }),
+      await ForecastPage({ searchParams: Promise.resolve({ ...input, view }) }),
     );
     return { page, text: plain(page), urls: fetch.mock.calls.map(([url]) => url) };
   } finally {
@@ -148,5 +151,26 @@ describe("ForecastPage with CAIC's Regional Discussion", () => {
     expect(urls.some((u) => u.includes("/avalanche/discussion"))).toBe(false);
     expect(caicSection(page)).toBe("");
     expect(page).not.toContain("What the avalanche center says");
+  });
+
+  it("GivenTheDeleteRunbook_ThenBothItsChecksOpenThePartOfThePageThatAsksForTheText", async () => {
+    // Overview, where a forecast opens, never asks for the text, so a check there proves nothing.
+    const overview = await render({ discussion: ownerAnswer, view: "overview" });
+    expect(overview.urls).not.toContain(DISCUSSION_URL);
+    const { page } = await render({ discussion: ownerAnswer });
+    const fullForecast = page.slice(page.indexOf("<summary>Read the full forecast</summary>"));
+    expect(caicSection(fullForecast)).toContain("Invented regional words");
+
+    const runbook = readFileSync(
+      new URL("../../../../docs/runbooks/delete-caic-discussions.md", import.meta.url),
+      "utf8",
+    );
+    const checks = runbook.split("\n").filter((line) => /^\d+\. Check: .*Colorado/.test(line));
+    expect(checks).toHaveLength(2);
+    for (const check of checks) {
+      expect(check).toContain("**Avalanche**");
+      expect(check).toContain("**Read the full forecast**");
+      expect(check).toContain('"Regional Discussion"');
+    }
   });
 });

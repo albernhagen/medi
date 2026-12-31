@@ -64,7 +64,7 @@ func TestGetToday_GivenTheGlanceShareIsUsedUp_ThenNoCallAndTheDailyLimitWhileThe
 	}
 
 	host := &pageFetcher{body: body}
-	glance := openmeteo.NewCachingClient(forecastOnly{next: host}, share, openmeteo.CacheOptions{Now: clock}, logger)
+	glance := openmeteo.NewCachingClient(withoutConditions{host}, share, openmeteo.CacheOptions{Now: clock}, logger)
 	svc := NewTodayServiceWithProviders(&fakeForecastCache{}, glance, fixedTimezone("America/Denver"), 16, logger, clock)
 
 	if _, err := svc.GetToday(todayPoint); !errors.Is(err, openmeteo.ErrDailyLimit) {

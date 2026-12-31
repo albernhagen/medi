@@ -100,3 +100,22 @@ func orNull[T any](p *T) any {
 	}
 	return *p
 }
+
+// The snow ratio reads the levels by name and falls back in silence without them, so check the names.
+func TestForecastClient_GetUpperAirRaw_Integration(t *testing.T) {
+	client := NewClient(slog.New(slog.NewTextHandler(os.Stdout, nil)), "medi-integration-test")
+	body, err := client.GetUpperAirRaw(37.9, -107.71, 3392, 14, "America/Denver")
+	if err != nil {
+		t.Fatalf("Failed to get the upper air: %v", err)
+	}
+	resp, err := DecodeUpperAir(StoredAnswer{Body: body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, level := range UpperAirLevels {
+		temperature, wind := resp.Level(level)
+		if len(temperature) != 14*24 || temperature[0] == nil || len(wind) != 14*24 || wind[0] == nil {
+			t.Errorf("%d hPa: %d temperatures and %d winds, want %d of each", level, len(temperature), len(wind), 14*24)
+		}
+	}
+}

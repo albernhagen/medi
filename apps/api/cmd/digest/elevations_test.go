@@ -64,6 +64,7 @@ func elevationForecasts(t *testing.T, cache forecastCache) (f *forecasts, builds
 	now := func() time.Time { return elevationNow }
 	days := weather.NewWeatherServiceWithClock(cache, nil, denver{}, cfg, logger, now)
 	today := weather.NewTodayServiceWithProviders(cache, cache, denver{}, 16, logger, now)
+	h := heights{cfg: cfg, cache: cache, tz: denver{}, now: now, logger: logger}
 	builds = new(int)
 	f = newTestForecasts(func(p types.ForecastPoint) (*summary.Bundle, error) {
 		*builds++
@@ -81,8 +82,8 @@ func elevationForecasts(t *testing.T, cache forecastCache) (f *forecasts, builds
 		return &types.ForecastPoint{Coordinates: types.Coords{Latitude: lat, Longitude: lon}, Elevation: types.NewElevationFromFeet(11018)}, nil
 	}
 	f.now = now
-	f.glance = func(p types.ForecastPoint) (*weather.Today, error) { return today.GetToday(p) }
-	f.heights = heights{cfg: cfg, cache: cache, tz: denver{}, now: now, logger: logger}.hold
+	f.glance = func(p types.ForecastPoint) (*weather.Today, error) { return h.glance(p, today) }
+	f.heights = h.hold
 	f.avalanche = func(float64, float64) (*avalanche.AvalancheForecast, error) { return goodSnowForecast(2, 3), nil }
 	return f, builds
 }
@@ -210,6 +211,37 @@ func TestForecastsForGivenThePointLeftTheMemoryCacheThenTheDefaultElevationStill
 	}
 	if fetcher.calls != 4 {
 		t.Errorf("%d Open-Meteo calls, want one for each of the 4 points", fetcher.calls)
+	}
+}
+
+// countedToday is a today service that counts how often it is asked.
+type countedToday struct{ calls int }
+
+func (c *countedToday) GetToday(types.ForecastPoint, ...float64) (*weather.Today, error) {
+	c.calls++
+	return &weather.Today{Date: "asked"}, nil
+}
+
+// rainAtThePass has no air aloft, as when that call failed. The email's weather lines are already worked out
+// from it, so the table must be too.
+func TestGlanceReadsTheRunsForecastAsItIsAndAsksOnlyWithoutOne(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.App.ForecastDays = 16
+	point := types.ForecastPoint{Elevation: types.NewElevationFromFeet(11018)}
+	for name, tc := range map[string]struct {
+		cache weather.CachedForecastProvider
+		date  string
+		calls int
+	}{
+		"held without its air aloft": {savedForecast{rainAtThePass()}, "2026-12-26", 0},
+		"nothing fresh":              {oldForecast{savedForecast{rainAtThePass()}}, "asked", 1},
+	} {
+		h := heights{cfg: cfg, cache: tc.cache, tz: denver{}, now: func() time.Time { return elevationNow },
+			logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		fetch := &countedToday{}
+		if today, err := h.glance(point, fetch); err != nil || today.Date != tc.date || fetch.calls != tc.calls {
+			t.Errorf("%s: %+v, %v after %d calls; want %s after %d", name, today, err, fetch.calls, tc.date, tc.calls)
+		}
 	}
 }
 

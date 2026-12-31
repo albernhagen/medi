@@ -4,7 +4,9 @@
 import type { CSSProperties } from "react";
 import { Measure } from "../../components/measure";
 import { STRIP_NOTE, type DayCard } from "./day-strip";
+import { Held } from "./held";
 import { HowToRead } from "./how-to-read";
+import { LIGHT_WORDS, lightDetail, LONGEST_DAY_LIGHT } from "./light";
 import { SnowTypeWord } from "./snow-type-word";
 import { ViewLink } from "./view-link";
 
@@ -76,6 +78,17 @@ function Card({ card, chosen, query }: { card: DayCard; chosen: boolean; query: 
             </>
           )}
           <span className="visually-hidden">.</span>
+        </span>
+        <span className="day-card-light">
+          <Held longest={LONGEST_DAY_LIGHT}>
+            {card.light ? (
+              <>
+                {LIGHT_WORDS[card.light.light]}
+                <span className="day-card-cloud">{lightDetail(card.light)}</span>
+                <span className="visually-hidden">.</span>
+              </>
+            ) : null}
+          </Held>
         </span>
         <Temps card={card} />
         <span className="day-card-gust">

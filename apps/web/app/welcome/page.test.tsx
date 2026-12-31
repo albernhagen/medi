@@ -1,10 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountOnFakeDom, type FakeNode } from "../areas/fake-dom";
-import WelcomePage from "./page";
+import WelcomePage, { generateMetadata } from "./page";
 import { START_STEP } from "./sample";
 import { SampleChart, SampleChartView } from "./sample-chart";
 
@@ -31,10 +31,55 @@ function part(html: string, from: string, to: string): string {
 const fetch = vi.fn(() => Promise.reject(new Error("the welcome page asked for data")));
 
 beforeEach(() => vi.stubGlobal("fetch", fetch.mockClear()));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("WelcomePage metadata", () => {
+  it("GivenThePublicAddress_WhenRead_ThenSearchEnginesMayListItUnderThatAddress", () => {
+    vi.stubEnv("MEDI_PUBLIC_URL", "https://medi.example/");
+    const title = "Mountain weather and avalanche forecasts | Medi";
+    const description = expect.stringContaining("Invite only, for the US and Canada.");
+    expect(generateMetadata()).toEqual({
+      title,
+      description,
+      robots: { index: true, follow: true },
+      alternates: { canonical: "https://medi.example/welcome" },
+      openGraph: {
+        type: "website",
+        siteName: "Medi",
+        title,
+        description,
+        url: "https://medi.example/welcome",
+      },
+    });
+  });
+
+  it.each(["", "not a url", "http://medi.example"])(
+    "GivenThePublicAddressIs'%s'_WhenRead_ThenNoCanonicalAddressIsNamed",
+    (value) => {
+      vi.stubEnv("MEDI_PUBLIC_URL", value);
+      const metadata = generateMetadata();
+      expect(metadata.alternates).toBeUndefined();
+      expect(metadata.openGraph).toMatchObject({ url: undefined });
+      expect(metadata.robots).toEqual({ index: true, follow: true });
+    },
+  );
+
+  it("GivenEveryOtherPageAndLayout_WhenRead_ThenOnlyThisPageLiftsTheNoindex", () => {
+    const app = join(import.meta.dirname, "..");
+    const setsRobots = readdirSync(app, { recursive: true, encoding: "utf8" })
+      .filter((file) => /(^|[\\/])(page|layout|not-found)\.tsx$/.test(file))
+      .filter((file) => /\brobots\s*:/.test(readFileSync(join(app, file), "utf8")))
+      .map((file) => file.replaceAll("\\", "/"));
+    // The root layout's is noindex (page.test.tsx checks its value).
+    expect(setsRobots.sort()).toEqual(["layout.tsx", "welcome/page.tsx"]);
+  });
+});
 
 describe("WelcomePage", () => {
-  it("GivenASignedInVisitor_WhenTheyOpenIt_ThenTheNinePartsAreInOrderWithTheirCopy", () => {
+  it("GivenAVisitor_WhenTheyOpenIt_ThenTheNinePartsAreInOrderWithTheirCopy", () => {
     const text = words(page());
     const parts = [
       "Mountain weather and avalanche forecasts in one place",

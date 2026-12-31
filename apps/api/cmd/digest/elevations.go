@@ -62,6 +62,22 @@ func (h heights) hold(point types.ForecastPoint) atHeight {
 	}
 }
 
+// glance is the point's area glance from the forecast the run read for its weather lines, as it is: also when
+// its air aloft is missing, which the today service would ask for again. Otherwise one email could show two
+// snow amounts for the same day (ADR-0278). With no such forecast it asks fetch.
+func (h heights) glance(point types.ForecastPoint, fetch weather.TodayService) (*weather.Today, error) {
+	lat, lon := point.Coordinates.Latitude, point.Coordinates.Longitude
+	tz, err := h.tz.GetTimezone(lat, lon)
+	if err != nil {
+		return nil, fmt.Errorf("find the point's time zone: %w", err)
+	}
+	held := heldAnswer{h.cache.Cached(lat, lon, point.Elevation.Meters, h.cfg.App.ForecastDays, tz)}
+	if held.answer == nil {
+		return fetch.GetToday(point)
+	}
+	return weather.NewTodayServiceWithProviders(held, held, h.tz, h.cfg.App.ForecastDays, h.logger, h.now).GetToday(point)
+}
+
 // heldAnswer gives one point's forecast to the weather services, whatever they ask for.
 type heldAnswer struct {
 	answer *openmeteo.ForecastAPIResponse

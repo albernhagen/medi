@@ -23,3 +23,5 @@ The avalanche log (`internal/avalanchelog`) keeps what the public reported in Fi
 ## CAIC Regional Discussion
 
 `GET /avalanche/discussion` serves CAIC's Regional Discussion through its own adapter (`internal/providers/caic`) and service: only the accounts `MEDI_CAIC_OWNEREMAIL` names (at most 3) get the text, read from CAIC's own JSON after robots.txt and cached once for all of Colorado; everyone else gets a link, with no call to CAIC. `/forecast` streams it under a CAIC forecast's text ([ADR-0068](../adr/0068-caic-regional-discussion-for-one-account.md), [ADR-0144](../adr/0144-caic-regional-discussion-for-named-accounts.md), [feature](../../features/caic-regional-discussion.md)).
+
+Each time the service fetches the text, it also saves one copy per region and issue date in Firestore, behind the port `DiscussionStore` (adapter `internal/avalanche/firestorediscussions`). A failed or slow save never stops the live answer. The API reads a copy only after the same account check, and no route does yet ([ADR-0257](../adr/0257-keep-caic-regional-discussions.md)).

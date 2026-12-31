@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Run by terraform-apply.yml: stops when main has newer infrastructure than this run's commit. Re-running
-# an old run, or approving it late, would put the old infrastructure back. The paths are the workflow's.
+# Run by terraform-apply.yml before it plans: stops when main has newer infrastructure than this run's
+# commit, so that Andy is only asked about the newest.
 set -euo pipefail
-cd "$(git rev-parse --show-toplevel)"
+code="$(dirname "$0")/infra-code.sh"
 git fetch --quiet --depth=1 origin main
-newer="$(git diff --name-only HEAD FETCH_HEAD -- ':(glob)infra/prod/*.tf' ':(glob)infra/prod/*.yaml' \
-  infra/prod/.terraform.lock.hcl infra/modules firestore.rules .terraform-version)"
-[ -z "$newer" ] || {
-  echo "::error::main has newer infrastructure than this run, so nothing was applied. Reject this run and approve the newest one, or start a new one with Run workflow."
-  echo "$newer"
-  exit 1
-}
+mine="$("$code" HEAD)"
+newest="$("$code" FETCH_HEAD)"
+[ "$mine" != "$newest" ] || exit 0
+echo "::error::main has newer infrastructure than this run, so nothing was applied. Approve the newest run instead, or start one with Run workflow."
+# The files that differ, by name.
+printf '%s\n' "$mine" "$newest" | sort | uniq -u | cut -f2 | sort -u
+exit 1
