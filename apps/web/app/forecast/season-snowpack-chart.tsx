@@ -227,6 +227,12 @@ export function SeasonChartView({
         />
       </div>
 
+      {chart.newest ? (
+        <p className="field-quiet">
+          Newest value from <time dateTime={chart.newest.iso}>{chart.newest.text}</time>.
+        </p>
+      ) : null}
+
       {/* It names the drawing's marks, which screen readers skip. */}
       <ul className="season-key" aria-hidden="true">
         {key

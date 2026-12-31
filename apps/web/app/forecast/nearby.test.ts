@@ -28,11 +28,22 @@ const area = (id: string, name: string, at: { latitude: number; longitude: numbe
 });
 
 describe("stationRows", () => {
-  it("GivenAReadingFromTheDayAtThePoint_ThenNoDate_EvenWhenUtcIsADayAhead", () => {
-    const [row] = stationRows(answer.stations, new Date("2026-12-30T03:00:00Z"), "America/Denver");
-    expect(row!.dated).toBeNull();
-    const [later] = stationRows(answer.stations, new Date("2026-12-30T03:00:00Z"), "UTC");
-    expect(later!.dated).toBe("Reading from Tue, Dec 29");
+  it("GivenAReadingTime_ThenItIsInTheAreasZoneAndOldAfterSixHours", () => {
+    const stations = answer.stations.map((s) => ({ ...s, readingAt: "2026-12-30T08:00:00Z" }));
+    expect(stationRows(stations, "America/Denver")[0]!.readAt).toEqual({
+      iso: "2026-12-30T08:00:00Z",
+      text: "Wed, Dec 30, 1:00 AM MST",
+      oldAt: Date.parse("2026-12-30T14:00:00Z"),
+      expires: null,
+    });
+  });
+
+  it("GivenAnApiThatSendsNoTime_ThenTheRowKeepsTheDay", () => {
+    const stations = answer.stations.map((s) => ({ ...s, readingAt: null }));
+    expect(stationRows(stations, "America/Denver")[0]).toMatchObject({
+      readAt: null,
+      day: "Tue, Dec 29",
+    });
   });
 });
 

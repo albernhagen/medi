@@ -64,7 +64,8 @@ import { AlertsSlot, TownForecastSlot, TownSourceSlot } from "./town";
 import { countryUnknown, isCanadian } from "./town-forecast";
 import { videoSummaryFor } from "./video-summary";
 import { VideoSourceSlot, VideoSummarySlot } from "./video-summary-section";
-import { headingName, knownZone } from "./view";
+import { knownZone } from "./time-text";
+import { headingName } from "./view";
 
 const DESCRIPTION = "Every weather model's snow forecast for a place, from Open-Meteo.";
 
@@ -135,7 +136,8 @@ export async function generateMetadata({
 //   only one of the shown area's other elevations is asked for. The API works the forecast and its
 //   probabilities out at that elevation, with no Open-Meteo call for it. The avalanche forecast, the
 //   forecasters' words and the stations are the place's, whatever the elevation.
-// - In the quiet line under the heading, when this page's data was loaded (MEDI-647).
+// - In the quiet line under the heading, when Medi got the weather forecast, and with each other source
+//   when it was issued, read or made (MEDI-756).
 // - The browser keeps the forecast shown as the last one opened, and /forecast with no point goes
 //   to it, else to the first saved area (MEDI-645).
 export default async function ForecastPage({
@@ -261,6 +263,7 @@ export default async function ForecastPage({
       }
       aiSummary={shows("snow") ? ai("paragraph") : null}
       probabilities={probabilities}
+      rightNowStation={station}
       rightNowSnow={
         station ? <SnowReadingSlot station={station} season={season} now={now} zone={zone} /> : null
       }
@@ -275,7 +278,6 @@ export default async function ForecastPage({
               elevationFeet: ownElevation,
               zone,
             }}
-            now={now}
           />
         ) : null
       }

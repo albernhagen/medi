@@ -15,7 +15,7 @@ One in, one out: the section replaces the page's single "Measured snow depth" se
   - Pressing anywhere else drops a pin and opens the same card after one place lookup. A place already saved shows "Saved as …" in place of Save.
   - The first view holds every station and nearby place. Moving the map asks Medi for nothing, and the map never asks for a forecast.
   - The base map's script loads only when the map is within 300 px of the screen. Without WebGL, or when the base map can't load, the plain map shows and the table and list work the same.
-- **Station table**, nearest first: name, elevation and distance, depth, new snow over 24 hours, 3 days and 7 days, water content and air temperature. "Reading from Sun, Dec 27" shows when the reading isn't from today at the point. A missing value is a dash. A note says new snow is the rise in the measured depth.
+- **Station table**, nearest first: name, elevation and distance, depth, new snow over 24 hours, 3 days and 7 days, water content and air temperature. Under the name, when its latest reading was taken: "Reading from Mon, Dec 28, 1:00 AM MST (9 hours ago)" ([forecast freshness](forecast-freshness.md)). A missing value is a dash. A note says new snow is the rise in the measured depth.
   - On a phone (700 px and narrower) each station stacks: its name, then its six values in two rows of three, each with its label.
   - Pressing a SNOTEL station's row opens its [30-day depth chart](measured-snow-depth.md) under it, one row at a time. The days are asked for on the first press.
   - A British Columbia station's row links to the province's data page and opens no chart, because Medi has no 30-day depth for it. The licence statement shows under the table.

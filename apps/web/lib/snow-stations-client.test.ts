@@ -27,6 +27,7 @@ const station = (change: Record<string, unknown> = {}) => ({
   longitude: -107.71389,
   url: "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713",
   date: "2026-12-28",
+  readingAt: "2026-12-29T08:00:00Z",
   depthInches: 43,
   newSnow24hInches: 1,
   newSnow3dInches: 4,
@@ -109,6 +110,7 @@ describe("getNearbyStations", () => {
 describe("toNearbyStations", () => {
   it("GivenNullReadings_ThenKeepsThemNull", () => {
     const none = {
+      readingAt: null,
       depthInches: null,
       newSnow24hInches: null,
       newSnow3dInches: null,
@@ -117,6 +119,11 @@ describe("toNearbyStations", () => {
       airTempF: null,
     };
     expect(toNearbyStations({ stations: [station(none)] })?.stations).toEqual([station(none)]);
+  });
+
+  it.each([undefined, "yesterday", 5])("GivenAReadingTimeOf %s_ThenNoneAndTheRestStays", (at) => {
+    const [read] = toNearbyStations({ stations: [station({ readingAt: at })] })!.stations;
+    expect(read).toEqual(station({ readingAt: null }));
   });
 
   it("GivenABritishColumbiaStation_ThenItsLicenceStatementComesWithIt_ElseNot", () => {

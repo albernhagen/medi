@@ -2,6 +2,7 @@ import { act, startTransition, use, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
 import { AreaHead } from "./area-head";
+import { dated } from "./freshness";
 
 // The note about old data in the area page's header, and the Refresh it tells the reader to press
 // (MEDI-706), on the stand-in for the DOM in fake-dom.ts. When a page loads its data again is tested
@@ -14,6 +15,8 @@ vi.mock("next/navigation", async (actual) => ({
 }));
 
 const NOW = Date.parse("2026-12-31T14:00:00Z");
+/** When the forecast on the page is from; a refresh brings the one made since. */
+let forecastFrom = "";
 let page = {} as FakePage;
 let online = true;
 /** Lets the running refresh finish. */
@@ -32,6 +35,7 @@ function Head({ saved }: { saved: boolean }) {
       facts={["10,536 ft"]}
       address="Mesa County"
       loadedAt={typeof data === "string" ? data : use(data)}
+      forecastAt={dated("weather", forecastFrom, "America/Denver")}
       manage={saved ? <p>Controls</p> : null}
       save={saved ? null : <p>Save this area</p>}
     />
@@ -42,6 +46,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval", "setTimeout", "clearTimeout"] });
   page = await mountOnFakeDom();
   online = true;
+  forecastFrom = "2026-12-31T09:17:00Z";
   router.refresh.mockReset();
   vi.stubGlobal("navigator", {
     get onLine() {
@@ -107,5 +112,36 @@ describe("the note about old data", () => {
     await show(false);
     await comeBackOffline();
     expect(refreshes()).toHaveLength(1);
+  });
+});
+
+describe("the weather forecast's time", () => {
+  const facts = () =>
+    page.container.all((n) => n.attributes.get("class") === "quiet head-facts")[0]!;
+
+  it("GivenAForecast_WhenTheReaderRefreshes_ThenTheLineHasTheNewForecastsTime", async () => {
+    await show(false);
+    expect(facts().textContent).toBe(
+      "10,536 ft · Weather forecast from Thu, Dec 31, 2:17 AM MST (4 hours ago)",
+    );
+    await page.press(refreshes()[0]!);
+    forecastFrom = "2026-12-31T13:48:00Z";
+    await act(async () => answer());
+    expect(facts().textContent).toBe(
+      "10,536 ft · Weather forecast from Thu, Dec 31, 6:48 AM MST (12 minutes ago)",
+    );
+  });
+
+  it("GivenThePageStaysOpen_ThenTheAgeGrowsAndTheLineSaysOldPastSixHours", async () => {
+    await show(false);
+    const later = async (iso: string) => {
+      vi.setSystemTime(Date.parse(iso));
+      await act(async () => vi.advanceTimersByTime(60_000));
+    };
+    await later("2026-12-31T15:16:00Z");
+    expect(facts().textContent).toContain("2:17 AM MST (6 hours ago)");
+    expect(facts().textContent).not.toContain("Old:");
+    await later("2026-12-31T15:17:00Z");
+    expect(facts().textContent).toContain("Old: Weather forecast from Thu, Dec 31, 2:17 AM MST");
   });
 });

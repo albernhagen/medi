@@ -17,7 +17,7 @@ func TestGetDailyDataWithNormals_AsksForCentralTendenciesAndReadsThem(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "beginDate=2026-12-27&centralTendencyType=ALL&duration=DAILY&elements=WTEQ&endDate=2026-12-29&stationTriplets=713%3ACO%3ASNTL"
+	want := "beginDate=2026-12-27&centralTendencyType=ALL&duration=DAILY&elements=WTEQ&endDate=2026-12-29&periodRef=END&stationTriplets=713%3ACO%3ASNTL"
 	if path != "/data" || query != want {
 		t.Errorf("request = %s?%s", path, query)
 	}
@@ -54,7 +54,7 @@ func TestGetDailyRecord_AsksForTheRangeWithoutNormals(t *testing.T) {
 	if _, err := c.GetDailyRecord("713:CO:SNTL", WaterEquivalentElement, RecordBegin, "2026-12-30"); err != nil {
 		t.Fatal(err)
 	}
-	want := "beginDate=1979-10-01&duration=DAILY&elements=WTEQ&endDate=2026-12-30&stationTriplets=713%3ACO%3ASNTL"
+	want := "beginDate=1979-10-01&duration=DAILY&elements=WTEQ&endDate=2026-12-30&periodRef=END&stationTriplets=713%3ACO%3ASNTL"
 	if path != "/data" || query != want {
 		t.Errorf("request = %s?%s", path, query)
 	}

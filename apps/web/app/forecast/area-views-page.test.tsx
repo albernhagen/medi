@@ -240,7 +240,9 @@ describe("the header", () => {
     expect(top).toContain("Save this area");
     expect(top).toContain(">Refresh</button>");
     expect(top).not.toMatch(/Manage|Rename|Delete|Edit elevations/);
-    expect(plain(top)).toMatch(/10,536 ft · Mesa County, Colorado · Updated 6:00 PM UTC/);
+    expect(plain(top)).toMatch(
+      /10,536 ft · Mesa County, Colorado · Weather forecast from Thu, Feb 19, 5:00 PM MST/,
+    );
   });
 });
 

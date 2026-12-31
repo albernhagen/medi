@@ -60,6 +60,8 @@ import { LineSample, ModelKey } from "./model-key";
 import { nextTime, onMarker, type ChosenTime, type TimeEvent } from "./pinned-time";
 import { usePlotPointer } from "./plot-pointer";
 import { Held } from "./held";
+import type { Dated } from "./freshness";
+import { FreshnessLine } from "./freshness-line";
 import { HowToRead } from "./how-to-read";
 import { hourLightWord, lightCells, LONGEST_HOUR_LIGHT, type ForecastLight } from "./light";
 import { LightByDay, LightKey, LightMeanings, LightStrip, LIGHT_STRIP_PX } from "./light-strip";
@@ -1223,7 +1225,12 @@ export function ModelCard({ models, unit = "" }: { models: ModelReading[]; unit?
 export type ProbabilityPanel =
   | { status: "loading" }
   | { status: "failed"; message: string }
-  | { status: "ready"; view: ProbabilityView };
+  | {
+      status: "ready";
+      view: ProbabilityView;
+      /** The chances' own time when it differs from the forecast's (MEDI-756), else null. */
+      at?: Dated | null;
+    };
 
 const WIND_KEY = "Thick line: wind, the middle of the models. Arrows point the way the wind blows.";
 const NO_FEELS_LIKE = "Dotted line: feels like, not given for this hour";
@@ -1322,6 +1329,11 @@ function LayerControls({
             ? panel.message
             : ensemble?.source}
       </p>
+      {panel.status === "ready" && panel.at ? (
+        <p className="field-quiet">
+          <FreshnessLine what="Chances from" at={panel.at} />
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -1543,6 +1555,7 @@ export function SnowField({
   startChoices = {},
   startNow = null,
   elevation,
+  forecastAt = null,
 }: {
   /** Every hour the page has, up to 14 days; the reader's range picks the first 3, 7 or 14. */
   hourly: HourlyForecast;
@@ -1590,6 +1603,8 @@ export function SnowField({
    * it the chart draws no dashed line.
    */
   elevation?: number | undefined;
+  /** When Medi got the weather forecast, under the heading (MEDI-756). */
+  forecastAt?: Dated | null;
 }) {
   const { ref, width, phone } = usePlotSize(startAsPhone, startWidth);
   // The range: the reader's saved choice once the browser has read it, else the width's default
@@ -1798,6 +1813,11 @@ export function SnowField({
         <h2 id="field-heading">Hour by hour</h2>
         <RangeChoice days={span} onChoose={chooseRange} />
       </div>
+      {forecastAt ? (
+        <p className="field-quiet">
+          <FreshnessLine what="Weather forecast from" at={forecastAt} />
+        </p>
+      ) : null}
       <HowToRead>
         <p>
           Drag the snow stake to read every chart at that hour. Click or tap a chart to pin the

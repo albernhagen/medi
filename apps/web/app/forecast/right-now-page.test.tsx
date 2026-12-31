@@ -67,7 +67,12 @@ describe("SnowReading", () => {
     );
   const measured = Promise.resolve({
     ok: true as const,
-    station: { date: "2026-12-28", depthInches: 43, newSnow24hInches: 1 },
+    station: {
+      date: "2026-12-28",
+      readingAt: "2026-12-28T08:00:00Z",
+      depthInches: 43,
+      newSnow24hInches: 1,
+    },
   });
 
   it("GivenAReading_ThenItsDepthNewSnowAndPercentWithUnitsInWords", async () => {
