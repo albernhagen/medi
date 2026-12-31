@@ -3,8 +3,12 @@
 // JSON text), inputHash, madeAt (a timestamp) and forecast (the avalanche forecast it came from, as
 // JSON text). It calls Firestore's REST API through internal/firestorerest.
 //
-// Put replaces the whole document with one PATCH; the last write wins. summary.Service keeps one
-// call per key at a time within an API instance, so two writes for one key are rare.
+// Each share key and local date is also the document summaryDays/{shareKey}_{YYYY-MM-DD} (MEDI-676,
+// ADR-0254), with summary, avoid (the avoid list as JSON text), inputHash and madeAt. It never expires.
+// firestore.rules deny both collections to every client.
+//
+// Put and PutDated replace the whole document with one PATCH; the last write wins. summary.Service keeps
+// one call per key at a time within an API instance, so two writes for one key are rare.
 package firestoresummaries
 
 import (
@@ -23,6 +27,9 @@ import (
 // Collection holds one document per share key.
 const Collection = "summaries"
 
+// DatedCollection holds one document per share key and local date.
+const DatedCollection = "summaryDays"
+
 // Store keeps summaries in Firestore.
 type Store struct {
 	client *firestorerest.Client
@@ -38,6 +45,9 @@ func New(client *firestorerest.Client) *Store {
 // ErrBadKey means the share key can't be a Firestore document ID.
 var ErrBadKey = errors.New("firestoresummaries: share key is not a document ID")
 
+// ErrBadDate means the date of a dated copy is not YYYY-MM-DD.
+var ErrBadDate = errors.New("firestoresummaries: date is not YYYY-MM-DD")
+
 type value struct {
 	StringValue    *string `json:"stringValue,omitempty"`
 	TimestampValue *string `json:"timestampValue,omitempty"`
@@ -49,23 +59,64 @@ type document struct {
 
 func stringValue(s string) value { return value{StringValue: &s} }
 
+func timeValue(t time.Time) value {
+	s := t.UTC().Format(time.RFC3339Nano)
+	return value{TimestampValue: &s}
+}
+
+// datedID is the document ID of key's copy on date. A date has a fixed length, so no two pairs share one.
+func datedID(key, date string) (string, error) {
+	if !firestorerest.ValidDocumentID(key) {
+		return "", ErrBadKey
+	}
+	if _, err := time.Parse(time.DateOnly, date); err != nil {
+		return "", ErrBadDate
+	}
+	id := key + "_" + date
+	if !firestorerest.ValidDocumentID(id) {
+		return "", ErrBadKey // too long with the date
+	}
+	return id, nil
+}
+
+// read gets one document; a missing one is not found.
+func (s *Store) read(ctx context.Context, collection, id string) (document, bool, error) {
+	status, body, err := s.client.Do(ctx, http.MethodGet, s.client.URL(collection, id), nil)
+	switch {
+	case err != nil:
+		return document{}, false, err
+	case status == http.StatusNotFound:
+		return document{}, false, nil
+	case status != http.StatusOK:
+		return document{}, false, &firestorerest.StatusError{Status: status}
+	}
+	var d document
+	if err := json.Unmarshal(body, &d); err != nil {
+		return document{}, false, fmt.Errorf("firestore summary answer is not JSON: %w", err)
+	}
+	return d, true, nil
+}
+
+// write replaces one whole document.
+func (s *Store) write(ctx context.Context, collection, id string, fields map[string]value) error {
+	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(collection, id), map[string]any{"fields": fields})
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return &firestorerest.StatusError{Status: status}
+	}
+	return nil
+}
+
 // Get reads the summary stored under key; a missing document is not found.
 func (s *Store) Get(ctx context.Context, key string) (summary.Stored, bool, error) {
 	if !firestorerest.ValidDocumentID(key) {
 		return summary.Stored{}, false, ErrBadKey
 	}
-	status, body, err := s.client.Do(ctx, http.MethodGet, s.client.URL(Collection, key), nil)
-	switch {
-	case err != nil:
+	d, found, err := s.read(ctx, Collection, key)
+	if err != nil || !found {
 		return summary.Stored{}, false, err
-	case status == http.StatusNotFound:
-		return summary.Stored{}, false, nil
-	case status != http.StatusOK:
-		return summary.Stored{}, false, &firestorerest.StatusError{Status: status}
-	}
-	var d document
-	if err := json.Unmarshal(body, &d); err != nil {
-		return summary.Stored{}, false, fmt.Errorf("firestore summary answer is not JSON: %w", err)
 	}
 	out, err := toStored(key, d)
 	if err != nil {
@@ -87,42 +138,96 @@ func (s *Store) Put(ctx context.Context, st summary.Stored) error {
 	if err != nil {
 		return fmt.Errorf("encode the summary's forecast: %w", err)
 	}
-	madeAt := st.MadeAt.UTC().Format(time.RFC3339Nano)
-	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(Collection, st.ShareKey), map[string]any{
-		"fields": map[string]value{
-			"summary":   stringValue(string(conditions)),
-			"inputHash": stringValue(st.InputHash),
-			"madeAt":    {TimestampValue: &madeAt},
-			"forecast":  stringValue(string(forecast)),
-		},
+	return s.write(ctx, Collection, st.ShareKey, map[string]value{
+		"summary":   stringValue(string(conditions)),
+		"inputHash": stringValue(st.InputHash),
+		"madeAt":    timeValue(st.MadeAt),
+		"forecast":  stringValue(string(forecast)),
 	})
+}
+
+// GetDated reads the copy kept for key on date; a missing document is not found.
+func (s *Store) GetDated(ctx context.Context, key, date string) (summary.DatedCopy, bool, error) {
+	id, err := datedID(key, date)
+	if err != nil {
+		return summary.DatedCopy{}, false, err
+	}
+	d, found, err := s.read(ctx, DatedCollection, id)
+	if err != nil || !found {
+		return summary.DatedCopy{}, false, err
+	}
+	out := summary.DatedCopy{ShareKey: key, Date: date}
+	if out.Conditions, out.InputHash, out.MadeAt, err = commonFields(d); err != nil {
+		return summary.DatedCopy{}, false, err
+	}
+	if err := decodeField(d, "avoid", &out.Conditions.Avoid); err != nil {
+		return summary.DatedCopy{}, false, err
+	}
+	return out, true, nil
+}
+
+// PutDated replaces the document of c.ShareKey and c.Date.
+func (s *Store) PutDated(ctx context.Context, c summary.DatedCopy) error {
+	id, err := datedID(c.ShareKey, c.Date)
 	if err != nil {
 		return err
 	}
-	if status != http.StatusOK {
-		return &firestorerest.StatusError{Status: status}
+	conditions, err := json.Marshal(c.Conditions)
+	if err != nil {
+		return fmt.Errorf("encode the summary: %w", err)
 	}
-	return nil
+	// The JSON of Conditions leaves the avoid list out.
+	avoid, err := json.Marshal(c.Conditions.Avoid)
+	if err != nil {
+		return fmt.Errorf("encode the avoid list: %w", err)
+	}
+	return s.write(ctx, DatedCollection, id, map[string]value{
+		"summary":   stringValue(string(conditions)),
+		"avoid":     stringValue(string(avoid)),
+		"inputHash": stringValue(c.InputHash),
+		"madeAt":    timeValue(c.MadeAt),
+	})
 }
 
 // toStored reads a document; one missing a field, or with a field that does not decode, is an error.
 func toStored(key string, d document) (summary.Stored, error) {
-	text, hash, made, forecast := d.Fields["summary"], d.Fields["inputHash"], d.Fields["madeAt"], d.Fields["forecast"]
-	if text.StringValue == nil || hash.StringValue == nil || made.TimestampValue == nil || forecast.StringValue == nil {
-		return summary.Stored{}, errors.New("firestore summary document is missing a field")
+	out := summary.Stored{ShareKey: key}
+	var err error
+	if out.Conditions, out.InputHash, out.MadeAt, err = commonFields(d); err != nil {
+		return summary.Stored{}, err
 	}
-	madeAt, err := time.Parse(time.RFC3339Nano, *made.TimestampValue)
-	if err != nil {
-		return summary.Stored{}, errors.New("firestore summary document has a bad madeAt")
-	}
-	out := summary.Stored{ShareKey: key, InputHash: *hash.StringValue, MadeAt: madeAt}
-	if err := decodeStrict(*text.StringValue, &out.Conditions); err != nil {
-		return summary.Stored{}, errors.New("firestore summary document has a bad summary")
-	}
-	if err := decodeStrict(*forecast.StringValue, &out.Forecast); err != nil {
-		return summary.Stored{}, errors.New("firestore summary document has a bad forecast")
+	if err := decodeField(d, "forecast", &out.Forecast); err != nil {
+		return summary.Stored{}, err
 	}
 	return out, nil
+}
+
+// commonFields reads the fields both kinds of document have.
+func commonFields(d document) (c summary.Conditions, inputHash string, madeAt time.Time, err error) {
+	if err := decodeField(d, "summary", &c); err != nil {
+		return summary.Conditions{}, "", time.Time{}, err
+	}
+	hash, made := d.Fields["inputHash"].StringValue, d.Fields["madeAt"].TimestampValue
+	if hash == nil || made == nil {
+		return summary.Conditions{}, "", time.Time{}, errors.New("firestore summary document is missing a field")
+	}
+	madeAt, err = time.Parse(time.RFC3339Nano, *made)
+	if err != nil {
+		return summary.Conditions{}, "", time.Time{}, errors.New("firestore summary document has a bad madeAt")
+	}
+	return c, *hash, madeAt, nil
+}
+
+// decodeField reads a field that holds JSON text into v.
+func decodeField(d document, name string, v any) error {
+	text := d.Fields[name].StringValue
+	if text == nil {
+		return fmt.Errorf("firestore summary document has no %s", name)
+	}
+	if err := decodeStrict(*text, v); err != nil {
+		return fmt.Errorf("firestore summary document has a bad %s", name)
+	}
+	return nil
 }
 
 func decodeStrict(s string, v any) error {

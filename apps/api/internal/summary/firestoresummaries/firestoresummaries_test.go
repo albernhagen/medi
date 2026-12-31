@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -18,16 +19,16 @@ import (
 	"medi/internal/summary/summarytest"
 )
 
-const prefix = "/v1/projects/demo-medi/databases/(default)/documents/summaries/"
+const prefix = "/v1/projects/demo-medi/databases/(default)/documents/"
 
 // fakeFirestore answers the document GET and PATCH calls the adapter makes, keeping each
 // document's fields as sent.
 type fakeFirestore struct {
-	mu      sync.Mutex
-	docs    map[string]json.RawMessage // document ID: fields
-	status  int                        // when set, every call answers it
-	answer  string                     // when set, every GET answers it
-	patches int
+	mu     sync.Mutex
+	docs   map[string]json.RawMessage // collection/document ID: fields
+	status int                        // when set, every call answers it
+	answer string                     // when set, every GET answers it
+	calls  int
 }
 
 func newFake(t *testing.T) (*fakeFirestore, *firestoresummaries.Store) {
@@ -45,16 +46,18 @@ func newFake(t *testing.T) (*fakeFirestore, *firestoresummaries.Store) {
 func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.calls++
 	if f.status != 0 {
 		w.WriteHeader(f.status)
 		return
 	}
 	path, err := url.PathUnescape(r.URL.EscapedPath())
-	if err != nil || !strings.HasPrefix(path, prefix) || strings.Contains(path[len(prefix):], "/") {
+	id, ok := strings.CutPrefix(path, prefix)
+	collection, _, _ := strings.Cut(id, "/")
+	if err != nil || !ok || strings.Count(id, "/") != 1 || (collection != "summaries" && collection != "summaryDays") {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	id := path[len(prefix):]
 	switch r.Method {
 	case http.MethodGet:
 		if f.answer != "" {
@@ -80,7 +83,6 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.docs[id] = body.Fields
-		f.patches++
 		_, _ = io.WriteString(w, `{}`)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -102,12 +104,36 @@ func TestPut_GivenASummary_ThenOneDocumentWithItsFourFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	var fields map[string]map[string]string
-	if err := json.Unmarshal(f.docs["sk1-a"], &fields); err != nil {
+	if err := json.Unmarshal(f.docs["summaries/sk1-a"], &fields); err != nil {
 		t.Fatal(err)
 	}
 	if fields["inputHash"]["stringValue"] != "sha256:x" || fields["madeAt"]["timestampValue"] != "2026-12-27T13:00:00Z" ||
 		!strings.Contains(fields["summary"]["stringValue"], `"summary":"Calm."`) || fields["forecast"]["stringValue"] == "" {
 		t.Errorf("fields = %v", fields)
+	}
+}
+
+// Four fields and no other: no expiry, no forecast and no Regional Discussion.
+func TestPutDated_GivenACopy_ThenOneDocumentWithOnlyTheSummarySuggestionsHashAndTime(t *testing.T) {
+	f, store := newFake(t)
+	c := summary.DatedCopy{ShareKey: "sk1-a", Date: "2026-12-27", InputHash: "sha256:x", MadeAt: summarytest.ContractNow,
+		Conditions: summary.Conditions{Summary: "Calm.", Ride: []summary.Suggestion{}, Watch: []string{}, Gaps: []string{},
+			Avoid: []summary.Suggestion{{Title: "Wind Slab", Places: []summary.Place{}, Reason: "Size 1."}}}}
+	if err := store.PutDated(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]map[string]string
+	if err := json.Unmarshal(f.docs["summaryDays/sk1-a_2026-12-27"], &fields); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string]string{
+		"summary":   {"stringValue": `{"summary":"Calm.","ride":[],"watch":[],"gaps":[]}`},
+		"avoid":     {"stringValue": `[{"title":"Wind Slab","places":[],"reason":"Size 1."}]`},
+		"inputHash": {"stringValue": "sha256:x"},
+		"madeAt":    {"timestampValue": "2026-12-27T13:00:00Z"},
+	}
+	if !reflect.DeepEqual(fields, want) || len(f.docs) != 1 {
+		t.Errorf("fields = %v in %d documents, want %v in one", fields, len(f.docs), want)
 	}
 }
 
@@ -119,6 +145,12 @@ func TestGet_GivenFirestoreFails_ThenAnError(t *testing.T) {
 	}
 	if err := store.Put(context.Background(), summary.Stored{ShareKey: "sk1-a"}); err == nil {
 		t.Error("Put err = nil")
+	}
+	if _, _, err := store.GetDated(context.Background(), "sk1-a", "2026-12-27"); err == nil {
+		t.Error("GetDated err = nil")
+	}
+	if err := store.PutDated(context.Background(), summary.DatedCopy{ShareKey: "sk1-a", Date: "2026-12-27"}); err == nil {
+		t.Error("PutDated err = nil")
 	}
 }
 
@@ -139,6 +171,42 @@ func TestGet_GivenABadDocument_ThenAnError(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGetDated_GivenABadDocument_ThenAnError(t *testing.T) {
+	ok := `"summary":{"stringValue":"{}"},"inputHash":{"stringValue":"h"},"madeAt":{"timestampValue":"2026-12-27T13:00:00Z"}`
+	for name, answer := range map[string]string{
+		"no avoid list":  `{"fields":{` + ok + `}}`,
+		"bad avoid list": `{"fields":{"avoid":{"stringValue":"{}"},` + ok + `}}`,
+		"no summary":     `{"fields":{"avoid":{"stringValue":"[]"}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, store := newFake(t)
+			f.answer = answer
+			if _, found, err := store.GetDated(context.Background(), "sk1-a", "2026-12-27"); err == nil || found {
+				t.Errorf("GetDated = found %v, %v; want an error", found, err)
+			}
+		})
+	}
+}
+
+func TestDated_GivenAKeyOrDateThatCantBeInADocumentID_ThenAnErrorWithoutACall(t *testing.T) {
+	f, store := newFake(t)
+	for _, c := range summarytest.BadDatedIDs {
+		if _, _, err := store.GetDated(context.Background(), c.Key, c.Date); !isBadID(err) {
+			t.Errorf("GetDated(%.20q, %q) err = %v", c.Key, c.Date, err)
+		}
+		if err := store.PutDated(context.Background(), summary.DatedCopy{ShareKey: c.Key, Date: c.Date}); !isBadID(err) {
+			t.Errorf("PutDated(%.20q, %q) err = %v", c.Key, c.Date, err)
+		}
+	}
+	if f.calls != 0 {
+		t.Errorf("Firestore was called %d times, want 0", f.calls)
+	}
+}
+
+func isBadID(err error) bool {
+	return errors.Is(err, firestoresummaries.ErrBadKey) || errors.Is(err, firestoresummaries.ErrBadDate)
 }
 
 func TestGetPut_GivenAKeyThatIsNotADocumentID_ThenErrBadKeyWithoutACall(t *testing.T) {

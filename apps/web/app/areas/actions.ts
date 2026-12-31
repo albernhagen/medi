@@ -5,15 +5,18 @@
 // POST, PATCH and DELETE /areas routes; the browser never calls the API (ADR-0032). Next.js checks
 // each action's Origin header against the host.
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { parseCoordinates, type Coordinates } from "../../lib/coordinates";
 import type { NearbyPlacesResult } from "../forecast/nearby";
 import { DASHBOARD_PATH, forecastPath } from "../sign-in/session";
 import {
+  addNearby,
   addPlace,
   readAddPlace,
+  readNearby,
+  type AddNearbyAnswer,
   type AddPlaceAnswer,
   type AddPlaceInput,
+  type NearbyInput,
   type SharedPlacesResult,
 } from "./add-place";
 import {
@@ -108,10 +111,7 @@ export async function sharedPlacesAction(
   return withAreas((api) => api.getSharedPlaces(point), forecastAt(point));
 }
 
-/**
- * The ski areas, passes and peaks within 10 miles of the place. No screen asks for them since
- * MEDI-664; a follow-up offers them after the save.
- */
+/** The ski areas, passes and peaks within 10 miles of the area just saved (MEDI-665). */
 export async function placesAroundAction(
   latitude: unknown,
   longitude: unknown,
@@ -122,18 +122,22 @@ export async function placesAroundAction(
 }
 
 /**
- * The sheet's Save area: the place, its name, its elevations and any nearby places. When all of them are
- * saved it goes to the new area's forecast page. Otherwise it answers with what happened, and
- * leaves the page as it is: reading the forecast page again would turn its Save into Rename and
- * Delete, and take the sheet and its message with it.
+ * The sheet's Save area: the place, its name and its elevations. It answers with what happened and
+ * refreshes nothing: reading the forecast page again would turn its Save into Rename and Delete, and
+ * take the sheet with it. The sheet's Done loads the new area's forecast page as a whole, so
+ * every page opened after it is read again.
  */
 export async function addPlaceAction(input: AddPlaceInput): Promise<AddPlaceAnswer> {
   const checked = readAddPlace(input);
   if (!checked) return { status: "failed", message: CREATE_MESSAGES.invalid_point };
-  const outcome = await withAreas((api) => addPlace(checked, api), forecastAt(checked));
-  if (outcome.status !== "saved") return outcome;
-  revalidatePath(DASHBOARD_PATH);
-  redirect(outcome.href);
+  return withAreas((api) => addPlace(checked, api), forecastAt(checked));
+}
+
+/** Add, beside a nearby place once the first area is saved (MEDI-665). It refreshes nothing either. */
+export async function addNearbyAction(input: NearbyInput): Promise<AddNearbyAnswer> {
+  const place = readNearby(input);
+  if (!place) return { status: "failed", message: CREATE_MESSAGES.invalid_point };
+  return withAreas((api) => addNearby(place, api), forecastAt(place));
 }
 
 /**

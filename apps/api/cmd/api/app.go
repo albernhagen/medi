@@ -95,6 +95,9 @@ type App struct {
 	// glanceSnowpackWait overrides how long GET /areas/{id}/glance waits for its snowpack part (MEDI-475);
 	// zero means the default, glanceSnowpackWait. Tests set it.
 	glanceSnowpackWait time.Duration
+	// glanceNow overrides the clock GET /areas/{id}/glance names today's and tomorrow's danger by; nil means
+	// time.Now. Tests set it.
+	glanceNow func() time.Time
 	// forecastScoresService serves GET /areas/{id}/forecast-scores: each model's past water forecasts
 	// against the nearest SNOTEL station (MEDI-345, ADR-0160). Its Open-Meteo calls spend from their own
 	// share of the budget, forecastScoresCapShare.

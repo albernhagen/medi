@@ -534,11 +534,10 @@ func computeProbabilitiesWith(point types.ForecastPoint, resp *openmeteo.Ensembl
 			}
 		}
 	}
-	// A day is covered only when the time list has every hour of it (23 or 25 on a clock change).
+	// A day is covered only when the time list has all of it.
 	covered := make([]bool, len(days))
 	for d, midnight := range days {
-		next := time.Date(midnight.Year(), midnight.Month(), midnight.Day()+1, 0, 0, 0, 0, location)
-		covered[d] = len(dayHours[d]) == int(next.Sub(midnight)/time.Hour)
+		covered[d] = wholeDay(resp.Hourly.Time, dayHours[d], midnight)
 	}
 
 	result := &Probabilities{

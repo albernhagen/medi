@@ -13,6 +13,17 @@ const api = (respond: Fetch) => {
 const reply = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
 
+/** A snow window as the API sends it. */
+const sent = (average: number, likelyLow: number, likelyHigh: number) => ({
+  low: 0,
+  high: 20,
+  models: 7,
+  average,
+  likelyLow,
+  likelyHigh,
+  modelsSplit: false,
+});
+
 /** The API's answer as GET /areas/{id}/glance sends it. */
 const answer = {
   areaId: "a1",
@@ -25,12 +36,9 @@ const answer = {
     noSnow: false,
     modelsDisagree: true,
     gustMph: 34.2,
-    next24h: { low: 1, high: 3, models: 7 },
-    next3d: { low: 4, high: 9, models: 7 },
-    next7d: { low: 6, high: 14, models: 5 },
-    peakGust: { mph: 41, directionDeg: 270 },
-    highF: 24,
-    lowF: -3,
+    next24h: sent(1.9, 1.4, 2.3),
+    next3d: { ...sent(6.4, 5.2, 7.6), modelsSplit: true },
+    next7d: null,
     freezingToday: { lowFt: 8200, highFt: 10400, models: 6 },
     freezingTomorrow: null,
   },
@@ -123,11 +131,9 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           noSnow: false,
           modelsDisagree: true,
           gustMph: 34.2,
-          next24h: { low: 1, high: 3, models: 7 },
-          next3d: { low: 4, high: 9, models: 7 },
-          next7d: { low: 6, high: 14, models: 5 },
-          freezingToday: { lowFt: 8200, highFt: 10400, models: 6 },
-          freezingTomorrow: null,
+          next24h: { average: 1.9, likely: { low: 1.4, high: 2.3 }, modelsSplit: false },
+          next3d: { average: 6.4, likely: { low: 5.2, high: 7.6 }, modelsSplit: true },
+          next7d: null,
         },
         avalanche: {
           status: "rated",
@@ -152,6 +158,10 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
         },
         // An API before MEDI-475 sends no snowpack: none, and the row still loads.
         snowpack: null,
+        // The API leaves these out when they don't apply (MEDI-636).
+        goodSnow: null,
+        thawNote: null,
+        rowDanger: null,
       },
     });
     const [url, init] = fetch.mock.calls[0]!;
@@ -221,7 +231,7 @@ describe("toApiGlance", () => {
 
   it("GivenTheTablesNumbersAreNullOrLeftOut_ThenNullAndTheRowStillHasItsGlance", () => {
     const glance = toApiGlance({
-      weather: { status: "ok", snow: null, gustMph: null, next24h: null, peakGust: null },
+      weather: { status: "ok", snow: null, gustMph: null, next24h: null },
       avalanche: { status: "no_zone", today: null },
     });
     expect(glance).toMatchObject({
@@ -231,26 +241,12 @@ describe("toApiGlance", () => {
         next24h: null,
         next3d: null,
         next7d: null,
-        freezingToday: null,
-        freezingTomorrow: null,
       },
       avalanche: { centerShortName: "", today: null, tomorrow: null, problems: [], issuedDate: "" },
     });
   });
 
   it.each([
-    [
-      "a range with no models",
-      { weather: { ...answer.weather, next3d: { low: 1, high: 2, models: 0 } } },
-    ],
-    [
-      "a range low above high",
-      { weather: { ...answer.weather, next7d: { low: 5, high: 2, models: 3 } } },
-    ],
-    [
-      "a freezing level low above high",
-      { weather: { ...answer.weather, freezingToday: { lowFt: 9000, highFt: 8000, models: 3 } } },
-    ],
     [
       "a band off the scale",
       { avalanche: { ...answer.avalanche, today: { above: 7, near: 1, below: 1 } } },
@@ -262,15 +258,64 @@ describe("toApiGlance", () => {
     expect(toApiGlance({ ...answer, ...over })).toBeUndefined();
   });
 
-  it("GivenABadGustOrTemperatureNoPageShows_ThenTheRowStillHasItsWeather", () => {
-    // The route still sends these; the table stopped showing them, so they can't fail a row.
-    const odd = { ...answer.weather, peakGust: { mph: 30, directionDeg: 400 }, highF: "warm" };
-    expect(toApiGlance({ ...answer, weather: odd })?.weather.status).toBe("ok");
-  });
-
   it("GivenADateButNoDayName_ThenTheDateNamesTheDay", () => {
     const glance = toApiGlance({ ...answer, avalanche: { ...answer.avalanche, dayName: "" } });
     expect(glance?.avalanche.dayName).toBe("2026-12-27");
+  });
+});
+
+describe("the fields the table can do without (MEDI-637)", () => {
+  it("GivenTheRowsNewFields_WhenRead_ThenEach", () => {
+    const glance = toApiGlance({
+      ...answer,
+      goodSnow: { reason: "9″ of dry snow by Friday, light wind" },
+      thawNote: { date: "2026-12-31", precipitation: true, text: "Rain possible Thu afternoon" },
+      rowDanger: 3,
+    });
+    expect(glance).toMatchObject({
+      goodSnow: { reason: "9″ of dry snow by Friday, light wind" },
+      thawNote: { text: "Rain possible Thu afternoon" },
+      rowDanger: 3,
+    });
+  });
+
+  it("GivenAMalformedNewField_WhenRead_ThenOnlyThatPartGoes", () => {
+    for (const odd of [
+      { goodSnow: true, thawNote: "rain", rowDanger: "3" },
+      { goodSnow: { reason: 9 }, thawNote: { text: null }, rowDanger: 6 },
+      { goodSnow: { reason: " " }, thawNote: { text: "" }, rowDanger: 2.5 },
+      { goodSnow: { reason: "x".repeat(300) }, thawNote: { text: "x".repeat(300) }, rowDanger: 0 },
+    ]) {
+      const glance = toApiGlance({ ...answer, ...odd });
+      expect(glance).toMatchObject({ goodSnow: null, thawNote: null, rowDanger: null });
+      expect(glance?.weather.next24h?.average).toBe(1.9);
+      expect(glance?.avalanche.status).toBe("rated");
+    }
+  });
+
+  it("GivenAWindowWithNoUsableAverage_WhenRead_ThenThatWindowIsNullAndTheRestStays", () => {
+    for (const next3d of [
+      "lots",
+      { low: 4, high: 9, models: 7 },
+      { ...sent(6, 5, 7), average: "6" },
+      { ...sent(6, 5, 7), average: -1 },
+    ]) {
+      const glance = toApiGlance({ ...answer, weather: { ...answer.weather, next3d } });
+      expect(glance?.weather.next3d).toBeNull();
+      expect(glance?.weather.next24h?.average).toBe(1.9);
+    }
+  });
+
+  it("GivenAnOddLikelyRangeOrSplit_WhenRead_ThenTheAverageStaysWithoutThem", () => {
+    for (const odd of [
+      { likelyLow: 8, likelyHigh: 5 },
+      { likelyLow: undefined },
+      { likelyHigh: "7" },
+    ]) {
+      const next3d = { ...sent(6, 5, 7), ...odd, modelsSplit: "yes" };
+      const glance = toApiGlance({ ...answer, weather: { ...answer.weather, next3d } });
+      expect(glance?.weather.next3d).toEqual({ average: 6, likely: null, modelsSplit: false });
+    }
   });
 });
 
@@ -278,13 +323,28 @@ describe("the glance's elevations (MEDI-350)", () => {
   const pass = {
     label: "Pass",
     feet: 11018,
-    next24h: { low: 1, high: 3, models: 7 },
+    next24h: sent(2, 1, 3),
     next3d: null,
     next7d: null,
   };
 
-  it("GivenElevationsInTheAnswer_WhenRead_ThenKeepsEach", () => {
-    expect(toApiGlance({ ...answer, elevations: [pass] })?.elevations).toEqual([pass]);
+  it("GivenElevationsInTheAnswer_WhenRead_ThenKeepsEachWithAnOddWindowNull", () => {
+    const odd = { ...pass, next3d: "lots" };
+    const read = {
+      ...pass,
+      next24h: { average: 2, likely: { low: 1, high: 3 }, modelsSplit: false },
+    };
+    expect(toApiGlance({ ...answer, elevations: [pass, odd] })?.elevations).toEqual([read, read]);
+  });
+
+  it("GivenADefault_WhenRead_ThenOnlyAPlainTrueMarksIt", () => {
+    const elevations = [
+      { ...pass, default: false },
+      { ...pass, default: true },
+      { ...pass, default: "yes" },
+    ];
+    const read = toApiGlance({ ...answer, elevations })?.elevations;
+    expect(read?.map((e) => e.default === true)).toEqual([false, true, false]);
   });
 
   it("GivenAnOlderApi_WhenRead_ThenNoElevations", () => {
@@ -293,11 +353,7 @@ describe("the glance's elevations (MEDI-350)", () => {
   });
 
   it("GivenAnOddElevation_WhenRead_ThenTheGlanceIsUnreadable", () => {
-    for (const odd of [
-      [{ ...pass, next24h: "lots" }],
-      [{ ...pass, feet: "high" }],
-      [pass, pass, pass, pass],
-    ]) {
+    for (const odd of [[{ ...pass, feet: "high" }], [pass, pass, pass, pass]]) {
       expect(toApiGlance({ ...answer, elevations: odd })).toBeUndefined();
     }
   });

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ForecastPage from "../forecast/page";
 import { sampleAvalancheBody, sampleForecast } from "../forecast/sample";
 import {
+  addNearbyAction,
   addPlaceAction,
   lookupPlaceAction,
   placesAroundAction,
@@ -149,29 +150,33 @@ function filesImportedBy(start: URL): URL[] {
 }
 
 /** The forecast page's own requests: a saved area also asks for its AI summary and Chris Tomer's video summary. */
-const FORECAST_PAGE_REQUESTS = 13;
+const FORECAST_PAGE_REQUESTS = 6;
 
 describe("API requests per page and action (MEDI-487)", () => {
-  it("GivenASavedUsCaicArea_WhenItsForecastOpens_ThenMakesThirteenRequestsEachOnce", async () => {
-    api.save("Mesa Lakes");
-    const calls = await forecastLoad({ ...point, area: "a1" });
-    expect(calls.sort()).toEqual([
-      "GET /areas",
-      "GET /areas/a1/summary",
-      "GET /areas/a1/video-summary",
-      "GET /avalanche/discussion",
-      "GET /avalanche/forecast",
-      "GET /avalanche/zones",
-      "GET /places/around",
-      "GET /snow/season",
-      "GET /snow/stations",
-      "GET /weather/accuracy",
-      "GET /weather/discussion",
-      "GET /weather/forecast",
-      "GET /weather/probabilities",
-    ]);
-    expect(calls).toHaveLength(FORECAST_PAGE_REQUESTS);
-  });
+  // Every view asks for the saved areas and the forecast, for the header, and the avalanche forecast,
+  // for the danger beside the sub nav's Avalanche link (MEDI-706). The rest is what it shows.
+  const EVERY_VIEW = ["GET /areas", "GET /avalanche/forecast", "GET /weather/forecast"];
+  it.each([
+    ["overview", ["GET /areas/a1/summary", "GET /snow/season", "GET /snow/stations"]],
+    [
+      "weather",
+      ["GET /areas/a1/video-summary", "GET /weather/discussion", "GET /weather/probabilities"],
+    ],
+    ["avalanche", ["GET /avalanche/discussion"]],
+    [
+      "snowpack",
+      ["GET /avalanche/zones", "GET /places/around", "GET /snow/season", "GET /snow/stations"],
+    ],
+    ["history", ["GET /weather/accuracy"]],
+  ])(
+    "GivenASavedUsCaicArea_WhenIts_%s_ViewOpens_ThenAsksOnlyForWhatItShowsEachOnce",
+    async (view, own) => {
+      api.save("Mesa Lakes");
+      const calls = await forecastLoad({ ...point, area: "a1", view });
+      expect(calls.sort()).toEqual([...EVERY_VIEW, ...own].sort());
+      if (view === "overview") expect(calls).toHaveLength(FORECAST_PAGE_REQUESTS);
+    },
+  );
 
   it("GivenASave_WhenItAnswers_ThenOneRequestAndTheForecastPageLoadsOnceMore", async () => {
     const before = api.calls.length;
@@ -179,24 +184,25 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(state.status).toBe("saved");
     expect(api.calls.slice(before)).toEqual(["POST /areas"]);
     // Any revalidatePath in a server action makes Next.js render the current page again in the
-    // action's answer: one more forecast page load, so 1 + 13 = 14 requests.
+    // action's answer: one more forecast page load, so 1 + 6 = 7 requests.
     expect(revalidated).toHaveLength(1);
   });
 
-  it("GivenTheAddPlaceSheet_WhenItSavesASharedPlaceUnderATypedName_ThenFiveRequestsAndTheNewForecast", async () => {
+  it("GivenTheAddPlaceSheet_WhenItSavesASharedPlaceUnderATypedName_ThenFiveRequests", async () => {
     const at = { latitude: 39.11539, longitude: -107.6584 };
     const before = api.calls.length;
     // The most the screen sends: the pin's elevation too, when it asks which place is meant.
     await sharedPlacesAction(at.latitude, at.longitude);
     await lookupPlaceAction(at.latitude, at.longitude);
-    const save = addPlaceAction({
+    const save = await addPlaceAction({
       name: "Wolf Creek Pass",
       ...at,
       placeId: "p1",
       elevations: null,
-      nearby: [],
     });
-    await expect(save).rejects.toThrow("NEXT_REDIRECT");
+    expect(save.status).toBe("saved");
+    // Done then opens the new area's forecast page: the current page is not rendered again.
+    expect(revalidated).toEqual([]);
     expect(api.calls.slice(before)).toEqual([
       "GET /places/nearby",
       "GET /location/forecast-point",
@@ -206,38 +212,29 @@ describe("API requests per page and action (MEDI-487)", () => {
     ]);
   });
 
-  // No screen sends nearby places since MEDI-664; the save still takes them for a follow-up.
-  it("GivenTheSaveWithFiveNearbyPlaces_ThenFifteenRequestsAndTheNewForecast", async () => {
+  it("GivenASaveThenFiveNearbyPlacesAdded_ThenTwentyRequests (MEDI-665)", async () => {
     const at = { latitude: 39.11539, longitude: -107.6584 };
     const before = api.calls.length;
     await sharedPlacesAction(at.latitude, at.longitude);
-    await placesAroundAction(at.latitude, at.longitude);
     await lookupPlaceAction(at.latitude, at.longitude);
-    const nearby = [1, 2, 3, 4, 5].map((i) => ({
-      name: `Peak ${i}`,
-      kind: "peak" as const,
-      latitude: 39 + i / 10,
-      longitude: -107,
-    }));
-    const save = addPlaceAction({
-      name: "Mesa Lakes",
-      ...at,
-      placeId: null,
-      elevations: null,
-      nearby,
-    });
-    // It goes to the new area's forecast, whose 13 requests take the place of this page's.
-    await expect(save).rejects.toThrow("NEXT_REDIRECT");
-    const calls = api.calls.slice(before);
-    expect(calls.slice(0, 3)).toEqual([
+    await addPlaceAction({ name: "Mesa Lakes", ...at, placeId: null, elevations: null });
+    // The sheet asks for these once the save is done.
+    await placesAroundAction(at.latitude, at.longitude);
+    expect(api.calls.slice(before)).toEqual([
       "GET /places/nearby",
-      "GET /places/around",
       "GET /location/forecast-point",
+      "GET /areas",
+      "POST /areas",
+      "GET /places/around",
     ]);
-    expect(calls.filter((c) => c === "GET /areas")).toHaveLength(1);
-    expect(calls.filter((c) => c === "GET /places/nearby")).toHaveLength(1 + 5);
-    expect(calls.filter((c) => c === "POST /areas")).toHaveLength(6);
-    expect(calls).toHaveLength(15);
+    for (const i of [1, 2, 3, 4, 5]) {
+      const start = api.calls.length;
+      const place = { name: `Peak ${i}`, kind: "peak" as const, latitude: 39 + i / 10 };
+      expect(await addNearbyAction({ ...place, longitude: -107 })).toEqual({ status: "added" });
+      expect(api.calls.slice(start)).toEqual(["GET /areas", "GET /places/nearby", "POST /areas"]);
+    }
+    expect(api.calls.slice(before)).toHaveLength(20);
+    expect(revalidated).toEqual([]);
   });
 
   it("GivenARename_WhenItAnswers_ThenOneRequestAndTheForecastPageLoadsOnceMore", async () => {
@@ -247,7 +244,7 @@ describe("API requests per page and action (MEDI-487)", () => {
     expect(api.calls.slice(before)).toEqual(["PATCH /areas/a1"]);
     expect(revalidated).toHaveLength(1);
     // The action's answer already holds the page with the new name. A router refresh after it
-    // would load every forecast request a second time (27 in all instead of 14). This repo has no
+    // would load every forecast request a second time (13 in all instead of 7). This repo has no
     // browser renderer for tests, so the guard reads the source of the controls and of every local
     // file they import, for any use of "refresh": router.refresh(), router["refresh"](), or a
     // destructured refresh, here or in a helper.

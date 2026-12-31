@@ -22,6 +22,8 @@ vi.mock("../areas/actions", () => ({
   sharedPlacesAction: vi.fn(async () => ({ ok: true, places: [] })),
   lookupPlaceAction: async () => ({ ok: false, failure: "unavailable" }),
   addPlaceAction: vi.fn(),
+  placesAroundAction: vi.fn(),
+  addNearbyAction: vi.fn(),
 }));
 
 const NOW = Date.parse("2026-12-31T14:00:00Z");

@@ -2,11 +2,11 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ForecastArea from "../@area/forecast/page";
 import ForecastPage, { generateMetadata } from "../forecast/page";
 import { sampleForecast } from "../forecast/sample";
 import { placeHref } from "../search/places";
 import {
+  addNearbyAction,
   addPlaceAction,
   deleteAreaAction,
   lookupPlaceAction,
@@ -285,13 +285,22 @@ describe("the Areas map (MEDI-323)", () => {
 
 describe("the add-place sheet's actions (MEDI-349)", () => {
   const at = { latitude: 39.1, longitude: -107.6 };
-  const input = { name: "Mesa Lakes", ...at, placeId: null, elevations: null, nearby: [] };
+  const input = { name: "Mesa Lakes", ...at, placeId: null, elevations: null };
   const trico = { name: "Trico Peak", kind: "peak" as const, latitude: 39.2, longitude: -107.6 };
 
-  it("GivenThePlaceAndANearbyOne_WhenSaved_ThenBothAreAreasAndTheNewForecastOpens", async () => {
-    const error = await addPlaceAction({ ...input, nearby: [trico] }).catch((e: unknown) => e);
-    expect(redirectTarget(error)).toBe("/forecast?latitude=39.1&longitude=-107.6&area=a1");
-    expect(revalidated).toEqual(["/areas"]);
+  it("GivenThePlaceThenANearbyOne_WhenSaved_ThenBothAreAreasAndThePageIsLeftAsItIs", async () => {
+    expect(await addPlaceAction(input)).toEqual({
+      status: "saved",
+      name: "Mesa Lakes",
+      href: "/forecast?latitude=39.1&longitude=-107.6&area=a1",
+      ...at,
+      unsavedName: null,
+    });
+    expect(await addNearbyAction(trico)).toEqual({ status: "added" });
+    // A second press, from another tab say, saves nothing more.
+    expect(await addNearbyAction(trico)).toEqual({ status: "already" });
+    // Any revalidatePath renders the page again, which takes the sheet away.
+    expect(revalidated).toEqual([]);
     const text = plain(await open());
     expect(text).toContain("Mesa Lakes");
     expect(text).toContain("Trico Peak");
@@ -306,6 +315,7 @@ describe("the add-place sheet's actions (MEDI-349)", () => {
   it("GivenOddInput_ThenCallsNoApi", async () => {
     fetch.mockClear();
     expect(await addPlaceAction({ ...input, latitude: 91 })).toMatchObject({ status: "failed" });
+    expect(await addNearbyAction({ ...trico, latitude: 91 })).toMatchObject({ status: "failed" });
     expect(await sharedPlacesAction("39", null)).toEqual({ ok: false });
     expect(await placesAroundAction(Number.NaN, -107)).toEqual({ ok: false });
     expect(fetch).not.toHaveBeenCalled();
@@ -315,6 +325,7 @@ describe("the add-place sheet's actions (MEDI-349)", () => {
     ["the shared places", () => sharedPlacesAction(at.latitude, at.longitude)],
     ["the places around", () => placesAroundAction(at.latitude, at.longitude)],
     ["the save", () => addPlaceAction(input)],
+    ["a nearby place's Add", () => addNearbyAction({ ...trico, ...at })],
   ])("GivenNoSession_WhenAskingFor %s_ThenGoesToSignInAndBackToTheForecast", async (_name, ask) => {
     session.token = null;
     const error = await ask().catch((e: unknown) => e);
@@ -418,7 +429,7 @@ describe("the comparison table (MEDI-318)", () => {
       })),
     });
 
-  it("GivenAnArea_WhenOpened_ThenItsRowShowsSnowFreezingLevelAndDangerFromTheGlance", async () => {
+  it("GivenAnArea_WhenOpened_ThenItsRowShowsSnowAndDangerFromTheGlance", async () => {
     vi.stubGlobal(
       "fetch",
       fakeApi({
@@ -427,8 +438,7 @@ describe("the comparison table (MEDI-318)", () => {
           glance(
             {
               status: "ok",
-              next7d: { low: 6, high: 14, models: 5 },
-              freezingToday: { lowFt: 8200, highFt: 10400, models: 6 },
+              next7d: { average: 9.8, likelyLow: 8, likelyHigh: 11.5, modelsSplit: true },
             },
             { status: "rated", level: 3, today: { above: 3, near: 3, below: 2 } },
           ),
@@ -436,8 +446,9 @@ describe("the comparison table (MEDI-318)", () => {
     );
     const html = await streamed();
     const text = plain(html);
-    expect(text).toContain("6.0–14.0″");
-    expect(text).toContain("Today 8,200–10,400 ft");
+    expect(text).toContain("10″");
+    expect(text).toContain("likely 8–12″");
+    expect(text).toContain("Models split");
     expect(text).toContain("Today 3 Considerable");
     expect(html).toContain("danger-swatch-3");
     expect(text).toContain("1 of 25 areas.");
@@ -470,7 +481,8 @@ describe("the comparison table (MEDI-318)", () => {
     );
     const text = plain(await streamed());
     expect(text.split("used its weather data for the day").length - 1).toBe(1);
-    expect(text.split("Today 2 Moderate").length - 1).toBe(3);
+    // Once in the danger column and once under the name, of which a table shows one.
+    expect(text.split("Today 2 Moderate").length - 1).toBe(6);
   });
 
   it("GivenOneAreaFailsAndAnotherIsExpired_WhenOpened_ThenEachSaysWhichWithNoDangerColour", async () => {
@@ -485,9 +497,9 @@ describe("the comparison table (MEDI-318)", () => {
       }),
     );
     const html = await streamed();
-    const failed = /<tr class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
+    const failed = /<tr role="row" class="area-failed">.*?<\/tr>/.exec(html)?.[0] ?? "";
     expect(plain(failed)).toContain("Area 1");
-    expect(failed.split("Didn&#x27;t load").length - 1).toBe(7);
+    expect(failed.split("Didn&#x27;t load").length - 1).toBe(6);
     expect(plain(html)).toContain("No new avalanche forecast yet.");
     expect(html).not.toContain("danger-swatch-");
   });
@@ -495,7 +507,7 @@ describe("the comparison table (MEDI-318)", () => {
   it("GivenAreas_WhenOpenedWithoutStreaming_ThenEachRowIsAPlaceholder", async () => {
     vi.stubGlobal("fetch", fakeApi({ list: () => listed(2), glance: () => new Promise(() => {}) }));
     const html = await open();
-    expect(html.split('<tr class="area-loading">').length - 1).toBe(2);
+    expect(html.split('<tr role="row" class="area-loading">').length - 1).toBe(2);
   });
 });
 
@@ -542,7 +554,7 @@ describe("ForecastPage and Save this area", () => {
     const html = await forecastPage();
     expect(html).not.toContain("Save this area");
     expect(plain(html)).not.toMatch(/Rename|Delete/);
-    expect(html).toContain("Hour by hour");
+    expect(html).toContain("Next storm");
   });
 });
 
@@ -589,12 +601,10 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
     const searchParams = Promise.resolve(params);
     const { prelude } = await prerender(await ForecastPage({ searchParams }));
     const html = await new Response(prelude).text();
-    const area = await ForecastArea({ searchParams });
     const meta = await generateMetadata({ searchParams });
     return {
       html,
       heading: /<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1],
-      header: area?.props.area.name as string | undefined,
       title: meta.title,
     };
   };
@@ -604,9 +614,8 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
     await save("Red Mountain Pass");
     const shown = await opened({ ...point, area: "a1" });
     expect(shown.heading).toBe("Red Mountain Pass");
-    expect(shown.header).toBe("Red Mountain Pass");
     expect(shown.title).toBe("Red Mountain Pass | Medi");
-    // The place stays, once, in the quiet line under the heading.
+    // The place stays, once, inside Manage.
     expect(
       plain(shown.html).split("Grand Mesa, Mesa County, Colorado, United States"),
     ).toHaveLength(2);
@@ -626,7 +635,6 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
     await save("Red Mountain Pass");
     const shown = await opened({ ...point, area });
     expect(shown.heading).toBe("Red Mountain Pass");
-    expect(shown.header).toBe("Red Mountain Pass");
     expect(shown.title).toBe("Red Mountain Pass | Medi");
     expect(shown.html).not.toContain("Save this area");
   });
@@ -635,14 +643,13 @@ describe("ForecastPage heading for a saved area (MEDI-280)", () => {
     await save("Red Mountain Pass");
     const shown = await opened({ latitude: "39.3", longitude: "-107.6", area: "a1" });
     expect(shown.heading).toBe("Grand Mesa");
-    expect(shown.header).toBe("Grand Mesa");
     expect(shown.title).toBe("Grand Mesa | Medi");
     // The heading and its line carry no error. (The fake API fails the AI summary, which has its
     // own message further down.)
     const head = shown.html.slice(0, shown.html.indexOf("</p>", shown.html.indexOf("head-facts")));
     expect(head).toContain("<h1>Grand Mesa</h1>");
     expect(head).not.toMatch(/role="alert"|didn|couldn/);
-    expect(shown.html).toContain("Hour by hour");
+    expect(shown.html).toContain("Next storm");
   });
 });
 
@@ -662,12 +669,10 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
     const searchParams = Promise.resolve(params);
     const { prelude } = await prerender(await ForecastPage({ searchParams }));
     const html = await new Response(prelude).text();
-    const area = await ForecastArea({ searchParams });
     const { title } = await generateMetadata({ searchParams });
     return {
       html,
       heading: /<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1],
-      header: area?.props.area.name as string | undefined,
       title,
       posted: Object.fromEntries(
         [...html.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)"\/>/g)].map((m) => [
@@ -678,12 +683,11 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
     };
   };
 
-  it("GivenAPickedPass_WhenTheForecastOpens_ThenItsNameIsTheHeadingTitleAndTopBar", async () => {
+  it("GivenAPickedPass_WhenTheForecastOpens_ThenItsNameIsTheHeadingAndTitle", async () => {
     const shown = await opened(picked);
     expect(shown.heading).toBe("Wolf Creek Pass");
     expect(shown.title).toBe("Wolf Creek Pass | Medi");
-    expect(shown.header).toBe("Wolf Creek Pass");
-    // The lookup's address stays, once, in the quiet line.
+    // The lookup's address stays, once, in the footer.
     expect(
       plain(shown.html).split("Grand Mesa, Mesa County, Colorado, United States"),
     ).toHaveLength(2);
@@ -702,7 +706,7 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
   it("GivenALink_WhenTheForecastOpens_ThenTheSaveSheetIsToldWhetherItsNameWasPicked", async () => {
     const pickedFor = async (params: Record<string, string>) => {
       const page = await ForecastPage({ searchParams: Promise.resolve(params) });
-      return page.props.saveArea.props.children.props.picked as boolean;
+      return page.props.saveArea.props.picked as boolean;
     };
     expect(await pickedFor(picked)).toBe(true);
     expect(await pickedFor(point)).toBe(false);
@@ -712,11 +716,7 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
   it("GivenThePointIsASavedArea_WhenTheLinkHasAnotherName_ThenTheSavedNameWins", async () => {
     await saveAreaAction(SAVE_IDLE, form({ name: "Our pass", ...point }));
     const shown = await opened(picked);
-    expect([shown.heading, shown.title, shown.header]).toEqual([
-      "Our pass",
-      "Our pass | Medi",
-      "Our pass",
-    ]);
+    expect([shown.heading, shown.title]).toEqual(["Our pass", "Our pass | Medi"]);
   });
 
   it.each([
@@ -729,7 +729,6 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
     const shown = await opened(name === undefined ? point : { ...point, name });
     expect(shown.heading).toBe("Grand Mesa");
     expect(shown.title).toBe("Grand Mesa | Medi");
-    expect(shown.header).toBe("Grand Mesa");
     expect(shown.posted.name).toBe("Grand Mesa");
   });
 

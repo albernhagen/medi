@@ -2,8 +2,8 @@
 // builds the prompt from a bundle, asks the summarizer and checks its answer; only cmd/summarize calls
 // it so far. The Claude adapter lives in internal/providers/anthropic; the daily call count lives in
 // Firestore through internal/summary/firestorecalls; summarytest has fakes for both. Service
-// (MEDI-184, ADR-0084, store.go) keeps one summary per share key in a Store, whose Firestore adapter
-// is internal/summary/firestoresummaries.
+// (MEDI-184, ADR-0084, store.go) keeps the latest summary per share key, and one copy per share key and
+// local date (ADR-0254), in a Store, whose Firestore adapter is internal/summary/firestoresummaries.
 package summary
 
 import (

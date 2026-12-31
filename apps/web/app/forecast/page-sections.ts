@@ -1,18 +1,57 @@
-// The forecast page's sections, in page order (MEDI-431). The "On this page" row links to each one
-// the page has. A new section adds its link here, with its id on the section's element.
+// The area page's five views and which view each of its sections is in (MEDI-706). The page is one
+// address, /forecast, and its `view` parameter picks the view. A new section adds an entry here,
+// with its id on the section's element; the types refuse an entry with no view.
+
+/** The views, in the order the sub nav lists them. The first is the one an area opens on. */
+export const AREA_VIEWS = ["overview", "weather", "avalanche", "snowpack", "history"] as const;
+export type AreaView = (typeof AREA_VIEWS)[number];
+
+export const VIEW_LABELS: Record<AreaView, string> = {
+  overview: "Overview",
+  weather: "Weather",
+  avalanche: "Avalanche",
+  snowpack: "Snowpack",
+  history: "History",
+};
 
 export interface PageSection {
+  /** The id on the section's element, which a link's #id names. */
   id: string;
-  label: string;
+  /** The section's home: where a link to its id with no `view` opens. */
+  view: AreaView;
+  /** Other views that show it too. */
+  alsoIn?: readonly AreaView[];
 }
 
-export const PAGE_SECTIONS: readonly PageSection[] = [
-  { id: "snow", label: "Snow" },
-  { id: "avalanche", label: "Avalanche" },
-  { id: "hourly", label: "Hourly" },
-  { id: "discussion", label: "Discussion" },
-  { id: "nearby", label: "Stations" },
-  { id: "season-snowpack", label: "Snowpack" },
-  { id: "forecast-accuracy", label: "Accuracy" },
-  { id: "sources", label: "Sources" },
-];
+/** Every section of the page, in page order. */
+export const PAGE_SECTIONS = [
+  { id: "alerts", view: "overview" },
+  // Overview's danger part becomes a short summary in a follow-up ticket.
+  { id: "avalanche", view: "avalanche", alsoIn: ["overview"] },
+  { id: "snow", view: "overview" },
+  { id: "days", view: "overview" },
+  { id: "avalanche-text", view: "avalanche" },
+  { id: "discussion", view: "weather" },
+  { id: "video-summary", view: "weather" },
+  { id: "hourly", view: "weather" },
+  { id: "by-model", view: "weather" },
+  { id: "nearby", view: "snowpack" },
+  { id: "nearby-map", view: "snowpack" },
+  { id: "season-snowpack", view: "snowpack" },
+  { id: "forecast-accuracy", view: "history" },
+] as const satisfies readonly PageSection[];
+
+export type SectionId = (typeof PAGE_SECTIONS)[number]["id"];
+
+const SECTIONS: readonly PageSection[] = PAGE_SECTIONS;
+
+/** The section with this id, or undefined for anything else an address may name. */
+export function sectionNamed(id: string): PageSection | undefined {
+  return SECTIONS.find((section) => section.id === id);
+}
+
+/** Whether a view shows a section. */
+export function showsSection(view: AreaView, id: SectionId): boolean {
+  const section = sectionNamed(id);
+  return section?.view === view || (section?.alsoIn?.includes(view) ?? false);
+}
