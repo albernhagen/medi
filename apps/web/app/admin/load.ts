@@ -18,12 +18,17 @@ const whoIs = cache((token: string): Promise<MeAnswer> =>
   }),
 );
 
-/** Whether the session is the owner's, to show Admin in the navigation. Any failure is a no. */
+/** Whether the session is the owner's. Any failure is a no. */
 export async function isOwner(): Promise<boolean> {
+  return (await ownerAnswer()) === true;
+}
+
+/** Whether the session is the owner's, or null when the API didn't say who it is. */
+export async function ownerAnswer(): Promise<boolean | null> {
   const token = await sessionToken();
-  if (!token) return false;
+  if (!token) return null;
   const me = await whoIs(token);
-  return me.kind === "signed-in" && me.owner === true;
+  return me.kind === "signed-in" ? me.owner === true : null;
 }
 
 /** An owner page's title, for the owner only: anyone else's 404 doesn't name the page (MEDI-639). */

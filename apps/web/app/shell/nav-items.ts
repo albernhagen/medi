@@ -18,7 +18,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
 /** The owner's extra item, always the last one (MEDI-639). */
 export const ADMIN_ITEM: NavItem = { key: "admin", label: "Admin", href: ADMIN_PATH };
 
-/** Cookie that tells the server to keep the Admin item's room in this browser (owner-nav.tsx). */
+/** Cookie holding what this browser knows about the account's last navigation item (nav-slot.ts). */
 export const NAV_SLOT_COOKIE = "medi_nav_slot";
 
 /** The item to mark as current for a page path, or null when no item stands for that page. */

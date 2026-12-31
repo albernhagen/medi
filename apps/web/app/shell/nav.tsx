@@ -49,16 +49,28 @@ function NavLink({
 }
 
 /**
- * The owner's Admin item (MEDI-639), which the server renders only for the owner. Once shown, the
- * browser remembers it for this account (`remember`), so later pages keep its room from the start.
+ * Keeps the server's answer about this account in the browser (nav-slot.ts). A cookie that already
+ * says it is left alone: Safari keeps one written by a script for only 7 days, and the sign-in's own
+ * would be cut to that.
  */
+function useRemember(mark: string | null) {
+  useEffect(() => {
+    if (!mark || document.cookie?.includes(`${NAV_SLOT_COOKIE}=${mark}`)) return;
+    document.cookie = `${NAV_SLOT_COOKIE}=${mark}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`;
+  }, [mark]);
+}
+
+/** The owner's Admin item (MEDI-639), which the server renders only for the owner. */
 export function AdminNavItem({ remember }: { remember: string | null }) {
   const current = currentNavItem(usePathname()) === ADMIN_ITEM.key;
-  useEffect(() => {
-    if (!remember) return;
-    document.cookie = `${NAV_SLOT_COOKIE}=${remember}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`;
-  }, [remember]);
+  useRemember(remember);
   return <NavLink item={ADMIN_ITEM} current={current} className="nav-admin" />;
+}
+
+/** Empty room after the last item, the size of one, so nothing moves when an item arrives there. */
+export function NavSlot({ remember }: { remember: string | null }) {
+  useRemember(remember);
+  return <li className="nav-slot" aria-hidden="true" />;
 }
 
 /**

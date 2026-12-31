@@ -1,14 +1,17 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { act, type ReactElement, type ReactNode } from "react";
+import { act, cloneElement, startTransition, use, type ReactElement, type ReactNode } from "react";
 import { renderToReadableStream } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminPage from "../admin/page";
 import { mountOnFakeDom } from "../areas/fake-dom";
 import RootLayout from "../layout";
-import { AdminNavItem } from "./nav";
+import { GET as callbackRoute } from "../sign-in/callback/route";
+import { keepIfInvited } from "../sign-in/flow";
+import { AdminNavItem, NavSlot } from "./nav";
+import { ownerNavItem } from "./owner-nav";
 
 // The owner's Admin item in the main navigation (MEDI-639), rendered through the root layout.
 
@@ -46,7 +49,9 @@ vi.mock("next/navigation", async (actual) => ({
 
 const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const TOKEN = `${part({ alg: "none" })}.${part({ sub: "owner-uid" })}.`;
-const MARK = createHash("sha256").update("owner-uid").digest("base64url");
+const ACCOUNT = createHash("sha256").update("owner-uid").digest("base64url");
+const OWNER_MARK = `${ACCOUNT}.1`;
+const OTHER_MARK = `${ACCOUNT}.0`;
 const SLOT = '<li class="nav-slot" aria-hidden="true"></li>';
 
 const reply = (body: unknown, status = 200) =>
@@ -132,8 +137,8 @@ describe("the owner's Admin item in the navigation", () => {
 
   it("GivenAnotherAccount_WhenAPageLoads_ThenNothingInTheHtmlNamesAdmin", async () => {
     stubApi(other);
-    // Another account in a browser where the owner was shown the item: no room is kept either.
-    request.cookies.medi_nav_slot = createHash("sha256").update("x").digest("base64url");
+    // A browser that knows this account isn't the owner: no room is kept either.
+    request.cookies.medi_nav_slot = OTHER_MARK;
     const html = await streamed();
     expect(links(html)).toEqual(["/forecast", "/areas*"]);
     expect(html).not.toMatch(/admin/i);
@@ -183,47 +188,153 @@ describe("the owner's Admin item in the navigation", () => {
 });
 
 describe("the room kept for the Admin item", () => {
-  it("GivenABrowserThatShowedAdmin_WhenAPageLoads_ThenItsRoomIsThereBeforeTheAnswer", async () => {
-    request.cookies.medi_nav_slot = MARK;
+  /** A check that answers only when told to. */
+  function slowApi(me: () => Promise<Response>) {
     let answer = () => {};
-    stubApi(() => new Promise((resolve) => (answer = () => void owner().then(resolve))));
+    stubApi(() => new Promise((resolve) => (answer = () => void me().then(resolve))));
+    return () => answer();
+  }
+
+  it.each([
+    ["a browser that showed Admin", OWNER_MARK],
+    ["a browser with no mark yet", undefined],
+    ["a browser last used by another account", "someone-else.0"],
+  ])("Given %s_WhenTheOwnersPageLoads_ThenRoomIsThereBeforeTheAnswer", async (_name, mark) => {
+    request.cookies.medi_nav_slot = mark;
+    const answer = slowApi(owner);
     const { list, rest } = await inParts();
+    // Forecast and Areas are sent beside the room, so they don't move when Admin fills it.
     expect(list).toContain(SLOT);
+    expect(list).not.toMatch(/admin/i);
     answer();
     expect(await rest()).toContain('href="/admin"');
   });
 
+  it("GivenAnotherAccountWithNoMarkYet_WhenTheAnswerArrives_ThenTheRoomStaysAndNamesNothing", async () => {
+    stubApi(other);
+    const html = await streamed();
+    expect(html).toContain(SLOT);
+    expect(links(html)).toEqual(["/forecast", "/areas*"]);
+    expect(html).not.toMatch(/admin/i);
+  });
+
+  it("GivenABrowserThatKnowsTheAccountIsNotTheOwner_WhenTheCheckIsPending_ThenNoRoomIsKept", async () => {
+    request.cookies.medi_nav_slot = OTHER_MARK;
+    const answer = slowApi(other);
+    const { list, rest } = await inParts();
+    expect(list).not.toContain("nav-slot");
+    answer();
+    expect(await rest()).not.toContain("nav-slot");
+  });
+
   it.each(failures)("GivenTheCheckGets %s_ThenTheRoomStaysEmpty", async (_name, me) => {
-    request.cookies.medi_nav_slot = MARK;
+    request.cookies.medi_nav_slot = OWNER_MARK;
     stubApi(me);
     const html = await streamed();
     expect(html).toContain(SLOT);
     expect(html).not.toContain('href="/admin"');
   });
 
-  it("GivenNoMarkYet_WhenTheOwnersCheckIsPending_ThenNoRoomIsKept", async () => {
-    let answer = () => {};
-    stubApi(() => new Promise((resolve) => (answer = () => void owner().then(resolve))));
-    const { list, rest } = await inParts();
-    expect(list).not.toContain("nav-slot");
-    answer();
-    await rest();
+  it("GivenAShownPage_WhenItRendersAgainWhileTheCheckIsSlow_ThenTheUpdateIsNotHeld", async () => {
+    // A rename or Refresh renders the layout again, in a transition. These are the navigation's own
+    // boundaries from two renders, with a stand-in for what each one waits for.
+    const boundary = async () => (await ownerNavItem()) as ReactElement;
+    const first = await boundary();
+    const second = await boundary();
+    const never = new Promise<never>(() => {});
+    const Pending = () => use(never);
+    const view = (name: string, nav: ReactElement, child: ReactNode) => (
+      <div>
+        <p>{name}</p>
+        {cloneElement(nav, {}, child)}
+      </div>
+    );
+    const fake = await mountOnFakeDom();
+    await act(async () => fake.root.render(view("old name", first, <span>shown</span>)));
+    await act(async () =>
+      startTransition(() => fake.root.render(view("new name", second, <Pending />))),
+    );
+    expect(fake.container.textContent).toContain("new name");
+    await act(async () => fake.root.unmount());
   });
 
   it.each([
-    ["no account to remember", null, undefined],
-    ["the owner's account", MARK, `medi_nav_slot=${MARK}; Path=/; Max-Age=31536000`],
-  ])("GivenAdminShows_With %s_ThenTheBrowserRemembersIt", async (_name, mark, cookie) => {
+    ["AdminNavItem", "no account to remember", AdminNavItem, null, "", ""],
+    ["AdminNavItem", "the owner's account", AdminNavItem, OWNER_MARK, "", OWNER_MARK],
+    ["NavSlot", "another account", NavSlot, OTHER_MARK, "", OTHER_MARK],
+    // Writing it again would cut the sign-in's year to Safari's 7 days for a script's cookie.
+    ["AdminNavItem", "the sign-in's cookie", AdminNavItem, OWNER_MARK, OWNER_MARK, ""],
+  ])("Given%s_With %s_ThenTheBrowserRemembersIt", async (_c, _name, Item, mark, held, wrote) => {
     const fake = await mountOnFakeDom();
-    await act(async () => fake.root.render(<AdminNavItem remember={mark} />));
+    const before = held ? `medi_nav_slot=${held}` : "";
+    Object.assign(document, { cookie: before });
+    await act(async () => fake.root.render(<Item remember={mark} />));
     const written = (document as { cookie?: string }).cookie;
-    if (cookie) expect(written).toContain(cookie);
-    else expect(written).toBeUndefined();
+    if (wrote) expect(written).toContain(`medi_nav_slot=${wrote}; Path=/; Max-Age=31536000`);
+    else expect(written).toBe(before);
     await act(async () => fake.root.unmount());
   });
 
   it("GivenTheTopBar_WhenStyled_ThenTheItemAndItsRoomAreTheSameWidth", () => {
     const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
     expect(css).toMatch(/\n\.nav-admin,\n\.nav-slot \{\s*width: 3\.5rem;\s*\}/);
+  });
+});
+
+describe("the mark set at sign-in", () => {
+  const signedIn = (isOwner: boolean) =>
+    keepIfInvited(
+      {
+        idToken: `${part({ alg: "none" })}.${part({ sub: "owner-uid", exp: 2000 })}.`,
+        refreshToken: null,
+      },
+      {
+        getMe: async () => ({
+          kind: "signed-in",
+          email: "a@example.com",
+          ...(isOwner ? { owner: true as const } : {}),
+        }),
+        nowSeconds: 1000,
+      },
+      null,
+    );
+
+  it.each([
+    ["the owner", true, OWNER_MARK],
+    ["another account", false, OTHER_MARK],
+  ])(
+    "Given %s_WhenSigningIn_ThenTheFirstPageKnowsWhetherToKeepRoom",
+    async (_name, isOwner, mark) => {
+      expect((await signedIn(isOwner)).navSlot).toBe(mark);
+    },
+  );
+
+  it("GivenGoogleSignIn_WhenTheCallbackKeepsTheSession_ThenItSetsTheMarkForAYear", async () => {
+    vi.stubEnv("MEDI_PUBLIC_URL", "https://medi.example");
+    vi.stubEnv("MEDI_GOOGLE_CLIENTID", "client");
+    vi.stubEnv("MEDI_GOOGLE_CLIENTSECRET", "secret");
+    vi.stubEnv("MEDI_FIREBASE_APIKEY", "key");
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const jwt = (claims: object) => `${part({ alg: "RS256" })}.${part({ exp, ...claims })}.sig`;
+    const nonce = createHash("sha256").update("raw-nonce").digest("hex");
+    const google = jwt({ iss: "https://accounts.google.com", aud: "client", nonce });
+    vi.stubGlobal("fetch", (url: string) => {
+      if (url.includes("oauth2.googleapis.com")) return reply({ id_token: google });
+      if (url.includes("identitytoolkit")) return reply({ idToken: jwt({ sub: "owner-uid" }) });
+      return owner();
+    });
+    const { NextRequest } = await import("next/server");
+    const response = await callbackRoute(
+      new NextRequest("https://medi.example/sign-in/callback?code=c&state=s", {
+        headers: {
+          cookie: "medi_oauth_state=s; medi_oauth_nonce=raw-nonce; medi_oauth_verifier=v",
+        },
+      }),
+    );
+    const set = response.headers.getSetCookie().find((c) => c.startsWith("medi_nav_slot="));
+    expect(set).toContain(`medi_nav_slot=${OWNER_MARK}`);
+    expect(set).toContain("Max-Age=31536000");
+    expect(set).toContain("Secure");
+    expect(set).not.toContain("HttpOnly");
   });
 });

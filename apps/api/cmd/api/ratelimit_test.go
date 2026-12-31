@@ -64,7 +64,7 @@ func TestRateLimit_GivenOverTheLimit_Then429WithRetryAfterAndOthersServed(t *tes
 // list of places, then 3 for each Add. A rename is one. A save's Done then opens a forecast page,
 // counted as two of its views (MEDI-706), each loaded in full: Overview, 7 requests, then Snowpack,
 // the busiest, 8. A view loaded in full includes the owner check (MEDI-639). Next.js renders one
-// view in the rename's answer.
+// view in the rename's answer (ADR-0263).
 const (
 	busiestViewRequests  = 8
 	forecastPageRequests = 7 + busiestViewRequests
