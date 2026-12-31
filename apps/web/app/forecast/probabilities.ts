@@ -57,6 +57,11 @@ export interface ApiProbabilityModel {
     precipitationTotal: (ApiSpread | null)[];
     /** Only from the ensembles that send gusts (GFS and ECMWF). */
     gust: (ApiSpread | null)[];
+    /**
+     * snowTotal with each run's water adjusted first (MEDI-633); left out when no ensemble behind it
+     * has a factor. The API also sends adjustedPrecipitationTotal, which the page draws nowhere.
+     */
+    adjustedSnowTotal?: (ApiSpread | null)[];
   };
   /** `snowfall` is null when no member fully covers the day, or an older API sent none. */
   daily: {
@@ -141,9 +146,15 @@ export interface Band {
   members: number;
 }
 
-/** The chance rows with each run's water adjusted first, and how that was done (MEDI-339). */
+/**
+ * The chance rows and the snow total's bands with each run's water adjusted first, and how that was
+ * done (MEDI-339, MEDI-633). Both come from the same runs, so they agree; the page shows both or
+ * neither.
+ */
 export interface AdjustedChances {
   days: Pick<ChanceDay, "date" | "chances">[];
+  /** One band per hour of the snow field, like the ensemble's raw snowTotal. */
+  snowTotal: (Band | null)[];
   note: string;
 }
 
@@ -173,7 +184,7 @@ export interface EnsembleView {
   /** Whether any shown hour has a gust band. AI ensembles send no gusts. */
   hasGust: boolean;
   days: ChanceDay[];
-  /** Null when no factor changes these chances: the page then shows the raw ones alone. */
+  /** Null when no factor changes these chances: the page then shows the raw numbers alone. */
   adjusted: AdjustedChances | null;
   /** Why this one ensemble has no adjusted rows while another has; empty otherwise. */
   unadjustedNote: string;
@@ -244,19 +255,23 @@ function adjustmentNote(
 
 /**
  * One choice's adjusted chances: all together when any ensemble has a factor, one ensemble when it
- * has its own. Null without a station, a factor, or an adjusted chance on every day.
+ * has its own. Null without a station, a factor, an adjusted chance on every day, or adjusted bands.
+ * `line` lines a series up with the snow field's hours.
  */
 function adjustedChances(
   api: ApiProbabilities,
   model: ApiProbabilityModel,
+  line: (series: (ApiSpread | null)[]) => (Band | null)[],
 ): AdjustedChances | null {
   const stationName = api.adjustment?.stationName;
   const behind = model === api.combined ? api.models : [model];
   const factored = behind.filter((m) => m.adjustmentFactor !== undefined);
   if (!stationName || factored.length === 0) return null;
-  if (!model.daily.every((d) => d.adjustedSnow)) return null;
+  const { adjustedSnowTotal } = model.hourly;
+  if (!adjustedSnowTotal || !model.daily.every((d) => d.adjustedSnow)) return null;
   return {
     days: model.daily.map((d) => ({ date: d.date, chances: chancesOf(d.adjustedSnow!) })),
+    snowTotal: line(adjustedSnowTotal),
     note: adjustmentNote(
       factored,
       behind.filter((m) => m.adjustmentFactor === undefined),
@@ -309,7 +324,7 @@ export function toProbabilityView(api: ApiProbabilities, times: string[]): Proba
           members: Math.max(0, ...picked.map((c) => c?.members ?? 0)),
         };
       }),
-      adjusted: adjustedChances(api, model),
+      adjusted: adjustedChances(api, model, line),
       unadjustedNote:
         model !== api.combined &&
         api.adjustment &&

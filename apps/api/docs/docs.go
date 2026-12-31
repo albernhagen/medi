@@ -1888,7 +1888,7 @@ const docTemplate = `{
         },
         "/weather/probabilities": {
             "get": {
-                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's water multiplied by its parent model's factor from the point's stored station fit; they equal the raw ones when there is no factor, and adjustment says why. Hourly percentiles and gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.",
+                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's water multiplied by its parent model's factor from the point's stored station fit; they equal the raw ones when there is no factor, and adjustment says why. Where a factor applies, each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are left out where none does. Gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.",
                 "produces": [
                     "application/json"
                 ],
@@ -4056,6 +4056,20 @@ const docTemplate = `{
         "main.ProbabilityHourly": {
             "type": "object",
             "properties": {
+                "adjustedPrecipitationTotal": {
+                    "description": "AdjustedPrecipitationTotal is precipitationTotal with the same adjustment. Left out with adjustedSnowTotal.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
+                "adjustedSnowTotal": {
+                    "description": "AdjustedSnowTotal is snowTotal with each member's water multiplied by its parent model's station fit\nfactor before the snow is worked out, as the days' adjusted chances are. Left out when no ensemble behind\nit has a factor.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilitySpread"
+                    }
+                },
                 "gust": {
                     "description": "Gust is the highest gust in the hour, from the models that send gusts (GFS and ECMWF) only.",
                     "type": "array",
@@ -5520,7 +5534,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "adjustment": {
-                    "description": "Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station\nfit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the adjusted\nnumbers equal the raw ones.",
+                    "description": "Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station\nfit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the days'\nadjusted numbers equal the raw ones and the hours have no adjusted totals.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/main.WeatherAdjustment"

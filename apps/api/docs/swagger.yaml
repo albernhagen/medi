@@ -1615,6 +1615,20 @@ definitions:
     type: object
   main.ProbabilityHourly:
     properties:
+      adjustedPrecipitationTotal:
+        description: AdjustedPrecipitationTotal is precipitationTotal with the same
+          adjustment. Left out with adjustedSnowTotal.
+        items:
+          $ref: '#/definitions/main.ProbabilitySpread'
+        type: array
+      adjustedSnowTotal:
+        description: |-
+          AdjustedSnowTotal is snowTotal with each member's water multiplied by its parent model's station fit
+          factor before the snow is worked out, as the days' adjusted chances are. Left out when no ensemble behind
+          it has a factor.
+        items:
+          $ref: '#/definitions/main.ProbabilitySpread'
+        type: array
       gust:
         description: Gust is the highest gust in the hour, from the models that send
           gusts (GFS and ECMWF) only.
@@ -2752,8 +2766,8 @@ definitions:
         - $ref: '#/definitions/main.WeatherAdjustment'
         description: |-
           Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station
-          fit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the adjusted
-          numbers equal the raw ones.
+          fit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the days'
+          adjusted numbers equal the raw ones and the hours have no adjusted totals.
       combined:
         allOf:
         - $ref: '#/definitions/main.ProbabilityModel'
@@ -4440,7 +4454,9 @@ paths:
         day also has adjustedSnow and adjustedSnowfall: the same, with each member''s
         water multiplied by its parent model''s factor from the point''s stored station
         fit; they equal the raw ones when there is no factor, and adjustment says
-        why. Hourly percentiles and gusts are not adjusted. The fit is read from storage:
+        why. Where a factor applies, each hour also has the percentiles of the adjusted
+        running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are
+        left out where none does. Gusts are not adjusted. The fit is read from storage:
         it costs no Open-Meteo call.'
       parameters:
       - description: Latitude in decimal degrees
