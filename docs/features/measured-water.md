@@ -2,6 +2,8 @@
 
 Each morning, after the digest emails go out, the `digest` command records the water measured on recent days at the SNOTEL station near each saved area (MEDI-344, [ADR-0148](../architecture/adr/0148-measured-snotel-water.md)). Nothing shows it yet: it is the data a later ticket will score forecasts against. British Columbia's stations and the Rogers Pass benchmark site are recorded the same way ([BC forecast scores](bc-forecast-scores.md)).
 
+These are daily gains, for scoring. The next step of the same command saves something else: the water standing in the snow at Alberta's stations, in its own collection, `stationSnowWater`, for the season chart (MEDI-496, [snowpack against normal](snowpack-normals.md)). Neither step reads the other's data, and Alberta's stations are not in `measuredWater`.
+
 ## Product
 
 No user-visible change. Medi now keeps, for each SNOTEL station near a saved area, how much water fell each day, so forecasts can later be checked against what was measured.

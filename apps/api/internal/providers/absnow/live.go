@@ -40,12 +40,12 @@ type liveFile struct {
 	} `json:"data"`
 }
 
-// parseLive reads one station's file and returns its daily snow water in inches: the last valid reading of
-// each Mountain Standard Time day, oldest first. The snow water column is the ts_metadata entry whose
+// parseLive reads one station's file and returns the last valid snow water reading of each Mountain
+// Standard Time day, oldest first. The snow water column is the ts_metadata entry whose
 // parameter_name is exactly SW, never a fixed position. A file for another station, or with no SW column or
 // one not in mm, fails. A null, non-number or implausible value, a row whose time does not parse, and a row
 // dated more than an hour after now are skipped.
-func parseLive(body []byte, stationID string, now time.Time) ([]snowpack.WaterValue, error) {
+func parseLive(body []byte, stationID string, now time.Time) ([]snowpack.DailyReading, error) {
 	var f liveFile
 	if err := json.Unmarshal(body, &f); err != nil {
 		return nil, fmt.Errorf("not the station's JSON: %w", err)
@@ -78,11 +78,7 @@ func parseLive(body []byte, stationID string, now time.Time) ([]snowpack.WaterVa
 
 	zone := snowpack.ABDayZone()
 	until := now.Add(futureSlack)
-	type last struct {
-		at time.Time
-		mm float64
-	}
-	byDate := map[string]last{}
+	byDate := map[string]snowpack.DailyReading{}
 	for _, row := range f.Data {
 		if len(row.Values) <= column {
 			continue
@@ -100,13 +96,13 @@ func parseLive(body []byte, stationID string, now time.Time) ([]snowpack.WaterVa
 			continue
 		}
 		date := at.Format(dateLayout)
-		if l, ok := byDate[date]; !ok || !at.Before(l.at) {
-			byDate[date] = last{at: at, mm: *mm}
+		if l, ok := byDate[date]; !ok || !at.Before(l.ReadAt) {
+			byDate[date] = snowpack.DailyReading{Date: date, WaterMM: *mm, ReadAt: at}
 		}
 	}
-	out := make([]snowpack.WaterValue, 0, len(byDate))
-	for date, l := range byDate {
-		out = append(out, snowpack.WaterValue{Date: date, WaterIn: l.mm / mmPerInch})
+	out := make([]snowpack.DailyReading, 0, len(byDate))
+	for _, l := range byDate {
+		out = append(out, l)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Date < out[j].Date })
 	return out, nil

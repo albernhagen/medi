@@ -1,7 +1,7 @@
 // The controls under the forecast page's heading. A point that isn't saved yet gets "Save this
-// area" (MEDI-97, one step since MEDI-311): a button that saves the point named after its place. A
-// saved area gets Rename and Delete (MEDI-317), for the same area the heading names. When the saved
-// areas can't be read it shows nothing, so the forecast page looks as it did before.
+// area" (MEDI-97): a button that opens the add-place sheet (MEDI-349). A saved area gets Rename and
+// Delete (MEDI-317), for the same area the heading names. When the saved areas can't be read it
+// shows nothing, so the forecast page looks as it did before.
 import type { Coordinates } from "../../lib/coordinates";
 import { deleteAreaAction, renameAreaAction, saveAreaAction } from "./actions";
 import { AreaControls } from "./area-controls";

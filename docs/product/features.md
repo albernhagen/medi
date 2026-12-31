@@ -9,7 +9,7 @@ Each feature has its own file under `docs/features/`. Everything runs only on th
 - **Avalanche forecast:** for US points from avalanche.org, for Canadian points from Avalanche Canada. It shows the danger rating, problems and the center's text, and follows the center's publish and expiry times.
 - **Avalanche Canada public reports:** for a Canadian point, public reports within 50 km and 7 days, without the posters' names.
 - **CAIC Regional Discussion:** the full text for a few accounts Andy names, on the page. Everyone else gets a link. The digest links to it and never quotes it.
-- **Saved areas and the areas dashboard:** `/areas`, the first page after sign-in, lists a user's saved areas. Areas can be renamed and deleted. `/forecast` offers "Save this area", which saves the place in one step under its name.
+- **Saved areas and the areas dashboard:** `/areas`, the first page after sign-in, lists a user's saved areas. Areas can be renamed and deleted. Every Save opens a three-step sheet: reuse a place already on Medi, tick nearby ski areas, passes and peaks to save too, and pick up to three elevations.
 - **Today's conditions on the dashboard:** each area row shows today's snow, strongest gust and avalanche danger, or a plain message when part of it is missing.
 - **App shell:** a top bar with the area header, navigation (a bottom bar on phones) and a light/dark switch.
 - **Snow depth:** the snow field has a row with each model's depth on the ground. For a US point, a section under it charts the last 30 days measured at the nearest SNOTEL station within 25 miles.

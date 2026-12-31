@@ -3,6 +3,7 @@ package snowpack
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 )
 
@@ -29,14 +30,43 @@ type WaterRecordNetwork interface {
 
 type bcNormals struct {
 	net WaterRecordNetwork
+	// saved holds the days Medi saved, under the name network; nil for a network that publishes its whole
+	// season.
+	saved   StationWaterStore
+	network string
 }
 
 // NewRecordNormals is the NormalsSource on a network that publishes each station's whole record, British
 // Columbia's or Alberta's (MEDI-495): the normal for a date is the median of every past season's value on that
 // calendar day, and the usual peak is the median of the past seasons' highest values on the median day they
-// fall on.
-func NewRecordNormals(net WaterRecordNetwork) NormalsSource {
-	return &bcNormals{net: net}
+// fall on. saved, when not nil, fills the days the network's record lacks from those kept under the name
+// network (MEDI-496); the network's own value wins on a day both have.
+func NewRecordNormals(net WaterRecordNetwork, saved StationWaterStore, network string) NormalsSource {
+	return &bcNormals{net: net, saved: saved, network: network}
+}
+
+// record returns the station's published record, with the days it lacks filled from the saved seasons through
+// last. When the saved days can't be read, it is the published record alone, with savedErr saying why.
+func (b *bcNormals) record(stationID string, current, last int) (values []WaterValue, savedErr, err error) {
+	values, err = b.net.WaterHistory(stationID)
+	if err != nil || b.saved == nil {
+		return values, nil, err
+	}
+	saved, savedErr := readSavedSeasons(b.saved, b.network, stationID, current, last)
+	if savedErr != nil || len(saved) == 0 {
+		return values, savedErr, nil
+	}
+	published := make(map[string]bool, len(values))
+	for _, v := range values {
+		published[v.Date] = true
+	}
+	out := slices.Clone(values)
+	for _, v := range saved {
+		if !published[v.Date] {
+			out = append(out, v)
+		}
+	}
+	return out, nil, nil
 }
 
 func (b *bcNormals) RecentWater(st Station, begin, end string) (RecentWater, error) {
@@ -48,13 +78,15 @@ func (b *bcNormals) RecentWater(st Station, begin, end string) (RecentWater, err
 	if err != nil {
 		return RecentWater{}, fmt.Errorf("bad end date %q: %w", end, err)
 	}
-	values, err := b.net.WaterHistory(st.ID)
+	// The network publishes its last days itself, so only past seasons are read from the saved ones.
+	current := seasonOf(to)
+	values, savedErr, err := b.record(st.ID, current, current-1)
 	if err != nil {
 		return RecentWater{}, err
 	}
-	byDate, past := splitRecord(values, seasonOf(to))
+	byDate, past := splitRecord(values, current)
 	byDay := pastByDay(past)
-	out := RecentWater{Peak: usualPeak(past)}
+	out := RecentWater{Peak: usualPeak(past), SavedErr: savedErr}
 	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
 		date := d.Format(dateLayout)
 		day := NormalDay{Date: date}
@@ -71,15 +103,20 @@ func (b *bcNormals) RecentWater(st Station, begin, end string) (RecentWater, err
 	return out, nil
 }
 
-func (b *bcNormals) WaterRecord(st Station, end string) ([]WaterValue, error) {
-	values, err := b.net.WaterHistory(st.ID)
+func (b *bcNormals) WaterRecord(st Station, end string) (WaterRecord, error) {
+	to, err := time.Parse(dateLayout, end)
 	if err != nil {
-		return nil, err
+		return WaterRecord{}, fmt.Errorf("bad end date %q: %w", end, err)
 	}
-	out := make([]WaterValue, 0, len(values))
+	current := seasonOf(to)
+	values, savedErr, err := b.record(st.ID, current, current)
+	if err != nil {
+		return WaterRecord{}, err
+	}
+	out := WaterRecord{Values: make([]WaterValue, 0, len(values)), SavedErr: savedErr}
 	for _, v := range values {
 		if v.Date <= end {
-			out = append(out, v)
+			out.Values = append(out.Values, v)
 		}
 	}
 	return out, nil

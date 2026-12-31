@@ -1,6 +1,6 @@
 # Water factor per saved location and model
 
-MEDI-355, [ADR-0181](../architecture/adr/0181-water-factor-per-area-and-model.md).
+MEDI-355, [ADR-0181](../architecture/adr/0181-water-factor-per-area-and-model.md). Old scores: MEDI-535, [ADR-0208](../architecture/adr/0208-water-factor-stale-station-guard.md).
 
 One in, one out: this adds one data store, `waterFactors`, and replaces none. Nothing else keeps a correction per location and model.
 
@@ -13,13 +13,16 @@ No user-visible change yet. Mountain forecasts give too little water. Each night
 - **Limits:** every factor is 0.8 to 2.0.
 - **No factor** when the location has no station in range, the scores are for fewer than 60 or more than 90 days or more than 3 days old, or a model has fewer than 20 days with both a measured and a forecast value. NBM and RRFS cover only the US, so a point in Canada has no forecast days from them and no factor.
 - **Removed** when a location or model no longer qualifies, or the location is no longer saved.
-- **Old scores.** When no location's scores qualify, at least one location's scores are more than 3 days old, and factors are stored, the run reports `ErrNoScoresQualify` and removes nothing. That looks like a failed or paused nightly job, not every station going away at once. No scores at all, or only fresh "no station" answers, mean the locations were deleted or lost their station: their factors are removed.
+- **Old scores.** Scores are fresh when the location has a station and their last day is at most 3 days old.
+  - When at least one location has fresh scores, the nightly job is running. A location with older scores loses its factor in that run, like any other that no longer qualifies.
+  - When none has, the job may have failed or paused. The run keeps the stored factors and reports `ErrNoScoresQualify`, but removes the factor of any location whose last scored day is more than 30 days old. So a single saved location whose station stopped reporting loses its factor on day 31, and the errors stop.
+  - When every old score is past 30 days, or there are no scores at all or only "no station" answers, every factor is removed and the run reports no error.
 - **Repeated location.** When the scores list one location twice, the first entry that qualifies is used.
 - **Failures.** When the scores or the stored factors can't be read, or the new ones can't be written, the run reports the error and every earlier factor stays as it was.
 
 ## Architecture
 
-- `apps/api/internal/waterfactor` (domain): `FactorFor`, `Shrink` and `Clamp` hold the rules (`factor.go`); `Service.Run` reads the scores through the `Scores` port, reads which locations have factors and writes the new ones through the `Store` port (`service.go`). Tests: `waterfactor_test.go`, with a fake store and a fixed clock.
+- `apps/api/internal/waterfactor` (domain): `FactorFor`, `Shrink` and `Clamp` hold the rules (`factor.go`); `Service.Run` reads the scores through the `Scores` port, reads which locations have factors and writes the new ones through the `Store` port (`service.go`). `MaxStaleDays` (3) and `MaxKeepDays` (30) are the age limits; `stalled` decides whether the job looks stopped. Tests: `waterfactor_test.go`, with a fake store and a fixed clock.
 - `apps/api/internal/waterfactor/firestorefactors` (adapter): the document `waterFactors/{latitude × 100}_{longitude × 100}`, such as `3790_-10771`. Fields: `latitude`, `longitude`, `station` (such as `713:CO:SNTL`), `network`, `from`, `to`, `computedAt`, and `models`, a map from the model's name to `factor`, `days`, `measuredIn` and `forecastIn`. Every run's writes go in one Firestore commit, at most 500. Tests: `firestorefactors_test.go`.
 - Not wired yet: the nightly scores (MEDI-336) are not merged. Their job calls `Service.Run` after each refresh, with an adapter for `Scores`.
 

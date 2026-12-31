@@ -31,7 +31,8 @@
 //
 // After the emails it records the water measured on the 7 days to yesterday at the SNOTEL station near each saved
 // area, once a day, in at most -awdb-cap AWDB calls (MEDI-344, ADR-0148). That step's failures are logged
-// and never change the exit code.
+// and never change the exit code. Then it saves the snow water of the last days at every Alberta station, for
+// the season chart, in one call a station and 30 seconds at most (MEDI-496, ADR-0204), on the same terms.
 //
 // It prints how many emails it sent. A failure for one person is logged and the rest still get
 // theirs; the exit code is 1 when any failed or the run stopped early. A bad setting sends nothing,
@@ -379,7 +380,8 @@ func newService(s settings) (runner, error) {
 		return nil, err
 	}
 	return nightly{digest: wire(s, a, cond, av), water: openWater(s, a, cond.locate).run,
-		backfill: openBackfill(s, a, cond.budget, cond.locate).run, logger: s.logger}, nil
+		snowWater: openSnowWater(s, a).run,
+		backfill:  openBackfill(s, a, cond.budget, cond.locate).run, logger: s.logger}, nil
 }
 
 // openWater builds the measured water step over the real AWDB client, the forecasts' location lookup and
