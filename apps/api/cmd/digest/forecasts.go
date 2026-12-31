@@ -20,10 +20,6 @@ import (
 	"medi/internal/weather"
 )
 
-// summaryMaxAge is the oldest stored summary the email shows. The API makes them; a summary from
-// yesterday morning is left out rather than sent as today's.
-const summaryMaxAge = 24 * time.Hour
-
 // maxPoints caps the distinct points one run reads forecasts for: about 6 areas for each of 10
 // friends. Areas past it go out with one sentence instead of a forecast.
 const maxPoints = 60
@@ -47,10 +43,9 @@ type read struct {
 	now      time.Time
 }
 
-// forecasts adapts the summary bundle builder (the weather and avalanche services) and the stored
-// summaries to digest.Conditions (MEDI-174). It never asks Claude for a summary: it reads only
-// what the API stored. One run reads each point once, however many people saved it and also when it
-// failed, so a slow source is not asked again for each person.
+// forecasts adapts the summary bundle builder (the weather and avalanche services) and the shared
+// summaries (summaries.go) to digest.Conditions (MEDI-174). One run reads each point once, however many
+// people saved it and also when it failed, so a slow source is not asked again for each person.
 type forecasts struct {
 	locate func(lat, lon float64) (*types.ForecastPoint, error)
 	build  func(types.ForecastPoint) (*summary.Bundle, error)
@@ -66,6 +61,10 @@ type forecasts struct {
 	avalanche func(lat, lon float64) (*avalanche.AvalancheForecast, error)
 	// store is nil when there are no stored summaries to read.
 	store summary.Store
+	// ask makes a summary when no stored one is usable (MEDI-782), within summaryTime. Nil without a Claude
+	// key: the email then shows only what is stored.
+	ask         askSummary
+	summaryTime *timeBudget
 	// video reads the stored summary of Chris Tomer's newest video for a place (MEDI-408). It never asks
 	// Claude. Nil leaves the email's video section out.
 	video func(ctx context.Context, p videosummary.Place) (*videosummary.Shown, error)
@@ -77,6 +76,8 @@ type forecasts struct {
 	mu     sync.Mutex
 	memo   map[[2]float64]read
 	points map[[2]float64]located
+	// summaries is the text each share key gave, "" for none.
+	summaries map[string]string
 }
 
 // located is what looking up one point gave.
@@ -130,8 +131,8 @@ func (f *forecasts) For(ctx context.Context, a digest.Area) (digest.Forecast, er
 }
 
 // atElevation is the point's forecast with the table's snow and notes and the day lines worked out at feet.
-// Everything else, such as danger and the stored summary, is the point's. When the weather can't be worked
-// out at feet, all of it stays at the point's own elevation.
+// Everything else, such as danger, is the point's. When the weather can't be worked out at feet, all of it
+// stays at the point's own elevation.
 func (f *forecasts) atElevation(r read, feet float64) digest.Forecast {
 	out := r.forecast
 	if r.atHeight == nil {
@@ -172,7 +173,7 @@ func (f *forecasts) pointRead(ctx context.Context, a digest.Area) (read, error) 
 	return r, r.err
 }
 
-// read asks the sources for one point and adds the stored summary.
+// read asks the sources for one point.
 func (f *forecasts) read(ctx context.Context, a digest.Area) (read, error) {
 	point, err := f.point(ctx, a)
 	if err != nil {
@@ -207,16 +208,6 @@ func (f *forecasts) read(ctx context.Context, a digest.Area) (read, error) {
 			f.logger.Warn("digest: could not read the area glance; the overview shows dashes", "error", err)
 		} else {
 			fc.Outlook = outlookFrom(today, danger)
-		}
-	}
-	if f.store != nil {
-		c, _, found, err := summary.Latest(ctx, f.store, bundle, now, summaryMaxAge)
-		switch {
-		case err != nil:
-			// The summary is optional: the email goes without it.
-			f.logger.Warn("digest: could not read the stored summary; sending without it", "error", err)
-		case found:
-			fc.Summary = c.Summary
 		}
 	}
 	fc.Video = f.videoFor(ctx, point, bundle.TimeZone)

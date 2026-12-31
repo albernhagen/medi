@@ -1,6 +1,6 @@
 ---
 title: The digest sends HTML with a plain-text part, and reads forecasts and stored summaries without calling Claude
-status: proposed; its per-run, in-memory Open-Meteo cap superseded by ADR-0103
+status: proposed; its per-run, in-memory Open-Meteo cap superseded by ADR-0103, and its rule that the digest never calls Claude superseded by ADR-0313
 date: 2026-12-27
 ---
 

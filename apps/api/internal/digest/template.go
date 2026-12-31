@@ -53,7 +53,7 @@ type Forecast struct {
 	// Failed means the area's forecast could not be read; the area shows one sentence instead.
 	Failed    bool
 	Avalanche Avalanche
-	// Summary is the stored AI summary. Empty leaves the summary section out.
+	// Summary is the AI summary. Empty leaves the summary section out.
 	Summary string
 	// Video is what Chris Tomer's newest video says for the area (MEDI-408); nil leaves it out.
 	Video *Video

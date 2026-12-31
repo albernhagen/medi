@@ -431,13 +431,14 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			TownForecast: townSvc,
 			USAlerts:     usAlertSvc,
 			Observations: reportsSvc,
-			History:      summaryHistory{service: app.historyService, logger: logger},
+			History:      history.SummaryDays{Service: app.historyService, Logger: logger},
 		}, time.Now)
 		app.summaryService = summary.NewService(firestoresummaries.New(fsClient), summary.NewWriter(claude, time.Now), time.Now, 0)
 		// Video summaries count in their own daily cap as well as the shared one.
-		videoClaude := newSummaryClient(cfg, logger, videosummary.Calls{
+		videoClaude := newSummaryClient(cfg, logger, summary.CallShare{
 			Own:    firestorecalls.NewIn(fsClient, firestorevideosummaries.CallCollection),
 			Shared: firestorecalls.New(fsClient),
+			Max:    videosummary.MaxDailyCalls,
 		})
 		app.videoSummaries = videosummary.NewService(firestorevideos.New(fsClient), firestorevideosummaries.New(fsClient),
 			videosummary.NewWriter(videoClaude, logger), time.Now)

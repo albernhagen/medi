@@ -110,7 +110,7 @@ func newTestForecasts(build func(types.ForecastPoint) (*summary.Bundle, error), 
 
 var redMountainArea = digest.Area{Name: "Red Mountain Pass", Latitude: 37.8989, Longitude: -107.7128}
 
-func TestForecastsForAddsTheStoredSummaryAndBuildsEachPointOnce(t *testing.T) {
+func TestForecastsSummaryIsTheStoredOneAndEachPointIsBuiltOnce(t *testing.T) {
 	b := redMountainBundle()
 	c, err := summary.ParseConditions(summarytest.ValidAnswer)
 	if err != nil {
@@ -124,9 +124,11 @@ func TestForecastsForAddsTheStoredSummaryAndBuildsEachPointOnce(t *testing.T) {
 	builds := 0
 	f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { builds++; return b, nil }, store)
 	for range 2 {
-		fc, err := f.For(context.Background(), redMountainArea)
-		if err != nil || fc.Summary != c.Summary {
-			t.Fatalf("forecast %+v, %v; want the stored summary", fc, err)
+		if _, err := f.For(context.Background(), redMountainArea); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.Summary(context.Background(), redMountainArea); got != c.Summary {
+			t.Fatalf("summary %q, want the stored one", got)
 		}
 	}
 	if builds != 1 || store.Puts() != 1 {
@@ -134,7 +136,7 @@ func TestForecastsForAddsTheStoredSummaryAndBuildsEachPointOnce(t *testing.T) {
 	}
 }
 
-func TestForecastsForGivenNoStoredSummaryOrAFailingStoreThenNoSummary(t *testing.T) {
+func TestForecastsSummaryGivenNoneStoredOrAFailingStoreThenNone(t *testing.T) {
 	for name, store := range map[string]summary.Store{
 		"nothing stored": &summarytest.Store{},
 		"store fails":    &summarytest.Store{Err: errors.New("firestore answered 503")},
@@ -143,8 +145,11 @@ func TestForecastsForGivenNoStoredSummaryOrAFailingStoreThenNoSummary(t *testing
 		t.Run(name, func(t *testing.T) {
 			f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { return redMountainBundle(), nil }, store)
 			fc, err := f.For(context.Background(), redMountainArea)
-			if err != nil || fc.Summary != "" || len(fc.Avalanche.Bands) != 3 {
-				t.Fatalf("forecast %+v, %v; want danger and no summary", fc, err)
+			if err != nil || len(fc.Avalanche.Bands) != 3 {
+				t.Fatalf("forecast %+v, %v; want danger", fc, err)
+			}
+			if got := f.Summary(context.Background(), redMountainArea); got != "" {
+				t.Fatalf("summary %q, want none", got)
 			}
 		})
 	}
