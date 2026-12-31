@@ -25,6 +25,13 @@ const (
 	glanceWeatherFailed     = "failed"
 )
 
+// Statuses of the snowpack part of an area's glance.
+const (
+	glanceSnowpackOK        = "ok"
+	glanceSnowpackNoStation = "no_station"
+	glanceSnowpackFailed    = "failed"
+)
+
 // AreaGlanceResponse is the body of GET /areas/{id}/glance: one saved area's snow, wind, freezing level,
 // avalanche danger and nearest SNOTEL station, for the Areas page's row and table. Each part has its own
 // status, so one failing never hides the other. A value that can't be worked out is null, or left out of
@@ -45,9 +52,13 @@ type AreaGlanceResponse struct {
 	// marked default, with the same numbers as weather. Empty when the weather has no numbers.
 	Elevations []AreaGlanceElevation `json:"elevations"`
 	// Snowpack is the snow water now against normal at the nearest SNOTEL, British Columbia or Alberta station
-	// with a normal, within 50 miles (MEDI-475); null when none is in range, the source failed or it took
-	// over 4 seconds (glanceSnowpackWait).
+	// with a normal, within 50 miles (MEDI-475). When the source failed or took over 4 seconds
+	// (glanceSnowpackWait) it is the last one saved for the point, while its reading is at most 3 days old
+	// (MEDI-816). Null unless snowpackStatus is ok.
 	Snowpack *AreaGlanceSnowpack `json:"snowpack"`
+	// SnowpackStatus says why snowpack is null: no_station when no station within 50 miles has a recent reading
+	// and a normal, failed when the source failed or was slow and no recent enough one is saved.
+	SnowpackStatus string `json:"snowpackStatus" example:"ok" enums:"ok,no_station,failed"`
 	// GoodSnow is there only when the next 3 days meet every good-snow rule (MEDI-636,
 	// internal/weather/goodsnow.go), with avalanche danger today and tomorrow known and below High.
 	GoodSnow *AreaGlanceGoodSnow `json:"goodSnow,omitempty"`
@@ -95,7 +106,8 @@ type AreaGlanceSnowpack struct {
 }
 
 // glanceSnowpackWait is the longest the glance waits for its snowpack part, from the request's start, once
-// the other parts are done. A slower answer is dropped (null) but still fills the summary's cache.
+// the other parts are done. After it the point's saved summary is used; the slower answer still fills the
+// summary's cache and is saved.
 const glanceSnowpackWait = 4 * time.Second
 
 // AreaGlanceElevation is one followed elevation's snow ranges over the next 24 hours, 3 days and 7 days.
@@ -289,7 +301,7 @@ type AreaGlanceAvalanche struct {
 
 // handleGetAreaGlance godoc
 // @Summary      Snow, wind, freezing level, avalanche danger and the nearest station for a saved area
-// @Description  For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with the forecast's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. Today, tomorrow and the day after each have, at the default elevation, the high and low temperature, the strongest gust with its hour and direction, the daytime wind and the daytime high freezing level, each as the models' average and likely range, and the most common daytime sky word with how many models agree. The area's elevations each have their snow ranges, and one is marked default: the snow, goodSnow and thawNote are worked out at that elevation (defaultElevationFeet of the area, else the place's own). The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null, or left out of a day. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.
+// @Description  For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with the forecast's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only, or the last one saved for the point, at most 3 days old, when the source failed or took over 4 seconds (null when there is none, with snowpackStatus saying why). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. Today, tomorrow and the day after each have, at the default elevation, the high and low temperature, the strongest gust with its hour and direction, the daytime wind and the daytime high freezing level, each as the models' average and likely range, and the most common daytime sky word with how many models agree. The area's elevations each have their snow ranges, and one is marked default: the snow, goodSnow and thawNote are worked out at that elevation (defaultElevationFeet of the area, else the place's own). The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null, or left out of a day. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.
 // @Tags         areas
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
@@ -311,12 +323,12 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 	}
 
 	resp := AreaGlanceResponse{AreaID: area.ID, Source: openMeteoSource, Elevations: []AreaGlanceElevation{}}
-	// The snowpack runs beside the other parts and writes only to its own channel, so a slow or failed
+	// The snowpack runs beside the other parts and is read only once they are done, so a slow or failed
 	// snowpack source never holds them back or changes them.
-	snowpackDeadline := time.NewTimer(app.snowpackWait())
-	defer snowpackDeadline.Stop()
-	snowpackDone := make(chan *AreaGlanceSnowpack, 1)
-	go func() { snowpackDone <- app.glanceSnowpack(area) }()
+	var pendingSnowpack *snowpack.PendingSummary
+	if app.snowpackSummaries != nil {
+		pendingSnowpack = app.snowpackSummaries.Start(area.Latitude, area.Longitude, app.snowpackWait())
+	}
 	var today *weather.Today
 	var danger avalanche.DangerGlance
 	var wg sync.WaitGroup
@@ -348,16 +360,7 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 	wg.Wait()
 	resp.GoodSnow, resp.ThawNote = newAreaGlanceGoodSnow(today, danger), newAreaGlanceThawNote(today)
 	resp.RowDanger = dangerLevelOrNil(danger.RowDanger())
-	// An answer that is already in wins over a deadline that has also passed: select alone picks at random.
-	select {
-	case resp.Snowpack = <-snowpackDone:
-	default:
-		select {
-		case resp.Snowpack = <-snowpackDone:
-		case <-snowpackDeadline.C:
-			app.logger.Warn("the snowpack for a saved area took too long; the glance goes without it")
-		}
-	}
+	resp.Snowpack, resp.SnowpackStatus = newGlanceSnowpackPart(pendingSnowpack)
 	c.JSON(http.StatusOK, resp)
 }
 
@@ -377,21 +380,20 @@ func (app *App) snowpackWait() time.Duration {
 	return glanceSnowpackWait
 }
 
-// glanceSnowpack is the snow water against normal at the nearest station with a normal, from the summary call
-// only, or nil when no station is in range or the source failed.
-func (app *App) glanceSnowpack(area areas.Area) *AreaGlanceSnowpack {
-	if app.snowSeasonService == nil {
-		return nil
+// newGlanceSnowpackPart waits for the snowpack and gives it its status. pending is nil in an app without a
+// snowpack source.
+func newGlanceSnowpackPart(pending *snowpack.PendingSummary) (*AreaGlanceSnowpack, string) {
+	if pending == nil {
+		return nil, glanceSnowpackFailed
 	}
-	sum, err := app.snowSeasonService.GetSnowpackSummary(area.Latitude, area.Longitude)
-	if errors.Is(err, snowpack.ErrNoNormalStation) {
-		return nil
+	sum, err := pending.Wait()
+	switch {
+	case errors.Is(err, snowpack.ErrNoNormalStation):
+		return nil, glanceSnowpackNoStation
+	case err != nil:
+		return nil, glanceSnowpackFailed
 	}
-	if err != nil || sum == nil {
-		app.logger.Warn("failed to get the snowpack for a saved area", "error", err)
-		return nil
-	}
-	return newAreaGlanceSnowpack(sum)
+	return newAreaGlanceSnowpack(sum), glanceSnowpackOK
 }
 
 func newAreaGlanceSnowpack(sum *snowpack.SnowpackSummary) *AreaGlanceSnowpack {
