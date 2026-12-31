@@ -64,6 +64,15 @@ func TestSummaryDays_GivesTheStoredDays(t *testing.T) {
 	}
 }
 
+func TestSummaryDays_GivenProblemsMediDidNotRead_ThenTheDaySaysSo(t *testing.T) {
+	service := &stubDays{history: &History{Days: []Day{
+		{Date: "2026-12-26", Avalanche: &Avalanches{Record: avalanchehistory.Record{ProblemsSkipped: true}}}}}}
+	got, err := SummaryDays{Service: service, Logger: slog.New(slog.DiscardHandler)}.RecentDays(37.9, -107.7, "2026-12-26", "2026-12-26")
+	if err != nil || !got.Days[0].Avalanche.ProblemsUnknown {
+		t.Errorf("RecentDays = %+v, %v; want the problems unknown", got, err)
+	}
+}
+
 func TestSummaryDays_GivenNoStationOrAFailedRead(t *testing.T) {
 	service := &stubDays{history: &History{StationStatus: StationFailed, Days: []Day{{Date: "2026-12-26"}}}}
 	source := SummaryDays{Service: service, Logger: slog.New(slog.DiscardHandler)}

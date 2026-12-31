@@ -89,7 +89,8 @@ type HistoryAvalanche struct {
 	// ExpiresAt is null when the center gave none.
 	ExpiresAt *time.Time `json:"expiresAt" example:"2026-12-07T23:30:00Z"`
 	// Danger is null when the forecast doesn't rate the day.
-	Danger   *HistoryDanger   `json:"danger"`
+	Danger *HistoryDanger `json:"danger"`
+	// Problems is empty when the forecast lists none, and null when Medi didn't read them, so they are not known.
 	Problems []HistoryProblem `json:"problems"`
 	// BottomLine is HTML with only basic formatting tags and http(s) links.
 	BottomLine string `json:"bottomLine"`
@@ -299,7 +300,7 @@ func newHistoryAvalanche(a *history.Avalanches) *HistoryAvalanche {
 	}
 	out := &HistoryAvalanche{
 		Zone: HistoryName{ID: a.ZoneID, Name: a.ZoneName}, Center: HistoryName{ID: a.CenterID, Name: a.CenterName},
-		URL: a.SourceURL, IssuedAt: a.IssuedAt.UTC(), Problems: make([]HistoryProblem, len(a.Problems)), BottomLine: a.BottomLine,
+		URL: a.SourceURL, IssuedAt: a.IssuedAt.UTC(), BottomLine: a.BottomLine,
 	}
 	if !a.ValidUntil.IsZero() {
 		until := a.ValidUntil.UTC()
@@ -311,6 +312,10 @@ func newHistoryAvalanche(a *history.Avalanches) *HistoryAvalanche {
 		}
 		out.Danger = &HistoryDanger{Upper: band(a.Today.Upper), Middle: band(a.Today.Middle), Lower: band(a.Today.Lower)}
 	}
+	if a.ProblemsSkipped {
+		return out
+	}
+	out.Problems = make([]HistoryProblem, len(a.Problems))
 	for i, p := range a.Problems {
 		r := toProblemResponse(avalanche.StoredProblem(p.Name, p.Rank, p.Likelihood, p.Sizes, p.Locations))
 		out.Problems[i] = HistoryProblem{Type: p.Type, Name: r.Name, Rank: r.Rank, Likelihood: r.Likelihood,

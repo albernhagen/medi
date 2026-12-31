@@ -314,17 +314,32 @@ func TestEveryAlbertaStationHasItsOwnFile(t *testing.T) {
 	}
 }
 
-// The avalanche history's nightly step reads these two when it runs without its samples.
-func TestACentersProductsCanBeListedAndReadByID(t *testing.T) {
+// The avalanche history's nightly step and its US backfill read these two when they run without the samples.
+func TestACentersPastProductsCanBeListedAndReadByID(t *testing.T) {
 	mustNotMissAny(t)
 	client := nac.NewClient(quiet, userAgent)
-	products, err := client.GetProducts(t.Context(), "NWAC", "2027-01-01", "2027-01-02")
-	if err != nil || len(products) != 10 {
+	// Days gone by in every zone, whatever the hour: a forecast for each of the center's 10 zones and 8 days.
+	last := time.Now().UTC().AddDate(0, 0, -2)
+	products, err := client.GetProducts(t.Context(), "NWAC", last.AddDate(0, 0, -7).Format(time.DateOnly), last.Format(time.DateOnly))
+	if err != nil || len(products) != 80 {
 		t.Fatalf("%d products, %v", len(products), err)
 	}
-	one, err := client.GetProductByID(t.Context(), products[0].Id)
-	if err != nil || one.Id != products[0].Id || len(one.ForecastAvalancheProblems) == 0 {
-		t.Errorf("%+v, %v", one, err)
+	ids := map[int]bool{}
+	for _, p := range products {
+		ids[p.Id] = true
+	}
+	if len(ids) != 80 {
+		t.Errorf("%d distinct IDs, want 80", len(ids))
+	}
+	for _, listed := range []nac.Product{products[0], products[79]} {
+		one, err := client.GetProductByID(t.Context(), listed.Id)
+		if err != nil || one.Id != listed.Id || !one.PublishedTime.Equal(listed.PublishedTime) || len(one.ForecastAvalancheProblems) == 0 {
+			t.Errorf("%+v, %v; want the forecast of %s", one, err, listed.PublishedTime)
+		}
+	}
+	now := time.Now().UTC()
+	if future, err := client.GetProducts(t.Context(), "NWAC", now.AddDate(0, 0, 1).Format(time.DateOnly), now.AddDate(0, 0, 3).Format(time.DateOnly)); err != nil || len(future) != 0 {
+		t.Errorf("days to come gave %d products, %v", len(future), err)
 	}
 }
 

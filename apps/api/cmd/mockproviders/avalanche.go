@@ -82,7 +82,7 @@ func (p *proxy) centerProduct(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, map[string]any{
-			"id": productID(z) + 1, "product_type": kind, "status": "published",
+			"id": productID(z, at) + 1, "product_type": kind, "status": "published",
 			"published_time": at.UTC(), "expires_time": at.Add(forecastLife).UTC(),
 			"bottom_line":       "<p>Made-up avalanche warning for testing: heavy snow and wind make very dangerous conditions.</p>",
 			"hazard_discussion": "<p>Made up for testing. Stay off slopes steeper than 30 degrees and out from under them.</p>",
@@ -92,22 +92,30 @@ func (p *proxy) centerProduct(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// productID is the ID of a zone's forecast. The recorded zone IDs are far below 100,000.
-func productID(z zone) int { return 900000 + 2*z.ID }
+// productIDs is how many product IDs each day has.
+const productIDs = 1_000_000
 
+// productID is the ID of a zone's forecast issued at a time: the day, then the zone. The recorded zone IDs are
+// far below 100,000. Forecasts come out at 04:00 local time, which is the same date in UTC in every US zone.
+func productID(z zone, at time.Time) int { return int(at.Unix()/86400)*productIDs + 2*z.ID }
+
+// centerForecast is the zone's forecast that is in force now.
 func (p *proxy) centerForecast(z zone) map[string]any {
-	at := issued(p.now(), zoneOf(z.Properties.Timezone))
+	return centerForecastAt(z, issued(p.now(), zoneOf(z.Properties.Timezone)))
+}
+
+func centerForecastAt(z zone, at time.Time) map[string]any {
 	expires := at.Add(forecastLife)
 	level, _, _, _ := zoneDanger(z.ID)
 	problem := func(rank, id int, name, likelihood, discussion string, location, size []string) map[string]any {
 		return map[string]any{
-			"id": 10*productID(z) + rank, "forecast_id": productID(z), "avalanche_problem_id": id, "rank": rank,
+			"id": 10*productID(z, at) + rank, "forecast_id": productID(z, at), "avalanche_problem_id": id, "rank": rank,
 			"name": name, "likelihood": likelihood, "location": location, "size": size,
 			"discussion": "<p>" + discussion + "</p>", "problem_description": "", "icon": "", "media": nil,
 		}
 	}
 	return map[string]any{
-		"id": productID(z), "product_type": "forecast", "status": "published", "author": "Made-up forecaster",
+		"id": productID(z, at), "product_type": "forecast", "status": "published", "author": "Made-up forecaster",
 		"published_time": at.UTC(), "expires_time": expires.UTC(), "created_at": at.UTC(), "updated_at": at.UTC(),
 		"start_date": at.UTC(), "end_date": expires.UTC(), "danger_rating": level,
 		"bottom_line": "<p>Made-up forecast for testing. Fresh wind slabs sit on a weak layer on shaded slopes. " +
@@ -132,12 +140,31 @@ func (p *proxy) centerForecast(z zone) map[string]any {
 	}
 }
 
-// centerProducts is a center's list of products: today's made-up forecast of each of its zones.
+// maxProductDays is the longest range of days one product list covers here.
+const maxProductDays = 31
+
+// centerProducts is a center's list of products: a made-up forecast of each of its zones for each day asked for
+// that has one by now.
 func (p *proxy) centerProducts(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	first, err1 := time.Parse(time.DateOnly, q.Get("date_start"))
+	last, err2 := time.Parse(time.DateOnly, q.Get("date_end"))
+	if err1 != nil || err2 != nil || last.After(first.AddDate(0, 0, maxProductDays)) {
+		p.unknown(w, r, "products without days as YYYY-MM-DD, or for more than 31 days")
+		return
+	}
 	out := []map[string]any{}
 	for _, z := range p.recorded.zones {
-		if z.Properties.CenterID == r.URL.Query().Get("avalanche_center_id") {
-			product := p.centerForecast(z)
+		if z.Properties.CenterID != q.Get("avalanche_center_id") {
+			continue
+		}
+		loc := zoneOf(z.Properties.Timezone)
+		for day := first; !day.After(last); day = day.AddDate(0, 0, 1) {
+			at := issuedOn(day, loc)
+			if at.After(p.now()) {
+				break
+			}
+			product := centerForecastAt(z, at)
 			delete(product, "forecast_avalanche_problems") // only the answer by ID has them
 			out = append(out, product)
 		}
@@ -146,13 +173,24 @@ func (p *proxy) centerProducts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *proxy) centerProductByID(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		badRequest(w, err)
+		return
+	}
 	for _, z := range p.recorded.zones {
-		if strconv.Itoa(productID(z)) == r.PathValue("id") {
-			writeJSON(w, p.centerForecast(z))
+		at := issuedOn(time.Unix(int64(id/productIDs)*86400, 0).UTC(), zoneOf(z.Properties.Timezone))
+		if productID(z, at) == id && !at.After(p.now()) {
+			writeJSON(w, centerForecastAt(z, at))
 			return
 		}
 	}
 	http.NotFound(w, r)
+}
+
+// issuedOn is when a day's forecast comes out in a zone's time.
+func issuedOn(day time.Time, loc *time.Location) time.Time {
+	return time.Date(day.Year(), day.Month(), day.Day(), issueHour, 0, 0, 0, loc)
 }
 
 func (p *proxy) canadaAreas(w http.ResponseWriter, _ *http.Request) { writeJSON(w, p.recorded.areas) }

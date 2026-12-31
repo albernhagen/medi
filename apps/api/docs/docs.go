@@ -5128,6 +5128,7 @@ const docTemplate = `{
                     "example": "2026-12-06T23:30:00Z"
                 },
                 "problems": {
+                    "description": "Problems is empty when the forecast lists none, and null when Medi didn't read them, so they are not known.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.HistoryProblem"

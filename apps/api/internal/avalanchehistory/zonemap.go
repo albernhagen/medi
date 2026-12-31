@@ -57,19 +57,27 @@ func (t MapTile) ID() string { return tileID(t.Country, t.South, t.West, t.Day) 
 // Find returns the first zone that holds a point of the tile.
 func (t MapTile) Find(latitude, longitude float64) (MapZone, bool) {
 	for _, zone := range t.Zones {
-		for _, polygon := range zone.Outline {
-			inside := false
-			for _, ring := range polygon {
-				if inRing(latitude, longitude, ring) {
-					inside = !inside
-				}
-			}
-			if inside {
-				return zone, true
-			}
+		if holds(zone.Outline, latitude, longitude) {
+			return zone, true
 		}
 	}
 	return MapZone{}, false
+}
+
+// holds reports whether a point is inside an outline.
+func holds(outline Outline, latitude, longitude float64) bool {
+	for _, polygon := range outline {
+		inside := false
+		for _, ring := range polygon {
+			if inRing(latitude, longitude, ring) {
+				inside = !inside
+			}
+		}
+		if inside {
+			return true
+		}
+	}
+	return false
 }
 
 // inRing reports whether a point is inside a ring, by counting the edges a line east of it crosses.

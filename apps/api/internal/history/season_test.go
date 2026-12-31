@@ -65,6 +65,25 @@ func TestSeasonOf_GivesEachProblemsFirstDayAndCurrentRun(t *testing.T) {
 	}
 }
 
+// A backfilled day whose problems were never read says nothing about them.
+func TestSeasonOf_GivenADayWhoseProblemsWereNotRead_ThenItCountsAsADayWithNoForecast(t *testing.T) {
+	for listed, want := range map[string]int{"ww?": 2, "ww-": 2, "w?w": 1, "w-w": 1, "w?.": 0} {
+		got := SeasonOf(days(len(listed), func(i int, d *Day) {
+			switch listed[i] {
+			case 'w':
+				d.Avalanche = &Avalanches{Record: avalanchehistory.Record{Problems: []avalanchehistory.Problem{{Type: "windslab"}}}}
+			case '?':
+				d.Avalanche = &Avalanches{Record: avalanchehistory.Record{ProblemsSkipped: true}}
+			case '.':
+				d.Avalanche = &Avalanches{}
+			}
+		})).Problems
+		if len(got) != 1 || got[0].FirstDay != "2026-12-01" || got[0].CurrentDays != want {
+			t.Errorf("%s: problems = %+v, want %d current days", listed, got, want)
+		}
+	}
+}
+
 func TestSeasonOf_ReadsSnowAndFreezingFromTheStation(t *testing.T) {
 	// -1 is a day with no reading.
 	snow := []float64{0, 2, 10, 8, 1, 0, 0.4, -1, 0, 5, 0, 0, 0, 0}

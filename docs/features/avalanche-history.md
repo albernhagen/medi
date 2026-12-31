@@ -4,7 +4,7 @@ MEDI-674, [ADR-0246](../architecture/adr/0246-save-avalanche-forecasts-each-nigh
 
 ## Product
 
-No user-visible change yet. [`GET /history`](area-history.md) reads the records. Each morning Medi saves every zone's avalanche forecast as the center issued it, for the US and Canada. Until now only the newest forecast was held. The history starts on the first morning this ran. For Canada, the [backfill](canadian-avalanche-backfill.md) fills in the earlier days from October 1, 2026.
+No user-visible change yet. [`GET /history`](area-history.md) reads the records. Each morning Medi saves every zone's avalanche forecast as the center issued it, for the US and Canada. Until now only the newest forecast was held. The history starts on the first morning this ran. Two backfills fill in the earlier days from October 1, 2026: [Canada's](canadian-avalanche-backfill.md) and the [US one](avalanche-history-backfill.md).
 
 ## How it works
 
@@ -16,6 +16,7 @@ The step runs in the `digest` command after the emails and the other steps, in e
 4. For each forecast with a record missing, it reads the avalanche problems once, then stores a record for every zone the forecast lists.
 5. It stores the day's zone map once: the outline of every zone, from the map layer it already has and one more call to Avalanche Canada.
 6. It runs Canada's [backfill](canadian-avalanche-backfill.md) for up to 10 past days.
+7. It runs the [US backfill](avalanche-history-backfill.md) for up to 40 calls.
 
 A record is never changed. A later issue for the same zone and day is stored beside it, so the last one for a day is the one with the latest `issuedAt`.
 
@@ -42,6 +43,7 @@ A step of the `digest` command, not a new component. `internal/avalanchehistory`
 | `danger[].upper` and the others       | `level` is 1 to 5, or 0 for no rating. `given` is the source's own value, such as `2`, `-1`, `considerable` or `earlyseason`                                          |
 | `danger[].overall`                    | The center's own overall level for the first day when it gives one, else the highest band's                                                                           |
 | `problems`                            | Each has `type` (the source's code), `name`, `rank`, `likelihood`, `sizes` (smallest and largest) and `locations` (such as `north upper`). Canada's rank is the order |
+| `problemsSkipped`                     | True when the US backfill stored the record without reading its problems, so `problems` is empty but not known. Absent otherwise                                      |
 | `bottomLine`                          | The bottom line (US) or highlights (Canada), as sanitised HTML                                                                                                        |
 | `recordedAt`                          | When Medi stored it                                                                                                                                                   |
 
@@ -51,9 +53,9 @@ A step of the `digest` command, not a new component. `internal/avalanchehistory`
 
 ## Limits and failures
 
-- At most 150 calls a run for both sources, 0.3 seconds apart, and 3 minutes. The backfill has its own 10 calls, inside the 3 minutes.
+- At most 150 calls a run for both sources, 0.3 seconds apart, and 3 minutes. Canada's backfill has its own 10 calls and the US one its own 40, inside the 3 minutes.
 - A center or forecast that can't be read is logged and skipped. The next run, 15 minutes later, tries again.
-- A zone map that can't be read or stored is logged and tried again by the next run. A day left without one shows no avalanche forecast in `GET /history`, although its records are stored. That includes the past days the backfill fills in.
+- A zone map that can't be read or stored is logged and tried again by the next run. A day left without one shows no avalanche forecast in `GET /history`, although its records are stored. That includes the past days the backfills fill in.
 - A 403 or 429 stops the calls to that source for the run; the other source is still stored.
 - Nothing here changes the emails, the digest's report or its exit code.
 
