@@ -70,6 +70,19 @@ describe("lightOver, a day", () => {
     expect(word({ low: fill(100), humidity: [], visibility: [] })).toBe("flat-light");
   });
 
+  it("GivenConditionsWithAGap_WhenDecided_ThenAnHourWithoutThemCountsAsNotSockedIn", () => {
+    // Half the daytime is known to be socked in, whatever the other hours were.
+    expect(word({ low: first(5, 80, null), humidity: fill(95) })).toBe("socked-in");
+    expect(word({ low: fill(80), humidity: first(5, 95, null), visibility: [] })).toBe("socked-in");
+    // Four of ten is short of half, though every hour with a value is socked in.
+    expect(word({ low: first(4, 80, null), humidity: fill(95) })).toBe("mixed-sun");
+  });
+
+  it("GivenMiddleOrLowCloudWithAGap_WhenDecided_ThenTheirTestIsSkipped", () => {
+    expect(word({ mid: first(9, 100, null) })).toBe("mixed-sun");
+    expect(word({ low: first(9, 100, null) })).toBe("mixed-sun");
+  });
+
   it("GivenSeveralModels_WhenDecided_ThenTheCloudIsTheMeanOfTheirMeansInWholePercent", () => {
     expect(day({ cloud: [first(5, 100, 50), fill(66)] })).toEqual({
       light: "flat-light",

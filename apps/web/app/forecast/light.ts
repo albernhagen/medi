@@ -98,7 +98,8 @@ function isSockedHour(v: LightValues, i: number): boolean {
  * The light over the given hours: a day's daytime hours, or one hour on its own. The first that fits,
  * in order: Socked in, Flat light, Bluebird, Mixed sun. A model counts only with a cloud value at
  * every hour; null when none has. The cloud is compared as the whole percent the page shows, so the
- * word and the number beside it never disagree. A test whose values are missing is skipped.
+ * word and the number beside it never disagree. An hour whose own values are missing counts as not
+ * socked in, and the middle plus low cloud test is skipped when either has a gap.
  */
 export function lightOver(v: LightValues, hours: number[]): DayLight | null {
   const byModel = v.cloud.flatMap((model) => meanOver(model, hours) ?? []);

@@ -18,7 +18,9 @@ An hour's word uses the same tests on that hour alone.
 - **Daytime** is from sunrise to sunset, or 6 AM to 6 PM local on a date missing either one. An hour counts by the time it starts.
 - **Total cloud** is the mean of the models' daytime means, from every model but AIGFS. A model with a gap in the daytime is left out of that day. The mean is rounded to the whole percent the card shows before it is compared, so "70% cloud" is always Flat light or Socked in.
 - **Snow or rain** falls in an hour when the weather symbols say so: more than half the models have 0.05″ of snow or more, or the middle model has 0.01″ of rain or more.
-- Low cloud, middle cloud, visibility and humidity are the point's own values. Without them, or with a gap in the ones a test needs, that test is skipped and there is still a word.
+- Low cloud, middle cloud, visibility and humidity are the point's own values. Without them there is still a word, from the other tests. When only some hours are missing:
+  - **Socked in:** an hour without the values it needs counts as not socked in. The day is still Socked in when at least half of all its daytime hours are known to be.
+  - **Middle plus low cloud:** a gap in either one skips this test for the day.
 - With no cloud data from any model, there is no word.
 
 ## On the day cards
@@ -44,4 +46,4 @@ The sky word keeps its own rule, from the weather codes. The two can differ: "Sn
 - `apps/web/app/forecast/held.tsx` keeps the room for the longest text (MEDI-620). It moved out of `charts.tsx` so the day cards can use it.
 - The API already sent each model's hourly `cloudCover`. `medi-api-client.ts` now keeps it as an optional field. A missing or unreadable list leaves out that model's cloud only.
 - The page works the light out on the server and sends the charts one word per hour, not each model's cloud.
-- Tests: `light.test.ts` (each side of every cut point, night, 12-hour and tied cells) and `light-page.test.tsx` (the cards, the strip and its colours).
+- Tests: `light.test.ts` (each side of every cut point, night, 12-hour and tied cells) and `light-page.test.tsx` (the cards, the strip, its colours, and that the forecast page passes it the light).

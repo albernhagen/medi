@@ -2,13 +2,20 @@
 // page draws them. The rule is tested in light.test.ts.
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SnowField } from "./charts";
 import { DayStrip } from "./day-strip-view";
 import type { ApiForecast } from "./forecast";
+import { ForecastScreen } from "./forecast-screen";
 import { LIGHT_WORDS, LIGHTS, type HourLight } from "./light";
 import { sampleForecast } from "./sample";
 import { buildForecastView } from "./view";
+
+// The page's header reads the app router, which only Next.js mounts.
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: () => {} }),
+}));
 
 const NOW = new Date("2026-02-20T00:30:00Z");
 const forecast = sampleForecast();
@@ -176,6 +183,35 @@ describe("the Light strip", () => {
     const lines = [...html.slice(at).matchAll(/<p><strong>(.*?):<\/strong>/g)].map((m) => m[1]);
     expect(html.slice(at)).toContain("<summary>What the light words mean</summary>");
     expect(lines).toEqual(LIGHTS.map((light) => LIGHT_WORDS[light]));
+  });
+});
+
+describe("the Light strip on the forecast page", () => {
+  const input = { latitude: "39.11539", longitude: "-107.65840" };
+  const page = (probabilities?: Promise<null>) =>
+    renderToStaticMarkup(
+      <ForecastScreen
+        shown="weather"
+        state={{ status: "ready", input, forecast }}
+        now={NOW}
+        probabilities={probabilities}
+      />,
+    );
+
+  // The page draws the charts one way without the chance bands and another while they stream in.
+  it.each([
+    ["no chance bands", () => page()],
+    ["the chance bands on the way", () => page(new Promise(() => {}))],
+  ])("Given_%s_WhenThePageIsDrawn_ThenTheStripHasTheForecastsOwnLight", (_, draw) => {
+    const html = draw();
+    expect(strip(html)).toMatch(/class="light-cell light-/);
+    expect(reading(html)).not.toBe("Light: —");
+    const list = /aria-label="Daytime light by day">(.*?)<\/ul>/.exec(row(html))![1]!;
+    const words = [...list.matchAll(/<li>[^<]*: ([^<]*)<\/li>/g)].map((m) => m[1]);
+    expect(words.length).toBeGreaterThan(0);
+    expect(words).toEqual(
+      view.light.days.slice(0, words.length).map((d) => LIGHT_WORDS[d.light!.light]),
+    );
   });
 });
 
