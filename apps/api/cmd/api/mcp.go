@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -29,21 +31,16 @@ const (
 	mcpMaxBodyBytes = 64 << 10
 )
 
-// InviteChecker says whether an email is on the invite list; *auth.Service satisfies it.
-type InviteChecker interface {
-	CheckInvited(ctx context.Context, email string) error
-}
-
 // mcpConnection is what the routes that connect Claude to Medi need (MEDI-830, ADR-0333).
 type mcpConnection struct {
 	oauth   *mcpauth.Service
-	invites InviteChecker
+	invites mcpauth.InviteChecker
 	limiter *ratelimit.Limiter
 }
 
 // newMCPConnection returns nil, and so no route for Claude exists, when there is no Firebase project or
 // MEDI_PUBLIC_URL is not the site's https address. transport is nil outside tests.
-func newMCPConnection(cfg *config.Config, logger *slog.Logger, client *firestorerest.Client, invites InviteChecker, transport http.RoundTripper) *mcpConnection {
+func newMCPConnection(cfg *config.Config, logger *slog.Logger, client *firestorerest.Client, invites mcpauth.InviteChecker, transport http.RoundTripper) *mcpConnection {
 	if strings.TrimSpace(cfg.Auth.ProjectID) == "" || strings.TrimSpace(cfg.Invites.PublicURL) == "" {
 		return nil
 	}
@@ -54,7 +51,8 @@ func newMCPConnection(cfg *config.Config, logger *slog.Logger, client *firestore
 	}
 	return &mcpConnection{
 		oauth: mcpauth.NewService(mcpauth.Options{
-			Issuer: issuer, Store: firestoregrants.New(client), Documents: clientdocs.New(cfg.App.UserAgent, transport), Now: time.Now,
+			Issuer: issuer, Store: firestoregrants.New(client), Documents: clientdocs.New(cfg.App.UserAgent, transport),
+			Invites: invites, Now: time.Now,
 		}),
 		invites: invites,
 		limiter: ratelimit.New(ratelimit.PerInstance(mcpCallsPerMinute, cfg.RateLimit.MaxInstances), time.Now),
@@ -76,7 +74,7 @@ func (app *App) registerMCPRoutes(signedIn gin.IRoutes) {
 	// and starts no messages), behind the same check.
 	handler := gin.WrapH(app.newMCPHandler())
 	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
-		app.router.Handle(method, "/mcp", app.requireMCPToken, app.limitMCP, handler)
+		app.router.Handle(method, "/mcp", app.requireMCPToken, app.limitMCP, refuseMCPBatch, handler)
 	}
 }
 
@@ -121,6 +119,24 @@ func (app *App) logMCPOutage(err error) {
 
 // limitMCP answers 429 when the user has sent more than mcpCallsPerMinute calls this minute.
 func (app *App) limitMCP(c *gin.Context) { limitUser(c, app.mcp.limiter) }
+
+// refuseMCPBatch answers 400 to a JSON-RPC batch: a list of calls in one body, which limitMCP would count as
+// one. MCP dropped batches in 2025-06-18, but the SDK still runs them for a client that names an older version,
+// or none.
+func refuseMCPBatch(c *gin.Context) {
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, mcpMaxBodyBytes))
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, ErrorResponse{Error: "the body is too large", Code: errorCodeInvalidRequest})
+	case err != nil:
+		c.AbortWithStatusJSON(http.StatusBadRequest, ErrorResponse{Error: "the body can't be read", Code: errorCodeInvalidRequest})
+	case bytes.HasPrefix(bytes.TrimLeft(body, " \t\r\n"), []byte("[")):
+		c.AbortWithStatusJSON(http.StatusBadRequest, ErrorResponse{Error: "send one call at a time, not a batch", Code: errorCodeInvalidRequest})
+	default:
+		c.Request.Body = io.NopCloser(bytes.NewReader(body))
+	}
+}
 
 // newMCPHandler serves the tools over Streamable HTTP, MCP's transport. It keeps nothing between calls, so any
 // API instance can answer any call.

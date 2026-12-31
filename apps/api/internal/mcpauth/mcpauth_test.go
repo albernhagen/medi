@@ -47,15 +47,21 @@ func (d *documents) Fetch(_ context.Context, address string) ([]byte, error) {
 
 type fixture struct {
 	*mcpauth.Service
-	store *mcpauthtest.Store
-	docs  *documents
-	now   time.Time
+	store   *mcpauthtest.Store
+	docs    *documents
+	invites *invites
+	now     time.Time
 }
 
+// invites invites everyone, unless err is set.
+type invites struct{ err error }
+
+func (i *invites) CheckInvited(context.Context, string) error { return i.err }
+
 func newFixture() *fixture {
-	f := &fixture{store: mcpauthtest.NewStore(), docs: &documents{}, now: time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)}
+	f := &fixture{store: mcpauthtest.NewStore(), docs: &documents{}, invites: &invites{}, now: time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)}
 	f.Service = mcpauth.NewService(mcpauth.Options{
-		Issuer: issuer, Store: f.store, Documents: f.docs, Now: func() time.Time { return f.now },
+		Issuer: issuer, Store: f.store, Documents: f.docs, Invites: f.invites, Now: func() time.Time { return f.now },
 	})
 	return f
 }
@@ -461,6 +467,65 @@ func TestExchange_GivenARefreshTokenOfAnotherClientOrKind_ThenInvalidGrant(t *te
 	}
 	if _, err := f.Exchange(ctx, refreshRequest(tokens.Refresh)); err != nil {
 		t.Errorf("the refresh token no longer works: %v", err)
+	}
+}
+
+func TestExchange_GivenAnEmailTakenOffTheInviteList_ThenInvalidGrantEvenIfInvitedAgain(t *testing.T) {
+	f := newFixture()
+	tokens, code := f.connect(t), f.approve(t)
+	f.now = f.now.Add(59 * time.Second)
+	made := len(f.store.Grants())
+
+	f.invites.err = auth.ErrNotInvited
+	_, err := f.Exchange(ctx, codeRequest(code))
+	wantCode(t, err, "invalid_grant")
+	_, err = f.Exchange(ctx, refreshRequest(tokens.Refresh))
+	wantCode(t, err, "invalid_grant")
+	if n := len(f.store.Grants()); n != made-2 { // the code and the refresh token are gone, and nothing is new
+		t.Errorf("%d grants, want %d", n, made-2)
+	}
+	f.invites.err = nil
+	_, err = f.Exchange(ctx, refreshRequest(tokens.Refresh))
+	wantCode(t, err, "invalid_grant")
+}
+
+func TestExchange_GivenTheInviteListCantBeRead_ThenUnavailableAndTheRefreshTokenStillWorks(t *testing.T) {
+	f := newFixture()
+	tokens, code := f.connect(t), f.approve(t)
+	f.invites.err = auth.ErrInvitesUnavailable
+	for name, req := range map[string]mcpauth.TokenRequest{"code": codeRequest(code), "refresh": refreshRequest(tokens.Refresh)} {
+		if _, err := f.Exchange(ctx, req); !errors.Is(err, mcpauth.ErrUnavailable) {
+			t.Errorf("%s: %v, want ErrUnavailable", name, err)
+		}
+	}
+	f.invites.err = nil
+	if _, err := f.Exchange(ctx, refreshRequest(tokens.Refresh)); err != nil {
+		t.Errorf("the list is back: %v", err)
+	}
+}
+
+func TestExchange_GivenARefreshTokenUsedInALoop_ThenAtMost30GrantsAnHourForThatPerson(t *testing.T) {
+	f := newFixture()
+	tokens := f.connect(t)
+	var err error
+	for range 100 {
+		if _, err = f.Exchange(ctx, refreshRequest(tokens.Refresh)); err != nil {
+			break
+		}
+	}
+	// The code was the first of the 30, and is deleted.
+	if n := len(f.store.Grants()); n != 29 || !errors.Is(err, mcpauth.ErrBusy) {
+		t.Errorf("%d grants, %v; want 29 and ErrBusy", n, err)
+	}
+	if _, err := f.Approve(ctx, friend, goodRequest()); !errors.Is(err, mcpauth.ErrBusy) {
+		t.Errorf("a new code: %v, want ErrBusy", err)
+	}
+	if _, err := f.Approve(ctx, auth.User{UID: "uid-2", Email: "other@example.com"}, goodRequest()); err != nil {
+		t.Errorf("another person: %v", err)
+	}
+	f.now = f.now.Add(time.Hour)
+	if _, err := f.Exchange(ctx, refreshRequest(tokens.Refresh)); err != nil {
+		t.Errorf("an hour later: %v", err)
 	}
 }
 

@@ -38,6 +38,10 @@ const (
 	RefreshRenewal = 7 * 24 * time.Hour
 	// MaxLookupsPerMinute caps the grants one process looks up, whoever asks: anyone can send a made-up token.
 	MaxLookupsPerMinute = 120
+	// MaxGrantsPerHour caps the codes and tokens one process makes for one person. Each is a document in the
+	// store, and someone with a refresh token could otherwise make them as fast as the lookups allow. Normal use
+	// is one an hour for each connection, and three to connect.
+	MaxGrantsPerHour = 30
 
 	// tokenBytes is the size of every code and token: 256 random bits.
 	tokenBytes = 32
@@ -50,11 +54,12 @@ const (
 var (
 	// ErrInvalidToken means the access token is not one Medi gave out, or has expired. The caller answers 401.
 	ErrInvalidToken = errors.New("not a valid access token")
-	// ErrBusy means this process reached a cap for the minute. The caller answers 503.
-	ErrBusy = errors.New("too many sign-in checks this minute")
+	// ErrBusy means this process reached one of its caps. The caller answers 503.
+	ErrBusy = errors.New("too many sign-in checks right now")
 	// ErrNotFound is the Store's answer when it holds no such grant.
 	ErrNotFound = errors.New("no such grant")
-	// ErrUnavailable means the grants or the client's document could not be read. The caller answers 503.
+	// ErrUnavailable means the grants, the invite list or the client's document could not be read. The caller
+	// answers 503.
 	ErrUnavailable = errors.New("can't be checked right now")
 )
 
@@ -117,12 +122,20 @@ type Store interface {
 	Take(ctx context.Context, id string) (Grant, error)
 }
 
+// InviteChecker says whether an email is still on the invite list: nil when it is, auth.ErrNotInvited when it
+// is not, and any other error when the list can't be read. *auth.Service satisfies it.
+type InviteChecker interface {
+	CheckInvited(ctx context.Context, email string) error
+}
+
 // Options configures a Service.
 type Options struct {
 	// Issuer is the site's origin, from Origin.
 	Issuer    string
 	Store     Store
 	Documents Documents
+	// Invites is asked before any token is made.
+	Invites InviteChecker
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -131,8 +144,10 @@ type Options struct {
 type Service struct {
 	issuer  string
 	store   Store
+	invites InviteChecker
 	now     func() time.Time
 	lookups *ratelimit.Limiter
+	made    *ratelimit.Limiter
 
 	documents Documents
 	clients   *ttlcache.Cache[client]
@@ -146,8 +161,9 @@ func NewService(opts Options) *Service {
 		now = time.Now
 	}
 	return &Service{
-		issuer: opts.Issuer, store: opts.Store, now: now,
+		issuer: opts.Issuer, store: opts.Store, invites: opts.Invites, now: now,
 		lookups:   ratelimit.New(MaxLookupsPerMinute, now),
+		made:      ratelimit.NewWindow(MaxGrantsPerHour, time.Hour, now),
 		documents: opts.Documents,
 		clients:   ttlcache.New[client](maxClients),
 		fetches:   ratelimit.New(maxFetchesPerMinute, now),
@@ -353,8 +369,18 @@ func (s *Service) exchangeCode(ctx context.Context, req TokenRequest) (Tokens, e
 	if grant.ClientID != req.ClientID || grant.RedirectURI != req.RedirectURI || !verifies(req.CodeVerifier, grant.CodeChallenge) {
 		return Tokens{}, errDeadCode
 	}
+	invited, err := s.isInvited(ctx, grant)
+	if err != nil {
+		return Tokens{}, err
+	}
+	if !invited {
+		return Tokens{}, errDeadCode
+	}
 	return s.issue(ctx, grant, "")
 }
+
+// errDeadRefresh is one answer for every way a refresh token can fail.
+var errDeadRefresh = refuse(CodeInvalidGrant, "the refresh token has expired or doesn't match this client")
 
 func (s *Service) refresh(ctx context.Context, req TokenRequest) (Tokens, error) {
 	if req.RefreshToken == "" {
@@ -365,7 +391,18 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest) (Tokens, error)
 		return Tokens{}, err
 	}
 	if err != nil || grant.ClientID != req.ClientID {
-		return Tokens{}, refuse(CodeInvalidGrant, "the refresh token has expired or doesn't match this client")
+		return Tokens{}, errDeadRefresh
+	}
+	invited, err := s.isInvited(ctx, grant)
+	if err != nil {
+		return Tokens{}, err
+	}
+	if !invited {
+		// Deleted, so it stays dead if the person is invited again: whoever holds it may not be them.
+		if _, err := s.store.Take(ctx, GrantID(KindRefresh, req.RefreshToken)); err != nil && !errors.Is(err, ErrNotFound) {
+			return Tokens{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		return Tokens{}, errDeadRefresh
 	}
 	keep := req.RefreshToken
 	if grant.ExpiresAt.Sub(s.now()) < RefreshRenewal {
@@ -373,6 +410,19 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest) (Tokens, error)
 		keep = ""
 	}
 	return s.issue(ctx, grant, keep)
+}
+
+// isInvited reports whether the grant's person is still on the invite list.
+func (s *Service) isInvited(ctx context.Context, grant Grant) (bool, error) {
+	err := s.invites.CheckInvited(ctx, grant.Email)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, auth.ErrNotInvited):
+		return false, nil
+	default:
+		return false, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
 }
 
 // issue makes an access token for the grant's person and client, and a refresh token unless there is one to keep.
@@ -423,8 +473,12 @@ func (s *Service) find(ctx context.Context, kind Kind, token string, read func(c
 	return grant, nil
 }
 
-// create stores the grant under a new random token and returns the token.
+// create stores the grant under a new random token and returns the token, or ErrBusy when its person has had
+// MaxGrantsPerHour.
 func (s *Service) create(ctx context.Context, kind Kind, ttl time.Duration, grant Grant) (string, error) {
+	if ok, _ := s.made.Allow(grant.UserID); !ok {
+		return "", ErrBusy
+	}
 	raw := make([]byte, tokenBytes)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err

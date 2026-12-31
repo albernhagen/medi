@@ -19,7 +19,9 @@ MCP is the protocol Claude uses to call another product's tools. Claude's connec
 - **Random tokens, stored as hashes.** Each is 256 random bits. Firestore holds its SHA-256 with the user ID, email, client and expiry, so a copy of the database signs nobody in.
 - **Only Claude.** The client ID is the address of a JSON document on `claude.ai` or `claude.com`, which lists where codes may be sent. Any other host is refused before a request is made. There is no registration.
 - **Lifetimes:** a code 60 seconds and one use, an access token an hour, a refresh token 30 days. A refresh returns the same refresh token until under 7 days are left, then a new one, and the old one works until it expires. If an answer is lost on the way, the person stays signed in.
-- **The invite list still decides.** Each call to `/mcp` asks it, with the same 60-second memory as every other route.
+- **The invite list still decides.** Each call to `/mcp` and each request for a token asks it, with the same 60-second memory as every other route. A refresh token used by someone no longer invited is deleted, so it doesn't work if they are invited again.
+- **At most 30 codes and tokens an hour for one person** in one process, because each is a Firestore document. Normal use is one an hour for each connection.
+- **No batches.** The SDK still runs many calls sent in one body for older clients, which the limit would count as one call, so the API refuses them.
 - **The official Go SDK** (`github.com/modelcontextprotocol/go-sdk`) speaks the protocol, without sessions, so any API instance can answer any call. The token check in front of it is ours: the SDK's answers 500 when the invite list can't be read and uses the real clock.
 - **Off without `MEDI_PUBLIC_URL`.** The site's address is the token issuer. Without it none of these routes exist.
 
@@ -34,6 +36,6 @@ MCP is the protocol Claude uses to call another product's tools. Claude's connec
 ## Consequences
 
 - Each call to `/mcp` reads one Firestore document. One process looks up at most 120 a minute, real or made up.
-- Nobody can end one connection from Medi yet. Taking the person off the invite list stops it within a minute; so does deleting their documents in `mcpGrants` ([R-MEDI-830](../../security/risks/R-MEDI-830.md)).
-- Expired grants stay in Firestore until a TTL policy (Firestore's own clean-up rule) is added, but are refused all the same.
+- Nobody can end one connection from Medi yet. Taking the person off the invite list stops it within a minute; so does [deleting their tokens by hand](../../runbooks/end-claude-connection.md) ([R-MEDI-830](../../security/risks/R-MEDI-830.md)).
+- Expired grants stay in Firestore until a TTL policy (Firestore's own clean-up rule) on `expiresAt` is added, but are refused all the same. MEDI-830 leaves the policy to a ticket of its own, because it changes `infra/`. Until then the hourly cap bounds the growth: at most 720 small documents a day for one person, and about 24 for one connection in normal use.
 - If Claude moves its client document to another host, `internal/mcpauth/clients.go` needs a change.

@@ -11,7 +11,7 @@ In prod the API is private and only the web server can call it, so none of these
 | `GET /.well-known/oauth-protected-resource` (and with `/mcp`), `GET /.well-known/oauth-authorization-server` | Anyone                                | None                                                            | Fixed text from the site's address. No input, no data                                        |
 | `POST /oauth/token`                                                                                          | Anyone                                | A code with its PKCE verifier, or a refresh token               | Body up to 16 KB, form-encoded, each parameter once                                          |
 | `GET /oauth/request`, `POST /oauth/approve`                                                                  | Invited, signed-in users              | Firebase ID token (`requireSignIn`), and the 140-a-minute limit | The user comes only from the token. Every check runs again on approve                        |
-| `POST /mcp` (`GET` and `DELETE` answer 405)                                                                  | Claude, for a person who approved it  | An MCP access token, and the invite list on each call           | Body up to 64 KB, 60 calls a minute per person                                               |
+| `POST /mcp` (`GET` and `DELETE` answer 405)                                                                  | Claude, for a person who approved it  | An MCP access token, and the invite list on each call           | Body up to 64 KB, one call in each, 60 calls a minute per person                             |
 | Outbound: a client's document on `claude.ai` or `claude.com`                                                 | The API, when a signed-in person asks | None sent                                                       | 5-second timeout, 16 KB, no redirects, at most 30 a minute; kept an hour, a failure a minute |
 
 ## Credentials
@@ -34,10 +34,10 @@ Made by the API with `crypto/rand`, 256 bits each. Only their SHA-256 is stored,
 - **A code can't be sent elsewhere.** The redirect address must be one the client's document lists, character for character. Only the port may differ, and only for `http://localhost` and `http://127.0.0.1`. A refusal is shown on the page and never redirected.
 - **The redirect names the issuer** (`iss`), so Claude can tell Medi's answer from another server's.
 - **The client's name is outside text.** The API cuts it to one line of 100 printable characters; the consent page must still show it as text only.
-- **Removing an invite ends access** within 60 seconds, and an unreadable invite list lets nobody in.
+- **Removing an invite ends access** within 60 seconds. `/mcp` refuses the call, and `POST /oauth/token` makes no token and deletes the refresh token it was sent. An unreadable invite list lets nobody in and deletes nothing.
 - **Nothing secret in logs or errors.** A test runs each step and each failure and searches the log for the code, both tokens, the email and the user ID. The Firestore client's errors never hold a document's address.
 - **Answers with a token are `no-store`**, and a code or token in the address of `POST /oauth/token` is ignored, because addresses end up in request logs.
-- **Caps:** 120 grant lookups a minute per process, whoever asks. Text that can't be a token is refused without one.
+- **Caps:** 120 grant lookups a minute per process, whoever asks. Text that can't be a token is refused without one. One process makes at most 30 codes and tokens an hour for one person, so a stolen refresh token can't fill Firestore. A batch (many calls in one body) is refused, so it can't get around the 60 calls a minute.
 
 ## Open risks
 

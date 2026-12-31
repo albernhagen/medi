@@ -84,7 +84,8 @@ func newMCPFixture(t *testing.T, issuer string) *mcpFixture {
 		router: gin.New(), logger: logger, meService: me, ownerEmail: "owner@example.com",
 		mcp: &mcpConnection{
 			oauth: mcpauth.NewService(mcpauth.Options{
-				Issuer: issuer, Store: f.store, Documents: clientdocs.New("medi (test)", f.site), Now: f.clock,
+				Issuer: issuer, Store: f.store, Documents: clientdocs.New("medi (test)", f.site),
+				Invites: me, Now: f.clock,
 			}),
 			invites: me,
 			limiter: ratelimit.New(mcpCallsPerMinute, f.clock),
@@ -225,6 +226,33 @@ func TestMCP_GivenAnEmailTakenOffTheInviteList_ThenRefusedWithinTheInviteCacheTi
 	}
 }
 
+func TestOAuthToken_GivenAnEmailTakenOffTheInviteList_ThenItsRefreshTokenIsDeadForGood(t *testing.T) {
+	f := newMCPFixture(t, mcpTestIssuer)
+	tokens := f.connect(t, "friend@example.com")
+	form := url.Values{"grant_type": {"refresh_token"}, "client_id": {mcpauthtest.ClientID}, "refresh_token": {tokens.RefreshToken}}.Encode()
+	refresh := func() *httptest.ResponseRecorder { return f.send(http.MethodPost, "/oauth/token", "", formType, form) }
+
+	f.wait(auth.InviteCacheTTL)
+	f.invites.Err = errors.New("down")
+	if w := refresh(); w.Code != http.StatusServiceUnavailable {
+		t.Errorf("list down: %d %s, want 503", w.Code, w.Body)
+	}
+	f.invites.Err = nil
+	if w := refresh(); w.Code != http.StatusOK {
+		t.Fatalf("invited: %d %s", w.Code, w.Body)
+	}
+	f.invites.Remove("friend@example.com")
+	f.wait(auth.InviteCacheTTL)
+	if w := refresh(); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"invalid_grant"`) {
+		t.Errorf("removed: %d %s, want 400 invalid_grant", w.Code, w.Body)
+	}
+	f.invites.Add("friend@example.com")
+	f.wait(auth.InviteCacheTTL)
+	if w := refresh(); w.Code != http.StatusBadRequest {
+		t.Errorf("invited again: %d %s, want 400: the person must approve again", w.Code, w.Body)
+	}
+}
+
 func TestMCP_GivenTheListOrTheGrantsCantBeRead_Then503AndNobodyIn(t *testing.T) {
 	for name, breakIt := range map[string]func(*mcpFixture){
 		"invite list": func(f *mcpFixture) { f.invites.Err = errors.New("down") },
@@ -262,6 +290,31 @@ func TestMCP_GivenOneUserOver60CallsAMinute_Then429ForThemOnlyAndTheSiteStillAns
 	}
 	if w := f.send(http.MethodGet, "/me", f.firebaseToken("friend@example.com"), "", ""); w.Code != http.StatusOK {
 		t.Errorf("GET /me: %d, want 200: calls to /mcp must not count toward the site's limit", w.Code)
+	}
+}
+
+// The SDK runs every call of a JSON-RPC batch when the client names no protocol version, so a batch would count
+// as one call however many it holds.
+func TestMCP_GivenABatch_ThenRefused(t *testing.T) {
+	f := newMCPFixture(t, mcpTestIssuer)
+	token := f.connect(t, "friend@example.com").AccessToken
+	for name, body := range map[string]string{
+		"two calls":     "[" + whoamiCall + "," + strings.Replace(whoamiCall, `"id":1`, `"id":2`, 1) + "]",
+		"one call":      "[" + whoamiCall + "]",
+		"leading space": " \t\r\n[" + whoamiCall + "]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := f.send(http.MethodPost, "/mcp", token, "application/json", body)
+			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"invalid_request"`) {
+				t.Errorf("%d %s, want 400 invalid_request", w.Code, w.Body)
+			}
+		})
+	}
+	if w := f.send(http.MethodPost, "/mcp", token, "application/json", " \n"+whoamiCall); w.Code != http.StatusOK {
+		t.Errorf("one call after a space: %d %s", w.Code, w.Body)
+	}
+	if w := f.send(http.MethodPost, "/mcp", token, "application/json", strings.Repeat(" ", mcpMaxBodyBytes)+whoamiCall); w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("a body over the cap: %d, want 413", w.Code)
 	}
 }
 
