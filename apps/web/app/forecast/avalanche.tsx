@@ -27,6 +27,7 @@ import {
   type AvalancheShown,
   type Band,
   type DangerRow,
+  type ForecastDay,
   type StepScale,
 } from "./avalanche-forecast";
 import { hasWords, parseCenterHtml, type HtmlNode } from "./center-html";
@@ -218,21 +219,52 @@ export function AvalancheFrame({ children }: { children: ReactNode }) {
   );
 }
 
+/** How the line opens when it says which day the forecast is for (MEDI-781). */
+const FOR_DAY: Record<ForecastDay, string> = {
+  yesterday: "Yesterday's avalanche forecast, still in force, issued",
+  today: "Avalanche forecast for today, issued",
+  tomorrow: "Avalanche forecast for tomorrow, issued",
+};
+
 /**
- * "Issued Wed, Dec 24, 4:30 PM MST (3 hours ago), expires Thu, Dec 25, 4:30 PM MST" (MEDI-756). Old once it
- * has expired, which a page kept open can reach before the server says "No new avalanche forecast since".
+ * "Issued Wed, Dec 24, 4:30 PM MST (3 hours ago), expires Thu, Dec 25, 4:30 PM MST. " (MEDI-756), or with
+ * the day it is for, "Avalanche forecast for today, issued Wed, …". Old once it has expired, which a page
+ * kept open can reach before the server says "No new avalanche forecast since". Nothing without a publish
+ * time, so the full stop is part of it.
  */
-export function IssuedLine({ forecast, zone }: { forecast: ApiAvalancheForecast; zone: string }) {
+export function IssuedLine({
+  forecast,
+  forDay = null,
+  zone,
+}: {
+  forecast: ApiAvalancheForecast;
+  forDay?: ForecastDay | null;
+  zone: string;
+}) {
   const { issuedAt, expiresAt } = forecast;
-  return <FreshnessLine what="Issued" at={dated("avalanche", issuedAt, zone, expiresAt)} />;
+  if (!issuedAt) return null;
+  return (
+    <>
+      <FreshnessLine
+        what={forDay ? FOR_DAY[forDay] : "Issued"}
+        whatOld="Issued"
+        at={dated("avalanche", issuedAt, zone, expiresAt)}
+      />
+      .{" "}
+    </>
+  );
 }
 
 /** The issue and expiry times with the original's link. */
-function Times({ forecast, zone }: { forecast: ApiAvalancheForecast; zone: string }) {
+function Times(props: {
+  forecast: ApiAvalancheForecast;
+  forDay: ForecastDay | null;
+  zone: string;
+}) {
   return (
     <p className="note quiet">
-      <IssuedLine forecast={forecast} zone={zone} />.{" "}
-      <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
+      <IssuedLine {...props} />
+      <a className="standalone-link" href={props.forecast.forecastUrl} rel="noreferrer">
         Original forecast
       </a>
     </p>
@@ -370,8 +402,8 @@ export function NoNewForecast({
 }) {
   return (
     <p>
-      {noNewSince(dayIn(forecast.issuedAt, zone))}, so there is no danger rating to show. Check the
-      center:{" "}
+      {noNewSince(dayIn(forecast.issuedAt ?? "", zone))}, so there is no danger rating to show.
+      Check the center:{" "}
       <a href={forecast.forecastUrl} rel="noreferrer">
         {forecast.center.name}
       </a>
@@ -398,7 +430,7 @@ export function AvalancheTop({
         <AvalancheFrame>
           <Warnings forecast={forecast} />
           <ZoneLine forecast={forecast} />
-          <Times forecast={forecast} zone={zone} />
+          <Times forecast={forecast} forDay={shown.forDay} zone={zone} />
           <Credit forecast={forecast} />
           {shown.days.length === 0 ? (
             <DayDanger rows={null} forecast={forecast} />
@@ -431,7 +463,7 @@ export function AvalancheTop({
         <AvalancheFrame>
           <Warnings forecast={forecast} />
           <ZoneLine forecast={forecast} />
-          <Times forecast={forecast} zone={zone} />
+          <Times forecast={forecast} forDay={shown.forDay} zone={zone} />
           <p className="row-heading">The zone&apos;s single rating</p>
           <SingleRating row={shown.overall} />
           <p>
@@ -451,7 +483,7 @@ export function AvalancheTop({
         <AvalancheFrame>
           <Warnings forecast={forecast} />
           <ZoneLine forecast={forecast} />
-          <Times forecast={forecast} zone={zone} />
+          <Times forecast={forecast} forDay={shown.forDay} zone={zone} />
           <p>
             {forecast.center.name} published a summary and gave no danger ratings. Its full text is
             under &ldquo;What the avalanche center says&rdquo;, below.
@@ -746,7 +778,7 @@ export function AvalancheDetails({
       <p className="note quiet">
         Word for word from {center}
         {author && author !== center ? `, by ${author}` : ""}.{" "}
-        <IssuedLine forecast={forecast} zone={zone} />.{" "}
+        <IssuedLine forecast={forecast} zone={zone} />
         <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
           Original forecast
         </a>

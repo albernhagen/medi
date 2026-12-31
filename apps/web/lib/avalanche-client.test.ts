@@ -94,6 +94,12 @@ describe("toApiAvalancheForecast", () => {
     expect(f.expired).toBe(true);
   });
 
+  it("GivenGosZeroTimeForIssue_WhenRead_ThenThereIsNoIssueTimeAndTheForecastStays", () => {
+    const f = toApiAvalancheForecast({ ...body(), issuedAt: "0001-01-01T00:00:00Z" })!;
+    expect(f).toMatchObject({ issuedAt: null, expired: false });
+    expect(toApiAvalancheForecast({ ...body(), issuedAt: "soon" })).toBeUndefined();
+  });
+
   it("GivenLinksThatAreNotHttp_WhenRead_ThenRefusesTheOriginalAndDropsTheCentersSite", () => {
     expect(
       toApiAvalancheForecast({ ...body(), forecastUrl: "javascript:alert(1)" }),

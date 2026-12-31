@@ -186,7 +186,7 @@ func TestDigestGivenNoUsableStoredSummaryThenItMakesOneBeforeSending(t *testing.
 			if code := r.run(t); code != 0 || r.requests.Load() != 1 || store.Puts() != before+1 {
 				t.Fatalf("code %d, %d requests, %d stored; want one new summary stored\n%s", code, r.requests.Load(), store.Puts()-before, r.logs.String())
 			}
-			if len(r.sent) != 1 || r.withSummary(madeSummary) != 1 {
+			if len(r.sent) != 1 || r.withSummary(madeSummary) != 1 || r.withSummary("Made today 6:00 AM.") != 1 {
 				t.Errorf("sent %+v, want one email with the new summary", r.sent)
 			}
 		})
@@ -311,7 +311,7 @@ func TestDigestGivenAPersonWaitingForAnAvalancheForecastThenItAsksClaudeNothing(
 func TestDigestGivenNoClaudeKeyThenItSaysSoOnceAndSendsWhatIsStored(t *testing.T) {
 	r := &summaryRun{noKey: true, store: stored(t, 9*time.Hour)}
 	r.areas = map[string][]digest.Area{"a@example.com": {redMountainArea}, "b@example.com": {redMountainArea}}
-	if code := r.run(t); code != 0 || r.requests.Load() != 0 || r.withSummary("Stored earlier.") != 2 {
+	if code := r.run(t); code != 0 || r.requests.Load() != 0 || r.withSummary("Stored earlier.") != 2 || r.withSummary("Made yesterday 9:00 PM.") != 2 {
 		t.Errorf("code %d, %d requests, sent %+v; want the stored summary twice", code, r.requests.Load(), r.sent)
 	}
 	if n := strings.Count(r.logs.String(), "MEDI_ANTHROPIC_APIKEY"); n != 1 {

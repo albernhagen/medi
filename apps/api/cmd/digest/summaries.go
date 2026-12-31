@@ -52,33 +52,39 @@ func openSummaries(cfg *config.Config, logger *slog.Logger, calls summary.CallCo
 	return summary.NewService(store, summary.NewWriter(claude, now), now, 0).Get
 }
 
-// Summary is the area's AI summary, asked for once a run for each share key, however many people saved the
-// area and also when it failed.
-func (f *forecasts) Summary(ctx context.Context, a digest.Area) string {
+// datedSummary is a summary's text, "" for none, and when it was made.
+type datedSummary struct {
+	text   string
+	madeAt time.Time
+}
+
+// Summary is the area's AI summary and when it was made, asked for once a run for each share key, however
+// many people saved the area and also when it failed.
+func (f *forecasts) Summary(ctx context.Context, a digest.Area) (string, time.Time) {
 	r, err := f.pointRead(ctx, a) // For read it already
 	if err != nil || f.store == nil {
-		return ""
+		return "", time.Time{}
 	}
 	key := r.bundle.ShareKey
 	f.mu.Lock()
-	text, ok := f.summaries[key]
+	made, ok := f.summaries[key]
 	f.mu.Unlock()
 	if ok {
-		return text
+		return made.text, made.madeAt
 	}
-	text = f.summaryOf(ctx, r.bundle)
+	made = f.summaryOf(ctx, r.bundle)
 	f.mu.Lock()
 	if f.summaries == nil {
-		f.summaries = map[string]string{}
+		f.summaries = map[string]datedSummary{}
 	}
-	f.summaries[key] = text
+	f.summaries[key] = made
 	f.mu.Unlock()
-	return text
+	return made.text, made.madeAt
 }
 
 // summaryOf asks the shared service, which makes a summary only when no stored one is usable. When it has
 // none, the email shows the stored one if it is still current and under summaryMaxAge.
-func (f *forecasts) summaryOf(ctx context.Context, b *summary.Bundle) string {
+func (f *forecasts) summaryOf(ctx context.Context, b *summary.Bundle) datedSummary {
 	if f.ask != nil {
 		var answer summary.Answer
 		err := f.summaryTime.run(ctx, func(ctx context.Context) error {
@@ -91,14 +97,14 @@ func (f *forecasts) summaryOf(ctx context.Context, b *summary.Bundle) string {
 		}
 		// After ErrNotStored and ErrDatedNotStored the answer still holds the new summary.
 		if answer.Status == summary.StatusNew || answer.Status == summary.StatusStored {
-			return answer.Conditions.Summary
+			return datedSummary{text: answer.Conditions.Summary, madeAt: answer.MadeAt}
 		}
 	}
-	c, _, _, err := summary.Latest(ctx, f.store, b, f.now(), summaryMaxAge)
+	c, madeAt, _, err := summary.Latest(ctx, f.store, b, f.now(), summaryMaxAge)
 	if err != nil {
 		f.logger.Warn("digest: could not read the stored summary; sending without it", "error", err)
 	}
-	return c.Summary
+	return datedSummary{text: c.Summary, madeAt: madeAt}
 }
 
 // errNoSummaryTime means the run may spend no more time on summaries.

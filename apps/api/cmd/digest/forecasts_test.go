@@ -96,6 +96,28 @@ func TestForecastFromGivenNoCurrentForecastThenOneSentenceAndNoDanger(t *testing
 	}
 }
 
+// The email says how fresh every forecast in force is (MEDI-781), also one with no rating to show.
+func TestForecastFromGivesTheTimesOfEveryForecastInForceAndNoOther(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*summary.AvalancheSection)
+		want   bool
+	}{
+		"rated today":     {func(*summary.AvalancheSection) {}, true},
+		"link only":       {func(av *summary.AvalancheSection) { av.LinkOnly = true }, true},
+		"a text summary":  {func(av *summary.AvalancheSection) { av.Kind = "summary" }, true},
+		"expired":         {func(av *summary.AvalancheSection) { av.Expired = true }, false},
+		"no publish time": {func(av *summary.AvalancheSection) { av.PublishedAt = nil }, false},
+	} {
+		b := redMountainBundle()
+		published := *b.Avalanche.PublishedAt
+		c.change(&b.Avalanche)
+		got := forecastFrom(b, summarytest.ContractNow).Avalanche.PublishedAt
+		if c.want && !got.Equal(published) || !c.want && !got.IsZero() {
+			t.Errorf("%s: published at %v, want it: %v", name, got, c.want)
+		}
+	}
+}
+
 func newTestForecasts(build func(types.ForecastPoint) (*summary.Bundle, error), store summary.Store) *forecasts {
 	return &forecasts{
 		locate: func(lat, lon float64) (*types.ForecastPoint, error) {
@@ -128,8 +150,8 @@ func TestForecastsSummaryIsTheStoredOneAndEachPointIsBuiltOnce(t *testing.T) {
 		if _, err := f.For(context.Background(), redMountainArea); err != nil {
 			t.Fatal(err)
 		}
-		if got := f.Summary(context.Background(), redMountainArea); got != c.Summary {
-			t.Fatalf("summary %q, want the stored one", got)
+		if got, madeAt := f.Summary(context.Background(), redMountainArea); got != c.Summary || !madeAt.Equal(summarytest.ContractNow.Add(-time.Hour)) {
+			t.Fatalf("summary %q made %v, want the stored one and its time", got, madeAt)
 		}
 	}
 	if builds != 1 || store.Puts() != 1 {
@@ -149,7 +171,7 @@ func TestForecastsSummaryGivenNoneStoredOrAFailingStoreThenNone(t *testing.T) {
 			if err != nil || len(fc.Avalanche.Bands) != 3 {
 				t.Fatalf("forecast %+v, %v; want danger", fc, err)
 			}
-			if got := f.Summary(context.Background(), redMountainArea); got != "" {
+			if got, _ := f.Summary(context.Background(), redMountainArea); got != "" {
 				t.Fatalf("summary %q, want none", got)
 			}
 		})
@@ -280,7 +302,7 @@ func TestForecastFromGivenAUSWarningThenTheEmailShowsItAsACanadianOne(t *testing
 	b.Region = summary.RegionUS
 	b.Avalanche.Notices = nil
 	b.Alerts = summary.AlertsSection{Alerts: []summary.Alert{{Type: "warning", Name: &summary.Text{Text: "Winter Storm Warning"}, Text: &summary.Text{Text: "12 to 24 inches."}}}}
-	msg, err := digest.Compose("andy@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: forecastFrom(b, summarytest.ContractNow)}})
+	msg, err := digest.Compose("andy@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: forecastFrom(b, summarytest.ContractNow)}}, summarytest.ContractNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +317,7 @@ func TestForecastFromGivenUSWarningsFailedThenTheEmailSaysSo(t *testing.T) {
 	b := redMountainBundle()
 	b.Region = summary.RegionUS
 	b.Alerts = summary.AlertsSection{Missing: summary.MissingSourceFailed}
-	msg, err := digest.Compose("andy@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: forecastFrom(b, summarytest.ContractNow)}})
+	msg, err := digest.Compose("andy@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: forecastFrom(b, summarytest.ContractNow)}}, summarytest.ContractNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +332,7 @@ func TestForecastFromGivenAPointNWSDoesNotCoverThenTheEmailSaysItWasNotChecked(t
 	b := redMountainBundle()
 	b.Region = summary.RegionUS
 	b.Alerts = summary.AlertsSection{Missing: summary.MissingNotCovered}
-	msg, err := digest.Compose("andy@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: forecastFrom(b, summarytest.ContractNow)}})
+	msg, err := digest.Compose("andy@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: forecastFrom(b, summarytest.ContractNow)}}, summarytest.ContractNow)
 	if err != nil {
 		t.Fatal(err)
 	}

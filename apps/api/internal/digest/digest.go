@@ -126,10 +126,11 @@ type Conditions interface {
 	// It has no AI summary. An error leaves the area in the email with a sentence saying its forecast could not
 	// be read.
 	For(ctx context.Context, area Area) (Forecast, error)
-	// Summary is the area's AI summary, or "" when there is none to show, which leaves that section out. It may
-	// make a new one, which costs money, so a run asks it after For, and only for an email that is about to be
-	// sent (MEDI-782). A failure is its own to log: it never stops the email.
-	Summary(ctx context.Context, area Area) string
+	// Summary is the area's AI summary and when it was made (zero when unknown), or "" when there is none to
+	// show, which leaves that section out. It may make a new one, which costs money, so a run asks it after
+	// For, and only for an email that is about to be sent (MEDI-782). A failure is its own to log: it never
+	// stops the email.
+	Summary(ctx context.Context, area Area) (text string, madeAt time.Time)
 	// Ready is the cheap first half of For: it looks up the area's point and reads no forecast. An
 	// error means For would fail too. A run asks it before the cutoff, so waiting for a failing source
 	// costs no forecast calls (MEDI-237).
@@ -405,7 +406,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		attempts++
 		// After the claim, so a later run asks no forecast source for someone who has today's email.
-		msg, unread, err := s.compose(ctx, email, list, leftOut > 0, missing, stopped, pastCutoff, who)
+		msg, unread, err := s.compose(ctx, email, list, now, leftOut > 0, missing, stopped, pastCutoff, who)
 		if err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not write the email; releasing the claim so a later run retries", who, "error", err)
@@ -509,7 +510,7 @@ func (s *Service) unready(ctx context.Context, list []Area, who slog.Attr) int {
 // the cutoff, with any unread, it writes nothing: the caller waits. A run stopped meanwhile gets an
 // error, not an email whose areas all say their forecast could not be read. The summaries come last, once
 // the email is sure to go. A run stopped while it asks for them still writes the email, without the rest.
-func (s *Service) compose(ctx context.Context, email string, list []Area, someLeftOut bool, missing, stopped map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
+func (s *Service) compose(ctx context.Context, email string, list []Area, now time.Time, someLeftOut bool, missing, stopped map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
 	reports := s.reports(ctx, list, who)
 	unread := 0
 	for i := range reports {
@@ -527,10 +528,10 @@ func (s *Service) compose(ctx context.Context, email string, list []Area, someLe
 	}
 	for i := range reports {
 		if !reports[i].Forecast.Failed {
-			reports[i].Forecast.Summary = s.cond.Summary(ctx, reports[i].Area)
+			reports[i].Forecast.Summary, reports[i].Forecast.SummaryMadeAt = s.cond.Summary(ctx, reports[i].Area)
 		}
 	}
-	msg, err := writeEmail(email, reports, someLeftOut)
+	msg, err := writeEmail(email, reports, now, someLeftOut)
 	return msg, unread, err
 }
 

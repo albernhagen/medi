@@ -53,6 +53,16 @@ describe("the browser's line", () => {
     expect(line().attributes.get("class")).toBe("freshness old");
   });
 
+  it("GivenWordsThatAreOnlyTrueInForce_WhenItExpiresOnAnOpenPage_ThenTheOldLineDropsThem", async () => {
+    vi.setSystemTime(Date.parse("2027-01-01T01:00:00Z"));
+    const at = dated("avalanche", ISSUED, "UTC", EXPIRES);
+    const words = "Avalanche forecast for today, issued";
+    await act(async () =>
+      page.root.render(<FreshnessLine what={words} whatOld="Issued" at={at} />),
+    );
+    expect(line().textContent).toMatch(/^Old: Issued Thu, Dec 31, 12:30 AM UTC/);
+  });
+
   it("GivenAnOldLine_WhenStyled_ThenItIsInkAndAFreshOneQuiet", () => {
     const css = readFileSync(new URL("./freshness.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.forecast \.freshness \{\s*color: var\(--quiet\);/);

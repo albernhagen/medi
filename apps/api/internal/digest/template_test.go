@@ -53,9 +53,12 @@ func redMountainForecast() Forecast {
 	}
 }
 
+// sentAt is when the tests' emails are sent: 06:00 in Denver on the day of redMountainForecast.
+var sentAt = time.Date(2026, 12, 27, 13, 0, 0, 0, time.UTC)
+
 func compose(t *testing.T, list ...AreaForecast) Message {
 	t.Helper()
-	msg, err := Compose("andy@example.com", list)
+	msg, err := Compose("andy@example.com", list, sentAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +198,7 @@ func TestComposeShowsWhatChrisTomerSays(t *testing.T) {
 	for name, part := range map[string]string{"text": msg.Body, "html": html} {
 		inOrder(t, name, part, summaryNote, "What Chris Tomer says", "Invented <b>snow</b> for the San Juans.",
 			"Storms", "Jan 2 to 4: A <i>big</i> one.", "Jan 8: A weak one.", "How much", "No amount here.", "How sure he is", `Not sure, "a coin flip".`,
-			"What changed", "Slower.", "Wind and temperature", "Colder behind it.", "Summarized by AI from his video of Wed Dec 30.", "Watch it on YouTube", "Weather", "Today:")
+			"What changed", "Slower.", "Wind and temperature", "Colder behind it.", "Chris Tomer, Wed, Dec 30, 7:00 PM. Summarized by AI from his video.", "Watch it on YouTube", "Weather", "Today:")
 	}
 	if !strings.Contains(msg.HTML, `href="https://www.youtube.com/watch?v=aaaaaaaaaa1"`) || strings.Contains(msg.HTML, "<b>snow") || strings.Contains(msg.HTML, "<i>big") {
 		t.Error("the HTML part has no video link, or the summary's markup got through")

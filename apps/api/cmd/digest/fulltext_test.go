@@ -103,7 +103,7 @@ func TestForecastFromGivenACurrentForecastThenEveryTextFieldInTheFullForecast(t 
 
 func TestDigestGivenAScriptInTheForecastThenItIsStrippedBeforeTheHTML(t *testing.T) {
 	b := buildBundle(t, caicForecast())
-	msg, err := digest.Compose("andy@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: forecastFrom(b, summarytest.ContractNow)}})
+	msg, err := digest.Compose("andy@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: forecastFrom(b, summarytest.ContractNow)}}, summarytest.ContractNow)
 	if err != nil {
 		t.Fatal(err)
 	}

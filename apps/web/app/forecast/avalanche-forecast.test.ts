@@ -6,6 +6,7 @@ import {
   dangerLabel,
   dangerRows,
   dangerText,
+  forecastDay,
   likelihoodSteps,
   likelihoodWords,
   lookUpAvalanche,
@@ -263,6 +264,30 @@ describe("avalancheShown", () => {
     );
     expect(kinds).toEqual(["no_zone", "off_season", "no_forecast", "failed"]);
     expect(avalancheShown(null).kind).toBe("failed");
+  });
+});
+
+describe("forecastDay", () => {
+  const zone = "America/Denver";
+  it.each([
+    ["issued the evening before", "19T23:30", "20T23:30", "20T12:30", "today"],
+    ["issued this morning", "20T13:55", "21T13:55", "20T23:00", "today"],
+    ["for several days", "17T23:00", "22T23:00", "20T12:30", "today"],
+    ["issued at 1 PM until dawn", "20T20:00", "21T14:00", "20T21:00", "today"],
+    ["issued this evening", "20T23:30", "21T23:30", "21T00:00", "tomorrow"],
+    ["yesterday morning's at dawn", "19T14:00", "20T14:00", "20T13:00", "yesterday"],
+    ["yesterday at 1 PM until dawn", "19T20:00", "20T14:00", "20T13:00", "yesterday"],
+    ["for a day further on", "20T23:30", "21T23:30", "19T12:00", null],
+  ])("GivenAForecast %s_ThenItsDay", (_, issued, expires, now, want) => {
+    const at = (time: string) => `2026-02-${time}:00Z`;
+    const times = forecast({ issuedAt: at(issued), expiresAt: at(expires) });
+    expect(forecastDay(times, { now: new Date(at(now)), zone })).toBe(want);
+  });
+
+  it("GivenNoClockOrNoIssueTime_ThenNone", () => {
+    expect(forecastDay(forecast(), null)).toBeNull();
+    const now = new Date("2026-02-20T12:30:00Z");
+    expect(forecastDay(forecast({ issuedAt: null }), { now, zone })).toBeNull();
   });
 });
 
