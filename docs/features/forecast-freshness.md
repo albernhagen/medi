@@ -7,7 +7,7 @@ One in, one out: the header's line replaces both of those times. No setting, sto
 ## Product
 
 - **One form everywhere:** what it is, its date and time in the area's time zone, then its age: "Weather forecast from Thu, Dec 31, 2:17 AM MST (3 hours ago)". Always a date, never a time alone.
-- **The avalanche forecast also says its day** (MEDI-781), on Overview and in the Avalanche view's danger section: "Avalanche forecast for today, issued Wed, Dec 30, 4:30 PM MST (13 hours ago), expires …", "Avalanche forecast for tomorrow, issued …" or "Yesterday's avalanche forecast, still in force, issued …". Past its expiry the line is "Old: Issued …" again. With no issue time there is no line. The daily email has the same facts in [its own words](daily-digest.md#freshness-lines), with no ages.
+- **The avalanche forecast also says its day** (MEDI-781), on Overview and in the Avalanche view's danger section: "Avalanche forecast for today, issued Wed, Dec 30, 4:30 PM MST (13 hours ago), expires …", "Avalanche forecast for tomorrow, issued …" or "Yesterday's avalanche forecast, still in force, issued …". One for several days that ends this morning is older than yesterday's: "Avalanche forecast still in force, issued …". Past its expiry the line is "Old: Issued …" again. With no issue time there is no line. The daily email has the same facts in [its own words](daily-digest.md#freshness-lines), with no ages.
 - **Age:** "just now" in the first minute, minutes under an hour, hours under two days, then days. It moves on while the page is open.
 - **Old:** past its limit a line is in ink and starts with "Old:".
 

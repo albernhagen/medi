@@ -267,6 +267,7 @@ describe("avalancheShown", () => {
   });
 });
 
+// The email's test has the same cases (freshness_test.go in apps/api/internal/digest), so the two can't disagree.
 describe("forecastDay", () => {
   const zone = "America/Denver";
   it.each([
@@ -277,11 +278,31 @@ describe("forecastDay", () => {
     ["issued this evening", "20T23:30", "21T23:30", "21T00:00", "tomorrow"],
     ["yesterday morning's at dawn", "19T14:00", "20T14:00", "20T13:00", "yesterday"],
     ["yesterday at 1 PM until dawn", "19T20:00", "20T14:00", "20T13:00", "yesterday"],
+    ["from the afternoon two days ago", "18T19:01", "20T14:00", "20T12:30", "yesterday"],
+    ["for two days, from noon two days ago", "18T19:00", "20T14:00", "20T12:30", "earlier"],
+    ["for several days, ending this morning", "17T23:00", "20T14:00", "20T12:30", "earlier"],
+    ["for several days, ending just after noon", "17T23:00", "20T19:01", "20T12:30", "today"],
+    ["with no noon, mostly today", "20T03:00", "20T15:00", "20T12:30", "today"],
+    ["this morning's, over before noon", "20T12:00", "20T18:00", "20T12:30", "today"],
+    ["past its expiry", "18T23:30", "19T23:30", "20T12:30", null],
     ["for a day further on", "20T23:30", "21T23:30", "19T12:00", null],
   ])("GivenAForecast %s_ThenItsDay", (_, issued, expires, now, want) => {
     const at = (time: string) => `2026-02-${time}:00Z`;
     const times = forecast({ issuedAt: at(issued), expiresAt: at(expires) });
     expect(forecastDay(times, { now: new Date(at(now)), zone })).toBe(want);
+  });
+
+  it("GivenAForecastOverBeforeTheAreasNoon_ThenItsDayGoesByTheAreasZone", () => {
+    const times = forecast({ issuedAt: "2026-02-19T14:00:00Z", expiresAt: "2026-02-20T19:30:00Z" });
+    const now = new Date("2026-02-20T12:30:00Z");
+    expect(forecastDay(times, { now, zone })).toBe("today");
+    expect(forecastDay(times, { now, zone: "America/Los_Angeles" })).toBe("yesterday");
+  });
+
+  // The clocks go forward at 2 AM on March 8, so 12 hours before 12:30 PM is still March 7.
+  it("GivenAnExpiryJustAfterNoonOnTheDayTheClocksGoForward_ThenItIsForToday", () => {
+    const times = forecast({ issuedAt: "2026-03-05T23:00:00Z", expiresAt: "2026-03-08T18:30:00Z" });
+    expect(forecastDay(times, { now: new Date("2026-03-08T12:30:00Z"), zone })).toBe("today");
   });
 
   it("GivenNoClockOrNoIssueTime_ThenNone", () => {

@@ -24,24 +24,54 @@ func dayAndTime(t, now time.Time, loc *time.Location) string {
 	return t.Format("Mon, Jan 2, " + clock)
 }
 
-// avalancheFreshness says which day the area's avalanche forecast is for and when it was issued. Which day
-// it is for is ValidFor's rule, the one the digest waits by. Empty without a publish time, and for a
-// forecast no longer in force, which has its own sentence (Avalanche.Note).
+// avalancheFreshness says which day the area's avalanche forecast is for and when it was issued. Empty
+// without a publish time, and for a forecast no longer in force, which has its own sentence
+// (Avalanche.Note).
+//
+// A forecast is for the days whose noon, in the area's zone, falls while it is in force; one with no noon in
+// it, such as an update at 1 PM that ends at dawn, is for the date halfway through. The area page has the same
+// rule and shares these test cases (forecastDay in apps/web/app/forecast/avalanche-forecast.ts): change both.
 func avalancheFreshness(av Avalanche, now time.Time) string {
 	if av.PublishedAt.IsZero() || !now.Before(av.ExpiresAt) {
 		return ""
 	}
-	day := Day(now)
-	noon, _ := noonOn(day) // Day always gives a date
-	issued := ", issued " + dayAndTime(av.PublishedAt, now, location(av.TimeZone)) + "."
+	loc := location(av.TimeZone)
+	issued := ", issued " + dayAndTime(av.PublishedAt, now, loc) + "."
+	if loc == time.UTC {
+		loc = denver // An unknown zone: the digest's own day.
+	}
+	first, last := noonBefore(av.PublishedAt, loc).AddDate(0, 0, 1), noonBefore(av.ExpiresAt, loc)
+	if first.After(last) {
+		first = noonOf(av.PublishedAt.Add(av.ExpiresAt.Sub(av.PublishedAt)/2), loc)
+		last = first
+	}
+	today := noonOf(now, loc)
 	switch {
-	case av.PublishedAt.After(noon):
+	case first.After(today):
 		// Only in a run after noon, such as one by hand on the local stack.
 		return "Avalanche forecast for tomorrow" + issued
-	case ValidFor(day, AvalancheForecast{Published: av.PublishedAt, Expires: av.ExpiresAt}), Day(av.PublishedAt) == day:
+	case !last.Before(today):
 		return "Avalanche forecast for today" + issued
+	case first.Equal(today.AddDate(0, 0, -1)):
+		return "Yesterday's avalanche forecast, still in force."
 	}
-	return "Yesterday's avalanche forecast, still in force."
+	// One for several days that ends this morning is older than yesterday's, so it gets its date.
+	return "Avalanche forecast still in force" + issued
+}
+
+// noonOf is noon on t's calendar day in loc.
+func noonOf(t time.Time, loc *time.Location) time.Time {
+	t = t.In(loc)
+	return time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, loc)
+}
+
+// noonBefore is the last noon in loc before t. At noon exactly it is the day before's.
+func noonBefore(t time.Time, loc *time.Location) time.Time {
+	noon := noonOf(t, loc)
+	if !t.After(noon) {
+		return noon.AddDate(0, 0, -1)
+	}
+	return noon
 }
 
 // videoFreshness is "Chris Tomer, yesterday 9:08 AM.", from when the video was published.

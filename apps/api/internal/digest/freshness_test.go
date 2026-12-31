@@ -18,6 +18,8 @@ func at(day, hour, minute int) time.Time {
 	return time.Date(2026, 12, day, hour, minute, 0, 0, denver)
 }
 
+// The cases for which day a forecast is for are also in the area page's test ("forecastDay" in
+// apps/web/app/forecast/avalanche-forecast.test.ts), so the two can't disagree.
 func TestAvalancheFreshnessSaysWhichDayTheForecastIsForAndWhenItWasIssued(t *testing.T) {
 	for name, c := range map[string]struct {
 		published, expires, now time.Time
@@ -33,7 +35,20 @@ func TestAvalancheFreshnessSaysWhichDayTheForecastIsForAndWhenItWasIssued(t *tes
 			"Avalanche forecast for today, issued Thu, Dec 24, 4:00 PM."},
 		"this morning's, over before noon": {at(27, 5, 0), at(27, 11, 0), at(27, 5, 30), denverZone,
 			"Avalanche forecast for today, issued today 5:00 AM."},
-		"yesterday morning's, still in force": {at(26, 7, 0), at(27, 7, 0), at(27, 5, 30), denverZone, stillInForce},
+		"yesterday morning's, still in force":               {at(26, 7, 0), at(27, 7, 0), at(27, 5, 30), denverZone, stillInForce},
+		"a day and a half, from the afternoon two days ago": {at(25, 12, 1), at(27, 7, 0), at(27, 5, 30), denverZone, stillInForce},
+		"for two days, from noon two days ago": {at(25, 12, 0), at(27, 7, 0), at(27, 5, 30), denverZone,
+			"Avalanche forecast still in force, issued Fri, Dec 25, 12:00 PM."},
+		"for several days, ending this morning": {at(24, 16, 0), at(27, 7, 0), at(27, 5, 30), denverZone,
+			"Avalanche forecast still in force, issued Thu, Dec 24, 4:00 PM."},
+		"for several days, ending just after noon": {at(24, 16, 0), at(27, 12, 1), at(27, 5, 30), denverZone,
+			"Avalanche forecast for today, issued Thu, Dec 24, 4:00 PM."},
+		"no noon, from the evening before, mostly today": {at(26, 20, 0), at(27, 8, 0), at(27, 5, 30), denverZone,
+			"Avalanche forecast for today, issued yesterday 8:00 PM."},
+		"no noon, mostly yesterday": {at(26, 13, 0), at(27, 7, 0), at(27, 5, 30), denverZone, stillInForce},
+		"no noon, issued today at 1 PM until dawn": {at(27, 13, 0), at(28, 7, 0), at(27, 14, 0), denverZone,
+			"Avalanche forecast for today, issued today 1:00 PM."},
+		"over after Denver's noon but before the area's": {at(26, 7, 0), at(27, 12, 30), at(27, 5, 30), "America/Los_Angeles", stillInForce},
 		"tomorrow's, in a run after it came out": {at(27, 16, 30), at(28, 16, 30), at(27, 17, 0), denverZone,
 			"Avalanche forecast for tomorrow, issued today 4:30 PM."},
 		"an unknown zone": {at(27, 6, 55), at(28, 6, 55), at(27, 7, 15), "Mars/Olympus",

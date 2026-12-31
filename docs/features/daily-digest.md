@@ -153,9 +153,11 @@ Each block says when its sources are from (MEDI-781), so a reader can tell yeste
 
 - "Today" and "yesterday" are the area's calendar days when the email is sent; an older time has its date, `Mon, Dec 28, 4:30 PM`. Never an age such as "13 hours ago", which goes wrong when the email is opened later.
 - Times are in the area's time zone. If Medi doesn't know the zone they are in UTC and say so.
-- A forecast is today's by the rule the run [waits by](#waiting-for-the-avalanche-forecast): in force at noon in Denver. One in force now but not then is yesterday's. In a run after noon, a forecast issued since noon is tomorrow's.
+- A forecast is for the days whose noon, in the area's time zone, falls while it is in force. One with no noon in it, such as 8 PM to 8 AM, is for the date halfway through. The area page has the same rule. If Medi doesn't know the zone, noon is Denver's.
+- A forecast for several days that ends this morning is older than yesterday's, so its line gives the date: `Avalanche forecast still in force, issued Thu, Dec 24, 4:00 PM.`
+- The run [waits](#waiting-for-the-avalanche-forecast) by noon in Denver for every area, so it can still wait for a newer forecast when the line says "for today": for one that ends before noon, or between Denver's noon and the area's.
 - A forecast that has run out keeps `No new avalanche forecast since Mon, Dec 28.` and gets no freshness line. Neither does a source with no published time.
-- A quiet area has no block, so no lines. The area page has them, in [its own form](forecast-freshness.md).
+- A quiet area has no block, so no lines ([ADR-0191](../architecture/adr/0191-digest-links-to-medi-for-full-text.md)). The area page has them, in [its own form](forecast-freshness.md).
 - The rules are in `internal/digest/freshness.go`.
 
 **No full text in the email.** Until MEDI-472 the email ended with a "Full forecasts" section: each area's full avalanche forecast, the NWS discussion, Environment Canada's town forecast and alert text, and CAIC's Regional Discussion for the named accounts, kept by Andy's 2025-12-25 decision (MEDI-8). Andy chose on 2026-12-30 to cut it and link to Medi instead ([ADR-0191](../architecture/adr/0191-digest-links-to-medi-for-full-text.md)), which replaces that decision. The steps that shrank that section to fit (`textSteps`) went with it.

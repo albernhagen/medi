@@ -445,6 +445,19 @@ describe("which day the avalanche forecast is for (MEDI-781)", () => {
     }
   });
 
+  it("GivenOneForSeveralDaysEndingThisMorning_ThenNeitherViewCallsItYesterdays", async () => {
+    vi.setSystemTime(new Date("2026-02-20T13:00:00Z")); // 6 AM
+    const times = { issuedAt: "2026-02-17T23:00:00Z", expiresAt: "2026-02-20T14:00:00Z" };
+    for (const view of BOTH) {
+      const words = await danger(view, times);
+      expect(words).toContain(
+        "Avalanche forecast still in force, issued Tue, Feb 17, 4:00 PM MST, " +
+          "expires Fri, Feb 20, 7:00 AM MST. ",
+      );
+      expect(words).not.toContain("Yesterday's");
+    }
+  });
+
   it("GivenNoPublishTime_ThenTheLineIsLeftOutAndTheDangerStays", async () => {
     for (const view of BOTH) {
       const words = await danger(view, { issuedAt: "0001-01-01T00:00:00Z" });

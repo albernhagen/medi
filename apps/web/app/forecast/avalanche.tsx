@@ -221,6 +221,7 @@ export function AvalancheFrame({ children }: { children: ReactNode }) {
 
 /** How the line opens when it says which day the forecast is for (MEDI-781). */
 const FOR_DAY: Record<ForecastDay, string> = {
+  earlier: "Avalanche forecast still in force, issued",
   yesterday: "Yesterday's avalanche forecast, still in force, issued",
   today: "Avalanche forecast for today, issued",
   tomorrow: "Avalanche forecast for tomorrow, issued",

@@ -438,33 +438,46 @@ export function forecastDate(forecast: ApiAvalancheForecast, zone: string): stri
   return dateIn(new Date((start + end) / 2), zone);
 }
 
-/** The day a forecast in force is for, against the clock's. */
-export type ForecastDay = "yesterday" | "today" | "tomorrow";
+/** The day a forecast in force is for, against the clock's; "earlier" when it is older than yesterday's. */
+export type ForecastDay = "earlier" | "yesterday" | "today" | "tomorrow";
 
-const HALF_DAY_MS = 12 * 60 * 60 * 1000;
+/** The date of the last noon in a zone before a moment. At noon exactly it is the day before's. */
+function noonBefore(time: string, zone: string): string | null {
+  const at = new Date(Date.parse(time) - 1);
+  const date = dateIn(at, zone);
+  if (!date) return null;
+  const hour = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).format(at);
+  return Number(hour) < 12 ? addDays(date, -1) : date;
+}
 
 /**
- * Which day a forecast in force is for (MEDI-781): today when it is in force at today's noon in the
- * point's zone, whenever it came out. The email's rule is the same (avalancheFreshness in
- * apps/api/internal/digest/freshness.go). One with no noon in it, such as an update at 1 PM that ends at
- * dawn, is for its own date. Null without a clock, without both times, and for any other day.
+ * Which day a forecast in force is for (MEDI-781). It is for the days whose noon, in the point's zone, falls
+ * while it is in force; one with no noon in it, such as an update at 1 PM that ends at dawn, is for the date
+ * halfway through. The email has the same rule and shares these test cases (avalancheFreshness in
+ * apps/api/internal/digest/freshness.go): change both. Null without a clock, without both times, past the
+ * expiry, and for a day after tomorrow.
  */
 export function forecastDay(
   forecast: ApiAvalancheForecast,
   clock: DayClock | null,
 ): ForecastDay | null {
   if (!clock || !forecast.issuedAt || !forecast.expiresAt) return null;
+  if (clock.now.getTime() >= Date.parse(forecast.expiresAt)) return null;
   const today = dateIn(clock.now, clock.zone);
-  // The days whose noon is in the forecast's time: from the first at or after its issue to the last
-  // before its expiry.
-  let first = dateIn(new Date(Date.parse(forecast.issuedAt) + HALF_DAY_MS - 1), clock.zone);
-  let last = dateIn(new Date(Date.parse(forecast.expiresAt) - HALF_DAY_MS - 1), clock.zone);
-  if (!today || !first || !last) return null;
+  const before = noonBefore(forecast.issuedAt, clock.zone);
+  let last = noonBefore(forecast.expiresAt, clock.zone);
+  if (!today || !before || !last) return null;
+  let first: string | null = addDays(before, 1);
   if (first > last) first = last = forecastDate(forecast, clock.zone);
   if (!first || !last) return null;
-  if (first <= today && today <= last) return "today";
-  if (first === addDays(today, 1)) return "tomorrow";
-  return last === addDays(today, -1) ? "yesterday" : null;
+  if (first > today) return first === addDays(today, 1) ? "tomorrow" : null;
+  if (last >= today) return "today";
+  // One for several days that ends this morning is older than yesterday's.
+  return first === addDays(today, -1) ? "yesterday" : "earlier";
 }
 
 /** "Tue Dec 29" for a YYYY-MM-DD date. */
