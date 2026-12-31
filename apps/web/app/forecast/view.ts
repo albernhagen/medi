@@ -13,6 +13,7 @@ import {
   type ApiDiscussion,
   type ApiForecast,
 } from "./forecast";
+import { shortPlaceName } from "../areas/areas";
 import { sunTimes, toDayCards } from "./day-strip";
 import type { DiscussionView } from "./discussion";
 import { dated } from "./freshness";
@@ -55,8 +56,7 @@ export function coordinatesText(point: ApiForecast["point"]): string {
 export function headingName(point: ApiForecast["point"], givenName: string | null = null): string {
   if (givenName) return givenName;
   const name = point.name.trim();
-  if (!name) return coordinatesText(point);
-  return name.split(",")[0]!.trim() || name;
+  return name ? shortPlaceName(name) : coordinatesText(point);
 }
 
 /**

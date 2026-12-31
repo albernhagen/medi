@@ -37,7 +37,7 @@ import {
   type NearbyInput,
   type SharedPlacesResult,
 } from "./add-place";
-import { checkName, CREATE_MESSAGES, NAME_MAX, NAME_MESSAGE } from "./areas";
+import { checkName, CREATE_MESSAGES, NAME_MAX, NAME_MESSAGE, shortPlaceName } from "./areas";
 import type { PlaceLookupResult } from "./areas-map";
 import { feetText, SUGGESTED_CLIMB_FEET } from "./elevations";
 import type { SaveAreaFields } from "./save-area-form";
@@ -145,7 +145,8 @@ export function AddPlaceSheet({
     { ok: false },
   );
 
-  const name = typed ?? (place && !picked ? place.name : fields.name);
+  // Only a looked-up name is shortened, never one the user typed or picked (MEDI-723).
+  const name = typed ?? (picked ? fields.name : shortPlaceName(place?.name ?? fields.name));
   const pinFeet = found?.ok ? found.place.elevationFeet : null;
   const ownFeet = place ? place.elevationFeet : pinFeet;
   const rows = ownFeet === null ? null : firstElevations(ownFeet, place?.kind ?? "other");

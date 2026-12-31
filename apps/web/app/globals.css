@@ -3412,6 +3412,11 @@ body:has(.sign-in-door) {
   padding-top: var(--space-6);
 }
 
+/* That search is then the one place to type, so the header's box leaves (MEDI-723). */
+body:has(.first-area) .shell-bar .place-search {
+  display: none;
+}
+
 /* Rename and Delete sit beside the row's link, never inside it. They wrap, so a 360 px screen
    never scrolls sideways. */
 .area-actions {
@@ -4071,27 +4076,28 @@ main.areas {
     left: 0;
     z-index: 9;
     display: grid;
-    gap: var(--space-1);
-    padding: var(--space-2) calc(var(--space-4) + env(safe-area-inset-right)) var(--space-2)
+    padding: var(--space-1) calc(var(--space-4) + env(safe-area-inset-right)) var(--space-1)
       calc(var(--space-4) + env(safe-area-inset-left));
     border-top: 1px solid var(--rule);
     background: var(--raised);
   }
 
+  /* One short line, so the bar stays within 72 px (MEDI-723). */
   .save-bar p {
     color: var(--quiet);
     font-size: var(--text-sm);
     line-height: 1.25;
+    text-align: center;
   }
 
   /* Room for the bar as well as the navigation, so neither covers the page's end or a control that
      takes focus. */
   body:has(.save-bar) {
-    padding-bottom: calc(65px + 7rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(65px + 4.5rem + env(safe-area-inset-bottom));
   }
 
   html:has(.save-bar) {
-    scroll-padding-bottom: calc(65px + 7rem + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(65px + 4.5rem + env(safe-area-inset-bottom));
   }
 }
 
