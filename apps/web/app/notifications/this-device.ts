@@ -103,17 +103,20 @@ function madeFor({ options }: PushSubscription, publicKey: string): boolean {
 /**
  * Makes a subscription and gives it to the API. Always a new one: an old one may be another
  * person's, for another key, or one its push server no longer takes. The device's old entry goes
- * first, because it counts toward the most devices a person may have. If the new one then fails, the
- * mark still names the old one, so the next page load tries again.
+ * before the new one is added, because it counts toward the most devices a person may have.
+ *
+ * The browser's old subscription ends before that entry does. If the page closes or a step fails in
+ * between, the mark still names a device the browser no longer has, so the next page load tries
+ * again. The other way round, it would look like a device removed from another one, and stay off.
  */
 async function signUp(loaded: Loaded, actions: CheckActions): Promise<DeviceAnswer<Checked>> {
   const { account, publicKey, devices } = loaded;
+  await (await currentSubscription())?.unsubscribe();
   const old = devices.find((device) => device.id === readMark()?.id);
   const removed = old !== undefined && (await attempt(() => actions.remove(old.id))).ok;
 
   await navigator.serviceWorker.register(WORKER);
   const { pushManager } = await navigator.serviceWorker.ready;
-  await (await pushManager.getSubscription())?.unsubscribe();
   const subscription = await pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: publicKey,

@@ -107,6 +107,7 @@ const browser = {
   made: 0,
   registered: [] as string[],
   subscribeFails: false,
+  registerFails: false,
 };
 const pushManager = {
   getSubscription: async () => browser.subscription,
@@ -131,6 +132,7 @@ const pushManager = {
 const registration = { pushManager };
 const serviceWorker = {
   register: async (script: string) => {
+    if (browser.registerFails) throw new TypeError("the script didn't load");
     browser.registered.push(script);
     return registration;
   },
@@ -176,6 +178,7 @@ beforeEach(async () => {
     made: 0,
     registered: [],
     subscribeFails: false,
+    registerFails: false,
   });
   signIn("ann");
   vi.stubEnv("MEDI_API_URL", "http://api:8080");
@@ -473,6 +476,49 @@ describe("keeping the sign-up fresh", () => {
     fail = null;
     await openMedi();
     expect(mine()).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "ending the old one",
+      () => {
+        const { unsubscribe } = browser.subscription!;
+        browser.subscription!.unsubscribe = async () => {
+          browser.subscription!.unsubscribe = unsubscribe;
+          throw new DOMException("storage error", "AbortError");
+        };
+      },
+    ],
+    ["loading the worker", () => (browser.registerFails = true)],
+    ["making the new one", () => (browser.subscribeFails = true)],
+  ])(
+    "GivenAReplacedKeyAndAFailure %s_WhenAPageOpensLater_ThenItTriesAgain",
+    async (_name, stop) => {
+      await turnOnHere();
+      const [before] = mine();
+      key = OTHER_KEY;
+      stop();
+      await openMedi();
+      expect(browser.made).toBe(1);
+      Object.assign(browser, { registerFails: false, subscribeFails: false });
+      await openMedi();
+      expect(mine().map(({ id }) => id)).toEqual([idOf(browser.subscription!.endpoint)]);
+      expect(mine()[0]!.id).not.toBe(before!.id);
+    },
+  );
+
+  it("GivenAReplacedKey_WhenTheOldEntryIsRemoved_ThenTheBrowserHasAlreadyEndedItsOwn", async () => {
+    // The page can close while the API answers. What the browser still has then decides whether the
+    // next page load tries again.
+    await turnOnHere();
+    key = OTHER_KEY;
+    const during: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") during.push(browser.subscription);
+      return api(url, init);
+    });
+    await openMedi();
+    expect(during).toEqual([null]);
   });
 
   it("GivenPermissionWasTakenBack_WhenAPageOpens_ThenItNeitherAsksNorSignsUp", async () => {
