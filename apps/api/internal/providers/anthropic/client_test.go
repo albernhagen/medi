@@ -182,6 +182,20 @@ func TestSummarizeRetriesOnceOnAServerError(t *testing.T) {
 	}
 }
 
+func TestSummarizeGivenNoRetryThenAServerErrorIsOneRequest(t *testing.T) {
+	counter := &summarytest.Counter{}
+	c, calls := newTestClient(t, Options{APIKey: "k", NoRetry: true, Counter: counter}, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	c.now = func() time.Time { return time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC) }
+	if _, err := c.Summarize(context.Background(), summary.Request{Prompt: "p"}); !errors.Is(err, summary.ErrUnavailable) {
+		t.Errorf("err = %v, want ErrUnavailable", err)
+	}
+	if calls.Load() != 1 || counter.Count("2026-12-27") != 1 {
+		t.Errorf("%d requests, %d counted; want one of each", calls.Load(), counter.Count("2026-12-27"))
+	}
+}
+
 func TestSummarizeSucceedsOnTheRetry(t *testing.T) {
 	var n atomic.Int32
 	c, calls := newTestClient(t, Options{APIKey: "k"}, func(w http.ResponseWriter, _ *http.Request) {

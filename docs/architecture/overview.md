@@ -72,6 +72,7 @@ flowchart LR
   digest[digest command] -->|invite list, saved areas, accounts, local only| emu
   digest -->|SMTP, local only| mail
   digest -->|HTTPS, User-Agent: forecasts| providers
+  digest -->|missing summaries, API key| claude
   digest -->|HTTPS, real project only| resend[Resend]
   api -->|welcome emails, prod only| resend
   api -->|phone notifications, encrypted and signed| pushservers[Push servers of Apple, Google, Mozilla and Microsoft]

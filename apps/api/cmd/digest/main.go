@@ -1,6 +1,6 @@
 // Command digest sends the daily email (MEDI-170, ADR-0081): one email to each invited user with
 // at least one saved area whose daily email is on (MEDI-586). It opens with a table of the areas, then each area's avalanche danger,
-// bottom line, the stored AI summary and key weather, then the full forecast text, as HTML with a
+// bottom line, AI summary and key weather, then the full forecast text, as HTML with a
 // plain-text part (MEDI-174, MEDI-305). The forecasts come from the
 // same live sources as the API, in this process, so it reads the API's settings too; it never calls
 // the API.
@@ -28,6 +28,10 @@
 // out gets nothing until the cutoff, MEDI_DIGEST_SCHEDULE_END (default 07:30, America/Denver, the
 // scheduler's last run), and from then on gets the digest with a note. It looks forecasts up on
 // avalanche.org and Avalanche Canada with MEDI_APP_USERAGENT as its User-Agent.
+//
+// Right before each send it makes the AI summary of an area that has no usable stored one (MEDI-782,
+// ADR-0313), at most 20 Claude requests a UTC day for all runs, inside the 40 everything shares. Without
+// MEDI_ANTHROPIC_APIKEY it shows only stored summaries. A summary that can't be made never stops an email.
 //
 // After the emails it records the water measured on the 7 days to yesterday at the SNOTEL station near each saved
 // area, once a day, in at most -awdb-cap AWDB calls (MEDI-344, ADR-0148). That step's failures are logged
@@ -68,6 +72,7 @@ import (
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/avalanche"
+	"medi/internal/avalanchehistory/firestorehistory"
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avcanlog"
 	"medi/internal/avalanchelog/firestorelog"
@@ -80,15 +85,21 @@ import (
 	"medi/internal/digest/resendmail"
 	"medi/internal/digest/smtpmail"
 	"medi/internal/firestorerest"
+	"medi/internal/forecastcheck/firestorerecords"
+	"medi/internal/history"
 	"medi/internal/location"
 	"medi/internal/measuredwater"
 	"medi/internal/measuredwater/firestorewater"
+	"medi/internal/providers/absnow"
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/providers/snotel"
+	"medi/internal/snowpack"
+	"medi/internal/snowpack/firestorestationwater"
 	"medi/internal/summary"
+	"medi/internal/summary/firestorecalls"
 	"medi/internal/summary/firestoresummaries"
 	"medi/internal/timezone"
 	"medi/internal/types"
@@ -101,7 +112,7 @@ import (
 // timeout bounds one run, every call included. Each person costs one Auth lookup, one areas read
 // and one send, each with its own shorter timeout; each saved point costs one round of forecast
 // calls per run (a few seconds each when no saved answer is fresh; maxPoints and
-// openmeteo.DigestDailyCap bound them). It is
+// openmeteo.DigestDailyCap bound them). New summaries take at most summaryBudget of it. It is
 // under the prod job's 10 minutes, so a slow run ends by itself and gives its claim back.
 const timeout = 9 * time.Minute
 
@@ -394,18 +405,21 @@ func connect(s settings, e endpoints) (adapters, error) {
 }
 
 // newService wires the real adapters for the project, the forecasts from the live sources, and the
-// stored summaries.
+// summaries.
 func newService(s settings) (runner, error) {
 	a, err := connect(s, endpoints{})
 	if err != nil {
 		return nil, err
 	}
-	cond, av, err := openForecasts(s, a.client)
+	// The provinces' station files are read for the summaries' past days and again by the steps after the
+	// emails, so both share one client, with its cache and daily cap.
+	bc, ab := bcsnow.NewClient(s.logger, s.userAgent), absnow.NewClient(s.logger, s.userAgent)
+	cond, av, err := openForecasts(s, a.client, bc, ab)
 	if err != nil {
 		return nil, err
 	}
-	return nightly{digest: wire(s, a, cond, av), water: openWater(s, a, cond.locate).run,
-		snowWater: openSnowWater(s, a).run,
+	return nightly{digest: wire(s, a, cond, av), water: openWater(s, a, bc, cond.locate).run,
+		snowWater: openSnowWater(s, a, ab).run,
 		backfill:  openBackfill(s, a, cond.budget, cond.locate).run,
 		avalanche: openAvalancheHistory(s, a).run,
 		record:    recordRun(s, a), logger: s.logger}, nil
@@ -421,12 +435,12 @@ func recordRun(s settings, a adapters) func(ctx context.Context, worked bool) {
 
 // openWater builds the measured water step over the real AWDB client, the forecasts' location lookup and
 // Firestore.
-func openWater(s settings, a adapters, locate func(lat, lon float64) (*types.ForecastPoint, error)) waterStep {
+func openWater(s settings, a adapters, bc *bcsnow.Client, locate func(lat, lon float64) (*types.ForecastPoint, error)) waterStep {
 	store := firestorewater.New(a.client, time.Now)
 	// British Columbia's stations come from the province's files (MEDI-373); the client caps its own calls a
 	// day and downloads each file once a run however many stations are read.
 	service := measuredwater.NewService(snotel.NewClient(s.logger, s.userAgent), pointElevations{locate: locate}, store, s.logger,
-		measuredwater.Options{MaxCalls: s.awdbCap, BC: bcsnow.NewClient(s.logger, s.userAgent)})
+		measuredwater.Options{MaxCalls: s.awdbCap, BC: bc})
 	return waterStep{service: service, runs: store, invites: a.invites, accounts: a.accounts,
 		areas: firestoreareas.New(a.client), now: time.Now, logger: s.logger}
 }
@@ -434,8 +448,9 @@ func openWater(s settings, a adapters, locate func(lat, lon float64) (*types.For
 // openForecasts builds the weather, avalanche and location services the way the API does. The avalanche
 // service also answers whether today's forecast is out, so both share its cache. The Open-Meteo
 // budget is the digest's daily total in Firestore, shared by every run that day (MEDI-204). Forecasts
-// are read from and saved to the same Firestore answers the API uses (ADR-0115).
-func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest.AvalancheSource, error) {
+// are read from and saved to the same Firestore answers the API uses (ADR-0115). With a Claude key it also
+// makes missing summaries, from the same input as the API, past days included.
+func openForecasts(s settings, client *firestorerest.Client, bc *bcsnow.Client, ab *absnow.Client) (*forecasts, digest.AvalancheSource, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return nil, nil, err
@@ -472,26 +487,40 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 	reports := avcanlog.New(avcan.NewClient(s.logger, cfg.App.UserAgent), time.Now)
 	avalancheLog := avalanchelog.NewService(firestorelog.New(client), []avalanchelog.Source{reports},
 		avalanchelog.Options{Now: time.Now, Logger: s.logger})
-	builder := summary.NewBuilder(summary.Sources{
+	ask := openSummaries(cfg, s.logger, summary.CallShare{
+		Own: firestorecalls.NewIn(client, digestClaudeCalls), Shared: firestorecalls.New(client), Max: digestClaudeCap,
+	}, store, "", time.Now)
+	summaryTime := &timeBudget{left: summaryBudget}
+	sources := summary.Sources{
 		Forecast:     weatherSvc,
 		Discussion:   weatherSvc,
 		Avalanche:    avalancheSvc,
 		TownForecast: townSvc,
 		USAlerts:     usAlertSvc,
 		Observations: avalanche.NewReportsService(s.logger, avalancheLog, tzSvc, time.Now),
-	}, time.Now)
+	}
+	if ask != nil { // only a new summary uses the past days
+		stations := snowpack.NewHistoryService(snowpack.NewService(s.logger, cfg.App.UserAgent, bc), bc, ab,
+			firestorestationwater.New(client, time.Now), s.logger, cfg.App.UserAgent)
+		sources.History = history.SummaryDays{Logger: s.logger, Service: timedHistory{budget: summaryTime,
+			service: history.NewService(firestorehistory.New(client, time.Now), firestorerecords.New(client, time.Now),
+				store, stations, tzSvc, s.logger, time.Now)}}
+	}
+	builder := summary.NewBuilder(sources, time.Now)
 	atHeights := heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}
 	return &forecasts{
-		locate:    location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
-		build:     builder.Build,
-		glance:    func(p types.ForecastPoint) (*weather.Today, error) { return atHeights.glance(p, todaySvc) },
-		heights:   atHeights.hold,
-		avalanche: avalancheSvc.GetForecast,
-		video:     videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
-		store:     store,
-		budget:    budget,
-		now:       time.Now,
-		logger:    s.logger,
+		locate:      location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
+		build:       builder.Build,
+		glance:      func(p types.ForecastPoint) (*weather.Today, error) { return atHeights.glance(p, todaySvc) },
+		heights:     atHeights.hold,
+		avalanche:   avalancheSvc.GetForecast,
+		video:       videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
+		store:       store,
+		ask:         ask,
+		summaryTime: summaryTime,
+		budget:      budget,
+		now:         time.Now,
+		logger:      s.logger,
 	}, avalancheLookup{avalancheSvc}, nil
 }
 

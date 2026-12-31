@@ -298,7 +298,7 @@ func forecastCurrent(stored Stored, b *Bundle, now time.Time) bool {
 }
 
 // Latest returns the stored summary for b and never calls the summarizer (MEDI-174): the daily
-// email reads what the API stored. found is false when nothing is stored, b's own avalanche
+// email falls back on it when no new summary can be made. found is false when nothing is stored, b's own avalanche
 // forecast has expired, the stored summary's forecast is no longer b's or has expired, or the
 // summary is maxAge old or older. A found summary has been through the safety check again at now.
 func Latest(ctx context.Context, store Store, b *Bundle, now time.Time, maxAge time.Duration) (c Conditions, madeAt time.Time, found bool, err error) {

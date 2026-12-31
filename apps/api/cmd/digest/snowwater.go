@@ -34,7 +34,7 @@ func (w snowWaterStep) run(ctx context.Context) {
 }
 
 // openSnowWater builds the step over Alberta's stations and Firestore.
-func openSnowWater(s settings, a adapters) snowWaterStep {
-	return snowWaterStep{source: absnow.NewClient(s.logger, s.userAgent), store: firestorestationwater.New(a.client, time.Now),
+func openSnowWater(s settings, a adapters, ab *absnow.Client) snowWaterStep {
+	return snowWaterStep{source: ab, store: firestorestationwater.New(a.client, time.Now),
 		now: time.Now, logger: s.logger}
 }

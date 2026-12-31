@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -71,6 +72,8 @@ type fakeConditions struct {
 	hook   func() // runs at each read
 	// notReady fails an area's lookup, before any read.
 	notReady map[string]error
+	// asked runs at each request for a summary, with the area's name.
+	asked func(string)
 }
 
 func (f fakeConditions) Ready(_ context.Context, a Area) error { return f.notReady[a.Name] }
@@ -79,7 +82,16 @@ func (f fakeConditions) For(_ context.Context, a Area) (Forecast, error) {
 	if f.hook != nil {
 		f.hook()
 	}
-	return f.byName[a.Name], f.errs[a.Name]
+	fc := f.byName[a.Name]
+	fc.Summary = "" // Summary gives it
+	return fc, f.errs[a.Name]
+}
+
+func (f fakeConditions) Summary(_ context.Context, a Area) string {
+	if f.asked != nil {
+		f.asked(a.Name)
+	}
+	return f.byName[a.Name].Summary
 }
 
 // fakeSentLog keeps sent records in memory. Claim is atomic under its lock, as Firestore's create
@@ -1067,13 +1079,64 @@ func TestRunGivenAPersonWhoseReadFailsAheadOfAHealthyOne_ThenTheSendCapStillReac
 	}
 }
 
+// A new summary costs money (MEDI-782), so it is asked for only once the email is sure to go.
+func TestRunAsksForSummariesOnlyForAnEmailAboutToBeSent(t *testing.T) {
+	past := map[float64]AvalancheForecast{alta.Latitude: caicToday, berthoud.Latitude: caicYesterday}
+	unread := map[string]error{"Alta": errors.New("nac: 503")}
+	for name, c := range map[string]struct {
+		now       func() time.Time
+		avalanche map[float64]AvalancheForecast
+		errs      map[string]error
+		sent      bool // today's email is already out
+		want      []string
+	}{
+		"every forecast is out":                 {now: denverAt(5, 30), want: []string{"Alta", "Berthoud Pass"}},
+		"waiting for an avalanche forecast":     {now: denverAt(5, 30), avalanche: past},
+		"an unread area before the cutoff":      {now: denverAt(5, 30), errs: unread},
+		"an unread area at the cutoff":          {now: denverAt(7, 30), errs: unread, want: []string{"Berthoud Pass"}},
+		"an avalanche forecast late, at cutoff": {now: denverAt(7, 30), avalanche: past, want: []string{"Alta", "Berthoud Pass"}},
+		"today's email already sent":            {now: denverAt(5, 30), sent: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked []string
+			cond := fakeConditions{errs: c.errs, asked: func(area string) { asked = append(asked, area) }}
+			sent := newSentLog()
+			if c.sent {
+				sent.records[Day(c.now())+" a@example.com"] = true
+			}
+			s := NewService(fakeInvites{emails: []string{"a@example.com"}},
+				fakeAccounts{ids: map[string][]string{"a@example.com": {"uid-a"}}},
+				fakeAreas{byUser: map[string][]Area{"uid-a": {alta, berthoud}}},
+				cond, sent, &fakeMailer{}, slog.New(slog.DiscardHandler),
+				Options{Now: c.now, Avalanche: &fakeAvalanche{byLat: c.avalanche}})
+			if _, err := s.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(asked, c.want) {
+				t.Errorf("asked for %q, want %q", asked, c.want)
+			}
+		})
+	}
+}
+
+func TestRunGivenAStopWhileItAsksForASummary_ThenTheEmailStillGoes(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	inv, acc, ar := threeUsers()
+	mailer, sent := &fakeMailer{}, newSentLog()
+	s, _ := newTestServiceCond(inv, acc, ar, fakeConditions{asked: func(string) { stop() }}, mailer, sent)
+	report, err := s.Run(ctx)
+	if !errors.Is(err, context.Canceled) || report.Sent != 1 || len(mailer.sent) != 1 || sent.releases != 0 {
+		t.Fatalf("err = %v, report %+v, %d sent; want the first person's email sent and no other", err, report, len(mailer.sent))
+	}
+}
+
 // off is the area with its daily email turned off.
 func off(a Area) Area {
 	a.EmailOff = true
 	return a
 }
 
-// askedConditions records the areas whose forecast or point the run asks for.
+// askedConditions records the areas whose forecast, point or summary the run asks for.
 type askedConditions struct{ asked map[string]bool }
 
 func (c askedConditions) Ready(_ context.Context, a Area) error {
@@ -1084,6 +1147,11 @@ func (c askedConditions) Ready(_ context.Context, a Area) error {
 func (c askedConditions) For(_ context.Context, a Area) (Forecast, error) {
 	c.asked[a.Name] = true
 	return quietForecast(), nil
+}
+
+func (c askedConditions) Summary(_ context.Context, a Area) string {
+	c.asked[a.Name] = true
+	return ""
 }
 
 // choicesRun is one run at now for one person, whose accounts have the areas given. Only
