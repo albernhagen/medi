@@ -183,7 +183,7 @@ func canadaSources(t *testing.T) (Sources, *nwsFixture) {
 	}, zone, discard(), clock(townNow))
 	log := avalanchelog.NewService(discard(), avalanchelog.NewMemoryStore(), clock(reportsNow),
 		avcanlog.NewWithProvider(reportsFixture{list: loadSubmissions(t)}, clock(reportsNow)))
-	reports := avalanche.NewReportsService(discard(), log, zone)
+	reports := avalanche.NewReportsService(discard(), log, zone, clock(reportsNow))
 	return Sources{Forecast: w, Discussion: w, Avalanche: av, TownForecast: town, Observations: reports}, nwsSource
 }
 

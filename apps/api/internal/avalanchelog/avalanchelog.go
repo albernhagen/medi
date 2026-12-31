@@ -113,6 +113,10 @@ type State struct {
 	LeaseUntil time.Time `json:"leaseUntil,omitzero"`
 	// BackfilledTo is the oldest day fetched so far, YYYY-MM-DD; empty before the first older month.
 	BackfilledTo string `json:"backfilledTo,omitempty"`
+	// GapFrom and GapTo are the days, YYYY-MM-DD, still to fetch between two collections more than MaxDays
+	// apart. Both are empty when there are none. GapTo moves back to GapFrom as they are fetched.
+	GapFrom string `json:"gapFrom,omitempty"`
+	GapTo   string `json:"gapTo,omitempty"`
 	// Revision goes up when the last MaxDays may have changed, so a copy in memory knows it is old.
 	Revision int `json:"revision"`
 }

@@ -29,7 +29,7 @@ const (
 	// FreshFor is how old the last collection may be before a read runs another.
 	FreshFor = 30 * time.Minute
 
-	// monthsPerRun caps the older months one run fetches.
+	// monthsPerRun caps the spans of older days one run fetches, a gap's and the older months' together.
 	monthsPerRun = 2
 	// retryAfter is how long after a failed collection the next may start.
 	retryAfter = time.Minute
@@ -227,11 +227,19 @@ func (s *Service) save(ctx context.Context, c *collecting, state State) {
 
 // collectRecent collects the last RecentDays, stores what changed, marks what the source no longer lists
 // and returns the new state. After a longer quiet spell it goes back to the last collection, at most
-// MaxDays, so the days in between aren't lost.
+// MaxDays; any days before that become the state's gap, which backfill fetches.
 func (s *Service) collectRecent(ctx context.Context, c *collecting, state State, now time.Time) (State, error) {
 	from, today := daysBefore(now, RecentDays), now.Format(time.DateOnly)
 	if !state.CollectedAt.IsZero() {
-		from = min(from, max(daysBefore(state.CollectedAt, 0), daysBefore(now, MaxDays)))
+		last := daysBefore(state.CollectedAt, 0)
+		from = min(from, max(last, daysBefore(now, MaxDays)))
+		if last < from {
+			// A gap that isn't done yet grows to hold this one too; reading a day twice is harmless.
+			if state.GapFrom == "" {
+				state.GapFrom = last
+			}
+			state.GapTo = from
+		}
 	}
 	got, err := c.collector.Collect(ctx, from, "")
 	if err != nil {
@@ -244,7 +252,7 @@ func (s *Service) collectRecent(ctx context.Context, c *collecting, state State,
 	if err != nil {
 		return State{}, fmt.Errorf("read the stored reports: %w", err)
 	}
-	changes := changed(stored, got, now)
+	changes := changed(stored, got, from, now)
 	if err := s.store.Put(ctx, changes); err != nil {
 		return State{}, fmt.Errorf("store the reports: %w", err)
 	}
@@ -258,11 +266,12 @@ func (s *Service) collectRecent(ctx context.Context, c *collecting, state State,
 	return state, nil
 }
 
-// changed returns the records to write after a collection of the days stored covers: each collected
+// changed returns the records to write after a collection from a day on, whose days stored covers: each collected
 // report that is new or differs from its stored copy (a removed one that is back differs), then each
 // stored report the source no longer lists, marked as removed. Only a complete answer can say that a
-// report is gone, so an empty one, or one with an unreadable item, marks none.
-func changed(stored []Report, got Collection, now time.Time) []Report {
+// report is gone, so an empty one, or one with an unreadable item, marks none. Nor is a
+// report of the first day marked: a source may count its days in another time zone, or leave that day out.
+func changed(stored []Report, got Collection, from string, now time.Time) []Report {
 	before := make(map[string]Report, len(stored))
 	for _, r := range stored {
 		before[r.SourceID] = r
@@ -282,7 +291,7 @@ func changed(stored []Report, got Collection, now time.Time) []Report {
 		return out
 	}
 	for _, r := range stored {
-		if !listed[r.SourceID] && r.RemovedAt.IsZero() {
+		if !listed[r.SourceID] && r.RemovedAt.IsZero() && r.Date > from {
 			r.RemovedAt = now
 			out = append(out, r)
 		}
@@ -297,20 +306,22 @@ func same(a, b Report) bool {
 	return errX == nil && errY == nil && bytes.Equal(x, y)
 }
 
-// backfill fetches up to monthsPerRun older months, back from the first collection to BackfillStart, and
-// gives up the turn. Progress is saved after each month, so a stopped run repeats at most one. A month
+// backfill fetches up to monthsPerRun spans of at most MonthDays and gives up the turn: first the gap a
+// quiet spell left, then the older months, back from the first collection to BackfillStart. Progress is
+// saved after each, so a stopped run repeats at most one. A month
 // is read once, so nothing in it is marked as removed. Each month shares its last day with the one after
 // it, in case a source leaves the last day out.
 func (s *Service) backfill(ctx context.Context, c *collecting, state State, now time.Time) {
 	for range monthsPerRun {
-		to := state.BackfilledTo
-		if to == "" {
-			to = daysBefore(now, RecentDays)
+		gap := state.GapFrom != ""
+		to, oldest := cmp.Or(state.BackfilledTo, daysBefore(now, RecentDays)), BackfillStart
+		if gap {
+			to, oldest = state.GapTo, state.GapFrom
 		}
-		if to <= BackfillStart {
+		if to <= oldest {
 			break
 		}
-		from, err := monthBefore(to)
+		from, err := monthBefore(to, oldest)
 		if err == nil {
 			err = s.collectMonth(ctx, c, from, to)
 		}
@@ -318,7 +329,14 @@ func (s *Service) backfill(ctx context.Context, c *collecting, state State, now 
 			s.logger.Warn("failed to collect an older month of avalanche reports", "source", c.source.ID, "to", to, "error", err)
 			break
 		}
-		state.BackfilledTo = from
+		switch {
+		case !gap:
+			state.BackfilledTo = from
+		case from > state.GapFrom:
+			state.GapTo = from
+		default:
+			state.GapFrom, state.GapTo = "", ""
+		}
 		if to >= daysBefore(now, MaxDays) {
 			state.Revision++
 		}
@@ -337,7 +355,7 @@ func (s *Service) collectMonth(ctx context.Context, c *collecting, from, to stri
 	if err != nil {
 		return err
 	}
-	return s.store.Put(ctx, changed(nil, got, time.Time{}))
+	return s.store.Put(ctx, changed(nil, got, from, time.Time{}))
 }
 
 // reportsSince returns the source's reports dated from a day on, the removed ones too. It reads the store
@@ -363,13 +381,13 @@ func daysBefore(now time.Time, n int) string {
 	return now.UTC().AddDate(0, 0, -n).Format(time.DateOnly)
 }
 
-// monthBefore is the first day of the MonthDays that end on to, never before BackfillStart.
-func monthBefore(to string) (string, error) {
+// monthBefore is the first day of the MonthDays that end on to, never before oldest.
+func monthBefore(to, oldest string) (string, error) {
 	day, err := time.Parse(time.DateOnly, to)
 	if err != nil {
 		return "", errors.New("the stored backfill day is not a date")
 	}
-	return max(day.AddDate(0, 0, 1-MonthDays).Format(time.DateOnly), BackfillStart), nil
+	return max(day.AddDate(0, 0, 1-MonthDays).Format(time.DateOnly), oldest), nil
 }
 
 // DistanceKm is the great-circle distance between two points.

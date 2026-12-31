@@ -254,8 +254,9 @@ func TestBackfill_GivenAFailedMonth_ThenTheNextRunAsksForItAgain(t *testing.T) {
 }
 
 func TestCollect_GivenAReportNoLongerListed_ThenItIsHiddenUntilItIsBack(t *testing.T) {
-	a, b, edge := report("a", "2026-12-24"), report("b", "2026-12-25"), report("edge", "2026-12-19")
-	w := newWorld(t, a, b, edge)
+	// edge is dated the second of the days fetched, and first the first, which is never marked.
+	a, b, edge, first := report("a", "2026-12-24"), report("b", "2026-12-25"), report("edge", "2026-12-20"), report("first", "2026-12-19")
+	w := newWorld(t, a, b, edge, first)
 	w.source.month = func(string, string) []avalanchelog.Report { return []avalanchelog.Report{report("old", "2026-12-10")} }
 	w.ids(30)
 	next := func(unreadable int, reports ...avalanchelog.Report) {
@@ -263,23 +264,23 @@ func TestCollect_GivenAReportNoLongerListed_ThenItIsHiddenUntilItIsBack(t *testi
 		w.source.recent, w.source.unreadable = reports, unreadable
 	}
 	next(1, b)
-	w.want(30, avalanchelog.StatusOK, "b", "a", "edge", "old") // partly unreadable: nothing is gone
+	w.want(30, avalanchelog.StatusOK, "b", "a", "edge", "first", "old") // partly unreadable: nothing is gone
 	next(0)
-	w.want(30, avalanchelog.StatusOK, "b", "a", "edge", "old") // empty: nothing is gone
+	w.want(30, avalanchelog.StatusOK, "b", "a", "edge", "first", "old") // empty: nothing is gone
 	next(0, b)
-	w.want(30, avalanchelog.StatusOK, "b", "old") // old is outside the days fetched
+	w.want(30, avalanchelog.StatusOK, "b", "first", "old") // old is outside the days fetched
 	stored, err := w.store.Reports(context.Background(), "avcan", "2026-12-24", "2026-12-24")
 	if err != nil || len(stored) != 1 || !stored[0].RemovedAt.Equal(w.now) {
 		t.Errorf("stored = %+v, %v; want a kept, removed at %s", stored, err, w.now)
 	}
 	removedAt := w.now
 	next(0, b)
-	w.want(30, avalanchelog.StatusOK, "b", "old")
+	w.want(30, avalanchelog.StatusOK, "b", "first", "old")
 	if stored, _ := w.store.Reports(context.Background(), "avcan", "2026-12-24", "2026-12-24"); !stored[0].RemovedAt.Equal(removedAt) {
 		t.Errorf("removed at %s, want the first time kept", stored[0].RemovedAt)
 	}
 	next(0, a, b)
-	w.want(30, avalanchelog.StatusOK, "b", "a", "old")
+	w.want(30, avalanchelog.StatusOK, "b", "a", "first", "old")
 }
 
 func TestCollect_AfterAQuietSpell_ThenGoesBackToTheLastCollection(t *testing.T) {
@@ -291,6 +292,75 @@ func TestCollect_AfterAQuietSpell_ThenGoesBackToTheLastCollection(t *testing.T) 
 	w.ids(7)
 	if want := []window{{"2026-12-19", ""}, {"2026-12-26", ""}, {"2027-03-06", ""}}; !slices.Equal(w.source.recents, want) {
 		t.Errorf("collections = %v, want %v (at most 30 days back)", w.source.recents, want)
+	}
+}
+
+func TestCollect_AfterAQuietSpellOver30Days_ThenTheDaysBetweenAreFetchedInSpans(t *testing.T) {
+	w := newWorld(t)
+	if err := w.store.SaveState(context.Background(), "avcan", avalanchelog.State{BackfilledTo: avalanchelog.BackfillStart}); err != nil {
+		t.Fatal(err)
+	}
+	w.ids(7)
+	// run reads after some quiet days and returns the older spans that asked for.
+	run := func(quietDays int) []window {
+		w.restart() // the gap is in the store, not in memory
+		w.source.months = nil
+		w.now = w.now.AddDate(0, 0, quietDays)
+		w.ids(7)
+		return w.source.months
+	}
+	state := func() avalanchelog.State {
+		st, err := w.store.State(context.Background(), "avcan")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	steps := []struct {
+		quietDays int
+		want      []window
+	}{
+		// Collected on 26 December, then on 5 April, which reads from 6 March.
+		{100, []window{{"2027-02-04", "2027-03-06"}, {"2027-01-05", "2027-02-04"}}},
+		{1, []window{{"2026-12-26", "2027-01-05"}}},
+		{1, nil},
+		// A second quiet spell before the first gap is done: every day of both is fetched.
+		{100, []window{{"2027-05-17", "2027-06-16"}, {"2027-04-17", "2027-05-17"}}}, // 7 April to 16 July
+		{40, []window{{"2027-06-26", "2027-07-26"}, {"2027-05-27", "2027-06-26"}}},  // to 25 August
+		{1, []window{{"2027-04-27", "2027-05-27"}, {"2027-04-07", "2027-04-27"}}},
+		{1, nil},
+	}
+	for i, step := range steps {
+		if got := run(step.quietDays); !slices.Equal(got, step.want) {
+			t.Errorf("run %d: spans = %v, want %v", i+1, got, step.want)
+		}
+	}
+	if st := state(); st.GapFrom != "" || st.GapTo != "" || st.BackfilledTo != avalanchelog.BackfillStart {
+		t.Errorf("state = %+v, want no gap left and the older months as they were", st)
+	}
+
+	// A span that fails is asked for again, and the older months wait for it.
+	w.source.monthErr = errors.New("down")
+	failed := run(50)
+	w.source.monthErr = nil
+	if again := run(1); len(failed) != 1 || len(again) != 1 || failed[0] != again[0] {
+		t.Errorf("failed %v, then %v; want the same span again", failed, again)
+	}
+}
+
+func TestCollect_GivenAReportInTheGap_ThenItIsStored(t *testing.T) {
+	w := newWorld(t)
+	w.ids(7)
+	w.now = start.AddDate(0, 0, 61) // 25 February, which reads from 26 January
+	w.source.month = func(from, to string) []avalanchelog.Report {
+		if from <= "2027-01-10" && "2027-01-10" <= to {
+			return []avalanchelog.Report{report("quiet", "2027-01-10")}
+		}
+		return nil
+	}
+	w.ids(7)
+	if got, err := w.store.Reports(context.Background(), "avcan", "2027-01-01", "2027-01-31"); err != nil || len(got) != 1 {
+		t.Errorf("stored = %+v, %v; want the report from the quiet spell", got, err)
 	}
 }
 

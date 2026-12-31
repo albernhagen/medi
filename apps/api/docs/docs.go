@@ -814,7 +814,7 @@ const docTemplate = `{
         },
         "/avalanche/reports": {
             "get": {
-                "description": "Returns the reports members of the public posted to Avalanche Canada's Mountain Information Network within 50 km and 7 days of a point, newest first, at most 20, with the total found. They are not Avalanche Canada's forecasts. A point outside Canada gets an empty list. They come from Medi's store, so a failure at Avalanche Canada still lists the stored ones. 502 with code source_failed means there are none stored yet or the store failed.",
+                "description": "Returns the reports members of the public posted to Avalanche Canada's Mountain Information Network within 50 km and 7 days of a point, newest first, at most 20, with the total found. They are not Avalanche Canada's forecasts. A point outside Canada gets an empty list. They come from Medi's store, so for 6 hours a failure at Avalanche Canada still lists the stored ones. 502 with code source_failed means Avalanche Canada fails and the stored reports are older than that or none is near, or the store failed.",
                 "produces": [
                     "application/json"
                 ],

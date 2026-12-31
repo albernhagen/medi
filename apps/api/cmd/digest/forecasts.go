@@ -71,8 +71,10 @@ type forecasts struct {
 	video func(ctx context.Context, p videosummary.Place) (*videosummary.Shown, error)
 	// budget is the digest's Open-Meteo budget; the water history backfill spends from a share of it.
 	budget *openmeteo.DailyBudget
-	now    func() time.Time
-	logger *slog.Logger
+	// olderDone returns once no older month of avalanche reports is still being fetched (MEDI-690).
+	olderDone func()
+	now       func() time.Time
+	logger    *slog.Logger
 
 	mu     sync.Mutex
 	memo   map[[2]float64]read

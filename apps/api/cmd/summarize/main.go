@@ -94,7 +94,7 @@ func openDeps(model string) (*deps, error) {
 		Avalanche:    avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc),
 		TownForecast: townSvc,
 		USAlerts:     usAlertSvc,
-		Observations: avalanche.NewReportsService(logger, reports, tzSvc),
+		Observations: avalanche.NewReportsService(logger, reports, tzSvc, time.Now),
 	}, time.Now)
 	client := anthropic.NewClient(logger, anthropic.Options{
 		APIKey:    cfg.Anthropic.APIKey,

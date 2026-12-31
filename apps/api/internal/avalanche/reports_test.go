@@ -50,7 +50,7 @@ func newReportsTestService(t *testing.T, p *fixtureProvider, tz TimezoneProvider
 	}
 	log := avalanchelog.NewService(logger, store, clock.now, avcanlog.NewWithProvider(p, clock.now))
 	t.Cleanup(log.Wait)
-	return NewReportsService(logger, log, tz)
+	return NewReportsService(logger, log, tz, clock.now)
 }
 
 func TestGetPublicReports_GivenACanadianPoint_ThenListsNearbyReportsNewestFirst(t *testing.T) {
@@ -153,6 +153,38 @@ func TestGetPublicReports_GivenTheSourceFails_ThenErrSourceFailed(t *testing.T) 
 	}
 }
 
+func TestGetPublicReports_GivenAnOutageTheStoredReportsCantStandInFor_ThenErrSourceFailed(t *testing.T) {
+	const calgaryLat, calgaryLon = 51.05, -114.07 // no report is within 50 km
+	for _, tc := range []struct {
+		name     string
+		lat, lon float64
+		outage   time.Duration
+		want     int // the reports served; -1 is ErrSourceFailed
+	}{
+		{"reports nearby, 6 hours", rogersLat, rogersLon, 6 * time.Hour, 2},
+		{"reports nearby, over 6 hours", rogersLat, rogersLon, 6*time.Hour + time.Minute, -1},
+		{"none nearby, an hour", calgaryLat, calgaryLon, time.Hour, -1},
+		{"longer than the days asked for", rogersLat, rogersLon, (ReportsDays + 1) * 24 * time.Hour, -1},
+	} {
+		p := &fixtureProvider{t: t}
+		clock := &fakeClock{t: reportsNow}
+		svc := newReportsTestService(t, p, fakeTimezone("America/Vancouver"), clock)
+		if _, err := svc.GetPublicReports(tc.lat, tc.lon); err != nil {
+			t.Fatalf("%s: before the outage: %v", tc.name, err)
+		}
+		p.err = errors.New("down")
+		clock.t = reportsNow.Add(tc.outage)
+		got, err := svc.GetPublicReports(tc.lat, tc.lon)
+		if tc.want < 0 {
+			if !errors.Is(err, ErrSourceFailed) {
+				t.Errorf("%s: got %+v, %v; want ErrSourceFailed", tc.name, got, err)
+			}
+		} else if err != nil || got.Total != tc.want {
+			t.Errorf("%s: got %+v, %v; want %d reports", tc.name, got, err, tc.want)
+		}
+	}
+}
+
 func TestGetPublicReports_GivenBadCoordinates_ThenAnInputError(t *testing.T) {
 	svc := newReportsTestService(t, &fixtureProvider{t: t}, fakeTimezone("America/Vancouver"), &fakeClock{t: reportsNow})
 	if _, err := svc.GetPublicReports(91, 0); !errors.Is(err, ErrInvalidLatitude) {
@@ -177,7 +209,7 @@ func TestGetPublicReports_KeepsTheNewest20OfAvalancheCanadaAndCountsThemAll(t *t
 		log.activity.Reports = append(log.activity.Reports,
 			avalanchelog.Nearby{Report: avalanchelog.Report{Source: "avcan", SourceID: fmt.Sprintf("id-%02d", i)}})
 	}
-	got, err := NewReportsService(slog.New(slog.DiscardHandler), log, fakeTimezone("America/Vancouver")).GetPublicReports(rogersLat, rogersLon)
+	got, err := NewReportsService(slog.New(slog.DiscardHandler), log, fakeTimezone("America/Vancouver"), (&fakeClock{t: reportsNow}).now).GetPublicReports(rogersLat, rogersLon)
 	if err != nil {
 		t.Fatal(err)
 	}

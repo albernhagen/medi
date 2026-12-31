@@ -7,6 +7,7 @@ import (
 	"math"
 	"medi/internal/avalanchelog"
 	"medi/internal/timezone"
+	"time"
 )
 
 // ReportLog answers with the stored reports near a point, newest first, collecting them first when they
@@ -61,6 +62,9 @@ const (
 	ReportsDays = 7
 	// MaxReportsShown caps the reports returned; Total still counts them all.
 	MaxReportsShown = 20
+	// maxReportsAge is how old the last collection that worked may be for the stored reports to be shown.
+	// The answer can't say it is old, so past this it is a failure.
+	maxReportsAge = 6 * time.Hour
 	// reportsSource is the one source these reports come from: Avalanche Canada.
 	reportsSource = "avcan"
 )
@@ -68,19 +72,22 @@ const (
 type reportsService struct {
 	log    ReportLog
 	tz     TimezoneProvider
+	now    func() time.Time
 	logger *slog.Logger
 }
 
 // NewReportsService creates the public reports service on the stored reports. tz decides whether a
 // point is in Canada.
-func NewReportsService(logger *slog.Logger, log ReportLog, tz TimezoneProvider) ReportsService {
-	return &reportsService{log: log, tz: tz, logger: logger.With("component", "avalanche-reports-service")}
+func NewReportsService(logger *slog.Logger, log ReportLog, tz TimezoneProvider, now func() time.Time) ReportsService {
+	return &reportsService{log: log, tz: tz, now: now, logger: logger.With("component", "avalanche-reports-service")}
 }
 
 // GetPublicReports lists the reports near a point from the last ReportsDays. A point that isn't known
 // to be in Canada gets an empty list, and the store isn't read. Errors: ErrInvalidLatitude or
-// ErrInvalidLongitude for bad input; ErrSourceFailed when the store can't be read, or Avalanche Canada
-// has never answered. When it fails later, the stored reports are served.
+// ErrInvalidLongitude for bad input; ErrSourceFailed when the store can't be read, Avalanche Canada
+// has never answered, or it fails now and the stored reports can't stand in: the last collection that
+// worked is older than maxReportsAge, or no stored report is near, which must not read as "nobody
+// posted". Otherwise the stored reports are served while it fails.
 func (s *reportsService) GetPublicReports(latitude, longitude float64) (*PublicReports, error) {
 	if math.IsNaN(latitude) || latitude < -90 || latitude > 90 {
 		return nil, ErrInvalidLatitude
@@ -97,11 +104,6 @@ func (s *reportsService) GetPublicReports(latitude, longitude float64) (*PublicR
 		s.logger.Error("failed to get avalanche canada public reports", "error", err)
 		return nil, fmt.Errorf("%w: failed to get Avalanche Canada public reports: %w", ErrSourceFailed, err)
 	}
-	for _, source := range activity.Sources {
-		if source.ID == reportsSource && source.Status == avalanchelog.StatusFailed {
-			return nil, fmt.Errorf("%w: Avalanche Canada's public reports were never collected", ErrSourceFailed)
-		}
-	}
 	for _, r := range activity.Reports {
 		if r.Source != reportsSource {
 			continue
@@ -109,6 +111,18 @@ func (s *reportsService) GetPublicReports(latitude, longitude float64) (*PublicR
 		out.Total++
 		if len(out.Reports) < MaxReportsShown {
 			out.Reports = append(out.Reports, toPublicReport(r))
+		}
+	}
+	for _, source := range activity.Sources {
+		if source.ID != reportsSource {
+			continue
+		}
+		switch {
+		case source.Status == avalanchelog.StatusFailed:
+			return nil, fmt.Errorf("%w: Avalanche Canada's public reports were never collected", ErrSourceFailed)
+		case source.Status == avalanchelog.StatusStale && (out.Total == 0 || s.now().Sub(source.CollectedAt) > maxReportsAge):
+			return nil, fmt.Errorf("%w: Avalanche Canada's public reports were last collected at %s", ErrSourceFailed,
+				source.CollectedAt.Format(time.RFC3339))
 		}
 	}
 	return out, nil

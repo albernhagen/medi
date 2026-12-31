@@ -64,7 +64,7 @@ func TestHandleGetAvalancheReports_ReturnsTheReportsWithoutTheUser(t *testing.T)
 	now := func() time.Time { return time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC) }
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	log := avalanchelog.NewService(logger, avalanchelog.NewMemoryStore(), now, avcanlog.NewWithProvider(fakeSubmissions{}, now))
-	svc := avalanche.NewReportsService(logger, log, vancouver{})
+	svc := avalanche.NewReportsService(logger, log, vancouver{}, now)
 	w := getReports(newReportsTestApp(svc, &logs), "?latitude=51.3&longitude=-117.52")
 	log.Wait() // the older months log too
 	if w.Code != http.StatusOK {

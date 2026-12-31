@@ -40,7 +40,8 @@ func RunStore(t *testing.T, newStore func(t *testing.T) avalanchelog.Store) {
 		if got, err := store.State(ctx, "avcan"); err != nil || got != (avalanchelog.State{}) {
 			t.Fatalf("new store's state = %+v, %v", got, err)
 		}
-		want := avalanchelog.State{CollectedAt: now, TriedAt: now.Add(time.Second), LeaseUntil: now.Add(time.Minute), BackfilledTo: "2024-01-01", Revision: 7}
+		want := avalanchelog.State{CollectedAt: now, TriedAt: now.Add(time.Second), LeaseUntil: now.Add(time.Minute), BackfilledTo: "2024-01-01",
+			GapFrom: "2026-05-01", GapTo: "2026-06-01", Revision: 7}
 		if err := store.SaveState(ctx, "avcan", want); err != nil {
 			t.Fatal(err)
 		}

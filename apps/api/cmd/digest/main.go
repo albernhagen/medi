@@ -383,8 +383,9 @@ func newService(s settings) (runner, error) {
 		return nil, err
 	}
 	return nightly{digest: wire(s, a, cond, av), water: openWater(s, a, cond.locate).run,
-		snowWater: openSnowWater(s, a).run,
-		backfill:  openBackfill(s, a, cond.budget, cond.locate).run, logger: s.logger}, nil
+		snowWater:       openSnowWater(s, a).run,
+		backfill:        openBackfill(s, a, cond.budget, cond.locate).run,
+		olderAvalanches: waitFor(cond.olderDone), logger: s.logger}, nil
 }
 
 // openWater builds the measured water step over the real AWDB client, the forecasts' location lookup and
@@ -445,7 +446,7 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		Avalanche:    avalancheSvc,
 		TownForecast: townSvc,
 		USAlerts:     usAlertSvc,
-		Observations: avalanche.NewReportsService(s.logger, avalancheLog, tzSvc),
+		Observations: avalanche.NewReportsService(s.logger, avalancheLog, tzSvc, time.Now),
 	}, time.Now)
 	return &forecasts{
 		locate:    location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
@@ -456,6 +457,7 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		video:     videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
 		store:     store,
 		budget:    budget,
+		olderDone: avalancheLog.Wait,
 		now:       time.Now,
 		logger:    s.logger,
 	}, avalancheLookup{avalancheSvc}, nil

@@ -15,21 +15,28 @@ import (
 // own 9 minutes it keeps a run under the job's 10.
 const waterTimeout = 45 * time.Second
 
+// olderAvalanchesTimeout bounds the wait for older avalanche reports, whose run ends by itself after 90
+// seconds. The wait is inside the digest's own 9 minutes.
+const olderAvalanchesTimeout = 90 * time.Second
+
 // maxAWDBCalls is the highest -awdb-cap allows.
 const maxAWDBCalls = 50
 
 // nightly runs the digest, then records the measured SNOTEL water near the saved areas (MEDI-344,
-// ADR-0148), Alberta's snow water (MEDI-496) and the water history backfill (MEDI-356). These steps never
-// change the report or the exit code: their failures are logged only.
+// ADR-0148), Alberta's snow water (MEDI-496) and the water history backfill (MEDI-356), then waits for the
+// older avalanche reports a forecast's read started to fetch (MEDI-690). These steps never change
+// the report or the exit code: their failures are logged only.
 type nightly struct {
 	digest runner
 	// water is nil when the step is off.
 	water func(ctx context.Context)
 	// snowWater is nil when the step is off. It runs after the water step (MEDI-496).
 	snowWater func(ctx context.Context)
-	// backfill is nil when the step is off. It runs last (MEDI-356).
+	// backfill is nil when the step is off. It runs after the snow water step (MEDI-356).
 	backfill func(ctx context.Context)
-	logger   *slog.Logger
+	// olderAvalanches is nil when the step is off. It runs last: the fetch goes on beside the other steps.
+	olderAvalanches func(ctx context.Context)
+	logger          *slog.Logger
 }
 
 func (n nightly) Run(ctx context.Context) (digest.Report, error) {
@@ -37,6 +44,7 @@ func (n nightly) Run(ctx context.Context) (digest.Report, error) {
 	n.step(ctx, "measured water", n.water, waterTimeout)
 	n.step(ctx, "snow water", n.snowWater, snowWaterTimeout)
 	n.step(ctx, "water history backfill", n.backfill, backfillTimeout)
+	n.step(ctx, "older avalanche reports", n.olderAvalanches, olderAvalanchesTimeout)
 	return report, err
 }
 
@@ -52,6 +60,21 @@ func (n nightly) step(ctx context.Context, name string, fn func(context.Context)
 	sctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	fn(sctx)
+}
+
+// waitFor is a step that ends when wait returns or the time is up.
+func waitFor(wait func()) func(context.Context) {
+	return func(ctx context.Context) {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			wait()
+		}()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+	}
 }
 
 // waterStep reads every invited person's saved areas and runs the measured water service once a day.

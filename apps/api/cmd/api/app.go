@@ -299,7 +299,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// On the Firestore emulator the reports are samples, so the local stack never asks the live site.
 	avalancheLog := avalanchelog.NewService(logger, firestoreavalanches.New(fsClient), time.Now,
 		avcanlog.New(logger, cfg.App.UserAgent, cfg.Firestore.EmulatorHost != "", time.Now))
-	reportsSvc := avalanche.NewReportsService(logger, avalancheLog, tzSvc)
+	reportsSvc := avalanche.NewReportsService(logger, avalancheLog, tzSvc, time.Now)
 
 	// The ensembles take their hourly snow ratios from the point's forecast, through the same forecast
 	// cache, so the page's own forecast is normally reused (ADR-0109).

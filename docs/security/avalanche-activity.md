@@ -26,8 +26,8 @@ Every report is a stranger's: its text can hold HTML, script, links or a person'
 
 ## Open risks
 
-| ID           | Risk                                                                                                          | Severity | Status | Mitigation / next step                                                                       |
-| ------------ | ------------------------------------------------------------------------------------------------------------- | -------- | ------ | -------------------------------------------------------------------------------------------- |
-| R-MEDI-690   | Medi keeps a report its author took down. It is hidden from every answer, but the record stays in Firestore   | low      | open   | Andy decides whether to erase it instead                                                     |
-| R-MEDI-690-2 | A report taken down more than 7 days after its date stays visible, because Medi doesn't read those days again | low      | open   | Reading 30 days again would cover the longest span shown; decide with R-MEDI-690             |
-| R-MEDI-690-3 | A reporter types a person's name in the title or text, and Medi stores it for good                            | low      | open   | The text is already public on Avalanche Canada's site, and only invited accounts see it here |
+| ID           | Risk                                                                                                        | Severity | Status | Mitigation / next step                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------- | -------- | ------ | -------------------------------------------------------------------------------------------- |
+| R-MEDI-690   | Medi keeps a report its author took down. It is hidden from every answer, but the record stays in Firestore | low      | open   | Andy decides whether to erase it instead                                                     |
+| R-MEDI-690-2 | A report taken down 7 days or more after its date stays visible, because Medi doesn't read those days again | low      | open   | Reading 30 days again would cover the longest span shown; decide with R-MEDI-690             |
+| R-MEDI-690-3 | A reporter types a person's name in the title or text, and Medi stores it for good                          | low      | open   | The text is already public on Avalanche Canada's site, and only invited accounts see it here |
