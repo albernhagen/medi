@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
 import { SAVE_MESSAGES, type AlertChoices } from "./alerts";
+import { AlertsView } from "./alerts-view";
 import AlertsLoading from "./loading";
 import NotificationsPage from "./page";
 
@@ -329,6 +330,68 @@ describe("changing an alert", () => {
     expect(box("newForecast", "Email").checked).toBe(true);
     expect(said("status")).toBe("Saved.");
     expect(said("alert")).toBe("");
+  });
+});
+
+describe("coming back with the browser's Back button", () => {
+  // Next.js shows the page as the server first sent it, without asking the server again. That is
+  // what AlertsView gave, so it runs once here. e2e/alerts-back.spec.ts does this in a browser.
+  const opened = async () => {
+    const view = await pageFor({ area: "a1" });
+    const sent = AlertsView(view.props);
+    await mount(sent);
+    return {
+      leave: () => act(async () => page.root.unmount()),
+      back: () => mount(sent),
+    };
+  };
+
+  it("GivenASavedChange_ThenItStillShowsAndTheNextSaveKeepsIt", async () => {
+    save("Mesa Lakes");
+    const { leave, back } = await opened();
+    await tick("weatherWarning", "Phone");
+    await leave();
+    requests = [];
+    await back();
+    expect(requests).toEqual([]);
+    expect(box("weatherWarning", "Phone").checked).toBe(true);
+    expect(words("a1")).toContain("weather warnings");
+
+    await tick("newForecast", "Email");
+    expect(stored.get("a1")!.choices).toEqual({
+      ...defaults,
+      weatherWarning: { email: false, phone: true },
+      newForecast: { email: true, phone: false },
+    });
+  });
+
+  it("GivenTheSaveWasStillRunning_ThenThePageShowsHowItEnds", async () => {
+    save("Mesa Lakes");
+    const { leave, back } = await opened();
+    let finish = () => {};
+    answer = () =>
+      new Promise((resolve) => {
+        finish = () => resolve(reply({}, 503));
+      });
+    await tick("weatherWarning", "Phone");
+    await leave();
+    await back();
+    expect(said("status")).toBe("Saving…");
+    expect(box("weatherWarning", "Phone").checked).toBe(true);
+    await act(async () => finish());
+    expect(said("alert")).toBe(SAVE_MESSAGES.failed);
+    expect(box("weatherWarning", "Phone").checked).toBe(false);
+  });
+
+  it("GivenEveryAreaWasSet_ThenEachStillShowsIt", async () => {
+    save("Mesa Lakes", "Skyway");
+    const { leave, back } = await opened();
+    await tick("weatherWarning", "Phone");
+    await press("Use these for all my areas");
+    await press("Replace");
+    await leave();
+    await back();
+    for (const id of ["a1", "a2"]) expect(words(id)).toContain("weather warnings");
   });
 });
 

@@ -3,7 +3,8 @@ import { EmptyState, TooManyRequestsState } from "../../components/states";
 import type { AreasResult } from "../areas/areas";
 import { DASHBOARD_PATH } from "../sign-in/session";
 import type { AlertChoicesResult } from "./alerts";
-import { AlertsList, type AlertActions, type AreaAlerts } from "./alerts-list";
+import { AlertsList, type AlertActions } from "./alerts-list";
+import type { AreaAlerts } from "./alerts-session";
 import "./alerts.css";
 
 /**

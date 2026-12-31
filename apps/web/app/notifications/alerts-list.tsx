@@ -3,8 +3,9 @@
 // the six alerts. Every change saves at once through a server action. The page shows a change
 // straight away; when a save fails it goes back to what is really saved and says so. Saves run one
 // at a time, in order, and a change made while another waits replaces it: each save sends all of an
-// area's choices, so only the newest one matters. The rules and sentences are in alerts.ts.
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+// area's choices, so only the newest one matters. alerts-session.ts holds the choices and runs the
+// saves, so they are still right after Back. The rules and sentences are in alerts.ts.
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { Measure } from "../../components/measure";
 import { length, spokenLengths } from "../../lib/units";
 import { dangerLabel, type DangerLevel } from "../areas/areas-map";
@@ -13,47 +14,16 @@ import {
   choicesInWords,
   INCHES,
   LEVELS,
-  UNCONFIRMED,
   type AlertChoices,
   type AlertType,
   type SaveOutcome,
 } from "./alerts";
-
-export interface AreaAlerts {
-  id: string;
-  name: string;
-  choices: AlertChoices;
-}
+import { sessionFor, type AreaAlerts, type Note } from "./alerts-session";
 
 /** The server actions the list calls, passed in from the server. */
 export interface AlertActions {
   save: (id: string, choices: AlertChoices) => Promise<SaveOutcome>;
   saveForAll: (choices: AlertChoices) => Promise<SaveOutcome>;
-}
-
-/** The line under an area: a save is running, or what the last one came to. */
-type Note = { kind: "saving" | "saved" | "failed"; text: string };
-
-const SAVING: Note = { kind: "saving", text: "Saving…" };
-
-/** An action that threw (a dropped connection, say) is an answer that never came. */
-async function attempt(call: () => Promise<SaveOutcome>): Promise<SaveOutcome> {
-  try {
-    return await call();
-  } catch {
-    return UNCONFIRMED;
-  }
-}
-
-/** A copy of `map` with `value` for each of `ids`. */
-function withEach<T>(
-  map: ReadonlyMap<string, T>,
-  ids: readonly string[],
-  value: (id: string) => T,
-) {
-  const next = new Map(map);
-  for (const id of ids) next.set(id, value(id));
-  return next;
 }
 
 export function AlertsList({
@@ -66,19 +36,13 @@ export function AlertsList({
   openArea: string | null;
   actions: AlertActions;
 }) {
-  const initial = () => new Map(areas.map(({ id, choices }) => [id, choices]));
-  /** What the page shows. */
-  const [shown, setShown] = useState<ReadonlyMap<string, AlertChoices>>(initial);
-  const [notes, setNotes] = useState<ReadonlyMap<string, Note>>(new Map());
+  const session = sessionFor(areas);
+  const { choices, notes, copying } = useSyncExternalStore(
+    session.subscribe,
+    session.get,
+    session.get,
+  );
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set(openArea ? [openArea] : []));
-  /** While every area is being set, nothing else can change. */
-  const [copying, setCopying] = useState(false);
-  /** What Medi last knew to be saved. */
-  const saved = useRef(new Map(shown));
-  /** The save each area waits for, and the save in front of the next one. */
-  const newest = useRef(new Map<string, number>());
-  const count = useRef(0);
-  const queue = useRef(Promise.resolve());
 
   useEffect(() => {
     // The first area is in view already, under the heading.
@@ -86,36 +50,6 @@ export function AlertsList({
     document.getElementById(`alerts-${openArea}`)?.scrollIntoView({ block: "start" });
     // Once, when the page opens: later renders have the same areas and address.
   }, []);
-
-  /** Shows `next` on `ids` at once, then saves it. The note goes under `from`. */
-  function change(
-    from: string,
-    ids: readonly string[],
-    next: AlertChoices,
-    call: () => Promise<SaveOutcome>,
-    done: string,
-  ): Promise<void> {
-    const mine = ++count.current;
-    for (const id of ids) newest.current.set(id, mine);
-    const waiting = () => ids.filter((id) => newest.current.get(id) === mine);
-    setShown((before) => withEach(before, ids, () => next));
-    setNotes((before) => withEach(before, [from], () => SAVING));
-    queue.current = queue.current.then(async () => {
-      if (waiting().length === 0) return;
-      const outcome = await attempt(call);
-      for (const [id, choices] of outcome.choices) saved.current.set(id, choices);
-      // An area changed again while this ran shows the newer choice, whose save is next.
-      const settled = waiting();
-      setShown((before) => withEach(before, settled, (id) => saved.current.get(id)!));
-      if (!settled.includes(from)) return;
-      const note: Note =
-        outcome.status === "saved"
-          ? { kind: "saved", text: done }
-          : { kind: "failed", text: outcome.message };
-      setNotes((before) => withEach(before, [from], () => note));
-    });
-    return queue.current;
-  }
 
   const toggle = (id: string) =>
     setOpen((before) => {
@@ -126,36 +60,21 @@ export function AlertsList({
 
   return (
     <ul className="alerts-list">
-      {areas.map(({ id, name }) => {
-        const choices = shown.get(id)!;
-        return (
-          <AreaRow
-            key={id}
-            id={id}
-            name={name}
-            choices={choices}
-            note={notes.get(id)}
-            open={open.has(id)}
-            others={areas.length - 1}
-            copying={copying}
-            onToggle={() => toggle(id)}
-            onChange={(next) => void change(id, [id], next, () => actions.save(id, next), "Saved.")}
-            onCopy={async () => {
-              setCopying(true);
-              // An earlier note on another area is no longer about what it shows.
-              setNotes(new Map());
-              await change(
-                id,
-                areas.map((area) => area.id),
-                choices,
-                () => actions.saveForAll(choices),
-                `Saved for all ${areas.length} areas.`,
-              );
-              setCopying(false);
-            }}
-          />
-        );
-      })}
+      {areas.map(({ id, name }) => (
+        <AreaRow
+          key={id}
+          id={id}
+          name={name}
+          choices={choices.get(id)!}
+          note={notes.get(id)}
+          open={open.has(id)}
+          others={areas.length - 1}
+          copying={copying}
+          onToggle={() => toggle(id)}
+          onChange={(next) => void session.change(id, next, () => actions.save(id, next))}
+          onCopy={() => session.copy(id, actions.saveForAll)}
+        />
+      ))}
     </ul>
   );
 }
