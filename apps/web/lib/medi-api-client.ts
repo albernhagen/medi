@@ -1172,7 +1172,6 @@ function glanceWeatherOf(value: unknown): ApiGlanceWeather | undefined {
   const next24h = nullable(value.next24h, snowRangeOf);
   const next3d = nullable(value.next3d, snowRangeOf);
   const next7d = nullable(value.next7d, snowRangeOf);
-  // The route also sends peakGust, highF and lowF; no page shows them, so they are not read.
   // An API from before these fields leaves them out: read that as no freezing level.
   const freezingToday = nullable(value.freezingToday ?? null, freezingRangeOf);
   const freezingTomorrow = nullable(value.freezingTomorrow ?? null, freezingRangeOf);
