@@ -227,6 +227,47 @@ describe("a point pressed on a map", () => {
   });
 });
 
+describe("the lookup's long names (MEDI-723)", () => {
+  const address = "Red Mountain Pass, San Juan County, Colorado, United States";
+
+  it("GivenASharedPlaceNamedByItsAddress_ThenTheFieldChoiceAndSaveUseTheShortName", async () => {
+    actions.shared.mockResolvedValue({ ok: true, places: [{ ...pass, name: address }] });
+    await open();
+    expect(nameField().value).toBe("Red Mountain Pass");
+    expect(labels()[1]).toMatch(/^Red Mountain Pass, 11,018 ft0\.3 mi from your pin\./);
+    await press("Save area");
+    expect(sent()).toMatchObject({ name: "Red Mountain Pass", placeId: "p1" });
+  });
+
+  it("GivenAMapCardsPointNamedByItsAddress_ThenTheFieldAndSaveUseTheShortName", async () => {
+    noneNearby();
+    await act(async () =>
+      page.root.render(
+        <AddPlaceSheet fields={{ ...fields, name: address }} onClose={onClose} actions={actions} />,
+      ),
+    );
+    expect(nameField().value).toBe("Red Mountain Pass");
+    await press("Save area");
+    expect(sent()).toMatchObject({ name: "Red Mountain Pass", placeId: null });
+  });
+
+  it("GivenAPlaceNamedByItsCoordinates_ThenTheNameStaysWhole", async () => {
+    const point = "39.2010, -107.6010";
+    actions.shared.mockResolvedValue({ ok: true, places: [{ ...pass, name: point }] });
+    await open();
+    expect(nameField().value).toBe(point);
+    expect(labels()[1]).toMatch(/^39\.2010, -107\.6010, 11,018 ft/);
+  });
+
+  it("GivenANameFromTheLinkOrTypedWithAComma_ThenItIsNeverShortened", async () => {
+    await open("Vail, East Chutes");
+    expect(nameField().value).toBe("Vail, East Chutes");
+    await page.type(nameField(), "Home, back side");
+    await press("Save area");
+    expect(sent()).toMatchObject({ name: "Home, back side" });
+  });
+});
+
 describe("a place picked by name (MEDI-488)", () => {
   const road = { ...pass, name: "US 160", latitude: 39.2, longitude: -107.6, distanceMiles: 0 };
   const same = { ...pass, id: "p2", name: "wolf creek pass", distanceMiles: 0.4 };
