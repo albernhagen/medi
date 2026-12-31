@@ -1,8 +1,10 @@
-// The 12 mountain points for the snow ratio fit (MEDI-470, for MEDI-337). Six inland, six maritime.
+// The 12 mountain points for the snow ratio fit (MEDI-470, for MEDI-337). Seven inland, five maritime.
 // Schweitzer Basin, Mt Hood and Snowslide Canyon are where the review found the temperature curve
 // too high. `heldOut: true` points stay out of the fit and are used only to check it. Coordinates are
 // near each site's upper mountain; elevation is in meters and is sent to Open-Meteo so it adjusts
-// temperature to that height. Editing this file on main starts the workflow again.
+// temperature to that height. Snowslide Canyon uses the place and elevation (9720 ft) of SNOTEL
+// station 927 (927:AZ:SNTL, Coconino County, Arizona) from the NRCS station service. Editing this
+// file on main starts the workflow again.
 export const POINTS = [
   // Maritime
   {
@@ -21,15 +23,6 @@ export const POINTS = [
     latitude: 45.331,
     longitude: -121.711,
     elevation: 1830,
-    heldOut: false,
-  },
-  {
-    id: "snowslide-canyon",
-    name: "Snowslide Canyon",
-    climate: "maritime",
-    latitude: 48.77,
-    longitude: -116.05,
-    elevation: 1680,
     heldOut: false,
   },
   {
@@ -60,6 +53,15 @@ export const POINTS = [
     heldOut: true,
   },
   // Inland
+  {
+    id: "snowslide-canyon",
+    name: "Snowslide Canyon, AZ",
+    climate: "inland",
+    latitude: 35.342,
+    longitude: -111.651,
+    elevation: 2963,
+    heldOut: false,
+  },
   {
     id: "red-mountain-pass",
     name: "Red Mountain Pass, CO",
