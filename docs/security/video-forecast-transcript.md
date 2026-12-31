@@ -4,6 +4,15 @@ MEDI-420, [ADR-0146](../architecture/adr/0146-video-transcripts-from-gemini.md),
 
 ## Entry point and boundaries
 
+In short:
+
+- **Entry point:** `videoforecast` command (`cmd/videoforecast`, ADR-0146)
+- **Who can reach it:** A developer on their own machine (`demo-` project); in prod, a Cloud Run job started by Cloud Scheduler
+- **Authn/authz:** `demo-` project: the Firestore emulator. Real project: the job's metadata server token for Firestore; Gemini and YouTube keys from the environment, sent in headers; no inbound port
+- **Note:** Finds Chris Tomer's newest video with the YouTube Data API only, never youtube.com; Gemini reads the public video; at most 3 Gemini requests a UTC day, counted in Firestore; stored transcripts are a third party's words, untrusted (R-MEDI-420, R-MEDI-420-2)
+
+In detail:
+
 | Entry point                              | Who can run it                                                                                          | Credentials                                                                                                  |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `videoforecast` command (`apps/api/cmd`) | A developer on their own machine (`demo-` project); in prod, a Cloud Run job started by Cloud Scheduler | `MEDI_GEMINI_APIKEY`, `MEDI_YOUTUBE_APIKEY` from the environment; Firestore: the job's metadata server token |

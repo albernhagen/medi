@@ -4,6 +4,15 @@ Covers the forecast page's "Nearby stations and places" section and `GET /places
 
 ## Entry points
 
+In short:
+
+- **Entry point:** Nearby stations and places (`GET /places/around`, the forecast page's section and its two server actions, ADR-0206)
+- **Who can reach it:** Same as the Go API ([go-api.md](go-api.md)); the actions, anyone who can post to the web server
+- **Authn/authz:** Same as the Go API ([go-api.md](go-api.md)); the actions send the session cookie's token
+- **Note:** Calls Photon and USGS over HTTPS without a key with the opened point; 24-hour cache per point, its own daily caps (1,000 Photon and 2,500 USGS calls per API process), at most 5 USGS calls a point (R-MEDI-306, R-MEDI-306-2)
+
+In detail:
+
 | Entry point                                                         | Who can reach it                      | Authn/authz                                                           | Note                                                                             |
 | ------------------------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `GET /places/around`                                                | Signed-in, invited users              | Firebase ID token, the one middleware (ADR-0062), per-user rate limit | Two numbers in; at most 1 Photon and 5 USGS calls for a new point                |

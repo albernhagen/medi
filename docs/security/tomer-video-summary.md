@@ -4,6 +4,15 @@ MEDI-408, [ADR-0189](../architecture/adr/0189-video-summaries-per-county.md), [f
 
 ## Entry points
 
+In short:
+
+- **Entry point:** Video summary (`GET /areas/{id}/video-summary` and the `videoforecast` job, ADR-0189)
+- **Who can reach it:** Chris Tomer's stored transcript with an area's county and state, fed to Claude through `internal/videosummary`
+- **Authn/authz:** Signed-in, invited users, for their own areas; the job's own account
+- **Note:** Fenced as untrusted, no tools; the answer is checked for markup, links and numbers he didn't say; at most 15 of the day's 40 Claude requests (R-MEDI-408)
+
+In detail:
+
 | Entry point                                     | Who can call it                                       | What it does                                                                                            |
 | ----------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `GET /areas/{id}/video-summary`                 | A signed-in, invited user, for their own areas only   | Reads or writes one county's summary. Another user's area answers 404. The per-user rate limit applies. |

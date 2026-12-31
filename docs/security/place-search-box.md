@@ -4,6 +4,15 @@ Covers the web side of place search (MEDI-310, ADR-0128): `apps/web/app/search/`
 
 ## Entry points
 
+In short:
+
+- **Entry point:** Header search box (`GET /search/places`, `/search`, ADR-0128)
+- **Who can reach it:** Anyone; the box shows only with a session cookie
+- **Authn/authz:** The session cookie's token, sent to the API from the web server; no cookie answers 401 or redirects to sign-in with no API call
+- **Note:** The browser's only data route; answers checked again and rendered as text; "Use my location" puts the position only in the forecast address (R-MEDI-310)
+
+In detail:
+
 | Entry point                                 | Who can reach it       | Authn/authz                                                                            | Note                                                                                      |
 | ------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `GET /search/places?q=` (web server, JSON)  | Anyone                 | The session cookie's token, checked by the API; no cookie answers 401 with no API call | Free text in, collapsed and cut to 80 characters; under 2 characters answers no places    |

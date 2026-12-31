@@ -24,4 +24,4 @@ Every report is written by a stranger. Its title and comments can hold HTML, scr
 
 ## Open risks
 
-None new. The route shares R3 (no rate limit before a public deploy) in the [threat model](threat-model.md).
+None new. The route shares R3 (no rate limit before a public deploy) in [go-api.md](go-api.md).

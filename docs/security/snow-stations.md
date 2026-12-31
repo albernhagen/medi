@@ -4,6 +4,15 @@ Covers `GET /snow/stations` in the Go API (MEDI-285): `apps/api/cmd/api/snowstat
 
 ## Entry points
 
+In short:
+
+- **Entry point:** Nearby snow stations (`GET /snow/stations`, MEDI-285)
+- **Who can reach it:** Same as the Go API ([go-api.md](go-api.md))
+- **Authn/authz:** Same as the Go API ([go-api.md](go-api.md))
+- **Note:** Calls USDA SNOTEL (`wcc.sc.egov.usda.gov`) over HTTPS without a key, sharing the snow depth route's client and station list; size caps and a cache but no daily cap (R-MEDI-285)
+
+In detail:
+
 | Entry point                              | Who can reach it         | Authn/authz                                                           | Note                                                                                                 |
 | ---------------------------------------- | ------------------------ | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `GET /snow/stations`                     | Signed-in, invited users | Firebase ID token for an invited email, the one middleware (ADR-0062) | Two numbers in; at most 4 outbound calls when nothing is cached (the station list, 3 stations)       |

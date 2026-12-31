@@ -6,6 +6,15 @@ Covers `GET /places/nearby`, the `placeId` and `kind` fields of `POST /areas`, t
 
 ## Entry points
 
+In short:
+
+- **Entry point:** Shared places (`GET /places/nearby`, `places`, ADR-0135)
+- **Who can reach it:** Same as the Go API ([go-api.md](go-api.md))
+- **Authn/authz:** Same as the Go API ([go-api.md](go-api.md)); `firestore.rules` refuse every client read and write of `places`
+- **Note:** One list of places for all users, written only by the API; place names are seen by every signed-in user, come from the location lookup (ADR-0217; places made before it can hold user text) and are capped at 60 characters with control characters stripped; no record of who saved a place; no outside call (R-MEDI-347, R-MEDI-347-2)
+
+In detail:
+
 | Entry point                      | Who can reach it           | Authn/authz                                                              | Note                                                                                                                                      |
 | -------------------------------- | -------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /places/nearby`             | A signed-in, invited user  | The sign-in middleware (ADR-0062) and the per-user rate limit (ADR-0093) | Reads only Firestore; no outside call. At most 200 documents read and 5 places answered a request                                         |

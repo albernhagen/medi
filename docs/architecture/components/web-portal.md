@@ -1,0 +1,31 @@
+# Web portal
+
+The Next.js app in `apps/web`: what stands in front of every page, the frame round each page, and how the forecast page loads.
+
+## In front of every page
+
+A check in front of every route sends a visitor without a session to `/sign-in` ([ADR-0143](../adr/0143-the-whole-web-portal-needs-sign-in.md)).
+
+A web app manifest and icons, open without a session, let people install the portal as an app ([ADR-0212](../adr/0212-install-as-app.md), [feature](../../features/install-as-app.md)).
+
+`/welcome` is a static marketing page behind the same check: it uses only sample data kept in the repo and calls neither the API nor an outside host ([feature](../../features/welcome-page.md)).
+
+The same check sends an enforced content security policy on every answer: scripts only from Medi or with a fresh per-request nonce, and no outside host but `tiles.openfreemap.org` for the Areas map's tiles and fonts, `elevation-tiles-prod.s3.amazonaws.com` for its shaded terrain, and `accounts.google.com` as the sign-in form's redirect ([ADR-0169](../adr/0169-content-security-policy.md), [ADR-0180](../adr/0180-terrain-tiles-host.md), [security](../../security/content-security-policy.md)).
+
+The browser never calls the API ([ADR-0032](../adr/0032-web-calls-api-from-the-server.md), [ADR-0051](../adr/0051-live-forecast-point-in-the-address.md), [feature](../../features/live-forecast.md)).
+
+## App shell
+
+The root layout wraps every page in an app shell: a top bar with the search box on signed-in pages, the area header (on `/forecast`, from the layout's `@area` slot, which reads the same point and shares the page's API answer), navigation (a bottom bar on phones) and a light/dark switch whose choice stays in the browser's localStorage ([feature](../../features/app-shell.md)).
+
+## Forecast page
+
+The header's place search, an area on the Areas page or a link opens `/forecast?latitude=…&longitude=…`; the home page goes to `/areas` (MEDI-311, MEDI-413). The Next.js server renders the forecast from the API's `GET /weather/forecast` at `MEDI_API_URL`.
+
+Then, for a point outside Canada, it calls `GET /weather/discussion` and streams the NWS discussion into its own section, so that call never holds up the forecast ([feature](../../features/live-discussion.md)).
+
+Once the forecast is in, it also calls `GET /weather/probabilities` and streams the answer into the snow field, whose Models and Probability switch turns on when the answer arrives ([feature](../../features/probability-view.md)).
+
+A link from search also carries the place's `name`, which heads the page and names a new area unless the point is already saved ([feature](../../features/link-place-name.md)).
+
+The live forecast page draws every model's snow, temperature, water and wind in plain SVG, with a snow stake that reads each model at a chosen hour ([ADR-0041](../adr/0041-forecast-charts-in-plain-svg-with-a-snow-stake.md)).
