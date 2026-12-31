@@ -34,7 +34,7 @@
           "avalancheCharacter": ["Persistent slab"],
           "triggerType": "Snowmobile",
           "startZoneAspect": ["SE"],
-          "startZoneElevationBand": ["Treeline", "Below treeline"],
+          "startZoneElevationBand": ["btl", "tln"],
           "comment": "Ran to the valley floor."
         }
       }
