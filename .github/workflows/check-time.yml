@@ -37,7 +37,7 @@ jobs:
           sparse-checkout: |
             scripts
             platform/actions/check-time
-      - uses: albernhagen/andy-intelligence/platform/actions/check-time@d80ab10e6c86fd00da26c8d6bda2eb6c2124db86 # main
+      - uses: albernhagen/andy-intelligence/platform/actions/check-time@da1427e84b8b41afa7c18232d8e3b980284a919c # main
         with:
           workflows: |
             CI

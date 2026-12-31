@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: albernhagen/andy-intelligence/platform/actions/e2e@d80ab10e6c86fd00da26c8d6bda2eb6c2124db86 # main
+      - uses: albernhagen/andy-intelligence/platform/actions/e2e@da1427e84b8b41afa7c18232d8e3b980284a919c # main
         with:
           repeat-each: ${{ inputs.repeat-each || '5' }}
           workers: ${{ inputs.workers || '6' }}
