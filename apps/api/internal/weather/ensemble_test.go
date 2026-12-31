@@ -745,6 +745,32 @@ func TestProbabilityService_GivenARainMemberAtThePass_When1500FeetUp_ThenItsWate
 	}
 }
 
+func TestMovedMemberSnowfall_GivenOddWater_ThenHigherUpKeepsTheSnowAndLowerDownShrinksIt(t *testing.T) {
+	// One hour at 28°F or 35°F at the member's own elevation, in Open-Meteo's 7:1 snow.
+	for _, tc := range []struct {
+		name        string
+		snow, water *float64
+		from, to    float64
+		want        float64
+	}{
+		{"snow water a little over the water, colder", ptr(0.704), ptr(0.1), 28, 20, 0.704},
+		{"snow water a little over the water, half way to rain", ptr(0.704), ptr(0.1), 28, 35, 0.352},
+		{"snow with no water, colder", ptr(0.047), ptr(0), 28, 20, 0.047},
+		{"snow with no water, half way to rain", ptr(0.047), ptr(0), 28, 35, 0.0235},
+		{"snow with its water missing, half way to rain", ptr(0.047), nil, 28, 35, 0.0235},
+		{"half rain, colder", ptr(0.35), ptr(0.1), 35, 32, 0.7},
+		{"no temperature", ptr(0.35), ptr(0.1), 28, math.NaN(), 0.35},
+	} {
+		got := movedMemberSnowfall([]*float64{tc.snow}, []*float64{tc.water}, tc.to-tc.from, []float64{tc.to})
+		if !near(*got[0], tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, *got[0], tc.want)
+		}
+	}
+	if got := movedMemberSnowfall([]*float64{nil}, filled(1, 0.1), -5, []float64{20}); got[0] != nil {
+		t.Errorf("missing snowfall became %v", *got[0])
+	}
+}
+
 func TestProbabilityService_GivenAnElevationOutOfRange_ThenErrElevationOutOfRangeAndNoCall(t *testing.T) {
 	provider := &stubEnsembleProvider{}
 	svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, nil, slog.New(slog.DiscardHandler))

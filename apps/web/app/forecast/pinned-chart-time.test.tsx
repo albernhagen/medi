@@ -381,7 +381,7 @@ describe("the slider, the day cards and what clears a pin", () => {
       expect(replaceState).toHaveBeenCalledExactlyOnceWith(
         null,
         "",
-        `/forecast?view=weather&day=${day}`,
+        `/forecast?view=charts&day=${day}`,
       );
     } finally {
       vi.useRealTimers();

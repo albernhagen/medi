@@ -40,15 +40,15 @@ func TestLoad(t *testing.T) {
 			t.Errorf("PrivateKey = %q", cfg.Push.PrivateKey)
 		}
 	})
-	t.Run("rate limit defaults to 120 a minute, reads MEDI_RATELIMIT_PERMINUTE and refuses 0", func(t *testing.T) {
+	t.Run("rate limit defaults to 140 a minute, reads MEDI_RATELIMIT_PERMINUTE and refuses 0", func(t *testing.T) {
 		viper.Reset()
 		t.Setenv("MEDI_APP_USERAGENT", "medi (https://example.org/contact)")
 		cfg, err := Load()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.RateLimit.PerMinute != 120 {
-			t.Errorf("PerMinute = %d, want 120", cfg.RateLimit.PerMinute)
+		if cfg.RateLimit.PerMinute != 140 {
+			t.Errorf("PerMinute = %d, want 140", cfg.RateLimit.PerMinute)
 		}
 		viper.Reset()
 		t.Setenv("MEDI_RATELIMIT_PERMINUTE", "10")

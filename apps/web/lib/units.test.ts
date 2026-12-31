@@ -4,7 +4,11 @@ import {
   length,
   lengthNumber,
   lengthRange,
+  speed,
+  speedRange,
   spokenLengths,
+  temperature,
+  temperatureRange,
   tickLabel,
   unitSuffix,
   UNIT_SYSTEM,
@@ -102,6 +106,28 @@ describe("spoken lengths", () => {
     expect(hasLength("No snow")).toBe(false);
     expect(hasLength("Gusts 21 mph")).toBe(false);
     expect(hasLength("Up 3″ in 7 days")).toBe(true);
+  });
+});
+
+describe("temperatures and wind (MEDI-641)", () => {
+  it("GivenATemperature_ThenWholeDegreesWithTheMarkAndZeroHasNoMinus", () => {
+    expect(temperature(21.4)).toBe("21°");
+    expect(temperature(-3.6)).toBe("-4°");
+    expect(temperature(-0.4)).toBe("0°");
+  });
+
+  it("GivenATemperatureRange_ThenTheMarkOnceAndToBelowZero", () => {
+    expect(temperatureRange(18.6, 23.2)).toBe("19–23°");
+    expect(temperatureRange(-0.3, 4)).toBe("0–4°");
+    expect(temperatureRange(-4.9, 3.2)).toBe("-5 to 3°");
+    expect(temperatureRange(-12, -4)).toBe("-12 to -4°");
+    expect(temperatureRange(20.8, 21.3)).toBe("21°");
+  });
+
+  it("GivenAWind_ThenWholeMphAndARangeOfNumbersAlone", () => {
+    expect(speed(32.4)).toBe("32 mph");
+    expect(speedRange(26.4, 37.9)).toBe("26–38");
+    expect(speedRange(8.1, 8.4)).toBe("8");
   });
 });
 

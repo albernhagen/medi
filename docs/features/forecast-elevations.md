@@ -16,7 +16,7 @@ One in, one out: adds a switch and an editor to the forecast header, and an `ele
 
 ### What the choice changes
 
-- Reloads, for that elevation: the "Right now" line, the storm headline, the 14-day strip, the hour by hour charts and their chances, and the snow by model table. The API works them out from the forecast at the place's own elevation; Medi makes no Open-Meteo call for the other elevation.
+- Reloads, for that elevation: the "Right now" line, the storm headline, the 14-day strip, the hour by hour charts and their chances, and the snow by model table. The API works them out from the forecast at the place's own elevation; Medi makes no Open-Meteo call for the other elevation. A higher elevation never shows less snow than a lower one (MEDI-815).
 - Leaves as they are: the avalanche danger, the forecasters' words, the stations and their distance and height against the place's own elevation, and the AI summary.
 - The danger drawing marks the band the chosen elevation sits in only when the center gives band elevations. No center Medi reads gives them today, so it marks nothing.
 - While a derived elevation is shown, a quiet line under the switch gives the API's note: "Worked out from the forecast at 11,018 ft. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation, because the models can't tell them apart." When the API sends no note, Medi writes the same sentence without the last clause.
@@ -32,7 +32,7 @@ One in, one out: adds a switch and an editor to the forecast header, and an `ele
 - Every area's name has its default elevation under it ([areas-dashboard.md](areas-dashboard.md)): the place's own unless the user picked another (MEDI-652, [area-elevations.md](area-elevations.md)). The area's row, its map pin, the lead sentence and sorting all use that elevation only.
 - An area with more has a button in its Area cell, "1 more elevation" or "2 more elevations" (`aria-expanded`). It opens one table row per other elevation, the place's own too when it isn't the default, right under the area's: the elevation indented, "Ski line, 12,500 ft", then its own average, likely range and 7-day bar under the table's columns, in whichever column group shows.
 - The API's automatic label "Place", and a label that only repeats the feet, don't show as names.
-- Danger, the last 24 h and snowpack don't vary by elevation, so those cells say "same" in quiet text. A window with no value shows a dash. These rows have no danger band and no "Good snow" tag. A screen reader hears the area's name before the elevation.
+- Danger, the last 24 h, snowpack, wind and the freezing level don't vary by elevation, so those cells say "same" in quiet text. A window with no value shows a dash, and so do the three days' weather: the API works out temperature and sky at the default elevation only (MEDI-641). These rows have no danger band and no "Good snow" tag. A screen reader hears the area's name before the elevation.
 - Sorting moves an area with its open rows. Which areas are open is kept in the tab's session storage (`medi.areasOpen`), or until the page closes when storage is blocked.
 - No button and no rows show while the glance loads, after it fails, or when its weather has no numbers.
 - On `/areas-table`, the page for browsers without JavaScript, every row is open and there is no button.

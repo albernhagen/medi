@@ -24,8 +24,9 @@ const (
 	// BackfillUntil is the first day of the history Medi wants.
 	BackfillUntil = "2016-01-01"
 	// backfillVersion is raised to read the whole history again, for example when a field name in a source's
-	// older answers turns out to be wrong.
-	backfillVersion = "1"
+	// older answers turns out to be wrong. 2: version 1 stored older avalanches without their elevation
+	// bands (MEDI-822).
+	backfillVersion = "2"
 	// backfillDays is how far back one backfill request goes. Both ends count, so it asks for 31 days, the
 	// most Avalanche Canada allows. Each request starts from the day the last one ended on, so no day is lost
 	// if the source leaves its last day out.

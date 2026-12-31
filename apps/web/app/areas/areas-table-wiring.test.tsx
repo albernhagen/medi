@@ -36,6 +36,18 @@ const glance = (average: number, others: readonly number[]): ApiGlance => ({
     next24h: snow(average),
     next3d: snow(average),
     next7d: snow(average),
+    // The warmer an area, the less wind it has.
+    days: [
+      {
+        date: "2026-12-30",
+        highF: { average: 20 + average, likely: null },
+        lowF: null,
+        sky: null,
+        gust: { average: 40 - average, likely: null, peakHour: 14, windFromDeg: 270 },
+        windMph: null,
+        freezingFt: null,
+      },
+    ],
   },
   avalanche: {
     status: "rated",
@@ -157,6 +169,63 @@ describe("an area's more elevations button (MEDI-637)", () => {
     expect(table!.attributes.get("data-group")).toBe("snowpack");
     expect(shown()).toEqual(ALTA_OPEN);
     expect(expanded("Alta")).toBe("true");
+  });
+
+  it("GivenEachColumnButton_WhenPressed_ThenItsGroupShowsAndNoOtherIsPressed", async () => {
+    const groups = () => page.container.all((n) => n.attributes.has("aria-pressed"));
+    for (const [name, group] of [
+      ["Safety", "safety"],
+      ["Weather", "weather"],
+      ["Wind", "wind"],
+      ["Snowpack", "snowpack"],
+      ["Snow", "snow"],
+    ]) {
+      await page.press(button((n) => n.textContent === name && n.attributes.has("aria-pressed")));
+      const [table] = page.container.all((n) => n.nodeName === "table");
+      expect(table!.attributes.get("data-group")).toBe(group);
+      const pressed = groups().filter((n) => n.attributes.get("aria-pressed") === "true");
+      expect(pressed.map((n) => n.textContent)).toEqual([name]);
+    }
+  });
+
+  it("GivenAWeatherOrWindHeading_WhenPressed_ThenTheRowsSortByTodaysHighOrPeakGust", async () => {
+    const caption = () => page.container.all((n) => n.nodeName === "caption")[0]!.textContent;
+    const names = () => shown().filter((name) => !name.includes(","));
+    expect(names()).toEqual(["Alta", "Skyway"]);
+    expect(caption()).toBe("Your areas, sorted by Area, A to Z");
+    await sortBy("Weather Today");
+    expect(names()).toEqual(["Skyway", "Alta"]);
+    expect(caption()).toBe("Your areas, sorted by High temperature, Today, highest first");
+    // Alta has the higher gust and Skyway the higher temperature.
+    await sortBy("Wind Today");
+    expect(names()).toEqual(["Alta", "Skyway"]);
+    expect(caption()).toBe("Your areas, sorted by Peak gust, Today, highest first");
+    expect(localStorage.getItem("medi.areasSort")).toBe(
+      '{"key":"gustToday","direction":"descending"}',
+    );
+  });
+
+  it("GivenASavedSort_WhenThePageLoads_ThenTheGroupWithItsColumnShows", async () => {
+    for (const [key, group, name] of [
+      ["gustToday", "wind", "Wind"],
+      ["highDayAfter", "weather", "Weather"],
+      ["freezingToday", "weather", "Weather"],
+      ["danger", "safety", "Safety"],
+      ["snowpack", "snowpack", "Snowpack"],
+      ["next7d", "snow", "Snow"],
+      ["area", "snow", "Snow"],
+    ]) {
+      await act(async () => page.root.unmount());
+      const saved = JSON.stringify({ key, direction: "descending" });
+      vi.stubGlobal("localStorage", fakeStorage({ "medi.areasSort": saved }));
+      await open();
+      const [table] = page.container.all((n) => n.nodeName === "table");
+      expect(table!.attributes.get("data-group"), key).toBe(group);
+      const pressed = page.container.all((n) => n.attributes.get("aria-pressed") === "true");
+      expect(pressed.map((n) => n.textContent)).toEqual([name]);
+      const [sorted] = page.container.all((n) => n.attributes.has("aria-sort"));
+      expect(className(sorted!)).toBe(key === "area" ? "col-area" : `col-${group}`);
+    }
   });
 
   it("GivenAnAreaOpenedInThisTab_WhenThePageLoadsAgain_ThenItIsStillOpen", async () => {

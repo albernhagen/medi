@@ -19,7 +19,7 @@ const FACTORS = Object.fromEntries(base.models.map((m) => [m.id, 0.8]));
 
 const page = (forecast: ApiForecast) =>
   renderToStaticMarkup(
-    <ForecastScreen shown="weather" state={{ status: "ready", input, forecast }} now={NOW} />,
+    <ForecastScreen shown="charts" state={{ status: "ready", input, forecast }} now={NOW} />,
   );
 /** The totals under the snow by model table. */
 const totals = (html: string) =>

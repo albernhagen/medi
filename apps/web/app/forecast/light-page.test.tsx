@@ -191,7 +191,7 @@ describe("the Light strip on the forecast page", () => {
   const page = (probabilities?: Promise<null>) =>
     renderToStaticMarkup(
       <ForecastScreen
-        shown="weather"
+        shown="charts"
         state={{ status: "ready", input, forecast }}
         now={NOW}
         probabilities={probabilities}

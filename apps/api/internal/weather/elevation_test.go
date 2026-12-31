@@ -248,22 +248,22 @@ func TestGetForecastAtElevation_GivenConditions_ThenFeelsLikeMovesAndHumiditySta
 	}
 }
 
-func TestMovedSnowShare_GivenEachCase_ThenOnlyAddsSnowGoingColderAndOnlyTakesItGoingWarmer(t *testing.T) {
+func TestSnowShareChange_GivenEachCase_ThenOnlyAddsSnowGoingColderAndOnlyTakesItGoingWarmer(t *testing.T) {
 	cases := []struct {
-		name            string
-		share, from, to float64
-		want            float64
+		name                 string
+		from, to             float64
+		wantGained, wantKept float64
 	}{
-		{"rain at 33°F becomes snow at 27.6°F", 0, 33, 27.6, 1},
-		{"snow at 25°F stays snow colder", 1, 25, 20, 1},
-		{"freezing rain at 25°F stays rain colder", 0, 25, 20, 0},
-		{"snow at 34°F turns to rain at 40°F", 1, 34, 40, 0},
-		{"half way down the ramp halves", 1, 32, 35, 0.5},
-		{"same temperature keeps the model's split", 0.4, 34, 34, 0.4},
+		{"rain at 33°F becomes snow at 27.6°F", 33, 27.6, 1, 1},
+		{"half the rain at 38°F becomes snow at 35°F", 38, 35, 0.5, 1},
+		{"25°F keeps its split colder: freezing rain stays rain", 25, 20, 0, 1},
+		{"snow at 34°F turns to rain at 40°F", 34, 40, 0, 0},
+		{"half way down the ramp halves", 32, 35, 0, 0.5},
+		{"same temperature keeps the model's split", 34, 34, 0, 1},
 	}
 	for _, c := range cases {
-		if got := movedSnowShare(c.share, c.from, c.to); !near(got, c.want) {
-			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		if gained, kept := snowShareChange(c.from, c.to); !near(gained, c.wantGained) || !near(kept, c.wantKept) {
+			t.Errorf("%s: got %v and %v, want %v and %v", c.name, gained, kept, c.wantGained, c.wantKept)
 		}
 	}
 }

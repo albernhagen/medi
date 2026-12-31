@@ -39,6 +39,13 @@
     margin-top: var(--space-2);
   }
 
+  /* All five fit a 360 px screen on one line (MEDI-641). */
+  .areas-list .areas-groups button {
+    flex: 1 1 auto;
+    padding-inline: var(--space-1);
+    font-size: var(--text-sm);
+  }
+
   .areas-list .areas-table-wrap {
     margin-top: var(--space-2);
   }

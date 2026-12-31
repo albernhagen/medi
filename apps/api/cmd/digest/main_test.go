@@ -245,8 +245,10 @@ type fakeForecasts struct{}
 func (fakeForecasts) Ready(context.Context, digest.Area) error { return nil }
 
 func (fakeForecasts) For(context.Context, digest.Area) (digest.Forecast, error) {
-	return digest.Forecast{Summary: "Snow arrives tonight."}, nil
+	return digest.Forecast{}, nil
 }
+
+func (fakeForecasts) Summary(context.Context, digest.Area) string { return "Snow arrives tonight." }
 
 // withFakeForecasts is newService with fakeForecasts in place of the live sources, and e in place of
 // the outside addresses.

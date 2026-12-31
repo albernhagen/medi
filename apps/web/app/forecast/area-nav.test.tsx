@@ -2,6 +2,7 @@ import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeNode, mountOnFakeDom, type FakePage } from "../areas/fake-dom";
 import { AreaNav } from "./area-nav";
+import type { AreaTab } from "./area-tabs";
 import { AREA_VIEWS, type AreaView } from "./page-sections";
 import { SourcesDisclosure } from "./sources-disclosure";
 import { DayStrip } from "./day-strip-view";
@@ -90,11 +91,12 @@ afterEach(async () => {
 
 const at = (search: string, hash = "") =>
   vi.stubGlobal("location", { pathname: "/forecast", search, hash, protocol: "http:" });
-const show = (current: AreaView, more: ReactNode = null) =>
+const EVERY_TAB: AreaTab[] = AREA_VIEWS.map((view) => ({ view, has: true }));
+const show = (current: AreaView, more: ReactNode = null, tabs = EVERY_TAB) =>
   act(async () =>
     page.root.render(
       <>
-        <AreaNav tabs={AREA_VIEWS} current={current} query="latitude=39.1" name="Mesa Lakes" />
+        <AreaNav tabs={tabs} current={current} query="latitude=39.1" name="Mesa Lakes" />
         {more}
       </>,
     ),
@@ -105,7 +107,8 @@ describe("an address that ends in a section", () => {
   it.each([
     // The daily email's two links, which sign-in also returns to.
     ["#avalanche", "avalanche"],
-    ["#discussion", "weather"],
+    ["#discussion", "discussion"],
+    ["#video-summary", "tomer"],
     ["#season-snowpack", "snowpack"],
   ] as const)("Given%sAndNoView_ThenThePageMovesToItsViewAndScrollsToIt", async (hash, view) => {
     at(POINT, hash);
@@ -142,8 +145,8 @@ describe("an address that ends in a section", () => {
 
 describe("the pinned bar", () => {
   it("GivenThePageScrolls_ThenItIsPinnedWithTheName_AndNotWhileTheStakeRowIs", async () => {
-    at(`${POINT}&view=weather`);
-    await show("weather");
+    at(`${POINT}&view=charts`);
+    await show("charts");
     expect(nav().attributes.get("class")).toBe("area-nav");
     expect(nav().textContent).not.toContain("Mesa Lakes");
 
@@ -162,9 +165,9 @@ describe("the pinned bar", () => {
   });
 
   it("GivenAViewIsChosenWhilePinned_ThenItShowsFromItsTop_AndOtherwiseThePageStays", async () => {
-    at(`${POINT}&view=weather`);
-    await show("weather");
-    const link = () => page.container.all((n) => n.nodeName === "a")[3]!;
+    at(`${POINT}&view=charts`);
+    await show("charts");
+    const link = () => page.container.all((n) => n.nodeName === "a")[5]!;
     await page.press(link());
     await show("snowpack");
     expect(scrollTo).not.toHaveBeenCalled();
@@ -175,6 +178,37 @@ describe("the pinned bar", () => {
     await page.press(link());
     await show("history");
     expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 301);
+  });
+});
+
+describe("a tab that waits for an answer (MEDI-757)", () => {
+  it.each([
+    ["there is one", true, ["Overview", "Tomer", "Snowpack"]],
+    ["there is none", false, ["Overview", "Snowpack"]],
+  ])("Given%s_ThenItsPlaceIsHeldUntilTheAnswer", async (_, answer, after) => {
+    at(POINT);
+    let answered: (has: boolean) => void = () => {};
+    const has = new Promise<boolean>((resolve) => (answered = resolve));
+    const tabs: AreaTab[] = [
+      { view: "overview", has: true },
+      { view: "tomer", has },
+      { view: "snowpack", has: true },
+    ];
+    const names = () => page.container.all((n) => n.nodeName === "a").map((a) => a.textContent);
+    const held = () =>
+      page.container
+        .all((n) => n.attributes.get("class") === "area-nav-held")
+        .map((n) => [
+          n.attributes.get("data-name"),
+          n.attributes.get("aria-hidden"),
+          n.textContent,
+        ]);
+    await show("overview", null, tabs);
+    expect(names()).toEqual(["Overview", "Snowpack"]);
+    expect(held()).toEqual([["Tomer", "true", ""]]);
+    await act(async () => answered(answer));
+    expect(names()).toEqual(after);
+    expect(held()).toEqual([]);
   });
 });
 
@@ -192,7 +226,7 @@ describe("the chosen day", () => {
     at(`${POINT}&area=a1&view=overview&day=2026-02-21`);
     const days = await show("2026-02-21");
     expect(days[3]!.attributes.get("href")).toBe(
-      `/forecast${POINT}&area=a1&view=weather&day=2026-02-22#hourly`,
+      `/forecast${POINT}&area=a1&view=charts&day=2026-02-22#hourly`,
     );
     expect(days.map((d) => d.attributes.get("aria-current") ?? null).indexOf("true")).toBe(2);
   });

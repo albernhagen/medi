@@ -274,9 +274,10 @@ func build(s settings, cfg *config.Config, e endpoints) (tasks, error) {
 	}
 	claude := anthropic.NewClient(s.logger, anthropic.Options{
 		APIKey: cfg.Anthropic.APIKey, Model: cfg.Anthropic.Model, DailyCap: cfg.Anthropic.DailyCap,
-		Counter: videosummary.Calls{
+		Counter: summary.CallShare{
 			Own:    firestorecalls.NewIn(client, firestorevideosummaries.CallCollection),
 			Shared: firestorecalls.New(client),
+			Max:    videosummary.MaxDailyCalls,
 		},
 		UserAgent: cfg.App.UserAgent, BaseURL: e.claude,
 	})

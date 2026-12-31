@@ -5,12 +5,16 @@
 import { noNewSince } from "../../lib/no-new-forecast";
 import type { RateLimited } from "../../lib/rate-limit";
 
-/** The models' snow over a window, in inches (MEDI-636). */
-export interface ApiSnowRange {
+/** One value across the models. */
+export interface ApiLikelyRange {
   /** The models' average: the main number. */
   average: number;
   /** The 25% to 75% range across the models; null when the API's was missing or malformed. */
   likely: { low: number; high: number } | null;
+}
+
+/** The models' snow over a window, in inches (MEDI-636). */
+export interface ApiSnowRange extends ApiLikelyRange {
   /** The models are far apart: the highest is at least twice the lowest and 4 inches above it. */
   modelsSplit: boolean;
 }
@@ -32,6 +36,35 @@ export interface ApiGlanceStation {
   depthInches: number | null;
 }
 
+/** A day's sky words, the forecast page's day cards' own. */
+export const SKY_WORDS = ["Snow", "Rain", "Cloudy", "Partly cloudy", "Sunny"] as const;
+export type SkyWord = (typeof SKY_WORDS)[number];
+
+/** A day's strongest gust, in mph. */
+export interface ApiDayGust extends ApiLikelyRange {
+  /** The hour of the day it peaks, 0 to 23, on the area's clock; null when the API's time was odd. */
+  peakHour: number | null;
+  /** Where the wind comes from then, in degrees; null when the models give or agree on none. */
+  windFromDeg: number | null;
+}
+
+/**
+ * One day of weather and wind (MEDI-640). Null is a value no model has. The temperatures and sky are for
+ * the area's default elevation; wind and freezing level are the same at every elevation.
+ */
+export interface ApiGlanceDay {
+  /** YYYY-MM-DD on the area's calendar; "" when the API's was odd. */
+  date: string;
+  highF: ApiLikelyRange | null;
+  lowF: ApiLikelyRange | null;
+  sky: SkyWord | null;
+  gust: ApiDayGust | null;
+  /** The daytime's average wind. */
+  windMph: ApiLikelyRange | null;
+  /** The highest daytime freezing level, in feet above sea level. */
+  freezingFt: ApiLikelyRange | null;
+}
+
 /** The weather part of the API's answer. Only "ok" has values. */
 export interface ApiGlanceWeather {
   status: "ok" | "daily_limit" | "not_covered" | "failed";
@@ -44,6 +77,8 @@ export interface ApiGlanceWeather {
   next24h: ApiSnowRange | null;
   next3d: ApiSnowRange | null;
   next7d: ApiSnowRange | null;
+  /** Today, tomorrow and the day after, in that order; empty when the API sends none. */
+  days: ApiGlanceDay[];
 }
 
 export const AVALANCHE_STATUSES = [

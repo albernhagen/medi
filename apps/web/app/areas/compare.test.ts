@@ -3,9 +3,15 @@ import type { ApiArea } from "./areas";
 import {
   areaFacts,
   bandLevel,
+  COLUMN_GROUPS,
+  columnLabel,
+  columnOf,
   COLUMNS,
+  dayCell,
   DEFAULT_SORT,
+  freezingLines,
   goodSnowReason,
+  GROUP_LABELS,
   leadSentence,
   mainSnowCell,
   measuredSnowText,
@@ -19,21 +25,27 @@ import {
   snowCell,
   snowpackCell,
   snowpackSources,
+  sortedByText,
   sortRows,
   SORT_STORAGE_KEY,
   subRows,
   toggleOpen,
+  weatherLines,
   weekScale,
+  windLines,
   writeOpenAreas,
   writeSort,
+  type CellLine,
   type CompareRow,
   type TableStore,
 } from "./compare";
 import type {
   ApiGlance,
   ApiGlanceAvalanche,
+  ApiGlanceDay,
   ApiGlanceSnowpack,
   ApiGlanceWeather,
+  ApiLikelyRange,
   ApiSnowRange,
 } from "./glance";
 
@@ -71,6 +83,7 @@ function glance(
       next24h: null,
       next3d: null,
       next7d: null,
+      days: [],
       ...weather,
     },
     avalanche: {
@@ -487,6 +500,168 @@ describe("cell words", () => {
   });
 });
 
+describe("the Weather and Wind columns (MEDI-641)", () => {
+  const range = (average: number, low?: number, high?: number): ApiLikelyRange => ({
+    average,
+    likely: low === undefined || high === undefined ? null : { low, high },
+  });
+  const day = (over: Partial<ApiGlanceDay> = {}): ApiGlanceDay => ({
+    date: "2026-12-26",
+    highF: range(21.4, 18.6, 23.2),
+    lowF: range(9.1, 6, 12),
+    sky: "Partly cloudy",
+    gust: { ...range(32.2, 26.4, 37.9), peakHour: 14, windFromDeg: 270 },
+    windMph: range(12.4, 9, 15),
+    freezingFt: range(9420, 8960, 9810),
+    ...over,
+  });
+  const EMPTY: ApiGlanceDay = {
+    date: "2026-12-26",
+    highF: null,
+    lowF: null,
+    sky: null,
+    gust: null,
+    windMph: null,
+    freezingFt: null,
+  };
+  const shown = (lines: CellLine[]) => lines.map((l) => l.parts.join(" "));
+  const heard = (lines: CellLine[]) => lines.map((l) => l.spoken);
+
+  it("GivenTheGroups_ThenTheButtonsOrderAndNoFreezingLevelGroup", () => {
+    expect(COLUMN_GROUPS.map((g) => GROUP_LABELS[g])).toEqual([
+      "Snow",
+      "Safety",
+      "Weather",
+      "Wind",
+      "Snowpack",
+    ]);
+    const labels = (group: string) =>
+      COLUMNS.filter((c) => c.group === group).map((c) => columnLabel(c, []));
+    expect(labels("weather")).toEqual(["Today", "Tomorrow", "In 2 days", "Freezing level"]);
+    expect(labels("wind")).toEqual(["Today", "Tomorrow", "In 2 days"]);
+  });
+
+  it("GivenADay_ThenTheSkyTheHighAndLowAndTheHighsLikelyRange", () => {
+    const lines = weatherLines(day());
+    expect(shown(lines)).toEqual(["Partly cloudy", "21° / 9°", "high likely 19–23°"]);
+    expect(heard(lines)).toEqual(["Partly cloudy", "high 21°F, low 9°F", "high likely 19 to 23°F"]);
+    expect(lines.map((l) => l.look)).toEqual(["plain", "main", "quiet"]);
+    // Below zero the range says "to": a dash would read as another minus sign.
+    expect(shown(weatherLines(day({ highF: range(-1, -4.6, 3.1) })))[2]).toBe(
+      "high likely -5 to 3°",
+    );
+  });
+
+  it("GivenADay_ThenTheGustItsLikelyRangeAndTheAverageWind", () => {
+    const lines = windLines(day());
+    expect(shown(lines)).toEqual(["gusts 32 mph W, 2 PM", "likely 26–38", "wind 12 mph"]);
+    expect(heard(lines)).toEqual([
+      "gusts 32 mph from the west, 2 PM",
+      "likely 26 to 38 mph",
+      "wind 12 mph",
+    ]);
+    expect(lines.map((l) => l.look)).toEqual(["main", "quiet", "quiet"]);
+  });
+
+  it.each([
+    [315, 0, "gusts 32 mph NW, 12 AM"],
+    [360, 12, "gusts 32 mph N, 12 PM"],
+    [null, 23, "gusts 32 mph 11 PM"],
+    [135, null, "gusts 32 mph SE"],
+    [null, null, "gusts 32 mph"],
+  ])("GivenWindFrom_%s_PeakingAt_%s_Then_%s", (windFromDeg, peakHour, words) => {
+    const gust = { ...range(32), peakHour, windFromDeg };
+    expect(shown(windLines(day({ gust })))).toEqual([words, "wind 12 mph"]);
+  });
+
+  it("GivenAFreezingLevel_ThenTheNearest100FeetWithItsLikelyRange", () => {
+    const lines = freezingLines(range(9420, 8960, 9810));
+    expect(shown(lines)).toEqual(["9,400 ft", "likely 9,000–9,800"]);
+    expect(heard(lines)).toEqual(["9,400 ft", "likely 9,000 to 9,800 ft"]);
+    expect(shown(freezingLines(range(9420, 9380, 9440)))).toEqual(["9,400 ft", "likely 9,400"]);
+    expect(shown(freezingLines(range(9420)))).toEqual(["9,400 ft"]);
+  });
+
+  it("GivenNoValues_ThenOneDashWithWordsForScreenReadersNeverZero", () => {
+    for (const lines of [
+      weatherLines(null),
+      weatherLines(EMPTY),
+      windLines(null),
+      windLines(EMPTY),
+      freezingLines(null),
+    ]) {
+      expect(lines).toEqual([{ parts: ["–"], spoken: "no data", look: "quiet" }]);
+    }
+  });
+
+  it("GivenOneValueMissing_ThenADashThatSaysWhichAndTheRestStays", () => {
+    const noSky = weatherLines(day({ sky: null }));
+    expect(shown(noSky)).toEqual(["–", "21° / 9°", "high likely 19–23°"]);
+    expect(heard(noSky)[0]).toBe("no sky data");
+    const noHigh = weatherLines(day({ highF: null }));
+    expect(shown(noHigh)).toEqual(["Partly cloudy", "– / 9°"]);
+    expect(heard(noHigh)[1]).toBe("no high data, low 9°F");
+    const skyOnly = weatherLines(day({ highF: null, lowF: null }));
+    expect(heard(skyOnly)).toEqual(["Partly cloudy", "no high or low data"]);
+    expect(shown(windLines(day({ gust: null })))).toEqual(["–", "wind 12 mph"]);
+    expect(heard(windLines(day({ gust: null })))[0]).toBe("no gust data");
+    expect(heard(windLines(day({ windMph: null })))[2]).toBe("no wind data");
+  });
+
+  it("GivenTheColumnsDay_ThenItsCellAndWhyWhenTheWeatherHasNoNumbers", () => {
+    const days = [day(), day({ highF: range(30) }), EMPTY];
+    const cell = (key: Parameters<typeof columnOf>[0], over: Partial<ApiGlanceWeather> = {}) =>
+      dayCell(glance({ days, ...over }), columnOf(key));
+    expect(shown(cell("highTomorrow"))).toContain("30° / 9°");
+    expect(shown(cell("freezingToday"))).toContain("9,400 ft");
+    expect(shown(cell("gustToday"))).toContain("wind 12 mph");
+    expect(heard(cell("gustDayAfter"))).toEqual(["no data"]);
+    expect(heard(cell("highToday", { days: [] }))).toEqual(["no data"]);
+    expect(shown(cell("highToday", { status: "failed" }))).toEqual(["Didn't load"]);
+    expect(shown(cell("gustToday", { status: "not_covered" }))).toEqual(["No forecast"]);
+    expect(cell("gustToday", { status: "daily_limit" })).toEqual([
+      { parts: ["–"], spoken: "no data", look: "quiet" },
+    ]);
+  });
+
+  it("GivenLoadedRows_ThenTheThirdDayIsItsWeekdayUnlessTheAreasDatesDiffer", () => {
+    const third = columnOf("highDayAfter");
+    const on = (date: string) => row("Mesa", glance({ days: [day(), day(), day({ date })] }));
+    expect(columnLabel(third, [on("2026-12-28"), row("Loading", null), row("Bad", "failed")])).toBe(
+      "Mon",
+    );
+    expect(columnLabel(third, [on("2026-12-28"), on("2026-12-29")])).toBe("In 2 days");
+    expect(columnLabel(third, [on("")])).toBe("In 2 days");
+    expect(columnLabel(columnOf("gustToday"), [on("2026-12-28")])).toBe("Today");
+    expect(sortedByText(third, [on("2026-12-28")])).toBe("High temperature, Mon");
+    expect(sortedByText(columnOf("gustToday"), [])).toBe("Peak gust, Today");
+    expect(sortedByText(columnOf("freezingToday"), [])).toBe("Freezing level");
+  });
+
+  it("GivenAColumn_WhenSorted_ThenByItsDaysAverageWithMissingLast", () => {
+    const gust = (average: number) => ({ ...range(average), peakHour: 1, windFromDeg: 0 });
+    const rows = [
+      row("None", glance({ days: [EMPTY, day({ highF: range(50) })] })),
+      row("Warm", glance({ days: [day({ highF: range(30, 0, 1), gust: gust(5) })] })),
+      row("Cold", glance({ days: [day({ highF: range(-5, 40, 50), gust: gust(60) })] })),
+      row("Limited", glance({ status: "daily_limit", days: [day({ highF: range(90) })] })),
+    ];
+    const sorted = (key: Parameters<typeof columnOf>[0]) =>
+      names(sortRows(rows, { key, direction: columnOf(key).first }));
+    expect(sorted("highToday")).toEqual(["Warm", "Cold", "None", "Limited"]);
+    expect(sorted("gustToday")).toEqual(["Cold", "Warm", "None", "Limited"]);
+    expect(sorted("highTomorrow")[0]).toBe("None");
+    const levels = [
+      row("Low", glance({ days: [day({ freezingFt: range(3000) })] })),
+      row("High", glance({ days: [day({ freezingFt: range(9000) })] })),
+    ];
+    expect(names(sortRows(levels, { key: "freezingToday", direction: "descending" }))).toEqual([
+      "High",
+      "Low",
+    ]);
+  });
+});
+
 describe("the good-snow tag (MEDI-637)", () => {
   const goodSnow = { goodSnow: { reason: "9″ of dry snow by Friday, light wind" } };
   const bands = (level: number) => ({ above: level, near: 1, below: null });
@@ -661,8 +836,16 @@ describe("an area's other elevations (MEDI-637)", () => {
       next24h: { average: "3″", likely: "2–4″", modelsSplit: false },
       next3d: "–",
       next7d: { average: "9″", likely: "7–12″", modelsSplit: true },
+      // The API works the days' temperatures and sky out at the default elevation only.
+      highToday: [{ parts: ["–"], spoken: "not worked out for this elevation", look: "quiet" }],
+      highTomorrow: cells.highToday,
+      highDayAfter: cells.highToday,
+      freezingToday: "same",
+      gustToday: "same",
+      gustTomorrow: "same",
+      gustDayAfter: "same",
     });
-    expect(rows[1]!.cells.at(-1)?.cell).toBe("–");
+    expect(rows[1]!.cells.find((c) => c.column.key === "next7d")?.cell).toBe("–");
     expect(rows[1]!.week).toBeNull();
   });
 
