@@ -21,6 +21,8 @@ var snotelStationList = []station{
 	{"713", "Red Mountain Pass", "CO", "Ouray", 37.89168, -107.71389, 11060},
 	{"538", "Idarado", "CO", "Ouray", 37.93, -107.68, 9800},
 	{"629", "Mineral Creek", "CO", "San Juan", 37.85, -107.73, 10040},
+	{"632", "Molas Lake", "CO", "San Juan", 37.75, -107.69, 10500},
+	{"586", "Lizard Head Pass", "CO", "San Miguel", 37.8, -107.92, 10200},
 	{"335", "Berthoud Summit", "CO", "Grand", 39.80364, -105.77786, 11300},
 	{"505", "Grizzly Peak", "CO", "Summit", 39.64633, -105.86974, 11100},
 	{"672", "Olallie Meadows", "WA", "King", 47.37417, -121.44233, 4010},

@@ -33,7 +33,10 @@ const (
 	RecordBegin = "1979-10-01"
 	// MaxBatchTriplets is the most stations one batched data request asks for.
 	MaxBatchTriplets = 25
-	// maxBatchBytes caps a batched data answer: 25 stations, 2 elements, 10 days is about 40 KB.
+	// MaxMapTriplets is the most stations one data request for a map asks for (MEDI-810).
+	MaxMapTriplets = 60
+	// maxBatchBytes caps a batched data answer: 25 stations, 2 elements, 10 days is about 40 KB, and 60
+	// stations, 2 elements, 5 days about 60 KB.
 	maxBatchBytes = 2 << 20
 	// SnowDepthElement is AWDB's element code for snow depth, in inches.
 	SnowDepthElement = "SNWD"
@@ -69,8 +72,8 @@ func ValidTriplet(t string) bool { return tripletPattern.MatchString(t) }
 // ErrInvalidTriplet means a station triplet is not a SNOTEL one; no request is made.
 var ErrInvalidTriplet = errors.New("not a SNOTEL station triplet")
 
-// ErrBatchSize means a batched request names no station or more than MaxBatchTriplets; no request is made.
-var ErrBatchSize = fmt.Errorf("a batch must name 1 to %d stations", MaxBatchTriplets)
+// ErrBatchSize means a batched request names no station or too many; no request is made.
+var ErrBatchSize = errors.New("wrong number of stations in one batch")
 
 // Client calls the AWDB REST API.
 type Client struct {
@@ -118,8 +121,17 @@ func (c *Client) GetWaterStations() ([]Station, error) {
 // YYYY-MM-DD and included, in one request. Every triplet must match the SNOTEL triplet pattern, and there
 // must be 1 to MaxBatchTriplets of them; otherwise no request is made.
 func (c *Client) GetDailyDataBatch(triplets []string, elements []string, begin, end string) ([]StationData, error) {
-	if len(triplets) == 0 || len(triplets) > MaxBatchTriplets {
-		return nil, fmt.Errorf("%w: got %d", ErrBatchSize, len(triplets))
+	return c.dailyData(triplets, MaxBatchTriplets, elements, begin, end)
+}
+
+// GetDailyDataForMap is GetDailyDataBatch for every station of a map in one request: 1 to MaxMapTriplets.
+func (c *Client) GetDailyDataForMap(triplets []string, elements []string, begin, end string) ([]StationData, error) {
+	return c.dailyData(triplets, MaxMapTriplets, elements, begin, end)
+}
+
+func (c *Client) dailyData(triplets []string, maxTriplets int, elements []string, begin, end string) ([]StationData, error) {
+	if len(triplets) == 0 || len(triplets) > maxTriplets {
+		return nil, fmt.Errorf("%w: got %d, want 1 to %d", ErrBatchSize, len(triplets), maxTriplets)
 	}
 	for _, t := range triplets {
 		if !tripletPattern.MatchString(t) {

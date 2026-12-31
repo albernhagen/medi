@@ -135,16 +135,7 @@ func newSnowStationsResponse(nearby snowpack.NearbyStations) SnowStationsRespons
 		Unavailable: make([]UnavailableSnowStation, len(nearby.Unavailable)),
 		Units:       SnowStationsUnits{Snow: "in", Temperature: "F", Elevation: "ft", Distance: "mi"},
 		Source:      SnowDepthSource{Name: snowpack.SourceName, URL: snowpack.SourceURL},
-		Sources:     make([]SnowStationsSource, len(nearby.Sources)),
-	}
-	for i, src := range nearby.Sources {
-		status := "ok"
-		if src.Failed {
-			status = "failed"
-		}
-		resp.Sources[i] = SnowStationsSource{
-			Network: src.Network, Name: src.Name, URL: src.URL, Attribution: src.Attribution, Status: status,
-		}
+		Sources:     newSnowStationsSources(nearby.Sources),
 	}
 	for i, r := range got {
 		st := r.Station
@@ -163,4 +154,18 @@ func newSnowStationsResponse(nearby snowpack.NearbyStations) SnowStationsRespons
 		}
 	}
 	return resp
+}
+
+func newSnowStationsSources(sources []snowpack.SourceStatus) []SnowStationsSource {
+	out := make([]SnowStationsSource, len(sources))
+	for i, src := range sources {
+		status := "ok"
+		if src.Failed {
+			status = "failed"
+		}
+		out[i] = SnowStationsSource{
+			Network: src.Network, Name: src.Name, URL: src.URL, Attribution: src.Attribution, Status: status,
+		}
+	}
+	return out
 }

@@ -26,6 +26,7 @@ type recordedSnotel struct {
 	mu           sync.Mutex
 	stationCalls int
 	dataCalls    int
+	batchCalls   int
 }
 
 func (r *recordedSnotel) read(name string, out any) {
@@ -59,6 +60,15 @@ func (r *recordedSnotel) GetDailyData(triplet string, _ []string, _, _ string) (
 	if triplet != "713:CO:SNTL" {
 		return []snotel.StationData{}, nil
 	}
+	var out []snotel.StationData
+	r.read("data_red_mountain_measurements.json", &out)
+	return out, nil
+}
+
+func (r *recordedSnotel) GetDailyDataForMap(triplets []string, _ []string, _, _ string) ([]snotel.StationData, error) {
+	r.mu.Lock()
+	r.batchCalls++
+	r.mu.Unlock()
 	var out []snotel.StationData
 	r.read("data_red_mountain_measurements.json", &out)
 	return out, nil

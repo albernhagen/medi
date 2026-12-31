@@ -60,6 +60,8 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/snow/depth", app.handleGetSnowDepth)
 	// The SNOTEL stations near a point with their latest readings, for the station table (MEDI-285)
 	signedIn.GET("/snow/stations", app.handleGetSnowStations)
+	// Every snow station within 50 miles of a point, for the Maps tab (MEDI-810)
+	signedIn.GET("/snow/stations/map", app.handleGetSnowStationsMap)
 	// Snow water against normal and the season's history at the nearest SNOTEL station (MEDI-473)
 	signedIn.GET("/snow/season", app.handleGetSnowSeason)
 
