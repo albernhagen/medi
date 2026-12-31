@@ -460,12 +460,13 @@ func computeProbabilitiesWith(point types.ForecastPoint, resp *openmeteo.Ensembl
 	return result, nil
 }
 
-// modelMembers builds the series of each member of one model that has any value. Snowfall is turned into
-// snow at hourRatios in new columns; the cached answer is never changed.
+// modelMembers builds the series of each member of one model that has any value. Snowfall below 0 counts as
+// 0 and is turned into snow at hourRatios in new columns; the cached answer is never changed.
 func modelMembers(resp *openmeteo.EnsembleAPIResponse, key string, n int, dayHours [][]int, covered []bool, hourRatios []float64, split *derivedSplit, hourTemps []float64) []memberSeries {
 	precip := resp.Members(openmeteo.EnsemblePrecipitation, key)
 	snow := map[int][]*float64{}
 	for k, column := range resp.Members(openmeteo.EnsembleSnowfall, key) {
+		column = notBelowZero(column)
 		if split != nil {
 			column = movedMemberSnowfall(column, precip[k], split.shift, hourTemps)
 		}
