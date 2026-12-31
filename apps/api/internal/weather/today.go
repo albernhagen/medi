@@ -166,25 +166,27 @@ type todayService struct {
 	now             func() time.Time
 }
 
-// forecastOnly hides the client's conditions call, so a caching client over it asks only for the forecast:
-// the glance never needs the point's conditions, and they would be a second call.
-type forecastOnly struct{ next openmeteo.ForecastFetcher }
-
-func (f forecastOnly) GetForecastRaw(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) ([]byte, error) {
-	return f.next.GetForecastRaw(latitude, longitude, elevationMeters, forecastDays, timezone)
+// snowFetcher makes the two calls snow is worked out from: the forecast and the upper air.
+type snowFetcher interface {
+	openmeteo.ForecastFetcher
+	openmeteo.UpperAirFetcher
 }
+
+// withoutConditions hides the client's conditions call: the glance never needs the point's conditions, and
+// they would be one more call. It keeps the upper air, so the glance's snow matches the forecast page's.
+type withoutConditions struct{ snowFetcher }
 
 // NewTodayService builds the service over the forecast cache the weather service uses, so a forecast
 // already fetched for the page costs nothing here. When the page's cache has nothing fresh, the glance asks
-// for the same full forecast through its own caching client: memory, then the answers saved in store
-// (shared with the page and the digest, ADR-0115), then one call spent from GlanceCapShare of budget.
+// for the same full forecast and upper air through its own caching client: memory, then the answers saved in
+// store (shared with the page and the digest, ADR-0115), then calls spent from GlanceCapShare of budget.
 func NewTodayService(cfg *config.Config, logger *slog.Logger, budget *openmeteo.DailyBudget, forecasts *openmeteo.CachingClient, store openmeteo.Store) (TodayService, error) {
 	tzSvc, err := timezone.NewService()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create timezone service: %w", err)
 	}
 	fetcher := openmeteo.NewCachingClient(
-		forecastOnly{next: openmeteo.NewClient(logger, cfg.App.UserAgent)},
+		withoutConditions{openmeteo.NewClient(logger, cfg.App.UserAgent)},
 		budget.Share(budget.Limit()*GlanceCapShare, "glance"),
 		openmeteo.CacheOptions{TTL: cfg.OpenMeteo.CacheTTL, StaleTTL: cfg.OpenMeteo.StaleTTL, Store: store},
 		logger,

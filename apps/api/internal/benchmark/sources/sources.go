@@ -1,6 +1,6 @@
-// Package sources is the adapter for benchmark.Forecasts (MEDI-367, ADR-0237): one Open-Meteo forecast call
-// and one ensemble call per site, through the caching clients, so a fresh saved answer is reused and every
-// call is counted in the daily total.
+// Package sources is the adapter for benchmark.Forecasts (MEDI-367, ADR-0237): one Open-Meteo forecast, with
+// the air aloft its snow ratio needs (ADR-0278), and one ensemble call per site, through the caching clients,
+// so a fresh saved answer is reused and every call is counted in the daily total.
 package sources
 
 import (

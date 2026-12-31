@@ -282,8 +282,15 @@ func TestGetToday_GivenTheAnswerEndsBeforeAWindow_ThenThatWindowIsNil(t *testing
 
 // pageFetcher stands in for Open-Meteo behind a real caching client, counting calls.
 type pageFetcher struct {
-	body  []byte
-	calls int
+	body          []byte
+	calls         int
+	upperAir      []byte // the upper-air answer; nil fails the call
+	upperAirCalls int
+}
+
+func (f *pageFetcher) GetUpperAirRaw(_, _, _ float64, _ int, _ string) ([]byte, error) {
+	f.upperAirCalls++
+	return f.upperAir, nil
 }
 
 func (f *pageFetcher) GetForecastRaw(_, _, _ float64, _ int, _ string) ([]byte, error) {
@@ -319,27 +326,32 @@ func TestGetToday_GivenTheForecastIsSaved_ThenNoOpenMeteoCall(t *testing.T) {
 	opts := openmeteo.CacheOptions{Store: store, Now: clock}
 	budget := openmeteo.NewDailyBudget(1000, clock, logger)
 	// The digest or another API instance saved the point's forecast.
-	other := &pageFetcher{body: body}
+	upperAir := []byte(`{"hourly":{"time":[]}}`)
+	other := &pageFetcher{body: body, upperAir: upperAir}
 	if _, err := openmeteo.NewCachingClient(other, budget, opts, logger).GetForecast(39.1, -107.6, 0, 16, "America/Denver"); err != nil {
 		t.Fatal(err)
 	}
 
-	glanceHost := &pageFetcher{body: body}
-	glance := openmeteo.NewCachingClient(forecastOnly{next: glanceHost}, budget.Share(250, "glance"), opts, logger)
+	glanceHost := &pageFetcher{body: body, upperAir: upperAir}
+	glance := openmeteo.NewCachingClient(withoutConditions{glanceHost}, budget.Share(250, "glance"), opts, logger)
 	svc := NewTodayServiceWithProviders(&fakeForecastCache{}, glance, fixedTimezone("America/Denver"), 16, logger, clock)
 	today, err := svc.GetToday(todayPoint)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if glanceHost.calls != 0 || today.Next7d == nil {
-		t.Errorf("glance calls = %d, 7 days = %+v; want the saved forecast and no call", glanceHost.calls, today.Next7d)
+	if glanceHost.calls != 0 || glanceHost.upperAirCalls != 0 || today.Next7d == nil {
+		t.Errorf("glance calls = %d and %d for upper air, 7 days = %+v; want the saved answers and no call",
+			glanceHost.calls, glanceHost.upperAirCalls, today.Next7d)
 	}
 }
 
-func TestForecastOnly_HidesTheConditionsCall(t *testing.T) {
-	var f openmeteo.ForecastFetcher = forecastOnly{next: openmeteo.NewClient(slog.New(slog.NewTextHandler(io.Discard, nil)), "test")}
+func TestWithoutConditions_HidesTheConditionsCallAndKeepsTheUpperAir(t *testing.T) {
+	var f openmeteo.ForecastFetcher = withoutConditions{openmeteo.NewClient(slog.New(slog.NewTextHandler(io.Discard, nil)), "test")}
 	if _, ok := f.(openmeteo.ConditionsFetcher); ok {
-		t.Error("forecastOnly still makes the conditions call")
+		t.Error("the glance still makes the conditions call")
+	}
+	if _, ok := f.(openmeteo.UpperAirFetcher); !ok {
+		t.Error("the glance makes no upper-air call, so its snow would differ from the forecast page's")
 	}
 }
 

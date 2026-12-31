@@ -213,10 +213,10 @@ The daily limit must never run out ([ADR-0132](../architecture/adr/0132-area-gla
 
 1. If the area's full forecast is in the forecast page's memory cache and fresh, it is used. No call.
 2. Otherwise the glance's own caching client is asked for the same full forecast, under the same key: its memory, then the forecast saved in Firestore by the page, the digest or another API instance (ADR-0115). No call when one was saved in the last 3 hours.
-3. Only when nothing is saved does it call Open-Meteo, for the forecast request alone (never the conditions request), spending from its own share of the daily budget: a quarter of `MEDI_OPENMETEO_DAILYCAP`. The answer is saved, so the page then reuses it.
+3. Only when nothing is saved does it call Open-Meteo, for the forecast and the wind and temperature aloft its snow ratio needs (never the conditions request), spending from its own share of the daily budget: a quarter of `MEDI_OPENMETEO_DAILYCAP`. The answer is saved, so the page then reuses it.
 4. If that call can't be made (the share is used up, or a failure), a cached full forecast up to 12 hours old is used; else the weather part says `daily_limit` or `failed`.
 
-A forecast costs about 9 weighted calls (10 variables, 8 models, 16 days). A point whose USGS elevation lookup fails adds 1 call for Open-Meteo's elevation. When that call is refused at the limit, the answer is `daily_limit` too.
+A forecast costs 9 weighted calls: 8 for the models and 1 for the air aloft, for 14 days. A point whose USGS elevation lookup fails adds 1 call for Open-Meteo's elevation. When that call is refused at the limit, the answer is `daily_limit` too.
 
 ## Architecture
 

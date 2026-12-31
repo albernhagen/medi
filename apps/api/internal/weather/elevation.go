@@ -161,8 +161,10 @@ func mapDerivedForecast(point types.ForecastPoint, primaryModel string, apiRespo
 // derivedSnowColumns is snowColumns at an elevation where the temperature is shift °F from the answer's.
 // Every model's temperature moves by shift. Each hour's snow water is the model's own split moved to the
 // new temperature (movedSnowShare), and rain water is the rest; precipitation stays. The snow ratio of
-// every hour comes from the models' median moved temperature: NBM's own block ratio is for the place's
-// own elevation, so it is not used. Every model's snowfall, NBM's and RRFS's too, is its moved snow water
+// every hour is the fallback rule's at the models' median moved temperature: NBM's own block ratio is for the
+// place's own elevation, so it is not used. The air aloft is the one read for the place's own elevation, now
+// higher or lower above the point; as the temperature moves at the standard lapse rate, it is as much warmer
+// than the surface as before. Every model's snowfall, NBM's and RRFS's too, is its moved snow water
 // times that ratio. Wind, gusts, cloud, freezing level and snow depth are the answer's.
 func derivedSnowColumns(r *openmeteo.ForecastAPIResponse, shift float64) ([]modelColumns, []float64, []SnowRatioSource) {
 	base := columnsByModel(r)
@@ -192,10 +194,12 @@ func derivedSnowColumns(r *openmeteo.ForecastAPIResponse, shift float64) ([]mode
 		}
 		out[m] = modelColumns{model: c.model, hourly: d}
 	}
+	aloft := newAirAloft(r)
+	aloft.lapseF -= shift
 	ratios := make([]float64, n)
 	sources := make([]SnowRatioSource, n)
 	for i := range ratios {
-		ratios[i], sources[i] = hourTemperatureRatio(out, i)
+		ratios[i], sources[i] = hourFallbackRatio(out, aloft, i)
 	}
 	for m := range out {
 		snowfall := make([]*float64, len(snowWater[m]))
