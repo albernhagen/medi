@@ -44,7 +44,7 @@ function nextDay(): ApiForecast {
 
 let page = {} as FakePage;
 /** The page's own snow field, given a forecast as the page gives it one (forecast-screen.tsx). */
-const show = (forecast: ApiForecast, late?: Promise<void>) => {
+const show = (forecast: ApiForecast, late?: Promise<void>, elevation = 11018) => {
   const view = buildForecastView(forecast, new Date("2026-02-20T00:30:00Z"));
   const { times } = view.hourly;
   const ready = probabilityPanel({ ok: true, probabilities: sampleProbabilities(forecast) }, times);
@@ -57,6 +57,7 @@ const show = (forecast: ApiForecast, late?: Promise<void>) => {
         days={view.fieldDays}
         start={startHour(times, view.fieldDays.slice(0, 3))}
         nights={view.nights}
+        elevation={elevation}
         panel={panel}
       />,
     ),
@@ -143,6 +144,19 @@ describe("the charts when the page's data is loaded again (MEDI-647)", () => {
       expect(text()).not.toContain("Likely");
       await act(async () => arrive());
       expect(text()).not.toContain(LOADING);
+      expect(text()).toContain("Likely");
+    });
+
+    it("GivenTheSameHoursAtAnotherElevation_ThenTheOldBandsAreNotDrawnOnThem (MEDI-653)", async () => {
+      await show(today);
+      await moveStake(30);
+      const before = stake();
+      await show(sampleForecast(), later(), 12500);
+      expect(text()).toContain(LOADING);
+      expect(text()).not.toContain("Likely");
+      // The reader's hour stays.
+      expect(stake()).toBe(before);
+      await act(async () => arrive());
       expect(text()).toContain("Likely");
     });
 

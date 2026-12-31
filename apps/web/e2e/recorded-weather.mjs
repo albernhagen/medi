@@ -118,17 +118,42 @@ function conditionsFrom({ snowfall, temperature, windSpeed }) {
   };
 }
 
-/** GET /weather/forecast for a point, starting today. The US-only models leave a Canadian point out. */
-export function forecastAnswer(point, now) {
+/**
+ * A model's hours at another elevation, `kft` thousand feet above the place's own: the API's 3.57°F per
+ * 1,000 ft, and made-up snow, a tenth more per 1,000 ft, so a higher one never has less.
+ */
+function atElevation(hourly, kft) {
+  const each = (series, of) => series.map((value) => (value === null ? null : of(value)));
+  return {
+    ...hourly,
+    temperature: each(hourly.temperature, (t) => t - 3.57 * kft),
+    snowfall: each(hourly.snowfall, (snow) => Math.max(0, snow * (1 + kft / 10))),
+  };
+}
+
+/**
+ * GET /weather/forecast for a point, starting today. The US-only models leave a Canadian point out.
+ * `elevationFeet` asks for another elevation of the place, as in the API.
+ */
+export function forecastAnswer(point, now, elevationFeet = point.elevation) {
   const models = MODELS.filter((model) => !model.usOnly || point.countryCode === "us");
-  const hourly = models.map(hourlyModel);
+  const kft = (elevationFeet - point.elevation) / 1000;
+  const hourly = models.map((model) => atElevation(hourlyModel(model), kft));
   const today = todayIn(point.timeZone, now);
   const dates = Array.from({ length: recorded.time.length / HOURS_A_DAY }, (_, d) =>
     addDays(today, d),
   );
   const at = (date, time) => `${date}T${time}:00${offsetOn(date, point.timeZone)}`;
+  const derived = {
+    derived: true,
+    derivedFromElevation: point.elevation,
+    notes: [
+      `Worked out from the forecast at ${point.elevation.toLocaleString("en-US")} ft. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation, because the models can't tell them apart.`,
+    ],
+  };
   return {
-    point,
+    point: { ...point, elevation: elevationFeet },
+    ...(kft === 0 ? {} : derived),
     models: models.map(({ id, name, kind, inConsensus = true }) => ({
       id,
       name,

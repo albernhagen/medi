@@ -15,6 +15,7 @@ import {
   placesAroundAction,
   renameAreaAction,
   saveAreaAction,
+  setDefaultElevationAction,
   sharedPlacesAction,
 } from "./actions";
 import { SAVE_IDLE } from "./areas";
@@ -80,8 +81,7 @@ function countingApi(overrides: Record<string, () => Promise<Response>> = {}) {
     }
     if (path.startsWith("/areas/") && method === "PATCH") {
       const at = stored.findIndex((a) => a.id === path.slice(7));
-      const { name } = JSON.parse(String(init?.body)) as { name: string };
-      stored[at] = { ...stored[at], name };
+      stored[at] = { ...stored[at], ...(JSON.parse(String(init?.body)) as object) };
       return reply(stored[at]);
     }
     if (path === "/areas") return reply({ areas: stored });
@@ -89,7 +89,7 @@ function countingApi(overrides: Record<string, () => Promise<Response>> = {}) {
     if (path === "/avalanche/forecast") return reply(sampleAvalancheBody());
     return reply({}, 502);
   });
-  const save = (name: string) => {
+  const save = (name: string, more: object = {}) => {
     stored.push({
       id: `a${stored.length + 1}`,
       name,
@@ -97,6 +97,7 @@ function countingApi(overrides: Record<string, () => Promise<Response>> = {}) {
       longitude: Number(point.longitude),
       placeName: "",
       createdAt: "2026-12-26T09:00:00Z",
+      ...more,
     });
   };
   return { fetch, calls, save };
@@ -193,6 +194,31 @@ describe("API requests per page and action (MEDI-487)", () => {
       if (view === "overview") expect(calls).toHaveLength(FORECAST_PAGE_REQUESTS);
     },
   );
+
+  it("GivenAnAreaWithThreeElevations_WhenChartsOpens_ThenEachForecastIsAskedForOnce_NoMoreThanOverview (MEDI-653)", async () => {
+    const elevations = [10536, 11500, 12000].map((feet) => ({ label: "", feet }));
+    api.save("Mesa Lakes", { elevations, defaultElevationFeet: 11500 });
+    const calls = await forecastLoad({ ...point, area: "a1", view: "charts" });
+    expect(calls.filter((c) => c === "GET /weather/forecast")).toHaveLength(3);
+    expect(calls).toHaveLength(8);
+    api.calls.length = 0;
+    const overview = await forecastLoad({ ...point, area: "a1" });
+    expect(overview).toHaveLength(FORECAST_PAGE_REQUESTS);
+  });
+
+  it("GivenMakeDefault_WhenItIsSaved_ThenOneRequestAndTheForecastPageLoadsOnceMore (MEDI-653)", async () => {
+    api.save("Mesa Lakes");
+    expect((await setDefaultElevationAction("a1", 12000)).saved).toBe(true);
+    expect(api.calls).toEqual(["PATCH /areas/a1"]);
+    expect(revalidated).toEqual(["/areas", "/forecast"]);
+  });
+
+  it("GivenMakeDefault_WhenItFails_ThenNothingIsReadAgain (MEDI-653)", async () => {
+    api = countingApi({ "/areas/a1": () => reply({ code: "areas_unavailable" }, 503) });
+    vi.stubGlobal("fetch", api.fetch);
+    expect((await setDefaultElevationAction("a1", 12000)).saved).toBe(false);
+    expect(revalidated).toEqual([]);
+  });
 
   it("GivenASavedCanadianArea_WhenItsSnowpackViewOpens_ThenTenRequests_TheMostOfAnyView (MEDI-757)", async () => {
     const f = sampleForecast();

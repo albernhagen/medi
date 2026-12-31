@@ -283,3 +283,50 @@ describe("elevations (MEDI-350)", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+describe("setDefaultElevation (PATCH /areas/{id}, MEDI-653)", () => {
+  it("GivenAnElevation_WhenSaved_ThenPatchesOnlyTheDefault", async () => {
+    const saved = {
+      ...area,
+      elevations: [
+        { label: "Pass", feet: 11018 },
+        { label: "Ski line", feet: 12500 },
+      ],
+      defaultElevationFeet: 12500,
+    };
+    const { client, fetch } = api(() => reply(saved));
+    expect(await client.setDefaultElevation("a1", 12500)).toEqual({ ok: true, area: saved });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("http://api:8080/areas/a1");
+    expect(init?.method).toBe("PATCH");
+    expect(JSON.parse(String(init?.body))).toEqual({ defaultElevationFeet: 12500 });
+  });
+
+  it.each([
+    [400, "not_an_area_elevation", "not_an_area_elevation"],
+    [400, "invalid_request", "unavailable"],
+    [404, "not_found", "not_found"],
+    [404, undefined, "unavailable"],
+    [409, "no_own_elevation", "unavailable"],
+    [503, "areas_unavailable", "unavailable"],
+    [200, undefined, "unavailable"],
+  ])("GivenHttp%sCode%s_WhenSaved_Then%s", async (status, code, failure) => {
+    const { client } = api(() => reply(code ? { code } : {}, status));
+    expect(await client.setDefaultElevation("a1", 12500)).toEqual({ ok: false, failure });
+  });
+
+  it("GivenATimeoutOrAnIdThatIsntPlain_WhenSaved_ThenNotSaved", async () => {
+    const { client, fetch } = api(() =>
+      Promise.reject(new DOMException("timed out", "TimeoutError")),
+    );
+    expect(await client.setDefaultElevation("a1", 12500)).toEqual({
+      ok: false,
+      failure: "unavailable",
+    });
+    expect(await client.setDefaultElevation("../me", 12500)).toEqual({
+      ok: false,
+      failure: "not_found",
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});

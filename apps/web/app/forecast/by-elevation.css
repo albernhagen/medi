@@ -1,0 +1,242 @@
+/* "By elevation" (MEDI-653, docs/features/forecast-elevations.md): one table whose cells are placed by
+   their elevation and measure, so an elevation is a row on a wide screen and a column on a phone. Flat
+   on the ground colour, tokens only, nothing under 14 px. Desktop first; phones are 700 px and narrower. */
+
+.forecast-elevations {
+  padding-bottom: var(--space-10);
+}
+
+.by-elevation {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.by-elevation table {
+  display: grid;
+  grid-template-columns:
+    minmax(120px, 1.6fr) repeat(3, minmax(0, 0.9fr)) minmax(0, 1.1fr) minmax(0, 1fr)
+    repeat(2, minmax(0, 1.3fr));
+  font-variant-numeric: tabular-nums;
+}
+
+.by-elevation :is(thead, tbody, tr) {
+  display: contents;
+}
+
+.by-elevation :is(th, td) {
+  grid-row: calc(var(--elevation) + 1);
+  grid-column: calc(var(--measure) + 1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.by-elevation thead th {
+  align-items: end;
+  color: var(--quiet);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.by-elevation tbody tr {
+  cursor: pointer;
+}
+
+.by-elevation .by-elevation-snow {
+  font-size: var(--text-reading);
+  font-weight: 700;
+}
+
+.by-elevation .by-elevation-wind {
+  grid-row: 2 / span var(--count);
+  display: block;
+  align-content: center;
+  cursor: default;
+}
+
+/* The shared button outline, 2 px in the link colour on the one shown, as on the stake's day card. */
+.by-elevation .by-elevation-pick {
+  display: grid;
+  align-content: center;
+  min-width: 96px;
+  min-height: 48px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.by-elevation .by-elevation-pick[aria-pressed="true"] {
+  border: 2px solid var(--link);
+  padding: calc(var(--space-1) - 1px) calc(var(--space-3) - 1px);
+}
+
+.by-elevation-pick .quiet,
+.by-elevation-default,
+.by-elevation .by-elevation-make {
+  font-size: var(--text-sm);
+}
+
+.by-elevation-default {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  font-weight: 700;
+}
+
+.by-elevation .by-elevation-make {
+  padding: 0;
+  border: 0;
+  color: var(--link);
+}
+
+.by-elevation .by-elevation-make[aria-disabled] {
+  opacity: 0.7;
+}
+
+.by-elevation p {
+  margin: 0;
+}
+
+/* The elevations as columns and the measures as rows: side by side with no sideways scroll. */
+@media (max-width: 700px) {
+  .by-elevation table {
+    grid-template-columns: 60px repeat(var(--count), minmax(0, 1fr));
+  }
+
+  .by-elevation :is(th, td) {
+    grid-row: calc(var(--measure) + 1);
+    grid-column: calc(var(--elevation) + 1);
+    padding-right: var(--space-2);
+  }
+
+  .by-elevation thead th {
+    align-items: center;
+  }
+
+  .by-elevation tbody th {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: start;
+  }
+
+  .by-elevation .by-elevation-pick {
+    min-width: 0;
+    padding-inline: var(--space-1);
+  }
+
+  .by-elevation-pick strong {
+    white-space: nowrap;
+  }
+
+  .by-elevation .by-elevation-pick[aria-pressed="true"] {
+    padding-inline: calc(var(--space-1) - 1px);
+  }
+
+  .by-elevation .by-elevation-make {
+    text-align: left;
+  }
+
+  .by-elevation .by-elevation-wind {
+    grid-row: calc(var(--measure) + 1);
+    grid-column: 2 / span var(--count);
+  }
+}
+
+/* --- The switch: in the header, or in the charts' pinned strip. One joined row like the Areas table's
+   column buttons, the pressed one filled. On a phone the buttons share the width, so three fit 360 px. --- */
+
+.elevation-switch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.elevation-switch-label {
+  flex: none;
+  font-weight: 700;
+}
+
+.elevation-switch-buttons {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.elevation-switch button {
+  flex: 1 1 auto;
+  min-width: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.elevation-switch button + button {
+  border-left: 0;
+}
+
+.elevation-switch button:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.elevation-switch button:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.elevation-switch button[aria-pressed="true"] {
+  border-color: var(--link);
+  background: var(--link);
+  color: var(--on-link);
+}
+
+/* A focused button's ring shows over its neighbour. */
+.elevation-switch button:focus-visible {
+  z-index: 1;
+}
+
+.snow-field .elevation-switch {
+  padding-bottom: var(--space-1);
+}
+
+.snow-field .elevation-switch button {
+  border-color: var(--on-field-quiet);
+  color: var(--on-field);
+}
+
+.snow-field .elevation-switch button[aria-pressed="true"] {
+  background: var(--on-field);
+  color: var(--field);
+}
+
+@media (max-width: 700px) {
+  .elevation-switch {
+    gap: var(--space-2);
+  }
+
+  .elevation-switch-buttons {
+    flex: 1 1 auto;
+  }
+
+  .elevation-switch button {
+    padding: 0 var(--space-1);
+  }
+}

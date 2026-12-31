@@ -1,7 +1,7 @@
-// The elevations a saved area follows (MEDI-348, MEDI-350): which one the forecast page shows, the
-// switch's segments and their links, and the editor's checks and messages. Pure functions only: no
+// The elevations a saved area follows (MEDI-348, MEDI-350): which one the forecast page shows, what
+// its elevation controls offer, saving the default (MEDI-653), and the editor's checks and messages. Pure functions only: no
 // React, no fetch. The API's rules are in docs/features/area-elevations.md; it checks them again.
-import { AREA_ID, areaForecastPath, type ApiArea, type AreaElevation } from "./areas";
+import { AREA_ID, type ApiArea, type AreaElevation } from "./areas";
 
 /** The API's limits: at most 3 elevations, a label of up to 60 characters, 0 to 20,500 ft. */
 export const MAX_ELEVATIONS = 3;
@@ -35,9 +35,18 @@ export interface ElevationRequest {
   feet: number | null;
 }
 
-/** Port: the API's PUT /areas/{id}/elevations. lib/medi-api-client.ts is the adapter. */
+/** Why the API refused a new default; "unavailable" is any answer that isn't one of its codes. */
+export type SetDefaultFailure = "not_found" | "not_an_area_elevation" | "unavailable";
+
+export type SetDefaultResult =
+  { ok: true; area: ApiArea } | { ok: false; failure: SetDefaultFailure };
+
+/** Port: the API's routes that change an area's elevations. lib/medi-api-client.ts is the adapter. */
 export interface ElevationsSource {
+  /** PUT /areas/{id}/elevations: the whole list. */
   setAreaElevations(id: string, elevations: ElevationRequest[]): Promise<SetElevationsResult>;
+  /** PATCH /areas/{id} with `defaultElevationFeet` (MEDI-652). */
+  setDefaultElevation(id: string, feet: number): Promise<SetDefaultResult>;
 }
 
 /** The elevations an area follows: the API's list, or none when it sent none. */
@@ -69,46 +78,122 @@ export function elevationInput(value: string | string[] | undefined): number | n
   return feet >= MIN_ELEVATION_FEET && feet <= MAX_ELEVATION_FEET ? feet : null;
 }
 
+/** The place in an area's elevations of the one `wanted` names, to the whole foot, or -1. */
+function followedIndex(area: ApiArea | undefined, wanted: number | null): number {
+  return elevationsOf(area).findIndex((e) => Math.round(e.feet) === wanted);
+}
+
 /**
- * The elevation to ask the forecast for: one of the area's other elevations that the address
- * names, or null for the place's own. A point that isn't a saved area, an area with one
- * elevation, or a value the area doesn't follow all give the place's own, so the address can never
- * ask the API for an elevation the user didn't choose.
+ * The elevation the address names when the area follows it, the place's own included, or null. Null
+ * opens the area's default, so a page opened with none keeps following the default (MEDI-653).
+ */
+export function namedElevation(area: ApiArea | undefined, wanted: number | null): number | null {
+  return followedIndex(area, wanted) < 0 ? null : wanted;
+}
+
+/**
+ * The elevation to ask the forecast for: the one of the area's elevations that the address names,
+ * else its default (MEDI-653). Null is the place's own, which the API is asked for with no
+ * elevation. A value the area doesn't follow gives the default too, so the address can never ask the
+ * API for an elevation the user didn't choose.
  */
 export function chosenElevation(area: ApiArea | undefined, wanted: number | null): number | null {
-  if (wanted === null) return null;
-  const others = elevationsOf(area).slice(1);
-  const match = others.find((e) => Math.round(e.feet) === wanted);
-  return match ? Math.round(match.feet) : null;
-}
-
-/** One segment of the forecast header's switch. */
-export interface ElevationSegment {
-  label: string;
-  feet: string;
-  href: string;
-  current: boolean;
+  if (!area) return null;
+  const named = followedIndex(area, wanted);
+  const index = named < 0 ? savedDefaultIndex(area) : named;
+  // The first is the place's own.
+  return index === 0 ? null : Math.round(elevationsOf(area)[index]!.feet);
 }
 
 /**
- * The switch's segments, the place's own first, or none when the area follows one elevation (no
- * switch then). Each links to the area's forecast at that elevation; the place's own has no
- * elevation in the address, so the plain area link and its own segment are the same page.
+ * The name a user gave an elevation, or "": the API's own label "Place" and one that only repeats
+ * the feet ("12,518 ft") aren't names.
  */
-export function elevationSegments(area: ApiArea, chosen: number | null): ElevationSegment[] {
+export function elevationName({ label, feet }: AreaElevation): string {
+  const name = label.trim();
+  const height = /^([\d,]+)\s*(?:ft|feet)?\.?$/i.exec(name)?.[1]?.replaceAll(",", "");
+  return name === "Place" || Number(height) === Math.round(feet) ? "" : name;
+}
+
+/** One of an area's elevations in the forecast page's elevation controls (MEDI-653). */
+export interface ElevationOption {
+  /** Whole feet, as in the address. */
+  feet: number;
+  /** "11,018 ft". */
+  text: string;
+  /** "Ski line", or "" when it has no name of its own. */
+  name: string;
+  /** The place's own elevation, which the API is asked for with no elevation. */
+  own: boolean;
+  /** The one the Areas table and the daily email use. */
+  isDefault: boolean;
+}
+
+/**
+ * What the forecast page's "By elevation" table and switch offer, highest first, or none when the
+ * area follows one elevation: then the page has neither.
+ */
+export function elevationOptions(area: ApiArea | undefined): ElevationOption[] {
   const list = elevationsOf(area);
-  if (list.length < 2) return [];
-  const base = areaForecastPath(area);
-  return list.map((e, i) => {
-    const feet = Math.round(e.feet);
-    const own = i === 0;
-    return {
-      label: e.label,
-      feet: feetText(feet),
-      href: own ? base : `${base}&${new URLSearchParams({ [ELEVATION_PARAM]: String(feet) })}`,
-      current: own ? chosen === null : chosen === feet,
-    };
-  });
+  if (!area || list.length < 2) return [];
+  const main = savedDefaultIndex(area);
+  return list
+    .map((e, i) => ({
+      feet: Math.round(e.feet),
+      text: feetText(e.feet),
+      name: elevationName(e),
+      own: i === 0,
+      isDefault: i === main,
+    }))
+    .sort((a, b) => b.feet - a.feet);
+}
+
+/**
+ * What an elevation other than the place's own is worked out from, and what moves with the height:
+ * the API's notes, else Medi's own sentence.
+ */
+export function elevationNote(ownFeet: number, notes: readonly string[] = []): string {
+  if (notes.length > 0) return notes.join(" ");
+  return `Worked out from the forecast at ${feetText(ownFeet)}. Temperature and the rain or snow line follow the height. Water and wind are the same at every elevation.`;
+}
+
+/** What came of "Make default", in a sentence for the page's status line. */
+export type DefaultOutcome = { saved: boolean; message: string };
+
+/** The sentence when no clear answer came: the API may have saved it, so this doesn't say it didn't. */
+export function defaultUnconfirmed(feet: number): string {
+  return `Medi couldn't confirm that ${feetText(feet)} is now the default. Reload the page to see what is saved, and try again if it is wrong.`;
+}
+
+/**
+ * Saves an area's default elevation. The id and feet come from the browser, so they are checked
+ * before the API is called; the API checks that the area follows the elevation.
+ */
+export async function saveDefault(
+  id: unknown,
+  feet: unknown,
+  source: ElevationsSource,
+): Promise<DefaultOutcome> {
+  if (typeof id !== "string" || !AREA_ID.test(id)) {
+    return { saved: false, message: "This area was deleted, so its default wasn't changed." };
+  }
+  const wanted = typeof feet === "number" ? elevationInput(String(feet)) : null;
+  if (wanted === null) {
+    return { saved: false, message: "That isn't an elevation, so the default wasn't changed." };
+  }
+  const result = await source.setDefaultElevation(id, wanted);
+  if (result.ok) return { saved: true, message: `${feetText(wanted)} is now the default.` };
+  switch (result.failure) {
+    case "not_found":
+      return { saved: false, message: "This area was deleted, so its default wasn't changed." };
+    case "not_an_area_elevation":
+      return {
+        saved: false,
+        message: `This area no longer follows ${feetText(wanted)}, so the default wasn't changed. Reload the page to see its elevations.`,
+      };
+    default:
+      return { saved: false, message: defaultUnconfirmed(wanted) };
+  }
 }
 
 /** One row of the editor as typed: a label and the feet as text. */

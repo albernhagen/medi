@@ -12,7 +12,12 @@ import { cache } from "react";
 import { parseCoordinates, type LookupInput } from "../../lib/coordinates";
 import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
 import { AREA_ID_MAX, checkName, savedNameFor, shownArea, type AreasResult } from "../areas/areas";
-import { chosenElevation, ELEVATION_PARAM, elevationInput } from "../areas/elevations";
+import {
+  chosenElevation,
+  ELEVATION_PARAM,
+  elevationInput,
+  type ElevationOption,
+} from "../areas/elevations";
 import type { ZonesResult } from "../areas/areas-map";
 import { savedAreasQuietly } from "../areas/load";
 import type { SummaryResult } from "../areas/summary";
@@ -23,6 +28,7 @@ import {
   type DiscussionResult,
   type ForecastState,
 } from "./forecast";
+import type { ElevationForecast } from "./by-elevation";
 import { lookUpAvalanche, type AvalancheResult } from "./avalanche-forecast";
 import { lookUpReports, type PublicReportsResult } from "./avalanche-reports";
 import { lookUpCaicDiscussion, type CaicDiscussionResult } from "./caic-discussion";
@@ -93,9 +99,9 @@ export const loadSavedName = cache(
 );
 
 /**
- * The elevation the page shows (MEDI-350): one of the shown area's other elevations that the
- * address names (`&elevation=12500`), or null for the place's own. The page, its title and its area
- * header all ask with the same values, so they share one forecast answer.
+ * The elevation the page shows (MEDI-350, MEDI-653): the one of the shown area's elevations that the
+ * address names (`&elevation=12500`), else the area's default. Null is the place's own. The page, its
+ * title and its area header all ask with the same values, so they share one forecast answer.
  */
 export const loadChosenElevation = cache(
   async (
@@ -104,10 +110,10 @@ export const loadChosenElevation = cache(
     areaId: string | null,
     wanted: number | null,
   ): Promise<number | null> => {
-    if (wanted === null) return null;
     const parsed = parseCoordinates({ latitude, longitude });
+    if (!parsed.ok) return null;
     const saved = await loadSavedAreas();
-    if (!parsed.ok || !saved.ok) return null;
+    if (!saved.ok) return null;
     return chosenElevation(shownArea(saved.areas, areaId, parsed.coordinates), wanted);
   },
 );
@@ -177,6 +183,38 @@ export const loadForecast = cache(
       lookUpForecast({ latitude, longitude }, api, elevationFeet),
     ),
 );
+
+/**
+ * The forecast at each of the area's elevations (MEDI-653), for "By elevation" and the snow total
+ * chart's other lines. The one the page shows is loaded already, so it is passed in, and the API works the others out from
+ * the same stored forecast. One that fails is null on its own, with the wait when the user's request
+ * limit held it back (MEDI-487). It rejects only with the redirect to sign-in.
+ */
+export function loadElevationForecasts(
+  { latitude, longitude }: LookupInput,
+  options: readonly ElevationOption[],
+  shown: { feet: number; state: ForecastState },
+): Promise<ElevationForecast[]> {
+  return Promise.all(
+    options.map(async (option): Promise<ElevationForecast> => {
+      const state =
+        option.feet === shown.feet
+          ? shown.state
+          : await loadForecast(latitude, longitude, option.own ? null : option.feet).catch(
+              (error: unknown) => {
+                unstable_rethrow(error);
+                return null;
+              },
+            );
+      if (state?.status === "ready") return { option, forecast: state.forecast };
+      if (state?.status === "failed" && state.failure === "rate_limited") {
+        const { retryAfterSeconds } = state;
+        return { option, forecast: null, limited: { retryAfterSeconds } };
+      }
+      return { option, forecast: null };
+    }),
+  );
+}
 
 /** The NWS discussion. The page streams it in, so it never holds up the forecast. */
 export const loadDiscussion = cache(

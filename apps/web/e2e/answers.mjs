@@ -154,10 +154,14 @@ const COMMON = {
   "/push/devices": () => ({ devices: [] }),
 };
 
+/** The weather at the elevation asked for, else at the place's own. */
+const forecastFor = ({ point }, now, query) =>
+  forecastAnswer(point, now, Number(query.get("elevationFeet") ?? point.elevation));
+
 /** The routes worked out for one place; its fixture file holds the others. */
 const FOR_PLACE = {
-  "/weather/forecast": (place, now) => forecastAnswer(place.point, now),
-  "/weather/probabilities": (place, now) => probabilitiesAnswer(forecastAnswer(place.point, now)),
+  "/weather/forecast": forecastFor,
+  "/weather/probabilities": (...asked) => probabilitiesAnswer(forecastFor(...asked)),
   "/weather/discussion": (place, now) =>
     place.point.countryCode === "us" ? discussionAnswer(now) : undefined,
   "/snow/season": (place, now) => seasonAnswer(place, now),
@@ -184,7 +188,7 @@ export function answerFor({ path, query, token }, now = new Date()) {
   const body =
     place &&
     (Object.hasOwn(FOR_PLACE, route)
-      ? FOR_PLACE[route](place, now)
+      ? FOR_PLACE[route](place, now, query)
       : movedToNow(place.answers[route], place, now));
   if (body === undefined) return { status: 404, body: { error: "no answer", code: "no_answer" } };
   return { status: 200, body };

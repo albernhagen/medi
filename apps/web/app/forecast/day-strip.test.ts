@@ -71,6 +71,7 @@ describe("toDayCards", () => {
     expect(type("2026-02-20")).toEqual({
       word: "Dense",
       line: "0.47″ of water at about 9 to 1 makes 4.2″ of snow",
+      ratio: 9,
     });
     expect(type("2026-02-19")).toBeNull();
     expect(type("2026-02-21")).toBeNull();

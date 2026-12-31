@@ -13,6 +13,15 @@ const port = Number(process.argv[2]);
 /** Alert choices saved through PUT, by token and then area id, so one test's saves aren't another's. */
 const saved = new Map();
 
+/** Default elevations saved through PATCH, by token and then area id. */
+const defaults = new Map();
+
+/** A token that starts with this has a third elevation in each area, the most an area follows. */
+const THREE_ELEVATIONS = "three-";
+
+/** This token's default elevations don't save, and its forecast at another elevation doesn't load. */
+const NO_ELEVATIONS = "no-elevations";
+
 /** This token gets the avalanche forecast late, so a test sees the page before the rating. */
 const SLOW_DANGER = { token: "slow-danger", ms: 2_500 };
 
@@ -64,7 +73,36 @@ function withSaved({ status, body }, token) {
   return { status, body: { areas } };
 }
 
+/** PATCH /areas/{id} with a default elevation. The tests rename nothing. */
+async function saveDefault(request, token, id) {
+  if (token === NO_ELEVATIONS) {
+    return { status: 503, body: { error: "try again", code: "areas_unavailable" } };
+  }
+  const { defaultElevationFeet } = await readJson(request);
+  defaults.set(token, new Map(defaults.get(token)).set(id, defaultElevationFeet));
+  const { areas } = withDefaults(answerFor({ path: "/areas", token }), token).body;
+  return { status: 200, body: areas.find((area) => area.id === id) };
+}
+
+function withDefaults({ status, body }, token) {
+  const own = defaults.get(token);
+  const areas = body.areas.map((area) => {
+    const [place] = area.elevations;
+    const third = { label: "Down at the trailhead", feet: place.feet - 1500 };
+    return {
+      ...area,
+      elevations: token.startsWith(THREE_ELEVATIONS)
+        ? [...area.elevations, third]
+        : area.elevations,
+      defaultElevationFeet: own?.get(area.id) ?? place.feet,
+    };
+  });
+  return { status, body: { areas } };
+}
+
 async function answer(request, path, query, token) {
+  const [, area] = /^\/areas\/([^/]+)$/.exec(path) ?? [];
+  if (request.method === "PATCH" && area && token) return saveDefault(request, token, area);
   const [, id] = /^\/areas\/([^/]+)\/alert-choices$/.exec(path) ?? [];
   if (request.method === "PUT" && id && token) return saveAlerts(request, token, id);
   if (path.startsWith("/push/devices") && token) return answerDevices(request, path, token);
@@ -72,7 +110,11 @@ async function answer(request, path, query, token) {
     return { status: 405, body: { error: "GET only", code: "get_only" } };
   }
   if (token === SLOW_DANGER.token && path === "/avalanche/forecast") await wait(SLOW_DANGER.ms);
+  if (token === NO_ELEVATIONS && path === "/weather/forecast" && query.has("elevationFeet")) {
+    return { status: 503, body: { error: "try again", code: "forecast_unavailable" } };
+  }
   const found = answerFor({ path, query, token });
+  if (path === "/areas" && found.status === 200) return withDefaults(found, token);
   return path === "/areas/alert-choices" ? withSaved(found, token) : found;
 }
 

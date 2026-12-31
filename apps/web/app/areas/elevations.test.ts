@@ -5,10 +5,14 @@ import {
   chosenElevation,
   ELEVATION_MESSAGES,
   elevationInput,
-  elevationSegments,
+  elevationNote,
+  elevationOptions,
+  namedElevation,
+  saveDefault,
   saveElevations,
   type ElevationRequest,
   type ElevationsSource,
+  type SetDefaultResult,
   type SetElevationsResult,
 } from "./elevations";
 
@@ -40,49 +44,124 @@ describe("elevationInput", () => {
   });
 });
 
+/** The same area with 12,500 ft picked as its default. */
+const highDefault: ApiArea = { ...pass, defaultElevationFeet: 12500 };
+
 describe("chosenElevation", () => {
-  it("GivenOneOfTheAreasOtherElevations_WhenChosen_ThenItsFeet", () => {
+  it("GivenAnElevationTheAreaFollows_WhenNamed_ThenItWhateverTheDefault", () => {
     expect(chosenElevation(pass, 12500)).toBe(12500);
+    // The place's own is asked for with no elevation.
+    expect(chosenElevation(pass, 11018)).toBeNull();
+    expect(chosenElevation(highDefault, 11018)).toBeNull();
   });
 
-  it("GivenTheOwnElevationAnUnfollowedOneOrNoArea_WhenChosen_ThenNullForThePlacesOwn", () => {
-    expect(chosenElevation(pass, 11018)).toBeNull();
-    expect(chosenElevation(pass, 13000)).toBeNull();
-    expect(chosenElevation(pass, null)).toBeNull();
+  it("GivenNoneNamedOrOneTheAreaDoesntFollow_ThenTheDefault", () => {
+    for (const wanted of [null, 13000]) {
+      expect(chosenElevation(highDefault, wanted)).toBe(12500);
+      expect(chosenElevation(pass, wanted)).toBeNull();
+      // A default the area no longer follows is the place's own.
+      expect(chosenElevation({ ...pass, defaultElevationFeet: 9000 }, wanted)).toBeNull();
+    }
+  });
+
+  it("GivenNoAreaOneElevationOrNoneKnown_ThenThePlacesOwn", () => {
     expect(chosenElevation(undefined, 12500)).toBeNull();
     expect(chosenElevation(oneElevation, 12500)).toBeNull();
+    expect(chosenElevation({ ...pass, elevations: [] }, 12500)).toBeNull();
   });
 });
 
-describe("elevationSegments", () => {
-  it("GivenAnAreaWithTwoElevations_WhenNothingIsChosen_ThenThePlacesOwnFirstAndSelected", () => {
-    const segments = elevationSegments(pass, null);
-    expect(segments).toEqual([
-      {
-        label: "Pass",
-        feet: "11,018 ft",
-        href: "/forecast?latitude=37.9&longitude=-107.7&area=red1",
-        current: true,
-      },
-      {
-        label: "Ski line",
-        feet: "12,500 ft",
-        href: "/forecast?latitude=37.9&longitude=-107.7&area=red1&elevation=12500",
-        current: false,
-      },
+describe("namedElevation", () => {
+  it("GivenAnElevationTheAreaFollows_ThenItElseNullForTheDefault", () => {
+    expect(namedElevation(pass, 11018)).toBe(11018);
+    expect(namedElevation(pass, 12500)).toBe(12500);
+    expect(namedElevation(pass, 13000)).toBeNull();
+    expect(namedElevation(pass, null)).toBeNull();
+    expect(namedElevation(undefined, 12500)).toBeNull();
+  });
+});
+
+describe("elevationOptions", () => {
+  it("GivenTwoElevations_ThenHighestFirstWithThePlacesOwnAsTheDefault", () => {
+    expect(elevationOptions(pass)).toEqual([
+      { feet: 12500, text: "12,500 ft", name: "Ski line", own: false, isDefault: false },
+      { feet: 11018, text: "11,018 ft", name: "Pass", own: true, isDefault: true },
     ]);
   });
 
-  it("GivenTheSkiLineIsChosen_WhenDrawn_ThenOnlyItIsSelected", () => {
-    expect(elevationSegments(pass, 12500).map((s) => s.current)).toEqual([false, true]);
+  it("GivenAnotherDefault_ThenOnlyItIsMarked", () => {
+    expect(elevationOptions(highDefault).map((o) => o.isDefault)).toEqual([true, false]);
   });
 
-  it("GivenAnAreaWithOneElevationOrNone_WhenDrawn_ThenNoSwitch", () => {
-    expect(elevationSegments(oneElevation, null)).toEqual([]);
-    expect(elevationSegments({ ...pass, elevations: [] }, null)).toEqual([]);
+  it("GivenTheApisOwnLabels_ThenNoName", () => {
+    const elevations = [
+      { label: "Place", feet: 11018 },
+      { label: "12,518 ft", feet: 12518 },
+      { label: "Lake", feet: 9800 },
+    ];
+    const options = elevationOptions({ ...pass, elevations });
+    expect(options.map((o) => [o.feet, o.name])).toEqual([
+      [12518, ""],
+      [11018, ""],
+      [9800, "Lake"],
+    ]);
+  });
+
+  it("GivenOneElevationNoneOrNoArea_ThenNone", () => {
     const older: ApiArea = { ...pass };
     delete older.elevations;
-    expect(elevationSegments(older, null)).toEqual([]);
+    for (const area of [oneElevation, { ...pass, elevations: [] }, older, undefined]) {
+      expect(elevationOptions(area)).toEqual([]);
+    }
+  });
+});
+
+describe("elevationNote", () => {
+  it("GivenTheApisNotes_ThenThem_ElseMedisOwnSentence", () => {
+    expect(elevationNote(11018, ["One.", "Two."])).toBe("One. Two.");
+    expect(elevationNote(11018)).toContain("Worked out from the forecast at 11,018 ft.");
+    expect(elevationNote(11018, [])).toContain("Water and wind are the same at every elevation.");
+  });
+});
+
+describe("saveDefault", () => {
+  const source = (result: SetDefaultResult) => {
+    const set = vi.fn<ElevationsSource["setDefaultElevation"]>(() => Promise.resolve(result));
+    return { set, source: { setAreaElevations: vi.fn(), setDefaultElevation: set } };
+  };
+
+  it("GivenAnElevation_WhenSaved_ThenSentOnceAndSaidSo", async () => {
+    const { set, source: s } = source({ ok: true, area: highDefault });
+    expect(await saveDefault("red1", 12500, s)).toEqual({
+      saved: true,
+      message: "12,500 ft is now the default.",
+    });
+    expect(set.mock.calls).toEqual([["red1", 12500]]);
+  });
+
+  it("GivenOddInput_WhenSaved_ThenTheApiIsNeverCalled", async () => {
+    const { set, source: s } = source({ ok: true, area: pass });
+    for (const [id, feet] of [
+      ["../x", 12500],
+      [7, 12500],
+      ["red1", "12500"],
+      ["red1", 30000],
+      ["red1", 12500.5],
+      ["red1", NaN],
+    ]) {
+      expect((await saveDefault(id, feet, s)).saved).toBe(false);
+    }
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["unavailable", "Medi couldn't confirm that 12,500 ft is now the default."],
+    ["not_found", "This area was deleted"],
+    ["not_an_area_elevation", "This area no longer follows 12,500 ft"],
+  ] as const)("GivenTheApiAnswers_%s_ThenNotSavedAndWhy", async (failure, words) => {
+    const outcome = await saveDefault("red1", 12500, source({ ok: false, failure }).source);
+    expect(outcome.saved).toBe(false);
+    expect(outcome.message).toContain(words);
   });
 });
 
@@ -134,7 +213,8 @@ describe("saveElevations", () => {
     const set = vi.fn<(id: string, e: ElevationRequest[]) => Promise<SetElevationsResult>>(() =>
       Promise.resolve(result),
     );
-    return { set, source: { setAreaElevations: set } satisfies ElevationsSource };
+    const source = { setAreaElevations: set, setDefaultElevation: vi.fn() };
+    return { set, source: source satisfies ElevationsSource };
   }
   const rows = [
     { label: "Pass", feet: "11018" },

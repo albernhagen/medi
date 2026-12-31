@@ -33,7 +33,7 @@ Andy asked on 2026-12-30 for a sub nav and a less overwhelming area page, and sa
 
 - The area name, once. Beside it, a saved area has one Manage button, which opens Refresh, Edit elevations, Rename, Delete and the full address in place. A place that isn't saved has "Save this area" and Refresh there instead (on a phone, Save is in the Save bar, under Components).
 - One quiet line: the elevation, the county and state or province, and when the weather forecast is from: "11,018 ft · Ouray County, Colorado · Weather forecast from Thu, Dec 31, 2:17 AM MST (3 hours ago)" (MEDI-756, Andy 2026-12-31). It is the only forecast time in the header or the top bar.
-- Under it, only when they apply: the elevation switch and a note about old data.
+- Under it, only when they apply: the elevation switch (not in Charts, which has it over the charts) and a note about old data.
 
 **Sub nav**
 
@@ -51,7 +51,7 @@ Each view's sections, in this order on every width:
 | View       | Sections                                                                                                                                                               |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Overview   | Warning lines, "right now" readings, "Avalanche danger" (short) and "Next storm", "14 days, day by day", the percent-of-normal line                                    |
-| Charts     | "Hour by hour" (the snow field, full width), "Snow by model". "By elevation" goes first once it is built                                                               |
+| Charts     | "Hour by hour" (the snow field, full width), "Snow by model". For an area with two or three elevations, "By elevation" goes first                                      |
 | Avalanche  | Weather warnings in full, "Avalanche danger" (avalanche warnings first, problems last), the AI summary's suggestions, "What the avalanche center says", public reports |
 | Discussion | "What the weather office says" (for a Canadian point, the town forecast)                                                                                               |
 | Tomer      | "What Chris Tomer says"                                                                                                                                                |
@@ -82,6 +82,16 @@ The day's answer in about three phone screens. A part with no data is left out, 
 - A new section declares its view in `apps/web/app/forecast/page-sections.ts`.
 - A view never holds more than four readings or links in one group. Tables, the charts' per-model readings and lists of stations, places or reports are data and aren't counted (Medi's choice).
 - What explains a section goes in one closed "How to read this" disclosure per section, at its top. What names a colour, a line or a number stays in view.
+
+**By elevation (MEDI-653, approved by Andy as a mock on 2026-12-30)**
+
+- One table on the ground, no fills. Above 700 px a row per elevation, highest first; at 700 px and narrower a column per elevation, with the measures as rows. Never a sideways scroll.
+- An elevation is a button with the shared outline: its feet in bold, then its name in quiet 14 px text. The one shown has a 2 px border in the link colour and `aria-pressed`. A press on any of its cells does the same.
+- Snow for the next 24 hours is at the large single reading size, 3 and 7 days at the reading size, the rest at body size. Headings are quiet 14 px text.
+- Wind is one cell across every elevation with "same at all elevations" in quiet text.
+- "★ Default" in ink marks the default. "Make default" is a text button in the link colour, 44 px tall.
+- **The switch:** "Charts at" and one joined row of 44 px buttons in 14 px bold, highest elevation first, the pressed one filled: with the link colour in the header, white on the field. In Charts it is the first line of the pinned block, and it adds 48 px to that block's height.
+- No danger colours, also not for "Above freezing".
 
 **14 days, day by day (MEDI-298)**
 
@@ -271,6 +281,7 @@ The same in both themes, on the field.
   - A dotted line for the middle (median) of all models.
   - A line per model on top. A line stops where its model's data stops, with a small "<name> ends" label there; it never drops to zero.
   - The scale starts at 0 to 10″ and grows for bigger storms.
+  - **Other elevations (MEDI-653):** a 1.5 px line in field quiet text for each other elevation's average, with its feet written on the line. This elevation's average is the dotted line in 4 px dots, and shows with the bands on too. Both have a rim in the field colour so they read over the bands.
   - With chance bands on (MEDI-300), the bands sit behind the model lines in place of the lowest-model line, the range shading and the dotted middle line.
 - **Snow depth, 128 px tall (MEDI-190):** in both views, the same model lines, dots and stake card in the model colours, over range shading from the lowest to the highest model. No pole and no ensemble bands. The scale starts at 0 and rounds up to at least 10″, with steps that fit up to 200″. Readings in whole inches. A model with no depth at all has no line or reading; when no model has depth, the row is left out. One quiet line in the reading column says the depths are each model's estimate for its grid square, not a measurement.
 - **Snowfall per 6 hours, 112 px tall (MEDI-303):** for each 6-hour block from local midnight, a pale bar (white at 35%) to the highest model in consensus and a bright white bar to the lowest. The reading gives the range, "Water in it: about 0.20″, at 12 to 1", and "rain up to 0.05″" when a model has rain in the block. It replaced water per hour.

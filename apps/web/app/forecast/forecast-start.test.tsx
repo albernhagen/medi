@@ -165,7 +165,9 @@ describe("/forecast with a place", () => {
       }),
     );
     const page = await ForecastPage({ searchParams: Promise.resolve(searchParams) });
-    return (page.props as { remember?: { props: object } | null }).remember?.props;
+    // The page is inside the elevation choices (MEDI-653).
+    const screen = (page.props as { children: { props: object } }).children;
+    return (screen.props as { remember?: { props: object } | null }).remember?.props;
   }
 
   const point = { latitude: "39.1", longitude: "-107.6" };
@@ -177,6 +179,13 @@ describe("/forecast with a place", () => {
       area: "a1",
       elevation: 11500,
     });
+  });
+
+  it("GivenNoElevationInTheAddress_WhenOpened_ThenRemembersNone_SoItFollowsTheDefault (MEDI-653)", async () => {
+    for (const elevation of [{}, { elevation: "9000" }]) {
+      expect(await remembers({ ...point, ...elevation })).toMatchObject({ elevation: null });
+    }
+    expect(await remembers({ ...point, elevation: "10000" })).toMatchObject({ elevation: 10000 });
   });
 
   it("GivenAPlaceThatIsntSaved_WhenOpened_ThenRemembersThePointAlone", async () => {

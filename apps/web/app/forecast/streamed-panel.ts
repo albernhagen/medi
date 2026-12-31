@@ -1,30 +1,30 @@
 "use client";
-// The chance bands' panel once it streams in, for the snow field. When the page's data is loaded
-// again (MEDI-647) the new panel may come after the new hours. The bands are lists with one value an
-// hour, so a panel made for other hours is not shown against the new ones.
+// What the snow field gets after its first drawing: the chance bands' panel, and the other elevations'
+// lines (MEDI-653). When the page's data is loaded again (MEDI-647) or moves to another elevation, a
+// new answer may come after the new hours. Each is lists with one value an hour, so one made for
+// other hours or another elevation is not shown against the new ones.
 import { useEffect, useState } from "react";
-import type { ProbabilityPanel } from "./charts";
 
 /**
- * The panel that belongs to `hours`: `start` until the first one is in, and "loading" while the
- * hours have moved on and their panel isn't in yet. With the same hours the last panel stays.
+ * The answer that belongs to `key`: `waiting` until the first one is in, and again while the key has
+ * moved on and its answer isn't in yet. With the same key the last answer stays.
  */
-export function useStreamedPanel(
-  /** Never rejects: the server turns a failure into a panel that says so. */
-  panel: Promise<ProbabilityPanel>,
-  /** The page's hours in one string, so that equal ones match. */
-  hours: string,
-  start: ProbabilityPanel,
-): ProbabilityPanel {
-  const [held, setHeld] = useState({ hours, panel: start });
+export function useStreamed<T>(
+  /** Never rejects: the server turns a failure into an answer that says so. */
+  answer: Promise<T>,
+  /** What the answer was made for, such as the page's hours, in one string so that equal ones match. */
+  key: string,
+  waiting: T,
+): T {
+  const [held, setHeld] = useState({ key, answer: waiting });
   useEffect(() => {
     let current = true;
-    void panel.then((ready) => {
-      if (current) setHeld({ hours, panel: ready });
+    void answer.then((ready) => {
+      if (current) setHeld({ key, answer: ready });
     });
     return () => {
       current = false;
     };
-  }, [panel, hours]);
-  return held.hours === hours ? held.panel : { status: "loading" };
+  }, [answer, key]);
+  return held.key === key ? held.answer : waiting;
 }

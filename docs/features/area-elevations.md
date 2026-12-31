@@ -1,6 +1,6 @@
 # Area elevations
 
-A saved area can follow up to three elevations of one place, and the forecast and chances routes can answer for any of them without asking Open-Meteo again (MEDI-348, [ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)). A tourer at Red Mountain Pass (11,018 ft) can follow the pass and the slope 1,500 ft above it. The API holds the elevations; the web's switch, editor and Areas table rows are [forecast-elevations.md](forecast-elevations.md) (MEDI-350). Security notes: [area-elevations.md](../security/area-elevations.md).
+A saved area can follow up to three elevations of one place, and the forecast and chances routes can answer for any of them without asking Open-Meteo again (MEDI-348, [ADR-0161](../architecture/adr/0161-derived-elevation-forecast.md)). A tourer at Red Mountain Pass (11,018 ft) can follow the pass and the slope 1,500 ft above it. The API holds the elevations; the web's "By elevation" table, switch, editor and Areas table rows are [forecast-elevations.md](forecast-elevations.md) (MEDI-350). Security notes: [area-elevations.md](../security/area-elevations.md).
 
 One in, one out: adds a field to areas and two area routes. Nothing goes: the area's single `elevationFeet` stays, since it is the place's own elevation and the first entry of the list.
 
@@ -26,7 +26,7 @@ One of an area's elevations is its default (MEDI-652, [ADR-0264](../architecture
 - An elevation the area doesn't follow is 400 `not_an_area_elevation`, and an area not yet linked to its place is 409 `no_own_elevation`. A body with both `name` and `defaultElevationFeet` is 400 `invalid_request`. Nothing changes in any of them.
 - When `PUT /areas/{id}/elevations` leaves the default out of the new list, the stored default is cleared and the place's own is used. Following that elevation again doesn't bring it back.
 - When the default can't be worked out for the point (over 6,000 ft from the elevation the lookup gives it), the glance and the email use the place's own.
-- The web shows the default in the Areas table. Picking it on the area's page is a later ticket.
+- The web shows the default in the Areas table, and it is picked under "By elevation" on the area's page (MEDI-653, [forecast-elevations.md](forecast-elevations.md)).
 
 ### Suggested elevations
 

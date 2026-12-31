@@ -160,6 +160,7 @@ describe("stormHeadline", () => {
     expect(headlineOf(weekendStorm()).type).toEqual({
       word: "Wet",
       line: "2.0″ of water at about 4 to 1 makes 8.2″ of snow",
+      ratio: 4,
     });
   });
 

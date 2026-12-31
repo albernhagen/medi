@@ -23,7 +23,7 @@ import {
 } from "react";
 import { bandPath, linearScale, linePath, markStep, niceDomain } from "./chart-geometry";
 import { Measure } from "../../components/measure";
-import { spokenLengths, tickLabel, type LengthKind } from "../../lib/units";
+import { length, spokenLengths, tickLabel, type LengthKind } from "../../lib/units";
 import {
   DEFAULT_CHOICES,
   readChoices,
@@ -56,6 +56,12 @@ import {
   type EnsembleView,
   type ProbabilityView,
 } from "./probabilities";
+import {
+  elevationNames,
+  elevationTotals,
+  type ElevationLine,
+  type ElevationTotals,
+} from "./elevation-lines";
 import { LineSample, ModelKey } from "./model-key";
 import { nextTime, onMarker, type ChosenTime, type TimeEvent } from "./pinned-time";
 import { usePlotPointer } from "./plot-pointer";
@@ -480,11 +486,14 @@ function Pole({ frame, y, top }: { frame: Frame; y: (v: number) => number; top: 
  * The snow total row. Chance bands, when given, sit behind the model lines; the models' own
  * shading and middle line then step aside, since bands and model shading never share a chart. The
  * scale takes in both layers, so ticking one on or off never rescales the row. It also draws the
- * bands adjusted for terrain, in a row of their own without lines (MEDI-633).
+ * bands adjusted for terrain, in a row of their own without lines (MEDI-633). With other elevations
+ * (MEDI-653), each one's average is a thin grey line and this elevation's is drawn bold, bands or not.
  */
 function SnowChart({
   frame,
   hourly,
+  others = [],
+  elevation = 0,
   phone,
   lines,
   bands,
@@ -492,6 +501,9 @@ function SnowChart({
 }: {
   frame: Frame;
   hourly: HourlyForecast;
+  others?: readonly ElevationTotals[];
+  /** This elevation's feet: the others' names go above or below their lines by it. */
+  elevation?: number | undefined;
   phone: boolean;
   lines: boolean;
   /** The bands to draw, or null when they are off or not loaded. */
@@ -505,6 +517,7 @@ function SnowChart({
   const highs = [
     ...hourly.snowTotal.flatMap((s) => (s ? [s.high] : [])),
     ...highsOfBands(bandsReady ?? []),
+    ...others.flatMap((o) => o.values.filter((v) => v !== null)),
   ];
   const domainTop = snowTop(highs);
   const y = linearScale([0, domainTop], [bottom, top]);
@@ -512,6 +525,7 @@ function SnowChart({
   const xs = frame.times.map((_, i) => frame.x(i));
   const lows = lowsOf(hourly.snowTotal);
   const modelLines = hourly.models.map((model) => ({ model, values: model.snowTotal }));
+  const middle = linePath(hourly.snowTotal.map((s, i) => [xs[i]!, s ? y(s.middle) : null]));
   const solidHeights = lows.map((v) => (v === null ? null : bottom - y(v)));
   const note = SOLID_NOTES.slice(phone ? 1 : 0)
     .map(({ text, width }) => ({
@@ -531,11 +545,22 @@ function SnowChart({
           />
           {/* The lowest model as a thin line (MEDI-303): every model has at least this much. */}
           <path className="floor" d={linePath(xs.map((x, i) => [x, scaled(lows, y)[i]!]))} />
-          <path
-            className="middle"
-            d={linePath(hourly.snowTotal.map((s, i) => [xs[i]!, s ? y(s.middle) : null]))}
-          />
         </>
+      ) : null}
+      {lines
+        ? others.map(({ feet, values }) => {
+            const d = linePath(values.map((v, i) => [xs[i]!, v === null ? null : y(v)]));
+            return (
+              <g key={feet}>
+                <path className="other-elevation-rim" d={d} />
+                <path className="other-elevation" d={d} />
+              </g>
+            );
+          })
+        : null}
+      {lines && others.length > 0 ? <path className="middle bold rim" d={middle} /> : null}
+      {lines && (!bands || others.length > 0) ? (
+        <path className={others.length > 0 ? "middle bold" : "middle"} d={middle} />
       ) : null}
       {lines ? <ModelLines frame={frame} y={y} lines={modelLines} /> : null}
       <StakeLine frame={frame} top={phone ? 0 : -16} bottom={top} />
@@ -558,6 +583,19 @@ function SnowChart({
           blocked={tickBaselines(y, ticks)}
         />
       ) : null}
+      {lines
+        ? elevationNames(others, elevation).map(({ name, hour, total, above }) => (
+            <text
+              key={name}
+              className="tick line-name"
+              x={frame.x(hour)}
+              y={Math.min(bottom - 4, Math.max(top + 12, y(total) + (above ? -8 : 18)))}
+              textAnchor="middle"
+            >
+              {name}
+            </text>
+          ))
+        : null}
       <TickLabels frame={frame} y={y} ticks={ticks} length="snow" />
     </Svg>
   );
@@ -1555,6 +1593,8 @@ export function SnowField({
   startChoices = {},
   startNow = null,
   elevation,
+  otherElevations = [],
+  elevationSwitch = null,
   forecastAt = null,
 }: {
   /** Every hour the page has, up to 14 days; the reader's range picks the first 3, 7 or 14. */
@@ -1603,6 +1643,10 @@ export function SnowField({
    * it the chart draws no dashed line.
    */
   elevation?: number | undefined;
+  /** The area's other elevations' snow totals, drawn on the snow total chart (MEDI-653). */
+  otherElevations?: readonly ElevationLine[];
+  /** The elevation switch, which sticks with the stake row (MEDI-653); null with one elevation. */
+  elevationSwitch?: ReactNode;
   /** When Medi got the weather forecast, under the heading (MEDI-756). */
   forecastAt?: Dated | null;
 }) {
@@ -1806,6 +1850,9 @@ export function SnowField({
     );
 
   const linesOff = <p className="field-quiet">Model lines are off.</p>;
+  const others = elevationTotals(otherElevations, shown);
+  // The average's dotted line shows without the bands, or against the other elevations' lines.
+  const averageShown = !bandsOn || others.length > 0;
 
   return (
     <>
@@ -1846,6 +1893,7 @@ export function SnowField({
           they scroll past, and let go after the last one (MEDI-282, MEDI-422). */}
         <div className="field-hours">
           <div className="field-sticky">
+            {elevationSwitch}
             <Row
               className="row-slider"
               plotRef={ref}
@@ -2004,20 +2052,33 @@ export function SnowField({
                   <p className="field-quiet">
                     <Held
                       longest={[
-                        bandsOn
-                          ? `${modelsShown} ${LONGEST.snowSpan}`
-                          : `${modelsShown} ${LONGEST.snowSpan}, average ${LONGEST.snow} (dotted)`,
+                        averageShown
+                          ? `${modelsShown} ${LONGEST.snowSpan}, average ${LONGEST.snow} (dotted)`
+                          : `${modelsShown} ${LONGEST.snowSpan}`,
                       ]}
                     >
                       {modelsShown} <Shown text={read.snow.range} />
-                      {bandsOn ? null : (
+                      {averageShown ? (
                         <>
                           , average <Shown text={read.snow.middle} /> (dotted)
                         </>
-                      )}
+                      ) : null}
                     </Held>
                   </p>
                 ) : null}
+                {linesOn
+                  ? others.map(({ feet, name, values }) => {
+                      const total = values[hour] ?? null;
+                      const text = total === null ? null : length(total, { rounding: "tenths" });
+                      return (
+                        <p key={feet} className="field-quiet">
+                          <Held longest={[`At ${name}, average ${LONGEST.snow} (thin grey)`]}>
+                            At {name}, average <Shown text={text} /> (thin grey)
+                          </Held>
+                        </p>
+                      );
+                    })
+                  : null}
                 {!linesOn && !bandsOn ? linesOff : null}
                 {linesOn ? (
                   <p className="field-quiet">
@@ -2030,6 +2091,8 @@ export function SnowField({
             <SnowChart
               frame={frame}
               hourly={shown}
+              others={others}
+              elevation={elevation}
               phone={phone}
               lines={linesOn}
               bands={snowBands}
