@@ -440,7 +440,7 @@ func TestGivenTheNewVideo_ThenEveryLineOfItsSummaryShows(t *testing.T) {
 		t.Fatalf("%+v, %+v, %v", result, shown, err)
 	}
 	// A line that fails one of Medi's checks is dropped, so an empty one means the answer is wrong.
-	if shown.Takeaway == "" || len(shown.Storms) != 1 || shown.Amounts == "" || shown.DependsOn == "" || shown.Changed == "" || shown.WindAndTemperature == "" {
+	if shown.Takeaway == "" || len(shown.Storms) != 1 || shown.Amounts == "" || shown.DependsOn == "" || shown.Changed == "" || shown.WindAndTemperature == "" || shown.RestOfState == "" {
 		t.Errorf("a line was dropped: %+v", shown.Content)
 	}
 	if !strings.Contains(shown.Video.Title, "made up") || !strings.Contains(madeUpTranscript, "made-up transcript") {
@@ -455,7 +455,7 @@ func TestGivenATakeawayWithAMadeUpAmount_ThenOnlyTheOtherLinesShow(t *testing.T)
 	if err != nil || result.Outcome != videoforecast.Stored || shown == nil {
 		t.Fatalf("%+v, %+v, %v", result, shown, err)
 	}
-	if shown.Takeaway != "" || len(shown.Storms) != 1 || shown.Amounts == "" || shown.DependsOn == "" || shown.Changed == "" || shown.WindAndTemperature == "" {
+	if shown.Takeaway != "" || len(shown.Storms) != 1 || shown.Amounts == "" || shown.DependsOn == "" || shown.Changed == "" || shown.WindAndTemperature == "" || shown.RestOfState == "" {
 		t.Errorf("shown = %+v, want every line but the takeaway", shown.Content)
 	}
 }

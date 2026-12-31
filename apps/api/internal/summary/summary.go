@@ -31,6 +31,10 @@ var ErrNoCallCount = errors.New("daily call count unavailable")
 // day's request cap, or the size cap on one prompt.
 var ErrLimitReached = errors.New("summarizer limit reached")
 
+// MaxPromptBytes is the most System and Prompt may hold together. A Summarizer sends nothing for a longer
+// Request and returns ErrLimitReached.
+const MaxPromptBytes = 64 << 10
+
 // Request is one summary to write. Prompt is the untrusted text to summarise; System holds Medi's
 // own instructions and never includes untrusted text.
 type Request struct {

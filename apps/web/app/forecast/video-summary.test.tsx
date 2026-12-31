@@ -23,7 +23,16 @@ const lines = {
   changed: "Slower than the day before.",
   windAndTemperature: "Colder behind it.",
 };
-const none = { storms: [], amounts: "", dependsOn: "", changed: "", windAndTemperature: "" };
+const rest = { restOfState: "The north does best.", state: "Colorado" };
+const noRest = { restOfState: "", state: "" };
+const none = {
+  storms: [],
+  amounts: "",
+  dependsOn: "",
+  changed: "",
+  windAndTemperature: "",
+  ...noRest,
+};
 
 const ask = (body: unknown, status = 200) => {
   const fetch = vi.fn((url: string) =>
@@ -35,9 +44,21 @@ const ask = (body: unknown, status = 200) => {
 
 describe("getAreaVideoSummary (GET /areas/{id}/video-summary)", () => {
   it("GivenASummary_WhenAsked_ThenItsTakeawayLinesAndVideo", async () => {
-    const { fetch, answer } = ask({ areaId: "a1", summary, ...lines, video });
-    expect(await answer).toEqual({ ok: true, video: { summary, ...lines, video } });
+    const { fetch, answer } = ask({ areaId: "a1", summary, ...lines, ...rest, video });
+    expect(await answer).toEqual({ ok: true, video: { summary, ...lines, ...rest, video } });
     expect(fetch.mock.calls[0]![0]).toBe("http://api:8080/areas/a1/video-summary");
+  });
+
+  it("GivenAnApiWithNoRestOfTheState_WhenAsked_ThenTheOtherLinesAsBefore", async () => {
+    const { answer } = ask({ areaId: "a1", summary, ...lines, video });
+    expect(await answer).toEqual({ ok: true, video: { summary, ...lines, ...noRest, video } });
+  });
+
+  it("GivenOnlyTheRestOfTheState_WhenAsked_ThenItAlone_AndNothingWithoutTheStatesName", async () => {
+    const { answer } = ask({ areaId: "a1", ...rest, video });
+    expect(await answer).toEqual({ ok: true, video: { summary: "", ...none, ...rest, video } });
+    const { answer: nameless } = ask({ areaId: "a1", restOfState: rest.restOfState, video });
+    expect(await nameless).toEqual({ ok: false });
   });
 
   it("GivenOnlyTheOldSummaryField_WhenAsked_ThenItWithNoLines", async () => {
@@ -54,7 +75,7 @@ describe("getAreaVideoSummary (GET /areas/{id}/video-summary)", () => {
   it("GivenOddLines_WhenAsked_ThenOnlyThoseAreLeftOut", async () => {
     const odd = { storms: [{ when: "Jan 2" }], amounts: 8, dependsOn: "x".repeat(2_001) };
     const { answer } = ask({ summary, ...lines, ...odd, video });
-    const kept = { ...lines, storms: [], amounts: "", dependsOn: "" };
+    const kept = { ...lines, ...noRest, storms: [], amounts: "", dependsOn: "" };
     expect(await answer).toEqual({ ok: true, video: { summary, ...kept, video } });
   });
 
@@ -116,11 +137,12 @@ describe("the section and its line in Sources", () => {
     [...markup.matchAll(/<dt>(.*?)<\/dt>/g)].map(([, text]) => text);
 
   it("GivenEveryLine_WhenShown_ThenTheTakeawayFirstAndTheLinesInOrder", () => {
-    const markup = html(lines);
+    const markup = html({ ...lines, ...rest });
     expect(markup.indexOf(summary)).toBeLessThan(markup.indexOf("<dl"));
     expect(labels(markup)).toEqual([
       "Storms",
       "How much",
+      "Rest of Colorado",
       "How sure he is",
       "What changed",
       "Wind and temperature",
@@ -129,6 +151,13 @@ describe("the section and its line in Sources", () => {
       "<dt>Storms</dt><dd>Jan 2 to 4: The one to watch.</dd><dd>Jan 8: A weak one.</dd>",
     );
     expect(markup).toContain("<dt>How sure he is</dt><dd>Not sure of it.</dd>");
+    expect(markup).toContain("<dt>Rest of Colorado</dt><dd>The north does best.</dd>");
+  });
+
+  it("GivenNoRestOfTheState_WhenShown_ThenTheOtherLinesAsBefore", () => {
+    expect(labels(html(lines))).toHaveLength(5);
+    expect(html({ ...lines, state: "Colorado" })).not.toContain("Rest of");
+    expect(html({ ...lines, restOfState: "The north does best." })).not.toContain("Rest of");
   });
 
   it("GivenSomeLines_WhenShown_ThenOnlyThoseWithContent", () => {

@@ -1,8 +1,8 @@
 // Package videosummary writes and serves the short summaries of Chris Tomer's newest "Mountain Weather
 // Update" video, one for each county with a saved area (MEDI-408, ADR-0189). It reads the stored
 // transcript (internal/videoforecast), asks Claude through summary.Summarizer what the video says for
-// the county and its state, checks the answer and keeps it through the Store port. A summary is one takeaway
-// and a few short lines (Content, ADR-0273).
+// the county, its mountain region (internal/region) and its state, checks the answer and keeps it through the
+// Store port. A summary is one takeaway and a few short lines (Content, ADR-0273).
 //
 // Areas in the same county and state share one summary, so a video costs one Claude request a county.
 // An avalanche zone is not used: CAIC redraws and renumbers its zones, so a summary made in the
@@ -75,13 +75,14 @@ func Current(v videoforecast.Video, now time.Time) bool { return now.Sub(v.Publi
 // CurrentFormat is the version of Content that new summaries are stored with. A stored summary of any other
 // version counts as not written, so raise it when the fields, their meaning or what SystemPrompt asks for
 // change. 0 is the one paragraph of MEDI-408, which had no version (ADR-0273); 3 cut filler and repeats from
-// what 2 asked for.
-const CurrentFormat = 3
+// what 2 asked for; 4 added the region and RestOfState (ADR-0321).
+const CurrentFormat = 4
 
 // Content is what one video says for one place, in plain text. Any field may be empty; with all of them empty
 // the video says nothing for the place.
 type Content struct {
-	// Takeaway is the one thing to know. It is empty beside other lines when it failed its check twice.
+	// Takeaway is the one thing to know. It is empty beside other lines when it failed its check twice, or when
+	// RestOfState is the only line.
 	Takeaway string
 	// Storms are in date order, but for a last entry of dates he only lists.
 	Storms []Storm
@@ -92,11 +93,13 @@ type Content struct {
 	// Changed is what he says moved since his last video.
 	Changed            string
 	WindAndTemperature string
+	// RestOfState is what he says for the state's other regions (ADR-0321).
+	RestOfState string
 }
 
 // empty reports whether there is nothing to show.
 func (c Content) empty() bool {
-	return len(c.Storms) == 0 && c.Takeaway+c.Amounts+c.DependsOn+c.Changed+c.WindAndTemperature == ""
+	return len(c.Storms) == 0 && c.Takeaway+c.Amounts+c.DependsOn+c.Changed+c.WindAndTemperature+c.RestOfState == ""
 }
 
 // Storm is one storm: its dates, such as "Jan 2 to 4", and what he says of it. The dates he only lists may
