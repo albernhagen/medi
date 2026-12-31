@@ -15,6 +15,7 @@ import { DiscussionSlot } from "./discussion";
 import { ElevationSwitch } from "./elevation-switch";
 import { accuracyEnabled, asksAccuracy } from "./forecast-accuracy";
 import { ForecastScreen } from "./forecast-screen";
+import { ForecastStart } from "./forecast-start";
 import {
   areaIdInput,
   chosenElevationFor,
@@ -41,6 +42,7 @@ import {
 } from "./load";
 import { asksSnowDepth } from "./measured-depth";
 import { NearbySection } from "./nearby-section";
+import { RememberForecast } from "./remember-forecast";
 import { asksSnowSeason } from "./season-snowpack";
 import { SeasonSnowpackSlot, SnowpackLineSlot } from "./season-snowpack-section";
 import { showsSection, type SectionId } from "./page-sections";
@@ -133,6 +135,8 @@ export async function generateMetadata({
 //   probabilities out at that elevation, with no Open-Meteo call for it. The avalanche forecast, the
 //   forecasters' words and the stations are the place's, whatever the elevation.
 // - In the quiet line under the heading, when this page's data was loaded (MEDI-647).
+// - The browser keeps the forecast shown as the last one opened, and /forecast with no point goes
+//   to it, else to the first saved area (MEDI-645).
 export default async function ForecastPage({
   searchParams,
 }: {
@@ -209,7 +213,7 @@ export default async function ForecastPage({
       {reports ? <AvalancheReportsSlot result={reports} top={top} /> : null}
     </>
   );
-  return (
+  const screen = (
     <ForecastScreen
       state={state}
       now={now}
@@ -219,6 +223,11 @@ export default async function ForecastPage({
       day={asked.get(DAY_PARAM)}
       danger={avalanche ? <DangerChipSlot result={avalanche} now={now} zone={zone} /> : null}
       givenName={givenName}
+      remember={
+        ready && parsed.ok ? (
+          <RememberForecast {...parsed.coordinates} area={area?.id ?? null} elevation={elevation} />
+        ) : null
+      }
       dataAge={
         state.status === "form" ? null : (
           <DataAge loadedAt={now.toISOString()} failed={state.status === "failed"} />
@@ -356,4 +365,11 @@ export default async function ForecastPage({
       }
     />
   );
+  // No point in the address (a bad one says so instead): the browser picks where to go.
+  if (state.status !== "form" || Object.keys(state.errors).length > 0) return screen;
+  const list = await loadSavedAreas();
+  const startAreas = list.ok
+    ? list.areas.map(({ id, name, latitude, longitude }) => ({ id, name, latitude, longitude }))
+    : null;
+  return <ForecastStart areas={startAreas}>{screen}</ForecastStart>;
 }
