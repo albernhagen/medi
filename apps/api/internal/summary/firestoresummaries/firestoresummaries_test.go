@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"medi/internal/firestorerest"
+	"medi/internal/firestorerest/firestoretest"
 	"medi/internal/summary"
 	"medi/internal/summary/firestoresummaries"
 	"medi/internal/summary/summarytest"
@@ -49,6 +50,10 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.calls++
 	if f.status != 0 {
 		w.WriteHeader(f.status)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, ":runQuery") {
+		firestoretest.AnswerRange(w, r, f.docs)
 		return
 	}
 	path, err := url.PathUnescape(r.URL.EscapedPath())
@@ -148,6 +153,9 @@ func TestGet_GivenFirestoreFails_ThenAnError(t *testing.T) {
 	}
 	if _, _, err := store.GetDated(context.Background(), "sk1-a", "2026-12-27"); err == nil {
 		t.Error("GetDated err = nil")
+	}
+	if _, err := store.DatedDays(context.Background(), "sk1-a", "2026-12-27", "2026-12-28"); err == nil {
+		t.Error("DatedDays err = nil")
 	}
 	if err := store.PutDated(context.Background(), summary.DatedCopy{ShareKey: "sk1-a", Date: "2026-12-27"}); err == nil {
 		t.Error("PutDated err = nil")

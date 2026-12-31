@@ -54,6 +54,11 @@ func (Recorded) GetForecastProducts() ([]avcan.PointForecastResponse, error) {
 	return sample[[]avcan.PointForecastResponse]("avcan_products.json")
 }
 
+// GetForecastAreas returns the recorded outlines of those forecasts' zones.
+func (Recorded) GetForecastAreas() (*avcan.AreasResponse, error) {
+	return sample[*avcan.AreasResponse]("avcan_areas.json")
+}
+
 func sample[T any](file string) (T, error) {
 	var out T
 	data, err := samples.ReadFile("samples/" + file)

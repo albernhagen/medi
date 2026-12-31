@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -151,6 +152,16 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) summary.Store) {
 		if err := store.PutDated(ctx, second); err != nil {
 			t.Fatal(err)
 		}
+		for from, want := range map[string][]string{
+			"2026-12-26": {"2026-12-27", "2026-12-28"}, "2026-12-28": {"2026-12-28"}, "2026-12-29": nil,
+		} {
+			if days, err := store.DatedDays(ctx, latest.ShareKey, from, "2026-12-29"); err != nil || !slices.Equal(days, want) {
+				t.Errorf("DatedDays from %s = %v, %v; want %v", from, days, err, want)
+			}
+		}
+		if days, err := store.DatedDays(ctx, latest.ShareKey, "2026-12-26", "2026-12-27"); err != nil || !slices.Equal(days, []string{"2026-12-27"}) {
+			t.Errorf("DatedDays to December 27 = %v, %v", days, err)
+		}
 		for _, c := range []summary.DatedCopy{second, nextDay, otherKey} {
 			checkDated(t, store, c)
 		}
@@ -166,6 +177,9 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) summary.Store) {
 		for _, c := range BadDatedIDs {
 			if _, found, err := store.GetDated(context.Background(), c.Key, c.Date); err == nil || found {
 				t.Errorf("GetDated(%.20q, %q) = found %v, %v; want an error", c.Key, c.Date, found, err)
+			}
+			if _, err := store.DatedDays(context.Background(), c.Key, c.Date, c.Date); err == nil {
+				t.Errorf("DatedDays(%.20q, %q) err = nil", c.Key, c.Date)
 			}
 			if err := store.PutDated(context.Background(), sampleDated(c.Key, c.Date)); err == nil {
 				t.Errorf("PutDated(%.20q, %q) err = nil", c.Key, c.Date)

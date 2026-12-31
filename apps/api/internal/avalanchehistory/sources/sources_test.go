@@ -47,6 +47,7 @@ func (f fakeNAC) GetProductByID(context.Context, int) (*nac.Product, error) {
 	return &f.products[0], nil
 }
 func (f fakeNAC) GetForecastProducts() ([]avcan.PointForecastResponse, error) { return nil, f.err }
+func (f fakeNAC) GetForecastAreas() (*avcan.AreasResponse, error)             { return nil, f.err }
 
 func band(level int, given string) avalanchehistory.Band {
 	return avalanchehistory.Band{Level: level, Given: given}
@@ -227,7 +228,39 @@ func TestCanada_GivenAForecastWithNoOwner_ThenItsCenterIsAvalancheCanada(t *test
 	}
 }
 
+func TestOutlines_GivenTheRecordedAnswers_ThenEveryZoneHasOne(t *testing.T) {
+	ctx := context.Background()
+	canada := sources.NewCanada(sources.Recorded{})
+	records, err := canada.Forecasts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outlines, err := canada.Outlines(ctx)
+	if err != nil || len(outlines) != len(records) {
+		t.Fatalf("%d outlines, %v; want %d", len(outlines), err, len(records))
+	}
+	for _, r := range records {
+		if o := outlines[r.ZoneID]; len(o) == 0 || len(o[0]) == 0 || len(o[0][0]) < 4 {
+			t.Errorf("%s has no outline", r.ZoneName)
+		}
+	}
+	centers, err := sources.NewUS(sources.Recorded{}).Centers(ctx)
+	if err != nil || len(centers) == 0 {
+		t.Fatal(centers, err)
+	}
+	for _, c := range centers {
+		if o := c.Zones[0].Outline; len(o) != 1 || len(o[0]) != 1 || len(o[0][0]) < 4 {
+			t.Errorf("%s: outline = %v", c.ID, o)
+		}
+	}
+	if _, err := sources.NewCanada(fakeNAC{}).Outlines(ctx); err == nil {
+		t.Error("no areas: want an error, not an empty map")
+	}
+}
+
 type products []avcan.PointForecastResponse
+
+func (p products) GetForecastAreas() (*avcan.AreasResponse, error) { return nil, nil }
 
 func (p products) GetForecastProducts() ([]avcan.PointForecastResponse, error) { return p, nil }
 
@@ -239,7 +272,8 @@ func TestBlock_IsA403Or429FromEitherSource(t *testing.T) {
 		_, forecasts := us.Forecasts(ctx, avalanchehistory.Center{ID: "C"}, "", "")
 		_, problems := us.Problems(ctx, "1")
 		_, canada := sources.NewCanada(fakeNAC{err: &avcan.StatusError{Status: status}}).Forecasts(ctx)
-		for call, err := range map[string]error{"centers": centers, "forecasts": forecasts, "problems": problems, "canada": canada} {
+		_, outlines := sources.NewCanada(fakeNAC{err: &avcan.StatusError{Status: status}}).Outlines(ctx)
+		for call, err := range map[string]error{"centers": centers, "forecasts": forecasts, "problems": problems, "canada": canada, "outlines": outlines} {
 			if err == nil || errors.Is(err, avalanchehistory.ErrBlocked) != want {
 				t.Errorf("%s answered %d: err = %v, want a block: %v", call, status, err, want)
 			}

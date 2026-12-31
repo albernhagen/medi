@@ -7,7 +7,7 @@ Covers the stored AI summaries (MEDI-184, [ADR-0084](../architecture/adr/0084-sh
 | Entry point                                        | Who can reach it     | Authn/authz                                                      | Note                                                                          |
 | -------------------------------------------------- | -------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Firestore document `summaries/{shareKey}`          | Only the API process | Cloud Run's service account; `firestore.rules` deny every client | One GET per request; one PATCH per new summary; a browser can't read or write |
-| Firestore document `summaryDays/{shareKey}_{date}` | Only the API process | The same service account; `firestore.rules` deny every client    | One PATCH per new summary; nothing reads it yet                               |
+| Firestore document `summaryDays/{shareKey}_{date}` | Only the API process | The same service account; `firestore.rules` deny every client    | One PATCH per new summary; `GET /history` reads only which dates exist        |
 
 No new credential and no new outbound host: the adapter uses the same Firestore client as saved areas.
 

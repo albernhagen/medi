@@ -15,7 +15,7 @@ Every area with the same forecast point, time zone and avalanche zone (the bundl
   - if that forecast expired or was replaced, no summary and no ride or avoid suggestions are shown, only an out-of-date status;
   - with nothing stored, no summary is shown.
 - Before a stored summary is shown, its ride suggestions are checked again against today's ratings and problems.
-- Medi also keeps one copy of the summary per share key and day, in the area's time zone, for a future history view. A later summary the same day replaces that day's copy. Copies hold the ride and avoid suggestions as shown when the summary was made, and never expire. No page shows them yet. Decision: [ADR-0254](../architecture/adr/0254-dated-summaries.md).
+- Medi also keeps one copy of the summary per share key and day, in the area's time zone, for a future history view. A later summary the same day replaces that day's copy. Copies hold the ride and avoid suggestions as shown when the summary was made, and never expire. [`GET /history`](area-history.md) says which days have one; no page shows them yet. Decision: [ADR-0254](../architecture/adr/0254-dated-summaries.md).
 - A day has no copy when no new summary was made for that share key: nobody opened the area, or the call failed.
 
 ## Statuses

@@ -2,14 +2,21 @@
 // record is the document avalancheForecasts/{country}_{center}_{zone}_{valid day}_{issue time}; the feature
 // doc (docs/features/avalanche-history.md) lists its fields.
 //
+// Each day's zone map is one document per tile of one degree, avalancheZoneTiles/{country}_{south}_{west}_{day}
+// (MEDI-683, ADR-0290): country, day and zones, the tile's outlines as JSON text, because Firestore has no
+// lists inside lists.
+//
 // Documents are only ever created, never replaced, and never expire. firestore.rules deny every client.
 package firestorehistory
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -19,6 +26,18 @@ import (
 
 // Collection holds one document per zone, valid day and issue.
 const Collection = "avalancheForecasts"
+
+// TilesCollection holds one document per zone map tile and day.
+const TilesCollection = "avalancheZoneTiles"
+
+const (
+	// pageDocuments is how many documents one query of ZoneDays and Tiles returns. A record is about 15 KB of
+	// Firestore's JSON at most, and the largest tile recorded 31 KB, so a page stays under
+	// firestorerest.MaxBodyBytes.
+	pageDocuments = 25
+	// tilesPerCommit is how many tiles one write holds.
+	tilesPerCommit = 100
+)
 
 // Store keeps the records in Firestore.
 type Store struct {
@@ -35,7 +54,16 @@ func New(client *firestorerest.Client, now func() time.Time) *Store {
 
 // Stored returns which of the record IDs have a document.
 func (s *Store) Stored(ctx context.Context, ids []string) (map[string]bool, error) {
-	docs, err := s.client.GetDocuments(ctx, Collection, ids, "validDay")
+	return s.exist(ctx, Collection, ids, "validDay")
+}
+
+// StoredTiles returns which of the tile IDs have a document.
+func (s *Store) StoredTiles(ctx context.Context, ids []string) (map[string]bool, error) {
+	return s.exist(ctx, TilesCollection, ids, "day")
+}
+
+func (s *Store) exist(ctx context.Context, collection string, ids []string, field string) (map[string]bool, error) {
+	docs, err := s.client.GetDocuments(ctx, collection, ids, field)
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +87,120 @@ func (s *Store) Create(ctx context.Context, r avalanchehistory.Record) (bool, er
 		return false, nil
 	default:
 		return false, &firestorerest.StatusError{Status: status}
+	}
+}
+
+// CreateTiles stores the tiles, tilesPerCommit at a time. A commit that names one that exists stores nothing.
+func (s *Store) CreateTiles(ctx context.Context, tiles []avalanchehistory.MapTile) error {
+	for batch := range slices.Chunk(tiles, tilesPerCommit) {
+		writes := make([]firestorerest.Write, len(batch))
+		for i, tile := range batch {
+			zones, err := json.Marshal(tile.Zones)
+			if err != nil {
+				return fmt.Errorf("encode the zone map tile %s: %w", tile.ID(), err)
+			}
+			writes[i] = firestorerest.Write{
+				"update": value{"name": s.client.Name(TilesCollection, tile.ID()), "fields": value{
+					"country": text(tile.Country), "day": text(tile.Day), "zones": text(string(zones)), "recordedAt": timestamp(s.now())}},
+				"currentDocument": value{"exists": false},
+			}
+		}
+		status, _, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("commit"), value{"writes": writes})
+		if err != nil {
+			return err
+		}
+		if status != http.StatusOK {
+			return &firestorerest.StatusError{Status: status}
+		}
+	}
+	return nil
+}
+
+// Tiles returns the tiles that hold a point, from one day to another, both included, oldest first.
+func (s *Store) Tiles(ctx context.Context, country string, latitude, longitude float64, from, to string) ([]avalanchehistory.MapTile, error) {
+	docs, err := s.client.Range(ctx, TilesCollection, avalanchehistory.TileID(country, latitude, longitude, from),
+		avalanchehistory.TileID(country, latitude, longitude, to), pageDocuments, "day", "zones")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]avalanchehistory.MapTile, len(docs))
+	for i, doc := range docs {
+		var f struct{ Day, Zones stored }
+		if json.Unmarshal(doc.Fields, &f) != nil || f.Day.Text == "" || json.Unmarshal([]byte(f.Zones.Text), &out[i].Zones) != nil {
+			return nil, fmt.Errorf("firestorehistory: the zone map tile %s could not be read", doc.ID)
+		}
+		out[i].Country, out[i].Day = country, f.Day.Text
+		out[i].South, out[i].West = int(math.Floor(latitude)), int(math.Floor(longitude))
+	}
+	return out, nil
+}
+
+// ZoneDays returns every record of one zone with a valid day from one day to another, both included, by day
+// and then issue time.
+func (s *Store) ZoneDays(ctx context.Context, country, centerID, zoneID, from, to string) ([]avalanchehistory.Record, error) {
+	prefix := country + "_" + centerID + "_" + zoneID + "_"
+	// "~" sorts after every issue time.
+	docs, err := s.client.Range(ctx, Collection, prefix+from, prefix+to+"_~", pageDocuments)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]avalanchehistory.Record, len(docs))
+	for i, doc := range docs {
+		var f map[string]stored
+		if err := json.Unmarshal(doc.Fields, &f); err != nil {
+			return nil, fmt.Errorf("firestorehistory: the record %s could not be read", doc.ID)
+		}
+		out[i] = recordOf(f)
+		if out[i].ID() != doc.ID {
+			return nil, fmt.Errorf("firestorehistory: the record %s does not match its ID", doc.ID)
+		}
+	}
+	return out, nil
+}
+
+// stored is one Firestore value as document writes it. A field that is absent or null reads as zero.
+type stored struct {
+	Text    string    `json:"stringValue"`
+	Integer int       `json:"integerValue,string"`
+	Time    time.Time `json:"timestampValue"`
+	Map     struct {
+		Fields map[string]stored `json:"fields"`
+	} `json:"mapValue"`
+	Array struct {
+		Values []stored `json:"values"`
+	} `json:"arrayValue"`
+}
+
+func each[T any](v stored, decode func(stored) T) []T {
+	var out []T
+	for _, item := range v.Array.Values {
+		out = append(out, decode(item))
+	}
+	return out
+}
+
+// recordOf reads what document wrote.
+func recordOf(f map[string]stored) avalanchehistory.Record {
+	words := func(v stored) string { return v.Text }
+	bandOf := func(v stored) avalanchehistory.Band {
+		return avalanchehistory.Band{Level: v.Map.Fields["level"].Integer, Given: v.Map.Fields["given"].Text}
+	}
+	return avalanchehistory.Record{
+		Country: f["country"].Text, CenterID: f["centerId"].Text, CenterName: f["centerName"].Text,
+		ZoneID: f["zoneId"].Text, ZoneName: f["zoneName"].Text, ProductID: f["productId"].Text,
+		ValidDay: f["validDay"].Text, TimeZone: f["timeZone"].Text,
+		IssuedAt: f["issuedAt"].Time, ValidFrom: f["validFrom"].Time, ValidUntil: f["validUntil"].Time,
+		SourceURL: f["sourceUrl"].Text, BottomLine: f["bottomLine"].Text,
+		Danger: each(f["danger"], func(v stored) avalanchehistory.DangerDay {
+			d := v.Map.Fields
+			return avalanchehistory.DangerDay{Date: d["date"].Text, Overall: d["overall"].Integer,
+				Upper: bandOf(d["upper"]), Middle: bandOf(d["middle"]), Lower: bandOf(d["lower"])}
+		}),
+		Problems: each(f["problems"], func(v stored) avalanchehistory.Problem {
+			p := v.Map.Fields
+			return avalanchehistory.Problem{Type: p["type"].Text, Name: p["name"].Text, Rank: p["rank"].Integer,
+				Likelihood: p["likelihood"].Text, Sizes: each(p["sizes"], words), Locations: each(p["locations"], words)}
+		}),
 	}
 }
 

@@ -28,6 +28,7 @@ type NAC interface {
 // AvCan is what Canada needs from Avalanche Canada's client.
 type AvCan interface {
 	GetForecastProducts() ([]avcan.PointForecastResponse, error)
+	GetForecastAreas() (*avcan.AreasResponse, error)
 }
 
 var (
@@ -63,7 +64,11 @@ func (u US) Centers(ctx context.Context) ([]avalanchehistory.Center, error) {
 			i = len(centers)
 			centers = append(centers, avalanchehistory.Center{ID: p.CenterId, Name: strings.TrimSpace(p.Center)})
 		}
-		centers[i].Zones = append(centers[i].Zones, avalanchehistory.Zone{ID: strconv.Itoa(f.Id), TimeZone: p.Timezone, URL: avalanche.HTTPURL(p.Link)})
+		zone := avalanchehistory.Zone{ID: strconv.Itoa(f.Id), TimeZone: p.Timezone, URL: avalanche.HTTPURL(p.Link)}
+		for _, ring := range f.Geometry.Coordinates() {
+			zone.Outline = append(zone.Outline, [][][2]float64{ring})
+		}
+		centers[i].Zones = append(centers[i].Zones, zone)
 	}
 	if len(centers) == 0 {
 		return nil, errors.New("the map layer names no center")
@@ -191,6 +196,25 @@ func (c Canada) Forecasts(ctx context.Context) ([]avalanchehistory.Record, error
 		if strings.TrimSpace(p.ID) != "" {
 			out = append(out, canadaRecord(p))
 		}
+	}
+	return out, nil
+}
+
+// Outlines returns each zone's outline, by the area ID its forecast names.
+func (c Canada) Outlines(ctx context.Context) (map[string]avalanchehistory.Outline, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	areas, err := c.client.GetForecastAreas()
+	if err != nil {
+		return nil, blocked(err)
+	}
+	if areas == nil || len(areas.Features) == 0 {
+		return nil, errors.New("no forecast areas")
+	}
+	out := make(map[string]avalanchehistory.Outline, len(areas.Features))
+	for i := range areas.Features {
+		out[strings.TrimSpace(areas.Features[i].ID)] = areas.Features[i].Geometry.Polygons()
 	}
 	return out, nil
 }

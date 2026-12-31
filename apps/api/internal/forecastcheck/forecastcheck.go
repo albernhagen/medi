@@ -77,6 +77,13 @@ type ModelDays struct {
 	Today weather.DayWeather
 }
 
+// DayZero is what one model forecast for the issue date itself. A value the model did not have is nil.
+type DayZero struct {
+	WaterIn *float64
+	SnowIn  *float64
+	weather.DayWeather
+}
+
 // Report says what one run did.
 type Report struct {
 	// Points is how many distinct rounded points the saved areas have.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -139,6 +141,28 @@ func (s *Store) PutDated(_ context.Context, c summary.DatedCopy) error {
 	}
 	s.dated[id] = data
 	return nil
+}
+
+// DatedDays returns the dates with a copy for key.
+func (s *Store) DatedDays(_ context.Context, key, from, to string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err != nil {
+		return nil, s.Err
+	}
+	for _, date := range []string{from, to} {
+		if _, err := datedID(key, date); err != nil {
+			return nil, err
+		}
+	}
+	var days []string
+	for id := range s.dated {
+		if date, ok := strings.CutPrefix(id, key+"_"); ok && date >= from && date <= to {
+			days = append(days, date)
+		}
+	}
+	slices.Sort(days)
+	return days, nil
 }
 
 // Puts returns how many latest summaries were stored; dated copies don't count.

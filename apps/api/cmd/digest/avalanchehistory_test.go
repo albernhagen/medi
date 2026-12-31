@@ -26,7 +26,7 @@ func (brokenAvalanche) Centers(context.Context) ([]avalanchehistory.Center, erro
 	return nil, errors.New("status 503")
 }
 
-type brokenCanada struct{}
+type brokenCanada struct{ avalanchehistory.Canada }
 
 func (brokenCanada) Forecasts(context.Context) ([]avalanchehistory.Record, error) {
 	return nil, errors.New("status 503")
@@ -82,7 +82,7 @@ func (o onlyHost) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestAvalancheHistory_GivenADemoProjectWithSamples_ThenItStoresRecordsAndCallsNoSource(t *testing.T) {
-	stored := map[string]int{}
+	stored, tiles := map[string]int{}, 0
 	emulator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, ":batchGet") {
 			var ask struct{ Documents []string }
@@ -98,6 +98,24 @@ func TestAvalancheHistory_GivenADemoProjectWithSamples_ThenItStoresRecordsAndCal
 				}
 			}
 			_ = json.NewEncoder(w).Encode(answers)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, ":commit") {
+			var commit struct {
+				Writes []struct{ Update struct{ Name string } }
+			}
+			if err := json.NewDecoder(r.Body).Decode(&commit); err != nil {
+				t.Error(err)
+			}
+			for _, write := range commit.Writes {
+				id := write.Update.Name[strings.LastIndex(write.Update.Name, "/")+1:]
+				if !strings.Contains(write.Update.Name, "/avalancheZoneTiles/") || !strings.HasSuffix(id, "_2026-12-07") {
+					t.Errorf("committed %s", write.Update.Name)
+				}
+				stored[id]++
+				tiles++
+			}
+			_, _ = io.WriteString(w, "{}")
 			return
 		}
 		if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/documents/avalancheForecasts") {
@@ -127,8 +145,8 @@ func TestAvalancheHistory_GivenADemoProjectWithSamples_ThenItStoresRecordsAndCal
 	// The digest runs several times a morning; the second run stores nothing twice.
 	step.run(context.Background())
 	step.run(context.Background())
-	if len(stored) != 6 || stored["US_CAIC_2720_2026-12-07_20261206T233000Z"] != 1 {
-		t.Errorf("stored %v, want Colorado's forecast and 5 Canadian ones", stored)
+	if tiles == 0 || len(stored)-tiles != 6 || stored["US_CAIC_2720_2026-12-07_20261206T233000Z"] != 1 {
+		t.Errorf("stored %v, want Colorado's forecast, 5 Canadian ones and the zone map", stored)
 	}
 	for id, times := range stored {
 		if times != 1 {

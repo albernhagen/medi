@@ -22,9 +22,16 @@ func record(center, zone, product, day string, issued time.Time) avalanchehistor
 }
 
 type fakeCanada struct {
-	records []avalanchehistory.Record
-	err     error
-	calls   int
+	records  []avalanchehistory.Record
+	outlines map[string]avalanchehistory.Outline
+	err      error
+	mapErr   error
+	calls    int
+}
+
+func (f *fakeCanada) Outlines(context.Context) (map[string]avalanchehistory.Outline, error) {
+	f.calls++
+	return f.outlines, f.mapErr
 }
 
 func (f *fakeCanada) Forecasts(context.Context) ([]avalanchehistory.Record, error) {
@@ -34,6 +41,8 @@ func (f *fakeCanada) Forecasts(context.Context) ([]avalanchehistory.Record, erro
 
 type fakeUS struct {
 	centers []string
+	// zones is each center's part of the map layer.
+	zones   map[string][]avalanchehistory.Zone
 	records map[string][]avalanchehistory.Record
 	// errs is keyed by "centers", a center ID or a product ID.
 	errs  map[string]error
@@ -44,7 +53,7 @@ func (f *fakeUS) Centers(context.Context) ([]avalanchehistory.Center, error) {
 	f.calls = append(f.calls, "centers")
 	var out []avalanchehistory.Center
 	for _, id := range f.centers {
-		out = append(out, avalanchehistory.Center{ID: id})
+		out = append(out, avalanchehistory.Center{ID: id, Zones: f.zones[id]})
 	}
 	return out, f.errs["centers"]
 }
@@ -61,8 +70,33 @@ func (f *fakeUS) Problems(_ context.Context, product string) ([]avalanchehistory
 
 type memory struct {
 	records map[string]avalanchehistory.Record
+	tiles   map[string]avalanchehistory.MapTile
 	readErr error
 	putErr  map[string]error // by zone
+	tileErr error
+}
+
+func (m *memory) StoredTiles(_ context.Context, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, id := range ids {
+		if _, ok := m.tiles[id]; ok {
+			out[id] = true
+		}
+	}
+	return out, m.readErr
+}
+
+func (m *memory) CreateTiles(_ context.Context, tiles []avalanchehistory.MapTile) error {
+	if m.tileErr != nil {
+		return m.tileErr
+	}
+	for _, tile := range tiles {
+		if _, ok := m.tiles[tile.ID()]; ok {
+			return errors.New("the tile exists")
+		}
+		m.tiles[tile.ID()] = tile
+	}
+	return nil
 }
 
 func (m *memory) Stored(_ context.Context, ids []string) (map[string]bool, error) {
@@ -86,7 +120,9 @@ func (m *memory) Create(_ context.Context, r avalanchehistory.Record) (bool, err
 	return true, nil
 }
 
-func newMemory() *memory { return &memory{records: map[string]avalanchehistory.Record{}} }
+func newMemory() *memory {
+	return &memory{records: map[string]avalanchehistory.Record{}, tiles: map[string]avalanchehistory.MapTile{}}
+}
 
 func run(t *testing.T, canada *fakeCanada, us *fakeUS, store *memory) avalanchehistory.Report {
 	t.Helper()
@@ -115,7 +151,7 @@ func TestRun_StoresARecordForEachZoneAndDayAndReadsAForecastOnce(t *testing.T) {
 		"BAC": {record("BAC", "3004", "2", "2026-12-06", at(6, 15))},
 	}}
 	canada, store := canadian(), newMemory()
-	want := avalanchehistory.Report{Stored: 4, Calls: 6}
+	want := avalanchehistory.Report{Stored: 4, Calls: 7}
 	if got := run(t, canada, us, store); got != want {
 		t.Errorf("report = %+v, want %+v", got, want)
 	}
@@ -133,7 +169,7 @@ func TestRun_StoresARecordForEachZoneAndDayAndReadsAForecastOnce(t *testing.T) {
 
 	// The next run that morning lists the centers again but reads no forecast it has.
 	us.calls = nil
-	if got, want := run(t, canada, us, store), (avalanchehistory.Report{AlreadyStored: 4, Calls: 4}); got != want {
+	if got, want := run(t, canada, us, store), (avalanchehistory.Report{AlreadyStored: 4, Calls: 5}); got != want {
 		t.Errorf("second run = %+v, want %+v", got, want)
 	}
 }
@@ -193,9 +229,9 @@ func TestRun_GivenABlock_ThenNoMoreCallsToThatSourceAndTheOtherIsStored(t *testi
 		calls int
 		want  avalanchehistory.Report
 	}{
-		"centers": {1, avalanchehistory.Report{Stored: 1, SourcesFailed: 1, Blocked: 1, Calls: 2}},
-		"A":       {2, avalanchehistory.Report{Stored: 1, CentersFailed: 1, Blocked: 1, Calls: 3}},
-		"10":      {3, avalanchehistory.Report{Stored: 1, ProductsFailed: 1, Blocked: 1, Calls: 4}},
+		"centers": {1, avalanchehistory.Report{Stored: 1, SourcesFailed: 1, Blocked: 1, Calls: 3}},
+		"A":       {2, avalanchehistory.Report{Stored: 1, CentersFailed: 1, Blocked: 1, Calls: 4}},
+		"10":      {3, avalanchehistory.Report{Stored: 1, ProductsFailed: 1, Blocked: 1, Calls: 5}},
 	} {
 		us := &fakeUS{centers: []string{"A", "B"}, records: two, errs: map[string]error{at: block}}
 		if got := run(t, canadian(), us, newMemory()); got != tc.want || len(us.calls) != tc.calls {
@@ -215,12 +251,12 @@ func TestRun_StopsAtTheCallCapAndTheNextRunGoesOn(t *testing.T) {
 		us.records["A"] = append(us.records["A"], record("A", n, n, "2026-12-07", at(7, 1)))
 	}
 	canada, store := canadian(), newMemory()
-	// Canada, the centers and center A's list leave 147 calls for the forecasts.
-	want := avalanchehistory.Report{Stored: 148, Calls: 150, CapReached: true}
+	// Canada's two, the centers and center A's list leave 146 calls for the forecasts.
+	want := avalanchehistory.Report{Stored: 147, Calls: 150, CapReached: true}
 	if got := run(t, canada, us, store); got != want || len(us.calls)+canada.calls != avalanchehistory.MaxCalls {
 		t.Errorf("report = %+v after %d calls, want %+v", got, len(us.calls)+canada.calls, want)
 	}
-	if got, want := run(t, canada, us, store), (avalanchehistory.Report{Stored: 53, AlreadyStored: 148, Calls: 57}); got != want {
+	if got, want := run(t, canada, us, store), (avalanchehistory.Report{Stored: 54, AlreadyStored: 147, Calls: 59}); got != want {
 		t.Errorf("next run = %+v, want %+v", got, want)
 	}
 }
@@ -229,7 +265,7 @@ func TestRun_GivenTheStoreCantBeRead_ThenNoForecastIsRead(t *testing.T) {
 	us := &fakeUS{centers: []string{"A"}, records: map[string][]avalanchehistory.Record{"A": {record("A", "1", "10", "2026-12-07", at(7, 1))}}}
 	store := newMemory()
 	store.readErr = errors.New("firestore answered 503")
-	if got, want := run(t, canadian(), us, store), (avalanchehistory.Report{NotStored: 2, Calls: 3}); got != want {
+	if got, want := run(t, canadian(), us, store), (avalanchehistory.Report{NotStored: 2, Calls: 4}); got != want {
 		t.Errorf("report = %+v, want %+v", got, want)
 	}
 }
@@ -243,5 +279,43 @@ func TestRun_GivenTheTimeIsUp_ThenItStopsWithoutWaiting(t *testing.T) {
 		avalanchehistory.Options{Pause: time.Hour, Now: func() time.Time { return now }}).Run(ctx)
 	if !errors.Is(err, context.DeadlineExceeded) || got != (avalanchehistory.Report{Stored: 1, Calls: 1}) || len(us.calls) != 0 {
 		t.Errorf("report = %+v, err = %v, calls %q", got, err, us.calls)
+	}
+}
+
+// square is a zone outline between two latitudes and two longitudes.
+func square(south, west, north, east float64) avalanchehistory.Outline {
+	return avalanchehistory.Outline{{{{west, south}, {east, south}, {east, north}, {west, north}, {west, south}}}}
+}
+
+func TestRun_StoresTheDaysZoneMapOnce(t *testing.T) {
+	canada, store := canadian(), newMemory()
+	canada.outlines = map[string]avalanchehistory.Outline{"b2a1": square(51.2, -117.8, 51.4, -117.5), "no forecast": square(51.2, -117.8, 51.4, -117.5)}
+	us := &fakeUS{centers: []string{"CAIC"}, zones: map[string][]avalanchehistory.Zone{"CAIC": {
+		{ID: "2720", Outline: square(37.5, -108.5, 38.5, -107.5)}, {ID: "a/b", Outline: square(37.5, -108.5, 38.5, -107.5)}, {ID: "9"}}}}
+	if got := run(t, canada, us, store); got.TilesStored != 5 || got.MapsFailed != 0 {
+		t.Errorf("report = %+v, want 5 tiles", got)
+	}
+	for id, want := range map[string]string{"US_37_-108_2026-12-07": "CAIC 2720", "US_38_-109_2026-12-07": "CAIC 2720", "CA_51_-118_2026-12-07": "parks-glacier b2a1"} {
+		tile := store.tiles[id]
+		if len(tile.Zones) != 1 || tile.Zones[0].CenterID+" "+tile.Zones[0].ZoneID != want {
+			t.Errorf("%s = %+v, want the zone %s alone", id, tile, want)
+		}
+	}
+
+	// The next run that morning stores only a tile that is missing.
+	delete(store.tiles, "US_37_-108_2026-12-07")
+	if got := run(t, canada, us, store); got.TilesStored != 1 {
+		t.Errorf("next run = %+v, want 1 tile", got)
+	}
+}
+
+func TestRun_GivenAZoneMapFails_ThenTheForecastsAreStillStored(t *testing.T) {
+	zones := map[string][]avalanchehistory.Zone{"A": {{ID: "1", Outline: square(37, -108, 38, -107)}}}
+	records := map[string][]avalanchehistory.Record{"A": {record("A", "1", "10", "2026-12-07", at(7, 1))}}
+	canada, store := canadian(), newMemory()
+	canada.mapErr, store.tileErr = fmt.Errorf("%w: status 403", avalanchehistory.ErrBlocked), errors.New("firestore answered 503")
+	want := avalanchehistory.Report{Stored: 2, MapsFailed: 2, Blocked: 1, Calls: 5}
+	if got := run(t, canada, &fakeUS{centers: []string{"A"}, zones: zones, records: records}, store); got != want {
+		t.Errorf("report = %+v, want %+v", got, want)
 	}
 }

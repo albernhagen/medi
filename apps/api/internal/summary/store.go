@@ -102,6 +102,9 @@ type Store interface {
 	// PutDated keeps c under c.ShareKey and c.Date, replacing that date's copy only. A key or date that
 	// can't be part of a document ID is an error.
 	PutDated(ctx context.Context, c DatedCopy) error
+	// DatedDays returns the dates from one to another, both included and YYYY-MM-DD, that have a copy for
+	// key, oldest first. It reads no summary. A bad key or date is an error, as in GetDated.
+	DatedDays(ctx context.Context, key, from, to string) ([]string, error)
 }
 
 // Status says what an Answer holds.

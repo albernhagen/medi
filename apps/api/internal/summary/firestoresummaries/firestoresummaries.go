@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"medi/internal/firestorerest"
@@ -187,6 +188,30 @@ func (s *Store) PutDated(ctx context.Context, c summary.DatedCopy) error {
 		"inputHash": stringValue(c.InputHash),
 		"madeAt":    timeValue(c.MadeAt),
 	})
+}
+
+// daysPage is how many documents one query of DatedDays returns; it asks for no field, so each is small.
+const daysPage = 300
+
+// DatedDays returns the dates with a copy for key.
+func (s *Store) DatedDays(ctx context.Context, key, from, to string) ([]string, error) {
+	first, err := datedID(key, from)
+	if err != nil {
+		return nil, err
+	}
+	last, err := datedID(key, to)
+	if err != nil {
+		return nil, err
+	}
+	docs, err := s.client.Range(ctx, DatedCollection, first, last, daysPage, "__name__")
+	if err != nil {
+		return nil, err
+	}
+	var days []string
+	for _, doc := range docs {
+		days = append(days, strings.TrimPrefix(doc.ID, key+"_"))
+	}
+	return days, nil
 }
 
 // toStored reads a document; one missing a field, or with a field that does not decode, is an error.
