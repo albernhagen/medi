@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -91,5 +92,35 @@ func TestGetDailyDataBatch_RefusesAnOversizedOrMalformedBody(t *testing.T) {
 	})
 	if _, err := bad.GetDailyDataBatch([]string{"713:CO:SNTL"}, []string{PrecipitationElement}, "2026-12-21", "2026-12-28"); err == nil {
 		t.Error("a malformed body was accepted")
+	}
+}
+
+func TestGetDailyDataForMap_AsksFor60StationsInOneRequestAndNoMore(t *testing.T) {
+	var got url.Values
+	calls := 0
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		got = r.URL.Query()
+		_, _ = w.Write([]byte(`[]`))
+	})
+	triplets := make([]string, MaxMapTriplets)
+	for i := range triplets {
+		triplets[i] = strconv.Itoa(i+1) + ":CO:SNTL"
+	}
+	elements := []string{SnowDepthElement, WaterEquivalentElement}
+	if _, err := c.GetDailyDataForMap(triplets, elements, "2026-12-23", "2026-12-27"); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || got.Get("stationTriplets") != strings.Join(triplets, ",") || got.Get("elements") != "SNWD,WTEQ" ||
+		got.Get("beginDate") != "2026-12-23" || got.Get("endDate") != "2026-12-27" {
+		t.Errorf("calls = %d, query = %v", calls, got)
+	}
+	for name, bad := range map[string][]string{"none": nil, "61": append(triplets, "61:CO:SNTL")} {
+		if _, err := c.GetDailyDataForMap(bad, elements, "2026-12-23", "2026-12-27"); !errors.Is(err, ErrBatchSize) {
+			t.Errorf("%s: err = %v, want ErrBatchSize", name, err)
+		}
+	}
+	if calls != 1 {
+		t.Errorf("calls = %d, want the bad batches to make none", calls)
 	}
 }

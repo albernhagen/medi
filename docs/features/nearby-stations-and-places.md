@@ -25,6 +25,10 @@ One in, one out: the section replaces the page's single "Measured snow depth" se
 
 To check it: `docker compose up --build`, sign in, open the forecast for Red Mountain Pass and press Stations. Press a square, a row, a dot and Save, at 360 px and 1280 px wide in both themes.
 
+## Stations for a wider map
+
+The section's table keeps its 3 stations within 15 miles. `GET /snow/stations/map` answers every station within 50 miles for the Maps tab: [snow stations for the Maps tab](snow-stations-map.md).
+
 ## `GET /places/around`
 
 `GET /places/around?latitude=37.8986&longitude=-107.7123` answers the named peaks, passes and ski areas within 10 miles, nearest first, at most 5:

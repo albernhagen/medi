@@ -2220,6 +2220,73 @@ const docTemplate = `{
                 }
             }
         },
+        "/snow/stations/map": {
+            "get": {
+                "description": "Up to 60 active stations that report snow, within 50 miles in a straight line, nearest first: SNOTEL stations and, near British Columbia, the province's Automated Snow Weather Stations (network \"BC snow station\"). Each has its snow depth, the rise in depth over 24 hours (never below 0), snow water equivalent and the reading's date. A value the station did not send is null, never 0. A SNOTEL station with no reading in the last 3 days, or a British Columbia station with none in the last 48 hours, is left out. sources lists each source asked with its credit, and marks it failed when its list or readings could not be fetched; the other source's stations still come back. When no station comes back and SNOTEL's station list or the readings of every station in range failed, the answer is 502. No station in range, as in the eastern US, is an empty list. All SNOTEL readings come from one outside request, kept for 1 hour; one API process makes at most 1,000 of these requests in a UTC day, after which SNOTEL is marked failed. Station lists are cached for 24 hours.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "snow"
+                ],
+                "summary": "Get every snow station within 50 miles of a point, with its latest readings, for a map",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 37.8989,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.7128,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.SnowStationsMapResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "latitude or longitude missing or out of range",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "the station sources failed (code source_failed)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/weather/alerts": {
             "get": {
                 "description": "For a point in the US: the National Weather Service (NWS) warnings and watches in force there, warnings first, then the most severe. Each has the same shape as an Environment Canada alert in GET /weather/town-forecast. Advisories, statements, tests, and cancelled, ended or replaced messages are left out. An empty list means NWS answered and has none. 404 with code not_covered outside the US; 502 with code source_failed when the warnings could not be read, so whether there are any is unknown.",
@@ -5136,6 +5203,66 @@ const docTemplate = `{
                 }
             }
         },
+        "main.MapSnowStation": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "description": "Date is the station's day the readings are from, as on GET /snow/stations.",
+                    "type": "string",
+                    "example": "2026-12-26"
+                },
+                "depthInches": {
+                    "description": "DepthInches is the snow depth.",
+                    "type": "number",
+                    "example": 48
+                },
+                "distanceMiles": {
+                    "description": "DistanceMiles is from the asked point, in a straight line, to one decimal.",
+                    "type": "number",
+                    "example": 0.5
+                },
+                "elevationFeet": {
+                    "description": "ElevationFeet is null when the source gave none.",
+                    "type": "number",
+                    "example": 11060
+                },
+                "id": {
+                    "type": "string",
+                    "example": "713"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 37.89168
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.71389
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Red Mountain Pass"
+                },
+                "network": {
+                    "description": "Network is \"SNOTEL\" or \"BC snow station\".",
+                    "type": "string",
+                    "example": "SNOTEL"
+                },
+                "newSnow24hInches": {
+                    "description": "NewSnow24hInches is the rise in depth over the 24 hours before the reading, never below 0.",
+                    "type": "number",
+                    "example": 4
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"
+                },
+                "waterInches": {
+                    "description": "WaterInches is the snow water equivalent.",
+                    "type": "number",
+                    "example": 12.4
+                }
+            }
+        },
         "main.MeResponse": {
             "type": "object",
             "properties": {
@@ -6011,6 +6138,45 @@ const docTemplate = `{
                     "description": "WaterInches is the snow water equivalent.",
                     "type": "number",
                     "example": 12.4
+                }
+            }
+        },
+        "main.SnowStationsMapResponse": {
+            "type": "object",
+            "properties": {
+                "sources": {
+                    "description": "Sources are the sources asked, SNOTEL first, each with its credit and whether it failed this time.\nBritish Columbia's is listed only for a point near the province; its attribution must be shown with\nits stations.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.SnowStationsSource"
+                    }
+                },
+                "stations": {
+                    "description": "Stations has at most 60 entries, nearest first, all within 50 miles. Empty, not an error, when none is.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.MapSnowStation"
+                    }
+                },
+                "units": {
+                    "$ref": "#/definitions/main.SnowStationsMapUnits"
+                }
+            }
+        },
+        "main.SnowStationsMapUnits": {
+            "type": "object",
+            "properties": {
+                "distance": {
+                    "type": "string",
+                    "example": "mi"
+                },
+                "elevation": {
+                    "type": "string",
+                    "example": "ft"
+                },
+                "snow": {
+                    "type": "string",
+                    "example": "in"
                 }
             }
         },
