@@ -32,3 +32,12 @@ test("the area history risks are files, not table rows", () => {
     expect(page).toContain(`](risks/${id}.md)`);
   }
 });
+
+test("the risk of the owner's CAIC switch is a file, not a table row", () => {
+  const page = read("./caic-regional-discussion.md");
+  expect(page).not.toMatch(/^\|\s*R-MEDI-607\s*\|/m);
+  expect(markdownIn("./risks/")).toContain("R-MEDI-607.md");
+  for (const name of ["./caic-regional-discussion.md", "./invites.md"]) {
+    expect(read(name)).toContain("[R-MEDI-607](risks/R-MEDI-607.md)");
+  }
+});
