@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,9 +12,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"medi/internal/areas"
 	"medi/internal/areas/areastest"
+	"medi/internal/mockseason"
 )
 
 type invited struct{ emails []string }
@@ -67,6 +70,7 @@ func TestGivenARealProjectOrARemoteEmulator_ThenItRefusesAndChangesNothing(t *te
 func TestGivenTwoRuns_ThenThePeopleAreThereOnce(t *testing.T) {
 	list, saved := &invited{}, areastest.NewStore()
 	var accounts []string
+	histories := 0
 	open := func(got target) (stores, error) {
 		if got != (target{"demo-medi", "127.0.0.1:8081", "127.0.0.1:9099"}) {
 			t.Errorf("target %+v", got)
@@ -74,6 +78,9 @@ func TestGivenTwoRuns_ThenThePeopleAreThereOnce(t *testing.T) {
 		return stores{invites: list, areas: saved, signIn: func(_ context.Context, email string) (string, error) {
 			accounts = append(accounts, email)
 			return "uid-" + strings.Split(email, "@")[0], nil
+		}, history: func(context.Context, time.Time) error {
+			histories++
+			return nil
 		}}, nil
 	}
 	for range 2 {
@@ -84,6 +91,9 @@ func TestGivenTwoRuns_ThenThePeopleAreThereOnce(t *testing.T) {
 	}
 	if want := []string{"owner@example.com", "friend1@example.com", "friend2@example.com"}; !slices.Equal(list.emails, want) {
 		t.Errorf("invited %v, want %v", list.emails, want)
+	}
+	if histories != 2 {
+		t.Errorf("the history was stored %d times in 2 runs", histories)
 	}
 	if !slices.Contains(accounts, "stranger@example.com") {
 		t.Error("the stranger has no account")
@@ -102,6 +112,31 @@ func TestGivenTwoRuns_ThenThePeopleAreThereOnce(t *testing.T) {
 	}
 	if none, _ := saved.List(t.Context(), "uid-friend2"); len(none) != 0 {
 		t.Errorf("friend2 has %d areas, want none", len(none))
+	}
+}
+
+// The history is found by the area's point, so the two lists must agree.
+func TestEveryAreaWithAHistoryIsASavedArea(t *testing.T) {
+	for _, a := range mockseason.Areas {
+		if !slices.ContainsFunc(people, func(p person) bool {
+			return slices.ContainsFunc(p.areas, func(saved areas.Area) bool {
+				return saved.Name == a.Name && saved.Latitude == a.Latitude && saved.Longitude == a.Longitude
+			})
+		}) {
+			t.Errorf("no test account has %s saved at %v, %v", a.Name, a.Latitude, a.Longitude)
+		}
+	}
+}
+
+func TestGivenTheHistoryFails_ThenTheRunFails(t *testing.T) {
+	open := func(target) (stores, error) {
+		return stores{invites: &invited{}, areas: areastest.NewStore(), signIn: func(_ context.Context, email string) (string, error) { return email, nil },
+			history: func(context.Context, time.Time) error { return errors.New("firestore answered 503") }}, nil
+	}
+	var stderr bytes.Buffer
+	code := run([]string{"-project", "demo-medi"}, env("127.0.0.1:8081", "127.0.0.1:9099"), io.Discard, &stderr, open)
+	if code != 1 || !strings.Contains(stderr.String(), "firestore answered 503") {
+		t.Errorf("exit code %d: %s", code, stderr.String())
 	}
 }
 

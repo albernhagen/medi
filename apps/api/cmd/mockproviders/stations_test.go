@@ -6,6 +6,11 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"medi/internal/mockseason"
+	"medi/internal/providers/absnow"
+	"medi/internal/providers/bcsnow"
+	"medi/internal/snowpack"
 )
 
 func day(year int, month time.Month, date int) time.Time {
@@ -58,7 +63,7 @@ func TestBritishColumbiasFilesReachTheirLastRowOnAnyDay(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(p.close)
-		season := waterYearStart(day(now.Year(), now.Month(), now.Day()))
+		season := mockseason.SeasonStart(day(now.Year(), now.Month(), now.Day()))
 		for name, file := range bcFiles {
 			r := httptest.NewRequest(http.MethodGet, "/", nil)
 			r.SetPathValue("file", name)
@@ -80,6 +85,61 @@ func TestBritishColumbiasFilesReachTheirLastRowOnAnyDay(t *testing.T) {
 			}
 			if got := rows[len(rows)-1][0]; got != want.Format("2006-01-02 15:04") {
 				t.Errorf("%v %s: the last row is %s, want %v", now, name, got, want)
+			}
+		}
+	}
+}
+
+// The stations of the two areas with a stored history measure the same winter: the dry spell, the storm cycle and
+// the thaw day.
+func TestTheStationsMeasureTheStoredSeason(t *testing.T) {
+	for _, s := range []station{snotelStationList[0], bcStationList[0]} {
+		days := s.between(day(2026, time.October, 1), day(2026, time.December, 31), day(2026, time.December, 31))
+		on := func(month time.Month, date int) reading {
+			return days[int(day(2026, month, date).Sub(days[0].date).Hours()/24)]
+		}
+		if before, after := on(time.November, 13), on(time.December, 7); after.snwd > before.snwd || after.wteq != before.wteq {
+			t.Errorf("%s: snow fell in the dry spell: %+v, then %+v", s.name, before, after)
+		}
+		fell := 0.0
+		for date := 9; date <= 11; date++ {
+			fell += on(time.December, date).snwd - on(time.December, date-1).snwd
+		}
+		if fell < 15 || fell > 40 {
+			t.Errorf("%s: %v inches of snow in the storm's 3 days", s.name, fell)
+		}
+		for date := 8; date <= 31; date++ {
+			if high := on(time.December, date).tmax; (high > 32) != (date == 20) {
+				t.Errorf("%s: a high of %v on December %d", s.name, high, date)
+			}
+		}
+	}
+}
+
+// GET /history's station part, through the real clients: every day of the stored season has a reading, on any day of
+// the year. British Columbia has only the snow water of the seasons before this one.
+func TestTheStationsHaveEveryDayOfTheStoredSeason(t *testing.T) {
+	mustNotMissAny(t)
+	bc := bcsnow.NewClient(quiet, userAgent)
+	stations := snowpack.NewHistoryService(snowpack.NewService(quiet, userAgent, bc), bc, absnow.NewClient(quiet, userAgent), noStationWater{}, quiet, userAgent)
+	// The day before yesterday is over in every station's time zone.
+	end := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -2)
+	from := mockseason.SeasonStart(end.AddDate(0, 0, -84))
+	for i, want := range []string{"713", "2A34P"} {
+		area := mockseason.Areas[i]
+		for first := from; !first.After(end); first = first.AddDate(0, 0, 250) {
+			last := first.AddDate(0, 0, 249)
+			if last.After(end) {
+				last = end
+			}
+			got, err := stations.GetStationHistory(area.Latitude, area.Longitude, first.Format(time.DateOnly), last.Format(time.DateOnly))
+			if err != nil || got.Station.ID != want {
+				t.Fatalf("%s: %+v, %v", area.Name, got, err)
+			}
+			for _, d := range got.Days {
+				if d.WaterIn == nil {
+					t.Errorf("%s has no reading on %s", area.Name, d.Date)
+				}
 			}
 		}
 	}

@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"hash/fnv"
 	"math"
 	"net/http"
 	"net/url"
@@ -10,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"medi/internal/mockseason"
 	"medi/internal/providers/openmeteo"
 )
 
@@ -23,44 +23,25 @@ func dayNumber(t time.Time) int64 {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC).Unix() / secondsPerDay
 }
 
-// share is a fixed number from 0 up to 1 made from the parts.
-func share(parts ...any) float64 {
-	h := fnv.New64a()
-	_, _ = fmt.Fprint(h, parts...)
-	// FNV's low bits vary the most between short inputs.
-	return float64(h.Sum64()%10007) / 10007
-}
-
-// waterOn is the water that falls at a point on one day, in inches: pastWater behind today, and the storm ahead.
-// The storm adds up to about 0.9 inches, near the 10 to 18 inches of snow the made-up texts give the high passes.
+// waterOn is the water that falls at a point on one day, in inches: the made-up season's behind today, which the
+// snow stations measure too, and the storm ahead. The storm adds up to about 0.9 inches, near the 10 to 18 inches
+// of snow the made-up texts give the high passes.
 func waterOn(lat, lon float64, day, today int64) float64 {
 	if day < today {
-		return pastWater(lat, lon, day)
+		return mockseason.Water(lat, lon, time.Unix(day*secondsPerDay, 0).UTC())
 	}
+	wetness := mockseason.Wetness(lat, lon)
 	switch day - today {
 	case 1:
-		return 0.22 * wetness(lat, lon)
+		return 0.22 * wetness
 	case 2:
-		return 0.42 * wetness(lat, lon)
+		return 0.42 * wetness
 	case 3:
-		return 0.26 * wetness(lat, lon)
+		return 0.26 * wetness
 	case 9:
-		return 0.08 * wetness(lat, lon)
+		return 0.08 * wetness
 	}
 	return 0
-}
-
-// pastWater is the water that fell on a past day: a storm every week. The snow stations measure it too.
-func pastWater(lat, lon float64, day int64) float64 {
-	if day%7 != 0 && day%7 != 1 {
-		return 0
-	}
-	return (0.25 + 0.35*share("day", day)) * wetness(lat, lon)
-}
-
-// wetness is how much a point gets of every storm, 0.8 to 1.2.
-func wetness(lat, lon float64) float64 {
-	return 0.8 + 0.4*share("wet", math.Round(lat*10), math.Round(lon*10))
 }
 
 // hourWeight spreads a day's water over its hours, more at midday; the 24 weights add up to 1.
@@ -311,9 +292,6 @@ func rounded(v float64, digits int) *float64 {
 	return &v
 }
 
-// snowRatio is the inches of snow an inch of water makes at a temperature in degrees F.
-func snowRatio(tempF float64) float64 { return math.Min(18, math.Max(8, 8+(32-tempF)*0.5)) }
-
 // value makes one variable at one hour of one day. ok is false for a variable it doesn't know.
 func (a weatherAsk) value(variable string, m model, day int64, hour int) (v float64, ok bool) {
 	// At a pressure level the air is the same made-up air, at the level's height instead of the point's.
@@ -349,7 +327,7 @@ func (a weatherAsk) value(variable string, m model, day int64, hour int) (v floa
 		if !snowing {
 			return 0, true
 		}
-		return water * snowRatio(temp), true
+		return water * mockseason.SnowRatio(temp), true
 	case "snow_depth": // in feet
 		return math.Max(0, (a.metres*feetPerMetre-2000)/2500) + 0.5*storm, true
 	case "wind_speed_10m":
@@ -390,7 +368,7 @@ func (a weatherAsk) value(variable string, m model, day int64, hour int) (v floa
 		if err != nil || n < 1 || n > 7 {
 			return 0, false
 		}
-		return water * (1 + 0.08*float64(n)*(share("lead", day, n)*2-1)), true
+		return water * (1 + 0.08*float64(n)*(mockseason.Share("lead", day, n)*2-1)), true
 	}
 	return 0, false
 }
@@ -417,7 +395,7 @@ func (p *proxy) ensemble(w http.ResponseWriter, r *http.Request) {
 		}
 		for member := range m.members + 1 {
 			// From nearly nothing to well over the storm, so that the chances are neither 0 nor 100%.
-			as := model{hours: m.hours, water: 0.3 + 1.5*share("member", m.key, member), noGusts: m.noGusts}
+			as := model{hours: m.hours, water: 0.3 + 1.5*mockseason.Share("member", m.key, member), noGusts: m.noGusts}
 			for _, variable := range variables {
 				column, ok := ask.column(variable, name, as)
 				if !ok {

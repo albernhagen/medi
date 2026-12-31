@@ -1,5 +1,6 @@
 // Command mockseed is a test tool (MEDI-669, ADR-0285): it fills the Firebase emulators with the made-up data
-// stack's test people. compose.mock.yaml runs it once at each start; running it again changes nothing.
+// stack's test people, and with a season of stored history for two of their areas (MEDI-686, internal/mockseason).
+// compose.mock.yaml runs it once at each start; running it again changes nothing.
 //
 //	FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 mockseed -project demo-medi
 //
@@ -24,15 +25,20 @@ import (
 	"os"
 	"strings"
 	"time"
+	_ "time/tzdata" // the history is dated in each area's time zone, in any image
 
 	"medi/internal/areas"
 	"medi/internal/areas/firestoreareas"
 	"medi/internal/auth/firestoreinvites"
+	"medi/internal/avalanchehistory/firestorehistory"
 	"medi/internal/firestorerest"
+	"medi/internal/forecastcheck/firestorerecords"
+	"medi/internal/mockseason"
+	"medi/internal/summary/firestoresummaries"
 )
 
-// timeout bounds one run.
-const timeout = time.Minute
+// timeout bounds one run. The history is 5 documents an area and day, for at most 450 days.
+const timeout = 3 * time.Minute
 
 // person is one test account.
 type person struct {
@@ -68,6 +74,8 @@ type stores struct {
 	}
 	// signIn makes the person's account on the Auth emulator, or finds it, and returns its user ID.
 	signIn func(ctx context.Context, email string) (string, error)
+	// history stores the areas' season up to now.
+	history func(ctx context.Context, now time.Time) error
 }
 
 func main() {
@@ -97,7 +105,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		fmt.Fprintf(stderr, "mockseed: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "%d test accounts are in project %s on the emulators.\n", len(people), t.project)
+	fmt.Fprintf(stdout, "%d test accounts and the history of %d areas are in project %s on the emulators.\n", len(people), len(mockseason.Areas), t.project)
 	return 0
 }
 
@@ -127,7 +135,7 @@ func localAddress(address string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// seed adds what is missing: accounts, invites and areas.
+// seed adds what is missing: accounts, invites, areas and their history.
 func seed(ctx context.Context, s stores, now time.Time) error {
 	for _, p := range people {
 		userID, err := s.signIn(ctx, p.email)
@@ -161,7 +169,7 @@ func seed(ctx context.Context, s stores, now time.Time) error {
 			}
 		}
 	}
-	return nil
+	return s.history(ctx, now)
 }
 
 func open(t target) (stores, error) {
@@ -173,9 +181,16 @@ func open(t target) (stores, error) {
 	if err != nil {
 		return stores{}, err
 	}
-	return stores{invites: invites, areas: firestoreareas.New(client), signIn: func(ctx context.Context, email string) (string, error) {
-		return signIn(ctx, t.auth, email)
-	}}, nil
+	history := mockseason.Stores{Avalanches: firestorehistory.New(client, time.Now),
+		Forecasts: firestorerecords.New(client, time.Now), Summaries: firestoresummaries.New(client)}
+	return stores{
+		invites: invites,
+		areas:   firestoreareas.New(client),
+		signIn: func(ctx context.Context, email string) (string, error) {
+			return signIn(ctx, t.auth, email)
+		},
+		history: func(ctx context.Context, now time.Time) error { return mockseason.Seed(ctx, history, now) },
+	}, nil
 }
 
 // signIn is the call the sign-in page makes to the emulator (signInOnEmulator in apps/web/lib/auth-client.ts),
