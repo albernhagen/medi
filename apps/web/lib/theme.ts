@@ -6,6 +6,12 @@ export type Theme = "light" | "dark";
 /** The localStorage key holding the person's choice. */
 export const THEME_KEY = "medi-theme";
 
+/**
+ * The page background per theme (--ground in globals.css), for the places that can't read CSS: the
+ * app manifest and the browser's own bars. manifest.test.ts checks they stay equal.
+ */
+export const GROUND: Record<Theme, string> = { light: "#ffffff", dark: "#0c0d0e" };
+
 /** A stored value as a theme, or null for anything else (nothing stored, or a stale value). */
 export function parseTheme(value: unknown): Theme | null {
   return value === "light" || value === "dark" ? value : null;

@@ -239,6 +239,29 @@ describe("AppShell", () => {
     expect(phone).toMatch(/body \{[^}]*padding-bottom:/);
     expect(phone).toMatch(/\.nav-icon \{\s*display: block;/);
   });
+
+  it("GivenAPhoneWithANotchOrHomeBar_WhenStyled_ThenTheTopBarAndNavigationStayClearOfThem", () => {
+    // The insets are 0 without viewport-fit=cover, which the root layout sets.
+    const layout = readFileSync(join(__dirname, "..", "layout.tsx"), "utf8");
+    expect(layout).toMatch(/export const viewport: Viewport = \{\s*viewportFit: "cover"/);
+    // The top bar is the first thing in the body, so the body's inset moves it.
+    const inset = (side: string) => `env\\(safe-area-inset-${side}\\)`;
+    expect(css).toMatch(
+      new RegExp(`\nbody \\{[^}]*padding: ${inset("top")} ${inset("right")} 0 ${inset("left")};`),
+    );
+    const phone = shellMedia(700);
+    expect(phone).toMatch(
+      new RegExp(
+        `\\.shell-nav \\{[^}]*padding: 0 ${inset("right")} ${inset("bottom")} ${inset("left")};`,
+      ),
+    );
+    // The page keeps the bar's height and the home bar's, so its end is never covered.
+    expect(phone).toMatch(
+      new RegExp(`body \\{[^}]*padding-bottom: calc\\(65px \\+ ${inset("bottom")}`),
+    );
+    // The add-place sheet sits at the foot of the screen, over the navigation.
+    expect(css).toMatch(new RegExp(`\\.place-sheet-actions \\{[^}]*${inset("bottom")}`));
+  });
 });
 
 describe("ThemeSwitchView", () => {

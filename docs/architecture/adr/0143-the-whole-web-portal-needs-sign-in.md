@@ -1,6 +1,6 @@
 ---
 title: The whole web portal needs a session, checked in front of every route
-status: proposed
+status: proposed; its open list extended by ADR-0212
 date: 2026-12-30
 ---
 

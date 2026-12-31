@@ -245,7 +245,7 @@ describe("model key styles", () => {
   it("GivenTheStakeRowAndKey_WhenStyled_ThenTheyStickTogetherAtTheTop", () => {
     const sticky = rule(".field-sticky");
     expect(sticky).toContain("position: sticky");
-    expect(sticky).toContain("top: 0");
+    expect(sticky).toContain("top: env(safe-area-inset-top)");
     expect(sticky).toContain("background: var(--field)");
   });
 

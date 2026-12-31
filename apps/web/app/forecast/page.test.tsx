@@ -1078,7 +1078,7 @@ describe("snow field", () => {
     const hours = out.slice(out.indexOf('class="field-hours"'));
     expect(hours).toContain(">Wind gusts<");
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
-    expect(css).toMatch(/\.field-sticky \{\s*position: sticky;\s*top: 0;/);
+    expect(css).toMatch(/\.field-sticky \{\s*position: sticky;\s*top: env\(safe-area-inset-top\);/);
     expect(out.slice(out.indexOf('class="field-sticky"'))).toMatch(
       /^class="field-sticky"><div class="field-row row-slider/,
     );

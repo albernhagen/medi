@@ -8,7 +8,7 @@ Every API route but `GET /health` and `GET /ping` needs a valid sign-in, and the
 - **Session ends during a visit** (a session lasts an hour): the next forecast page load goes to sign-in the same way, never to a "couldn't load" message.
 - **Signed in:** the forecast page shows every section it showed before: summary, charts, snow field and probabilities, discussion or town forecast and alerts, and avalanche forecast.
 - **Already signed in on `/sign-in` with a forecast to go back to:** the page shows a **Back to the forecast** link.
-- **Everything else signed out:** any other address, `/` and unknown ones included, goes to `/sign-in` too. Only the sign-in page shows, without the page links (MEDI-413, [ADR-0143](../architecture/adr/0143-the-whole-web-portal-needs-sign-in.md)).
+- **Everything else signed out:** any other address, `/` and unknown ones included, goes to `/sign-in` too. Only the sign-in page shows, without the page links (MEDI-413, [ADR-0143](../architecture/adr/0143-the-whole-web-portal-needs-sign-in.md)). The app manifest and icons, which are not pages, answer too ([install-as-app.md](install-as-app.md)).
 - **Signed in, opening `/`:** goes to `/areas`.
 - A return address that isn't a forecast page or the areas dashboard on this site is ignored: after sign-in the visitor goes to `/areas` ([areas-dashboard.md](areas-dashboard.md)).
 
