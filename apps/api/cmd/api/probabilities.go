@@ -14,7 +14,8 @@ import (
 
 // WeatherProbabilitiesResponse is the body of GET /weather/probabilities: ensemble percentiles per hour
 // and chances and snowfall ranges per local day, for each model and for all models together, for 14
-// days. Totals are worked out inside each member before percentiles are taken. A value with no members
+// days. Totals are worked out inside each member before percentiles are taken, from members anchored to their
+// parent model (ADR-0330); the fields starting with raw come from the raw members. A value with no members
 // behind it is null.
 type WeatherProbabilitiesResponse struct {
 	Point WeatherForecastPoint `json:"point"`
@@ -31,9 +32,9 @@ type WeatherProbabilitiesResponse struct {
 	// FetchedAt is when the data came from Open-Meteo, in UTC. Left out when unknown.
 	FetchedAt *time.Time    `json:"fetchedAt,omitempty" example:"2026-12-25T17:00:00Z"`
 	Source    WeatherSource `json:"source"`
-	// Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station
+	// Adjustment says whether the days' adjusted snow chances differ from the unadjusted ones, and with which station
 	// fit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the days'
-	// adjusted numbers equal the raw ones and the hours have no adjusted totals.
+	// adjusted numbers equal the unadjusted ones and the hours have no adjusted totals.
 	Adjustment WeatherAdjustment `json:"adjustment"`
 	DerivedElevationInfo
 }
@@ -67,8 +68,8 @@ type ProbabilityModel struct {
 	Kind string `json:"kind,omitempty" enums:"conventional,ai" example:"conventional"`
 	// Members is how many members, control run included, had any value.
 	Members int `json:"members" example:"51"`
-	// AdjustmentFactor is what this ensemble's members' water is multiplied by for the adjusted numbers: its
-	// parent model's factor from the station fit. Left out when it has none, and on combined.
+	// AdjustmentFactor is what this ensemble's anchored members' water is multiplied by for the adjusted numbers:
+	// its parent model's factor from the station fit. Left out when it has none, and on combined.
 	AdjustmentFactor *float64          `json:"adjustmentFactor,omitempty" example:"1.22"`
 	Hourly           ProbabilityHourly `json:"hourly"`
 	Daily            []ProbabilityDay  `json:"daily"`
@@ -76,12 +77,18 @@ type ProbabilityModel struct {
 
 // ProbabilityHourly holds one spread per hour. null means no member had a value that hour.
 type ProbabilityHourly struct {
-	// SnowTotal is the snowfall from the first hour to the end of this one.
+	// SnowTotal is the snowfall from the first hour to the end of this one, from members anchored to their parent
+	// model: every member's water is multiplied by the day's anchorFactor, in the hours the parent has values for.
 	SnowTotal []*ProbabilitySpread `json:"snowTotal"`
-	// PrecipitationTotal is the precipitation, as water, from the first hour to the end of this one.
+	// PrecipitationTotal is the precipitation, as water, from the first hour to the end of this one, from the
+	// same anchored members.
 	PrecipitationTotal []*ProbabilitySpread `json:"precipitationTotal"`
-	// AdjustedSnowTotal is snowTotal with each member's water multiplied by its parent model's station fit
-	// factor before the snow is worked out, as the days' adjusted chances are. Left out when no ensemble behind
+	// RawSnowTotal is snowTotal from the raw members, before the anchor.
+	RawSnowTotal []*ProbabilitySpread `json:"rawSnowTotal"`
+	// RawPrecipitationTotal is precipitationTotal from the raw members, before the anchor.
+	RawPrecipitationTotal []*ProbabilitySpread `json:"rawPrecipitationTotal"`
+	// AdjustedSnowTotal is snowTotal with each member's anchored water multiplied by its parent model's station
+	// fit factor too, as the days' adjusted chances are. Left out when no ensemble behind
 	// it has a factor.
 	AdjustedSnowTotal []*ProbabilitySpread `json:"adjustedSnowTotal,omitempty"`
 	// AdjustedPrecipitationTotal is precipitationTotal with the same adjustment. Left out with adjustedSnowTotal.
@@ -103,14 +110,23 @@ type ProbabilitySpread struct {
 // ProbabilityDay gives the chance of each threshold on one local day.
 type ProbabilityDay struct {
 	Date string `json:"date" example:"2026-12-25"`
-	// Snow is the chance the day's snowfall is at least 1, 6 and 12 inches.
+	// AnchorFactor is what every member's water was multiplied by this day, in the hours its parent single model
+	// has water values for, so that the ensemble's mean water there matches the parent's: from 0.5 to 2.5, and 1 when
+	// either had under 0.05 in. Left out when the parent has no water for the day, so its members are the raw
+	// ones, and on combined, which mixes them.
+	AnchorFactor *float64 `json:"anchorFactor,omitempty" example:"1.47"`
+	// Snow is the chance the day's snowfall is at least 1, 6 and 12 inches, from the anchored members.
 	Snow []ProbabilityChance `json:"snow"`
 	// Snowfall is the range of the day's snowfall, from each member's day total.
 	Snowfall ProbabilityDayRange `json:"snowfall"`
 	// Gust is the chance the day's highest gust is at least 30 and 50 mph, from the models that send gusts.
 	Gust []ProbabilityChance `json:"gust"`
-	// AdjustedSnow is snow with each member's water multiplied by its parent model's station fit factor
-	// before the snow is worked out; equal to snow where there is no factor.
+	// RawSnow is snow from the raw members, before the anchor.
+	RawSnow []ProbabilityChance `json:"rawSnow"`
+	// RawSnowfall is snowfall from the raw members.
+	RawSnowfall ProbabilityDayRange `json:"rawSnowfall"`
+	// AdjustedSnow is snow with each member's anchored water multiplied by its parent model's station fit factor
+	// too; equal to snow where there is no factor.
 	AdjustedSnow []ProbabilityChance `json:"adjustedSnow"`
 	// AdjustedSnowfall is snowfall with the same adjustment.
 	AdjustedSnowfall ProbabilityDayRange `json:"adjustedSnowfall"`
@@ -137,7 +153,7 @@ var probabilityUnits = ProbabilityUnits{Snowfall: "in", Precipitation: "in", Win
 
 // handleGetWeatherProbabilities godoc
 // @Summary Get ensemble percentiles and chances of snow, precipitation and gusts for a point
-// @Description Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's water multiplied by its parent model's factor from the point's stored station fit; they equal the raw ones when there is no factor, and adjustment says why. Where a factor applies, each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are left out where none does. Gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.
+// @Description Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. Members are anchored to their parent single model: each day, every member's water is multiplied by one factor (daily anchorFactor, 0.5 to 2.5) that brings the ensemble's mean water to the parent's; it is 1 when either has under 0.05 in, and hours past the end of the parent's run are not multiplied. rawSnowTotal, rawPrecipitationTotal, rawSnow and rawSnowfall are the same numbers from the members before that. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio come from the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's anchored water multiplied by its parent model's factor from the point's stored station fit; they equal the unadjusted ones when there is no factor, and adjustment says why. Where a factor applies, each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are left out where none does. Gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.
 // @Tags weather
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)
@@ -242,6 +258,9 @@ func newProbabilityModel(m weather.ModelProbabilities, name string, dates []stri
 			PrecipitationTotal: spreads(m.PrecipitationTotal),
 			Gust:               spreads(m.Gust),
 
+			RawSnowTotal:          spreads(m.RawSnowTotal),
+			RawPrecipitationTotal: spreads(m.RawPrecipitationTotal),
+
 			AdjustedSnowTotal:          spreads(m.AdjustedSnowTotal),
 			AdjustedPrecipitationTotal: spreads(m.AdjustedPrecipitationTotal),
 		},
@@ -258,8 +277,15 @@ func newProbabilityModel(m weather.ModelProbabilities, name string, dates []stri
 			Snowfall: dayRange(d.Snowfall),
 			Gust:     chances(d.GustAtLeast, weather.GustThresholdsMph),
 
+			RawSnow:     chances(d.RawSnowAtLeast, weather.SnowThresholdsInches),
+			RawSnowfall: dayRange(d.RawSnowfall),
+
 			AdjustedSnow:     chances(d.AdjustedSnowAtLeast, weather.SnowThresholdsInches),
 			AdjustedSnowfall: dayRange(d.AdjustedSnowfall),
+		}
+		if d.AnchorFactor > 0 {
+			factor := round2(d.AnchorFactor)
+			out.Daily[i].AnchorFactor = &factor
 		}
 	}
 	return out

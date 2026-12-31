@@ -4,6 +4,8 @@ Mountain forecasts give too little water, so the chance of 6 or 12 inches reads 
 
 One in, one out: this adds no screen, link, setting, store or endpoint. Nothing goes, because the adjusted chances and bands only mean something next to the raw ones.
 
+"Raw" on the page means before the station factor. Those numbers already come from members anchored to their parent model ([weather probabilities](weather-probabilities.md), [ADR-0330](../architecture/adr/0330-ensemble-members-anchored-to-their-parent-model.md)). The station factor was fitted to the parent's water, so it is applied once, after the anchor. The API's fields that start with `raw` are the members before the anchor.
+
 ## Product
 
 - **Where:** "Chance of snow by day". The three raw rows (1, 6 and 12 inches) are labelled "Raw", then three more rows are labelled "Adjusted for terrain". Adjusted numbers are not bold, so raw stays the main figure.
@@ -25,7 +27,7 @@ One in, one out: this adds no screen, link, setting, store or endpoint. Nothing 
 
 ## Architecture
 
-- `apps/api/internal/weather/ensemble.go`: `ensembleParents` maps each ensemble to the forecast model whose factor it takes. `computeProbabilities` builds each member twice, raw and with its water scaled, and never changes the cached answer. `summarize` takes the adjusted day chances and running totals from the same scaled members. The fit comes through the `StationFits` port ([ADR-0183](../architecture/adr/0183-adjusted-water-in-the-forecast-answer.md)), read from storage, so there is no extra Open-Meteo call. It also applies at another elevation.
+- `apps/api/internal/weather/ensemble.go`: `ensembleParents` maps each ensemble to the forecast model whose factor it takes. `computeProbabilities` builds each member three times, raw, anchored, and anchored with the station factor, and never changes the cached answer. `summarize` takes the adjusted day chances and running totals from the same scaled members. The fit comes through the `StationFits` port ([ADR-0183](../architecture/adr/0183-adjusted-water-in-the-forecast-answer.md)), read from storage, so there is no extra Open-Meteo call. It also applies at another elevation.
 - `apps/web/lib/medi-api-client.ts` drops a bad factor, bad adjusted chances or bad adjusted bands and keeps the raw ones.
 - `apps/web/app/forecast/probabilities.ts` picks the adjusted rows and bands and writes the explanation; `charts.tsx` draws them, the bands with the raw chart's own `SnowChart`.
 - Tests: `ensemble_test.go`, `cmd/api/probabilities_test.go`, `probabilities.test.ts`, `probability-view.test.tsx` and `weather-forecast-client.test.ts`.

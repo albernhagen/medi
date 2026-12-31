@@ -1,6 +1,10 @@
 package weather
 
-import "medi/internal/providers/openmeteo"
+import (
+	"math"
+
+	"medi/internal/providers/openmeteo"
+)
 
 // modelColumns holds one model's Open-Meteo columns. A nil element is a null from Open-Meteo: the model has
 // no value for that time. A column can be nil or shorter than the time list; valueAt treats both as missing.
@@ -13,10 +17,10 @@ type hourlyColumns struct {
 	temperature   []*float64
 	precipitation []*float64
 	rain          []*float64
-	// snowfall is snow at the hour's ratio once snowColumns has run; openMeteoSnowfall keeps Open-Meteo's own
-	// column, which for every model but NBM and RRFS is the model's snow water times 7.
+	// snowfall is snow at the hour's ratio once snowColumns has run; sevenToOneSnowfall stays the model's snow
+	// water times 7, split from its water by temperature (splitSnowfall). NBM's and RRFS's is their own snowfall.
 	snowfall            []*float64
-	openMeteoSnowfall   []*float64
+	sevenToOneSnowfall  []*float64
 	windSpeed           []*float64
 	windDirection       []*int
 	windGusts           []*float64
@@ -25,8 +29,36 @@ type hourlyColumns struct {
 	snowDepth           []*float64
 }
 
-// columnsByModel lists every requested model's columns, in AllModels order, with no snowfall below 0.
+// columnsByModel lists every requested model's columns, in AllModels order, with each model's water split into
+// rain and snow at the point's temperature. NBM and RRFS send their own snowfall and keep it.
 func columnsByModel(r *openmeteo.ForecastAPIResponse) []modelColumns {
+	return columnsSplitAt(r, 0)
+}
+
+// columnsSplitAt is columnsByModel with the rain or snow split made where the temperature is shift °F from the
+// answer's. The temperature columns stay the answer's.
+func columnsSplitAt(r *openmeteo.ForecastAPIResponse, shift float64) []modelColumns {
+	columns := sentColumns(r)
+	temperatures := make([]float64, len(r.Hourly.Time))
+	for i := range temperatures {
+		temperatures[i] = math.NaN()
+		if t, ok := medianTemperature(columns, i); ok {
+			temperatures[i] = t + shift
+		}
+	}
+	for i := range columns {
+		if modelInfo(columns[i].model).OwnSnowfall {
+			continue
+		}
+		hourly := &columns[i].hourly
+		hourly.snowfall = splitSnowfall(hourly.snowfall, hourly.precipitation, temperatures)
+		hourly.sevenToOneSnowfall = hourly.snowfall
+	}
+	return columns
+}
+
+// sentColumns lists every requested model's columns as Open-Meteo sent them, with no snowfall below 0.
+func sentColumns(r *openmeteo.ForecastAPIResponse) []modelColumns {
 	h := &r.Hourly
 	columns := []modelColumns{
 		{
@@ -42,7 +74,7 @@ func columnsByModel(r *openmeteo.ForecastAPIResponse) []modelColumns {
 				freezingLevelHeight: h.FreezingLevelHeightNcepNbmConus,
 				cloudCover:          h.CloudCoverNcepNbmConus,
 				snowDepth:           h.SnowDepthNcepNbmConus,
-				openMeteoSnowfall:   h.SnowfallNcepNbmConus,
+				sevenToOneSnowfall:  h.SnowfallNcepNbmConus,
 			},
 		},
 		{
@@ -58,7 +90,7 @@ func columnsByModel(r *openmeteo.ForecastAPIResponse) []modelColumns {
 				freezingLevelHeight: h.FreezingLevelHeightEcmwfIfs,
 				cloudCover:          h.CloudCoverEcmwfIfs,
 				snowDepth:           h.SnowDepthEcmwfIfs,
-				openMeteoSnowfall:   h.SnowfallEcmwfIfs,
+				sevenToOneSnowfall:  h.SnowfallEcmwfIfs,
 			},
 		},
 		{
@@ -74,7 +106,7 @@ func columnsByModel(r *openmeteo.ForecastAPIResponse) []modelColumns {
 				freezingLevelHeight: h.FreezingLevelHeightEcmwfAifs025Single,
 				cloudCover:          h.CloudCoverEcmwfAifs025Single,
 				snowDepth:           h.SnowDepthEcmwfAifs025Single,
-				openMeteoSnowfall:   h.SnowfallEcmwfAifs025Single,
+				sevenToOneSnowfall:  h.SnowfallEcmwfAifs025Single,
 			},
 		},
 		{
@@ -90,7 +122,7 @@ func columnsByModel(r *openmeteo.ForecastAPIResponse) []modelColumns {
 				freezingLevelHeight: h.FreezingLevelHeightGfsSeamless,
 				cloudCover:          h.CloudCoverGfsSeamless,
 				snowDepth:           h.SnowDepthGfsSeamless,
-				openMeteoSnowfall:   h.SnowfallGfsSeamless,
+				sevenToOneSnowfall:  h.SnowfallGfsSeamless,
 			},
 		},
 		{
@@ -106,7 +138,7 @@ func columnsByModel(r *openmeteo.ForecastAPIResponse) []modelColumns {
 				freezingLevelHeight: h.FreezingLevelHeightNcepAigfs025,
 				cloudCover:          h.CloudCoverNcepAigfs025,
 				snowDepth:           h.SnowDepthNcepAigfs025,
-				openMeteoSnowfall:   h.SnowfallNcepAigfs025,
+				sevenToOneSnowfall:  h.SnowfallNcepAigfs025,
 			},
 		},
 		{
@@ -122,7 +154,7 @@ func columnsByModel(r *openmeteo.ForecastAPIResponse) []modelColumns {
 				freezingLevelHeight: h.FreezingLevelHeightGemSeamless,
 				cloudCover:          h.CloudCoverGemSeamless,
 				snowDepth:           h.SnowDepthGemSeamless,
-				openMeteoSnowfall:   h.SnowfallGemSeamless,
+				sevenToOneSnowfall:  h.SnowfallGemSeamless,
 			},
 		},
 		{
@@ -138,7 +170,7 @@ func columnsByModel(r *openmeteo.ForecastAPIResponse) []modelColumns {
 				freezingLevelHeight: h.FreezingLevelHeightIconSeamless,
 				cloudCover:          h.CloudCoverIconSeamless,
 				snowDepth:           h.SnowDepthIconSeamless,
-				openMeteoSnowfall:   h.SnowfallIconSeamless,
+				sevenToOneSnowfall:  h.SnowfallIconSeamless,
 			},
 		},
 		{
@@ -154,14 +186,14 @@ func columnsByModel(r *openmeteo.ForecastAPIResponse) []modelColumns {
 				freezingLevelHeight: h.FreezingLevelHeightNcepRrfsConus,
 				cloudCover:          h.CloudCoverNcepRrfsConus,
 				snowDepth:           h.SnowDepthNcepRrfsConus,
-				openMeteoSnowfall:   h.SnowfallNcepRrfsConus,
+				sevenToOneSnowfall:  h.SnowfallNcepRrfsConus,
 			},
 		},
 	}
 	for i := range columns {
 		hourly := &columns[i].hourly
 		hourly.snowfall = notBelowZero(hourly.snowfall)
-		hourly.openMeteoSnowfall = notBelowZero(hourly.openMeteoSnowfall)
+		hourly.sevenToOneSnowfall = notBelowZero(hourly.sevenToOneSnowfall)
 	}
 	return columns
 }
@@ -179,6 +211,31 @@ func notBelowZero(column []*float64) []*float64 {
 			clamped := max(0, *v)
 			out[i] = &clamped
 		}
+	}
+	return out
+}
+
+// splitSnowfall is a column of 7:1 snowfall, a model's or an ensemble member's, with the hour's water split into
+// rain and snow by Medi's own rule: the water times snowShare at the hour's temperature, in new values (ADR-0330).
+// sent is Open-Meteo's snowfall. It stands in for the water where that is missing, and stays as sent where the
+// temperature is not known (NaN, or past the end of temperatures). An hour with no snowfall sent stays missing.
+func splitSnowfall(sent, water []*float64, temperatures []float64) []*float64 {
+	if sent == nil {
+		return nil
+	}
+	out := make([]*float64, len(sent))
+	for i, v := range sent {
+		if v == nil {
+			continue
+		}
+		snowfall := *v
+		if i < len(temperatures) && !math.IsNaN(temperatures[i]) {
+			if w, ok := valueAt(water, i); ok {
+				snowfall = max(0, w) * OpenMeteoSnowRatio
+			}
+			snowfall *= snowShare(temperatures[i])
+		}
+		out[i] = &snowfall
 	}
 	return out
 }

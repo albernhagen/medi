@@ -237,6 +237,11 @@ describe("chance bands and model lines", () => {
     expect(plain(html)).toContain("about 25 km across, so they can miss local mountain effects");
   });
 
+  it("GivenChances_WhenDrawn_ThenTheHelpSaysTheMembersAreAnchoredToTheirParentModel", () => {
+    const html = field(ready);
+    expect(plain(html)).toContain("anchored to their parent model");
+  });
+
   it("GivenTheChancesFailed_WhenDrawn_ThenTheLinesShowAndTheBandControlsAreOffWithAMessage", () => {
     for (const result of [
       { ok: false, failure: "unavailable" },

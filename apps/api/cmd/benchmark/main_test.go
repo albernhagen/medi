@@ -162,8 +162,8 @@ func (f *fakeOpenMeteo) GetEnsembleRaw(_ openmeteo.EnsembleRequest, _, _, _ floa
 	columns := map[string]float64{"wind_gusts_10m_ncep_gefs_seamless": 35, "wind_gusts_10m_member01_ncep_gefs_seamless": 10}
 	for _, key := range []string{openmeteo.EnsembleKeyGFS, openmeteo.EnsembleKeyECMWF, openmeteo.EnsembleKeyGEM, openmeteo.EnsembleKeyECMWFAI, openmeteo.EnsembleKeyGFSAI} {
 		if !slices.Contains(f.noEnsemble, key) {
-			columns["precipitation_"+key], columns["precipitation_member01_"+key] = 0.1, 0.2
-			columns["snowfall_"+key], columns["snowfall_member01_"+key] = 0.7, 0
+			columns["precipitation_"+key], columns["precipitation_member01_"+key] = 0.1, 0.01
+			columns["snowfall_"+key], columns["snowfall_member01_"+key] = 0.7, 0.07
 		}
 	}
 	return f.answer(days, timezone, columns), nil

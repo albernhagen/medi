@@ -332,7 +332,7 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - **Chance of snow by day:** three rows under the day band, "1″ or more", "6″ or more" and "12″ or more", each day's cell as wide as its day on the charts. A cell is the chance in white, weight 700, over a 4 px bar: white for the chance on a 20% white track. No danger colours. A dash where the ensemble doesn't cover the whole day.
 - **Adjusted chances (MEDI-339):** when a station factor changes the chances, the three rows are labelled "Raw" and three more follow, labelled "Adjusted for terrain", with a quiet explanation naming the factor and the station. Adjusted numbers are 14 px like raw ones (nothing is smaller) but weight 400, so raw stays the main figure, and they are never shown without it. With no factor, only the raw rows show.
 - **Adjusted bands (MEDI-633):** with the adjusted chances, a row headed "Snow total, adjusted for terrain" follows the snow total. Its chart is the snow total's, on the same scale, with the adjusted bands and no model lines, since those are raw. The two sets of bands never share a chart. It opens and closes with the snow total. With the bands off, the row keeps its place and says so.
-- Under the field, a quiet note that ensembles are coarse (about 25 km) and can miss local mountain effects.
+- Under the field, a quiet note that ensembles are coarse (about 25 km) and can miss local mountain effects, and a second one that the snow bands and chances use members anchored to their parent model (MEDI-853).
 
 ### Nearby stations and places
 

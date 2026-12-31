@@ -56,7 +56,10 @@ const present = (values) => values.filter((value) => value !== null);
 const sum = (values) => values.reduce((total, value) => total + value, 0);
 const orNull = (values, of) => (values.length > 0 ? of(values) : null);
 
-/** The API's split of an hour's water: snow water is the snowfall over 7, at most the hour's water. */
+/**
+ * About the API's split of an hour's water. The API splits by temperature (ADR-0330); here snow water is
+ * the recorded snowfall over 7, at most the hour's water, so it matches the snowfall shown.
+ */
 function hourlyModel({ id, suffix }) {
   const series = (name) => recorded[`${name}_${suffix}`];
   const precipitation = series("precipitation");

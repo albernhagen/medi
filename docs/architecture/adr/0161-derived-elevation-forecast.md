@@ -1,6 +1,6 @@
 ---
 title: Forecasts at other elevations are worked out from the stored forecast, never fetched
-status: proposed; its ratio from the moved temperature only, and its NBM and RRFS snowfall from their water, superseded by ADR-0317
+status: proposed; its ratio from the moved temperature only, and its NBM and RRFS snowfall from their water, superseded by ADR-0317; its split moving from the model's own superseded by ADR-0330, but for NBM and RRFS
 date: 2026-12-30
 ---
 
