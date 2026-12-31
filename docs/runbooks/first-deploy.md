@@ -294,9 +294,17 @@ grep -rq MEDI_GOOGLE_CLIENTSECRET apps/web/app apps/web/lib && echo ready
    gh workflow run deploy-prod.yml
    ```
 
+7. **Check that sessions can renew.** People stay signed in through Google's Token Service API ([ADR-0223](../architecture/adr/0223-session-renewal-with-a-refresh-cookie.md)), which adding Firebase normally turns on:
+
+   ```sh
+   gcloud services list --enabled --filter=config.name=securetoken.googleapis.com   # one line
+   ```
+
+   No line: run `gcloud services enable securetoken.googleapis.com`. If the Firebase web API key is restricted to some APIs (Google Cloud console, Credentials), Token Service API must be one of them. Without either, everyone is signed out after an hour, and the web logs say `session renewal answered 403`.
+
 ## Step 11: invite people
 
-The list is in Firestore, and only you can change it. Add yourself first, from `apps/api`. After that, invite people on the site: open Areas, then "Invite people to Medi" ([invites](../features/invites.md)). The link shows for `owner_email` in `terraform.tfvars`, or `alert_email` when that is empty.
+The list is in Firestore, and only you can change it. Add yourself first, from `apps/api`. After that, invite people on the site: open Areas, then "Admin" ([invites](../features/invites.md)). The link shows for `owner_email` in `terraform.tfvars`, or `alert_email` when that is empty.
 
 ```sh
 export GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)   # lasts an hour

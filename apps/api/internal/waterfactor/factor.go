@@ -1,5 +1,5 @@
 // Package waterfactor works out a water factor per saved location and weather model from the nightly
-// forecast scores (MEDI-355, ADR-0181): how much more, or less, water the station paired with the
+// forecast scores (MEDI-355, ADR-0209): how much more, or less, water the station paired with the
 // location measured than the model forecast a day ahead. Mountain forecasts give too little water, so a
 // later change can multiply a forecast by its factor. Nothing applies the factor yet.
 //

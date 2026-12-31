@@ -62,9 +62,12 @@ type table struct {
 	recent map[string][]snowpack.Reading
 	// daily is each station's last reading of each UTC day, oldest first.
 	daily map[string][]dailyValue
-	// lastDate is the newest UTC day with a row, not after fetchedAt's day.
-	lastDate  string
-	fetchedAt time.Time
+	// columns is every station the file has a column for, whether or not it has a value.
+	columns map[string]bool
+	// firstDate and lastDate are the oldest and newest UTC days with a row, not after fetchedAt's day. Both
+	// are empty when there is none.
+	firstDate, lastDate string
+	fetchedAt           time.Time
 }
 
 type dailyValue struct {
@@ -108,7 +111,7 @@ func parseReadings(body []byte, f File, fetchedAt time.Time) (*table, error) {
 	cutoff := fetchedAt.Add(-keepBefore)
 	recent := map[string][]snowpack.Reading{}
 	daily := map[string]map[string]dailyValue{}
-	today, lastDate := fetchedAt.UTC().Format(dateLayout), ""
+	today, firstDate, lastDate := fetchedAt.UTC().Format(dateLayout), "", ""
 	for rows := 0; ; rows++ {
 		record, err := r.Read()
 		if errors.Is(err, io.EOF) {
@@ -126,8 +129,11 @@ func parseReadings(body []byte, f File, fetchedAt time.Time) (*table, error) {
 			continue
 		}
 		date := at.Format(dateLayout)
-		if date > lastDate && date <= today {
-			lastDate = date
+		if date <= today {
+			if firstDate == "" || date < firstDate {
+				firstDate = date
+			}
+			lastDate = max(lastDate, date)
 		}
 		for i := 1; i < len(record) && i < len(ids); i++ {
 			if ids[i] == "" {
@@ -155,7 +161,8 @@ func parseReadings(body []byte, f File, fetchedAt time.Time) (*table, error) {
 		}
 	}
 
-	t := &table{recent: recent, daily: map[string][]dailyValue{}, lastDate: lastDate, fetchedAt: fetchedAt}
+	t := &table{recent: recent, daily: map[string][]dailyValue{}, columns: seen,
+		firstDate: firstDate, lastDate: lastDate, fetchedAt: fetchedAt}
 	for id := range recent {
 		sort.SliceStable(recent[id], func(i, j int) bool { return recent[id][i].Time.Before(recent[id][j].Time) })
 	}

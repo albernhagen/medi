@@ -2100,7 +2100,18 @@ export function toApiTownForecast(body: unknown): ApiTownForecast | undefined {
   };
 }
 
-/** One percentile spread: five finite numbers in order and a member count, or null. */
+/** How far below zero the low end of a spread or day range may be and still be read as zero. */
+const BELOW_ZERO_TOLERANCE = 0.05;
+
+/** A value just below zero as zero (Open-Meteo sends such snowfall, MEDI-618); any other as it is. */
+function nearZero(n: number): number {
+  return n < 0 && n >= -BELOW_ZERO_TOLERANCE ? 0 : n;
+}
+
+/**
+ * One percentile spread: five finite numbers in order and a member count, or null. A value just
+ * below zero is read as zero.
+ */
 function spreadOf(value: unknown): ApiSpread | null | undefined {
   if (value === null) return null;
   if (!isRecord(value)) return undefined;
@@ -2110,7 +2121,14 @@ function spreadOf(value: unknown): ApiSpread | null | undefined {
   const [p10, p25, p50, p75, p90] = p as number[];
   if (!(p10! <= p25! && p25! <= p50! && p50! <= p75! && p75! <= p90!)) return undefined;
   if (!Number.isInteger(members) || members < 0) return undefined;
-  return { p10: p10!, p25: p25!, p50: p50!, p75: p75!, p90: p90!, members };
+  return {
+    p10: nearZero(p10!),
+    p25: nearZero(p25!),
+    p50: nearZero(p50!),
+    p75: nearZero(p75!),
+    p90: nearZero(p90!),
+    members,
+  };
 }
 
 function spreadsOf(value: unknown, length: number): (ApiSpread | null)[] | undefined {
@@ -2148,8 +2166,8 @@ function chancesOf(value: unknown): ApiChance[] | undefined {
 }
 
 /**
- * One day's snowfall range: three amounts in order with a member count. 0 members (with nulls),
- * null, or no field at all from an older API, is no range.
+ * One day's snowfall range: three amounts in order with a member count, a low end just below zero
+ * read as zero. 0 members (with nulls), null, or no field at all from an older API, is no range.
  */
 function daySnowfallOf(value: unknown): ApiDaySnowfall | null | undefined {
   if (value === undefined || value === null) return null;
@@ -2159,10 +2177,10 @@ function daySnowfallOf(value: unknown): ApiDaySnowfall | null | undefined {
   if (members === 0) {
     return value.p10 === null && value.p50 === null && value.p90 === null ? null : undefined;
   }
-  const [p10, p50, p90] = [value.p10, value.p50, value.p90].map(amount);
+  const [p10, p50, p90] = [value.p10, value.p50, value.p90].map(finite);
   if (p10 === undefined || p50 === undefined || p90 === undefined) return undefined;
-  if (!(p10 <= p50 && p50 <= p90)) return undefined;
-  return { p10, p50, p90, members };
+  if (!(p10 <= p50 && p50 <= p90) || p10 < -BELOW_ZERO_TOLERANCE) return undefined;
+  return { p10: nearZero(p10), p50: nearZero(p50), p90: nearZero(p90), members };
 }
 
 function probabilityModel(value: unknown, hours: number, dates: string[]) {

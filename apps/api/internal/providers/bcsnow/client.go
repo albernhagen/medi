@@ -1,9 +1,10 @@
 // Package bcsnow reads British Columbia's Automated Snow Weather Stations: the province's station list from
 // its open map service, the current water year's hourly readings from four CSV files, and every station's
-// daily snow water from two more, this season's and the archive back to 1967 (MEDI-474). None needs a key.
-// The data is under the Open Government Licence - British Columbia, which asks for attribution (MEDI-354,
-// ADR-0174). It implements snowpack.HourlyNetwork and snowpack.WaterRecordNetwork and converts every value to
-// inches, feet and degrees F.
+// daily snow water from two more, this season's and the archive back to 1967 (MEDI-474). A seventh file, the
+// hourly precipitation archive since 2003, is read only for WaterBetween (MEDI-366, ADR-0215). None needs a
+// key. The data is under the Open Government Licence - British Columbia, which asks for attribution (MEDI-354,
+// ADR-0174). It implements snowpack.HourlyNetwork, snowpack.WaterRecordNetwork and benchmark.StationWater, and
+// converts every value to inches, feet and degrees F.
 package bcsnow
 
 import (
@@ -24,7 +25,7 @@ const (
 	readingsBaseURL = "https://www.env.gov.bc.ca/wsd/data_searches/snow/asws/data/"
 	stationsURL     = "https://openmaps.gov.bc.ca/geo/pub/WHSE_WATER_MANAGEMENT.SSL_SNOW_ASWS_STNS_SP/ows?service=WFS&version=2.0.0&request=GetFeature&typeName=WHSE_WATER_MANAGEMENT.SSL_SNOW_ASWS_STNS_SP&outputFormat=application/json&srsName=EPSG:4326"
 
-	// Timeout bounds one request.
+	// Timeout bounds one request, except the precipitation archive's (PrecipArchiveTimeout).
 	Timeout = 20 * time.Second
 	// MaxCSVBytes caps one readings file. On 2026-12-29 each was 0.8 to 1.6 MB for about 2,160 hours and
 	// grows by one row an hour; the largest reaches about 6.5 MB by the end of September.
@@ -37,7 +38,7 @@ const (
 	StationsTTL = 24 * time.Hour
 	// DailyCallCap is the most calls one API process makes to www.env.gov.bc.ca and openmaps.gov.bc.ca
 	// together in one UTC day (MEDI-371, ADR-0176). With the caches, normal use is at most 5 files an hour
-	// (the 4 readings files and the daily snow water), the archive and the list once a day, 122 calls; the
+	// (the 4 readings files and the daily snow water), the 2 archives and the list once a day, 123 calls; the
 	// rest leaves room for retries after failures.
 	DailyCallCap = 300
 	// retryTTL is how long a first failure is remembered, so a source that is down is not asked on every
@@ -63,7 +64,8 @@ const (
 	SnowWater File = "SW"
 	// SnowDepth is snow depth, in centimetres.
 	SnowDepth File = "SD"
-	// Precipitation is cumulative precipitation since the water year began, in millimetres.
+	// Precipitation is the gauge's reading, in millimetres. It rises with precipitation and drops when the
+	// gauge is emptied, at any time of year. It does not restart on October 1 (ADR-0215).
 	Precipitation File = "PC"
 	// AirTemp is air temperature, in degrees C.
 	AirTemp File = "TA"
@@ -81,10 +83,10 @@ type Client struct {
 
 	tables   *ttlcache.Cache[*table]
 	stations *ttlcache.Cache[[]snowpack.NetworkStation]
-	// dailyWater and archive are the daily snow water files (MEDI-474); archiveLast keeps the last good
-	// archive.
+	// dailyWater is this season's daily snow water file (MEDI-474). archives holds the snow water and the
+	// precipitation archive; archiveLast keeps the last good copy of each.
 	dailyWater  *ttlcache.Cache[*waterFile]
-	archive     *ttlcache.Cache[archiveResult]
+	archives    *ttlcache.Cache[archiveResult]
 	archiveLast *archiveCache
 }
 
@@ -110,8 +112,8 @@ func newClient(httpClient *http.Client, readingsBase, stations string, logger *s
 		tables:          ttlcache.New[*table](4),
 		stations:        ttlcache.New[[]snowpack.NetworkStation](1),
 		dailyWater:      ttlcache.New[*waterFile](1),
-		archive:         ttlcache.New[archiveResult](1),
-		archiveLast:     &archiveCache{},
+		archives:        ttlcache.New[archiveResult](2),
+		archiveLast:     &archiveCache{lastGood: map[string]*waterFile{}},
 	}
 }
 
@@ -167,7 +169,7 @@ func (c *Client) Readings() (snowpack.NetworkReadings, error) {
 	return out, nil
 }
 
-// DailyWater returns one station's snow water and cumulative precipitation for each UTC day of the water
+// DailyWater returns one station's snow water and precipitation gauge reading for each UTC day of the water
 // year, the last reading of the day, oldest first. There is one entry for every day from the station's first
 // reading to the files' newest day (at most maxDays); a value with no valid reading that day is nil, never 0.
 // Both files are read from the cache, so asking for many stations downloads each file once. It fails when
@@ -315,7 +317,7 @@ func httpsOnly(req *http.Request, via []*http.Request) error {
 // get fetches u and returns its body, at most maxBytes.
 func (c *Client) get(u string, maxBytes int64) ([]byte, error) {
 	var body []byte
-	err := c.stream(u, maxBytes, func(r io.Reader) error {
+	err := c.stream(u, maxBytes, c.httpClient.Timeout, func(r io.Reader) error {
 		var err error
 		body, err = io.ReadAll(r)
 		if err != nil {
@@ -327,8 +329,8 @@ func (c *Client) get(u string, maxBytes int64) ([]byte, error) {
 }
 
 // stream fetches u and hands its body to read as it arrives. A body over maxBytes fails, whatever read
-// returned.
-func (c *Client) stream(u string, maxBytes int64, read func(io.Reader) error) error {
+// returned. timeout bounds the whole request, the body included.
+func (c *Client) stream(u string, maxBytes int64, timeout time.Duration, read func(io.Reader) error) error {
 	if first, ok := c.calls.take(c.now()); !ok {
 		if first {
 			c.logger.Warn("reached the daily cap of calls to British Columbia's snow data hosts; none until the next UTC day",
@@ -336,7 +338,10 @@ func (c *Client) stream(u string, maxBytes int64, read func(io.Reader) error) er
 		}
 		return fmt.Errorf("%w (%d calls); no more until the next UTC day", ErrDailyCap, c.calls.limit)
 	}
-	resp, err := c.httpClient.Get(u)
+	// A copy with its own timeout; it shares the transport and the redirect check.
+	hc := *c.httpClient
+	hc.Timeout = timeout
+	resp, err := hc.Get(u)
 	if err != nil {
 		c.logger.Error("failed to fetch British Columbia snow data", "url", u, "error", err)
 		return fmt.Errorf("failed to fetch %s: %w", u, err)

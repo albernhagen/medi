@@ -47,7 +47,7 @@ type HourlyNetwork interface {
 	// Readings returns every station's hourly snow depth, snow water and air temperature from at least
 	// BCRecentWindow before now, keyed by station id.
 	Readings() (NetworkReadings, error)
-	// DailyWater returns one station's snow water and cumulative precipitation for each UTC day of the
+	// DailyWater returns one station's snow water and precipitation gauge reading for each UTC day of the
 	// current water year: the last reading of the day, oldest first, one entry for every day from the
 	// station's first reading to the newest day (a day with no reading has nil values, never 0). An unknown
 	// station has no days.
@@ -85,8 +85,9 @@ type NetworkReadings struct {
 	FetchedAt time.Time
 }
 
-// DailyWater is one station's last snow water and cumulative precipitation reading of one UTC day, in
-// inches. A value is nil when the station sent none that day: never 0.
+// DailyWater is one station's last snow water and precipitation gauge reading of one UTC day, in inches. A
+// value is nil when the station sent none that day: never 0. The gauge's reading drops when it is emptied, at
+// any time of year (ADR-0215).
 type DailyWater struct {
 	Date     string
 	WaterIn  *float64

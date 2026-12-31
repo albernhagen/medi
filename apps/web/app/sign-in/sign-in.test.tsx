@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { sessionCookies } from "../../lib/session-renewal";
+import { signOut } from "./actions";
 import { signInFlow, signOutResult, type SignInDeps } from "./flow";
 import {
   afterSignIn,
   MAX_SESSION_SECONDS,
+  readsSession,
   sessionCookieOptions,
   sessionSeconds,
   signInStatus,
@@ -15,6 +18,9 @@ import {
 } from "./session";
 import { SignInView } from "./sign-in-view";
 
+const jar = vi.hoisted(() => ({ set: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: async () => jar }));
+
 const NOW = 1_800_000_000;
 
 /** A token shaped like the emulator's, expiring `inSeconds` from NOW. */
@@ -23,10 +29,13 @@ function token(inSeconds: number): string {
   return `${part({ alg: "none" })}.${part({ exp: NOW + inSeconds })}.`;
 }
 
+/** What the emulator answers for a sign-in: the ID token above and a refresh token. */
+const tokens = (inSeconds: number) => ({ idToken: token(inSeconds), refreshToken: "refresh-1" });
+
 function deps(me: MeAnswer, overrides: Partial<SignInDeps> = {}): SignInDeps {
   return {
     emulatorHost: "firebase-emulators:9099",
-    signInOnEmulator: async () => token(3600),
+    signInOnEmulator: async () => tokens(3600),
     getMe: async () => me,
     nowSeconds: NOW,
     ...overrides,
@@ -43,13 +52,16 @@ describe("signInFlow", () => {
         {
           signInOnEmulator: async (email, host) => {
             calls.push(`${email} ${host}`);
-            return token(3600);
+            return tokens(3600);
           },
         },
       ),
     );
     expect(calls).toEqual(["friend@example.com firebase-emulators:9099"]);
-    expect(result).toEqual({ session: { token: token(3600), maxAge: 3600 }, location: "/areas" });
+    expect(result).toEqual({
+      session: { token: token(3600), maxAge: 3600, refreshToken: "refresh-1" },
+      location: "/areas",
+    });
   });
 
   it("GivenAnEmailNotOnTheList_WhenSigningIn_ThenClearsTheSessionAndSaysNotInvited", async () => {
@@ -67,7 +79,7 @@ describe("signInFlow", () => {
       ["friend@example.com", deps(me, { signInOnEmulator: async () => null }), "failed"],
       ["friend@example.com", deps({ kind: "signed-out" }), "failed"],
       ["friend@example.com", deps({ kind: "unavailable" }), "failed"],
-      ["friend@example.com", deps(me, { signInOnEmulator: async () => token(-5) }), "failed"],
+      ["friend@example.com", deps(me, { signInOnEmulator: async () => tokens(-5) }), "failed"],
     ];
     for (const [email, d, status] of cases) {
       expect(await signInFlow(email, d)).toEqual({
@@ -79,6 +91,15 @@ describe("signInFlow", () => {
 
   it("GivenSignOut_ThenClearsTheSessionAndSaysSignedOut", () => {
     expect(signOutResult()).toEqual({ session: null, location: "/sign-in?status=signed-out" });
+  });
+
+  it("GivenASession_WhenSigningOut_ThenBothCookiesAreCleared", async () => {
+    await expect(signOut()).rejects.toMatchObject({ digest: expect.stringContaining("/sign-in") });
+    const cleared = expect.objectContaining({ maxAge: 0, expires: new Date(0), path: "/" });
+    expect(jar.set.mock.calls).toEqual([
+      ["medi_session", "", cleared],
+      ["medi_refresh", "", cleared],
+    ]);
   });
 });
 
@@ -103,6 +124,36 @@ describe("session rules", () => {
       maxAge: 60,
     });
     expect(sessionCookieOptions(60, true).secure).toBe(false);
+  });
+
+  it("GivenARefreshToken_WhenSettingTheCookies_ThenHttpOnlySecureAndThirtyDaysPastTheLastUse", () => {
+    const session = { token: "a.b.c", maxAge: 3600, refreshToken: "refresh-1" };
+    const locked = { httpOnly: true, sameSite: "lax", secure: true, path: "/" };
+    expect(sessionCookies(session, false)).toEqual([
+      { name: "medi_session", value: "a.b.c", options: { ...locked, maxAge: 3600 } },
+      // The ID token's hour is added, because the cookie is set again only when that token is.
+      {
+        name: "medi_refresh",
+        value: "refresh-1",
+        options: { ...locked, maxAge: 30 * 86_400 + 3600 },
+      },
+    ]);
+  });
+
+  it("GivenNoRefreshToken_WhenSettingTheCookies_ThenAnotherAccountsRefreshCookieIsCleared", () => {
+    const [, refresh] = sessionCookies({ token: "a", maxAge: 60, refreshToken: null }, false);
+    expect(refresh).toMatchObject({ name: "medi_refresh", value: "", options: { maxAge: 0 } });
+  });
+
+  it("GivenARequest_WhenAskingIfItReadsTheSession_ThenNotTheOnesThatSetItOrTheIcons", () => {
+    for (const path of ["/areas", "/", "/nope", "/sign-in", "/search/places"]) {
+      expect(readsSession("GET", path)).toBe(true);
+    }
+    expect(readsSession("POST", "/areas")).toBe(true);
+    expect(readsSession("POST", "/sign-in")).toBe(false);
+    for (const path of ["/sign-in/google", "/sign-in/callback", "/icon.svg", "/apple-icon"]) {
+      expect(readsSession("GET", path)).toBe(false);
+    }
   });
 
   it("GivenInput_WhenReadingTheEmailAndStatus_ThenOnlyKnownShapesPass", () => {

@@ -233,4 +233,8 @@ func TestFirestoreRules_GivenTheRepoRules_ThenEveryClientReadAndWriteIsDenied(t 
 	if !strings.Contains(string(raw), "match /{document=**}") {
 		t.Error("the deny rule does not cover every document")
 	}
+	// Collections are listed in the docs, so a new one needs no edit to the rules (MEDI-597).
+	if !strings.Contains(string(raw), "docs/architecture/data.md") {
+		t.Error("the comment does not link to the list of collections")
+	}
 }

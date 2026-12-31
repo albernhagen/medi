@@ -1,6 +1,7 @@
 // Real Google sign-in, apart from Next.js (MEDI-202, ADR-0095): a server-side OAuth code flow with
 // state, nonce and PKCE. The route handlers in google/route.ts and callback/route.ts pass in the
 // adapters and apply the result to cookies and the redirect. No Firebase browser SDK.
+import type { FirebaseTokens } from "../../lib/session-renewal";
 import { keepIfInvited, type SignInDeps, type SignInResult } from "./flow";
 import { returnPath, signInPath, type GoogleSettings } from "./session";
 
@@ -98,8 +99,8 @@ export type GoogleCallbackDeps = Pick<SignInDeps, "getMe" | "nowSeconds"> & {
   clientId: string;
   /** Google's token endpoint: the code and verifier for Google's ID token, or null. */
   exchangeCode: (code: string, verifier: string) => Promise<string | null>;
-  /** Firebase's signInWithIdp: Google's ID token and the raw nonce for a Firebase ID token, or null. */
-  signInWithIdp: (googleIdToken: string, rawNonce: string) => Promise<string | null>;
+  /** Firebase's signInWithIdp: Google's ID token and the raw nonce for Firebase's tokens, or null. */
+  signInWithIdp: (googleIdToken: string, rawNonce: string) => Promise<FirebaseTokens | null>;
   log: (message: string) => void;
 };
 
@@ -195,7 +196,7 @@ export async function finishGoogleSignIn(
     return fail("google ID token does not fit this flow");
   }
 
-  const token = await deps.signInWithIdp(googleIdToken, nonce);
-  if (!token) return { session: null, location: signInPath(next, "failed") };
-  return keepIfInvited(token, deps, next);
+  const tokens = await deps.signInWithIdp(googleIdToken, nonce);
+  if (!tokens) return { session: null, location: signInPath(next, "failed") };
+  return keepIfInvited(tokens, deps, next);
 }

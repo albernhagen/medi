@@ -1,9 +1,7 @@
-// The owner's invites page (MEDI-362, ADR-0149), apart from Next.js and the network: the port the
+// The owner's invite list (MEDI-362, ADR-0149), apart from Next.js and the network: the port the
 // API client implements and the sentence for each outcome. The API's routes and codes are in
 // docs/features/invites.md.
 import { testAccountEmail } from "../sign-in/session";
-
-export const INVITES_PATH = "/invites";
 
 /** The invited emails in alphabetical order, and the owner's own, which can't be removed. */
 export type InvitesResult =

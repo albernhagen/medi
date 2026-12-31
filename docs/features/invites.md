@@ -4,11 +4,14 @@ Medi lets in only the emails on its invite list. The list lives in the Firestore
 
 ## Product
 
-The owner is the one account `MEDI_OWNEREMAIL` names. Their Areas page ends with "Invite people to Medi", which opens `/invites`. For anyone else there is no link, and the page is a 404.
+The owner is the one account `MEDI_OWNEREMAIL` names. Their Areas page ends with "Admin", which opens `/admin`, the page for what only the owner may do. Invites is its first section. For anyone else there is no link, and the page is a 404. The old address, `/invites`, sends the owner to `/admin` and is a 404 for anyone else. A signed-out visitor to either goes to sign-in, and lands on Areas after it.
+
+When Medi can't check who is asking (the API is down or times out), both addresses say only "This page didn't load. Reload it in a few minutes." This can also happen on the reload after a change; reload later to see the list as saved.
 
 - **Invite a friend:** type the email of their Google account and press Invite. They can sign in at once, or within 5 seconds if they just tried, and get a welcome email with their address, a link to Medi and how to start.
 - **The email didn't go:** the person is still invited, and the page says why no email was sent. "Send welcome again" sends another. Two presses within a minute send one email, and at most 20 go out in a UTC day; every press counts.
 - **Remove a friend:** press Remove, then confirm. Within 60 seconds every API request with their token gets 403 `not_invited`, and the sign-in page says the email isn't invited. Their saved areas are kept. The owner can't remove themselves.
+- **The list didn't load:** the Invites section says so. The Admin heading and any other section stay.
 - **See the list:** every invited email in alphabetical order, with the count. The page stops at 100 people, because the daily email refuses to run past that.
 - **The change failed:** the page says it didn't go through. When no answer came back, it says it couldn't confirm the change; the list shows what is saved.
 - **Database down:** every signed-in route answers 503 `invites_unavailable`, and the sign-in page says "Sign-in didn't work. Try again in a few minutes." Nobody new gets in. Someone the API checked in the last 60 seconds keeps working until that minute is up.
@@ -54,7 +57,8 @@ A bad email is 400 `invalid_email`. 503 `invites_unavailable` means Firestore co
 ## Architecture
 
 - **Managing the list** (`apps/api/internal/invites`): `Service` lists, invites and removes over the `Store` and `Mailer` ports, and holds the welcome email's text. `apps/api/cmd/api/invites.go` has the routes and the owner check.
-- **Web** (`apps/web/app/invites`): the page and its server actions, which send the session's token to the API.
+- **Web** (`apps/web/app/invites`): the list's view and its server actions, which send the session's token to the API.
+- **Admin page** (`apps/web/app/admin`): `page.tsx` calls `ownerCheck` (`load.ts`, over `GET /me`) before it renders anything ([ADR-0220](../architecture/adr/0220-owner-pages-check-the-owner-first.md)). Each section is its own async component in its own Suspense boundary (`invites-section.tsx`); add later ones under Invites. `app/invites/page.tsx` runs the same check and redirects to `/admin`.
 
 - **Port** (`apps/api/internal/auth`): `InviteList.IsInvited`, `InviteID` (hex SHA-256 of the normalised email, the document ID) and `ErrInvitesUnavailable`. `Service.Me` asks the list after the token checks out, remembers a yes for `InviteCacheTTL` (60 seconds) and a no for `NotInvitedCacheTTL` (5 seconds), at most 1,000 emails. Requests for one email that arrive together share one lookup.
 - **Adapter** (`apps/api/internal/auth/firestoreinvites`): Google's Go Firestore client ([ADR-0168](../architecture/adr/0168-invite-list-over-googles-go-firestore-client.md)). `IsInvited`, `Add` (writes `email` and `addedAt`), `Remove` and `List` (an error past 3,000). 5 seconds for each, retries included. The API and the digest use Application Default Credentials, the `invite` command `GOOGLE_OAUTH_ACCESS_TOKEN`; the emulator gets the admin token `owner`. Errors hold only Firestore's status code, because its messages name the document, whose ID is the email's hash.
@@ -62,4 +66,4 @@ A bad email is 400 `invalid_email`. 503 `invites_unavailable` means Firestore co
 - **Config** (`apps/api/internal/config`): reads `FIRESTORE_EMULATOR_HOST`. The API refuses to start with it unless it is local and the project starts with `demo-`, and refuses the Auth emulator without it.
 - **Command** (`apps/api/cmd/invite`): checks every argument before it opens the store.
 - **Rules** (`firestore.rules`, loaded by `firebase.json`): deny every client read and write.
-- Tests: `apps/api/internal/auth/auth_test.go`, `apps/api/internal/auth/firestoreinvites/firestoreinvites_test.go` (a fake collection, Google's client over the fake server in `invitestest`, and a check of `firestore.rules`), `apps/api/internal/invites/invites_test.go`, `apps/api/cmd/api/invites_test.go`, `apps/web/app/invites/*.test.ts*`, `apps/api/cmd/invite/main_test.go`, `apps/api/cmd/api/me_test.go`, `apps/api/internal/config/config_test.go`. With the emulator up: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go test -tags integration ./internal/auth/firestoreinvites/` checks add, list and remove, and that the rules refuse a client without admin rights.
+- Tests: `apps/api/internal/auth/auth_test.go`, `apps/api/internal/auth/firestoreinvites/firestoreinvites_test.go` (a fake collection, Google's client over the fake server in `invitestest`, and a check of `firestore.rules`), `apps/api/internal/invites/invites_test.go`, `apps/api/cmd/api/invites_test.go`, `apps/web/app/invites/*.test.ts`, `apps/web/app/admin/page.test.tsx`, `apps/api/cmd/invite/main_test.go`, `apps/api/cmd/api/me_test.go`, `apps/api/internal/config/config_test.go`. With the emulator up: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go test -tags integration ./internal/auth/firestoreinvites/` checks add, list and remove, and that the rules refuse a client without admin rights.

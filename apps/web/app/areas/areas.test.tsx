@@ -467,7 +467,7 @@ describe("Rename and Delete on the forecast page (MEDI-317)", () => {
 describe("dashboard at 360 px", () => {
   const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
   it("GivenA60CharacterName_WhenStyled_ThenRowsAndSaveAreaWrapInsteadOfScrolling", () => {
-    // The invites page still lists people with .area-list; the old row rules are gone.
+    // The invite list still uses .area-list; the old row rules are gone.
     expect(css).not.toMatch(/\.area-row|\.area-manage/);
     expect(css).toMatch(/\.area-actions \{[^}]*flex-wrap: wrap;/);
     expect(css).toMatch(
@@ -476,6 +476,11 @@ describe("dashboard at 360 px", () => {
     expect(css).toMatch(/\.save-area \{[^}]*min-width: 0;/);
     expect(css).toMatch(/\.save-area p \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
     expect(css).not.toContain(".add-area");
+  });
+
+  it("GivenTheAdminPagesLongEmail_WhenStyled_ThenItWrapsInsteadOfScrolling", () => {
+    expect(css).toMatch(/\.invite-email \{[^}]*overflow-wrap: anywhere;/);
+    expect(css).toMatch(/\.area-confirm \{[^}]*overflow-wrap: anywhere;/);
   });
 
   it("GivenTheTable_WhenStyled_ThenCellsBreakBetweenWordsTheNoticeWrapsAndEveryCellKeepsThreeLines", () => {

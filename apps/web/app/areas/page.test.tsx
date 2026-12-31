@@ -742,3 +742,26 @@ describe("ForecastPage opened from a search result (MEDI-488)", () => {
     expect(shown.title).toBe("<img src=x onerror=alert(1)> | Medi");
   });
 });
+
+describe("the owner's Admin link (MEDI-606)", () => {
+  const pageFor = async (me: Record<string, unknown>) => {
+    const api = fakeApi({});
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      new URL(url).pathname === "/me" ? reply(me) : api(url, init),
+    );
+    const { prelude } = await prerender(await AreasPage());
+    return new Response(prelude).text();
+  };
+
+  it("GivenTheOwner_WhenAreasOpens_ThenThePageEndsWithAdmin", async () => {
+    const html = await pageFor({ uid: "u", email: "owner@example.com", owner: true });
+    expect(html).toContain('<p class="admin-link"><a href="/admin">Admin</a></p>');
+    expect(html).not.toContain("Invite people");
+    expect(html).not.toContain('href="/invites"');
+  });
+
+  it("GivenAnyoneElse_WhenAreasOpens_ThenThereIsNoAdminLink", async () => {
+    const html = await pageFor({ uid: "u", email: "friend@example.com" });
+    expect(html).not.toContain('href="/admin"');
+  });
+});

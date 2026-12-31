@@ -1,19 +1,33 @@
-**Firestore** (only the Firestore emulator today, project `demo-medi`; the prod database comes with the first deploy). The Go API reads and writes it over Firestore's REST API. `firestore.rules` deny every client, so browsers never touch it.
+**Firestore** (the emulator on a developer machine, project `demo-medi`; the prod project's database in the cloud). Only Medi's own services reach it: the API and its jobs and commands. `firestore.rules` deny every client, so browsers never touch it.
 
-- `invites`: the invite list of emails allowed to sign in. Written by the API for the owner (ADR-0149) and by the `invite` command, read by the API on signed-in requests (a yes is remembered 60 seconds, a no 5 seconds).
-- `users/{uid}/areas/{areaId}`: each user's saved areas (name and point), at most 25 per user. The limit is checked in a transaction.
-- `claudeCalls/{YYYY-MM-DD}`: the day's count of Claude requests, so the daily cap holds across restarts and instances.
-- `digestSent/{date}_{email hash}`: a record claimed before each digest, so each person gets at most one a day (date in America/Denver, ADR-0090).
-- `digestSends/{YYYY-MM-DD}`: the day's count of emails sent through Resend, for its daily cap (ADR-0088). Digests and welcome emails share it.
-- `welcomeSends/{YYYY-MM-DD}`: the day's count of welcome emails, at most 20 (ADR-0149).
-- `summaries/{shareKey}`: one stored AI summary per forecast point, time zone and avalanche zone, with a hash of its inputs. It is replaced when the inputs change and the stored one is at least 6 hours old, or sooner when a new day starts or its avalanche forecast expires or is replaced. It holds no avoid list: that is built from the center's forecast when the summary is served.
-- `videoTranscripts/{videoId}`: a transcript of each Chris Tomer video, and `geminiCalls/{YYYY-MM-DD}`, the day's Gemini requests (ADR-0146).
-- `videoSummaries/{videoId}-{place hash}`: what one video says for one county, written once; an empty text means it says nothing, or that two answers could not be used. `videoSummaryRuns/{videoId}` holds a hash of the saved points the job wrote that video for, so later runs look up no places. `videoSummaryCalls/{YYYY-MM-DD}` counts the Claude requests made for them, at most 15 a day, which `claudeCalls` counts too (ADR-0189).
-- `forecastRecords/{point}_{date}`: what each model forecast for one saved point (rounded to 0.01 degrees) on one date, as daily water and snow for up to 15 days. The `forecastcheck` job writes them from the saved forecasts. They never expire (ADR-0167).
-- `stationSnowWater/{network}_{stationId}_{date}`, such as `AB_05BB803_2026-12-30`: the water standing in the snow at one Alberta station on one day (`waterMm`), when the station read it (`readAt`, dated in Mountain Standard Time) and when Medi saved it (`recordedAt`). The digest job writes it, because the province publishes only 5 days; `GET /snow/season` reads a season by document ID. It is the only copy and never expires. `measuredWater` is separate: it holds daily gains (ADR-0204).
-- `waterFactors/{point}`: one saved point's water factor per weather model (measured water over forecast water, 0.8 to 2.0), its station and period. Worked out from the nightly forecast scores and replaced each run; removed when the point no longer qualifies (ADR-0181). While no point has fresh scores they are kept, for at most 30 days after the point's last scored day (ADR-0208).
+Every collection is listed here, one line each. A new collection gets its line here, not in `firestore.rules`.
 
-**Firebase Auth** holds user accounts (its emulator today). The web server keeps the Firebase ID token in an HttpOnly cookie (`medi_session`, at most an hour).
+- `invites`: the emails allowed to sign in. Written by the API for the owner and by the `invite` command; read by the API on signed-in requests (a yes is remembered 60 seconds, a no 5 seconds) (ADR-0066, ADR-0149).
+- `users/{uid}`: one document per user with saved areas; `areasChangedAt` makes two saves at once conflict. Written by the API (ADR-0067).
+- `users/{uid}/areas/{areaId}`: a user's saved areas (name and point), at most 25, checked in a transaction. Written by the API (ADR-0067).
+- `places/{placeId}`: one named point that saved areas point at, shared by all users. Written by the API, the only reader too (ADR-0135).
+- `summaries/{shareKey}`: one AI summary per forecast point, time zone and avalanche zone, with a hash of its inputs. It is replaced when the inputs change and it is at least 6 hours old, or sooner when a new day starts or its avalanche forecast expires or is replaced. It holds no avoid list: that is built from the center's forecast when served. Written by the API (ADR-0084).
+- `claudeCalls/{YYYY-MM-DD}`: the day's Claude requests, so the daily cap holds across restarts and instances. Written by the API and the video job (ADR-0079).
+- `openMeteoAnswers/{sha256}`: saved Open-Meteo forecast answers. Written by the API and the digest job (ADR-0115).
+- `apiOpenMeteoCalls/{YYYY-MM-DD}`: the API's Open-Meteo calls for the day. Written by the API (ADR-0115).
+- `digestOpenMeteoCalls/{YYYY-MM-DD}`: the day's Open-Meteo calls across all digest runs. Written by the digest job (ADR-0103).
+- `backfillOpenMeteoCalls/{YYYY-MM-DD}`: the backfill's share of the digest's calls for the day. Written by the digest job (ADR-0182).
+- `digestSent/{date}_{email hash}`: claimed before each digest, so each person gets at most one a day (date in America/Denver). Written by the digest job (ADR-0090).
+- `digestSends/{YYYY-MM-DD}`: the day's emails sent through Resend, for its daily cap; digests and welcome emails share it. Written by the digest job and the API (ADR-0088).
+- `welcomeSends/{YYYY-MM-DD}`: the day's welcome emails, at most 20. Written by the API (ADR-0149).
+- `videoTranscripts/{videoId}`: a transcript of each Chris Tomer video. Written by the video job (ADR-0146).
+- `geminiCalls/{YYYY-MM-DD}`: the day's Gemini requests. Written by the video job (ADR-0146).
+- `videoSummaries/{videoId}-{place hash}`: what one video says for one county, written once; empty text means it says nothing, or two answers could not be used. Written by the video job (ADR-0189).
+- `videoSummaryRuns/{videoId}`: a hash of the saved points the video was written for, so later runs look up no places. Written by the video job (ADR-0189).
+- `videoSummaryCalls/{YYYY-MM-DD}`: the day's Claude requests for video summaries, at most 15, which `claudeCalls` counts too. Written by the video job (ADR-0189).
+- `forecastRecords/{point}_{date}`: what each model forecast for one saved point (rounded to 0.01 degrees) on one date, as daily water and snow for up to 15 days. Never expires. Written by the `forecastcheck` job from saved forecasts (ADR-0167).
+- `forecastBackfill/{point}`: the past water forecasts for one rounded point; the document existing means the point is done. Written by the digest job (ADR-0182).
+- `measuredWater/{triplet}_{date}`: the water one SNOTEL or British Columbia snow station gained in a day. Written by the digest job (ADR-0148, ADR-0178).
+- `measuredWaterRuns/{date}`: the days already recorded in `measuredWater`. Written by the digest job (ADR-0148).
+- `stationSnowWater/{network}_{stationId}_{date}`, such as `AB_05BB803_2026-12-30`: the water standing in the snow at one Alberta station on one day (`waterMm`), when the station read it (`readAt`, dated in Mountain Standard Time) and when Medi saved it (`recordedAt`). The only copy, because the province publishes 5 days; it never expires and `GET /snow/season` reads it. `measuredWater` holds gains instead. Written by the digest job (ADR-0204).
+- `waterFactors/{point}`: one saved point's water factor per weather model (measured over forecast water, 0.8 to 2.0), its station and period. A run replaces it, and removes it when the point no longer qualifies, but never because the scores list is empty; a point with no fresh scores keeps it at most 30 days. Written by `internal/waterfactor`, which no job calls yet (ADR-0208, ADR-0209).
+
+**Firebase Auth** holds user accounts (its emulator today). The web server keeps no session itself: the browser holds the Firebase ID token (`medi_session`, at most an hour) and Firebase's refresh token (`medi_refresh`, 30 days after last use), both in HttpOnly cookies ([ADR-0223](adr/0223-session-renewal-with-a-refresh-cookie.md)).
 
 **In-memory state in the API** (lost on restart):
 

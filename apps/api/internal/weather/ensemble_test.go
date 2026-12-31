@@ -921,3 +921,40 @@ func TestProbabilityService_GivenAStationFit_WhenAtAnotherElevation_ThenTheMoved
 		t.Errorf("ensemble requests = %v, forecast calls = %d; want two and one", provider.requests, forecasts.calls)
 	}
 }
+
+// Open-Meteo's GFS ensemble sends some members' snowfall a little below 0 (MEDI-618). The file is the
+// shape of such an answer, read as a saved answer is: raw.
+func TestComputeProbabilities_GivenMembersWithSmallNegativeSnowfall_ThenItCountsAsZero(t *testing.T) {
+	raw, err := os.ReadFile("testdata/openmeteo_ensemble_negative_snowfall_response.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var resp openmeteo.EnsembleAPIResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := computeAtSevenToOne(t, &resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, m := range []ModelProbabilities{modelByID(t, p, EnsembleGFS), p.Combined} {
+		for i, s := range m.SnowTotal {
+			if s.Values[0] < 0 {
+				t.Errorf("%s hour %d snow total = %v, want none below 0", m.Model, i, s.Values)
+			}
+		}
+		day := m.Days[0].Snowfall.Values
+		if day[0] != 0 || !near(day[len(day)-1], 0.7) {
+			t.Errorf("%s day snowfall = %v, want 0 to 0.7", m.Model, day)
+		}
+		last := m.SnowTotal[len(m.SnowTotal)-1].Values
+		if !near(last[len(last)-1], 0.7) {
+			t.Errorf("%s highest snow total = %v, want 0.7: a negative hour takes nothing away", m.Model, last)
+		}
+	}
+	if got := *resp.Hourly.Columns["snowfall_ncep_gefs_seamless"][0]; got != -0.01 {
+		t.Errorf("the answer's snowfall changed to %v", got)
+	}
+}

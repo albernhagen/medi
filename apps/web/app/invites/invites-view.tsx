@@ -1,5 +1,5 @@
 "use client";
-// The invites page's form and list (MEDI-362). One change runs at a time. Remove asks in the row
+// The invite list's form and rows (MEDI-362), shown in the Admin page's Invites section. One change runs at a time. Remove asks in the row
 // first, as deleting an area does. What each change came to shows in the status line above the
 // list; a refused address shows under its field.
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -159,8 +159,7 @@ export function InvitesView({
   }
 
   return (
-    <main className="areas">
-      <h1>Invites</h1>
+    <>
       <p className="muted">
         Only people on this list can sign in to Medi. Each new person gets a welcome email.
       </p>
@@ -189,9 +188,9 @@ export function InvitesView({
           {busy?.what === "invite" ? "Inviting…" : "Invite"}
         </button>
       </form>
-      <h2 ref={heading} tabIndex={-1}>
+      <h3 ref={heading} tabIndex={-1}>
         Invited
-      </h2>
+      </h3>
       <p className="area-notice" role="status">
         {notice}
       </p>
@@ -219,6 +218,6 @@ export function InvitesView({
           <p>The invite list didn&apos;t load. Reload the page in a few minutes.</p>
         </section>
       )}
-    </main>
+    </>
   );
 }
