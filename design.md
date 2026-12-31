@@ -42,9 +42,9 @@ Built today (MEDI-290, MEDI-298): the header, then weather warnings when there a
 **14 days, day by day (MEDI-298)**
 
 - On the ground, above a 1 px rule. A quiet note under the heading says why later ranges narrow, with today's sunrise and sunset.
-- Each day is a button with the shared button outline (1 px rule border, 6 px radius, at least 44 px tall), not a raised card: no fill and no shadow. The stake's day has a 2 px border in the link colour and `aria-pressed`.
+- Each day has the shared button outline (1 px rule border, 6 px radius, at least 44 px tall), not a raised card: no fill and no shadow. Pressing anywhere on it moves the stake, except on the snow type word, which is a button of its own. The stake's day has a 2 px border in the link colour and `aria-pressed`.
 - 7 across above 1000 px, 5 to 1000 px, 3 to 700 px, 2 at 480 px and narrower.
-- In order: weekday and date, the snow range at the day range size, a 4 px bar of the range in the link colour on a rule-coloured track from 0 to 10″, the sky word, high and low, peak gust, and "N of M models" in quiet text.
+- In order: weekday and date, the snow range at the day range size, a 4 px bar of the range in the link colour on a rule-coloured track from 0 to 10″, the snow type word on days 1 to 7, the sky word, high and low, peak gust, and "N of M models" in quiet text.
 
 **Above 1000 px**
 
@@ -81,6 +81,7 @@ Source: Overmorrow's single typeface and few sizes.
 - Sofia Sans Semi Condensed only for the day snow ranges, so "0.7–7.9″" fits a 360 px screen.
 - Tabular figures everywhere, so numbers line up.
 - **Snow, water and snow depth always carry their unit (MEDI-424, Andy 2026-12-29).** Inches are the double prime with no space: 35″, 0.5″. A range writes the mark once, after its higher end: 9–15″. Never " in" and never a bare number. Metric, when a later setting allows it, is centimetres with a space (89 cm, 23–38 cm) and millimetres for water (11 mm). Rounding: one decimal under 1 inch, whole inches above, unless a place says otherwise. `apps/web/lib/units.ts` is the one formatter; the email's plain-text part writes a straight quote (35"). Feet, mph and °F are unchanged.
+- **Snow is the headline number; water is what it is made from (MEDI-426, Andy 2026-12-29).** Never show a water total and a snow total as two equal headings. Water that fell as snow reads "Water in it: 0.8″". A chart or table of water is titled "Water (rain and melted snow)", and its note says in one sentence why it is smaller: "Water is smaller than snow because an inch of water makes about 10 to 20 inches of snow." No bare snow ratio on a day card: the snow type word stands for it.
 - On the web, screen readers hear the unit in words: "9 to 15 inches". The visible 9–15″ is hidden from them and visually hidden words stand in. In the email, the overview table's snow cells have the words as their accessible name; the per-area weather lines are plain text with the mark, to keep a large email inside the mailers' size limit.
 - The device's own fixed-width font only for tables inside an NWS forecast discussion, which the office lays out for fixed-width text (Andy, 2026-12-26). It is not downloaded. Body size on desktop, 14 px on a phone, so the usual table fits without scrolling.
 - Nothing is smaller than 14 px.
@@ -239,7 +240,7 @@ The same in both themes, on the field.
   - The scale starts at 0 to 10″ and grows for bigger storms.
   - With chance bands on (MEDI-300), the bands sit behind the model lines in place of the lowest-model line, the range shading and the dotted middle line.
 - **Snow depth, 128 px tall (MEDI-190):** in both views, the same model lines, dots and stake card in the model colours, over range shading from the lowest to the highest model. No pole and no ensemble bands. The scale starts at 0 and rounds up to at least 10″, with steps that fit up to 200″. Readings in whole inches. A model with no depth at all has no line or reading; when no model has depth, the row is left out. One quiet line in the reading column says the depths are each model's estimate for its grid square, not a measurement.
-- **Snowfall per 6 hours, 112 px tall (MEDI-303):** for each 6-hour block from local midnight, a pale bar (white at 35%) to the highest model in consensus and a bright white bar to the lowest. The reading gives the range, "about 0.20″ of water at 12 to 1", and "rain up to 0.05″" when a model has rain in the block. It replaced water per hour.
+- **Snowfall per 6 hours, 112 px tall (MEDI-303):** for each 6-hour block from local midnight, a pale bar (white at 35%) to the highest model in consensus and a bright white bar to the lowest. The reading gives the range, "Water in it: about 0.20″, at 12 to 1", and "rain up to 0.05″" when a model has rain in the block. It replaced water per hour.
 - **Temperature, 128 px tall:** the same model lines and range shading, a dashed white line labelled "Freezing, 32°F", and feels-like as one dotted white line (MEDI-303).
 - **Freezing level, 128 px tall (MEDI-303):** a line per model that sends it, and a dashed white line at the point's elevation labelled "This point, 11,122 ft". The note says rain can reach the point where a line is above the dashed one; past the models' range the reading says so.
 - **Wind gusts, 148 px tall (MEDI-303):** a gust line per model that sends gusts, the models' middle wind as a 3 px white line, and the direction in words at the stake. A note names the models with no gusts. Arrows above the row point the way the wind blows. With chance bands on and an ensemble that sends gusts, the gust bands sit behind the lines.
@@ -383,7 +384,15 @@ Reuse the existing components before adding one; a new one joins the shared set.
 **Snow by model table**
 
 - Every model by day, in inches. A dash when the model's run ended before the day did.
-- **Totals (MEDI-358):** under the table, its days added up. "Raw total" is the main figure: snow to one decimal at the large single reading size, water to two decimals in body text under it. When a snow station gives the models a factor, "Adjusted for terrain" sits beside it, or under it when the two don't fit, with its snow at the reading size (17 px, 700) and one quiet line naming the factor and the station: "× 0.82, from Red Mountain Pass". The adjusted figure is always set smaller than the raw one and never shown without it. With no factor, one quiet sentence: "No terrain adjustment is available here."
+- The note above it names the quiet number under each model's snow, "Water (rain and melted snow)", and why it is smaller. There is no snow type column: it doesn't fit at 360 px.
+- **Totals (MEDI-358):** under the table, its days added up. "Raw total" is the main figure: snow to one decimal at the large single reading size, "Water (rain and melted snow)" to two decimals in body text under it. When a snow station gives the models a factor, "Adjusted for terrain" sits beside it, or under it when the two don't fit, with its snow at the reading size (17 px, 700) and one quiet line naming the factor and the station: "× 0.82, from Red Mountain Pass". The adjusted figure is always set smaller than the raw one and never shown without it. With no factor, one quiet sentence: "No terrain adjustment is available here."
+
+**Snow type word (MEDI-426)**
+
+- One word for the snow: Wet, Dense, Average, Light or Very light, or "Rain and snow" or "Rain" when rain falls. It sits under the snow bar on a day card, and after "Snow type:" above the storm's detail sentence.
+- Plain text in ink with a dotted underline, the only sign that it can be pressed. Its target is 44 px tall. No colour of its own.
+- Pressing, focusing or hovering it shows its numbers in one line: "0.8″ of water at about 14 to 1 makes 11″ of snow". The line opens under the word on the raised colour with a 1 px rule and the 6 px radius, no shadow, 14 px, over what follows, never wider than its card or column. Escape, moving on or a press elsewhere closes it.
+- The same line is the word's accessible description.
 
 **Sources**
 

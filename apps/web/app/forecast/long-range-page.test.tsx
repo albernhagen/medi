@@ -81,7 +81,7 @@ const ready = probabilityPanel(
 );
 const failed: ProbabilityPanel = { status: "failed", message: "Medi couldn't load them." };
 
-const cards = (html: string) => html.split('<button type="button" class="day-card"').slice(1);
+const cards = (html: string) => html.split('<div class="day-card"').slice(1);
 const strip = (panel?: ProbabilityPanel) =>
   renderToStaticMarkup(<DayStrip cards={view.dayCards} note={view.stripNote} startPanel={panel} />);
 
@@ -264,7 +264,7 @@ describe("the hourly charts past day 7", () => {
     const reading = visible(all.slice(0, all.indexOf('<div class="plot')));
     expect(reading).toContain("Past day 7 this chart shows no model snowfall");
     expect(reading).not.toMatch(/\d″/);
-    expect(reading).not.toContain("of water");
+    expect(reading).not.toContain("Water in it");
     // Inside day 7 the reading keeps the models' range.
     const early = row(field(ready, 30), "Snowfall per 6 hours");
     expect(visible(early.slice(0, early.indexOf('<div class="plot')))).toMatch(

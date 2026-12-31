@@ -5,8 +5,16 @@
 
 import { compassWord } from "./chart-geometry";
 import { length, lengthNumber, lengthRange } from "../../lib/units";
-import { dayName, listWords, mean, type HourlyForecast, type ModelSeries } from "./forecast";
+import {
+  dayName,
+  listWords,
+  mean,
+  waterOver,
+  type HourlyForecast,
+  type ModelSeries,
+} from "./forecast";
 import { isPastSkill, spanRange } from "./long-range";
+import { snowType, type SnowType } from "./snow-math";
 
 /** An hour is snowy when more than half of the models that cover it have at least this, in inches. */
 export const SNOWY_HOUR_INCHES = 0.05;
@@ -42,6 +50,8 @@ export interface Storm {
   models: number;
   /** Index of the middle hour of the storm's heaviest six hours. */
   heaviest: number;
+  /** What kind of snow it is, from the models with every hour (MEDI-426); null when none say. */
+  type: SnowType | null;
 }
 
 export interface StormHeadline {
@@ -49,6 +59,11 @@ export interface StormHeadline {
   headline: string;
   /** Freezing level, peak gust and the low after the storm; null with no storm. */
   detail: string | null;
+  /**
+   * What kind of snow the storm brings, for the detail (MEDI-426). Null with no storm, and for one
+   * that runs past day 7, which has no single total to explain (MEDI-342).
+   */
+  type: SnowType | null;
   /** The smaller snowfall before the storm and the next storm after it; null when neither. */
   more: string | null;
 }
@@ -149,6 +164,13 @@ function measure(
     reached: full.length,
     models: models.length,
     heaviest: start + best + Math.floor((width - 1) / 2),
+    type: snowType(
+      full.map((m) => ({
+        snow: snowOf(m)!,
+        snowWater: waterOver(m, hours, "snowWater"),
+        rainWater: waterOver(m, hours, "rainWater"),
+      })),
+    ),
   };
 }
 
@@ -263,9 +285,11 @@ function writer(hourly: HourlyForecast, now: Date) {
   const today = hourly.times[current]?.slice(0, 10) ?? "";
   const at = (i: number) => dayPart(hourly.times[i]!, today);
   const part = (i: number) => words(at(i));
+  /** The storm has an hour past day 7. */
+  const pastWeek = (storm: Storm) =>
+    isPastSkill(hourly.times[storm.end]?.slice(0, 10) ?? "", today);
   /** The storm's total: a range that never collapses when it reaches past day 7 (MEDI-342). */
-  const range = (storm: Storm) =>
-    rangeWords(storm, isPastSkill(hourly.times[storm.end]?.slice(0, 10) ?? "", today));
+  const range = (storm: Storm) => rangeWords(storm, pastWeek(storm));
   /**
    * "from Friday evening to Sunday morning", "Friday evening", or "now through Sunday morning". A
    * storm the 14 days cut short gives no end: "from Friday evening, still snowing when the 14 days
@@ -285,7 +309,7 @@ function writer(hourly: HourlyForecast, now: Date) {
     storm.reached > 0 && storm.reached < storm.models
       ? `, ${storm.reached} of ${storm.models} models reach it`
       : "";
-  return { part, when, reach, range };
+  return { part, when, reach, range, pastWeek };
 }
 
 function detailSentence(
@@ -352,13 +376,14 @@ export function stormHeadline(
   now: Date,
 ): StormHeadline {
   const storms = findStorms(hourly, now);
-  const { part, when, reach, range } = writer(hourly, now);
+  const { part, when, reach, range, pastWeek } = writer(hourly, now);
   const index = storms.findIndex((s) => s.high >= STORM_INCHES);
   if (index < 0) {
     const next = storms[0];
     return {
       headline: `No storm in the next ${STORM_DAYS} days.`,
       detail: null,
+      type: null,
       more: next ? `Next snow: ${range(next)} ${when(next)}${reach(next)}.` : null,
     };
   }
@@ -385,6 +410,7 @@ export function stormHeadline(
   return {
     headline: `${timing}${heaviest}${disagree}.`,
     detail: detailSentence(hourly, storm, elevationFeet, part),
+    type: pastWeek(storm) ? null : storm.type,
     more: more.length ? more.join(" ") : null,
   };
 }

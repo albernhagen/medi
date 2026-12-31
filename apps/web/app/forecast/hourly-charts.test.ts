@@ -108,7 +108,7 @@ describe("snowfall per 6 hours", () => {
     });
     expect(words).toEqual({
       range: "1.5–3.0″",
-      water: "about 0.20″ of water at 12 to 1",
+      water: "Water in it: about 0.20″, at 12 to 1",
       rain: "rain up to 0.05″",
     });
   });
@@ -136,7 +136,7 @@ describe("snowfall per 6 hours", () => {
       ratio: null,
       rain: null,
     });
-    expect(noRatio).toEqual({ range: null, water: "about 0.10″ of water", rain: null });
+    expect(noRatio).toEqual({ range: null, water: "Water in it: about 0.10″", rain: null });
   });
 });
 

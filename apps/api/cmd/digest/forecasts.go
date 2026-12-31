@@ -428,10 +428,10 @@ func whereOf(locations []string) string {
 	return strings.Join(rest, "; ")
 }
 
-// weatherDay is the lowest and highest snow total and gust across the models, and the wind
-// direction most models give (the first in model order on a tie).
+// weatherDay is the lowest and highest snow total and gust across the models, the snow type word, and
+// the wind direction most models give (the first in model order on a tie).
 func weatherDay(d summary.WeatherDay) digest.WeatherDay {
-	out := digest.WeatherDay{Date: d.Date}
+	out := digest.WeatherDay{Date: d.Date, SnowType: d.SnowType}
 	votes := map[string]int{}
 	best := 0
 	for _, m := range d.Models {

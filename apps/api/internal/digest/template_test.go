@@ -47,7 +47,7 @@ func redMountainForecast() Forecast {
 		Summary: "Snow arrives tonight, but models disagree: 2 to 9 inches by Monday.",
 		Weather: []WeatherDay{
 			{Date: "2026-12-27", Today: true, SnowLowIn: f(0), SnowHighIn: f(0), GustLowMph: f(18), GustHighMph: f(31), WindFrom: "SW"},
-			{Date: "2026-12-28", SnowLowIn: f(2.04), SnowHighIn: f(8.96), GustLowMph: f(35.4), GustHighMph: f(52.2), WindFrom: "W"},
+			{Date: "2026-12-28", SnowLowIn: f(2.04), SnowHighIn: f(8.96), SnowType: "Light", GustLowMph: f(35.4), GustHighMph: f(52.2), WindFrom: "W"},
 			{Date: "2026-12-29", SnowLowIn: f(0.5), SnowHighIn: f(1.2)},
 		},
 	}
@@ -138,7 +138,7 @@ func TestComposeGivesBothPartsTheSameContent(t *testing.T) {
 	// The other way round: each HTML paragraph's words are in the plain-text part.
 	plain := strings.Join(strings.Fields(msg.Body), " ")
 	for _, want := range []string{"3 Considerable, above treeline", "2 Moderate, below treeline", "Avoid steep slopes below ridgelines.",
-		"Today: no snow, gusts 18 to 31 mph from SW", "Mon Dec 28: 2.0–9.0″ of snow, gusts 35 to 52 mph from W",
+		"Today: no snow, gusts 18 to 31 mph from SW", "Mon Dec 28: 2.0–9.0″ of snow (Light), gusts 35 to 52 mph from W",
 		"Tue Dec 29: 0.5–1.2″ of snow", "CAIC, Northern San Juan. Expires Sun Dec 27, 4:00 PM MST.", failedLine,
 		"Weather data by Open-Meteo.com, CC BY 4.0"} {
 		if !strings.Contains(plain, straightQuote(want)) || !strings.Contains(text, want) {
@@ -473,6 +473,28 @@ func TestComposeSkipsUnsafeSourceLinks(t *testing.T) {
 	msg := compose(t, AreaForecast{area, fc})
 	if strings.Contains(msg.HTML, "javascript:") || strings.Contains(msg.HTML, "ftp://") {
 		t.Error("an unsafe link got into the HTML part")
+	}
+}
+
+func TestWeatherLineSaysTheSnowTypeBesideTheSnow(t *testing.T) {
+	for _, c := range []struct {
+		low, high float64
+		kind      string
+		want      string
+	}{
+		{2, 9, "Very light", "Today: 2.0–9.0″ of snow (Very light)"},
+		{1, 4, "Rain and snow", "Today: 1.0–4.0″ of snow (Rain and snow)"},
+		{0, 0, "Rain", "Today: no snow (Rain)"},
+		{0, 0.4, "", "Today: 0.0–0.4″ of snow"},
+	} {
+		if got := weatherLine(WeatherDay{Today: true, SnowLowIn: f(c.low), SnowHighIn: f(c.high), SnowType: c.kind}, time.UTC); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+	// The word stays in the short block: the overview table is snow alone.
+	msg := compose(t, AreaForecast{redMountain, redMountainForecast()})
+	if table, _, _ := strings.Cut(msg.HTML, "</table>"); strings.Contains(table, "Light") || !strings.Contains(msg.Body, `9.0" of snow (Light)`) {
+		t.Errorf("the snow type is in the overview table or missing from the text part:\n%s", msg.Body)
 	}
 }
 

@@ -684,14 +684,18 @@ export function toSnowDays(forecast: ApiForecast, hourly: HourlyForecast): SnowD
 }
 
 /**
- * A model's water over the given hours, rain included. Null, never 0, when there are no hours or any
- * hour has no value: a sum with a gap is too low to show.
+ * A model's water over the given hours: all of it, rain included, or the part `kind` names. Null,
+ * never 0, when there are no hours or any hour has no value: a sum with a gap is too low to show.
  */
-export function waterOver(series: ModelSeries, hours: number[]): Value {
+export function waterOver(
+  series: ModelSeries,
+  hours: number[],
+  kind: "water" | "snowWater" | "rainWater" = "water",
+): Value {
   if (hours.length === 0) return null;
   let total = 0;
   for (const i of hours) {
-    const w = series.hours[i]?.water ?? null;
+    const w = series.hours[i]?.[kind] ?? null;
     if (w === null) return null;
     total += w;
   }

@@ -117,6 +117,9 @@ type WeatherDay struct {
 	Date    string     `json:"date"`
 	Missing string     `json:"missing,omitempty"`
 	Models  []ModelDay `json:"models"`
+	// SnowType is the day's snow type word for the daily email, such as "Light", or "" (MEDI-426). It is
+	// left out of the JSON, so neither the summary's prompt nor its input hash changes.
+	SnowType string `json:"-"`
 }
 
 // ModelDay is one model's day: totals and 6-hour blocks. A nil value is missing, never 0.

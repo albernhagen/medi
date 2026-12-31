@@ -25,9 +25,11 @@ const math = (html: string) => {
 };
 /** Every reading's inches in the totals, as shown. */
 const inches = (html: string) =>
-  [...html.matchAll(/<span aria-hidden="true">([\d.]+)″ of (?:snow|water)/g)].map((m) =>
-    Number(m[1]),
-  );
+  [
+    ...html.matchAll(
+      /<span aria-hidden="true">(?:Water \(rain and melted snow\): )?([\d.]+)″(?: of snow)?</g,
+    ),
+  ].map((m) => Number(m[1]));
 
 const NONE = "No terrain adjustment is available here.";
 

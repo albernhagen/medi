@@ -90,6 +90,9 @@ export class FakeNode {
   close() {
     this.open = false;
   }
+  contains(node: FakeNode): boolean {
+    return node === this || this.childNodes.some((c) => c.contains(node));
+  }
   /** React looks for a radio button's group in its form. */
   querySelectorAll(): FakeNode[] {
     return [];
@@ -125,6 +128,8 @@ export interface FakePage {
   press: (target: FakeNode) => Promise<void>;
   /** Sends a form, as a press on its submit button does. */
   submit: (form: FakeNode) => Promise<void>;
+  /** Any other event, such as "focusin", sent to React and then to the document's own listeners. */
+  send: (type: string, target: FakeNode, fields?: object) => Promise<void>;
   /** Types over what is in a field. */
   type: (field: FakeNode, value: string) => Promise<void>;
 }
@@ -168,10 +173,11 @@ export async function mountOnFakeDom(): Promise<FakePage> {
   // Loaded after the stand-ins: React looks for a DOM once, when its module loads.
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(container as unknown as HTMLElement);
-  const send = (type: string, target: FakeNode) =>
+  const send = (type: string, target: FakeNode, fields: object = {}) =>
     act(async () => {
       let stopped = false;
       const event = {
+        ...fields,
         type,
         target,
         bubbles: true,
@@ -187,11 +193,13 @@ export async function mountOnFakeDom(): Promise<FakePage> {
           if (on === type && capture === phase) listener(event);
         }
       }
+      for (const { type: on, listener } of document.listeners) if (on === type) listener(event);
     });
   return {
     container,
     root,
     scrolls,
+    send,
     press: (target) => send("click", target),
     submit: (form) => send("submit", form),
     // A browser gives an input with no type the type "text", which React looks at.

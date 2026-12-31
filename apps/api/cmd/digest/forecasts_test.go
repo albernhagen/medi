@@ -30,7 +30,7 @@ func redMountainBundle() *summary.Bundle {
 	b.Avalanche.URL = "https://avalanche.state.co.us/"
 	b.Avalanche.BottomLine = &summary.Text{Untrusted: true, Text: "Fresh wind slabs on east-facing slopes."}
 	b.Weather = summary.WeatherSection{Source: "Open-Meteo", Days: []summary.WeatherDay{
-		{Date: "2026-12-27", Models: []summary.ModelDay{
+		{Date: "2026-12-27", SnowType: "Average", Models: []summary.ModelDay{
 			{Model: "NBM", SnowIn: pf(3.1), MaxGustMph: pf(30), WindDirection: ps("W")},
 			{Model: "ECMWF", SnowIn: pf(0.7), MaxGustMph: pf(41), WindDirection: ps("SW")},
 			{Model: "GFS", SnowIn: pf(7.9), WindDirection: ps("W")},
@@ -57,7 +57,7 @@ func TestForecastFromGivenACurrentForecastThenDangerKeyMessagesAndWeather(t *tes
 		t.Fatalf("weather %+v, want both days, the second without data", fc.Weather)
 	}
 	d := fc.Weather[0]
-	if *d.SnowLowIn != 0.7 || *d.SnowHighIn != 7.9 || *d.GustLowMph != 30 || *d.GustHighMph != 41 || d.WindFrom != "W" {
+	if *d.SnowLowIn != 0.7 || *d.SnowHighIn != 7.9 || *d.GustLowMph != 30 || *d.GustHighMph != 41 || d.WindFrom != "W" || d.SnowType != "Average" {
 		t.Fatalf("day %+v", d)
 	}
 }

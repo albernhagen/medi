@@ -33,7 +33,7 @@ func mapWeather(f *weather.Forecast, days []string) WeatherSection {
 }
 
 func mapWeatherDay(date string, d *weather.DailyForecast) WeatherDay {
-	day := WeatherDay{Date: date, Models: make([]ModelDay, 0, len(weather.AllModels))}
+	day := WeatherDay{Date: date, Models: make([]ModelDay, 0, len(weather.AllModels)), SnowType: d.SnowType()}
 	for _, m := range weather.AllModels {
 		md := ModelDay{Model: m.Name, Partial: d.PartialDay[m.ID]}
 		if v, ok := d.TotalSnowfall[m.ID]; ok {

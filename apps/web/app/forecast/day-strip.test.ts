@@ -64,6 +64,36 @@ describe("toDayCards", () => {
     expect(friday.of).toBe(sample.models.filter((m) => m.inConsensus !== false).length);
   });
 
+  it("GivenASnowyDay_WhenBuilt_ThenItsCardHasOneSnowTypeAndADayWithTooLittleSnowHasNone", () => {
+    const cards = toDayCards(sample);
+    const type = (date: string) => cards.find((c) => c.date === date)!.type;
+    // 4.2″ of snow from 0.47″ of water, and one model of five with rain.
+    expect(type("2026-02-20")).toEqual({
+      word: "Dense",
+      line: "0.47″ of water at about 9 to 1 makes 4.2″ of snow",
+    });
+    expect(type("2026-02-19")).toBeNull();
+    expect(type("2026-02-21")).toBeNull();
+  });
+
+  it("GivenRainInEveryModel_WhenBuilt_ThenTheCardSaysRainAndSnowOrRain", () => {
+    const models = sample.hourly.models.map((m) => ({
+      ...m,
+      rainWater: m.rainWater.map((v) => (v === null ? null : v + 0.02)),
+    }));
+    const cards = toDayCards({ ...sample, hourly: { ...sample.hourly, models } });
+    expect(cards.find((c) => c.date === "2026-02-20")!.type!.word).toBe("Rain and snow");
+    const dry = cards.find((c) => c.date === "2026-02-22")!;
+    expect(dry.snowText).toBe("No snow");
+    expect(dry.type).toEqual({ word: "Rain", line: "0.48″ of rain and no snow" });
+  });
+
+  it("GivenADayPastDaySeven_WhenBuilt_ThenItHasNoSnowTypeSinceItHasNoSingleTotal", () => {
+    const friday = toDayCards(sample, "2026-02-13").find((c) => c.date === "2026-02-20")!;
+    expect(friday.longRange).toBe(true);
+    expect(friday.type).toBeNull();
+  });
+
   it("GivenSkewedModelSnow_WhenBuilt_ThenTheCardsMiddleIsTheAverageNotTheMedian", () => {
     const f = twoModels();
     f.models.push({

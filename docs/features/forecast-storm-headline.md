@@ -14,6 +14,7 @@ The forecast page's "Next storm" section describes the next storm as a whole: it
 - The range uses only models with a value for every hour of the storm, since a model that stops mid-storm has a total that is too low.
 - The storm's middle total is the average of those models' totals, and the heaviest 6 hours are picked by the models' average snowfall each hour, not their median.
 - **Disagreement:** the headline adds "but the models disagree on how much" only when the models' water over the storm (rain included) differs by more than half of their average. Snow that differs only through the snow ratio is not disagreement.
+- **Snow type**, 18 px, above the detail sentence: "Snow type: Dense", one word for the storm's snow. Pressing, focusing or hovering it shows the numbers: "0.8″ of water at about 14 to 1 makes 11″ of snow" ([how it is picked](forecast-water-and-snow-math.md), MEDI-426). It counts the models with every hour of the storm. A storm that runs past day 7 has no word, because it has no single total.
 - **Detail sentence**, 18 px: the freezing level against the point's elevation when a model gives it ("freezing level stays below 8,000 ft", or "freezing level rises above this elevation on Saturday afternoon" from the first hour any model's freezing level is above the point). It is named as the freezing level, never as a snow level or as rain: snow often falls several hundred feet below it, and Medi does not work out a snow level, the highest middle gust and the way the wind blows from then, and the coldest middle temperature in the 24 hours after the storm.
 - **Quiet line:** any smaller snowfall before the storm ("Before it: about 0.3″ Thursday overnight.") and the next storm after it, each with its range, and ", 2 of 5 models reach it" when fewer than all the models run that far.
 - **No storm** of 1″ or more in 14 days: "No storm in the next 14 days." with "Next snow: ..." in the quiet line when there is a smaller snowfall.
@@ -23,8 +24,8 @@ One in, one out: the storm headline replaces the old one-sentence summary of the
 
 ## How it works
 
-- `apps/web/app/forecast/storm.ts` (no React, no clock): `findStorms` finds the storms from the current hour to 14 days ahead; `stormHeadline` writes the three lines. Tested in `storm.test.ts` with fixed forecasts: one storm across two days, a storm under way, two storms, none, a model that ends mid-storm, disagreement, the freezing level, gaps and the parts of the day.
+- `apps/web/app/forecast/storm.ts` (no React, no clock): `findStorms` finds the storms from the current hour to 14 days ahead; `stormHeadline` writes the three lines and passes on the snow type. Tested in `storm.test.ts` with fixed forecasts: one storm across two days, a storm under way, two storms, none, a model that ends mid-storm, disagreement, the freezing level, gaps and the parts of the day.
 - `apps/web/app/forecast/view.ts`: `buildForecastView` passes every hour the API sent, the point's elevation and `now`.
-- `apps/web/app/forecast/forecast-screen.tsx`: the headline (`summary`), the detail sentence (`storm-detail`) and the quiet line.
+- `apps/web/app/forecast/forecast-screen.tsx`: the headline (`summary`), the snow type (`storm-type`), the detail sentence (`storm-detail`) and the quiet line.
 - `apps/web/app/forecast/forecast.ts` and `apps/web/lib/medi-api-client.ts`: each model's hourly `freezingLevel` in feet, which the API already sent. It is optional: a model without one, or an older API, still reads, but a value that is there must be one number or null per hour.
 - The Areas page lead and the daily email may reuse `stormHeadline` later.

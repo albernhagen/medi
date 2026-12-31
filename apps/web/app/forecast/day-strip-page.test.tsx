@@ -22,8 +22,10 @@ const strip = (html: string) =>
     html.indexOf('<section class="day-strip"'),
     html.indexOf("</section>", html.indexOf('<section class="day-strip"')),
   );
-const cards = (html: string) =>
-  strip(html).split('<button type="button" class="day-card"').slice(1);
+const cards = (html: string) => strip(html).split('<div class="day-card">').slice(1);
+/** Whether the card's first button, the one that moves the stake, is pressed. */
+const isPressed = (card: string) =>
+  card.startsWith('<button type="button" class="day-card-press" aria-pressed="true"');
 
 describe("the 14-day strip on the forecast page", () => {
   const html = page();
@@ -54,6 +56,24 @@ describe("the 14-day strip on the forecast page", () => {
     expect(text).toContain(`${card.models} of ${card.of} models`);
   });
 
+  it("GivenASnowyDay_WhenShown_ThenTheCardHasTheSnowTypeInAButtonOfItsOwnAndNoRatioOrWater", () => {
+    const friday = cards(html).find((c) => c.includes("Friday, February 20"))!;
+    // Two buttons side by side: one inside the other is not valid HTML.
+    expect(friday.match(/<\/?button/g)).toEqual(["<button", "</button", "<button", "</button"]);
+    expect(friday).toMatch(/class="snow-type-word"[^>]*>.*?Dense<\/button>/);
+    // The numbers are only the word's hidden description until it is pressed.
+    const shown = plain(friday.replace(/<span id="[^"]*" hidden="">[^<]*<\/span>/, ""));
+    expect(shown).not.toMatch(/water|to 1/);
+    const thursday = cards(html).find((c) => c.includes("Thursday, February 19"))!;
+    expect(thursday).not.toContain("snow-type");
+  });
+
+  it("GivenACard_WhenReadAloud_ThenItsButtonIsDescribedByTheRestOfTheDay", () => {
+    const friday = cards(html).find((c) => c.includes("Friday, February 20"))!;
+    const id = /aria-describedby="([^"]+)"/.exec(friday)![1];
+    expect(friday).toContain(`<span id="${id}" class="day-card-rest">`);
+  });
+
   it("GivenAModelsPartialDay_WhenShown_ThenThatCardCountsOneModelFewer", () => {
     const ended = withRunEnding(forecast, "GfsSeamless", 30);
     const counts = cards(page(ended)).map((c) =>
@@ -67,12 +87,10 @@ describe("the 14-day strip on the forecast page", () => {
   });
 
   it("GivenTheStakeStartsOnFriday_WhenThePageShows_ThenOnlyFridaysCardIsPressed", () => {
-    const pressed = cards(html).filter((c) => c.startsWith(' aria-pressed="true"'));
+    const pressed = cards(html).filter(isPressed);
     expect(pressed).toHaveLength(1);
     expect(pressed[0]).toContain("Friday, February 20");
-    expect(cards(html).filter((c) => c.startsWith(' aria-pressed="false"'))).toHaveLength(
-      forecast.daily.dates.length - 1,
-    );
+    expect(cards(html)).toHaveLength(forecast.daily.dates.length);
   });
 
   it("GivenTheStakeOnAnotherDay_WhenTheStripShows_ThenThatDaysCardIsPressed", () => {
@@ -82,7 +100,7 @@ describe("the 14-day strip on the forecast page", () => {
         <DayStrip cards={view.dayCards} note={view.stripNote} />
       </StakeLinkProvider>,
     );
-    const pressed = cards(html).filter((c) => c.startsWith(' aria-pressed="true"'));
+    const pressed = cards(html).filter(isPressed);
     expect(pressed).toHaveLength(1);
     expect(pressed[0]).toContain("Sunday, February 22");
   });
@@ -126,9 +144,24 @@ describe("the strip's layout", () => {
 
   it("GivenACard_WhenLaidOut_ThenItIsAtLeast44PxTallWithAPressedBorderInTheLinkColour", () => {
     expect(rule("", ".day-card")).toContain("min-height: 44px");
-    expect(rule("", '.day-card[aria-pressed="true"]')).toContain("border: 2px solid var(--link)");
+    expect(rule("", '.day-card:has(> [aria-pressed="true"])')).toContain(
+      "border: 2px solid var(--link)",
+    );
     // Colours come from the theme tokens, so light and dark both follow.
     expect(rule("", ".day-card")).toContain("color: var(--ink)");
     expect(rule("", ".day-card")).toContain("border: 1px solid var(--rule)");
+    // The first button covers the whole card.
+    expect(rule("", ".day-card-press::after")).toContain("inset: 0");
+  });
+
+  it("GivenTheSnowTypeLine_WhenOpen_ThenItIsAsWideAsItsCardSoNothingScrollsSideways", () => {
+    expect(rule("", ".day-card")).toContain("position: relative");
+    const line = rule("", ".snow-type-line");
+    expect(line).toContain("position: absolute");
+    expect(line).toMatch(/right: 0;\s+left: 0;/);
+    expect(line).toContain("background: var(--raised)");
+    // The word sits above the card's own button, with a 44 px target.
+    expect(rule("", ".snow-type-word")).toContain("z-index: 1");
+    expect(rule("", ".snow-type-word::before")).toContain("inset: -10px 0");
   });
 });

@@ -227,6 +227,9 @@ func TestBuild_GivenAModelWithNoGusts_ThenItsGustIsMissingNeverZero(t *testing.T
 		hours = append(hours, weather.HourlyForecast{
 			Start:    start,
 			Snowfall: weather.ModelValues[types.Precipitation]{weather.ModelGfsSeamless: types.NewPrecipitationFromInches(0.1)},
+			// 12 inches of snow to 1 of water, no rain.
+			SnowWater: weather.ModelValues[types.Precipitation]{weather.ModelGfsSeamless: types.NewPrecipitationFromInches(0.1 / 12)},
+			RainWater: weather.ModelValues[types.Precipitation]{weather.ModelGfsSeamless: types.NewPrecipitationFromInches(0)},
 			// The model sent speed and direction but no gust: the weather service marks that -1.
 			Wind: weather.ModelValues[types.Wind]{weather.ModelGfsSeamless: types.NewWind(10, -1, 270)},
 		})
@@ -258,6 +261,13 @@ func TestBuild_GivenAModelWithNoGusts_ThenItsGustIsMissingNeverZero(t *testing.T
 		if blk.SnowIn == nil || *blk.SnowIn != 0.6 || blk.Partial {
 			t.Errorf("block %s = %+v, want 0.6 in and not partial", blk.Start, blk)
 		}
+	}
+	// The email's snow type is on the day but never in the JSON, which is the summary's prompt and hash.
+	if got := b.Weather.Days[0].SnowType; got != "Average" {
+		t.Errorf("snow type = %q, want Average", got)
+	}
+	if day, err := json.Marshal(b.Weather.Days[0]); err != nil || strings.Contains(string(day), "Average") {
+		t.Errorf("day JSON = %s, %v; want no snow type", day, err)
 	}
 	data, err := json.Marshal(gfs)
 	if err != nil {
