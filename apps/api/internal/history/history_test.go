@@ -29,62 +29,65 @@ type fake struct {
 	tiles     []avalanchehistory.MapTile
 	records   []avalanchehistory.Record
 	weather   map[string]map[string]forecastcheck.DayZero
-	summaries map[string][]string // by share key
+	summaries map[string][]string // by point key
 	station   *snowpack.StationHistory
 	zone      string
 	now       time.Time
 
 	tileErr, recordErr, weatherErr, summaryErr, stationErr error
 	stationWaits                                           chan struct{}
-	reads                                                  int
+	reads, billed                                          int
 	point                                                  [2]int64
 }
 
-func (f *fake) count() {
+// count adds one query and the document reads Firestore bills for it: at least one.
+func (f *fake) count(documents int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads++
+	f.billed += max(1, documents)
 }
 
 func (f *fake) Tiles(_ context.Context, country string, latitude, longitude float64, from, to string) ([]avalanchehistory.MapTile, error) {
-	f.count()
 	var out []avalanchehistory.MapTile
 	for _, t := range f.tiles {
 		if t.ID() == avalanchehistory.TileID(country, latitude, longitude, t.Day) && t.Day >= from && t.Day <= to {
 			out = append(out, t)
 		}
 	}
+	f.count(len(out))
 	return out, f.tileErr
 }
 
 func (f *fake) ZoneDays(_ context.Context, country, centerID, zoneID, from, to string) ([]avalanchehistory.Record, error) {
-	f.count()
 	var out []avalanchehistory.Record
 	for _, r := range f.records {
 		if r.Country == country && r.CenterID == centerID && r.ZoneID == zoneID && r.ValidDay >= from && r.ValidDay <= to {
 			out = append(out, r)
 		}
 	}
+	f.count(len(out))
 	return out, f.recordErr
 }
 
 func (f *fake) DaysZero(_ context.Context, latE2, lonE2 int64, from, to string) (map[string]map[string]forecastcheck.DayZero, error) {
-	f.count()
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.point = [2]int64{latE2, lonE2}
 	out := map[string]map[string]forecastcheck.DayZero{}
 	for day, models := range f.weather {
 		if day >= from && day <= to {
 			out[day] = models
 		}
 	}
+	f.count(len(out))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.point = [2]int64{latE2, lonE2}
 	return out, f.weatherErr
 }
 
-func (f *fake) DatedDays(_ context.Context, key, from, to string) ([]string, error) {
-	f.count()
-	return slices.DeleteFunc(slices.Clone(f.summaries[key]), func(d string) bool { return d < from || d > to }), f.summaryErr
+func (f *fake) DatedDays(_ context.Context, at summary.Point, from, to string) ([]string, error) {
+	out := slices.DeleteFunc(slices.Clone(f.summaries[summary.PointKey(at)]), func(d string) bool { return d < from || d > to })
+	f.count(len(out))
+	return out, f.summaryErr
 }
 
 func (f *fake) GetStationHistory(float64, float64, string, string) (*snowpack.StationHistory, error) {
@@ -131,19 +134,12 @@ func record(country, center, zone, day string, level, hour int) avalanchehistory
 }
 
 func TestGet_GivenStoredParts_ThenOneEntryPerDayWithEach(t *testing.T) {
-	key := func(section summary.AvalancheSection) string {
-		return summary.ShareKey(&summary.Bundle{TimeZone: "America/Denver", Point: summary.Point{Latitude: 37.9, Longitude: -107.71}, Avalanche: section})
-	}
 	f := &fake{
 		tiles: []avalanchehistory.MapTile{tile("US", "CAIC", "2720", "2026-12-07"), tile("US", "CAIC", "2720", "2026-12-08")},
 		// Issued twice for the 7th: the later one counts, in whatever order they come.
-		records: []avalanchehistory.Record{record("US", "CAIC", "2720", "2026-12-07", 3, 12), record("US", "CAIC", "2720", "2026-12-07", 2, -1)},
-		weather: map[string]map[string]forecastcheck.DayZero{"2026-12-08": {weather.ModelGfsSeamless: {SnowIn: ptr(4.0)}}},
-		summaries: map[string][]string{
-			key(summary.AvalancheSection{Source: "avalanche.org", CenterID: "CAIC", ZoneID: "2720"}): {"2026-12-07"},
-			key(summary.AvalancheSection{Missing: summary.MissingOffSeason}):                         {"2026-12-06"},
-			"someone else's": {"2026-12-08"},
-		},
+		records:   []avalanchehistory.Record{record("US", "CAIC", "2720", "2026-12-07", 3, 12), record("US", "CAIC", "2720", "2026-12-07", 2, -1)},
+		weather:   map[string]map[string]forecastcheck.DayZero{"2026-12-08": {weather.ModelGfsSeamless: {SnowIn: ptr(4.0)}}},
+		summaries: map[string][]string{"3790_-10771": {"2026-12-06", "2026-12-07"}, "3790_-10772": {"2026-12-08"}},
 		station: &snowpack.StationHistory{Station: snowpack.Station{Name: "Red Mountain Pass"},
 			Days: []snowpack.HistoryDay{{Date: "2026-12-06"}, {Date: "2026-12-07", DepthIn: ptr(0.0)}, {Date: "2026-12-08"}}},
 	}
@@ -212,9 +208,46 @@ func TestGet_GivenASeason_ThenFewReads(t *testing.T) {
 	if len(h.Days) != MaxDays || h.Season.DangerDays != [5]int{50, 50, 50, 50, 50} {
 		t.Errorf("%d days, season %+v", len(h.Days), h.Season)
 	}
-	// 13 spans each for the maps, the forecasts and the weather, and one read for each of 5 summary keys.
-	if f.reads != 44 {
-		t.Errorf("%d reads, want 44", f.reads)
+	// 13 spans each for the maps, the forecasts and the weather, and one for the summaries.
+	if f.reads != 40 {
+		t.Errorf("%d queries, want 40", f.reads)
+	}
+}
+
+func TestGet_GivenTheZoneChangesDaily_ThenAtMostFiveReadsADay(t *testing.T) {
+	f := &fake{zone: "America/Vancouver", weather: map[string]map[string]forecastcheck.DayZero{}, summaries: map[string][]string{}}
+	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	for i := range MaxDays {
+		day, zone := start.AddDate(0, 0, i).Format(time.DateOnly), fmt.Sprint("zone-", i)
+		f.tiles = append(f.tiles, tile("CA", "avalanche-canada", zone, day), tile("US", "NWAC", "1", day))
+		f.records = append(f.records, record("CA", "avalanche-canada", zone, day, 3, 1))
+		f.weather[day] = map[string]forecastcheck.DayZero{weather.ModelGfsSeamless: {SnowIn: ptr(1.0)}}
+		f.summaries["3790_-10771"] = append(f.summaries["3790_-10771"], day)
+	}
+	h := f.get(t, "2026-10-01", "2027-06-07")
+	if h.Season.DangerDays[2] != MaxDays || slices.ContainsFunc(h.Days, func(d Day) bool { return !d.HasSummary }) {
+		t.Errorf("season %+v, want every day's danger and summary", h.Season)
+	}
+	// 13 spans for each country's maps and for the weather, one query a day for the forecasts, one for the summaries.
+	if f.reads != 290 || f.billed > 5*MaxDays {
+		t.Errorf("%d queries and %d document reads, want 290 and at most %d", f.reads, f.billed, 5*MaxDays)
+	}
+	// One day alone, with nothing stored, costs no more a day.
+	if empty := (&fake{zone: "America/Vancouver"}); empty.get(t, "2026-12-07", "2026-12-07") == nil || empty.billed > 5 {
+		t.Errorf("one empty day costs %d document reads, want at most 5", empty.billed)
+	}
+}
+
+// A summary kept on a day with no zone map is found, whatever range is asked and whichever zones it reaches.
+func TestGet_GivenASummaryOnADayWithNoZoneMap_ThenItIsFoundInEveryRange(t *testing.T) {
+	f := &fake{tiles: []avalanchehistory.MapTile{tile("US", "CAIC", "2747", "2026-12-12")}, summaries: map[string][]string{"3790_-10771": {"2026-12-10"}}}
+	for _, to := range []string{"2026-12-10", "2026-12-12"} {
+		h := f.get(t, "2026-12-10", to)
+		for i, d := range h.Days {
+			if d.HasSummary != (i == 0) {
+				t.Errorf("to %s: hasSummary on %s = %v", to, d.Date, d.HasSummary)
+			}
+		}
 	}
 }
 

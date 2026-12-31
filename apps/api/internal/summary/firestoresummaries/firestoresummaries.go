@@ -5,10 +5,12 @@
 //
 // Each share key and local date is also the document summaryDays/{shareKey}_{YYYY-MM-DD} (MEDI-676,
 // ADR-0254), with summary, avoid (the avoid list as JSON text), inputHash and madeAt. It never expires.
-// firestore.rules deny both collections to every client.
+// Written with it is summaryPoints/{point}_{YYYY-MM-DD} (MEDI-683, ADR-0290), with the shareKey of the
+// point's last copy that day: a share key is a hash that covers the day's avalanche zone, so a point's days
+// can't be listed by it. firestore.rules deny every collection to every client.
 //
-// Put and PutDated replace the whole document with one PATCH; the last write wins. summary.Service keeps
-// one call per key at a time within an API instance, so two writes for one key are rare.
+// Put and PutDated replace whole documents; the last write wins. summary.Service keeps one call per key at a
+// time within an API instance, so two writes for one key are rare.
 package firestoresummaries
 
 import (
@@ -30,6 +32,9 @@ const Collection = "summaries"
 
 // DatedCollection holds one document per share key and local date.
 const DatedCollection = "summaryDays"
+
+// PointsCollection holds one document per forecast point and local date with a dated copy.
+const PointsCollection = "summaryPoints"
 
 // Store keeps summaries in Firestore.
 type Store struct {
@@ -65,7 +70,7 @@ func timeValue(t time.Time) value {
 	return value{TimestampValue: &s}
 }
 
-// datedID is the document ID of key's copy on date. A date has a fixed length, so no two pairs share one.
+// datedID is the document ID of a share key or a point key on date. A date has a fixed length, so no two pairs share one.
 func datedID(key, date string) (string, error) {
 	if !firestorerest.ValidDocumentID(key) {
 		return "", ErrBadKey
@@ -167,8 +172,9 @@ func (s *Store) GetDated(ctx context.Context, key, date string) (summary.DatedCo
 	return out, true, nil
 }
 
-// PutDated replaces the document of c.ShareKey and c.Date.
-func (s *Store) PutDated(ctx context.Context, c summary.DatedCopy) error {
+// PutDated replaces the document of c.ShareKey and c.Date and the point's document for that date, both or
+// neither.
+func (s *Store) PutDated(ctx context.Context, at summary.Point, c summary.DatedCopy) error {
 	id, err := datedID(c.ShareKey, c.Date)
 	if err != nil {
 		return err
@@ -182,19 +188,33 @@ func (s *Store) PutDated(ctx context.Context, c summary.DatedCopy) error {
 	if err != nil {
 		return fmt.Errorf("encode the avoid list: %w", err)
 	}
-	return s.write(ctx, DatedCollection, id, map[string]value{
-		"summary":   stringValue(string(conditions)),
-		"avoid":     stringValue(string(avoid)),
-		"inputHash": stringValue(c.InputHash),
-		"madeAt":    timeValue(c.MadeAt),
-	})
+	replace := func(collection, id string, fields map[string]value) firestorerest.Write {
+		return firestorerest.Write{"update": map[string]any{"name": s.client.Name(collection, id), "fields": fields}}
+	}
+	status, _, err := s.client.Do(ctx, http.MethodPost, s.client.ActionURL("commit"), map[string]any{"writes": []firestorerest.Write{
+		replace(DatedCollection, id, map[string]value{
+			"summary":   stringValue(string(conditions)),
+			"avoid":     stringValue(string(avoid)),
+			"inputHash": stringValue(c.InputHash),
+			"madeAt":    timeValue(c.MadeAt),
+		}),
+		replace(PointsCollection, summary.PointKey(at)+"_"+c.Date, map[string]value{"shareKey": stringValue(c.ShareKey)}),
+	}})
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return &firestorerest.StatusError{Status: status}
+	}
+	return nil
 }
 
 // daysPage is how many documents one query of DatedDays returns; it asks for no field, so each is small.
 const daysPage = 300
 
-// DatedDays returns the dates with a copy for key.
-func (s *Store) DatedDays(ctx context.Context, key, from, to string) ([]string, error) {
+// DatedDays returns the dates with a copy for the point.
+func (s *Store) DatedDays(ctx context.Context, at summary.Point, from, to string) ([]string, error) {
+	key := summary.PointKey(at)
 	first, err := datedID(key, from)
 	if err != nil {
 		return nil, err
@@ -203,7 +223,7 @@ func (s *Store) DatedDays(ctx context.Context, key, from, to string) ([]string, 
 	if err != nil {
 		return nil, err
 	}
-	docs, err := s.client.Range(ctx, DatedCollection, first, last, daysPage, "__name__")
+	docs, err := s.client.Range(ctx, PointsCollection, first, last, daysPage, "__name__")
 	if err != nil {
 		return nil, err
 	}

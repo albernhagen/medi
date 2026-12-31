@@ -7,7 +7,8 @@ Covers the stored AI summaries (MEDI-184, [ADR-0084](../architecture/adr/0084-sh
 | Entry point                                        | Who can reach it     | Authn/authz                                                      | Note                                                                          |
 | -------------------------------------------------- | -------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Firestore document `summaries/{shareKey}`          | Only the API process | Cloud Run's service account; `firestore.rules` deny every client | One GET per request; one PATCH per new summary; a browser can't read or write |
-| Firestore document `summaryDays/{shareKey}_{date}` | Only the API process | The same service account; `firestore.rules` deny every client    | One PATCH per new summary; `GET /history` reads only which dates exist        |
+| Firestore document `summaryDays/{shareKey}_{date}` | Only the API process | The same service account; `firestore.rules` deny every client    | One write per new summary; nothing reads it yet                               |
+| Firestore document `summaryPoints/{point}_{date}`  | Only the API process | The same service account; `firestore.rules` deny every client    | Written with the dated copy; `GET /history` reads only which dates exist      |
 
 No new credential and no new outbound host: the adapter uses the same Firestore client as saved areas.
 
@@ -27,6 +28,7 @@ No new credential and no new outbound host: the adapter uses the same Firestore 
 - If the store can't be read, no call is made. None is made while the avalanche forecast is expired and not yet replaced.
 - If only the summary's write is refused, each request can call again, up to the daily cap; when all writes fail, the count can't be written and no call is made.
 - A dated copy is written after the latest summary, so a refused copy can't cause another call. It holds no user ID, area name or email, and not Colorado's regional discussion, which is never an input. Its share key is a hash.
+- `summaryPoints` names the rounded point (about 1 km) in the clear, with the dates a summary was made there. It has no user ID or area name. `GET /history` shows those dates to signed-in accounts ([R-MEDI-683-2](area-history.md)).
 - Dated copies never expire. The daily call cap (40) bounds how many a day can add.
 
 ## Open risks

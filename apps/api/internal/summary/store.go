@@ -99,12 +99,13 @@ type Store interface {
 	// GetDated returns the copy kept for key on date (YYYY-MM-DD); found is false when there is none. A
 	// key or date that can't be part of a document ID is an error.
 	GetDated(ctx context.Context, key, date string) (c DatedCopy, found bool, err error)
-	// PutDated keeps c under c.ShareKey and c.Date, replacing that date's copy only. A key or date that
-	// can't be part of a document ID is an error.
-	PutDated(ctx context.Context, c DatedCopy) error
+	// PutDated keeps c under c.ShareKey and c.Date, replacing that date's copy only, and marks c.Date as a
+	// day with a copy for the forecast point at. A key or date that can't be part of a document ID is an error.
+	PutDated(ctx context.Context, at Point, c DatedCopy) error
 	// DatedDays returns the dates from one to another, both included and YYYY-MM-DD, that have a copy for
-	// key, oldest first. It reads no summary. A bad key or date is an error, as in GetDated.
-	DatedDays(ctx context.Context, key, from, to string) ([]string, error)
+	// the forecast point at, whatever its avalanche zone was, oldest first. It reads no summary. A bad date
+	// is an error.
+	DatedDays(ctx context.Context, at Point, from, to string) ([]string, error)
 }
 
 // Status says what an Answer holds.
@@ -229,7 +230,7 @@ func (s *Service) Get(ctx context.Context, b *Bundle) (Answer, error) {
 	if len(b.Days) > 0 { // without a day the store refuses the copy
 		dated.Date = b.Days[0]
 	}
-	if err := s.store.PutDated(ctx, dated); err != nil {
+	if err := s.store.PutDated(ctx, b.Point, dated); err != nil {
 		return answer, fmt.Errorf("%w: %v", ErrDatedNotStored, err)
 	}
 	return answer, nil

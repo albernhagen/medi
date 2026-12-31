@@ -22,7 +22,7 @@ import (
 
 const prefix = "/v1/projects/demo-medi/databases/(default)/documents/"
 
-// fakeFirestore answers the document GET and PATCH calls the adapter makes, keeping each
+// fakeFirestore answers the document GET and PATCH calls, the commits and the queries the adapter makes, keeping each
 // document's fields as sent.
 type fakeFirestore struct {
 	mu     sync.Mutex
@@ -54,6 +54,28 @@ func (f *fakeFirestore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasSuffix(r.URL.Path, ":runQuery") {
 		firestoretest.AnswerRange(w, r, f.docs)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, ":commit") {
+		var body struct {
+			Writes []map[string]struct {
+				Name   string
+				Fields json.RawMessage
+			}
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		for _, write := range body.Writes {
+			id, ok := strings.CutPrefix("/v1/"+write["update"].Name, prefix)
+			if !ok || len(write) != 1 { // a mask or a condition would be a second key
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			f.docs[id] = write["update"].Fields
+		}
+		_, _ = io.WriteString(w, `{}`)
 		return
 	}
 	path, err := url.PathUnescape(r.URL.EscapedPath())
@@ -118,13 +140,14 @@ func TestPut_GivenASummary_ThenOneDocumentWithItsFourFields(t *testing.T) {
 	}
 }
 
-// Four fields and no other: no expiry, no forecast and no Regional Discussion.
-func TestPutDated_GivenACopy_ThenOneDocumentWithOnlyTheSummarySuggestionsHashAndTime(t *testing.T) {
+// Four fields and no other: no expiry, no forecast and no Regional Discussion. The point's document has only
+// the share key.
+func TestPutDated_GivenACopy_ThenOnlyTheSummarySuggestionsHashAndTimeAndThePointsDay(t *testing.T) {
 	f, store := newFake(t)
 	c := summary.DatedCopy{ShareKey: "sk1-a", Date: "2026-12-27", InputHash: "sha256:x", MadeAt: summarytest.ContractNow,
 		Conditions: summary.Conditions{Summary: "Calm.", Ride: []summary.Suggestion{}, Watch: []string{}, Gaps: []string{},
 			Avoid: []summary.Suggestion{{Title: "Wind Slab", Places: []summary.Place{}, Reason: "Size 1."}}}}
-	if err := store.PutDated(context.Background(), c); err != nil {
+	if err := store.PutDated(context.Background(), summary.Point{Latitude: 37.9, Longitude: -107.71, ElevationM: 3400}, c); err != nil {
 		t.Fatal(err)
 	}
 	var fields map[string]map[string]string
@@ -137,8 +160,11 @@ func TestPutDated_GivenACopy_ThenOneDocumentWithOnlyTheSummarySuggestionsHashAnd
 		"inputHash": {"stringValue": "sha256:x"},
 		"madeAt":    {"timestampValue": "2026-12-27T13:00:00Z"},
 	}
-	if !reflect.DeepEqual(fields, want) || len(f.docs) != 1 {
-		t.Errorf("fields = %v in %d documents, want %v in one", fields, len(f.docs), want)
+	if !reflect.DeepEqual(fields, want) || len(f.docs) != 2 {
+		t.Errorf("fields = %v, %d documents; want %v and the point's day", fields, len(f.docs), want)
+	}
+	if got := string(f.docs["summaryPoints/3790_-10771_2026-12-27"]); got != `{"shareKey":{"stringValue":"sk1-a"}}` {
+		t.Errorf("the point's day = %s", got)
 	}
 }
 
@@ -154,10 +180,10 @@ func TestGet_GivenFirestoreFails_ThenAnError(t *testing.T) {
 	if _, _, err := store.GetDated(context.Background(), "sk1-a", "2026-12-27"); err == nil {
 		t.Error("GetDated err = nil")
 	}
-	if _, err := store.DatedDays(context.Background(), "sk1-a", "2026-12-27", "2026-12-28"); err == nil {
+	if _, err := store.DatedDays(context.Background(), summary.Point{}, "2026-12-27", "2026-12-28"); err == nil {
 		t.Error("DatedDays err = nil")
 	}
-	if err := store.PutDated(context.Background(), summary.DatedCopy{ShareKey: "sk1-a", Date: "2026-12-27"}); err == nil {
+	if err := store.PutDated(context.Background(), summary.Point{}, summary.DatedCopy{ShareKey: "sk1-a", Date: "2026-12-27"}); err == nil {
 		t.Error("PutDated err = nil")
 	}
 }
@@ -204,7 +230,7 @@ func TestDated_GivenAKeyOrDateThatCantBeInADocumentID_ThenAnErrorWithoutACall(t 
 		if _, _, err := store.GetDated(context.Background(), c.Key, c.Date); !isBadID(err) {
 			t.Errorf("GetDated(%.20q, %q) err = %v", c.Key, c.Date, err)
 		}
-		if err := store.PutDated(context.Background(), summary.DatedCopy{ShareKey: c.Key, Date: c.Date}); !isBadID(err) {
+		if err := store.PutDated(context.Background(), summary.Point{}, summary.DatedCopy{ShareKey: c.Key, Date: c.Date}); !isBadID(err) {
 			t.Errorf("PutDated(%.20q, %q) err = %v", c.Key, c.Date, err)
 		}
 	}

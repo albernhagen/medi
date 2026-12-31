@@ -173,7 +173,7 @@ func TestGetHistory_GivenWhatTheJobsStored_ThenEachDaysPartsWithoutCallingASourc
 	zoneID := "b2a14eb464567902bcdf5b0cf1efe870416fee4de1d80d5b1f6d9cbc1b3bd73a"
 	key := summary.ShareKey(&summary.Bundle{TimeZone: "America/Vancouver", Point: summary.Point{Latitude: 51.3, Longitude: -117.52},
 		Avalanche: summary.AvalancheSection{Source: "Avalanche Canada", CenterID: "parks-glacier", ZoneID: zoneID}})
-	if err := summaries.PutDated(ctx, summary.DatedCopy{ShareKey: key, Date: "2026-12-29"}); err != nil {
+	if err := summaries.PutDated(ctx, summary.Point{Latitude: 51.3, Longitude: -117.52}, summary.DatedCopy{ShareKey: key, Date: "2026-12-29"}); err != nil {
 		t.Fatal(err)
 	}
 

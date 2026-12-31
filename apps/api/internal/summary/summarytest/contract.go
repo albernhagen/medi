@@ -3,6 +3,7 @@ package summarytest
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"reflect"
@@ -138,7 +139,7 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) summary.Store) {
 		nextDay.Conditions.Summary = "The next day."
 		otherKey := sampleDated(NewKey(t), "2026-12-27")
 		for _, c := range []summary.DatedCopy{first, nextDay, otherKey} {
-			if err := store.PutDated(ctx, c); err != nil {
+			if err := store.PutDated(ctx, NewPoint(t), c); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -149,18 +150,8 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) summary.Store) {
 		second.Conditions = summary.Conditions{Summary: "Second.", Ride: []summary.Suggestion{}, Avoid: []summary.Suggestion{}, Watch: []string{}, Gaps: []string{}}
 		second.InputHash = "sha256:second"
 		second.MadeAt = first.MadeAt.Add(7 * time.Hour)
-		if err := store.PutDated(ctx, second); err != nil {
+		if err := store.PutDated(ctx, NewPoint(t), second); err != nil {
 			t.Fatal(err)
-		}
-		for from, want := range map[string][]string{
-			"2026-12-26": {"2026-12-27", "2026-12-28"}, "2026-12-28": {"2026-12-28"}, "2026-12-29": nil,
-		} {
-			if days, err := store.DatedDays(ctx, latest.ShareKey, from, "2026-12-29"); err != nil || !slices.Equal(days, want) {
-				t.Errorf("DatedDays from %s = %v, %v; want %v", from, days, err, want)
-			}
-		}
-		if days, err := store.DatedDays(ctx, latest.ShareKey, "2026-12-26", "2026-12-27"); err != nil || !slices.Equal(days, []string{"2026-12-27"}) {
-			t.Errorf("DatedDays to December 27 = %v, %v", days, err)
 		}
 		for _, c := range []summary.DatedCopy{second, nextDay, otherKey} {
 			checkDated(t, store, c)
@@ -172,16 +163,44 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) summary.Store) {
 		checkStored(t, got, latest)
 	})
 
+	t.Run("DatedDays lists a point's days with a copy under any share key", func(t *testing.T) {
+		store := newStore(t)
+		ctx := context.Background()
+		at, elsewhere := NewPoint(t), NewPoint(t)
+		// The avalanche zone, and so the share key, changed on the 28th, and again during that day.
+		for _, date := range []string{"2026-12-27", "2026-12-28", "2026-12-28"} {
+			if err := store.PutDated(ctx, at, sampleDated(NewKey(t), date)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := store.PutDated(ctx, elsewhere, sampleDated(NewKey(t), "2026-12-29")); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			from, to string
+			want     []string
+		}{
+			{"2026-12-26", "2026-12-29", []string{"2026-12-27", "2026-12-28"}}, {"2026-12-28", "2026-12-29", []string{"2026-12-28"}},
+			{"2026-12-26", "2026-12-27", []string{"2026-12-27"}}, {"2026-12-29", "2026-12-29", nil},
+		} {
+			if days, err := store.DatedDays(ctx, at, c.from, c.to); err != nil || !slices.Equal(days, c.want) {
+				t.Errorf("DatedDays %s to %s = %v, %v; want %v", c.from, c.to, days, err, c.want)
+			}
+		}
+		for _, bad := range []string{"", "2026/12/27", "2026-12-32"} {
+			if _, err := store.DatedDays(ctx, at, bad, "2026-12-29"); err == nil {
+				t.Errorf("DatedDays from %q err = nil", bad)
+			}
+		}
+	})
+
 	t.Run("a share key or date that can't be in a document ID is an error", func(t *testing.T) {
 		store := newStore(t)
 		for _, c := range BadDatedIDs {
 			if _, found, err := store.GetDated(context.Background(), c.Key, c.Date); err == nil || found {
 				t.Errorf("GetDated(%.20q, %q) = found %v, %v; want an error", c.Key, c.Date, found, err)
 			}
-			if _, err := store.DatedDays(context.Background(), c.Key, c.Date, c.Date); err == nil {
-				t.Errorf("DatedDays(%.20q, %q) err = nil", c.Key, c.Date)
-			}
-			if err := store.PutDated(context.Background(), sampleDated(c.Key, c.Date)); err == nil {
+			if err := store.PutDated(context.Background(), NewPoint(t), sampleDated(c.Key, c.Date)); err == nil {
 				t.Errorf("PutDated(%.20q, %q) err = nil", c.Key, c.Date)
 			}
 		}
@@ -191,10 +210,11 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) summary.Store) {
 		store := newStore(t)
 		fake := &Fake{Result: summary.Result{Text: ValidAnswer}}
 		svc, clock := newService(store, fake)
-		key := NewKey(t)
+		key, at := NewKey(t), NewPoint(t)
 		get := func(hash string, calls int, days ...string) summary.DatedCopy {
 			t.Helper()
 			b := Bundle(key)
+			b.Point = at
 			expires := ContractNow.Add(72 * time.Hour)
 			b.Avalanche.ExpiresAt = &expires
 			b.Avalanche.Problems = []summary.Problem{{Rank: 1, Name: "Wind Slab", Locations: []string{"north upper"}}}
@@ -220,6 +240,9 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) summary.Store) {
 		nextDay := get("sha256:nextday", 3, "2026-12-28", "2026-12-29", "2026-12-30")
 		checkDated(t, store, nextDay)
 		checkDated(t, store, night)
+		if days, err := store.DatedDays(context.Background(), at, "2026-12-26", "2026-12-30"); err != nil || !slices.Equal(days, []string{"2026-12-27", "2026-12-28"}) {
+			t.Errorf("DatedDays = %v, %v; want both days", days, err)
+		}
 	})
 
 	t.Run("two areas with the same share key at once get one call and the same summary", func(t *testing.T) {
@@ -346,6 +369,17 @@ func NewKey(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return "sk1-test-" + hex.EncodeToString(b)
+}
+
+// NewPoint returns a forecast point no other test uses.
+func NewPoint(t *testing.T) summary.Point {
+	t.Helper()
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return summary.Point{Latitude: float64(int(binary.BigEndian.Uint32(b)%18000)-9000) / 100,
+		Longitude: float64(int(binary.BigEndian.Uint32(b[4:])%36000)-18000) / 100}
 }
 
 // BadDatedIDs are share keys and dates every store refuses, one of the two bad in each.

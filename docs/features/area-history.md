@@ -2,7 +2,7 @@
 
 `GET /history` returns everything Medi stored about a point for each day of a date range (MEDI-683, part of the area history epic MEDI-673). No page uses it yet.
 
-One in, one out: this adds an endpoint and a data store (each morning's avalanche zone outlines). They replace nothing: no route gives past days, and the outlines were not kept anywhere.
+One in, one out: this adds an endpoint and two data stores (each morning's avalanche zone outlines, and which days a point has an AI summary). They replace nothing: no route gives past days, and neither was kept anywhere.
 
 ## Product
 
@@ -34,14 +34,15 @@ The History section, a Trend column on the Areas page and the AI summary will re
 
 **Not in it:** Colorado's Regional Discussion, reported avalanches and past seasons as a comparison.
 
-**When history starts:** the avalanche part on the first morning the zone outlines are stored, the weather part when an area at that point (rounded to 0.01 degrees) was first saved, the station part as far back as its network goes. Today's avalanche part shows after the morning's digest run.
+**When history starts:** the avalanche part on the first morning the zone outlines are stored, the weather part when an area at that point (rounded to 0.01 degrees) was first saved, the station part as far back as its network goes, and `hasSummary` on the day this shipped. Canadian forecasts filled in for earlier days ([backfill](canadian-avalanche-backfill.md)) are not shown, because those days have no zone outlines. Today's avalanche part shows after the morning's digest run.
 
 ## Architecture
 
 - `apps/api/internal/history` (domain) owns the ports `Avalanche`, `Weather`, `Summaries`, `Stations` and `Timezones`, the joining (`history.go`), the values across models (`weather.go`) and the season figures (`season.go`). It has no port that could call an avalanche center or Open-Meteo.
 - The adapters are the ones that write the data: `avalanchehistory/firestorehistory` (`Tiles`, `ZoneDays`), `forecastcheck/firestorerecords` (`DaysZero`) and `summary/firestoresummaries` (`DatedDays`). `snowpack.HistoryService` is the station.
 - **The zone of a day** comes from that day's stored outlines, looked up as the live forecast does ([avalanche history](avalanche-history.md#the-days-zone-map)).
-- **Reads:** a season is about 45 Firestore queries, 8 at a time, for about 750 documents in the US and 1,000 in Canada. At most 50,000 days are read a UTC day in each API process.
+- **The summary of a day** is found by the point, in `summaryPoints`, so it needs no zone and is the same for every range.
+- **Reads:** a season is 40 Firestore queries in the US and 53 in Canada, 8 at a time, for a point that stays in one zone. It is 277 and 290 when the zone gets a new ID every day. A day costs at most 5 document reads, more only when a center issued twice. At most 50,000 days are read a UTC day in each API process.
 - `apps/api/cmd/api/history.go` only parses the request and shapes the answer.
 - Tests: `internal/history/*_test.go` for the rules. `cmd/api/history_test.go` runs the morning's step on Avalanche Canada's recorded answers, then the route on what it stored, and fails if any host but Firestore is called.
 - Decision: [ADR-0290](../architecture/adr/0290-area-history-route.md). Security: [area history](../security/area-history.md).

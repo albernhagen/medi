@@ -17,7 +17,6 @@ import (
 	"sync"
 	"time"
 
-	"medi/internal/avalanche"
 	"medi/internal/avalanchehistory"
 	"medi/internal/forecastcheck"
 	"medi/internal/providers/openmeteo"
@@ -30,7 +29,9 @@ const (
 	// MaxDays is the most days one answer covers: a season, October 1 to June 7.
 	MaxDays = 250
 	// DailyDayCap is the most days one process reads in one UTC day, for everyone together: 200 seasons. A day
-	// costs at most 5 document reads, more when a center issued twice, so this is about 250,000 of them, or $0.15.
+	// costs at most 5 document reads, more when a center issued twice, so this is about 250,000 of them, or $0.15:
+	// two countries' zone maps, a forecast, a weather record and a kept summary. That holds for one day alone and
+	// for a zone that changes daily too, because a query that finds nothing counts as one read.
 	DailyDayCap = 50_000
 	// maxReads is how many Firestore reads one request makes at the same time.
 	maxReads = 8
@@ -68,7 +69,8 @@ type Weather interface {
 
 // Summaries says which days have a dated AI summary. summary.Store implements it.
 type Summaries interface {
-	DatedDays(ctx context.Context, key, from, to string) ([]string, error)
+	// DatedDays returns the days with one for the forecast point.
+	DatedDays(ctx context.Context, at summary.Point, from, to string) ([]string, error)
 }
 
 // Stations is the measured days at the station near a point. snowpack.HistoryService implements it.
@@ -228,14 +230,11 @@ func (s *Service) Get(ctx context.Context, latitude, longitude float64, from, to
 	parts.Go(func() { weatherDays = s.weatherDays(reads, p) })
 	parts.Go(func() {
 		zones := s.zones(reads, p)
-		if reads.failed() != nil {
-			return
+		if reads.failed() == nil {
+			danger = s.forecasts(reads, zones)
 		}
-		var both sync.WaitGroup
-		both.Go(func() { danger = s.forecasts(reads, zones, p) })
-		both.Go(func() { summaryDays = s.summaryDays(reads, zones, p) })
-		both.Wait()
 	})
+	parts.Go(func() { summaryDays = s.summaryDays(reads, p) })
 	parts.Wait()
 	if err := reads.failed(); err != nil {
 		return nil, fmt.Errorf("read the stored days: %w", err)
@@ -338,8 +337,9 @@ func (s *Service) zones(reads *reader, p place) map[string]zoneRef {
 }
 
 // forecasts returns the last issue for each day, for the zone that held the point that day.
-func (s *Service) forecasts(reads *reader, zones map[string]zoneRef, p place) map[string]*Avalanches {
-	// The point is mostly in one zone all season, so each run of days in the same zone is read at once.
+func (s *Service) forecasts(reads *reader, zones map[string]zoneRef) map[string]*Avalanches {
+	// Each run of days in the same zone is read at once: 13 queries a season for a point that stays in one zone,
+	// and one a day for a point whose zone gets a new ID each day.
 	type run struct {
 		zone zoneRef
 		days span
@@ -390,40 +390,17 @@ func newAvalanches(record avalanchehistory.Record) *Avalanches {
 	return a
 }
 
-// summaryDays returns the days with a kept summary. A summary's key names the avalanche zone, or why there was
-// no forecast when it was made, so every key the point could have had is asked for.
-func (s *Service) summaryDays(reads *reader, zones map[string]zoneRef, p place) map[string]bool {
+// summaryDays returns the days with a kept summary, whatever the point's avalanche zone was when it was made.
+func (s *Service) summaryDays(reads *reader, p place) map[string]bool {
 	rounded := openmeteo.RoundPoint(p.latitude, p.longitude)
-	key := func(section summary.AvalancheSection) string {
-		return summary.ShareKey(&summary.Bundle{TimeZone: p.timeZone, Avalanche: section,
-			Point: summary.Point{Latitude: rounded.Latitude(), Longitude: rounded.Longitude()}})
-	}
-	keys := map[string]bool{}
-	for _, missing := range []string{summary.MissingNoZone, summary.MissingNoForecast, summary.MissingOffSeason, summary.MissingSourceFailed} {
-		keys[key(summary.AvalancheSection{Missing: missing})] = true
-	}
-	for _, zone := range zones {
-		source := avalanche.AvalancheOrgName
-		if zone.country == "CA" {
-			source = avalanche.AvalancheCanadaName
-		}
-		keys[key(summary.AvalancheSection{Source: source, CenterID: zone.centerID, ZoneID: zone.zoneID})] = true
-	}
-	var mu sync.Mutex
 	out := map[string]bool{}
-	var tasks []task
-	for k := range keys {
-		tasks = append(tasks, func(ctx context.Context) error {
-			days, err := s.summaries.DatedDays(ctx, k, p.days.from, p.days.to)
-			mu.Lock()
-			defer mu.Unlock()
-			for _, day := range days {
-				out[day] = true
-			}
-			return err
-		})
-	}
-	reads.all(tasks)
+	reads.all([]task{func(ctx context.Context) error {
+		days, err := s.summaries.DatedDays(ctx, summary.Point{Latitude: rounded.Latitude(), Longitude: rounded.Longitude()}, p.days.from, p.days.to)
+		for _, day := range days {
+			out[day] = true
+		}
+		return err
+	}})
 	return out
 }
 
