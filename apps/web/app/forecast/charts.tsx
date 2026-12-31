@@ -1669,12 +1669,14 @@ export function SnowField({
       }),
     [register, send, allHours.times, dates, span],
   );
-  // Escape releases the pin from anywhere on the page, unless something else used the key first: a
-  // model's About card closes with it. The window hears it after the page's own handlers.
+  // Escape releases the pin from anywhere on the page, unless something else uses the key. A control
+  // that closes with it calls preventDefault, and the window hears it after them. An open dialog
+  // can't: that would stop the browser closing it, and the key may not land inside it.
   useEffect(() => {
     if (!pinned) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) send({ kind: "release" });
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (!document.querySelector("dialog[open]")) send({ kind: "release" });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

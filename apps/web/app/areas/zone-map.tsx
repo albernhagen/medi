@@ -524,7 +524,9 @@ export function ZoneMap({
     } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       pick(unproject(view));
-    } else if (event.key === "Escape") {
+    } else if (event.key === "Escape" && picked) {
+      // The key is used, so it doesn't also release the forecast charts' pinned time.
+      event.preventDefault();
       close();
     }
   }

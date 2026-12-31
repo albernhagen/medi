@@ -1,16 +1,37 @@
 // Pinning a time on the hourly charts (MEDI-622), run on the stand-in for the DOM in fake-dom.ts,
 // and where the charts' edge labels sit as the time moves.
 import { readFileSync } from "node:fs";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AddPlaceSheet } from "../areas/add-place-sheet";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "../areas/fake-dom";
+import { ZoneMap } from "../areas/zone-map";
 import { SnowField } from "./charts";
 import { CHART_IDS } from "./hour-by-hour";
 import { sampleForecast } from "./sample";
+import { SnowTypeWord } from "./snow-type-word";
 import { StakeLinkProvider, useStakeLink } from "./stake-link";
 import { CARD_WIDTH, EDGE_ROOM, hourWords, xAt } from "./stake";
 import { buildForecastView } from "./view";
+
+vi.mock("../areas/actions", () => ({
+  sharedPlacesAction: async () => ({ ok: true, places: [] }),
+  placesAroundAction: vi.fn(),
+  lookupPlaceAction: vi.fn(),
+  addPlaceAction: vi.fn(),
+}));
+// The plain map stays: the base map never loads here.
+vi.mock("../areas/base-map", () => ({
+  keepBaseMap: () => ({
+    attach: () => {},
+    setAreas: () => {},
+    setPicked: () => {},
+    centre: () => {},
+    zoom: () => false,
+    detach: () => {},
+  }),
+}));
 
 const view = buildForecastView(sampleForecast(), new Date("2026-02-20T00:30:00Z"));
 const { hourly } = view;
@@ -25,8 +46,9 @@ function Day() {
   pressDay = useStakeLink()!.moveTo;
   return null;
 }
-type Show = { phone?: boolean; elevation?: number; from?: number };
-const show = ({ phone = false, elevation = 11122, from = 0 }: Show = {}) =>
+/** `beside` is another part of the page, next to the charts. */
+type Show = { phone?: boolean; elevation?: number; from?: number; beside?: ReactNode };
+const show = ({ phone = false, elevation = 11122, from = 0, beside }: Show = {}) =>
   act(async () => {
     const cut = <T,>(values: T[]) => values.slice(from);
     const shown = {
@@ -50,6 +72,7 @@ const show = ({ phone = false, elevation = 11122, from = 0 }: Show = {}) =>
           startAsPhone={phone}
           elevation={elevation}
         />
+        {beside}
       </StakeLinkProvider>,
     );
   });
@@ -163,6 +186,70 @@ describe("pinning a time with a mouse", () => {
     expect(withClass("model-card")).toHaveLength(0);
     expect(isPinned()).toBe(true);
     await key(about, "Escape");
+    expect(isPinned()).toBe(false);
+  });
+
+  it("GivenAnOpenSnowTypeLine_WhenEscapeClosesIt_ThenThePinStaysUntilTheNextEscape", async () => {
+    await show({ beside: <SnowTypeWord type={{ word: "Average", line: "14 to 1" }} /> });
+    await click(X(30));
+    const word = withClass("snow-type-word")[0]!;
+    await page.press(word);
+    expect(withClass("snow-type-line")).toHaveLength(1);
+    await key(word, "Escape");
+    expect(withClass("snow-type-line")).toHaveLength(0);
+    expect(isPinned()).toBe(true);
+    await key(word, "Escape");
+    expect(isPinned()).toBe(false);
+  });
+
+  it("GivenAPlacesCardOnTheMap_WhenEscapeClosesIt_ThenThePinStaysUntilTheNextEscape", async () => {
+    const failed = { ok: false, failure: "unavailable" } as const;
+    await show({
+      beside: (
+        <ZoneMap
+          id="near"
+          heading={<h2 id="near-heading">Nearby</h2>}
+          shows="places nearby"
+          help="Help"
+          pins={[]}
+          zones={{ ok: false }}
+          onPin={() => {}}
+          lookup={async () => failed}
+          save={async (state) => state}
+        />
+      ),
+    });
+    await click(X(30));
+    const map = page.container.all(
+      (n) => n.nodeName === "svg" && n.attributes.get("aria-label") === "Map of places nearby",
+    )[0]!;
+    const newPin = () => withClass("map-pin-new").length;
+    await key(map, "Enter");
+    expect(newPin()).toBe(1);
+    await key(map, "Escape");
+    expect(newPin()).toBe(0);
+    expect(isPinned()).toBe(true);
+    await key(map, "Escape");
+    expect(isPinned()).toBe(false);
+  });
+
+  it("GivenTheOpenSaveSheet_WhenEscapeIsPressed_ThenThePinStaysAndTheBrowserMayCloseIt", async () => {
+    const fields = { name: "Grand Mesa", latitude: "39.2", longitude: "-107.6" };
+    await show();
+    await click(X(30));
+    await show({ beside: <AddPlaceSheet fields={fields} picked={false} onClose={() => {}} /> });
+    const stopped: boolean[] = [];
+    window.addEventListener("keydown", (e) => stopped.push(e.defaultPrevented));
+    const sheet = page.container.all((n) => n.nodeName === "dialog")[0]!;
+    // The key lands on the page itself when nothing in the sheet has the focus.
+    for (const target of [sheet, page.container]) {
+      await key(target, "Escape");
+      expect(isPinned()).toBe(true);
+    }
+    // A stopped key would keep the browser from closing the sheet.
+    expect(stopped).toEqual([false, false]);
+    await show();
+    await key(page.container, "Escape");
     expect(isPinned()).toBe(false);
   });
 });
