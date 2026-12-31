@@ -173,6 +173,8 @@ export async function mountOnFakeDom(): Promise<FakePage> {
     }),
   );
   vi.stubGlobal("window", globalThis);
+  // Every browser page has an address. A test that needs another one stubs its own after this.
+  vi.stubGlobal("location", { pathname: "/", search: "", hash: "", protocol: "http:" });
   let onWindow: { type: string; listener: Listener }[] = [];
   vi.stubGlobal("addEventListener", (type: string, listener: Listener) =>
     onWindow.push({ type, listener }),

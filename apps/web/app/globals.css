@@ -494,15 +494,9 @@ button:disabled {
   padding: var(--space-6) 0 0;
 }
 
-/* A 60-character name wraps, breaking a long word if it must, so 360 px never scrolls sideways.
-   The header is not pinned, so a second line here never moves the page as it scrolls. */
-.shell-area-name {
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
-/* "Wed, Sep 30, 12:00 PM AKDT" is about 190 px at 14 px, so it fits one line at 360 px; on a
-   narrower screen the end (the time zone) is cut with an ellipsis rather than wrapping (MEDI-423). */
+/* "Forecast as of Wed, Sep 30, 12:00 PM AKDT" is about 280 px at 14 px, so it fits one line at
+   360 px; on a narrower screen the end (the time zone) is cut with an ellipsis rather than wrapping
+   (MEDI-423). */
 .shell-area-time {
   overflow: hidden;
   color: var(--quiet);
@@ -652,15 +646,6 @@ button:disabled {
     flex: 1 1 auto;
   }
 
-  /* Kept for screen readers; without it the time fits one line at 360 px. */
-  .shell-area-lead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
   .shell-nav {
     grid-area: auto;
     /* The header grid's "end" would shrink the fixed bar to its links' width at the right edge. */
@@ -726,11 +711,6 @@ button:disabled {
   margin: 0;
   overflow-wrap: anywhere;
   text-wrap: balance;
-}
-
-/* The quiet line under the heading: elevation, avalanche center and zone, the full place. */
-.forecast .head-facts {
-  margin-top: calc(-1 * var(--space-2));
 }
 
 /* The "Right now" line (MEDI-299): one paragraph between two 1 px rules. It wraps at any width. */
@@ -799,37 +779,6 @@ button:disabled {
 .forecast-intro {
   padding-top: var(--space-10);
   padding-bottom: var(--space-8);
-}
-
-/* Jumps within the page (MEDI-431): small plain links, not pinned, one line that scrolls inside
-   itself. No pill, tab or current mark, so it never looks like the top navigation. */
-.on-this-page {
-  margin-top: var(--space-4);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.on-this-page ul {
-  display: flex;
-  gap: var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.on-this-page a {
-  display: block;
-  padding: var(--space-2) 0;
-  font-size: var(--text-sm);
-  white-space: nowrap;
-  color: var(--quiet);
-  text-decoration: underline;
-}
-
-/* A jump lands below the pinned date band. */
-.forecast section[id],
-.forecast footer[id] {
-  scroll-margin-top: calc(8rem + env(safe-area-inset-top));
 }
 
 .forecast-head {
@@ -3026,11 +2975,6 @@ button:disabled {
   font-size: inherit;
 }
 
-/* The credit under quoted text on a page with no forecast, and so no footer. */
-.forecast-credit {
-  padding-bottom: var(--space-10);
-}
-
 /* 701 to 1000 px: a narrower reading column. */
 @media (max-width: 1000px) {
   .field-row {
@@ -3053,12 +2997,9 @@ button:disabled {
     padding-right: var(--space-4);
   }
 
+  /* Small enough that the first screen reaches today's danger (MEDI-706), and that a 40-character
+     name fits two lines at 360 px. */
   .forecast h1 {
-    font-size: var(--text-xl);
-  }
-
-  /* A long name (over 20 characters) is smaller, so 40 characters fit two lines at 360 px. */
-  .forecast h1.name-long {
     font-size: var(--text-h2);
   }
 
@@ -3471,7 +3412,7 @@ body:has(.sign-in-door) {
 }
 
 /* As a disabled button, but it keeps the keyboard's place while the page refreshes. */
-.data-age button[aria-disabled="true"] {
+.refresh-button[aria-disabled="true"] {
   cursor: progress;
   opacity: 0.7;
 }
@@ -4006,7 +3947,7 @@ main.areas {
    number columns two lines; a wider table scrolls in its own box. */
 @media (scripting: none) {
   .show-on-map,
-  .data-age button {
+  .refresh-button {
     display: none;
   }
 
@@ -4345,19 +4286,9 @@ main.areas {
 /* The elevation switch under a saved area's name (MEDI-350): one segment per elevation, label over
    feet, each with the shared button outline (1 px rule border, 6 px radius, at least 44 px tall).
    The shown one has a 2 px border in the link colour, like the stake's day card. The segments share
-   the row's width and wrap their text, so three fit a 360 px screen with no sideways scroll.
-   "Edit elevations" sits beside them and wraps under them when there is no room. */
+   the row's width and wrap their text, so three fit a 360 px screen with no sideways scroll. */
 .elevations {
   display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-  margin-top: calc(-1 * var(--space-2));
-}
-
-.elevations-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: start;
   gap: var(--space-2);
   min-width: 0;
 }

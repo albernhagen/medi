@@ -78,6 +78,7 @@ import {
   chanceCellText,
   defaultRange,
   PHONE_QUERY,
+  firstRange,
   rangeShowing,
   groupHeaders,
   nightsWithin,
@@ -1547,6 +1548,7 @@ export function SnowField({
   startAsPhone = true,
   startWidth = PHONE_PLOT_WIDTH,
   startDays,
+  startDay = null,
   probabilities,
   startHidden = [],
   startClosed = DEFAULT_CLOSED,
@@ -1569,6 +1571,8 @@ export function SnowField({
    * the width: 3 days on phones, 7 above. Only tests pass this.
    */
   startDays?: RangeDays | undefined;
+  /** The day chosen in another view, which the first range shows (MEDI-706). */
+  startDay?: string | null;
   /**
    * The chart groups closed on the first render: snow depth unless a test says
    * otherwise. After it, the reader's saved choice replaces them. Only tests pass this.
@@ -1602,7 +1606,9 @@ export function SnowField({
   // (MEDI-301). A pressed day card past the range also sets it, without saving it. Every chart, the day band and the slider take the range's first hours.
   const [savedRange, setSavedRange] = useState<RangeDays | null>(null);
   useEffect(() => {
-    setSavedRange(readRange(storage()));
+    const dates = days.map((d) => d.date);
+    // Once: after that the range is the reader's.
+    setSavedRange(firstRange(readRange(storage()), dates, startDay));
   }, []);
   const span = savedRange ?? startDays ?? defaultRange(phone);
   const dates = useMemo(() => days.map((d) => d.date), [days]);

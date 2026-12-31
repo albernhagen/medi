@@ -1,5 +1,5 @@
 // The navigation items: page links only, the same on every page (MEDI-431). Jumps within a
-// forecast live in its "On this page" row (forecast/page-sections.ts).
+// forecast live in its sub nav (forecast/page-sections.ts).
 
 export type NavKey = "forecast" | "areas";
 

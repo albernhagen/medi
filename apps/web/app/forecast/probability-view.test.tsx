@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ChartChoices } from "../../lib/chart-choices";
 import { SnowField, type ProbabilityPanel } from "./charts";
 import { ForecastScreen, probabilityPanel } from "./forecast-screen";
@@ -13,6 +13,12 @@ import { pickEnsemble, type ProbabilityResult } from "./probabilities";
 import { sampleForecast, sampleProbabilities } from "./sample";
 import { dayCells } from "./stake";
 import { buildForecastView } from "./view";
+
+// The area page's header and sub nav read the app router, which only Next.js mounts.
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: () => {}, replace: () => {} }),
+}));
 
 const forecast = sampleForecast();
 const NOW = new Date("2026-02-20T00:30:00Z");
@@ -268,6 +274,7 @@ describe("chance bands and model lines", () => {
   it("GivenThePageIsWaiting_WhenItFirstRenders_ThenTheLinesShowAndTheBandsAreLoading", async () => {
     const screen = (probabilities: Promise<ProbabilityResult | null>) => (
       <ForecastScreen
+        shown="weather"
         state={{ status: "ready", input, forecast }}
         now={NOW}
         probabilities={probabilities}

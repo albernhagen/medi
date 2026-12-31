@@ -1,0 +1,369 @@
+/* The area page's header, sub nav and views (MEDI-706, docs/features/area-views.md). Flat on the
+   ground colour, tokens only. Desktop first; phones are 700 px and narrower. */
+
+/* --- Header: the name with one button beside it, then one quiet line. --- */
+
+.forecast .forecast-intro {
+  padding-top: var(--space-8);
+  padding-bottom: var(--space-4);
+}
+
+.forecast .forecast-head {
+  gap: var(--space-2);
+}
+
+.area-head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.area-head-top h1 {
+  min-width: 0;
+}
+
+.area-head-top > button {
+  flex: none;
+}
+
+.area-head-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.area-head-save .save-area {
+  margin-top: 0;
+}
+
+/* The form keeps an empty status line for its messages: no room until it has one. */
+.area-head-save .save-area p:empty {
+  display: none;
+}
+
+.head-time {
+  white-space: nowrap;
+}
+
+.forecast-head .data-age-note:empty {
+  display: none;
+}
+
+/* Beside a note about old data, while Manage is closed. */
+.forecast-head > .refresh-button {
+  justify-self: start;
+}
+
+/* What Manage opens: its buttons in a row that wraps, an open form or the address on its own line. */
+.area-manage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--rule);
+}
+
+.area-manage[hidden] {
+  display: none;
+}
+
+.area-manage .area-controls {
+  margin-top: 0;
+}
+
+.area-manage .area-notice:empty {
+  display: none;
+}
+
+.area-manage > :has(form),
+.area-manage > :has(.area-confirm),
+.area-manage > p {
+  flex: 1 1 100%;
+}
+
+.area-manage > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* --- The sub nav --- */
+
+.area-nav {
+  position: sticky;
+  top: env(safe-area-inset-top);
+  z-index: 3;
+  background: var(--ground);
+}
+
+/* The rule is drawn over the row's own 48 px, so the pinned bar is no taller. */
+.area-nav::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1px;
+  z-index: -1;
+  background: var(--rule);
+  content: "";
+}
+
+/* Pinned under a notch: the page doesn't show in the strip above the bar. */
+.area-nav.pinned::before {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: env(safe-area-inset-top);
+  background: var(--ground);
+  content: "";
+}
+
+/* The hourly charts' stake row is pinned, so this bar is back in its place in the page. */
+.area-nav.away {
+  position: static;
+}
+
+.area-nav-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.area-nav-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.area-nav-row::-webkit-scrollbar {
+  display: none;
+}
+
+/* A fade where the row is cut off, so it reads as longer than the screen. */
+.area-nav.cut-start .area-nav-row {
+  mask-image: linear-gradient(to right, transparent, black var(--space-8));
+}
+
+.area-nav.cut-end .area-nav-row {
+  mask-image: linear-gradient(to left, transparent, black var(--space-8));
+}
+
+.area-nav.cut-start.cut-end .area-nav-row {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--space-8),
+    black calc(100% - var(--space-8)),
+    transparent
+  );
+}
+
+.area-nav ul {
+  display: flex;
+  gap: var(--space-6);
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.area-nav a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  min-width: 44px;
+  height: 48px;
+  padding-top: 3px;
+  border-bottom: 3px solid transparent;
+  color: var(--quiet);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.area-nav a:hover,
+.area-nav a:has(.pending),
+.area-nav a[aria-current="page"] {
+  color: var(--ink);
+}
+
+.area-nav a[aria-current="page"] {
+  border-bottom-color: var(--ink);
+}
+
+/* Inside the link: the row clips what is outside it. */
+.area-nav a:focus-visible {
+  outline-offset: -4px;
+}
+
+.area-nav-danger {
+  font-size: var(--text-sm);
+}
+
+.area-nav-name {
+  display: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 20rem;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Keyboard focus moving up the page stops below the pinned bar, not behind it. */
+html:has(.area-nav) {
+  scroll-padding-top: calc(48px + env(safe-area-inset-top));
+}
+
+/* A little air above a section a link jumps to. */
+.forecast section[id],
+.forecast footer[id] {
+  scroll-margin-top: var(--space-4);
+}
+
+/* The charts scroll to the very top, where their stake row takes the bar's place. */
+.forecast .field-hours {
+  scroll-margin-top: calc(-48px - env(safe-area-inset-top));
+}
+
+/* --- The view under it --- */
+
+/* Always tall enough to scroll, so a short view opened from the pinned bar keeps the bar pinned. */
+.area-view {
+  min-height: calc(100vh - 48px);
+  padding-top: var(--space-6);
+}
+
+/* The bar's rule is above it already. */
+.area-view > .forecast-now:first-child {
+  margin-top: calc(-1 * var(--space-6));
+}
+
+.area-view > .forecast-now:first-child .right-now,
+.area-view > .forecasters:first-child > section:first-child {
+  border-top: 0;
+}
+
+.area-view > .forecasters:first-child > section:first-child {
+  padding-top: var(--space-4);
+}
+
+.area-view > .forecast-lower:first-child {
+  padding-top: var(--space-4);
+}
+
+.area-view > .forecast-top {
+  padding-top: var(--space-6);
+}
+
+/* A weather alert's title opens the rest of it. */
+.alert summary {
+  min-height: 44px;
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.forecast .alert summary h3 {
+  display: inline;
+}
+
+.alert-text {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* --- Sources, closed until asked for --- */
+
+.sources-more summary {
+  min-height: 44px;
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.sources-more summary h2 {
+  display: inline;
+}
+
+.sources-body {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}
+
+@media (min-width: 1001px) {
+  .area-nav.pinned .area-nav-name {
+    display: block;
+  }
+}
+
+/* The first screen of a phone reaches today's danger (360 by 740 and up), so this part is tight. */
+@media (max-width: 700px) {
+  .forecast .forecast-intro {
+    padding-top: var(--space-1);
+    padding-bottom: var(--space-1);
+  }
+
+  .forecast .forecast-head {
+    gap: var(--space-1);
+  }
+
+  .area-head-top {
+    min-height: 44px;
+    gap: var(--space-2);
+  }
+
+  .forecast .head-facts {
+    font-size: var(--text-sm);
+    line-height: 1.45;
+  }
+
+  .area-nav ul {
+    gap: var(--space-4);
+  }
+
+  .area-view > .forecast-now .right-now,
+  .forecast .area-view .snowpack-line {
+    padding-block: var(--space-2);
+  }
+
+  .area-view > .forecast-top {
+    padding-top: var(--space-3);
+  }
+
+  .forecast .area-view > .alerts {
+    gap: 0;
+    padding-block: var(--space-2) 0;
+  }
+
+  .forecast .area-view .alert {
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
+/* Without JavaScript nothing moves the bar out of the stake row's way, so that row doesn't stick. */
+@media (scripting: none) {
+  .forecast .field-sticky {
+    position: static;
+  }
+
+  .area-manage[hidden] {
+    display: flex;
+  }
+
+  .area-head-top > button {
+    display: none;
+  }
+}

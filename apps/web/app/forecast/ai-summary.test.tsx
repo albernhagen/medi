@@ -274,7 +274,7 @@ describe("ForecastPage with the AI summary", () => {
   const reply = (body: unknown, status = 200) =>
     Promise.resolve(new Response(JSON.stringify(body), { status }));
 
-  async function render(savedLatitude: number) {
+  async function render(savedLatitude: number, view = "overview") {
     vi.stubEnv("MEDI_API_URL", "http://api:8080");
     const fetch = vi.fn((url: string) => {
       if (url.includes("/weather/forecast")) return reply(sampleForecast());
@@ -317,7 +317,7 @@ describe("ForecastPage with the AI summary", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const { prelude } = await prerender(
-        await ForecastPage({ searchParams: Promise.resolve(input) }),
+        await ForecastPage({ searchParams: Promise.resolve({ ...input, view }) }),
       );
       const text = plain(await new Response(prelude).text());
       return { text, urls: fetch.mock.calls.map(([url]) => url) };
@@ -333,11 +333,11 @@ describe("ForecastPage with the AI summary", () => {
     expect(urls).toContain("http://api:8080/areas/a1/summary");
     expect(text).toContain("Light snow overnight.");
     expect(text).toContain("Suggestion, not safety guidance.");
-    expect(text).toContain("Snow by model");
+    expect(text).toContain("Next storm");
   });
 
   it("GivenASavedArea_WhenThePageOpens_ThenWhatChrisTomerSaysWithItsLineInSources", async () => {
-    const { text, urls } = await render(39.11539);
+    const { text, urls } = await render(39.11539, "weather");
     expect(urls.filter((url) => url.endsWith("/areas/a1/video-summary"))).toHaveLength(1);
     expect(text).toContain("What Chris Tomer says");
     expect(text).toContain("Invented snow for the high country.");
@@ -350,7 +350,7 @@ describe("ForecastPage with the AI summary", () => {
     expect(urls.some((url) => url.includes("video-summary"))).toBe(false);
     expect(text).not.toContain("AI summary");
     expect(text).not.toContain("Tomer");
-    expect(text).toContain("Snow by model");
+    expect(text).toContain("Next storm");
   });
 });
 

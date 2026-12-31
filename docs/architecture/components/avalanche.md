@@ -8,7 +8,7 @@ The API's `GET /avalanche/forecast` returns the avalanche forecast for a point f
 
 For a point in a Canadian time zone, the avalanche service also asks Avalanche Canada, a second adapter behind its own port, and uses the forecast of the point's country ([ADR-0064](../adr/0064-avalanche-canada-second-avalanche-source.md), [feature](../../features/avalanche-canada.md)).
 
-For a US or Canadian point, `/forecast` calls `GET /avalanche/forecast` once the forecast is in, or has failed, and streams the danger block beside the summary and the center's words beside the snow by model table; the web server parses the center's HTML itself into React elements ([feature](../../features/avalanche-forecast-page.md)).
+For a US or Canadian point, `/forecast` calls `GET /avalanche/forecast` once the forecast is in, or has failed, and streams today's highest danger into the sub nav, the danger block into the Overview and Avalanche views and the center's words into Avalanche; the web server parses the center's HTML itself into React elements ([feature](../../features/avalanche-forecast-page.md)).
 
 ## Public reports
 
