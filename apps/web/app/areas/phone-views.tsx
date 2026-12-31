@@ -27,10 +27,11 @@ export function PhoneViews({
   const { view, show } = useAreaChoice();
   const switching = hasMap && count !== 0;
   // The first area saved from the map stays on the map: the list doesn't take its place. A list
-  // that didn't load shows as usual, with its sentence.
+  // that didn't load shows its sentence, whatever view the device holds.
   const had = useRef(count);
   useEffect(() => {
-    if (had.current === 0 && count) show("map");
+    if (count === null) show("list");
+    else if (had.current === 0 && count) show("map");
     had.current = count;
   }, [count, show]);
   return (

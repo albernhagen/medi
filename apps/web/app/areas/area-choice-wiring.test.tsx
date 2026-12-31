@@ -176,7 +176,7 @@ describe("the Areas page on a phone (MEDI-649)", () => {
       .filter((label) => label === "Marked area" || label === "Selected place");
 
   /** Opens the page again, as a later visit on the same phone does. */
-  async function open(saved: readonly ApiArea[] = areas) {
+  async function open(saved: readonly ApiArea[] = areas, node: ReactNode = page(saved)) {
     await act(async () => root.unmount());
     base.attached = 0;
     ({ container, root, scrolls, press } = await mountOnFakeDom());
@@ -199,7 +199,7 @@ describe("the Areas page on a phone (MEDI-649)", () => {
         disconnect() {}
       },
     );
-    await act(async () => root.render(page(saved)));
+    await act(async () => root.render(node));
   }
 
   beforeEach(async () => {
@@ -303,6 +303,66 @@ describe("the Areas page on a phone (MEDI-649)", () => {
       ),
     );
     expect(shows()).toBe("list");
+  });
+
+  it.each([
+    ["didn't load", { ok: false } as const, "Your areas didn"],
+    [
+      "was rate limited",
+      { ok: false, failure: "rate_limited", retryAfterSeconds: 30 } as const,
+      "Try again",
+    ],
+  ])(
+    "GivenMapIsRemembered_WhenTheList %s_ThenTheListShowsSayingSo",
+    async (_case, result, says) => {
+      stored.set(VIEW_STORAGE_KEY, "map");
+      await open(
+        areas,
+        <AreasView result={result} fetchedAt="2026-12-30T16:05:00Z" map={<p>the map</p>} />,
+      );
+      expect(shows()).toBe("list");
+      expect(container.textContent).toContain(says);
+      expect(stored.get(VIEW_STORAGE_KEY)).toBe("map");
+      await press(button("Map"));
+      expect(shows()).toBe("map");
+    },
+  );
+
+  it("GivenMapIsRemembered_WhenADeleteNoticeWaits_ThenTheListShowsIt", async () => {
+    stored.set(VIEW_STORAGE_KEY, "map");
+    const left = JSON.stringify({ text: "Deleted Alta.", at: Date.now() });
+    const tab = new Map([["medi:areas-notice", left]]);
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => tab.get(key) ?? null,
+      setItem: (key: string, value: string) => void tab.set(key, value),
+      removeItem: (key: string) => void tab.delete(key),
+    });
+    await open();
+    expect(shows()).toBe("list");
+    expect(container.textContent).toContain("Deleted Alta.");
+    expect(stored.get(VIEW_STORAGE_KEY)).toBe("map");
+  });
+
+  it("GivenAPlacesCardIsOpen_WhenShowOnMapIsPressed_ThenTheAreasCardShows", async () => {
+    await press(button("Map"));
+    await act(async () => showOnScreen());
+    await act(async () => base.onPick(MESA));
+    expect(cards()).toEqual(["Selected place"]);
+    await press(button("List"));
+    await press(inRow("Rogers Pass", "button"));
+    expect(cards()).toEqual(["Marked area"]);
+  });
+
+  it("GivenAPhonesWidth_WhenStyled_ThenNothingPositionsTheAreaCellOfAStackedRow", () => {
+    // The stacked row is what the danger band runs down: its area cell has to stay unpositioned.
+    const css = readFileSync(new URL("./areas-phone.css", import.meta.url), "utf8");
+    const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const onTheCell = rules.filter(([, selectors]) =>
+      selectors!.split(",").some((selector) => selector.trim().endsWith(".col-area")),
+    );
+    expect(onTheCell.filter(([, , body]) => body!.includes("position:"))).toEqual([]);
+    const globals = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
+    expect(globals).toMatch(/\.areas-table th\.col-area \{\s*position: static;/);
   });
 
   it("GivenAPhonesWidth_WhenStyled_ThenOneViewIsHiddenAndTheMapFitsTheScreen", () => {

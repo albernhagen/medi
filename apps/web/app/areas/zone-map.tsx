@@ -360,7 +360,8 @@ export function ZoneMap({
   onPin: (id: string) => void;
   /**
    * The caller's card for its chosen pin, under the map while no place's card is. With it, a press
-   * on a caller's pin on a phone closes a place's card, so one card shows (MEDI-649).
+   * on a caller's pin or a new `centreOn` on a phone closes a place's card, so one card shows
+   * (MEDI-649).
    */
   pinCard?: ReactNode;
   /** The name of the user's area at a point, or null, for the card's Save. */
@@ -436,6 +437,8 @@ export function ZoneMap({
   }, [keeper, pins, zones]);
   useEffect(() => {
     if (!centreOn) return;
+    // A phone shows one card: an area chosen off the map takes a clicked place's card's place.
+    if (pinCard !== undefined && onPhone()) close();
     keeper.centre(centreOn);
     setView((before) => ({ ...before, ...project(centreOn) }));
   }, [keeper, centreOn]);

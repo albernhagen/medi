@@ -39,10 +39,14 @@ export function AreaChoiceProvider({
   first?: AreaChoice | null;
 }) {
   const [choice, choose] = useState<AreaChoice | null>(first);
-  const [view, show] = useState<PhoneView>("list");
-  // Read after the first paint, so the server's markup and the browser's agree.
-  useEffect(() => show(readView(deviceStore())), []);
-  return <ChoiceContext value={{ choice, choose, view, show }}>{children}</ChoiceContext>;
+  // Null until the stored view is read or something on the page asks for one.
+  const [view, show] = useState<PhoneView | null>(null);
+  // Read after the first paint, so the server's markup and the browser's agree. The children's
+  // effects run first: what one of them shows, such as the list for its sentence, stays.
+  useEffect(() => show((now) => now ?? readView(deviceStore())), []);
+  return (
+    <ChoiceContext value={{ choice, choose, view: view ?? "list", show }}>{children}</ChoiceContext>
+  );
 }
 
 export const useAreaChoice = () => useContext(ChoiceContext);

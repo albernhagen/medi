@@ -10,6 +10,7 @@ A new Areas feature gets its own `docs/features/<name>.md`, with its own Product
 - **On a phone** (700 px and narrower, MEDI-649): a List and Map switch under the heading and its "Updated" line (and under the install note while that shows). One of the two shows at a time.
   - **List**, the default: the lead sentence, the column buttons and the table. **Map**: the map, its instructions, credits and key.
   - The choice made with the switch is kept in the browser's localStorage (`medi.areasView`). Blocked storage or any other value there opens List, and the switch still works until the page is closed.
+  - A list that didn't load (or was rate limited) and the sentence after a delete show in List even when Map was chosen. The kept choice doesn't change.
   - "Show on map" is on every row, at its top right. It shows the map with that area's pin marked, and is not kept as the choice.
   - A marked pin has a card under the map: the name, its 7-day snow, **Open forecast** and **Show in list**, which shows the table scrolled to that row.
   - With no saved areas, or without JavaScript, there is no switch. A first area saved from the map leaves the map on screen.
