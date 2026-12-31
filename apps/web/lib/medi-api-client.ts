@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /push/key, GET and POST /push/devices, DELETE /push/devices/{id}, POST /push/devices/{id}/test, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, and GET and POST /invites, and POST /invites/welcome and /invites/remove, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /push/key, GET and POST /push/devices, DELETE /push/devices/{id}, POST /push/devices/{id}/test, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, GET /admin/status, and GET and POST /invites, and POST /invites/welcome, /invites/remove and /invites/caic-discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiConditions,
@@ -176,13 +176,14 @@ import {
   type VideoSummarySource,
 } from "../app/forecast/video-summary";
 import {
+  CAIC_ACCESS,
   WELCOMES,
+  type InviteChangeResult,
   type InviteFailure,
   type InviteResult,
   type InvitedPerson,
   type InvitesResult,
   type InvitesSource,
-  type RemoveInviteResult,
 } from "../app/invites/invites";
 import {
   CAPS,
@@ -575,11 +576,26 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
     const refusals: Record<number, InviteFailure[]> = {
       400: ["invalid_email", "own_invite"],
       404: ["invite_not_found"],
-      409: ["invite_limit"],
+      409: ["invite_limit", "caic_limit", "caic_setting"],
     };
     const refusal = refusals[answer.status]?.find((code) => code === answer.code);
     if (!refusal) log(`${name} returned HTTP ${answer.status}`);
     return refusal ?? "unavailable";
+  }
+
+  /** A change to the invite list that answers 204. */
+  async function changeInvite(
+    name: string,
+    path: string,
+    body: { email: string; on?: boolean },
+  ): Promise<InviteChangeResult> {
+    const answer = await send(apiUrl(path), name, INVITES_TIMEOUT_MS, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    if (answer.kind === "none") return { ok: false, failure: "unconfirmed" };
+    if (answer.kind === "error") return { ok: false, failure: inviteFailure(name, answer) };
+    return { ok: true };
   }
 
   /** Invites, or sends the welcome email again: both send an email and answer alike. */
@@ -1175,15 +1191,12 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       return sendInvite("welcome email", "/invites/welcome", email);
     },
 
-    async removeInvite(email: string): Promise<RemoveInviteResult> {
-      const name = "invite removal";
-      const answer = await send(apiUrl("/invites/remove"), name, INVITES_TIMEOUT_MS, {
-        method: "POST",
-        body: JSON.stringify({ email }),
-      });
-      if (answer.kind === "none") return { ok: false, failure: "unconfirmed" };
-      if (answer.kind === "error") return { ok: false, failure: inviteFailure(name, answer) };
-      return { ok: true };
+    async removeInvite(email: string): Promise<InviteChangeResult> {
+      return changeInvite("invite removal", "/invites/remove", { email });
+    },
+
+    async setCaicReader(email: string, on: boolean): Promise<InviteChangeResult> {
+      return changeInvite("CAIC reader change", "/invites/caic-discussion", { email, on });
     },
 
     async getAdminStatus(): Promise<AdminStatusResult> {
@@ -1923,7 +1936,8 @@ export function toPlaceFacts(
 
 /**
  * The invite list from the API: every email checked, or undefined. An API from before `people` sends
- * only `emails`, which reads as no record of use, and so does a day that isn't one.
+ * only `emails`, which reads as no record of use, and so does a day that isn't one. A CAIC choice this
+ * page doesn't know reads as null.
  */
 function toInviteList(body: unknown): { people: InvitedPerson[]; owner: string } | undefined {
   if (!isRecord(body)) return undefined;
@@ -1938,7 +1952,8 @@ function toInviteList(body: unknown): { people: InvitedPerson[]; owner: string }
     if (!email) return undefined;
     const day = shortText(person.lastUsedOn, 10);
     const lastUsedOn = day && isDay(day) ? day : null;
-    people.push({ email, lastUsedOn, notUsedYet: person.notUsedYet === true });
+    const caic = CAIC_ACCESS.find((access) => access === person.caicDiscussion) ?? null;
+    people.push({ email, lastUsedOn, notUsedYet: person.notUsedYet === true, caic });
   }
   return { people, owner };
 }

@@ -27,9 +27,9 @@ services:
       # unless MEDI_APP_ENVIRONMENT is local and the project is a demo- one.
       FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
       MEDI_APP_ENVIRONMENT: local
-      # The accounts that see CAIC's full Regional Discussion, separated by commas (MEDI-84,
-      # ADR-0144). Empty by default: then nobody does and the API never asks CAIC's site. Export it in your shell to
-      # turn it on, such as owner@example.com; never commit a real address.
+      # The accounts that always see CAIC's full Regional Discussion, separated by commas (MEDI-84,
+      # ADR-0144). Empty by default: then only people turned on at /admin do (ADR-0239). To set it, export
+      # it in your shell, such as owner@example.com; never commit a real address.
       MEDI_CAIC_OWNEREMAIL: ${MEDI_CAIC_OWNEREMAIL:-}
       # The test account that manages the invite list on /invites (MEDI-362, ADR-0149). Invite it
       # first with the invite command, as any account. Welcome emails go to Mailpit.

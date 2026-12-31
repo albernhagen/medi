@@ -207,7 +207,15 @@ type Invite struct {
 	// NotUsedYet means the person was invited since Medi keeps that day and hasn't used it. With neither
 	// this nor a day there is no record: they were invited earlier and haven't been back (ADR-0229).
 	NotUsedYet bool
+	// ReadsCAIC is the owner's stored choice that the person reads CAIC's full Regional Discussion
+	// (ADR-0239). internal/invites decides who does read it: MEDI_CAIC_OWNEREMAIL and the limit count too.
+	ReadsCAIC bool
 }
+
+// MaxCAICReaders is the most people who read CAIC's full Regional Discussion, those MEDI_CAIC_OWNEREMAIL
+// names and those the owner chose on the Admin page together. The risk with CAIC's terms is accepted
+// person by person, never for everyone invited (ADR-0144, ADR-0239).
+const MaxCAICReaders = 3
 
 // InviteList is the port for the invite list (MEDI-94). It gets the normalised email, and its errors
 // never hold it; internal/auth/firestoreinvites implements it over Firestore.

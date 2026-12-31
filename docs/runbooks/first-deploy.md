@@ -175,7 +175,7 @@ Each value goes from your clipboard straight into Secret Manager. It never touch
    pbpaste | tr -d '\r\n' | gcloud secrets versions add medi-anthropic-api-key --data-file=-
    ```
 
-2. **Owner email.** Copy the address of the Google account you will sign in with. At first only that account sees CAIC's full Regional Discussion (to add others later, see [caic-readers.md](caic-readers.md)). Then run:
+2. **Owner email.** Copy the address of the Google account you will sign in with. At first only that account sees CAIC's full Regional Discussion (to add others later, use the switch on the Admin page: [caic-readers.md](caic-readers.md)). Then run:
 
    ```sh
    pbpaste | tr -d '\r\n' | gcloud secrets versions add medi-caic-owner-email --data-file=-

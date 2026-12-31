@@ -13,10 +13,12 @@ import (
 
 // InvitesService lists and changes the invite list for the owner (internal/invites).
 type InvitesService interface {
-	List(ctx context.Context) ([]auth.Invite, error)
+	List(ctx context.Context) ([]invites.Person, error)
 	Invite(ctx context.Context, email string) (string, invites.Welcome, error)
 	SendWelcome(ctx context.Context, email string) (string, invites.Welcome, error)
 	Remove(ctx context.Context, owner, email string) error
+	SetCAIC(ctx context.Context, email string, on bool) error
+	ReadsCAIC(ctx context.Context, email string) (bool, error)
 }
 
 // maxInviteBodyBytes caps an invite's JSON body: one address of at most 254 characters.
@@ -30,6 +32,10 @@ type InvitedPerson struct {
 	LastUsedOn string `json:"lastUsedOn,omitempty" example:"2026-12-31"`
 	// NotUsedYet is true when Medi has kept the day since they were invited and there is none.
 	NotUsedYet bool `json:"notUsedYet" example:"false"`
+	// CAICDiscussion says whether they read CAIC's full Regional Discussion: off, on (the owner chose
+	// them), setting (MEDI_CAIC_OWNEREMAIL names them) or over_limit (chosen, but 3 others read it, so
+	// they get the link).
+	CAICDiscussion string `json:"caicDiscussion" enums:"off,on,setting,over_limit" example:"off"`
 }
 
 // InvitesResponse is the body of GET /invites: everyone invited, in the emails' alphabetical order.
@@ -41,9 +47,16 @@ type InvitesResponse struct {
 	Owner string `json:"owner" example:"owner@example.com"`
 }
 
-// InviteRequest is the body of every POST under /invites.
+// InviteRequest is the body of every POST under /invites but caic-discussion.
 type InviteRequest struct {
 	Email string `json:"email" example:"friend@example.com"`
+}
+
+// CAICReaderRequest is the body of POST /invites/caic-discussion.
+type CAICReaderRequest struct {
+	Email string `json:"email" example:"friend@example.com"`
+	// On is true to show the person the full text. Required, so a body without it changes nothing.
+	On *bool `json:"on" binding:"required" example:"true"`
 }
 
 // InviteResponse is the invited email and what came of the welcome email.
@@ -72,13 +85,19 @@ func (app *App) requireOwner(c *gin.Context) {
 
 // bindInviteBody reads the email from the JSON body, or answers 400.
 func bindInviteBody(c *gin.Context) (string, bool) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxInviteBodyBytes)
 	var body InviteRequest
-	if err := c.ShouldBindJSON(&body); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "the body must be a JSON object with an email", Code: errorCodeInvalidRequest})
-		return "", false
+	ok := bindSmallBody(c, &body, "the body must be a JSON object with an email")
+	return body.Email, ok
+}
+
+// bindSmallBody reads a JSON body of at most maxInviteBodyBytes into body, or answers 400 with message.
+func bindSmallBody(c *gin.Context, body any, message string) bool {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxInviteBodyBytes)
+	if err := c.ShouldBindJSON(body); err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: message, Code: errorCodeInvalidRequest})
+		return false
 	}
-	return body.Email, true
+	return true
 }
 
 // writeInvitesError answers an error from the invites service. None of them holds an email.
@@ -92,6 +111,10 @@ func (app *App) writeInvitesError(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, ErrorResponse{Error: invites.ErrNotInvited.Error(), Code: "invite_not_found"})
 	case errors.Is(err, invites.ErrLimitReached):
 		c.JSON(http.StatusConflict, ErrorResponse{Error: invites.ErrLimitReached.Error(), Code: "invite_limit"})
+	case errors.Is(err, invites.ErrCAICLimit):
+		c.JSON(http.StatusConflict, ErrorResponse{Error: invites.ErrCAICLimit.Error(), Code: "caic_limit"})
+	case errors.Is(err, invites.ErrCAICSetting):
+		c.JSON(http.StatusConflict, ErrorResponse{Error: invites.ErrCAICSetting.Error(), Code: "caic_setting"})
 	default:
 		app.logger.Error("could not read or change the invite list", "error", err)
 		c.JSON(http.StatusServiceUnavailable, ErrorResponse{Error: "the invite list can't be reached right now", Code: "invites_unavailable"})
@@ -100,7 +123,7 @@ func (app *App) writeInvitesError(c *gin.Context, err error) {
 
 // handleListInvites godoc
 // @Summary      List who may sign in
-// @Description  Returns everyone invited, in the emails' alphabetical order, with the UTC day each last used Medi. Only for the account MEDI_OWNEREMAIL names; with that unset, for nobody.
+// @Description  Returns everyone invited, in the emails' alphabetical order, with the UTC day each last used Medi and whether they read CAIC's full Regional Discussion. Only for the account MEDI_OWNEREMAIL names; with that unset, for nobody.
 // @Tags         invites
 // @Produce      json
 // @Param        Authorization  header    string  true  "Bearer <Firebase ID token>"
@@ -117,7 +140,7 @@ func (app *App) handleListInvites(c *gin.Context) {
 	}
 	people, emails := make([]InvitedPerson, len(list)), make([]string, len(list))
 	for i, p := range list {
-		people[i] = InvitedPerson{Email: p.Email, LastUsedOn: p.LastUsedOn, NotUsedYet: p.NotUsedYet}
+		people[i] = InvitedPerson{Email: p.Email, LastUsedOn: p.LastUsedOn, NotUsedYet: p.NotUsedYet, CAICDiscussion: string(p.CAIC)}
 		emails[i] = p.Email
 	}
 	c.JSON(http.StatusOK, InvitesResponse{People: people, Emails: emails, Owner: app.ownerEmail})
@@ -199,6 +222,33 @@ func (app *App) handleRemoveInvite(c *gin.Context) {
 	}
 	user, _ := auth.UserFrom(c.Request.Context())
 	if err := app.invitesService.Remove(c.Request.Context(), user.Email, raw); err != nil {
+		app.writeInvitesError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// handleSetCAICReader godoc
+// @Summary      Choose whether someone reads CAIC's full Regional Discussion
+// @Description  Works within 60 seconds, without a deploy. At most 3 people read it, those MEDI_CAIC_OWNEREMAIL names included. Removing the person from the invite list deletes the choice. Only for the owner.
+// @Tags         invites
+// @Accept       json
+// @Param        Authorization  header  string             true  "Bearer <Firebase ID token>"
+// @Param        body           body    CAICReaderRequest  true  "who, and on or off"
+// @Success      204
+// @Failure      400  {object}  ErrorResponse  "invalid_email or invalid_request; nothing changed"
+// @Failure      401  {object}  ErrorResponse  "no valid token"
+// @Failure      403  {object}  ErrorResponse  "not_owner, or not_invited"
+// @Failure      404  {object}  ErrorResponse  "invite_not_found: the person isn't on the list"
+// @Failure      409  {object}  ErrorResponse  "caic_limit: 3 people read it already; caic_setting: MEDI_CAIC_OWNEREMAIL names the person"
+// @Failure      503  {object}  ErrorResponse  "the invite list could not be read or changed"
+// @Router       /invites/caic-discussion [post]
+func (app *App) handleSetCAICReader(c *gin.Context) {
+	var body CAICReaderRequest
+	if !bindSmallBody(c, &body, "the body must be a JSON object with an email and on, true or false") {
+		return
+	}
+	if err := app.invitesService.SetCAIC(c.Request.Context(), body.Email, *body.On); err != nil {
 		app.writeInvitesError(c, err)
 		return
 	}

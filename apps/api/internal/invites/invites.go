@@ -1,7 +1,7 @@
 // Package invites is what the owner's invites page does (MEDI-362, ADR-0149): list who may sign in,
-// invite someone and send them a welcome email, and take someone off the list. The check that the
-// caller is the owner is the API's (cmd/api, requireOwner); sign-in itself reads the list through
-// auth.InviteList.
+// invite someone and send them a welcome email, take someone off the list, and choose who reads CAIC's
+// full Regional Discussion (caic.go). The check that the caller is the owner is the API's (cmd/api,
+// requireOwner); sign-in itself reads the list through auth.InviteList.
 //
 // No error or log line here holds an email address.
 package invites
@@ -13,9 +13,11 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"medi/internal/auth"
 	"medi/internal/digest"
+	"medi/internal/ttlcache"
 )
 
 // MaxInvites is the most emails the page puts on the list. The digest refuses to run past it, so one
@@ -40,6 +42,8 @@ type Store interface {
 	Add(ctx context.Context, email string) error
 	Remove(ctx context.Context, email string) (bool, error)
 	People(ctx context.Context) ([]auth.Invite, error)
+	// SetReadsCAIC stores the owner's CAIC choice on the email's entry. It must never make an entry.
+	SetReadsCAIC(ctx context.Context, email string, on bool) error
 }
 
 // Mailer sends one email, once.
@@ -85,6 +89,11 @@ type Options struct {
 	Mailer Mailer
 	// PublicURL is the site's address in the email; empty is the local site.
 	PublicURL string
+	// CAICReaders is MEDI_CAIC_OWNEREMAIL's emails, normalised: they read CAIC's full Regional Discussion
+	// whatever the page says. Never log them.
+	CAICReaders []string
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
 	// Logger is required.
 	Logger *slog.Logger
 }
@@ -95,6 +104,11 @@ type Service struct {
 	mailer    Mailer
 	publicURL string
 	logger    *slog.Logger
+	now       func() time.Time
+	// caicSetting is Options.CAICReaders, each once.
+	caicSetting map[string]bool
+	// caicChosen remembers, under one key, who reads CAIC's text by the owner's choice.
+	caicChosen *ttlcache.Cache[map[string]bool]
 }
 
 // NewService returns a Service.
@@ -102,21 +116,33 @@ func NewService(opts Options) *Service {
 	if opts.PublicURL == "" {
 		opts.PublicURL = "http://localhost:3000"
 	}
-	return &Service{store: opts.Store, mailer: opts.Mailer, publicURL: opts.PublicURL, logger: opts.Logger}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	setting := map[string]bool{}
+	for _, email := range opts.CAICReaders {
+		setting[email] = true
+	}
+	return &Service{store: opts.Store, mailer: opts.Mailer, publicURL: opts.PublicURL, logger: opts.Logger, now: opts.Now,
+		caicSetting: setting, caicChosen: ttlcache.New[map[string]bool](1)}
 }
 
 // List returns every invited person in the emails' alphabetical order.
-func (s *Service) List(ctx context.Context) ([]auth.Invite, error) {
+func (s *Service) List(ctx context.Context) ([]Person, error) {
 	people, err := s.store.People(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", auth.ErrInvitesUnavailable, err)
 	}
 	slices.SortFunc(people, func(a, b auth.Invite) int { return strings.Compare(a.Email, b.Email) })
-	return people, nil
+	return s.withCAIC(people), nil
 }
 
-func invited(people []auth.Invite, email string) bool {
-	return slices.ContainsFunc(people, func(p auth.Invite) bool { return p.Email == email })
+func find(people []Person, email string) (Person, bool) {
+	i := slices.IndexFunc(people, func(p Person) bool { return p.Email == email })
+	if i < 0 {
+		return Person{}, false
+	}
+	return people[i], true
 }
 
 // Invite puts the email on the list and sends the welcome email. For someone already invited it only
@@ -131,7 +157,7 @@ func (s *Service) Invite(ctx context.Context, raw string) (string, Welcome, erro
 	if err != nil {
 		return "", "", err
 	}
-	if !invited(people, email) {
+	if _, invited := find(people, email); !invited {
 		if len(people) >= MaxInvites {
 			return "", "", ErrLimitReached
 		}
@@ -153,7 +179,7 @@ func (s *Service) SendWelcome(ctx context.Context, raw string) (string, Welcome,
 	if err != nil {
 		return "", "", err
 	}
-	if !invited(people, email) {
+	if _, invited := find(people, email); !invited {
 		return "", "", ErrNotInvited
 	}
 	return email, s.welcome(ctx, email), nil

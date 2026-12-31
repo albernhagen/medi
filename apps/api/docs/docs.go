@@ -896,7 +896,7 @@ const docTemplate = `{
         },
         "/avalanche/discussion": {
             "get": {
-                "description": "For the accounts MEDI_CAIC_OWNEREMAIL names, and a point whose avalanche.org center is CAIC, returns CAIC's full Regional Discussion with its title, issue and expiry times. Every other account gets status link_only and the link to CAIC's site, and the API asks CAIC nothing. status paused, none or failed also come with the link only. 404 with code not_caic means the point's center is not CAIC.",
+                "description": "For the accounts MEDI_CAIC_OWNEREMAIL names and those the owner chose on the Admin page, at most 3 in all, and a point whose avalanche.org center is CAIC, returns CAIC's full Regional Discussion with its title, issue and expiry times. Every other account gets status link_only and the link to CAIC's site, and the API asks CAIC nothing. status paused, none or failed also come with the link only. 404 with code not_caic means the point's center is not CAIC.",
                 "produces": [
                     "application/json"
                 ],
@@ -1264,7 +1264,7 @@ const docTemplate = `{
         },
         "/invites": {
             "get": {
-                "description": "Returns everyone invited, in the emails' alphabetical order, with the UTC day each last used Medi. Only for the account MEDI_OWNEREMAIL names; with that unset, for nobody.",
+                "description": "Returns everyone invited, in the emails' alphabetical order, with the UTC day each last used Medi and whether they read CAIC's full Regional Discussion. Only for the account MEDI_OWNEREMAIL names; with that unset, for nobody.",
                 "produces": [
                     "application/json"
                 ],
@@ -1371,6 +1371,77 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "the invite list could not be changed",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/invites/caic-discussion": {
+            "post": {
+                "description": "Works within 60 seconds, without a deploy. At most 3 people read it, those MEDI_CAIC_OWNEREMAIL names included. Removing the person from the invite list deletes the choice. Only for the owner.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "invites"
+                ],
+                "summary": "Choose whether someone reads CAIC's full Regional Discussion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "who, and on or off",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.CAICReaderRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "invalid_email or invalid_request; nothing changed",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "not_owner, or not_invited",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "invite_not_found: the person isn't on the list",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "caic_limit: 3 people read it already; caic_setting: MEDI_CAIC_OWNEREMAIL names the person",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the invite list could not be read or changed",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -4697,6 +4768,23 @@ const docTemplate = `{
                 }
             }
         },
+        "main.CAICReaderRequest": {
+            "type": "object",
+            "required": [
+                "on"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "example": "friend@example.com"
+                },
+                "on": {
+                    "description": "On is true to show the person the full text. Required, so a body without it changes nothing.",
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
         "main.CapStatus": {
             "type": "object",
             "properties": {
@@ -5562,6 +5650,17 @@ const docTemplate = `{
         "main.InvitedPerson": {
             "type": "object",
             "properties": {
+                "caicDiscussion": {
+                    "description": "CAICDiscussion says whether they read CAIC's full Regional Discussion: off, on (the owner chose\nthem), setting (MEDI_CAIC_OWNEREMAIL names them) or over_limit (chosen, but 3 others read it, so\nthey get the link).",
+                    "type": "string",
+                    "enum": [
+                        "off",
+                        "on",
+                        "setting",
+                        "over_limit"
+                    ],
+                    "example": "off"
+                },
                 "email": {
                     "type": "string",
                     "example": "friend@example.com"

@@ -3522,6 +3522,15 @@ a.button-quiet {
   padding-bottom: var(--space-2);
 }
 
+.invite-caic {
+  margin: 0;
+  padding-bottom: var(--space-3);
+}
+
+.invite-caic p {
+  margin: var(--space-2) 0 0;
+}
+
 .status-text,
 .invite-own {
   margin: 0;

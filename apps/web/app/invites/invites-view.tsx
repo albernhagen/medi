@@ -1,5 +1,6 @@
 "use client";
-// The invite list's form and rows (MEDI-362), shown in the Admin page's Invites section. One change runs at a time. Remove asks in the row
+// The invite list's form and rows (MEDI-362), shown in the Admin page's Invites section. One change runs at
+// a time. Removing someone, and showing them CAIC's full Regional Discussion (MEDI-607), ask in the row
 // first, as deleting an area does. What each change came to shows in the status line above the
 // list; a refused address shows under its field.
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -17,6 +18,8 @@ export type InviteActions = {
   invite: (email: string) => Promise<InviteOutcome>;
   resend: (email: string) => Promise<InviteOutcome>;
   remove: (email: string) => Promise<InviteOutcome>;
+  turnCaicOn: (email: string) => Promise<InviteOutcome>;
+  turnCaicOff: (email: string) => Promise<InviteOutcome>;
 };
 
 const NO_ANSWER: InviteOutcome = {
@@ -26,57 +29,74 @@ const NO_ANSWER: InviteOutcome = {
 
 type Busy = { what: keyof InviteActions; email: string };
 
+/** What a row can ask about before it does it: the two that take something back or accept a risk. */
+type Asking = { what: "remove" | "turnCaicOn"; email: string };
+
 function InviteRow({
   person,
   own,
   busy,
-  confirming,
+  asking,
   onAsk,
   onCancel,
-  onResend,
-  onRemove,
+  onRun,
 }: {
   person: InvitedPerson;
   own: boolean;
   busy: Busy | null;
-  confirming: boolean;
-  onAsk: () => void;
+  asking: Asking["what"] | null;
+  onAsk: (what: Asking["what"]) => void;
   onCancel: () => void;
-  onResend: () => void;
-  onRemove: () => void;
+  onRun: (what: Exclude<Busy["what"], "invite">) => void;
 }) {
-  const { email } = person;
+  const { email, caic } = person;
   const cancel = useRef<HTMLButtonElement>(null);
-  const ask = useRef<HTMLButtonElement>(null);
-  const wasConfirming = useRef(false);
-  // Focus follows the row's buttons as they change: to Cancel when it asks, back to Remove after.
+  const askers = useRef<Partial<Record<Asking["what"], HTMLButtonElement | null>>>({});
+  const asked = useRef<Asking["what"] | null>(null);
+  // Focus follows the row's buttons as they change: to Cancel when it asks, back to the button that
+  // asked after.
   useEffect(() => {
-    if (confirming) cancel.current?.focus();
-    else if (wasConfirming.current) ask.current?.focus();
-    wasConfirming.current = confirming;
-  }, [confirming]);
+    if (asking) cancel.current?.focus();
+    else if (asked.current) askers.current[asked.current]?.focus();
+    asked.current = asking;
+  }, [asking]);
 
   const doing = (what: Busy["what"]) => busy?.what === what && busy.email === email;
+  const chosen = caic === "on" || caic === "over_limit";
+  const question =
+    asking === "remove"
+      ? {
+          title: `Remove ${email}?`,
+          text: `Remove ${email}? They won't be able to sign in. Their saved areas are kept.`,
+          yes: doing("remove") ? "Removing…" : "Remove",
+          yesFor: ` ${email}`,
+          cancelFor: ` removing ${email}`,
+        }
+      : {
+          title: `Show CAIC's full Regional Discussion to ${email}?`,
+          text: `CAIC's terms prohibit automated reading, so showing its full Regional Discussion to ${email} means accepting that risk for one more person.`,
+          yes: doing("turnCaicOn") ? "Turning on…" : "Turn on",
+          yesFor: ` CAIC's full Regional Discussion for ${email}`,
+          cancelFor: ` turning on CAIC's full Regional Discussion for ${email}`,
+        };
   return (
     <li>
       <p className="invite-email">{email}</p>
       <p className="muted invite-used">{lastUsedText(person)}</p>
-      {own ? (
-        <p className="muted invite-own">This is you.</p>
-      ) : confirming ? (
+      {asking ? (
         <div
           className="area-confirm"
           role="group"
-          aria-label={`Remove ${email}?`}
+          aria-label={question.title}
           onKeyDown={(event) => {
             if (event.key === "Escape" && !busy) onCancel();
           }}
         >
-          <p>Remove {email}? They won&apos;t be able to sign in. Their saved areas are kept.</p>
+          <p>{question.text}</p>
           <div className="area-actions">
-            <button type="button" disabled={busy !== null} onClick={onRemove}>
-              {doing("remove") ? "Removing…" : "Remove"}
-              <span className="visually-hidden"> {email}</span>
+            <button type="button" disabled={busy !== null} onClick={() => onRun(asking)}>
+              {question.yes}
+              <span className="visually-hidden">{question.yesFor}</span>
             </button>
             <button
               type="button"
@@ -85,31 +105,69 @@ function InviteRow({
               disabled={busy !== null}
               onClick={onCancel}
             >
-              Cancel<span className="visually-hidden"> removing {email}</span>
+              Cancel<span className="visually-hidden">{question.cancelFor}</span>
             </button>
           </div>
         </div>
       ) : (
-        <div className="area-actions">
-          <button
-            type="button"
-            className="button-quiet"
-            disabled={busy !== null}
-            onClick={onResend}
-          >
-            {doing("resend") ? "Sending…" : "Send welcome again"}
-            <span className="visually-hidden"> to {email}</span>
-          </button>
-          <button
-            type="button"
-            className="button-quiet"
-            ref={ask}
-            disabled={busy !== null}
-            onClick={onAsk}
-          >
-            Remove<span className="visually-hidden"> {email}</span>
-          </button>
-        </div>
+        <>
+          {caic === "setting" ? (
+            <p className="muted invite-caic">
+              CAIC&apos;s full Regional Discussion: on. The server&apos;s settings decide this.
+            </p>
+          ) : caic ? (
+            <div className="invite-caic">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={chosen}
+                className="button-quiet"
+                ref={(node) => {
+                  askers.current.turnCaicOn = node;
+                }}
+                disabled={busy !== null}
+                onClick={() => (chosen ? onRun("turnCaicOff") : onAsk("turnCaicOn"))}
+              >
+                CAIC&apos;s full Regional Discussion
+                <span className="visually-hidden"> for {email}</span>
+                <span aria-hidden="true">
+                  {doing("turnCaicOff") ? ": turning off…" : chosen ? ": on" : ": off"}
+                </span>
+              </button>
+              {caic === "over_limit" ? (
+                <p className="muted">
+                  They get only the link for now: 3 other people read it, which is the limit.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {own ? (
+            <p className="muted invite-own">This is you.</p>
+          ) : (
+            <div className="area-actions">
+              <button
+                type="button"
+                className="button-quiet"
+                disabled={busy !== null}
+                onClick={() => onRun("resend")}
+              >
+                {doing("resend") ? "Sending…" : "Send welcome again"}
+                <span className="visually-hidden"> to {email}</span>
+              </button>
+              <button
+                type="button"
+                className="button-quiet"
+                ref={(node) => {
+                  askers.current.remove = node;
+                }}
+                disabled={busy !== null}
+                onClick={() => onAsk("remove")}
+              >
+                Remove<span className="visually-hidden"> {email}</span>
+              </button>
+            </div>
+          )}
+        </>
       )}
     </li>
   );
@@ -126,7 +184,7 @@ export function InvitesView({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState<Busy | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
   const [removed, setRemoved] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -159,11 +217,12 @@ export function InvitesView({
     }
   }
 
-  async function remove(email: string) {
-    const outcome = await run("remove", email);
-    setConfirming(null);
+  async function change(what: Exclude<Busy["what"], "invite">, email: string) {
+    const outcome = await run(what, email);
+    // Only the question this change answered closes; one open on another row stays, and so does focus.
+    setAsking((open) => (open?.what === what && open.email === email ? null : open));
     setNotice(outcome.message);
-    if (outcome.ok) setRemoved(email);
+    if (outcome.ok && what === "remove") setRemoved(email);
   }
 
   return (
@@ -214,11 +273,10 @@ export function InvitesView({
                   person={person}
                   own={email === result.owner}
                   busy={busy}
-                  confirming={confirming === email}
-                  onAsk={() => setConfirming(email)}
-                  onCancel={() => setConfirming(null)}
-                  onResend={async () => setNotice((await run("resend", email)).message)}
-                  onRemove={() => remove(email)}
+                  asking={asking?.email === email ? asking.what : null}
+                  onAsk={(what) => setAsking({ what, email })}
+                  onCancel={() => setAsking(null)}
+                  onRun={(what) => change(what, email)}
                 />
               );
             })}

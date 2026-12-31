@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"medi/internal/auth"
 	"medi/internal/auth/authtest"
@@ -24,6 +26,7 @@ import (
 type memoryInvites struct {
 	emails []string
 	days   map[string]string
+	caic   map[string]bool
 	err    error
 }
 
@@ -35,15 +38,24 @@ func (m *memoryInvites) Add(_ context.Context, email string) error {
 }
 
 func (m *memoryInvites) Remove(_ context.Context, email string) (bool, error) {
+	delete(m.caic, email)
 	m.emails = slices.DeleteFunc(m.emails, func(e string) bool { return e == email })
 	return true, m.err
+}
+
+func (m *memoryInvites) SetReadsCAIC(_ context.Context, email string, on bool) error {
+	if m.caic == nil {
+		m.caic = map[string]bool{}
+	}
+	m.caic[email] = on
+	return nil
 }
 
 func (m *memoryInvites) People(context.Context) ([]auth.Invite, error) {
 	var people []auth.Invite
 	for _, email := range m.emails {
 		// One person in each state: used, not used yet, and no record.
-		people = append(people, auth.Invite{Email: email, LastUsedOn: m.days[email], NotUsedYet: strings.HasPrefix(email, "new@")})
+		people = append(people, auth.Invite{Email: email, LastUsedOn: m.days[email], NotUsedYet: strings.HasPrefix(email, "new@"), ReadsCAIC: m.caic[email]})
 	}
 	return people, m.err
 }
@@ -87,14 +99,15 @@ func TestInvites_GivenAnyoneButTheOwner_Then403AndNothingChanges(t *testing.T) {
 				{http.MethodPost, "/invites", `{"email":"new@example.com"}`},
 				{http.MethodPost, "/invites/welcome", `{"email":"secret@example.com"}`},
 				{http.MethodPost, "/invites/remove", `{"email":"secret@example.com"}`},
+				{http.MethodPost, "/invites/caic-discussion", `{"email":"secret@example.com","on":true}`},
 			} {
 				w := callAs(app, tc.caller, call[0], call[1], call[2])
 				if w.Code != http.StatusForbidden || errorCodeOf(w) != "not_owner" || strings.Contains(w.Body.String(), "secret@") {
 					t.Errorf("%s %s: status %d, body %s", call[0], call[1], w.Code, w.Body)
 				}
 			}
-			if !slices.Equal(store.emails, []string{"secret@example.com"}) {
-				t.Errorf("emails = %v, want unchanged", store.emails)
+			if !slices.Equal(store.emails, []string{"secret@example.com"}) || len(store.caic) != 0 {
+				t.Errorf("emails = %v, CAIC choices = %v, want unchanged", store.emails, store.caic)
 			}
 		})
 	}
@@ -112,8 +125,8 @@ func TestInvites_GivenTheOwner_ThenListsAddsAndRemoves(t *testing.T) {
 	}
 
 	w = callAs(app, "owner@example.com", http.MethodGet, "/invites", "")
-	want := `{"people":[{"email":"before@example.com","notUsedYet":false},{"email":"new@example.com","notUsedYet":true},` +
-		`{"email":"owner@example.com","lastUsedOn":"2026-12-25","notUsedYet":false}],` +
+	want := `{"people":[{"email":"before@example.com","notUsedYet":false,"caicDiscussion":"off"},{"email":"new@example.com","notUsedYet":true,"caicDiscussion":"off"},` +
+		`{"email":"owner@example.com","lastUsedOn":"2026-12-25","notUsedYet":false,"caicDiscussion":"off"}],` +
 		`"emails":["before@example.com","new@example.com","owner@example.com"],"owner":"owner@example.com"}`
 	if w.Code != http.StatusOK || w.Body.String() != want || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("list: status %d, body %s, want %s", w.Code, w.Body, want)
@@ -130,6 +143,67 @@ func TestInvites_GivenTheOwner_ThenListsAddsAndRemoves(t *testing.T) {
 	}
 }
 
+// The whole way: the owner's change on the page, then what the person's own forecast gets.
+func TestCAICReaders_GivenTheOwnersChoice_ThenTheDiscussionRouteFollowsIt(t *testing.T) {
+	store := &memoryInvites{emails: []string{"owner@example.com", "friend@example.com", "a@example.com", "b@example.com"}}
+	app, logs := newInvitesTestApp(t, "owner@example.com", store)
+	now := time.Now()
+	app.invitesService = invites.NewService(invites.Options{Store: store, CAICReaders: []string{"owner@example.com"},
+		Now: func() time.Time { return now }, Logger: app.logger})
+	app.avalancheService = &stubAvalancheService{forecast: caicForecast()}
+	app.regionalDiscussionService = shownRegional()
+	set := func(email string, on bool) *httptest.ResponseRecorder {
+		return callAs(app, "owner@example.com", http.MethodPost, "/invites/caic-discussion", fmt.Sprintf(`{"email":%q,"on":%v}`, email, on))
+	}
+	expect := func(when, want string) {
+		t.Helper()
+		now = now.Add(time.Minute)
+		w := callAs(app, "friend@example.com", http.MethodGet, "/avalanche/discussion?latitude=39.5&longitude=-106", "")
+		if got := decodeDiscussion(t, w); got.Status != want || (got.Discussion != nil) != (want == "shown") {
+			t.Errorf("%s: body = %s, want %s", when, w.Body, want)
+		}
+	}
+
+	expect("before", "link_only")
+	if w := set("friend@example.com", true); w.Code != http.StatusNoContent {
+		t.Fatalf("on: status %d, body %s", w.Code, w.Body)
+	}
+	expect("turned on", "shown")
+	if w := set("a@example.com", true); w.Code != http.StatusNoContent {
+		t.Fatalf("the third reader: status %d, body %s", w.Code, w.Body)
+	}
+	if w := set("b@example.com", true); w.Code != http.StatusConflict || errorCodeOf(w) != "caic_limit" {
+		t.Errorf("a fourth reader: status %d, body %s", w.Code, w.Body)
+	}
+	if w := set("owner@example.com", false); w.Code != http.StatusConflict || errorCodeOf(w) != "caic_setting" {
+		t.Errorf("someone the setting names: status %d, body %s", w.Code, w.Body)
+	}
+	list := callAs(app, "owner@example.com", http.MethodGet, "/invites", "").Body.String()
+	for email, access := range map[string]string{"owner": "setting", "friend": "on", "a": "on", "b": "off"} {
+		if want := fmt.Sprintf(`{"email":"%s@example.com","notUsedYet":false,"caicDiscussion":%q}`, email, access); !strings.Contains(list, want) {
+			t.Errorf("list = %s, want %s", list, want)
+		}
+	}
+	if w := set("friend@example.com", false); w.Code != http.StatusNoContent {
+		t.Fatalf("off: status %d, body %s", w.Code, w.Body)
+	}
+	expect("turned off", "link_only")
+
+	_ = set("friend@example.com", true)
+	for _, path := range []string{"/invites/remove", "/invites"} {
+		if w := callAs(app, "owner@example.com", http.MethodPost, path, `{"email":"friend@example.com"}`); w.Code >= 300 {
+			t.Fatalf("%s: status %d, body %s", path, w.Code, w.Body)
+		}
+	}
+	expect("removed and invited again", "link_only")
+
+	store.caic, store.err = map[string]bool{"friend@example.com": true}, errors.New("firestore answered Unavailable")
+	expect("the choices can't be read", "link_only")
+	if !strings.Contains(logs.String(), "could not read who the owner chose") || strings.Contains(logs.String(), "@") {
+		t.Errorf("log = %s, want the failure without an address", logs)
+	}
+}
+
 func TestInvites_GivenABadRequestOrNoStore_ThenSaysWhyWithoutTheAddress(t *testing.T) {
 	for name, tc := range map[string]struct {
 		path, body string
@@ -143,6 +217,9 @@ func TestInvites_GivenABadRequestOrNoStore_ThenSaysWhyWithoutTheAddress(t *testi
 		"body over 1 KB":       {"/invites", `{"email":"` + strings.Repeat("a", 2000) + `@example.com"}`, nil, 400, "invalid_request"},
 		"remove yourself":      {"/invites/remove", `{"email":"owner@example.com"}`, nil, 400, "own_invite"},
 		"welcome, not invited": {"/invites/welcome", `{"email":"gone@example.com"}`, nil, 404, "invite_not_found"},
+		"CAIC, not invited":    {"/invites/caic-discussion", `{"email":"gone@example.com","on":true}`, nil, 404, "invite_not_found"},
+		"CAIC, no on or off":   {"/invites/caic-discussion", `{"email":"owner@example.com"}`, nil, 400, "invalid_request"},
+		"CAIC, store down":     {"/invites/caic-discussion", `{"email":"owner@example.com","on":true}`, errors.New("firestore answered 503"), 503, "invites_unavailable"},
 		"add, store down":      {"/invites", `{"email":"new@example.com"}`, errors.New("firestore answered 503"), 503, "invites_unavailable"},
 		"remove, store down":   {"/invites/remove", `{"email":"new@example.com"}`, errors.New("firestore answered 503"), 503, "invites_unavailable"},
 	} {

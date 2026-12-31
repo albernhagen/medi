@@ -133,14 +133,11 @@ type App struct {
 	// ADR-0135). It makes no outside call.
 	nearbyPlacesService NearbyPlacesService
 	// regionalDiscussionService reads CAIC's Regional Discussion for GET /avalanche/discussion
-	// (MEDI-84, ADR-0068). Nil when caicReaders is empty, so nothing can ask CAIC.
+	// (MEDI-84, ADR-0068). It asks CAIC only for an account isCAICReader lets through.
 	regionalDiscussionService avalanche.RegionalDiscussionService
 	// discussionHistory holds past Regional Discussions (MEDI-677, ADR-0257). Read it only through
-	// savedDiscussion, which checks the account. Nil when caicReaders is empty.
+	// savedDiscussion, which checks the account.
 	discussionHistory avalanche.DiscussionStore
-	// caicReaders is MEDI_CAIC_OWNEREMAIL, normalised: the accounts that see the full text
-	// (ADR-0144). Empty means nobody. Never log it.
-	caicReaders []string
 	// summaryService serves GET /areas/{id}/summary (MEDI-185). Nil when no Claude key is set: the
 	// route answers not_configured and nothing builds a bundle.
 	summaryService SummaryService
@@ -153,7 +150,8 @@ type App struct {
 	// ownerEmail is MEDI_OWNEREMAIL, normalised: the one account that manages the invite list
 	// (ADR-0149). Empty means nobody. Never log it.
 	ownerEmail string
-	// invitesService lists and changes the invite list and sends the welcome email (MEDI-362).
+	// invitesService lists and changes the invite list, sends the welcome email (MEDI-362) and says who
+	// reads CAIC's full Regional Discussion (ADR-0239).
 	invitesService InvitesService
 	// adminStatus serves GET /admin/status: the daily jobs' last runs and today's use of each cap (MEDI-609).
 	adminStatus AdminStatusService
@@ -389,6 +387,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 
 	stationWater := firestorestationwater.New(fsClient, time.Now)
 
+	discussionHistory := firestorediscussions.New(fsClient)
+
 	snowSeasonSvc := snowpack.NewSeasonService(snowDepthSvc, bcClient, abClient, stationWater, logger, cfg.App.UserAgent)
 
 	app := &App{
@@ -419,23 +419,21 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			Store:     inviteStore,
 			Mailer:    newWelcomeMailer(cfg, logger, invites.NewSendCounter(firestoresends.NewIn(fsClient, welcomeSends), firestoresends.New(fsClient))),
 			PublicURL: cfg.Invites.PublicURL,
-			Logger:    logger,
+			// They read CAIC's full Regional Discussion whatever the Admin page says (ADR-0144).
+			CAICReaders: cfg.CAIC.Readers(),
+			Logger:      logger,
 		}),
-		adminStatus:       newAdminStatus(cfg, fsClient, logger),
-		snowDepthService:  snowDepthSvc,
-		snowSeasonService: snowSeasonSvc,
-		snowpackSummaries: snowpack.NewSummaryKeeper(snowSeasonSvc, firestoresummary.New(fsClient), logger, time.Now),
+		regionalDiscussionService: avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent, discussionHistory),
+		discussionHistory:         discussionHistory,
+		snowDepthService:          snowDepthSvc,
+		snowSeasonService:         snowSeasonSvc,
+		snowpackSummaries:         snowpack.NewSummaryKeeper(snowSeasonSvc, firestoresummary.New(fsClient), logger, time.Now),
+		adminStatus:               newAdminStatus(cfg, fsClient, logger),
 		historyService: history.NewService(firestorehistory.New(fsClient, time.Now), firestorerecords.New(fsClient, time.Now),
 			firestoresummaries.New(fsClient), snowpack.NewHistoryService(snowDepthSvc, bcClient, abClient, stationWater, logger, cfg.App.UserAgent),
 			tzSvc, logger, time.Now),
 		forecastScoresService: scoresSvc,
 		benchmarkScores:       benchmarkSvc,
-	}
-
-	if readers := cfg.CAIC.Readers(); len(readers) > 0 {
-		app.caicReaders = readers
-		app.discussionHistory = firestorediscussions.New(fsClient)
-		app.regionalDiscussionService = avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent, app.discussionHistory)
 	}
 
 	// The summary: Claude's client counts its calls in Firestore, and one stored summary is kept per

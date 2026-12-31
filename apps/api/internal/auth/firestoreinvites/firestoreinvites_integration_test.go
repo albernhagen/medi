@@ -48,6 +48,12 @@ func TestEmulator_GivenAddMarkThenRemove_ThenFindFollows(t *testing.T) {
 	if got, _, err := store.Find(ctx, email); err != nil || got != (auth.Invite{Email: email, LastUsedOn: "2026-12-31"}) {
 		t.Errorf("after mark: invite = %+v, err = %v", got, err)
 	}
+	if err := store.SetReadsCAIC(ctx, email, true); err != nil {
+		t.Errorf("set the CAIC choice: err = %v", err)
+	}
+	if got, _, err := store.Find(ctx, email); err != nil || got != (auth.Invite{Email: email, LastUsedOn: "2026-12-31", ReadsCAIC: true}) {
+		t.Errorf("after the CAIC choice: invite = %+v, err = %v", got, err)
+	}
 	emails, err := store.List(ctx)
 	if err != nil {
 		t.Fatal(err)
