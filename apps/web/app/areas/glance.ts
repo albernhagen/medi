@@ -40,7 +40,7 @@ export interface ApiGlanceWeather {
   noSnow: boolean;
   modelsDisagree: boolean;
   gustMph: number | null;
-  /** Snow from the current hour at the area's own elevation; null when no model covers the whole window. */
+  /** Snow from the current hour at the area's default elevation; null when no model covers the whole window. */
   next24h: ApiSnowRange | null;
   next3d: ApiSnowRange | null;
   next7d: ApiSnowRange | null;
@@ -96,8 +96,9 @@ export interface ApiGlance {
   station: ApiGlanceStation | null;
   /**
    * The snow ranges at each elevation the area follows, the place's own first (MEDI-350). The API
-   * works the others out from the same stored forecast, with no Open-Meteo call. Empty or missing
-   * when the weather has no numbers, or from an API before MEDI-350.
+   * works the others out from the same stored forecast, with no Open-Meteo call. One is the default,
+   * the elevation `weather` is for (MEDI-652). Empty or missing when the weather has no numbers, or
+   * from an API before MEDI-350.
    */
   elevations?: ApiGlanceElevation[];
   /**
@@ -134,6 +135,8 @@ export interface ApiGlanceSnowpack {
 export interface ApiGlanceElevation {
   label: string;
   feet: number;
+  /** True for the one the main row shows; on none from an API before MEDI-652, which means the first. */
+  default?: boolean;
   next24h: ApiSnowRange | null;
   next3d: ApiSnowRange | null;
   next7d: ApiSnowRange | null;

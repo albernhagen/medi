@@ -224,6 +224,13 @@ describe("elevations (MEDI-350)", () => {
     expect(await client.listAreas()).toEqual({ ok: true, areas: [{ ...area, elevations }] });
   });
 
+  it("GivenADefaultElevation_WhenListed_ThenKeepsItAndDropsAnOddOne", () => {
+    const listed = (defaultElevationFeet: unknown) =>
+      toApiAreas({ areas: [{ ...area, elevations, defaultElevationFeet }] })?.[0];
+    expect(listed(12500)).toEqual({ ...area, elevations, defaultElevationFeet: 12500 });
+    for (const odd of [null, "12500"]) expect(listed(odd)).toEqual({ ...area, elevations });
+  });
+
   it("GivenAnOddElevation_WhenListed_ThenTheListIsUnreadable", () => {
     for (const odd of [
       [{ label: "Pass" }],

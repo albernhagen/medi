@@ -29,19 +29,19 @@ One in, one out: adds a switch and an editor to the forecast header, and an `ele
 
 ### Areas table
 
-- Every area's name has its own forecast elevation under it ([areas-dashboard.md](areas-dashboard.md)). The area's row, its map pin, the lead sentence and sorting all use that elevation only.
-- An area with more has a button in its Area cell, "1 more elevation" or "2 more elevations" (`aria-expanded`). It opens one table row per other elevation right under the area's: the elevation indented, "Ski line, 12,500 ft", then its own average, likely range and 7-day bar under the table's columns, in whichever column group shows.
+- Every area's name has its default elevation under it ([areas-dashboard.md](areas-dashboard.md)): the place's own unless the user picked another (MEDI-652, [area-elevations.md](area-elevations.md)). The area's row, its map pin, the lead sentence and sorting all use that elevation only.
+- An area with more has a button in its Area cell, "1 more elevation" or "2 more elevations" (`aria-expanded`). It opens one table row per other elevation, the place's own too when it isn't the default, right under the area's: the elevation indented, "Ski line, 12,500 ft", then its own average, likely range and 7-day bar under the table's columns, in whichever column group shows.
 - The API's automatic label "Place", and a label that only repeats the feet, don't show as names.
 - Danger, the last 24 h and snowpack don't vary by elevation, so those cells say "same" in quiet text. A window with no value shows a dash. These rows have no danger band and no "Good snow" tag. A screen reader hears the area's name before the elevation.
 - Sorting moves an area with its open rows. Which areas are open is kept in the tab's session storage (`medi.areasOpen`), or until the page closes when storage is blocked.
 - No button and no rows show while the glance loads, after it fails, or when its weather has no numbers.
 - On `/areas-table`, the page for browsers without JavaScript, every row is open and there is no button.
 - It costs no Open-Meteo call: the glance works the other elevations out from the same stored forecast it already reads, in the same request.
-- The daily email is unchanged.
+- The daily email uses the default elevation too ([daily-digest.md](daily-digest.md)).
 
 ## Architecture
 
-- **API** (`apps/api`): `weather.TodayService.GetToday` takes the other elevations and returns `Today.AtElevations`, their snow ranges worked out with the forecast route's `derivedSnowColumns` from the same answer. `GET /areas/{id}/glance` passes the area's other elevations and answers `elevations`: `{label, feet, next24h, next3d, next7d}` per elevation, the place's own first, empty when the weather has no numbers. The digest keeps calling it with none.
+- **API** (`apps/api`): `weather.TodayService.GetToday` takes the other elevations and returns `Today.AtElevations`, their snow, good-snow numbers and thaw note worked out with the forecast route's `derivedSnowColumns` from the same answer. `GET /areas/{id}/glance` passes the area's other elevations and answers `elevations`: `{label, feet, default, next24h, next3d, next7d}` per elevation, the place's own first, empty when the weather has no numbers. The digest asks for an area's default elevation when it isn't the place's own.
 - **Web, area rules** (`apps/web/app/areas/elevations.ts`): the `ElevationsSource` port (`PUT /areas/{id}/elevations`), the address parameter, which elevation the page shows (`chosenElevation`), the switch's segments, the editor's checks and messages.
 - **Web, forecast page**: `app/forecast/load.ts` (`chosenElevationFor`, and `loadForecast` and `loadProbabilities` with the elevation, shared by the page, its title and the area header), `app/forecast/elevation-switch.tsx` (the switch and the note), `app/areas/elevations-editor.tsx` (the editor), `app/areas/actions.ts` (`setElevationsAction`).
 - **Web, Areas table**: `app/areas/compare.ts` (`areaFacts`, `subRows`, `weekScale`, the open areas), `app/areas/areas-table.tsx` (`ElevationRow`).

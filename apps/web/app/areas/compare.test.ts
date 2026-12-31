@@ -552,6 +552,61 @@ describe("the elevation under each area's name (MEDI-637)", () => {
   });
 });
 
+describe("an area's default elevation (MEDI-652)", () => {
+  const elevation = (label: string, feet: number, week: number) => ({
+    label,
+    feet,
+    next24h: null,
+    next3d: null,
+    next7d: snow(week, week - 1, week + 1),
+  });
+  const elevations = [
+    elevation("Pass", 11018, 5),
+    { ...elevation("Ski line", 12500, 9), default: true },
+    elevation("Trailhead", 9500, 2),
+  ];
+  // The API sends the default elevation's numbers as the glance's weather.
+  const g = glance({ next7d: snow(9, 8, 10) }, {}, { elevationFeet: 11018, elevations });
+  const saved: ApiArea = {
+    ...area("a1", "Mesa"),
+    elevations: elevations.map(({ label, feet }) => ({ label, feet })),
+    defaultElevationFeet: 12500,
+  };
+
+  it("GivenADefault_ThenTheMainRowNamesItAndTheOthersAreSubRowsInOrder", () => {
+    expect(areaFacts(saved, g)).toBe("Ski line, 12,500 ft, CAIC");
+    expect(mainSnowCell(g, "next7d")).toMatchObject({ average: "9″" });
+    expect(subRows(g).map((r) => [r.heading, r.week?.average])).toEqual([
+      ["Pass, 11,018 ft", 5],
+      ["Trailhead, 9,500 ft", 2],
+    ]);
+  });
+
+  it("GivenADefault_WhenSortedBySnow_ThenItsNumberDecides", () => {
+    const rows = [row("Single", glance({ next7d: snow(6) })), row("Mesa", g)];
+    expect(names(sortRows(rows, { key: "next7d", direction: "descending" }))).toEqual([
+      "Mesa",
+      "Single",
+    ]);
+  });
+
+  it("GivenTheGlanceIsLoading_ThenTheSavedDefault", () => {
+    expect(areaFacts(saved, null)).toBe("Ski line, 12,500 ft");
+    expect(areaFacts({ ...saved, defaultElevationFeet: 11018 }, null)).toBe("Pass, 11,018 ft");
+    expect(areaFacts({ ...saved, defaultElevationFeet: 1 }, null)).toBe("Pass, 11,018 ft");
+  });
+
+  it("GivenTheGlanceMarksThePlacesOwn_ThenItWinsOverTheSavedDefault", () => {
+    const own = elevations.map((e, i) => ({ ...e, default: i === 0 }));
+    const outOfRange = glance({}, {}, { elevationFeet: 11018, elevations: own });
+    expect(areaFacts(saved, outOfRange)).toBe("Pass, 11,018 ft, CAIC");
+    expect(subRows(outOfRange).map((r) => r.heading)).toEqual([
+      "Ski line, 12,500 ft",
+      "Trailhead, 9,500 ft",
+    ]);
+  });
+});
+
 describe("an area's other elevations (MEDI-637)", () => {
   const elevation = (label: string, feet: number, week: ApiSnowRange | null) => ({
     label,
@@ -573,7 +628,7 @@ describe("an area's other elevations (MEDI-637)", () => {
     },
   );
 
-  it("GivenOtherElevations_ThenTheMainRowThePinTheSortAndTheLeadUseTheAreasOwn", () => {
+  it("GivenOtherElevations_ThenTheMainRowThePinTheSortAndTheLeadUseTheGlancesWeather", () => {
     expect(mainSnowCell(three, "next7d")).toMatchObject({ average: "5″", likely: "4–6″" });
     expect(pinSnowText({ ok: true, glance: three })).toBe("5″");
     const rows = [row("Three", three), row("Single", glance({ next7d: snow(6, 5, 7) }))];

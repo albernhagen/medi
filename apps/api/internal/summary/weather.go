@@ -12,9 +12,9 @@ import (
 // weatherSource names where the model data comes from.
 const weatherSource = "Open-Meteo"
 
-// mapWeather keeps each model's snow, gusts and wind direction for the given days, from the forecast's
+// MapWeather keeps each model's snow, gusts and wind direction for the given days, from the forecast's
 // day totals and its hours in 6-hour blocks. A day the forecast lacks is marked missing.
-func mapWeather(f *weather.Forecast, days []string) WeatherSection {
+func MapWeather(f *weather.Forecast, days []string) WeatherSection {
 	section := WeatherSection{Source: weatherSource, Days: make([]WeatherDay, 0, len(days))}
 	byDate := make(map[string]*weather.DailyForecast, len(f.DailyForecasts))
 	for i := range f.DailyForecasts {

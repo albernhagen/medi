@@ -182,7 +182,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Changes the name of one of the signed-in user's areas; nothing else can change, and the shared place keeps its own name. Another user's area answers 404, like a missing one.",
+                "description": "Changes one thing about one of the signed-in user's areas: name, or defaultElevationFeet, the elevation the Areas list and the daily email use (MEDI-652). Send one of the two, not both. The shared place keeps its own name. defaultElevationFeet must be the feet, to the whole foot, of one of the area's elevations; any other changes nothing. Another user's area answers 404, like a missing one.",
                 "consumes": [
                     "application/json"
                 ],
@@ -192,7 +192,7 @@ const docTemplate = `{
                 "tags": [
                     "areas"
                 ],
-                "summary": "Rename a saved area",
+                "summary": "Rename a saved area or set its default elevation",
                 "parameters": [
                     {
                         "type": "string",
@@ -209,12 +209,12 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "The new name",
+                        "description": "The new name or default elevation",
                         "name": "area",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/main.RenameAreaRequest"
+                            "$ref": "#/definitions/main.UpdateAreaRequest"
                         }
                     }
                 ],
@@ -226,7 +226,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "bad body (invalid_request) or name (invalid_name)",
+                        "description": "bad body or both fields (invalid_request), bad or no name (invalid_name), or a default that is not one of the area's elevations (not_an_area_elevation)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -243,6 +243,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "a default elevation for an area not linked to its place yet, so its own elevation is unknown (code no_own_elevation)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
                     "503": {
                         "description": "the saved areas can't be changed (code areas_unavailable)",
                         "schema": {
@@ -254,7 +260,7 @@ const docTemplate = `{
         },
         "/areas/{id}/elevations": {
             "put": {
-                "description": "Replaces the 1 to 3 elevations of one of the signed-in user's areas (MEDI-348). The first is always the place's own: it can be relabelled but not removed, and its feet are ignored. Each other must be 0 to 20,500 ft and within 6,000 ft of the place's own. When any entry is refused, nothing changes. Another user's area answers 404, like a missing one.",
+                "description": "Replaces the 1 to 3 elevations of one of the signed-in user's areas (MEDI-348). The first is always the place's own: it can be relabelled but not removed, and its feet are ignored. Each other must be 0 to 20,500 ft and within 6,000 ft of the place's own. When any entry is refused, nothing changes. When the area's default elevation is not in the new list, the place's own is the default again. Another user's area answers 404, like a missing one.",
                 "consumes": [
                     "application/json"
                 ],
@@ -452,7 +458,7 @@ const docTemplate = `{
         },
         "/areas/{id}/glance": {
             "get": {
-                "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with the forecast's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with the forecast's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. The area's elevations each have their snow ranges, and one is marked default: the snow, goodSnow and thawNote are worked out at that elevation (defaultElevationFeet of the area, else the place's own). The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
@@ -2161,6 +2167,11 @@ const docTemplate = `{
         "main.AreaGlanceElevation": {
             "type": "object",
             "properties": {
+                "default": {
+                    "description": "Default is true for the one elevation the main values are for: the area's default, or the place's own\nwhen none is set or the default is out of range for the point.",
+                    "type": "boolean",
+                    "example": true
+                },
                 "feet": {
                     "type": "number",
                     "example": 12500
@@ -2224,7 +2235,7 @@ const docTemplate = `{
                     "example": 10318
                 },
                 "elevations": {
-                    "description": "Elevations are the snow ranges at each elevation the area follows (MEDI-350), the place's own first\nwith the same numbers as weather. The others are worked out from the same stored forecast, with no\nOpen-Meteo call (ADR-0161). Empty when the weather has no numbers or the area's elevations are not known.",
+                    "description": "Elevations are the snow ranges at each elevation the area follows (MEDI-350), the place's own first. The\nothers are worked out from the same stored forecast, with no Open-Meteo call (ADR-0161). Exactly one is\nmarked default, with the same numbers as weather. Empty when the weather has no numbers.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.AreaGlanceElevation"
@@ -2263,7 +2274,7 @@ const docTemplate = `{
                     ]
                 },
                 "thawNote": {
-                    "description": "ThawNote is there only when the freezing level is above the area's own elevation in the next 3 days.",
+                    "description": "ThawNote is there only when the freezing level is above the area's default elevation in the next 3 days.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/main.AreaGlanceThawNote"
@@ -2271,7 +2282,12 @@ const docTemplate = `{
                     ]
                 },
                 "weather": {
-                    "$ref": "#/definitions/main.AreaGlanceWeather"
+                    "description": "Weather, GoodSnow and ThawNote are for the area's default elevation (MEDI-652), the entry of Elevations\nmarked default.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.AreaGlanceWeather"
+                        }
+                    ]
                 }
             }
         },
@@ -2533,6 +2549,11 @@ const docTemplate = `{
                 "createdAt": {
                     "type": "string",
                     "example": "2026-12-26T09:00:00Z"
+                },
+                "defaultElevationFeet": {
+                    "description": "DefaultElevationFeet is the feet of the one of elevations that the Areas list and the daily email use\n(MEDI-652): the place's own until the user picks another. Null while elevations is empty.",
+                    "type": "number",
+                    "example": 12518
                 },
                 "elevationFeet": {
                     "description": "ElevationFeet is the shared place's elevation; 0 until the area is linked.",
@@ -4188,15 +4209,6 @@ const docTemplate = `{
                 }
             }
         },
-        "main.RenameAreaRequest": {
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "example": "Mesa Lakes north"
-                }
-            }
-        },
         "main.SetAreaElevationsRequest": {
             "type": "object",
             "properties": {
@@ -4912,6 +4924,21 @@ const docTemplate = `{
                 "url": {
                     "type": "string",
                     "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=538"
+                }
+            }
+        },
+        "main.UpdateAreaRequest": {
+            "type": "object",
+            "properties": {
+                "defaultElevationFeet": {
+                    "description": "DefaultElevationFeet is the feet, to the whole foot, of one of the area's elevations: the one the Areas\nlist and the daily email use (MEDI-652). The place's own goes back to no choice.",
+                    "type": "number",
+                    "example": 12518
+                },
+                "name": {
+                    "description": "Name is the area's new name.",
+                    "type": "string",
+                    "example": "Mesa Lakes north"
                 }
             }
         },

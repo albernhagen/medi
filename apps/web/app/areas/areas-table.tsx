@@ -4,8 +4,9 @@
 // is kept on the device. Each row's glance is a promise from the Next.js server (the browser never
 // calls the API, ADR-0032): a row streams in on its own behind a placeholder of its own height, and
 // the table re-sorts as rows arrive. Where the seven columns don't fit, Snow and Snowpack buttons
-// choose which column group shows beside the Area column, which then holds the danger. An area's
-// other elevations are rows of their own under it, opened from its button (MEDI-637). Choosing a row
+// choose which column group shows beside the Area column, which then holds the danger. An area's row
+// shows its default elevation (MEDI-652); its other elevations are rows of their own under it, opened
+// from its button (MEDI-637). Choosing a row
 // marks its pin on the map, and a chosen pin marks its row (MEDI-322, area-choice.tsx).
 import { Suspense, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { Measure } from "../../components/measure";
