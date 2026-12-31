@@ -3,6 +3,7 @@ package officialplaces
 import (
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -54,6 +55,57 @@ func TestLoad_HoldsThePlacesTheTicketNames(t *testing.T) {
 	}
 }
 
+// A live check of every entry corrected these (docs/features/official-places.md): the ones whose point moved,
+// and the ones whose elevation is the ground's at a point that stayed.
+func TestLoad_HoldsTheLiveChecksCorrections(t *testing.T) {
+	byID := map[string]Place{}
+	for _, p := range load(t).All() {
+		byID[p.ID] = p
+	}
+	for id, want := range map[string][3]float64{
+		"slumgullion-pass-co":    {37.9847, -107.2231, 11530},
+		"grand-mesa-co":          {39.0433, -108.0671, 10621},
+		"battle-pass-wy":         {41.1538, -106.9809, 9955},
+		"fourth-of-july-pass-id": {47.6211, -116.5231, 3069},
+		"bobcat-pass-nm":         {36.7, -105.34, 9820},
+		"enchanted-forest-nm":    {36.7001, -105.3479, 9800},
+		"boulder-mountain-ut":    {38.0869, -111.4341, 11079},
+		"coquihalla-summit-bc":   {49.5974, -121.0782, 4081},
+		"cayoosh-pass-bc":        {50.3779, -122.4844, 4183},
+		"duffey-lake-bc":         {50.4052, -122.3122, 3725},
+		"pine-pass-bc":           {55.3495, -122.6146, 3061},
+		"abraham-lake-ab":        {52.2064, -116.4526, 4330},
+		"crowsnest-pass-ab":      {49.63, -114.693, 4455},
+		"mount-edith-cavell-ab":  {52.6673, -118.0572, 11033},
+	} {
+		if p := byID[id]; [3]float64{p.Latitude, p.Longitude, p.ElevationFeet} != want {
+			t.Errorf("%s is at %v, %v and %v ft, want %v", id, p.Latitude, p.Longitude, p.ElevationFeet, want)
+		}
+	}
+	for id, feet := range map[string]float64{
+		"wolf-creek-ski-area-co": 10640, "echo-mountain-co": 10455, "sundance-ut": 6485, "fairview-canyon-ut": 9530,
+		"jackson-hole-wy": 7985, "sleeping-giant-wy": 6946, "turner-mountain-mt": 4929, "maverick-mountain-mt": 7066,
+		"hyalite-canyon-mt": 7038, "apex-mountain-bc": 5530, "boulder-mountain-bc": 5564, "clemina-creek-bc": 3332,
+		"shames-mountain-bc": 2667,
+	} {
+		if byID[id].ElevationFeet != feet {
+			t.Errorf("%s is at %v ft, want %v", id, byID[id].ElevationFeet, feet)
+		}
+	}
+}
+
+// A search for a town, a long road or a whole canyon must not answer one place in or near it.
+func TestLoad_NoPlaceIsAlsoCalledByTheNameOfAnother(t *testing.T) {
+	others := []string{"West Yellowstone", "Island Park", "Waterton", "Icefields Parkway", "Going-to-the-Sun Road", "Little Cottonwood Canyon"}
+	for _, p := range load(t).All() {
+		for _, name := range p.AlsoCalled {
+			if slices.Contains(others, name) {
+				t.Errorf("%s is also called %q, which is another place", p.ID, name)
+			}
+		}
+	}
+}
+
 const valid = `- id: molas-pass-co
   name: Molas Pass
   alsoCalled: [Molas Divide]
@@ -94,6 +146,8 @@ func TestParse_GivenAWrongEntry_ThenAnErrorThatNamesItAndTheReason(t *testing.T)
 		"a field that does not exist": {"  country: US\n", "  country: US\n  county: Ouray\n", "field county not found"},
 		"an empty file":               {valid, "[]", "the list has 0 places"},
 		"too many places":             {valid, strings.Repeat(valid, MaxPlaces+1), "the list has 501 places"},
+		"a second document":           {valid, valid + "---\n" + valid, "more than one YAML document"},
+		"a broken second document":    {valid, valid + "---\n- id: [", "can't be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Parse([]byte(strings.Replace(valid, tc.from, tc.to, 1)))

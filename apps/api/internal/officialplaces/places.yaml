@@ -70,7 +70,7 @@
   kind: ski area
   latitude: 37.4722
   longitude: -106.793
-  elevationFeet: 10300
+  elevationFeet: 10640
   region: San Juans
   state: Colorado
   country: US
@@ -90,8 +90,8 @@
   name: Slumgullion Pass
   alsoCalled: [Slumgullion Summit]
   kind: pass
-  latitude: 37.993
-  longitude: -107.205
+  latitude: 37.9847
+  longitude: -107.2231
   elevationFeet: 11530
   region: San Juans
   state: Colorado
@@ -233,9 +233,9 @@
   name: Grand Mesa
   alsoCalled: [Skyway, Skyway Point]
   kind: other
-  latitude: 39.05
-  longitude: -108.07
-  elevationFeet: 10800
+  latitude: 39.0433
+  longitude: -108.0671
+  elevationFeet: 10621
   region: Grand Mesa
   state: Colorado
   country: US
@@ -422,7 +422,7 @@
   kind: ski area
   latitude: 39.6846
   longitude: -105.5194
-  elevationFeet: 10050
+  elevationFeet: 10455
   region: northern Front Range
   state: Colorado
   country: US
@@ -853,7 +853,7 @@
   kind: ski area
   latitude: 40.3934
   longitude: -111.5888
-  elevationFeet: 6100
+  elevationFeet: 6485
   region: Wasatch
   state: Utah
   country: US
@@ -871,7 +871,7 @@
 
 - id: white-pine-trailhead-ut
   name: White Pine Trailhead
-  alsoCalled: [White Pine, Little Cottonwood Canyon]
+  alsoCalled: [White Pine]
   kind: trailhead
   latitude: 40.5755
   longitude: -111.681
@@ -996,7 +996,7 @@
   kind: other
   latitude: 39.6205
   longitude: -111.307
-  elevationFeet: 8750
+  elevationFeet: 9530
   region: Wasatch Plateau
   state: Utah
   country: US
@@ -1060,9 +1060,9 @@
   name: Boulder Mountain
   alsoCalled: [Boulder Mountain Summit, Aquarius Plateau]
   kind: other
-  latitude: 38.0976
-  longitude: -111.336
-  elevationFeet: 9600
+  latitude: 38.0869
+  longitude: -111.4341
+  elevationFeet: 11079
   region: Tushar Mountains and southern plateaus
   state: Utah
   country: US
@@ -1119,7 +1119,7 @@
   kind: ski area
   latitude: 43.592
   longitude: -110.849
-  elevationFeet: 8366
+  elevationFeet: 7985
   region: Tetons
   state: Wyoming
   country: US
@@ -1273,7 +1273,7 @@
   kind: ski area
   latitude: 44.4903
   longitude: -109.9453
-  elevationFeet: 6600
+  elevationFeet: 6946
   region: Absaroka and Beartooth Mountains
   state: Wyoming
   country: US
@@ -1359,8 +1359,8 @@
   name: Battle Pass
   alsoCalled: []
   kind: pass
-  latitude: 41.154
-  longitude: -106.989
+  latitude: 41.1538
+  longitude: -106.9809
   elevationFeet: 9955
   region: Snowy Range and Sierra Madre
   state: Wyoming
@@ -1438,8 +1438,8 @@
   name: Fourth of July Pass
   alsoCalled: [Fourth of July Summit]
   kind: pass
-  latitude: 47.6183
-  longitude: -116.5306
+  latitude: 47.6211
+  longitude: -116.5231
   elevationFeet: 3069
   region: Selkirk and Coeur d'Alene Mountains
   state: Idaho
@@ -1634,7 +1634,7 @@
 
 - id: henrys-lake-id
   name: Henrys Lake
-  alsoCalled: [Island Park]
+  alsoCalled: []
   kind: lake
   latitude: 44.64
   longitude: -111.4
@@ -1739,7 +1739,7 @@
   kind: ski area
   latitude: 48.6053
   longitude: -115.6417
-  elevationFeet: 4200
+  elevationFeet: 4929
   region: Whitefish Range and Glacier
   state: Montana
   country: US
@@ -1757,7 +1757,7 @@
 
 - id: logan-pass-mt
   name: Logan Pass
-  alsoCalled: [Going-to-the-Sun Road]
+  alsoCalled: []
   kind: pass
   latitude: 48.6967
   longitude: -113.7181
@@ -1882,7 +1882,7 @@
   kind: ski area
   latitude: 45.435
   longitude: -113.1292
-  elevationFeet: 6500
+  elevationFeet: 7066
   region: Pintler and Pioneer Mountains
   state: Montana
   country: US
@@ -1970,14 +1970,14 @@
   kind: other
   latitude: 45.487
   longitude: -110.965
-  elevationFeet: 6700
+  elevationFeet: 7038
   region: "Bridger, Gallatin and Madison Ranges"
   state: Montana
   country: US
 
 - id: hebgen-lake-mt
   name: Hebgen Lake
-  alsoCalled: [West Yellowstone]
+  alsoCalled: []
   kind: lake
   latitude: 44.8
   longitude: -111.23
@@ -2124,8 +2124,8 @@
   name: Enchanted Forest
   alsoCalled: [Enchanted Forest Cross Country Ski Area]
   kind: ski area
-  latitude: 36.7556
-  longitude: -105.3897
+  latitude: 36.7001
+  longitude: -105.3479
   elevationFeet: 9800
   region: Sangre de Cristo
   state: New Mexico
@@ -2135,8 +2135,8 @@
   name: Bobcat Pass
   alsoCalled: []
   kind: pass
-  latitude: 36.7469
-  longitude: -105.3694
+  latitude: 36.7
+  longitude: -105.34
   elevationFeet: 9820
   region: Sangre de Cristo
   state: New Mexico
@@ -2645,8 +2645,8 @@
   name: Cayoosh Pass
   alsoCalled: []
   kind: pass
-  latitude: 50.3683
-  longitude: -122.43
+  latitude: 50.3779
+  longitude: -122.4844
   elevationFeet: 4183
   region: Sea to Sky and North Shore Mountains
   state: British Columbia
@@ -2656,8 +2656,8 @@
   name: Duffey Lake
   alsoCalled: [Duffey Lake Road]
   kind: lake
-  latitude: 50.413
-  longitude: -122.37
+  latitude: 50.4052
+  longitude: -122.3122
   elevationFeet: 3725
   region: Sea to Sky and North Shore Mountains
   state: British Columbia
@@ -2689,8 +2689,8 @@
   name: Coquihalla Summit
   alsoCalled: [Coquihalla, Coquihalla Pass]
   kind: pass
-  latitude: 49.5994
-  longitude: -121.0583
+  latitude: 49.5974
+  longitude: -121.0782
   elevationFeet: 4081
   region: Coquihalla and Cascade Mountains
   state: British Columbia
@@ -2757,7 +2757,7 @@
   kind: ski area
   latitude: 49.3903
   longitude: -119.9039
-  elevationFeet: 5167
+  elevationFeet: 5530
   region: Okanagan Highland
   state: British Columbia
   country: CA
@@ -2823,7 +2823,7 @@
   kind: other
   latitude: 51.0042
   longitude: -118.3056
-  elevationFeet: 3000
+  elevationFeet: 5564
   region: northern Selkirks and Monashees
   state: British Columbia
   country: CA
@@ -2922,7 +2922,7 @@
   kind: other
   latitude: 52.5667
   longitude: -119.08
-  elevationFeet: 2900
+  elevationFeet: 3332
   region: Cariboo Mountains and Robson Valley
   state: British Columbia
   country: CA
@@ -2944,7 +2944,7 @@
   kind: ski area
   latitude: 54.49
   longitude: -128.958
-  elevationFeet: 2300
+  elevationFeet: 2667
   region: Skeena and northern Coast Mountains
   state: British Columbia
   country: CA
@@ -2975,8 +2975,8 @@
   name: Pine Pass
   alsoCalled: []
   kind: pass
-  latitude: 55.4
-  longitude: -122.6667
+  latitude: 55.3495
+  longitude: -122.6146
   elevationFeet: 3061
   region: Northern Rockies and Peace
   state: British Columbia
@@ -3118,7 +3118,7 @@
 
 - id: columbia-icefield-ab
   name: Columbia Icefield
-  alsoCalled: [Icefields Parkway, Athabasca Glacier]
+  alsoCalled: [Athabasca Glacier]
   kind: other
   latitude: 52.2203
   longitude: -117.2244
@@ -3131,8 +3131,8 @@
   name: Mount Edith Cavell
   alsoCalled: []
   kind: peak
-  latitude: 52.6678
-  longitude: -118.0564
+  latitude: 52.6673
+  longitude: -118.0572
   elevationFeet: 11033
   region: Jasper
   state: Alberta
@@ -3142,8 +3142,8 @@
   name: Abraham Lake
   alsoCalled: []
   kind: lake
-  latitude: 52.22
-  longitude: -116.42
+  latitude: 52.2064
+  longitude: -116.4526
   elevationFeet: 4330
   region: David Thompson Country
   state: Alberta
@@ -3164,8 +3164,8 @@
   name: Crowsnest Pass
   alsoCalled: []
   kind: pass
-  latitude: 49.65
-  longitude: -114.69
+  latitude: 49.63
+  longitude: -114.693
   elevationFeet: 4455
   region: "Castle, Crowsnest and Waterton"
   state: Alberta
@@ -3173,7 +3173,7 @@
 
 - id: cameron-lake-ab
   name: Cameron Lake
-  alsoCalled: [Waterton]
+  alsoCalled: []
   kind: lake
   latitude: 49.0189
   longitude: -114.048

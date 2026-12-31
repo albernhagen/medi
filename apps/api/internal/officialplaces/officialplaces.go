@@ -13,6 +13,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -85,6 +86,13 @@ func Parse(data []byte) (*List, error) {
 	dec.KnownFields(true)
 	var places []Place
 	if err := dec.Decode(&places); err != nil {
+		return nil, fmt.Errorf("the official places file can't be read: %w", err)
+	}
+	// Decode reads one document, so entries after a "---" would be left out without a word.
+	switch err := dec.Decode(new(yaml.Node)); {
+	case err == nil:
+		return nil, errors.New("the official places file has more than one YAML document: remove the \"---\" line")
+	case !errors.Is(err, io.EOF):
 		return nil, fmt.Errorf("the official places file can't be read: %w", err)
 	}
 	if err := validate(places); err != nil {

@@ -33,5 +33,5 @@ A shared place takes its name from the location lookup, so Wolf Creek Pass can b
 
 - A correction needs a deploy.
 - The answer without a point is about 65 KB. Anyone signed in can read it. It holds nothing about a user.
-- The first list was written without access to a lookup service, so its points and elevations are unverified until someone runs the command. [Official places](../../features/official-places.md) says what was checked.
+- The first list was written without access to a lookup service, then checked against live lookups and corrected before merge. A new entry needs the same check. [Official places](../../features/official-places.md) says what was checked.
 - A file with a wrong entry stops the API from starting. The tests fail for the same reason, so it can't be merged.
