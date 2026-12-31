@@ -323,6 +323,8 @@ func TestOldFormatIsWrittenAgainOnce(t *testing.T) {
 		"a paragraph":  {Content: Content{Takeaway: "One old paragraph."}},
 		"nothing said": {},
 		"given up on":  {Failures: maxFailures},
+		// The labelled lines as the prompt before this one asked for them.
+		"the earlier wording": {Content: Content{Takeaway: "He gives no forecast for the county."}, Format: 2},
 	}
 	for name, o := range old {
 		o.VideoID, o.Place = "aaaaaaaaaa1", sanJuan
@@ -408,9 +410,25 @@ func TestParse_TheTakeaway(t *testing.T) {
 		answer, want string
 		bad          bool
 	}{
-		"plain":                     {answer: good, want: wanted().Takeaway},
-		"in a code fence":           {answer: "```json\n" + good + "\n```", want: wanted().Takeaway},
-		"not covered":               {answer: `{"covered": false, "takeaway": "Nothing.", "amounts": "8 inches."}`, want: ""},
+		"plain":           {answer: good, want: wanted().Takeaway},
+		"in a code fence": {answer: "```json\n" + good + "\n```", want: wanted().Takeaway},
+		"not covered":     {answer: `{"covered": false, "takeaway": "Nothing.", "amounts": "8 inches."}`, want: ""},
+		"confidence, then colder": {
+			answer: takeawayOnly("He has a high degree of confidence, colder Sunday."),
+			want:   "He has a high degree of confidence, colder Sunday.",
+		},
+		"confidence, then temperatures": {
+			answer: takeawayOnly("a fair degree of confidence, temperatures drop Friday"),
+			want:   "a fair degree of confidence, temperatures drop Friday",
+		},
+		"certainty, then warmer": {
+			answer: takeawayOnly("A degree of certainty, warmer Sunday."),
+			want:   "A degree of certainty, warmer Sunday.",
+		},
+		"uncertainty, then cooling": {
+			answer: takeawayOnly("A degree of uncertainty, cooling Friday."),
+			want:   "A degree of uncertainty, cooling Friday.",
+		},
 		"not covered, no takeaway":  {answer: `{"covered": false}`, want: ""},
 		"a worked-out date":         {answer: takeawayOnly("Snow Dec 31 to Jan 1, and on January 3rd."), want: "Snow Dec 31 to Jan 1, and on January 3rd."},
 		"thousands":                 {answer: takeawayOnly("Winds near 10,000 feet."), want: "Winds near 10,000 feet."},
@@ -563,13 +581,127 @@ func TestMisquoted_IgnoresCaseAndPunctuation(t *testing.T) {
 	}
 }
 
-// The example in the prompt must be one that Medi would show whole, or it teaches the model a bad answer.
-func TestSystemPrompt_HoldsAnExampleThatPassesTheChecks(t *testing.T) {
-	if !strings.Contains(SystemPrompt, exampleTranscript) || !strings.Contains(SystemPrompt, exampleAnswer) {
-		t.Fatal("the prompt lacks its example")
+// The examples in the prompt must be ones that Medi would show whole, or they teach the model bad answers.
+func TestSystemPrompt_HoldsExamplesThatPassTheChecks(t *testing.T) {
+	for name, ex := range map[string]struct{ transcript, answer string }{
+		"a storm coming": {exampleTranscript, exampleAnswer},
+		"no real storm":  {quietTranscript, quietAnswer},
+	} {
+		if !strings.Contains(SystemPrompt, ex.transcript) || !strings.Contains(SystemPrompt, ex.answer) {
+			t.Fatalf("%s: the prompt lacks its example", name)
+		}
+		if _, dropped, err := parse(ex.answer, ex.transcript); err != nil || len(dropped) != 0 {
+			t.Errorf("%s: parse = %v, %v", name, dropped, err)
+		}
+		for _, never := range []string{"County", "no wind", "no detail", "listed dates", "this afternoon", "next few days", "hide and seek", "Colorado", "Montana", "Washington"} {
+			if strings.Contains(ex.answer, never) {
+				t.Errorf("%s: the answer holds %q", name, never)
+			}
+		}
 	}
-	got, dropped, err := parse(exampleAnswer, exampleTranscript)
-	if err != nil || len(dropped) != 0 || len(got.Storms) == 0 || got.Amounts == "" || got.DependsOn == "" || got.Changed == "" || got.WindAndTemperature == "" {
+	full, _, _ := parse(exampleAnswer, exampleTranscript)
+	if len(full.Storms) != 3 || full.Storms[2] != (Storm{"Also listed", "Jan 17, Jan 19 to 21."}) ||
+		full.Amounts == "" || full.DependsOn == "" || full.Changed == "" || full.WindAndTemperature == "" {
+		t.Errorf("a storm coming = %+v", full)
+	}
+	quiet, _, _ := parse(quietAnswer, quietTranscript)
+	if want := (Content{Takeaway: "No real storm in sight for the Alder Range through Feb 1."}); !reflect.DeepEqual(quiet, want) {
+		t.Errorf("no real storm = %+v, want %+v", quiet, want)
+	}
+}
+
+func TestSystemPrompt_TellsTheRules(t *testing.T) {
+	for _, rule := range []string{
+		"Name the next storm that matters for this area and its dates",
+		"When no real storm is in sight for the area",
+		"He never says county names",
+		"Name the mountain range or the corner of the state",
+		"An empty field is better than a line that only says something is missing",
+		"an amount for another place follows",
+		"One system gets one entry",
+		"go together in one last entry",
+		"Doubt he has about another state's mountains is not doubt about this area",
+		"Say what his in-jokes and side remarks mean, or leave them out",
+		`"this afternoon" or "the next few days"`,
+		`never "a little warm"`,
+		"unless it is the main event",
+	} {
+		if !strings.Contains(SystemPrompt, rule) {
+			t.Errorf("the prompt lacks %q", rule)
+		}
+	}
+}
+
+func TestParse_DropsAChangeOrWindLineThatOnlySaysSomethingIsMissing(t *testing.T) {
+	missing := []string{
+		"No wind given.",
+		"No wind or temperature given for the San Juans.",
+		"No wind speeds are given.",
+		"No temperature details.",
+		"No change mentioned.",
+		"No comparison with his last video.",
+		"No comparison made.",
+		"Nothing is said about wind. Temperatures were not mentioned either.",
+		"Not given.",
+		"None.",
+		"N/A",
+		"He gives no wind or temperature for this part of the state.",
+		"He makes no comparison to his last video.",
+		"He made no mention of wind.",
+		"He says nothing about wind.",
+		"He does not mention wind or temperatures.",
+		"He doesn’t compare with his last video.",
+		"No wind given for the Sable Mountains.",
+		"No temperatures given for this part of southwest Colorado.",
+		"No wind speeds given for the nearby passes this weekend.",
+	}
+	said := []string{
+		"No change since yesterday.",
+		"No change to the Jan 9 storm.",
+		"He made no changes to his forecast.",
+		"Changes were not made.",
+		"He says no change since his last video.",
+		"No wind to speak of.",
+		"Calm, with no temperature given.",
+		"No wind given, but colder on Jan 3.",
+		"No wind given for Idaho and it stays cold.",
+		"He gives no wind for Jan 2 and calls it cold.",
+		"Windy on Jan 2. No temperature given.",
+		"He does not see the cold lasting.",
+		// The words after "no ... given" can be the fact.
+		"He gives no speeds for the strong ridge winds.",
+		"No wind given with strong gusts on ridges.",
+		"No temperatures given for the much colder air behind the front.",
+		// Offering no changes says nothing moved.
+		"He offers no changes.",
+		"He gives no changes to his forecast.",
+		"He mentions no changes since his last video.",
+		"He does not offer any changes.",
+	}
+	try := func(field, text, want string) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"covered": true, "takeaway": "Snow.", field: text})
+		got, dropped, err := parse(string(raw), invented)
+		kept := got.Changed + got.WindAndTemperature
+		if err != nil || kept != want || (want == "") != (len(dropped) == 1 && dropped[0].field == field) {
+			t.Errorf("%s %q: parse = %q, %v, %v; want %q", field, text, kept, dropped, err, want)
+		}
+	}
+	for _, field := range []string{"changed", "windAndTemperature"} {
+		for _, text := range missing {
+			try(field, text, "")
+		}
+		for _, text := range said {
+			try(field, text, text)
+		}
+	}
+}
+
+// The prompt asks for the mountains, but an answer with the county's name is still shown.
+func TestParse_TakesAnAnswerThatNamesTheCounty(t *testing.T) {
+	const text = "No real storm in sight for San Juan County through Jan 9."
+	got, dropped, err := parse(takeawayOnly(text), invented)
+	if err != nil || len(dropped) != 0 || got.Takeaway != text {
 		t.Errorf("parse = %+v, %v, %v", got, dropped, err)
 	}
 }
@@ -679,6 +811,12 @@ func TestUnspoken_AmountsInWords(t *testing.T) {
 		{"a high degree of confidence", "A degree colder.", "a degree"},
 		{"some snow", "A degree of warming.", "a degree"},
 		{"some snow", "A degree of extra warming.", "a degree"},
+		{"some snow", "A degree of extra warmth.", "a degree"},
+		{"some snow", "He has a high degree of confidence, colder Sunday.", ""},
+		{"some snow", "a fair degree of confidence, temperatures drop Friday", ""},
+		{"some snow", "A degree of certainty, warmer Sunday.", ""},
+		{"some snow", "A degree of uncertainty, cooling Friday.", ""},
+		{"a high degree of confidence, colder Sunday", "A degree colder.", "a degree"},
 		{"some snow", "The third storm brings inches, and the second half brings feet.", ""},
 		{"some snow", "Half the storms bring feet.", ""},
 	} {

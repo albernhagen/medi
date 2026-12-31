@@ -1,0 +1,137 @@
+/* The Alerts page (MEDI-585, docs/features/notifications-page.md). Flat on the ground, tokens only,
+   a 1 px rule between areas. Phone first: everything wraps, so 360 px never scrolls sideways. */
+
+.alerts-page .state-message {
+  padding: var(--space-6) 0 0;
+}
+
+.alerts-add {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.alerts-coming {
+  margin-top: var(--space-2);
+}
+
+.alerts-list {
+  display: grid;
+  margin: var(--space-6) 0 0;
+  padding: 0;
+  border-bottom: 1px solid var(--rule);
+  list-style: none;
+}
+
+.alerts-list > li {
+  min-width: 0;
+  padding-block: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
+/* The area's name, across the row, with a chevron that points down while it is open. */
+.alerts-toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-label);
+  text-align: left;
+}
+
+.alerts-toggle::after {
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  transform: rotate(-45deg);
+  content: "";
+}
+
+.alerts-toggle[aria-expanded="true"]::after {
+  transform: rotate(45deg);
+}
+
+.alerts-choices {
+  min-width: 0;
+  margin: var(--space-3) 0 var(--space-4);
+  padding: 0;
+  border: 0;
+}
+
+/* The alert's name, then Email and Phone in columns that line up down the area. */
+.alert-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--space-4);
+  padding-block: var(--space-1);
+  border-top: 1px solid var(--rule);
+}
+
+.alert-choice-name {
+  padding-block: var(--space-1);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.alert-check,
+.alert-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  font-weight: 400;
+}
+
+.alert-check {
+  cursor: pointer;
+}
+
+.alert-check input {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--link);
+  cursor: pointer;
+}
+
+.alert-amount {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-bottom: var(--space-2);
+}
+
+.alert-amount select {
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+}
+
+/* Stays in view at the foot of the screen while the area it is about is longer than the screen. */
+.alerts-note {
+  position: sticky;
+  bottom: 0;
+  background: var(--ground);
+}
+
+.alerts-note p:not(:empty) {
+  padding-block: var(--space-3) var(--space-1);
+}
+
+@media (max-width: 700px) {
+  /* Above the bottom navigation. */
+  .alerts-note {
+    bottom: calc(65px + env(safe-area-inset-bottom));
+  }
+}

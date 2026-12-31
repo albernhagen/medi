@@ -224,11 +224,6 @@ func TestAWarningOrAnAlertShowsOnlyWhereItIs(t *testing.T) {
 	}
 }
 
-// noSavedDiscussions is a store of past regional discussions that keeps none.
-type noSavedDiscussions struct{ avalanche.DiscussionStore }
-
-func (noSavedDiscussions) Save(context.Context, []avalanche.SavedDiscussion) error { return nil }
-
 func TestTheAreasMapReportsSearchAndDiscussionAnswer(t *testing.T) {
 	mustNotMissAny(t)
 	zones, err := avalanche.NewZonesService(quiet, userAgent).GetZones()
@@ -254,6 +249,15 @@ func TestTheAreasMapReportsSearchAndDiscussionAnswer(t *testing.T) {
 	if near, err := search.Near(39.7982, -105.7770, 12, 20); err != nil || len(near) != 2 || near[1].Name != "Loveland Pass" {
 		t.Errorf("near Berthoud Pass: %+v, %v", near, err)
 	}
+}
+
+// noSavedDiscussions keeps no copy of a Regional Discussion.
+type noSavedDiscussions struct{}
+
+func (noSavedDiscussions) Save(context.Context, []avalanche.SavedDiscussion) error { return nil }
+
+func (noSavedDiscussions) Get(context.Context, string, string) (avalanche.SavedDiscussion, bool, error) {
+	return avalanche.SavedDiscussion{}, false, nil
 }
 
 // The API's own client, decoder and backfill run against both of the made-up answer's shapes.

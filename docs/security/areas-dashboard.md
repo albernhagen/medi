@@ -13,7 +13,7 @@ Covers the `/areas` page and the forecast page's "Save this area" button and its
 
 ## Mitigations in place
 
-- **No open redirect.** The return path still only names this site: it must be exactly `/areas`, start with `/areas?` or `/forecast?`, and parse to that path on this origin. `//host`, `https:` and `/areas/../x` are ignored.
+- **No open redirect.** The return path still only names this site: it must be exactly `/areas` or `/notifications`, or start with `/areas?`, `/notifications?` or `/forecast?`, and parse to that path on this origin. `//host`, `https:` and `/areas/../x` are ignored.
 - **The user is the token's.** The save action sends only a name and a point; the API takes the user from the verified token. The name and point come from hidden fields the browser posts, so they are untrusted like any typed value: the server cuts and checks them, and the API checks them again. A session that is missing or refused sends the browser to sign-in and back to that point's forecast, through the same return-path check.
 - **No path tricks (MEDI-98).** The area id comes from the browser, so the web server only puts an id of letters, digits, `_` and `-` into the API's path; `..` or `a/b` is treated as an area that doesn't exist. The API still checks that the area is the token user's.
 - **Untrusted answers.** The API's areas are checked field by field and capped (100 areas, 200-character text) before they are shown; React escapes the text.

@@ -33,9 +33,9 @@ func TestAvalancheLookupMapsTheServiceAnswers(t *testing.T) {
 	}{
 		"no zone":     {&fakeAvalancheService{err: avalanche.ErrNoZone}, digest.AvalancheForecast{}, digest.ErrNoAvalanche},
 		"off-season":  {&fakeAvalancheService{err: avalanche.ErrOffSeason}, digest.AvalancheForecast{}, digest.ErrNoAvalanche},
-		"no forecast": {&fakeAvalancheService{err: avalanche.ErrNoForecast}, digest.AvalancheForecast{}, digest.ErrAvalancheNotOut},
+		"no forecast": {&fakeAvalancheService{err: avalanche.ErrNoForecast}, digest.AvalancheForecast{}, digest.ErrAvalancheNone},
 		"expired": {&fakeAvalancheService{forecast: &avalanche.AvalancheForecast{PublishedTime: published, ExpiresTime: expires, Expired: true}},
-			digest.AvalancheForecast{}, digest.ErrAvalancheNotOut},
+			digest.AvalancheForecast{Published: published, Expires: expires}, nil},
 		"source down": {&fakeAvalancheService{err: sourceDown}, digest.AvalancheForecast{}, sourceDown},
 		"current": {&fakeAvalancheService{forecast: &avalanche.AvalancheForecast{PublishedTime: published, ExpiresTime: expires}},
 			digest.AvalancheForecast{Published: published, Expires: expires}, nil},
@@ -46,8 +46,8 @@ func TestAvalancheLookupMapsTheServiceAnswers(t *testing.T) {
 			if !errors.Is(err, c.wantErr) || (c.wantErr == nil && err != nil) || got != c.want {
 				t.Fatalf("got %+v, %v; want %+v, %v", got, err, c.want, c.wantErr)
 			}
-			if errors.Is(err, digest.ErrNoAvalanche) && errors.Is(err, digest.ErrAvalancheNotOut) {
-				t.Fatal("an answer is both no zone and not out")
+			if errors.Is(err, digest.ErrNoAvalanche) && errors.Is(err, digest.ErrAvalancheNone) {
+				t.Fatal("an answer is both no zone and no forecast")
 			}
 		})
 	}

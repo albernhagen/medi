@@ -54,7 +54,7 @@ export function SignInView({
           {next && next.startsWith("/forecast?") ? (
             <a href={next}>Back to the forecast</a>
           ) : (
-            <a href={next ?? DASHBOARD_PATH}>Go to your areas</a>
+            <a href={next ?? DASHBOARD_PATH}>Go to {returnName(next ?? DASHBOARD_PATH)}</a>
           )}
         </p>
         <form action={signOut} className="lookup">

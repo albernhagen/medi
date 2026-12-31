@@ -2,7 +2,7 @@
 // forecast live in its sub nav (forecast/page-sections.ts).
 import { ADMIN_PATH } from "../admin/admin";
 
-export type NavKey = "forecast" | "areas" | "admin";
+export type NavKey = "forecast" | "areas" | "alerts" | "admin";
 
 export interface NavItem {
   key: NavKey;
@@ -13,6 +13,8 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { key: "forecast", label: "Forecast", href: "/forecast" },
   { key: "areas", label: "Areas", href: "/areas" },
+  // What Medi tells you about each area, by email or phone (MEDI-585).
+  { key: "alerts", label: "Alerts", href: "/notifications" },
 ];
 
 /** The owner's extra item, always the last one (MEDI-639). */
@@ -26,6 +28,7 @@ export function currentNavItem(pathname: string | null): NavKey | null {
   const path = (pathname ?? "").replace(/\/+$/, "") || "/";
   if (path === "/forecast") return "forecast";
   if (path === "/areas" || path === "/areas-table") return "areas";
+  if (path === "/notifications") return "alerts";
   if (path === ADMIN_PATH) return "admin";
   return null;
 }

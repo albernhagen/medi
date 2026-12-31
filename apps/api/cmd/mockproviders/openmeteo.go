@@ -87,12 +87,15 @@ var models = map[string]model{
 	"ecmwf_ifs":            {hours: 15 * 24, water: 1.15, warmer: -1, noFreezingLevel: true},
 	"ecmwf_aifs025_single": {hours: 15 * 24, water: 1.05, warmer: 1, noGusts: true, noFreezingLevel: true},
 	"gfs_seamless":         {hours: 16 * 24, water: 0.8, warmer: 2},
-	"gfs_global":           {hours: 16 * 24, water: 0.8, warmer: 2}, // asked for the upper air only
+	"gfs_global":           {hours: 16 * 24, water: 0.8, warmer: 2}, // asked for the upper air
 	"ncep_aigfs025":        {hours: 16 * 24, water: 0.9, warmer: 1, noGusts: true, noFreezingLevel: true},
 	"gem_seamless":         {hours: 10 * 24, water: 1.3, warmer: -2, noFreezingLevel: true},
 	"icon_seamless":        {hours: 174, water: 0.7, warmer: 1},
 	"ncep_rrfs_conus":      {hours: 84, water: 1.4, regional: true},
 }
+
+// levelMetres is the height of each pressure level the upper air is asked at, in the standard atmosphere.
+var levelMetres = map[string]float64{"850hPa": 1457, "800hPa": 1949, "750hPa": 2466, "700hPa": 3012, "650hPa": 3591}
 
 // ensembleModel is one ensemble: its key in the answer, which differs from its name in the request, and its
 // numbered members beside the control run.
@@ -313,6 +316,14 @@ func snowRatio(tempF float64) float64 { return math.Min(18, math.Max(8, 8+(32-te
 
 // value makes one variable at one hour of one day. ok is false for a variable it doesn't know.
 func (a weatherAsk) value(variable string, m model, day int64, hour int) (v float64, ok bool) {
+	// At a pressure level the air is the same made-up air, at the level's height instead of the point's.
+	for prefix, surface := range map[string]string{"temperature_": "temperature_2m", "wind_speed_": "wind_speed_10m"} {
+		level, _ := strings.CutPrefix(variable, prefix)
+		if metres, found := levelMetres[level]; found {
+			a.metres = metres
+			return a.value(surface, m, day, hour)
+		}
+	}
 	truth := waterOn(a.lat, a.lon, day, a.today)
 	water := truth * m.water * hourWeight(hour)
 	storm := math.Min(1, truth/0.25)
@@ -372,16 +383,6 @@ func (a weatherAsk) value(variable string, m model, day int64, hour int) (v floa
 			return 1, true
 		}
 		return 0, true
-	}
-	// temperature_850hPa and wind_speed_850hPa are the air at a pressure level, for the snow ratio.
-	for _, hPa := range openmeteo.UpperAirLevels {
-		metres := 44330 * (1 - math.Pow(float64(hPa)/1013.25, 0.1903)) // the standard atmosphere
-		switch variable {
-		case fmt.Sprintf("temperature_%dhPa", hPa):
-			return seaLevel - metres*feetPerMetre*0.0021, true
-		case fmt.Sprintf("wind_speed_%dhPa", hPa):
-			return 10 + 20*storm + metres/1000*4, true
-		}
 	}
 	// precipitation_previous_day1 is what the model forecast for the hour 1 day before it: worse each day.
 	if lead, found := strings.CutPrefix(variable, "precipitation_previous_day"); found {
