@@ -466,6 +466,11 @@ var (
 	// rest is the words after "half" or "half of" that make it a part of the snow, not of a unit: "a foot, and
 	// half of that on Friday".
 	rest = map[string]bool{"it": true, "that": true, "this": true, "the": true, "them": true, "those": true}
+	// describing is the words that may stand between a counted part and its unit: "a half more feet". Any other
+	// word there may be what the part belongs to: "a third storm brings inches" holds no third of an inch.
+	describing = map[string]bool{"more": true, "additional": true, "extra": true, "new": true, "fresh": true,
+		"very": true, "good": true, "solid": true, "full": true, "whole": true, "heavy": true, "light": true,
+		"fluffy": true, "dense": true, "wet": true, "dry": true}
 )
 
 // fractionSigns writes a fraction of one character with digits: "1½" is "1 1/2".
@@ -540,6 +545,15 @@ func unitAmounts(text string) (numbers map[int]bool, loose map[string]string) {
 			}
 			return name
 		}
+		// isPart reports whether the part at j is an amount of the unit at i: it stands right before the unit or
+		// before "of", or it has a count ("a half", "three quarters") and only describing words follow it.
+		isPart := func(j, i int) bool {
+			if j == i-1 || j == i-2 && at(i-1) == "of" {
+				return true
+			}
+			counted := one[at(j-1)] || isNumber(j-1)
+			return counted && !slices.ContainsFunc(words[j+1:i], func(w string) bool { return !describing[w] })
+		}
 		for i, word := range words {
 			unit, ok := amountUnits[word]
 			if !ok || word == "degree" && at(i+1) == "of" && !warmth.MatchString(at(i+2)) && !warmth.MatchString(at(i+3)) {
@@ -547,12 +561,11 @@ func unitAmounts(text string) (numbers map[int]bool, loose map[string]string) {
 			}
 			single := word != "feet" && !strings.HasSuffix(word, "s")
 			// The nearest word before the unit that can be an amount. "A" counts only before one unit: in "a
-			// storm with feet of snow" it does not. A part counts only right before the unit: in "the third
-			// storm brings inches" it does not.
+			// storm with feet of snow" it does not. Nor does the part in "the third storm brings inches".
 			j := i - 1
 			for ; j >= 0 && j >= i-1-maxBetween; j-- {
 				w := at(j)
-				if isNumber(j) || vague[w] || (one[w] && single) || part[w] && (j == i-1 || j == i-2 && at(i-1) == "of") {
+				if isNumber(j) || vague[w] || (one[w] && single) || part[w] && isPart(j, i) {
 					break
 				}
 				if amountUnits[w] != "" || w == "the" || w == "on" || w == "per" {
