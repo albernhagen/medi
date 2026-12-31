@@ -1,0 +1,645 @@
+{
+  "recordedAt": "2026-12-28T18:00:00Z",
+  "timeZone": "America/Vancouver",
+  "area": {
+    "id": "rogers-pass",
+    "name": "Rogers Pass",
+    "latitude": 51.3012,
+    "longitude": -117.5203,
+    "placeName": "Rogers Pass, British Columbia",
+    "createdAt": "2026-12-02T18:00:00Z",
+    "elevations": [
+      {
+        "label": "Place",
+        "feet": 4364
+      }
+    ]
+  },
+  "point": {
+    "latitude": 51.3012,
+    "longitude": -117.5203,
+    "elevation": 4364,
+    "elevationSource": "open-meteo",
+    "name": "Rogers Pass, Columbia-Shuswap Regional District",
+    "county": "Columbia-Shuswap Regional District",
+    "state": "British Columbia",
+    "country": "Canada",
+    "countryCode": "ca",
+    "timeZone": "America/Vancouver"
+  },
+  "answers": {
+    "/areas/glance": {
+      "elevationFeet": 4364,
+      "weather": {
+        "status": "ok",
+        "snow": {
+          "low": 0.4,
+          "middle": 1.2,
+          "high": 2.6
+        },
+        "noSnow": false,
+        "modelsDisagree": false,
+        "gustMph": 18,
+        "next24h": {
+          "average": 1.2,
+          "likelyLow": 0.6,
+          "likelyHigh": 1.9,
+          "modelsSplit": false
+        },
+        "next3d": {
+          "average": 4.1,
+          "likelyLow": 2.9,
+          "likelyHigh": 5.6,
+          "modelsSplit": false
+        },
+        "next7d": {
+          "average": 8.3,
+          "likelyLow": 6,
+          "likelyHigh": 11.4,
+          "modelsSplit": false
+        }
+      },
+      "avalanche": {
+        "status": "rated",
+        "level": 3,
+        "rating": "considerable",
+        "day": "today",
+        "date": "2026-12-28",
+        "center": "Parks Canada",
+        "centerShortName": "Parks Canada",
+        "warning": false,
+        "today": {
+          "above": 3,
+          "near": 3,
+          "below": 2
+        },
+        "tomorrow": {
+          "above": 3,
+          "near": 2,
+          "below": 2
+        },
+        "problems": ["Wind Slab", "Deep Persistent Slab"],
+        "issuedDate": "2026-12-28"
+      },
+      "station": null,
+      "elevations": [
+        {
+          "label": "Place",
+          "feet": 4364,
+          "next24h": {
+            "average": 1.2,
+            "likelyLow": 0.6,
+            "likelyHigh": 1.9,
+            "modelsSplit": false
+          },
+          "next3d": {
+            "average": 4.1,
+            "likelyLow": 2.9,
+            "likelyHigh": 5.6,
+            "modelsSplit": false
+          },
+          "next7d": {
+            "average": 8.3,
+            "likelyLow": 6,
+            "likelyHigh": 11.4,
+            "modelsSplit": false
+          }
+        }
+      ],
+      "snowpack": null,
+      "rowDanger": 3
+    },
+    "/areas/summary": {
+      "status": "ready",
+      "summary": "Light snow for two days, then more by the weekend. Avalanche danger is considerable at and above treeline.",
+      "suggestions": {
+        "ride": [],
+        "avoid": [
+          {
+            "title": "Wind Slab",
+            "where": "all aspects, near and above treeline",
+            "places": [
+              {
+                "aspects": ["N", "NE", "E", "SE", "S", "SW", "W", "NW"],
+                "bands": ["near", "above"]
+              }
+            ],
+            "reason": "Likelihood likely, size 1 to 2.5."
+          }
+        ]
+      },
+      "watch": ["Fresh slabs near ridge crests"],
+      "gaps": ["No snow station within range"],
+      "createdAt": "2026-12-28T14:00:00Z",
+      "forecastUrl": "https://avalanche.ca/forecasts/0d739ad5-a9d1-481c-95fc-ff5c03bfdf0e_b2a14eb464567902bcdf5b0cf1efe870416fee4de1d80d5b1f6d9cbc1b3bd73a"
+    },
+    "/areas/video-summary": {
+      "video": null
+    },
+    "/avalanche/forecast": {
+      "zone": {
+        "id": "b2a14eb464567902bcdf5b0cf1efe870416fee4de1d80d5b1f6d9cbc1b3bd73a",
+        "name": "Glacier",
+        "state": "",
+        "url": "https://avalanche.ca/forecasts/0d739ad5-a9d1-481c-95fc-ff5c03bfdf0e_b2a14eb464567902bcdf5b0cf1efe870416fee4de1d80d5b1f6d9cbc1b3bd73a"
+      },
+      "center": {
+        "id": "parks-glacier",
+        "name": "Parks Canada",
+        "url": ""
+      },
+      "author": "Parks Canada",
+      "issuedAt": "2026-12-28T06:00:00Z",
+      "expiresAt": "2026-12-29T06:00:00Z",
+      "expired": false,
+      "kind": "forecast",
+      "linkOnly": false,
+      "overallDanger": null,
+      "danger": [
+        {
+          "day": "today",
+          "date": "2026-12-28",
+          "label": "",
+          "upper": {
+            "level": 3,
+            "rating": "considerable",
+            "display": "3 - Considerable"
+          },
+          "middle": {
+            "level": 3,
+            "rating": "considerable",
+            "display": "3 - Considerable"
+          },
+          "lower": {
+            "level": 2,
+            "rating": "moderate",
+            "display": "2 - Moderate"
+          }
+        },
+        {
+          "day": "tomorrow",
+          "date": "2026-12-29",
+          "label": "",
+          "upper": {
+            "level": 3,
+            "rating": "considerable",
+            "display": "3 - Considerable"
+          },
+          "middle": {
+            "level": 2,
+            "rating": "moderate",
+            "display": "2 - Moderate"
+          },
+          "lower": {
+            "level": 2,
+            "rating": "moderate",
+            "display": "2 - Moderate"
+          }
+        },
+        {
+          "day": "later",
+          "date": "2026-12-30",
+          "label": "",
+          "upper": {
+            "level": 3,
+            "rating": "considerable",
+            "display": "3 - Considerable"
+          },
+          "middle": {
+            "level": 2,
+            "rating": "moderate",
+            "display": "2 - Moderate"
+          },
+          "lower": {
+            "level": 2,
+            "rating": "moderate",
+            "display": "2 - Moderate"
+          }
+        }
+      ],
+      "problems": [
+        {
+          "name": "Wind Slab",
+          "rank": 1,
+          "likelihood": null,
+          "likelihoodText": "Likely",
+          "size": {
+            "min": 1,
+            "max": 2.5
+          },
+          "locations": [
+            {
+              "aspect": "northwest",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "west",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "southwest",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "south",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "southeast",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "east",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "northeast",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "north",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "northwest",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "north",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "northeast",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "east",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "southeast",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "south",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "southwest",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "west",
+              "elevation": "middle"
+            }
+          ],
+          "discussion": "<p>Wind and new snow have created fresh slabs near ridge-crests. If triggered, these slab avalanches have the potential to step down to the persistent weak layers, especially on smooth open slopes.</p>"
+        },
+        {
+          "name": "Deep Persistent Slab",
+          "rank": 2,
+          "likelihood": null,
+          "likelihoodText": "Possible",
+          "size": {
+            "min": 2,
+            "max": 4
+          },
+          "locations": [
+            {
+              "aspect": "west",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "southwest",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "southwest",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "northwest",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "west",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "south",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "south",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "southeast",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "southeast",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "east",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "east",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "northeast",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "northeast",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "north",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "north",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "northwest",
+              "elevation": "middle"
+            }
+          ],
+          "discussion": "<p>Sugary facets make up the base of our snowpack and have been the weak link in large avalanches over the last week. These facets are within range of human triggering in thin spots or could be triggered by the storm slab or other PWL problems. This problem is not going away anytime soon.</p>"
+        },
+        {
+          "name": "Persistent Slab",
+          "rank": 3,
+          "likelihood": null,
+          "likelihoodText": "Possible",
+          "size": {
+            "min": 2,
+            "max": 3.5
+          },
+          "locations": [
+            {
+              "aspect": "north",
+              "elevation": "lower"
+            },
+            {
+              "aspect": "north",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "north",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "northeast",
+              "elevation": "lower"
+            },
+            {
+              "aspect": "northeast",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "northeast",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "east",
+              "elevation": "lower"
+            },
+            {
+              "aspect": "east",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "east",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "southeast",
+              "elevation": "lower"
+            },
+            {
+              "aspect": "southeast",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "southeast",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "south",
+              "elevation": "lower"
+            },
+            {
+              "aspect": "south",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "south",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "southwest",
+              "elevation": "lower"
+            },
+            {
+              "aspect": "southwest",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "southwest",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "west",
+              "elevation": "lower"
+            },
+            {
+              "aspect": "west",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "west",
+              "elevation": "upper"
+            },
+            {
+              "aspect": "northwest",
+              "elevation": "lower"
+            },
+            {
+              "aspect": "northwest",
+              "elevation": "middle"
+            },
+            {
+              "aspect": "northwest",
+              "elevation": "upper"
+            }
+          ],
+          "discussion": "<p>100-150cms of recent snow sits on a buried weak layer of surface hoar. This layer is slowly gaining strength, but may still be triggerable by a skier/boarder on open convex slopes.</p>"
+        }
+      ],
+      "bottomLine": "<p>Ridge-top winds have been forming fresh slabs in exposed areas today.</p><p>The persistent layers may be getting buried deeper, but continue to exercise diligence with conservative decision-making in this tricky snowpack.</p>",
+      "discussion": "",
+      "forecastUrl": "https://avalanche.ca/forecasts/0d739ad5-a9d1-481c-95fc-ff5c03bfdf0e_b2a14eb464567902bcdf5b0cf1efe870416fee4de1d80d5b1f6d9cbc1b3bd73a",
+      "source": {
+        "name": "Avalanche Canada",
+        "url": "https://avalanche.ca/"
+      },
+      "bandNames": {
+        "upper": "Alpine",
+        "middle": "Treeline",
+        "lower": "Below Treeline"
+      },
+      "confidence": null,
+      "travelAdvice": [
+        "Watch for newly formed and reactive wind slabs as you transition into wind-affected terrain.",
+        "Be mindful that deep instabilities are still present in the snowpack."
+      ],
+      "summaries": [
+        {
+          "title": "Avalanche Summary",
+          "content": "<p>A few large wind-triggered natural avalanches have occurred in the highway corridor the past 2 days, from steep, north-facing terrain.</p><p>A natural avalanche cycle was observed on Christmas Day. These avalanches were slab avalanches size 2-3. Some paths are still holding back though, notably the Frequent Flyer path up the Connaught Creek drainage.</p><p>On Thursday, avalanche control at the west end of the park produced results up to size 4, failing on the deep persistent layers.</p><p></p>"
+        },
+        {
+          "title": "Snowpack Summary",
+          "content": "<p>Moderate SE'ly winds are redistributing the light fluffy surface snow into a wind slab in lee features.</p><p>The Dec 6th surface hoar (up to 10mm) is now down 100-150cm.</p><p>The mid-pack is generally settled, but a combo of weak facets &amp; surface hoar at the snowpack's base remain reactive. Large avalanches have been failing in this layer recently.</p>"
+        },
+        {
+          "title": "Weather Summary",
+          "content": "<p>High pressure from the south will deflect moisture from Pacific storms. Expect rising freezing levels and gusty winds</p><p><strong>Tonight</strong>: Cloudy, no precip. Alp low -5°C. Light ridge wind gusting to 50km/h. Freezing level (FZL) 900m</p><p><strong>Tues:</strong> Mixed skies. Alp high -3°C. Winds light gusting to 55km/h. FZL 1500m</p><p><strong>Wed</strong>: Mixed skies. Alp high -4°C. Winds light gusting to 35km/h. FZL 1400m</p><p><strong>Thurs:</strong> Isolated flurries. High -4°C. FZL 1100m</p> <p>More details can be found in the <a href =\"https://www.avalanche.ca/weather/forecast\">Mountain Weather Forecast</a>.</p>"
+        }
+      ],
+      "notices": [],
+      "message": "",
+      "otherForecast": null
+    },
+    "/avalanche/reports": {
+      "reports": [
+        {
+          "id": "report-1",
+          "date": "2026-12-27",
+          "distanceMiles": 0.3,
+          "title": "Tree skiing near the pass",
+          "region": "Selkirks",
+          "activities": ["skiing"],
+          "sawAvalanche": true,
+          "instability": ["whumpfing", "shootingCracks"],
+          "comments": "Cold and clear.\nOne loud whumpf at treeline.\n\nNo cracking below.",
+          "avalanches": [
+            {
+              "size": "1",
+              "aspect": "W, NW",
+              "elevation": "belowTreeline",
+              "trigger": "natural",
+              "problem": "stormSlab"
+            }
+          ]
+        },
+        {
+          "id": "report-2",
+          "date": "2026-12-25",
+          "distanceMiles": 11.6,
+          "title": "Sled day",
+          "region": "Selkirks",
+          "activities": ["snowmobiling", "iceClimbing"],
+          "sawAvalanche": false,
+          "instability": ["none"],
+          "comments": "",
+          "avalanches": []
+        }
+      ],
+      "total": 2
+    },
+    "/weather/town-forecast": {
+      "townForecast": {
+        "status": "ok",
+        "town": {
+          "id": "bc-34",
+          "name": "Golden",
+          "region": "East Columbia",
+          "latitude": 51.3,
+          "longitude": -116.97,
+          "distanceKm": 38.3,
+          "issuedAt": "2026-12-28T14:00:00Z",
+          "url": "https://weather.gc.ca/en/location/index.html?coords=51.3,-116.97",
+          "periods": [
+            {
+              "name": "Today",
+              "label": "",
+              "text": "Cloudy. 30 percent chance of flurries. High minus 4."
+            },
+            {
+              "name": "Tonight",
+              "label": "",
+              "text": "Snow at times heavy. Amount 10 to 15 cm. Low minus 9."
+            }
+          ]
+        }
+      },
+      "alerts": {
+        "status": "ok",
+        "items": [
+          {
+            "type": "warning",
+            "name": "snowfall warning",
+            "text": "Heavy snowfall is expected.\n\nTotal snowfall: 30 to 40 cm.",
+            "areas": ["Glacier National Park - Rogers Pass"],
+            "publishedAt": "2026-12-28T12:00:00Z",
+            "expiresAt": "2026-12-29T12:00:00Z"
+          }
+        ]
+      },
+      "mountainWeatherForecast": {
+        "name": "Avalanche Canada Mountain Weather Forecast",
+        "url": "https://www.avalanche.ca/weather/forecast"
+      }
+    },
+    "/snow/stations": {
+      "stations": [
+        {
+          "id": "2A06P",
+          "network": "BC snow station",
+          "name": "Mount Revelstoke",
+          "elevationFeet": 6017,
+          "distanceMiles": 28.4,
+          "latitude": 51.0372,
+          "longitude": -118.1522,
+          "url": "https://open.canada.ca/data/en/dataset/3a34bdd1-61b2-4687-8b55-c5db5e13ff50",
+          "date": "2026-12-28",
+          "depthInches": 71,
+          "newSnow24hInches": 2,
+          "newSnow3dInches": 5,
+          "newSnow7dInches": 11,
+          "waterInches": 19.6,
+          "airTempF": 21.4
+        }
+      ],
+      "unavailable": [],
+      "sources": [
+        {
+          "network": "BC snow station",
+          "name": "Province of British Columbia, Automated Snow Weather Stations",
+          "attribution": "Contains information licensed under the Open Government Licence - British Columbia.",
+          "status": "ok"
+        }
+      ]
+    },
+    "/places/around": {
+      "places": [
+        {
+          "name": "Mount Cheops",
+          "kind": "peak",
+          "latitude": 51.2867,
+          "longitude": -117.5536,
+          "elevationFeet": null,
+          "distanceMiles": 1.7,
+          "bearingDegrees": 235
+        }
+      ]
+    }
+  }
+}

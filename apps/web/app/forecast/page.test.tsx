@@ -157,12 +157,12 @@ describe("ForecastPage with the live discussion", () => {
     expect(urls).toContain(
       "http://api:8080/weather/discussion?latitude=39.11539&longitude=-107.6584",
     );
-    // The section's place, held by its loading frame, sits before the snow field (MEDI-290).
+    // The section's place, held by its loading frame, comes after the snow by model (MEDI-707).
     // The streamed text follows the page and replaces it in the browser.
     expect(headings(page).slice(0, 4)).toEqual([
-      "What the weather office says",
       "Hour by hour",
       "Snow by model",
+      "What the weather office says",
       "Sources",
     ]);
     expect(page.split('<section id="discussion"')).toHaveLength(3);
@@ -324,7 +324,8 @@ describe("ForecastPage for a Canadian point", () => {
       vi.restoreAllMocks();
     }
   };
-  /** Overview, which has the alerts, then Weather, which has the town forecast (MEDI-706). */
+  /** Overview, which has a line for each alert, Avalanche, which has their text, then Weather, which
+   * has the town forecast (MEDI-706, MEDI-707). */
   const renderBoth = async (
     eccc: () => Promise<Response>,
     forecast: unknown = canada,
@@ -334,6 +335,7 @@ describe("ForecastPage for a Canadian point", () => {
   ) => {
     const views = [
       await render(eccc, forecast, finish, status, nws, "overview"),
+      await render(eccc, forecast, finish, status, nws, "avalanche"),
       await render(eccc, forecast, finish, status, nws, "weather"),
     ];
     return {
@@ -369,16 +371,14 @@ describe("ForecastPage for a Canadian point", () => {
     // is never called a discussion.
     expect(page).toContain('<section id="discussion" class="discussion town-forecast"');
     expect(page).not.toMatch(/What the weather office says|National Weather Service/);
-    // It takes the weather office's place: before the snow field (MEDI-290).
+    // It takes the weather office's place: after the snow by model (MEDI-707).
     const order = headings(page);
-    expect(order.indexOf("Town forecast")).toBeLessThan(order.indexOf("Hour by hour"));
+    expect(order.indexOf("Town forecast")).toBeGreaterThan(order.indexOf("Snow by model"));
   });
 
-  it("GivenAnAlertCoversThePoint_WhenThePageOpens_ThenShowsItsNameFullTextAndExpiryAboveTheStorm", async () => {
-    const { page, text } = await renderBoth(town);
-    const order = headings(page);
-    expect(order.indexOf("Weather alerts")).toBeGreaterThan(-1);
-    expect(order.indexOf("Weather alerts")).toBeLessThan(order.indexOf("Next storm"));
+  it("GivenAnAlertCoversThePoint_WhenThePageOpens_ThenAvalancheOpensWithItsNameFullTextAndExpiry", async () => {
+    const { page, text } = await render(town, canada, streamed, 200, undefined, "avalanche");
+    expect(headings(page)[0]).toBe("Weather alerts");
     expect(text).toContain("Warning snowfall warning");
     expect(text).toContain(
       "For Glacier National Park - Rogers Pass. Expires Fri, Feb 20, 1:30 PM PST. Issued Thu, Feb 19, 1:30 PM PST.",
@@ -567,6 +567,7 @@ describe("ForecastPage", () => {
       alerts: part("alerts"),
       avalanche: part("danger"),
       aiSummary: part("ai"),
+      snowpackLine: part("links"),
     });
     inOrder(overview, [
       "<h1>",
@@ -576,7 +577,9 @@ describe("ForecastPage", () => {
       'id="next-storm-heading"',
       'class="summary"',
       "part-ai",
+      ">Hour by hour, by elevation and by model<",
       'class="day-strip"',
+      "part-links",
       'id="sources-heading"',
       "part-source",
     ]);
@@ -585,9 +588,9 @@ describe("ForecastPage", () => {
       '<div class="forecast-wrap forecast-top"><section class="part-danger"></section><section id="snow" class="next-storm"',
     );
     inOrder(show("weather", { discussion: part("office") }), [
-      "part-office",
       'class="snow-field"',
       'class="by-model"',
+      "part-office",
       'id="sources-heading"',
     ]);
     const avalanche = show("avalanche", {
@@ -600,7 +603,7 @@ describe("ForecastPage", () => {
     );
     const snowpack = show("snowpack", { nearby: part("nearby"), seasonSnowpack: part("season") });
     expect(snowpack).toContain(
-      '<div class="forecast-wrap forecast-lower"><section class="part-nearby"></section><section class="part-season"></section></div>',
+      '<div class="forecast-wrap forecast-lower"><section class="part-season"></section><section class="part-nearby"></section></div>',
     );
   });
 
@@ -688,13 +691,14 @@ describe("ForecastPage", () => {
   it("GivenWaterOnThePage_WhenRendered_ThenItIsNamedAsPartOfTheSnowAndNeverASecondTotal", () => {
     expect(weatherText).not.toMatch(/precip(itation)? total|water total|total (water|precip)/i);
     expect(weatherHtml).not.toMatch(/<(h\d|dt)[^>]*>[^<]*(water|precip)[^<]*</i);
-    // The table's note names its water and says in one sentence why it is smaller than the snow.
+    // The table's note names its water, in view; why it is smaller than the snow is a press away.
     const caption = plain(
       weatherHtml.slice(weatherHtml.indexOf("<caption"), weatherHtml.indexOf("</caption>")),
     );
     expect(caption).toContain("Water (rain and melted snow).");
-    expect(caption).toContain(
-      "Water is smaller than snow because an inch of water makes about 10 to 20 inches of snow.",
+    const explained = weatherHtml.slice(weatherHtml.indexOf('id="by-model"'));
+    expect(explained).toMatch(
+      /<details class="how-to-read"><summary>How to read this<\/summary><div class="how-to-read-body"><p>Water is smaller than snow because an inch of water makes about 10 to 20 inches of snow\. A dash means the model has no full day of data\.<\/p>/,
     );
     // Under the raw snow total, at body size, with its own name.
     expect(weatherText).toMatch(/Water \(rain and melted snow\): \d+\.\d\d″/);
@@ -955,7 +959,7 @@ describe("other states", () => {
     expect(out).toContain("No weather model has data for this point right now.");
   });
 
-  it("GivenNoPointInTheAddress_WhenThePageRenders_ThenPointsToTheSearchWithoutCallingTheApi", async () => {
+  it("GivenNoPointInTheAddress_WhenThePageRenders_ThenPointsToTheSearchWithoutAForm", async () => {
     const page = await ForecastPage({ searchParams: Promise.resolve({ latitude: ["", "x"] }) });
     const out = renderToStaticMarkup(page);
     expect(out).toContain("<h1>Forecast</h1>");

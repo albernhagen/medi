@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -45,17 +46,34 @@ func TestPutThenGet(t *testing.T) {
 	if _, found, err := store.Get(ctx, key); found || err != nil {
 		t.Fatalf("Get before Put = %v, %v", found, err)
 	}
-	for i, text := range []string{"Invented snow.", ""} {
-		want := videosummary.Summary{VideoID: "aaaaaaaaaa1", Place: place, Text: text, Failures: i, MadeAt: time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)}
+	for i, content := range []videosummary.Content{
+		{Takeaway: "Invented snow.", Storms: []videosummary.Storm{{When: "Jan 1", What: "One."}, {When: "Jan 3", What: "Two."}},
+			Amounts: "An inch.", DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder."},
+		{Takeaway: "Only a takeaway."},
+		{},
+	} {
+		want := videosummary.Summary{VideoID: "aaaaaaaaaa1", Place: place, Content: content, Format: videosummary.CurrentFormat, Failures: i, MadeAt: time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)}
 		if err := store.Put(ctx, want); err != nil {
 			t.Fatal(err)
 		}
-		if got, found, err := store.Get(ctx, key); err != nil || !found || got != want {
+		if got, found, err := store.Get(ctx, key); err != nil || !found || !reflect.DeepEqual(got, want) {
 			t.Errorf("Get = %+v, %v, %v; want %+v", got, found, err, want)
 		}
 	}
 	if _, ok := docs["/v1/projects/demo-medi/databases/(default)/documents/videoSummaries/"+key]; !ok {
 		t.Errorf("docs = %v", docs)
+	}
+}
+
+// A document from before ADR-0273 has no format and no lines: it reads as format 0, never as an error.
+func TestGetReadsAnOldDocument(t *testing.T) {
+	store := newStore(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"fields":{"videoId":{"stringValue":"aaaaaaaaaa1"},"county":{"stringValue":"San Juan County"},"state":{"stringValue":"Colorado"},
+"country":{"stringValue":"US"},"text":{"stringValue":"One invented paragraph."},"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"}}}`)
+	})
+	got, found, err := store.Get(context.Background(), "k")
+	if err != nil || !found || got.Format != 0 || got.Takeaway != "One invented paragraph." || got.Storms != nil {
+		t.Errorf("Get = %+v, %v, %v", got, found, err)
 	}
 }
 
@@ -99,7 +117,9 @@ func TestMarkCoveredThenCovered(t *testing.T) {
 
 func TestBadAnswersAndKeysAreErrors(t *testing.T) {
 	ctx := context.Background()
-	for name, answer := range map[string]string{"not JSON": "x", "a missing field": `{"fields":{"videoId":{"stringValue":"a"}}}`} {
+	for name, answer := range map[string]string{"not JSON": "x", "a missing field": `{"fields":{"videoId":{"stringValue":"a"}}}`,
+		"a bad format": `{"fields":{"videoId":{"stringValue":"a"},"county":{"stringValue":""},"state":{"stringValue":"a"},"country":{"stringValue":"a"},"text":{"stringValue":""},` +
+			`"madeAt":{"timestampValue":"2026-12-30T17:00:00Z"},"failures":{"integerValue":"0"},"format":{"integerValue":"x"}}}`} {
 		store := newStore(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, answer) })
 		if _, _, err := store.Get(ctx, "k"); err == nil {
 			t.Errorf("%s: no error", name)

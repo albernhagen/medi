@@ -353,22 +353,21 @@ func mapDailyForecast(columns []modelColumns, hours []int) DailyForecast {
 	return df
 }
 
-// meanWindDirection is the mean of the hours' wind directions as unit vectors, in whole degrees, so 350°
-// and 10° give 0°. ok is false when no hour has a direction or the directions cancel out.
+// meanWindDirection is meanDirection over the hours that have a direction.
 func meanWindDirection(column []*int, hours []int) (int, bool) {
+	return meanDirection(presentAt(column, hours))
+}
+
+// meanDirection is the mean of wind directions in degrees as unit vectors, in whole degrees, so 350° and 10°
+// give 0°. ok is false when there are none or they cancel out.
+func meanDirection(degrees []int) (int, bool) {
 	var x, y float64
-	n := 0
-	for _, i := range hours {
-		d, ok := valueAt(column, i)
-		if !ok {
-			continue
-		}
+	for _, d := range degrees {
 		rad := float64(d) * math.Pi / 180
 		x += math.Sin(rad)
 		y += math.Cos(rad)
-		n++
 	}
-	if n == 0 || math.Hypot(x, y) < 1e-6 {
+	if len(degrees) == 0 || math.Hypot(x, y) < 1e-6 {
 		return 0, false
 	}
 	deg := math.Atan2(x, y) * 180 / math.Pi

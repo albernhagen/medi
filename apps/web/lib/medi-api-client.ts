@@ -1478,7 +1478,24 @@ export function toApiVideoSummary(body: unknown): ApiVideoSummary | null | undef
   const url = httpsUrl(body.video.url);
   const publishedAt = timeOrNull(body.video.publishedAt);
   if (!summary || title === undefined || !url || !publishedAt) return undefined;
-  return { summary, video: { title, url, publishedAt } };
+  // A line that is missing or odd drops only itself: the takeaway is still worth showing.
+  const line = (value: unknown) => shortText(value, SUMMARY_TEXT_MAX_CHARS) ?? "";
+  return {
+    summary,
+    storms: summaryListOf(body.storms, videoStormOf) ?? [],
+    amounts: line(body.amounts),
+    dependsOn: line(body.dependsOn),
+    changed: line(body.changed),
+    windAndTemperature: line(body.windAndTemperature),
+    video: { title, url, publishedAt },
+  };
+}
+
+function videoStormOf(value: unknown): ApiVideoSummary["storms"][number] | undefined {
+  if (!isRecord(value)) return undefined;
+  const when = shortText(value.when, SUMMARY_TEXT_MAX_CHARS);
+  const what = shortText(value.what, SUMMARY_TEXT_MAX_CHARS);
+  return when && what ? { when, what } : undefined;
 }
 
 /** One area from the API, which is untrusted input: every field checked, or undefined. */
@@ -2193,6 +2210,8 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
   const precipitationTotal = spreadsOf(hourly.precipitationTotal, hours);
   const gust = spreadsOf(hourly.gust, hours);
   if (!snowTotal || !precipitationTotal || !gust) return undefined;
+  // Bad adjusted bands are dropped on their own, like bad adjusted chances below (MEDI-633).
+  const adjustedSnowTotal = spreadsOf(hourly.adjustedSnowTotal, hours);
   const days: ApiProbabilityModel["daily"] = [];
   for (const [i, day] of daily.entries()) {
     if (!isRecord(day) || day.date !== dates[i]) return undefined;
@@ -2208,7 +2227,12 @@ function probabilityModel(value: unknown, hours: number, dates: string[]) {
     id: value.id,
     name: value.name,
     members,
-    hourly: { snowTotal, precipitationTotal, gust },
+    hourly: {
+      snowTotal,
+      precipitationTotal,
+      gust,
+      ...(adjustedSnowTotal ? { adjustedSnowTotal } : {}),
+    },
     daily: days,
   };
   // The same limits as the forecast's factors: a bad one is no factor.

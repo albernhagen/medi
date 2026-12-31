@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getMe, signInOnEmulator } from "../../lib/auth-client";
 import { sessionCookies } from "../../lib/session-renewal";
+import { navSlotCookie } from "../shell/nav-slot";
 import { signInFlow, signOutResult, type SignInResult } from "./flow";
 import { emulatorHost, isLocalServer } from "./session";
 
@@ -15,6 +16,10 @@ async function apply(result: SignInResult): Promise<never> {
   const jar = await cookies();
   // Secure everywhere but a local server, whatever FIREBASE_AUTH_EMULATOR_HOST says.
   for (const cookie of sessionCookies(result.session, isLocalServer(process.env))) {
+    jar.set(cookie.name, cookie.value, cookie.options);
+  }
+  if (result.navSlot) {
+    const cookie = navSlotCookie(result.navSlot, isLocalServer(process.env));
     jar.set(cookie.name, cookie.value, cookie.options);
   }
   redirect(result.location);

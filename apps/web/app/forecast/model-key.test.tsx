@@ -271,6 +271,28 @@ describe("model colours in design.md", () => {
     return (hi! + 0.05) / (lo! + 0.05);
   };
 
+  // A line's name is SVG text: filled in the model's token, over a rim of the field colour.
+  // Contrast scanners read `background` as what is behind it, even though SVG text paints none.
+  it("GivenAModelClass_WhenStyled_ThenItDeclaresNoBackgroundInTheModelColour", () => {
+    expect(css.match(/background[^;:{}]*:[^;{}]*var\(--model-[a-z0-9-]+\)/g) ?? []).toEqual([]);
+  });
+
+  it("GivenEveryModelToken_WhenItNamesALine_ThenItReaches4Point5To1OnTheFieldInBothThemes", () => {
+    const values = (name: string) =>
+      [...css.matchAll(new RegExp(`(--${name}):\\s*([^;]+);`, "g"))].map((m) => [m[1]!, m[2]!]);
+    const tokens = values("model-[a-z0-9-]+");
+    const fields = values("field");
+    expect(tokens.length).toBeGreaterThanOrEqual(5);
+    expect(new Set(fields.map(([, hex]) => hex))).toEqual(new Set(["#17181b", "#1f2124"]));
+    for (const [token, colour] of tokens) {
+      // Any other way of writing a colour would slip past the measurement.
+      expect(colour, token).toMatch(/^#[0-9a-f]{6}$/i);
+      for (const [, field] of fields) {
+        expect(contrast(colour!, field!), `${token} on ${field}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it("GivenTheNewIconToken_WhenMeasured_ThenDesignListsItAtLeast3To1OnTheFieldInBothThemes", () => {
     const icon = css.match(/--model-icon: (#[0-9a-f]{6});/)![1]!;
     expect(design).toContain(`\`${icon.toUpperCase()}\``);

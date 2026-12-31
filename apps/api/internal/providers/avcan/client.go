@@ -25,6 +25,13 @@ const (
 	maxErrorBodyBytes = 512
 )
 
+// StatusError is an answer from Avalanche Canada with any status but 200.
+type StatusError struct {
+	Status int
+}
+
+func (e *StatusError) Error() string { return fmt.Sprintf("fetch returned status %d", e.Status) }
+
 // Client calls Avalanche Canada.
 type Client struct {
 	httpClient *http.Client
@@ -88,7 +95,7 @@ func (c *Client) get(url string, maxBytes int, what string) ([]byte, error) {
 			"status_code", resp.StatusCode,
 			"response_body", string(body),
 		)
-		return nil, fmt.Errorf("fetch returned status %d", resp.StatusCode)
+		return nil, &StatusError{Status: resp.StatusCode}
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxBytes)+1))

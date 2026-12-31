@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -264,6 +265,24 @@ func TestHandleGetWeatherProbabilities_GivenAStationFit_WhenCalled_ThenReturnsRa
 	if got, want := *day.AdjustedSnowfall.P50, 2**day.Snowfall.P50; got < want-0.02 || got > want+0.02 {
 		t.Errorf("adjusted median = %v, want twice the raw %v", got, *day.Snowfall.P50)
 	}
+	for i, m := range append(body.Models, body.Combined) {
+		was := append(before.Models, before.Combined)[i].Hourly
+		if !reflect.DeepEqual(m.Hourly.SnowTotal, was.SnowTotal) || !reflect.DeepEqual(m.Hourly.PrecipitationTotal, was.PrecipitationTotal) || !reflect.DeepEqual(m.Hourly.Gust, was.Gust) {
+			t.Errorf("%s raw bands or gusts changed with a fit", m.ID)
+		}
+		for name, pair := range map[string][2][]*ProbabilitySpread{
+			"snow":          {m.Hourly.SnowTotal, m.Hourly.AdjustedSnowTotal},
+			"precipitation": {m.Hourly.PrecipitationTotal, m.Hourly.AdjustedPrecipitationTotal},
+		} {
+			rawBand, band := pair[0], pair[1]
+			if len(band) != len(body.Hourly.Times) || rawBand[23] == nil || band[23] == nil {
+				t.Fatalf("%s adjusted %s band has %d hours, want one per time with a value at hour 23", m.ID, name, len(band))
+			}
+			if got, want := band[23].P90, 2*rawBand[23].P90; want <= 0 || got < want-0.02 || got > want+0.02 || band[23].Members != rawBand[23].Members {
+				t.Errorf("%s adjusted %s band = %+v, want twice the raw %+v", m.ID, name, band[23], rawBand[23])
+			}
+		}
+	}
 }
 
 func TestHandleGetWeatherProbabilities_GivenNoFit_WhenCalled_ThenAdjustedChancesEqualTheRawOnes(t *testing.T) {
@@ -271,8 +290,8 @@ func TestHandleGetWeatherProbabilities_GivenNoFit_WhenCalled_ThenAdjustedChances
 
 	w, body := getProbabilities(t, app)
 
-	if body.Adjustment.Status != "no_fit" || body.Adjustment.Reason == "" || strings.Contains(w.Body.String(), "adjustmentFactor") {
-		t.Errorf("adjustment = %+v, want no_fit with a reason and no factors", body.Adjustment)
+	if body.Adjustment.Status != "no_fit" || body.Adjustment.Reason == "" || strings.Contains(w.Body.String(), "adjustmentFactor") || strings.Contains(w.Body.String(), "adjustedSnowTotal") || strings.Contains(w.Body.String(), "adjustedPrecipitationTotal") {
+		t.Errorf("adjustment = %+v, want no_fit with a reason, no factors and no adjusted bands", body.Adjustment)
 	}
 	for _, m := range append(body.Models, body.Combined) {
 		for _, d := range m.Daily {

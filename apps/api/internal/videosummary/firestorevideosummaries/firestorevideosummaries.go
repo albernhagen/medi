@@ -1,7 +1,9 @@
 // Package firestorevideosummaries is the adapter for videosummary.Store (MEDI-408, ADR-0189). Each
 // summary is the Firestore document videoSummaries/{videosummary.Key}, with the fields videoId, county,
-// state, country, text (empty when the video says nothing for the place), failures (unusable answers) and
-// madeAt (a timestamp). Put replaces the whole document with one PATCH. videoSummaryRuns/{videoId} holds
+// state, country, text (the takeaway, empty when the video says nothing for the place), storms (a list of
+// when and what), amounts, dependsOn, changed, windAndTemperature, format (the version of these fields,
+// ADR-0273), failures (unusable answers) and madeAt (a timestamp). A document from before ADR-0273 has no
+// format and no line but text, which was the whole summary: it is read as format 0. Put replaces the whole document with one PATCH. videoSummaryRuns/{videoId} holds
 // the fingerprint of the saved areas the video was written for. It calls Firestore's REST API through
 // internal/firestorerest. firestore.rules refuse the collection to every client.
 package firestorevideosummaries
@@ -46,6 +48,24 @@ type value struct {
 	StringValue    *string `json:"stringValue,omitempty"`
 	TimestampValue *string `json:"timestampValue,omitempty"`
 	IntegerValue   *string `json:"integerValue,omitempty"`
+	ArrayValue     *array  `json:"arrayValue,omitempty"`
+	MapValue       *fields `json:"mapValue,omitempty"`
+}
+
+type array struct {
+	Values []value `json:"values"`
+}
+
+type fields struct {
+	Fields map[string]value `json:"fields"`
+}
+
+// text is the field's string, or "" when it has none.
+func (f fields) text(name string) string {
+	if v := f.Fields[name].StringValue; v != nil {
+		return *v
+	}
+	return ""
 }
 
 func str(s string) value { return value{StringValue: &s} }
@@ -64,9 +84,7 @@ func (s *Store) Get(ctx context.Context, key string) (videosummary.Summary, bool
 	case status != http.StatusOK:
 		return videosummary.Summary{}, false, &firestorerest.StatusError{Status: status}
 	}
-	var d struct {
-		Fields map[string]value `json:"fields"`
-	}
+	var d fields
 	if err := json.Unmarshal(body, &d); err != nil {
 		return videosummary.Summary{}, false, errors.New("firestore video summary answer is not JSON")
 	}
@@ -94,13 +112,34 @@ func (s *Store) Get(ctx context.Context, key string) (videosummary.Summary, bool
 	if err != nil || failures < 0 {
 		return videosummary.Summary{}, false, errors.New("firestore video summary document has a bad failures")
 	}
-	return videosummary.Summary{
+	format := 0
+	if v := d.Fields["format"].IntegerValue; v != nil {
+		if format, err = strconv.Atoi(*v); err != nil {
+			return videosummary.Summary{}, false, errors.New("firestore video summary document has a bad format")
+		}
+	}
+	out := videosummary.Summary{
 		Failures: failures,
+		Format:   format,
 		VideoID:  text["videoId"],
 		Place:    videosummary.Place{County: text["county"], State: text["state"], Country: text["country"]},
-		Text:     text["text"],
-		MadeAt:   madeAt,
-	}, true, nil
+		Content: videosummary.Content{
+			Takeaway:           text["text"],
+			Amounts:            d.text("amounts"),
+			DependsOn:          d.text("dependsOn"),
+			Changed:            d.text("changed"),
+			WindAndTemperature: d.text("windAndTemperature"),
+		},
+		MadeAt: madeAt,
+	}
+	if list := d.Fields["storms"].ArrayValue; list != nil {
+		for _, v := range list.Values {
+			if v.MapValue != nil {
+				out.Storms = append(out.Storms, videosummary.Storm{When: v.MapValue.text("when"), What: v.MapValue.text("what")})
+			}
+		}
+	}
+	return out, true, nil
 }
 
 // Put replaces the summary's document.
@@ -108,13 +147,19 @@ func (s *Store) Put(ctx context.Context, v videosummary.Summary) error {
 	if !videoforecast.ValidVideoID(v.VideoID) {
 		return ErrBadKey
 	}
-	failures := strconv.Itoa(v.Failures)
+	failures, format := strconv.Itoa(v.Failures), strconv.Itoa(v.Format)
+	storms := array{Values: []value{}}
+	for _, s := range v.Storms {
+		storms.Values = append(storms.Values, value{MapValue: &fields{Fields: map[string]value{"when": str(s.When), "what": str(s.What)}}})
+	}
 	madeAt := v.MadeAt.UTC().Format(time.RFC3339Nano)
 	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(Collection, videosummary.Key(v.VideoID, v.Place)), map[string]any{
 		"fields": map[string]value{
 			"videoId": str(v.VideoID), "county": str(v.Place.County), "state": str(v.Place.State),
-			"country": str(v.Place.Country), "text": str(v.Text), "madeAt": {TimestampValue: &madeAt},
-			"failures": {IntegerValue: &failures},
+			"country": str(v.Place.Country), "text": str(v.Takeaway), "storms": {ArrayValue: &storms},
+			"amounts": str(v.Amounts), "dependsOn": str(v.DependsOn), "changed": str(v.Changed),
+			"windAndTemperature": str(v.WindAndTemperature), "madeAt": {TimestampValue: &madeAt},
+			"failures": {IntegerValue: &failures}, "format": {IntegerValue: &format},
 		},
 	})
 	if err != nil {
@@ -140,9 +185,7 @@ func (s *Store) Covered(ctx context.Context, videoID string) (string, error) {
 	case status != http.StatusOK:
 		return "", &firestorerest.StatusError{Status: status}
 	}
-	var d struct {
-		Fields map[string]value `json:"fields"`
-	}
+	var d fields
 	if err := json.Unmarshal(body, &d); err != nil || d.Fields["areas"].StringValue == nil {
 		return "", errors.New("firestore video summary run document has no areas")
 	}

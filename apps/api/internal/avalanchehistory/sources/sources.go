@@ -1,0 +1,282 @@
+// Package sources adapts the avalanche.org and Avalanche Canada clients to avalanchehistory's ports
+// (MEDI-674, ADR-0246). Every answer is untrusted: texts and links are sanitised as the live forecast's are.
+package sources
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"medi/internal/avalanche"
+	"medi/internal/avalanchehistory"
+	"medi/internal/providers/avcan"
+	"medi/internal/providers/nac"
+)
+
+// NAC is what US needs from avalanche.org's client.
+type NAC interface {
+	GetMapLayer() (*nac.MapLayerResponse, error)
+	GetProducts(ctx context.Context, centerID, dateStart, dateEnd string) ([]nac.Product, error)
+	GetProductByID(ctx context.Context, id int) (*nac.Product, error)
+}
+
+// AvCan is what Canada needs from Avalanche Canada's client.
+type AvCan interface {
+	GetForecastProducts() ([]avcan.PointForecastResponse, error)
+}
+
+var (
+	_ avalanchehistory.US     = US{}
+	_ avalanchehistory.Canada = Canada{}
+	_ NAC                     = (*nac.Client)(nil)
+	_ AvCan                   = (*avcan.Client)(nil)
+)
+
+// US reads the US centers' forecasts.
+type US struct{ client NAC }
+
+// NewUS returns a US over avalanche.org's client.
+func NewUS(client NAC) US { return US{client: client} }
+
+// Centers returns every center in the map layer, in its order, off-season ones too.
+func (u US) Centers(ctx context.Context) ([]avalanchehistory.Center, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	layer, err := u.client.GetMapLayer()
+	if err != nil {
+		return nil, blocked(err)
+	}
+	var centers []avalanchehistory.Center
+	for _, f := range layer.Features {
+		p := f.Properties
+		if p.CenterId == "" {
+			continue
+		}
+		i := slices.IndexFunc(centers, func(c avalanchehistory.Center) bool { return c.ID == p.CenterId })
+		if i < 0 {
+			i = len(centers)
+			centers = append(centers, avalanchehistory.Center{ID: p.CenterId, Name: strings.TrimSpace(p.Center)})
+		}
+		centers[i].Zones = append(centers[i].Zones, avalanchehistory.Zone{ID: strconv.Itoa(f.Id), TimeZone: p.Timezone, URL: avalanche.HTTPURL(p.Link)})
+	}
+	if len(centers) == 0 {
+		return nil, errors.New("the map layer names no center")
+	}
+	return centers, nil
+}
+
+// Forecasts returns a record for each zone on each published forecast. Other products, such as warnings
+// and off-season summaries, are left out.
+func (u US) Forecasts(ctx context.Context, center avalanchehistory.Center, from, to string) ([]avalanchehistory.Record, error) {
+	products, err := u.client.GetProducts(ctx, center.ID, from, to)
+	if err != nil {
+		return nil, blocked(err)
+	}
+	var out []avalanchehistory.Record
+	for _, p := range products {
+		if p.ProductType != "forecast" || p.Status != "published" {
+			continue
+		}
+		for _, z := range p.ForecastZone {
+			out = append(out, usRecord(center, p, strconv.Itoa(z.Id), strings.TrimSpace(z.Name), avalanche.HTTPURL(z.Url)))
+		}
+	}
+	return out, nil
+}
+
+// Problems returns the problems of one forecast.
+func (u US) Problems(ctx context.Context, productID string) ([]avalanchehistory.Problem, error) {
+	id, err := strconv.Atoi(productID)
+	if err != nil {
+		return nil, fmt.Errorf("%q is not a product ID", productID)
+	}
+	p, err := u.client.GetProductByID(ctx, id)
+	if err != nil {
+		return nil, blocked(err)
+	}
+	if p.Id != id {
+		return nil, fmt.Errorf("asked for product %d, got %d", id, p.Id)
+	}
+	out := make([]avalanchehistory.Problem, 0, len(p.ForecastAvalancheProblems))
+	for _, problem := range p.ForecastAvalancheProblems {
+		out = append(out, avalanchehistory.Problem{
+			Type: strconv.Itoa(problem.AvalancheProblemId), Name: problem.Name, Rank: problem.Rank,
+			Likelihood: problem.Likelihood, Sizes: problem.Size, Locations: problem.Location,
+		})
+	}
+	return out, nil
+}
+
+// usRecord is one zone's record of a US forecast. The map layer merges Colorado's small areas, so
+// it lacks most of them: a zone it doesn't have takes the time zone and link of the center's first zone.
+func usRecord(center avalanchehistory.Center, p nac.Product, zoneID, zoneName, link string) avalanchehistory.Record {
+	var zone avalanchehistory.Zone
+	if len(center.Zones) > 0 {
+		zone = center.Zones[max(0, slices.IndexFunc(center.Zones, func(z avalanchehistory.Zone) bool { return z.ID == zoneID }))]
+	}
+	loc, zoneTime := location(zone.TimeZone)
+	r := avalanchehistory.Record{
+		Country: "US", CenterID: center.ID, CenterName: center.Name, ZoneID: zoneID, ZoneName: zoneName,
+		ProductID: strconv.Itoa(p.Id), TimeZone: zoneTime,
+		IssuedAt: p.PublishedTime, ValidFrom: firstTime(p.StartDate, p.PublishedTime), ValidUntil: firstTime(p.ExpiresTime, p.EndDate),
+		SourceURL: link, BottomLine: avalanche.SanitizeHTML(p.BottomLine),
+	}
+	for _, fallback := range []string{zone.URL, avalanche.AvalancheOrgURL} {
+		if r.SourceURL == "" {
+			r.SourceURL = fallback
+		}
+	}
+	first := usValidDay(r.ValidFrom.In(loc), r.ValidUntil.In(loc))
+	r.ValidDay = first.Format(time.DateOnly)
+	for _, d := range p.Danger {
+		day := avalanchehistory.DangerDay{Upper: usBand(d.Upper), Middle: usBand(d.Middle), Lower: usBand(d.Lower)}
+		day.Overall = highest(day)
+		switch d.ValidDay {
+		case "current":
+			day.Date = r.ValidDay
+			if given := avalanche.DangerLevel(p.DangerRating); given.Rated() {
+				day.Overall = p.DangerRating
+			}
+		case "tomorrow":
+			day.Date = first.AddDate(0, 0, 1).Format(time.DateOnly)
+		}
+		r.Danger = append(r.Danger, day)
+	}
+	return r
+}
+
+// usValidDay is the first day a US forecast is for; avalanche.org gives only its times. Centers issue in the
+// morning for the same day, until the next morning at the latest, or late in the day for the next one, as
+// Colorado does from 16:30 to 16:30. So a forecast is for the next day only when it starts at 15:00 or later
+// and still holds at noon the next day. A midday update of a morning forecast stays on its own day.
+func usValidDay(from, until time.Time) time.Time {
+	noonNextDay := time.Date(from.Year(), from.Month(), from.Day()+1, 12, 0, 0, 0, from.Location())
+	if from.Hour() >= 15 && !until.Before(noonNextDay) {
+		return from.AddDate(0, 0, 1)
+	}
+	return from
+}
+
+func usBand(level int) avalanchehistory.Band {
+	b := avalanchehistory.Band{Given: strconv.Itoa(level)}
+	if avalanche.DangerLevel(level).Rated() {
+		b.Level = level
+	}
+	return b
+}
+
+// Canada reads Avalanche Canada's forecasts.
+type Canada struct{ client AvCan }
+
+// NewCanada returns a Canada over Avalanche Canada's client.
+func NewCanada(client AvCan) Canada { return Canada{client: client} }
+
+// Forecasts returns a record for each zone's forecast.
+func (c Canada) Forecasts(ctx context.Context) ([]avalanchehistory.Record, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	products, err := c.client.GetForecastProducts()
+	if err != nil {
+		return nil, blocked(err)
+	}
+	out := make([]avalanchehistory.Record, 0, len(products))
+	for _, p := range products {
+		if strings.TrimSpace(p.ID) != "" {
+			out = append(out, canadaRecord(p))
+		}
+	}
+	return out, nil
+}
+
+func canadaRecord(p avcan.PointForecastResponse) avalanchehistory.Record {
+	report := p.Report
+	loc, zoneTime := location(report.Timezone)
+	r := avalanchehistory.Record{
+		Country: "CA", CenterID: strings.TrimSpace(p.Owner.Value), CenterName: strings.TrimSpace(p.Owner.Display),
+		ZoneID: strings.TrimSpace(p.Area.ID), ZoneName: strings.TrimSpace(report.Title), ProductID: p.ID, TimeZone: zoneTime,
+		IssuedAt: report.DateIssued.Time, ValidFrom: report.DateIssued.Time, ValidUntil: report.ValidUntil.Time,
+		SourceURL: avalanche.HTTPURL(p.URL), BottomLine: avalanche.SanitizeHTML(report.Highlights),
+	}
+	// The live forecast fills in a missing owner the same way; without a center the record can't be stored.
+	if r.CenterID == "" {
+		r.CenterID = avalanche.ZoneSourceAvalancheCanada
+	}
+	if r.CenterName == "" {
+		r.CenterName = avalanche.AvalancheCanadaName
+	}
+	if r.SourceURL == "" {
+		r.SourceURL = avalanche.AvalancheCanadaURL
+	}
+	for _, d := range report.DangerRatings {
+		day := avalanchehistory.DangerDay{Upper: canadaBand(d.Ratings.Alp), Middle: canadaBand(d.Ratings.Tln), Lower: canadaBand(d.Ratings.Btl)}
+		day.Overall = highest(day)
+		if !d.Date.Value.IsZero() {
+			day.Date = d.Date.Value.In(loc).Format(time.DateOnly)
+		}
+		if r.ValidDay == "" {
+			r.ValidDay = day.Date
+		}
+		r.Danger = append(r.Danger, day)
+	}
+	if r.ValidDay == "" {
+		r.ValidDay = r.IssuedAt.In(loc).Format(time.DateOnly)
+	}
+	for i, problem := range report.Problems {
+		r.Problems = append(r.Problems, avalanchehistory.Problem{
+			Type: problem.Type.Value, Name: strings.TrimSpace(problem.Type.Display), Rank: i + 1,
+			Likelihood: problem.Data.Likelihood.Value,
+			Sizes:      []string{string(problem.Data.ExpectedSize.Min), string(problem.Data.ExpectedSize.Max)},
+			Locations:  avalanche.CanadaProblemLocations(problem),
+		})
+	}
+	return r
+}
+
+func canadaBand(b avcan.BandRating) avalanchehistory.Band {
+	level, _ := avalanche.CanadaBand(b)
+	return avalanchehistory.Band{Level: int(level), Given: b.Rating.Value}
+}
+
+func highest(d avalanchehistory.DangerDay) int {
+	return max(d.Upper.Level, d.Middle.Level, d.Lower.Level)
+}
+
+// location loads a time zone, or UTC when the source names none that is known, and says which it is.
+func location(name string) (*time.Location, string) {
+	if loc, err := time.LoadLocation(name); err == nil && name != "" {
+		return loc, name
+	}
+	return time.UTC, "UTC"
+}
+
+// firstTime returns a, or b when a is missing.
+func firstTime(a, b time.Time) time.Time {
+	if a.IsZero() {
+		return b
+	}
+	return a
+}
+
+// blocked marks a client's error as avalanchehistory.ErrBlocked when the source answered 403 or 429.
+func blocked(err error) error {
+	status := 0
+	var us *nac.StatusError
+	var canada *avcan.StatusError
+	switch {
+	case errors.As(err, &us):
+		status = us.Status
+	case errors.As(err, &canada):
+		status = canada.Status
+	}
+	if status == http.StatusForbidden || status == http.StatusTooManyRequests {
+		return fmt.Errorf("%w: %w", avalanchehistory.ErrBlocked, err)
+	}
+	return err
+}

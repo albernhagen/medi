@@ -46,14 +46,14 @@ With the local stack up (`docker compose up -d firebase-emulators mailpit`), an 
 ```sh
 MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact \
   FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
-  go run ./cmd/digest -project demo-medi
+  go run ./cmd/digest -project demo-medi -avalanche-samples
 ```
 
 The forecasts come from the same live sources as the API (Open-Meteo, avalanche.org, Avalanche Canada, NWS, Environment Canada, USGS, OpenStreetMap), so the command reads the API's settings: `MEDI_APP_USERAGENT` is required, and `MEDI_APP_ENVIRONMENT=local` lets it use the emulators. Each saved point costs one round of forecast calls per run, however many people saved it, within a cap of 60 points a run and 1,500 weighted Open-Meteo calls a UTC day for all digest runs together. That daily total is kept in Firestore (`digestOpenMeteoCalls/{YYYY-MM-DD}`), so the morning's 9 runs share it; if it can't be read or written, no Open-Meteo call is made. It reads stored summaries and never calls Claude.
 
 It prints, for example, `Sent 1 of 2 invited in project demo-medi through 127.0.0.1:1025; 1 had no saved areas, 0 already had today's, 0 waiting for a forecast, 0 failed.` A run past the cutoff that sent without a forecast adds `1 sent past the cutoff without an avalanche forecast, with a note.` Waiting is not a failure: the exit code stays 0. Run it again the same day and it sends nothing. To send again locally, delete the `digestSent` collection in the emulator UI at http://localhost:4000/firestore.
 
-Flags: `-smtp` (default `127.0.0.1:1025`; only `127.0.0.1`, `localhost`, `::1` or `mailpit` are allowed), `-from` (default `Medi <digest@medi.local>`) and `-send-cap` (default 25). `-smtp` and `-from` are for a `demo-` project only. A `demo-` project refuses `MEDI_RESEND_APIKEY`, so a local run never sends real mail.
+Flags: `-smtp` (default `127.0.0.1:1025`; only `127.0.0.1`, `localhost`, `::1` or `mailpit` are allowed), `-from` (default `Medi <digest@medi.local>`), `-send-cap` (default 25) and `-avalanche-samples`. `-smtp`, `-from` and `-avalanche-samples` are for a `demo-` project only. `-avalanche-samples` makes the last step, which [saves every zone's avalanche forecast](avalanche-history.md), read recorded answers; without it that step makes up to 150 live calls to avalanche.org and Avalanche Canada. A `demo-` project refuses `MEDI_RESEND_APIKEY`, so a local run never sends real mail.
 
 Check the result in Mailpit's inbox at http://localhost:8025, or its API:
 
@@ -106,7 +106,8 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the sam
    - **Bottom line**: the center's bottom line (Avalanche Canada's highlights for a Canadian area), quoted as plain text after the API's sanitizer, cut at 400 characters at a word with a line saying it continues.
    - **Problems**: one line each, with likelihood and size in words, such as `Wind Slab: likely, small to large (size 1 to 2)`. Size 1 is small, 2 large, 3 very large, 4 and 5 historic; a half size takes the word above it.
    - The center, zone and expiry time in the area's time zone; a link to the center's forecast; and **Avalanche forecast in Medi**, a link to the area's forecast page at its avalanche section (`#avalanche`).
-   - **Summary**: the stored AI summary, under 24 hours old and made from the same, still current avalanche forecast. Left out when there is none. MEDI-408 will add Chris Tomer's summary as its own short part here.
+   - **Summary**: the stored AI summary, under 24 hours old and made from the same, still current avalanche forecast. Left out when there is none.
+   - **What Chris Tomer says**: the stored takeaway from his newest video, then its labelled lines (Storms, How much, How sure he is, What changed, Wind and temperature), only those with content, as on the page. Then the video's date and link. Left out when there is none ([how it is made](tomer-video-summary.md)).
    - **Weather**: today and the next 2 days, one line each, such as `Mon Dec 28: 2.0–9.0″ of snow (Light), gusts 35 to 52 mph from W`: the lowest and highest model, the word for the kind of snow, and the wind direction most models give. The word is the forecast page's for that day ([how it is picked](forecast-water-and-snow-math.md), MEDI-426); a day with under 0.5″ of average snow and no rain has none. The overview table shows neither the word nor a ratio. Under it, a link to the weather source's own page for the point: the NWS forecast for a US area, Environment Canada for a Canadian one. The email never shows a day or total past day 7 (`MaxEmailDays`), and makes no ensemble calls; tests guard both (MEDI-342, [days 8 to 14](long-range-chances.md)).
    - **Alerts**: every weather alert's title on one line, or a sentence when they could not be read or were not checked: Environment Canada's alerts for a Canadian area, the [NWS warnings and watches](us-weather-warnings.md) for a US one. An NWS avalanche warning is left out when the center's own is in effect. The Canadian text is in Medi; the US text is on the NWS forecast page linked under the weather.
    - **Forecast discussion in Medi** (for a Canadian area, **Town forecast and alerts in Medi**): a link to the area's forecast page at its discussion section (`#discussion`).
@@ -203,7 +204,7 @@ Avalanche danger and bottom lines are quoted from each avalanche center.
 
 ### Size
 
-Gmail clips a message over about 102 KB. A typical email is far under. The worst case is 25 busy areas (no quiet ones), each with every text at its limit, a 60-character name, both notes in its row and 6 problems: then the blocks end before the HTML part reaches 100 KB, and one line after the last block names the rest, such as `No room in this email for Area 3, Area 2. Their rows above have today's danger and snow. Open each in Medi for the rest.` Every area keeps its table row. A test builds that case for US and Canadian areas: the HTML stays under 100 KB with 11 or 12 blocks, and both parts stay under the mailers' 192 KB. With three such areas every block stays.
+Gmail clips a message over about 102 KB. A typical email is far under. The worst case is 25 busy areas (no quiet ones), each with every text at its limit, a 60-character name, both notes in its row and 6 problems: then the blocks end before the HTML part reaches 100 KB, and one line after the last block names the rest, such as `No room in this email for Area 3, Area 2. Their rows above have today's danger and snow. Open each in Medi for the rest.` Every area keeps its table row. A test builds that case for US and Canadian areas: the HTML stays under 100 KB with 7 or 8 blocks, and both parts stay under the mailers' 192 KB. With three such areas every block stays.
 
 ## Forecasters' own words (MEDI-178)
 

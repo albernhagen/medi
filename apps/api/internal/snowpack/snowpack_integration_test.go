@@ -64,3 +64,24 @@ func TestService_Integration_NearbyStations(t *testing.T) {
 		t.Errorf("Mount Washington: got %+v, err %v; want an empty list", got, err)
 	}
 }
+
+// TestHistoryService_Integration asks the real AWDB REST API for a past week's days at Red Mountain Pass.
+func TestHistoryService_Integration(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	s := NewHistoryService(NewService(logger, "medi-integration-test", nil), nil, nil, nil, logger, "medi-integration-test")
+
+	got, err := s.GetStationHistory(37.8989, -107.7128, "2026-12-01", "2026-12-07")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Station.ID != "713" || len(got.Days) != 7 {
+		t.Fatalf("station %s, %d days; want 713 and 7", got.Station.ID, len(got.Days))
+	}
+	for _, d := range got.Days {
+		t.Logf("%s: depth %v, new %v, water %v, low %v, high %v", d.Date, deref(d.DepthIn), deref(d.NewSnowIn),
+			deref(d.WaterIn), deref(d.LowF), deref(d.HighF))
+		if d.DepthIn == nil || d.WaterIn == nil || d.LowF == nil || d.HighF == nil {
+			t.Errorf("%s has a missing value: the live answer's shape may have changed", d.Date)
+		}
+	}
+}
