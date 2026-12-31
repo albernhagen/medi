@@ -14,7 +14,7 @@ The cloud side is one prod GCP project in `us-central1`, set up by hand from [do
 
 The Terraform root `infra/prod` holds everything in it: the public web service, the private API that only the web service's account may call, the digest as a Cloud Run job started by Cloud Scheduler, the Firestore database with `firestore.rules`, empty secrets, the image registry and the domain mapping. `infra/dns` holds Medi's one Cloudflare record, `medi.andybernhagen.com` ([ADR-0085](../adr/0085-private-api-behind-the-web-service-and-own-dns-record.md)).
 
-State lives in the bucket `<project-id>-tfstate`. GitHub Actions applies `infra/prod` after Andy approves the plan ([ADR-0124](../adr/0124-apply-terraform-from-github-after-andys-approval.md)), and Andy applies `infra/dns` by hand; agents apply neither.
+State lives in the bucket `<project-id>-tfstate`. GitHub Actions applies `infra/prod` after Andy approves the plan ([ADR-0124](../adr/0124-apply-terraform-from-github-after-andys-approval.md)); the approval holds while newer merges leave the plan the same ([ADR-0280](../adr/0280-an-approved-apply-survives-merges-that-keep-its-plan.md)), and Andy applies `infra/dns` by hand; agents apply neither.
 
 Terraform never picks the running image: `.github/workflows/deploy-prod.yml` builds and ships both images on every merge to `main`, with the settings Terraform keeps in Secret Manager ([ADR-0110](../adr/0110-deploy-from-github-actions-and-terraform-never-picks-the-image.md), [runbook](../../runbooks/deploys.md)).
 

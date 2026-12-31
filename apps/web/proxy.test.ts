@@ -7,9 +7,10 @@ import { config, proxy } from "./proxy";
 
 const ORIGIN = "https://medi.example.com";
 
-function visit(path: string, init: { session?: string; action?: boolean } = {}) {
+function visit(path: string, init: { session?: string; cookie?: string; action?: boolean } = {}) {
   const headers = new Headers();
   if (init.session) headers.set("cookie", `medi_session=${init.session}`);
+  if (init.cookie) headers.set("cookie", init.cookie);
   if (init.action) headers.set("next-action", "abc");
   return proxy(
     new NextRequest(`${ORIGIN}${path}`, { headers, method: init.action ? "POST" : "GET" }),
@@ -21,6 +22,7 @@ const SPECIAL_FILES: Record<string, string> = {
   "manifest.ts": "/manifest.webmanifest",
   "apple-icon.tsx": "/apple-icon",
   "icon.svg": "/icon.svg",
+  "robots.ts": "/robots.txt",
 };
 
 /** Every address under app/ that a page, a route handler or a special file answers. */
@@ -44,10 +46,12 @@ const OPEN = [
   "/apple-icon",
   "/icon.svg",
   "/manifest.webmanifest",
+  "/robots.txt",
   "/search/places",
   "/sign-in",
   "/sign-in/callback",
   "/sign-in/google",
+  "/welcome",
 ];
 
 describe("proxy", () => {
@@ -59,11 +63,29 @@ describe("proxy", () => {
     expect(open.sort()).toEqual(OPEN);
   });
 
+  it("GivenNoSession_WhenTheHomeAddressIsOpened_ThenGoesToThePublicPage", async () => {
+    for (const path of ["/", "/?utm_source=a"]) {
+      const response = await visit(path);
+      expect(response.status).toBe(307);
+      expect(response.headers.get("location")).toBe(`${ORIGIN}/welcome`);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+  });
+
   it.each([
-    "/",
-    "/welcome",
+    "/areas",
+    "/forecast",
+    "/invites",
+    "/admin",
+    "/search",
+    "/benchmark",
     "/nope",
-    "/robots.txt",
+    // Only the exact public addresses are open, nothing under or next to them (ADR-0243).
+    "/welcome/anything",
+    "/welcome-more",
+    "/Welcome",
+    "/robots.txt/other",
+    "/sitemap.xml",
     "/sign-in/other",
     "/sign-inx",
     // Next to the manifest and icons, but not on the open list (ADR-0212).
@@ -75,7 +97,8 @@ describe("proxy", () => {
   ])("GivenNoSession_When%sIsOpened_ThenGoesToSignIn", async (path) => {
     const response = await visit(path);
     expect(response.status).toBe(307);
-    expect(response.headers.get("location")).toBe(`${ORIGIN}/sign-in`);
+    const location = new URL(response.headers.get("location")!);
+    expect(`${location.origin}${location.pathname}`).toBe(`${ORIGIN}/sign-in`);
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
@@ -90,6 +113,42 @@ describe("proxy", () => {
   it("GivenASession_WhenAPageIsOpened_ThenLetsItThrough", async () => {
     for (const path of ["/", "/areas", "/forecast?latitude=1&longitude=2"]) {
       expect((await visit(path, { session: "token-1" })).headers.has("location")).toBe(false);
+    }
+  });
+
+  it("GivenAnyCookies_WhenThePublicPageIsOpened_ThenNoneReachesThePage", async () => {
+    const response = await visit("/welcome", { cookie: "medi_session=a; medi_refresh=b" });
+    expect(response.status).toBe(200);
+    expect(response.headers.has("set-cookie")).toBe(false);
+    // Next.js drops every request header not named here before the page and layout read them.
+    const passed = response.headers.get("x-middleware-override-headers")!.split(",");
+    expect(passed).toContain("x-nonce");
+    expect(passed).not.toContain("cookie");
+    // Any other page still gets them.
+    const areas = await visit("/areas", { session: "token-1" });
+    expect(areas.headers.get("x-middleware-override-headers")!.split(",")).toContain("cookie");
+  });
+
+  it("GivenNoSession_WhenThePublicPageIsOpened_ThenNothingIsAskedOfAnyService", async () => {
+    // Real Google sign-in is set up and the browser holds a refresh token, so any closed page
+    // would ask Firebase for a new session first (ADR-0223).
+    vi.stubEnv("MEDI_PUBLIC_URL", ORIGIN);
+    vi.stubEnv("MEDI_GOOGLE_CLIENTID", "client");
+    vi.stubEnv("MEDI_GOOGLE_CLIENTSECRET", "not-a-secret");
+    vi.stubEnv("MEDI_FIREBASE_APIKEY", "not-a-key");
+    const fetch = vi.fn(async () => new Response("{}", { status: 503 }));
+    vi.stubGlobal("fetch", fetch);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await visit("/welcome", { cookie: "medi_refresh=b" });
+      expect(fetch).not.toHaveBeenCalled();
+      // The same visitor at the home address is renewed, so the setup above would show a call.
+      await visit("/", { cookie: "medi_refresh=b" });
+      expect(fetch).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
     }
   });
 
@@ -132,6 +191,7 @@ describe("content security policy", () => {
 
   const PAGES = [
     { name: "sign-in", path: "/sign-in" },
+    { name: "the public page", path: "/welcome" },
     { name: "Areas", path: "/areas", session: "token-1" },
     { name: "forecast", path: "/forecast?latitude=39.1&longitude=-107.6", session: "token-1" },
     { name: "a signed-out redirect", path: "/areas" },

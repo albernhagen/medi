@@ -62,3 +62,31 @@ test.each([
   expect(status).toBe(1);
   expect(stdout).toContain(path);
 });
+
+const rules = (comment, rule = "allow read: if false;") =>
+  `rules_version = '2';\n\n${comment}match /x {\n  ${rule} // why\n}\n`;
+
+test("newer firestore.rules that differ only in whole comment lines may apply", () => {
+  merge("firestore.rules", rules("// old\n"));
+  git(job, "fetch", "-q", "--depth=1", "origin", "main");
+  git(job, "checkout", "-q", "FETCH_HEAD");
+  merge("firestore.rules", rules("// new\n \t// and longer\n"));
+  expect(run().status).toBe(0);
+  merge("firestore.rules", rules("// new\n", "allow read;"));
+  expect(run()).toMatchObject({ status: 1, stdout: expect.stringContaining("firestore.rules") });
+});
+
+test("a removed infrastructure file stops it too", () => {
+  merge("infra/prod/extra.tf", "new");
+  git(job, "fetch", "-q", "--depth=1", "origin", "main");
+  git(job, "checkout", "-q", "FETCH_HEAD");
+  git(origin, "rm", "-q", "infra/prod/extra.tf");
+  git(origin, "commit", "-q", "-m", "remove");
+  expect(run()).toMatchObject({ status: 1, stdout: expect.stringContaining("extra.tf") });
+});
+
+test("a commit it can't read stops it", () => {
+  git(origin, "rm", "-q", "firestore.rules");
+  git(origin, "commit", "-q", "-m", "remove");
+  expect(run().status).not.toBe(0);
+});

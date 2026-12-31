@@ -128,17 +128,12 @@ export type GoogleSettings = {
 };
 
 /**
- * The Google sign-in settings, or undefined when any is missing or MEDI_PUBLIC_URL isn't an https
- * URL (http only for localhost). The redirect URI is built from it, never from the Host header.
+ * The site's origin from MEDI_PUBLIC_URL, or undefined when it is unset or isn't an https URL (http
+ * only for localhost).
  */
-export function googleSettings(
-  env: Record<string, string | undefined>,
-): GoogleSettings | undefined {
+export function publicOrigin(env: Record<string, string | undefined>): string | undefined {
   const publicUrl = env.MEDI_PUBLIC_URL?.trim();
-  const clientId = env.MEDI_GOOGLE_CLIENTID?.trim();
-  const clientSecret = env.MEDI_GOOGLE_CLIENTSECRET?.trim();
-  const firebaseApiKey = env.MEDI_FIREBASE_APIKEY?.trim();
-  if (!publicUrl || !clientId || !clientSecret || !firebaseApiKey) return undefined;
+  if (!publicUrl) return undefined;
   let url: URL;
   try {
     url = new URL(publicUrl);
@@ -147,7 +142,22 @@ export function googleSettings(
   }
   const localHttp = url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
   if (url.protocol !== "https:" && !localHttp) return undefined;
-  return { publicOrigin: url.origin, clientId, clientSecret, firebaseApiKey };
+  return url.origin;
+}
+
+/**
+ * The Google sign-in settings, or undefined when any is missing or MEDI_PUBLIC_URL has no
+ * publicOrigin. The redirect URI is built from it, never from the Host header.
+ */
+export function googleSettings(
+  env: Record<string, string | undefined>,
+): GoogleSettings | undefined {
+  const origin = publicOrigin(env);
+  const clientId = env.MEDI_GOOGLE_CLIENTID?.trim();
+  const clientSecret = env.MEDI_GOOGLE_CLIENTSECRET?.trim();
+  const firebaseApiKey = env.MEDI_FIREBASE_APIKEY?.trim();
+  if (!origin || !clientId || !clientSecret || !firebaseApiKey) return undefined;
+  return { publicOrigin: origin, clientId, clientSecret, firebaseApiKey };
 }
 
 /**
@@ -194,13 +204,18 @@ export function returnPath(value: unknown): string | null {
   return text;
 }
 
+/** The one public page (MEDI-592, ADR-0243): the marketing page, the same for every visitor. */
+export const PUBLIC_PAGE = "/welcome";
+
 /**
- * The only addresses a visitor without a session may open (MEDI-413, ADR-0143): the sign-in page
- * and its Google routes, its tab icon, and the search box's route, which answers 401 itself. Then
- * the app manifest and its icons (ADR-0212): browsers fetch them without the cookie, and they hold
- * only Medi's name and logo.
+ * The only addresses a visitor without a session may open (MEDI-413, ADR-0143): the public page and
+ * robots.txt (ADR-0243), the sign-in page and its Google routes, its tab icon, and the search box's
+ * route, which answers 401 itself. Then the app manifest and its icons (ADR-0212): browsers fetch
+ * them without the cookie, and they hold only Medi's name and logo.
  */
 const OPEN_PATHS: ReadonlySet<string> = new Set([
+  PUBLIC_PAGE,
+  "/robots.txt",
   "/sign-in",
   "/sign-in/google",
   "/sign-in/callback",
@@ -213,13 +228,17 @@ const OPEN_PATHS: ReadonlySet<string> = new Set([
   "/app-icons/maskable-512.png",
 ]);
 
-/** Where to send a request before any page runs: the sign-in page, or null to let it through. */
+/**
+ * Where to send a request before any page runs, or null to let it through. Without a session, the
+ * home address goes to the public page and any other closed address to sign-in.
+ */
 export function signInRedirect(
   path: string,
   query: string,
   session: string | undefined,
 ): string | null {
   if (session || OPEN_PATHS.has(path)) return null;
+  if (path === "/") return PUBLIC_PAGE;
   return signInPath(`${path}${query}`);
 }
 

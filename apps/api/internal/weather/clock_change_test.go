@@ -54,7 +54,7 @@ func freezingOn(t *testing.T, date string, times []string, gap int) *FreezingRan
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := NewTodayServiceWithProviders(&fakeForecastCache{fresh: r}, &fakeFetcher{}, fixedTimezone("America/Denver"), 16,
+	service := NewTodayServiceWithProviders(&fakeForecastCache{fresh: withUpperAir(r)}, &fakeFetcher{}, fixedTimezone("America/Denver"), 16,
 		slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return now })
 	today, err := service.GetToday(todayPoint)
 	if err != nil {

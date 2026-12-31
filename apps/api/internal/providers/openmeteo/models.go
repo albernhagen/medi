@@ -16,14 +16,16 @@ type ForecastAPIResponse struct {
 	FetchedAt time.Time `json:"-"`
 	// Conditions is the point's answer to the conditions request (request 2), nil when that request failed
 	// or was not made. The caching client sets it on a copy; it is not part of Open-Meteo's JSON.
-	Conditions           *ConditionsAPIResponse `json:"-"`
-	Latitude             float64                `json:"latitude"`
-	Longitude            float64                `json:"longitude"`
-	GenerationtimeMs     float64                `json:"generationtime_ms"`
-	UtcOffsetSeconds     int                    `json:"utc_offset_seconds"`
-	Timezone             string                 `json:"timezone"`
-	TimezoneAbbreviation string                 `json:"timezone_abbreviation"`
-	Elevation            float64                `json:"elevation"`
+	Conditions *ConditionsAPIResponse `json:"-"`
+	// UpperAir is the point's answer to the upper-air request (request 3), set and missing the same way.
+	UpperAir             *UpperAirAPIResponse `json:"-"`
+	Latitude             float64              `json:"latitude"`
+	Longitude            float64              `json:"longitude"`
+	GenerationtimeMs     float64              `json:"generationtime_ms"`
+	UtcOffsetSeconds     int                  `json:"utc_offset_seconds"`
+	Timezone             string               `json:"timezone"`
+	TimezoneAbbreviation string               `json:"timezone_abbreviation"`
+	Elevation            float64              `json:"elevation"`
 	Hourly               struct {
 		Time                                  []string   `json:"time"`
 		Temperature2MNcepNbmConus             []*float64 `json:"temperature_2m_ncep_nbm_conus"`

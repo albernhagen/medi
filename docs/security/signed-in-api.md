@@ -4,14 +4,14 @@ Covers the API's sign-in middleware (`apps/api/cmd/api/middleware.go`, `routes.g
 
 ## Entry points
 
-| Entry point                              | Who can reach it                   | Authn/authz                                                                                                    | Note                                                                                           |
-| ---------------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Every API route on `signedIn`            | Whoever can reach the API          | Firebase ID token for an invited email (`requireSignIn`)                                                       | 401, 403 or 503 before the handler runs; no provider call is made                              |
-| `GET /health`, `GET /ping`               | Whoever can reach the API          | None                                                                                                           | Health only, no data                                                                           |
-| `/swagger/*`                             | Local API only (`cfg.IsLocal()`)   | None                                                                                                           | Not registered anywhere else                                                                   |
-| Every web portal route but the open list | Anyone who can load the web portal | `medi_session` cookie must be there (`apps/web/proxy.ts`), renewed first with `medi_refresh` when it has ended | No session: redirect to `/sign-in`. A made-up cookie passes here but every API call refuses it |
-| `/forecast`                              | Anyone who can load the web portal | `medi_session` cookie, checked by the API on each call                                                         | No cookie, a 401 or a 403 `not_invited`: redirect to `/sign-in?next=…`                         |
-| `/sign-in?next=…` and its action         | Anyone who can load the web portal | Next.js checks the action's Origin header                                                                      | `next` kept only as a `/forecast?` path on this site                                           |
+| Entry point                              | Who can reach it                   | Authn/authz                                                                                                    | Note                                                                                                                     |
+| ---------------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Every API route on `signedIn`            | Whoever can reach the API          | Firebase ID token for an invited email (`requireSignIn`)                                                       | 401, 403 or 503 before the handler runs; no provider call is made                                                        |
+| `GET /health`, `GET /ping`               | Whoever can reach the API          | None                                                                                                           | Health only, no data                                                                                                     |
+| `/swagger/*`                             | Local API only (`cfg.IsLocal()`)   | None                                                                                                           | Not registered anywhere else                                                                                             |
+| Every web portal route but the open list | Anyone who can load the web portal | `medi_session` cookie must be there (`apps/web/proxy.ts`), renewed first with `medi_refresh` when it has ended | No session: redirect to `/sign-in` (from `/`, to `/welcome`). A made-up cookie passes here but every API call refuses it |
+| `/forecast`                              | Anyone who can load the web portal | `medi_session` cookie, checked by the API on each call                                                         | No cookie, a 401 or a 403 `not_invited`: redirect to `/sign-in?next=…`                                                   |
+| `/sign-in?next=…` and its action         | Anyone who can load the web portal | Next.js checks the action's Origin header                                                                      | `next` kept only as a `/forecast?` path on this site                                                                     |
 
 ## Mitigations in place
 
@@ -23,7 +23,7 @@ Covers the API's sign-in middleware (`apps/api/cmd/api/middleware.go`, `routes.g
 - The ID token goes only from the Next.js server to the API in the `Authorization` header; logs never include it. The refresh token never goes to the API ([google-sign-in.md](google-sign-in.md)).
 - In prod the API is a private Cloud Run service. The web server adds its own Google identity token in `X-Serverless-Authorization` ([ADR-0086](../architecture/adr/0086-web-sends-a-google-identity-token-to-the-private-api.md)). A 401 or 403 counts as an answer about the user only with the API's own code (`unauthenticated`, `not_invited`); any other is Cloud Run refusing the web service, shown as the API being unavailable.
 
-- One check in front of every web route: a new page is private by default, and a test walks `app/` and fails when a route outside the open list answers without a session ([ADR-0143](../architecture/adr/0143-the-whole-web-portal-needs-sign-in.md)).
+- One check in front of every web route: a new page is private by default, and a test walks `app/` and fails when a route outside the open list answers without a session ([ADR-0143](../architecture/adr/0143-the-whole-web-portal-needs-sign-in.md)). The one public page is `/welcome` ([public-marketing-page.md](public-marketing-page.md)).
 
 ## Open risks
 

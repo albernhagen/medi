@@ -25,7 +25,7 @@ Signed in, on a phone browser, the Areas page shows a short note with the steps 
 
 ### Install it
 
-Open <https://medi.andybernhagen.com> first. The sign-in page is enough: you can install before you sign in. Menu names vary a little between browser versions.
+Open <https://medi.andybernhagen.com> first. Signed out, it shows the [marketing page](welcome-page.md). You can install from there or from the sign-in page, before you sign in. Menu names vary a little between browser versions.
 
 - **iPhone (Safari):** press Share, then **Add to Home Screen**. If there is an "Open as Web App" switch, leave it on. Press **Add**.
 - **Android (Chrome):** open the ⋮ menu, press **Add to Home screen** or **Install app**, then **Install**.

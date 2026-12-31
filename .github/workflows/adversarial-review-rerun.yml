@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
 
       - name: Re-run the failed review
-        uses: albernhagen/andy-intelligence/platform/actions/agent-review-rerun@e4440c8d74f2303520679b886ee5e43b6fcf1297 # main
+        uses: albernhagen/andy-intelligence/platform/actions/agent-review-rerun@e5d69c52fef620e84a103cfb9abc9f9e7ed2346a # main
         with:
           check-name: adversarial-review
           marker: "<!-- adversarial-review -->"
