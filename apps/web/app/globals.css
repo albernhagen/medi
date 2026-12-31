@@ -536,6 +536,17 @@ button:disabled {
   border-bottom-color: var(--ink);
 }
 
+/* The owner's Admin item and the room kept for it (MEDI-639) have one width in the top bar, so
+   Forecast and Areas stay put when the item arrives. Phones share the bottom bar in equal parts. */
+.nav-admin,
+.nav-slot {
+  width: 3.5rem;
+}
+
+.nav-admin a {
+  justify-content: center;
+}
+
 .nav-icon {
   display: none;
   fill: none;
@@ -3457,16 +3468,6 @@ body:has(.sign-in-door) {
 .area-list li {
   min-width: 0;
   border-top: 1px solid var(--rule);
-}
-
-.admin-link {
-  margin-top: var(--space-6);
-}
-
-.admin-link a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
 }
 
 .invite-email {

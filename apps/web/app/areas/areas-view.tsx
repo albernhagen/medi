@@ -3,7 +3,6 @@
 // and list rules (design.md, Components and States).
 import type { ReactNode } from "react";
 import { TooManyRequestsState } from "../../components/states";
-import { ADMIN_PATH } from "../admin/admin";
 import { DataAge } from "../reload/data-age";
 import { InstallNote } from "../shell/install-note";
 import { PlaceSearch } from "../shell/place-search";
@@ -81,15 +80,6 @@ export function SavedAreas({ result, glances, notice, allOpen = false }: SavedAr
   );
 }
 
-/** The way to the Admin page, which the Areas page shows only to Medi's owner (MEDI-606). */
-export function AdminLink() {
-  return (
-    <p className="admin-link">
-      <a href={ADMIN_PATH}>Admin</a>
-    </p>
-  );
-}
-
 /**
  * The dashboard page: when its data was loaded with the Refresh button and the count of areas, the
  * map, then the saved areas; the last two side by side above 1000 px. With no areas saved, the
@@ -97,7 +87,6 @@ export function AdminLink() {
  */
 export function AreasView({
   fetchedAt,
-  footer,
   map,
   hasMap = true,
   ...props
@@ -108,8 +97,6 @@ export function AreasView({
   map?: ReactNode;
   /** False when `map` is only a note that there is none. */
   hasMap?: boolean;
-  /** Shown under the table, such as the owner's link to the Admin page. */
-  footer?: ReactNode;
 }) {
   const { result } = props;
   const count = result.ok ? result.areas.length : 0;
@@ -133,7 +120,6 @@ export function AreasView({
           <div className="areas-map-column">{map}</div>
           <div className="areas-list">
             <SavedAreas {...props} />
-            {footer}
           </div>
         </div>
       </AreaChoiceProvider>
