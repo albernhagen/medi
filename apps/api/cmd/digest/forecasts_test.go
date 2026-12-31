@@ -385,10 +385,10 @@ func TestWeatherSourceLinksNWSForUSAndEnvironmentCanadaForCanada(t *testing.T) {
 }
 
 func TestPortalURLNeedsAnOrigin(t *testing.T) {
-	if got := portalURL("https://medi.example/", 37.898912, -107.5); got != "https://medi.example/forecast?latitude=37.898912&longitude=-107.5" {
+	if got := digest.AreaURL("https://medi.example/", 37.898912, -107.5); got != "https://medi.example/forecast?latitude=37.898912&longitude=-107.5" {
 		t.Errorf("got %q", got)
 	}
-	if got := portalURL("", 1, 2); got != "" {
+	if got := digest.AreaURL("", 1, 2); got != "" {
 		t.Errorf("got %q", got)
 	}
 }

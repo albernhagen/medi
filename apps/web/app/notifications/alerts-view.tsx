@@ -65,10 +65,10 @@ export function AlertsView({
         ) : (
           <>
             <p>Choose what Medi tells you about each area.</p>
-            {/* This goes when Medi sends the other alerts (docs/features/notifications-page.md). */}
+            {/* What is true today (docs/features/notifications-page.md). */}
             <p className="muted alerts-coming">
-              For now, Medi sends only the morning summary email, about the areas that have it on.
-              Alerts on a phone are coming, and you can choose them now.
+              For now, Medi checks for avalanche alerts only in the morning. Alerts for snow and
+              weather warnings are coming, and you can choose them now.
             </p>
             <AlertsList areas={list} openArea={openArea} actions={actions} />
           </>

@@ -303,3 +303,67 @@ func TestSendTest_GivenTheStoreFailsAfterTheSend_ThenTheAnswerStandsAndOnlyTheFa
 		}
 	}
 }
+
+func TestNotify_GivenSeveralDevices_ThenEachGetsItAndOneThatTookItIsEnough(t *testing.T) {
+	f := newFixture()
+	message := push.Message{Title: "Alta", Body: "Avalanche danger today 4 High.", Navigate: "https://medi.example.com/areas", TTL: time.Hour, Urgency: push.UrgencyHigh}
+	if has, err := f.HasDevices(context.Background(), friend.UID); has || err != nil {
+		t.Errorf("before any: %v, %v", has, err)
+	}
+	if err := f.Notify(context.Background(), friend, message); !errors.Is(err, push.ErrNoDevices) {
+		t.Errorf("no device: err = %v", err)
+	}
+	for i := range 3 {
+		f.add(t, fmt.Sprintf("%s/%d", endpoint, i), "iPhone")
+	}
+	if has, err := f.HasDevices(context.Background(), friend.UID); !has || err != nil {
+		t.Errorf("with three: %v, %v", has, err)
+	}
+	if err := f.Notify(context.Background(), friend, message); err != nil || len(f.pusher.sent) != 3 || f.pusher.sent[0] != message {
+		t.Fatalf("err %v, sent %+v", err, f.pusher.sent)
+	}
+
+	// The first device fails and the others take it: sending it again would repeat it there.
+	flaky := &flakyPusher{failures: 1}
+	service := push.NewService(push.Options{Store: f.store, Pusher: flaky, Invites: f.invites, Now: func() time.Time { return f.now }, Logger: slog.New(slog.NewTextHandler(&f.log, nil))})
+	if err := service.Notify(context.Background(), friend, message); err != nil || flaky.calls != 3 {
+		t.Errorf("one of three failed: err %v after %d calls", err, flaky.calls)
+	}
+	if strings.Contains(f.log.String(), endpoint) {
+		t.Error("the log holds an endpoint")
+	}
+}
+
+func TestNotify_GivenNoDeviceTakesIt_ThenAnErrorSaysWhy(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*fixture)
+		want   error
+		sends  int
+	}{
+		"every send fails":    {func(f *fixture) { f.pusher.err = push.ErrSendFailed }, push.ErrSendFailed, 2},
+		"every phone is gone": {func(f *fixture) { f.pusher.err = push.ErrGone }, push.ErrNoDevices, 2},
+		"not invited":         {func(f *fixture) { f.invites = authtest.NewInvites() }, push.ErrNotInvited, 0},
+		"no invite list":      {func(f *fixture) { f.invites.Err = errors.New("firestore answered 503") }, auth.ErrInvitesUnavailable, 0},
+	} {
+		f := newFixture()
+		f.add(t, endpoint+"/1", "iPhone")
+		f.add(t, endpoint+"/2", "Pixel")
+		c.change(f)
+		service := push.NewService(push.Options{Store: f.store, Pusher: f.pusher, Invites: f.invites, Now: func() time.Time { return f.now }, Logger: slog.New(slog.NewTextHandler(&f.log, nil))})
+		if err := service.Notify(context.Background(), friend, push.Message{Title: "Alta"}); !errors.Is(err, c.want) || len(f.pusher.sent) != c.sends {
+			t.Errorf("%s: err %v after %d sends, want %v after %d", name, err, len(f.pusher.sent), c.want, c.sends)
+		}
+	}
+}
+
+// flakyPusher fails its first sends.
+type flakyPusher struct{ failures, calls int }
+
+func (*flakyPusher) PublicKey() string { return "public" }
+
+func (f *flakyPusher) Push(context.Context, push.Subscription, push.Message) error {
+	if f.calls++; f.calls <= f.failures {
+		return push.ErrSendFailed
+	}
+	return nil
+}

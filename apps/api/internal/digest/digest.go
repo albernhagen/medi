@@ -38,6 +38,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // the America/Denver zone, also where the system has no zone files
@@ -150,6 +151,26 @@ type SendCounter interface {
 	Take(ctx context.Context, day string, limit int) (int, error)
 }
 
+// CappedCounter is a SendCounter for one kind of email that shares the provider's daily limit: at most
+// ownCap a day in own, and the mailer's own limit in shared. A send the shared count refuses still uses
+// one of its own.
+func CappedCounter(own SendCounter, ownCap int, shared SendCounter) SendCounter {
+	return cappedCounter{own: own, ownCap: ownCap, shared: shared}
+}
+
+type cappedCounter struct {
+	own    SendCounter
+	ownCap int
+	shared SendCounter
+}
+
+func (c cappedCounter) Take(ctx context.Context, day string, limit int) (int, error) {
+	if _, err := c.own.Take(ctx, day, c.ownCap); err != nil {
+		return 0, err
+	}
+	return c.shared.Take(ctx, day, limit)
+}
+
 // ErrDailyLimit means the day's send cap is used up.
 var ErrDailyLimit = errors.New("daily email cap reached")
 
@@ -206,11 +227,11 @@ func ValidFor(day string, f AvalancheForecast) bool {
 	return f.Expires.After(noon) && !f.Published.After(noon)
 }
 
-// likelyThisMorning reports whether a center that has not published day's forecast is still likely
+// LikelyThisMorning reports whether a center that has not published day's forecast is still likely
 // to: its newest one is for the day before. As in ValidFor, a forecast published after noon is the
 // next day's, so that means published after noon two days before day. With no publish time the expiry
 // decides: after noon the day before.
-func likelyThisMorning(day string, newest AvalancheForecast) bool {
+func LikelyThisMorning(day string, newest AvalancheForecast) bool {
 	noon, ok := noonOn(day)
 	if !ok {
 		return false
@@ -323,7 +344,7 @@ func NewService(invites Invites, accounts Accounts, areas Areas, cond Conditions
 func (s *Service) Run(ctx context.Context) (Report, error) {
 	now := s.now()
 	day := Day(now)
-	pastCutoff := !now.Before(s.cutoffOn(now))
+	pastCutoff := PastCutoff(now, s.cutoff)
 	emails, err := s.invites.List(ctx)
 	if err != nil {
 		return Report{}, fmt.Errorf("read the invite list: %w", err)
@@ -456,12 +477,12 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 	return report, nil
 }
 
-// cutoffOn is the cutoff on the digest's day for the moment now, as a wall-clock time, so it stays
-// 07:30 on the days daylight saving starts or ends.
-func (s *Service) cutoffOn(now time.Time) time.Time {
+// PastCutoff reports whether now is at or after cutoff, a time of day in America/Denver, on the digest's
+// day. The cutoff is a wall-clock time, so it stays 07:30 on the days daylight saving starts or ends.
+func PastCutoff(now time.Time, cutoff time.Duration) bool {
 	local := now.In(denver)
-	h, m := int(s.cutoff/time.Hour), int(s.cutoff%time.Hour/time.Minute)
-	return time.Date(local.Year(), local.Month(), local.Day(), h, m, 0, 0, denver)
+	h, m := int(cutoff/time.Hour), int(cutoff%time.Hour/time.Minute)
+	return !now.Before(time.Date(local.Year(), local.Month(), local.Day(), h, m, 0, 0, denver))
 }
 
 // missingAvalanche returns the indexes in list of the areas without an avalanche forecast for day, in
@@ -484,7 +505,7 @@ func (s *Service) missingAvalanche(ctx context.Context, list []Area, day string,
 			s.logger.Warn("digest: could not look up the avalanche forecast; counting it as not out", who, "error", err)
 			missing[i] = true
 		case ValidFor(day, f):
-		case likelyThisMorning(day, f):
+		case LikelyThisMorning(day, f):
 			missing[i] = true
 		default:
 			stopped[i] = true
@@ -602,6 +623,18 @@ func unique(emails []string) []string {
 		out = append(out, e)
 	}
 	return out
+}
+
+// AreaURL is the portal's forecast page for a point, with origin the portal's address; "" when there is no
+// origin. It keeps every digit: the page matches a saved area to within about a metre, and shows the AI
+// summary only on a match.
+func AreaURL(origin string, latitude, longitude float64) string {
+	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
+	if origin == "" {
+		return ""
+	}
+	degrees := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+	return origin + "/forecast?latitude=" + degrees(latitude) + "&longitude=" + degrees(longitude)
 }
 
 // RecipientID is a short, stable stand-in for an email in logs: the first 12 hex digits of its

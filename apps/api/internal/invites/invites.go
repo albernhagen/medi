@@ -65,20 +65,10 @@ const (
 	WelcomeOff Welcome = "off"
 )
 
-// sendCounter counts a welcome email in its own daily count, then in the one shared with the digest.
-type sendCounter struct{ own, shared digest.SendCounter }
-
 // NewSendCounter returns the counter for the welcome mailer: at most MaxWelcomesPerDay in own, and the
-// mailer's own cap in shared. A send the shared count refuses still uses one of its own.
+// mailer's own cap in shared, which the digest uses too.
 func NewSendCounter(own, shared digest.SendCounter) digest.SendCounter {
-	return sendCounter{own: own, shared: shared}
-}
-
-func (c sendCounter) Take(ctx context.Context, day string, limit int) (int, error) {
-	if _, err := c.own.Take(ctx, day, MaxWelcomesPerDay); err != nil {
-		return 0, err
-	}
-	return c.shared.Take(ctx, day, limit)
+	return digest.CappedCounter(own, MaxWelcomesPerDay, shared)
 }
 
 // Options configures a Service.

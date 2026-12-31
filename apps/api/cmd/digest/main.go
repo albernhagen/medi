@@ -42,6 +42,10 @@
 // each, until none is left (MEDI-680, ADR-0286). With -avalanche-samples, demo- projects only, that step
 // reads recorded answers and calls neither avalanche.org nor Avalanche Canada.
 //
+// Right after the emails it runs the alert check that cmd/alerts runs (MEDI-587, ADR-0323), for a minute at
+// most, on the same terms: avalanche alerts by email and phone, and the phone's morning summary when
+// MEDI_PUSH_PRIVATEKEY is set. It calls neither Open-Meteo nor Claude.
+//
 // Last, it records when it finished and whether it worked, for the owner's Admin page (MEDI-609, ADR-0258);
 // that record never changes the exit code either.
 //
@@ -132,6 +136,7 @@ type settings struct {
 	smtp      string // Mailpit; demo- only
 	from      string // -from for demo-, MEDI_DIGEST_FROM for real
 	resendKey string // MEDI_RESEND_APIKEY; real only; never printed
+	pushKey   string // MEDI_PUSH_PRIVATEKEY, for the alert check; never printed
 	sendCap   int
 	// awdbCap is the most AWDB (SNOTEL) calls the measured water step makes a run.
 	awdbCap int
@@ -210,6 +215,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 		awdbCap:          *awdbCap,
 		avalancheSamples: *avalancheSamples,
 		userAgent:        strings.TrimSpace(getenv("MEDI_APP_USERAGENT")),
+		pushKey:          strings.TrimSpace(getenv("MEDI_PUSH_PRIVATEKEY")),
 		cutoff:           time.Duration(cutoff.Hour())*time.Hour + time.Duration(cutoff.Minute())*time.Minute,
 		logger:           slog.New(slog.NewTextHandler(stderr, nil)),
 	}
@@ -353,7 +359,7 @@ type endpoints struct {
 // adapters are the data and mail adapters for one project.
 type adapters struct {
 	client   *firestorerest.Client
-	invites  digest.Invites
+	invites  inviteList
 	accounts digest.Accounts
 	mailer   digest.Mailer
 	// maxFailedSends is digest.Options.MaxFailedSends: 3 with Resend, none with Mailpit.
@@ -418,7 +424,7 @@ func newService(s settings) (runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	return nightly{digest: wire(s, a, cond, av), water: openWater(s, a, bc, cond.locate).run,
+	return nightly{digest: wire(s, a, cond, av), alerts: openAlerts(s, a, cond.avalanche, ""), water: openWater(s, a, bc, cond.locate).run,
 		snowWater: openSnowWater(s, a, ab).run,
 		backfill:  openBackfill(s, a, cond.budget, cond.locate).run,
 		avalanche: openAvalancheHistory(s, a).run,
