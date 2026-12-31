@@ -4,8 +4,10 @@ package areastest
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sync"
 
+	"medi/internal/alerts"
 	"medi/internal/areas"
 )
 
@@ -114,6 +116,38 @@ func (s *Store) SetElevations(_ context.Context, userID, areaID string, elevatio
 	a.Elevations = append([]areas.Elevation(nil), elevations...)
 	s.Users[userID][areaID] = a
 	return a, nil
+}
+
+// SetAlerts replaces the alert changes of the user's area.
+func (s *Store) SetAlerts(_ context.Context, userID, areaID string, changes alerts.Changes) (areas.Area, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err != nil {
+		return areas.Area{}, s.Err
+	}
+	a, ok := s.Users[userID][areaID]
+	if !ok {
+		return areas.Area{}, areas.ErrNotFound
+	}
+	a.Alerts = maps.Clone(changes)
+	s.Users[userID][areaID] = a
+	return a, nil
+}
+
+// SetAllAlerts replaces the alert changes of every area the user has.
+func (s *Store) SetAllAlerts(_ context.Context, userID string, changes alerts.Changes) ([]areas.Area, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err != nil {
+		return nil, s.Err
+	}
+	var list []areas.Area
+	for id, a := range s.Users[userID] {
+		a.Alerts = maps.Clone(changes)
+		s.Users[userID][id] = a
+		list = append(list, a)
+	}
+	return list, nil
 }
 
 // Delete removes the user's area.

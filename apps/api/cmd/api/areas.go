@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"medi/internal/alerts"
 	"medi/internal/areas"
 	"medi/internal/auth"
 	"medi/internal/location"
@@ -45,6 +46,8 @@ type AreasService interface {
 	Delete(ctx context.Context, userID, areaID string) error
 	SetElevations(ctx context.Context, userID, areaID string, elevations []areas.Elevation) (areas.Area, error)
 	SuggestedElevations(ctx context.Context, userID, areaID string) ([]areas.Elevation, error)
+	SetAlerts(ctx context.Context, userID, areaID string, choices alerts.Changes) (areas.Area, error)
+	SetAllAlerts(ctx context.Context, userID string, choices alerts.Changes) ([]areas.Area, error)
 }
 
 // forecastPointLookup is what areaLocator needs; location.Service satisfies it.
@@ -267,6 +270,12 @@ func (app *App) writeAreasError(c *gin.Context, err error) {
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: areas.ErrInvalidElevationLabel.Error(), Code: errorCodeInvalidElevationTag})
 	case errors.Is(err, areas.ErrNoOwnElevation):
 		c.JSON(http.StatusConflict, ErrorResponse{Error: "this area's own elevation is not known yet; try again shortly", Code: errorCodeNoOwnElevation})
+	case errors.Is(err, alerts.ErrUnknownType):
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: alerts.ErrUnknownType.Error(), Code: errorCodeInvalidAlertType})
+	case errors.Is(err, alerts.ErrInvalidLevel):
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: alerts.ErrInvalidLevel.Error(), Code: errorCodeInvalidAlertLevel})
+	case errors.Is(err, alerts.ErrInvalidInches):
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: alerts.ErrInvalidInches.Error(), Code: errorCodeInvalidAlertInches})
 	case errors.Is(err, areas.ErrNotFound):
 		c.JSON(http.StatusNotFound, ErrorResponse{Error: areas.ErrNotFound.Error(), Code: errorCodeAreaNotFound})
 	case errors.Is(err, areas.ErrInvalidUser):

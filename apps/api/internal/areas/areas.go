@@ -2,8 +2,9 @@
 // Canada that the dashboard, and later the summary and the email, are built from. It owns the
 // rules (name, point, at most MaxAreas per user) and the Store port; internal/areas/firestoreareas
 // keeps the areas in Firestore at users/{uid}/areas/{areaId}. Each area points at a shared place
-// (MEDI-347, ADR-0135) through the Places port. It imports no framework, network or other Medi
-// package: the location lookup comes through the Locator port.
+// (MEDI-347, ADR-0135) through the Places port. It imports no framework or network: the location
+// lookup comes through the Locator port. The one Medi package it imports is internal/alerts, the rules
+// for the alert choices each area holds (MEDI-582, ADR-0250).
 package areas
 
 import (
@@ -16,6 +17,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"medi/internal/alerts"
 )
 
 // MaxAreas is the most areas one user may save. Each area costs Open-Meteo calls for the daily
@@ -69,7 +72,10 @@ type Area struct {
 	// Elevations are the 1 to MaxElevations elevations the user follows at the area (MEDI-348). The first
 	// is always the place's own, ElevationFeet; the Service fills it in on every read.
 	Elevations []Elevation
-	CreatedAt  time.Time
+	// Alerts is what the user changed about the area's alerts (MEDI-582); Alerts.Choices() is every
+	// alert with the defaults filled in. Empty for an area whose alerts were never changed.
+	Alerts    alerts.Changes
+	CreatedAt time.Time
 }
 
 // NewArea is what a user asks to save. With PlaceID set, the area takes that place's name, point
@@ -125,7 +131,12 @@ type Store interface {
 	LinkPlace(ctx context.Context, userID, areaID, placeID string, elevationFeet float64) (Area, error)
 	// SetElevations replaces an area's elevations and returns the area, or ErrNotFound.
 	SetElevations(ctx context.Context, userID, areaID string, elevations []Elevation) (Area, error)
-	// Delete removes an area, or returns ErrNotFound.
+	// SetAlerts replaces an area's alert changes and returns the area, or ErrNotFound.
+	SetAlerts(ctx context.Context, userID, areaID string, changes alerts.Changes) (Area, error)
+	// SetAllAlerts replaces the alert changes of every area the user has, all or none, and returns the
+	// areas in any order.
+	SetAllAlerts(ctx context.Context, userID string, changes alerts.Changes) ([]Area, error)
+	// Delete removes an area with its alert changes, or returns ErrNotFound.
 	Delete(ctx context.Context, userID, areaID string) error
 }
 
@@ -196,12 +207,7 @@ func (s *Service) List(ctx context.Context, userID string) ([]Area, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(list, func(i, j int) bool {
-		if !list[i].CreatedAt.Equal(list[j].CreatedAt) {
-			return list[i].CreatedAt.Before(list[j].CreatedAt)
-		}
-		return list[i].ID < list[j].ID
-	})
+	sortOldestFirst(list)
 	linked := 0
 	for i := range list {
 		if list[i].PlaceID == "" && linked < MaxLinksPerRead {
@@ -211,6 +217,16 @@ func (s *Service) List(ctx context.Context, userID string) ([]Area, error) {
 		list[i] = withOwnElevation(list[i])
 	}
 	return list, nil
+}
+
+// sortOldestFirst sorts areas by when they were made, then by ID.
+func sortOldestFirst(list []Area) {
+	sort.SliceStable(list, func(i, j int) bool {
+		if !list[i].CreatedAt.Equal(list[j].CreatedAt) {
+			return list[i].CreatedAt.Before(list[j].CreatedAt)
+		}
+		return list[i].ID < list[j].ID
+	})
 }
 
 // MaxLinksPerRead is the most areas without a place one List links, so the first read after
@@ -559,6 +575,44 @@ func (s *Service) SetElevations(ctx context.Context, userID, areaID string, in [
 	}
 	updated, err := s.store.SetElevations(ctx, userID, areaID, elevations)
 	return withOwnElevation(updated), err
+}
+
+// SetAlerts replaces the alert choices of the user's area; anything not asked for goes back to its
+// default. Nothing changes when any choice is refused, with an error from alerts.Normalise.
+func (s *Service) SetAlerts(ctx context.Context, userID, areaID string, asked alerts.Changes) (Area, error) {
+	if !ValidUserID(userID) {
+		return Area{}, ErrInvalidUser
+	}
+	if !ValidAreaID(areaID) {
+		return Area{}, ErrNotFound
+	}
+	changes, err := alerts.Normalise(asked)
+	if err != nil {
+		return Area{}, err
+	}
+	a, err := s.store.SetAlerts(ctx, userID, areaID, changes)
+	return withOwnElevation(a), err
+}
+
+// SetAllAlerts replaces the alert choices of every area the user has, like SetAlerts, and returns the
+// areas oldest first. Either every area changes or none does.
+func (s *Service) SetAllAlerts(ctx context.Context, userID string, asked alerts.Changes) ([]Area, error) {
+	if !ValidUserID(userID) {
+		return nil, ErrInvalidUser
+	}
+	changes, err := alerts.Normalise(asked)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.store.SetAllAlerts(ctx, userID, changes)
+	if err != nil {
+		return nil, err
+	}
+	sortOldestFirst(list)
+	for i := range list {
+		list[i] = withOwnElevation(list[i])
+	}
+	return list, nil
 }
 
 // SuggestedElevations are elevations worth following at the user's area: the place's own and
