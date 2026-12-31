@@ -224,7 +224,8 @@ export const PUBLIC_PAGE = "/welcome";
  * The only addresses a visitor without a session may open (MEDI-413, ADR-0143): the public page and
  * robots.txt (ADR-0243), the sign-in page and its Google routes, its tab icon, and the search box's
  * route, which answers 401 itself. Then the app manifest and its icons (ADR-0212): browsers fetch
- * them without the cookie, and they hold only Medi's name and logo.
+ * them without the cookie, and they hold only Medi's name and logo. Last, the service worker's
+ * script (ADR-0303): a browser can't update it from behind a redirect, and it holds no data.
  */
 const OPEN_PATHS: ReadonlySet<string> = new Set([
   PUBLIC_PAGE,
@@ -239,6 +240,7 @@ const OPEN_PATHS: ReadonlySet<string> = new Set([
   "/app-icons/icon-192.png",
   "/app-icons/icon-512.png",
   "/app-icons/maskable-512.png",
+  "/sw.js",
 ]);
 
 /**

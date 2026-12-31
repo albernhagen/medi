@@ -40,6 +40,8 @@ describe("the stand-in API's answers", () => {
     expect(areas.map((area) => area.name)).toEqual(["Red Mountain Pass", "Rogers Pass"]);
     expect([...(await client.getAlertChoices()).choices.keys()]).toEqual(areas.map((a) => a.id));
     expect((await client.getAvalancheZones()).ok).toBe(true);
+    expect((await client.getPushKey()).ok).toBe(true);
+    expect(await client.listDevices()).toEqual({ ok: true, devices: [] });
     for (const area of areas) {
       const results = await Promise.all([
         client.getAreaGlance(area.id),

@@ -5,6 +5,7 @@ import { DASHBOARD_PATH } from "../sign-in/session";
 import type { AlertChoicesResult } from "./alerts";
 import { AlertsList, type AlertActions } from "./alerts-list";
 import type { AreaAlerts } from "./alerts-session";
+import { Devices, type DeviceActions } from "./devices-section";
 import "./alerts.css";
 
 /**
@@ -38,38 +39,41 @@ export function AlertsView({
   choices,
   openArea,
   actions,
+  deviceActions,
 }: {
   areas: AreasResult;
   choices: AlertChoicesResult;
   /** The area the address names, or null. One that isn't in the list opens nothing. */
   openArea: string | null;
   actions: AlertActions;
+  deviceActions: DeviceActions;
 }) {
   const list = together(areas, choices);
   return (
     <main className="alerts-page">
       <h1>Alerts</h1>
-      {list === null ? (
-        <NoList areas={areas} choices={choices} />
-      ) : list.length === 0 ? (
-        <EmptyState heading="No saved areas yet">
-          You choose alerts for each saved area.{" "}
-          <a className="alerts-add" href={DASHBOARD_PATH}>
-            Add an area
-          </a>
-        </EmptyState>
-      ) : (
-        <>
-          <p>Choose what Medi tells you about each area.</p>
-          {/* MEDI-588 replaces the first sentence with the steps to turn on a phone. The second goes
-              when Medi sends the other alerts (docs/features/notifications-page.md). */}
-          <p className="muted alerts-coming">
-            Phone notifications are coming, and you can choose them now. For now, Medi sends only
-            the morning summary email, about the areas that have it on.
-          </p>
-          <AlertsList areas={list} openArea={openArea} actions={actions} />
-        </>
-      )}
+      <Devices actions={deviceActions}>
+        {list === null ? (
+          <NoList areas={areas} choices={choices} />
+        ) : list.length === 0 ? (
+          <EmptyState heading="No saved areas yet">
+            You choose alerts for each saved area.{" "}
+            <a className="alerts-add" href={DASHBOARD_PATH}>
+              Add an area
+            </a>
+          </EmptyState>
+        ) : (
+          <>
+            <p>Choose what Medi tells you about each area.</p>
+            {/* This goes when Medi sends the other alerts (docs/features/notifications-page.md). */}
+            <p className="muted alerts-coming">
+              For now, Medi sends only the morning summary email, about the areas that have it on.
+              Alerts on a phone are coming, and you can choose them now.
+            </p>
+            <AlertsList areas={list} openArea={openArea} actions={actions} />
+          </>
+        )}
+      </Devices>
     </main>
   );
 }

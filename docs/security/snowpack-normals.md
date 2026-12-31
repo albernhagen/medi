@@ -24,6 +24,7 @@ Covers `GET /snow/season` in the Go API (MEDI-473, British Columbia's stations f
 - Alberta's stations cost one call each, so at most 5 are asked per answer, nearest first, under the adapter's own daily cap of 600; their past years ship in the binary and cost no call.
 - When one network fails, its further stations are not asked and the other networks' still are, so a SNOTEL outage near the border is answered from a British Columbia station and the other way round, and an Alberta outage near Banff from a British Columbia or SNOTEL station in range; a failure is never reported as "no station".
 - British Columbia's data is under the Open Government Licence - British Columbia: its answer's `source` names the Province of British Columbia and carries the licence's attribution statement. Alberta's answer names the Government of Alberta for the provisional readings and CanSWE, Government of Canada, for past years, with the Open Government Licence - Canada statement.
+- The glance saves each point's last summary in Firestore, `snowpackSummaries/{latitude}_{longitude}` (MEDI-816). The document ID is the saved area's point, rounded to about 11 m; the document names no user, and `firestore.rules` deny every client. The route reads only the document of the caller's own area's point. One document a point, replaced only when its numbers change.
 - A provider error goes only to the server log; the client gets `source_failed`. Station names are untrusted plain text that a client must show as text, never as HTML.
 
 ## Open risks

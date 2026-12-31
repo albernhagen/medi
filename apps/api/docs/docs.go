@@ -628,7 +628,7 @@ const docTemplate = `{
         },
         "/areas/{id}/glance": {
             "get": {
-                "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with the forecast's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only (null when none is in range, the source failed or it took over 4 seconds). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. Today, tomorrow and the day after each have, at the default elevation, the high and low temperature, the strongest gust with its hour and direction, the daytime wind and the daytime high freezing level, each as the models' average and likely range, and the most common daytime sky word with how many models agree. The area's elevations each have their snow ranges, and one is marked default: the snow, goodSnow and thawNote are worked out at that elevation (defaultElevationFeet of the area, else the place's own). The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null, or left out of a day. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: its elevation; today's snowfall (low, middle and high of the models), strongest gust and freezing level (today and tomorrow) in the area's time zone; the snow range and model count for the next 24 hours, 3 days and 7 days, leaving out a model that doesn't cover the whole window; the highest avalanche danger of the first rated day, and today's and tomorrow's danger by band with the forecast's problems; the nearest SNOTEL station's new snow and depth; and the snowpack against normal at the nearest station with a normal within 50 miles, from the summary call only, or the last one saved for the point, at most 3 days old, when the source failed or took over 4 seconds (null when there is none, with snowpackStatus saying why). Each snow period also has the average of its models, the likely range (25th to 75th percentile, or the lowest and highest with fewer than 4 models) and whether the models are split. Today, tomorrow and the day after each have, at the default elevation, the high and low temperature, the strongest gust with its hour and direction, the daytime wind and the daytime high freezing level, each as the models' average and likely range, and the most common daytime sky word with how many models agree. The area's elevations each have their snow ranges, and one is marked default: the snow, goodSnow and thawNote are worked out at that elevation (defaultElevationFeet of the area, else the place's own). The answer has goodSnow, thawNote and rowDanger only when they apply. Each part has its own status, and a value that can't be worked out is null, or left out of a day. The weather comes from the point's full forecast: the forecast page's cache, else the forecast saved in Firestore, with no Open-Meteo call; only a forecast not saved in the last 3 hours costs a call, from the glance's quarter of the daily cap. No chances of snow. Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
@@ -3113,12 +3113,22 @@ const docTemplate = `{
                     "example": 3
                 },
                 "snowpack": {
-                    "description": "Snowpack is the snow water now against normal at the nearest SNOTEL, British Columbia or Alberta station\nwith a normal, within 50 miles (MEDI-475); null when none is in range, the source failed or it took\nover 4 seconds (glanceSnowpackWait).",
+                    "description": "Snowpack is the snow water now against normal at the nearest SNOTEL, British Columbia or Alberta station\nwith a normal, within 50 miles (MEDI-475). When the source failed or took over 4 seconds\n(glanceSnowpackWait) it is the last one saved for the point, while its reading is at most 3 days old\n(MEDI-816). Null unless snowpackStatus is ok.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/main.AreaGlanceSnowpack"
                         }
                     ]
+                },
+                "snowpackStatus": {
+                    "description": "SnowpackStatus says why snowpack is null: no_station when no station within 50 miles has a recent reading\nand a normal, failed when the source failed or was slow and no recent enough one is saved.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "no_station",
+                        "failed"
+                    ],
+                    "example": "ok"
                 },
                 "source": {
                     "$ref": "#/definitions/main.WeatherSource"

@@ -149,6 +149,9 @@ const COMMON = {
   "/areas": () => ({ areas: PLACES.map((place) => place.area) }),
   "/areas/alert-choices": () => alertChoicesAnswer(),
   "/avalanche/zones": () => zonesAnswer(),
+  // Shaped like a key, and nobody's: the browser tests make no real sign-up.
+  "/push/key": () => ({ publicKey: "A".repeat(87) }),
+  "/push/devices": () => ({ devices: [] }),
 };
 
 /** The routes worked out for one place; its fixture file holds the others. */

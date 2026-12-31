@@ -261,12 +261,13 @@ func (s *Service) Remove(ctx context.Context, userID, deviceID string) error {
 	return s.opts.Store.Delete(ctx, userID, deviceID)
 }
 
-// SendTest sends a fixed test notification to one of the person's devices.
+// SendTest sends a fixed test notification to one of the person's devices. It opens Areas and not "/",
+// which would show someone signed out the marketing page and no way back.
 func (s *Service) SendTest(ctx context.Context, user auth.User, deviceID string) error {
 	return s.send(ctx, user, deviceID, Message{
 		Title:    "Medi",
 		Body:     "Notifications work on this device.",
-		Navigate: s.opts.PublicURL + "/",
+		Navigate: s.opts.PublicURL + "/areas",
 		TTL:      testTTL,
 		Urgency:  UrgencyHigh,
 	})

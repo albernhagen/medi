@@ -149,8 +149,8 @@ describe("the owner's Admin item in the navigation", () => {
     stubApi(other);
     // Next.js writes these prop names into the HTML; the renderers used here don't.
     const html = (await page()) as ReactElement<{ children: ReactElement[] }>;
-    const body = html.props.children[1] as ReactElement<{ children: ReactElement }>;
-    const shell = body.props.children as ReactElement<{ nav: ReactElement<object> }>;
+    const body = html.props.children[1] as ReactElement<{ children: ReactElement[] }>;
+    const shell = body.props.children[0] as ReactElement<{ nav: ReactElement<object> }>;
     expect(Object.keys(shell.props.nav.props)).toEqual(["last"]);
   });
 

@@ -1,6 +1,7 @@
 // What the sign-in and sign-out actions do, apart from Next.js: the actions in actions.ts pass in
 // the adapters and apply the result to the cookie and the redirect.
 import type { FirebaseTokens, Session } from "../../lib/session-renewal";
+import { DEVICE_ID } from "../notifications/devices";
 import { navSlotMark } from "../shell/nav-slot";
 import {
   afterSignIn,
@@ -72,6 +73,28 @@ export async function keepIfInvited(
     location: next ?? DASHBOARD_PATH,
     ...(navSlot ? { navSlot } : {}),
   };
+}
+
+/** How long sign-out waits for the API to remove the device (MEDI-588). */
+export const SIGN_OUT_DEVICE_TIMEOUT_MS = 3_000;
+
+/**
+ * Sign-out takes this device off the person's notifications first, while the session still works
+ * (MEDI-588). `device` is its id from the form, or anything else when it has none. Whatever comes of
+ * that, the session ends: the browser has also ended its own subscription (sign-out-form.tsx).
+ */
+export async function signOutFlow(
+  device: unknown,
+  remove: (id: string) => Promise<unknown>,
+): Promise<SignInResult> {
+  if (typeof device === "string" && DEVICE_ID.test(device)) {
+    try {
+      await remove(device);
+    } catch {
+      // Signed out anyway.
+    }
+  }
+  return signOutResult();
 }
 
 /** Sign-out clears the session and says so. */
