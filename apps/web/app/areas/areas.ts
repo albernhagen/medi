@@ -2,7 +2,12 @@
 // client implements, "Save this area" (MEDI-311), the messages for each refusal and the forecast
 // link.
 // The API's routes, shapes and codes are in docs/features/saved-areas.md.
-import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/coordinates";
+import {
+  parseCoordinatePair,
+  parseCoordinates,
+  type Coordinates,
+  type LookupInput,
+} from "../../lib/coordinates";
 import type { RateLimited } from "../../lib/rate-limit";
 import type { PlaceKind } from "../search/places";
 import { forecastPath } from "../sign-in/session";
@@ -137,6 +142,15 @@ export function checkName(text: string): string | null {
   if (name.length === 0 || [...name].length > NAME_MAX) return null;
   // eslint-disable-next-line no-control-regex
   return /[\u0000-\u001f\u007f-\u009f]/.test(name) ? null : name;
+}
+
+/**
+ * A looked-up place's short name: the part before its first comma, so a full address doesn't fill
+ * the screen (MEDI-723). A place named by its coordinates keeps both.
+ */
+export function shortPlaceName(name: string): string {
+  if (parseCoordinatePair(name)) return name;
+  return name.split(",")[0]!.trim() || name;
 }
 
 /**

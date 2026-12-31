@@ -59,6 +59,13 @@ describe("the Areas page with no areas", () => {
     expect(css).toMatch(/\n\.place-search-body \{\s*grid-area: auto;/);
   });
 
+  it("GivenTheFirstAreaScreen_WhenStyled_ThenTheHeadersSearchBoxIsHidden", () => {
+    // One place to type (MEDI-723): the logo and Use my location stay.
+    expect(css).toMatch(
+      /\nbody:has\(\.first-area\) \.shell-bar \.place-search \{\s*display: none;/,
+    );
+  });
+
   it("GivenNoMapOnThePage_WhenRendered_ThenItDoesntOfferTheMap", () => {
     const text = plain(renderToStaticMarkup(view(none, false)));
     expect(text).toContain("Where do you ride?");
@@ -154,7 +161,7 @@ describe("the phone's Save bar", () => {
 
   it("GivenAPlaceThatIsntSaved_WhenRendered_ThenTheBarSubmitsTheSameForm", () => {
     expect(form(SAVE_IDLE)).toContain(
-      '<div class="save-bar"><button type="submit">Save this area</button><p>Saved areas are on your Areas page and in the morning email.</p></div>',
+      '<div class="save-bar"><button type="submit">Save this area</button><p>Adds it to Areas and the morning email.</p></div>',
     );
   });
 
@@ -170,6 +177,8 @@ describe("the phone's Save bar", () => {
       /\.save-bar \{\s*position: fixed;[^}]*bottom: calc\(65px \+ env\(safe-area-inset-bottom\)\);/,
     );
     // The end of the page scrolls clear of both bars.
-    expect(phone).toMatch(/body:has\(\.save-bar\) \{\s*padding-bottom: calc\(65px \+ 7rem \+ env/);
+    expect(phone).toMatch(
+      /body:has\(\.save-bar\) \{\s*padding-bottom: calc\(65px \+ 4\.5rem \+ env/,
+    );
   });
 });

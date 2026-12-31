@@ -317,7 +317,7 @@ describe("SaveAreaFormView", () => {
   it("GivenAPointThatIsntSaved_WhenRendered_ThenOneButtonPostsThePlaceNameAndPoint", () => {
     const html = view();
     expect(html).toBe(
-      '<form class="save-area" action="/x"><input type="hidden" name="name" value="Grand Mesa"/><input type="hidden" name="latitude" value="39.2"/><input type="hidden" name="longitude" value="-107.6"/><button type="submit">Save this area</button><div class="save-bar"><button type="submit">Save this area</button><p>Saved areas are on your Areas page and in the morning email.</p></div><p class="quiet" role="status"></p></form>',
+      '<form class="save-area" action="/x"><input type="hidden" name="name" value="Grand Mesa"/><input type="hidden" name="latitude" value="39.2"/><input type="hidden" name="longitude" value="-107.6"/><button type="submit">Save this area</button><div class="save-bar"><button type="submit">Save this area</button><p>Adds it to Areas and the morning email.</p></div><p class="quiet" role="status"></p></form>',
     );
   });
 

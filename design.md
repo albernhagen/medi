@@ -384,7 +384,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - No places, a failed search and the rate limit each show one plain sentence in the list's place, using the shared state message.
 - "Use my location" is a control drawn like the theme switch's buttons: ground colour, 1 px rule border, ink text.
 
-- **First area (MEDI-666):** while a user has no saved areas, the same box sits in the Areas page's body above the map, with a visible label over it and its list under it.
+- **First area (MEDI-666):** while a user has no saved areas, the same box sits in the Areas page's body above the map, with a visible label over it and its list under it. The header has no search box then, so there is one place to type (MEDI-723).
 
 **Save bar (MEDI-666)**
 
