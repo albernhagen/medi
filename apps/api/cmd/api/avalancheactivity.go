@@ -1,0 +1,176 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"medi/internal/avalanchelog"
+
+	"github.com/gin-gonic/gin"
+)
+
+// maxActivityReports caps the reports in one answer. The total and the summary count them all.
+const maxActivityReports = 200
+
+// AvalancheLog is Medi's stored avalanche reports near a point. avalanchelog.Service satisfies it.
+type AvalancheLog interface {
+	Near(ctx context.Context, latitude, longitude float64, days int) (avalanchelog.Found, error)
+}
+
+// GetAvalancheActivityInput defines the query parameters for avalanche activity
+type GetAvalancheActivityInput struct {
+	Latitude  *float64 `form:"latitude" binding:"required,min=-90,max=90"`
+	Longitude *float64 `form:"longitude" binding:"required,min=-180,max=180"`
+	Days      int      `form:"days" binding:"required,oneof=7 30"`
+}
+
+// AvalancheActivityResponse is what was reported near a point (MEDI-690).
+type AvalancheActivityResponse struct {
+	Days     int `json:"days" example:"7"`
+	RadiusKm int `json:"radiusKm" example:"50"`
+	// Reports are the newest 200, newest first, each with the avalanches it saw, if any.
+	Reports []ActivityReportResponse `json:"reports"`
+	// Total is how many reports were found, including those not listed.
+	Total   int                     `json:"total" example:"12"`
+	Summary ActivitySummaryResponse `json:"summary"`
+	// Sources credits each source and says how current it is.
+	Sources []ActivitySourceResponse `json:"sources"`
+}
+
+// ActivityReportResponse is one report. Title, region and text are a stranger's plain text: show them as
+// text, never as HTML. The poster's name is never included.
+type ActivityReportResponse struct {
+	// Source is the ID of the entry in sources the report came from.
+	Source string `json:"source" example:"avcan"`
+	ID     string `json:"id" example:"0d6f1c2e-1111-4a5b-9c1d-000000000001"`
+	// URL is the original report, or the source's page when the report has no known address.
+	URL string `json:"url" example:"https://avalanche.ca/min"`
+	// Date is the day of the observation, YYYY-MM-DD.
+	Date          string  `json:"date" example:"2026-12-24"`
+	Latitude      float64 `json:"latitude" example:"51.3"`
+	Longitude     float64 `json:"longitude" example:"-117.52"`
+	DistanceMiles float64 `json:"distanceMiles" example:"4.2"`
+	Title         string  `json:"title"`
+	Region        string  `json:"region" example:"Selkirks"`
+	// Text keeps its line breaks.
+	Text         string `json:"text"`
+	SawAvalanche bool   `json:"sawAvalanche"`
+	// Caught and Killed count people over the whole report; null when the source didn't say.
+	Caught     *int                        `json:"caught" extensions:"x-nullable"`
+	Killed     *int                        `json:"killed" extensions:"x-nullable"`
+	Avalanches []ActivityAvalancheResponse `json:"avalanches"`
+}
+
+// ActivityAvalancheResponse is one avalanche, in Medi's codes, the same for every source.
+type ActivityAvalancheResponse struct {
+	// Size is the destructive size, 1 to 5 in halves; null when not known.
+	Size *float64 `json:"size" extensions:"x-nullable" example:"2.5"`
+	// RelativeSize is R1 to R5 as a number; null when not given.
+	RelativeSize *float64 `json:"relativeSize" extensions:"x-nullable"`
+	Trigger      string   `json:"trigger" enums:"natural,person,explosive,other,unknown"`
+	// Type is slab, loose, cornice or glide; empty when not known.
+	Type string `json:"type" example:"slab"`
+	// Problem is a code such as stormSlab, windSlab or looseWet; empty when not known.
+	Problem string `json:"problem" example:"stormSlab"`
+	// Aspects are compass points: N, NE, E, SE, S, SW, W or NW.
+	Aspects []string `json:"aspects" example:"N,NE"`
+	// Elevations are belowTreeline, nearTreeline or aboveTreeline.
+	Elevations []string `json:"elevations" example:"aboveTreeline"`
+}
+
+// ActivitySummaryResponse counts every avalanche found, listed or not.
+type ActivitySummaryResponse struct {
+	Avalanches int `json:"avalanches" example:"5"`
+	// LargestSize is the largest destructive size; null when no avalanche has one.
+	LargestSize *float64 `json:"largestSize" extensions:"x-nullable" example:"2.5"`
+	// PersonTriggered is how many avalanches people set off.
+	PersonTriggered int `json:"personTriggered" example:"1"`
+	// Rose counts avalanches by aspect and elevation band, without the empty cells. An avalanche on two
+	// aspects counts under both.
+	Rose []ActivityRoseResponse `json:"rose"`
+}
+
+// ActivityRoseResponse is one cell of the rose.
+type ActivityRoseResponse struct {
+	// Aspect is a compass point, or unknown.
+	Aspect string `json:"aspect" example:"NE"`
+	// Elevation is belowTreeline, nearTreeline, aboveTreeline or unknown.
+	Elevation string `json:"elevation" example:"aboveTreeline"`
+	Count     int    `json:"count" example:"2"`
+}
+
+// ActivitySourceResponse credits one source.
+type ActivitySourceResponse struct {
+	ID   string `json:"id" example:"avcan"`
+	Name string `json:"name" example:"Avalanche Canada Mountain Information Network"`
+	URL  string `json:"url" example:"https://avalanche.ca/min"`
+	// Status is ok when the source was read in the last 30 minutes, stale when its stored reports are older
+	// or some of the days asked for are not read yet, and failed when it was never read, so an empty answer says nothing.
+	Status string `json:"status" enums:"ok,stale,failed"`
+	// CollectedAt is when the source was last read; null when it never was.
+	CollectedAt *time.Time `json:"collectedAt" extensions:"x-nullable"`
+}
+
+// handleGetAvalancheActivity godoc
+// @Summary Get avalanche activity near a point
+// @Description Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The only source today is Avalanche Canada's public reports, so a point far from Canada has none. 503 with code store_unavailable means the store can't be read.
+// @Tags avalanche
+// @Produce json
+// @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(51.3014)
+// @Param longitude query number true "Longitude in decimal degrees" minimum(-180) maximum(180) example(-117.52)
+// @Param days query int true "How many days back" Enums(7, 30)
+// @Success 200 {object} AvalancheActivityResponse
+// @Failure 400 {object} ErrorResponse
+// @Failure 503 {object} ErrorResponse
+// @Router /avalanche/activity [get]
+func (app *App) handleGetAvalancheActivity(c *gin.Context) {
+	var input GetAvalancheActivityInput
+	if err := c.ShouldBindQuery(&input); err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
+		return
+	}
+	found, err := app.avalancheLog.Near(c.Request.Context(), *input.Latitude, *input.Longitude, input.Days)
+	if err != nil {
+		app.logger.Error("failed to read avalanche activity", "error", err)
+		c.JSON(http.StatusServiceUnavailable, ErrorResponse{Error: "avalanche activity can't be read right now", Code: "store_unavailable"})
+		return
+	}
+	c.JSON(http.StatusOK, toAvalancheActivityResponse(found, input.Days))
+}
+
+func toAvalancheActivityResponse(found avalanchelog.Found, days int) AvalancheActivityResponse {
+	summary := avalanchelog.Summarise(found.Reports)
+	resp := AvalancheActivityResponse{
+		Days: days, RadiusKm: avalanchelog.RadiusKm, Total: len(found.Reports),
+		Reports: []ActivityReportResponse{}, Sources: []ActivitySourceResponse{},
+		Summary: ActivitySummaryResponse{Avalanches: summary.Avalanches, LargestSize: summary.LargestSize,
+			PersonTriggered: summary.PersonTriggered, Rose: []ActivityRoseResponse{}},
+	}
+	for _, cell := range summary.Rose {
+		resp.Summary.Rose = append(resp.Summary.Rose, ActivityRoseResponse(cell))
+	}
+	for _, credit := range found.Credits {
+		source := ActivitySourceResponse{ID: credit.ID, Name: credit.Name, URL: credit.URL, Status: credit.Status}
+		if !credit.CollectedAt.IsZero() {
+			source.CollectedAt = &credit.CollectedAt
+		}
+		resp.Sources = append(resp.Sources, source)
+	}
+	for _, r := range found.Reports[:min(len(found.Reports), maxActivityReports)] {
+		item := ActivityReportResponse{
+			Source: r.Source, ID: r.SourceID, URL: r.URL, Date: r.ObservedOn, Latitude: r.Latitude, Longitude: r.Longitude,
+			DistanceMiles: r.DistanceMiles(),
+			Title:         r.Title, Region: r.Region, Text: r.Text, SawAvalanche: r.SawAvalanche, Caught: r.Caught, Killed: r.Killed,
+			Avalanches: []ActivityAvalancheResponse{},
+		}
+		for _, a := range r.Avalanches {
+			item.Avalanches = append(item.Avalanches, ActivityAvalancheResponse{
+				Size: a.DestructiveSize, RelativeSize: a.RelativeSize, Trigger: a.Trigger, Type: a.Type, Problem: a.Problem,
+				Aspects: append([]string{}, a.Aspects...), Elevations: append([]string{}, a.Elevations...),
+			})
+		}
+		resp.Reports = append(resp.Reports, item)
+	}
+	return resp
+}

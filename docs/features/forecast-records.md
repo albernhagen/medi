@@ -48,4 +48,6 @@ A model is left out of a day it has no value for, or covers only in part, becaus
 
 0 when every point was recorded or had no saved forecast. 1 when a point failed (the log names the point and the error, and the other points are still recorded) or the run stopped early. 2 for a bad setting.
 
+Each run that got past its settings also stores when it finished and whether it worked (exit code 0), for the owner's [Status section](admin-status.md) (MEDI-609). If that can't be written, the run logs a warning and its exit code stays the same.
+
 A failed run sends an email ([what to do](../runbooks/alerts.md#forecast-records)). Its runs and logs are in [Cloud Run jobs](https://console.cloud.google.com/run/jobs), `medi-forecast-check`.

@@ -74,7 +74,7 @@ func TestBackfillStep_GivenTheShareRunsOut_ThenItStopsTheBackfillOnlyAndResumesT
 	day := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return day }
 	logger := slog.New(slog.DiscardHandler)
-	digestBudget := openmeteo.NewDailyBudget(digestOpenMeteoCap, clock, logger)
+	digestBudget := openmeteo.NewDailyBudget(openmeteo.DigestDailyCap, clock, logger)
 	// A share that fits two backfill requests a day.
 	share := digestBudget.Share(2*openmeteo.BackfillRequestCost(backfill.SpanDays)+1, "backfill")
 	upstream := &backfillOpenMeteo{}
@@ -101,7 +101,7 @@ func TestBackfillStep_GivenTheShareRunsOut_ThenItStopsTheBackfillOnlyAndResumesT
 		t.Fatalf("first day: calls %d, histories %v", upstream.calls, histories)
 	}
 	// The forecasts still have the rest of the digest's budget.
-	if err := digestBudget.Spend(digestOpenMeteoCap - 2*openmeteo.BackfillRequestCost(backfill.SpanDays) - 1); err != nil {
+	if err := digestBudget.Spend(openmeteo.DigestDailyCap - 2*openmeteo.BackfillRequestCost(backfill.SpanDays) - 1); err != nil {
 		t.Errorf("the forecasts' calls were refused after the backfill: %v", err)
 	}
 

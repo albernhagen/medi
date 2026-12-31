@@ -1,10 +1,12 @@
 package avalanche
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"medi/internal/avalanchelog"
+	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/memorylog"
 	"medi/internal/providers/avcan"
 	"os"
 	"sync"
@@ -22,18 +24,11 @@ func loadSubmissions(t *testing.T) []avcan.Submission {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var raw struct{ Items []json.RawMessage }
-	if err := json.Unmarshal(body, &raw); err != nil {
+	list, err := avcan.DecodeSubmissions(body)
+	if err != nil {
 		t.Fatal(err)
 	}
-	var out []avcan.Submission
-	for _, item := range raw.Items {
-		var s avcan.Submission
-		if json.Unmarshal(item, &s) == nil {
-			out = append(out, s)
-		}
-	}
-	return out
+	return list.Items
 }
 
 type fakeReports struct {
@@ -45,17 +40,21 @@ type fakeReports struct {
 	gate chan struct{}
 }
 
-func (f *fakeReports) GetSubmissions(from string) ([]avcan.Submission, error) {
+func (f *fakeReports) GetSubmissions(from, _ string) (avcan.SubmissionList, error) {
 	f.calls.Add(1)
 	f.from = from
 	if f.gate != nil {
 		<-f.gate
 	}
-	return f.list, f.err
+	return avcan.SubmissionList{Items: f.list}, f.err
 }
 
-func newReportsTestService(p CanadaReportsProvider, tz TimezoneProvider, clock *fakeClock) ReportsService {
-	return NewReportsServiceWithProviders(slog.New(slog.DiscardHandler), p, tz, clock.now)
+// newReportsTestService is the reports service over the real avalanche log, in memory and with no backfill.
+func newReportsTestService(p avcanlog.Client, tz TimezoneProvider, clock *fakeClock) ReportsService {
+	logger := slog.New(slog.DiscardHandler)
+	log := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(p, clock.now)},
+		avalanchelog.Options{Now: clock.now, Logger: logger, RecentOnly: true})
+	return NewReportsService(logger, log, tz, clock.now)
 }
 
 func TestGetPublicReports_GivenACanadianPoint_ThenListsNearbyReportsNewestFirst(t *testing.T) {
@@ -196,31 +195,51 @@ func TestGetPublicReports_GivenBadCoordinates_ThenAnInputError(t *testing.T) {
 	}
 }
 
-func TestNearbyReports_KeepsTheNewest20AndCountsThemAll(t *testing.T) {
+func TestGetPublicReports_KeepsTheNewest20AndCountsThemAll(t *testing.T) {
 	var all []avcan.Submission
 	for i := range 25 {
 		var s avcan.Submission
 		s.SubmissionID = fmt.Sprintf("id-%02d", i)
-		s.Date = fmt.Sprintf("2026-12-%02d", 1+i)
+		s.Date = fmt.Sprintf("2026-12-%02d", 26-i/5)
 		s.Location.Latitude, s.Location.Longitude = "51.3", "-117.52"
 		all = append(all, s)
 	}
-	got := nearbyReports(all, rogersLat, rogersLon, "2026-12-01", "2026-12-26")
+	got, err := newReportsTestService(&fakeReports{list: all}, fakeTimezone("America/Vancouver"), &fakeClock{t: reportsNow}).
+		GetPublicReports(rogersLat, rogersLon)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Total != 25 || len(got.Reports) != MaxReportsShown {
 		t.Fatalf("total=%d shown=%d, want 25 and %d", got.Total, len(got.Reports), MaxReportsShown)
 	}
-	if got.Reports[0].Date != "2026-12-25" || got.Reports[19].Date != "2026-12-06" {
+	if got.Reports[0].Date != "2026-12-26" || got.Reports[19].Date != "2026-12-23" {
 		t.Errorf("first=%s last=%s", got.Reports[0].Date, got.Reports[19].Date)
 	}
 }
 
-func TestNearbyReports_GivenNoDate_ThenThePostedDayIsUsed(t *testing.T) {
-	var s avcan.Submission
-	s.SubmissionDatetime = "2026-12-25T03:00:00Z"
-	s.Location.Latitude, s.Location.Longitude = "51.3", "-117.52"
-	got := nearbyReports([]avcan.Submission{s}, rogersLat, rogersLon, "2026-12-19", "2026-12-26")
-	if len(got.Reports) != 1 || got.Reports[0].Date != "2026-12-25" {
-		t.Errorf("got %+v", got.Reports)
+func TestGetPublicReports_GivenTheSourceFailsLater_ThenTheStoredReportsForADay(t *testing.T) {
+	p := &fakeReports{list: loadSubmissions(t)}
+	clock := &fakeClock{t: reportsNow}
+	svc := newReportsTestService(p, fakeTimezone("America/Vancouver"), clock)
+	if _, err := svc.GetPublicReports(rogersLat, rogersLon); err != nil {
+		t.Fatal(err)
+	}
+	p.err = errors.New("down")
+	clock.t = reportsNow.Add(24 * time.Hour)
+	if got, err := svc.GetPublicReports(rogersLat, rogersLon); err != nil || got.Total != 2 {
+		t.Errorf("a day later: %+v, %v; want the 2 stored reports", got, err)
+	}
+	// After that an empty or thin list would read as a quiet week.
+	clock.t = reportsNow.Add(25 * time.Hour)
+	if _, err := svc.GetPublicReports(rogersLat, rogersLon); !errors.Is(err, ErrSourceFailed) {
+		t.Errorf("err = %v, want ErrSourceFailed", err)
+	}
+}
+
+func TestToPublicReports_GivenAnotherSource_ThenItIsLeftOut(t *testing.T) {
+	got := toPublicReports([]avalanchelog.Nearby{{Report: avalanchelog.Report{Source: "caic", SourceID: "x"}}, {Report: avalanchelog.Report{Source: "avcan", SourceID: "y"}}})
+	if got.Total != 1 || got.Reports[0].ID != "y" {
+		t.Errorf("got %+v", got)
 	}
 }
 

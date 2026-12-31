@@ -37,6 +37,8 @@ A `demo-` project needs `FIRESTORE_EMULATOR_HOST` (and `MEDI_APP_ENVIRONMENT=loc
 
 Exit codes: 0 for stored, already stored, no matching video, the day's limit reached, or off; 1 when a step failed; 2 for a bad setting.
 
+Each run ends by storing when it finished and whether it worked, for the owner's [Status section](admin-status.md) (MEDI-609). It worked when the exit code is 0, with one exception: a run that finds the day's 3 requests used up exits 0 but is recorded as failed, because the newest video is still not stored. A run that is off, or stopped by a bad setting, stores nothing. The record never changes the exit code.
+
 ## Why a separate YouTube key
 
 The Gemini key answers 401 on the YouTube Data API. The Cloud Run service account's metadata token carries the `cloud-platform` scope, and the YouTube Data API wants a YouTube scope for OAuth calls, so the command reads public data with an API key instead, sent in the `X-Goog-Api-Key` header. The infra ticket creates that key, restricted to the YouTube Data API, as a secret.

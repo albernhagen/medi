@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"medi/internal/auth/authtest"
 	"medi/internal/avalanche"
@@ -44,17 +43,13 @@ func getReports(app *App, query string) *httptest.ResponseRecorder {
 // fakeSubmissions answers with one report that carries a username, as Avalanche Canada's does.
 type fakeSubmissions struct{}
 
-func (fakeSubmissions) GetSubmissions(string) ([]avcan.Submission, error) {
-	var raw = `{"submissionID":"abc","title":"<b>Bold</b> day","date":"2026-12-24","submissionDatetime":"2026-12-24T20:00:00Z",
+func (fakeSubmissions) GetSubmissions(_, _ string) (avcan.SubmissionList, error) {
+	const raw = `{"submissionID":"abc","title":"<b>Bold</b> day","date":"2026-12-24","submissionDatetime":"2026-12-24T20:00:00Z",
 		"activities":["skiing"],"location":{"latitude":51.3,"longitude":-117.5},"region":"Selkirks","sawAvalanche":"yes",
 		"instability":["whumpfing"],"comments":"Line one\nLine two","userID":"secret-user-id","username":"secret_name",
 		"avalanches":[{"startedBy":["natural"],"aspect":["W"],"elevation":"belowTreeline","size":"1","problem":"stormSlab"}],
 		"caught":1,"incident":1,"images":[{"url":"https://example.invalid/p.jpg"}]}`
-	var s avcan.Submission
-	if err := json.Unmarshal([]byte(raw), &s); err != nil {
-		return nil, err
-	}
-	return []avcan.Submission{s}, nil
+	return avcan.DecodeSubmissions([]byte(`{"items":[` + raw + `]}`))
 }
 
 type vancouver struct{}
@@ -63,9 +58,8 @@ func (vancouver) GetTimezone(_, _ float64) (string, error) { return "America/Van
 
 func TestHandleGetAvalancheReports_ReturnsTheReportsWithoutTheUser(t *testing.T) {
 	var logs bytes.Buffer
-	now := func() time.Time { return time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC) }
-	svc := avalanche.NewReportsServiceWithProviders(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		fakeSubmissions{}, vancouver{}, now)
+	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	svc := avalanche.NewReportsService(logger, newTestAvalancheLog(fakeSubmissions{}, logger), vancouver{}, activityNow)
 	w := getReports(newReportsTestApp(svc, &logs), "?latitude=51.3&longitude=-117.52")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body)
