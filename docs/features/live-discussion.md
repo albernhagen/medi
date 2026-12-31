@@ -6,13 +6,13 @@ One in, one out: the section replaces the mock's sample discussion; no screen, s
 
 ## Product
 
-- The section, "What the weather office says", sits after "What the avalanche center says" and before the snow field (`design.md`, Order; MEDI-290). It names the office, gives the issue time in the point's own time zone and links to the original on forecast.weather.gov.
+- The section, "What the weather office says", sits in the page's [Weather view](area-views.md), after the hourly charts and the snow by model table and before "What Chris Tomer says" (MEDI-707). It names the office, gives the issue time in the point's own time zone and links to the original on forecast.weather.gov.
 - Every word NWS sent is on the page, section by section, under its own heading with its period and issue time. Nothing is cut or summarised. The key messages show, or the first section when there are none; "Read the full discussion" (a native `<details>`, so it works without JavaScript) opens every other section in place (MEDI-290).
 - Ordinary paragraphs, which NWS breaks at a fixed width, are joined back into paragraphs.
 - A block whose rows line up in columns is a table. It keeps its line breaks and column spacing in its own box, which scrolls sideways when a row is wider than the screen, so the page itself never scrolls sideways at 360 px. The box takes keyboard focus (Tab) so it can be scrolled with the arrow keys. A block is a table when it has at least two rows, and every line but an optional title line on top is a row. A row has a bar between cells (`BOS: 65F (1889) | 49F (2015)`) or at least two gaps of two or more spaces (`PDT  47  32  50  35 /  10   0 100  20`). A gap right after a full stop, colon or comma doesn't count, since some offices put two spaces between sentences.
 - In the watches and warnings section, a block that lists states (`WA...High Wind Watch ...`) keeps its line breaks and indents and still wraps. A warnings block written as ordinary paragraphs, with no state prefix, stays paragraphs.
 - The table text is in the device's own fixed-width font, so its columns line up as the office laid them out. It is the only place that font is used (`design.md`, Type), and nothing is downloaded.
-- The section (`#discussion`) is in the page's [Weather view](area-views.md). An old link to `/forecast?…#discussion` opens that view.
+- The section's id is `#discussion`. An old link to `/forecast?…#discussion` opens the Weather view.
 
 ### When there is no discussion
 

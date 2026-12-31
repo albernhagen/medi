@@ -1,5 +1,61 @@
 basePath: /
 definitions:
+  main.AlertChoice:
+    properties:
+      email:
+        example: false
+        type: boolean
+      inches:
+        description: Inches is the least new snow over the next 24 hours to alert
+          for, 1 to 36. Only the snow alert has it.
+        example: 6
+        type: integer
+      level:
+        description: Level is the lowest avalanche danger rating to alert for, 3 to
+          5. Only the danger alert has it.
+        example: 4
+        type: integer
+      phone:
+        example: true
+        type: boolean
+    type: object
+  main.AlertChoiceRequest:
+    properties:
+      email:
+        example: true
+        type: boolean
+      inches:
+        description: Inches is 1 to 36, for the snow alert only.
+        example: 12
+        type: integer
+      level:
+        description: Level is 3 to 5, for the danger alert only.
+        example: 3
+        type: integer
+      phone:
+        example: true
+        type: boolean
+    type: object
+  main.AlertChoicesResponse:
+    properties:
+      areas:
+        items:
+          $ref: '#/definitions/main.AreaAlertChoices'
+        type: array
+    type: object
+  main.AreaAlertChoices:
+    properties:
+      areaId:
+        example: q3Xk9TzP2mLwR8sVb1Yc
+        type: string
+      choices:
+        additionalProperties:
+          $ref: '#/definitions/main.AlertChoice'
+        description: |-
+          Choices has every alert type as a key: daily, danger, avalancheWarning, newForecast, snow and
+          weatherWarning.
+        type: object
+    type: object
   main.AreaElevation:
     properties:
       feet:
@@ -692,16 +748,44 @@ definitions:
         example: https://www.youtube.com/watch?v=abcdefghijk
         type: string
     type: object
+  main.AreaVideoStorm:
+    properties:
+      what:
+        example: The storm he is watching for Colorado.
+        type: string
+      when:
+        example: Jan 9 to 10
+        type: string
+    type: object
   main.AreaVideoSummaryResponse:
     properties:
+      amounts:
+        description: Amounts are the ones he says, each with its place and period.
+        example: No amount for the Elk Mountains. The Front Range could see 5 to 9
+          inches by Jan 10.
+        type: string
       areaId:
         example: q3Xk9TzP2mLwR8sVb1Yc
         type: string
+      changed:
+        description: Changed is what he says moved since his last video.
+        example: The Jan 9 storm is slower than the day before.
+        type: string
+      dependsOn:
+        description: DependsOn is how sure he is and what has to happen first.
+        example: Not sure. The snow only comes if the storm tracks south.
+        type: string
+      storms:
+        description: Storms are at most 4, in date order.
+        items:
+          $ref: '#/definitions/main.AreaVideoStorm'
+        type: array
       summary:
-        description: Summary is plain text of at most 120 words; left out when there
-          is nothing to show.
-        example: Light snow is likely in the San Juans on Jan 2 to Jan 4, if the low
-          forms.
+        description: |-
+          Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is
+          nothing to show. The fields below are the lines after it, each left out when the video says nothing
+          for it.
+        example: The next storm is Jan 9 to 10, and he doubts the forecast for it.
         type: string
       video:
         allOf:
@@ -709,6 +793,9 @@ definitions:
         description: Video is the video the summary comes from; null when there is
           nothing to show.
         x-nullable: true
+      windAndTemperature:
+        example: Colder behind the storm on Jan 11.
+        type: string
     type: object
   main.AreasResponse:
     properties:
@@ -1866,6 +1953,16 @@ definitions:
       title:
         example: Central Mountains
         type: string
+    type: object
+  main.SetAlertChoicesRequest:
+    properties:
+      choices:
+        additionalProperties:
+          $ref: '#/definitions/main.AlertChoiceRequest'
+        description: |-
+          Choices is required and replaces every earlier choice. Its keys are alert types: daily, danger,
+          avalancheWarning, newForecast, snow and weatherWarning. A type left out goes back to its default.
+        type: object
     type: object
   main.SetAreaElevationsRequest:
     properties:
@@ -3260,6 +3357,59 @@ paths:
       summary: Rename a saved area or set its default elevation
       tags:
       - areas
+  /areas/{id}/alert-choices:
+    put:
+      consumes:
+      - application/json
+      description: Replaces every alert choice of one of the signed-in user's areas
+        (MEDI-582). An alert type, switch or amount left out goes back to its default.
+        When anything is refused, nothing changes. Another user's area answers 404,
+        like a missing one.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Area ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The choices
+        in: body
+        name: choices
+        required: true
+        schema:
+          $ref: '#/definitions/main.SetAlertChoicesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AreaAlertChoices'
+        "400":
+          description: bad body or an unknown field (invalid_request), an unknown
+            alert type (invalid_alert_type), a level not 3 to 5 or not on danger (invalid_alert_level)
+            or inches not 1 to 36 or not on snow (invalid_alert_inches)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: no such area for this user (code not_found)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be changed (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Set the alert choices of one saved area
+      tags:
+      - areas
   /areas/{id}/elevations:
     put:
       consumes:
@@ -3524,14 +3674,15 @@ paths:
       - areas
   /areas/{id}/video-summary:
     get:
-      description: 'For one of the signed-in user''s areas: a short AI summary of
-        what the newest "Mountain Weather Update" video says for the area''s part
-        of its state, its state and the storms that reach it, with the video''s title,
-        date and YouTube link. Areas in one county share it. It is its own call because
-        Claude can take several seconds for a new area. Video is null when there is
-        nothing to show: no video in the last 48 hours, one that says nothing about
-        the area''s state, a used-up daily cap, a failure, or no Claude key. Another
-        user''s area answers 404, like a missing one.'
+      description: 'For one of the signed-in user''s areas: an AI summary of what
+        the newest "Mountain Weather Update" video says for the area''s part of its
+        state, its state and the storms that reach it: a takeaway, then short lines
+        for the storms, how much, how sure he is, what changed, and wind and temperature,
+        with the video''s title, date and YouTube link. Areas in one county share
+        it. It is its own call because Claude can take several seconds for a new area.
+        Video is null when there is nothing to show: no video in the last 48 hours,
+        one that says nothing about the area''s state, a used-up daily cap, a failure,
+        or no Claude key. Another user''s area answers 404, like a missing one.'
       parameters:
       - description: Bearer <Firebase ID token>
         in: header
@@ -3563,6 +3714,81 @@ paths:
           schema:
             $ref: '#/definitions/main.ErrorResponse'
       summary: What Chris Tomer's newest video says for a saved area
+      tags:
+      - areas
+  /areas/alert-choices:
+    get:
+      description: 'Returns, for each of the signed-in user''s saved areas, oldest
+        first, which alerts they want and whether by email, phone or both (MEDI-582).
+        Every alert type is present: daily (the daily email), danger (avalanche danger
+        at or above level), avalancheWarning, newForecast (a new avalanche forecast),
+        snow (inches or more forecast over the next 24 hours) and weatherWarning.
+        Whatever the user never changed has its default.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AlertChoicesResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be read (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Read the alert choices of all the caller's areas
+      tags:
+      - areas
+    put:
+      consumes:
+      - application/json
+      description: Replaces every alert choice of every area the signed-in user has
+        saved, all or none (MEDI-582). An alert type, switch or amount left out goes
+        back to its default. An area saved later starts with the defaults. With no
+        saved areas, nothing changes and the list is empty.
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: The choices
+        in: body
+        name: choices
+        required: true
+        schema:
+          $ref: '#/definitions/main.SetAlertChoicesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AlertChoicesResponse'
+        "400":
+          description: bad body or an unknown field (invalid_request), an unknown
+            alert type (invalid_alert_type), a level not 3 to 5 or not on danger (invalid_alert_level)
+            or inches not 1 to 36 or not on snow (invalid_alert_inches)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the saved areas can't be changed (code areas_unavailable)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Set the same alert choices on all the caller's areas
       tags:
       - areas
   /avalanche/discussion:

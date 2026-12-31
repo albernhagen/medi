@@ -50,11 +50,8 @@ describe("lookUpSnowSeason", () => {
 });
 
 describe("the words", () => {
-  it("GivenAPercent_ThenTheLineNamesTheStationAndItsDistance", () => {
-    expect(snowpackLine(season())).toEqual({
-      link: "Snowpack is 124% of normal",
-      rest: " at Red Mountain Pass, 0.5 miles away.",
-    });
+  it("GivenAPercent_ThenTheLineSaysIt", () => {
+    expect(snowpackLine(season())).toBe("Snowpack is 124% of normal");
   });
 
   it("GivenTooEarly_ThenNoLineAndTheSectionSaysSo", () => {

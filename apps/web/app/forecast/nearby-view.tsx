@@ -165,10 +165,10 @@ export function StationTable({
 
   return (
     <table className="snow-table station-table" role="table">
-      <caption className="note quiet">
-        New snow is the rise in the measured depth, so settling and melting hide some of it. A dash
-        means the station sent no value.
-        {rows.some((row) => row.chart) ? " Select a station for its last 30 days." : null}
+      <caption className={rows.some((row) => row.chart) ? "note quiet" : "visually-hidden"}>
+        {rows.some((row) => row.chart)
+          ? "Select a station for its last 30 days."
+          : "Nearby snow stations"}
       </caption>
       <thead role="rowgroup">
         <tr role="row">

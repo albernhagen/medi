@@ -134,6 +134,104 @@ const docTemplate = `{
                 }
             }
         },
+        "/areas/alert-choices": {
+            "get": {
+                "description": "Returns, for each of the signed-in user's saved areas, oldest first, which alerts they want and whether by email, phone or both (MEDI-582). Every alert type is present: daily (the daily email), danger (avalanche danger at or above level), avalancheWarning, newForecast (a new avalanche forecast), snow (inches or more forecast over the next 24 hours) and weatherWarning. Whatever the user never changed has its default.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Read the alert choices of all the caller's areas",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AlertChoicesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be read (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Replaces every alert choice of every area the signed-in user has saved, all or none (MEDI-582). An alert type, switch or amount left out goes back to its default. An area saved later starts with the defaults. With no saved areas, nothing changes and the list is empty.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Set the same alert choices on all the caller's areas",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "The choices",
+                        "name": "choices",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.SetAlertChoicesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AlertChoicesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "bad body or an unknown field (invalid_request), an unknown alert type (invalid_alert_type), a level not 3 to 5 or not on danger (invalid_alert_level) or inches not 1 to 36 or not on snow (invalid_alert_inches)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be changed (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/areas/{id}": {
             "delete": {
                 "description": "Deletes one of the signed-in user's areas; the shared place stays. Another user's area answers 404, like a missing one.",
@@ -245,6 +343,78 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "a default elevation for an area not linked to its place yet, so its own elevation is unknown (code no_own_elevation)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the saved areas can't be changed (code areas_unavailable)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/areas/{id}/alert-choices": {
+            "put": {
+                "description": "Replaces every alert choice of one of the signed-in user's areas (MEDI-582). An alert type, switch or amount left out goes back to its default. When anything is refused, nothing changes. Another user's area answers 404, like a missing one.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "areas"
+                ],
+                "summary": "Set the alert choices of one saved area",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Area ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The choices",
+                        "name": "choices",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.SetAlertChoicesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AreaAlertChoices"
+                        }
+                    },
+                    "400": {
+                        "description": "bad body or an unknown field (invalid_request), an unknown alert type (invalid_alert_type), a level not 3 to 5 or not on danger (invalid_alert_level) or inches not 1 to 36 or not on snow (invalid_alert_inches)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such area for this user (code not_found)",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -566,7 +736,7 @@ const docTemplate = `{
         },
         "/areas/{id}/video-summary": {
             "get": {
-                "description": "For one of the signed-in user's areas: a short AI summary of what the newest \"Mountain Weather Update\" video says for the area's part of its state, its state and the storms that reach it, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: an AI summary of what the newest \"Mountain Weather Update\" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, and wind and temperature, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
@@ -2092,6 +2262,79 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "main.AlertChoice": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "inches": {
+                    "description": "Inches is the least new snow over the next 24 hours to alert for, 1 to 36. Only the snow alert has it.",
+                    "type": "integer",
+                    "example": 6
+                },
+                "level": {
+                    "description": "Level is the lowest avalanche danger rating to alert for, 3 to 5. Only the danger alert has it.",
+                    "type": "integer",
+                    "example": 4
+                },
+                "phone": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
+        "main.AlertChoiceRequest": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "inches": {
+                    "description": "Inches is 1 to 36, for the snow alert only.",
+                    "type": "integer",
+                    "example": 12
+                },
+                "level": {
+                    "description": "Level is 3 to 5, for the danger alert only.",
+                    "type": "integer",
+                    "example": 3
+                },
+                "phone": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
+        "main.AlertChoicesResponse": {
+            "type": "object",
+            "properties": {
+                "areas": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaAlertChoices"
+                    }
+                }
+            }
+        },
+        "main.AreaAlertChoices": {
+            "type": "object",
+            "properties": {
+                "areaId": {
+                    "type": "string",
+                    "example": "q3Xk9TzP2mLwR8sVb1Yc"
+                },
+                "choices": {
+                    "description": "Choices has every alert type as a key: daily, danger, avalancheWarning, newForecast, snow and\nweatherWarning.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/main.AlertChoice"
+                    }
+                }
+            }
+        },
         "main.AreaElevation": {
             "type": "object",
             "properties": {
@@ -2942,17 +3185,52 @@ const docTemplate = `{
                 }
             }
         },
+        "main.AreaVideoStorm": {
+            "type": "object",
+            "properties": {
+                "what": {
+                    "type": "string",
+                    "example": "The storm he is watching for Colorado."
+                },
+                "when": {
+                    "type": "string",
+                    "example": "Jan 9 to 10"
+                }
+            }
+        },
         "main.AreaVideoSummaryResponse": {
             "type": "object",
             "properties": {
+                "amounts": {
+                    "description": "Amounts are the ones he says, each with its place and period.",
+                    "type": "string",
+                    "example": "No amount for the Elk Mountains. The Front Range could see 5 to 9 inches by Jan 10."
+                },
                 "areaId": {
                     "type": "string",
                     "example": "q3Xk9TzP2mLwR8sVb1Yc"
                 },
-                "summary": {
-                    "description": "Summary is plain text of at most 120 words; left out when there is nothing to show.",
+                "changed": {
+                    "description": "Changed is what he says moved since his last video.",
                     "type": "string",
-                    "example": "Light snow is likely in the San Juans on Jan 2 to Jan 4, if the low forms."
+                    "example": "The Jan 9 storm is slower than the day before."
+                },
+                "dependsOn": {
+                    "description": "DependsOn is how sure he is and what has to happen first.",
+                    "type": "string",
+                    "example": "Not sure. The snow only comes if the storm tracks south."
+                },
+                "storms": {
+                    "description": "Storms are at most 4, in date order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AreaVideoStorm"
+                    }
+                },
+                "summary": {
+                    "description": "Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is\nnothing to show. The fields below are the lines after it, each left out when the video says nothing\nfor it.",
+                    "type": "string",
+                    "example": "The next storm is Jan 9 to 10, and he doubts the forecast for it."
                 },
                 "video": {
                     "description": "Video is the video the summary comes from; null when there is nothing to show.",
@@ -2962,6 +3240,10 @@ const docTemplate = `{
                         }
                     ],
                     "x-nullable": true
+                },
+                "windAndTemperature": {
+                    "type": "string",
+                    "example": "Colder behind the storm on Jan 11."
                 }
             }
         },
@@ -4445,6 +4727,18 @@ const docTemplate = `{
                 "title": {
                     "type": "string",
                     "example": "Central Mountains"
+                }
+            }
+        },
+        "main.SetAlertChoicesRequest": {
+            "type": "object",
+            "properties": {
+                "choices": {
+                    "description": "Choices is required and replaces every earlier choice. Its keys are alert types: daily, danger,\navalancheWarning, newForecast, snow and weatherWarning. A type left out goes back to its default.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/main.AlertChoiceRequest"
+                    }
                 }
             }
         },

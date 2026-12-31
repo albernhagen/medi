@@ -6,8 +6,14 @@ import type { RateLimited } from "../../lib/rate-limit";
 import { savedAt, type AreasResult } from "../areas/areas";
 
 export type ApiVideoSummary = {
-  /** Plain text of at most 120 words. */
+  /** The takeaway: one or two plain sentences. An API from before MEDI-667 sends one paragraph here. */
   summary: string;
+  /** The lines after it, each empty when he says nothing for it or the API doesn't send it. */
+  storms: { when: string; what: string }[];
+  amounts: string;
+  dependsOn: string;
+  changed: string;
+  windAndTemperature: string;
   video: {
     title: string;
     /** The video on YouTube, https. */
@@ -40,6 +46,21 @@ export async function videoSummaryFor(
   if (!area) return null;
   const result = await load(area.id);
   return result.ok ? result.video : null;
+}
+
+/**
+ * The labelled lines with content, in the page's order; "Storms" has an item per storm. The email has
+ * the same labels and order (apps/api/internal/digest/template.go).
+ */
+export function videoLines(video: ApiVideoSummary): { label: string; items: string[] }[] {
+  const line = (label: string, text: string) => ({ label, items: text ? [text] : [] });
+  return [
+    { label: "Storms", items: video.storms.map(({ when, what }) => `${when}: ${what}`) },
+    line("How much", video.amounts),
+    line("How sure he is", video.dependsOn),
+    line("What changed", video.changed),
+    line("Wind and temperature", video.windAndTemperature),
+  ].filter(({ items }) => items.length > 0);
 }
 
 /** "Wed, Dec 30", in the point's zone. */
