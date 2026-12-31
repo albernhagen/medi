@@ -6,9 +6,9 @@
 // (MEDI-683, ADR-0290): country, day and zones, the tile's outlines as JSON text, because Firestore has no
 // lists inside lists.
 //
-// Those documents are only ever created, never replaced, and never expire. avalancheBackfills/{country} says
-// how far a country's backfill has come and is replaced after each day (MEDI-680, ADR-0286). firestore.rules
-// deny every client.
+// Those documents are only ever created, never replaced, and never expire. avalancheBackfills/{name} says
+// how far a backfill has come, Canada's (CA) or one US center's (US_CAIC), and is replaced as it goes on
+// (MEDI-680, ADR-0286; MEDI-679, ADR-0320). firestore.rules deny every client.
 package firestorehistory
 
 import (
@@ -42,7 +42,7 @@ const (
 	tilesPerCommit = 100
 )
 
-// BackfillCollection holds one document per country, such as CA.
+// BackfillCollection holds one document per backfill, such as CA or US_CAIC.
 const BackfillCollection = "avalancheBackfills"
 
 // Store keeps the records in Firestore.
@@ -51,7 +51,7 @@ type Store struct {
 	now    func() time.Time
 }
 
-var _ avalanchehistory.BackfillStore = (*Store)(nil)
+var _ avalanchehistory.USBackfillStore = (*Store)(nil)
 
 // New returns a Store over a Firestore client. now stamps each write.
 func New(client *firestorerest.Client, now func() time.Time) *Store {
@@ -122,35 +122,42 @@ func (s *Store) CreateTiles(ctx context.Context, tiles []avalanchehistory.MapTil
 	return nil
 }
 
-// Progress returns how far a country's backfill has come, or a zero Progress when it has not begun.
-func (s *Store) Progress(ctx context.Context, country string) (avalanchehistory.Progress, error) {
+// Progress returns how far a backfill has come, or a zero Progress when it has not begun.
+func (s *Store) Progress(ctx context.Context, name string) (avalanchehistory.Progress, error) {
 	var p avalanchehistory.Progress
-	docs, err := s.client.GetDocuments(ctx, BackfillCollection, []string{country}, "nextDay", "lastDay")
+	docs, err := s.client.GetDocuments(ctx, BackfillCollection, []string{name}, "nextDay", "lastDay", "unreadSince")
 	if err != nil || len(docs) == 0 {
 		return p, err
 	}
 	var fields map[string]struct {
 		Text string `json:"stringValue"`
 	}
-	if err := json.Unmarshal(docs[country], &fields); err != nil {
-		return p, fmt.Errorf("firestorehistory: %s/%s could not be read", BackfillCollection, country)
+	if err := json.Unmarshal(docs[name], &fields); err != nil {
+		return p, fmt.Errorf("firestorehistory: %s/%s could not be read", BackfillCollection, name)
 	}
-	var nextErr, lastErr error
+	var nextErr, lastErr, unreadErr error
 	p.NextDay, nextErr = time.Parse(time.DateOnly, fields["nextDay"].Text)
 	p.LastDay, lastErr = time.Parse(time.DateOnly, fields["lastDay"].Text)
-	if err := errors.Join(nextErr, lastErr); err != nil {
-		return avalanchehistory.Progress{}, fmt.Errorf("firestorehistory: %s/%s has a bad day: %w", BackfillCollection, country, err)
+	if since := fields["unreadSince"].Text; since != "" {
+		p.UnreadSince, unreadErr = time.Parse(time.DateOnly, since)
+	}
+	if err := errors.Join(nextErr, lastErr, unreadErr); err != nil {
+		return avalanchehistory.Progress{}, fmt.Errorf("firestorehistory: %s/%s has a bad day: %w", BackfillCollection, name, err)
 	}
 	return p, nil
 }
 
-// SaveProgress writes how far a country's backfill has come, replacing what was there.
-func (s *Store) SaveProgress(ctx context.Context, country string, p avalanchehistory.Progress) error {
-	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(BackfillCollection, country), value{"fields": value{
+// SaveProgress writes how far a backfill has come, replacing what was there.
+func (s *Store) SaveProgress(ctx context.Context, name string, p avalanchehistory.Progress) error {
+	fields := value{
 		"nextDay":   text(p.NextDay.Format(time.DateOnly)),
 		"lastDay":   text(p.LastDay.Format(time.DateOnly)),
 		"updatedAt": timestamp(s.now()),
-	}})
+	}
+	if !p.UnreadSince.IsZero() {
+		fields["unreadSince"] = text(p.UnreadSince.Format(time.DateOnly))
+	}
+	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(BackfillCollection, name), value{"fields": fields})
 	if err != nil {
 		return err
 	}
@@ -206,6 +213,7 @@ func (s *Store) ZoneDays(ctx context.Context, country, centerID, zoneID, from, t
 type stored struct {
 	Text    string    `json:"stringValue"`
 	Integer int       `json:"integerValue,string"`
+	Boolean bool      `json:"booleanValue"`
 	Time    time.Time `json:"timestampValue"`
 	Map     struct {
 		Fields map[string]stored `json:"fields"`
@@ -230,7 +238,8 @@ func recordOf(f map[string]stored) avalanchehistory.Record {
 		return avalanchehistory.Band{Level: v.Map.Fields["level"].Integer, Given: v.Map.Fields["given"].Text}
 	}
 	return avalanchehistory.Record{
-		Country: f["country"].Text, CenterID: f["centerId"].Text, CenterName: f["centerName"].Text,
+		ProblemsSkipped: f["problemsSkipped"].Boolean,
+		Country:         f["country"].Text, CenterID: f["centerId"].Text, CenterName: f["centerName"].Text,
 		ZoneID: f["zoneId"].Text, ZoneName: f["zoneName"].Text, ProductID: f["productId"].Text,
 		ValidDay: f["validDay"].Text, TimeZone: f["timeZone"].Text,
 		IssuedAt: f["issuedAt"].Time, ValidFrom: f["validFrom"].Time, ValidUntil: f["validUntil"].Time,
@@ -288,7 +297,7 @@ func band(b avalanchehistory.Band) value {
 
 // document is the record in Firestore's JSON shape.
 func (s *Store) document(r avalanchehistory.Record) value {
-	return value{"fields": value{
+	document := value{
 		"country":    text(r.Country),
 		"centerId":   text(r.CenterID),
 		"centerName": text(r.CenterName),
@@ -311,5 +320,9 @@ func (s *Store) document(r avalanchehistory.Record) value {
 		}),
 		"bottomLine": text(r.BottomLine),
 		"recordedAt": timestamp(s.now()),
-	}}
+	}
+	if r.ProblemsSkipped {
+		document["problemsSkipped"] = value{"booleanValue": true}
+	}
+	return value{"fields": document}
 }

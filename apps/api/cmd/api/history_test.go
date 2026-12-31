@@ -266,6 +266,23 @@ func TestGetHistory_KeepsRatingsOffTheDangerScaleApart(t *testing.T) {
 	}
 }
 
+func TestGetHistory_GivenProblemsMediDidNotRead_ThenTheyAreNullAndNotEmpty(t *testing.T) {
+	app := newMeTestApp(t, authtest.Keys{})
+	app.historyService = &stubHistoryService{history: &history.History{StationStatus: history.StationNone, Days: []history.Day{
+		{Date: "2026-12-30", Avalanche: &history.Avalanches{Record: avalanchehistory.Record{ProblemsSkipped: true, BottomLine: "<p>x</p>"}}},
+		{Date: "2026-12-31", Avalanche: &history.Avalanches{}},
+	}}}
+	_, body := getHistory(t, app, "?latitude=37.9&longitude=-107.7&from=2026-12-30&to=2026-12-31")
+	days := body["days"].([]any)
+	unread := part(t, days[0].(map[string]any), "avalanche")
+	if p, has := unread["problems"]; !has || p != nil || unread["bottomLine"] != "<p>x</p>" {
+		t.Errorf("problems not read = %v, want null", unread)
+	}
+	if p, ok := part(t, days[1].(map[string]any), "avalanche")["problems"].([]any); !ok || len(p) != 0 {
+		t.Errorf("no problems listed = %v, want an empty list", p)
+	}
+}
+
 func TestGetHistory_Errors(t *testing.T) {
 	const good = "?latitude=37.9&longitude=-107.7&from=2026-12-01&to=2026-12-02"
 	for name, tc := range map[string]struct {

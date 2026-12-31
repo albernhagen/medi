@@ -1752,6 +1752,8 @@ export function toApiVideoSummary(body: unknown): ApiVideoSummary | null | undef
     dependsOn: line(body.dependsOn),
     changed: line(body.changed),
     windAndTemperature: line(body.windAndTemperature),
+    restOfState: line(body.restOfState),
+    state: line(body.state),
     video: { title, url, publishedAt },
   };
   return summary || videoLines(video).length > 0 ? video : undefined;

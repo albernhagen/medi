@@ -30,7 +30,13 @@ function run(args, saved) {
   }
   const result = spawnSync("bash", [script, ...args], {
     encoding: "utf8",
-    env: { PATH: `${dir}:${process.env.PATH}`, STUB: dir, IMAGE: "image@sha256:1", REGION: "r1" },
+    env: {
+      PATH: `${dir}:${process.env.PATH}`,
+      STUB: dir,
+      TMPDIR: dir,
+      IMAGE: "image@sha256:1",
+      REGION: "r1",
+    },
   });
   const read = (name) =>
     existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null;

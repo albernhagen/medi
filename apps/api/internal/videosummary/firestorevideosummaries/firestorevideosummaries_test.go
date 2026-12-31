@@ -48,7 +48,7 @@ func TestPutThenGet(t *testing.T) {
 	}
 	for i, content := range []videosummary.Content{
 		{Takeaway: "Invented snow.", Storms: []videosummary.Storm{{When: "Jan 1", What: "One."}, {When: "Jan 3", What: "Two."}},
-			Amounts: "An inch.", DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder."},
+			Amounts: "An inch.", DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder.", RestOfState: "Less up north."},
 		{Takeaway: "Only a takeaway."},
 		{Amounts: "Only a line."},
 		{},

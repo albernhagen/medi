@@ -229,6 +229,55 @@ func TestComposeShowsWhatChrisTomerSays(t *testing.T) {
 	}
 }
 
+func TestComposeShowsTheRestOfAStateOnce(t *testing.T) {
+	area := func(name string, v Video) AreaForecast {
+		fc := redMountainForecast()
+		fc.Video = &v
+		a := redMountain
+		a.Name = name
+		return AreaForecast{a, fc}
+	}
+	const label = "Rest of Colorado"
+	first := area("A", Video{Takeaway: "Snow for the San Juans.", Amounts: "A foot.", RestOfState: "The <b>north</b> does best.", State: "Colorado", Changed: "Slower."})
+	second := area("B", Video{Takeaway: "Snow for the Park Range.", Amounts: "An inch.", RestOfState: "The south misses out.", State: "Colorado"})
+	other := area("C", Video{Takeaway: "Dry.", RestOfState: "Less in the Wasatch.", State: "Utah"})
+	parts := func(list ...AreaForecast) map[string]string {
+		msg := compose(t, list...)
+		html, _ := visibleText(t, msg.HTML)
+		return map[string]string{"text": msg.Body, "html": html}
+	}
+	for name, part := range parts(second, other, first) {
+		inOrder(t, name, part, "Snow for the San Juans.", "How much", "A foot.", label, "The <b>north</b> does best.", "What changed", "Slower.",
+			"Snow for the Park Range.", "How much", "An inch.", "Dry.", "Rest of Utah", "Less in the Wasatch.")
+		if strings.Count(part, label) != 1 || strings.Contains(part, "The south misses out.") {
+			t.Errorf("%s part: want %q once, for the first area:\n%s", name, label, part)
+		}
+	}
+	// The first area with the line may not be the first with a video, and an area with only that line has no
+	// section when it is already shown.
+	bare := area("A", Video{Takeaway: "Snow for the San Juans.", State: "Colorado"})
+	only := area("D", Video{RestOfState: "Little anywhere.", State: "Colorado"})
+	for name, part := range parts(bare, second, only) {
+		inOrder(t, name, part, "Snow for the San Juans.", "Snow for the Park Range.", label, "The south misses out.")
+		if strings.Count(part, label) != 1 || strings.Contains(part, "Little anywhere.") || strings.Count(part, "What Chris Tomer says") != 2 {
+			t.Errorf("%s part: want the line once and two sections:\n%s", name, part)
+		}
+	}
+	// A quiet area has no block, so its line must not use up the state's one.
+	quiet := area("A", Video{RestOfState: "Hidden.", State: "Colorado"})
+	quiet.Forecast.Avalanche.Bands, quiet.Forecast.Outlook = []Band{{Name: "Above treeline", Level: 1}}, &Outlook{Snow3d: &SnowSpan{}}
+	for name, part := range parts(quiet, only) {
+		if !strings.Contains(part, "Quiet today: A.") || !strings.Contains(part, "Little anywhere.") || strings.Contains(part, "Hidden.") {
+			t.Errorf("%s part: want the line of the first area with a block:\n%s", name, part)
+		}
+	}
+	for name, part := range parts(area("A", Video{Takeaway: "Dry.", RestOfState: "Nameless."})) {
+		if strings.Contains(part, "Rest of") || strings.Contains(part, "Nameless.") {
+			t.Errorf("%s part has a line for no state", name)
+		}
+	}
+}
+
 var pxWidth = regexp.MustCompile(`(?i)(?:^|[;\s])(min-width|width)\s*:\s*([0-9.]+)px`)
 
 func TestComposeHasNoFixedWidthOver375px(t *testing.T) {
@@ -357,7 +406,7 @@ func longForecast() Forecast {
 	words := func(n int) string { return `"It isn't in yet"` + strings.Repeat(" snowy", n-4) }
 	storm := VideoStorm{When: "Late on Jan 2 to midday on Jan 4", What: words(20)}
 	fc.Video = &Video{Takeaway: words(30), Storms: []VideoStorm{storm, storm, storm, storm}, Amounts: words(35), DependsOn: words(35),
-		Changed: words(25), WindAndTemperature: words(30), URL: "https://www.youtube.com/watch?v=aaaaaaaaaa1",
+		Changed: words(25), WindAndTemperature: words(30), RestOfState: words(50), State: "British Columbia", URL: "https://www.youtube.com/watch?v=aaaaaaaaaa1",
 		PublishedAt: time.Date(2026, 12, 31, 2, 0, 0, 0, time.UTC), TimeZone: "America/Denver"}
 	var sections []TextSection
 	for _, n := range []struct {

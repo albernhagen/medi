@@ -1,6 +1,6 @@
 ---
 title: Ask again when a video summary's takeaway is refused, then show the lines without it
-status: proposed
+status: proposed; "a missing takeaway is asked for again" amended by ADR-0321 (not when he speaks only of the rest of the state)
 date: 2026-12-31
 ---
 

@@ -18,9 +18,9 @@ CAIC's Regional Discussion is never in it: the summary is shared, and that text 
 
 The `history` section comes from what Medi stored and from the nearest snow station, through the service behind [`GET /history`](area-history.md). It calls no avalanche center and no weather model.
 
-- `days`: 7 entries, oldest first. Each has the danger by band, the problems' names (at most 6), and the station's new snow, depth, low and high. `danger` is null when no stored forecast rates the day, `problems` when no forecast is stored.
+- `days`: 7 entries, oldest first. Each has the danger by band, the problems' names (at most 6), and the station's new snow, depth, low and high. `danger` is null when no stored forecast rates the day, `problems` when no forecast is stored or Medi stored it without reading its problems.
 - `station`: the station's name. Its distance is left out, as two areas that share a summary would differ in it.
-- `problemRuns`: for each current problem, `firstListed` (the first of these days that lists it, or the current forecast's day) and `daysInARow`, which counts the current forecast as day 1. A day with no stored forecast ends the run and sets `mayBeLonger`. So does the start of the 7 days.
+- `problemRuns`: for each current problem, `firstListed` (the first of these days that lists it, or the current forecast's day) and `daysInARow`, which counts the current forecast as day 1. A day with no stored forecast, or with `problems` null, ends the run and sets `mayBeLonger`. So does the start of the 7 days.
 - `avalancheTrend` (danger and problems) and `stationTrend` (snow and temperature): `available`, or "no trend is available: fewer than 3 of the days have data". A day counts for the first when its forecast rates a band, for the second when the station has any of the four values. Without an avalanche trend, `problemRuns` is empty.
 - With no current danger rating (the avalanche forecast failed, is missing, expired or off-season, or rates no band for its day), `avalancheTrend` says "no trend is available: there is no current danger rating, so past danger and problems are left out". Then `danger` and `problems` are null on all 7 days. The station's values and `stationTrend` stay.
 

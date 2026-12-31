@@ -46,8 +46,10 @@ type PastDay struct {
 type PastAvalanche struct {
 	// Danger is nil when the forecast doesn't rate the day.
 	Danger *avalanche.DangerRating
-	// Problems are the names of the problems it listed.
-	Problems []string
+	// Problems are the names of the problems it listed. ProblemsUnknown means Medi stored the forecast without
+	// reading them, so none here says nothing.
+	Problems        []string
+	ProblemsUnknown bool
 }
 
 // HistorySection is the days before the one the current avalanche forecast is for. It holds no distance to
@@ -71,7 +73,7 @@ type HistoryDay struct {
 	// Danger is null when no stored forecast rates the day, never Low. Danger and Problems are null on every
 	// day with TrendNoCurrent.
 	Danger *HistoryDanger `json:"danger"`
-	// Problems is null when no forecast is stored, and empty when the forecast listed none.
+	// Problems is null when no forecast is stored or its problems were never read, and empty when the forecast listed none.
 	Problems []string `json:"problems"`
 	// NewSnowIn, DepthIn, LowF and HighF were measured at the station.
 	NewSnowIn *float64 `json:"newSnowIn"`
@@ -92,9 +94,10 @@ type ProblemRun struct {
 	Name string `json:"name"`
 	// FirstListed is the earliest of the section's days that lists it, or the current forecast's day.
 	FirstListed string `json:"firstListed"`
-	// DaysInARow counts back from the current forecast, which is day 1. A day with no stored forecast ends it.
+	// DaysInARow counts back from the current forecast, which is day 1. A day whose problems aren't
+	// known ends it: one with no stored forecast, or one stored without its problems.
 	DaysInARow int `json:"daysInARow"`
-	// MayBeLonger is true when Medi has no forecast for the day before the run.
+	// MayBeLonger is true when Medi doesn't know the problems of the day before the run.
 	MayBeLonger bool `json:"mayBeLonger"`
 }
 
@@ -192,7 +195,9 @@ func mapHistory(h *RecentHistory, dates []string, before string, current []Probl
 			measured++
 		}
 		if av := past.Avalanche; av != nil {
-			day.Problems = labels(av.Problems, MaxProblems)
+			if !av.ProblemsUnknown {
+				day.Problems = labels(av.Problems, MaxProblems)
+			}
 			if d := av.Danger; d != nil {
 				day.Danger = &HistoryDanger{Upper: band(d.Upper, d.UpperDetail), Middle: band(d.Middle, d.MiddleDetail), Lower: band(d.Lower, d.LowerDetail)}
 				if max(day.Danger.Upper.Level, day.Danger.Middle.Level, day.Danger.Lower.Level) > 0 {
@@ -232,7 +237,7 @@ func problemRun(name string, byDate map[string]PastDay, dates []string, before s
 			continue
 		}
 		if inRun {
-			inRun, run.MayBeLonger = false, av == nil
+			inRun, run.MayBeLonger = false, av == nil || av.ProblemsUnknown
 		}
 	}
 	return run

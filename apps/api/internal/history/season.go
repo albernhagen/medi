@@ -45,7 +45,8 @@ type ProblemRun struct {
 	// FirstDay is the first day of the range it was listed.
 	FirstDay string
 	// CurrentDays is how many days in a row it has been listed, counted back from the last day with a
-	// forecast; 0 when that forecast doesn't list it. A day with no stored forecast ends the run.
+	// forecast; 0 when that forecast doesn't list it. A day with no stored forecast ends the run, but doesn't
+	// make it 0. A day whose problems Medi never read (ProblemsSkipped) counts as one with no forecast.
 	CurrentDays int
 }
 
@@ -89,7 +90,7 @@ func problemRuns(days []Day) []ProblemRun {
 	before := map[string]bool{}
 	for _, d := range days {
 		listed := map[string]bool{}
-		if d.Avalanche != nil {
+		if d.Avalanche != nil && !d.Avalanche.ProblemsSkipped {
 			for _, p := range d.Avalanche.Problems {
 				key := cmp.Or(p.Type, p.Name)
 				if key == "" || listed[key] {
