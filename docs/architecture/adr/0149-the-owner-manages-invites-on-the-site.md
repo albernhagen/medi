@@ -1,6 +1,6 @@
 ---
 title: The owner manages the invite list on the site, and each new person gets a welcome email
-status: accepted
+status: accepted; its use of GET /me only to show the link amended by ADR-0220
 date: 2026-12-30
 ---
 

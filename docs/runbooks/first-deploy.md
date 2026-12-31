@@ -296,7 +296,7 @@ grep -rq MEDI_GOOGLE_CLIENTSECRET apps/web/app apps/web/lib && echo ready
 
 ## Step 11: invite people
 
-The list is in Firestore, and only you can change it. Add yourself first, from `apps/api`. After that, invite people on the site: open Areas, then "Invite people to Medi" ([invites](../features/invites.md)). The link shows for `owner_email` in `terraform.tfvars`, or `alert_email` when that is empty.
+The list is in Firestore, and only you can change it. Add yourself first, from `apps/api`. After that, invite people on the site: open Areas, then "Admin" ([invites](../features/invites.md)). The link shows for `owner_email` in `terraform.tfvars`, or `alert_email` when that is empty.
 
 ```sh
 export GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)   # lasts an hour

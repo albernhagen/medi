@@ -3374,7 +3374,7 @@ body:has(.sign-in-door) {
   margin-top: var(--space-3);
 }
 
-/* The owner's invites page (MEDI-362) lists people with these rules and the shared form. */
+/* The invite list on the owner's Admin page (MEDI-362) uses these rules and the shared form. */
 .area-list {
   display: grid;
   list-style: none;
@@ -3388,11 +3388,11 @@ body:has(.sign-in-door) {
   border-top: 1px solid var(--rule);
 }
 
-.invites-link {
+.admin-link {
   margin-top: var(--space-6);
 }
 
-.invites-link a {
+.admin-link a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -3408,6 +3408,30 @@ body:has(.sign-in-door) {
 .invite-own {
   margin: 0;
   padding-bottom: var(--space-4);
+}
+
+/* One section of the Admin page (MEDI-606): flat on the ground under a 1 px rule. */
+.admin-section {
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--rule);
+}
+
+.admin-section > h2 {
+  margin-bottom: var(--space-3);
+}
+
+.admin-section h3 {
+  margin: 0;
+  font-size: var(--text-label);
+}
+
+/* A section heading is 24 px on a phone and 28 px above it (design.md, Type). */
+@media (min-width: 701px) {
+  .admin-section > h2 {
+    font-size: var(--text-h2);
+    line-height: 1.2;
+  }
 }
 
 /* The comparison table (MEDI-318): one row per area on the ground, a 1 px rule between rows, as
