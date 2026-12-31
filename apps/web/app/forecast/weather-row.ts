@@ -63,6 +63,12 @@ export function weatherCellHours(pixelsPerHour: number): number {
 
 const middleOf = (values: Value[]) => spread(values)?.middle ?? null;
 
+/** The middle of the models has at least RAIN_HOUR_INCHES of rain in the hour. */
+export function isRainyHour(models: ModelSeries[], i: number): boolean {
+  const rain = middleOf(models.map((m) => m.hours[i]?.rainWater ?? null));
+  return rain !== null && rain >= RAIN_HOUR_INCHES;
+}
+
 /**
  * The condition over a run of hours, from the models in consensus (snow, rain) and the point's own
  * values (cloud, visibility and weather code, from Open-Meteo's best match). The worst weather in
@@ -76,10 +82,7 @@ export function weatherOver(hourly: HourlyForecast, block: HourBlock): WeatherKi
   const code = (i: number) => hourly.weatherCode[i] ?? null;
   if (hours.some((i) => THUNDER_CODES.has(code(i) ?? -1))) return "thunder";
   const snowy = hours.filter((i) => isSnowyHour(models, i));
-  const rainy = hours.some((i) => {
-    const rain = middleOf(models.map((m) => m.hours[i]?.rainWater ?? null));
-    return rain !== null && rain >= RAIN_HOUR_INCHES;
-  });
+  const rainy = hours.some((i) => isRainyHour(models, i));
   if (snowy.length > 0 && rainy) return "rain-and-snow";
   if (snowy.length > 0) {
     const rate = Math.max(

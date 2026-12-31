@@ -88,7 +88,7 @@ describe("weather row", () => {
   it("GivenTheStakeOnASnowyCell_WhenRead_ThenTheReadingSaysTheConditionAndTheChance", () => {
     const text = plain(weatherRow(field()));
     expect(text).toMatch(
-      /^Weather(Light snow|Snow|Heavy snow|Rain and snow)Chance of precipitation \d+%/,
+      /^Weather and light(Light snow|Snow|Heavy snow|Rain and snow)Chance of precipitation \d+%/,
     );
   });
 });
