@@ -5,6 +5,7 @@ package bcsnow
 import (
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,6 +38,22 @@ func TestClient_Integration(t *testing.T) {
 	}
 	if len(history) > 0 {
 		t.Logf("%d days of record for 2A06P, %s to %s", len(history), history[0].Date, history[len(history)-1].Date)
+	}
+}
+
+// TestDailySeason_Integration checks that the depth, water and temperature files start on October 1, so a
+// station's whole season can be shown by day (MEDI-682).
+func TestDailySeason_Integration(t *testing.T) {
+	c := NewClient(slog.New(slog.NewTextHandler(os.Stderr, nil)), "medi-integration-test")
+	got, err := c.DailySeason("2A06P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%d days; depth from %s, water from %s, temperature from %s", len(got.Days), got.DepthFrom, got.WaterFrom, got.TempFrom)
+	for _, from := range []string{got.DepthFrom, got.WaterFrom, got.TempFrom} {
+		if !strings.HasSuffix(from, "-10-01") {
+			t.Errorf("a file starts on %q, want October 1", from)
+		}
 	}
 }
 

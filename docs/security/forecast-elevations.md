@@ -14,8 +14,9 @@ Covers the forecast page's `elevation` address parameter, the "Edit elevations" 
 
 - **The address can't choose what the API is asked.** The `elevation` value must be a whole number of feet from 0 to 20,500 and one of the user's own area's elevations; anything else shows the place's own and sends no `elevationFeet`.
 - **Untrusted rows.** The server action reads at most 3 rows of short text, checks the area ID against the plain ID pattern before it reaches a URL, and checks labels and feet as the API does. The API checks again and writes only under the caller's `users/{uid}`.
-- **Untrusted answers.** The client reads the API's elevations (at most 3, labels at most 200 characters, feet 0 to 20,500) and the forecast's notes (at most 5, each at most 400 characters). An odd elevation makes the whole answer unreadable; an odd note is dropped. Labels and notes render as React text, never HTML.
+- **Untrusted answers.** The client reads the API's elevations (at most 3, labels at most 200 characters, feet 0 to 20,500) and the forecast's notes (at most 5, each at most 400 characters). An odd label or height makes the whole answer unreadable; an odd snow window on the glance is a dash, and an odd note is dropped. Labels and notes render as React text, never HTML.
 - **No new spend.** The glance's other elevations and the forecast at another elevation reuse the forecast already read for the place's own, so no number of elevations or switches costs an Open-Meteo call.
+- **Open rows** (MEDI-637). The tab's session storage holds only the ids of the areas whose elevation rows are open. It is read as untrusted: anything but a list of text means none are open, and an id is only compared with the user's own areas.
 
 ## Open risks
 

@@ -3,6 +3,8 @@ package bcsnow
 import (
 	"math"
 	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -192,5 +194,151 @@ func TestParseWaterFile_RefusesABadHeaderAndTooManyRows(t *testing.T) {
 	s := f.stations["1A01P"]
 	if len(s.mm) != 3 || s.mm[0] != 1 || !math.IsNaN(float64(s.mm[1])) || s.mm[2] != 3 {
 		t.Errorf("series = %v from day %d", s.mm, s.first)
+	}
+}
+
+// seasonFile is a current-season file: one row an hour from October 1, 00:00 UTC, through hours rows, with
+// value's cell for station 2A06P. The header has a second, always empty station.
+func seasonFile(hours int, value func(at time.Time) string) []byte {
+	var b strings.Builder
+	b.WriteString("DATE(UTC),2A06P Mount Revelstoke,2B99P Stale Ridge\n")
+	for h := range hours {
+		at := time.Date(2026, 10, 1, h, 0, 0, 0, time.UTC)
+		b.WriteString(at.Format(timeLayout) + "," + value(at) + ",\n")
+	}
+	return []byte(b.String())
+}
+
+func parsed(t *testing.T, body []byte, f File, at time.Time) *table {
+	t.Helper()
+	tbl, err := parseReadings(body, f, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tbl
+}
+
+func TestParseReadings_LocalDaysHoldTheLastLowestAndHighestReading(t *testing.T) {
+	// Each cell is its hour at UTC-8, in degrees C, with 2 hours empty on October 2.
+	tbl := parsed(t, seasonFile(96, func(at time.Time) string {
+		local := at.In(snowpack.BCDayZone())
+		if local.Day() == 2 && local.Hour() >= 22 {
+			return ""
+		}
+		return strconv.Itoa(local.Hour() - 10)
+	}), AirTemp, sampleNow)
+	if tbl.firstFullDay != "2026-10-01" {
+		t.Errorf("first full day = %q, want 2026-10-01: the file starts at 16:00 on September 30", tbl.firstFullDay)
+	}
+	days := tbl.localDays["2A06P"]
+	// -10 to 13 C is 14 to 55.4 F.
+	if d := days["2026-10-01"]; d.count != 24 || d.low != 14 || d.high != 55.4 || d.last != 55.4 {
+		t.Errorf("October 1 = %+v, want 24 readings from 14 to 55.4 F", d)
+	}
+	if d := days["2026-10-02"]; d.count != 22 || d.high != 51.8 || d.last != 51.8 {
+		t.Errorf("October 2 = %+v, want 22 readings up to 51.8 F", d)
+	}
+}
+
+func TestParseReadings_PrecipitationKeepsNoLocalDays(t *testing.T) {
+	body := seasonFile(48, func(time.Time) string { return "10" })
+	for f, want := range map[File]int{SnowDepth: 1, SnowWater: 1, AirTemp: 1, Precipitation: 0} {
+		tbl := parsed(t, body, f, sampleNow)
+		if len(tbl.localDays) != want || len(tbl.daily["2A06P"]) == 0 {
+			t.Errorf("%s: local days of %d stations, want %d; %d UTC days", f, len(tbl.localDays), want, len(tbl.daily["2A06P"]))
+		}
+	}
+}
+
+func TestFirstFullDay(t *testing.T) {
+	for at, want := range map[string]string{
+		"2026-10-01 00:00": "2026-10-01", "2026-10-01 08:00": "2026-10-01", "2026-10-01 09:00": "2026-10-02",
+	} {
+		when, _ := time.Parse(timeLayout, at)
+		if got := firstFullDay(when); got != want {
+			t.Errorf("%s UTC: %s, want %s", at, got, want)
+		}
+	}
+}
+
+// seasonSource serves this season's three files for 2A06P, through 08:00 UTC on October 4, midnight in British
+// Columbia: 100 cm falling 1 cm a day, 200 mm rising 10 mm a day, and temperatures from 0 to -23 C each day,
+// with only 17 readings on October 2. The temperature file has no 2B99P column.
+func seasonSource(t *testing.T) *source {
+	t.Helper()
+	const hours = 3*24 + 8
+	local := func(at time.Time) time.Time { return at.In(snowpack.BCDayZone()) }
+	files := map[string][]byte{
+		"/data/SD.csv": seasonFile(hours, func(at time.Time) string { return strconv.Itoa(100 - local(at).Day()%30) }),
+		"/data/SW.csv": seasonFile(hours, func(at time.Time) string { return strconv.Itoa(200 + 10*(local(at).Day()%30)) }),
+		"/data/TA.csv": []byte(strings.ReplaceAll(string(seasonFile(hours, func(at time.Time) string {
+			if local(at).Day() == 2 && local(at).Hour() >= 17 {
+				return ""
+			}
+			return strconv.Itoa(-local(at).Hour())
+		})), ",2B99P Stale Ridge", "")),
+	}
+	s := &source{calls: map[string]int{}, fail: map[string]int{}}
+	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.calls[r.URL.Path]++
+		status := s.fail[r.URL.Path]
+		s.mu.Unlock()
+		body, ok := files[r.URL.Path]
+		switch {
+		case status != 0:
+			w.WriteHeader(status)
+		case !ok:
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			_, _ = w.Write(body)
+		}
+	}))
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+func TestDailySeason_GivesEachLocalDaysDepthWaterAndTemperatures(t *testing.T) {
+	now := time.Date(2026, 10, 4, 8, 30, 0, 0, time.UTC)
+	src := seasonSource(t)
+	c := testClient(src, &now)
+	got, err := c.DailySeason("2A06P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DepthFrom != "2026-10-01" || got.WaterFrom != "2026-10-01" || got.TempFrom != "2026-10-01" {
+		t.Errorf("held from %s, %s, %s; want 2026-10-01", got.DepthFrom, got.WaterFrom, got.TempFrom)
+	}
+	// 99 cm is 39.0 in, 210 mm is 8.3 in, 0 C is 32 F and -23 C is -9.4 F.
+	d := got.Days["2026-10-01"]
+	if d.DepthIn == nil || *d.DepthIn != 39 || d.WaterIn == nil || *d.WaterIn != 8.3 ||
+		d.HighF == nil || *d.HighF != 32 || d.LowF == nil || *d.LowF != -9.4 {
+		t.Errorf("October 1 = %+v", d)
+	}
+	// 17 of 24 readings are too few for a low and high; the depth still counts.
+	if d := got.Days["2026-10-02"]; d.LowF != nil || d.HighF != nil || d.DepthIn == nil {
+		t.Errorf("October 2 = %+v, want a depth and no temperatures", d)
+	}
+	// Three files serve every station, and a second station costs no call.
+	other, err := c.DailySeason("2B99P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.DepthFrom != "2026-10-01" || other.TempFrom != "" || len(other.Days) != 0 {
+		t.Errorf("Stale Ridge = %+v, want no days, and no temperatures held", other)
+	}
+	for _, f := range []string{"SD", "SW", "TA"} {
+		if n := src.count("/data/" + f + ".csv"); n != 1 {
+			t.Errorf("%s.csv: %d requests, want 1", f, n)
+		}
+	}
+}
+
+func TestDailySeason_FailsWhenAFileFails(t *testing.T) {
+	now := time.Date(2026, 10, 4, 8, 30, 0, 0, time.UTC)
+	src := seasonSource(t)
+	src.fail["/data/TA.csv"] = http.StatusServiceUnavailable
+	if _, err := testClient(src, &now).DailySeason("2A06P"); err == nil {
+		t.Error("want an error when the temperature file fails")
 	}
 }

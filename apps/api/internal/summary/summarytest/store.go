@@ -5,21 +5,29 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"time"
 
 	"medi/internal/firestorerest"
 	"medi/internal/summary"
 )
 
-// Store is a summary.Store in memory, with the same rules as the Firestore adapter: a key that is
-// not a Firestore document ID is an error. It keeps a JSON copy of each summary, so a caller's later change to
-// what it passed or got never reaches the store. When Err is set, Get and Put return it. The zero
-// value is ready to use and safe for concurrent use.
+// Store is a summary.Store in memory, with the same rules as the Firestore adapter: a key or date that
+// can't be in a Firestore document ID is an error. It keeps a JSON copy of each summary, so a caller's
+// later change to what it passed or got never reaches the store. When Err is set, every method returns
+// it. The zero value is ready to use and safe for concurrent use.
 type Store struct {
 	Err error
 
-	mu   sync.Mutex
-	docs map[string][]byte
-	puts int
+	mu    sync.Mutex
+	docs  map[string][]byte
+	dated map[string][]byte // share key + "_" + date
+	puts  int
+}
+
+// datedDoc adds the avoid list, which the JSON of summary.Conditions leaves out.
+type datedDoc struct {
+	Copy  summary.DatedCopy
+	Avoid []summary.Suggestion
 }
 
 var _ summary.Store = (*Store)(nil)
@@ -32,6 +40,17 @@ func checkKey(key string) error {
 		return errBadKey
 	}
 	return nil
+}
+
+func datedID(key, date string) (string, error) {
+	if err := checkKey(key); err != nil {
+		return "", err
+	}
+	if _, err := time.Parse(time.DateOnly, date); err != nil {
+		return "", errors.New("summarytest: date is not YYYY-MM-DD")
+	}
+	id := key + "_" + date
+	return id, checkKey(id)
 }
 
 // Get returns the summary stored under key.
@@ -77,7 +96,52 @@ func (s *Store) Put(_ context.Context, st summary.Stored) error {
 	return nil
 }
 
-// Puts returns how many summaries were stored.
+// GetDated returns the copy kept for key on date.
+func (s *Store) GetDated(_ context.Context, key, date string) (summary.DatedCopy, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err != nil {
+		return summary.DatedCopy{}, false, s.Err
+	}
+	id, err := datedID(key, date)
+	if err != nil {
+		return summary.DatedCopy{}, false, err
+	}
+	data, ok := s.dated[id]
+	if !ok {
+		return summary.DatedCopy{}, false, nil
+	}
+	var doc datedDoc
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return summary.DatedCopy{}, false, err
+	}
+	doc.Copy.Conditions.Avoid = doc.Avoid
+	return doc.Copy, true, nil
+}
+
+// PutDated keeps a copy of c under c.ShareKey and c.Date.
+func (s *Store) PutDated(_ context.Context, c summary.DatedCopy) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err != nil {
+		return s.Err
+	}
+	id, err := datedID(c.ShareKey, c.Date)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(datedDoc{Copy: c, Avoid: c.Conditions.Avoid})
+	if err != nil {
+		return err
+	}
+	if s.dated == nil {
+		s.dated = map[string][]byte{}
+	}
+	s.dated[id] = data
+	return nil
+}
+
+// Puts returns how many latest summaries were stored; dated copies don't count.
 func (s *Store) Puts() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()

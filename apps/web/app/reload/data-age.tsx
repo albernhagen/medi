@@ -1,6 +1,6 @@
 "use client";
 // When the page's data was loaded, with a Refresh button, near the top of the Areas and forecast
-// pages (MEDI-647). It also loads the data again, once, when the page is shown again and the data
+// pages (MEDI-647). The area page draws the same parts in its header (forecast/area-head.tsx). It also loads the data again, once, when the page is shown again and the data
 // is old. reload.ts decides; this reads the browser and does it. The reload is the app router's
 // refresh, which keeps the scroll position and what the page's components hold, such as the charts'
 // choices and a chosen row. Nothing here tries again by itself after a reload that failed; only the
@@ -38,21 +38,20 @@ async function reachable(): Promise<boolean> {
   }
 }
 
-export function DataAge({
-  loadedAt,
-  failed = false,
-  more,
-}: {
-  /** When the server loaded the page's data, ISO 8601. */
-  loadedAt: string;
-  /** The page's main data didn't load: the line says when Medi tried, not "Updated". */
-  failed?: boolean;
-  /** A short sentence after the time, such as the number of areas. */
-  more?: string | undefined;
-}) {
+/** What the time, the button and the note need from one place, wherever the page draws them. */
+export interface Reload {
+  /** The browser's clock, or null on the server and the first paint, so both draw the same time. */
+  now: Date | null;
+  running: boolean;
+  /** Why the data wasn't loaded again, in one sentence, or null. */
+  note: string | null;
+  press: () => void;
+}
+
+/** Loads the page's data again on a press, and by itself when an old page is shown again. */
+export function useReload(loadedAt: string): Reload {
   const router = useRouter();
   const [running, startReload] = useTransition();
-  // Null on the server and the first paint, so both draw the same time.
   const [now, setNow] = useState<Date | null>(null);
   const [note, setNote] = useState<keyof typeof NOTES | null>(null);
   const formOpen = useFormIsOpen();
@@ -143,26 +142,72 @@ export function DataAge({
   }, []);
 
   const shownNote = note === "form" && !formOpen ? null : note;
+  return { now, running, note: shownNote && NOTES[shownNote], press: () => ask("pressed") };
+}
+
+/** "Updated 6:55 AM", or "Tried 6:55 AM" when the page's main data didn't load. */
+export function LoadedTime({
+  loadedAt,
+  now,
+  failed = false,
+}: {
+  loadedAt: string;
+  now: Date | null;
+  failed?: boolean;
+}) {
+  return (
+    <>
+      {failed ? "Tried" : "Updated"}{" "}
+      <time dateTime={loadedAt}>{loadedText(loadedAt, now && { now })}</time>
+    </>
+  );
+}
+
+export function RefreshButton({ reload }: { reload: Reload }) {
+  return (
+    // aria-disabled, not disabled, so a keyboard press doesn't lose its place.
+    <button
+      type="button"
+      className="button-quiet refresh-button"
+      aria-disabled={reload.running || undefined}
+      aria-busy={reload.running || undefined}
+      onClick={reload.press}
+    >
+      {reload.running ? "Refreshing…" : "Refresh"}
+    </button>
+  );
+}
+
+/** The reason the data wasn't loaded again, announced when it changes. */
+export function ReloadNote({ reload }: { reload: Reload }) {
+  return (
+    <p className="data-age-note" role="status">
+      {reload.note}
+    </p>
+  );
+}
+
+export function DataAge({
+  loadedAt,
+  failed = false,
+  more,
+}: {
+  /** When the server loaded the page's data, ISO 8601. */
+  loadedAt: string;
+  /** The page's main data didn't load: the line says when Medi tried, not "Updated". */
+  failed?: boolean;
+  /** A short sentence after the time, such as the number of areas. */
+  more?: string | undefined;
+}) {
+  const reload = useReload(loadedAt);
   return (
     <div className="data-age">
       <p className="muted">
-        {failed ? "Tried" : "Updated"}{" "}
-        <time dateTime={loadedAt}>{loadedText(loadedAt, now && { now })}</time>
+        <LoadedTime loadedAt={loadedAt} now={reload.now} failed={failed} />
         {more ? `. ${more}` : null}
       </p>
-      {/* aria-disabled, not disabled, so a keyboard press doesn't lose its place. */}
-      <button
-        type="button"
-        className="button-quiet"
-        aria-disabled={running || undefined}
-        aria-busy={running || undefined}
-        onClick={() => ask("pressed")}
-      >
-        {running ? "Refreshing…" : "Refresh"}
-      </button>
-      <p className="data-age-note" role="status">
-        {shownNote ? NOTES[shownNote] : null}
-      </p>
+      <RefreshButton reload={reload} />
+      <ReloadNote reload={reload} />
     </div>
   );
 }

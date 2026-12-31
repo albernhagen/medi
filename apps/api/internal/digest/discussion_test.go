@@ -18,7 +18,8 @@ func disc(office, text string) *Discussion {
 func quietForecast() Forecast {
 	fc := redMountainForecast()
 	fc.Avalanche.Bands = []Band{{Name: "Above treeline", Level: 2}, {Name: "Near treeline", Level: 1}, {Name: "Below treeline", Level: 1}}
-	fc.Outlook = &Outlook{Snow24h: &SnowSpan{0, 0.2}, Snow3d: &SnowSpan{0, 0.8}, Snow7d: &SnowSpan{0, 0.9}}
+	fc.Outlook = &Outlook{Snow24h: snowSpan(0.1, 0, 0.1, 0.2), Snow3d: snowSpan(0.4, 0.2, 0.6, 0.8), Snow7d: snowSpan(0.5, 0.2, 0.7, 0.9)}
+	fc.DangerToday, fc.DangerTomorrow = 2, 1
 	return fc
 }
 
@@ -27,20 +28,23 @@ func TestIsQuietFollowsTheRule(t *testing.T) {
 		change func(*Forecast)
 		want   bool
 	}{
-		"quiet":                      {func(*Forecast) {}, true},
-		"danger 3 in one band":       {func(f *Forecast) { f.Avalanche.Bands[2].Level = 3 }, false},
-		"no rating in one band":      {func(f *Forecast) { f.Avalanche.Bands[0].Level = 0 }, true},
-		"no bands":                   {func(f *Forecast) { f.Avalanche.Bands = nil }, true},
-		"no current rating":          {func(f *Forecast) { f.Avalanche.Note = "Off-season."; f.Avalanche.Bands[0].Level = 4 }, true},
-		"a warning":                  {func(f *Forecast) { f.Warning = true }, false},
-		"an avalanche watch":         {func(f *Forecast) { f.Avalanche.Notices = []string{"Avalanche watch"} }, false},
-		"an alert":                   {func(f *Forecast) { f.Alerts = []Alert{{Type: "statement", Name: "special weather statement"}} }, false},
-		"alerts could not be read":   {func(f *Forecast) { f.AlertsNote = "Medi could not read the alerts." }, false},
-		"1 inch in 3 days":           {func(f *Forecast) { f.Outlook.Snow3d.HighIn = 1 }, false},
-		"no 3-day snow":              {func(f *Forecast) { f.Outlook.Snow3d = nil }, false},
-		"no outlook":                 {func(f *Forecast) { f.Outlook = nil }, false},
-		"forecast failed":            {func(f *Forecast) { f.Failed = true }, false},
-		"avalanche forecast not out": {func(f *Forecast) { f.NotOut = true }, false},
+		"quiet":                    {func(*Forecast) {}, true},
+		"danger 3 in one band":     {func(f *Forecast) { f.Avalanche.Bands[2].Level = 3 }, false},
+		"no rating in one band":    {func(f *Forecast) { f.Avalanche.Bands[0].Level = 0 }, true},
+		"no bands":                 {func(f *Forecast) { f.Avalanche.Bands = nil }, true},
+		"no current rating":        {func(f *Forecast) { f.Avalanche.Note = "Off-season."; f.Avalanche.Bands[0].Level = 4 }, true},
+		"a warning":                {func(f *Forecast) { f.Warning = true }, false},
+		"an avalanche watch":       {func(f *Forecast) { f.Avalanche.Notices = []string{"Avalanche watch"} }, false},
+		"an alert":                 {func(f *Forecast) { f.Alerts = []Alert{{Type: "statement", Name: "special weather statement"}} }, false},
+		"alerts could not be read": {func(f *Forecast) { f.AlertsNote = "Medi could not read the alerts." }, false},
+		// The rule reads the highest model, not the average or likely range the table shows (MEDI-638).
+		"highest model 1 inch in 3 days":    {func(f *Forecast) { f.Outlook.Snow3d = snowSpan(0.2, 0, 0.3, 1) }, false},
+		"highest model 0.99 inch in 3 days": {func(f *Forecast) { f.Outlook.Snow3d = snowSpan(0.98, 0.98, 0.99, 0.99) }, true},
+		"danger 4 tomorrow only":            {func(f *Forecast) { f.DangerTomorrow = 4 }, true},
+		"no 3-day snow":                     {func(f *Forecast) { f.Outlook.Snow3d = nil }, false},
+		"no outlook":                        {func(f *Forecast) { f.Outlook = nil }, false},
+		"forecast failed":                   {func(f *Forecast) { f.Failed = true }, false},
+		"avalanche forecast not out":        {func(f *Forecast) { f.NotOut = true }, false},
 	} {
 		fc := quietForecast()
 		c.change(&fc)
@@ -56,7 +60,7 @@ func TestComposeGivenAQuietAreaThenItHasARowAndANameInTheQuietLineButNoBlock(t *
 	msg := compose(t, AreaForecast{redMountain, red}, AreaForecast{Area{Name: "Alta"}, quietForecast()},
 		AreaForecast{Area{Name: "Brighton"}, quietForecast()})
 	rows := tableRows(t, msg.HTML)
-	if len(rows) != 4 || !strings.HasPrefix(rows[2][0], "Alta 2 Moderate") || rows[2][2] != "0–0.8″" {
+	if len(rows) != 4 || !strings.HasPrefix(rows[2][0], "Alta Today 2 Moderate") || rows[2][2] != "0.4″ 0.2–0.6″" {
 		t.Fatalf("rows %q, want a row for each quiet area", rows)
 	}
 	html, _ := visibleText(t, msg.HTML)
@@ -96,7 +100,7 @@ func whistlerForecast() Forecast {
 		Town: &TownForecast{Town: "Whistler", DistanceKm: 4, Periods: []TownPeriod{{Name: "Tonight", Text: "Snow. Low minus 5."}}},
 		Alerts: []Alert{{Type: "warning", Name: "snowfall warning", Text: "20 cm of snow expected."},
 			{Type: "statement", Name: "special weather statement", Text: "Heavy snow at times."}},
-		Outlook: &Outlook{Snow3d: &SnowSpan{0, 0.2}},
+		Outlook: &Outlook{Snow3d: snowSpan(0.1, 0, 0.1, 0.2)},
 		Weather: []WeatherDay{{Date: "2026-12-27", Today: true, SnowLowIn: f(0), SnowHighIn: f(0)}},
 	}
 }

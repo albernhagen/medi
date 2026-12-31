@@ -29,6 +29,8 @@ import {
   type SkyReading,
   type SnowBlockWords,
 } from "./hourly-charts";
+import type { ChartId } from "./hour-by-hour";
+import { NAME_ROOM } from "./model-lines";
 
 /**
  * The hour the stake starts at: the last hour of the day with the most snow (the largest middle
@@ -376,11 +378,28 @@ export function dotOrder(models: ModelReading[]): ModelReading[] {
 export const CARD_GAP = 14;
 export const CARD_WIDTH = 190;
 
-/** Where the card goes: right of the stake, or left of it when the right side has no room. */
-export function cardBox(x: number, width: number): { left: number } | { right: number } {
-  return x + CARD_GAP + CARD_WIDTH <= width
-    ? { left: x + CARD_GAP }
-    : { right: width - x + CARD_GAP };
+/** The px to keep free of the card at each edge of a chart, where its labels are held. */
+export interface EdgeRoom {
+  left: number;
+  right: number;
+}
+
+/**
+ * Where the card goes: right of the stake, or left of it before it would reach the labels at the
+ * right edge (MEDI-622). With the stake among an edge's own labels, the card stops short of them
+ * and so sits further from the stake than CARD_GAP. Null when the chart is too narrow for the card to clear both edges at
+ * every hour, so whether a chart has a card depends on its width and never on the hour.
+ */
+export function cardBox(
+  x: number,
+  width: number,
+  room: EdgeRoom,
+): { left: number } | { right: number } | null {
+  const reach = CARD_GAP + CARD_WIDTH;
+  if (room.left + room.right + 2 * reach > width) return null;
+  return x + reach <= width - room.right
+    ? { left: Math.max(room.left, x + CARD_GAP) }
+    : { right: Math.max(room.right, width - x + CARD_GAP) };
 }
 
 /** A day's snow from the lowest to the highest model, such as "0.7–7.9″". */
@@ -462,94 +481,56 @@ export function depthDomain(highs: number[]): { domain: [number, number]; ticks:
   return niceDomain(0, Math.max(10, ...highs), 3);
 }
 
-/** Half the stake's footprint: the pole is 8 px wide and the dots 12 px, so 7 px clears both. */
-const STAKE_CLEARANCE = 7;
 /**
  * Label widths in px, each a little over the text measured in Chromium at the charts' 14 px label
  * size (2026-12-29): the widest scale labels are "60 mph" at 47.7 and "100 mph" at 56.5; "Freezing,
- * 32°F" is 87.5; the snow total's long note is 209.2 and its short one 124.2. stake.test.ts pins
- * the note texts to their widths, so a reworded note fails until its width is measured again.
+ * 32°F" is 87.5; "This point, 11,122 ft" is about 150; the snow total's long note is 209.2 and its
+ * short one 124.2. stake.test.ts pins the note texts to their widths, so a reworded note fails until
+ * its width is measured again.
  */
-export const SCALE_LABEL_WIDTH = 58;
-export const FREEZING_LABEL_WIDTH = 100;
+const SCALE_LABEL_WIDTH = 58;
+const FREEZING_LABEL_WIDTH = 100;
+const ELEVATION_LABEL_WIDTH = 160;
 /** The snow total's notes, longest first: the first with room is drawn (the long one never on phones). */
 export const SOLID_NOTES = [
   { text: "Every model has at least this much", width: 215 },
   { text: "Every model has this", width: 128 },
 ] as const;
-/** How far a left-edge label sits from the chart's left edge. Drawing and placing share it. */
+/** How far a left-edge label sits from the chart's left edge. */
 export const LABEL_INSET = 4;
-/**
- * Where the freezing label starts when it moves to the left edge: past the temperature scale's own
- * label, which always sits there, so the two never share a spot.
- */
-export const FREEZING_LEFT_X = LABEL_INSET + SCALE_LABEL_WIDTH + 8;
 
-/** The spans, in px from the chart's left, that the stake and its readout box cover. */
-export function coveredSpans(stakeX: number, width: number, card: boolean): [number, number][] {
-  const spans: [number, number][] = [[stakeX - STAKE_CLEARANCE, stakeX + STAKE_CLEARANCE]];
-  if (card) {
-    const box = cardBox(stakeX, width);
-    const left = "left" in box ? box.left : width - box.right - CARD_WIDTH;
-    spans.push([left, left + CARD_WIDTH]);
-  }
-  return spans;
-}
+const SCALE_ROOM = LABEL_INSET + SCALE_LABEL_WIDTH;
 
 /**
- * The span a label of `labelWidth` px takes on an edge. `leftX` is where it starts on the left
- * edge, for a label drawn further in than LABEL_INSET.
+ * The room each chart's labels take at its edges (MEDI-622). Every label keeps one edge, whatever
+ * hour is chosen: the scale's on the right, or on the left where the freezing label has the right;
+ * line names on the right; the sky's row names on the left.
  */
-export function labelSpan(
-  side: "left" | "right",
-  width: number,
-  labelWidth: number,
-  leftX = LABEL_INSET,
-): [number, number] {
-  const from = side === "left" ? leftX : width - LABEL_INSET - labelWidth;
-  return [from, from + labelWidth];
-}
-
-/**
- * Which edge a label of `labelWidth` px sits on, so neither the stake nor its card covers it. The
- * `preferred` edge wins when it is clear; otherwise the other one; if neither is, the preferred.
- * `card` says whether the readout box is drawn (phones show the readings above the charts).
- * `leftX` is where the label is drawn on the left edge, so the span checked is the span drawn.
- */
-export function labelSide(
-  stakeX: number,
-  width: number,
-  labelWidth: number,
-  preferred: "left" | "right",
-  card: boolean,
-  leftX = LABEL_INSET,
-): "left" | "right" {
-  const blocked = coveredSpans(stakeX, width, card);
-  const clear = (side: "left" | "right") => {
-    const [from, to] = labelSpan(side, width, labelWidth, leftX);
-    return blocked.every(([a, b]) => to <= a || from >= b);
-  };
-  const other = preferred === "left" ? "right" : "left";
-  return clear(preferred) || !clear(other) ? preferred : other;
-}
+export const EDGE_ROOM: Readonly<Record<ChartId, EdgeRoom>> = {
+  snow: { left: 0, right: SCALE_ROOM },
+  snowfall: { left: 0, right: SCALE_ROOM },
+  temperature: { left: SCALE_ROOM, right: LABEL_INSET + FREEZING_LABEL_WIDTH },
+  freezing: { left: SCALE_ROOM, right: LABEL_INSET + ELEVATION_LABEL_WIDTH },
+  wind: { left: 0, right: SCALE_ROOM },
+  sky: { left: NAME_ROOM, right: 0 },
+  depth: { left: 0, right: SCALE_ROOM },
+};
 
 /**
  * The right edge for the snow total's note, "Every model has at least this much": the rightmost
- * spot where the solid shading under every model is `minHeight` px tall across the whole text, and
- * the stake stays off it. `heights` is that shading's height at each `xs`. Null: no room for it.
+ * spot where the solid shading under every model is `minHeight` px tall across the whole text.
+ * `heights` is that shading's height at each `xs`. Null: no room for it.
  */
 export function solidLabelRight(
   xs: number[],
   heights: (number | null)[],
   textWidth: number,
   minHeight: number,
-  stakeX: number,
 ): number | null {
   for (let i = xs.length - 1; i >= 0; i -= 1) {
     const right = xs[i]! - 10;
     const left = right - textWidth;
     if (left < 0) break;
-    if (stakeX + STAKE_CLEARANCE > left && stakeX - STAKE_CLEARANCE < right) continue;
     const inside = xs.flatMap((x, j) => (x >= left && x <= right ? [heights[j] ?? 0] : []));
     if (inside.length > 0 && inside.every((h) => h >= minHeight)) return right;
   }

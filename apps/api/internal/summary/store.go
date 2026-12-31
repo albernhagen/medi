@@ -73,13 +73,35 @@ type Stored struct {
 	Forecast ForecastRef
 }
 
-// Store keeps one summary per share key in storage every API instance shares. Adapters:
-// internal/summary/firestoresummaries; summarytest.Store is the fake.
+// DatedCopy is the last summary made for one share key on one local date, kept for good so a past day
+// can be opened later (MEDI-676, ADR-0254).
+type DatedCopy struct {
+	ShareKey string
+	// Date is the first day of the summary's input, YYYY-MM-DD in the area's time zone.
+	Date string
+	// Conditions are the ones shown when the summary was made. Unlike Stored, Avoid is kept: the
+	// center's forecast it was built from is gone when the day is opened again.
+	Conditions Conditions
+	// InputHash is the bundle hash the summary was made from.
+	InputHash string
+	// MadeAt is when the summary was made.
+	MadeAt time.Time
+}
+
+// Store keeps the latest summary per share key, and one copy per share key and local date, in storage
+// every API instance shares. Adapters: internal/summary/firestoresummaries; summarytest.Store is the
+// fake.
 type Store interface {
 	// Get returns the stored summary for key; found is false when there is none.
 	Get(ctx context.Context, key string) (s Stored, found bool, err error)
 	// Put stores s under s.ShareKey, replacing what was there.
 	Put(ctx context.Context, s Stored) error
+	// GetDated returns the copy kept for key on date (YYYY-MM-DD); found is false when there is none. A
+	// key or date that can't be part of a document ID is an error.
+	GetDated(ctx context.Context, key, date string) (c DatedCopy, found bool, err error)
+	// PutDated keeps c under c.ShareKey and c.Date, replacing that date's copy only. A key or date that
+	// can't be part of a document ID is an error.
+	PutDated(ctx context.Context, c DatedCopy) error
 }
 
 // Status says what an Answer holds.
@@ -119,6 +141,10 @@ var ErrNoShareKey = errors.New("summary bundle has no share key")
 // ErrNotStored means a new summary was made and is in the Answer, but the store refused it.
 var ErrNotStored = errors.New("summary not stored")
 
+// ErrDatedNotStored means a new summary was made, stored as the latest and is in the Answer, but the
+// store refused its dated copy. The next request reuses the stored summary, so it costs no call.
+var ErrDatedNotStored = errors.New("dated copy of the summary not stored")
+
 // Service gives every area with the same share key the same summary, and calls the summarizer
 // only when no usable summary is stored (MEDI-184, ADR-0084).
 type Service struct {
@@ -142,12 +168,12 @@ func NewService(store Store, writer *Writer, now func() time.Time, minAge time.D
 // bundle's and current, and its input hash matches b's or it was made today and is younger than the
 // minimum age.
 // Otherwise it makes one call, at most one per share key at a time in this process, and stores the
-// result. While b's own avalanche forecast is expired it makes no call and answers
+// result, with a copy under b's first day. While b's own avalanche forecast is expired it makes no call and answers
 // StatusOutOfDate. When the call fails it falls back to the stored summary if its forecast is still current,
 // and makes no other call for that key for failureWait.
 //
 // It returns an error, and makes no call, when b has no share key or the store can't be read. On
-// ErrNotStored the Answer still holds the new summary.
+// ErrNotStored and ErrDatedNotStored the Answer still holds the new summary.
 func (s *Service) Get(ctx context.Context, b *Bundle) (Answer, error) {
 	if b == nil || b.ShareKey == "" {
 		return Answer{}, ErrNoShareKey
@@ -195,6 +221,13 @@ func (s *Service) Get(ctx context.Context, b *Bundle) (Answer, error) {
 	made.Conditions.Avoid = nil // built from the center's forecast each time a summary is served
 	if err := s.store.Put(ctx, made); err != nil {
 		return answer, fmt.Errorf("%w: %v", ErrNotStored, err)
+	}
+	dated := DatedCopy{ShareKey: made.ShareKey, Conditions: *answer.Conditions, InputHash: made.InputHash, MadeAt: made.MadeAt}
+	if len(b.Days) > 0 { // without a day the store refuses the copy
+		dated.Date = b.Days[0]
+	}
+	if err := s.store.PutDated(ctx, dated); err != nil {
+		return answer, fmt.Errorf("%w: %v", ErrDatedNotStored, err)
 	}
 	return answer, nil
 }

@@ -1,6 +1,6 @@
 ---
 title: Per-day snowfall ranges come from each member's day total
-status: proposed
+status: proposed; its 23 or 25 hours on a clock change superseded by ADR-0249
 date: 2026-12-30
 ---
 

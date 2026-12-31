@@ -3,9 +3,11 @@
 // saved area, every column a sort button, names A to Z until the user picks a sort, which
 // is kept on the device. Each row's glance is a promise from the Next.js server (the browser never
 // calls the API, ADR-0032): a row streams in on its own behind a placeholder of its own height, and
-// the table re-sorts as rows arrive. Where eight columns don't fit, Snow, Safety, Freezing level and
-// Snowpack buttons choose which column group shows beside the Area column. Choosing a row marks its
-// pin on the map, and a chosen pin marks its row (MEDI-322, area-choice.tsx).
+// the table re-sorts as rows arrive. Where the seven columns don't fit, Snow and Snowpack buttons
+// choose which column group shows beside the Area column, which then holds the danger. An area's row
+// shows its default elevation (MEDI-652); its other elevations are rows of their own under it, opened
+// from its button (MEDI-637). Choosing a row
+// marks its pin on the map, and a chosen pin marks its row (MEDI-322, area-choice.tsx).
 import { Suspense, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { Measure } from "../../components/measure";
 import { tooManyRequestsText } from "../../lib/rate-limit";
@@ -14,54 +16,63 @@ import { areaForecastPath, type ApiArea } from "./areas";
 import { MAP_ID } from "./areas-map";
 import {
   areaFacts,
+  bandLevel,
   COLUMN_GROUPS,
   COLUMNS,
   DEFAULT_SORT,
-  elevationLines,
-  freezingAgainstArea,
-  freezingText,
+  goodSnowReason,
   GROUP_LABELS,
+  hasRatedDay,
   highestDanger,
   leadSentence,
+  mainSnowCell,
   measuredSnowText,
+  moreElevationsText,
   nextSort,
+  readOpenAreas,
   readSort,
   ROW_FAILED_MESSAGE,
-  snowCellText,
+  SAME,
   snowpackCell,
   snowpackSources,
   sortRows,
+  subRows,
+  toggleOpen,
   warningWords,
+  weekScale,
   windowOf,
+  writeOpenAreas,
   writeSort,
   type AreaSort,
   type Column,
   type ColumnGroup,
   type CompareRow,
+  type SnowCell as SnowCellWords,
+  type SnowWindow,
   type SortKey,
+  type SubRow,
 } from "./compare";
 import {
   dangerLine,
   DANGER_WORDS,
   type ApiBandDangers,
   type ApiGlance,
+  type ApiSnowRange,
   type GlanceResult,
 } from "./glance";
 import { isPending, useLoadedGlances, type Glances } from "./loaded-glances";
 
-/** The browser's localStorage, or null on the server or when reading it throws. */
-function storage(): Storage | null {
+/** The browser's storage for the device or this tab; null on the server or when reading it throws. */
+function storage(kind: "localStorage" | "sessionStorage"): Storage | null {
   try {
-    return typeof localStorage === "undefined" ? null : localStorage;
+    return typeof window === "undefined" ? null : window[kind];
   } catch {
     return null;
   }
 }
 
-/** The class that ties a cell to its column group, which phones show one at a time. */
-function groupClass(column: Column): string {
-  return column.group ? `col-${column.group}` : "col-area";
-}
+/** The class that ties a cell to its column group, which a narrow table shows one at a time. */
+const groupClass = (column: Column): string => `col-${column.group}`;
 
 const column = (key: SortKey): Column => COLUMNS.find((c) => c.key === key) ?? COLUMNS[0]!;
 
@@ -71,7 +82,7 @@ function sortWords(sort: AreaSort): string {
   return sort.direction === "ascending" ? "least first" : "most first";
 }
 
-/** One cell's lines: every cell holds three, so a placeholder row is as tall as a loaded one. */
+/** One cell's lines: every cell of an area's own row holds at least three, loading or loaded. */
 function Lines({ children }: { children?: ReactNode }) {
   return <span className="cell-lines">{children}</span>;
 }
@@ -80,68 +91,46 @@ function Quiet({ children }: { children: ReactNode }) {
   return <span className="muted">{children}</span>;
 }
 
-/** A day's three bands as a small mark, top band first. The words beside it carry the meaning. */
-function DangerMark({ day }: { day: ApiBandDangers }) {
-  return (
-    <span className="danger-mark" aria-hidden="true">
-      {[day.above, day.near, day.below].map((level, i) => (
-        <span
-          key={i}
-          className={level !== null && level >= 1 && level <= 5 ? `danger-swatch-${level}` : ""}
-        />
-      ))}
-    </span>
-  );
-}
-
 function DangerDay({ label, day }: { label: string; day: ApiBandDangers | null }) {
   const level = highestDanger(day);
-  if (!day || level === null) {
-    return (
-      <span className="danger-line">
-        <span className="danger-when muted">{label}</span> <Quiet>No rating</Quiet>
-      </span>
-    );
-  }
   return (
     <span className="danger-line">
       <span className="danger-when muted">{label}</span>{" "}
-      <span className="danger-rating">
-        <DangerMark day={day} />
+      {level === null ? (
+        <Quiet>No rating</Quiet>
+      ) : (
         <strong>
-          {level} {DANGER_WORDS[level - 1]}
+          <span className={`danger-chip danger-swatch-${level}`}>{level}</span>{" "}
+          {DANGER_WORDS[level - 1]}
         </strong>
-      </span>
+      )}
     </span>
   );
 }
 
-/** Today's and tomorrow's danger with today's problems, or the center's answer in words. */
-function DangerCell({ glance }: { glance: ApiGlance }) {
-  const { avalanche } = glance;
-  if (highestDanger(avalanche.today) !== null) {
+/**
+ * Today's and tomorrow's danger with the problems when either day is rated (an evening forecast
+ * starts tomorrow), or the center's answer in words.
+ */
+function DangerLines({ avalanche }: { avalanche: ApiGlance["avalanche"] }) {
+  if (hasRatedDay(avalanche)) {
     return (
-      <Lines>
+      <>
         <DangerDay label="Today" day={avalanche.today} />
         <DangerDay label="Tomorrow" day={avalanche.tomorrow} />
         {avalanche.problems.length > 0 ? <Quiet>{avalanche.problems.join(", ")}</Quiet> : null}
-      </Lines>
+      </>
     );
   }
   // No band ratings: the same words as the forecast page, a colour only beside a rating.
   const line = dangerLine(avalanche);
+  if (line.level === null) return <Quiet>{line.lead}</Quiet>;
   return (
-    <Lines>
-      {line.level === null ? (
-        <Quiet>{line.lead}</Quiet>
-      ) : (
-        <span className="danger-line danger-line-words">
-          <span className={`glance-swatch danger-swatch-${line.level}`} aria-hidden="true" />
-          {line.lead} <strong>{line.rating}</strong>
-          {line.tail ? <Quiet>. {line.tail}</Quiet> : null}
-        </span>
-      )}
-    </Lines>
+    <span className="danger-line danger-line-words">
+      <span className={`glance-swatch danger-swatch-${line.level}`} aria-hidden="true" />
+      {line.lead} <strong>{line.rating}</strong>
+      {line.tail ? <Quiet>. {line.tail}</Quiet> : null}
+    </span>
   );
 }
 
@@ -160,45 +149,36 @@ function SnowpackCell({ glance }: { glance: ApiGlance }) {
   );
 }
 
-/** Today's and tomorrow's freezing level, each lowest to highest, then how today sits against the area. */
-function FreezingCell({ glance }: { glance: ApiGlance }) {
-  if (glance.weather.status !== "ok") {
-    return (
-      <Lines>
-        <Quiet>{freezingText(glance, "freezingToday")}</Quiet>
-      </Lines>
-    );
-  }
-  const against = freezingAgainstArea(glance);
+/** The 7-day likely range as a bar on the scale every row shares, so the column reads at a glance. */
+function SnowBar({ week, scale }: { week: ApiSnowRange | null; scale: number }) {
+  if (!week?.likely) return null;
+  const { low, high } = week.likely;
+  const top = Math.max(scale, high, 0.1);
   return (
-    <Lines>
-      <span className="danger-line">
-        <span className="danger-when muted">Today</span>{" "}
-        <span className="freezing-feet">{freezingText(glance, "freezingToday")}</span>
-      </span>
-      <span className="danger-line">
-        <span className="danger-when muted">Tomorrow</span>{" "}
-        <span className="freezing-feet">{freezingText(glance, "freezingTomorrow")}</span>
-      </span>
-      {against ? <Quiet>{against}</Quiet> : null}
-    </Lines>
+    <span className="snow-bar" aria-hidden="true">
+      <span style={{ left: `${(low / top) * 100}%`, width: `${((high - low) / top) * 100}%` }} />
+    </span>
   );
 }
 
-/** The 7-day range as a bar against the snowiest area, so the column reads at a glance. */
-function SnowBar({ glance, scale }: { glance: ApiGlance; scale: number }) {
-  const week = windowOf(glance, "next7d");
-  if (!week) return null;
-  const top = Math.max(scale, week.high, 0.1);
+/** A window's average over its likely range, or the words or dash of a cell with no numbers. */
+function SnowLines({ cell }: { cell: SnowCellWords | string }) {
+  if (typeof cell === "string") return cell;
   return (
-    <span className="snow-bar" aria-hidden="true">
-      <span
-        style={{
-          left: `${(week.low / top) * 100}%`,
-          width: `${((week.high - week.low) / top) * 100}%`,
-        }}
-      />
-    </span>
+    <>
+      <span className="snow-average">
+        <Measure text={cell.average} />
+      </span>
+      {cell.likely ? (
+        <Quiet>
+          likely{" "}
+          <span className="snow-likely">
+            <Measure text={cell.likely} />
+          </span>
+        </Quiet>
+      ) : null}
+      {cell.modelsSplit ? <Quiet>Models split</Quiet> : null}
+    </>
   );
 }
 
@@ -227,10 +207,11 @@ function AreaRow({
   return (
     <tr
       ref={row}
+      role="row"
       className={className}
       aria-current={chosen || undefined}
       onClick={(event) => {
-        if ((event.target as Element).closest("a, button, summary")) return;
+        if ((event.target as Element).closest("a, button")) return;
         choose({ id: area.id, by: "table" });
       }}
     >
@@ -256,54 +237,112 @@ function ShowOnMap({ area }: { area: ApiArea }) {
   );
 }
 
-function AreaCell({ area, glance }: { area: ApiArea; glance: ApiGlance | null }) {
-  const facts = glance ? areaFacts(glance) : "";
+/** The rows of an area's other elevations: whether they show, and the button that shows them. */
+interface Disclosure {
+  open: boolean;
+  /** Null where every sub-row always shows: the page for browsers without JavaScript. */
+  toggle: (() => void) | null;
+}
+
+function AreaCell({
+  area,
+  glance,
+  loading = false,
+  more = null,
+}: {
+  area: ApiArea;
+  glance: ApiGlance | null;
+  loading?: boolean;
+  /** The disclosure button's words and state; null for no button. */
+  more?: { text: string; open: boolean; toggle: () => void } | null;
+}) {
+  const facts = areaFacts(area, glance);
   const warning = glance ? warningWords(glance.avalanche) : null;
-  // An area that follows more than one elevation lists each one's snow (MEDI-350); the snow
-  // columns show the range across them.
-  const elevations = glance ? elevationLines(glance) : [];
+  const goodSnow = glance ? goodSnowReason(glance) : null;
+  const band = glance ? bandLevel(glance) : null;
   return (
-    <th scope="row" className="col-area">
+    <th scope="row" role="rowheader" className="col-area">
+      {band ? <span className={`danger-band danger-swatch-${band}`} aria-hidden="true" /> : null}
       <Lines>
         <a className="area-name" href={areaForecastPath(area)}>
           {area.name}
         </a>
         {facts ? <Quiet>{facts}</Quiet> : null}
         {warning ? <strong className="glance-warning">{warning}</strong> : null}
+        {/* Shown here only in a narrow table, which has no danger column. */}
+        {glance ? (
+          <span className="area-danger">
+            <DangerLines avalanche={glance.avalanche} />
+          </span>
+        ) : loading ? (
+          <span className="area-danger skeletons" aria-hidden="true">
+            <span className="skeleton cell-skeleton" />
+            <span className="skeleton cell-skeleton" />
+          </span>
+        ) : null}
+        {glance?.thawNote ? <span>{glance.thawNote.text}</span> : null}
+        {goodSnow ? (
+          <span>
+            <strong className="good-snow">Good snow</strong> <Measure text={goodSnow} />
+          </span>
+        ) : null}
       </Lines>
-      {elevations.length > 0 ? (
-        <details className="area-elevations">
-          <summary>Snow at {elevations.length} elevations</summary>
-          <ul>
-            {elevations.map((line) => (
-              <li key={line}>
-                <Measure text={line} />
-              </li>
-            ))}
-          </ul>
-        </details>
+      {more ? (
+        <button
+          type="button"
+          className="more-elevations"
+          aria-expanded={more.open}
+          onClick={more.toggle}
+        >
+          <span className="more-mark" aria-hidden="true">
+            {more.open ? "▾" : "▸"}
+          </span>
+          {more.text}
+        </button>
       ) : null}
       <ShowOnMap area={area} />
     </th>
   );
 }
 
-/** A row whose glance came back: every column's numbers or words. */
-function GlanceRow({
-  area,
-  result,
-  scale,
-}: {
+/**
+ * One of an area's other elevations: the area's name for screen readers, then the elevation, and
+ * its own snow under the table's columns. No danger band, tag or place on the map of its own.
+ */
+function ElevationRow({ area, row, scale }: { area: ApiArea; row: SubRow; scale: number }) {
+  return (
+    <tr role="row" className="area-elevation">
+      <th scope="row" role="rowheader" className="col-area">
+        <span className="visually-hidden">{area.name}, </span>
+        {row.heading}
+      </th>
+      {row.cells.map(({ column, cell }) => (
+        <td key={column.key} role="cell" className={groupClass(column)}>
+          <span className="cell-lines">
+            {cell === SAME ? <Quiet>{cell}</Quiet> : <SnowLines cell={cell} />}
+            {column.key === "next7d" ? <SnowBar week={row.week} scale={scale} /> : null}
+          </span>
+        </td>
+      ))}
+    </tr>
+  );
+}
+
+/** What every area's rows need besides its glance. */
+interface RowProps {
   area: ApiArea;
-  result: GlanceResult;
   scale: number;
-}) {
+  elevations: Disclosure;
+}
+
+/** A row whose glance came back: every column's numbers or words, then its open sub-rows. */
+function GlanceRow({ area, result, scale, elevations }: RowProps & { result: GlanceResult }) {
   if (!result.ok && "failure" in result) {
     // The user's per-minute API limit held this row back (MEDI-487): say so once across the row.
     return (
       <AreaRow area={area} className="area-failed">
         <AreaCell area={area} glance={null} />
-        <td colSpan={COLUMNS.length - 1}>
+        <td role="cell" colSpan={COLUMNS.length - 1}>
           <Lines>
             <Quiet>{tooManyRequestsText(result.retryAfterSeconds)}</Quiet>
           </Lines>
@@ -316,7 +355,7 @@ function GlanceRow({
       <AreaRow area={area} className="area-failed">
         <AreaCell area={area} glance={null} />
         {COLUMNS.slice(1).map((c) => (
-          <td key={c.key} className={groupClass(c)}>
+          <td key={c.key} role="cell" className={groupClass(c)}>
             <Lines>
               <Quiet>{ROW_FAILED_MESSAGE}</Quiet>
             </Lines>
@@ -327,41 +366,52 @@ function GlanceRow({
   }
   const { glance } = result;
   const station = glance.station;
+  const others = subRows(glance);
+  const { open, toggle } = elevations;
+  const snow = (key: SnowWindow) => (
+    <td role="cell" className="col-snow">
+      <Lines>
+        <SnowLines cell={mainSnowCell(glance, key)} />
+        {key === "next7d" ? <SnowBar week={windowOf(glance, key)} scale={scale} /> : null}
+      </Lines>
+    </td>
+  );
   return (
-    <AreaRow area={area}>
-      <AreaCell area={area} glance={glance} />
-      <td className="col-safety">
-        <DangerCell glance={glance} />
-      </td>
-      <td className="col-snow">
-        <Lines>
-          <Measure text={measuredSnowText(glance)} />
-          {station && station.newSnow24hInches !== null ? <Quiet>{station.name}</Quiet> : null}
-        </Lines>
-      </td>
-      <td className="col-snowpack">
-        <SnowpackCell glance={glance} />
-      </td>
-      <td className="col-snow">
-        <Lines>
-          <Measure text={snowCellText(glance, "next24h")} />
-        </Lines>
-      </td>
-      <td className="col-snow">
-        <Lines>
-          <Measure text={snowCellText(glance, "next3d")} />
-        </Lines>
-      </td>
-      <td className="col-snow">
-        <Lines>
-          <Measure text={snowCellText(glance, "next7d")} />
-          <SnowBar glance={glance} scale={scale} />
-        </Lines>
-      </td>
-      <td className="col-freezing">
-        <FreezingCell glance={glance} />
-      </td>
-    </AreaRow>
+    <>
+      <AreaRow area={area}>
+        <AreaCell
+          area={area}
+          glance={glance}
+          more={
+            toggle && others.length > 0
+              ? { text: moreElevationsText(others.length), open, toggle }
+              : null
+          }
+        />
+        <td role="cell" className="col-safety">
+          <Lines>
+            <DangerLines avalanche={glance.avalanche} />
+          </Lines>
+        </td>
+        <td role="cell" className="col-snow">
+          <Lines>
+            <Measure text={measuredSnowText(glance)} />
+            {station && station.newSnow24hInches !== null ? (
+              <span className="station-name muted">{station.name}</span>
+            ) : null}
+          </Lines>
+        </td>
+        <td role="cell" className="col-snowpack">
+          <SnowpackCell glance={glance} />
+        </td>
+        {snow("next24h")}
+        {snow("next3d")}
+        {snow("next7d")}
+      </AreaRow>
+      {open
+        ? others.map((row, i) => <ElevationRow key={i} area={area} row={row} scale={scale} />)
+        : null}
+    </>
   );
 }
 
@@ -369,9 +419,9 @@ function GlanceRow({
 export function PlaceholderRow({ area }: { area: ApiArea }) {
   return (
     <AreaRow area={area} className="area-loading">
-      <AreaCell area={area} glance={null} />
+      <AreaCell area={area} glance={null} loading />
       {COLUMNS.slice(1).map((c, i) => (
-        <td key={c.key} className={groupClass(c)}>
+        <td key={c.key} role="cell" className={groupClass(c)}>
           {i === 0 ? <span className="visually-hidden">Loading</span> : null}
           <span className="cell-lines skeletons" aria-hidden="true">
             <span className="skeleton cell-skeleton" />
@@ -383,16 +433,8 @@ export function PlaceholderRow({ area }: { area: ApiArea }) {
   );
 }
 
-function StreamedRow({
-  area,
-  glance,
-  scale,
-}: {
-  area: ApiArea;
-  glance: Promise<GlanceResult>;
-  scale: number;
-}) {
-  return <GlanceRow area={area} result={use(glance)} scale={scale} />;
+function StreamedRow({ glance, ...row }: RowProps & { glance: Promise<GlanceResult> }) {
+  return <GlanceRow {...row} result={use(glance)} />;
 }
 
 /**
@@ -422,27 +464,33 @@ export function SnowpackCredit({ rows }: { rows: readonly CompareRow[] }) {
 }
 
 /**
- * The lead, the phone's column buttons and the table. `glances` holds each area's glance by area
- * id, still streaming in or already here; `notice` is the page's daily-limit sentence.
+ * The lead, the narrow table's column buttons and the table. `glances` holds each area's glance by
+ * area id, still streaming in or already here; `notice` is the page's daily-limit sentence;
+ * `allOpen` shows every sub-row with no button, for a page that runs without JavaScript.
  */
 export function AreasTable({
   areas,
   glances,
   notice,
+  allOpen = false,
 }: {
   areas: readonly ApiArea[];
   glances: Glances;
   notice?: ReactNode;
+  allOpen?: boolean;
 }) {
   const [sort, setSort] = useState<AreaSort>(DEFAULT_SORT);
   const [group, setGroup] = useState<ColumnGroup>("snow");
+  const [openAreas, setOpenAreas] = useState<readonly string[]>([]);
   // Each glance is noted as it arrives, so the table sorts by what has loaded so far.
   const loaded = useLoadedGlances(glances);
 
-  // The saved sort is read after the first paint, so the server's markup and the browser's agree.
+  // The saved sort and the open areas are read after the first paint, so the server's markup and
+  // the browser's agree.
   useEffect(() => {
-    const saved = readSort(storage());
+    const saved = readSort(storage("localStorage"));
     if (saved) setSort(saved);
+    setOpenAreas(readOpenAreas(storage("sessionStorage")));
   }, []);
 
   // An area with no promise has nothing coming: it counts as not loaded, not as loading.
@@ -453,15 +501,17 @@ export function AreasTable({
   const sorted = sortRows(rows, sort);
   const sentence = leadSentence(rows);
   const loading = rows.some((row) => row.result === null);
-  const scale = Math.max(
-    0,
-    ...rows.map(({ result }) => (result?.ok ? (windowOf(result.glance, "next7d")?.high ?? 0) : 0)),
-  );
+  const scale = weekScale(rows);
 
   const choose = (key: SortKey) => {
     const next = nextSort(sort, key);
     setSort(next);
-    writeSort(storage(), next);
+    writeSort(storage("localStorage"), next);
+  };
+  const toggleArea = (id: string) => {
+    const next = toggleOpen(openAreas, id);
+    setOpenAreas(next);
+    writeOpenAreas(storage("sessionStorage"), next);
   };
   const sortedBy = column(sort.key);
 
@@ -485,18 +535,19 @@ export function AreasTable({
         ))}
       </div>
       <div className="areas-table-wrap">
-        <table className="areas-table" data-group={group}>
+        <table className="areas-table" role="table" data-group={group}>
           <caption className="visually-hidden">
             Your areas, sorted by {sortedBy.label}, {sortWords(sort)}
           </caption>
-          <thead>
-            <tr>
+          <thead role="rowgroup">
+            <tr role="row">
               {COLUMNS.map((c) => {
                 const active = sort.key === c.key;
                 return (
                   <th
                     key={c.key}
                     scope="col"
+                    role="columnheader"
                     className={groupClass(c)}
                     aria-sort={active ? sort.direction : undefined}
                   >
@@ -511,18 +562,25 @@ export function AreasTable({
               })}
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {sorted.map(({ area }) => {
               // An area with no glance has nothing coming: it shows as not loaded.
               const glance = glances[area.id] ?? { ok: false };
+              const row: RowProps = {
+                area,
+                scale,
+                elevations: allOpen
+                  ? { open: true, toggle: null }
+                  : { open: openAreas.includes(area.id), toggle: () => toggleArea(area.id) },
+              };
               // Only a row still on its way gets a boundary: React may send a boundary's content
               // apart from the page even when it is ready, and a script puts it in place.
               return isPending(glance) ? (
                 <Suspense key={area.id} fallback={<PlaceholderRow area={area} />}>
-                  <StreamedRow area={area} glance={glance} scale={scale} />
+                  <StreamedRow {...row} glance={glance} />
                 </Suspense>
               ) : (
-                <GlanceRow key={area.id} area={area} result={glance} scale={scale} />
+                <GlanceRow key={area.id} {...row} result={glance} />
               );
             })}
           </tbody>

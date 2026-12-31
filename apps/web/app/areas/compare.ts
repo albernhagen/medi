@@ -1,9 +1,17 @@
 // The Areas page's comparison table (MEDI-318, docs/product/redesign.md, "Areas page"): its
-// columns, how each sorts, the sort kept on the device, the lead sentence and each cell's words.
+// columns, how each sorts, the sort kept on the device, the lead sentence, each cell's words and the
+// sub-rows of an area's other elevations (MEDI-637).
 // Pure functions only: no React, no fetch, no clock. The numbers come from the glance (MEDI-293).
 import { length, lengthRange } from "../../lib/units";
 import type { ApiArea } from "./areas";
-import type { ApiBandDangers, ApiGlance, ApiSnowRange, GlanceResult } from "./glance";
+import { elevationsOf, feetText, savedDefaultIndex } from "./elevations";
+import type {
+  ApiBandDangers,
+  ApiGlance,
+  ApiGlanceElevation,
+  ApiSnowRange,
+  GlanceResult,
+} from "./glance";
 
 export const SORT_KEYS = [
   "area",
@@ -13,7 +21,6 @@ export const SORT_KEYS = [
   "next24h",
   "next3d",
   "next7d",
-  "freezing",
 ] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 export type SortDirection = "ascending" | "descending";
@@ -22,27 +29,25 @@ export interface AreaSort {
   direction: SortDirection;
 }
 
-/** The column groups a phone switches between; the Area column always shows. */
-export const COLUMN_GROUPS = ["snow", "safety", "freezing", "snowpack"] as const;
+/**
+ * The column groups a narrow table switches between. The Area column always shows, and holds the
+ * danger there, so danger needs no group (MEDI-637).
+ */
+export const COLUMN_GROUPS = ["snow", "snowpack"] as const;
 export type ColumnGroup = (typeof COLUMN_GROUPS)[number];
-export const GROUP_LABELS: Record<ColumnGroup, string> = {
-  snow: "Snow",
-  safety: "Safety",
-  freezing: "Freezing level",
-  snowpack: "Snowpack",
-};
+export const GROUP_LABELS: Record<ColumnGroup, string> = { snow: "Snow", snowpack: "Snowpack" };
 
 export interface Column {
   key: SortKey;
   label: string;
-  /** null for the Area column, which shows in every group. */
-  group: ColumnGroup | null;
+  /** "area" shows in every group, "safety" only in a table wide enough for every column. */
+  group: ColumnGroup | "area" | "safety";
   /** The direction a first press sorts in: names A to Z, numbers most first. */
   first: SortDirection;
 }
 
 export const COLUMNS: readonly Column[] = [
-  { key: "area", label: "Area", group: null, first: "ascending" },
+  { key: "area", label: "Area", group: "area", first: "ascending" },
   { key: "danger", label: "Danger today, tomorrow", group: "safety", first: "descending" },
   { key: "last24h", label: "Last 24 h", group: "snow", first: "descending" },
   // Its own group on a phone, so the Snow group doesn't get a fifth column (MEDI-475).
@@ -50,7 +55,6 @@ export const COLUMNS: readonly Column[] = [
   { key: "next24h", label: "Next 24 h", group: "snow", first: "descending" },
   { key: "next3d", label: "3 days", group: "snow", first: "descending" },
   { key: "next7d", label: "7 days", group: "snow", first: "descending" },
-  { key: "freezing", label: "Freezing level", group: "freezing", first: "descending" },
 ];
 
 /** The sort with no choice saved on the device: by name, A to Z. */
@@ -76,41 +80,21 @@ export function highestDanger(day: ApiBandDangers | null): number | null {
   return levels.length > 0 ? Math.max(...levels) : null;
 }
 
-export type SnowWindow = "next24h" | "next3d" | "next7d";
+const SNOW_WINDOWS = ["next24h", "next3d", "next7d"] as const;
+export type SnowWindow = (typeof SNOW_WINDOWS)[number];
 
-/**
- * The weather window's range, only when the weather answered. For an area that follows more than
- * one elevation (MEDI-350) it is the lowest to the highest across them: the lowest model at any
- * elevation to the highest model at any. The API works the other elevations out from the stored
- * forecast, so they cost no Open-Meteo call. An elevation with no range for the window adds nothing.
- */
+const isSnowWindow = (key: SortKey): key is SnowWindow =>
+  (SNOW_WINDOWS as readonly SortKey[]).includes(key);
+
+/** The window's snow at the area's default elevation, only when the weather answered. */
 export function windowOf(glance: ApiGlance, key: SnowWindow): ApiSnowRange | null {
-  if (glance.weather.status !== "ok") return null;
-  const elevations = glance.elevations ?? [];
-  if (elevations.length < 2) return glance.weather[key];
-  const ranges = elevations.flatMap((e) => (e[key] ? [e[key]] : []));
-  if (ranges.length === 0) return glance.weather[key];
-  return {
-    low: Math.min(...ranges.map((r) => r.low)),
-    high: Math.max(...ranges.map((r) => r.high)),
-    models: Math.max(...ranges.map((r) => r.models)),
-  };
-}
-
-/** One line per followed elevation for the row's detail, or none for an area with one elevation. */
-export function elevationLines(glance: ApiGlance): string[] {
-  const elevations = glance.elevations ?? [];
-  if (glance.weather.status !== "ok" || elevations.length < 2) return [];
-  return elevations.map(
-    (e) =>
-      `${e.label}, ${Math.round(e.feet).toLocaleString("en-US")} ft: next 24 h ${snowRangeText(e.next24h)}, 3 days ${snowRangeText(e.next3d)}, 7 days ${snowRangeText(e.next7d)}`,
-  );
+  return glance.weather.status === "ok" ? glance.weather[key] : null;
 }
 
 /**
  * What a row sorts by in a column, or null when it has no value there (loading, failed or no
- * data). Snow sorts by the highest model, then the lowest; danger by today, then tomorrow; freezing
- * level by today's highest.
+ * data). Snow sorts by the models' average at the area's default elevation; danger by today, then
+ * tomorrow, or by tomorrow alone when today has no rating (an evening forecast).
  */
 export function sortValue(row: CompareRow, key: SortKey): number | string | null {
   if (key === "area") return row.area.name.toLocaleLowerCase("en-US");
@@ -119,18 +103,16 @@ export function sortValue(row: CompareRow, key: SortKey): number | string | null
   switch (key) {
     case "danger": {
       const today = highestDanger(glance.avalanche.today);
-      return today === null ? null : today + (highestDanger(glance.avalanche.tomorrow) ?? 0) / 10;
+      const tomorrow = highestDanger(glance.avalanche.tomorrow);
+      const first = today ?? tomorrow;
+      return first === null ? null : first + (tomorrow ?? 0) / 10;
     }
     case "last24h":
       return glance.station?.newSnow24hInches ?? null;
     case "snowpack":
       return glance.snowpack?.percentOfNormal ?? null;
-    case "freezing":
-      return glance.weather.status === "ok" ? (glance.weather.freezingToday?.highFt ?? null) : null;
-    default: {
-      const range = windowOf(glance, key);
-      return range ? range.high + range.low / 1000 : null;
-    }
+    default:
+      return windowOf(glance, key)?.average ?? null;
   }
 }
 
@@ -170,11 +152,11 @@ export function nextSort(current: AreaSort, key: SortKey): AreaSort {
 /** The localStorage key holding the chosen sort. */
 export const SORT_STORAGE_KEY = "medi.areasSort";
 
-/** The part of the browser's storage the sort uses, so tests can pass a fake. */
-export type SortStore = Pick<Storage, "getItem" | "setItem">;
+/** The part of the browser's storage the table uses, so tests can pass a fake. */
+export type TableStore = Pick<Storage, "getItem" | "setItem">;
 
 /** The saved sort, or null when the device holds none, it is not one this page knows, or storage throws. */
-export function readSort(store: SortStore | null): AreaSort | null {
+export function readSort(store: TableStore | null): AreaSort | null {
   try {
     const stored = store?.getItem(SORT_STORAGE_KEY);
     if (!stored) return null;
@@ -190,7 +172,7 @@ export function readSort(store: SortStore | null): AreaSort | null {
 }
 
 /** Keeps the sort on the device; when storage is missing or throws, it lasts until the page closes. */
-export function writeSort(store: SortStore | null, sort: AreaSort): void {
+export function writeSort(store: TableStore | null, sort: AreaSort): void {
   try {
     store?.setItem(SORT_STORAGE_KEY, JSON.stringify(sort));
   } catch {
@@ -198,13 +180,35 @@ export function writeSort(store: SortStore | null, sort: AreaSort): void {
   }
 }
 
-/** One decimal, as the forecast page writes snow: "1.4″". */
-const TENTHS = { rounding: "tenths" } as const;
+/** The tab's session storage key holding the ids of the areas whose other elevations are open. */
+export const OPEN_STORAGE_KEY = "medi.areasOpen";
 
-/** A snow range as the day cards write it, "2.0–5.5″", one number when they agree, or a dash. */
-export function snowRangeText(range: ApiSnowRange | null): string {
-  return range ? lengthRange(range.low, range.high, TENTHS) : "–";
+/** The areas left open in this tab, or none when storage holds nothing readable or throws. */
+export function readOpenAreas(store: TableStore | null): string[] {
+  try {
+    const ids: unknown = JSON.parse(store?.getItem(OPEN_STORAGE_KEY) ?? "[]");
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
 }
+
+/** Keeps the open areas for this tab; when storage is missing or throws, they last until the page closes. */
+export function writeOpenAreas(store: TableStore | null, ids: readonly string[]): void {
+  try {
+    store?.setItem(OPEN_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // Nothing to do: the rows stay as they are on this page.
+  }
+}
+
+/** The open areas after pressing an area's button: opened when it was closed, closed when open. */
+export function toggleOpen(ids: readonly string[], id: string): string[] {
+  return ids.includes(id) ? ids.filter((open) => open !== id) : [...ids, id];
+}
+
+/** One decimal, for measured snow and water: "1.4″". */
+const TENTHS = { rounding: "tenths" } as const;
 
 /** "A", "A and B", "A, B and C". */
 function listNames(names: readonly string[]): string {
@@ -212,7 +216,7 @@ function listNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-/** Snow under 0.05 in rounds to 0.0: no snow to name. */
+/** Snow under 0.05 in rounds to 0: no snow to name. */
 const SNOW_TO_NAME = 0.05;
 
 /**
@@ -230,12 +234,12 @@ export function leadSentence(rows: readonly CompareRow[]): string | null {
     return week ? [{ name, week }] : [];
   });
   const snowiest = withWeek
-    .filter(({ week }) => week.high >= SNOW_TO_NAME)
-    .sort((a, b) => b.week.high - a.week.high || b.week.low - a.week.low)
+    .filter(({ week }) => week.average >= SNOW_TO_NAME)
+    .sort((a, b) => b.week.average - a.week.average)
     .slice(0, 2);
   let snow: string | null = null;
   if (snowiest.length > 0) {
-    const named = snowiest.map(({ name, week }) => `${name} (${snowRangeText(week)})`);
+    const named = snowiest.map(({ name, week }) => `${name} (${length(week.average)})`);
     snow = `${listNames(named)} ${snowiest.length === 1 ? "gets" : "get"} the most snow over 7 days`;
   } else if (withWeek.length > 0) {
     snow = "No area has snow in the next 7 days";
@@ -272,15 +276,96 @@ function weatherProblem(glance: ApiGlance): string | null {
   }
 }
 
-/** A forecast snow cell: the window's range, a dash when no model covers it, or why there is none. */
-export function snowCellText(glance: ApiGlance, key: SnowWindow): string {
-  return weatherProblem(glance) ?? snowRangeText(windowOf(glance, key));
+/** A forecast snow cell with numbers; a cell without any is a string, its words or a dash. */
+export interface SnowCell {
+  /** The models' average: "6″", "0.4″" under an inch. */
+  average: string;
+  /** The 25% to 75% range, "4–8″", or null when the API's was missing. */
+  likely: string | null;
+  modelsSplit: boolean;
 }
 
-/** A pin's 7-day snow range, the same as the table's 7-day cell, or "" while there is none to show. */
+/** One window's cell at one elevation: its average and likely range, or a dash, never 0, for none. */
+export function snowCell(range: ApiSnowRange | null): SnowCell | string {
+  if (!range) return "–";
+  return {
+    average: length(range.average),
+    likely: range.likely && lengthRange(range.likely.low, range.likely.high),
+    modelsSplit: range.modelsSplit,
+  };
+}
+
+/** The main row's snow cell, at the area's default elevation, or why the weather has no numbers. */
+export function mainSnowCell(glance: ApiGlance, key: SnowWindow): SnowCell | string {
+  return weatherProblem(glance) ?? snowCell(windowOf(glance, key));
+}
+
+/** A pin's 7-day snow, the same number as the table's 7-day cell, or "" while there is none to show. */
 export function pinSnowText(result: GlanceResult | undefined): string {
   const week = result?.ok ? windowOf(result.glance, "next7d") : null;
-  return week ? snowRangeText(week) : "";
+  return week ? length(week.average) : "";
+}
+
+/** The place in the glance's elevations of the default, which the main row shows (MEDI-652). */
+function defaultIndex(elevations: readonly ApiGlanceElevation[]): number {
+  return Math.max(
+    0,
+    elevations.findIndex((e) => e.default),
+  );
+}
+
+/**
+ * The elevations an area follows besides its default, or none when the weather has no numbers at
+ * any of them: then the row has no button and no sub-rows.
+ */
+export function otherElevations(glance: ApiGlance | null): ApiGlanceElevation[] {
+  if (!glance || glance.weather.status !== "ok") return [];
+  const elevations = glance.elevations ?? [];
+  if (!elevations.some((e) => SNOW_WINDOWS.some((key) => e[key]))) return [];
+  const main = defaultIndex(elevations);
+  return elevations.filter((_, i) => i !== main);
+}
+
+/** The disclosure button's words: "1 more elevation", "2 more elevations". */
+export function moreElevationsText(count: number): string {
+  return `${count} more elevation${count === 1 ? "" : "s"}`;
+}
+
+/** What a sub-row says in a column that doesn't vary by elevation. */
+export const SAME = "same";
+
+/** One of an area's other elevations as a table row under the area's main row. */
+export interface SubRow {
+  /** "Ski line, 12,500 ft". */
+  heading: string;
+  /** One cell for each column after Area, in the table's order. */
+  cells: { column: Column; cell: SnowCell | string }[];
+  /** The 7-day window, for the bar. */
+  week: ApiSnowRange | null;
+}
+
+/** The rows to show under an area's main row: one per other elevation. */
+export function subRows(glance: ApiGlance | null): SubRow[] {
+  return otherElevations(glance).map((e) => ({
+    heading: elevationText(e),
+    cells: COLUMNS.slice(1).map((column) => ({
+      column,
+      cell: isSnowWindow(column.key) ? snowCell(e[column.key]) : SAME,
+    })),
+    week: e.next7d,
+  }));
+}
+
+/** The end of every 7-day bar's scale: the most likely snow at any elevation of any loaded area. */
+export function weekScale(rows: readonly CompareRow[]): number {
+  const highs = rows.flatMap((row) => {
+    const glance = glanceOf(row);
+    if (!glance) return [];
+    return [windowOf(glance, "next7d"), ...otherElevations(glance).map((e) => e.next7d)].map(
+      (week) => week?.likely?.high ?? 0,
+    );
+  });
+  return Math.max(0, ...highs);
 }
 
 /** The Last 24 h cell: the nearest SNOTEL station's measured new snow, or a dash. */
@@ -339,45 +424,63 @@ export function snowpackSources(
   return [...seen.values()];
 }
 
-/** Feet to the nearest hundred with the unit, "10,400 ft". */
-function hundredFeet(feet: number): string {
-  return (Math.round(feet / 100) * 100).toLocaleString("en-US");
+/**
+ * The name a user gave an elevation, or "": the API's own label "Place" and one that only repeats
+ * the feet ("12,518 ft") aren't names.
+ */
+function elevationName({ label, feet }: { label: string; feet: number }): string {
+  const name = label.trim();
+  const height = /^([\d,]+)\s*(?:ft|feet)?\.?$/i.exec(name)?.[1]?.replaceAll(",", "");
+  return name === "Place" || Number(height) === Math.round(feet) ? "" : name;
+}
+
+/** "Ski line, 12,500 ft", or "12,500 ft" with no name. */
+function elevationText(elevation: { label: string; feet: number }): string {
+  return [elevationName(elevation), feetText(elevation.feet)].filter(Boolean).join(", ");
 }
 
 /**
- * A day's freezing level, lowest to highest to the nearest 100 ft: "8,200–10,400 ft", one number
- * when they round the same, a dash when no model has the day, or why the weather has no numbers.
+ * The Area cell's quiet line: the default elevation with its name when it has one, then the
+ * avalanche center, "Pass, 11,018 ft, CAIC". While the glance loads, or when it has no elevations,
+ * the default saved with the area. An elevation that isn't known is left out, never 0 ft.
  */
-export function freezingText(glance: ApiGlance, day: "freezingToday" | "freezingTomorrow"): string {
-  const problem = weatherProblem(glance);
-  if (problem) return problem;
-  const range = glance.weather[day];
-  if (!range) return "–";
-  const low = hundredFeet(range.lowFt);
-  const high = hundredFeet(range.highFt);
-  return `${low === high ? high : `${low}–${high}`} ft`;
+export function areaFacts(area: ApiArea, glance: ApiGlance | null): string {
+  const read = glance?.elevations ?? [];
+  const index = read.length > 0 ? defaultIndex(read) : savedDefaultIndex(area);
+  const main = (read.length > 0 ? read : elevationsOf(area))[index];
+  // The place's own elevation is the glance's own number for the point, when it has one.
+  const feet = (index === 0 ? glance?.elevationFeet : null) ?? main?.feet ?? 0;
+  const elevation = feet >= 1 ? elevationText({ label: main?.label ?? "", feet }) : "";
+  return [elevation, glance?.avalanche.centerShortName.trim()].filter(Boolean).join(", ");
 }
+
+/** Whether either day has a rating, so the row names both days' danger with a number and a word. */
+export function hasRatedDay({ today, tomorrow }: ApiGlance["avalanche"]): boolean {
+  return highestDanger(today) !== null || highestDanger(tomorrow) !== null;
+}
+
+/** The level of the row's colour band, or null: a colour never shows without its number and word. */
+export function bandLevel(glance: ApiGlance): number | null {
+  return hasRatedDay(glance.avalanche) ? (glance.rowDanger ?? null) : null;
+}
+
+/** High on the danger scale. */
+const HIGH_DANGER = 4;
 
 /**
- * Where today's freezing level sits against the area's own elevation, or "" when either is unknown:
- * above it all day (rain is possible), below it all day, or crossing it.
+ * Why the area is good snow, or null. The API sends no reason at High or Extreme danger; the row
+ * checks again, so a wrong answer can never show the tag beside such a rating or a warning.
  */
-export function freezingAgainstArea(glance: ApiGlance): string {
-  const range = glance.weather.status === "ok" ? glance.weather.freezingToday : null;
-  const elevation = glance.elevationFeet;
-  if (!range || elevation === null) return "";
-  if (range.lowFt > elevation) return "Above this area all day";
-  if (range.highFt < elevation) return "Below this area all day";
-  return "Crosses this area today";
-}
-
-/** The Area cell's quiet line: elevation and avalanche center, "10,318 ft, CAIC". */
-export function areaFacts(glance: ApiGlance): string {
-  const elevation =
-    glance.elevationFeet === null
-      ? ""
-      : `${Math.round(glance.elevationFeet).toLocaleString("en-US")} ft`;
-  return [elevation, glance.avalanche.centerShortName.trim()].filter(Boolean).join(", ");
+export function goodSnowReason(glance: ApiGlance): string | null {
+  const { avalanche } = glance;
+  const levels = [
+    glance.rowDanger,
+    avalanche.level,
+    highestDanger(avalanche.today),
+    highestDanger(avalanche.tomorrow),
+  ];
+  if (avalanche.warning || levels.some((level) => (level ?? 0) >= HIGH_DANGER)) return null;
+  return glance.goodSnow?.reason ?? null;
 }
 
 /**

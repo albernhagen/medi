@@ -125,14 +125,17 @@ func (app *App) handleGetAreaSummary(c *gin.Context) {
 	resp.ForecastURL = bundle.Avalanche.URL
 
 	answer, err := app.summaryService.Get(ctx, bundle)
-	if err != nil && !errors.Is(err, summary.ErrNotStored) {
+	switch {
+	case errors.Is(err, summary.ErrNotStored):
+		// The summary was made but not kept: the next request pays for another call.
+		app.logger.Error("a new summary could not be stored", "error", err)
+	case errors.Is(err, summary.ErrDatedNotStored):
+		// The summary is stored, so the next request makes no call; only the day's copy is missing.
+		app.logger.Error("the dated copy of a new summary could not be stored", "error", err)
+	case err != nil:
 		app.logger.Error("the summary service failed", "error", err)
 		c.JSON(http.StatusOK, resp)
 		return
-	}
-	if err != nil {
-		// The summary was made but not kept: the next request pays for another call.
-		app.logger.Error("a new summary could not be stored", "error", err)
 	}
 	resp.fill(answer)
 	if resp.Status == summaryUnavailable {

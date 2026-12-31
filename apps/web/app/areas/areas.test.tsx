@@ -28,7 +28,7 @@ import {
 } from "./areas";
 import { AreasView, SavedAreas } from "./areas-view";
 import type { AreasResult } from "./areas";
-import { SaveArea } from "./save-area";
+import { ManageArea, SaveArea } from "./save-area";
 import { SaveAreaFormView } from "./save-area-form";
 
 // The forecast page's Rename and Delete use the app router, which only a Next.js page mounts.
@@ -358,20 +358,14 @@ describe("SaveAreaFormView", () => {
 describe("SaveArea", () => {
   const point = { latitude: 39.2, longitude: -107.6 };
   it("GivenAPointThatIsntSaved_WhenRendered_ThenOffersToSaveItUnderThePlaceName", () => {
-    const html = renderToStaticMarkup(
-      <SaveArea result={{ ok: true, areas: [mesa] }} point={point} place="Grand Mesa" />,
-    );
+    const html = renderToStaticMarkup(<SaveArea point={point} place="Grand Mesa" />);
     expect(html).toContain('<input type="hidden" name="name" value="Grand Mesa"/>');
     expect(html).toContain('<input type="hidden" name="latitude" value="39.2"/>');
     expect(html).toContain('<button type="submit">Save this area</button>');
   });
 
-  it("GivenASavedPoint_WhenRendered_ThenShowsRenameAndDeleteNamingTheAreaAndNoSaveButton", () => {
-    const saved = { latitude: mesa.latitude, longitude: mesa.longitude };
-    const html = renderToStaticMarkup(
-      <SaveArea result={{ ok: true, areas: [mesa] }} point={saved} place="Grand Mesa" />,
-    );
-    expect(html).not.toContain("Save this area");
+  it("GivenASavedArea_WhenManaged_ThenShowsRenameAndDeleteNamingTheAreaAndNoFieldYet", () => {
+    const html = renderToStaticMarkup(<ManageArea area={mesa} />);
     expect(html).toContain('<div class="area-controls">');
     expect(plain(html)).toContain("Rename Mesa Lakes");
     expect(plain(html)).toContain("Delete Mesa Lakes");
@@ -379,22 +373,6 @@ describe("SaveArea", () => {
     expect(html).not.toContain("<input");
     expect(html).not.toContain("can&#x27;t be undone");
     expect(html).toContain('<p class="area-notice" role="status"></p>');
-  });
-
-  it("GivenTwoAreasAtOnePoint_WhenTheLinkNamesOne_ThenTheControlsAreForThatOne", () => {
-    const twin = { ...mesa, id: "a2", name: "Mesa North" };
-    const saved = { latitude: mesa.latitude, longitude: mesa.longitude };
-    const html = renderToStaticMarkup(
-      <SaveArea result={{ ok: true, areas: [mesa, twin] }} point={saved} place="X" areaId="a2" />,
-    );
-    expect(plain(html)).toContain("Rename Mesa North");
-    expect(plain(html)).not.toContain("Mesa Lakes");
-  });
-
-  it("GivenUnreadableAreas_WhenRendered_ThenShowsNothing", () => {
-    expect(
-      renderToStaticMarkup(<SaveArea result={{ ok: false }} point={point} place="Grand Mesa" />),
-    ).toBe("");
   });
 });
 

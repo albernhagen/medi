@@ -69,7 +69,9 @@ async function render({
   vi.stubGlobal("fetch", fetch);
   vi.spyOn(console, "error").mockImplementation(() => {});
   try {
-    const page = await streamed(await ForecastPage({ searchParams: Promise.resolve(input) }));
+    const page = await streamed(
+      await ForecastPage({ searchParams: Promise.resolve({ ...input, view: "avalanche" }) }),
+    );
     return { page, text: plain(page), urls: fetch.mock.calls.map(([url]) => url) };
   } finally {
     vi.unstubAllEnvs();
