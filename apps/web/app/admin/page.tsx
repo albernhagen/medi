@@ -1,14 +1,13 @@
 // Entry point for /admin (MEDI-606): the one place for what only Medi's owner may do. To anyone
 // else the page doesn't exist. The owner is checked before anything is rendered; each section then
 // streams in on its own, under its own heading.
-import type { Metadata } from "next";
 import { Suspense } from "react";
 import { InvitesSection } from "./invites-section";
-import { ownerCheck } from "./load";
+import { ownerCheck, ownerMetadata } from "./load";
 import { OwnerCheckFailed } from "./owner-check-failed";
 import { StatusSection } from "./status-section";
 
-export const metadata: Metadata = { title: "Admin | Medi" };
+export const generateMetadata = ownerMetadata;
 
 export default async function AdminPage() {
   if ((await ownerCheck()) === "unavailable") return <OwnerCheckFailed />;

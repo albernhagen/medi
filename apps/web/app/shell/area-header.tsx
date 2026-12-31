@@ -3,26 +3,19 @@
 import { usePathname } from "next/navigation";
 
 export interface ShellArea {
-  name: string;
   /** ISO time the forecast data was fetched, and the same time in words; null when unknown. */
   asOf: string | null;
   asOfText: string | null;
 }
 
-/** The area's name and the time its forecast data was fetched. */
+/** When the area's forecast data was fetched. The name is the page's own heading (MEDI-706). */
 export function AreaHeaderView({ area }: { area: ShellArea }) {
+  if (!area.asOf || !area.asOfText) return null;
   return (
     <p className="shell-area">
-      <span className="shell-area-name">{area.name}</span>
-      {area.asOf && area.asOfText ? (
-        <>
-          {" "}
-          <span className="shell-area-time">
-            <span className="shell-area-lead">Forecast as of </span>
-            <time dateTime={area.asOf}>{area.asOfText}</time>
-          </span>
-        </>
-      ) : null}
+      <span className="shell-area-time">
+        Forecast as of <time dateTime={area.asOf}>{area.asOfText}</time>
+      </span>
     </p>
   );
 }

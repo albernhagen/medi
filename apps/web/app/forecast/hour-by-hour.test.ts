@@ -8,6 +8,7 @@ import {
   dayBandWords,
   chanceCellText,
   defaultRange,
+  firstRange,
   isPhoneWidth,
   PHONE_MAX_WIDTH,
   PHONE_QUERY,
@@ -311,5 +312,26 @@ describe("day band words", () => {
 
   it("GivenThreeOrSevenDays_WhenADayIsWritten_ThenItKeepsTheMonth", () => {
     expect(dayBandWords("2026-12-29", false)).toEqual(["Tue", "Dec 29"]);
+  });
+});
+
+describe("the range the charts open with (MEDI-706)", () => {
+  const dates = Array.from({ length: 14 }, (_, i) => `2026-02-${String(i + 1).padStart(2, "0")}`);
+
+  it("GivenNoChosenDay_ThenTheSavedRange", () => {
+    expect(firstRange(null, dates, null)).toBeNull();
+    expect(firstRange(3, dates, null)).toBe(3);
+  });
+
+  it("GivenADayPastTheSavedRange_ThenTheSmallestRangeThatShowsIt", () => {
+    expect(firstRange(3, dates, "2026-02-05")).toBe(7);
+    expect(firstRange(7, dates, "2026-02-10")).toBe(14);
+    expect(firstRange(14, dates, "2026-02-02")).toBe(14);
+  });
+
+  it("GivenNothingSaved_ThenTheWidthDecidesUnlessTheDayIsPastThreeDays", () => {
+    expect(firstRange(null, dates, "2026-02-02")).toBeNull();
+    expect(firstRange(null, dates, "2026-02-05")).toBe(7);
+    expect(firstRange(null, dates, "2026-03-05")).toBeNull();
   });
 });

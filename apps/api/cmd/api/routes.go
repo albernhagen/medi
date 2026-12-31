@@ -78,7 +78,7 @@ func (app *App) registerRoutes() {
 	// Saved areas, each user's own (MEDI-96, ADR-0067)
 	signedIn.GET("/areas", app.handleListAreas)
 	signedIn.POST("/areas", app.handleCreateArea)
-	signedIn.PATCH("/areas/:id", app.handleRenameArea)
+	signedIn.PATCH("/areas/:id", app.handleUpdateArea)
 	signedIn.DELETE("/areas/:id", app.handleDeleteArea)
 	// Elevations followed at an area (MEDI-348, ADR-0161)
 	signedIn.PUT("/areas/:id/elevations", app.handleSetAreaElevations)

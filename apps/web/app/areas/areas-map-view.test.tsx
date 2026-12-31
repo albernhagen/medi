@@ -83,7 +83,7 @@ describe("AreasMap", () => {
 
   it("GivenAnAreasGlanceHasLoaded_WhenTheMapRenders_ThenItsPinCarriesThe7DaySnowRange", () => {
     const glance = {
-      weather: { status: "ok", next7d: { low: 6, high: 14, models: 5 } },
+      weather: { status: "ok", next7d: { average: 9.8, likely: null, modelsSplit: false } },
     } as unknown as ApiGlance;
     const html = renderToStaticMarkup(
       <AreasMap
@@ -94,10 +94,8 @@ describe("AreasMap", () => {
         save={save}
       />,
     );
-    expect(html).toMatch(/<tspan[^>]*>Mesa Lakes<\/tspan><tspan[^>]*>6\.0–14\.0″<\/tspan>/);
-    expect(html).toContain(
-      'aria-label="Mesa Lakes, 6.0 to 14.0 inches of snow in 7 days: mark its row"',
-    );
+    expect(html).toMatch(/<tspan[^>]*>Mesa Lakes<\/tspan><tspan[^>]*>10″<\/tspan>/);
+    expect(html).toContain('aria-label="Mesa Lakes, 10 inches of snow in 7 days: mark its row"');
   });
 
   it.each([

@@ -1,7 +1,7 @@
 "use client";
 
 // The 14-day strip (MEDI-298; docs/features/day-strip.md). The rules are in day-strip.ts; this only
-// draws the cards and passes a press to the snow field's stake.
+// draws the cards and passes a press to the stake's link, which keeps the chosen day.
 import { useId, type CSSProperties } from "react";
 import { Measure } from "../../components/measure";
 import type { DayCard } from "./day-strip";
@@ -99,7 +99,7 @@ export function DayStrip({ cards, note }: { cards: DayCard[]; note: string }) {
   const link = useStakeLink();
   if (cards.length === 0) return null;
   return (
-    <section className="day-strip" aria-labelledby="day-strip-heading">
+    <section id="days" className="day-strip" aria-labelledby="day-strip-heading">
       <h2 id="day-strip-heading">14 days, day by day</h2>
       <p className="note quiet">{note}</p>
       <ol className="day-cards">

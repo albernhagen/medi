@@ -32,9 +32,17 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   }
   const response = route(request, nonce, policy);
   for (const { name, value, options } of changed) response.cookies.set(name, value, options);
+  // Next.js reads this internal header as "the action changed a cookie" and renders the page again in
+  // the action's answer. That would take the add-place sheet away (ADR-0248). The browser still gets
+  // both cookies, and the action reads the new ones from the request.
+  if (isAction(request)) response.headers.delete("x-middleware-set-cookie");
   response.headers.set(CSP, policy);
   return response;
 }
+
+/** A server action called from a page's script. */
+const isAction = (request: NextRequest) =>
+  request.method === "POST" && request.headers.has("next-action");
 
 /** The session cookies to change before this request goes on: renewed, cleared, or none. */
 async function renew(request: NextRequest): Promise<ReturnType<typeof sessionCookies>> {
@@ -75,7 +83,7 @@ function route(request: NextRequest, nonce: string, policy: string): NextRespons
 
   // A form's server action checks the session itself and answers in its own format, which a
   // redirect from here would break when a session can't be renewed while a page is open.
-  if (request.method === "POST" && request.headers.has("next-action")) return next();
+  if (isAction(request)) return next();
 
   const { pathname, search } = request.nextUrl;
   const target = signInRedirect(pathname, search, request.cookies.get(SESSION_COOKIE)?.value);

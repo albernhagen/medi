@@ -6,6 +6,12 @@ import { ForecastScreen } from "./forecast-screen";
 import { sampleForecast } from "./sample";
 import { SnowTypeWord } from "./snow-type-word";
 
+// The area page's header and sub nav read the app router, which only Next.js mounts.
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: () => {}, replace: () => {} }),
+}));
+
 const TYPE = { word: "Average", line: "0.8″ of water at about 14 to 1 makes 11″ of snow" };
 
 let page: FakePage;

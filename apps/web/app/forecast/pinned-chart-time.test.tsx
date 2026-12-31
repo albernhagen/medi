@@ -378,6 +378,32 @@ describe("the slider, the day cards and what clears a pin", () => {
     }
   });
 
+  // A slow test run outlasts the wait before the day is written, so the stand-in needs an address.
+  it("GivenTheStakeRestsOnAnotherDay_WhenTheDaySettles_ThenItGoesInTheForecastsAddressOnly", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const replaceState = vi.fn();
+      vi.stubGlobal("history", { replaceState });
+      await show();
+      await click(X(30));
+      act(() => void vi.advanceTimersByTime(1000));
+      // The stand-in's own address is not a forecast's.
+      expect(replaceState).not.toHaveBeenCalled();
+
+      vi.stubGlobal("location", { pathname: "/forecast", search: "?view=weather", hash: "" });
+      await click(X(60));
+      act(() => void vi.advanceTimersByTime(1000));
+      const day = hourly.times[60]!.slice(0, 10);
+      expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+        null,
+        "",
+        `/forecast?view=weather&day=${day}`,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("GivenAPin_WhenTheRangeOrTheElevationChanges_ThenItIsCleared", async () => {
     await show();
     await click(X(30));

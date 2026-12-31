@@ -3,7 +3,14 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AddPlaceSheet, type AddPlaceActions } from "./add-place-sheet";
 import { PlaceList } from "../forecast/nearby-view";
-import type { SharedPlace, SharedPlacesResult } from "./add-place";
+import type { NearbyPlace } from "../forecast/nearby";
+import {
+  NAME_NOT_SAVED,
+  NEARBY_UNCONFIRMED,
+  type AddNearbyAnswer,
+  type SharedPlace,
+  type SharedPlacesResult,
+} from "./add-place";
 import { CREATE_MESSAGES, NAME_MESSAGE } from "./areas";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "./fake-dom";
 import { SaveAreaForm } from "./save-area-form";
@@ -16,6 +23,8 @@ vi.mock("./actions", () => ({
   sharedPlacesAction: server.shared,
   lookupPlaceAction: async () => ({ ok: false, failure: "unavailable" }),
   addPlaceAction: vi.fn(),
+  placesAroundAction: vi.fn(),
+  addNearbyAction: vi.fn(),
 }));
 
 const fields = { name: "Grand Mesa", latitude: "39.2", longitude: "-107.6" };
@@ -44,6 +53,15 @@ const press = async (label: string) => {
   const type = (button as unknown as { type?: string }).type ?? button.attributes.get("type");
   if (type === "submit") return page.submit(button.closest("form")!);
   return page.press(button);
+};
+/** A dialog's cancel event doesn't bubble, so React listens on the dialog itself. */
+const escape = async () => {
+  const [dialog] = all((n) => n.nodeName === "dialog");
+  const cancel = { type: "cancel", target: dialog, preventDefault: vi.fn() };
+  await act(async () =>
+    dialog!.listeners.filter((l) => l.type === "cancel").forEach((l) => l.listener(cancel)),
+  );
+  expect(cancel.preventDefault).toHaveBeenCalled();
 };
 /** The radio button or checkbox whose label holds `words`. */
 const box = (words: string) =>
@@ -78,6 +96,8 @@ beforeEach(async () => {
       async () => ({ ok: true, place: { name: "Grand Mesa", elevationFeet: 10_500 } }) as const,
     ),
     add: vi.fn(async () => ({ status: "failed", message: "Refused." }) as const),
+    around: vi.fn(async () => ({ ok: true, places: [] }) as const),
+    addNearby: vi.fn(async () => ({ status: "added" }) as const),
   };
 });
 afterEach(async () => {
@@ -107,14 +127,7 @@ describe("the screen", () => {
     const [dialog] = all((n) => n.nodeName === "dialog");
     expect(dialog!.open).toBe(true);
     if (way === "Cancel") await press("Cancel");
-    // A dialog's cancel event doesn't bubble, so React listens on the dialog itself.
-    else {
-      const cancel = { type: "cancel", target: dialog, preventDefault: vi.fn() };
-      await act(async () =>
-        dialog!.listeners.filter((l) => l.type === "cancel").forEach((l) => l.listener(cancel)),
-      );
-      expect(cancel.preventDefault).toHaveBeenCalled();
-    }
+    else await escape();
     expect(onClose).toHaveBeenCalledOnce();
     expect(actions.add).not.toHaveBeenCalled();
   });
@@ -161,7 +174,6 @@ describe("a point pressed on a map", () => {
           { label: "1,500 ft above", feet: "12518" },
         ],
       },
-      nearby: [],
     });
   });
 
@@ -300,7 +312,6 @@ describe("when data is late or doesn't load", () => {
     longitude: -107.6,
     placeId: null,
     elevations: null,
-    nearby: [],
   };
 
   it("GivenTheSharedPlaceCheckIsRunning_WhenSaved_ThenTheFallbackIsSavedAndALateAnswerChangesNothing", async () => {
@@ -366,27 +377,201 @@ describe("after Save area", () => {
     expect(buttons()).toEqual(["Cancel", "Save area"]);
   });
 
-  it("GivenTheNameWasntSaved_ThenSaysSoAndLeadsToTheForecastOnly", async () => {
-    actions.add.mockResolvedValue({
-      status: "partly",
-      name: "Red Mountain Pass",
-      href: "/forecast?area=a1",
-      unsaved: [{ name: "Dawn patrol", message: "Not confirmed." }],
-    });
-    await saveNow();
-    expect(text()).toContain("Saved Red Mountain Pass, but not everything with it.");
-    expect(text()).toContain("Dawn patrol: Not confirmed.");
-    expect(buttons()).toEqual([]);
-    const [link] = all((n) => n.nodeName === "a");
-    expect(link!.attributes.get("href")).toBe("/forecast?area=a1");
-  });
-
   it("GivenNoClearAnswer_ThenOffersTheAreasPageAndNoSecondSave", async () => {
     actions.add.mockRejectedValue(new Error("offline"));
     await saveNow();
     expect(text()).toContain(CREATE_MESSAGES.unavailable);
     expect(buttons()).toEqual([]);
     expect(all((n) => n.nodeName === "a")[0]!.attributes.get("href")).toBe("/areas");
+  });
+});
+
+describe("once the area is saved (MEDI-665)", () => {
+  const saved = {
+    status: "saved",
+    name: "Dawn patrol",
+    href: "/forecast?area=a1",
+    latitude: 39.201,
+    longitude: -107.601,
+    unsavedName: null,
+  } as const;
+  const near = (name: string, change: Partial<NearbyPlace> = {}): NearbyPlace => ({
+    name,
+    kind: "peak",
+    latitude: 39.21,
+    longitude: -107.6,
+    elevationFeet: 12_493,
+    distanceMiles: 0.94,
+    bearingDegrees: 0,
+    ...change,
+  });
+  const trico = near("Trico Peak");
+  const ski = near("Powder Hill", { kind: "ski area", elevationFeet: null, distanceMiles: 4 });
+  const row = (name: string) =>
+    all((n) => n.nodeName === "li" && n.textContent.startsWith(name))[0]!;
+  const rowButton = (name: string) => row(name).all((n) => n.nodeName === "button")[0]!;
+  const waits = (name: string) => rowButton(name).attributes.get("aria-disabled") === "true";
+  const add = (name: string) => page.press(rowButton(name));
+  const saveNow = async (places: NearbyPlace[] = [trico, ski]) => {
+    actions.add.mockResolvedValue(saved);
+    actions.around.mockResolvedValue({ ok: true, places });
+    await open();
+    await press("Save area");
+  };
+  /** An Add whose answer the test sends. */
+  const held = () => {
+    let answer: (result: AddNearbyAnswer) => void = () => {};
+    actions.addNearby.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    return (result: AddNearbyAnswer) => act(async () => answer(result));
+  };
+
+  it("GivenNoNearbyPlace_ThenTheSheetStaysOpenWithTheConfirmationAndDoneOnly", async () => {
+    await saveNow([]);
+    const [dialog] = all((n) => n.nodeName === "dialog");
+    expect(dialog!.open).toBe(true);
+    const [heading] = all((n) => n.nodeName === "h2");
+    expect(heading!.textContent).toBe("Dawn patrol is saved");
+    // Focus goes there, so a screen reader says so.
+    expect(
+      (page.container.ownerDocument as unknown as { activeElement: FakeNode }).activeElement,
+    ).toBe(heading);
+    expect(text()).toContain("It's on your Areas page and in tomorrow's morning email.");
+    expect(buttons()).toEqual(["Done"]);
+    expect(text()).not.toContain("Add nearby places too?");
+    expect(text()).not.toContain("OpenStreetMap");
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheNearbyPlacesAreSlow_ThenTheyAreAskedForAfterTheSaveAndHoldNothingUp", async () => {
+    let answer: (result: { ok: true; places: NearbyPlace[] }) => void = () => {};
+    actions.add.mockResolvedValue(saved);
+    actions.around.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open();
+    expect(actions.around).not.toHaveBeenCalled();
+    await press("Save area");
+    expect(actions.around).toHaveBeenCalledExactlyOnceWith(39.201, -107.601);
+    expect(text()).toContain("Dawn patrol is saved");
+    expect(buttons()).toEqual(["Done"]);
+    await act(async () => answer({ ok: true, places: [trico] }));
+    expect(buttons()).toEqual(["Add Trico Peak", "Done"]);
+  });
+
+  it.each([
+    ["is refused", () => actions.around.mockResolvedValue({ ok: false })],
+    ["breaks", () => actions.around.mockRejectedValue(new Error("offline"))],
+  ])("GivenTheNearbyRequest %s_ThenOnlyTheConfirmationAndDoneWithNoError", async (_name, fail) => {
+    actions.add.mockResolvedValue(saved);
+    fail();
+    await open();
+    await press("Save area");
+    expect(text()).toContain("Dawn patrol is saved");
+    expect(buttons()).toEqual(["Done"]);
+    expect(all((n) => n.attributes.get("role") === "alert")).toEqual([]);
+  });
+
+  it("GivenNearbyPlaces_ThenARowEachSkiAreasFirstWithAnAddAndTheCredit", async () => {
+    await saveNow();
+    expect(text()).toContain("Add nearby places too?");
+    expect(all((n) => n.nodeName === "li").map((n) => n.textContent)).toEqual([
+      "Powder HillSki area, 4 mi awayAdd Powder Hill",
+      "Trico PeakPeak, 12,493 ft, 0.9 mi awayAdd Trico Peak",
+    ]);
+    expect(text()).toContain("Places from OpenStreetMap, found with Photon.");
+    expect(text()).not.toMatch(/within 1 mile|already on medi/i);
+  });
+
+  it("GivenAdd_WhenPressed_ThenItSavesThatPlaceReadsAddingThenAddedAndTheOthersWait", async () => {
+    await saveNow();
+    const answer = held();
+    await add("Trico Peak");
+    expect(rowButton("Trico Peak").textContent).toBe("Adding… Trico Peak");
+    expect(waits("Powder Hill")).toBe(true);
+    await add("Powder Hill");
+    await add("Trico Peak");
+    expect(actions.addNearby).toHaveBeenCalledExactlyOnceWith({
+      name: "Trico Peak",
+      kind: "peak",
+      latitude: 39.21,
+      longitude: -107.6,
+    });
+    await answer({ status: "added" });
+    expect(rowButton("Trico Peak").textContent).toBe("Added Trico Peak");
+    expect(rowButton("Trico Peak").all((n) => n.nodeName === "svg")).toHaveLength(1);
+    expect(waits("Powder Hill")).toBe(false);
+    expect(buttons().at(-1)).toBe("Done, 2 areas saved");
+    // An added place isn't saved again.
+    await add("Trico Peak");
+    expect(actions.addNearby).toHaveBeenCalledOnce();
+    await add("Powder Hill");
+    expect(buttons().at(-1)).toBe("Done, 3 areas saved");
+  });
+
+  it("GivenItWasSavedAsAPlaceOfAnotherName_ThenItsRowSaysWhich", async () => {
+    await saveNow();
+    const savedAs = "Saved as US 550, 11,018 ft, 0.8 mi from Trico Peak.";
+    actions.addNearby.mockResolvedValueOnce({ status: "added", savedAs });
+    await add("Trico Peak");
+    expect(rowButton("Trico Peak").textContent).toBe("Added Trico Peak");
+    expect(row("Trico Peak").textContent).toContain(savedAs);
+    expect(row("Powder Hill").textContent).not.toContain("Saved as");
+    const spoken = all((n) => n.attributes.get("role") === "status").map((n) => n.textContent);
+    expect(spoken).toContain(`Added Trico Peak. ${savedAs}`);
+  });
+
+  it("GivenAPlaceTheUserAlreadyHas_ThenSaysSoAndDoesntCountIt", async () => {
+    await saveNow();
+    actions.addNearby.mockResolvedValueOnce({ status: "already" });
+    await add("Trico Peak");
+    expect(rowButton("Trico Peak").textContent).toBe("Already saved Trico Peak");
+    expect(waits("Trico Peak")).toBe(true);
+    expect(buttons().at(-1)).toBe("Done");
+  });
+
+  it("GivenARefusal_ThenItsSentenceIsUnderThatRowAndAddStays", async () => {
+    await saveNow();
+    actions.addNearby.mockResolvedValueOnce({
+      status: "failed",
+      message: CREATE_MESSAGES.area_limit,
+    });
+    await add("Trico Peak");
+    expect(row("Trico Peak").textContent).toContain(CREATE_MESSAGES.area_limit);
+    expect(row("Powder Hill").textContent).not.toContain(CREATE_MESSAGES.area_limit);
+    expect(rowButton("Trico Peak").textContent).toBe("Add Trico Peak");
+    expect(waits("Trico Peak")).toBe(false);
+    expect(text()).toContain("Dawn patrol is saved");
+    expect(buttons().at(-1)).toBe("Done");
+    await add("Trico Peak");
+    expect(rowButton("Trico Peak").textContent).toBe("Added Trico Peak");
+    expect(text()).not.toContain(CREATE_MESSAGES.area_limit);
+  });
+
+  it("GivenNoClearAnswerToAnAdd_ThenSaysSoAndItCantBeSavedTwice", async () => {
+    await saveNow();
+    actions.addNearby.mockRejectedValueOnce(new Error("offline"));
+    await add("Trico Peak");
+    expect(row("Trico Peak").textContent).toContain(NEARBY_UNCONFIRMED);
+    expect(waits("Trico Peak")).toBe(true);
+    await add("Trico Peak");
+    expect(actions.addNearby).toHaveBeenCalledOnce();
+    expect(waits("Powder Hill")).toBe(false);
+  });
+
+  it.each(["Done", "Escape"])("Given %s_ThenTheFirstAreasForecastOpens", async (way) => {
+    await saveNow();
+    await add("Trico Peak");
+    if (way === "Done") await press("Done");
+    else await escape();
+    expect(assign).toHaveBeenCalledExactlyOnceWith("/forecast?area=a1");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheTypedNameWasntConfirmed_ThenTheScreenSaysSoUnderTheConfirmation", async () => {
+    actions.add.mockResolvedValue({ ...saved, name: "US 160", unsavedName: "Dawn patrol" });
+    await open();
+    await press("Save area");
+    expect(text()).toContain("US 160 is saved");
+    expect(text()).toContain(`Dawn patrol: ${NAME_NOT_SAVED}`);
+    expect(buttons()).toEqual(["Done"]);
   });
 });
 
@@ -436,5 +621,7 @@ describe("the sheet at 360 px", () => {
     expect(css).toMatch(/\.place-sheet \{[^}]*max-width: 100%;[^}]*overflow-wrap: anywhere;/);
     expect(css).toMatch(/\.place-sheet-actions \{[^}]*flex-wrap: wrap;/);
     expect(css).toMatch(/\.place-sheet-line \{[^}]*min-width: 0;/);
+    expect(css).toMatch(/\.place-sheet-extras li \{[^}]*flex-wrap: wrap;/);
+    expect(css).toMatch(/\.place-sheet-extras li > div \{[^}]*min-width: 0;/);
   });
 });

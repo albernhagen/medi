@@ -12,7 +12,7 @@ One in, one out: replaces the sample avalanche data, which stays only as a test 
 - **Field reports**: inside the full forecast, a link to CAIC's field reports (https://avalanche.state.co.us/observations/view-field-reports), or to the center's own site for other centers. Medi doesn't list US reports: avalanche.org's observations API needs an approved origin and CAIC has no public feed (checked 2026-12-25).
 - Ratings and words are shown as the center gave them. A band's level must match its word in the answer, or the page counts the answer as failed rather than guess.
 - The center's text keeps its paragraphs, lists, tables and links. A wide table scrolls in its own box; long words and links wrap, so a 360 px screen never scrolls sideways. Problems go to one column on phones.
-- The "On this page" row on the forecast page links to the section (`#avalanche`) whenever the page has it (MEDI-431). The top navigation no longer has an Avalanche item.
+- The section (`#avalanche`) shows on two of the page's [views](area-views.md), Overview and Avalanche; "What the avalanche center says" is on Avalanche. The sub nav's Avalanche link carries today's highest danger.
 
 ### Other answers
 

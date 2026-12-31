@@ -429,7 +429,7 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 	budget := openmeteo.NewDailyBudget(min(cfg.OpenMeteo.DailyCap, openmeteo.DigestDailyCap), time.Now, s.logger).
 		WithSharedTotal(firestoreopenmeteo.New(client))
 	// The area glance reads the forecast cache the weather service fills, as the API's Areas page
-	// does, so the overview table's snow and gust cost no Open-Meteo call of their own (MEDI-305).
+	// does, so the overview table's snow costs no Open-Meteo call of its own (MEDI-305).
 	answers := firestoreanswers.New(client)
 	forecastCache := weather.NewForecastCache(cfg, s.logger, budget, answers)
 	weatherSvc, err := weather.NewWeatherServiceWithCache(cfg, s.logger, forecastCache)
@@ -462,15 +462,16 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		Observations: avalanche.NewReportsService(s.logger, cfg.App.UserAgent, tzSvc),
 	}, time.Now)
 	return &forecasts{
-		locate: location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
-		build:  builder.Build,
-		// The email follows the place's own elevation only (MEDI-350 leaves it unchanged).
-		glance: func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
-		video:  videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
-		store:  store,
-		budget: budget,
-		now:    time.Now,
-		logger: s.logger,
+		locate:    location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
+		build:     builder.Build,
+		glance:    func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
+		heights:   heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}.hold,
+		avalanche: avalancheSvc.GetForecast,
+		video:     videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
+		store:     store,
+		budget:    budget,
+		now:       time.Now,
+		logger:    s.logger,
 	}, avalancheLookup{avalancheSvc}, nil
 }
 

@@ -3,7 +3,6 @@
 // and list rules (design.md, Components and States).
 import type { ReactNode } from "react";
 import { TooManyRequestsState } from "../../components/states";
-import { ADMIN_PATH } from "../admin/admin";
 import { DataAge } from "../reload/data-age";
 import { InstallNote } from "../shell/install-note";
 import { PlaceSearch } from "../shell/place-search";
@@ -54,6 +53,8 @@ export interface SavedAreasProps {
   glances?: Glances | undefined;
   /** The page's one sentence when the weather stopped at the daily limit, rendered on the server. */
   notice?: ReactNode;
+  /** Every area's other elevations show with no button, for a page that runs without JavaScript. */
+  allOpen?: boolean;
 }
 
 /**
@@ -61,25 +62,21 @@ export interface SavedAreasProps {
  * made on a forecast page. With no areas only the status line: the page asks for the first one
  * above the map (FirstArea). Rename and Delete are on each area's forecast page (MEDI-317).
  */
-export function SavedAreas({ result, glances, notice }: SavedAreasProps) {
+export function SavedAreas({ result, glances, notice, allOpen = false }: SavedAreasProps) {
   return (
     <>
       {!result.ok ? (
         <NoList result={result} />
       ) : result.areas.length > 0 ? (
-        <AreasTable areas={result.areas} glances={glances ?? {}} notice={notice} />
+        <AreasTable
+          areas={result.areas}
+          glances={glances ?? {}}
+          notice={notice}
+          allOpen={allOpen}
+        />
       ) : null}
       <AreaNotice />
     </>
-  );
-}
-
-/** The way to the Admin page, which the Areas page shows only to Medi's owner (MEDI-606). */
-export function AdminLink() {
-  return (
-    <p className="admin-link">
-      <a href={ADMIN_PATH}>Admin</a>
-    </p>
   );
 }
 
@@ -90,7 +87,6 @@ export function AdminLink() {
  */
 export function AreasView({
   fetchedAt,
-  footer,
   map,
   hasMap = true,
   ...props
@@ -101,8 +97,6 @@ export function AreasView({
   map?: ReactNode;
   /** False when `map` is only a note that there is none. */
   hasMap?: boolean;
-  /** Shown under the table, such as the owner's link to the Admin page. */
-  footer?: ReactNode;
 }) {
   const { result } = props;
   const count = result.ok ? result.areas.length : 0;
@@ -126,7 +120,6 @@ export function AreasView({
           <div className="areas-map-column">{map}</div>
           <div className="areas-list">
             <SavedAreas {...props} />
-            {footer}
           </div>
         </div>
       </AreaChoiceProvider>

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SnowField } from "./charts";
 import { DayStrip } from "./day-strip-view";
 import { toDayCards } from "./day-strip";
@@ -8,6 +8,12 @@ import { ForecastScreen } from "./forecast-screen";
 import { sampleForecast, withRunEnding } from "./sample";
 import { StakeLinkProvider } from "./stake-link";
 import { buildForecastView } from "./view";
+
+// The area page's header and sub nav read the app router, which only Next.js mounts.
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: () => {}, replace: () => {} }),
+}));
 
 const forecast = sampleForecast();
 const NOW = new Date("2026-02-20T00:30:00Z");
@@ -19,8 +25,8 @@ const page = (f = forecast) =>
 const plain = (html: string) => html.split(/<[^>]*>/).join("");
 const strip = (html: string) =>
   html.slice(
-    html.indexOf('<section class="day-strip"'),
-    html.indexOf("</section>", html.indexOf('<section class="day-strip"')),
+    html.indexOf('<section id="days" class="day-strip"'),
+    html.indexOf("</section>", html.indexOf('<section id="days" class="day-strip"')),
   );
 const cards = (html: string) => strip(html).split('<div class="day-card">').slice(1);
 /** Whether the card's first button, the one that moves the stake, is pressed. */
@@ -30,12 +36,11 @@ const isPressed = (card: string) =>
 describe("the 14-day strip on the forecast page", () => {
   const html = page();
 
-  it("GivenAForecast_WhenThePageShows_ThenItHasOneCardPerCoveredDayBeforeTheForecasters", () => {
+  it("GivenAForecast_WhenThePageShows_ThenItHasOneCardPerCoveredDayAfterTheStorm", () => {
     expect(html).toContain('<h2 id="day-strip-heading">14 days, day by day</h2>');
     expect(cards(html)).toHaveLength(forecast.daily.dates.length);
     // Between the top section and the forecasters' words and the field.
     expect(html.indexOf('class="next-storm"')).toBeLessThan(html.indexOf('class="day-strip"'));
-    expect(html.indexOf('class="day-strip"')).toBeLessThan(html.indexOf('class="snow-field"'));
     expect(plain(strip(html))).toContain(
       "range narrows because models drop out, not because they agree; today the sun rises at 7:02 AM and sets at 5:48 PM.",
     );

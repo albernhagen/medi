@@ -21,6 +21,7 @@ import {
   type NearbyStationsResult,
 } from "./nearby";
 import { NearbyMap, PlaceList, StationTable } from "./nearby-view";
+import { PlacesCredit } from "./places-credit";
 
 export interface NearbyAnswers {
   stations: Promise<NearbyStationsResult>;
@@ -116,10 +117,7 @@ async function PlacesPart({ answers }: { answers: NearbyAnswers }) {
         rows={placeRows(result.places, areas.ok ? areas.areas : [])}
         save={saveAreaAction}
       />
-      <p className="note quiet">
-        Places from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, found with{" "}
-        <a href="https://photon.komoot.io/">Photon</a>.
-      </p>
+      <PlacesCredit />
     </>
   );
 }
