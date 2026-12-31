@@ -303,7 +303,7 @@ func TestComposePutsTheBlocksThenTheQuietAreasThenTheAreasLink(t *testing.T) {
 	for name, part := range map[string]string{"text": msg.Body, "html": html} {
 		inOrder(t, name, part, overviewTitle, "Wolf Creek Pass", "Bottom line", "Alerts", "Warning: snowfall warning", "Open in Medi",
 			"Red Mountain Pass", "Bottom line", "Vail Pass", "The avalanche center is off-season.",
-			"Quiet today: Alta.", quietRule, "See all areas on the map", creditLine)
+			"Quiet today: Alta.", quietRule, "See all areas on the map", notificationsLink, creditLine)
 		// Only the alert's title shows; its text and the discussion are in Medi.
 		for _, gone := range []string{"Up to 30 cm.", "Snow tonight.", "Pagosa Springs"} {
 			if strings.Contains(part, gone) {
@@ -314,12 +314,17 @@ func TestComposePutsTheBlocksThenTheQuietAreasThenTheAreasLink(t *testing.T) {
 	if !strings.Contains(strings.Join(hrefs, " "), "https://medi.example/areas") || !strings.Contains(msg.Body, "See all areas on the map\nhttps://medi.example/areas") {
 		t.Errorf("no link to the Areas page: %v", hrefs)
 	}
+	if !strings.Contains(strings.Join(hrefs, " "), "https://medi.example/notifications") || !strings.Contains(msg.Body, notificationsLink+"\nhttps://medi.example/notifications\n") {
+		t.Errorf("no link to the Notifications page: %v", hrefs)
+	}
 }
 
-func TestComposeLeavesOutTheAreasLinkWithoutAPortal(t *testing.T) {
+func TestComposeLeavesOutThePortalLinksWithoutAPortal(t *testing.T) {
 	msg := compose(t, AreaForecast{redMountain, redMountainForecast()})
-	if strings.Contains(msg.Body, "See all areas on the map") || strings.Contains(msg.HTML, "See all areas on the map") {
-		t.Fatal("an Areas link with no portal address")
+	for _, link := range []string{"See all areas on the map", notificationsLink} {
+		if strings.Contains(msg.Body, link) || strings.Contains(msg.HTML, link) {
+			t.Errorf("%q shows with no portal address", link)
+		}
 	}
 }
 
