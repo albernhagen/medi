@@ -37,6 +37,7 @@ func (a avalancheHistoryStep) run(ctx context.Context) {
 	}
 	a.logger.Info("avalanche history: ran", "stored", r.Stored, "already_stored", r.AlreadyStored,
 		"not_stored", r.NotStored, "centers_failed", r.CentersFailed, "products_failed", r.ProductsFailed,
+		"tiles_stored", r.TilesStored, "maps_failed", r.MapsFailed,
 		"sources_failed", r.SourcesFailed, "sources_blocked", r.Blocked, "calls", r.Calls, "cap_reached", r.CapReached)
 	switch {
 	case a.canadaBackfill == nil:

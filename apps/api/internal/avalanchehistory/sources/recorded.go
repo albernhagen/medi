@@ -55,6 +55,11 @@ func (Recorded) GetForecastProducts() ([]avcan.PointForecastResponse, error) {
 	return sample[[]avcan.PointForecastResponse]("avcan_products.json")
 }
 
+// GetForecastAreas returns the recorded outlines of those forecasts' zones.
+func (Recorded) GetForecastAreas() (*avcan.AreasResponse, error) {
+	return sample[*avcan.AreasResponse]("avcan_areas.json")
+}
+
 // GetForecastProductsAt returns the recorded Canadian forecasts that were valid at a time.
 func (r Recorded) GetForecastProductsAt(_ context.Context, at time.Time) ([]avcan.PointForecastResponse, error) {
 	products, err := r.GetForecastProducts()

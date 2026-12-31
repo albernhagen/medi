@@ -1,5 +1,5 @@
 // Command digest sends the daily email (MEDI-170, ADR-0081): one email to each invited user with
-// at least one saved area. It opens with a table of the areas, then each area's avalanche danger,
+// at least one saved area whose daily email is on (MEDI-586). It opens with a table of the areas, then each area's avalanche danger,
 // bottom line, the stored AI summary and key weather, then the full forecast text, as HTML with a
 // plain-text part (MEDI-174, MEDI-305). The forecasts come from the
 // same live sources as the API, in this process, so it reads the API's settings too; it never calls
@@ -250,8 +250,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	if err != nil {
 		fmt.Fprintf(stderr, "digest: %v\n", err)
 	}
-	fmt.Fprintf(stdout, "Sent %d of %d invited in project %s through %s; %d had no saved areas, %d already had today's, %d waiting for a forecast, %d failed.\n",
-		report.Sent, report.Invited, s.project, s.mailerName(), report.NoAreas, report.AlreadySent, report.Waiting, report.Failed)
+	fmt.Fprintf(stdout, "Sent %d of %d invited in project %s through %s; %d had no saved areas, %d had every area's daily email off, %d already had today's, %d waiting for a forecast, %d failed.\n",
+		report.Sent, report.Invited, s.project, s.mailerName(), report.NoAreas, report.AllOff, report.AlreadySent, report.Waiting, report.Failed)
 	if report.Late > 0 {
 		fmt.Fprintf(stdout, "%d sent past the cutoff without an avalanche forecast, with a note.\n", report.Late)
 	}

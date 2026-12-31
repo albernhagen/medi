@@ -1,8 +1,9 @@
 "use client";
 
 // The area page's header (MEDI-706, replacing MEDI-646): the name once, one quiet line of facts and
-// when the data was loaded, and one Manage button for what used to be a row of buttons and the long
-// address. A place that isn't saved has "Save this area" there instead, with Refresh beside it.
+// when the weather forecast is from (MEDI-756), and one Manage button for what used to be a row of
+// buttons and the long address. A place that isn't saved has "Save this area" there instead, with
+// Refresh beside it.
 import {
   Fragment,
   useEffect,
@@ -12,14 +13,17 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { LoadedTime, RefreshButton, ReloadNote, useReload } from "../reload/data-age";
+import { RefreshButton, ReloadNote, useReload } from "../reload/data-age";
 import { formIsOpen } from "../reload/open-forms";
+import type { Dated } from "./freshness";
+import { FreshnessLine } from "./freshness-line";
 
 export function AreaHead({
   name,
   facts,
   address,
   loadedAt,
+  forecastAt,
   manage = null,
   save = null,
   children,
@@ -29,8 +33,10 @@ export function AreaHead({
   facts: readonly string[];
   /** The place in full, inside Manage. */
   address: string;
-  /** When the server loaded the page's data, ISO 8601. */
+  /** When the server loaded the page's data, ISO 8601: it decides when an old page loads again. */
   loadedAt: string;
+  /** When Medi got the weather forecast; null when the API didn't say, and then no time shows. */
+  forecastAt: Dated | null;
   /** A saved area's Edit elevations, Rename and Delete; null for a place that isn't saved. */
   manage?: ReactNode;
   /** "Save this area", for a place that isn't saved. */
@@ -89,12 +95,13 @@ export function AreaHead({
         )}
       </div>
       <p className="quiet head-facts">
-        {facts.map((fact) => (
-          <Fragment key={fact}>{fact} · </Fragment>
-        ))}
-        <span className="head-time">
-          <LoadedTime loadedAt={loadedAt} now={reload.now} />
-        </span>
+        {facts.join(" · ")}
+        {forecastAt ? (
+          <>
+            {" · "}
+            <FreshnessLine what="Weather forecast from" at={forecastAt} />
+          </>
+        ) : null}
       </p>
       <ReloadNote reload={reload} />
       {/* The note says to press Refresh, which closed Manage hides. */}

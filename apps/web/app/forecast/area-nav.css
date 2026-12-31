@@ -46,10 +46,6 @@
   display: none;
 }
 
-.head-time {
-  white-space: nowrap;
-}
-
 .forecast-head .data-age-note:empty {
   display: none;
 }

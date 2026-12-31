@@ -155,7 +155,9 @@ describe("opening the Alerts page", () => {
     save("Mesa Lakes");
     const text = plain(renderToStaticMarkup(await pageFor()));
     expect(text).toContain("Phone notifications are coming, and you can choose them now.");
-    expect(text).toContain("it sends only the morning summary email, about every saved area.");
+    expect(text).toContain(
+      "Medi sends only the morning summary email, about the areas that have it on.",
+    );
   });
 
   it("GivenAnAreaInTheAddress_WhenOpened_ThenItIsOpenWithItsSixAlertsAndInView", async () => {

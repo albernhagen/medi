@@ -171,6 +171,15 @@ func TestTheForecastPagesSourcesAnswerForEverySeededArea(t *testing.T) {
 			if err != nil || len(stations.Stations) == 0 || stations.Stations[0].DepthIn == nil {
 				t.Errorf("stations %+v, %v", stations, err)
 			}
+			// The map's readings come in one batched request (MEDI-810). Red Mountain Pass has at least 5 stations.
+			around, err := depths.GetMapStations(area.lat, area.lon)
+			want := 1
+			if area.name == "Red Mountain Pass" {
+				want = 5
+			}
+			if err != nil || len(around.Stations) < want || around.Stations[0].DepthIn == nil {
+				t.Errorf("map stations %+v, %v", around, err)
+			}
 			season, err := seasons.GetSnowSeason(area.lat, area.lon)
 			if err != nil {
 				t.Fatal(err)

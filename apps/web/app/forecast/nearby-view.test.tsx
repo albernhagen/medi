@@ -47,7 +47,7 @@ vi.mock("../areas/actions", () => ({
 
 const { stations } = toNearbyStations(stationsBody())!;
 const places = toNearbyPlaces(placesBody())!;
-const rows = stationRows(stations, new Date("2026-12-29T19:00:00Z"), "America/Denver");
+const rows = stationRows(stations, "America/Denver");
 const depth = (id?: string, name?: string): SnowDepthResult => ({
   ok: true,
   depth: toApiSnowDepth(depthBody(id, name))!,

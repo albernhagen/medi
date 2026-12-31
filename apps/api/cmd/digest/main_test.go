@@ -100,6 +100,7 @@ func TestRunReportsAndExitsOneWhenAnyFailed(t *testing.T) {
 		r    *fakeRunner
 		code int
 	}{
+		"all off":    {&fakeRunner{report: digest.Report{Invited: 2, Sent: 1, AllOff: 1}}, 0},
 		"all sent":   {&fakeRunner{report: digest.Report{Invited: 2, Sent: 2}}, 0},
 		"one failed": {&fakeRunner{report: digest.Report{Invited: 2, Sent: 1, Failed: 1}}, 1},
 		"no start":   {&fakeRunner{err: errors.New("read the invite list: firestore answered 500")}, 1},
@@ -258,14 +259,16 @@ func withFakeForecasts(e endpoints) func(settings) (runner, error) {
 }
 
 // TestRunEndToEnd wires the real adapters to a fake Firestore and Auth emulator and a fake SMTP
-// server: two invited users with areas get one email each; an invited user without areas and a
-// user with areas who is no longer invited get none. A second run finds the sent records and sends
+// server: two invited users with areas get one email each; an invited user without areas, one with the
+// daily email off for every area and a user with areas who is no longer invited get none. A second run finds the sent records and sends
 // nothing.
 func TestRunEndToEnd(t *testing.T) {
 	var mu sync.Mutex
 	claimed := map[string]bool{}
 	invited := &invitestest.Server{Authorization: "Bearer owner",
-		Invited: func() []string { return []string{"a@example.com", "b@example.com", "noareas@example.com"} }}
+		Invited: func() []string {
+			return []string{"a@example.com", "b@example.com", "noareas@example.com", "off@example.com"}
+		}}
 	host := invitestest.Start(t, invited, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		const docs = "/v1/projects/demo-medi/databases/(default)/documents/"
 		switch {
@@ -289,18 +292,22 @@ func TestRunEndToEnd(t *testing.T) {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/accounts:lookup"):
 			var body struct{ Email []string }
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			uid := map[string]string{"a@example.com": "uid-a", "b@example.com": "uid-b", "noareas@example.com": "uid-n"}[body.Email[0]]
+			uid := map[string]string{"a@example.com": "uid-a", "b@example.com": "uid-b", "noareas@example.com": "uid-n", "off@example.com": "uid-off"}[body.Email[0]]
 			_, _ = io.WriteString(w, `{"users":[{"localId":"`+uid+`","email":"`+body.Email[0]+`"}]}`)
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, docs+"users/"):
 			uid := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, docs+"users/"), "/areas")
-			area := map[string]string{"uid-a": "Alta", "uid-b": "Berthoud Pass", "uid-gone": "Gone Peak"}[uid]
+			area := map[string]string{"uid-a": "Alta", "uid-b": "Berthoud Pass", "uid-gone": "Gone Peak", "uid-off": "Off Peak"}[uid]
 			if area == "" {
 				_, _ = io.WriteString(w, `{}`)
 				return
 			}
+			choices := ""
+			if uid == "uid-off" {
+				choices = `,"alertChoices":{"mapValue":{"fields":{"daily":{"mapValue":{"fields":{"email":{"booleanValue":false}}}}}}}`
+			}
 			_, _ = io.WriteString(w, `{"documents":[{"name":"x/users/`+uid+`/areas/A1","fields":{
 				"name":{"stringValue":"`+area+`"},"latitude":{"doubleValue":40.5},"longitude":{"doubleValue":-111.6},
-				"placeName":{"stringValue":"Somewhere"},"createdAt":{"timestampValue":"2026-12-01T00:00:00Z"}}}]}`)
+				"placeName":{"stringValue":"Somewhere"},"createdAt":{"timestampValue":"2026-12-01T00:00:00Z"}`+choices+`}}]}`)
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -318,7 +325,7 @@ func TestRunEndToEnd(t *testing.T) {
 	if len(got) != 2 || got[0] != "<a@example.com>" || got[1] != "<b@example.com>" {
 		t.Fatalf("recipients %v, want a and b once each", got)
 	}
-	if !strings.Contains(stdout.String(), "Sent 2 of 3 invited in project demo-medi through ") || !strings.Contains(stdout.String(), "1 had no saved areas, 0 already had today's, 0 waiting for a forecast, 0 failed") {
+	if !strings.Contains(stdout.String(), "Sent 2 of 4 invited in project demo-medi through ") || !strings.Contains(stdout.String(), "1 had no saved areas, 1 had every area's daily email off, 0 already had today's, 0 waiting for a forecast, 0 failed") {
 		t.Fatalf("stdout %q", stdout.String())
 	}
 
@@ -327,7 +334,7 @@ func TestRunEndToEnd(t *testing.T) {
 	if code != 0 || len(smtp.recipients()) != 2 {
 		t.Fatalf("second run: code %d, recipients %v, stdout %q", code, smtp.recipients(), stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "Sent 0 of 3 invited") || !strings.Contains(stdout.String(), "2 already had today's") {
+	if !strings.Contains(stdout.String(), "Sent 0 of 4 invited") || !strings.Contains(stdout.String(), "2 already had today's") {
 		t.Fatalf("second run stdout %q", stdout.String())
 	}
 }

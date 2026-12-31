@@ -389,6 +389,9 @@ func TestTheProductionImageHasNeitherTool(t *testing.T) {
 			t.Errorf("apps/api/.dockerignore does not leave out cmd/%s/", tool)
 		}
 	}
+	if !strings.Contains(string(ignored), "\ninternal/mockseason/\n") {
+		t.Error("apps/api/.dockerignore does not leave out internal/mockseason/, the made-up season")
+	}
 	for _, line := range strings.Split(string(dockerfile), "\n") {
 		if strings.HasPrefix(line, "COPY --from=build") && !strings.HasPrefix(line, "COPY --from=build /out/") {
 			t.Errorf("this copies more than one named binary: %s", line)

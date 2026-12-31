@@ -176,6 +176,8 @@ export interface SeasonChart {
   normal: Value[];
   /** The newest day with a reading; null when the season has none yet. */
   latest: number | null;
+  /** That day as a date and in words, "Tue, Dec 29" (MEDI-756). */
+  newest: { iso: string; text: string } | null;
   /** The lead's day and percent, so the chart never says another percent for it; null off the chart. */
   summary: { day: number; percent: number | null } | null;
   /** The scale's top, in inches; it starts at 0. */
@@ -254,6 +256,7 @@ export function seasonChart(season: ApiSnowSeason): SeasonChart {
     normal[summaryDay] = summary.normal;
   }
   const latest = water.findLastIndex((v) => v !== null);
+  const newest = days[latest]?.date;
   const past = season.pastSeasons.map((p) => ({
     season: p.season,
     label: p.label,
@@ -280,6 +283,7 @@ export function seasonChart(season: ApiSnowSeason): SeasonChart {
     water,
     normal,
     latest: latest < 0 ? null : latest,
+    newest: newest === undefined ? null : { iso: newest, text: dayText(newest) },
     summary: summaryDay < 0 ? null : { day: summaryDay, percent: summary.percentOfNormal },
     top,
     grid: ticks.map((t, i) => ({

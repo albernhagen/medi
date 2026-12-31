@@ -14,6 +14,7 @@ import {
   checkName,
   placeAreaName,
   savedAt,
+  shortPlaceName,
   type AreasSource,
 } from "./areas";
 import {
@@ -85,7 +86,7 @@ export function forecastForChoices(place: SharedPlace, pinFeet: number | null) {
   const miles = Math.round(place.distanceMiles * 10) / 10;
   return {
     place: {
-      title: `${place.name}, ${feetText(place.elevationFeet)}`,
+      title: `${shortPlaceName(place.name)}, ${feetText(place.elevationFeet)}`,
       note: `${miles} mi from your pin. Best when you mean the ${kind} itself.`,
     },
     pin: {

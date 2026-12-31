@@ -290,6 +290,8 @@ const (
 	ecccCredit   = "Data Source: Environment and Climate Change Canada"
 	ecccURL      = "https://eccc-msc.github.io/open-data/licence/readme_en/"
 	summaryNote  = "Written by AI from the forecasts. Read the avalanche center's forecast before you go."
+	// notificationsLink is the words of the footer's link to the Notifications page.
+	notificationsLink = "Choose what Medi sends you"
 	// moreNote follows the names of the areas with no room for a block.
 	moreNote = "Their rows above have today's danger and snow. Open each in Medi for the rest."
 	// quietRule follows the quiet areas' names: what makes an area quiet.
@@ -316,6 +318,8 @@ type view struct {
 	More string
 	// AreasURL is the portal's Areas page; empty leaves the link out.
 	AreasURL string
+	// NotificationsURL is the portal's Notifications page; empty leaves the link out.
+	NotificationsURL string
 }
 
 // rowView is one row of the overview table, every string final.
@@ -436,12 +440,18 @@ type bandView struct {
 // busy areas, each at its limits) does it end the blocks early: the areas past the last block that
 // fits keep their table row and are named in one line, like the quiet areas.
 func Compose(to string, list []AreaForecast) (Message, error) {
+	return writeEmail(to, list, false)
+}
+
+// writeEmail is Compose for a person who may have areas left out of the email because their daily email is
+// off (MEDI-586). With someLeftOut the opening line counts only the areas in the email.
+func writeEmail(to string, list []AreaForecast, someLeftOut bool) (Message, error) {
 	sorted := append([]AreaForecast(nil), list...)
 	sortByWeekSnow(sorted)
 	var msg Message
 	for blocks := len(sorted); blocks >= 0; blocks-- {
 		var err error
-		msg, err = render(to, sorted, blocks)
+		msg, err = render(to, sorted, blocks, someLeftOut)
 		if err != nil || len(msg.HTML) < MaxHTMLBytes {
 			return msg, err
 		}
@@ -450,13 +460,16 @@ func Compose(to string, list []AreaForecast) (Message, error) {
 }
 
 // render writes both parts, with at most maxBlocks short blocks.
-func render(to string, sorted []AreaForecast, maxBlocks int) (Message, error) {
+func render(to string, sorted []AreaForecast, maxBlocks int, someLeftOut bool) (Message, error) {
 	v := view{Count: fmt.Sprintf("You have %d saved areas in Medi.", len(sorted))}
-	if len(sorted) == 1 {
+	switch {
+	case someLeftOut:
+		v.Count = fmt.Sprintf("This email covers %d of your saved areas.", len(sorted))
+	case len(sorted) == 1:
 		v.Count = "You have 1 saved area in Medi."
 	}
 	var notOut, quiet, more []string
-	v.AreasURL = areasURL(sorted)
+	v.AreasURL, v.NotificationsURL = portalPage(sorted, "/areas"), portalPage(sorted, "/notifications")
 	for _, ar := range sorted {
 		area := areaOf(ar)
 		if !area.Quiet && len(v.Areas) < maxBlocks {
@@ -802,12 +815,12 @@ func sizeWord(v float64) string {
 	return "historic"
 }
 
-// areasURL is the portal's Areas page, from the first area's portal link; "" when none has one.
-func areasURL(list []AreaForecast) string {
+// portalPage is the portal's page at path, from the first area's portal link; "" when none has one.
+func portalPage(list []AreaForecast, path string) string {
 	for _, ar := range list {
 		u, err := url.Parse(httpURL(ar.Area.PortalURL))
 		if err == nil && u.Host != "" {
-			return u.Scheme + "://" + u.Host + "/areas"
+			return u.Scheme + "://" + u.Host + path
 		}
 	}
 	return ""
@@ -1104,7 +1117,10 @@ See all areas on the map
 {{.AreasURL}}
 {{end}}
 ------------------------------------------------------------
-{{if .OpenMeteo}}
+{{if .NotificationsURL}}
+` + notificationsLink + `
+{{.NotificationsURL}}
+{{end}}{{if .OpenMeteo}}
 Weather data by Open-Meteo.com, CC BY 4.0
 ` + openMeteoURL + `
 ` + ccByURL + `
@@ -1261,6 +1277,9 @@ var htmlTemplate = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate
 </div>
 {{- end}}
 <div style="border-top:1px solid #D5D6DA;margin-top:24px;padding-top:16px;font-size:14px;color:#55575C">
+{{- if .NotificationsURL}}
+<p style="margin:0 0 4px"><a href="{{.NotificationsURL}}" style="color:#1747B5">` + notificationsLink + `</a></p>
+{{- end}}
 {{- if .OpenMeteo}}
 <p style="margin:0 0 4px"><a href="` + openMeteoURL + `" style="color:#1747B5">Weather data by Open-Meteo.com</a>, <a href="` + ccByURL + `" style="color:#1747B5">CC BY 4.0</a></p>
 {{- end}}

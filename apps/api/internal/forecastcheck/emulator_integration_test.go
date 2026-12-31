@@ -134,6 +134,11 @@ func TestEmulator_GivenTwoPeoplesAreasAtOnePoint_ThenOneRecordThatARerunReplaces
 	if n := len(models["GemSeamless"].MapValue.Fields["snowIn"].MapValue.Fields); n != 10 {
 		t.Errorf("GEM has %d days of snow, want 10", n)
 	}
+	// What GET /history reads: the issue date's own values, picked out of each model's map.
+	history, err := firestorerecords.New(client, clock).DaysZero(ctx, 3790, -10771, "2026-02-01", "2026-02-28")
+	if gfs := history["2026-02-19"]["GfsSeamless"]; err != nil || len(history) != 1 || gfs.WaterIn == nil || gfs.SnowIn == nil || gfs.GustMph == nil {
+		t.Errorf("days zero = %+v, %v", history, err)
+	}
 	// GFS has every value for the issue date; GEM sends no freezing level.
 	for model, want := range map[string]int{"GfsSeamless": 8, "GemSeamless": 6} {
 		if today := models[model].MapValue.Fields["today"].MapValue.Fields; len(today) != want {

@@ -14,6 +14,7 @@ import (
 	"medi/internal/avalanchehistory"
 	"medi/internal/avalanchehistory/firestorehistory"
 	"medi/internal/firestorerest"
+	"medi/internal/firestorerest/firestoretest"
 )
 
 const id = "US_CAIC_2720_2026-12-07_20261206T233000Z"
@@ -117,6 +118,102 @@ func TestStored_SaysWhichRecordsExist(t *testing.T) {
 	status = http.StatusForbidden
 	if _, err := s.Stored(context.Background(), []string{id}); err == nil {
 		t.Error("a refused read: want an error")
+	}
+}
+
+// keeping stores what the adapter writes and answers its range queries from it.
+func keeping(t *testing.T) (*firestorehistory.Store, map[string]json.RawMessage) {
+	docs := map[string]json.RawMessage{}
+	const root = "projects/demo-medi/databases/(default)/documents/"
+	return store(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, ":runQuery"):
+			firestoretest.AnswerRange(w, r, docs)
+		case strings.HasSuffix(r.URL.Path, ":commit"):
+			var commit struct {
+				Writes []struct {
+					Update struct {
+						Name   string
+						Fields json.RawMessage
+					}
+					CurrentDocument struct{ Exists *bool }
+				}
+			}
+			if err := json.NewDecoder(r.Body).Decode(&commit); err != nil {
+				t.Error(err)
+			}
+			for _, write := range commit.Writes {
+				if write.CurrentDocument.Exists == nil || *write.CurrentDocument.Exists {
+					t.Errorf("%s may replace a document", write.Update.Name)
+				}
+				docs[strings.TrimPrefix(write.Update.Name, root)] = write.Update.Fields
+			}
+			_, _ = io.WriteString(w, "{}")
+		default:
+			var body struct{ Fields json.RawMessage }
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			docs["avalancheForecasts/"+r.URL.Query().Get("documentId")] = body.Fields
+			_, _ = io.WriteString(w, "{}")
+		}
+	}), docs
+}
+
+func TestZoneDays_ReturnsWhatCreateStoredForTheZoneAndDays(t *testing.T) {
+	ctx := context.Background()
+	s, docs := keeping(t)
+	first := record()
+	later := first
+	later.IssuedAt, later.BottomLine = first.IssuedAt.Add(12*time.Hour), "later"
+	other, before, after := first, first, first
+	other.ZoneID, before.ValidDay, after.ValidDay = "27201", "2026-12-06", "2026-12-08"
+	for _, r := range []avalanchehistory.Record{later, first, other, before, after} {
+		if _, err := s.Create(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.ZoneDays(ctx, "US", "CAIC", "2720", "2026-12-07", "2026-12-07")
+	if err != nil || !reflect.DeepEqual(got, []avalanchehistory.Record{first, later}) {
+		t.Errorf("got %+v, %v\nwant %+v", got, err, []avalanchehistory.Record{first, later})
+	}
+	docs["avalancheForecasts/"+id] = json.RawMessage(`{"country": {"stringValue": "US"}}`)
+	if got, err := s.ZoneDays(ctx, "US", "CAIC", "2720", "2026-12-07", "2026-12-07"); err == nil {
+		t.Errorf("a record that doesn't match its ID gave %+v", got)
+	}
+}
+
+func TestTiles_ReturnsWhatCreateTilesStoredForThePointAndDays(t *testing.T) {
+	ctx := context.Background()
+	s, docs := keeping(t)
+	tile := avalanchehistory.MapTile{Country: "US", South: 37, West: -108, Day: "2026-12-07", Zones: []avalanchehistory.MapZone{
+		{CenterID: "CAIC", ZoneID: "2720", Outline: avalanchehistory.Outline{{{{-108, 37}, {-107.5, 37}, {-107.5, 38}}}}}}}
+	next, beside := tile, tile
+	next.Day, beside.West = "2026-12-08", -107
+	if err := s.CreateTiles(ctx, []avalanchehistory.MapTile{next, tile, beside}); err != nil {
+		t.Fatal(err)
+	}
+	if len(docs) != 3 {
+		t.Fatalf("stored %v", docs)
+	}
+	got, err := s.Tiles(ctx, "US", 37.9, -107.7, "2026-12-01", "2026-12-31")
+	if err != nil || !reflect.DeepEqual(got, []avalanchehistory.MapTile{tile, next}) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	if got, err := s.Tiles(ctx, "CA", 37.9, -107.7, "2026-12-01", "2026-12-31"); err != nil || len(got) != 0 {
+		t.Errorf("the other country's map = %+v, %v", got, err)
+	}
+	docs["avalancheZoneTiles/US_37_-108_2026-12-07"] = json.RawMessage(`{"day": {"stringValue": "2026-12-07"}, "zones": {"stringValue": "nope"}}`)
+	if got, err := s.Tiles(ctx, "US", 37.9, -107.7, "2026-12-07", "2026-12-07"); err == nil {
+		t.Errorf("a tile that can't be read gave %+v", got)
+	}
+	// Too many tiles for one commit are stored in several.
+	many := make([]avalanchehistory.MapTile, 250)
+	for i := range many {
+		many[i] = avalanchehistory.MapTile{Country: "CA", South: 50, West: -i, Day: "2026-12-07"}
+	}
+	if err := s.CreateTiles(ctx, many); err != nil || len(docs) != 253 {
+		t.Errorf("%d documents, %v; want 253", len(docs), err)
 	}
 }
 

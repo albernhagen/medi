@@ -78,8 +78,11 @@ type Area struct {
 	DefaultElevationFeet *float64
 	// Alerts is what the user changed about the area's alerts (MEDI-582); Alerts.Choices() is every
 	// alert with the defaults filled in. Empty for an area whose alerts were never changed.
-	Alerts    alerts.Changes
-	CreatedAt time.Time
+	Alerts alerts.Changes
+	// DailyEmailUnread is true when the stored choice for the daily email could not be read, so Alerts has
+	// it as not changed. The daily email then leaves no area out (MEDI-586).
+	DailyEmailUnread bool
+	CreatedAt        time.Time
 }
 
 // NewArea is what a user asks to save. With PlaceID set, the area takes that place's name, point

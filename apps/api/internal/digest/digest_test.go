@@ -1066,3 +1066,103 @@ func TestRunGivenAPersonWhoseReadFailsAheadOfAHealthyOne_ThenTheSendCapStillReac
 		t.Fatalf("report %+v, want %+v", report, want)
 	}
 }
+
+// off is the area with its daily email turned off.
+func off(a Area) Area {
+	a.EmailOff = true
+	return a
+}
+
+// askedConditions records the areas whose forecast or point the run asks for.
+type askedConditions struct{ asked map[string]bool }
+
+func (c askedConditions) Ready(_ context.Context, a Area) error {
+	c.asked[a.Name] = true
+	return nil
+}
+
+func (c askedConditions) For(_ context.Context, a Area) (Forecast, error) {
+	c.asked[a.Name] = true
+	return quietForecast(), nil
+}
+
+// choicesRun is one run at now for one person, whose accounts have the areas given. Only
+// Berthoud Pass has an avalanche zone, and its newest forecast is yesterday's, so before the cutoff an
+// email goes only when the run doesn't wait for it.
+func choicesRun(t *testing.T, now func() time.Time, accounts ...[]Area) (Report, *fakeMailer, map[string]bool, *fakeAvalanche, string) {
+	t.Helper()
+	ids, byUser := []string{}, map[string][]Area{}
+	for i, list := range accounts {
+		id := fmt.Sprint("uid-", i)
+		ids = append(ids, id)
+		byUser[id] = list
+	}
+	mailer, asked, logs := &fakeMailer{}, map[string]bool{}, &bytes.Buffer{}
+	av := &fakeAvalanche{byLat: map[float64]AvalancheForecast{berthoud.Latitude: caicYesterday}}
+	s := NewService(fakeInvites{emails: []string{"a@example.com"}}, fakeAccounts{ids: map[string][]string{"a@example.com": ids}},
+		fakeAreas{byUser: byUser}, askedConditions{asked}, newSentLog(), mailer, slog.New(slog.NewTextHandler(logs, nil)),
+		Options{Now: now, Avalanche: av})
+	report, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report, mailer, asked, av, logs.String()
+}
+
+func TestRunGivenAnAreaWithItsEmailOff_ThenItIsNeitherMentionedNorFetchedNorWaitedFor(t *testing.T) {
+	report, mailer, asked, av, _ := choicesRun(t, denverAt(5, 30), []Area{alta, off(berthoud)})
+	if want := (Report{Invited: 1, Sent: 1}); report != want || len(mailer.sent) != 1 {
+		t.Fatalf("report %+v, want %+v", report, want)
+	}
+	msg := mailer.sent[0]
+	for name, part := range map[string]string{"subject": msg.Subject, "text": msg.Body, "html": msg.HTML} {
+		if strings.Contains(part, "Berthoud") {
+			t.Errorf("the %s names the area:\n%s", name, part)
+		}
+	}
+	// The opening line must not say the person has only the areas shown.
+	for name, part := range map[string]string{"text": msg.Body, "html": msg.HTML} {
+		if !strings.Contains(part, "This email covers 1 of your saved areas.") || !strings.Contains(part, "Quiet today: Alta.") {
+			t.Errorf("the %s part lacks the count or the quiet line:\n%s", name, part)
+		}
+	}
+	if asked["Berthoud Pass"] || !asked["Alta"] || av.calls != 1 {
+		t.Errorf("asked for %v with %d avalanche lookups, want Alta alone", asked, av.calls)
+	}
+}
+
+func TestRunGivenEveryAreaWithItsEmailOff_ThenNothingGoesAndNothingFailed(t *testing.T) {
+	report, mailer, asked, av, _ := choicesRun(t, denverAt(7, 30), []Area{off(alta)}, []Area{off(berthoud)})
+	if want := (Report{Invited: 1, AllOff: 1}); report != want {
+		t.Errorf("report %+v, want %+v", report, want)
+	}
+	if len(mailer.sent) != 0 || len(asked) != 0 || av.calls != 0 {
+		t.Errorf("%d emails, asked for %v, %d avalanche lookups; want none", len(mailer.sent), asked, av.calls)
+	}
+}
+
+func TestRunGivenTwoAccountsWithOneEmail_ThenAnAreaEitherHasOnIsInItOnce(t *testing.T) {
+	report, mailer, _, _, _ := choicesRun(t, denverAt(7, 30), []Area{off(alta), off(berthoud)}, []Area{alta})
+	if report.Sent != 1 || len(mailer.sent) != 1 {
+		t.Fatalf("report %+v, want one email", report)
+	}
+	body := mailer.sent[0].Body
+	if strings.Count(body, "\nAlta\n") != 1 || strings.Contains(body, "Berthoud") {
+		t.Errorf("want Alta once and no Berthoud Pass:\n%s", body)
+	}
+}
+
+func TestRunGivenAChoiceThatCannotBeRead_ThenEveryAreaIsInTheEmailAndItIsLogged(t *testing.T) {
+	unread := alta
+	unread.ChoiceUnread = true
+	report, mailer, _, _, logs := choicesRun(t, denverAt(7, 30), []Area{unread}, []Area{off(berthoud)})
+	if report.Sent != 1 || len(mailer.sent) != 1 {
+		t.Fatalf("report %+v, want one email", report)
+	}
+	if body := mailer.sent[0].Body; !strings.Contains(body, "You have 2 saved areas in Medi.") || !strings.Contains(body, "Alta") || !strings.Contains(body, "Berthoud Pass") {
+		t.Errorf("want every area:\n%s", body)
+	}
+	if !strings.Contains(logs, "could not read the daily email choices") || strings.Contains(logs, "a@example.com") {
+		t.Errorf("logs %q, want the failure with no email address", logs)
+	}
+}

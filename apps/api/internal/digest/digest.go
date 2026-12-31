@@ -1,5 +1,5 @@
 // Package digest builds and sends the daily email (MEDI-170, ADR-0081): one email per invited
-// email address with at least one saved area. Each area shows its avalanche danger and key
+// email address with at least one saved area whose daily email is on. Each area shows its avalanche danger and key
 // messages, the stored AI summary and key weather, as an HTML part and a plain-text part with the
 // same content (MEDI-174, template.go).
 //
@@ -7,6 +7,10 @@
 // with that email, reads their saved areas and sends one email. A user who has areas but whose
 // email is no longer invited is never visited, so gets nothing. A failure for one person (account
 // lookup, areas read or send) is logged and the run goes on to the next.
+//
+// An area whose daily email the person turned off (MEDI-586) is dropped before any forecast is asked for,
+// so nothing waits for it and the email never names it. When a person's choices can't be read, every area
+// stays in: a full email beats a missing one.
 //
 // A job that runs every 15 minutes must never email anyone twice (MEDI-172, ADR-0090). Before each
 // send the run claims a sent record for the person and the digest's date in America/Denver. The
@@ -33,6 +37,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // the America/Denver zone, also where the system has no zone files
@@ -83,6 +88,10 @@ type Area struct {
 	DefaultElevationFeet *float64
 	// PortalURL is the area's page in the Medi portal. Empty leaves the link out.
 	PortalURL string
+	// EmailOff is true when the user turned the area's daily email off.
+	EmailOff bool
+	// ChoiceUnread is true when that choice is stored but could not be read.
+	ChoiceUnread bool
 }
 
 // Message is one email with a plain-text part and an HTML part that carry the same content.
@@ -106,7 +115,7 @@ type Accounts interface {
 	UserIDs(ctx context.Context, email string) ([]string, error)
 }
 
-// Areas lists one user's saved areas.
+// Areas lists one user's saved areas, those with the daily email off included.
 type Areas interface {
 	List(ctx context.Context, userID string) ([]Area, error)
 }
@@ -244,6 +253,9 @@ type Report struct {
 	Sent int
 	// NoAreas is how many invited emails had no account or no saved area, so got no email.
 	NoAreas int
+	// AllOff is how many invited emails have saved areas but the daily email off for every one, so got no
+	// email.
+	AllOff int
 	// AlreadySent is how many invited emails already had today's digest (another run claimed it).
 	AlreadySent int
 	// Waiting is how many invited emails got no email because, before the cutoff, an avalanche
@@ -297,8 +309,8 @@ func NewService(invites Invites, accounts Accounts, areas Areas, cond Conditions
 		sendCap: opts.SendCap, now: opts.Now, avalanche: opts.Avalanche, cutoff: opts.Cutoff, maxFailed: opts.MaxFailedSends}
 }
 
-// Run sends one digest to each invited email with at least one saved area that has no sent record
-// for today, once every avalanche forecast it waits for is out or the cutoff has passed. It returns
+// Run sends one digest to each invited email with at least one saved area whose daily email is on and with
+// no sent record for today, once every avalanche forecast it waits for is out or the cutoff has passed. It returns
 // an error when it can't start (the invite list can't be read or is over MaxRecipients) or when ctx
 // ends; then the people it had not reached count as failed, so the report's counts add up to Invited.
 // A failure for one email is logged, counted in Report.Failed, and the run goes on. At the send cap,
@@ -342,14 +354,18 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 			report.AlreadySent++
 			continue
 		}
-		list, err := s.areasFor(ctx, email)
+		list, leftOut, err := s.areasFor(ctx, email, who)
 		if err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not read the saved areas; skipping", who, "error", err)
 			continue
 		}
 		if len(list) == 0 {
-			report.NoAreas++
+			if leftOut > 0 {
+				report.AllOff++
+			} else {
+				report.NoAreas++
+			}
 			continue
 		}
 		missing, stopped := s.missingAvalanche(ctx, list, day, who)
@@ -384,7 +400,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		attempts++
 		// After the claim, so a later run asks no forecast source for someone who has today's email.
-		msg, unread, err := s.compose(ctx, email, list, missing, stopped, pastCutoff, who)
+		msg, unread, err := s.compose(ctx, email, list, leftOut > 0, missing, stopped, pastCutoff, who)
 		if err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not write the email; releasing the claim so a later run retries", who, "error", err)
@@ -487,7 +503,7 @@ func (s *Service) unready(ctx context.Context, list []Area, who slog.Attr) int {
 // compose reads the forecasts and writes the email, and says how many areas could not be read. Before
 // the cutoff, with any unread, it writes nothing: the caller waits. A run stopped meanwhile gets an
 // error, not an email whose areas all say their forecast could not be read.
-func (s *Service) compose(ctx context.Context, email string, list []Area, missing, stopped map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
+func (s *Service) compose(ctx context.Context, email string, list []Area, someLeftOut bool, missing, stopped map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
 	reports := s.reports(ctx, list, who)
 	unread := 0
 	for i := range reports {
@@ -503,7 +519,7 @@ func (s *Service) compose(ctx context.Context, email string, list []Area, missin
 	if unread > 0 && !pastCutoff {
 		return Message{}, unread, nil // the caller waits; no email is written
 	}
-	msg, err := Compose(email, reports)
+	msg, err := writeEmail(email, reports, someLeftOut)
 	return msg, unread, err
 }
 
@@ -533,22 +549,34 @@ func (s *Service) reports(ctx context.Context, list []Area, who slog.Attr) []Are
 	return out
 }
 
-// areasFor gathers the areas of every account with this email. Two accounts with one email (a
-// Firebase setting allows it) still get one email.
-func (s *Service) areasFor(ctx context.Context, email string) ([]Area, error) {
+// areasFor gathers the areas for one email: those of every account with this address (a Firebase setting
+// allows two) but the ones whose daily email is off, and how many it left out. An area saved in two
+// accounts stays in when either has it on. When a choice can't be read, it logs that and leaves none out.
+func (s *Service) areasFor(ctx context.Context, email string, who slog.Attr) (list []Area, leftOut int, err error) {
 	ids, err := s.accounts.UserIDs(ctx, email)
 	if err != nil {
-		return nil, fmt.Errorf("look up the account: %w", err)
+		return nil, 0, fmt.Errorf("look up the account: %w", err)
 	}
 	var all []Area
 	for _, id := range ids {
 		list, err := s.areas.List(ctx, id)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		all = append(all, list...)
 	}
-	return all, nil
+	if slices.ContainsFunc(all, func(a Area) bool { return a.ChoiceUnread }) {
+		s.logger.Warn("digest: could not read the daily email choices; keeping every area", who, "areas", len(all))
+		return all, 0, nil
+	}
+	for _, a := range all {
+		if a.EmailOff {
+			leftOut++
+			continue
+		}
+		list = append(list, a)
+	}
+	return list, leftOut, nil
 }
 
 // unique drops empty and repeated emails, keeping the first of each.

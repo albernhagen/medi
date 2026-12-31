@@ -16,12 +16,12 @@ Medi is a personal weather and avalanche forecasting tool: a Go API and a Next.j
 
 ## Prerequisites
 
-| Tool                           | Needed for                    | Version                    |
-| ------------------------------ | ----------------------------- | -------------------------- |
-| Docker with the Compose plugin | The container stack           | Any recent (Compose v2)    |
-| Node.js                        | Web, root checks              | 22 or newer (`engines`)    |
-| pnpm                           | Web, root checks              | 10.28.0 (`packageManager`) |
-| Go                             | API without Docker, API tests | 1.25.3 (`apps/api/go.mod`) |
+| Tool                           | Needed for                    | Version                     |
+| ------------------------------ | ----------------------------- | --------------------------- |
+| Docker with the Compose plugin | The container stack           | Any recent (Compose v2)     |
+| Node.js                        | Web, root checks              | 22 or newer (`engines`)     |
+| pnpm                           | Web, root checks              | 10.28.0 (`packageManager`)  |
+| Go                             | API without Docker, API tests | 1.26.12 (`apps/api/go.mod`) |
 
 Run `pnpm install` once from the repo root. It also installs the git hooks.
 

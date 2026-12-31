@@ -8,7 +8,7 @@ Each app builds into its own container image (`apps/<name>/Dockerfile`), and `co
 
 The same file starts two local-only tools from pinned third-party images: `firebase-emulators` (Firebase Auth and Firestore, project `demo-medi`, UI on port 4000) and `mailpit` (SMTP on 1025, inbox UI on 8025), so later sign-in, data and email work locally without a cloud project ([ADR-0034](../adr/0034-local-firebase-emulators-and-mailpit.md)).
 
-`compose.mock.yaml`, used on top of it, adds two test tools in one image of their own (`apps/api/cmd/mockproviders/Dockerfile`): `mockproviders`, a proxy that answers for every outside service with made-up data, and `mockseed`, which adds test accounts and areas to the emulators. The `api` and `digest-cron` containers run their normal image and reach the proxy through `HTTPS_PROXY` ([ADR-0285](../adr/0285-mock-data-comes-from-a-proxy.md)).
+`compose.mock.yaml`, used on top of it, adds two test tools in one image of their own (`apps/api/cmd/mockproviders/Dockerfile`): `mockproviders`, a proxy that answers for every outside service with made-up data, and `mockseed`, which adds test accounts, areas and a [made-up season](../../features/mock-season.md) of stored history to the emulators. The `api` and `digest-cron` containers run their normal image and reach the proxy through `HTTPS_PROXY` ([ADR-0285](../adr/0285-mock-data-comes-from-a-proxy.md)).
 
 ## Prod project
 

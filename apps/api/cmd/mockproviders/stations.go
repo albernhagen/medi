@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"medi/internal/mockseason"
 )
 
 // station is one snow station: a real name, number and position, with made-up readings.
@@ -21,6 +23,8 @@ var snotelStationList = []station{
 	{"713", "Red Mountain Pass", "CO", "Ouray", 37.89168, -107.71389, 11060},
 	{"538", "Idarado", "CO", "Ouray", 37.93, -107.68, 9800},
 	{"629", "Mineral Creek", "CO", "San Juan", 37.85, -107.73, 10040},
+	{"632", "Molas Lake", "CO", "San Juan", 37.75, -107.69, 10500},
+	{"586", "Lizard Head Pass", "CO", "San Miguel", 37.8, -107.92, 10200},
 	{"335", "Berthoud Summit", "CO", "Grand", 39.80364, -105.77786, 11300},
 	{"505", "Grizzly Peak", "CO", "Summit", 39.64633, -105.86974, 11100},
 	{"672", "Olallie Meadows", "WA", "King", 47.37417, -121.44233, 4010},
@@ -46,33 +50,34 @@ type reading struct {
 	tmax, tmin             float64
 }
 
-// waterYearStart is October 1 on or before a day.
-func waterYearStart(day time.Time) time.Time {
-	start := time.Date(day.Year(), time.October, 1, 0, 0, 0, 0, time.UTC)
-	if start.After(day) {
-		start = start.AddDate(-1, 0, 0)
-	}
-	return start
-}
+const (
+	// settledDensity is the inches of water in an inch of old snow, and freshRatio the inches of new snow an inch
+	// of water makes. New snow settles to old over some days.
+	settledDensity = 0.28
+	freshRatio     = 11
+)
 
-// season makes one station's days of the water year that starts on start, to its end or last.
+// season makes one station's days of the water year that starts on start, to its end or last. The storms and the
+// temperatures are mockseason's, which the stored history follows too.
 func (s station) season(start, last time.Time) []reading {
 	var out []reading
-	var prec, wteq float64
-	year := 0.75 + 0.5*share("year", start.Year(), s.id)
+	// fluff is how much deeper the snow is than settled snow with the same water.
+	var prec, wteq, fluff float64
+	year := 0.75 + 0.5*mockseason.Share("year", start.Year(), s.id)
 	for day := start; day.Before(start.AddDate(1, 0, 0)) && !day.After(last); day = day.AddDate(0, 0, 1) {
-		water := math.Round(year*pastWater(s.lat, s.lon, dayNumber(day))*10) / 10
+		water := math.Round(year*mockseason.Water(s.lat, s.lon, day)*10) / 10
 		prec += water
-		// Coldest in mid January.
-		mean := 34 - s.feet*0.0012 + 22*(1-math.Cos(2*math.Pi*float64(day.YearDay()-15)/365))/2
+		high, low := mockseason.Temperatures(s.lat, s.feet, day)
+		fluff *= 0.6
 		switch since := day.Sub(start).Hours() / 24; {
 		case since > 200: // the snow melts from late April
 			wteq = math.Max(0, wteq-0.6)
 		case since > 15:
 			wteq += water
+			fluff += water * (freshRatio - 1/settledDensity)
 		}
 		out = append(out, reading{
-			date: day, prcp: water, prec: prec, wteq: wteq, snwd: math.Round(wteq / 0.28), tmax: math.Round(mean + 8), tmin: math.Round(mean - 9),
+			date: day, prcp: water, prec: prec, wteq: wteq, snwd: math.Round(wteq/settledDensity + fluff), tmax: math.Round(high), tmin: math.Round(low),
 		})
 	}
 	return out
@@ -84,7 +89,7 @@ func (s station) between(begin, end, today time.Time) []reading {
 		end = today
 	}
 	var out []reading
-	for start := waterYearStart(begin); !start.After(end); start = start.AddDate(1, 0, 0) {
+	for start := mockseason.SeasonStart(begin); !start.After(end); start = start.AddDate(1, 0, 0) {
 		for _, r := range s.season(start, end) {
 			if !r.date.Before(begin) {
 				out = append(out, r)
@@ -191,7 +196,7 @@ func (p *proxy) snotelData(w http.ResponseWriter, r *http.Request) {
 				usual = s.usual(code)
 			}
 			normal := func(day time.Time) float64 {
-				since := int(day.Sub(waterYearStart(day)).Hours() / 24)
+				since := int(day.Sub(mockseason.SeasonStart(day)).Hours() / 24)
 				return math.Round(usual[min(since, len(usual)-1)]*10) / 10
 			}
 			values := make([]map[string]any, 0, len(days))
@@ -286,7 +291,7 @@ func (p *proxy) bcReadings(w http.ResponseWriter, r *http.Request) {
 	}
 	now := p.now().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	season := waterYearStart(today)
+	season := mockseason.SeasonStart(today)
 	begin, end := season, today
 	if file.pastSeasons > 0 {
 		begin, end = season.AddDate(-file.pastSeasons, 0, 0), season.AddDate(0, 0, -1)
@@ -320,7 +325,7 @@ func (p *proxy) bcReadings(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, readings := range series {
 				before := reading{}
-				if i > 0 && !readings[i].date.Equal(waterYearStart(readings[i].date)) {
+				if i > 0 && !readings[i].date.Equal(mockseason.SeasonStart(readings[i].date)) {
 					before = readings[i-1]
 				}
 				row = append(row, strconv.FormatFloat(file.value(readings[i], before, part), 'f', 1, 64))

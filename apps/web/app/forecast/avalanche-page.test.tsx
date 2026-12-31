@@ -110,7 +110,7 @@ describe("ForecastPage with the avalanche forecast", () => {
     expect(plain(top)).not.toContain("forecast day");
     // Issue and expiry times in the point's zone, beside the danger, and the original.
     expect(plain(top)).toContain(
-      "Issued Thu, Feb 19, 4:30 PM MST. Expires Fri, Feb 20, 4:30 PM MST.",
+      "Issued Thu, Feb 19, 4:30 PM MST, expires Fri, Feb 20, 4:30 PM MST.",
     );
     expect(top).toContain('href="https://avalanche.state.co.us/?lat=39.11539&amp;lng=-107.6584"');
     // The problem rows sit in the danger section, under the danger blocks (MEDI-290).
@@ -357,7 +357,7 @@ describe("ForecastPage with the avalanche forecast", () => {
     });
     expect(text).toContain("Medi has used all of today&#x27;s weather data calls");
     expect(plain(dangerSection(page))).toContain("4 High, Above treeline");
-    expect(text).toContain("Issued Thu, Feb 19, 11:30 PM UTC.");
+    expect(text).toContain("Issued Thu, Feb 19, 11:30 PM UTC, expires Fri, Feb 20, 11:30 PM UTC.");
     expect(text).toContain("Persistent Slab");
   });
 

@@ -2,6 +2,7 @@ package avalanche
 
 import (
 	"encoding/json"
+	"medi/internal/providers/avcan"
 	"medi/internal/providers/nac"
 	"strconv"
 	"time"
@@ -9,6 +10,10 @@ import (
 
 // AvalancheOrgURL is avalanche.org's public site.
 const AvalancheOrgURL = "https://avalanche.org/"
+
+// AvalancheOrgName credits avalanche.org. It is part of a summary's share key, so changing it orphans the
+// stored summaries.
+const AvalancheOrgName = "avalanche.org"
 
 // mapForecastResponse translates a NAC ForecastResponse into a provider-agnostic
 // AvalancheForecast domain model. now decides whether the forecast has expired:
@@ -34,7 +39,7 @@ func mapForecastResponse(zone *nac.MapLayerFeature, resp *nac.ForecastResponse, 
 		BottomLine:       SanitizeHTML(resp.BottomLine),
 		HazardDiscussion: SanitizeHTML(resp.HazardDiscussion),
 		ForecastURL:      HTTPURL(zone.Properties.Link),
-		Source:           Source{Name: "avalanche.org", URL: AvalancheOrgURL},
+		Source:           Source{Name: AvalancheOrgName, URL: AvalancheOrgURL},
 		Expired:          resp.ExpiresTime.IsZero() || !now.Before(resp.ExpiresTime),
 	}
 
@@ -139,6 +144,28 @@ func parseSize(sizes []string) AvalancheSize {
 		}
 	}
 	return result
+}
+
+// StoredProblem builds a problem from the source's own codes, as avalanchehistory keeps them. Discussion is not
+// kept, so it is empty.
+func StoredProblem(name string, rank int, likelihood string, sizes, locations []string) AvalancheProblem {
+	p := AvalancheProblem{Name: name, Rank: rank, Likelihood: ParseLikelihood(likelihood), Size: parseSize(nonEmpty(sizes...)), Location: locations}
+	if p.Likelihood == 0 {
+		p.LikelihoodText = likelihoodWords(avcan.Value{Value: likelihood})
+	}
+	return p
+}
+
+// StoredBand is a band's danger from the level and the source's own value, as avalanchehistory keeps them. A
+// value off the danger scale, such as Canada's "earlyseason" and "norating", keeps its own state.
+func StoredBand(level int, given string) (DangerLevel, BandDetail) {
+	if l := DangerLevel(level); l.Rated() {
+		return l, BandDetail{State: StateRated}
+	}
+	if _, err := strconv.Atoi(given); err == nil {
+		return DangerNone, BandDetail{State: StateNoRating} // avalanche.org's 0 and -1
+	}
+	return CanadaBand(avcan.BandRating{Rating: avcan.Value{Value: given}})
 }
 
 // extractMediaURL handles the polymorphic media.url field from NAC.

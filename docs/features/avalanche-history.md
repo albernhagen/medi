@@ -1,10 +1,10 @@
 # Avalanche history
 
-MEDI-674, [ADR-0246](../architecture/adr/0246-save-avalanche-forecasts-each-night.md).
+MEDI-674, [ADR-0246](../architecture/adr/0246-save-avalanche-forecasts-each-night.md). The day's zone map: MEDI-683, [ADR-0290](../architecture/adr/0290-area-history-route.md).
 
 ## Product
 
-No user-visible change yet. Each morning Medi saves every zone's avalanche forecast as the center issued it, for the US and Canada. Until now only the newest forecast was held. The history starts on the first morning this ran. For Canada, the [backfill](canadian-avalanche-backfill.md) fills in the earlier days from October 1, 2026.
+No user-visible change yet. [`GET /history`](area-history.md) reads the records. Each morning Medi saves every zone's avalanche forecast as the center issued it, for the US and Canada. Until now only the newest forecast was held. The history starts on the first morning this ran. For Canada, the [backfill](canadian-avalanche-backfill.md) fills in the earlier days from October 1, 2026.
 
 ## How it works
 
@@ -14,7 +14,8 @@ The step runs in the `digest` command after the emails and the other steps, in e
 2. It reads the US centers from avalanche.org's map layer.
 3. For each center it lists the forecasts of the last 7 days. It keeps the newest issue for each zone and valid day, for today and yesterday.
 4. For each forecast with a record missing, it reads the avalanche problems once, then stores a record for every zone the forecast lists.
-5. It runs Canada's [backfill](canadian-avalanche-backfill.md) for up to 10 past days.
+5. It stores the day's zone map once: the outline of every zone, from the map layer it already has and one more call to Avalanche Canada.
+6. It runs Canada's [backfill](canadian-avalanche-backfill.md) for up to 10 past days.
 
 A record is never changed. A later issue for the same zone and day is stored beside it, so the last one for a day is the one with the latest `issuedAt`.
 
@@ -22,7 +23,7 @@ A record is never changed. A later issue for the same zone and day is stored bes
 
 ## Architecture
 
-A step of the `digest` command, not a new component. `internal/avalanchehistory` holds the rules behind three ports: `US` and `Canada`, with adapters in `sources` over the same avalanche.org and Avalanche Canada clients the live forecast uses, and `Store`, with the adapter `firestorehistory`. Nothing reads the collection yet.
+A step of the `digest` command, not a new component. `internal/avalanchehistory` holds the rules behind three ports: `US` and `Canada`, with adapters in `sources` over the same avalanche.org and Avalanche Canada clients the live forecast uses, and `Store`, with the adapter `firestorehistory`. `internal/history` reads both collections through the same adapter.
 
 ## The record
 
@@ -44,17 +45,22 @@ A step of the `digest` command, not a new component. `internal/avalanchehistory`
 | `bottomLine`                          | The bottom line (US) or highlights (Canada), as sanitised HTML                                                                                                        |
 | `recordedAt`                          | When Medi stored it                                                                                                                                                   |
 
+## The day's zone map
+
+`avalancheZoneTiles/{country}_{south}_{west}_{day}`, such as `US_37_-108_2026-12-07`, holds the zones inside one square degree: `zones` is JSON text, a list of `center`, `zone` (the IDs the records use) and `outline` (polygons of longitude and latitude), in the source's order. `day` is the UTC date of the run, which in the morning is the local date everywhere in North America. The recorded US map layer makes 125 tiles, the largest 31 KB. Like a record, a tile is only created, so the first run of the morning decides the day's map.
+
 ## Limits and failures
 
 - At most 150 calls a run for both sources, 0.3 seconds apart, and 3 minutes. The backfill has its own 10 calls, inside the 3 minutes.
 - A center or forecast that can't be read is logged and skipped. The next run, 15 minutes later, tries again.
+- A zone map that can't be read or stored is logged and tried again by the next run. A day left without one shows no avalanche forecast in `GET /history`, although its records are stored. That includes the past days the backfill fills in.
 - A 403 or 429 stops the calls to that source for the run; the other source is still stored.
 - Nothing here changes the emails, the digest's report or its exit code.
 
-The log line `avalanche history: ran` gives the counts: `stored`, `already_stored`, `not_stored`, `centers_failed`, `products_failed`, `sources_failed`, `sources_blocked`, `calls` and `cap_reached`.
+The log line `avalanche history: ran` gives the counts: `stored`, `already_stored`, `not_stored`, `centers_failed`, `products_failed`, `tiles_stored`, `maps_failed`, `sources_failed`, `sources_blocked`, `calls` and `cap_reached`.
 
 ## Running it locally
 
-`go run ./cmd/digest -project demo-medi -avalanche-samples`, with the digest's usual settings ([runbook](../runbooks/local-dev.md)), stores 6 records from recorded answers and calls neither source for this step. Compose's `digest-cron` runs it this way. Without the flag the step calls both sources. A real project refuses the flag.
+`go run ./cmd/digest -project demo-medi -avalanche-samples`, with the digest's usual settings ([runbook](../runbooks/local-dev.md)), stores 6 records and 23 zone map tiles from recorded answers and calls neither source for this step. Compose's `digest-cron` runs it this way. Without the flag the step calls both sources. A real project refuses the flag.
 
 The samples and how to record them again are in `apps/api/internal/avalanchehistory/sources/samples/README.md`. The emulator test is `internal/avalanchehistory/emulator_integration_test.go`.

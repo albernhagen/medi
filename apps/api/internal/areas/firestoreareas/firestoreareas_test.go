@@ -647,15 +647,25 @@ func TestGet_GivenAlertChoicesOfTheWrongKind_ThenTheyReadAsNotChanged(t *testing
 	ctx := context.Background()
 	created, _ := store.Create(ctx, "uid-1", newArea("Mesa", 0), areas.MaxAreas)
 	name := root + "users/uid-1/areas/" + created.ID
-	for _, stored := range []string{
-		`{"stringValue":"all"}`,
-		`{"mapValue":{}}`,
-		`{"mapValue":{"fields":{"daily":{"booleanValue":false},"danger":{"mapValue":{"fields":{"level":{"stringValue":"5"},"phone":{"integerValue":"0"}}}},"snow":{"mapValue":{"fields":{"inches":{"doubleValue":2.5}}}}}}}`,
+	for stored, dailyUnread := range map[string]bool{
+		`{"stringValue":"all"}`: true,
+		`{"mapValue":{}}`:       false,
+		`{"mapValue":{"fields":{"daily":{"mapValue":{"fields":{"email":{"stringValue":"off"}}}}}}}`: true,
+		// Another alert's bad value says nothing about the daily email.
+		`{"mapValue":{"fields":{"daily":{"mapValue":{}},"danger":{"booleanValue":false}}}}`: false,
+		`{"mapValue":{"fields":{"daily":{"booleanValue":false},"danger":{"mapValue":{"fields":{"level":{"stringValue":"5"},"phone":{"integerValue":"0"}}}},"snow":{"mapValue":{"fields":{"inches":{"doubleValue":2.5}}}}}}}`: true,
 	} {
 		f.docs[name] = mergeFields(f.docs[name], json.RawMessage(`{"alertChoices":`+stored+`}`), []string{"alertChoices"})
 		got, err := store.Get(ctx, "uid-1", created.ID)
 		if err != nil || !reflect.DeepEqual(got.Alerts.Choices(), alerts.Changes(nil).Choices()) {
 			t.Errorf("%s: %+v, %v; want the defaults", stored, got.Alerts, err)
+		}
+		if got.DailyEmailUnread != dailyUnread {
+			t.Errorf("%s: daily email unread %v, want %v", stored, got.DailyEmailUnread, dailyUnread)
+		}
+		// Choosing again replaces what could not be read.
+		if list, err := store.SetAllAlerts(ctx, "uid-1", nil); err != nil || len(list) != 1 || list[0].DailyEmailUnread {
+			t.Errorf("%s: after a new choice %+v, %v", stored, list, err)
 		}
 	}
 }

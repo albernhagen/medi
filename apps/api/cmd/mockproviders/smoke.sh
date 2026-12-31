@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks a running made-up-data stack (docs/features/mock-data.md): signs a test account in, opens the Areas and
-# forecast pages, runs the video job and the digest once, and fails if any outside call had no stand-in. CI's
-# compose-smoke job runs it. Needs curl, jq and sha256sum.
+# forecast pages, reads the two stored seasons from the history route, runs the video job and the digest once, and
+# fails if any outside call had no stand-in. CI's compose-smoke job runs it. Needs curl, jq and sha256sum.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 
@@ -44,6 +44,29 @@ for view in snowpack history; do
   page "$us&view=$view" "Red Mountain Pass"
   page "$canada&view=$view" "Rogers Pass"
 done
+
+# The stored season (docs/features/mock-season.md), from its October 1 to yesterday, or the first 250 days of it.
+start=$(TZ=America/Vancouver date -d '84 days ago' +%Y-%m)
+season=${start%-*}
+[[ ${start#*-} > 09 ]] || season=$((season - 1))
+from=$season-10-01
+to=$(TZ=America/Vancouver date -d yesterday +%F)
+longest=$(date -d "$from + 249 days" +%F)
+[[ $to < $longest ]] || to=$longest
+# seasonal <query> <area> <early-season days>: checks the area's days on GET /history.
+seasonal() {
+  curl -fsS --max-time 30 -H "Authorization: Bearer $token" "http://localhost:8080/history?$1&from=$from&to=$to" |
+    jq -e --argjson early "$3" '
+      (.days | length >= 80 and all(.weather != null and .station != null))
+      and .stationStatus == "ok"
+      and (.season.highDays | length == 3)
+      and ([.days[] | select(.avalanche == null)] | length == 3)
+      and ([.days[] | select(.avalanche.danger.upper.rating == "earlySeason")] | length == $early)' >/dev/null ||
+    fail "the history of $2 from $from to $to is not the made-up season"
+  echo "smoke: the history of $2 has its season from $from to $to"
+}
+seasonal "latitude=37.8986&longitude=-107.7123" "Red Mountain Pass" 0
+seasonal "latitude=51.3009&longitude=-117.5195" "Rogers Pass" 43
 
 # The scheduled runs would race the ones below.
 "${compose[@]}" stop digest-cron

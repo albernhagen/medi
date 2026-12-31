@@ -3,8 +3,9 @@
 #   docker compose -f compose.yaml -f compose.mock.yaml up --build
 #
 # It adds two test tools beside compose.yaml's services: mockproviders, an HTTPS proxy that answers for the
-# outside services, and mockseed, which fills the emulators with test accounts. The API and the digest run
-# their normal images; only their environment changes. No key here is real.
+# outside services, and mockseed, which fills the emulators with test accounts and a season of stored history
+# (docs/features/mock-season.md). The API and the digest run their normal images; only their environment
+# changes. No key here is real.
 
 # What sends a service's outside calls to the stand-ins, and trusts the certificates they answer with.
 x-behind-the-proxy: &behind-the-proxy

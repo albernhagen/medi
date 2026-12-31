@@ -70,7 +70,7 @@ export function SaveAreaFormView({
           {button}
           <div className="save-bar">
             {button}
-            <p>Saved areas are on your Areas page and in the morning email.</p>
+            <p>Adds it to Areas and the morning email.</p>
           </div>
         </>
       )}

@@ -4,8 +4,14 @@ A Go command sends each invited user with at least one saved area one email. It 
 
 ## Who gets an email
 
-- Exactly one email per invited email address that has at least one saved area. Two sign-in accounts with the same email share one email.
+- Exactly one email per invited email address that has at least one saved area with its daily email on. Two sign-in accounts with the same email share one email.
 - An invited user with no saved areas, or who never signed in, gets nothing.
+- **Areas left out** (MEDI-586): each area has a "Morning summary" email switch, `daily` in the [alert choices](alert-choices.md). It is on until the person turns it off. An area with it off is nowhere in the email: not the table, a block, the quiet line or a note. The run asks for no forecast for it and doesn't wait for its avalanche forecast. When some are off, the opening line reads `This email covers 2 of your saved areas.` instead of `You have 2 saved areas in Medi.`
+- A person with every area off gets no email. The closing line counts them apart, not as failed.
+- When two accounts share an email address, an area saved in both is in the email if either has it on.
+- If any of a person's stored `daily` email choices can't be read, their email has every area, whatever the other switches say, and the run logs `could not read the daily email choices`. The choices are part of the saved areas' own documents, so when Firestore doesn't answer, the areas read itself fails (see below).
+- The steps after the emails (measured water, water history, avalanche history) still cover every saved area, whatever the switch says.
+- **The switch also affects the [forecast records](forecast-records.md)**, the daily copy of what each weather model forecast. They are made only from forecasts Medi already fetched. An area with its email off gets no record on a day nobody opens it in Medi, unless another area at the same rounded point is fetched. That day can't be filled in later, so it is a gap when forecasts are scored. [ADR-0167](../architecture/adr/0167-daily-forecast-records.md) accepts this.
 - A user who still has saved areas but whose email was removed from the invite list gets nothing.
 - If the account lookup, the areas read or the send fails for one person, the command logs it and goes on with the rest. It exits with code 1 when anything failed.
 - With Resend, the run stops after 3 sends fail in a row and prints `Stopped after 3 failed sends in a row`, so a failing provider can't use up the day's 50 sends. Resend's "already sent" answer is not a failure.
@@ -53,7 +59,7 @@ MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact \
 
 The forecasts come from the same live sources as the API (Open-Meteo, avalanche.org, Avalanche Canada, NWS, Environment Canada, USGS, OpenStreetMap), so the command reads the API's settings: `MEDI_APP_USERAGENT` is required, and `MEDI_APP_ENVIRONMENT=local` lets it use the emulators. Each saved point costs one round of forecast calls per run, however many people saved it, within a cap of 60 points a run and 1,500 weighted Open-Meteo calls a UTC day for all digest runs together. That daily total is kept in Firestore (`digestOpenMeteoCalls/{YYYY-MM-DD}`), so the morning's 9 runs share it; if it can't be read or written, no Open-Meteo call is made. It reads stored summaries and never calls Claude.
 
-It prints, for example, `Sent 1 of 2 invited in project demo-medi through 127.0.0.1:1025; 1 had no saved areas, 0 already had today's, 0 waiting for a forecast, 0 failed.` A run past the cutoff that sent without a forecast adds `1 sent past the cutoff without an avalanche forecast, with a note.` Waiting is not a failure: the exit code stays 0. Run it again the same day and it sends nothing. To send again locally, delete the `digestSent` collection in the emulator UI at http://localhost:4000/firestore.
+It prints, for example, `Sent 1 of 2 invited in project demo-medi through 127.0.0.1:1025; 1 had no saved areas, 0 had every area's daily email off, 0 already had today's, 0 waiting for a forecast, 0 failed.` A run past the cutoff that sent without a forecast adds `1 sent past the cutoff without an avalanche forecast, with a note.` Waiting is not a failure: the exit code stays 0. Run it again the same day and it sends nothing. To send again locally, delete the `digestSent` collection in the emulator UI at http://localhost:4000/firestore.
 
 Flags: `-smtp` (default `127.0.0.1:1025`; only `127.0.0.1`, `localhost`, `::1` or `mailpit` are allowed), `-from` (default `Medi <digest@medi.local>`), `-send-cap` (default 25) and `-avalanche-samples`. `-smtp`, `-from` and `-avalanche-samples` are for a `demo-` project only. `-avalanche-samples` makes the last step, which [saves every zone's avalanche forecast](avalanche-history.md), read recorded answers; without it that step makes up to 160 live calls to avalanche.org and Avalanche Canada. A `demo-` project refuses `MEDI_RESEND_APIKEY`, so a local run never sends real mail.
 
@@ -121,7 +127,7 @@ Medi's site needs sign-in, so a link into Medi opens the sign-in page first for 
 
 **No full text in the email.** Until MEDI-472 the email ended with a "Full forecasts" section: each area's full avalanche forecast, the NWS discussion, Environment Canada's town forecast and alert text, and CAIC's Regional Discussion for the named accounts, kept by Andy's 2025-12-25 decision (MEDI-8). Andy chose on 2026-12-30 to cut it and link to Medi instead ([ADR-0191](../architecture/adr/0191-digest-links-to-medi-for-full-text.md)), which replaces that decision. The steps that shrank that section to fit (`textSteps`) went with it.
 
-The footer credits Open-Meteo (CC BY 4.0) when at least one area has Open-Meteo weather, credits Environment Canada when any area has its alerts, even one whose block did not fit and whose row shows only `Warning`, and says danger and bottom lines are quoted from each center.
+The footer opens with **Choose what Medi sends you**, a link to the portal's Notifications page (`/notifications`), left out with no portal address (MEDI-586). It then credits Open-Meteo (CC BY 4.0) when at least one area has Open-Meteo weather, credits Environment Canada when any area has its alerts, even one whose block did not fit and whose row shows only `Warning`, and says danger and bottom lines are quoted from each center.
 
 The table's snow, notes and danger are the [area glance](area-glance.md)'s (MEDI-293, MEDI-638), from the same code. The command builds the same today service the API's Areas page uses, over the forecast cache its weather service fills, and asks it after the area's summary bundle, so it reads the forecast just fetched, the one the block's Weather lines come from, and costs no Open-Meteo call. Only when that forecast failed does the glance try its own call, from a quarter of the digest's daily cap. When the glance fails, the row's snow shows dashes, with no rain, thaw or good-snow label, and the email still goes. The danger comes from the avalanche service the summary bundle asks (`avalanche.Glance`), asked right before the bundle, so one of the two is always served from the cache and it costs no call.
 
@@ -198,6 +204,9 @@ https://medi.example/areas
 
 ------------------------------------------------------------
 
+Choose what Medi sends you
+https://medi.example/notifications
+
 Weather data by Open-Meteo.com, CC BY 4.0
 https://open-meteo.com/
 https://creativecommons.org/licenses/by/4.0/
@@ -214,12 +223,12 @@ The email no longer quotes the NWS discussion, Environment Canada's town forecas
 
 ## Code
 
-- `apps/api/internal/digest`: who gets an email and when (the avalanche wait and cutoff), and the email's two parts (`template.go`): the overview table, the short blocks, the quiet areas and the size limit. Owns the ports.
+- `apps/api/internal/digest`: who gets an email, about which areas (`areasFor`) and when (the avalanche wait and cutoff), and the email's two parts (`template.go`): the overview table, the short blocks, the quiet areas and the size limit. Owns the ports.
 - `apps/api/internal/digest/authaccounts`: finds the user IDs for an email in Firebase Auth, or its emulator for a `demo-` project.
 - `apps/api/internal/digest/firestoreopenmeteo`: the digest's daily Open-Meteo total in Firestore.
 - `apps/api/internal/digest/smtpmail`: sends over SMTP to Mailpit, as `multipart/alternative` when there is HTML.
 - `apps/api/internal/digest/firestoresent`: claims and releases the sent records in Firestore.
 - `apps/api/cmd/digest/avalanche.go`: adapts `internal/avalanche` to the digest's `AvalancheSource` port.
-- `apps/api/cmd/digest`: the command; reads the invite list and saved areas through the existing Firestore adapters, and adapts `summary.Builder` and `summary.Latest` to the digest's `Conditions` port (`forecasts.go`, which also maps the bundle's avalanche text to the full forecast and the problems, and the area glance to the overview table's snow, notes and danger).
+- `apps/api/cmd/digest`: the command; reads the invite list and saved areas, each with its daily email choice (`areas.go`), through the existing Firestore adapters, and adapts `summary.Builder` and `summary.Latest` to the digest's `Conditions` port (`forecasts.go`, which also maps the bundle's avalanche text to the full forecast and the problems, and the area glance to the overview table's snow, notes and danger).
 
 Security: [docs/security/daily-digest.md](../security/daily-digest.md).
