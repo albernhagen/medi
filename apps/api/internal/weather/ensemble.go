@@ -265,7 +265,7 @@ func unavailableChances() ChanceAdjustment {
 
 // GetProbabilitiesAtElevation reads the same ensembles as GetProbabilities, at the point's own elevation,
 // and the forecast worked out at elevationFeet. Ensemble members send no temperature, so each hour's
-// snow share moves with that forecast's median temperature (movedSnowShare) and its snow ratio is that
+// snow share moves with that forecast's median temperature (movedSnow) and its snow ratio is that
 // forecast's. Without that forecast the chances can't be moved, so the call fails.
 func (s *probabilityService) GetProbabilitiesAtElevation(point types.ForecastPoint, elevationFeet float64) (*Probabilities, error) {
 	own := point.Elevation.Feet
@@ -680,8 +680,8 @@ func scaled(column []*float64, factor float64) []*float64 {
 }
 
 // movedMemberSnowfall is one member's Open-Meteo 7:1 snowfall with each hour's snow share moved by shift
-// °F, in a new slice, so convertSnowfall can turn it into snow as before. The share at the member's own
-// elevation is its snow water (snowfall over 7) over its water; the temperature there is the hour's
+// °F, in a new slice, so convertSnowfall can turn it into snow as before. At the member's own elevation its
+// snow water is its snowfall over 7 and the rest of its water is rain; the temperature there is the hour's
 // median at the other elevation less shift. An hour with no water or no temperature keeps its snowfall.
 func movedMemberSnowfall(snowfall, water []*float64, shift float64, hourTemps []float64) []*float64 {
 	out := make([]*float64, len(snowfall))
@@ -692,9 +692,8 @@ func movedMemberSnowfall(snowfall, water []*float64, shift float64, hourTemps []
 		moved := *v
 		w, ok := valueAt(water, i)
 		if ok && w > 0 && i < len(hourTemps) && !math.IsNaN(hourTemps[i]) {
-			share := min(1, *v/OpenMeteoSnowRatio/w)
 			to := hourTemps[i]
-			moved = movedSnowShare(share, to-shift, to) * w * OpenMeteoSnowRatio
+			moved = movedSnow(*v, max(0, w*OpenMeteoSnowRatio-*v), to-shift, to)
 		}
 		out[i] = &moved
 	}

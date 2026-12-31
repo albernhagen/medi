@@ -3,6 +3,7 @@ package weather
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"medi/internal/providers/openmeteo"
@@ -13,7 +14,8 @@ import (
 // forecast at the place's own elevation, never fetched. Open-Meteo's elevation parameter only moves the
 // temperature, by a fixed 0.65°C per 100 m; water, snowfall, rain, wind and humidity come back the same,
 // and a fetch at another elevation would cost a whole new set of calls. So Medi moves the temperature
-// itself, then reruns its own rain or snow split and snow ratio at the moved temperature.
+// itself, then changes the place's own rain or snow split, snow ratio and snowfall by as much as the moved
+// temperature changes them (MEDI-815, ADR-0312), so more height never means less snow.
 
 const (
 	// LapseRateCPer100M is the temperature change per 100 m of height, the same rate Open-Meteo uses.
@@ -66,7 +68,7 @@ func newDerivedElevation(fromFeet, toFeet float64, ownSnowfallNote bool) *Derive
 		thousands(fromFeet),
 	)}
 	if ownSnowfallNote {
-		notes = append(notes, "NBM and RRFS snowfall here is their water times Medi's snow ratio at this elevation, not the snowfall they send.")
+		notes = append(notes, "NBM and RRFS snowfall here starts from the snowfall they send at the place's own elevation, changed for the rain or snow line and the snow ratio at this one.")
 	}
 	return &DerivedElevation{FromFeet: fromFeet, ToFeet: toFeet, Notes: notes}
 }
@@ -96,22 +98,20 @@ func snowShare(fahrenheit float64) float64 {
 	return (allRainF - fahrenheit) / (allRainF - allSnowF)
 }
 
-// movedSnowShare is the model's snow share at the place's own elevation, share, moved to the elevation
-// where the temperature is to instead of from. Going colder only adds snow and going warmer only takes it
-// away, in step with snowShare, so at the same temperature the model's own split is kept: a model that
-// says rain at 25°F (freezing rain) still says rain higher up, and a 33°F rain hour becomes snow once the
-// moved temperature is 32°F or colder.
-func movedSnowShare(share, from, to float64) float64 {
+// movedSnow is the snow left of snow and rain, in any one unit, at the elevation where the temperature is to
+// instead of from. Going colder only turns rain into snow and going warmer only snow into rain, in step with
+// snowShare, so at the same temperature the model's own split is kept: a model that says rain at 25°F
+// (freezing rain) still says rain higher up, and a 33°F rain hour becomes snow once the moved temperature is
+// 32°F or colder.
+func movedSnow(snow, rain, from, to float64) float64 {
 	f0, f1 := snowShare(from), snowShare(to)
 	switch {
 	case f1 > f0:
-		// Colder: the rain left over turns to snow in the share snowShare grows by.
-		share += (1 - share) * (f1 - f0) / (1 - f0)
+		return snow + rain*((f1-f0)/(1-f0))
 	case f1 < f0:
-		// Warmer: the snow turns to rain in the share snowShare shrinks by.
-		share *= f1 / f0
+		return snow * (f1 / f0)
 	}
-	return max(0, min(1, share))
+	return snow
 }
 
 // GetForecastAtElevation returns the forecast for the point at elevationFeet. It reads the forecast at the
@@ -158,65 +158,92 @@ func mapDerivedForecast(point types.ForecastPoint, primaryModel string, apiRespo
 	return forecast, nil
 }
 
-// derivedSnowColumns is snowColumns at an elevation where the temperature is shift °F from the answer's.
-// Every model's temperature moves by shift. Each hour's snow water is the model's own split moved to the
-// new temperature (movedSnowShare), and rain water is the rest; precipitation stays. The snow ratio of
-// every hour is the fallback rule's at the models' median moved temperature: NBM's own block ratio is for the
-// place's own elevation, so it is not used. The air aloft is the one read for the place's own elevation, now
-// higher or lower above the point; as the temperature moves at the standard lapse rate, it is as much warmer
-// than the surface as before. Every model's snowfall, NBM's and RRFS's too, is its moved snow water
-// times that ratio. Wind, gusts, cloud, freezing level and snow depth are the answer's.
+// derivedSnowColumns is snowColumns at an elevation where the temperature is shift °F from the answer's, worked
+// out as a change from the place's own (ADR-0312): a shift of 0 gives snowColumns' snow, colder never less and
+// warmer never more. Each hour's ratio keeps its source. Wind, gusts, cloud, freezing level, water and snow
+// depth are the answer's, and a value is missing only where the answer's is, so the same models count.
 func derivedSnowColumns(r *openmeteo.ForecastAPIResponse, shift float64) ([]modelColumns, []float64, []SnowRatioSource) {
 	base := columnsByModel(r)
-	n := len(r.Hourly.Time)
-	out := make([]modelColumns, len(base))
-	snowWater := make([][]*float64, len(base))
-	for m, c := range base {
-		h := c.hourly
-		own := modelInfo(c.model).OwnSnowfall
-		d := h
-		d.temperature = shiftColumn(h.temperature, shift)
-		d.rain = make([]*float64, len(h.precipitation))
-		d.openMeteoSnowfall = make([]*float64, len(h.precipitation))
-		snowWater[m] = make([]*float64, len(h.precipitation))
-		for j := range h.precipitation {
-			snow, _, ok := splitWater(own, h, j)
-			if !ok {
-				continue
-			}
-			water := *h.precipitation[j]
-			if from, okT := valueAt(h.temperature, j); okT && water > 0 {
-				snow = movedSnowShare(snow/water, from, from+shift) * water
-			}
-			rain := max(0, water-snow)
-			omSnow := snow * OpenMeteoSnowRatio
-			d.rain[j], d.openMeteoSnowfall[j], snowWater[m][j] = &rain, &omSnow, &snow
-		}
-		out[m] = modelColumns{model: c.model, hourly: d}
-	}
 	aloft := newAirAloft(r)
-	aloft.lapseF -= shift
-	ratios := make([]float64, n)
-	sources := make([]SnowRatioSource, n)
-	for i := range ratios {
-		ratios[i], sources[i] = hourFallbackRatio(out, aloft, i)
-	}
-	for m := range out {
-		snowfall := make([]*float64, len(snowWater[m]))
-		for j, w := range snowWater[m] {
-			if w == nil {
-				continue
-			}
-			ratio := DefaultSnowRatio
-			if j < n {
-				ratio = ratios[j]
-			}
-			v := *w * ratio
-			snowfall[j] = &v
+	ownRatios, sources := snowRatios(base, aloft, len(r.Hourly.Time))
+	ratios := make([]float64, len(ownRatios))
+	for i, own := range ownRatios {
+		ratios[i] = own
+		if surfaceF, ok := hourTemperature(base, i); ok {
+			ratios[i] = movedSnowRatio(own, surfaceF, shift, aloft.ratioLoss(i, surfaceF))
 		}
-		out[m].hourly.snowfall = snowfall
+	}
+	out := make([]modelColumns, len(base))
+	for m, c := range base {
+		out[m] = modelColumns{model: c.model, hourly: movedColumns(c, shift, ownRatios, ratios)}
 	}
 	return out, ratios, sources
+}
+
+// movedSnowRatio is an hour's ratio at the place, whichever rule gave it, plus what the fallback rule gains or
+// loses as the temperature goes from surfaceF to shift °F from it, limited to 5 to 25. loss is what warm wind
+// aloft takes off, the same at both: the air there is as much warmer than the surface as before, since the
+// temperature moves at the standard lapse rate.
+func movedSnowRatio(own, surfaceF, shift, loss float64) float64 {
+	return limitSnowRatio(own + (fallbackSnowRatio(surfaceF+shift, loss) - fallbackSnowRatio(surfaceF, loss)))
+}
+
+// movedColumns is one model's columns with its temperature moved by shift °F and its snow with it, in new
+// slices. The snow water is the model's own, moved (movedSnow), and the rest of its water is rain. An hour with
+// no temperature keeps its split. Snowfall is the snow water times the hour's new ratio. For NBM and RRFS it is
+// the snowfall they send, scaled by the change in ratio and in the snow that stays snow, plus the rain that
+// turns to snow times the new ratio.
+func movedColumns(c modelColumns, shift float64, ownRatios, ratios []float64) hourlyColumns {
+	h, ownSnowfall := c.hourly, modelInfo(c.model).OwnSnowfall
+	d := h
+	d.temperature = shiftColumn(h.temperature, shift)
+	d.snowfall = make([]*float64, len(h.snowfall))
+	move := func(j int, snow, rain float64) float64 {
+		if from, ok := valueAt(h.temperature, j); ok {
+			return movedSnow(snow, rain, from, from+shift)
+		}
+		return snow
+	}
+	if !ownSnowfall {
+		d.openMeteoSnowfall = make([]*float64, len(h.snowfall))
+		for j, v := range h.snowfall {
+			if v == nil {
+				continue
+			}
+			// Without a water value no rain is known, and splitWater's rain is 0.
+			_, rain, _ := splitWater(false, h, j)
+			water := move(j, *v/OpenMeteoSnowRatio, rain)
+			d.openMeteoSnowfall[j] = pointer(water * OpenMeteoSnowRatio)
+			d.snowfall[j] = pointer(water * ratioAt(ratios, j))
+		}
+		return d
+	}
+	d.rain = slices.Clone(h.rain)
+	for j := range h.rain {
+		if snow, _, ok := splitWater(true, h, j); ok {
+			water := *h.precipitation[j]
+			d.rain[j] = pointer(water - move(j, snow, water-snow))
+		}
+	}
+	for j, v := range h.snowfall {
+		if v == nil {
+			continue
+		}
+		water, _ := valueAt(h.precipitation, j)
+		snow, _, ok := splitWater(true, h, j)
+		rain := 0.0
+		if ok {
+			rain = water - snow
+		}
+		ratio := ratioAt(ratios, j)
+		change := ratio / ratioAt(ownRatios, j)
+		if water <= 0 {
+			// Snowfall sent with no water has no ratio to raise.
+			change = min(1, change)
+		}
+		d.snowfall[j] = pointer(move(j, *v*change, rain*ratio))
+	}
+	return d
 }
 
 // shiftColumn is column with every value moved by shift, in a new slice; a missing value stays missing.

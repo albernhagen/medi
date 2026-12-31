@@ -274,8 +274,6 @@ func todayAt(resp *openmeteo.ForecastAPIResponse, now time.Time, ownFeet float64
 		if err != nil {
 			return nil, err
 		}
-		// Gusts don't vary by height. Which models have a whole day can, by their snow.
-		at.GustMph = today.GustMph
 		today.AtElevations = append(today.AtElevations, ElevationToday{Feet: feet, Today: *at})
 	}
 	return today, nil

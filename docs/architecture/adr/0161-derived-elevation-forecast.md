@@ -1,6 +1,6 @@
 ---
 title: Forecasts at other elevations are worked out from the stored forecast, never fetched
-status: proposed
+status: proposed; its rule that the ratio comes from the moved temperature only, and NBM's and RRFS's snowfall from their water, superseded by ADR-0312
 date: 2026-12-30
 ---
 

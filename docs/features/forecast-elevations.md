@@ -32,6 +32,7 @@ One in, one out: adds a switch and an editor to the forecast header, and an `ele
 - Every area's name has its default elevation under it ([areas-dashboard.md](areas-dashboard.md)): the place's own unless the user picked another (MEDI-652, [area-elevations.md](area-elevations.md)). The area's row, its map pin, the lead sentence and sorting all use that elevation only.
 - An area with more has a button in its Area cell, "1 more elevation" or "2 more elevations" (`aria-expanded`). It opens one table row per other elevation, the place's own too when it isn't the default, right under the area's: the elevation indented, "Ski line, 12,500 ft", then its own average, likely range and 7-day bar under the table's columns, in whichever column group shows.
 - The API's automatic label "Place", and a label that only repeats the feet, don't show as names.
+- The likely snow at a higher elevation is never lower than at a lower one for the same days (MEDI-815, [how it is worked out](area-elevations.md)).
 - Danger, the last 24 h and snowpack don't vary by elevation, so those cells say "same" in quiet text. A window with no value shows a dash. These rows have no danger band and no "Good snow" tag. A screen reader hears the area's name before the elevation.
 - Sorting moves an area with its open rows. Which areas are open is kept in the tab's session storage (`medi.areasOpen`), or until the page closes when storage is blocked.
 - No button and no rows show while the glance loads, after it fails, or when its weather has no numbers.

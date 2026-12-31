@@ -22,7 +22,7 @@ Open-Meteo's snowfall assumes 7 inches of snow per inch of water for every model
 
 `GET /weather/forecast` also reads the point's stored station fit through the `StationFits` port in `internal/weather` and returns each model's water times its factor, and the snow it makes at the same ratio, beside the raw values; `GET /weather/probabilities` reads the same port and returns each day's snow chances again with each ensemble member's water multiplied by its parent model's factor ([ADR-0219](../adr/0219-terrain-adjusted-snow-chances.md), [feature](../../features/ensemble-terrain-correction.md)); until a fit store exists the port's only adapter, `NoStationFits`, has none ([ADR-0183](../adr/0183-adjusted-water-in-the-forecast-answer.md)).
 
-With `elevationFeet`, both routes work the answer out at another elevation from the stored forecast and ensembles at the point's own, shifting temperature and rerunning the rain or snow split and the ratio, with no Open-Meteo call for the other elevation; a saved area holds up to three elevations on its Firestore document ([ADR-0161](../adr/0161-derived-elevation-forecast.md), [feature](../../features/area-elevations.md)).
+With `elevationFeet`, both routes work the answer out at another elevation from the stored forecast and ensembles at the point's own, shifting temperature and changing the point's own rain or snow split, ratio and snowfall by what that shift changes ([ADR-0312](../adr/0312-other-elevations-as-a-change-from-the-places-own.md)), with no Open-Meteo call for the other elevation; a saved area holds up to three elevations on its Firestore document ([ADR-0161](../adr/0161-derived-elevation-forecast.md), [feature](../../features/area-elevations.md)).
 
 ## Canadian town forecast
 

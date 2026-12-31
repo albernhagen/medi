@@ -114,11 +114,18 @@ func (a airAloft) warmWind(i int, surfaceF float64) float64 {
 	return wind * max(0, temperature-(surfaceF+a.lapseF))
 }
 
-// fallbackSnowRatio is hour i's snow ratio with no usable NBM ratio: the surface temperature's, less the loss
+// ratioLoss is how much warm wind aloft takes off hour i's fallback ratio, at most maxWarmWindRatioLoss.
+func (a airAloft) ratioLoss(i int, surfaceF float64) float64 {
+	return min(maxWarmWindRatioLoss, warmWindRatioLoss*a.warmWind(i, surfaceF))
+}
+
+// limitSnowRatio keeps a ratio within 5 to 25.
+func limitSnowRatio(ratio float64) float64 { return max(minSnowRatio, min(maxSnowRatio, ratio)) }
+
+// fallbackSnowRatio is an hour's snow ratio with no usable NBM ratio: the surface temperature's, less the loss
 // for warm wind aloft, limited to 5 to 25.
-func fallbackSnowRatio(surfaceF float64, aloft airAloft, i int) float64 {
-	loss := min(maxWarmWindRatioLoss, warmWindRatioLoss*aloft.warmWind(i, surfaceF))
-	return max(minSnowRatio, min(maxSnowRatio, temperatureSnowRatio(surfaceF)-loss))
+func fallbackSnowRatio(surfaceF, loss float64) float64 {
+	return limitSnowRatio(temperatureSnowRatio(surfaceF) - loss)
 }
 
 // SnowRatioSource says where an hour's snow ratio came from.
@@ -180,12 +187,12 @@ func nbmBlockRatio(nbm *hourlyColumns, start, end int) (float64, bool) {
 	if water < nbmMinBlockWater || temperature/float64(end-start) > nbmMaxBlockMeanF {
 		return 0, false
 	}
-	return max(minSnowRatio, min(maxSnowRatio, snow/water)), true
+	return limitSnowRatio(snow / water), true
 }
 
-// hourFallbackRatio is the ratio from hour i's median temperature across the models in consensus that have
-// one and the air aloft, or DefaultSnowRatio when no model has a temperature, with the ratio's source.
-func hourFallbackRatio(columns []modelColumns, aloft airAloft, i int) (float64, SnowRatioSource) {
+// hourTemperature is hour i's median temperature (°F) across the models in consensus that have one, and false
+// when none has.
+func hourTemperature(columns []modelColumns, i int) (float64, bool) {
 	var temperatures []float64
 	for _, c := range columns {
 		if !modelInfo(c.model).InConsensus {
@@ -196,9 +203,27 @@ func hourFallbackRatio(columns []modelColumns, aloft airAloft, i int) (float64, 
 		}
 	}
 	if len(temperatures) == 0 {
+		return 0, false
+	}
+	return median(temperatures), true
+}
+
+// hourFallbackRatio is the ratio from hour i's temperature and the air aloft, or DefaultSnowRatio when no model
+// has a temperature, with the ratio's source.
+func hourFallbackRatio(columns []modelColumns, aloft airAloft, i int) (float64, SnowRatioSource) {
+	surfaceF, ok := hourTemperature(columns, i)
+	if !ok {
 		return DefaultSnowRatio, SnowRatioDefault
 	}
-	return fallbackSnowRatio(median(temperatures), aloft, i), SnowRatioFromTemperature
+	return fallbackSnowRatio(surfaceF, aloft.ratioLoss(i, surfaceF)), SnowRatioFromTemperature
+}
+
+// ratioAt is hour i's ratio, or DefaultSnowRatio for an hour past the end of ratios.
+func ratioAt(ratios []float64, i int) float64 {
+	if i < len(ratios) {
+		return ratios[i]
+	}
+	return DefaultSnowRatio
 }
 
 // withSnowRatios returns the columns with every model's snowfall but NBM's and RRFS's turned into snow at the
@@ -226,11 +251,7 @@ func convertSnowfall(column []*float64, ratios []float64) []*float64 {
 		if v == nil {
 			continue
 		}
-		ratio := DefaultSnowRatio
-		if i < len(ratios) {
-			ratio = ratios[i]
-		}
-		snow := *v / OpenMeteoSnowRatio * ratio
+		snow := *v / OpenMeteoSnowRatio * ratioAt(ratios, i)
 		out[i] = &snow
 	}
 	return out
