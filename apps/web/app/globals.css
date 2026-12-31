@@ -3580,7 +3580,8 @@ main.areas {
   margin-top: var(--space-6);
 }
 
-.areas-groups button {
+.areas-groups button,
+.areas-view-switch button {
   padding: 0 var(--space-4);
   border: 1px solid var(--rule);
   border-radius: 0;
@@ -3589,19 +3590,23 @@ main.areas {
   font-weight: 600;
 }
 
-.areas-groups button:first-child {
+.areas-groups button:first-child,
+.areas-view-switch button:first-child {
   border-radius: var(--radius) 0 0 var(--radius);
 }
 
-.areas-groups button + button {
+.areas-groups button + button,
+.areas-view-switch button + button {
   border-left: none;
 }
 
-.areas-groups button:last-child {
+.areas-groups button:last-child,
+.areas-view-switch button:last-child {
   border-radius: 0 var(--radius) var(--radius) 0;
 }
 
-.areas-groups button[aria-pressed="true"] {
+.areas-groups button[aria-pressed="true"],
+.areas-view-switch button[aria-pressed="true"] {
   border-color: var(--link);
   background: var(--link);
   color: var(--on-link);

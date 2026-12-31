@@ -1,0 +1,91 @@
+/* The Areas page on a phone, 700 px wide and narrower (MEDI-649): the saved areas or the map, one at
+   a time, behind a List and Map switch whose buttons look like the column buttons (globals.css).
+   What is here for phones only is left out above that. PHONE_QUERY (phone-view.ts) is this width. */
+
+.areas-view-switch,
+.map-card.area-pin-card,
+.map-help-phone {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  /* Tighter than a wider screen, so the first row is on the first screen. */
+  main.areas {
+    padding-top: var(--space-3);
+  }
+
+  .areas-view-switch {
+    display: flex;
+    margin-top: var(--space-2);
+  }
+
+  .areas-view-switch button {
+    flex: 1;
+    scroll-margin-top: var(--space-2);
+  }
+
+  /* A save sheet opened on the map keeps the map on the page: hidden with it, the sheet would be
+     gone but still hold the page. */
+  .areas-views[data-view="list"] .areas-map-column:not(:has(dialog[open])),
+  .areas-views[data-view="map"] .areas-list {
+    display: none;
+  }
+
+  .areas-list .areas-sentence {
+    margin-top: var(--space-2);
+  }
+
+  .areas-list .areas-groups {
+    margin-top: var(--space-2);
+  }
+
+  .areas-list .areas-table-wrap {
+    margin-top: var(--space-2);
+  }
+
+  /* "Show on map" at the top of each row, beside the name and its facts, so it adds no height. */
+  .areas-views[data-view] .show-on-map {
+    top: var(--space-2);
+    right: 0;
+    bottom: auto;
+    left: auto;
+    width: auto;
+    height: auto;
+    min-height: 44px;
+    padding: 0 var(--space-3);
+    overflow: visible;
+    clip: auto;
+  }
+
+  .areas-views[data-view] .areas-table th.col-area {
+    position: relative;
+  }
+
+  .areas-views[data-view] .areas-table .col-area .area-name,
+  .areas-views[data-view] .areas-table .col-area .area-name + * {
+    margin-right: 8.5rem;
+  }
+
+  /* Never taller than the screen less the header (113 px) and the bottom bar (65 px), so there is
+     always page to scroll it past. */
+  main.areas .map-frame,
+  main.areas .map-frame-loading {
+    height: min(
+      320px,
+      calc(100dvh - 113px - 65px - env(safe-area-inset-top) - env(safe-area-inset-bottom))
+    );
+  }
+
+  .map-card.area-pin-card {
+    display: grid;
+    scroll-margin-bottom: calc(65px + env(safe-area-inset-bottom));
+  }
+
+  .map-help-wide {
+    display: none;
+  }
+
+  .map-help-phone {
+    display: inline;
+  }
+}

@@ -6,7 +6,13 @@ A new Areas feature gets its own `docs/features/<name>.md`, with its own Product
 
 ## Product
 
-- **The map** (MEDI-323, MEDI-322): beside the table above 1000 px and before it on narrower screens, the avalanche zones shaded by today's danger and each area's pin with its name and 7-day snow. Choosing a pin marks its row and scrolls to it; choosing a row, or its "Show on map" button from the keyboard, marks its pin and centres the map. A click on another place can save it as an area from this page. See [areas map](areas-map.md).
+- **The map** (MEDI-323, MEDI-322): beside the table above 1000 px, before it from 701 to 1000 px, and behind the Map button on a phone, the avalanche zones shaded by today's danger and each area's pin with its name and 7-day snow. Choosing a pin marks its row and scrolls to it; choosing a row, or its "Show on map" button from the keyboard, marks its pin and centres the map. A click on another place can save it as an area from this page. See [areas map](areas-map.md).
+- **On a phone** (700 px and narrower, MEDI-649): a List and Map switch under the heading and its "Updated" line (and under the install note while that shows). One of the two shows at a time.
+  - **List**, the default: the lead sentence, the column buttons and the table. **Map**: the map, its instructions, credits and key.
+  - The choice made with the switch is kept in the browser's localStorage (`medi.areasView`). Blocked storage or any other value there opens List, and the switch still works until the page is closed.
+  - "Show on map" is on every row, at its top right. It shows the map with that area's pin marked, and is not kept as the choice.
+  - A marked pin has a card under the map: the name, its 7-day snow, **Open forecast** and **Show in list**, which shows the table scrolled to that row.
+  - With no saved areas, or without JavaScript, there is no switch. A first area saved from the map leaves the map on screen.
 - **After sign-in** without a page to go back to, the browser opens `/areas`. A signed-in visit to `/` goes to `/areas` too (MEDI-311). With one, such as a forecast (MEDI-95), it goes back there as before. A signed-out visitor who opens `/areas` goes to sign in, then back to the dashboard.
 - **The data's age** (MEDI-647): under the heading, when the page's data was loaded, the count and a Refresh button, "Updated 9:05 AM. 3 of 25 areas." See [refresh-page-data.md](refresh-page-data.md).
 - **The lead** (MEDI-318): once every row has loaded, one sentence names the one or two areas with the highest average snow over 7 days, and any area under an avalanche warning: "Skyway (8″) and Mesa Lakes (4″) get the most snow over 7 days, and Red Mountain Pass is under an avalanche warning." With no snow in any area's week it says "No area has snow in the next 7 days". Until then a placeholder holds its space.
