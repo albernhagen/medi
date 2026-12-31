@@ -233,11 +233,6 @@ html:has(.area-nav) {
   scroll-margin-top: var(--space-4);
 }
 
-/* The charts scroll to the very top, where their stake row takes the bar's place. */
-.forecast .field-hours {
-  scroll-margin-top: calc(-48px - env(safe-area-inset-top));
-}
-
 /* --- The view under it --- */
 
 /* Always tall enough to scroll, so a short view opened from the pinned bar keeps the bar pinned. */
@@ -247,11 +242,6 @@ html:has(.area-nav) {
 }
 
 /* The bar's rule is above it already. */
-.area-view > .forecast-now:first-child {
-  margin-top: calc(-1 * var(--space-6));
-}
-
-.area-view > .forecast-now:first-child .right-now,
 .area-view > .forecasters:first-child > section:first-child {
   border-top: 0;
 }
@@ -331,11 +321,6 @@ html:has(.area-nav) {
 
   .area-nav ul {
     gap: var(--space-4);
-  }
-
-  .area-view > .forecast-now .right-now,
-  .forecast .area-view .snowpack-line {
-    padding-block: var(--space-2);
   }
 
   .area-view > .forecast-top {

@@ -205,18 +205,18 @@ export function localDate(now: Date, zone: string): string {
   }).format(now);
 }
 
+/** What "How to read this" says about the days: why the range narrows in later ones. */
+export const STRIP_NOTE =
+  "Later days have fewer models, so their range narrows because models drop out, not because they agree.";
+
 /**
- * The sentence under the heading: why the range narrows in later days, and today's sunrise and
- * sunset when the API sent them for today. `zone` is the point's, already checked by the caller.
+ * Today's sunrise and sunset in one sentence, or null when the API didn't send both for today.
+ * `zone` is the point's, already checked by the caller.
  */
-export function stripNote(forecast: ApiForecast, now: Date, zone: string): string {
-  const lead =
-    "Later days have fewer models, so their range narrows because models drop out, not because they agree";
+export function sunTimes(forecast: ApiForecast, now: Date, zone: string): string | null {
   const today = forecast.daily.dates.indexOf(localDate(now, zone));
   const rise = today < 0 ? null : (forecast.daily.sunrise?.[today] ?? null);
   const set = today < 0 ? null : (forecast.daily.sunset?.[today] ?? null);
-  if (rise && set) {
-    return `${lead}; today the sun rises at ${clockTime(rise)} and sets at ${clockTime(set)}.`;
-  }
-  return `${lead}.`;
+  if (!rise || !set) return null;
+  return `Today the sun rises at ${clockTime(rise)} and sets at ${clockTime(set)}.`;
 }

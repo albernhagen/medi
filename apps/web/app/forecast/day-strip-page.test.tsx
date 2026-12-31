@@ -6,7 +6,6 @@ import { DayStrip } from "./day-strip-view";
 import { toDayCards } from "./day-strip";
 import { ForecastScreen } from "./forecast-screen";
 import { sampleForecast, withRunEnding } from "./sample";
-import { StakeLinkProvider } from "./stake-link";
 import { buildForecastView } from "./view";
 
 // The area page's header and sub nav read the app router, which only Next.js mounts.
@@ -29,9 +28,8 @@ const strip = (html: string) =>
     html.indexOf("</section>", html.indexOf('<section id="days" class="day-strip"')),
   );
 const cards = (html: string) => strip(html).split('<div class="day-card">').slice(1);
-/** Whether the card's first button, the one that moves the stake, is pressed. */
-const isPressed = (card: string) =>
-  card.startsWith('<button type="button" class="day-card-press" aria-pressed="true"');
+/** Whether the card is the stake's day. */
+const isMarked = (card: string) => /^<a [^>]*class="day-card-press" aria-current="true"/.test(card);
 
 describe("the 14-day strip on the forecast page", () => {
   const html = page();
@@ -39,10 +37,11 @@ describe("the 14-day strip on the forecast page", () => {
   it("GivenAForecast_WhenThePageShows_ThenItHasOneCardPerCoveredDayAfterTheStorm", () => {
     expect(html).toContain('<h2 id="day-strip-heading">14 days, day by day</h2>');
     expect(cards(html)).toHaveLength(forecast.daily.dates.length);
-    // Between the top section and the forecasters' words and the field.
+    // After the danger and the storm.
     expect(html.indexOf('class="next-storm"')).toBeLessThan(html.indexOf('class="day-strip"'));
-    expect(plain(strip(html))).toContain(
-      "range narrows because models drop out, not because they agree; today the sun rises at 7:02 AM and sets at 5:48 PM.",
+    // What explains it is closed, above the days; the sun's times stay in view.
+    expect(strip(html)).toMatch(
+      /<h2 [^>]*>[^<]*<\/h2><details class="how-to-read"><summary>How to read this<\/summary><div class="how-to-read-body"><p>Later days have fewer models, so their range narrows because models drop out, not because they agree\.<\/p><\/div><\/details><p class="note quiet sun-times">Today the sun rises at 7:02 AM and sets at 5:48 PM\.<\/p><ol/,
     );
   });
 
@@ -63,8 +62,8 @@ describe("the 14-day strip on the forecast page", () => {
 
   it("GivenASnowyDay_WhenShown_ThenTheCardHasTheSnowTypeInAButtonOfItsOwnAndNoRatioOrWater", () => {
     const friday = cards(html).find((c) => c.includes("Friday, February 20"))!;
-    // Two buttons side by side: one inside the other is not valid HTML.
-    expect(friday.match(/<\/?button/g)).toEqual(["<button", "</button", "<button", "</button"]);
+    // The day's link, then the word's button: one inside the other is not valid HTML.
+    expect(friday.match(/<\/?(?:a|button)\b/g)).toEqual(["<a", "</a", "<button", "</button"]);
     expect(friday).toMatch(/class="snow-type-word"[^>]*>.*?Dense<\/button>/);
     // The numbers are only the word's hidden description until it is pressed.
     const shown = plain(friday.replace(/<span id="[^"]*" hidden="">[^<]*<\/span>/, ""));
@@ -73,7 +72,7 @@ describe("the 14-day strip on the forecast page", () => {
     expect(thursday).not.toContain("snow-type");
   });
 
-  it("GivenACard_WhenReadAloud_ThenItsButtonIsDescribedByTheRestOfTheDay", () => {
+  it("GivenACard_WhenReadAloud_ThenItsLinkIsDescribedByTheRestOfTheDay", () => {
     const friday = cards(html).find((c) => c.includes("Friday, February 20"))!;
     const id = /aria-describedby="([^"]+)"/.exec(friday)![1];
     expect(friday).toContain(`<span id="${id}" class="day-card-rest">`);
@@ -91,21 +90,19 @@ describe("the 14-day strip on the forecast page", () => {
     expect(counts[1]).toEqual([String(forecast.models.length - 1), all]);
   });
 
-  it("GivenTheStakeStartsOnFriday_WhenThePageShows_ThenOnlyFridaysCardIsPressed", () => {
-    const pressed = cards(html).filter(isPressed);
+  it("GivenTheStakeStartsOnFriday_WhenThePageShows_ThenOnlyFridaysCardIsMarked", () => {
+    const pressed = cards(html).filter(isMarked);
     expect(pressed).toHaveLength(1);
     expect(pressed[0]).toContain("Friday, February 20");
     expect(cards(html)).toHaveLength(forecast.daily.dates.length);
   });
 
-  it("GivenTheStakeOnAnotherDay_WhenTheStripShows_ThenThatDaysCardIsPressed", () => {
+  it("GivenTheStakeOnAnotherDay_WhenTheStripShows_ThenThatDaysCardIsMarked", () => {
     const view = buildForecastView(forecast, NOW);
     const html = renderToStaticMarkup(
-      <StakeLinkProvider initialDate="2026-02-22">
-        <DayStrip cards={view.dayCards} note={view.stripNote} />
-      </StakeLinkProvider>,
+      <DayStrip cards={view.dayCards} sun={view.sunTimes} chosen="2026-02-22" query="" />,
     );
-    const pressed = cards(html).filter(isPressed);
+    const pressed = cards(html).filter(isMarked);
     expect(pressed).toHaveLength(1);
     expect(pressed[0]).toContain("Sunday, February 22");
   });
@@ -134,28 +131,49 @@ describe("the 14-day strip on the forecast page", () => {
 
 describe("the strip's layout", () => {
   const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
-  const rule = (media: string, selector: string) => {
-    const block = media ? css.slice(css.indexOf(media)) : css;
+  const overview = readFileSync(new URL("./overview.css", import.meta.url), "utf8");
+  const phone = overview.slice(overview.indexOf("@media (max-width: 700px)"));
+  const rule = (media: string, selector: string, sheet = css) => {
+    const block = media ? sheet.slice(sheet.indexOf(media)) : sheet;
     const at = block.indexOf(`${selector} {`);
     return block.slice(at, block.indexOf("}", at));
   };
 
-  it("GivenEachWidth_WhenLaidOut_Then7AcrossAboveA1000PxAnd2AcrossAt360Px", () => {
+  it("GivenEachWidth_WhenLaidOut_Then7AcrossAboveA1000PxAndOneRowADayOnAPhone", () => {
     expect(rule("", ".day-cards")).toContain("repeat(7, minmax(0, 1fr))");
-    expect(rule("@media (max-width: 480px)", ".day-cards")).toContain("repeat(2, minmax(0, 1fr))");
-    // minmax(0, …) lets a card shrink below its text, so 2 cards never push the page sideways.
+    expect(rule("", ".forecast .day-cards", phone)).toContain("minmax(0, 1fr);");
+    expect(rule("", ".forecast .day-card", phone)).toContain("min-height: 48px");
+    // minmax(0, …) lets a part shrink below its text, so a row never pushes the page sideways.
+    expect(rule("", ".forecast .day-card", phone)).toContain(
+      "grid-template-columns: minmax(0, 11fr) minmax(0, 10fr)",
+    );
     expect(rule("", ".day-card")).toContain("overflow-wrap: anywhere");
+  });
+
+  // Overview is held to 1,600 px at 1280 px wide (MEDI-707), and a line of their own would break that.
+  it("GivenSunTimesAbove1000Px_WhenLaidOut_ThenTheyShareTheHeadingsLineAndAddNoHeight", () => {
+    const from = overview.indexOf("@media (min-width: 1001px)");
+    const wide = overview.slice(from, overview.indexOf("\n}\n", from));
+    expect(from).toBeGreaterThan(overview.indexOf("@media (min-width: 701px)"));
+    expect(rule("", ".forecast .day-strip:has(> .sun-times)", wide)).toContain(
+      "grid-template-columns: auto minmax(0, 1fr) auto;",
+    );
+    const sun = rule("", ".forecast .day-strip > .sun-times", wide);
+    expect(sun).toContain("grid-column: 3;");
+    // As tall as the heading's line, so the row doesn't grow.
+    expect(rule("", ".day-strip > h2", overview)).toContain("line-height: 44px");
+    expect(sun).toContain("line-height: 44px");
   });
 
   it("GivenACard_WhenLaidOut_ThenItIsAtLeast44PxTallWithAPressedBorderInTheLinkColour", () => {
     expect(rule("", ".day-card")).toContain("min-height: 44px");
-    expect(rule("", '.day-card:has(> [aria-pressed="true"])')).toContain(
+    expect(rule("", '.day-card:has(> [aria-current="true"])')).toContain(
       "border: 2px solid var(--link)",
     );
     // Colours come from the theme tokens, so light and dark both follow.
     expect(rule("", ".day-card")).toContain("color: var(--ink)");
     expect(rule("", ".day-card")).toContain("border: 1px solid var(--rule)");
-    // The first button covers the whole card.
+    // The link covers the whole card.
     expect(rule("", ".day-card-press::after")).toContain("inset: 0");
   });
 
@@ -165,7 +183,7 @@ describe("the strip's layout", () => {
     expect(line).toContain("position: absolute");
     expect(line).toMatch(/right: 0;\s+left: 0;/);
     expect(line).toContain("background: var(--raised)");
-    // The word sits above the card's own button, with a 44 px target.
+    // The word sits above the card's own link, with a 44 px target.
     expect(rule("", ".snow-type-word")).toContain("z-index: 1");
     expect(rule("", ".snow-type-word::before")).toContain("inset: -10px 0");
   });

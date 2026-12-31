@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ForecastScreen } from "./forecast-screen";
-import { RightNow, StationSentence } from "./right-now-view";
+import { toApiSnowSeason } from "../../lib/medi-api-client";
+import { RightNow, SnowReading } from "./right-now-view";
 import { sampleForecast } from "./sample";
+import { sampleSeasonBody } from "./season-sample";
 
 // The area page's header and sub nav read the app router, which only Next.js mounts.
 vi.mock("next/navigation", async (actual) => ({
@@ -25,46 +28,62 @@ const state = {
 };
 
 describe("RightNow", () => {
-  it("GivenNoText_ThenShowsNothing", () => {
-    expect(renderToStaticMarkup(<RightNow text={null} station="x" />)).toBe("");
+  it("GivenReadings_ThenEachIsALabelALargeValueAndAQuietLineAndTheSnowComesLast", () => {
+    const html = renderToStaticMarkup(
+      <RightNow
+        readings={[
+          { label: "Temperature", value: "19°F", note: "Feels like 8°" },
+          { label: "Gusts", value: "24 mph", note: null },
+        ]}
+        snow={<i />}
+      />,
+    );
+    expect(html).toContain(
+      '<div class="readings" role="group" aria-label="Right now">' +
+        '<div class="now-reading"><p class="note quiet">Temperature</p><p class="large-reading">19°F</p><p class="note quiet">Feels like 8°</p></div>' +
+        '<div class="now-reading"><p class="note quiet">Gusts</p><p class="large-reading">24 mph</p></div><i></i></div>',
+    );
   });
 
-  it("GivenTextAndAStation_ThenOneParagraphWithBoth", () => {
-    const html = renderToStaticMarkup(
-      <RightNow text="Right now: 19°F." station={<> 43″ on the ground.</>} />,
-    );
-    expect(html).toContain('<p class="right-now">Right now: 19°F. 43″ on the ground.</p>');
+  it("GivenNoReadingAtAll_ThenTheRowIsEmptyAndCssHidesIt", () => {
+    expect(renderToStaticMarkup(<RightNow readings={[]} />)).toContain('aria-label="Right now"></');
+    const css = readFileSync(new URL("./overview.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.readings:empty \{\s*display: none;/);
   });
 });
 
-describe("StationSentence", () => {
-  const sentence = async (result: Parameters<typeof StationSentence>[0]["result"]) =>
+describe("SnowReading", () => {
+  const reading = async (
+    station: Parameters<typeof SnowReading>[0]["station"],
+    season: Parameters<typeof SnowReading>[0]["season"] = null,
+  ) =>
     renderToStaticMarkup(
-      await StationSentence({
-        result,
+      await SnowReading({
+        station,
+        season,
         now: new Date("2026-12-28T19:00:00Z"),
         zone: "America/Denver",
       }),
     );
+  const measured = Promise.resolve({
+    ok: true as const,
+    station: { date: "2026-12-28", depthInches: 43, newSnow24hInches: 1 },
+  });
 
-  it("GivenAReading_ThenTheSentence", async () => {
-    const html = await sentence(
-      Promise.resolve({
-        ok: true,
-        station: {
-          name: "Red Mountain Pass",
-          date: "2026-12-28",
-          depthInches: 43,
-          newSnow24hInches: 1,
-        },
-      }),
-    );
-    expect(html).toContain("43″ on the ground at Red Mountain Pass SNOTEL, 1″ new in 24 hours.");
-    expect(html).not.toMatch(/\d in /);
-    // A screen reader hears the unit in words.
-    expect(html).toContain(
-      "43 inches on the ground at Red Mountain Pass SNOTEL, 1 inch new in 24 hours.",
-    );
+  it("GivenAReading_ThenItsDepthNewSnowAndPercentWithUnitsInWords", async () => {
+    const season = toApiSnowSeason(sampleSeasonBody())!;
+    const html = await reading(measured, Promise.resolve({ ok: true, season }));
+    expect(html).toContain("1″ new in 24 hours, snowpack 124% of normal");
+    expect(html).toContain('<span class="visually-hidden">43 inches</span>');
+    expect(html).toContain("1 inch new in 24 hours");
+    // The station's name is in the Snowpack view (MEDI-707).
+    expect(html).not.toContain("SNOTEL");
+  });
+
+  it("GivenTheSeasonFailed_ThenTheDepthStillShows", async () => {
+    const html = await reading(measured, Promise.resolve({ ok: false, failure: "unavailable" }));
+    expect(html).toContain("43″");
+    expect(html).not.toContain("normal");
   });
 
   it.each([
@@ -72,30 +91,32 @@ describe("StationSentence", () => {
     ["a failure", { ok: false }],
     ["no call", null],
   ] as const)("Given%s_ThenNothing", async (_name, result) => {
-    expect(await sentence(Promise.resolve(result))).toBe("");
+    expect(await reading(Promise.resolve(result))).toBe("");
   });
 });
 
-describe("the forecast page's line", () => {
-  it("GivenTheCurrentHour_ThenTheLineSitsBetweenTheHeadingAndTheWarnings", () => {
+describe("Overview's readings", () => {
+  it("GivenTheCurrentHour_ThenTheySitBetweenTheWarningsAndTheStorm", () => {
     const html = renderToStaticMarkup(
       <ForecastScreen
         state={state}
         now={NOW}
         alerts={<section id="alerts-marker" />}
-        rightNowStation={<> Station sentence.</>}
+        rightNowSnow={<i id="snow-marker" />}
       />,
     );
-    const line = html.indexOf('class="right-now"');
-    expect(line).toBeGreaterThan(html.indexOf("head-facts"));
-    expect(line).toBeLessThan(html.indexOf("alerts-marker"));
-    expect(html).toMatch(/Right now: -?\d+°F, feels like 8°\..*Station sentence\.<\/p>/);
+    const at = ["alerts-marker", 'class="readings"', "snow-marker", 'id="snow"'].map((mark) =>
+      html.indexOf(mark),
+    );
+    expect(at.every((x) => x > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(html).toMatch(/>Temperature<.*>Feels like 8°<.*>Wind<.*>Sky</);
   });
 
-  it("GivenNoHourForNow_ThenNoLine", () => {
+  it("GivenNoHourForNow_ThenNoReadings", () => {
     const html = renderToStaticMarkup(
       <ForecastScreen state={state} now={new Date("2030-01-01T00:00:00Z")} />,
     );
-    expect(html).not.toContain("right-now");
+    expect(html).not.toContain('class="now-reading"');
   });
 });

@@ -59,7 +59,8 @@ import {
 import { LineSample, ModelKey } from "./model-key";
 import { nextTime, onMarker, type ChosenTime, type TimeEvent } from "./pinned-time";
 import { usePlotPointer } from "./plot-pointer";
-import { useStakeLink } from "./stake-link";
+import { HowToRead } from "./how-to-read";
+import { useStakeReport } from "./stake-link";
 import {
   endHour,
   endLabelBaselines,
@@ -79,7 +80,6 @@ import {
   defaultRange,
   PHONE_QUERY,
   firstRange,
-  rangeShowing,
   groupHeaders,
   nightsWithin,
   rangeHours,
@@ -111,7 +111,6 @@ import {
   SOLID_NOTES,
   midnightHours,
   solidLabelRight,
-  stakeHourOn,
   nowHour,
   readingsAt,
   sliderBox,
@@ -1604,7 +1603,7 @@ export function SnowField({
 }) {
   const { ref, width, phone } = usePlotSize(startAsPhone, startWidth);
   // The range: the reader's saved choice once the browser has read it, else the width's default
-  // (MEDI-301). A pressed day card past the range also sets it, without saving it. Every chart, the day band and the slider take the range's first hours.
+  // (MEDI-301). A day chosen on Overview past the range also sets it, without saving it. Every chart, the day band and the slider take the range's first hours.
   const [savedRange, setSavedRange] = useState<RangeDays | null>(null);
   useEffect(() => {
     const dates = days.map((d) => d.date);
@@ -1650,32 +1649,12 @@ export function SnowField({
     setClosed(readClosed(storage()));
   }, []);
   const toggleGroup = (id: ChartId) => setClosed(toggleClosed(closed, id, storage()));
-  const hoursRef = useRef<HTMLDivElement>(null);
-  // The 14-day strip marks the stake's day and moves the stake to 3 PM on a pressed day, when the
-  // charts' hours include it; either way the charts scroll into view (MEDI-298).
-  const link = useStakeLink();
+  // The stake's day goes in the address, so Overview marks it and the next view opens on it.
+  const report = useStakeReport();
   const stakeDate = hourly.times[hour]?.slice(0, 10) ?? null;
-  const report = link?.report;
-  const register = link?.register;
   useEffect(() => {
     report?.(stakeDate);
   }, [report, stakeDate]);
-  useEffect(
-    () =>
-      register?.((date) => {
-        // A day past the chosen range widens the charts for this visit; the saved choice stays.
-        const wider = rangeShowing(dates, span, date);
-        const shown = wider ?? span;
-        const times = allHours.times.slice(0, rangeHours(allHours.times, dates, shown));
-        const target = stakeHourOn(times, date);
-        if (target !== null) {
-          if (shown !== span) setSavedRange(shown);
-          send({ kind: "move", hour: target });
-        }
-        hoursRef.current?.scrollIntoView({ block: "start" });
-      }),
-    [register, send, allHours.times, dates, span],
-  );
   // Escape releases the pin from anywhere on the page, unless something else uses the key. A control
   // that closes with it calls preventDefault, and the window hears it after them. An open dialog
   // can't: that would stop the browser closing it, and the key may not land inside it.
@@ -1828,12 +1807,22 @@ export function SnowField({
         <h2 id="field-heading">Hour by hour</h2>
         <RangeChoice days={span} onChoose={chooseRange} />
       </div>
-      <p className="field-quiet">
-        Drag the snow stake to read every chart at that hour. Click or tap a chart to pin the time.
-      </p>
+      <HowToRead>
+        <p>
+          Drag the snow stake to read every chart at that hour. Click or tap a chart to pin the
+          time.
+        </p>
+        <p>{COARSE_NOTE}</p>
+        {ensemble ? (
+          <p>
+            Ensembles run on a coarse grid, about {ENSEMBLE_GRID_KM} km across, so they can miss
+            local mountain effects, such as snow a ridge squeezes out or blocks. The model lines
+            include finer-grid models.
+          </p>
+        ) : null}
+      </HowToRead>
       <div className="field-board">
         {shading ? <p className="field-quiet">{shading}</p> : null}
-        <p className="field-quiet coarse-note">{COARSE_NOTE}</p>
         {probabilities ? (
           <LayerControls
             panel={probabilities}
@@ -1843,9 +1832,8 @@ export function SnowField({
           />
         ) : null}
         {/* The hourly charts. The stake row and the model key stick to the top of the screen while
-          they scroll past, and let go after the last one (MEDI-282, MEDI-422). A day card scrolls
-          them into view (MEDI-298). */}
-        <div className="field-hours" ref={hoursRef}>
+          they scroll past, and let go after the last one (MEDI-282, MEDI-422). */}
+        <div className="field-hours">
           <div className="field-sticky">
             <Row
               className="row-slider"
@@ -2272,14 +2260,6 @@ export function SnowField({
             </GroupRow>
           ) : null}
         </div>
-
-        {ensemble ? (
-          <p className="field-quiet">
-            Ensembles run on a coarse grid, about {ENSEMBLE_GRID_KM} km across, so they can miss
-            local mountain effects, such as snow a ridge squeezes out or blocks. The model lines
-            include finer-grid models.
-          </p>
-        ) : null}
       </div>
     </>
   );
