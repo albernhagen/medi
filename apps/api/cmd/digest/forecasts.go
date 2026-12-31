@@ -236,8 +236,8 @@ func (f *forecasts) videoFor(ctx context.Context, point *types.ForecastPoint, zo
 	}
 	out := &digest.Video{
 		Takeaway: shown.Takeaway, Amounts: shown.Amounts, DependsOn: shown.DependsOn, Changed: shown.Changed,
-		WindAndTemperature: shown.WindAndTemperature,
-		URL:                videoforecast.WatchURL(shown.Video.ID), PublishedAt: shown.Video.PublishedAt, TimeZone: zone,
+		WindAndTemperature: shown.WindAndTemperature, RestOfState: shown.RestOfState, State: place.State,
+		URL: videoforecast.WatchURL(shown.Video.ID), PublishedAt: shown.Video.PublishedAt, TimeZone: zone,
 	}
 	for _, s := range shown.Storms {
 		out.Storms = append(out.Storms, digest.VideoStorm{When: s.When, What: s.What})

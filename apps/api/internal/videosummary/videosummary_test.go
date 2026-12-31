@@ -123,14 +123,14 @@ func (c *claude) Summarize(_ context.Context, r summary.Request) (summary.Result
 const good = `{"covered": true, "takeaway": "The San Juans could get snow on Jan 1, and he doubts it.",
 	"storms": [{"when": "Jan 1 to 2", "what": "The one to watch."}], "amounts": "San Juans: 8 to 14 inches on Jan 1.",
 	"dependsOn": "A low has to form: \"it's a coin flip\".", "changed": "Slower than the day before.",
-	"windAndTemperature": "Windy near 10,000 feet."}`
+	"windAndTemperature": "Windy near 10,000 feet.", "restOfState": "The Front Range gets 2 inches on Dec 31."}`
 
 // wanted is good as it is stored.
 func wanted() Content {
 	return Content{Takeaway: "The San Juans could get snow on Jan 1, and he doubts it.",
 		Storms: []Storm{{"Jan 1 to 2", "The one to watch."}}, Amounts: "San Juans: 8 to 14 inches on Jan 1.",
 		DependsOn: `A low has to form: "it's a coin flip".`, Changed: "Slower than the day before.",
-		WindAndTemperature: "Windy near 10,000 feet."}
+		WindAndTemperature: "Windy near 10,000 feet.", RestOfState: "The Front Range gets 2 inches on Dec 31."}
 }
 
 func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -337,6 +337,7 @@ func TestOldFormatIsWrittenAgainOnce(t *testing.T) {
 		"given up on":  {Failures: maxFailures},
 		// The labelled lines as the prompt before this one asked for them.
 		"the earlier wording": {Content: Content{Takeaway: "He gives no forecast for the county."}, Format: 2},
+		"no region":           {Content: Content{Takeaway: "Snow for the northern mountains."}, Format: 3},
 	}
 	for name, o := range old {
 		o.VideoID, o.Place = "aaaaaaaaaa1", sanJuan
@@ -410,6 +411,60 @@ func TestNewRequest_KeepsTheTranscriptInsideTheFence(t *testing.T) {
 	}
 }
 
+// What Claude is told of where the area is (MEDI-775).
+func TestNewRequest_SaysWhereTheAreaIs(t *testing.T) {
+	ask := func(p Place) summary.Request {
+		t.Helper()
+		req, err := NewRequest(transcript(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+	req := ask(Place{County: "Ouray County", State: "Colorado", Country: "US"})
+	own, others, ok := strings.Cut(req.Prompt, "\nOther regions of the state: ")
+	if !ok {
+		t.Fatalf("no other regions in the prompt: %s", req.Prompt)
+	}
+	others, _, _ = strings.Cut(others, "\n")
+	for _, want := range []string{`"county":"Ouray County"`, `Region: {"name":"San Juans"`, `"corner":"southwest Colorado"`, `"southern mountains"`, `"Four Corners"`,
+		`"Red Mountain Pass"`, `"Telluride"`} {
+		if !strings.Contains(own, want) {
+			t.Errorf("the area's region lacks %s: %s", want, own)
+		}
+	}
+	for _, want := range []string{`"name":"Park Range"`, `"Steamboat"`, `"name":"Sangre de Cristo"`} {
+		if !strings.Contains(others, want) || strings.Contains(own, want) {
+			t.Errorf("%s is not only in the other regions", want)
+		}
+	}
+	if strings.Contains(others, "San Juans") {
+		t.Errorf("the area's own region is among the others: %s", others)
+	}
+	// Two counties of one region get the same region data.
+	_, ouray, _ := strings.Cut(req.Prompt, "\n")
+	if _, sanJuans, _ := strings.Cut(ask(sanJuan).Prompt, "\n"); sanJuans != ouray {
+		t.Error("two counties in the San Juans get different regions")
+	}
+	unknown := ask(Place{County: "Denver County", State: "Colorado", Country: "US"})
+	if !strings.HasPrefix(unknown.Prompt, "Area: {\"county\":\"Denver County\",\"state\":\"Colorado\",\"country\":\"US\"}\nThe video came out on ") {
+		t.Errorf("a county not in the table: %s", unknown.Prompt)
+	}
+}
+
+func TestNewRequest_TellsRedMountainFromRedMountainPass(t *testing.T) {
+	tr := transcript()
+	tr.Text = "Up in the interior, Revelstoke, Red Mountain and Whitewater all do great, 12 inches, and Schweitzer too."
+	req, err := NewRequest(tr, Place{County: "Ouray County", State: "Colorado", Country: "US"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rule = `"Red Mountain" beside Revelstoke, Schweitzer or Whitewater is the ski area in British Columbia, not Red Mountain Pass in Colorado.`
+	if !strings.Contains(req.System, rule) || !strings.Contains(req.Prompt, "Red Mountain and Whitewater") || !strings.Contains(req.Prompt, `"Red Mountain Pass"`) {
+		t.Errorf("the request doesn't tell the two apart: %s", req.Prompt)
+	}
+}
+
 // takeawayOnly is an answer with nothing but a takeaway.
 func takeawayOnly(text string) string {
 	raw, _ := json.Marshal(map[string]any{"covered": true, "takeaway": text})
@@ -480,7 +535,7 @@ func TestParse_ChecksEveryField(t *testing.T) {
 		"an open quote":           `He calls it "a coin flip.`,
 		"markup":                  "<b>Snow</b>",
 		"a link":                  "See https://example.org now.",
-		"one endless sentence":    strings.TrimSpace(strings.Repeat("snow ", 40)),
+		"one endless sentence":    strings.TrimSpace(strings.Repeat("snow ", 51)),
 	}
 	fields := map[string]struct {
 		set   func(answer map[string]any, text string)
@@ -493,6 +548,7 @@ func TestParse_ChecksEveryField(t *testing.T) {
 		"dependsOn":          {func(a map[string]any, s string) { a["dependsOn"] = s }, func(c *Content) { c.DependsOn = "" }},
 		"changed":            {func(a map[string]any, s string) { a["changed"] = s }, func(c *Content) { c.Changed = "" }},
 		"windAndTemperature": {func(a map[string]any, s string) { a["windAndTemperature"] = s }, func(c *Content) { c.WindAndTemperature = "" }},
+		"restOfState":        {func(a map[string]any, s string) { a["restOfState"] = s }, func(c *Content) { c.RestOfState = "" }},
 	}
 	for field, f := range fields {
 		for name, text := range bad {
@@ -550,6 +606,71 @@ func TestParse_OptionalFields(t *testing.T) {
 	}
 }
 
+// He may speak only of other parts of the state. Then there is no takeaway to give for the area.
+func TestParse_OnlyTheRestOfTheState(t *testing.T) {
+	const rest = `"restOfState": "The Front Range gets 2 inches on Dec 31."`
+	for name, tc := range map[string]struct {
+		answer  string
+		want    Content
+		dropped int
+		refused string
+	}{
+		"alone": {answer: `{"covered": true, "takeaway": "", "storms": [], ` + rest + `}`, want: Content{RestOfState: "The Front Range gets 2 inches on Dec 31."}},
+		"beside another line, the takeaway is missing": {answer: `{"covered": true, "amounts": "San Juans: 8 to 14 inches.", ` + rest + `}`,
+			want: Content{Amounts: "San Juans: 8 to 14 inches.", RestOfState: "The Front Range gets 2 inches on Dec 31."}, refused: "takeaway"},
+		"beside a refused line, the takeaway is missing": {answer: `{"covered": true, "amounts": "99 inches.", ` + rest + `}`,
+			want: Content{RestOfState: "The Front Range gets 2 inches on Dec 31."}, dropped: 1, refused: "takeaway"},
+		"beside a refused takeaway": {answer: `{"covered": true, "takeaway": "99 inches.", ` + rest + `}`,
+			want: Content{RestOfState: "The Front Range gets 2 inches on Dec 31."}, refused: "takeaway"},
+		"alone, with an amount he never gave": {answer: `{"covered": true, "takeaway": "", "restOfState": "99 inches up north."}`, refused: "restOfState"},
+		"with an amount he never gave": {answer: `{"covered": true, "takeaway": "Snow.", "restOfState": "99 inches up north."}`,
+			want: Content{Takeaway: "Snow."}, dropped: 1},
+		"that repeats a line": {answer: `{"covered": true, "takeaway": "Snow.", "amounts": "San Juans: 8 to 14 inches. Front Range: 2 inches.", "restOfState": "Front Range: 2 inches."}`,
+			want: Content{Takeaway: "Snow.", Amounts: "San Juans: 8 to 14 inches. Front Range: 2 inches."}, dropped: 1},
+		"that only says it is missing": {answer: `{"covered": true, "takeaway": "Snow.", "restOfState": "Nothing said about the northern mountains."}`,
+			want: Content{Takeaway: "Snow."}, dropped: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, dropped, err := parse(tc.answer, invented)
+			field := ""
+			var refused *refusedError
+			if errors.As(err, &refused) {
+				field = refused.field
+			}
+			if !reflect.DeepEqual(got, tc.want) || len(dropped) != tc.dropped || field != tc.refused {
+				t.Errorf("parse = %+v, %v, %v; want %+v, %d dropped, %q refused", got, dropped, err, tc.want, tc.dropped, tc.refused)
+			}
+		})
+	}
+}
+
+func TestGet_ShowsTheRestOfTheStateAlone(t *testing.T) {
+	const alone = `{"covered": true, "takeaway": "", "restOfState": "The Front Range gets 2 inches on Dec 31."}`
+	want := Content{RestOfState: "The Front Range gets 2 inches on Dec 31."}
+	for name, tc := range map[string]struct {
+		answers []any
+		calls   int
+	}{
+		"in the first answer":  {[]any{alone}, 1},
+		"after a refused line": {[]any{`{"covered": true, "restOfState": "99 zebra inches up north."}`, alone}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, c, _, _, _ := setup("")
+			asked := inTurn(c, tc.answers...)
+			got, err := svc.Get(context.Background(), sanJuan)
+			if err != nil || got == nil || !reflect.DeepEqual(got.Content, want) || len(*asked) != tc.calls {
+				t.Fatalf("Get = %+v, %v, %d requests", got, err, len(*asked))
+			}
+			if tc.calls == 2 {
+				note := strings.TrimPrefix((*asked)[1].System, SystemPrompt)
+				if !strings.Contains(note, "because its restOfState failed Medi's check: an amount that is not in the transcript") || strings.Contains(note, "zebra") {
+					t.Errorf("the second request adds %q", note)
+				}
+			}
+		})
+	}
+}
+
 func TestShorten_CutsAfterAQuotationNeverInsideOne(t *testing.T) {
 	for text, want := range map[string]string{
 		`He doubts it: "A coin flip." Then more words follow here.`:     `He doubts it: "A coin flip."`,
@@ -593,7 +714,7 @@ func TestSystemPrompt_HoldsExamplesThatPassTheChecks(t *testing.T) {
 		if _, dropped, err := parse(ex.answer, ex.transcript); err != nil || len(dropped) != 0 {
 			t.Errorf("%s: parse = %v, %v", name, dropped, err)
 		}
-		for _, never := range []string{"County", "no wind", "no detail", "listed dates", "this afternoon", "next few days", "hide and seek", "Colorado", "Montana", "Washington"} {
+		for _, never := range []string{"County", "no wind", "no detail", "listed dates", "this afternoon", "next few days", "hide and seek", "skunked", "Colorado", "Montana", "Washington"} {
 			if strings.Contains(ex.answer, never) {
 				t.Errorf("%s: the answer holds %q", name, never)
 			}
@@ -601,7 +722,11 @@ func TestSystemPrompt_HoldsExamplesThatPassTheChecks(t *testing.T) {
 	}
 	full, _, _ := parse(exampleAnswer, exampleTranscript)
 	if len(full.Storms) != 3 || full.Storms[2] != (Storm{"Also listed", "Jan 17, Jan 19 to 21."}) ||
-		full.Amounts == "" || full.DependsOn == "" || full.Changed == "" || full.WindAndTemperature == "" {
+		full.Amounts == "" || full.DependsOn == "" || full.Changed == "" || full.WindAndTemperature == "" || full.RestOfState == "" {
+		t.Errorf("a storm coming = %+v", full)
+	}
+	// Another region's amount is only in the line for the rest of the state.
+	if strings.Contains(full.Takeaway+full.Amounts+full.DependsOn+full.WindAndTemperature, "Juniper") || !strings.Contains(full.RestOfState, "5 to 9 inches at Juniper Notch") {
 		t.Errorf("a storm coming = %+v", full)
 	}
 	quiet, _, _ := parse(quietAnswer, quietTranscript)
@@ -625,6 +750,13 @@ func TestSystemPrompt_TellsTheRules(t *testing.T) {
 		`"this afternoon" or "the next few days"`,
 		`never "a little warm"`,
 		"unless it is the main event",
+		"What he says about any of them counts for the area. Write it with the name he used",
+		"Wider words count when they hold the region",
+		"goes in restOfState and in no other field",
+		"A forecast for the northern mountains is not one for the San Juans",
+		"Never say what a storm means for the area beyond what he says",
+		"Never repeat what the fields above say",
+		"When the message has no Region line, go by the county and the state",
 	} {
 		if !strings.Contains(SystemPrompt, rule) {
 			t.Errorf("the prompt lacks %q", rule)

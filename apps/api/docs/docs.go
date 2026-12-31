@@ -777,7 +777,7 @@ const docTemplate = `{
         },
         "/areas/{id}/video-summary": {
             "get": {
-                "description": "For one of the signed-in user's areas: an AI summary of what the newest \"Mountain Weather Update\" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, and wind and temperature, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.",
+                "description": "For one of the signed-in user's areas: an AI summary of what the newest \"Mountain Weather Update\" video says for the area's part of its state, its state and the storms that reach it: a takeaway, then short lines for the storms, how much, how sure he is, what changed, wind and temperature, and the rest of the state, with the video's title, date and YouTube link. Areas in one county share it. It is its own call because Claude can take several seconds for a new area. Video is null when there is nothing to show: no video in the last 48 hours, one that says nothing about the area's state, a used-up daily cap, a failure, or no Claude key. Another user's area answers 404, like a missing one.",
                 "produces": [
                     "application/json"
                 ],
@@ -3936,6 +3936,16 @@ const docTemplate = `{
                     "type": "string",
                     "example": "Not sure. The snow only comes if the storm tracks south."
                 },
+                "restOfState": {
+                    "description": "RestOfState is what he says for the other parts of the area's state or province, at most 50 words. The\npage shows it as \"Rest of\" State.",
+                    "type": "string",
+                    "example": "He favors the north: 6 to 10 inches at Steamboat by Jan 10. The Front Range misses out."
+                },
+                "state": {
+                    "description": "State is the area's state or province; left out without restOfState.",
+                    "type": "string",
+                    "example": "Colorado"
+                },
                 "storms": {
                     "description": "Storms are at most 4, in date order.",
                     "type": "array",
@@ -3944,7 +3954,7 @@ const docTemplate = `{
                     }
                 },
                 "summary": {
-                    "description": "Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is\nnothing to show, and when Medi could not check it but has lines to show. The fields below are the\nlines after it, each left out when the video says nothing for it or the line failed a check.",
+                    "description": "Summary is the takeaway, one or two plain sentences of at most 30 words; left out when there is\nnothing to show, when Medi could not check it but has lines to show, and when restOfState is the only\nline. The fields below are the\nlines after it, each left out when the video says nothing for it or the line failed a check.",
                     "type": "string",
                     "example": "The next storm is Jan 9 to 10, and he doubts the forecast for it."
                 },

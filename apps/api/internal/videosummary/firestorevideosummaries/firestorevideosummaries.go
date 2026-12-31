@@ -1,7 +1,7 @@
 // Package firestorevideosummaries is the adapter for videosummary.Store (MEDI-408, ADR-0189). Each
 // summary is the Firestore document videoSummaries/{videosummary.Key}, with the fields videoId, county,
 // state, country, text (the takeaway), storms (a list of when and what), amounts, dependsOn, changed,
-// windAndTemperature, format (the version of these fields, ADR-0273), failures (tries with no usable answer),
+// windAndTemperature, restOfState (ADR-0321; none counts as empty), format (the version of these fields, ADR-0273), failures (tries with no usable answer),
 // failedBefore (those tries from before this answer; none counts as 0) and madeAt (a timestamp). The takeaway is empty when it failed its check (ADR-0298); with every line empty
 // too, the video says nothing for the place. A document from before ADR-0273 has no format and no line but
 // text, which was the whole summary: it is read as format 0. Put replaces the whole document with one PATCH.
@@ -185,6 +185,7 @@ func (d fields) summary() (videosummary.Summary, error) {
 			DependsOn:          d.text("dependsOn"),
 			Changed:            d.text("changed"),
 			WindAndTemperature: d.text("windAndTemperature"),
+			RestOfState:        d.text("restOfState"),
 		},
 		MadeAt: madeAt,
 	}
@@ -214,7 +215,7 @@ func (s *Store) Put(ctx context.Context, v videosummary.Summary) error {
 			"videoId": str(v.VideoID), "county": str(v.Place.County), "state": str(v.Place.State),
 			"country": str(v.Place.Country), "text": str(v.Takeaway), "storms": {ArrayValue: &storms},
 			"amounts": str(v.Amounts), "dependsOn": str(v.DependsOn), "changed": str(v.Changed),
-			"windAndTemperature": str(v.WindAndTemperature), "madeAt": {TimestampValue: &madeAt},
+			"windAndTemperature": str(v.WindAndTemperature), "restOfState": str(v.RestOfState), "madeAt": {TimestampValue: &madeAt},
 			"failures": {IntegerValue: &failures}, "failedBefore": {IntegerValue: &failedBefore}, "format": {IntegerValue: &format},
 		},
 	})

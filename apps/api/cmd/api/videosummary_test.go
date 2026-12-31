@@ -27,7 +27,7 @@ func (s *stubVideoSummaries) Get(_ context.Context, p videosummary.Place) (*vide
 
 func TestGetAreaVideoSummary(t *testing.T) {
 	shown := &videosummary.Shown{Content: videosummary.Content{Takeaway: "Invented snow.", Storms: []videosummary.Storm{{When: "Jan 1", What: "One."}},
-		Amounts: "An inch.", DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder."}, Video: videoforecast.Video{ID: "aaaaaaaaaa1", Title: "Mountain Weather Update", PublishedAt: time.Date(2026, 12, 30, 16, 0, 0, 0, time.UTC)}}
+		Amounts: "An inch.", DependsOn: "The track.", Changed: "Slower.", WindAndTemperature: "Colder.", RestOfState: "Less up north."}, Video: videoforecast.Video{ID: "aaaaaaaaaa1", Title: "Mountain Weather Update", PublishedAt: time.Date(2026, 12, 30, 16, 0, 0, 0, time.UTC)}}
 	point := testPoint()
 	point.Location = types.LocationInfo{County: "San Juan County", State: "Colorado", CountryCode: "us"}
 	noState := testPoint()
@@ -72,7 +72,7 @@ func TestGetAreaVideoSummary(t *testing.T) {
 		svc  *stubVideoSummaries
 		want string
 	}{
-		"every line":      {&stubVideoSummaries{shown: shown}, `"summary":"Invented snow.","storms":[{"when":"Jan 1","what":"One."}],"amounts":"An inch.","dependsOn":"The track.","changed":"Slower.","windAndTemperature":"Colder."}`},
+		"every line":      {&stubVideoSummaries{shown: shown}, `"summary":"Invented snow.","storms":[{"when":"Jan 1","what":"One."}],"amounts":"An inch.","dependsOn":"The track.","changed":"Slower.","windAndTemperature":"Colder.","restOfState":"Less up north.","state":"Colorado"}`},
 		"only a takeaway": {bare, `"summary":"Invented snow."}`},
 		"no takeaway":     {noTakeaway, `"publishedAt":"2026-12-30T16:00:00Z"},"changed":"Slower."}`},
 	} {
