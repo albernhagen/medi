@@ -168,3 +168,34 @@ func TestRunLog_MarksADayDone(t *testing.T) {
 		t.Error("a bad day was read")
 	}
 }
+
+func TestWater_LeavesOutMissingDaysAndFailsOnAnUnreadableOne(t *testing.T) {
+	const name = "projects/demo-medi/databases/(default)/documents/measuredWater/713:CO:SNTL_"
+	answer := `[{"found": {"name": "` + name + `2026-12-27", "fields": {"waterIn": {"doubleValue": 0}}}},
+		{"found": {"name": "` + name + `2026-12-28", "fields": {"waterIn": {"nullValue": null}}}},
+		{"missing": "` + name + `2026-12-29"}]`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != documents+":batchGet" {
+			t.Errorf("called %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer server.Close()
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := firestorewater.New(client, nil)
+	dates := []string{"2026-12-27", "2026-12-28", "2026-12-29"}
+	got, err := store.Water(context.Background(), "713:CO:SNTL", dates)
+	if v, has := got["2026-12-27"]; err != nil || len(got) != 1 || !has || v != 0 {
+		t.Errorf("water = %v, %v; want a dry day of 0 and no key for the missing ones", got, err)
+	}
+	answer = strings.Replace(answer, `"doubleValue": 0`, `"doubleValue": "x"`, 1)
+	if got, err := store.Water(context.Background(), "713:CO:SNTL", dates); err == nil {
+		t.Errorf("an unreadable value gave %v and no error", got)
+	}
+	if _, err := store.Water(context.Background(), "713:CO:SNTL", []string{"../x"}); err == nil {
+		t.Error("a bad date gave no error")
+	}
+}

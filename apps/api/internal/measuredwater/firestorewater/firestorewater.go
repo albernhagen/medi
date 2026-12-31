@@ -10,11 +10,13 @@
 //   - measuredWaterRuns/{YYYY-MM-DD}: the days that had a complete run, so the digest's several morning
 //     runs record the water once.
 //
-// Only the jobs' service account reads or writes them; firestore.rules deny every client.
+// Only the jobs' service account writes them; the water factor report (MEDI-359) reads measuredWater.
+// firestore.rules deny every client.
 package firestorewater
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -104,6 +106,41 @@ func (s *Store) Put(ctx context.Context, days []measuredwater.Day) error {
 		}
 	}
 	return nil
+}
+
+// Water returns the station's stored water in inches by date, for the dates given. A date with no document,
+// or stored as missing, has no key.
+func (s *Store) Water(ctx context.Context, triplet string, dates []string) (map[string]float64, error) {
+	ids := make([]string, len(dates))
+	for i, d := range dates {
+		if err := checkDay(d); err != nil {
+			return nil, err
+		}
+		ids[i] = DocumentID(triplet, d)
+	}
+	docs, err := s.client.GetDocuments(ctx, Collection, ids, "waterIn")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]float64{}
+	for i, d := range dates {
+		raw, stored := docs[ids[i]]
+		if !stored {
+			continue
+		}
+		var fields struct {
+			WaterIn struct {
+				Double *float64 `json:"doubleValue"`
+			} `json:"waterIn"`
+		}
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return nil, fmt.Errorf("firestorewater: %s could not be read", ids[i])
+		}
+		if fields.WaterIn.Double != nil {
+			out[d] = *fields.WaterIn.Double
+		}
+	}
+	return out, nil
 }
 
 // Done reports whether day's run record exists.

@@ -125,3 +125,33 @@ func TestStore_GivenFirestoreFails_ThenItSaysSo(t *testing.T) {
 		t.Error("a key with a slash should be refused")
 	}
 }
+
+func TestWaterAhead_ReadsBackWhatSaveWrote(t *testing.T) {
+	f, store := newFake(t)
+	ctx := context.Background()
+	if got, err := store.WaterAhead(ctx, "3790_-10771", 1); err != nil || len(got) != 0 {
+		t.Errorf("no document: %v, %v", got, err)
+	}
+	if err := store.Save(ctx, history()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.WaterAhead(ctx, "3790_-10771", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first day is stored as null: missing, never 0.
+	if days := got["gfs_seamless"]; len(got) != 1 || len(days) != 1 || days["2026-12-29"] != 0.4 {
+		t.Errorf("water = %v", got)
+	}
+	if got, err := store.WaterAhead(ctx, "3790_-10771", 5); err != nil || len(got["gfs_seamless"]) != 0 {
+		t.Errorf("a lead with no values: %v, %v", got, err)
+	}
+	f.docs["forecastBackfill/3790_-10771"] = map[string]any{"fields": map[string]any{}}
+	if _, err := store.WaterAhead(ctx, "3790_-10771", 1); err == nil {
+		t.Error("a document with no first date gave no error")
+	}
+	f.status = http.StatusServiceUnavailable
+	if _, err := store.WaterAhead(ctx, "3790_-10771", 1); err == nil {
+		t.Error("503 gave no error")
+	}
+}

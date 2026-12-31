@@ -24,6 +24,7 @@ No user-visible change yet. Mountain forecasts give too little water. Each night
 
 - `apps/api/internal/waterfactor` (domain): `FactorFor`, `Shrink` and `Clamp` hold the rules (`factor.go`); `Service.Run` reads the scores through the `Scores` port, reads which locations have factors and writes the new ones through the `Store` port (`service.go`). `MaxStaleDays` (3) and `MaxKeepDays` (30) are the age limits; `stalled` decides whether the job looks stopped. Tests: `waterfactor_test.go`, with a fake store and a fixed clock.
 - `apps/api/internal/waterfactor/firestorefactors` (adapter): the document `waterFactors/{latitude × 100}_{longitude × 100}`, such as `3790_-10771`. Fields: `latitude`, `longitude`, `station` (such as `713:CO:SNTL`), `network`, `from`, `to`, `computedAt`, and `models`, a map from the model's name to `factor`, `days`, `measuredIn` and `forecastIn`. Every run's writes go in one Firestore commit, at most 500. Tests: `firestorefactors_test.go`.
+- A [report run by hand](water-factor-report.md) refits the factors without the newest 14 days and compares raw and adjusted totals on them.
 - Not wired yet: the nightly scores (MEDI-336) are not merged. Their job calls `Service.Run` after each refresh, with an adapter for `Scores`.
 
 ## Security
