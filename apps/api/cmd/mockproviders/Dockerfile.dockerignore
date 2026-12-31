@@ -1,0 +1,11 @@
+# Build context for cmd/mockproviders/Dockerfile. Docker reads this in place of apps/api/.dockerignore, which
+# leaves out these tools and the recorded answers they need.
+bin/
+**/*_test.go
+coverage.*
+*.out
+.run/
+.idea/
+.vscode/
+**/.env
+**/.env.*

@@ -1,6 +1,7 @@
 package avcan
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -271,6 +273,32 @@ func TestGetForecastProducts_GivenTheRecordedAnswer_ThenEveryForecastNamesItsAre
 		if p.Area.ID == "" || p.Report.Title == "" || p.Report.ValidUntil.IsZero() || len(p.Report.DangerRatings) != 3 || p.Owner.Display == "" {
 			t.Errorf("product %q: area %q, title %q, %d days", p.ID, p.Area.ID, p.Report.Title, len(p.Report.DangerRatings))
 		}
+	}
+}
+
+func TestGetForecastProductsAt_AsksForTheTimeInUTC(t *testing.T) {
+	var asked string
+	answer := `[]`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.Path + " " + r.URL.Query().Get("date")
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer srv.Close()
+	c := NewClient(quietLogger(), "medi-test")
+	c.baseURL = srv.URL
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.FixedZone("PST", -8*3600))
+	if got, err := c.GetForecastProductsAt(context.Background(), at); err != nil || len(got) != 0 || asked != "/forecasts/en/products 2026-12-01T20:00:00Z" {
+		t.Errorf("asked %q, got %v, %v", asked, got, err)
+	}
+	// An answer that isn't a list is not a day without forecasts.
+	answer = `{"message":"bad date"}`
+	if _, err := c.GetForecastProductsAt(context.Background(), at); err == nil {
+		t.Error("an answer that is no list: want an error")
+	}
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := c.GetForecastProductsAt(stopped, at); !errors.Is(err, context.Canceled) {
+		t.Errorf("a stopped run: err = %v", err)
 	}
 }
 

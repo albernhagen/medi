@@ -639,6 +639,20 @@ func TestUnspoken_AmountsInWords(t *testing.T) {
 		{"some snow", "Two to three more feet.", "2"},
 		{"eighteen inches", "Eighteen more inches.", ""},
 		{"two storms, six inches", "Two storms bring six inches.", ""},
+		// Words between a counted part and the unit.
+		{"some snow", "Wolf Creek could get two and a half more feet.", "half feet"},
+		{"some snow", "One and a half more inches.", "half inches"},
+		{"some snow", "A half more feet.", "half feet"},
+		{"some snow", "Three quarters fresh inches.", "quarters inches"},
+		{"some snow", "Two and a half very fresh feet.", "half feet"},
+		{"a foot", "A half fresh foot.", "half foot"},
+		{"two and a half feet", "Wolf Creek could get two and a half more feet.", ""},
+		{"one and a half more inches", "One and a half inches.", ""},
+		// A part that orders or names a period, with words before a unit.
+		{"some snow", "The third storm brings more feet, and the second half of the storm more inches.", ""},
+		{"some snow", "A third storm brings inches.", ""},
+		// No count, and only describing words before the unit.
+		{"some snow", "In the second half, more inches.", ""},
 		// Other units, ten and up with no unit, and amounts with no number.
 		{"some snow", "Thirty centimeters.", "30"},
 		{"some snow", "Five millimetres.", "5"},
