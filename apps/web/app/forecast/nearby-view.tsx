@@ -240,6 +240,7 @@ export function PlaceList({ rows, save }: { rows: readonly PlaceRow[]; save: Sav
           ) : (
             <SaveButton
               action={save}
+              picked
               about={`Save ${row.name}`}
               savedText={() => "Saved"}
               fields={{

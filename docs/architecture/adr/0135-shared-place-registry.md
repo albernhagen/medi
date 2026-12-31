@@ -1,6 +1,6 @@
 ---
 title: One shared list of places in Firestore, and each saved area points at a place
-status: proposed
+status: proposed; naming a new place from the area superseded by ADR-0217
 date: 2026-12-29
 ---
 

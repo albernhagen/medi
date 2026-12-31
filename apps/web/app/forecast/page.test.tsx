@@ -628,7 +628,7 @@ describe("ForecastPage", () => {
     const long = "Red Mountain Pass East Ridge Upper Bowls";
     expect(long).toHaveLength(40);
     const page = renderToStaticMarkup(
-      <ForecastScreen state={{ status: "ready", input, forecast }} now={NOW} savedName={long} />,
+      <ForecastScreen state={{ status: "ready", input, forecast }} now={NOW} givenName={long} />,
     );
     expect(page).toContain(`<h1 class="name-long">${long}</h1>`);
     expect(html).toContain("<h1>Grand Mesa</h1>");

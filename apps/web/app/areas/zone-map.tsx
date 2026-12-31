@@ -132,17 +132,20 @@ export function ZonesNote({ zones }: { zones: ZonesResult }) {
 export function SaveButton({
   action,
   fields,
+  picked = false,
   about,
   savedText = (name) => `Saved as ${name}.`,
 }: {
   action: SaveAction;
   fields: SaveAreaFields;
+  /** The user picked the place by this name (see AddPlaceSheet). */
+  picked?: boolean;
   /** What a screen reader hears for the button, where "Save" alone doesn't say what. */
   about?: string;
   savedText?: (name: string) => string;
 }) {
   const [state, formAction, pending] = useActionState(action, SAVE_IDLE);
-  const { onSubmit, sheet } = useAddPlaceSheet(fields);
+  const { onSubmit, sheet } = useAddPlaceSheet(fields, picked);
   const done = state.status === "saved" || state.status === "unconfirmed";
   return (
     <>

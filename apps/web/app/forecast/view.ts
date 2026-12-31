@@ -69,12 +69,12 @@ export function coordinatesText(point: ApiForecast["point"]): string {
 }
 
 /**
- * The page's heading (MEDI-280): a saved area's own name, or the first part of the place name,
- * before its first comma, so a long geocoded name doesn't fill the screen. With no place name it
- * is the coordinates, whole.
+ * The page's heading: the name the point was given, which is a saved area's own (MEDI-280) or else
+ * the link's (MEDI-488). Without one, the first part of the place name, before its first comma, so a
+ * long geocoded name doesn't fill the screen. With no place name it is the coordinates, whole.
  */
-export function headingName(point: ApiForecast["point"], savedName: string | null = null): string {
-  if (savedName) return savedName;
+export function headingName(point: ApiForecast["point"], givenName: string | null = null): string {
+  if (givenName) return givenName;
   const name = point.name.trim();
   if (!name) return coordinatesText(point);
   return name.split(",")[0]!.trim() || name;
@@ -100,13 +100,13 @@ export function fetchedTime(forecast: ApiForecast): { iso: string; text: string 
 }
 
 /**
- * Everything the live page shows. `savedName` is the saved area's name when the page is one
- * (MEDI-280), else null.
+ * Everything the live page shows. `givenName` is the saved area's name or the link's, else null
+ * (see headingName).
  */
 export function buildForecastView(
   forecast: ApiForecast,
   now: Date,
-  savedName: string | null = null,
+  givenName: string | null = null,
 ) {
   const { point } = forecast;
   const zone = knownZone(point.timeZone);
@@ -130,7 +130,7 @@ export function buildForecastView(
   // The sources name the models in consensus, the ones the shading and the middle use.
   const names = models.filter((m) => m.inConsensus).map((m) => m.name);
   const coordinates = coordinatesText(point);
-  const name = headingName(point, savedName);
+  const name = headingName(point, givenName);
   const fetched = fetchedTime(forecast);
   /** Day 1 of the forecast: the point's local date now (MEDI-342). */
   const today = localDate(now, zone);

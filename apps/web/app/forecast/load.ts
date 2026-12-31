@@ -11,7 +11,7 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import { parseCoordinates, type LookupInput } from "../../lib/coordinates";
 import { createMediApiClient, SignedOutError } from "../../lib/medi-api-client";
-import { AREA_ID_MAX, savedNameFor, shownArea, type AreasResult } from "../areas/areas";
+import { AREA_ID_MAX, checkName, savedNameFor, shownArea, type AreasResult } from "../areas/areas";
 import { chosenElevation, ELEVATION_PARAM, elevationInput } from "../areas/elevations";
 import type { ZonesResult } from "../areas/areas-map";
 import { savedAreasQuietly } from "../areas/load";
@@ -63,14 +63,26 @@ export function areaIdInput(params: SearchParams): string | null {
 }
 
 /**
+ * The name of the place the link was opened for (`name`, MEDI-488), which search and the nearby
+ * places add, or null for the location lookup's name. Anyone can write a link, so it must pass an
+ * area name's rules (checkName), and it is only ever shown as text. It isn't cut: a long name is
+ * refused whole. A saved area's own name wins over it.
+ */
+export function linkNameInput(params: SearchParams): string | null {
+  const value = params.name;
+  const text = Array.isArray(value) ? value[0] : value;
+  return typeof text === "string" ? checkName(text) : null;
+}
+
+/**
  * The user's saved areas, read once per request for the page, its title and its area header.
  * It never rejects: when they can't be read, the page shows as it would for an unsaved point.
  */
 export const loadSavedAreas = cache((): Promise<AreasResult> => savedAreasQuietly());
 
 /**
- * The saved name to head the page with (MEDI-280), or null for the place name: the user's area
- * the link names, or with no id the one at the point (see shownArea).
+ * The saved name to head the page with (MEDI-280), or null when the point isn't saved: the user's
+ * area the link names, or with no id the one at the point (see shownArea).
  */
 export const loadSavedName = cache(
   async (latitude: string, longitude: string, areaId: string | null): Promise<string | null> => {

@@ -12,12 +12,15 @@ export function SaveArea({
   result,
   point,
   place,
+  picked = false,
   areaId = null,
 }: {
   result: AreasResult;
   point: Coordinates;
   /** The name the forecast page heads the point with. */
   place: string;
+  /** The name came with the link, so it is the one the user picked (see AddPlaceSheet). */
+  picked?: boolean;
   /** The link's area id, which picks between two areas at one point, as the heading does. */
   areaId?: string | null;
 }) {
@@ -36,6 +39,7 @@ export function SaveArea({
   return (
     <SaveAreaForm
       action={saveAreaAction}
+      picked={picked}
       fields={{
         name: placeAreaName(place, point),
         latitude: String(point.latitude),
@@ -48,14 +52,7 @@ export function SaveArea({
 /** Waits for the saved areas, which the page asked for at the start, without holding it up. */
 export async function SaveAreaSlot({
   result,
-  point,
-  place,
-  areaId = null,
-}: {
-  result: Promise<AreasResult>;
-  point: Coordinates;
-  place: string;
-  areaId?: string | null;
-}) {
-  return <SaveArea result={await result} point={point} place={place} areaId={areaId} />;
+  ...props
+}: Omit<Parameters<typeof SaveArea>[0], "result"> & { result: Promise<AreasResult> }) {
+  return <SaveArea {...props} result={await result} />;
 }

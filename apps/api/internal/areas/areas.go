@@ -74,7 +74,7 @@ type Area struct {
 
 // NewArea is what a user asks to save. With PlaceID set, the area takes that place's name, point
 // and elevation, and Name, Kind and the point are ignored. Without it, a new shared place is made
-// from Name, Kind and the point.
+// from Kind and the point, named by the location lookup: Name is the area's alone.
 type NewArea struct {
 	Name      string
 	Kind      string
@@ -259,9 +259,10 @@ func (s *Service) Get(ctx context.Context, userID, areaID string) (Area, error) 
 
 // Create saves an area. With a place ID, the place must exist and the area takes its name, point
 // and elevation. Without one, the name is checked, the area is saved, and only then is it linked
-// to the shared place at its point, made from the area's name and kind when none is there. So a
-// save that is refused leaves no shared place behind, and saving the same point again makes no
-// second place. When the place can't be made, the area is still saved and the next read links it.
+// to the shared place at its point, made from the lookup's name (PublicName) and the area's kind
+// when none is there. The area's own name never names a shared place: it can come from a link
+// (MEDI-488), and every signed-in user can read a place's name. So a save that is refused leaves no
+// shared place behind, and saving the same point again makes no second place. When the place can't be made, the area is still saved and the next read links it.
 // A user at the limit is refused before the lookup, so a full user spends no lookups, and again
 // in the store's transaction. The point is looked up (it must be in the US or Canada) for its
 // place name. An unknown place ID saves nothing.
@@ -326,7 +327,7 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 	// Later reads leave the elevations out until the area is linked.
 	unlinked := area
 	unlinked.Elevations = elevationsAt(found.ElevationFeet, area.Elevations)
-	made, err := s.places.AtPoint(ctx, name, in.Kind, in.Latitude, in.Longitude, found.ElevationFeet)
+	made, err := s.places.AtPoint(ctx, PublicName(found.PlaceName, in.Latitude, in.Longitude), in.Kind, in.Latitude, in.Longitude, found.ElevationFeet)
 	if err != nil {
 		return unlinked, nil
 	}
@@ -339,8 +340,7 @@ func (s *Service) Create(ctx context.Context, userID string, in NewArea) (Area, 
 	return withOwnElevation(linked), nil
 }
 
-// PublicName is the name a shared place gets when it is made for an area the user did not name
-// for sharing: the location service's name for the point, cut at a comma to fit MaxNameRunes, or
+// PublicName is the name a shared place gets when it is made: the location service's name for the point, cut at a comma to fit MaxNameRunes, or
 // the point's coordinates when the service gave no name.
 func PublicName(placeName string, latitude, longitude float64) string {
 	name := ""

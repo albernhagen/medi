@@ -17,7 +17,7 @@ Every route needs a valid sign-in token; without one it answers 401 `unauthentic
 
 An area is `{"id", "name", "latitude", "longitude", "placeName", "placeId", "elevationFeet", "elevations", "createdAt"}`. `placeName` is the name the location lookup gave the point when it was saved. `placeId` is the shared place the area points at, and `elevationFeet` that place's elevation ([place-registry.md](place-registry.md)).
 
-- **Shared place:** with `placeId`, the area takes that place's name, point and elevation; an unknown one is 400 `place_not_found` and saves nothing. Without it, a new shared place is made from the name, point and `kind` (peak, pass, ski area, town, trailhead, lake or other, the default; anything else is 400 `invalid_kind`). Renaming or deleting an area never changes the place.
+- **Shared place:** with `placeId`, the area takes that place's name, point and elevation; an unknown one is 400 `place_not_found` and saves nothing. Without it, the area keeps its name, and a new shared place, named by the location lookup, is made from the point and `kind` (peak, pass, ski area, town, trailhead, lake or other, the default; anything else is 400 `invalid_kind`). Renaming or deleting an area never changes the place.
 
 - **Name:** trimmed, then 1 to 60 characters, with no control characters (such as a newline or tab). Otherwise 400 `invalid_name`.
 - **Point:** latitude -90 to 90 and longitude -180 to 180, as on `GET /weather/forecast`; a missing one or one out of range is 400 `invalid_point`. A point outside the US and Canada is 422 `not_covered`. A lookup that fails is 502.

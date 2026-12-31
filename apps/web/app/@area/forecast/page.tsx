@@ -5,6 +5,7 @@ import { shellArea } from "../../shell/app-shell";
 import {
   areaIdInput,
   chosenElevationFor,
+  linkNameInput,
   loadForecast,
   loadSavedName,
   pointInput,
@@ -21,7 +22,7 @@ export default async function ForecastArea({
   const elevation = await chosenElevationFor(params);
   const state = await loadForecast(input.latitude, input.longitude, elevation);
   if (state.status !== "ready") return null;
-  // The same name as the page's heading: a saved area's own name, or the place (MEDI-280).
+  // The same name as the page's heading: a saved area's own name, the link's, or the place.
   const saved = await loadSavedName(input.latitude, input.longitude, areaIdInput(params));
-  return <AreaHeader area={shellArea(state.forecast, saved)} />;
+  return <AreaHeader area={shellArea(state.forecast, saved ?? linkNameInput(params))} />;
 }

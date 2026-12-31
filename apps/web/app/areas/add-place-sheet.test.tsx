@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AddPlaceSheet, type AddPlaceActions } from "./add-place-sheet";
-import type { SharedPlace } from "./add-place";
+import { PlaceList } from "../forecast/nearby-view";
+import type { SharedPlace, SharedPlacesResult } from "./add-place";
 import { CREATE_MESSAGES, NAME_MESSAGE } from "./areas";
 import { mountOnFakeDom, type FakeNode, type FakePage } from "./fake-dom";
 import { SaveAreaForm } from "./save-area-form";
@@ -10,7 +11,7 @@ import { SaveAreaForm } from "./save-area-form";
 // The three steps, pressed through on the stand-in for the DOM in fake-dom.ts (MEDI-349). The
 // server's side of them is in add-place.test.ts and page.test.tsx.
 
-const server = vi.hoisted(() => ({ shared: vi.fn(async () => ({ ok: true, places: [] })) }));
+const server = vi.hoisted(() => ({ shared: vi.fn<() => Promise<SharedPlacesResult>>() }));
 vi.mock("./actions", () => ({
   sharedPlacesAction: server.shared,
   placesAroundAction: vi.fn(),
@@ -61,15 +62,23 @@ const box = (words: string) =>
   )[0] as FakeNode & { checked: boolean };
 const inputs = () =>
   all((n) => n.nodeName === "input").map((n) => (n as unknown as { value: string }).value);
-const open = () =>
+const open = (pickedName?: string) =>
   act(async () =>
-    page.root.render(<AddPlaceSheet fields={fields} onClose={onClose} actions={actions} />),
+    page.root.render(
+      <AddPlaceSheet
+        fields={{ ...fields, name: pickedName ?? fields.name }}
+        picked={pickedName !== undefined}
+        onClose={onClose}
+        actions={actions}
+      />,
+    ),
   );
 
 beforeEach(async () => {
   page = await mountOnFakeDom();
   vi.stubGlobal("location", { assign });
   vi.clearAllMocks();
+  server.shared.mockResolvedValue({ ok: true, places: [] });
   actions = {
     shared: vi.fn(async () => ({ ok: true, places: [pass] }) as const),
     around: vi.fn(
@@ -145,6 +154,75 @@ describe("step 1, the place", () => {
     await press("Back");
     expect(onClose).toHaveBeenCalledOnce();
     expect(actions.add).not.toHaveBeenCalled();
+  });
+});
+
+describe("step 1 for a place picked by name (MEDI-488)", () => {
+  const road = { ...pass, name: "US 160", latitude: 39.2, longitude: -107.6, distanceMiles: 0 };
+
+  it.each(["Next", "Skip"])(
+    "GivenTheSharedPlaceThereHasARoadsName_When %s IsPressed_ThenTheAreaKeepsThePickedName",
+    async (button) => {
+      actions.shared.mockResolvedValue({ ok: true, places: [road] });
+      await open("Wolf Creek Pass");
+      expect(box("Save as a new place").checked).toBe(true);
+      expect(inputs()).toContain("Wolf Creek Pass");
+      await press(button);
+      await press("Save");
+      expect(actions.add).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ name: "Wolf Creek Pass", placeId: null }),
+      );
+    },
+  );
+
+  it.each([
+    [
+      "Save this area",
+      <SaveAreaForm action={vi.fn()} fields={{ ...fields, name: "Wolf Creek Pass" }} picked />,
+    ],
+    [
+      "Save",
+      <PlaceList
+        rows={[
+          { name: "Wolf Creek Pass", about: "", latitude: 39.2, longitude: -107.6, saved: false },
+        ]}
+        save={vi.fn()}
+      />,
+    ],
+  ])("GivenThe %s Button_WhenPressed_ThenItsSheetKeepsThePickedName", async (button, shown) => {
+    server.shared.mockResolvedValue({ ok: true, places: [road] });
+    await act(async () => page.root.render(shown));
+    await press(button);
+    expect(box("Save as a new place").checked).toBe(true);
+    expect(inputs()).toContain("Wolf Creek Pass");
+  });
+
+  it("GivenASharedPlaceOfTheSameName_ThenItIsPreselectedThoughAnotherIsNearer", async () => {
+    const same = { ...pass, id: "p2", name: "wolf creek pass", distanceMiles: 0.4 };
+    actions.shared.mockResolvedValue({ ok: true, places: [road, same] });
+    await open("Wolf Creek Pass");
+    expect(box("wolf creek pass").checked).toBe(true);
+    await press("Next");
+    await press("Save");
+    expect(actions.add).toHaveBeenCalledWith(expect.objectContaining({ placeId: "p2" }));
+  });
+
+  it("GivenTheRoadNamedPlaceIsChosen_ThenItIsUsed", async () => {
+    actions.shared.mockResolvedValue({ ok: true, places: [road] });
+    await open("Wolf Creek Pass");
+    await page.press(box("US 160"));
+    await press("Next");
+    await press("Save");
+    expect(actions.add).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "US 160", placeId: "p1" }),
+    );
+  });
+
+  it("GivenTheNameField_ThenSaysTheNameIsTheUsersOwn", async () => {
+    actions.shared.mockResolvedValue({ ok: true, places: [] });
+    await open("Wolf Creek Pass");
+    expect(text()).toContain("Only you see this name.");
+    expect(text()).not.toContain("Everyone who uses Medi can see a new place's name.");
   });
 });
 

@@ -203,6 +203,17 @@ describe("addPlace", () => {
     ]);
   });
 
+  it("GivenASharedPlaceAtATickedOnesOwnPoint_ThenTheAreaKeepsTheTickedName (MEDI-488)", async () => {
+    // Saved with no place id, the API links the area to the shared place at that point.
+    const road = { ...pass, ...trico, id: "p2", name: "US 550", distanceMiles: 0 };
+    const { created, source } = api({ shared: { 37.95: { ok: true, places: [road] } } });
+    await addPlace(input({ nearby: [trico] }), source);
+    expect(created.map((c) => [c.name, c.placeId])).toEqual([
+      ["Mill Creek", undefined],
+      ["Trico Peak", undefined],
+    ]);
+  });
+
   it("GivenTheOnlySharedPlaceNearATickedOneIsTheOneJustSaved_ThenTheTickedOneIsItsOwnArea", async () => {
     const { created, source } = api({
       shared: { 37.95: { ok: true, places: [{ ...pass, distanceMiles: 0.8 }] } },
