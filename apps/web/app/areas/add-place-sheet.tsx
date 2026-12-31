@@ -57,7 +57,8 @@ const SERVER: AddPlaceActions = {
   lookup: lookupPlaceAction,
   add: addPlaceAction,
   around: placesAroundAction,
-  addNearby: addNearbyAction,
+  // Looked up at the press, not on import: a page test that never adds one needn't stand in for it.
+  addNearby: (input) => addNearbyAction(input),
 };
 
 /** The answer for `key`, asked for once `wanted`; null until it is in. A call that threw failed. */
