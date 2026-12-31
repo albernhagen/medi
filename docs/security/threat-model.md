@@ -10,13 +10,19 @@ Sign-in, invite list and areas risks, each traced to its test or control: [sign-
 
 Living doc: the scope, trust boundaries, credentials and severity scale, which rarely change. The per-PR security review reads it with the other files in this folder.
 
-**Entry points and open risks are not listed here** (`docs/shared-docs.test.mjs` fails if they are). Each feature's are in its own file in this folder, `docs/security/<feature>.md`, under "Entry points" and "Open risks" (in a few, "Risks"). To find a risk by its ID, search the folder: `grep -rn "| R3 " docs/security`.
+**Entry points and open risks are not listed here** (`docs/shared-docs.test.mjs` fails if they are). Each feature's are in its own file in this folder, `docs/security/<feature>.md`, under "Entry points" and "Open risks" (in a few, "Risks"). A new risk gets its own file in `risks/`, named after its ID. To find an older risk by its ID, search the folder: `grep -rn "| R3 " docs/security`.
 
 When you add or change a trust boundary, entry point, credential or IAM grant, update the docs in the same PR:
 
-- **A new feature:** add `docs/security/<feature>.md` with its entry points, risks and credentials. Don't add a line about it here, so that parallel PRs don't conflict.
+- **A new feature:** add `docs/security/<feature>.md` with its entry points and credentials. Don't add a line about it here, so that parallel PRs don't conflict.
 - **A change to an existing feature:** update that feature's file.
-- **Edit this file** only when a boundary below, a shared credential, a project-wide mitigation or the severity scale changes.
+- **A new risk:** add a risk file, in the format below.
+- **Edit this file** only when a boundary below, a shared credential, a project-wide mitigation or the severity scale changes, or to fix a row here.
+
+**Risk file format.** It goes in `docs/security/risks/`, named `R-<TICKET-KEY>.md` (a ticket's second risk: `R-<TICKET-KEY>-2.md`). The weekly security review fails without all of this:
+
+- Front matter: `id` (the file name without `.md`), `severity` (`critical`, `high`, `medium` or `low`), `status` (`open`, `mitigated`, `accepted` or `closed`) and `owner`.
+- Then a paragraph starting `**Risk:**` and one starting `**Mitigation / next step:**`.
 
 Severity: `critical` (exploitable now, big blast radius) · `high` (exploitable with modest effort, or big blast radius) · `medium` (needs an unlikely precondition) · `low` (defense in depth).
 
