@@ -340,9 +340,22 @@ func TestGetNearbyStations_ReadsARecordedLiveAnswer(t *testing.T) {
 	if r.Date != "2026-12-28" {
 		t.Errorf("date = %s, want 2026-12-28", r.Date)
 	}
+	// The value dated 2026-12-28 closes that day: midnight in the station's UTC-8.
+	if want := time.Date(2026, 12, 29, 8, 0, 0, 0, time.UTC); !r.ReadingAt.Equal(want) {
+		t.Errorf("readingAt = %v, want %v", r.ReadingAt, want)
+	}
 	is(t, "depth", r.DepthIn, 43)
 	is(t, "water", r.WaterIn, 11.9)
 	is(t, "air temperature", r.AirTempF, 11.1)
 	// The depth fell from 44 in on 2026-12-27 to 43 in: no new snow, not a negative number.
 	is(t, "24 h new snow", r.NewSnow24hIn, 0)
+}
+
+func TestMapReadings_GivenAValueDatedToday_ThenItsTimeIsUnknownNotInTheFuture(t *testing.T) {
+	end := time.Date(2026, 12, 27, 7, 0, 0, 0, time.FixedZone("UTC-8", -8*3600))
+	data := readings("713:CO:SNTL", map[string][]snotel.Value{"SNWD": {v("2026-12-27", 50)}})
+	r, found := mapReadings("713:CO:SNTL", data, end)
+	if !found || r.Date != "2026-12-27" || !r.ReadingAt.IsZero() {
+		t.Errorf("got %+v, found %v; want 2026-12-27 with no reading time", r, found)
+	}
 }

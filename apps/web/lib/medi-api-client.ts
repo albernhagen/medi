@@ -1,6 +1,6 @@
 // Adapter: the Go API's GET /weather/forecast, GET /weather/discussion, GET /weather/probabilities,
 // GET /weather/town-forecast, GET /avalanche/forecast, GET /avalanche/reports, GET
-// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, and GET and POST /invites, and POST /invites/welcome, /invites/remove and /invites/caic-discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
+// /avalanche/discussion, GET /snow/depth, GET /snow/season, GET /weather/accuracy, GET and POST /areas, PATCH and DELETE /areas/{id}, PUT /areas/{id}/elevations, GET and PUT /areas/alert-choices, PUT /areas/{id}/alert-choices, GET /areas/{id}/glance and /summary, GET /forecast-scores/benchmark, GET /avalanche/zones, GET /location/forecast-point, GET /places/search, and GET and POST /invites, and POST /invites/welcome, /invites/remove and /invites/caic-discussion, called from the Next.js server only. The base URL comes from the caller (app/forecast/load.ts reads MEDI_API_URL);
 // fetch is passed in so unit tests run without a network.
 import type {
   ApiConditions,
@@ -94,6 +94,14 @@ import {
   type ForecastAccuracySource,
 } from "../app/forecast/forecast-accuracy";
 import { AREA_ID, AREA_ID_MAX } from "../app/areas/areas";
+import {
+  readAlertChoices,
+  type AlertChoices,
+  type AlertChoicesResult,
+  type AlertChoicesSource,
+  type ChoicesByArea,
+  type SetAlertChoicesResult,
+} from "../app/notifications/alerts";
 import type { SharedPlace, SharedPlacesResult, SharedPlacesSource } from "../app/areas/add-place";
 import { MAX_STATION_MILES } from "../app/forecast/measured-depth";
 import type {
@@ -354,6 +362,7 @@ export type MediApiClient = WeatherForecastSource &
   ForecastAccuracySource &
   AreasSource &
   ElevationsSource &
+  AlertChoicesSource &
   GlanceSource &
   SummarySource &
   VideoSummarySource &
@@ -480,6 +489,26 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
       log(`${name} returned a body that is not JSON`);
       return { kind: "none" };
     }
+  }
+
+  /** Every area's alert choices, from a GET or from a PUT of the same choices to all of them. */
+  async function alertChoicesOfAll(
+    name: string,
+    init?: { method: string; body: string },
+  ): Promise<AlertChoicesResult> {
+    const answer = await send(apiUrl("/areas/alert-choices"), name, areasTimeoutMs, init);
+    if (answer.kind === "none") return { ok: false };
+    // 429 rate_limited is said as such. 503 areas_unavailable, a 400 and anything else: no answer.
+    if (answer.kind === "error") {
+      log(`${name} returned HTTP ${answer.status}`);
+      return rateLimited(answer) ?? { ok: false };
+    }
+    const choices = toChoicesByArea(answer.body);
+    if (!choices) {
+      log(`${name} returned an unexpected shape`);
+      return { ok: false };
+    }
+    return { ok: true, choices };
   }
 
   /** Why the API refused a change to the invite list. The log never holds the email. */
@@ -976,6 +1005,42 @@ export function createMediApiClient(options: MediApiClientOptions): MediApiClien
         return { ok: false, failure: "unavailable" };
       }
       return { ok: true, area };
+    },
+
+    async getAlertChoices(): Promise<AlertChoicesResult> {
+      return alertChoicesOfAll("alert choices");
+    },
+
+    async setAlertChoices(id: string, choices: AlertChoices): Promise<SetAlertChoicesResult> {
+      const name = "area alert choices";
+      if (!AREA_ID.test(id)) return { ok: false, failure: "not_found" };
+      const answer = await send(apiUrl(`/areas/${id}/alert-choices`), name, areasTimeoutMs, {
+        method: "PUT",
+        body: JSON.stringify({ choices }),
+      });
+      if (answer.kind === "none") return { ok: false, failure: "unavailable" };
+      // 404 not_found: the area is gone. 429 rate_limited is said as such. 503 areas_unavailable, a
+      // 400 for choices the page never sends, and anything else: "unavailable".
+      if (answer.kind === "error") {
+        if (answer.status === 404 && answer.code === "not_found") {
+          return { ok: false, failure: "not_found" };
+        }
+        log(`${name} returned HTTP ${answer.status}`);
+        return rateLimited(answer) ?? { ok: false, failure: "unavailable" };
+      }
+      const saved = isRecord(answer.body) ? readAlertChoices(answer.body.choices) : null;
+      if (!saved) {
+        log(`${name} returned an unexpected shape`);
+        return { ok: false, failure: "unavailable" };
+      }
+      return { ok: true, choices: saved };
+    },
+
+    async setAllAlertChoices(choices: AlertChoices): Promise<AlertChoicesResult> {
+      return alertChoicesOfAll("alert choices for every area", {
+        method: "PUT",
+        body: JSON.stringify({ choices }),
+      });
     },
 
     async deleteArea(id: string): Promise<DeleteAreaResult> {
@@ -1547,6 +1612,23 @@ export function toApiAreas(body: unknown): ApiArea[] | undefined {
     areas.push(area);
   }
   return areas;
+}
+
+/** The API's alert choices as a map by area id, or undefined when any entry is malformed. */
+function toChoicesByArea(body: unknown): ChoicesByArea | undefined {
+  if (!isRecord(body) || !Array.isArray(body.areas) || body.areas.length > AREAS_MAX) {
+    return undefined;
+  }
+  const byArea = new Map<string, AlertChoices>();
+  for (const item of body.areas) {
+    if (!isRecord(item) || typeof item.areaId !== "string" || !AREA_ID.test(item.areaId)) {
+      return undefined;
+    }
+    const choices = readAlertChoices(item.choices);
+    if (!choices) return undefined;
+    byArea.set(item.areaId, choices);
+  }
+  return byArea;
 }
 
 /** A GeoJSON ring of `[longitude, latitude]` points, each in range, or undefined. */
@@ -2283,6 +2365,8 @@ export function toApiProbabilities(body: unknown): ApiProbabilities | undefined 
   const all = probabilityModel(combined, times.length, dates);
   if (!all) return undefined;
   const out: ApiProbabilities = { times, dates, models: parsedModels, combined: all };
+  const fetchedAt = instantOrNull(body.fetchedAt);
+  if (fetchedAt !== null) out.fetchedAt = fetchedAt;
   // Only an adjusted answer that names its station is labelled and explained on the page.
   const { adjustment } = body;
   if (isRecord(adjustment) && adjustment.status === "adjusted") {
@@ -2560,6 +2644,11 @@ function snowOrNull(value: unknown): Value | undefined {
   return n !== undefined && n <= SNOW_DEPTH_MAX_INCHES ? n : undefined;
 }
 
+/** An ISO 8601 time, or null for anything else. */
+function instantOrNull(value: unknown): string | null {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null;
+}
+
 /** A real calendar day, "2026-12-28". */
 function isDay(date: string): boolean {
   return daysBetween(date, date) === 0;
@@ -2582,6 +2671,8 @@ function nearbyStationOf(value: unknown): NearbyStation | undefined {
     return undefined;
   }
   if (elevationFeet === undefined || distanceMiles === undefined) return undefined;
+  // An API from before MEDI-756 sends no time: the page then shows the day alone.
+  const readingAt = instantOrNull(value.readingAt);
   const depthInches = snowOrNull(value.depthInches);
   const newSnow24hInches = snowOrNull(value.newSnow24hInches);
   const newSnow3dInches = snowOrNull(value.newSnow3dInches);
@@ -2601,6 +2692,7 @@ function nearbyStationOf(value: unknown): NearbyStation | undefined {
     ...point,
     url,
     date,
+    readingAt,
     depthInches,
     newSnow24hInches,
     newSnow3dInches,
@@ -2959,6 +3051,9 @@ function hourlyModel(value: unknown, length: number, adjusted = false): ApiHourl
     if (!series) return undefined;
     out.freezingLevel = series;
   }
+  // Feeds only the Light word, so a bad one leaves this model out of it and never fails the forecast.
+  const cloudCover = values(value.cloudCover, length);
+  if (cloudCover) out.cloudCover = cloudCover;
   // Adjusted values only count when the forecast's adjustment says "adjusted".
   if (adjusted && value.adjustmentFactor !== undefined) {
     Object.assign(out, adjustedValues(value, length));
@@ -3134,7 +3229,6 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
   const sourceUrl = httpsUrl(source.url);
   const licenceUrl = httpsUrl(source.licenceUrl);
   if (!sourceUrl || !licenceUrl) return undefined;
-  const fetched = typeof fetchedAt === "string" && Number.isFinite(Date.parse(fetchedAt));
   const derived = readDerived(body);
 
   return {
@@ -3166,7 +3260,7 @@ export function toApiForecast(body: unknown): ApiForecast | undefined {
     ...(read.conditions ? { conditions: read.conditions } : {}),
     ...(adjustment ? { adjustment } : {}),
     ...(derived ? { derived } : {}),
-    fetchedAt: fetched ? fetchedAt : null,
+    fetchedAt: instantOrNull(fetchedAt),
     source: {
       name: text(source.name) || "Open-Meteo",
       url: sourceUrl,

@@ -4,7 +4,7 @@ Covers `snowpack.HistoryService` (MEDI-682, [ADR-0272](../architecture/adr/0272-
 
 ## Entry points
 
-No route calls the service yet. The route that will must sit behind the sign-in and rate limit every route has.
+`GET /history` calls the service, behind the sign-in and rate limit every route has ([area history](area-history.md)).
 
 | Entry point                              | Who can reach it     | Authn/authz           | Note                                                                                             |
 | ---------------------------------------- | -------------------- | --------------------- | ------------------------------------------------------------------------------------------------ |

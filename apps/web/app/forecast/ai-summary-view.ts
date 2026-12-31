@@ -4,7 +4,7 @@
 import type { ApiSummary, ApiSummarySuggestion, SummaryResult } from "../areas/summary";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { avalancheShown, type AvalancheResult } from "./avalanche-forecast";
-import { formatTime } from "./view";
+import { dated, type Dated } from "./freshness";
 
 /** The fixed label's first sentence, built in code, never from the model's answer. */
 export const SUGGESTION_LABEL = "Suggestion, not safety guidance.";
@@ -39,7 +39,7 @@ export type SummaryShown =
       kind: "summary";
       text: string;
       /** When it was made, in the area's time zone; null when the API didn't say. */
-      madeAt: string | null;
+      madeAt: Dated | null;
       /** Why this is an older summary, or null for a new one. */
       lastNote: string | null;
       ride: SuggestionLine[];
@@ -92,7 +92,7 @@ function shownSummary(
   return {
     kind: "summary",
     text: summary.summary,
-    madeAt: summary.createdAt ? formatTime(summary.createdAt, zone) : null,
+    madeAt: summary.createdAt ? dated("aiSummary", summary.createdAt, zone) : null,
     lastNote:
       summary.status === "limit_reached" || summary.status === "unavailable"
         ? LAST_SUMMARY_NOTES[summary.status]

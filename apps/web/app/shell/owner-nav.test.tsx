@@ -123,7 +123,7 @@ describe("the owner's Admin item in the navigation", () => {
     expect(html).toContain('href="/admin"');
     expect(html).toContain("<span>Admin</span>");
     // Streamed after the list's own items, and put at the list's end.
-    expect(links(html)).toEqual(["/forecast", "/areas*", "/admin"]);
+    expect(links(html)).toEqual(["/forecast", "/areas*", "/notifications", "/admin"]);
     expect(asked).toEqual(["/me"]);
   });
 
@@ -131,7 +131,7 @@ describe("the owner's Admin item in the navigation", () => {
     request.path = "/admin";
     const asked = stubApi(owner);
     const html = await streamed(await AdminPage());
-    expect(links(html)).toEqual(["/forecast", "/areas", "/admin*"]);
+    expect(links(html)).toEqual(["/forecast", "/areas", "/notifications", "/admin*"]);
     expect(asked.filter((path) => path === "/me")).toHaveLength(1);
   });
 
@@ -140,7 +140,7 @@ describe("the owner's Admin item in the navigation", () => {
     // A browser that knows this account isn't the owner: no room is kept either.
     request.cookies.medi_nav_slot = OTHER_MARK;
     const html = await streamed();
-    expect(links(html)).toEqual(["/forecast", "/areas*"]);
+    expect(links(html)).toEqual(["/forecast", "/areas*", "/notifications"]);
     expect(html).not.toMatch(/admin/i);
     expect(html).not.toContain("nav-slot");
   });
@@ -172,7 +172,7 @@ describe("the owner's Admin item in the navigation", () => {
     let answer = () => {};
     stubApi(() => new Promise((resolve) => (answer = () => void owner().then(resolve))));
     const { list, rest } = await inParts();
-    expect(links(list)).toEqual(["/forecast", "/areas*"]);
+    expect(links(list)).toEqual(["/forecast", "/areas*", "/notifications"]);
     expect(list).not.toMatch(/admin/i);
     answer();
     expect(await rest()).toContain('href="/admin"');
@@ -181,7 +181,7 @@ describe("the owner's Admin item in the navigation", () => {
   it.each(failures)("GivenTheCheckGets %s_ThenTheOtherItemsShowWithoutAdmin", async (_name, me) => {
     stubApi(me);
     const html = await streamed();
-    expect(links(html)).toEqual(["/forecast", "/areas*"]);
+    expect(links(html)).toEqual(["/forecast", "/areas*", "/notifications"]);
     expect(html).toContain("<p>child</p>");
     expect(html).not.toMatch(/admin/i);
   });
@@ -203,7 +203,7 @@ describe("the room kept for the Admin item", () => {
     request.cookies.medi_nav_slot = mark;
     const answer = slowApi(owner);
     const { list, rest } = await inParts();
-    // Forecast and Areas are sent beside the room, so they don't move when Admin fills it.
+    // The other items are sent beside the room, so they don't move when Admin fills it.
     expect(list).toContain(SLOT);
     expect(list).not.toMatch(/admin/i);
     answer();
@@ -214,7 +214,7 @@ describe("the room kept for the Admin item", () => {
     stubApi(other);
     const html = await streamed();
     expect(html).toContain(SLOT);
-    expect(links(html)).toEqual(["/forecast", "/areas*"]);
+    expect(links(html)).toEqual(["/forecast", "/areas*", "/notifications"]);
     expect(html).not.toMatch(/admin/i);
   });
 

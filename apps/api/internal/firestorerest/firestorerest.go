@@ -50,6 +50,9 @@ const (
 // ErrAborted means Firestore refused a transaction for contention (409 ABORTED) on every attempt.
 var ErrAborted = errors.New("firestore transaction aborted for contention")
 
+// errTooLarge is an answer over MaxBodyBytes.
+var errTooLarge = errors.New("firestore answer is too large")
+
 // StatusError is a Firestore answer other than the ones the caller expected.
 type StatusError struct {
 	Status int
@@ -216,7 +219,7 @@ func (c *Client) Do(ctx context.Context, method, target string, body any) (int, 
 		return 0, nil, fmt.Errorf("firestore answer: %w", err)
 	}
 	if len(data) > MaxBodyBytes {
-		return 0, nil, errors.New("firestore answer is too large")
+		return 0, nil, errTooLarge
 	}
 	return resp.StatusCode, data, nil
 }
@@ -278,6 +281,89 @@ func (c *Client) GetDocuments(ctx context.Context, collection string, ids []stri
 		}
 	}
 	return out, nil
+}
+
+// Document is one document of a Range answer: its ID and its fields in Firestore's JSON shape.
+type Document struct {
+	ID     string
+	Fields json.RawMessage
+}
+
+// Range reads the documents of one collection whose IDs sort from first to last, both included, in ID order,
+// in queries of at most pageSize documents. fieldPaths limits the fields read. Firestore always indexes the
+// document ID, so no collection needs an index for this, and only documents that exist count as reads.
+// A page over MaxBodyBytes is asked for again at half the size, so pageSize should fit the usual documents.
+func (c *Client) Range(ctx context.Context, collection, first, last string, pageSize int, fieldPaths ...string) ([]Document, error) {
+	if !ValidDocumentID(first) || !ValidDocumentID(last) || pageSize < 1 {
+		return nil, fmt.Errorf("firestorerest: %q to %q by %d is not a range", first, last, pageSize)
+	}
+	name := map[string]any{"fieldPath": "__name__"}
+	bound := func(op, id string) map[string]any {
+		return map[string]any{"fieldFilter": map[string]any{
+			"field": name, "op": op, "value": map[string]any{"referenceValue": c.Name(collection, id)}}}
+	}
+	prefix := c.Name(collection) + "/"
+	var out []Document
+	for from := bound("GREATER_THAN_OR_EQUAL", first); ; {
+		query := map[string]any{
+			"from": []map[string]any{{"collectionId": collection}},
+			"where": map[string]any{"compositeFilter": map[string]any{
+				"op": "AND", "filters": []any{from, bound("LESS_THAN_OR_EQUAL", last)}}},
+			"orderBy": []map[string]any{{"field": name, "direction": "ASCENDING"}},
+			"limit":   pageSize,
+		}
+		if len(fieldPaths) > 0 {
+			fields := make([]map[string]any, len(fieldPaths))
+			for i, p := range fieldPaths {
+				fields[i] = map[string]any{"fieldPath": p}
+			}
+			query["select"] = map[string]any{"fields": fields}
+		}
+		status, body, err := c.Do(ctx, http.MethodPost, c.ActionURL("runQuery"), map[string]any{"structuredQuery": query})
+		if errors.Is(err, errTooLarge) && pageSize > 1 {
+			pageSize /= 2
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if status != http.StatusOK {
+			return nil, &StatusError{Status: status}
+		}
+		// One entry per document, and at least one without a document that only carries the read time.
+		var entries []struct {
+			Document *struct {
+				Name   string          `json:"name"`
+				Fields json.RawMessage `json:"fields"`
+			} `json:"document"`
+			Error json.RawMessage `json:"error"`
+		}
+		if err := json.Unmarshal(body, &entries); err != nil {
+			return nil, errors.New("firestore query answer could not be read")
+		}
+		got := 0
+		for _, e := range entries {
+			if e.Error != nil {
+				return nil, errors.New("firestore query answer holds an error")
+			}
+			if e.Document == nil {
+				continue
+			}
+			id, ok := strings.CutPrefix(e.Document.Name, prefix)
+			if !ok || !ValidDocumentID(id) || (len(out) > 0 && id <= out[len(out)-1].ID) {
+				return nil, errors.New("firestore query answer holds a document out of order")
+			}
+			if len(e.Document.Fields) == 0 {
+				e.Document.Fields = json.RawMessage(`{}`)
+			}
+			out = append(out, Document{ID: id, Fields: e.Document.Fields})
+			got++
+		}
+		if got < pageSize {
+			return out, nil
+		}
+		from = bound("GREATER_THAN", out[len(out)-1].ID)
+	}
 }
 
 // Tx is one read-write transaction: pass ID to reads in their JSON

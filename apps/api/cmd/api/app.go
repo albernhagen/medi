@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log/slog"
 	"medi/internal/areas"
 	"medi/internal/areas/firestoreareas"
@@ -8,6 +9,8 @@ import (
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/auth/googlekeys"
 	"medi/internal/avalanche"
+	"medi/internal/avalanche/firestorediscussions"
+	"medi/internal/avalanchehistory/firestorehistory"
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/firestoreopenmeteo"
@@ -15,8 +18,10 @@ import (
 	"medi/internal/digest/resendmail"
 	"medi/internal/digest/smtpmail"
 	"medi/internal/firestorerest"
+	"medi/internal/forecastcheck/firestorerecords"
 	"medi/internal/forecastscore"
 	"medi/internal/forecastscore/sources"
+	"medi/internal/history"
 	"medi/internal/invites"
 	"medi/internal/location"
 	"medi/internal/placeregistry"
@@ -30,6 +35,9 @@ import (
 	"medi/internal/providers/photon"
 	"medi/internal/providers/snotel"
 	"medi/internal/providers/usgs"
+	"medi/internal/push"
+	"medi/internal/push/firestoredevices"
+	"medi/internal/push/webpush"
 	"medi/internal/ratelimit"
 	"medi/internal/snowpack"
 	"medi/internal/snowpack/firestorestationwater"
@@ -41,6 +49,8 @@ import (
 	"medi/internal/videosummary"
 	"medi/internal/videosummary/firestorevideosummaries"
 	"medi/internal/weather"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -92,6 +102,9 @@ type App struct {
 	// glanceNow overrides the clock GET /areas/{id}/glance names today's and tomorrow's danger by; nil means
 	// time.Now. Tests set it.
 	glanceNow func() time.Time
+	// historyService serves GET /history from the avalanche forecasts, forecast records and dated summaries in
+	// Firestore and the station history (MEDI-683, ADR-0290). It calls no avalanche center and no Open-Meteo.
+	historyService HistoryService
 	// forecastScoresService serves GET /areas/{id}/forecast-scores: each model's past water forecasts
 	// against the nearest SNOTEL station (MEDI-345, ADR-0160). Its Open-Meteo calls spend from their own
 	// share of the budget, forecastScoresCapShare.
@@ -110,6 +123,9 @@ type App struct {
 	// regionalDiscussionService reads CAIC's Regional Discussion for GET /avalanche/discussion
 	// (MEDI-84, ADR-0068). It asks CAIC only for an account isCAICReader lets through.
 	regionalDiscussionService avalanche.RegionalDiscussionService
+	// discussionHistory holds past Regional Discussions (MEDI-677, ADR-0257). Read it only through
+	// savedDiscussion, which checks the account.
+	discussionHistory avalanche.DiscussionStore
 	// summaryService serves GET /areas/{id}/summary (MEDI-185). Nil when no Claude key is set: the
 	// route answers not_configured and nothing builds a bundle.
 	summaryService SummaryService
@@ -127,6 +143,11 @@ type App struct {
 	invitesService InvitesService
 	// limiter caps each signed-in user's requests per minute (MEDI-199). Nil means no limit.
 	limiter *ratelimit.Limiter
+	// pushService signs up devices for phone notifications and sends a test one (MEDI-583, ADR-0251). Nil
+	// when MEDI_PUSH_PRIVATEKEY is empty: its routes answer 503 not_configured and nothing is sent.
+	pushService PushService
+	// pushTestLimiter caps each user's test notifications per minute. Nil means no limit.
+	pushTestLimiter *ratelimit.Limiter
 }
 
 // forecastScoresCapShare is the part of the Open-Meteo daily cap the forecast scores may spend: 800 of the
@@ -222,6 +243,28 @@ func newWelcomeMailer(cfg *config.Config, logger *slog.Logger, counter digest.Se
 	return mailer
 }
 
+// newPushService sets up phone notifications, or returns nil when MEDI_PUSH_PRIVATEKEY is empty. A key it
+// can't read is an error that names the setting, never its value. transport is nil outside tests.
+func newPushService(cfg *config.Config, logger *slog.Logger, store push.Store, invites push.InviteList, transport http.RoundTripper) (PushService, error) {
+	if strings.TrimSpace(cfg.Push.PrivateKey) == "" {
+		logger.Warn("MEDI_PUSH_PRIVATEKEY is not set: phone notifications answer not_configured")
+		return nil, nil
+	}
+	key, err := webpush.ParseKey(cfg.Push.PrivateKey)
+	if err != nil {
+		return nil, fmt.Errorf("MEDI_PUSH_PRIVATEKEY: %w", err)
+	}
+	pusher, err := webpush.New(webpush.Options{
+		Key: key, Contact: cfg.Invites.PublicURL, UserAgent: cfg.App.UserAgent, Now: time.Now, Transport: transport,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("MEDI_PUSH_PRIVATEKEY is set, so MEDI_PUBLIC_URL must be the site's https address: %w", err)
+	}
+	return push.NewService(push.Options{
+		Store: store, Pusher: pusher, Invites: invites, PublicURL: cfg.Invites.PublicURL, Now: time.Now, Logger: logger,
+	}), nil
+}
+
 // NewApp creates a new application with injected dependencies
 func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	// Set Gin mode from configuration
@@ -283,6 +326,11 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	pushSvc, err := newPushService(cfg, logger, firestoredevices.New(fsClient), inviteStore, nil)
+	if err != nil {
+		return nil, err
+	}
+
 	locationSvc := location.NewLocationService(logger, cfg.App.UserAgent, tzSvc, budget)
 	registry := placeregistry.NewService(firestoreplaces.New(fsClient), time.Now)
 	areasSvc := newAreasService(fsClient, registry, areaLocator{locations: locationSvc})
@@ -316,6 +364,10 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	benchmarkSvc := forecastscore.NewService(stations, newBenchmarkMeasuredWater(snotelData, bcClient),
 		sources.Forecasts{Provider: previousRuns}, time.Now)
 
+	stationWater := firestorestationwater.New(fsClient, time.Now)
+
+	discussionHistory := firestorediscussions.New(fsClient)
+
 	app := &App{
 		meService:             meSvc,
 		areasService:          areasSvc,
@@ -336,6 +388,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		townForecastService:   townSvc,
 		usAlertService:        usAlertSvc,
 		limiter:               ratelimit.New(ratelimit.PerInstance(cfg.RateLimit.PerMinute, cfg.RateLimit.MaxInstances), time.Now),
+		pushService:           pushSvc,
+		pushTestLimiter:       ratelimit.New(ratelimit.PerInstance(pushTestsPerMinute, cfg.RateLimit.MaxInstances), time.Now),
 		ownerEmail:            auth.NormaliseEmail(cfg.Invites.OwnerEmail),
 		invitesService: invites.NewService(invites.Options{
 			Store:     inviteStore,
@@ -345,10 +399,14 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			CAICReaders: cfg.CAIC.Readers(),
 			Logger:      logger,
 		}),
-		regionalDiscussionService: avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent),
+		regionalDiscussionService: avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent, discussionHistory),
+		discussionHistory:         discussionHistory,
 		snowDepthService:          snowDepthSvc,
 		snowSeasonService: snowpack.NewSeasonService(snowDepthSvc, bcClient, abClient,
-			firestorestationwater.New(fsClient, time.Now), logger, cfg.App.UserAgent),
+			stationWater, logger, cfg.App.UserAgent),
+		historyService: history.NewService(firestorehistory.New(fsClient, time.Now), firestorerecords.New(fsClient, time.Now),
+			firestoresummaries.New(fsClient), snowpack.NewHistoryService(snowDepthSvc, bcClient, abClient, stationWater, logger, cfg.App.UserAgent),
+			tzSvc, logger, time.Now),
 		forecastScoresService: scoresSvc,
 		benchmarkScores:       benchmarkSvc,
 	}

@@ -47,7 +47,7 @@ jobs:
   # image digest, healthcheck or read-only filesystem fails here and not on someone's machine.
   compose-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,3 +70,16 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose down --volumes
+      # MEDI-669: the same services with made-up data. The checks are in smoke.sh.
+      - name: Start the made-up-data stack
+        run: docker compose -f compose.yaml -f compose.mock.yaml up --build --wait --wait-timeout 300
+      - name: Open its pages, run its jobs and check that every outside call had a stand-in
+        run: bash apps/api/cmd/mockproviders/smoke.sh
+      - name: Show the made-up-data stack's state and logs
+        if: failure()
+        run: |
+          docker compose -f compose.yaml -f compose.mock.yaml ps --all
+          docker compose -f compose.yaml -f compose.mock.yaml logs --no-color
+      - name: Stop the made-up-data stack
+        if: always()
+        run: docker compose -f compose.yaml -f compose.mock.yaml down --volumes

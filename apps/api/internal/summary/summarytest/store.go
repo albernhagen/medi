@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +23,7 @@ type Store struct {
 	mu    sync.Mutex
 	docs  map[string][]byte
 	dated map[string][]byte // share key + "_" + date
+	days  map[string]bool   // point key + "_" + date
 	puts  int
 }
 
@@ -119,8 +122,8 @@ func (s *Store) GetDated(_ context.Context, key, date string) (summary.DatedCopy
 	return doc.Copy, true, nil
 }
 
-// PutDated keeps a copy of c under c.ShareKey and c.Date.
-func (s *Store) PutDated(_ context.Context, c summary.DatedCopy) error {
+// PutDated keeps a copy of c under c.ShareKey and c.Date, and marks the point's day.
+func (s *Store) PutDated(_ context.Context, at summary.Point, c summary.DatedCopy) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Err != nil {
@@ -135,10 +138,34 @@ func (s *Store) PutDated(_ context.Context, c summary.DatedCopy) error {
 		return err
 	}
 	if s.dated == nil {
-		s.dated = map[string][]byte{}
+		s.dated, s.days = map[string][]byte{}, map[string]bool{}
 	}
 	s.dated[id] = data
+	s.days[summary.PointKey(at)+"_"+c.Date] = true
 	return nil
+}
+
+// DatedDays returns the dates with a copy for the point.
+func (s *Store) DatedDays(_ context.Context, at summary.Point, from, to string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err != nil {
+		return nil, s.Err
+	}
+	key := summary.PointKey(at)
+	for _, date := range []string{from, to} {
+		if _, err := datedID(key, date); err != nil {
+			return nil, err
+		}
+	}
+	var days []string
+	for id := range s.days {
+		if date, ok := strings.CutPrefix(id, key+"_"); ok && date >= from && date <= to {
+			days = append(days, date)
+		}
+	}
+	slices.Sort(days)
+	return days, nil
 }
 
 // Puts returns how many latest summaries were stored; dated copies don't count.

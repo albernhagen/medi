@@ -28,11 +28,14 @@ type NAC interface {
 // AvCan is what Canada needs from Avalanche Canada's client.
 type AvCan interface {
 	GetForecastProducts() ([]avcan.PointForecastResponse, error)
+	GetForecastAreas() (*avcan.AreasResponse, error)
+	GetForecastProductsAt(ctx context.Context, at time.Time) ([]avcan.PointForecastResponse, error)
 }
 
 var (
 	_ avalanchehistory.US     = US{}
 	_ avalanchehistory.Canada = Canada{}
+	_ avalanchehistory.Past   = Canada{}
 	_ NAC                     = (*nac.Client)(nil)
 	_ AvCan                   = (*avcan.Client)(nil)
 )
@@ -63,7 +66,11 @@ func (u US) Centers(ctx context.Context) ([]avalanchehistory.Center, error) {
 			i = len(centers)
 			centers = append(centers, avalanchehistory.Center{ID: p.CenterId, Name: strings.TrimSpace(p.Center)})
 		}
-		centers[i].Zones = append(centers[i].Zones, avalanchehistory.Zone{ID: strconv.Itoa(f.Id), TimeZone: p.Timezone, URL: avalanche.HTTPURL(p.Link)})
+		zone := avalanchehistory.Zone{ID: strconv.Itoa(f.Id), TimeZone: p.Timezone, URL: avalanche.HTTPURL(p.Link)}
+		for _, ring := range f.Geometry.Coordinates() {
+			zone.Outline = append(zone.Outline, [][][2]float64{ring})
+		}
+		centers[i].Zones = append(centers[i].Zones, zone)
 	}
 	if len(centers) == 0 {
 		return nil, errors.New("the map layer names no center")
@@ -186,11 +193,57 @@ func (c Canada) Forecasts(ctx context.Context) ([]avalanchehistory.Record, error
 	if err != nil {
 		return nil, blocked(err)
 	}
+	return canadaRecords(products), nil
+}
+
+// pastHour is the UTC hour a past day is asked for: from noon in British Columbia to 16:30 in
+// Newfoundland, when the day's own forecasts are in effect.
+const pastHour = 20
+
+// ForecastsOn returns a record for each forecast that was valid on a past day. A day with none, as early in
+// the season, gives no records. An answer with a forecast issued later is an error: the date option is
+// undocumented, and if it were dropped every day would answer with today's forecasts.
+func (c Canada) ForecastsOn(ctx context.Context, day time.Time) ([]avalanchehistory.Record, error) {
+	at := time.Date(day.Year(), day.Month(), day.Day(), pastHour, 0, 0, 0, time.UTC)
+	products, err := c.client.GetForecastProductsAt(ctx, at)
+	if err != nil {
+		return nil, blocked(err)
+	}
+	records := canadaRecords(products)
+	for _, r := range records {
+		if r.IssuedAt.After(at) {
+			return nil, fmt.Errorf("asked for the forecasts valid at %s, got one issued at %s",
+				at.Format(time.RFC3339), r.IssuedAt.UTC().Format(time.RFC3339))
+		}
+	}
+	return records, nil
+}
+
+func canadaRecords(products []avcan.PointForecastResponse) []avalanchehistory.Record {
 	out := make([]avalanchehistory.Record, 0, len(products))
 	for _, p := range products {
 		if strings.TrimSpace(p.ID) != "" {
 			out = append(out, canadaRecord(p))
 		}
+	}
+	return out
+}
+
+// Outlines returns each zone's outline, by the area ID its forecast names.
+func (c Canada) Outlines(ctx context.Context) (map[string]avalanchehistory.Outline, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	areas, err := c.client.GetForecastAreas()
+	if err != nil {
+		return nil, blocked(err)
+	}
+	if areas == nil || len(areas.Features) == 0 {
+		return nil, errors.New("no forecast areas")
+	}
+	out := make(map[string]avalanchehistory.Outline, len(areas.Features))
+	for i := range areas.Features {
+		out[strings.TrimSpace(areas.Features[i].ID)] = areas.Features[i].Geometry.Polygons()
 	}
 	return out, nil
 }

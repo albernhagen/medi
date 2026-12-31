@@ -1,6 +1,6 @@
 # Digest schedule (local)
 
-With the local stack up, a `digest-cron` service runs the [digest command](daily-digest.md) on its own: every 15 minutes from 05:30 to 07:30 America/Denver, both ends included (MEDI-171, [ADR-0087](../architecture/adr/0087-local-digest-schedule-with-a-small-go-scheduler-in-compose.md)). Each run sends to a person only once their avalanche forecasts for the day are out; the 07:30 run, the cutoff, sends to everyone left with a note ([daily digest](daily-digest.md#waiting-for-the-avalanche-forecast), MEDI-173).
+With the local stack up, a `digest-cron` service runs the [digest command](daily-digest.md) on its own: every 15 minutes from 05:30 to 07:30 America/Denver, both ends included (MEDI-171, [ADR-0087](../architecture/adr/0087-local-digest-schedule-with-a-small-go-scheduler-in-compose.md)). Each run sends to a person only once the avalanche forecasts it waits for are out; the 07:30 run, the cutoff, sends to everyone left with a note ([daily digest](daily-digest.md#waiting-for-the-avalanche-forecast), MEDI-173).
 
 ## Change the times
 

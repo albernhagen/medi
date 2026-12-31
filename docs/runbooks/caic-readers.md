@@ -22,3 +22,5 @@ The secret `medi-caic-owner-email` still works. It is for the owner's own accoun
 5. Look at the Admin page. Someone you took out of the setting may still be on by their switch: turn it off there. Someone who no longer has a place is shown as getting only the link for now.
 
 An account the setting names must also be on the invite list to sign in.
+
+Turning someone off, or taking them out of the setting, doesn't delete the copies of the text Medi has saved. To turn the text off for everyone and delete them, follow [Delete the saved copies](delete-caic-discussions.md).

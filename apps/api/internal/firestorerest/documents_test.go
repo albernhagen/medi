@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"medi/internal/firestorerest"
+	"medi/internal/firestorerest/firestoretest"
 )
 
 func documentsClient(t *testing.T, answer http.HandlerFunc) *firestorerest.Client {
@@ -79,6 +80,76 @@ func TestGetDocumentsFails(t *testing.T) {
 		})
 		if got, err := client.GetDocuments(context.Background(), "things", []string{tc.id}); err == nil {
 			t.Errorf("%s: got %v and no error", name, got)
+		}
+	}
+}
+
+func TestRangeReadsEveryDocumentBetweenTwoIDsAPageAtATime(t *testing.T) {
+	docs := map[string]json.RawMessage{"others/a_05": json.RawMessage(`{}`), "things/a_08": json.RawMessage(`{"w": {"stringValue": "x"}}`)}
+	for _, id := range []string{"a_01", "a_02", "a_03", "a_04", "a_05", "a_06", "a_07", "b_03"} {
+		docs["things/"+id] = json.RawMessage(`{"v": {"mapValue": {"fields": {"0": {"stringValue": "` + id + `"}, "1": {"stringValue": "no"}}}}}`)
+	}
+	calls := 0
+	client := documentsClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		firestoretest.AnswerRange(w, r, docs)
+	})
+	got, err := client.Range(context.Background(), "things", "a_02", "a_08", 3, "v.`0`")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, d := range got {
+		ids = append(ids, d.ID)
+	}
+	if strings.Join(ids, " ") != "a_02 a_03 a_04 a_05 a_06 a_07 a_08" || calls != 3 {
+		t.Errorf("read %v in %d calls, want a_02 to a_08 in 3", ids, calls)
+	}
+	if f := string(got[0].Fields); !strings.Contains(f, `"a_02"`) || strings.Contains(f, `"no"`) || string(got[6].Fields) != "{}" {
+		t.Errorf("fields = %s and %s", f, got[6].Fields)
+	}
+	if got, err := client.Range(context.Background(), "things", "c", "d", 3); err != nil || len(got) != 0 {
+		t.Errorf("an empty range = %v, %v", got, err)
+	}
+}
+
+func TestRangeGivenAPageOverTheCapAsksForLess(t *testing.T) {
+	docs := map[string]json.RawMessage{}
+	for i := range 5 {
+		docs[fmt.Sprintf("things/%d", i)] = json.RawMessage(`{"v": {"stringValue": "` + strings.Repeat("x", 400_000) + `"}}`)
+	}
+	client := documentsClient(t, func(w http.ResponseWriter, r *http.Request) { firestoretest.AnswerRange(w, r, docs) })
+	if got, err := client.Range(context.Background(), "things", "0", "9", 5); err != nil || len(got) != 5 {
+		t.Errorf("%d documents, %v; want 5", len(got), err)
+	}
+	docs["things/5"] = json.RawMessage(`{"v": {"stringValue": "` + strings.Repeat("x", firestorerest.MaxBodyBytes) + `"}}`)
+	if _, err := client.Range(context.Background(), "things", "0", "9", 5); err == nil {
+		t.Error("one document over the cap: no error")
+	}
+}
+
+func TestRangeFails(t *testing.T) {
+	const name = "projects/demo-medi/databases/(default)/documents/things/"
+	for what, tc := range map[string]struct {
+		status int
+		answer string
+	}{
+		"refused":      {http.StatusForbidden, `[]`},
+		"not JSON":     {http.StatusOK, `nope`},
+		"an error":     {http.StatusOK, `[{"error": {"code": 13}}]`},
+		"out of order": {http.StatusOK, `[{"document": {"name": "` + name + `b"}}, {"document": {"name": "` + name + `a"}}]`},
+		"elsewhere":    {http.StatusOK, `[{"document": {"name": "projects/other/databases/(default)/documents/things/a"}}]`},
+	} {
+		client := documentsClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = fmt.Fprint(w, tc.answer)
+		})
+		// A page of 2 that never ends would ask for ever.
+		if got, err := client.Range(context.Background(), "things", "a", "z", 2); err == nil {
+			t.Errorf("%s: %v and no error", what, got)
+		}
+		if _, err := client.Range(context.Background(), "things", "a/b", "z", 2); err == nil {
+			t.Error("a bad ID: no error")
 		}
 	}
 }

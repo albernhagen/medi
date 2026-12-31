@@ -66,6 +66,10 @@ type SnowStation struct {
 	// British Columbia station the day, in UTC-8, of its newest depth (or else newest reading), at most 48
 	// hours old.
 	Date string `json:"date" example:"2026-12-26"`
+	// ReadingAt is when the readings were taken, in UTC: for SNOTEL the midnight that ends Date at the
+	// station, for a British Columbia station the hour of its newest depth (or else newest reading). Null
+	// when it is not known.
+	ReadingAt *time.Time `json:"readingAt" example:"2026-12-27T08:00:00Z"`
 	// DepthInches is the snow depth.
 	DepthInches *float64 `json:"depthInches" example:"48"`
 	// NewSnow24hInches is the rise in depth from the day before Date (for a British Columbia station, from
@@ -131,23 +135,14 @@ func newSnowStationsResponse(nearby snowpack.NearbyStations) SnowStationsRespons
 		Unavailable: make([]UnavailableSnowStation, len(nearby.Unavailable)),
 		Units:       SnowStationsUnits{Snow: "in", Temperature: "F", Elevation: "ft", Distance: "mi"},
 		Source:      SnowDepthSource{Name: snowpack.SourceName, URL: snowpack.SourceURL},
-		Sources:     make([]SnowStationsSource, len(nearby.Sources)),
-	}
-	for i, src := range nearby.Sources {
-		status := "ok"
-		if src.Failed {
-			status = "failed"
-		}
-		resp.Sources[i] = SnowStationsSource{
-			Network: src.Network, Name: src.Name, URL: src.URL, Attribution: src.Attribution, Status: status,
-		}
+		Sources:     newSnowStationsSources(nearby.Sources),
 	}
 	for i, r := range got {
 		st := r.Station
 		resp.Stations[i] = SnowStation{
 			ID: st.ID, Network: st.Network, Name: st.Name, ElevationFeet: st.ElevationFt, DistanceMiles: st.DistanceMiles,
 			Latitude: st.Latitude, Longitude: st.Longitude, URL: st.URL,
-			Date: r.Date, DepthInches: r.DepthIn,
+			Date: r.Date, ReadingAt: fetchedAt(r.ReadingAt), DepthInches: r.DepthIn,
 			NewSnow24hInches: r.NewSnow24hIn, NewSnow3dInches: r.NewSnow3dIn, NewSnow7dInches: r.NewSnow7dIn,
 			WaterInches: r.WaterIn, AirTempF: r.AirTempF, FetchedAt: r.FetchedAt.UTC(),
 		}
@@ -159,4 +154,18 @@ func newSnowStationsResponse(nearby snowpack.NearbyStations) SnowStationsRespons
 		}
 	}
 	return resp
+}
+
+func newSnowStationsSources(sources []snowpack.SourceStatus) []SnowStationsSource {
+	out := make([]SnowStationsSource, len(sources))
+	for i, src := range sources {
+		status := "ok"
+		if src.Failed {
+			status = "failed"
+		}
+		out[i] = SnowStationsSource{
+			Network: src.Network, Name: src.Name, URL: src.URL, Attribution: src.Attribution, Status: status,
+		}
+	}
+	return out
 }

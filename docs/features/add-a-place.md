@@ -12,7 +12,7 @@ One in, one out: the first screen replaces the three steps with their Back, Skip
 
 From top to bottom:
 
-1. **Name**, filled in with the place's name. "Only you see this name." The area gets the name in this field. Until the user types, it follows the place chosen below.
+1. **Name**, filled in with the place's name. "Only you see this name." The area gets the name in this field. Until the user types, it follows the place chosen below. A looked-up name is cut at its first comma ("Red Mountain Pass", not the full address), and so is the shared place's label under "Forecast for". A name the user picked or typed is never cut, and coordinates stay whole.
 2. **Forecast for**, only when there is a real choice (next section).
 3. **Elevations to forecast:** the place's own as a fixed line, then a ticked checkbox, "Also 12,807 ft, 1,500 ft higher", when that is at most 20,500 ft. Unticked, the area follows only the place's own. Labels, other heights and a third elevation are in [Edit elevations](forecast-elevations.md) on the area's page.
 
@@ -73,6 +73,7 @@ To check it: `docker compose up --build`, sign in, open a forecast that isn't sa
 ## Architecture
 
 - **Domain** (`apps/web/app/areas/add-place.ts`): the `SharedPlacesSource` port, which shared place to use and whether to ask (`placeToSave`), the words of the choice (`forecastForChoices`), the elevation rows, the check on what the browser sent (`readAddPlace`, `readNearby`), the save (`addPlace`), and the nearby places: which to offer (`nearbyChoices`), their line (`placeAbout`) and Add's save (`addNearby`).
+- **Short names (MEDI-723):** `shortPlaceName` in `areas.ts` is the one rule, also used by the forecast heading. The stored names don't change, so saving on a shared place with a long name adds the rename below.
 - **The name on a shared place:** the API names an area saved with a `placeId` after that place, so `addPlace` renames the area right after when the user's name is another.
 - **Sheet** (`add-place-sheet.tsx`): a client component on a native `<dialog>`, which keeps focus inside and gives it back to the button. It moves focus to the heading as it opens and once the area is saved, and to the name when that is refused.
 - **Saved screen** (`saved-place.tsx`): the confirmation, the rows and Done. A button that can't be pressed is marked `aria-disabled` and stays in place, so the keyboard keeps its place. The credit is shared with the forecast page (`forecast/places-credit.tsx`).

@@ -192,7 +192,7 @@ func TestForecastsForGivenASavedForecastThenTheEmailsRowHasTheGlancesValues(t *t
 	h.PrecipitationGemSeamless, h.FreezingLevelHeightGemSeamless = hourly(0.02), hourly(5000)
 	*h.FreezingLevelHeightGemSeamless[38] = 12000
 	at := time.Date(2026, 12, 26, 14, 0, 0, 0, time.UTC)
-	today := weather.NewTodayServiceWithProviders(savedForecast{saved}, nil, denver{}, 16, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return at })
+	today := weather.NewTodayServiceWithProviders(savedForecast{saved}, savedForecast{saved}, denver{}, 16, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return at })
 
 	f := newTestForecasts(func(types.ForecastPoint) (*summary.Bundle, error) { return redMountainBundle(), nil }, nil)
 	f.locate = func(lat, lon float64) (*types.ForecastPoint, error) {

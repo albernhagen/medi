@@ -34,9 +34,12 @@ type Areas interface {
 	ListPoints(ctx context.Context, maxAreas int) (points []areas.Point, unreadable int, err error)
 }
 
-// Answers gives the newest forecast answer saved for a point since a time, or nil when there is none.
+// Answers gives the saved Open-Meteo answers.
 type Answers interface {
+	// LatestForecast returns the newest forecast answer saved for a point since a time, or nil when there is none.
 	LatestForecast(ctx context.Context, point openmeteo.RoundedPoint, since time.Time) (*openmeteo.StoredAnswer, error)
+	// Get returns the answer saved under a request key, or nil when there is none (openmeteo.Store).
+	Get(ctx context.Context, key string) (*openmeteo.StoredAnswer, error)
 }
 
 // Store keeps the records, one per point and issue date.
@@ -75,6 +78,13 @@ type ModelDays struct {
 	// Today is the model's wind, temperature, rain and freezing level on the issue date (ADR-0247). Records
 	// from before it have none.
 	Today weather.DayWeather
+}
+
+// DayZero is what one model forecast for the issue date itself. A value the model did not have is nil.
+type DayZero struct {
+	WaterIn *float64
+	SnowIn  *float64
+	weather.DayWeather
 }
 
 // Report says what one run did.
@@ -166,6 +176,10 @@ func (s *Service) record(ctx context.Context, p openmeteo.RoundedPoint, since ti
 	if err != nil {
 		return 0, err
 	}
+	resp.UpperAir, err = s.upperAir(ctx, p, resp, since)
+	if err != nil {
+		return 0, err
+	}
 	r, err := newRecord(p, resp)
 	if err != nil {
 		return 0, err
@@ -184,6 +198,19 @@ func (s *Service) record(ctx context.Context, p openmeteo.RoundedPoint, since ti
 		return kept, nil
 	}
 	return written, nil
+}
+
+// upperAir is the upper air saved beside the forecast since the given time, so the record's snow is the depth
+// the forecast page showed (ADR-0278); nil when there is none, as on the page when that request failed.
+func (s *Service) upperAir(ctx context.Context, p openmeteo.RoundedPoint, forecast *openmeteo.ForecastAPIResponse, since time.Time) (*openmeteo.UpperAirAPIResponse, error) {
+	answer, err := s.answers.Get(ctx, p.UpperAirKey(forecast))
+	if err != nil {
+		return nil, fmt.Errorf("read the saved upper air: %w", err)
+	}
+	if answer == nil || !answer.FetchedAt.After(since) {
+		return nil, nil
+	}
+	return openmeteo.DecodeUpperAir(*answer)
 }
 
 // newRecord sorts an answer's daily totals by days ahead of its issue date, and adds that date's weather.

@@ -7,6 +7,7 @@ Medi is a personal weather and avalanche forecasting tool: a Go API and a Next.j
 - `apps/api`: Go API. See `apps/api/CLAUDE.md`.
 - `apps/web`: Next.js web portal (App Router, TypeScript strict).
 - `compose.yaml`: the local stack (api, web, Firebase emulators, Mailpit, digest-cron).
+- `compose.mock.yaml`: the same stack with made-up data for every outside service ([docs/features/mock-data.md](docs/features/mock-data.md)).
 - `docs/runbooks/local-dev.md`: start, stop, reset and troubleshooting.
 - `docs/runbooks/first-deploy.md`: the ordered steps from an empty GCP account to the live site and its daily email.
 - `docs/runbooks/deploys.md`: how a merge to `main` goes live, and what to do about a bad release.
@@ -15,12 +16,12 @@ Medi is a personal weather and avalanche forecasting tool: a Go API and a Next.j
 
 ## Prerequisites
 
-| Tool                           | Needed for                    | Version                    |
-| ------------------------------ | ----------------------------- | -------------------------- |
-| Docker with the Compose plugin | The container stack           | Any recent (Compose v2)    |
-| Node.js                        | Web, root checks              | 22 or newer (`engines`)    |
-| pnpm                           | Web, root checks              | 10.28.0 (`packageManager`) |
-| Go                             | API without Docker, API tests | 1.25.3 (`apps/api/go.mod`) |
+| Tool                           | Needed for                    | Version                     |
+| ------------------------------ | ----------------------------- | --------------------------- |
+| Docker with the Compose plugin | The container stack           | Any recent (Compose v2)     |
+| Node.js                        | Web, root checks              | 22 or newer (`engines`)     |
+| pnpm                           | Web, root checks              | 10.28.0 (`packageManager`)  |
+| Go                             | API without Docker, API tests | 1.26.12 (`apps/api/go.mod`) |
 
 Run `pnpm install` once from the repo root. It also installs the git hooks.
 
@@ -51,6 +52,12 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go run ./cmd/invite -project demo-medi ad
 
 See [docs/features/invites.md](docs/features/invites.md).
 
+With made-up data in place of the live services, and test accounts already invited:
+
+```sh
+docker compose -f compose.yaml -f compose.mock.yaml up --build
+```
+
 Send the daily digest (one email per invited user with saved areas: avalanche danger, key messages, summary and weather) to Mailpit, then read it at http://localhost:8025:
 
 ```sh
@@ -59,7 +66,7 @@ MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact \
   FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 go run ./cmd/digest -project demo-medi -avalanche-samples
 ```
 
-It looks up each area's avalanche forecast and holds a digest until that forecast is out, or until 07:30 America/Denver (`MEDI_DIGEST_SCHEDULE_END`). Its last step saves every zone's avalanche forecast; `-avalanche-samples` makes that step read recorded answers. Without the flag it makes up to 150 live calls to avalanche.org and Avalanche Canada ([docs/features/avalanche-history.md](docs/features/avalanche-history.md)).
+It looks up each area's avalanche forecast and holds a digest until that forecast is out, or until 07:30 America/Denver (`MEDI_DIGEST_SCHEDULE_END`). It does not wait for a center that has stopped publishing daily. Its last step saves every zone's avalanche forecast; `-avalanche-samples` makes that step read recorded answers. Without the flag it makes up to 160 live calls to avalanche.org and Avalanche Canada ([docs/features/avalanche-history.md](docs/features/avalanche-history.md)).
 
 See [docs/features/daily-digest.md](docs/features/daily-digest.md). Compose also runs it on a schedule, every 15 minutes from 05:30 to 07:30 America/Denver (`docker compose logs digest-cron`; [docs/features/digest-schedule.md](docs/features/digest-schedule.md)).
 
@@ -142,6 +149,7 @@ Local settings start with `MEDI_`, except `FIREBASE_AUTH_EMULATOR_HOST`, Firebas
 | `MEDI_APP_FORECASTDAYS`           | api              | no                         | `14`                                                                        | Days of forecast requested                                                                                                                                                                                                                                                                                                                                                         |
 | `MEDI_OPENMETEO_DAILYCAP`         | api              | no                         | `8000`                                                                      | Weighted Open-Meteo calls allowed per UTC day, at most 10,000 ([docs/features/open-meteo-call-budget.md](docs/features/open-meteo-call-budget.md))                                                                                                                                                                                                                                 |
 | `MEDI_OWNEREMAIL`                 | api              | no                         | none (nobody); compose sets `owner@example.com`                             | The one sign-in email that manages the invite list on `/admin`. Never commit a real address ([docs/features/invites.md](docs/features/invites.md))                                                                                                                                                                                                                                 |
+| `MEDI_PUSH_PRIVATEKEY`            | api              | no                         | none (off)                                                                  | The P-256 private key, in PEM, that signs phone notifications, a secret: never commit it. Unset, the notification routes answer 503. The API refuses to start with a key it can't read, or with a key and no https `MEDI_PUBLIC_URL` ([docs/features/phone-notifications.md](docs/features/phone-notifications.md))                                                                |
 | `MEDI_SMTP_ADDR`                  | api              | no                         | none; compose sets `mailpit:1025`                                           | A local Mailpit for welcome emails. The API refuses to start with it unless it runs locally                                                                                                                                                                                                                                                                                        |
 | `MEDI_CAIC_OWNEREMAIL`            | api, digest      | no                         | none (off)                                                                  | The sign-in emails, separated by commas and at most 3, that always see CAIC's full Regional Discussion on the page. The owner can turn on more people at `/admin`, up to 3 in all; everyone else gets a link. Never commit a real address ([docs/features/caic-regional-discussion.md](docs/features/caic-regional-discussion.md))                                                 |
 | `MEDI_ANTHROPIC_APIKEY`           | api, video job   | no                         | none (off)                                                                  | Claude API key for AI summaries, a secret: never commit it. Unset, the summarizer reports not configured and makes no request ([ADR-0075](docs/architecture/adr/0075-claude-summarizer-over-rest.md))                                                                                                                                                                              |
@@ -156,7 +164,7 @@ Local settings start with `MEDI_`, except `FIREBASE_AUTH_EMULATOR_HOST`, Firebas
 | `MEDI_API_URL`                    | web              | yes, for lookups           | none; compose sets `http://api:8080`                                        | Base URL of the API, read by the Next.js server only. Without it the forecast page shows an error                                                                                                                                                                                                                                                                                  |
 | `MEDI_API_AUDIENCE`               | web              | in prod                    | none; not set in compose                                                    | The private API's run.app URL. When set, every API call also carries the web service's Google identity token ([ADR-0086](docs/architecture/adr/0086-web-sends-a-google-identity-token-to-the-private-api.md)). Leave it unset locally: no token is fetched                                                                                                                         |
 | `MEDI_ACCURACY_ENABLED`           | web              | no                         | unset: the forecast accuracy section is off                                 | `true` shows the section and asks `GET /weather/accuracy`; switch it on with the API route (`docs/features/forecast-accuracy.md`)                                                                                                                                                                                                                                                  |
-| `MEDI_PUBLIC_URL`                 | api, web, digest | in prod                    | none; not set in compose, where the digest links to `http://localhost:3000` | The site's https address, such as `https://medi.andybernhagen.com`. Google sign-in's redirect URI and every sign-in redirect are built from it, never from the Host header ([docs/features/sign-in.md](docs/features/sign-in.md)). The welcome email and the daily digest's area links start with it ([docs/features/daily-digest.md](docs/features/daily-digest.md))              |
+| `MEDI_PUBLIC_URL`                 | api, web, digest | in prod                    | none; not set in compose, where the digest links to `http://localhost:3000` | The site's https address, such as `https://medi.andybernhagen.com`. Sign-in redirects and `/welcome`'s canonical address are built from it, never from the Host header ([docs/features/sign-in.md](docs/features/sign-in.md)). So do the welcome email's and daily digest's links ([docs/features/daily-digest.md](docs/features/daily-digest.md))                                 |
 | `MEDI_GOOGLE_CLIENTID`            | web              | in prod                    | none; not set in compose                                                    | Google OAuth client ID for sign-in. With the other three Google settings it turns on real Google sign-in, unless the local emulator is used                                                                                                                                                                                                                                        |
 | `MEDI_GOOGLE_CLIENTSECRET`        | web              | in prod                    | none; not set in compose                                                    | Google OAuth client secret, a secret: never commit it. Sent only to Google's token endpoint; never logged or sent to the browser                                                                                                                                                                                                                                                   |
 | `MEDI_FIREBASE_APIKEY`            | web              | in prod                    | none; not set in compose                                                    | Firebase's web API key (not a secret), used to trade Google's ID token for a Firebase ID token and to renew sessions                                                                                                                                                                                                                                                               |

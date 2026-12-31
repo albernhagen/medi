@@ -15,6 +15,8 @@ For the commands, URLs and variables see the [README](../../README.md). This pag
 6. Check sign-in: open http://localhost:3000/sign-in and sign in as `friend@example.com`; the page says you're signed in. Sign out, then try `other@example.com`; the page says it isn't invited ([docs/features/sign-in.md](../features/sign-in.md)).
 7. Check the digest: while signed in as `friend@example.com`, save an area on `/areas`. Then, from `apps/api`: `MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 go run ./cmd/digest -project demo-medi -avalanche-samples`. It prints `Sent 1 of 1 invited ...` (or `1 waiting for a forecast` before 07:30 Denver when the area's forecast for today is not out), and Mailpit (http://localhost:8025) shows one email, `Your Medi areas`, with the area's avalanche danger, key messages and weather (the summary section shows only once a summary is stored) ([docs/features/daily-digest.md](../features/daily-digest.md)).
 
+To run the whole stack with made-up data instead of the live forecast services, Claude, Gemini and YouTube, with test accounts already invited: [made-up data](../features/mock-data.md). It also starts with a [season of stored history](../features/mock-season.md) for one US and one Canadian area.
+
 Start part of the stack: `docker compose up api web` or `docker compose up firebase-emulators mailpit`.
 
 ## Stop

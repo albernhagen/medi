@@ -62,8 +62,13 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/snow/depth", app.handleGetSnowDepth)
 	// The SNOTEL stations near a point with their latest readings, for the station table (MEDI-285)
 	signedIn.GET("/snow/stations", app.handleGetSnowStations)
+	// Every snow station within 50 miles of a point, for the Maps tab (MEDI-810)
+	signedIn.GET("/snow/stations/map", app.handleGetSnowStationsMap)
 	// Snow water against normal and the season's history at the nearest SNOTEL station (MEDI-473)
 	signedIn.GET("/snow/season", app.handleGetSnowSeason)
+
+	// Everything stored about a point for each day of a range, for area history (MEDI-683, ADR-0290)
+	signedIn.GET("/history", app.handleGetHistory)
 
 	// Avalanche endpoints
 	signedIn.GET("/avalanche/forecast", app.handleGetAvalancheForecast)
@@ -95,4 +100,12 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/areas/:id/forecast-scores", app.handleGetForecastScores)
 	// The same scores at the fixed benchmark sites, for the benchmark page (MEDI-369)
 	signedIn.GET("/forecast-scores/benchmark", app.handleGetBenchmarkScores)
+
+	// Phone notifications, each user's own devices (MEDI-583, ADR-0251)
+	notifications := signedIn.Group("/push", app.requirePush)
+	notifications.GET("/key", app.handleGetPushKey)
+	notifications.GET("/devices", app.handleListDevices)
+	notifications.POST("/devices", app.handleAddDevice)
+	notifications.DELETE("/devices/:id", app.handleRemoveDevice)
+	notifications.POST("/devices/:id/test", app.limitPushTests, app.handleSendTestPush)
 }

@@ -59,7 +59,12 @@ import {
 import { LineSample, ModelKey } from "./model-key";
 import { nextTime, onMarker, type ChosenTime, type TimeEvent } from "./pinned-time";
 import { usePlotPointer } from "./plot-pointer";
+import { Held } from "./held";
+import type { Dated } from "./freshness";
+import { FreshnessLine } from "./freshness-line";
 import { HowToRead } from "./how-to-read";
+import { hourLightWord, lightCells, LONGEST_HOUR_LIGHT, type ForecastLight } from "./light";
+import { LightByDay, LightKey, LightMeanings, LightStrip, LIGHT_STRIP_PX } from "./light-strip";
 import { useStakeReport } from "./stake-link";
 import {
   endHour,
@@ -1124,24 +1129,6 @@ function MiddleDot({
 }
 
 /**
- * Text that changes with the stake, in a block that never changes height (MEDI-620). The longest
- * texts it can hold lie under it, unseen by everyone, screen readers too, so at every width the
- * block has the lines the longest one takes, also at an hour with nothing to say. With none, the
- * text is the same at every hour.
- */
-function Held({ longest, children }: { longest: readonly string[]; children: ReactNode }) {
-  if (longest.length === 0) return <>{children}</>;
-  return (
-    <span className="held">
-      <span className="held-now">{children}</span>
-      {longest.map((text) => (
-        <span key={text} className="held-longest" data-text={text} aria-hidden="true" />
-      ))}
-    </span>
-  );
-}
-
-/**
  * A large readout, such as "3.1–4.0″" or "12 mph". A zero, such as "0.0″", is drawn at the normal
  * reading size, so an empty hour doesn't shout (MEDI-303); its block keeps the large size's height.
  */
@@ -1238,7 +1225,12 @@ export function ModelCard({ models, unit = "" }: { models: ModelReading[]; unit?
 export type ProbabilityPanel =
   | { status: "loading" }
   | { status: "failed"; message: string }
-  | { status: "ready"; view: ProbabilityView };
+  | {
+      status: "ready";
+      view: ProbabilityView;
+      /** The chances' own time when it differs from the forecast's (MEDI-756), else null. */
+      at?: Dated | null;
+    };
 
 const WIND_KEY = "Thick line: wind, the middle of the models. Arrows point the way the wind blows.";
 const NO_FEELS_LIKE = "Dotted line: feels like, not given for this hour";
@@ -1337,6 +1329,11 @@ function LayerControls({
             ? panel.message
             : ensemble?.source}
       </p>
+      {panel.status === "ready" && panel.at ? (
+        <p className="field-quiet">
+          <FreshnessLine what="Chances from" at={panel.at} />
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -1540,11 +1537,14 @@ function RangeChoice({ days, onChoose }: { days: RangeDays; onChoose: (days: Ran
   );
 }
 
+const NO_LIGHT: ForecastLight = { hours: [], days: [] };
+
 export function SnowField({
   hourly: allHours,
   days,
   start,
   nights: allNights = [],
+  light = NO_LIGHT,
   startAsPhone = true,
   startWidth = PHONE_PLOT_WIDTH,
   startDays,
@@ -1555,6 +1555,7 @@ export function SnowField({
   startChoices = {},
   startNow = null,
   elevation,
+  forecastAt = null,
 }: {
   /** Every hour the page has, up to 14 days; the reader's range picks the first 3, 7 or 14. */
   hourly: HourlyForecast;
@@ -1562,6 +1563,8 @@ export function SnowField({
   start: number;
   /** Night as [from, to] in hours from the first hour: each sunset to the next sunrise. */
   nights?: [number, number][];
+  /** Bluebird to Socked in for each hour and date (MEDI-661). Without it the strip has no data. */
+  light?: ForecastLight;
   /** The layout of the first render, before the browser is measured. */
   startAsPhone?: boolean;
   /** The charts' width in px on the first render. Only tests pass this. */
@@ -1600,6 +1603,8 @@ export function SnowField({
    * it the chart draws no dashed line.
    */
   elevation?: number | undefined;
+  /** When Medi got the weather forecast, under the heading (MEDI-756). */
+  forecastAt?: Dated | null;
 }) {
   const { ref, width, phone } = usePlotSize(startAsPhone, startWidth);
   // The range: the reader's saved choice once the browser has read it, else the width's default
@@ -1759,6 +1764,7 @@ export function SnowField({
       Math.ceil(WEATHER_CELL_MIN_PX / perHour),
     );
   }, [hourly, allNights, width, hours]);
+  const lights = useMemo(() => lightCells(weather, light.hours), [weather, light]);
   const weatherNow = weatherReading(weather, hourly.precipChance, hour);
   const group = (id: ChartId, name: string): Group => ({
     id,
@@ -1807,6 +1813,11 @@ export function SnowField({
         <h2 id="field-heading">Hour by hour</h2>
         <RangeChoice days={span} onChoose={chooseRange} />
       </div>
+      {forecastAt ? (
+        <p className="field-quiet">
+          <FreshnessLine what="Weather forecast from" at={forecastAt} />
+        </p>
+      ) : null}
       <HowToRead>
         <p>
           Drag the snow stake to read every chart at that hour. Click or tap a chart to pin the
@@ -1914,7 +1925,7 @@ export function SnowField({
             plot={plot}
             reading={
               <>
-                <h3 className="row-heading">Weather</h3>
+                <h3 className="row-heading">Weather and light</h3>
                 <p className="large-reading">
                   <Held longest={LONGEST_WEATHER.words}>
                     <Shown text={weatherNow.word} />
@@ -1923,10 +1934,22 @@ export function SnowField({
                 <p className="field-quiet">
                   <Held longest={[LONGEST_WEATHER.chance]}>{weatherNow.chance}</Held>
                 </p>
+                <p className="field-quiet">
+                  <Held longest={LONGEST_HOUR_LIGHT}>
+                    Light: <Shown text={hourLightWord(light.hours[hour])} />
+                  </Held>
+                </p>
+                <LightKey />
               </>
             }
           >
             <WeatherRow frame={frame} cells={weather} />
+            <LightStrip width={frame.width} x={frame.x} cells={lights}>
+              <Midnights frame={frame} top={0} bottom={LIGHT_STRIP_PX} />
+              <NowLine frame={frame} top={0} bottom={LIGHT_STRIP_PX} />
+              <StakeLine frame={frame} top={0} bottom={LIGHT_STRIP_PX} />
+            </LightStrip>
+            <LightByDay days={light.days.slice(0, dayCells(hourly.times).length)} />
           </Row>
 
           {ensemble ? (
@@ -2260,6 +2283,7 @@ export function SnowField({
             </GroupRow>
           ) : null}
         </div>
+        <LightMeanings />
       </div>
     </>
   );

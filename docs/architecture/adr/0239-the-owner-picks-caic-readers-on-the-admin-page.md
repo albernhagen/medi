@@ -36,5 +36,6 @@ CAIC's terms prohibit automated reading. Andy accepted that risk for Andy's own 
 - Choosing a reader takes effect within a minute, with no deploy.
 - Whoever takes over the owner's Google account can choose up to 3 readers.
 - An unset setting no longer means that CAIC is never asked: the owner's choices count too.
+- The people the owner chose count as readers for the saved copies too ([ADR-0257](0257-keep-caic-regional-discussions.md)): their visit can save one, and they may read it once a page shows it. To stop the saving, turn off every switch as well as emptying the setting.
 - When someone the setting doesn't name opens a CAIC forecast, the API reads the invite list, at most once a minute for each instance.
 - Taking an email out of the setting doesn't clear a choice stored for that person. The Admin page then shows them as on, with a switch.

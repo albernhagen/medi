@@ -4,9 +4,11 @@ The Dockerfiles pin each base image by tag and digest (`image:tag@sha256:...`), 
 
 | Dockerfile            | Image                                       | Stages         |
 | --------------------- | ------------------------------------------- | -------------- |
-| `apps/api/Dockerfile` | `golang:1.25-alpine`                        | build          |
+| `apps/api/Dockerfile` | `golang:1.26-alpine`                        | build          |
 | `apps/api/Dockerfile` | `gcr.io/distroless/static-debian12:nonroot` | runtime        |
 | `apps/web/Dockerfile` | `node:24-alpine`                            | build, runtime |
+
+`apps/api/cmd/mockproviders/Dockerfile`, the test tools' image ([mock-data.md](../features/mock-data.md)), has the same two images as `apps/api/Dockerfile`. Change both files together.
 
 `compose.yaml` pins two third-party images the same way, in its `image:` lines:
 
@@ -26,7 +28,7 @@ The emulator image comes from one community maintainer (R-MEDI-19 in `docs/secur
 1. Look up each multi-platform index digest:
 
    ```sh
-   docker buildx imagetools inspect golang:1.25-alpine --format '{{json .Manifest.Digest}}'
+   docker buildx imagetools inspect golang:1.26-alpine --format '{{json .Manifest.Digest}}'
    docker buildx imagetools inspect gcr.io/distroless/static-debian12:nonroot --format '{{json .Manifest.Digest}}'
    docker buildx imagetools inspect node:24-alpine --format '{{json .Manifest.Digest}}'
    docker buildx imagetools inspect andreysenov/firebase-tools:16.0.1-node-24-slim --format '{{json .Manifest.Digest}}'
@@ -35,4 +37,4 @@ The emulator image comes from one community maintainer (R-MEDI-19 in `docs/secur
 
 2. Replace the `sha256:...` part of each matching `FROM` line (or `image:` line in `compose.yaml`) with the digest. The web Dockerfile uses `node:24-alpine` twice; both lines get the same digest.
 3. Check: `docker compose up --build`, then `docker compose ps` shows every service as `healthy`, http://localhost:4000 shows the emulator UI, http://localhost:8025 shows Mailpit, `curl -i http://localhost:8080/health` returns 200 and http://localhost:3000 serves the page.
-4. Open a PR with the changes. The `compose-smoke` CI job builds both images and runs the stack again.
+4. Open a PR with the changes. The `compose-smoke` CI job builds the images and runs the stack again, then the one with made-up data.

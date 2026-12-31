@@ -121,3 +121,16 @@ func (app *App) isCAICReader(c *gin.Context) bool {
 	}
 	return reads
 }
+
+// errNotCAICReader means the signed-in account may not read CAIC's Regional Discussion, live or saved.
+var errNotCAICReader = errors.New("this account can't read CAIC's regional discussion")
+
+// savedDiscussion returns the copy kept for a region and issue date (YYYY-MM-DD in America/Denver); found
+// is false when none was stored. Any account but a CAIC reader gets errNotCAICReader before the store is
+// read. No route calls it yet: the History view will (MEDI-673).
+func (app *App) savedDiscussion(c *gin.Context, regionID, date string) (saved avalanche.SavedDiscussion, found bool, err error) {
+	if !app.isCAICReader(c) {
+		return avalanche.SavedDiscussion{}, false, errNotCAICReader
+	}
+	return app.discussionHistory.Get(c.Request.Context(), regionID, date)
+}

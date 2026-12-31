@@ -192,7 +192,9 @@ describe("AreasTable", () => {
         glances={{ a1: ok({ ...glance, avalanche, rowDanger: 4 }) }}
       />,
     );
-    expect(html).toContain('<span class="danger-band danger-swatch-4" aria-hidden="true"></span>');
+    expect(html).toContain(
+      '<span class="row-danger-band danger-swatch-4" aria-hidden="true"></span>',
+    );
     const cell = /<td role="cell" class="col-safety">(.*?)<\/td>/.exec(html)?.[1] ?? "";
     expect(cell).toContain('<span class="danger-chip danger-swatch-2">2</span>');
     expect(plain(cell)).toContain("Today 2 Moderate");
@@ -645,5 +647,42 @@ describe("table where seven columns don't fit", () => {
     expect(container("min-width: 1041px")).toMatch(
       /\.areas-table th,\s*\.areas-table td \{\s*padding-inline: var\(--space-1\);/,
     );
+  });
+});
+
+// The forecast's band names once shared ".danger-band" with the row's strip, and each was placed 6 px
+// wide at the page's left edge, one letter a line (MEDI-739).
+describe("the row's danger strip has its own class", () => {
+  const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8").replace(
+    /\/\*[^]*?\*\//g,
+    "",
+  );
+  /** The bodies of the rules whose selector names the class, in or out of a media query. */
+  const rules = (name: string) =>
+    [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, selector]) => new RegExp(`\\.${name}(?![\\w-])`).test(selector!))
+      .map(([, , body]) => body!);
+
+  // The forecast's names now have ".danger-band-name"; ".danger-band" stays free of the strip.
+  it.each(["danger-band", "danger-band-name"])(
+    "GivenTheStylesheet_WhenRead_ThenTheClassHasOneRuleAtMostAndIsNotAbsolute: %s",
+    (name) => {
+      expect(rules(name).length).toBeLessThanOrEqual(1);
+      expect(rules(name).join()).not.toMatch(/position:\s*(absolute|fixed)/);
+    },
+  );
+
+  it("GivenARatedRow_WhenRendered_ThenItsStripHasItsOwnClassOnTheLeadingEdge", async () => {
+    const html = await streamed(
+      <AreasTable
+        areas={[area("a1", "Mesa Lakes")]}
+        glances={{ a1: ok({ ...glance, rowDanger: 4 }) }}
+      />,
+    );
+    expect(html).not.toMatch(/class="([^"]* )?danger-band[ "]/);
+    expect(html).toContain('<span class="row-danger-band danger-swatch-4" aria-hidden="true">');
+    const [strip, ...more] = rules("row-danger-band");
+    expect(more).toEqual([]);
+    expect(strip).toMatch(/position: absolute;[^}]*left: 0;\s*width: 6px;/);
   });
 });

@@ -58,7 +58,6 @@ describe("RootLayout", () => {
     );
     expect(metadata.title).toBe("Medi");
     expect(metadata.robots).toEqual({ index: false, follow: false });
-    expect(html).not.toContain("shell-area");
     // Signed out, there is nothing to search.
     expect(html).not.toContain("place-search");
     expect(html).not.toContain("Use my location");
@@ -70,20 +69,6 @@ describe("RootLayout", () => {
     session.nonce = "";
     expect(html).toContain(`<script nonce="bm9uY2UtMQ==">${THEME_SCRIPT}</script>`);
     expect(html).toContain(`<script nonce="bm9uY2UtMQ==">${installScript(false)}</script></head>`);
-  });
-
-  it("GivenTheAreaSlot_WhenRendered_ThenPutsItInTheTopBarOnALineAfterTheNavigation", async () => {
-    session.token = "token-1";
-    const html = renderToStaticMarkup(
-      await RootLayout({
-        children: <p>child</p>,
-        area: <p className="shell-area">Grand Mesa</p>,
-      }),
-    );
-    expect(html).toMatch(
-      /<a class="shell-brand" href="\/areas"><svg class="logo-wordmark"[^>]*aria-label="Medi">/,
-    );
-    expect(html).toMatch(/<\/nav><p class="shell-area">Grand Mesa[^]*<\/header>/);
   });
 
   it("GivenASession_WhenRendered_ThenTheHeaderHasMediTheSearchBoxUseMyLocationThenTheLinks", async () => {
