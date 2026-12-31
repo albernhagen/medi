@@ -40,7 +40,7 @@ Every collection is listed here, one line each. A new collection gets its line h
 - SNOTEL: the station list for 24 hours, one station's depth for an hour.
 - Per-user request counts for the rate limit. They are correct only with one API instance (ADR-0093).
 
-**Browser:** the light/dark choice is kept in localStorage.
+**Browser:** the light/dark choice is kept in localStorage, and so is the last forecast opened (`medi.lastForecast`: latitude, longitude, saved area id and elevation), which `/forecast` with no point opens again.
 
 **Terraform state** will live in the Cloud Storage bucket `<project-id>-tfstate` (ADR-0082).
 
