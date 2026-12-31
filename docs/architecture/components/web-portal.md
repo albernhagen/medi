@@ -16,7 +16,7 @@ The browser never calls the API ([ADR-0032](../adr/0032-web-calls-api-from-the-s
 
 ## App shell
 
-The root layout wraps every page in an app shell: a top bar with the search box on signed-in pages, the area header (on `/forecast`, from the layout's `@area` slot, which reads the same point and shares the page's API answer), navigation (a bottom bar on phones) and a light/dark switch whose choice stays in the browser's localStorage ([feature](../../features/app-shell.md)).
+The root layout wraps every page in an app shell: a top bar with the search box on signed-in pages, navigation (a bottom bar on phones) and a light/dark switch whose choice stays in the browser's localStorage ([feature](../../features/app-shell.md)).
 
 ## Forecast page
 

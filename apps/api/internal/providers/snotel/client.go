@@ -200,7 +200,9 @@ func (c *Client) GetDailyRecord(triplet, element, begin, end string) ([]StationD
 	return data, nil
 }
 
-// dataQuery checks the elements and builds the daily data query without its stations.
+// dataQuery checks the elements and builds the daily data query without its stations. periodRef=END asks for
+// each day's closing value. It is AWDB's default, sent so the dating rule snowpack relies on can't change
+// with the default.
 func dataQuery(elements []string, begin, end string) (url.Values, error) {
 	if len(elements) == 0 {
 		return nil, fmt.Errorf("%w: none given", ErrInvalidElement)
@@ -215,6 +217,7 @@ func dataQuery(elements []string, begin, end string) (url.Values, error) {
 	q.Set("duration", "DAILY")
 	q.Set("beginDate", begin)
 	q.Set("endDate", end)
+	q.Set("periodRef", "END")
 	return q, nil
 }
 

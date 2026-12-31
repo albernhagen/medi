@@ -2,7 +2,14 @@
 // summary, each with a link to the view that has the rest. Server components, streamed in apart from
 // the weather. A danger colour appears only on a current rating's chip, beside its word.
 import { Suspense, type ReactNode } from "react";
-import { AvalancheFrame, AvalancheLoading, AvalancheTop, Credit, NoNewForecast } from "./avalanche";
+import {
+  AvalancheFrame,
+  AvalancheLoading,
+  AvalancheTop,
+  Credit,
+  IssuedLine,
+  NoNewForecast,
+} from "./avalanche";
 import {
   avalancheShown,
   noRating,
@@ -24,7 +31,6 @@ import {
 } from "./overview";
 import { AlertsUnchecked } from "./town";
 import { alertsShown, type TownForecastResult } from "./town-forecast";
-import { formatTime } from "./view";
 import { ViewLink } from "./view-link";
 
 // --- Warnings ---
@@ -136,14 +142,13 @@ export function WarningsSlot({
 
 // --- Danger ---
 
-/** Whose forecast it is: the center, its zone, how long it runs and the original, in one line. */
+/** Whose forecast it is: the center, its zone, when it was issued and expires, and the original. */
 function CenterLine({ forecast, zone }: { forecast: ApiAvalancheForecast; zone: string }) {
   const name = zoneName(forecast);
   return (
     <p className="note quiet zone-name">
       {forecast.center.name}
-      {name ? ` · ${name}` : null}.
-      {forecast.expiresAt ? ` Expires ${formatTime(forecast.expiresAt, zone)}.` : null}{" "}
+      {name ? ` · ${name}` : null}. <IssuedLine forecast={forecast} zone={zone} />.{" "}
       <a href={forecast.forecastUrl} rel="noreferrer">
         Original forecast
       </a>

@@ -1,6 +1,6 @@
 ---
 title: The live forecast takes its point from the address, and the area header from a layout slot
-status: proposed
+status: proposed; its area header and `@area` layout slot superseded by ADR-0296
 date: 2026-12-25
 ---
 

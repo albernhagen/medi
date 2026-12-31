@@ -2293,6 +2293,13 @@ definitions:
           24 hours before its newest depth), never below 0.
         example: 4
         type: number
+      readingAt:
+        description: |-
+          ReadingAt is when the readings were taken, in UTC: for SNOTEL the midnight that ends Date at the
+          station, for a British Columbia station the hour of its newest depth (or else newest reading). Null
+          when it is not known.
+        example: "2026-12-27T08:00:00Z"
+        type: string
       url:
         example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713
         type: string

@@ -9,9 +9,13 @@ import {
 import { Cell, Measure } from "../../components/measure";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { SnowField, type ProbabilityPanel } from "./charts";
+import { chancesTime, type Dated } from "./freshness";
+import { FreshnessLine } from "./freshness-line";
+import "./freshness.css";
 import { StreamedSnowField } from "./streamed-snow-field";
 import { DayStrip } from "./day-strip-view";
-import { RightNow } from "./right-now-view";
+import type { StationReadingResult } from "./right-now";
+import { ReadingsTime, RightNow } from "./right-now-view";
 import { AreaHead } from "./area-head";
 import { AreaNav } from "./area-nav";
 import "./area-nav.css";
@@ -258,10 +262,15 @@ function Ask({
   );
 }
 
-/** The probability view for the field, or why it isn't there. */
+/**
+ * The probability view for the field, or why it isn't there. The chances have a time of their own only
+ * when it is over an hour from the forecast's (MEDI-756).
+ */
 export function probabilityPanel(
   result: ProbabilityResult | null,
   times: string[],
+  forecastAt: Dated | null = null,
+  zone = "UTC",
 ): ProbabilityPanel {
   if (!result) return { status: "failed", message: probabilityFailureText("unavailable") };
   if (!result.ok && result.failure === "rate_limited") {
@@ -270,8 +279,9 @@ export function probabilityPanel(
   }
   if (!result.ok) return { status: "failed", message: probabilityFailureText(result.failure) };
   const view = toProbabilityView(result.probabilities, times);
+  const at = chancesTime(result.probabilities.fetchedAt ?? null, forecastAt, zone);
   return view
-    ? { status: "ready", view }
+    ? { status: "ready", view, at }
     : { status: "failed", message: probabilityFailureText("out_of_step") };
 }
 
@@ -308,6 +318,7 @@ function FieldSlot({
     nights: view.nights,
     light: view.light,
     elevation: view.elevation,
+    forecastAt: view.forecastAt,
   };
   if (!panel) return <SnowField {...field} />;
   // The key starts a new field for a new point, so it never shows the last point's bands.
@@ -333,6 +344,8 @@ interface Parts {
   sources?: ReactNode;
   probabilities?: Promise<ProbabilityResult | null> | undefined;
   rightNowSnow?: ReactNode;
+  /** The nearest station's reading, for the time under the readings; null when it isn't asked for. */
+  rightNowStation?: Promise<StationReadingResult | null> | null;
 }
 
 export function LiveForecast({
@@ -356,6 +369,7 @@ export function LiveForecast({
   sources,
   probabilities,
   rightNowSnow,
+  rightNowStation = null,
 }: Parts & {
   view: ForecastView;
   now: Date;
@@ -372,13 +386,18 @@ export function LiveForecast({
   // The field's bands. A rejected promise would reach the browser as an error, so it becomes a
   // failed panel here.
   const panel = probabilities?.then(
-    (result) => probabilityPanel(result, view.hourly.times),
+    (result) => probabilityPanel(result, view.hourly.times, view.forecastAt, view.timeZone),
     () => probabilityPanel(null, view.hourly.times),
   );
   const stakeDate = view.hourly.times[fieldStart(view, chosen)]?.slice(0, 10) ?? null;
   const byModel = (
     <section id="by-model" className="by-model" aria-labelledby="by-model-heading">
       <h2 id="by-model-heading">Snow by model</h2>
+      {view.forecastAt ? (
+        <p className="note quiet">
+          <FreshnessLine what="Weather forecast from" at={view.forecastAt} />
+        </p>
+      ) : null}
       <HowToRead>
         <p>{WATER_NOTE} A dash means the model has no full day of data.</p>
       </HowToRead>
@@ -475,14 +494,15 @@ export function LiveForecast({
           ]}
           address={view.address}
           loadedAt={now.toISOString()}
+          forecastAt={view.forecastAt}
           manage={manage}
           save={saveArea}
         >
           {elevationSwitch}
-          {view.stale && view.fetched ? (
+          {view.stale ? (
             <p className="note quiet">
-              This data was fetched from Open-Meteo {view.fetched.text}, more than{" "}
-              {FORECAST_CACHE_HOURS} hours ago. Medi couldn&apos;t get newer data.
+              This forecast is more than {FORECAST_CACHE_HOURS} hours old. Medi couldn&apos;t get a
+              newer one from Open-Meteo.
             </p>
           ) : null}
         </AreaHead>
@@ -498,7 +518,20 @@ export function LiveForecast({
       <div className="area-view">
         {alerts}
 
-        {shown === "overview" ? <RightNow readings={view.rightNow} snow={rightNowSnow} /> : null}
+        {shown === "overview" ? (
+          <RightNow
+            readings={view.rightNow}
+            snow={rightNowSnow}
+            time={
+              <ReadingsTime
+                station={rightNowStation}
+                forecastAt={view.rightNow.length > 0 ? view.forecastAt : null}
+                now={now}
+                zone={view.timeZone}
+              />
+            }
+          />
+        ) : null}
 
         {danger || storm ? (
           <div className="forecast-wrap forecast-top">
@@ -618,7 +651,8 @@ export function LiveForecast({
  * - `avalanche`: the danger, short on Overview and in full in the Avalanche view.
  * - `avalancheText` (Avalanche): the AI suggestions, the center's words and the public reports.
  * - `aiSummary`, `snowpackLine` and `rightNowSnow` (Overview): a saved area's AI summary (MEDI-186),
- *   the season's percent of normal (MEDI-476) and the snow on the ground (MEDI-299).
+ *   the season's percent of normal (MEDI-476) and the snow on the ground (MEDI-299), with
+ *   `rightNowStation` for that reading's time (MEDI-756).
  * - `probabilities` (Weather): the ensemble answer the snow field waits for on its own.
  * - `nearby` and `seasonSnowpack` (Snowpack): the stations and places (MEDI-306), and the season.
  * - `accuracy` (History): the forecast accuracy table (MEDI-346).

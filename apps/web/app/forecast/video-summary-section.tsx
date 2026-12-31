@@ -3,6 +3,8 @@
 // line for each thing he says (MEDI-667), or the lines alone. It and its line in Sources stream in on
 // their own and leave nothing behind when there is no summary.
 import { Suspense } from "react";
+import { dated } from "./freshness";
+import { FreshnessLine } from "./freshness-line";
 import { videoDate, videoLines, type ApiVideoSummary } from "./video-summary";
 
 type Props = { result: Promise<ApiVideoSummary | null>; zone: string };
@@ -13,7 +15,8 @@ export function VideoSummarySection({ video, zone }: { video: ApiVideoSummary; z
     <section id="video-summary" className="video-summary" aria-labelledby="video-summary-heading">
       <h2 id="video-summary-heading">What Chris Tomer says</h2>
       <p className="note quiet">
-        Summarized by AI from his video of {videoDate(video.video.publishedAt, zone)}.{" "}
+        Summarized by AI from his video.{" "}
+        <FreshnessLine what="Video from" at={dated("video", video.video.publishedAt, zone)} />.{" "}
         <a href={video.video.url} rel="noreferrer">
           Watch it on YouTube
         </a>
