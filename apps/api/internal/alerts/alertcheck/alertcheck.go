@@ -246,7 +246,8 @@ type message struct {
 	area   Area
 	center string
 	events []Event
-	keys   []Key
+	// keys are the claims, one for each event. Once claimed, a warning's Seen may add one more.
+	keys []Key
 }
 
 // area sends the area's notification and returns what the person's email has to say of the area.
@@ -334,40 +335,53 @@ func (r *run) devices(ctx context.Context, acc *account, who slog.Attr) bool {
 	return *acc.hasDevices
 }
 
-// claim keeps the events this check won: not told before, and not told at a higher level the same day. One
-// whose record can't be read or made is left out, since sending it could tell it twice.
+// claim keeps the events this check won: neither told before nor old news. One whose record can't be read or
+// made is left out, since sending it could tell it twice.
 func (r *run) claim(ctx context.Context, m message, who slog.Attr) message {
 	won := message{area: m.area, center: m.center}
 	for i, e := range m.events {
 		key := m.keys[i]
-		if r.toldHigher(ctx, key, e.Higher, who) {
+		told, err := r.toldBy(ctx, key, e.ToldBy)
+		if err != nil {
+			r.fail("could not read an alert's record; not sending it", who, "alert", key.Alert, "route", key.Route, "error", err)
 			continue
 		}
-		ok, err := r.Sent.Claim(ctx, key)
-		if err != nil {
-			r.fail("could not claim an alert; not sending it", who, "alert", key.Alert, "route", key.Route, "error", err)
-			continue
+		ok := false
+		if !told {
+			if ok, err = r.Sent.Claim(ctx, key); err != nil {
+				r.fail("could not claim an alert; not sending it", who, "alert", key.Alert, "route", key.Route, "error", err)
+				continue
+			}
 		}
 		if ok {
 			won.events, won.keys = append(won.events, e), append(won.keys, key)
+		}
+		if e.Seen == "" || e.Seen == key.Event && !told {
+			continue
+		}
+		// Recorded for a warning told before too, so that the record is never older than a day while it holds.
+		// Only a send of this check that fails gives it back.
+		key.Event = e.Seen
+		seen, err := r.Sent.Claim(ctx, key)
+		if err != nil {
+			r.fail("could not record that a warning holds; it may be told twice", who, "route", key.Route, "error", err)
+		}
+		if ok && seen {
+			won.keys = append(won.keys, key)
 		}
 	}
 	return won
 }
 
-func (r *run) toldHigher(ctx context.Context, key Key, higher []string, who slog.Attr) bool {
-	for _, id := range higher {
+// toldBy reports whether any of the events in ids was told.
+func (r *run) toldBy(ctx context.Context, key Key, ids []string) (bool, error) {
+	for _, id := range ids {
 		key.Event = id
-		sent, err := r.Sent.Sent(ctx, key)
-		if err != nil {
-			r.fail("could not read an alert's record; not sending it", who, "alert", key.Alert, "route", key.Route, "error", err)
-			return true
-		}
-		if sent {
-			return true
+		if sent, err := r.Sent.Sent(ctx, key); err != nil || sent {
+			return sent, err
 		}
 	}
-	return false
+	return false, nil
 }
 
 // notify sends one notification and settles its claims.
@@ -377,7 +391,7 @@ func (r *run) notify(ctx context.Context, acc *account, m push.Message, keys []K
 	err := r.Phone.Notify(sctx, acc.user, m)
 	if err == nil {
 		r.report.Notifications++
-		r.Logger.Info("alerts: sent a notification", who, "alerts", len(keys))
+		r.Logger.Info("alerts: sent a notification", who, "claims", len(keys))
 		return
 	}
 	r.settle(ctx, err, keys, who)
@@ -406,7 +420,7 @@ func (r *run) email(ctx context.Context, to string, list []message, who slog.Att
 		return
 	}
 	r.report.Emails++
-	r.Logger.Info("alerts: sent an email", who, "areas", len(parts), "alerts", len(keys))
+	r.Logger.Info("alerts: sent an email", who, "areas", len(parts), "claims", len(keys))
 }
 
 func (r *run) mail(ctx context.Context, to string, parts []areaAlerts) error {
@@ -433,11 +447,11 @@ func (r *run) settle(ctx context.Context, err error, keys []Key, who slog.Attr) 
 	switch {
 	case errors.Is(err, digest.ErrDailyLimit), errors.Is(err, push.ErrDailyLimit):
 		r.report.Capped++
-		r.Logger.Warn("alerts: a daily cap is used up; the alert is not sent", who, route, "alerts", len(keys), "error", err)
+		r.Logger.Warn("alerts: a daily cap is used up; the alert is not sent", who, route, "claims", len(keys), "error", err)
 	case errors.Is(err, push.ErrNotInvited), errors.Is(err, push.ErrNoDevices):
 		r.Logger.Info("alerts: nobody to send to", who, route, "reason", err)
 	default:
-		r.fail("could not send; giving the claims back so a later check tries again", who, route, "alerts", len(keys), "error", err)
+		r.fail("could not send; giving the claims back so a later check tries again", who, route, "claims", len(keys), "error", err)
 	}
 	for _, key := range keys {
 		if err := r.Sent.Release(context.WithoutCancel(ctx), key); err != nil {
@@ -447,7 +461,8 @@ func (r *run) settle(ctx context.Context, err error, keys []Key, who slog.Attr) 
 }
 
 // morning sends the account's morning summary: one notification for every area with it on, once their
-// avalanche forecasts are out or the digest's cutoff has passed.
+// avalanche forecasts are out or the digest's cutoff has passed. Before the cutoff it waits for an area in
+// quiet hours; from then on it goes without that area's danger and says so.
 func (r *run) morning(ctx context.Context, acc *account, who slog.Attr) {
 	var chosen []Area
 	for _, a := range acc.areas {
@@ -464,20 +479,25 @@ func (r *run) morning(ctx context.Context, acc *account, who slog.Attr) {
 		return
 	}
 	day, late := digest.Day(now), digest.PastCutoff(now, r.Cutoff)
-	zones := make([]*time.Location, len(chosen))
+	zones, list := make([]*time.Location, len(chosen)), make([]morningArea, len(chosen))
 	for i, a := range chosen {
 		if zones[i], err = r.zone(a); err != nil {
 			r.fail("could not tell an area's time zone; no morning summary", who, "error", err)
 			return
 		}
-		if Quiet(now, zones[i]) {
+		list[i] = morningArea{name: a.Name, quiet: Quiet(now, zones[i])}
+		if list[i].quiet && !late {
 			return
 		}
 	}
-	list := make([]morningArea, len(chosen))
+	if !slices.ContainsFunc(list, func(a morningArea) bool { return !a.quiet }) {
+		return
+	}
 	for i, a := range chosen {
+		if list[i].quiet {
+			continue
+		}
 		l := r.look(a)
-		list[i] = morningArea{name: a.Name}
 		list[i].unread, list[i].notOut = awaited(day, l)
 		if (list[i].unread || list[i].notOut) && !late {
 			return
@@ -497,7 +517,9 @@ func (r *run) morning(ctx context.Context, acc *account, who slog.Attr) {
 		return
 	}
 	for i, a := range chosen {
-		list[i].snow = r.snow(ctx, a, who)
+		if !list[i].quiet {
+			list[i].snow = r.snow(ctx, a, who)
+		}
 	}
 	link := r.Portal + "/areas"
 	if len(chosen) == 1 {

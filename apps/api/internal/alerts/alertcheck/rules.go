@@ -29,9 +29,12 @@ type Event struct {
 	// ID names the event, so that it is sent once: the area's date and level, the warning, or the forecast's
 	// publish time.
 	ID string
-	// Higher are the IDs of the same day's higher danger levels. Someone told one of those is not told this
-	// one: a fall is no alert.
-	Higher []string
+	// ToldBy are the IDs of events that make this one old news. For danger, the same day's higher levels: a fall
+	// is no alert. For a warning whose text can't be read, a warning told the day before.
+	ToldBy []string
+	// Seen is a second ID recorded for a warning on each day it holds. A later check that can't read the
+	// warning's text, and so not which one it is, then still knows that a warning was told.
+	Seen string
 	// Text is the sentence that tells it.
 	Text string
 }
@@ -57,7 +60,7 @@ func Due(choices alerts.Choices, f *avalanche.AvalancheForecast, now time.Time, 
 	if wanted(alerts.AvalancheWarning) {
 		for _, n := range f.Notices {
 			if n.Kind == avalanche.NoticeWarning {
-				out = append(out, Event{Type: alerts.AvalancheWarning, ID: warningID(n, date), Text: "Avalanche warning in effect."})
+				out = append(out, warning(n, now.In(zone)))
 			}
 		}
 	}
@@ -80,7 +83,7 @@ func danger(date string, level avalanche.DangerLevel, g avalanche.DangerGlance) 
 	id := func(l avalanche.DangerLevel) string { return date + "/" + strconv.Itoa(int(l)) }
 	e := Event{Type: alerts.Danger, ID: id(level)}
 	for l := level + 1; l <= avalanche.DangerExtreme; l++ {
-		e.Higher = append(e.Higher, id(l))
+		e.ToldBy = append(e.ToldBy, id(l))
 	}
 	e.Text = "Avalanche danger"
 	if today := g.Today.Highest(); today.Rated() {
@@ -99,16 +102,21 @@ func danger(date string, level avalanche.DangerLevel, g avalanche.DangerGlance) 
 // dangerWords is a level as its number and word, such as "3 Considerable".
 func dangerWords(l avalanche.DangerLevel) string { return strconv.Itoa(int(l)) + " " + l.String() }
 
-// warningID names a warning by the source's ID, or by its text when the source gives none, as Avalanche
-// Canada. With neither, since the text could not be read, it is named by the day: the person may then hear of
-// one warning a second time, which is better than not at all.
-func warningID(n avalanche.Notice, date string) string {
+// warning names a warning by the source's ID, or by its text when the source gives none, as Avalanche Canada.
+// With neither, since the text could not be read, it is named by the day, and is old news when a warning was
+// told that day or the day before. A new warning is then told once its text can be read. One first told
+// without its text may be told a second time, which is better than not at all.
+func warning(n avalanche.Notice, day time.Time) Event {
+	named := func(day time.Time) string { return "day/" + day.Format(time.DateOnly) }
+	e := Event{Type: alerts.AvalancheWarning, ID: named(day), Seen: named(day), Text: "Avalanche warning in effect."}
 	switch {
 	case n.ID != "":
-		return "id/" + n.ID
+		e.ID = "id/" + n.ID
 	case n.Content != "":
 		sum := sha256.Sum256([]byte(n.Content))
-		return "text/" + hex.EncodeToString(sum[:])
+		e.ID = "text/" + hex.EncodeToString(sum[:])
+	default:
+		e.ToldBy = []string{named(day.AddDate(0, 0, -1))}
 	}
-	return "day/" + date
+	return e
 }

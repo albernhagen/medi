@@ -16,9 +16,9 @@ People choose alerts for each saved area ([ADR-0250](0250-alert-choices-on-the-a
 - **One Firestore document for each thing told**, `alertSent/{SHA-256 of person, account, area, alert, route, event}`, created before the send and deleted when the send fails. The create is atomic, as for the daily email ([ADR-0090](0090-digest-sent-record-claimed-in-firestore.md)), so of two checks at once one sends. Both now use one function, `CreateOnce` in `internal/firestorerest`.
 - **What counts as one event:**
   - Danger: the area's date and the level, the highest of today and tomorrow. A rise the same day is a new event. A fall is none: before a claim the check looks for a higher level's record that day.
-  - Avalanche warning: avalanche.org's ID for it, or a hash of its text for Avalanche Canada, which gives none. A warning whose text can't be read is named by the day.
+  - Avalanche warning: avalanche.org's ID for it, or a hash of its text for Avalanche Canada, which gives none. A warning whose text can't be read is named by the day. A warning with an ID or text also gets that day's record, on each day it holds, and an unread one is not told when that day or the day before has one. So a failed read never repeats a warning.
   - New forecast: its publish time.
-  - Morning summary: the digest's day, once for an account.
+  - Morning summary: the digest's day, once for an account. From the digest's cutoff it no longer waits for an area still in quiet hours and says that it left that area out.
 - **Quiet hours come before the claim**, so what still holds at 06:00 goes out then with nothing kept for later.
 - **Alert emails have a cap of 20 a UTC day** (`alertSends`), counted before the shared 50. Resend's idempotency key is made from the email's content, so a send repeated after a lost answer arrives once.
 - **No Open-Meteo or Claude.** The snow in the phone's morning summary is worked out from an answer already saved in Firestore ([ADR-0115](0115-open-meteo-answers-and-daily-count-in-firestore.md)). The packages hold no client that could fetch one.
@@ -29,6 +29,8 @@ People choose alerts for each saved area ([ADR-0250](0250-alert-choices-on-the-a
 - An alert is lost when the process is killed between the claim and the send. The daily email has the same gap.
 - A person who turns an alert on is told at the next check what already holds then, once.
 - Someone whose warning could not be read at first can hear of it a second time once its text can be read. That is better than missing it.
+- A new warning that can't be read, within a day of an earlier one, is told only once its text can be read.
+- Until the all-day job exists, the phone summary never has an Alaskan or Hawaiian area's danger, and someone with only such areas gets no summary: the last check runs at 07:30 Colorado time.
 - Zones whose center publishes only on its own page, as in Utah, get no danger alert: avalanche.org gives one rating there and does not say for which day.
 - Records stay in `alertSent`, a few bytes each. About 10 people with a few areas each make some thousands a season.
 

@@ -13,7 +13,8 @@ One in, one out: adds a command and two Firestore collections. Nothing goes, bec
 | New avalanche forecast (`newForecast`)                               | The center published a forecast that has not been told yet                                                      |
 | Morning summary on the phone (`daily`, [its email](daily-digest.md)) | Once a morning, when the forecast of every chosen area is out, or at the digest's cutoff (07:30 America/Denver) |
 
-- **Once.** A repeat of the same danger level on the same day is not told again. A rise is, from 3 to 4 for example. A fall is not. The next day counts anew.
+- **Once.** A repeat of the same danger level on the same day is not told again. A rise is, from 3 to 4 for example. A fall is not. The next day counts anew. A warning is told once however many days it holds.
+- **A US warning whose text can't be read** is told when no warning was told for the area that day or the day before. Otherwise Medi can't tell the old warning from a new one, so it waits until the text can be read.
 - **No danger alert** when the forecast has expired, has no rating, says "early season" or can't be read. Nor for a zone whose center publishes only on its own page, such as Utah's: its one rating names no day.
 - **Quiet hours:** from 21:00 to 06:00 in the area's own time zone nothing goes. What still holds at 06:00 goes then.
 - **Grouped:** everything new for a person in one check is one email, and one notification for each area.
@@ -36,7 +37,7 @@ Morning summary: danger and 24-hour snow
 Red Mountain Pass 3 Considerable, 2 to 9 in. Berthoud Pass 2 Moderate. Alta: no danger rating today.
 ```
 
-At the cutoff, an area whose forecast is missing says `avalanche forecast not out yet` or `avalanche forecast could not be read`. The summary waits until it is 06:00 in every chosen area's time zone, and never goes after noon America/Denver. When not every area fits in a notification, it ends with how many are left.
+At the cutoff, an area whose forecast is missing says `avalanche forecast not out yet` or `avalanche forecast could not be read`. Before the cutoff the summary waits until it is 06:00 in every chosen area's time zone. From the cutoff on it goes for the areas where it is, and says of the others `left out, still quiet hours there`. It never goes after noon America/Denver. When not every area fits in a notification, it ends with how many are left.
 
 ## Limits
 

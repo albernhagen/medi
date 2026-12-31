@@ -267,6 +267,52 @@ func TestRun_GivenAWarningAndANewForecast_ThenEachOnceAndGrouped(t *testing.T) {
 	}
 }
 
+func TestRun_GivenAWarningTold_ThenACheckThatCantReadItsTextDoesNotTellItAgain(t *testing.T) {
+	w := newWorld()
+	w.areas["uid-1"] = []alertcheck.Area{area("Alta", 40.6, on{alerts.AvalancheWarning: both})}
+	once := alertcheck.Report{Emails: 1, Notifications: 1}
+	for _, step := range []struct {
+		name string
+		day  int
+		id   string // "" when the text could not be read
+		want alertcheck.Report
+	}{
+		{"read and told", 0, "101", once},
+		{"not read later that day", 0, "", alertcheck.Report{}},
+		{"not read the next day", 1, "", alertcheck.Report{}},
+		{"not read the day after", 2, "", alertcheck.Report{}},
+		{"read again", 3, "101", alertcheck.Report{}},
+		{"not read once more", 4, "", alertcheck.Report{}},
+		{"a new warning is read", 4, "102", once},
+		{"not read, days after the last warning", 9, "", once},
+		{"not read the day after that", 10, "", alertcheck.Report{}},
+	} {
+		w.now = at(9, 0).AddDate(0, 0, step.day)
+		f := rated(at(6, 0).AddDate(0, 0, step.day), 4, 4)
+		f.Notices = []avalanche.Notice{{Kind: avalanche.NoticeWarning, ID: step.id}}
+		w.forecasts[40.6] = f
+		if r := w.check(t); r != step.want {
+			t.Errorf("%s: %+v, want %+v", step.name, r, step.want)
+		}
+	}
+}
+
+func TestRun_GivenAWarningWhoseSendFails_ThenACheckThatCantReadItsTextStillTellsIt(t *testing.T) {
+	w := newWorld()
+	w.areas["uid-1"] = []alertcheck.Area{area("Alta", 40.6, on{alerts.AvalancheWarning: both})}
+	f := rated(at(6, 0), 4, 4)
+	f.Notices = []avalanche.Notice{{Kind: avalanche.NoticeWarning, ID: "101"}}
+	w.forecasts[40.6] = f
+	w.mailErr, w.pushErr = errors.New("Resend answered 500"), push.ErrSendFailed
+	if w.check(t); len(w.claims) != 0 {
+		t.Fatalf("claims left after the sends failed: %v", w.claims)
+	}
+	w.mailErr, w.pushErr, f.Notices[0].ID = nil, nil, ""
+	if r := w.check(t); r != (alertcheck.Report{Emails: 1, Notifications: 1}) {
+		t.Errorf("report %+v", r)
+	}
+}
+
 func TestRun_GivenQuietHours_ThenNothingIsClaimedAndWhatStillHoldsGoesAtSix(t *testing.T) {
 	w := newWorld()
 	w.areas["uid-1"] = []alertcheck.Area{area("Mount Shasta", 41.4, on{alerts.Danger: both, alerts.AvalancheWarning: both, alerts.Daily: phoneOnly})}
@@ -457,6 +503,38 @@ func TestMorning_GivenAForecastNotOut_ThenItWaitsForTheCutoffAndNeverGoesInTheAf
 	w.now = at(12, 0)
 	if w.check(t); len(w.pushed) != 0 {
 		t.Errorf("at noon: %+v", w.pushed)
+	}
+}
+
+func TestMorning_GivenAnAreaInQuietHours_ThenFromTheCutoffTheOthersGoWithoutIt(t *testing.T) {
+	w := newWorld()
+	alaska := area("Turnagain Pass", 60.8, on{alerts.Daily: phoneOnly})
+	w.areas["uid-1"] = []alertcheck.Area{area("Red Mountain Pass", 37.9, on{alerts.Daily: phoneOnly}), alaska}
+	w.zones = map[float64]string{60.8: "America/Anchorage"}
+	w.forecasts[37.9], w.forecasts[60.8] = rated(at(5, 0), 3, 3), rated(at(5, 0), 4, 4)
+	w.now = at(7, 15)
+	if r := w.check(t); r != (alertcheck.Report{}) || len(w.claims) != 0 {
+		t.Fatalf("before the cutoff: %+v", r)
+	}
+	w.now = at(7, 30) // 05:30 in Alaska
+	if r := w.check(t); r != (alertcheck.Report{Notifications: 1}) ||
+		w.pushed[0].Body != "Red Mountain Pass 3 Considerable. Turnagain Pass: left out, still quiet hours there." || w.reads != 1 || w.snowReads != 1 {
+		t.Fatalf("at the cutoff: %+v, %+v", r, w.pushed)
+	}
+	w.now = at(8, 0) // 06:00 in Alaska
+	if r := w.check(t); r != (alertcheck.Report{}) {
+		t.Errorf("again the same morning: %+v", r)
+	}
+
+	// With every area in quiet hours it waits for the first to leave them.
+	w.areas["uid-1"], w.claims, w.pushed = []alertcheck.Area{alaska}, map[alertcheck.Key]bool{}, nil
+	w.now = at(7, 30)
+	if r := w.check(t); r != (alertcheck.Report{}) || len(w.claims) != 0 {
+		t.Errorf("only an area in quiet hours: %+v", r)
+	}
+	w.now = at(8, 0)
+	if w.check(t); len(w.pushed) != 1 || w.pushed[0].Body != "Turnagain Pass 4 High." {
+		t.Errorf("at 06:00 there: %+v", w.pushed)
 	}
 }
 

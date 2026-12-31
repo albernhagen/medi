@@ -123,6 +123,8 @@ type morningArea struct {
 	today avalanche.DangerLevel
 	// unread is true when the forecast could not be read; notOut when it is not out yet, past the cutoff.
 	unread, notOut bool
+	// quiet is true when it is quiet hours in the area's time zone, so the summary leaves its forecast out.
+	quiet bool
 	// snow is nil when Medi has no saved forecast for the area.
 	snow *SnowRange
 }
@@ -131,6 +133,8 @@ type morningArea struct {
 func (a morningArea) text() string {
 	out := clean(a.name)
 	switch {
+	case a.quiet:
+		out += ": left out, still quiet hours there"
 	case a.today.Rated():
 		out += " " + dangerWords(a.today)
 	case a.unread:

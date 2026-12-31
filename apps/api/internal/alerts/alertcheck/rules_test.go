@@ -115,8 +115,8 @@ func TestDue_Danger(t *testing.T) {
 	if got := Due(choose(nil), forecast(5, 5), at(9, 0), denver); len(got) != 0 {
 		t.Errorf("with every alert off: %+v", got)
 	}
-	if got := Due(dangerFrom(3), forecast(3, 3), at(9, 0), denver); !slices.Equal(got[0].Higher, []string{"2026-12-30/4", "2026-12-30/5"}) {
-		t.Errorf("the higher levels are %v", got[0].Higher)
+	if got := Due(dangerFrom(3), forecast(3, 3), at(9, 0), denver); !slices.Equal(got[0].ToldBy, []string{"2026-12-30/4", "2026-12-30/5"}) {
+		t.Errorf("the higher levels are %v", got[0].ToldBy)
 	}
 }
 
