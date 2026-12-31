@@ -30,6 +30,7 @@ Until this is done, a PR that changes `infra/` gets no plan.
 - **A private setting,** such as the alert address, is in the secret `TFVARS`. GitHub never shows a secret again, so keep your own copy of `terraform.tfvars`. Paste the whole new text into both environments, `plan` and `apply`, under Settings, [Environments](https://github.com/albernhagen/medi/settings/environments). Then run Terraform apply from Actions and approve it.
 - **A new value for an app secret,** such as the Claude key: add a version in [Secret Manager](https://console.cloud.google.com/security/secret-manager), then run [Deploy](https://github.com/albernhagen/medi/actions/workflows/deploy-prod.yml) from Actions.
 
+- **A new key for phone notifications** signs every device out of them, so first read [replace-push-key.md](replace-push-key.md).
 - **A new Gemini key:** save it as the repository secret `GEMINI_API_KEY` under Settings, [Actions secrets](https://github.com/albernhagen/medi/settings/secrets/actions), then run Deploy from Actions.
 
 Don't change settings in the Google Cloud console: the next deploy overwrites them.

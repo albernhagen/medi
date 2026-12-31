@@ -21,3 +21,5 @@ Terraform never picks the running image: `.github/workflows/deploy-prod.yml` bui
 A deploy that brings server errors goes back on its own, alerts go out by email, the database is backed up daily, and a workflow takes the site offline at $20 a month ([ADR-0111](../adr/0111-alerts-backups-rollback-and-a-spending-stop.md), [runbook](../../runbooks/alerts.md)).
 
 A second Cloud Run job, `medi-video-forecast`, runs `apps/api/cmd/videoforecast` hourly in the morning as its own account; its Gemini key is copied from GitHub by each deploy and Terraform makes its YouTube key ([ADR-0153](../adr/0153-video-job-and-how-its-two-keys-get-there.md)).
+
+The key that signs phone notifications is made by the first deploy after its secret exists, and never replaced by a later one ([ADR-0283](../adr/0283-the-deploy-makes-the-push-signing-key-once.md), [runbook](../../runbooks/replace-push-key.md)).
