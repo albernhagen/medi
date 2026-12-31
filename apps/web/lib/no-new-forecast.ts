@@ -2,14 +2,17 @@
 // (Andy, 2026-12-30): the center simply hasn't posted a new one, so say that and the day of the last.
 // The API's avalanche.NoNewForecast writes the same sentence for the daily email.
 
-/** The calendar day of a time in a zone, YYYY-MM-DD, or "" when the time or the zone is no good. */
-export function dayIn(iso: string, zone: string): string {
+/**
+ * The calendar day of a time in a zone, the device's own unless one is given: YYYY-MM-DD, or "" when
+ * the time or the zone is no good.
+ */
+export function dayIn(iso: string, zone?: string): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "";
   try {
     // en-CA writes dates as YYYY-MM-DD.
     return new Intl.DateTimeFormat("en-CA", {
-      timeZone: zone,
+      ...(zone ? { timeZone: zone } : {}),
       year: "numeric",
       month: "2-digit",
       day: "2-digit",

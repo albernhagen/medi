@@ -1406,6 +1406,8 @@ function glanceWeatherOf(value: unknown): ApiGlanceWeather | undefined {
     next3d: snowRangeOf(value.next3d),
     next7d: snowRangeOf(value.next7d),
     days: Array.isArray(value.days) ? value.days.slice(0, GLANCE_DAYS).map(glanceDayOf) : [],
+    // A kept page tells by it when the area's day has ended (MEDI-651).
+    timeZone: shortText(value.timeZone, 64) ?? "",
   };
 }
 

@@ -462,6 +462,10 @@ export function dayHeading(date: string | null, fallback: string, today: string 
   return words;
 }
 
+/** A day's heading with no "Today" or "Tomorrow", for when that day has passed (MEDI-651). */
+export const datedHeading = (heading: string): string =>
+  heading.replace(/^(?:Today|Tomorrow), /, "");
+
 /** What a warning, watch or bulletin is called. They mean different things, so each has its own words. */
 const NOTICE_TITLES: Record<Exclude<NoticeKind, "info">, string> = {
   warning: "Avalanche warning",

@@ -60,6 +60,11 @@ test("GivenPagesLoadedBefore_WhenThereIsNoSignal_ThenTheyOpenWithTheirAgeAndSign
   await page.goto("/areas");
   await expect(banner(page)).toHaveText(LOADED("forecasts"));
   await expect(page.locator(".areas-table .danger-chip").first()).toBeVisible();
+  await page
+    .getByRole("button", { name: /more elevation/ })
+    .first()
+    .click();
+  await expect(page.locator(".areas-table .area-elevation").first()).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("kept-areas.png"), fullPage: true });
 
   // From the kept Areas page to the kept forecast, asked for at another of its views.

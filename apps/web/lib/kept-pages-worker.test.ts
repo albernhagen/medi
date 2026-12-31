@@ -256,6 +256,16 @@ describe("a page with no kept copy", () => {
     arrive(page(AREAS_PAGE));
     expect(await (await answer!).text()).toContain("all areas");
   });
+
+  it("GivenASlowNetwork_WhenItFailsInTheEnd_ThenMediSaysItWasntLoadedHere", async () => {
+    const { ask, answers, slow } = worker();
+    let fail: (error: Error) => void = () => {};
+    answers.set("/areas", () => new Promise((_done, refuse) => (fail = refuse)));
+    const { answer } = ask("/areas");
+    await slow();
+    fail(new TypeError("Failed to fetch"));
+    expect(await (await answer!).text()).toContain("wasn't loaded on this device before");
+  });
 });
 
 describe("what is kept", () => {
@@ -370,6 +380,39 @@ describe("when the session changes", () => {
     const { settled } = ask(path, { headers: { rsc: "1" }, ...how });
     await settled();
     expect(kept()).toEqual([]);
+  });
+
+  /** A page's redirect as a worker gets it: a type, and nothing else. */
+  const redirect = () =>
+    Object.defineProperties(new Response(null), {
+      type: { value: "opaqueredirect" },
+      status: { value: 0 },
+      ok: { value: false },
+      clone: { value: redirect },
+    });
+
+  it.each(["/areas", forecastPath("a1")])(
+    "GivenAKeptPageShownForASlowNetwork_WhenTheLateAnswerFor %s SendsToSignIn_ThenAllAreDeleted",
+    async (path) => {
+      const { ask, answers, slow, kept, asked } = await withKept();
+      let arrive: (response: Response) => void = () => {};
+      answers.set(path, () => new Promise((done) => (arrive = done)));
+      asked.length = 0;
+      const { answer, settled } = ask(path);
+      await slow();
+      expect(await (await answer!).text()).toContain("data-kept-slow");
+      arrive(redirect());
+      await settled();
+      expect(kept()).toEqual([]);
+      expect(asked).toEqual([path]);
+    },
+  );
+
+  it("GivenAPageThatRedirectsElsewhere_WhenItsAnswerComes_ThenTheKeptPagesStay", async () => {
+    const { ask, answers, kept } = await withKept();
+    answers.set("/search?q=39.1,-107.6", async () => redirect());
+    await ask("/search?q=39.1,-107.6").settled();
+    expect(kept()).toHaveLength(2);
   });
 
   it("GivenASignedInPerson_WhenTheyOpenTheAccountPage_ThenTheirPagesStay", async () => {

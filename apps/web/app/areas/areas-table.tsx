@@ -12,7 +12,7 @@
 import { Fragment, Suspense, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Measure } from "../../components/measure";
-import { useKeptNow } from "../../lib/kept-pages-browser";
+import { keptAt, useKeptNow } from "../../lib/kept-pages-browser";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { useAreaChoice } from "./area-choice";
 import { areaForecastPath, type ApiArea } from "./areas";
@@ -375,8 +375,10 @@ function AreaCell({
  * its own snow under the table's columns. No danger band, tag or place on the map of its own.
  */
 function ElevationRow({ area, row, scale }: { area: ApiArea; row: SubRow; scale: number }) {
+  // As in AreaRow: a kept page hides every row that hasn't been checked.
+  const checked = useKeptNow() !== null;
   return (
-    <tr role="row" className="area-elevation">
+    <tr role="row" className="area-elevation" data-checked={checked || undefined}>
       <th scope="row" role="rowheader" className="col-area">
         <span className="visually-hidden">{area.name}, </span>
         {row.heading}
@@ -408,7 +410,7 @@ interface RowProps {
 
 /** A row whose glance came back: every column's numbers or words, then its open sub-rows. */
 function GlanceRow({ area, result: sent, scale, elevations }: RowProps & { result: GlanceResult }) {
-  const result = glanceAt(sent, useKeptNow());
+  const result = glanceAt(sent, useKeptNow(), keptAt());
   if (!result.ok && "failure" in result) {
     // The user's per-minute API limit held this row back (MEDI-487): say so once across the row.
     return (
@@ -581,7 +583,7 @@ export function AreasTable({
   const rows = areas.map((area) => ({
     area,
     result: loaded[area.id]
-      ? glanceAt(loaded[area.id]!, now)
+      ? glanceAt(loaded[area.id]!, now, keptAt())
       : glances[area.id]
         ? null
         : ({ ok: false } as const),

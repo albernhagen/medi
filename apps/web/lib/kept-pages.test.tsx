@@ -1,12 +1,20 @@
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { zonesAt, type MapZone } from "../app/areas/areas-map";
+import { ratingsAreOver, zonesAt, type MapZone } from "../app/areas/areas-map";
 import { mountOnFakeDom, type FakePage } from "../app/areas/fake-dom";
-import { glanceAt, type ApiGlance, type GlanceAvalancheStatus } from "../app/areas/glance";
+import { AreasTable } from "../app/areas/areas-table";
+import { goodSnowReason } from "../app/areas/compare";
+import {
+  glanceAt,
+  type ApiBandDangers,
+  type ApiGlance,
+  type GlanceAvalancheStatus,
+} from "../app/areas/glance";
 import type { AvalancheResult } from "../app/forecast/avalanche-forecast";
+import { DangerChipSlot, DayName } from "../app/forecast/avalanche";
 import { whileForecastValid } from "../app/forecast/while-valid";
-import { isOver, keptText } from "./kept-pages";
+import { daysSince, isOver, keptText } from "./kept-pages";
 import { endKept, noteLoad } from "./kept-pages-browser";
 import { AreasMark, ForecastMark } from "./kept-pages-mark";
 
@@ -40,11 +48,22 @@ it("GivenARatingsEnd_ThenItIsOverFromThatMoment_AndAlwaysWithoutOne", () => {
   );
 });
 
+it("GivenAZone_ThenItsMidnightsAreCounted_AndTheDevicesForOneMediCantRead", () => {
+  const days = (hours: number, zone?: string) => daysSince(AT, AT + hours * HOUR, zone);
+  // Loaded at 6:55 PM in Denver, and 5:55 PM in Los Angeles.
+  expect([days(5, "America/Denver"), days(6, "America/Denver")]).toEqual([0, 1]);
+  expect([days(6, "America/Los_Angeles"), days(7, "America/Los_Angeles")]).toEqual([0, 1]);
+  expect([days(30, "America/Denver"), days(-24, "America/Denver")]).toEqual([2, -1]);
+  expect(days(24, "Nowhere/Here")).toBe(1);
+});
+
 describe("glanceAt", () => {
   const result = (status: GlanceAvalancheStatus, expiresAt: string | null) => ({
     ok: true as const,
     glance: {
       rowDanger: 4,
+      goodSnow: { reason: "6″ of snow" },
+      weather: { status: "ok", days: [], timeZone: "America/Denver" },
       avalanche: {
         status,
         expiresAt,
@@ -66,7 +85,7 @@ describe("glanceAt", () => {
   it.each(["rated", "link_only", "summary", "no_rating", "early_season"] as const)(
     "GivenAKept %s Forecast_WhenItsTimeHasPassed_ThenNoRatingAndTheDayOfTheLast",
     (status) => {
-      const { glance } = glanceAt(result(status, end), AT) as { glance: ApiGlance };
+      const { glance } = glanceAt(result(status, end), AT, AT - HOUR) as { glance: ApiGlance };
       expect(glance.rowDanger).toBeNull();
       expect(glance.avalanche).toMatchObject({
         status: "expired",
@@ -80,13 +99,73 @@ describe("glanceAt", () => {
   );
   it("GivenItIsStillValid_OrThePageIsFromTheNetwork_ThenItStaysAsSent", () => {
     const sent = result("rated", end);
-    expect(glanceAt(sent, AT - 1)).toBe(sent);
-    expect(glanceAt(sent, null)).toBe(sent);
+    expect(glanceAt(sent, AT - 1, AT - HOUR)).toBe(sent);
+    expect(glanceAt(sent, null, null)).toBe(sent);
   });
   it("GivenNoForecastToEnd_ThenItStaysAsSent", () => {
     const sent = result("no_zone", null);
-    expect(glanceAt(sent, AT)).toBe(sent);
+    expect(glanceAt(sent, AT, AT - HOUR)).toBe(sent);
   });
+
+  /** Loaded at 6 PM on Monday and valid to 4:30 PM on Tuesday, as Colorado's are. */
+  const LOADED = Date.parse("2026-12-29T01:00:00Z");
+  const UNTIL = "2026-12-29T23:30:00Z";
+  const evening = (
+    today: ApiBandDangers | null,
+    tomorrow: ApiBandDangers | null,
+    level = 2,
+  ): { ok: true; glance: ApiGlance } => {
+    const { glance } = result("rated", UNTIL);
+    const avalanche = { ...glance.avalanche, today, tomorrow, level, warning: false };
+    const days = ["28", "29", "30"].map((day) => ({ date: `2026-12-${day}` }));
+    const weather = { ...glance.weather, days } as ApiGlance["weather"];
+    return { ok: true, glance: { ...glance, avalanche, weather, rowDanger: level } };
+  };
+  const all = (level: number): ApiBandDangers => ({ above: level, near: level, below: null });
+  const tuesday = Date.parse("2026-12-29T15:00:00Z");
+
+  it("GivenLowDangerAndGoodSnow_WhenTheForecastIsOver_ThenThereIsNoGoodSnowTag", () => {
+    const sent = evening(all(1), all(2));
+    expect(goodSnowReason(sent.glance)).toBe("6″ of snow");
+    const later = glanceAt(sent, Date.parse(UNTIL), Date.parse(UNTIL) - HOUR);
+    expect(later.ok && later.glance.avalanche.status).toBe("expired");
+    expect(later.ok && goodSnowReason(later.glance)).toBeNull();
+  });
+
+  it("GivenAnEveningForecast_WhenOpenedTheNextMorning_ThenTomorrowsRatingIsTodays", () => {
+    const { glance } = glanceAt(evening(null, all(4), 4), tuesday, LOADED) as { glance: ApiGlance };
+    expect(glance.avalanche).toMatchObject({
+      status: "rated",
+      level: 4,
+      day: "today",
+      today: all(4),
+      tomorrow: null,
+      problems: ["Wind Slab"],
+    });
+    expect(glance).toMatchObject({ rowDanger: 4, goodSnow: null });
+    expect(glance.weather.days.map(({ date }) => date)).toEqual(["2026-12-29", "2026-12-30"]);
+  });
+
+  it.each([
+    ["only the day that has passed was rated", tuesday, null],
+    ["two days have passed", Date.parse("2026-12-30T15:00:00Z"), all(3)],
+    ["the clock was set back", LOADED - 24 * HOUR, all(3)],
+  ])(
+    "GivenAForecastStillValid_WhenItIsLaterAnd %s_ThenNoOldRatingShows",
+    (_name, now, tomorrow) => {
+      const sent = evening(all(3), tomorrow, 3);
+      sent.glance.avalanche.expiresAt = "2027-01-02T00:00:00Z";
+      const { glance } = glanceAt(sent, now, LOADED) as { glance: ApiGlance };
+      expect(glance.rowDanger).toBeNull();
+      expect(glance.avalanche).toMatchObject({
+        status: "no_rating",
+        level: null,
+        today: null,
+        tomorrow: null,
+        problems: [],
+      });
+    },
+  );
 });
 
 it("GivenKeptZones_ThenOnlyARatingStillValidShows", () => {
@@ -103,9 +182,22 @@ it("GivenKeptZones_ThenOnlyARatingStillValidShows", () => {
     sources: [],
     zones: [zone(new Date(AT + 1).toISOString()), zone(new Date(AT).toISOString()), zone(null)],
   };
-  const shown = zonesAt(zones, AT);
+  const shown = zonesAt(zones, AT, AT - 1);
   expect(shown.ok && shown.zones.map(({ danger }) => danger)).toEqual([3, null, null]);
-  expect(zonesAt(zones, null)).toBe(zones);
+  expect(zonesAt(zones, null, null)).toBe(zones);
+  // Still valid, but it was for the day before.
+  const nextDay = { ...zones, zones: [zone(new Date(AT + 48 * HOUR).toISOString())] };
+  const later = zonesAt(nextDay, AT + 24 * HOUR, AT);
+  expect(later.ok && later.zones[0]!.danger).toBeNull();
+
+  expect(ratingsAreOver(zones, shown)).toBe(false);
+  expect(ratingsAreOver(nextDay, later)).toBe(true);
+  // Off-season, or with no zones, there was never a rating to be out of date.
+  const unrated = { ...zones, zones: [{ ...zone(null), danger: null }] };
+  const none = { ...zones, zones: [] };
+  for (const sent of [unrated, none]) {
+    expect(ratingsAreOver(sent, zonesAt(sent, AT, AT - 1))).toBe(false);
+  }
 });
 
 describe("the mark the service worker reads", () => {
@@ -192,6 +284,83 @@ describe("a part that goes by the avalanche forecast", () => {
     await act(async () => vi.advanceTimersByTime(HOUR));
     expect(shown()).toMatchObject({ expired: true });
     act(() => endKept());
+  });
+
+  const draws = async (node: ReactNode) => {
+    fake = await mountOnFakeDom();
+    Object.assign(document, { documentElement: { dataset } });
+    await act(async () => fake!.root.render(node));
+    return fake.container;
+  };
+
+  it("GivenAKeptPage_WhenMidnightPassesInTheAreasZone_ThenNoDayIsCalledToday", async () => {
+    const zone = "America/Denver";
+    const at = { now: new Date(AT), zone };
+    const rated = {
+      ok: true,
+      forecast: {
+        kind: "forecast",
+        expired: false,
+        linkOnly: false,
+        source: { name: "avalanche.org" },
+        issuedAt: "2026-12-29T13:00:00Z",
+        expiresAt: "2026-12-30T13:00:00Z",
+        danger: [
+          { day: "today", upper: { level: 4 }, middle: { level: 3 }, lower: { level: null } },
+        ],
+      },
+    } as unknown as AvalancheResult;
+    const chip = await (
+      DangerChipSlot({ result: Promise.resolve(rated), ...at }).props.children as {
+        type: (props: object) => Promise<ReactNode>;
+      }
+    ).type({ result: Promise.resolve(rated), ...at });
+    const page = await draws(
+      <>
+        <DayName heading="Today, Tue Dec 29" zone={zone} />; {chip}
+      </>,
+    );
+    expect(page.textContent).toBe("Today, Tue Dec 29; , danger 4 High");
+    await act(async () => vi.advanceTimersByTime(6 * HOUR));
+    expect(page.textContent).toBe("Tue Dec 29; ");
+  });
+
+  it("GivenAKeptAreasPage_WhenAnAreasElevationsAreOpened_ThenTheirRowsAreCheckedToo", async () => {
+    const snow = { average: 4, likely: null, modelsSplit: false };
+    const windows = { next24h: snow, next3d: snow, next7d: snow };
+    const glance = {
+      elevationFeet: 10318,
+      weather: { status: "ok", days: [], ...windows },
+      avalanche: {
+        status: "no_zone",
+        level: null,
+        centerShortName: "",
+        today: null,
+        tomorrow: null,
+      },
+      station: null,
+      elevations: [
+        { label: "Pass", feet: 10318, ...windows },
+        { label: "Ski line", feet: 12500, ...windows },
+      ],
+    } as unknown as ApiGlance;
+    const area = {
+      id: "a1",
+      name: "Red Mountain Pass",
+      latitude: 37.9,
+      longitude: -107.7,
+      placeName: "",
+      createdAt: "",
+    };
+    const page = await draws(
+      <AreasTable areas={[area]} glances={{ a1: Promise.resolve({ ok: true, glance }) }} />,
+    );
+    await fake!.press(page.all((n) => n.attributes.get("class") === "more-elevations")[0]!);
+    const [body] = page.all((n) => n.nodeName === "tbody");
+    const rows = body!.all((n) => n.nodeName === "tr");
+    expect(rows.map((row) => row.attributes.get("class"))).toEqual([undefined, "area-elevation"]);
+    // globals.css hides a kept page's rows without it.
+    expect(rows.every((row) => row.attributes.has("data-checked"))).toBe(true);
   });
 
   it("GivenAPageFromTheNetwork_ThenDrawsWhatTheServerSent", async () => {

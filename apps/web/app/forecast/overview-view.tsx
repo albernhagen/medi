@@ -8,6 +8,7 @@ import {
   AvalancheLoading,
   AvalancheTop,
   Credit,
+  DayName,
   IssuedLine,
   NoNewForecast,
 } from "./avalanche";
@@ -211,10 +212,12 @@ function DangerLevel({ row }: { row: DangerRow }) {
   );
 }
 
-function ShortDay({ day }: { day: DangerDayShown }) {
+function ShortDay({ day, zone }: { day: DangerDayShown; zone: string }) {
   return (
     <div>
-      <h3>{day.heading}</h3>
+      <h3>
+        <DayName heading={day.heading} zone={zone} />
+      </h3>
       {noRating(day.rows) ? (
         <p className="quiet">No rating</p>
       ) : (
@@ -283,7 +286,7 @@ export function DangerSummary({
           ) : (
             <div className="short-days">
               {days.map((day, i) => (
-                <ShortDay key={i} day={day} />
+                <ShortDay key={i} day={day} zone={zone} />
               ))}
             </div>
           )}

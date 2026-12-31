@@ -3,7 +3,7 @@
 // MEDI-318). Pure functions only: no React, no fetch, no clock.
 
 import { noNewSince } from "../../lib/no-new-forecast";
-import { isOver } from "../../lib/kept-pages";
+import { daysSince, isOver } from "../../lib/kept-pages";
 import type { RateLimited } from "../../lib/rate-limit";
 
 /** One value across the models. */
@@ -80,6 +80,8 @@ export interface ApiGlanceWeather {
   next7d: ApiSnowRange | null;
   /** Today, tomorrow and the day after, in that order; empty when the API sends none. */
   days: ApiGlanceDay[];
+  /** The area's time zone, which today and tomorrow go by; missing when the API sends none. */
+  timeZone?: string;
 }
 
 export const AVALANCHE_STATUSES = [
@@ -267,18 +269,59 @@ const DATED: ReadonlySet<GlanceAvalancheStatus> = new Set([
 ]);
 
 /**
- * A glance as it stands at `now`, for a page kept from earlier (MEDI-651): once its avalanche
- * forecast is over, the same answer the API gives for an expired one, with no rating. A null `now` is
- * a page from the network, which the API has checked.
+ * A glance `days` midnights after it was loaded: what was tomorrow is today, and nobody has rated the
+ * day after. Fewer than 0 is a clock that was set back, so Medi can't tell which day is which.
  */
-export function glanceAt(result: GlanceResult, now: number | null): GlanceResult {
-  if (now === null || !result.ok) return result;
-  const { avalanche } = result.glance;
-  if (!DATED.has(avalanche.status) || !isOver(avalanche.expiresAt, now)) return result;
+function daysLater(glance: ApiGlance, days: number): ApiGlance {
+  const { avalanche, weather } = glance;
+  const today = days === 1 ? avalanche.tomorrow : null;
+  const bands = today ? [today.above, today.near, today.below] : [];
+  const highest = Math.max(0, ...bands.map((level) => rated(level) ?? 0)) || null;
+  return {
+    ...glance,
+    weather: { ...weather, days: days > 0 ? weather.days.slice(days) : [] },
+    avalanche: {
+      ...avalanche,
+      today,
+      tomorrow: null,
+      problems: highest === null ? [] : avalanche.problems,
+      // The first rated day has changed too. A map's rating for the whole zone names no day.
+      ...(avalanche.status === "rated"
+        ? {
+            status: highest === null ? ("no_rating" as const) : ("rated" as const),
+            level: highest,
+            day: highest === null ? "" : "today",
+            dayName: "",
+          }
+        : {}),
+    },
+    rowDanger: highest,
+    // It needs both days' danger, and the new tomorrow's isn't known.
+    goodSnow: null,
+  };
+}
+
+/**
+ * A glance as it stands at `now`, for a page kept from earlier, loaded at `loadedAt` (MEDI-651). On a
+ * later day its days move up. Once its avalanche forecast is over, it is the same answer the API gives
+ * for an expired one, with no rating. A null time is a page from the network, which the API has checked.
+ */
+export function glanceAt(
+  result: GlanceResult,
+  now: number | null,
+  loadedAt: number | null,
+): GlanceResult {
+  if (now === null || loadedAt === null || !result.ok) return result;
+  const days = daysSince(loadedAt, now, result.glance.weather.timeZone);
+  const glance = days === 0 ? result.glance : daysLater(result.glance, days);
+  const { avalanche } = glance;
+  if (!DATED.has(avalanche.status) || !isOver(avalanche.expiresAt, now)) {
+    return days === 0 ? result : { ok: true, glance };
+  }
   return {
     ok: true,
     glance: {
-      ...result.glance,
+      ...glance,
       avalanche: {
         ...avalanche,
         status: "expired",
@@ -293,6 +336,8 @@ export function glanceAt(result: GlanceResult, now: number | null): GlanceResult
         bulletin: null,
       },
       rowDanger: null,
+      // Good snow needs danger known to be below High.
+      goodSnow: null,
     },
   };
 }

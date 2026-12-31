@@ -49,8 +49,9 @@ The installed app keeps the last Areas page and the last forecast you loaded for
 
 - A banner under the header says how old the page is: "No connection. Showing the forecast loaded Tue 6:55 PM.", in the phone's time zone, with the date too after 6 days. When Medi was only slow it starts "Slow connection."
 - Once the avalanche forecast's valid time has passed, its danger ratings, colours, problems and warnings go, and the page says "No new avalanche forecast since …". The AI summary and its suggestions go too.
+- A page opened on a later day, with the forecast still valid, doesn't call an old rating "today": the Areas table moves tomorrow's rating to today, the forecast page heads each rating with its date only, and the map shows no danger. The danger beside the Avalanche link and the AI summary go.
 - One page is kept for each area: the last view opened with a full page load. Another view of that area leads to the kept one. A refresh in place, or moving between a forecast's views, doesn't renew it; opening the area from Areas does.
-- A page that wasn't loaded before says so, with links to try again and to Areas.
+- With no connection, a page that wasn't loaded before says so, with links to try again and to Areas. When Medi is only slow, the phone keeps waiting for it.
 - Not kept: map tiles, places that aren't saved, and every other page. The first page opened after installing isn't kept either.
 - Signing out deletes every kept page, and so does another account signing in. Deleting an area deletes its forecast the next time Areas loads.
 

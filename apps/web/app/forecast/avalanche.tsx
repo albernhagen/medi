@@ -7,6 +7,7 @@
 // its number and word. Both parts stream in from one API call, apart from the weather.
 import { dayIn, noNewSince } from "../../lib/no-new-forecast";
 import { Fragment, Suspense, type ReactNode } from "react";
+import { WhileSameDay } from "../../lib/kept-pages-view";
 import { ErrorState, TooManyRequestsState } from "../../components/states";
 import {
   ASPECTS,
@@ -15,6 +16,7 @@ import {
   avalancheShown,
   dangerLabel,
   dangerText,
+  datedHeading,
   noRating,
   observationsLink,
   todaysDanger,
@@ -380,6 +382,15 @@ export function NoNewForecast({
   );
 }
 
+/** A day's heading, which on a page kept past midnight names only the date (MEDI-651). */
+export function DayName({ heading, zone }: { heading: string; zone: string }) {
+  return (
+    <WhileSameDay zone={zone} over={datedHeading(heading)}>
+      {heading}
+    </WhileSameDay>
+  );
+}
+
 /** The danger section's content for each answer. None of the messages carries a danger colour. */
 export function AvalancheTop({
   shown,
@@ -406,7 +417,9 @@ export function AvalancheTop({
             <div className={shown.days.length > 1 ? "danger-days" : "danger-days one-day"}>
               {shown.days.map((day, i) => (
                 <div key={i} className="danger-day">
-                  <h3 className="row-heading">{day.heading}</h3>
+                  <h3 className="row-heading">
+                    <DayName heading={day.heading} zone={zone} />
+                  </h3>
                   <DayDanger rows={day.rows} forecast={forecast} />
                 </div>
               ))}
@@ -414,7 +427,7 @@ export function AvalancheTop({
           )}
           {shown.later.map((day, i) => (
             <p key={i} className="note">
-              {day.heading}: {dangerText(day.rows)}.
+              <DayName heading={day.heading} zone={zone} />: {dangerText(day.rows)}.
             </p>
           ))}
           {forecast.confidence ? (
@@ -576,12 +589,14 @@ async function LiveDanger({ result, now, zone }: Pick<SlotProps, "result" | "now
   if (level === null) return null;
   const [number, word] = dangerLabel(level).split(" ");
   return (
-    <span className="area-nav-danger">
-      <span>
-        <span className="visually-hidden">, danger </span>
-        <span className={`danger-chip danger-swatch-${level}`}>{number}</span> {word}
+    <WhileSameDay zone={zone}>
+      <span className="area-nav-danger">
+        <span>
+          <span className="visually-hidden">, danger </span>
+          <span className={`danger-chip danger-swatch-${level}`}>{number}</span> {word}
+        </span>
       </span>
-    </span>
+    </WhileSameDay>
   );
 }
 

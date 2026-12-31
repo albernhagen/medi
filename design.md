@@ -465,6 +465,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 
 - A page shown again without a connection has a banner in the page flow under the header: one bold sentence in ink on the raised ground, above a 1 px rule. "No connection. Showing the forecast loaded Tue 6:55 PM." No icon and no colour, since the warning colours are for danger ratings. It goes when new data arrives.
 - An avalanche forecast past its valid time has no rating and no danger colour there. It says "No new avalanche forecast since Mon, Dec 28", never "expired".
+- On a later day, a rating that is still valid is never under "Today" or "Tomorrow" unless it is for that day.
 - With nothing kept: the heading "No connection", one sentence why, and the links Try again and Areas, each 44 px tall. It follows the system's light or dark setting and uses the system font.
 
 **Install note (MEDI-648)**

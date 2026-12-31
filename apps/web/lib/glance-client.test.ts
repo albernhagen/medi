@@ -151,6 +151,7 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           next3d: { average: 6.4, likely: { low: 5.2, high: 7.6 }, modelsSplit: true },
           next7d: null,
           days: [],
+          timeZone: "America/Denver",
         },
         avalanche: {
           status: "rated",
@@ -249,6 +250,9 @@ describe("toApiGlance", () => {
   });
 
   it("GivenNoReadableEndToTheForecast_ThenNullAndTheRowStillHasItsGlance (MEDI-651)", () => {
+    expect(toApiGlance(answer)?.weather.timeZone).toBe("America/Denver");
+    const odd = { ...answer, weather: { ...answer.weather, timeZone: 7 } };
+    expect(toApiGlance(odd)?.weather.timeZone).toBe("");
     for (const expiresAt of [undefined, null, "soon", 7]) {
       const glance = toApiGlance({ ...answer, avalanche: { ...answer.avalanche, expiresAt } });
       expect(glance?.avalanche.expiresAt).toBeNull();

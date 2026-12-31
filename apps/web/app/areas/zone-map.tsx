@@ -20,7 +20,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Coordinates } from "../../lib/coordinates";
-import { useKeptNow } from "../../lib/kept-pages-browser";
+import { keptAt, useKeptNow } from "../../lib/kept-pages-browser";
 import { tooManyRequestsText } from "../../lib/rate-limit";
 import { spokenLengths } from "../../lib/units";
 import { forecastPath } from "../sign-in/session";
@@ -46,6 +46,7 @@ import {
   placeLabels,
   pointAt,
   project,
+  ratingsAreOver,
   touchedPin,
   unitsPerPixel,
   unproject,
@@ -377,7 +378,7 @@ export function ZoneMap({
 }) {
   // On a page kept from earlier, a rating that is over isn't drawn (MEDI-651).
   const now = useKeptNow();
-  const zones = useMemo(() => zonesAt(sent, now), [sent, now]);
+  const zones = useMemo(() => zonesAt(sent, now, keptAt()), [sent, now]);
   const [view, setView] = useState<MapView>(() => first ?? initialView(pins));
   const [picked, setPicked] = useState<{ point: Coordinates; seq: number } | null>(null);
   const [card, setCard] = useState<CardLookup>({ status: "loading" });
@@ -725,7 +726,7 @@ export function ZoneMap({
       ) : (
         pinCard
       )}
-      {now !== null && zones.ok && zones.zones.every((zone) => zone.danger === null) ? (
+      {ratingsAreOver(sent, zones) ? (
         <p className="map-note">
           This map&apos;s avalanche danger is out of date, so it isn&apos;t shown.
         </p>

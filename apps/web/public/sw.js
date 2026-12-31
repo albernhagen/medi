@@ -72,6 +72,9 @@ const MOST_FORECASTS = 25;
 /** Files no kept page names, such as a chart's script loaded on a press: the newest stay. */
 const MOST_OTHER_FILES = 60;
 
+/** The pages that are kept. */
+const PATHS = ["/areas", "/forecast"];
+
 /** Whose session a page was made for, set by proxy.ts: a hash of the account, or "none". */
 const ACCOUNT_HEADER = "x-medi-account";
 /** What the worker notes on a page it keeps: when, its address, whose it is and its files. */
@@ -131,7 +134,7 @@ const samePoint = (a, b) =>
  * whichever of its views was loaded last. /forecast alone means the last forecast, as it does online.
  */
 async function keptFor(url) {
-  if (url.pathname !== "/areas" && url.pathname !== "/forecast") return undefined;
+  if (!PATHS.includes(url.pathname)) return undefined;
   const pages = await keptPages();
   if (url.pathname === "/areas") return pages.find(({ key }) => key.url === AREAS);
   const forecasts = pages.filter(({ key }) => key.url !== AREAS).sort((a, b) => b.at - a.at);
@@ -219,7 +222,7 @@ async function put(key, html, headers, note) {
 async function keep(response, url, started, at) {
   const account = response.headers.get(ACCOUNT_HEADER);
   if (!response.ok || response.redirected || !account || account === "none") return;
-  if (url.pathname !== "/areas" && url.pathname !== "/forecast") return;
+  if (!PATHS.includes(url.pathname)) return;
   if (!(await caches.has(FILES))) return;
   // Rejects when the answer was cut off.
   const text = await response.text();
@@ -263,7 +266,12 @@ async function fromNetwork(request, url) {
   const account = response.headers.get(ACCOUNT_HEADER);
   // An answer that was on its way when the session changed says nothing about the new one.
   if (session === started) {
-    const refused = response.redirected && changesSession("GET", new URL(response.url));
+    // The browser follows a page's redirect, so the worker sees only that there is one. Areas and a
+    // forecast redirect only to sign-in, and nobody follows one that comes after a kept page showed.
+    const refused =
+      response.type === "opaqueredirect"
+        ? PATHS.includes(url.pathname)
+        : response.redirected && changesSession("GET", new URL(response.url));
     const pages = account === null ? [] : await inTurn(keptPages).catch(() => []);
     if (session === started && (refused || pages.some((page) => page.account !== account))) {
       const gone = forget().catch(() => {});
@@ -278,7 +286,7 @@ async function fromNetwork(request, url) {
 
 /** The page for an address with no kept copy. Its colours are design.md's ground, ink, quiet and link. */
 function notLoaded(url) {
-  const page = ["/areas", "/forecast"].includes(url.pathname);
+  const page = PATHS.includes(url.pathname);
   const words = page
     ? "This page wasn't loaded on this device before, so Medi can't show it without a connection."
     : "Medi can't show this page without a connection.";
@@ -342,7 +350,8 @@ async function openPage(url, network) {
   const first = await Promise.race([answered, wait]);
   if (first && first !== "slow") return first;
   const kept = await openKept(url, first === "slow");
-  // Only slow, with nothing to show meanwhile: go on waiting.
+  // Only slow, with nothing to show meanwhile: go on waiting, as MEDI-651 asks. "Wasn't loaded before" is
+  // for a network that failed, now or after the wait: showing it sooner would throw away a late answer.
   return kept ?? (await answered) ?? notLoaded(url);
 }
 

@@ -4,7 +4,7 @@
 // The API's shapes are in docs/features/avalanche-zones.md and docs/features/location-lookup.md.
 import type { Coordinates } from "../../lib/coordinates";
 import { tooManyRequestsText, type RateLimited } from "../../lib/rate-limit";
-import { isOver } from "../../lib/kept-pages";
+import { daysSince, isOver } from "../../lib/kept-pages";
 import { DANGER_WORDS } from "./glance";
 
 /** A danger level on the North American Public Avalanche Danger Scale. */
@@ -71,17 +71,29 @@ export const ZONES_UNAVAILABLE =
   "Avalanche danger isn't available right now, so the zones aren't shaded. Reload the page in a few minutes.";
 
 /**
- * The zones as they stand at `now`, for a page kept from earlier (MEDI-651): one whose rating is over
- * has none. A null `now` is a page from the network, which the API has checked.
+ * The zones as they stand at `now`, for a page kept from earlier, loaded at `loadedAt` (MEDI-651): one
+ * whose rating is over has none, and on a later day none has, since each was for that day. A zone has no
+ * time zone, so the day is the device's. A null time is a page from the network, which the API has checked.
  */
-export function zonesAt(zones: ZonesResult, now: number | null): ZonesResult {
-  if (now === null || !zones.ok) return zones;
+export function zonesAt(
+  zones: ZonesResult,
+  now: number | null,
+  loadedAt: number | null,
+): ZonesResult {
+  if (now === null || loadedAt === null || !zones.ok) return zones;
+  const laterDay = daysSince(loadedAt, now) !== 0;
   return {
     ...zones,
     zones: zones.zones.map((zone) =>
-      isOver(zone.validUntil, now) ? { ...zone, danger: null } : zone,
+      laterDay || isOver(zone.validUntil, now) ? { ...zone, danger: null } : zone,
     ),
   };
+}
+
+/** Whether the zones were sent with ratings and `shown`, the same ones as they stand now, has none left. */
+export function ratingsAreOver(sent: ZonesResult, shown: ZonesResult): boolean {
+  const hasRating = (zones: ZonesResult) => zones.ok && zones.zones.some((z) => z.danger !== null);
+  return hasRating(sent) && !hasRating(shown);
 }
 
 /** Whether `point` is inside a ring, by counting crossings (the ray-casting test). */

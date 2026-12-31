@@ -3,7 +3,7 @@
 // its forecast's valid time. The rules are in kept-pages.ts and what reads the browser in kept-pages-browser.ts.
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { isOver, keptText } from "./kept-pages";
+import { daysSince, isOver, keptText } from "./kept-pages";
 import {
   endKept,
   forgetKeptPages,
@@ -81,4 +81,23 @@ export function WhileValid({
       {checked && end !== null && isOver(end, now) ? over : children}
     </Tag>
   );
+}
+
+/**
+ * Words that are right only on the day the page was loaded, such as "Today". On a kept page they give
+ * way to `over`, or to nothing, once that day has ended in `zone`. Inside a WhileValid, which hides them
+ * until the browser has checked.
+ */
+export function WhileSameDay({
+  zone,
+  over = null,
+  children,
+}: {
+  zone: string;
+  over?: ReactNode;
+  children: ReactNode;
+}) {
+  const now = useKeptNow();
+  const at = now === null ? null : keptAt();
+  return now !== null && at !== null && daysSince(at, now, zone) !== 0 ? over : children;
 }

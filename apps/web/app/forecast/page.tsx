@@ -10,6 +10,7 @@ import {
 } from "../areas/elevations";
 import { ManageArea, SaveArea } from "../areas/save-area";
 import { ForecastMark } from "../../lib/kept-pages-mark";
+import { WhileSameDay } from "../../lib/kept-pages-view";
 import { DataAge } from "../reload/data-age";
 import { AccuracySlot } from "./accuracy-section";
 import { AiSummarySlot } from "./ai-summary";
@@ -260,16 +261,19 @@ export default async function ForecastPage({
   const loadSummary = (areaId: string) => (summary ??= loadAreaSummary(input, areaId));
   const ai = (part: "paragraph" | "suggestions") => {
     if (!saved || !parsed.ok || !ready) return null;
+    // Its words are about the day it was made: "Rated Low or Moderate today".
     const draw = (result: typeof avalanche) => (
-      <AiSummarySlot
-        part={part}
-        areas={saved}
-        point={parsed.coordinates}
-        avalanche={result}
-        load={loadSummary}
-        now={now}
-        zone={zone}
-      />
+      <WhileSameDay zone={zone}>
+        <AiSummarySlot
+          part={part}
+          areas={saved}
+          point={parsed.coordinates}
+          avalanche={result}
+          load={loadSummary}
+          now={now}
+          zone={zone}
+        />
+      </WhileSameDay>
     );
     return avalanche ? dated(avalanche, draw) : draw(null);
   };
