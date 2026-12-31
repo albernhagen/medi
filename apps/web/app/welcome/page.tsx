@@ -1,7 +1,8 @@
-// The marketing page at /welcome: what Medi does, for someone without an account. It still needs
-// sign-in, like every page (proxy.ts). It is static: it calls no API and loads nothing from another
-// site, and every place and number on it is invented (sample.ts). It has its own top bar and footer,
-// so welcome.css hides the app shell's. docs/features/welcome-page.md has the content rules.
+// The marketing page at /welcome: what Medi does, for someone without an account. It is the one
+// public page, and the one search engines may list (ADR-0243). It is static: it calls no API and
+// loads nothing from another site, and every place and number on it is invented (sample.ts). It has
+// its own top bar and footer, so welcome.css hides the app shell's. docs/features/welcome-page.md
+// has the content rules.
 import type { Metadata } from "next";
 import { Measure } from "../../components/measure";
 import { lengthRange } from "../../lib/units";
@@ -12,11 +13,29 @@ import {
   AVALANCHE_ORG_URL,
   dangerLabel,
 } from "../forecast/avalanche-forecast";
+import { PUBLIC_PAGE, publicOrigin } from "../sign-in/session";
 import { SAMPLE_AREAS, SAMPLE_DANGER } from "./sample";
 import { SampleChart } from "./sample-chart";
 import "./welcome.css";
 
-export const metadata: Metadata = { title: "Welcome · Medi" };
+const TITLE = "Mountain weather and avalanche forecasts | Medi";
+const DESCRIPTION =
+  "Medi compares eight weather models with the avalanche center's forecast and nearby snow stations for the places you ride. Invite only, for the US and Canada.";
+
+// Read per request: MEDI_PUBLIC_URL is not set when the image is built. Without it (the local
+// stack) the page names no canonical address.
+export function generateMetadata(): Metadata {
+  const origin = publicOrigin(process.env);
+  const url = origin && `${origin}${PUBLIC_PAGE}`;
+  return {
+    title: TITLE,
+    description: DESCRIPTION,
+    // Over the root layout's noindex, on this page only.
+    robots: { index: true, follow: true },
+    alternates: url ? { canonical: url } : undefined,
+    openGraph: { type: "website", siteName: "Medi", title: TITLE, description: DESCRIPTION, url },
+  };
+}
 
 const SIGN_IN = "/sign-in";
 
@@ -226,7 +245,7 @@ export default function WelcomePage() {
     <div className="welcome">
       <header className="welcome-bar">
         <div className="welcome-wrap">
-          {/* Home: the Areas page, or sign-in for a signed-out visitor, as in the app shell. */}
+          {/* Home: the Areas page, or this page again for a signed-out visitor. */}
           <a className="shell-brand" href="/">
             <LogoWordmark />
           </a>
