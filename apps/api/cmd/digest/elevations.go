@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -12,50 +13,68 @@ import (
 	"medi/internal/weather"
 )
 
-// errNotSaved means no forecast for the point is in this run's memory, so none can be worked out from it.
+// errNotSaved means the run holds no forecast for the point, so none can be worked out from it.
 var errNotSaved = errors.New("no saved forecast for the point")
 
-// savedOnly answers a point's forecast from this run's memory and never calls Open-Meteo.
-type savedOnly struct {
-	cache weather.CachedForecastProvider
-}
+// atHeight is one point's forecast and glance at feet. weather.ErrElevationOutOfRange means feet is too far
+// from the point's own elevation.
+type atHeight func(feet float64) (*weather.Forecast, *weather.Today, error)
 
-func (s savedOnly) GetForecast(latitude, longitude, elevationMeters float64, forecastDays int, timezone string) (*openmeteo.ForecastAPIResponse, error) {
-	if saved := s.cache.CachedStale(latitude, longitude, elevationMeters, forecastDays, timezone); saved != nil {
-		return saved, nil
-	}
-	return nil, errNotSaved
-}
-
-// heights works a point's weather out at another elevation (MEDI-652, ADR-0264), from the forecast the run
-// has just read for the point's own. Both services read savedOnly, so it can't spend an Open-Meteo call.
+// heights works points' weather out at other elevations (MEDI-652, ADR-0264), from the forecast the run read
+// for each point's own.
 type heights struct {
-	days  weather.Service
-	today weather.TodayService
+	cfg    *config.Config
+	cache  weather.CachedForecastProvider
+	tz     timezone.Service
+	now    func() time.Time
+	logger *slog.Logger
 }
 
-func newHeights(cfg *config.Config, cache weather.CachedForecastProvider, tz timezone.Service, now func() time.Time, logger *slog.Logger) heights {
-	saved := savedOnly{cache: cache}
-	return heights{
-		days:  weather.NewWeatherServiceWithClock(saved, nil, tz, cfg, logger, now),
-		today: weather.NewTodayServiceWithProviders(cache, saved, tz, cfg.App.ForecastDays, logger, now),
+// hold takes the point's saved forecast out of the cache now and works every height out from it later. The
+// cache keeps fewer points than a run reads, so the answer may be gone from it by the next person's email.
+// Both services read only the held answer, so a height can't spend an Open-Meteo call.
+func (h heights) hold(point types.ForecastPoint) atHeight {
+	lat, lon := point.Coordinates.Latitude, point.Coordinates.Longitude
+	tz, err := h.tz.GetTimezone(lat, lon)
+	if err != nil {
+		return func(float64) (*weather.Forecast, *weather.Today, error) {
+			return nil, nil, fmt.Errorf("find the point's time zone: %w", err)
+		}
+	}
+	held := heldAnswer{h.cache.CachedStale(lat, lon, point.Elevation.Meters, h.cfg.App.ForecastDays, tz)}
+	return func(feet float64) (*weather.Forecast, *weather.Today, error) {
+		if held.answer == nil {
+			return nil, nil, errNotSaved
+		}
+		forecast, err := weather.NewWeatherServiceWithClock(held, nil, h.tz, h.cfg, h.logger, h.now).GetForecastAtElevation(point, feet)
+		if err != nil {
+			return nil, nil, err
+		}
+		today, err := weather.NewTodayServiceWithProviders(held, held, h.tz, h.cfg.App.ForecastDays, h.logger, h.now).GetToday(point, feet)
+		if err != nil {
+			return nil, nil, err
+		}
+		at := today.AtElevation(feet)
+		if at == nil {
+			return nil, nil, weather.ErrElevationOutOfRange
+		}
+		return forecast, at, nil
 	}
 }
 
-// at is the point's forecast and glance at feet. weather.ErrElevationOutOfRange means feet is too far from
-// the point's own elevation.
-func (h heights) at(point types.ForecastPoint, feet float64) (*weather.Forecast, *weather.Today, error) {
-	forecast, err := h.days.GetForecastAtElevation(point, feet)
-	if err != nil {
-		return nil, nil, err
-	}
-	today, err := h.today.GetToday(point, feet)
-	if err != nil {
-		return nil, nil, err
-	}
-	at := today.AtElevation(feet)
-	if at == nil {
-		return nil, nil, weather.ErrElevationOutOfRange
-	}
-	return forecast, at, nil
+// heldAnswer gives one point's forecast to the weather services, whatever they ask for.
+type heldAnswer struct {
+	answer *openmeteo.ForecastAPIResponse
+}
+
+func (a heldAnswer) GetForecast(_, _, _ float64, _ int, _ string) (*openmeteo.ForecastAPIResponse, error) {
+	return a.answer, nil
+}
+
+func (a heldAnswer) Cached(_, _, _ float64, _ int, _ string) *openmeteo.ForecastAPIResponse {
+	return a.answer
+}
+
+func (a heldAnswer) CachedStale(_, _, _ float64, _ int, _ string) *openmeteo.ForecastAPIResponse {
+	return a.answer
 }

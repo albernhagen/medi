@@ -40,7 +40,8 @@ var errTooManyPoints = fmt.Errorf("more than %d distinct points in one run", max
 type read struct {
 	forecast digest.Forecast
 	err      error
-	point    types.ForecastPoint
+	// atHeight is nil when the point has no weather or heights are off.
+	atHeight atHeight
 	bundle   *summary.Bundle
 	danger   avalanche.DangerGlance
 	now      time.Time
@@ -57,9 +58,9 @@ type forecasts struct {
 	// forecast build just fetched, from the same cache, so it costs no call; nil leaves the table's
 	// snow as dashes.
 	glance func(types.ForecastPoint) (*weather.Today, error)
-	// heights is a point's forecast and glance at another elevation, worked out from the forecast build just
-	// fetched with no Open-Meteo call (MEDI-652); nil leaves every area at its point's own elevation.
-	heights func(point types.ForecastPoint, feet float64) (*weather.Forecast, *weather.Today, error)
+	// heights takes the forecast build just fetched for a point and gives its weather at other elevations,
+	// with no Open-Meteo call (MEDI-652); nil leaves every area at its point's own elevation.
+	heights func(types.ForecastPoint) atHeight
 	// avalanche is the point's avalanche forecast, for the overview table's danger (MEDI-638); nil leaves
 	// it as dashes.
 	avalanche func(lat, lon float64) (*avalanche.AvalancheForecast, error)
@@ -133,13 +134,10 @@ func (f *forecasts) For(ctx context.Context, a digest.Area) (digest.Forecast, er
 // out at feet, all of it stays at the point's own elevation.
 func (f *forecasts) atElevation(r read, feet float64) digest.Forecast {
 	out := r.forecast
-	if f.heights == nil || r.bundle.Weather.Missing != "" {
+	if r.atHeight == nil {
 		return out
 	}
-	// The builder reads the forecast at its rounded point, so that is where the saved one is.
-	point := r.point
-	point.Coordinates = types.Coords{Latitude: r.bundle.Point.Latitude, Longitude: r.bundle.Point.Longitude}
-	forecast, today, err := f.heights(point, feet)
+	forecast, today, err := r.atHeight(feet)
 	if err != nil {
 		if !errors.Is(err, weather.ErrElevationOutOfRange) {
 			f.logger.Warn("digest: could not work the weather out at an area's default elevation; using the point's own", "error", err)
@@ -191,7 +189,14 @@ func (f *forecasts) read(ctx context.Context, a digest.Area) (read, error) {
 	if err != nil {
 		return read{}, fmt.Errorf("gather the sources: %w", err)
 	}
-	now := f.now()
+	out := read{bundle: bundle, now: f.now()}
+	if f.heights != nil && bundle.Weather.Missing == "" {
+		// The builder reads the forecast at its rounded point, so that is where the saved one is.
+		rounded := *point
+		rounded.Coordinates = types.Coords{Latitude: bundle.Point.Latitude, Longitude: bundle.Point.Longitude}
+		out.atHeight = f.heights(rounded)
+	}
+	now := out.now
 	fc := forecastFrom(bundle, now)
 	danger := avalanche.Glance(av.OnDay(now, bundle.TimeZone), avErr)
 	fc.DangerToday, fc.DangerTomorrow = int(danger.Today.Highest()), int(danger.Tomorrow.Highest())
@@ -215,7 +220,8 @@ func (f *forecasts) read(ctx context.Context, a digest.Area) (read, error) {
 		}
 	}
 	fc.Video = f.videoFor(ctx, point, bundle.TimeZone)
-	return read{forecast: fc, point: *point, bundle: bundle, danger: danger, now: now}, nil
+	out.forecast, out.danger = fc, danger
+	return out, nil
 }
 
 // videoFor is the stored video summary for the point's county, or nil. The section is optional: a

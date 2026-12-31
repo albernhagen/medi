@@ -247,6 +247,10 @@ func (s savedForecast) CachedStale(_, _, _ float64, _ int, _ string) *openmeteo.
 	return s.answer
 }
 
+func (s savedForecast) GetForecast(_, _, _ float64, _ int, _ string) (*openmeteo.ForecastAPIResponse, error) {
+	return s.answer, nil
+}
+
 type denver struct{}
 
 func (denver) GetTimezone(float64, float64) (string, error) { return "America/Denver", nil }

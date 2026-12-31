@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -47,23 +48,31 @@ func rainAtThePass() *openmeteo.ForecastAPIResponse {
 	return saved
 }
 
+// forecastCache is what the job reads forecasts through: *openmeteo.CachingClient.
+type forecastCache interface {
+	weather.ForecastProvider
+	weather.CachedForecastProvider
+}
+
 // elevationForecasts reads rainAtThePass for a point at 11,018 ft, as the job does: the bundle and the table
 // at the point's own elevation, and heights over the same saved answer. builds counts the bundles.
-func elevationForecasts(t *testing.T, cache weather.CachedForecastProvider) (f *forecasts, builds *int) {
+func elevationForecasts(t *testing.T, cache forecastCache) (f *forecasts, builds *int) {
 	t.Helper()
 	cfg := &config.Config{}
 	cfg.App.ForecastDays = 16
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	now := func() time.Time { return elevationNow }
-	h := newHeights(cfg, cache, denver{}, now, logger)
+	days := weather.NewWeatherServiceWithClock(cache, nil, denver{}, cfg, logger, now)
+	today := weather.NewTodayServiceWithProviders(cache, cache, denver{}, 16, logger, now)
 	builds = new(int)
 	f = newTestForecasts(func(p types.ForecastPoint) (*summary.Bundle, error) {
 		*builds++
-		forecast, err := h.days.GetForecast(p)
+		forecast, err := days.GetForecast(p)
 		if err != nil {
 			return nil, err
 		}
 		b := redMountainBundle()
+		b.Point.Latitude, b.Point.Longitude = p.Coordinates.Latitude, p.Coordinates.Longitude
 		b.Days = []string{"2026-12-26", "2026-12-27", "2026-12-28"}
 		b.Weather = summary.MapWeather(forecast, b.Days)
 		return b, nil
@@ -72,8 +81,8 @@ func elevationForecasts(t *testing.T, cache weather.CachedForecastProvider) (f *
 		return &types.ForecastPoint{Coordinates: types.Coords{Latitude: lat, Longitude: lon}, Elevation: types.NewElevationFromFeet(11018)}, nil
 	}
 	f.now = now
-	f.glance = func(p types.ForecastPoint) (*weather.Today, error) { return h.today.GetToday(p) }
-	f.heights = h.at
+	f.glance = func(p types.ForecastPoint) (*weather.Today, error) { return today.GetToday(p) }
+	f.heights = heights{cfg: cfg, cache: cache, tz: denver{}, now: now, logger: logger}.hold
 	f.avalanche = func(float64, float64) (*avalanche.AvalancheForecast, error) { return goodSnowForecast(2, 3), nil }
 	return f, builds
 }
@@ -139,8 +148,9 @@ func TestForecastsForGivenADefaultThatCantBeWorkedOutThenThePointsOwnElevation(t
 	if got, err := f.For(context.Background(), at(18000)); err != nil || !reflect.DeepEqual(got, own) {
 		t.Errorf("out of range: %+v, %v; want %+v", got, err, own)
 	}
-	f.heights = func(types.ForecastPoint, float64) (*weather.Forecast, *weather.Today, error) {
-		return nil, nil, errNotSaved
+	f, _ = elevationForecasts(t, savedForecast{rainAtThePass()})
+	f.heights = func(types.ForecastPoint) atHeight {
+		return func(float64) (*weather.Forecast, *weather.Today, error) { return nil, nil, errNotSaved }
 	}
 	if got, err := f.For(context.Background(), at(13018)); err != nil || !reflect.DeepEqual(got, own) {
 		t.Errorf("nothing saved: %+v, %v; want %+v", got, err, own)
@@ -151,12 +161,55 @@ func TestForecastsForGivenADefaultThatCantBeWorkedOutThenThePointsOwnElevation(t
 		b.Weather = summary.WeatherSection{Missing: summary.MissingSourceFailed}
 		return b, nil
 	}, nil)
-	f.heights = func(types.ForecastPoint, float64) (*weather.Forecast, *weather.Today, error) {
+	f.heights = func(types.ForecastPoint) atHeight {
 		t.Error("asked for a height with no weather")
-		return nil, nil, errNotSaved
+		return nil
 	}
 	if got, err := f.For(context.Background(), at(13018)); err != nil || got.WeatherNote == "" || len(got.Weather) != 0 {
 		t.Errorf("no weather: %+v, %v; want the note", got, err)
+	}
+}
+
+// rainFetcher answers every point with rainAtThePass and counts the calls.
+type rainFetcher struct{ calls int }
+
+func (r *rainFetcher) GetForecastRaw(_, _, _ float64, _ int, _ string) ([]byte, error) {
+	r.calls++
+	return json.Marshal(rainAtThePass())
+}
+
+// The job's memory cache holds fewer points than a run may read, so a shared point's forecast can be gone
+// from it before the person with another default is emailed.
+func TestForecastsForGivenThePointLeftTheMemoryCacheThenTheDefaultElevationStillShows(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	now := func() time.Time { return elevationNow }
+	fetcher := &rainFetcher{}
+	cache := openmeteo.NewCachingClient(fetcher, openmeteo.NewDailyBudget(8000, now, logger), openmeteo.CacheOptions{MaxEntries: 2, Now: now}, logger)
+	f, _ := elevationForecasts(t, cache)
+	own, err := f.For(context.Background(), redMountainArea)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		other := redMountainArea
+		other.Latitude += float64(i + 1)
+		if _, err := f.For(context.Background(), other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	meters := types.NewElevationFromFeet(11018).Meters
+	if cache.CachedStale(redMountainArea.Latitude, redMountainArea.Longitude, meters, 16, "America/Denver") != nil {
+		t.Fatal("the point is still in the memory cache, so the test shows nothing")
+	}
+	got, err := f.For(context.Background(), at(15018))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *own.Weather[0].SnowHighIn != 0 || *got.Weather[0].SnowHighIn == 0 || got.Outlook.ThawNote != "" {
+		t.Errorf("outlook %+v, day %+v; want the snow at 15,018 ft, not the rain at the point's own", got.Outlook, got.Weather[0])
+	}
+	if fetcher.calls != 4 {
+		t.Errorf("%d Open-Meteo calls, want one for each of the 4 points", fetcher.calls)
 	}
 }
 
@@ -173,14 +226,17 @@ func TestHeightsReadOnlyWhatTheRunHasSaved(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	point := types.ForecastPoint{Elevation: types.NewElevationFromFeet(11018)}
 	now := func() time.Time { return elevationNow }
-	forecast, today, err := newHeights(cfg, oldForecast{savedForecast{rainAtThePass()}}, denver{}, now, logger).at(point, 13018)
+	at := func(cache weather.CachedForecastProvider, feet float64) (*weather.Forecast, *weather.Today, error) {
+		return heights{cfg: cfg, cache: cache, tz: denver{}, now: now, logger: logger}.hold(point)(feet)
+	}
+	forecast, today, err := at(oldForecast{savedForecast{rainAtThePass()}}, 13018)
 	if err != nil || forecast.Derived == nil || forecast.Derived.ToFeet != 13018 || today.Next3d == nil {
 		t.Errorf("an answer past its fresh time: %+v, %+v, %v; want it used", forecast, today, err)
 	}
-	if _, _, err := newHeights(cfg, savedForecast{}, denver{}, now, logger).at(point, 13018); !errors.Is(err, errNotSaved) {
+	if _, _, err := at(savedForecast{}, 13018); !errors.Is(err, errNotSaved) {
 		t.Errorf("nothing saved: %v, want errNotSaved and no call", err)
 	}
-	if _, _, err := newHeights(cfg, savedForecast{rainAtThePass()}, denver{}, now, logger).at(point, 18000); !errors.Is(err, weather.ErrElevationOutOfRange) {
+	if _, _, err := at(savedForecast{rainAtThePass()}, 18000); !errors.Is(err, weather.ErrElevationOutOfRange) {
 		t.Errorf("18,000 ft: %v, want ErrElevationOutOfRange", err)
 	}
 }

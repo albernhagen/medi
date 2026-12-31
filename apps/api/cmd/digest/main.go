@@ -445,7 +445,7 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		locate:    location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
 		build:     builder.Build,
 		glance:    func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
-		heights:   newHeights(cfg, forecastCache, tzSvc, time.Now, s.logger).at,
+		heights:   heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}.hold,
 		avalanche: avalancheSvc.GetForecast,
 		video:     videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
 		store:     store,
