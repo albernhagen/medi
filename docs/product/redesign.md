@@ -44,22 +44,21 @@ Top to bottom:
 2. One sentence naming where the most snow falls this week and any avalanche warning.
 3. The map and the comparison table, side by side above 1000 px, map first below that.
 
-**Map.** Avalanche zones shaded by today's highest danger, with the five-level key under it. A pin for each saved area, labelled with its name and 7-day snow range. Choosing a pin marks its row, and choosing a row marks its pin. A click elsewhere drops a pin that shows the name, elevation and zone, with Open and Save (see [Adding a place](#adding-a-place)).
+**Map.** Avalanche zones shaded by today's highest danger, with the five-level key under it. A pin for each saved area, labelled with its name and 7-day snow. Choosing a pin marks its row, and choosing a row marks its pin. A click elsewhere drops a pin that shows the name, elevation and zone, with Open and Save (see [Adding a place](#adding-a-place)).
 
 **Table.** One row per area. Any column sorts. The default is by name, A to Z.
 
-| Column         | Holds                                                                                                           |
-| -------------- | --------------------------------------------------------------------------------------------------------------- |
-| Area           | Saved name as a link, elevation, avalanche center, "Avalanche warning" when one is in effect                    |
-| Danger         | The three-band danger mark for today and for tomorrow, today's rating in words, tomorrow's rating, the problems |
-| Last 24 h      | New snow measured at the nearest SNOTEL station, or a dash where there is none                                  |
-| Snowpack       | Percent of normal, the snow water, then the station and its distance; "Too early to compare" or a dash          |
-| Next 24 h      | Snow, lowest to highest model                                                                                   |
-| 3 days         | Snow, lowest to highest model                                                                                   |
-| 7 days         | Snow, lowest to highest model, with a bar of the range against the snowiest area                                |
-| Freezing level | Today's and tomorrow's lowest to highest level, then where today's sits against the area's elevation            |
+| Column    | Holds                                                                                                                                                                                                                                         |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Area      | Saved name as a link, the forecast elevation with its name, avalanche center, "Avalanche warning" when one is in effect, a rain or thaw note, a blue "Good snow" tag with its reason, and a button for the area's other elevations (MEDI-637) |
+| Danger    | Today and tomorrow, each a numbered chip in the danger colour and the word, then the problems. A colour band on the row's edge has the higher of the two                                                                                      |
+| Last 24 h | New snow measured at the nearest SNOTEL station, or a dash where there is none                                                                                                                                                                |
+| Snowpack  | Percent of normal, the snow water, then the station and its distance; "Too early to compare" or a dash                                                                                                                                        |
+| Next 24 h | The models' average snow, the likely range (25% to 75%) under it, "Models split" when they are far apart                                                                                                                                      |
+| 3 days    | The same                                                                                                                                                                                                                                      |
+| 7 days    | The same, with a bar of the likely range on one scale for every row                                                                                                                                                                           |
 
-Where the eight columns don't fit (a table of 1040 px or narrower, which includes the space beside the map on most laptops) the table keeps Area and shows one group at a time, chosen with four buttons: Snow, Safety, Freezing level, Snowpack. Rename and Delete move off the row into the area's own page.
+Where the seven columns don't fit (a table of 1040 px or narrower, which includes the space beside the map on most laptops) the table keeps Area, with the danger under the name, and shows one group at a time, chosen with two buttons: Snow and Snowpack. On a phone each row stacks, the area above its numbers. Rename and Delete move off the row into the area's own page.
 
 ## Forecast page
 
@@ -119,7 +118,7 @@ Andy, 2026-12-29: "i'm curious at the pass but i'm also curious 1500ft up to whe
 - **Forecast header.** Under the area name, one segment per elevation, label over feet ("Pass" over "11,018 ft"). The place's own is first and shown by default. The choice is in the address (`&elevation=12500`). An area with one elevation shows no switch. "Edit elevations" sits beside it: up to three rows of a label and feet, the first fixed at the place's own feet.
 - **What moves.** Right now, the storm headline, the 14 days, hour by hour with its chances, and the snow by model table are worked out at the chosen elevation from the place's own forecast, with no Open-Meteo call. The avalanche danger, the forecasters' words and the stations stay the place's. The danger drawing marks the chosen elevation's band only when the center gives band elevations; none does yet, so it marks nothing.
 - **The note.** While another elevation is shown, a quiet line under the switch says it was worked out from the forecast at the place's own elevation, that temperature and the rain or snow line follow the height, and that water and wind are the same at every elevation.
-- **Areas table.** For an area with more than one elevation, each snow column is the lowest to highest across them ("4–7"), and "Snow at N elevations" under the name lists each one's numbers. The glance works them out from the stored forecast: no Open-Meteo call.
+- **Areas table.** For an area with more than one elevation, the row shows its own elevation, and "N more elevations" under the name opens a table row for each other one (MEDI-637). The glance works them out from the stored forecast: no Open-Meteo call.
 - **Daily email.** Unchanged: the place's own elevation only.
 
 ## Adding a place

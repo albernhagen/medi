@@ -5,11 +5,14 @@
 import { noNewSince } from "../../lib/no-new-forecast";
 import type { RateLimited } from "../../lib/rate-limit";
 
-/** The lowest and highest model's snow over a window, in inches, and how many models cover all of it. */
+/** The models' snow over a window, in inches (MEDI-636). */
 export interface ApiSnowRange {
-  low: number;
-  high: number;
-  models: number;
+  /** The models' average: the main number. */
+  average: number;
+  /** The 25% to 75% range across the models; null when the API's was missing or malformed. */
+  likely: { low: number; high: number } | null;
+  /** The models are far apart: the highest is at least twice the lowest and 4 inches above it. */
+  modelsSplit: boolean;
 }
 
 /** One day's danger by elevation band: 1 to 5, or null for a band with no rating. */
@@ -37,20 +40,10 @@ export interface ApiGlanceWeather {
   noSnow: boolean;
   modelsDisagree: boolean;
   gustMph: number | null;
-  /** Snow from the current hour; null when no model covers the whole window. */
+  /** Snow from the current hour at the area's own elevation; null when no model covers the whole window. */
   next24h: ApiSnowRange | null;
   next3d: ApiSnowRange | null;
   next7d: ApiSnowRange | null;
-  /** Each day's lowest and highest freezing level, the middle of the models; null when none has the whole day. */
-  freezingToday: ApiFreezingRange | null;
-  freezingTomorrow: ApiFreezingRange | null;
-}
-
-/** One day's lowest and highest freezing level, in feet above sea level. */
-export interface ApiFreezingRange {
-  lowFt: number;
-  highFt: number;
-  models: number;
 }
 
 export const AVALANCHE_STATUSES = [
@@ -112,6 +105,12 @@ export interface ApiGlance {
    * station is in range or the source failed; missing from an API before MEDI-475.
    */
   snowpack?: ApiGlanceSnowpack | null;
+  /** Why the next 3 days are good snow (MEDI-636); null or missing when they aren't. */
+  goodSnow?: { reason: string } | null;
+  /** The first rain or thaw at the area in the next 3 days, in a few words; null or missing for none. */
+  thawNote?: { text: string } | null;
+  /** The higher of today's and tomorrow's avalanche danger, 1 to 5; null or missing when neither is known. */
+  rowDanger?: number | null;
 }
 
 /** The snowpack part: the station's water now against its normal, in inches. */

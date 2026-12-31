@@ -61,6 +61,26 @@ describe("/areas-table, the Areas page without JavaScript (MEDI-322)", () => {
     expect(page).not.toMatch(/skeleton|<template|<script/);
   });
 
+  it("GivenAnAreaWithOtherElevations_WhenOpened_ThenEverySubRowIsOpenWithNoButton", async () => {
+    const week = { average: 6, likelyLow: 4, likelyHigh: 8, modelsSplit: false };
+    const elevation = (label: string, feet: number) => ({ label, feet, next7d: week });
+    const glance = {
+      elevationFeet: 11018,
+      weather: { status: "ok", next7d: week },
+      avalanche: { status: "no_zone" },
+      elevations: [elevation("Pass", 11018), elevation("Ski line", 12500), elevation("Hut", 9500)],
+    };
+    vi.stubGlobal("fetch", (url: string) =>
+      new URL(url).pathname === "/areas" ? reply({ areas: [area(1)] }) : reply(glance),
+    );
+    const page = await html();
+    expect(page.split('class="area-elevation"')).toHaveLength(3);
+    expect(page).toContain("Ski line, 12,500 ft");
+    expect(page).toContain("Hut, 9,500 ft");
+    expect(page).not.toContain("aria-expanded");
+    expect(page).not.toContain("more elevation");
+  });
+
   it("GivenThePage_WhenOpened_ThenItAsksForTheListAndOneGlanceEachAndNoZones", async () => {
     await html();
     expect(calls).toEqual(["/areas", ...areas.map((a) => `/areas/${a.id}/glance`)]);
