@@ -1,6 +1,9 @@
+import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mountOnFakeDom } from "../areas/fake-dom";
 import { signInFlow, type SignInDeps } from "./flow";
+import { withSection } from "./return-section";
 import {
   emulatorHost,
   forecastPath,
@@ -8,6 +11,7 @@ import {
   returnPath,
   signInPath,
   type MeAnswer,
+  type SignInMode,
 } from "./session";
 import { SignInView } from "./sign-in-view";
 
@@ -136,6 +140,107 @@ describe("return path after sign-in", () => {
       />,
     );
     expect(html).toContain("Back to the forecast");
+  });
+});
+
+describe("a link's section through sign-in (MEDI-547)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(["#avalanche", "#discussion"])(
+    "GivenAForecastAddress_WhenThePageEndsIn%s_ThenItIsAddedAndTheServerKeepsIt",
+    (hash) => {
+      expect(withSection(BACK, hash)).toBe(`${BACK}${hash}`);
+      expect(returnPath(`${BACK}${hash}`)).toBe(`${BACK}${hash}`);
+    },
+  );
+
+  it.each([
+    [BACK, ""],
+    [BACK, "#"],
+    [BACK, "#snow"],
+    [BACK, "#Avalanche"],
+    [BACK, "#avalanche-more"],
+    ["/areas", "#avalanche"],
+    ["/areas?latitude=39.1&longitude=-107.6", "#discussion"],
+    ["https://evil.example/forecast?x=1", "#avalanche"],
+    [`${BACK}#discussion`, "#avalanche"],
+    [`${BACK}#avalanche`, "#avalanche"],
+  ])("GivenNothingToAdd_WhenCombining_ThenTheAddressIsUnchanged (%s %s)", (next, hash) => {
+    expect(withSection(next, hash)).toBe(next);
+  });
+
+  it("GivenASectionThatWouldPassTheLimit_WhenCombining_ThenKeepsTheForecastWithoutIt", () => {
+    const fits = `/forecast?a=${"1".repeat(512 - "/forecast?a=#avalanche".length)}`;
+    expect(withSection(fits, "#avalanche")).toBe(`${fits}#avalanche`);
+    expect(withSection(`${fits}1`, "#avalanche")).toBe(`${fits}1`);
+  });
+
+  it.each([
+    "https://evil.example/forecast?x=1#avalanche",
+    "//evil.example/forecast?x=1#discussion",
+    "/sign-in#avalanche",
+    "/forecast#avalanche",
+  ])(
+    "GivenAnotherSiteOrPageWithASection_WhenSigningIn_ThenOpensTheDashboard (%s)",
+    async (next) => {
+      const me: MeAnswer = { kind: "signed-in", email: "friend@example.com" };
+      const result = await signInFlow("friend@example.com", deps(me), next);
+      expect(result.location).toBe("/areas");
+    },
+  );
+
+  it("GivenASection_WhenTheEmulatorTryFailsThenSucceeds_ThenItLandsOnTheSection", async () => {
+    const next = `${BACK}#discussion`;
+    const failed = await signInFlow("stranger@example.com", deps({ kind: "not-invited" }), next);
+    const kept = new URL(failed.location, "http://medi.invalid").searchParams.get("next");
+    expect(kept).toBe(next);
+    const me: MeAnswer = { kind: "signed-in", email: "friend@example.com" };
+    const result = await signInFlow("friend@example.com", deps(me), kept);
+    expect(result.location).toBe(next);
+  });
+
+  /** Mounts the sign-in page in a browser whose address ends in `hash`, so its effects run. */
+  async function mounted(hash: string, mode: SignInMode["kind"]) {
+    const { container, root } = await mountOnFakeDom();
+    vi.stubGlobal("location", { hash, protocol: "http:" });
+    const render = (next: string | null) =>
+      act(async () =>
+        root.render(
+          <SignInView
+            me={{ kind: "signed-out" }}
+            status={null}
+            mode={mode}
+            signIn="/x"
+            signOut="/y"
+            next={next}
+          />,
+        ),
+      );
+    const field = () =>
+      container.all(
+        (n) => n.nodeName === "input" && (n as { name?: string }).name === "next",
+      )[0] as { value?: string } | undefined;
+    return { render, value: () => field()?.value, unmount: () => act(async () => root.unmount()) };
+  }
+
+  it.each(["emulator", "google"] as const)(
+    "GivenASectionInTheAddress_WhenThe%sFormLoads_ThenTheHiddenFieldCarriesIt",
+    async (mode) => {
+      const page = await mounted("#avalanche", mode);
+      await page.render(BACK);
+      expect(page.value()).toBe(`${BACK}#avalanche`);
+      // After a failed try the server sends the section back, and the page's address has none.
+      await page.render(`${BACK}#avalanche`);
+      expect(page.value()).toBe(`${BACK}#avalanche`);
+      await page.unmount();
+    },
+  );
+
+  it("GivenNoReturnAddress_WhenTheFormLoadsWithASection_ThenThereIsNoHiddenField", async () => {
+    const page = await mounted("#avalanche", "emulator");
+    await page.render(null);
+    expect(page.value()).toBeUndefined();
+    await page.unmount();
   });
 });
 
