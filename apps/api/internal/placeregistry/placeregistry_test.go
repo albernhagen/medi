@@ -72,11 +72,11 @@ func TestNearbyPlaces_GivenABadPoint_ThenErrInvalidPointWithoutTheStore(t *testi
 
 func TestCreate_GivenANameWithControlCharacters_ThenTheyAreStrippedAndTheKindDefaultsToOther(t *testing.T) {
 	svc, store := newService()
-	got, err := svc.Create(context.Background(), " Red\u0000 Mountain‮\n Pass ", "", 37.9, -107.7, 11018)
+	got, err := svc.Create(context.Background(), " Red\u0000 Mountain\u202e\n Pass ", "", 37.9, -107.7, 11018)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "Red Mountain‮ Pass" && got.Name != "Red Mountain Pass" {
+	if got.Name != "Red Mountain\u202e Pass" && got.Name != "Red Mountain Pass" {
 		t.Errorf("name = %q", got.Name)
 	}
 	if got.Kind != placeregistry.KindOther || got.ElevationFeet != 11018 {
