@@ -24,10 +24,11 @@ const (
 // ErrTooManyWrites means a run would store and remove more than MaxWrites locations. Nothing is written.
 var ErrTooManyWrites = errors.New("the water factors need more writes than one run allows")
 
-// ErrNoScoresQualify means no location has fresh scores and stored factors were kept, because at least one
-// location's scores are too old by no more than MaxKeepDays: the nightly job may have failed or paused.
-// Only the factors of locations whose scores are older than MaxKeepDays are removed. No scores at all, or
-// only "no station" answers, still remove the factors.
+// ErrNoScoresQualify means stored factors were kept because the scores can't be trusted to remove them.
+// Either the scores list was empty, and nothing is written. Or no location has fresh scores and at least one
+// location's scores are too old by no more than MaxKeepDays, so the nightly job may have failed or paused:
+// only the factors of locations whose scores are older than MaxKeepDays are removed. A list of only "no
+// station" answers still removes the factors.
 var ErrNoScoresQualify = errors.New("no location has scores that qualify, so the stored water factors are kept")
 
 // Point is a saved location rounded to hundredths of a degree, as the forecast cache and the forecast
@@ -51,6 +52,10 @@ type LocationScores struct {
 
 // Scores gives the newest nightly scores for every saved location.
 type Scores interface {
+	// Latest lists every saved location that has scores. It must return an error, never an empty or
+	// shortened list, when it can't tell that the nightly job ran, can't find the scores that job stored, or
+	// can't read all of them: Run can remove the factors of any location a non-empty list leaves out. An
+	// empty list with no error means no saved location has scores, and Run still keeps the stored factors.
 	Latest(ctx context.Context) ([]LocationScores, error)
 }
 
@@ -107,6 +112,7 @@ func NewService(scores Scores, store Store, now func() time.Time) *Service {
 
 // Run is called each time the nightly scores refresh. It works out every location's factors from the
 // newest scores, stores them, and removes the factors of a location or model that no longer qualifies.
+// An empty scores list removes nothing, and is ErrNoScoresQualify when factors are stored.
 // When the scores or the stored factors can't be read, or the factors can't be written, it returns the
 // error and the stored factors stay as they were. With ErrNoScoresQualify the report still says what the
 // run did: it may have removed expired factors.
@@ -118,6 +124,10 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 	stored, err := s.store.Points(ctx)
 	if err != nil {
 		return Report{}, fmt.Errorf("read the stored water factors: %w", err)
+	}
+	if len(latest) == 0 && len(stored) > 0 {
+		// A lost set of scores looks the same as every saved location being deleted, so keep the factors.
+		return Report{}, fmt.Errorf("%w: the scores list is empty, %d stored", ErrNoScoresQualify, len(stored))
 	}
 	now := s.now()
 	var report Report

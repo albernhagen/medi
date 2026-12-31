@@ -1,6 +1,6 @@
 ---
 title: Keep a water factor at most 30 days after its last scored day when no location has fresh scores
-status: proposed
+status: proposed; its removal of every factor on an empty scores list superseded by ADR-0209
 date: 2026-12-30
 ---
 
