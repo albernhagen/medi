@@ -25,4 +25,4 @@ jobs:
           persist-credentials: false
           # The PR's merge commit and its base parent, for changed-line coverage.
           fetch-depth: 2
-      - uses: albernhagen/andy-intelligence/platform/actions/ci-check@e4440c8d74f2303520679b886ee5e43b6fcf1297 # main
+      - uses: albernhagen/andy-intelligence/platform/actions/ci-check@90e2edbbf0529050bba5f7b03e9bfa3c1bc0bca1 # main

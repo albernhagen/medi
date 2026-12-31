@@ -34,6 +34,6 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: albernhagen/andy-intelligence/platform/actions/e2e@e4440c8d74f2303520679b886ee5e43b6fcf1297 # main
+      - uses: albernhagen/andy-intelligence/platform/actions/e2e@90e2edbbf0529050bba5f7b03e9bfa3c1bc0bca1 # main
         with:
           base-ref: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
