@@ -22,6 +22,7 @@ import {
   feetText,
   freezingModels,
   gustModels,
+  skyDetails,
   skyReading,
   snowBlocks,
   snowBlockWords,
@@ -195,8 +196,9 @@ export interface Readings {
   /** feelsLike: "feels like 16°", the point's own, or null when it has no value. */
   temperature: { models: ModelReading[]; range: string | null; feelsLike: string | null };
   /**
-   * Freezing level (MEDI-303): each model with a value at this hour, and their range in feet.
-   * `sent` is whether any model sends it at all; with no model at the hour, past their range.
+   * Freezing level (MEDI-303): each model that sends it, null at an hour it has no value for
+   * (MEDI-620), and their range in feet. `sent` is whether any model sends it at all; with no range
+   * at the hour, past their range.
    */
   freezing: { models: ModelReading[]; range: string | null; sent: boolean };
   /**
@@ -206,7 +208,8 @@ export interface Readings {
   depth: { models: ModelReading[] } | null;
   /**
    * speed: the models' middle wind. gust: "gusts 21–30", the lowest to highest model at the hour,
-   * or "gusts not given". gusts: each model with a gust at this hour (MEDI-303).
+   * or "gusts not given". gusts: each model that sends gusts (MEDI-303), null at an hour it has
+   * none (MEDI-620).
    */
   wind: { speed: string | null; direction: string | null; gust: string; gusts: ModelReading[] };
   /** The sky chart's word and its text line at the hour (MEDI-303). */
@@ -257,16 +260,13 @@ export function readingsAt(
   const wind = hourly.wind[hour] ?? null;
   const direction = hourly.direction[hour] ?? null;
   const block = blockAt(snowBlocks(hourly, until), hour);
-  const present = (models: ModelReading[]) => models.filter((m) => m.value !== null);
-  const freezing = present(
-    freezingModels(hourly).map((m) => reading(m, m.hours[hour]?.freezingLevel ?? null, feetText)),
+  const freezing = freezingModels(hourly).map((m) =>
+    reading(m, m.hours[hour]?.freezingLevel ?? null, feetText),
   );
-  const gusts = present(
-    gustModels(hourly).map((m) => reading(m, m.hours[hour]?.gust ?? null, degrees)),
-  );
+  const gusts = gustModels(hourly).map((m) => reading(m, m.hours[hour]?.gust ?? null, degrees));
   const span = (models: ModelReading[], text: (v: number) => string) => {
-    if (models.length === 0) return null;
-    const values = models.map((m) => m.value!);
+    const values = models.flatMap((m) => (m.value === null ? [] : [m.value]));
+    if (values.length === 0) return null;
     const [low, high] = [text(Math.min(...values)), text(Math.max(...values))];
     return low === high ? low : `${low}–${high}`;
   };
@@ -298,7 +298,7 @@ export function readingsAt(
     freezing: {
       models: freezing,
       range: span(freezing, (v) => feetText(v).replace(/ ft$/, "")),
-      sent: freezingModels(hourly).length > 0,
+      sent: freezing.length > 0,
     },
     depth:
       withDepth.length === 0
@@ -315,6 +315,52 @@ export function readingsAt(
     sky: skyReading(hourly, hour),
   };
 }
+
+const TENTHS = { rounding: "tenths" } as const;
+const longestBlock = snowBlockWords({
+  from: 0,
+  to: 6,
+  models: [],
+  low: 18.8,
+  high: 28.8,
+  water: 8.88,
+  ratio: 88,
+  rain: 8.88,
+});
+const longestSky = { word: null, precipChance: "100%", humidity: "100%" };
+
+/**
+ * The longest text each readout can show at any hour (MEDI-620), written by the same functions as
+ * the readouts, so a reworded one keeps its room. The page lays them out unseen under the text
+ * shown, so a block is always as tall as its longest text and nothing under it moves with the
+ * stake. A list has one entry per wording. Digits all have one width, so any will do; the numbers
+ * are longer than any forecast's. long-range-page.test.tsx checks every hour's text against them.
+ */
+export const LONGEST = {
+  /** A snow total over the days shown, and the lowest to highest one. */
+  snow: length(288.8, TENTHS),
+  snowSpan: lengthRange(188.8, 288.8, TENTHS),
+  snowMath: [
+    stakeMathText(0.88, 0.88, 0, 28.8)!,
+    // All the water, with the longer of its two endings: "part rain" and "all rain".
+    stakeMathText(0.88, 0.8, 0.08, null)!,
+  ],
+  blockSpan: longestBlock.range!,
+  blockWater: longestBlock.water!,
+  blockRain: longestBlock.rain!,
+  depthSpan: lengthRange(188, 288, { rounding: "whole" }),
+  temperatureSpan: "-88–-88",
+  feelsLike: feelsLikeText(-88)!,
+  freezingSpan: "18,800–28,800",
+  wind: "188",
+  gustSpan: "188 to 288",
+  gusts: ["gusts 188–288", "gusts not given"],
+  directions: [compassWord(225), compassWord(315)],
+  sky: "Mostly cloudy",
+  skyDetails: ["10 mi or more", "0.8 mi"].map((visibility) =>
+    skyDetails({ ...longestSky, visibility })!,
+  ),
+} as const;
 
 /** Readings highest first, the order their dots sit on the stake. Models with no value go last. */
 export function dotOrder(models: ModelReading[]): ModelReading[] {

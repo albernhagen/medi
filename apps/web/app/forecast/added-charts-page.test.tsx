@@ -70,10 +70,10 @@ describe("snowfall per 6 hours", () => {
   it("GivenADryBlock_WhenRead_ThenTheZeroReadoutIsNormalSize", () => {
     // Sunday noon in the sample is dry.
     const html = group(field({ hour: 60 }), "Snowfall per 6 hours");
-    expect(html).toContain('class="large-reading zero"');
+    expect(html).toContain('<span class="zero">');
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
     expect(css).toMatch(
-      /\.forecast \.large-reading\.zero \{[^}]*font-size: var\(--text-reading\);/,
+      /\.forecast \.large-reading \.zero \{[^}]*font-size: var\(--text-reading\);/,
     );
   });
 });
