@@ -6,10 +6,10 @@ No new trust boundary: the digest job already calls Open-Meteo's forecast hosts 
 
 ## Entry points
 
-| Entry point                                            | Who can reach it                  | Authn/authz                                                              | Note                                                                                                 |
-| ------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| Outbound calls to `previous-runs-api.open-meteo.com`   | Only the digest process           | HTTPS, no credentials                                                    | Same client, timeout and body cap as the forecast; span checked to at most 70 days before any call   |
-| Firestore `forecastBackfill`, `backfillOpenMeteoCalls` | Only the digest's service account | Service account token (emulator admin token locally); rules deny clients | No user data: a rounded point, an elevation, dates and numbers; the count is one integer per UTC day |
+| Entry point                                            | Who can reach it                  | Authn/authz                                                                                                                                                                | Note                                                                                                 |
+| ------------------------------------------------------ | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Outbound calls to `previous-runs-api.open-meteo.com`   | Only the digest process           | HTTPS, no credentials                                                                                                                                                      | Same client, timeout and body cap as the forecast; span checked to at most 70 days before any call   |
+| Firestore `forecastBackfill`, `backfillOpenMeteoCalls` | Only the digest's service account | Service account token (emulator admin token locally); rules deny clients. The [water factor report](water-factor-report.md) reads `forecastBackfill` with a person's token | No user data: a rounded point, an elevation, dates and numbers; the count is one integer per UTC day |
 
 ## Mitigations in place
 

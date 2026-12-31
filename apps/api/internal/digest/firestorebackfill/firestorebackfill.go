@@ -6,11 +6,13 @@
 // forecast for each date as waterIn.{model}.{days ahead}, an array with one entry per date. A missing day
 // is null, never 0. The document existing means the point is done.
 //
-// Only the digest job's service account reads or writes it; firestore.rules deny every client.
+// Only the digest job's service account writes it; the water factor report (MEDI-359) reads it.
+// firestore.rules deny every client.
 package firestorebackfill
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -61,6 +63,63 @@ func (s *Store) Has(ctx context.Context, key string) (bool, error) {
 		return false, nil
 	}
 	return false, &firestorerest.StatusError{Status: status}
+}
+
+// WaterAhead returns the stored water forecast in inches made ahead days before each day, by Open-Meteo's
+// model name and then UTC date. A missing day has no key. A point with no document gives an empty map.
+func (s *Store) WaterAhead(ctx context.Context, key string, ahead int) (map[string]map[string]float64, error) {
+	if err := checkKey(key); err != nil {
+		return nil, err
+	}
+	status, body, err := s.client.Do(ctx, http.MethodGet, s.client.URL(Collection, key), nil)
+	switch {
+	case err != nil:
+		return nil, err
+	case status == http.StatusNotFound:
+		return map[string]map[string]float64{}, nil
+	case status != http.StatusOK:
+		return nil, &firestorerest.StatusError{Status: status}
+	}
+	var doc struct {
+		Fields struct {
+			From struct {
+				Text string `json:"stringValue"`
+			} `json:"from"`
+			WaterIn struct {
+				Map struct {
+					Fields map[string]struct {
+						Map struct {
+							Fields map[string]struct {
+								Array struct {
+									Values []struct {
+										Double *float64 `json:"doubleValue"`
+									} `json:"values"`
+								} `json:"arrayValue"`
+							} `json:"fields"`
+						} `json:"mapValue"`
+					} `json:"fields"`
+				} `json:"mapValue"`
+			} `json:"waterIn"`
+		} `json:"fields"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, fmt.Errorf("firestorebackfill: %s could not be read", key)
+	}
+	from, err := time.Parse(time.DateOnly, doc.Fields.From.Text)
+	if err != nil {
+		return nil, fmt.Errorf("firestorebackfill: %s has no first date", key)
+	}
+	out := map[string]map[string]float64{}
+	for model, m := range doc.Fields.WaterIn.Map.Fields {
+		days := map[string]float64{}
+		for i, v := range m.Map.Fields[strconv.Itoa(ahead)].Array.Values {
+			if v.Double != nil {
+				days[from.AddDate(0, 0, i).Format(time.DateOnly)] = *v.Double
+			}
+		}
+		out[model] = days
+	}
+	return out, nil
 }
 
 // Save writes h's document, replacing one that is there.

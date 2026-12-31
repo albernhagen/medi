@@ -147,3 +147,27 @@ func TestPointsFails(t *testing.T) {
 		}
 	}
 }
+
+func TestLocationsReadsEachStation(t *testing.T) {
+	var calls []call
+	store := newStore(t, []string{
+		`{"documents": [{"name": "x/waterFactors/3790_-10771", "fields": {"station": {"stringValue": "713:CO:SNTL"}}}], "nextPageToken": "next"}`,
+		`{"documents": [{"name": "x/waterFactors/5130_-11752", "fields": {"station": {"stringValue": "BC:2A06P"}}}]}`,
+	}, []int{http.StatusOK, http.StatusOK}, &calls)
+	got, err := store.Locations(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []waterfactor.Location{
+		{Point: waterfactor.Point{LatE2: 3790, LonE2: -10771}, Station: "713:CO:SNTL"},
+		{Point: waterfactor.Point{LatE2: 5130, LonE2: -11752}, Station: "BC:2A06P"},
+	}
+	if !reflect.DeepEqual(got, want) || !strings.Contains(calls[0].query, "mask.fieldPaths=station") {
+		t.Errorf("locations = %+v, query %q", got, calls[0].query)
+	}
+	calls = nil
+	noStation := newStore(t, []string{`{"documents": [{"name": "x/waterFactors/3790_-10771"}]}`}, []int{http.StatusOK}, &calls)
+	if got, err := noStation.Locations(context.Background()); err == nil {
+		t.Errorf("a document with no station gave %+v and no error", got)
+	}
+}
