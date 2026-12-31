@@ -83,8 +83,8 @@ export const CHART_IDS = [
 ] as const;
 export type ChartId = (typeof CHART_IDS)[number];
 
-/** The groups closed until the reader opens them: the sky and snow depth (MEDI-303). */
-export const DEFAULT_CLOSED: readonly ChartId[] = ["sky", "depth"];
+/** The groups closed until the reader opens them: snow depth (MEDI-303). */
+export const DEFAULT_CLOSED: readonly ChartId[] = ["depth"];
 
 /** A stored list of ids, or [] when it is missing or not a list. */
 /** The ids stored under `key`; none when nothing is stored, it doesn't parse or storage throws. */
