@@ -216,3 +216,40 @@ func firstRatio(columns []modelColumns, n int) float64 {
 	ratios, _ := snowRatios(columns, n)
 	return ratios[0]
 }
+
+func TestMapForecast_GivenSmallNegativeModelSnowfall_ThenItCountsAsZero(t *testing.T) {
+	resp := &openmeteo.ForecastAPIResponse{Timezone: "UTC"}
+	for i := 0; i < 24; i++ {
+		resp.Hourly.Time = append(resp.Hourly.Time, time.Date(2027, 1, 2, i, 0, 0, 0, time.UTC).Format("2006-01-02T15:04"))
+	}
+	resp.Hourly.PrecipitationGfsSeamless = filled(24, 0.01)
+	resp.Hourly.SnowfallGfsSeamless = filled(24, -0.01)
+	resp.Hourly.PrecipitationNcepNbmConus = filled(24, 0)
+	resp.Hourly.RainNcepNbmConus = filled(24, 0)
+	resp.Hourly.SnowfallNcepNbmConus = filled(24, -0.01)
+
+	forecast, err := mapForecastAPIResponseToForecast(types.ForecastPoint{}, ModelGfsSeamless, resp, time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	day := forecast.DailyForecasts[0]
+	hour := day.HourlyForecasts[0]
+	for _, model := range []string{ModelGfsSeamless, ModelNcepNbmConus} {
+		if got := hour.Snowfall[model].Inches; got != 0 {
+			t.Errorf("%s hour snowfall = %v, want 0", model, got)
+		}
+		if got := day.TotalSnowfall[model].Inches; got != 0 {
+			t.Errorf("%s day snowfall = %v, want 0", model, got)
+		}
+	}
+	if got := hour.SnowWater[ModelGfsSeamless].Inches; got != 0 {
+		t.Errorf("GFS snow water = %v, want 0", got)
+	}
+	if got := hour.RainWater[ModelGfsSeamless].Inches; !nearly(got, 0.01, 1e-9) {
+		t.Errorf("GFS rain water = %v, want the hour's 0.01 of water", got)
+	}
+	if got := *resp.Hourly.SnowfallGfsSeamless[0]; got != -0.01 {
+		t.Errorf("the cached answer's snowfall changed to %v", got)
+	}
+}
