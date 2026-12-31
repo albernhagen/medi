@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,28 @@ func TestCollect_GivenAnOlderReportsShortBandCodes_ThenItsBands(t *testing.T) {
 		}
 		if got := batch.Reports[0].Avalanches[0].Elevations; !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: bands %q, want %q", tc.codes, got, tc.want)
+		}
+	}
+}
+
+// The values seen in real older answers for 2024-01-01 to 2024-01-08 (MEDI-822), in an invented report.
+func TestCollect_GivenTheOlderValuesSeenInRealAnswers_ThenAllAreMapped(t *testing.T) {
+	for _, tc := range []struct{ size, character, trigger, problem, mapped string }{
+		{"1", "looseDry", "skier", avalanchelog.ProblemLooseDry, avalanchelog.TriggerPerson},
+		{"1.5", "stormSlab", "natural", avalanchelog.ProblemStormSlab, avalanchelog.TriggerNatural},
+		{"2", "stormSlab", "skier", avalanchelog.ProblemStormSlab, avalanchelog.TriggerPerson},
+		{"3", "looseDry", "natural", avalanchelog.ProblemLooseDry, avalanchelog.TriggerNatural},
+	} {
+		batch := collect(t, `{"submissionID":"a","datetime":"2024-01-03T08:00:00.000Z","location":{"latitude":51.3,"longitude":-117.5},
+			"observations":{"avalanche":{"avalancheSize":"`+tc.size+`","avalancheCharacter":["`+tc.character+`"],
+			"triggerType":"`+tc.trigger+`","startZoneAspect":["S","SE","SW","W"]}}}`)
+		if len(batch.Reports) != 1 || len(batch.Reports[0].Avalanches) != 1 {
+			t.Fatalf("size %s: %+v", tc.size, batch)
+		}
+		a := batch.Reports[0].Avalanches[0]
+		if a.DestructiveSize == nil || strconv.FormatFloat(*a.DestructiveSize, 'f', -1, 64) != tc.size ||
+			a.Problem != tc.problem || a.Trigger != tc.mapped || !reflect.DeepEqual(a.Aspects, []string{"SE", "S", "SW", "W"}) {
+			t.Errorf("size %s: %+v", tc.size, a)
 		}
 	}
 }
