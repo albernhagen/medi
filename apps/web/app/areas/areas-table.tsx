@@ -559,10 +559,14 @@ export function AreasTable({
   const loaded = useLoadedGlances(glances);
 
   // The saved sort and the open areas are read after the first paint, so the server's markup and
-  // the browser's agree.
+  // the browser's agree. The saved sort's column shows, so the rows' order is explained on screen.
   useEffect(() => {
     const saved = readSort(deviceStore());
-    if (saved) setSort(saved);
+    if (saved) {
+      setSort(saved);
+      const { group: sorted } = columnOf(saved.key);
+      if (sorted !== "area") setGroup(sorted);
+    }
     setOpenAreas(readOpenAreas(tabStore()));
   }, []);
 

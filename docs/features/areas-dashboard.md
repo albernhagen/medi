@@ -41,14 +41,14 @@ A new Areas feature gets its own `docs/features/<name>.md`, with its own Product
   - Rows with no value in the column (loading, failed, no data, and for Snowpack any cell without a percent) go last either way; ties keep the saved order.
   - With no choice saved the table is sorted by name, A to Z. A choice saved for a column the table no longer has is ignored; one saved before the Snowpack column still works.
   - An area moves together with its open elevation rows. In a narrow table, sort by danger from the Safety group.
-  - The choice is kept in the browser's localStorage (`medi.areasSort`) and used the next time the page opens on that device.
+  - The choice is kept in the browser's localStorage (`medi.areasSort`) and used the next time the page opens on that device. The page then opens on the column group that holds the sorted column, so a table sorted by peak gust opens on Wind.
 - **Layout:** the table's columns follow the room the table has, not the screen's width (MEDI-322).
   - A table over 1040 px wide, which beside the map means a screen of about 1560 px or more, has room for more than one group: the Danger column stays beside every group, and Snow has Snowpack with it.
   - The Areas page is wider than a reading page: at most 76rem, and above 1000 px that plus the map's column; the lead sentence keeps a reading width.
   - Each day's danger is one line at every width: "Today" or "Tomorrow", then the number and word, with the day labels at one width so the ratings line up. The line never wraps (MEDI-614); the center's answer in words does.
   - In a table over 1040 px wide the cells' sides are 4 px instead of 8 so that line doesn't make the table scroll.
   - In a table of 728 px and narrower each row stacks (MEDI-637): the area across the row, then its numbers in columns every row and the headings share. A likely range never breaks in the middle; "likely" may sit on the line above it.
-- **Column buttons** (MEDI-641): Snow (the four snow columns, shown first), Safety, Weather, Wind and Snowpack, at every width (`aria-pressed`). One is chosen at a time; the Area column always stays.
+- **Column buttons** (MEDI-641): Snow (the four snow columns, shown first unless a saved sort is on another group's column), Safety, Weather, Wind and Snowpack, at every width (`aria-pressed`). One is chosen at a time; the Area column always stays.
   - In a table of 1040 px and narrower (phones, tablets, and beside the map on most laptops), both days' danger and the problems are under the area's name. With Safety chosen they are in the Danger column instead, where they can be sorted.
   - On a phone the five buttons share one line, at 14 px.
 - **Loading:** each row streams in on its own. Until then it shows the area's name with its saved elevation, and a placeholder in each cell, three lines high like most loaded cells, so the table jumps little. The table re-sorts as rows arrive.

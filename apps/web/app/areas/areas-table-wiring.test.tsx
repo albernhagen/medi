@@ -205,6 +205,29 @@ describe("an area's more elevations button (MEDI-637)", () => {
     );
   });
 
+  it("GivenASavedSort_WhenThePageLoads_ThenTheGroupWithItsColumnShows", async () => {
+    for (const [key, group, name] of [
+      ["gustToday", "wind", "Wind"],
+      ["highDayAfter", "weather", "Weather"],
+      ["freezingToday", "weather", "Weather"],
+      ["danger", "safety", "Safety"],
+      ["snowpack", "snowpack", "Snowpack"],
+      ["next7d", "snow", "Snow"],
+      ["area", "snow", "Snow"],
+    ]) {
+      await act(async () => page.root.unmount());
+      const saved = JSON.stringify({ key, direction: "descending" });
+      vi.stubGlobal("localStorage", fakeStorage({ "medi.areasSort": saved }));
+      await open();
+      const [table] = page.container.all((n) => n.nodeName === "table");
+      expect(table!.attributes.get("data-group"), key).toBe(group);
+      const pressed = page.container.all((n) => n.attributes.get("aria-pressed") === "true");
+      expect(pressed.map((n) => n.textContent)).toEqual([name]);
+      const [sorted] = page.container.all((n) => n.attributes.has("aria-sort"));
+      expect(className(sorted!)).toBe(key === "area" ? "col-area" : `col-${group}`);
+    }
+  });
+
   it("GivenAnAreaOpenedInThisTab_WhenThePageLoadsAgain_ThenItIsStillOpen", async () => {
     await page.press(more("Alta"));
     await act(async () => page.root.unmount());
