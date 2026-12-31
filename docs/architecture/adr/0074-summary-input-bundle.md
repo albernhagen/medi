@@ -1,6 +1,6 @@
 ---
 title: The AI summary reads one bounded input bundle per forecast point and avalanche zone
-status: proposed; its elevation in the share key superseded by ADR-0117
+status: proposed; its elevation in the share key superseded by ADR-0117, its bundle version in the share key and its rounded point for every other source by ADR-0308
 date: 2026-12-27
 ---
 

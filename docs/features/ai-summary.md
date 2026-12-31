@@ -16,6 +16,8 @@ For one point, the summary has:
 
 When the weather models and the forecaster's discussion disagree on snow or wind, the summary gives both numbers, such as "models 1.5 to 4 in, discussion 4 to 8 in". A model that sends no gusts is missing data, never a calm day.
 
+It can also say what changed over the last 7 days, such as "third day at Considerable" or "first new snow in 5 days" (MEDI-688, [ADR-0308](../architecture/adr/0308-history-in-the-summary-input.md)). The prompt allows the past days for that only: today's danger comes from the current forecast, and a level from a past day is not named unless today's forecast gives it too. With fewer than 3 stored days, or for danger with no current rating, the input says that no trend is available, and the prompt forbids claiming one. Past days never change the suggestions.
+
 The avalanche center's ratings and problems decide the suggestions, in code:
 
 - No ride or avoid items at all without a current avalanche forecast: expired (by its flag or its expiry time at the moment of reading), off-season, no zone, link only, summary only, or no rating for today.
@@ -50,13 +52,14 @@ go run ./cmd/summarize -lat 37.8989 -lon -107.7128                        # MEDI
 go run ./cmd/summarize -lat 37.8989 -lon -107.7128 -model claude-sonnet-5-5
 ```
 
-It prints the model, the point, whether the avalanche forecast is current, the input and output token counts, then the summary, ride, avoid, watch, gaps and any suggestion the safety check dropped with its reason. An answer that fails the check prints the token counts and the reason on stderr, and exits 1. Each run calls the weather, avalanche and location sources once and sends one Claude request (two if the first fails and is retried).
+It prints the model, the point, whether the avalanche forecast is current, the input and output token counts, then the summary, ride, avoid, watch, gaps and any suggestion the safety check dropped with its reason. An answer that fails the check prints the token counts and the reason on stderr, and exits 1. Each run calls the weather, avalanche and location sources once and sends one Claude request (two if the first fails and is retried). It doesn't read Firestore, so its summary has no past days.
 
 ## Architecture
 
 All of it is in `apps/api/internal/summary`, the domain package:
 
 - `prompt.go`: `SystemPrompt` and `NewRequest`. The bundle ([summary input bundle](summary-input-bundle.md)) goes in the user message as compact JSON between `<source_data>` and `</source_data>`, after one line with Medi's clock in the area's time zone.
+- `history.go`: the last 7 days in the bundle, the days in a row for each current problem, and whether a trend is available.
 - `place.go`: groups aspects and bands and writes them in words. The daily email's "Where:" lines use it too.
 - `avoid.go`: builds the avoid list from the danger ratings and problems.
 - `conditions.go`: `ParseConditions` (shape, lists, limits, no links or markup), `ApplySafety` and `CurrentDanger` (the rules above), and `Writer`, which runs the three in order over the `Summarizer` port.

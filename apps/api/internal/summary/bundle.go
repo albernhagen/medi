@@ -10,7 +10,11 @@ import "time"
 
 // BundleVersion changes whenever the bundle's shape or limits change, so an old hash never matches a new
 // bundle.
-const BundleVersion = 1
+const BundleVersion = 2
+
+// shareKeyVersion changes only when summaries stored under the old keys must not be read. A new bundle shape
+// alone keeps it, so that it costs no new Claude call for each area at once (ADR-0308).
+const shareKeyVersion = 1
 
 // Limits keep the bundle bounded. Text past its limit is cut; lists past theirs keep the first items.
 const (
@@ -83,6 +87,8 @@ type Bundle struct {
 	TownForecast TownForecastSection `json:"townForecast"`
 	// Alerts are Environment Canada's in Canada and the NWS warnings and watches in the US.
 	Alerts AlertsSection `json:"alerts"`
+	// History is the last days' danger, problems, snow and temperature, for change over time only (MEDI-688).
+	History HistorySection `json:"history"`
 }
 
 // Point is the forecast point, rounded the way the Open-Meteo cache rounds it.

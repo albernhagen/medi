@@ -107,7 +107,8 @@ type App struct {
 	// time.Now. Tests set it.
 	glanceNow func() time.Time
 	// historyService serves GET /history from the avalanche forecasts, forecast records and dated summaries in
-	// Firestore and the station history (MEDI-683, ADR-0290). It calls no avalanche center and no Open-Meteo.
+	// Firestore and the station history (MEDI-683, ADR-0290), and gives the AI summary its last 7 days. It calls
+	// no avalanche center and no Open-Meteo.
 	historyService HistoryService
 	// forecastScoresService serves GET /areas/{id}/forecast-scores: each model's past water forecasts
 	// against the nearest SNOTEL station (MEDI-345, ADR-0160). Its Open-Meteo calls spend from their own
@@ -430,6 +431,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			TownForecast: townSvc,
 			USAlerts:     usAlertSvc,
 			Observations: reportsSvc,
+			History:      summaryHistory{service: app.historyService, logger: logger},
 		}, time.Now)
 		app.summaryService = summary.NewService(firestoresummaries.New(fsClient), summary.NewWriter(claude, time.Now), time.Now, 0)
 		// Video summaries count in their own daily cap as well as the shared one.

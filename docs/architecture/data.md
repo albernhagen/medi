@@ -28,8 +28,8 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `forecastRecords/{point}_{date}`: what each model forecast for one saved point (rounded to 0.01 degrees) on one date, as daily water and snow for up to 15 days, and wind, temperature, rain and freezing level for that date. Never expires. Written by the `forecastcheck` job from saved forecasts (ADR-0167, ADR-0247).
 - `forecastRecords/benchmark_{site}_{date}`: what each model and ensemble forecast for one benchmark site on one date, for 0 to 14 days ahead. Never expires. Written by the `benchmark` command (ADR-0237).
 - `benchmarkOpenMeteoCalls/{YYYY-MM-DD}`: the `benchmark` command's Open-Meteo calls for the day, at most 450. Written by that command (ADR-0237).
-- `avalancheForecasts/{country}_{center}_{zone}_{valid day}_{issue time}`: one zone's avalanche forecast as issued, for every US and Canadian zone. Only created, never changed; a later issue is a new document. Never expires. Written by the digest job, read by `GET /history` (ADR-0246, ADR-0290).
-- `avalancheZoneTiles/{country}_{south}_{west}_{date}`, such as `US_37_-108_2026-12-07`: the outlines of the avalanche zones inside one square degree on one morning, with each zone's center and ID, as JSON text. It tells which zone held a point that day, because Colorado and Avalanche Canada regroup their zones. Only created, never changed. Never expires. Written by the digest job, read by `GET /history` (ADR-0290).
+- `avalancheForecasts/{country}_{center}_{zone}_{valid day}_{issue time}`: one zone's avalanche forecast as issued, for every US and Canadian zone. Only created, never changed; a later issue is a new document. Never expires. Written by the digest job, read by `GET /history` and for the AI summary's last 7 days (ADR-0246, ADR-0290, ADR-0308).
+- `avalancheZoneTiles/{country}_{south}_{west}_{date}`, such as `US_37_-108_2026-12-07`: the outlines of the avalanche zones inside one square degree on one morning, with each zone's center and ID, as JSON text. It tells which zone held a point that day, because Colorado and Avalanche Canada regroup their zones. Only created, never changed. Never expires. Written by the digest job, read by `GET /history` and for the AI summary's last 7 days (ADR-0290, ADR-0308).
 - `avalancheBackfills/{country}`, such as `CA`: the next and the last past day to fill in `avalancheForecasts` for that country, back to 2026-10-01. Written and read by the digest job (ADR-0286).
 - `forecastBackfill/{point}`: the past water forecasts for one rounded point; the document existing means the point is done. Written by the digest job (ADR-0182).
 - `measuredWater/{triplet}_{date}`: the water one SNOTEL or British Columbia snow station gained in a day. Written by the digest job (ADR-0148, ADR-0178).
@@ -47,7 +47,7 @@ Every collection is listed here, one line each. A new collection gets its line h
 - Avalanche forecasts, NWS discussions, Environment Canada forecasts, Avalanche Canada public reports (refreshed at most every 30 minutes) and CAIC's Regional Discussion.
 - SNOTEL: the station list for 24 hours, one station's depth for an hour.
 - Station history by day: each station's measured days for 30 days, and today's for 3 hours, at most 100 stations of 800 days ([ADR-0272](adr/0272-station-history-by-day.md)). `GET /history` uses it.
-- The number of days `GET /history` has read today, for its daily cap (ADR-0290).
+- The number of days `GET /history` and the AI summary have read today, for their shared daily cap (ADR-0290, ADR-0308).
 - Per-user request counts for the rate limit. They are correct only with one API instance (ADR-0093).
 
 **Browser:** the light/dark choice is kept in localStorage, and so is the last forecast opened (`medi.lastForecast`: latitude, longitude, saved area id and elevation), which `/forecast` with no point opens again.

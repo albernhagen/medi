@@ -10,6 +10,8 @@ Covers `GET /history` (MEDI-683, [ADR-0290](../architecture/adr/0290-area-histor
 | Reads of `avalancheZoneTiles`, `avalancheForecasts`, `forecastRecords` and `summaryPoints` in Firestore | Only the API process        | The API's service account; `firestore.rules` deny every client                                       | Reads only, by ranges of document IDs                                                    |
 | Outbound calls to the snow station networks                                                             | Only the API process        | As in [station history](station-history.md)                                                          | Cached there, under that service's caps. No avalanche center and no Open-Meteo is called |
 
+`GET /areas/{id}/summary` reads the last 7 days through the same service, for the user's own saved area ([summary input](summary-input.md), [ADR-0308](../architecture/adr/0308-history-in-the-summary-input.md)).
+
 ## Mitigations in place
 
 - The point is range-checked and `NaN` refused, the dates must parse and be in order, and the range is at most 250 days. All of this happens before any read.
