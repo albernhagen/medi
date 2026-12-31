@@ -10,6 +10,7 @@ import {
 } from "../areas/elevations";
 import { ManageArea, SaveArea } from "../areas/save-area";
 import { DataAge } from "../reload/data-age";
+import { KeptPage } from "../shell/kept-page";
 import { AccuracySlot } from "./accuracy-section";
 import { AiSummarySlot } from "./ai-summary";
 import { areaTabs, openView } from "./area-tabs";
@@ -58,7 +59,7 @@ import { RememberForecast } from "./remember-forecast";
 import { asksSnowSeason } from "./season-snowpack";
 import { SeasonSnowpackSlot, SnowpackLineSlot } from "./season-snowpack-section";
 import { DangerSummarySlot, WarningsSlot } from "./overview-view";
-import { showsSection, type SectionId } from "./page-sections";
+import { OLD_VIEW_NAMES, showsSection, type SectionId } from "./page-sections";
 import { nearestReading } from "./right-now";
 import { SnowReadingSlot } from "./right-now-view";
 import { AvalancheReportsSlot } from "./reports";
@@ -248,6 +249,13 @@ export default async function ForecastPage({
   const notes = ready ? state.forecast.derived?.notes : undefined;
   const linkName = linkNameInput(params);
   const givenName = area?.name ?? linkName;
+  // Asked for once, by the part that shows it; the kept copy of the page waits for the same answer.
+  const summaries = new Map<string, ReturnType<typeof loadAreaSummary>>();
+  const loadSummary = (areaId: string) => {
+    const asked = summaries.get(areaId) ?? loadAreaSummary(input, areaId);
+    summaries.set(areaId, asked);
+    return asked;
+  };
   const ai = (part: "paragraph" | "suggestions") =>
     saved && parsed.ok && ready ? (
       <AiSummarySlot
@@ -255,7 +263,7 @@ export default async function ForecastPage({
         areas={saved}
         point={parsed.coordinates}
         avalanche={avalanche}
-        load={(areaId) => loadAreaSummary(input, areaId)}
+        load={loadSummary}
         now={now}
         zone={zone}
       />
@@ -264,6 +272,37 @@ export default async function ForecastPage({
   // headed one level higher (MEDI-290).
   const regional = (top: boolean) =>
     caic ? <CaicDiscussionSlot result={caic} zone={zone} top={top} /> : null;
+  // The installed app keeps a saved area's forecast for when there is no connection (MEDI-651).
+  const summarised =
+    areas?.ok && parsed.ok && ready && (shows("snow") || centerText)
+      ? savedAt(areas.areas, parsed.coordinates)
+      : undefined;
+  const kept =
+    area && ready ? (
+      <KeptPage
+        parts={[
+          ...[avalanche, town, discussion, video, reports, caic, stations, season, accuracy],
+          ...[probabilities, elevations, nearby?.places, nearby?.zones],
+          summarised && loadSummary(summarised.id),
+        ]}
+        facts={{
+          loadedAt: now.getTime(),
+          area: area.id,
+          views: [
+            shown,
+            ...Object.keys(OLD_VIEW_NAMES).filter((name) => OLD_VIEW_NAMES[name] === shown),
+          ],
+          latitude: area.latitude,
+          longitude: area.longitude,
+          feet: shownFeet || ownElevation,
+        }}
+        worthKeeping={async () => {
+          const answer = await avalanche;
+          // "No zone here" is an answer; one that didn't load is not.
+          return !answer || answer.ok || !["unavailable", "rate_limited"].includes(answer.failure);
+        }}
+      />
+    ) : null;
   const screen = (
     <ForecastScreen
       state={state}
@@ -274,6 +313,7 @@ export default async function ForecastPage({
       day={asked.get(DAY_PARAM)}
       danger={avalanche ? <DangerChipSlot result={avalanche} now={now} zone={zone} /> : null}
       givenName={givenName}
+      kept={kept}
       remember={
         // Without the areas, a saved area would be kept as a bare point and outlive its delete.
         ready && parsed.ok && areas?.ok ? (

@@ -468,6 +468,13 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - The steps are one sentence, with the iPhone's Share icon drawn inline after the word "Share". Where Android Chrome offers its own prompt, an "Install Medi" button replaces the sentence.
 - The permanent way back is "Install Medi on this phone" in the footer by the theme switch, on phones only: a native disclosure, at least 44 px tall, that takes a line of its own when open. It moves to the Notifications page when there is one.
 
+**Kept page with no connection (MEDI-651)**
+
+- The installed app's last copy of Areas or a forecast. One line above the header, in ink at bold weight over a 1 px rule, no icon and no colour of its own: "No connection. Showing the forecast loaded Tue 6:55 PM." with a "Try again" link at least 44 px tall. "Slow connection." when Medi didn't answer in 5 seconds. From the 6th day on the time has its date; on a later day the line adds "“Today” on it is Tue, Dec 29."
+- What needs Medi is left out: search, Refresh, Manage, the elevation switch, the map and the footer's controls. The charts stand still. The Areas table's column buttons work.
+- Past the avalanche forecast's valid time the rules under States apply: the "No new avalanche forecast since" sentence in quiet text, no rating, no colour, no AI summary.
+- A page with no copy is Medi's own "No connection" page: one sentence, a link to the kept Areas page if there is one, and "Try again".
+
 **Sources**
 
 - **Freshness line (MEDI-756, Medi's choice of words and limits):** one form for every source's time on the area page: what it is, its date and time with the area's time zone, then its age in brackets. Always a date, never a time alone. Quiet text while fresh; in ink and starting with "Old:" past the source's limit, so colour is never the only cue. The avalanche forecast's line also says which day it is for: "Avalanche forecast for today, issued …" (MEDI-781). The limits are in `apps/web/app/forecast/freshness.ts`.

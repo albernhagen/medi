@@ -125,6 +125,60 @@ describe("proxy", () => {
     }
   });
 
+  it("GivenASessionOrNone_ThenTheAnswerSaysWhoseItIsForTheServiceWorker (MEDI-651)", async () => {
+    const tokenOf = (sub: string) =>
+      `e30.${Buffer.from(JSON.stringify({ sub })).toString("base64url")}.sig`;
+    const account = async (path: string, session?: string) =>
+      (await visit(path, session ? { session } : {})).headers.get("x-medi-account");
+    const ann = await account("/areas", tokenOf("ann"));
+    expect(ann).toMatch(/^[\w-]{43}$/);
+    expect(await account("/sign-in", tokenOf("ann"))).toBe(ann);
+    expect(await account("/areas", tokenOf("bob"))).not.toBe(ann);
+    for (const path of ["/areas", "/sign-in", "/welcome"]) {
+      expect(await account(path)).toBe("none");
+    }
+    // A token that can't be read names no one, so nothing is kept or deleted for it.
+    expect(await account("/areas", "token-1")).toBeNull();
+  });
+
+  it("GivenOnlyARefreshCookie_WhenFirebaseIsAsked_ThenTheAnswerSaysWhetherTheSessionEnded (MEDI-651)", async () => {
+    vi.stubEnv("MEDI_PUBLIC_URL", ORIGIN);
+    vi.stubEnv("MEDI_GOOGLE_CLIENTID", "client");
+    vi.stubEnv("MEDI_GOOGLE_CLIENTSECRET", "not-a-secret");
+    vi.stubEnv("MEDI_FIREBASE_APIKEY", "not-a-key");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const inAnHour = Math.floor(Date.now() / 1000) + 3600;
+    const claims = Buffer.from(JSON.stringify({ sub: "ann", exp: inAnHour })).toString("base64url");
+    const answers = async (path: string, status: number, body: object) => {
+      vi.stubGlobal("fetch", async () => new Response(JSON.stringify(body), { status }));
+      const { headers } = await visit(path, { cookie: "medi_refresh=b" });
+      // The sign-in page is told the same.
+      if (path !== "/areas") {
+        expect(headers.get("x-middleware-request-x-medi-account")).toBe(
+          headers.get("x-medi-account"),
+        );
+      }
+      return [headers.get("x-medi-account"), headers.get("x-medi-renewed")];
+    };
+    try {
+      for (const path of ["/areas", "/sign-in?next=%2Fareas"]) {
+        // Failing: the next request asks again, so the session may go on.
+        expect(await answers(path, 503, {})).toEqual(["unknown", null]);
+        const refused = { error: { message: "TOKEN_EXPIRED" } };
+        expect(await answers(path, 400, refused)).toEqual(["none", null]);
+        const renewed = { id_token: `e30.${claims}.sig`, refresh_token: "c" };
+        expect(await answers(path, 200, renewed)).toEqual([
+          expect.stringMatching(/^[\w-]{43}$/),
+          "1",
+        ]);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("GivenAnyCookies_WhenThePublicPageIsOpened_ThenNoneReachesThePage", async () => {
     const response = await visit("/welcome", { cookie: "medi_session=a; medi_refresh=b" });
     expect(response.status).toBe(200);
@@ -133,6 +187,7 @@ describe("proxy", () => {
     const passed = response.headers.get("x-middleware-override-headers")!.split(",");
     expect(passed).toContain("x-nonce");
     expect(passed).not.toContain("cookie");
+    expect(passed).not.toContain("x-medi-account");
     // Any other page still gets them.
     const areas = await visit("/areas", { session: "token-1" });
     expect(areas.headers.get("x-middleware-override-headers")!.split(",")).toContain("cookie");

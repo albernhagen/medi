@@ -8,6 +8,7 @@
 import { dayIn, noNewSince } from "../../lib/no-new-forecast";
 import { Fragment, Suspense, type ReactNode } from "react";
 import { ErrorState, TooManyRequestsState } from "../../components/states";
+import { expiryMarks, UntilExpiry } from "../../components/until-expiry";
 import {
   ASPECTS,
   AVALANCHE_CANADA_URL,
@@ -393,6 +394,26 @@ function SingleRating({ row }: { row: DangerRow }) {
   );
 }
 
+const noNew = (forecast: ApiAvalancheForecast, zone: string) =>
+  `${noNewSince(dayIn(forecast.issuedAt ?? "", zone))}, so there is no danger rating to show.`;
+
+/** What a kept page drops when the forecast's valid time passes, for the sentence below (MEDI-651). */
+export function WhileValid({
+  forecast,
+  zone,
+  children,
+}: {
+  forecast: ApiAvalancheForecast;
+  zone: string;
+  children: ReactNode;
+}) {
+  return (
+    <UntilExpiry until={forecast.expiresAt} after={noNew(forecast, zone)}>
+      {children}
+    </UntilExpiry>
+  );
+}
+
 /** In place of an expired forecast: since when there has been no new one, and where to look. */
 export function NoNewForecast({
   forecast,
@@ -403,8 +424,7 @@ export function NoNewForecast({
 }) {
   return (
     <p>
-      {noNewSince(dayIn(forecast.issuedAt ?? "", zone))}, so there is no danger rating to show.
-      Check the center:{" "}
+      {noNew(forecast, zone)} Check the center:{" "}
       <a href={forecast.forecastUrl} rel="noreferrer">
         {forecast.center.name}
       </a>
@@ -431,30 +451,32 @@ export function AvalancheTop({
         <AvalancheFrame>
           <Warnings forecast={forecast} />
           <ZoneLine forecast={forecast} />
-          <Times forecast={forecast} forDay={shown.forDay} zone={zone} />
-          <Credit forecast={forecast} />
-          {shown.days.length === 0 ? (
-            <DayDanger rows={null} forecast={forecast} />
-          ) : (
-            <div className={shown.days.length > 1 ? "danger-days" : "danger-days one-day"}>
-              {shown.days.map((day, i) => (
-                <div key={i} className="danger-day">
-                  <h3 className="row-heading">{day.heading}</h3>
-                  <DayDanger rows={day.rows} forecast={forecast} />
-                </div>
-              ))}
-            </div>
-          )}
-          {shown.later.map((day, i) => (
-            <p key={i} className="note">
-              {day.heading}: {dangerText(day.rows)}.
-            </p>
-          ))}
-          {forecast.confidence ? (
-            <p className="note quiet">Confidence: {forecast.confidence}.</p>
-          ) : null}
-          <Problems forecast={forecast} />
-          <OtherForecast forecast={forecast} />
+          <WhileValid forecast={forecast} zone={zone}>
+            <Times forecast={forecast} forDay={shown.forDay} zone={zone} />
+            <Credit forecast={forecast} />
+            {shown.days.length === 0 ? (
+              <DayDanger rows={null} forecast={forecast} />
+            ) : (
+              <div className={shown.days.length > 1 ? "danger-days" : "danger-days one-day"}>
+                {shown.days.map((day, i) => (
+                  <div key={i} className="danger-day">
+                    <h3 className="row-heading">{day.heading}</h3>
+                    <DayDanger rows={day.rows} forecast={forecast} />
+                  </div>
+                ))}
+              </div>
+            )}
+            {shown.later.map((day, i) => (
+              <p key={i} className="note">
+                {day.heading}: {dangerText(day.rows)}.
+              </p>
+            ))}
+            {forecast.confidence ? (
+              <p className="note quiet">Confidence: {forecast.confidence}.</p>
+            ) : null}
+            <Problems forecast={forecast} />
+            <OtherForecast forecast={forecast} />
+          </WhileValid>
         </AvalancheFrame>
       );
     }
@@ -464,17 +486,19 @@ export function AvalancheTop({
         <AvalancheFrame>
           <Warnings forecast={forecast} />
           <ZoneLine forecast={forecast} />
-          <Times forecast={forecast} forDay={shown.forDay} zone={zone} />
-          <p className="row-heading">The zone&apos;s single rating</p>
-          <SingleRating row={shown.overall} />
-          <p>
-            One rating for the whole zone, from avalanche.org&apos;s map. {forecast.center.name}{" "}
-            publishes the full forecast, with the danger by elevation and the problems, on its own
-            site.{" "}
-            <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
-              Read the full forecast
-            </a>
-          </p>
+          <WhileValid forecast={forecast} zone={zone}>
+            <Times forecast={forecast} forDay={shown.forDay} zone={zone} />
+            <p className="row-heading">The zone&apos;s single rating</p>
+            <SingleRating row={shown.overall} />
+            <p>
+              One rating for the whole zone, from avalanche.org&apos;s map. {forecast.center.name}{" "}
+              publishes the full forecast, with the danger by elevation and the problems, on its own
+              site.{" "}
+              <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
+                Read the full forecast
+              </a>
+            </p>
+          </WhileValid>
         </AvalancheFrame>
       );
     }
@@ -484,12 +508,14 @@ export function AvalancheTop({
         <AvalancheFrame>
           <Warnings forecast={forecast} />
           <ZoneLine forecast={forecast} />
-          <Times forecast={forecast} forDay={shown.forDay} zone={zone} />
-          <p>
-            {forecast.center.name} published a summary and gave no danger ratings. Its full text is
-            under &ldquo;What the avalanche center says&rdquo;, below.
-          </p>
-          <Problems forecast={forecast} />
+          <WhileValid forecast={forecast} zone={zone}>
+            <Times forecast={forecast} forDay={shown.forDay} zone={zone} />
+            <p>
+              {forecast.center.name} published a summary and gave no danger ratings. Its full text
+              is under &ldquo;What the avalanche center says&rdquo;, below.
+            </p>
+            <Problems forecast={forecast} />
+          </WhileValid>
         </AvalancheFrame>
       );
     }
@@ -605,11 +631,15 @@ export function AvalancheSlot(props: SlotProps) {
 }
 
 async function LiveDanger({ result, now, zone }: Pick<SlotProps, "result" | "now" | "zone">) {
-  const level = todaysDanger(await result, { now, zone });
+  const answer = await result;
+  const level = todaysDanger(answer, { now, zone });
   if (level === null) return null;
   const [number, word] = dangerLabel(level).split(" ");
   return (
-    <span className="area-nav-danger">
+    <span
+      className="area-nav-danger"
+      {...expiryMarks(answer?.ok ? answer.forecast.expiresAt : null)}
+    >
       <span>
         <span className="visually-hidden">, danger </span>
         <span className={`danger-chip danger-swatch-${level}`}>{number}</span> {word}
@@ -724,12 +754,13 @@ function Observations({ forecast }: { forecast: ApiAvalancheForecast }) {
 }
 
 /** The section's frame. Links to the avalanche forecast name the danger section, not this one. */
-function CenterSaysFrame({ children }: { children: ReactNode }) {
+function CenterSaysFrame({ until, children }: { until: string | null; children: ReactNode }) {
   return (
     <section
       id="avalanche-text"
       className="avalanche-text"
       aria-labelledby="avalanche-text-heading"
+      {...expiryMarks(until)}
     >
       <h2 id="avalanche-text-heading">What the avalanche center says</h2>
       {children}
@@ -775,7 +806,7 @@ export function AvalancheDetails({
   const author = forecast.author.trim();
   const notes = toProblems(forecast.problems).filter((p) => hasWords(p.discussion));
   return (
-    <CenterSaysFrame>
+    <CenterSaysFrame until={forecast.expiresAt}>
       <p className="note quiet">
         Word for word from {center}
         {author && author !== center ? `, by ${author}` : ""}.{" "}

@@ -41,7 +41,7 @@ Open <https://medi.andybernhagen.com> first. Signed out, it shows the [marketing
   - Sign-in leads on to Areas or the page you came from. Already signed in, it also shows the logo and the page links.
 - Links to other sites, such as an avalanche center, are outside the app. The phone or browser opens them in its own view, with a way back.
 - The app has no reload button. The Areas and forecast pages have a Refresh button instead, and load their data again when you open the app and it is more than 15 minutes old ([refresh-page-data.md](refresh-page-data.md)).
-- It needs a connection. There are no offline pages. It can get [notifications](phone-notifications.md).
+- With no connection it opens on the last Areas page and forecasts it loaded, marked with their age ([offline-pages.md](offline-pages.md)). Everything else needs a connection. It can get [notifications](phone-notifications.md).
 
 To remove it, delete the icon as for any app.
 

@@ -1557,6 +1557,7 @@ function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
     tomorrow,
     problems,
     issuedDate: shortText(value.issuedDate ?? "", 10) ?? "",
+    expiresAt: timeOrNull(value.expiresAt ?? null) ?? null,
   };
 }
 

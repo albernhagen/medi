@@ -315,6 +315,36 @@ button:disabled {
   transform: none;
 }
 
+/* The installed app's kept copy of a page (MEDI-651): the line at the top that says when it was loaded,
+   ink on the ground above a rule, and controls that do nothing without a connection. */
+.kept-banner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-6);
+  border-bottom: 1px solid var(--rule);
+  font-weight: 700;
+}
+
+.kept-banner a {
+  display: inline-block;
+  padding: var(--space-3) 0;
+}
+
+.kept-banner ~ * button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+/* Marks a part of the page without a box of its own (components/until-expiry.tsx). */
+.until-expiry {
+  display: contents;
+}
+
+.until-expiry.after-expiry {
+  display: block;
+  color: var(--quiet);
+}
+
 .shell-bar {
   background: var(--ground);
   border-bottom: 1px solid var(--rule);
@@ -4497,7 +4527,8 @@ main.areas {
 
 /* A saved area's AI suggestions in the Avalanche view (MEDI-186): plain text above a 1 px rule, no
    card and no warning colours (design.md). */
-.ai-summary > * {
+.ai-summary > *,
+.ai-summary > .until-expiry > * {
   max-width: 70ch;
 }
 

@@ -120,6 +120,8 @@ export interface ApiGlanceAvalanche {
   problems: string[];
   /** The day the center published the forecast, YYYY-MM-DD in the area's time zone; "" when unknown. */
   issuedDate: string;
+  /** When the center says the forecast stops being valid, ISO 8601; null when unknown. */
+  expiresAt?: string | null;
 }
 
 export interface ApiGlance {
@@ -257,6 +259,26 @@ export function dangerLine(avalanche: ApiGlanceAvalanche): DangerLine {
 /** Whether any area's snow and wind stopped at Open-Meteo's daily limit: the page says so once. */
 export function reachedDailyLimit(results: readonly GlanceResult[]): boolean {
   return results.some((r) => r.ok && r.glance.weather.status === "daily_limit");
+}
+
+type LoadedRow = Extract<GlanceResult, { ok: true }>;
+
+/** Whether a row's forecasts came back. The API answers 200 for a row whose sources failed. */
+const rowLoaded = (row: GlanceResult): row is LoadedRow =>
+  row.ok &&
+  !["failed", "daily_limit"].includes(row.glance.weather.status) &&
+  row.glance.avalanche.status !== "failed";
+
+/**
+ * Whether an Areas page may replace the installed app's kept copy (MEDI-651): a row loaded with its
+ * numbers, or no row failed. A place no model covers has no numbers, so it can't stand in for rows
+ * that failed.
+ */
+export function worthKeeping(rows: readonly GlanceResult[]): boolean {
+  const loaded = rows.filter(rowLoaded);
+  return (
+    loaded.length === rows.length || loaded.some(({ glance }) => glance.weather.status === "ok")
+  );
 }
 
 /** The page's one sentence at the daily limit (design.md, Tone: what happened and what to do next). */

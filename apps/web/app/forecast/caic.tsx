@@ -6,6 +6,7 @@
 import { dayIn, noNewSince } from "../../lib/no-new-forecast";
 import { Suspense, type ReactNode } from "react";
 import { ErrorState, TooManyRequestsState } from "../../components/states";
+import { UntilExpiry } from "../../components/until-expiry";
 import { CenterText } from "./avalanche";
 import { CAIC_URL, caicShown, type CaicDiscussionResult, type CaicShown } from "./caic-discussion";
 import { hasWords } from "./center-html";
@@ -58,23 +59,26 @@ export function CaicDiscussion({
   switch (shown.kind) {
     case "text": {
       const { discussion } = shown;
+      const noNew = noNewSince(dayIn(discussion.issuedAt ?? "", zone), "CAIC discussion");
       return (
         <CaicFrame top={top}>
-          <p className="note quiet">
-            {discussion.title}. Word for word from the {CAIC}.{" "}
-            <FreshnessLine
-              what="Issued"
-              at={dated("avalanche", discussion.issuedAt, zone, discussion.expiresAt)}
-            />
-            . <SiteLink>Original on CAIC&apos;s site</SiteLink>
-          </p>
-          {hasWords(discussion.content) ? (
-            <div className="full-text center-text">
-              <CenterText html={discussion.content} label={`CAIC ${discussion.title}`} />
-            </div>
-          ) : (
-            <LinkLine />
-          )}
+          <UntilExpiry until={discussion.expiresAt} after={`${noNew}.`}>
+            <p className="note quiet">
+              {discussion.title}. Word for word from the {CAIC}.{" "}
+              <FreshnessLine
+                what="Issued"
+                at={dated("avalanche", discussion.issuedAt, zone, discussion.expiresAt)}
+              />
+              . <SiteLink>Original on CAIC&apos;s site</SiteLink>
+            </p>
+            {hasWords(discussion.content) ? (
+              <div className="full-text center-text">
+                <CenterText html={discussion.content} label={`CAIC ${discussion.title}`} />
+              </div>
+            ) : (
+              <LinkLine />
+            )}
+          </UntilExpiry>
         </CaicFrame>
       );
     }

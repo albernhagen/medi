@@ -20,6 +20,15 @@ export const REFRESH_COOKIE = "medi_refresh";
  */
 export const REFRESH_COOKIE_SECONDS = 30 * 24 * 60 * 60 + MAX_SESSION_SECONDS;
 
+/**
+ * Names the session's account (ADR-0334): a hash of the user's id, "none" without a session, or
+ * RENEWAL_WAITING. proxy.ts sets it on every answer, and on the request for the sign-in page.
+ */
+export const ACCOUNT_HEADER = "x-medi-account";
+
+/** There is no session, but its refresh cookie is there and Firebase didn't answer: it may go on. */
+export const RENEWAL_WAITING = "unknown";
+
 /** Longest refresh token kept or sent; Firebase's are a few hundred characters. */
 export const MAX_REFRESH_TOKEN_LENGTH = 2048;
 
