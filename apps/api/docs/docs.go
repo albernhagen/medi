@@ -7352,7 +7352,7 @@ const docTemplate = `{
                     }
                 },
                 "snowRatio": {
-                    "description": "SnowRatio is the inches of snow per inch of water Medi used for each hour, one per time. Every model's\nsnowfall but NBM's is its water times this ratio, in place of Open-Meteo's fixed 7; NBM keeps its own.",
+                    "description": "SnowRatio is the inches of snow per inch of water Medi used for each hour, one per time. Every model's\nsnowfall but NBM's and RRFS's is its water times this ratio, in place of Open-Meteo's fixed 7. Those two\nkeep the snowfall they send; when derived is true, it is changed for the temperature at this elevation.",
                     "type": "array",
                     "items": {
                         "type": "number"
@@ -7362,7 +7362,7 @@ const docTemplate = `{
                     ]
                 },
                 "snowRatioSource": {
-                    "description": "SnowRatioSource says where each hour's snowRatio came from, one per time: \"nbm\" (NBM's own ratio for a\ncold, wet 6-hour block), \"temperature\" (from the models' median temperature, up to 6 lower when warm\nwind blows about 400 m above the point) or \"default\" (12, with no temperature).",
+                    "description": "SnowRatioSource says where each hour's snowRatio came from, one per time: \"nbm\" (NBM's own ratio for a\ncold, wet 6-hour block), \"temperature\" (from the models' median temperature, up to 6 lower when warm\nwind blows about 400 m above the point) or \"default\" (12, with no temperature). When derived is true it\nnames where the ratio started, at the place's own elevation, before it was changed for the temperature at\nthis one: with \"nbm\" the ratio is no longer NBM's own.",
                     "type": "array",
                     "items": {
                         "type": "string",

@@ -7,6 +7,7 @@
 import { listWords, mean, median, type SnowRatioSource, type Value } from "./forecast";
 import { factorText, NO_ADJUSTMENT, type TerrainAdjustment } from "./terrain-adjustment";
 import { length } from "../../lib/units";
+import { feetText } from "../areas/elevations";
 
 export const SNOW_MATH_TITLE = "How snow is worked out";
 
@@ -133,30 +134,47 @@ export function stakeMathText(
   return `This hour's snow, average of the models: ${snow}. Water in it: ${waterMark(water)}, at ${r} to 1`;
 }
 
+const NBM_BLOCKS = `in 6-hour blocks cold and wet enough to trust it (28°F or colder, at least ${waterMark(0.05)} of water)`;
+
 const SOURCE_WORDS: Record<SnowRatioSource, string> = {
-  nbm: `NBM's own ratio, in 6-hour blocks cold and wet enough to trust it (28°F or colder, at least ${waterMark(0.05)} of water)`,
+  nbm: `NBM's own ratio, ${NBM_BLOCKS}`,
   temperature: "the models' middle temperature and the wind above the ground",
   default: "a default of 12, where no model had a temperature",
 };
+
+/**
+ * Where an hour's ratio came from. On a forecast worked out at another elevation, fromFeet is the
+ * place's own: NBM's ratio is for there, and the API changed it for the temperature (MEDI-815).
+ */
+const sourceWords = (source: SnowRatioSource, fromFeet: number | null) =>
+  source === "nbm" && fromFeet !== null
+    ? `NBM's own ratio at ${feetText(fromFeet)}, changed for the temperature at this elevation, ${NBM_BLOCKS}`
+    : SOURCE_WORDS[source];
+
+/** NBM and RRFS send their own snowfall; every other model's is made from its water. */
+const sendsOwnSnow = (model: { key: string }) => model.key === "nbm" || model.key === "rrfs";
 
 const hoursWord = (n: number) => `${n} ${n === 1 ? "hour" : "hours"}`;
 
 /**
  * The explanation's paragraphs for the hours shown: snow = water × ratio, why the water is the
  * smaller number, why colder snow has a higher ratio and warm wind a lower one, where the ratio came from in these hours and
- * its range, that NBM's snow is its own (when NBM came back), and that water includes rain.
+ * its range, that NBM's and RRFS's snow is their own (when they came back), and that water includes rain.
+ * models are the ones that came back. fromFeet is the place's own elevation when the forecast is for
+ * another one, else null.
  */
 export function snowMathParagraphs(
   ratios: Value[],
   sources: (SnowRatioSource | null)[],
   span: string,
-  hasNbm: boolean,
+  models: { key: string; name: string }[],
+  fromFeet: number | null,
 ): string[] {
   const counts = new Map<SnowRatioSource, number>();
   for (const s of sources) if (s !== null) counts.set(s, (counts.get(s) ?? 0) + 1);
   const parts = (["nbm", "temperature", "default"] as const)
     .filter((s) => counts.has(s))
-    .map((s) => `${SOURCE_WORDS[s]} for ${hoursWord(counts.get(s)!)}`);
+    .map((s) => `${sourceWords(s, fromFeet)} for ${hoursWord(counts.get(s)!)}`);
   const present = ratios.filter((r): r is number => r !== null).map(Math.round);
 
   let where =
@@ -169,13 +187,21 @@ export function snowMathParagraphs(
     where += low === high ? ` It is ${low} every hour.` : ` It runs from ${low} to ${high}.`;
   }
 
+  const senders = models.filter(sendsOwnSnow).map((m) => `${m.name}'s`);
+  const whose = listWords(senders);
+  const [own, each] = senders.length === 1 ? [`${whose} own`, "it"] : ["their own", "each"];
+  const ownSnow =
+    fromFeet === null
+      ? `${whose} snow is ${own}: ${each} has its own ratio, and Medi doesn't change it.`
+      : `${whose} snow starts from ${own} at ${feetText(fromFeet)}, and Medi changes it for the temperature at this elevation.`;
+
   return [
     "Snow is water times a snow ratio: the inches of snow one inch of water makes. Most models send only water, so Medi works out a ratio for each hour and multiplies.",
     `${WATER_NOTE} For example, ${lineSnow(11.2)} of snow at 14 to 1. Water in it: ${lineWater(0.8)}.`,
     "Colder snow is lighter and fluffier, so the ratio is higher: about 15 at 20°F or colder, 13 at 25°F, 9 at 30°F and 6 at 34°F or warmer. Warm, strong wind just above the ground makes denser snow, so it can take up to 6 off, down to 5 at the lowest.",
     where,
-    hasNbm
-      ? "NBM's snow is NBM's own: it has its own ratio, and Medi doesn't change it. Every other model's snow is the snow part of its water times the hour's ratio."
+    senders.length > 0
+      ? `${ownSnow} Every other model's snow is the snow part of its water times the hour's ratio.`
       : "Each model's snow is the snow part of its water times the hour's ratio.",
     "The water under each model's snow includes rain. In warm hours part of it falls as rain, which makes no snow, so water times the ratio can be more than the snow shown.",
   ];
@@ -199,8 +225,8 @@ export function terrainMathParagraphs(adjustment: TerrainAdjustment | null): str
         ? ` ${names} has no factor, so its raw numbers count in both totals.`
         : ` ${names} have no factor, so their raw numbers count in both totals.`;
   }
-  // These two send their own snowfall, but the API makes their adjusted snow with the hour's ratio.
-  const own = factors.map((f) => f.model).filter((m) => m.key === "nbm" || m.key === "rrfs");
+  // These send their own snowfall, but the API makes their adjusted snow with the hour's ratio.
+  const own = factors.map((f) => f.model).filter(sendsOwnSnow);
   if (own.length === 0) return [method, here];
   return [
     method,
