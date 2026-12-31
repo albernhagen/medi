@@ -21,6 +21,8 @@ type fakeStore struct {
 	adds   int
 	lists  int
 	err    error
+	// setErr fails only SetReadsCAIC: the list still reads.
+	setErr error
 }
 
 func (f *fakeStore) Add(_ context.Context, email string) error {
@@ -55,6 +57,9 @@ func (f *fakeStore) People(context.Context) ([]auth.Invite, error) {
 }
 
 func (f *fakeStore) SetReadsCAIC(_ context.Context, email string, on bool) error {
+	if f.setErr != nil {
+		return f.setErr
+	}
 	if f.caic == nil {
 		f.caic = map[string]bool{}
 	}

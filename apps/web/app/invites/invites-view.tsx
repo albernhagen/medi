@@ -219,7 +219,8 @@ export function InvitesView({
 
   async function change(what: Exclude<Busy["what"], "invite">, email: string) {
     const outcome = await run(what, email);
-    setAsking(null);
+    // Only the question this change answered closes; one open on another row stays, and so does focus.
+    setAsking((open) => (open?.what === what && open.email === email ? null : open));
     setNotice(outcome.message);
     if (outcome.ok && what === "remove") setRemoved(email);
   }

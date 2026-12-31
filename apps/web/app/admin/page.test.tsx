@@ -281,6 +281,24 @@ describe("the Invites section's rows", () => {
     expect(page.container.textContent).not.toContain("prohibit");
   });
 
+  it.each([
+    ["resend", "Send welcome again to other@example.com", "resend"],
+    ["switch off", "CAIC's full Regional Discussion for other@example.com: on", "off"],
+  ])(
+    "GivenAQuestionOpenOnOneRow_WhenAnotherRowRuns %s_ThenTheQuestionStaysAndFocusDoesntJumpToIt",
+    async (_name, label, ran) => {
+      const emails = ["friend@example.com", "other@example.com"];
+      await act(async () => page.root.render(view(emails, "on")));
+      await page.press(button("Remove friend@example.com"));
+      const other = button(label);
+      other.focus();
+      await page.press(other);
+      expect(asked).toEqual([ran]);
+      expect(focused()).toBe(label);
+      expect(button("Cancel removing friend@example.com")).toBeTruthy();
+    },
+  );
+
   it("GivenTheOwnersOwnRow_WhenTheSwitchIsPressed_ThenItAsksToo", async () => {
     await page.press(caicSwitch("owner@example.com"));
     expect(page.container.textContent).toContain("CAIC's terms prohibit automated reading");

@@ -170,3 +170,20 @@ func TestSetCAIC_GivenSomeoneItCantChange_ThenSaysWhyAndStoresNothing(t *testing
 		})
 	}
 }
+
+// The list reads, but the write is refused: saying it worked would leave someone reading after a turn-off.
+func TestSetCAIC_GivenTheWriteFails_ThenSaysSoWithoutTheAddressAndTheChoiceStays(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		t.Run(fmt.Sprintf("on = %v", on), func(t *testing.T) {
+			now := time.Now()
+			store := &fakeStore{emails: []string{friend}, caic: map[string]bool{friend: !on}, setErr: errors.New("firestore answered Unavailable")}
+			s := newCAICService(store, &now)
+			if err := s.SetCAIC(context.Background(), friend, on); !errors.Is(err, auth.ErrInvitesUnavailable) || strings.Contains(err.Error(), "@") {
+				t.Errorf("err = %v, want %v without the address", err, auth.ErrInvitesUnavailable)
+			}
+			if got, err := s.ReadsCAIC(context.Background(), friend); err != nil || got == on {
+				t.Errorf("ReadsCAIC = %v, %v, want the choice unchanged", got, err)
+			}
+		})
+	}
+}
