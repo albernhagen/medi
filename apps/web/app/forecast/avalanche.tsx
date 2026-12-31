@@ -13,10 +13,11 @@ import {
   AVALANCHE_CANADA_URL,
   AVALANCHE_ORG_URL,
   avalancheShown,
-  centerAndZone,
+  dangerLabel,
   dangerText,
   noRating,
   observationsLink,
+  todaysDanger,
   toProblems,
   warningsShown,
   zoneName,
@@ -545,19 +546,26 @@ export function AvalancheSlot({ result, zone, canadian, now }: SlotProps) {
   );
 }
 
-async function LiveCenterFact({ result }: { result: Result }) {
-  const fact = centerAndZone(await result.catch(() => null));
-  return fact ? <> · {fact}</> : null;
+async function LiveDanger({ result, now, zone }: Pick<SlotProps, "result" | "now" | "zone">) {
+  const level = todaysDanger(await result, { now, zone });
+  if (level === null) return null;
+  const [number, word] = dangerLabel(level).split(" ");
+  return (
+    <span className="area-nav-danger">
+      <span className="visually-hidden">, danger </span>
+      <span className={`danger-chip danger-swatch-${level}`}>{number}</span> {word}
+    </span>
+  );
 }
 
 /**
- * The center and zone in the quiet line under the heading (MEDI-280). Nothing shows until the
- * avalanche forecast loads, or when there is none, so the line never waits for it.
+ * Today's highest danger beside the sub nav's "Avalanche" (MEDI-706), so the link is named
+ * "Avalanche, danger 4 High". Nothing until the forecast loads, or without a current rating.
  */
-export function CenterFactSlot({ result }: { result: Result }) {
+export function DangerChipSlot(props: Pick<SlotProps, "result" | "now" | "zone">) {
   return (
     <Suspense fallback={null}>
-      <LiveCenterFact result={result} />
+      <LiveDanger {...props} />
     </Suspense>
   );
 }
@@ -654,10 +662,14 @@ function Observations({ forecast }: { forecast: ApiAvalancheForecast }) {
   );
 }
 
-/** The section's heading; its id is not a navigation target, the danger section's is. */
+/** The section's frame. Links to the avalanche forecast name the danger section, not this one. */
 function CenterSaysFrame({ children }: { children: ReactNode }) {
   return (
-    <section className="avalanche-text" aria-labelledby="avalanche-text-heading">
+    <section
+      id="avalanche-text"
+      className="avalanche-text"
+      aria-labelledby="avalanche-text-heading"
+    >
       <h2 id="avalanche-text-heading">What the avalanche center says</h2>
       {children}
     </section>
@@ -685,7 +697,11 @@ export function AvalancheDetails({
   if (shown.kind === "link_only") {
     return (
       <>
-        <section className="avalanche-text" aria-label="Avalanche field reports">
+        <section
+          id="avalanche-text"
+          className="avalanche-text"
+          aria-label="Avalanche field reports"
+        >
           <Observations forecast={shown.forecast} />
         </section>
         {moreAlone}

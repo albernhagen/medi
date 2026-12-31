@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { toApiAvalancheForecast, toApiTownForecast } from "../../lib/medi-api-client";
 import type { ApiAvalancheForecast } from "./avalanche-forecast";
 import type { ApiDiscussion, ApiForecast, ForecastState } from "./forecast";
@@ -23,6 +23,12 @@ import {
 } from "./sources";
 import { MoreForecasts, SourceLine } from "./sources-view";
 import { buildForecastView } from "./view";
+
+// The area page's header and sub nav read the app router, which only Next.js mounts.
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: () => {}, replace: () => {} }),
+}));
 
 const forecast = sampleForecast();
 const ready: ForecastState = {

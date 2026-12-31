@@ -388,17 +388,6 @@ export function zoneName(forecast: ApiAvalancheForecast): string | null {
   return name;
 }
 
-/**
- * The center and zone for the quiet line under the page's heading (MEDI-280), such as "Colorado
- * Avalanche Information Center, Grand Mesa"; null until a forecast has loaded, or with none.
- */
-export function centerAndZone(result: AvalancheResult | null): string | null {
-  if (!result?.ok) return null;
-  const center = result.forecast.center.name.trim();
-  const zone = zoneName(result.forecast);
-  return [center, zone].filter(Boolean).join(", ") || null;
-}
-
 /** One day's danger under its heading, such as "Today, Tue Dec 29". */
 export interface DangerDayShown {
   heading: string;
@@ -520,6 +509,39 @@ export type AvalancheShown =
   | { kind: "rate_limited"; retryAfterSeconds: number | null }
   | { kind: "failed" };
 
+/** The date a day's danger is for: its own, or counted from the forecast's; null when neither says. */
+function dangerDate(day: ApiDangerDay, own: string | null): string | null {
+  if (
+    day.date &&
+    DATE.test(day.date) &&
+    dateIn(new Date(`${day.date}T12:00:00Z`), "UTC") === day.date
+  ) {
+    return day.date;
+  }
+  if (!own) return null;
+  return day.day === "today" ? own : day.day === "tomorrow" ? addDays(own, 1) : null;
+}
+
+/**
+ * Today's highest danger level, 1 to 5, for the sub nav's Avalanche link (MEDI-706). Null when there
+ * is no current rating: an expired or missing forecast, one with no ratings, or one for other days.
+ * A forecast that doesn't say its date counts as today's, since it hasn't expired.
+ */
+export function todaysDanger(result: AvalancheResult | null, clock: DayClock): number | null {
+  const shown = avalancheShown(result, clock);
+  if (shown.kind === "link_only") return shown.overall.level;
+  if (shown.kind !== "forecast") return null;
+  const { forecast } = shown;
+  const today = dateIn(clock.now, clock.zone);
+  const own = forecastDate(forecast, clock.zone);
+  const day = forecast.danger.find((d) => {
+    const date = dangerDate(d, own);
+    return date ? date === today : d.day === "today";
+  });
+  const levels = day ? dangerRows(day).flatMap((row) => row.level ?? []) : [];
+  return levels.length > 0 ? Math.max(...levels) : null;
+}
+
 /**
  * What the avalanche section shows. An expired forecast is only that it expired, with no rating
  * and none of its old text, whatever else the answer has. With a clock, a day's heading says
@@ -563,17 +585,10 @@ export function avalancheShown(
     .filter((d) => order.includes(d.day))
     .sort((a, b) => order.indexOf(a.day) - order.indexOf(b.day))
     .map((d, i) => {
-      const dated =
-        d.date && DATE.test(d.date) && dateIn(new Date(`${d.date}T12:00:00Z`), "UTC") === d.date
-          ? d.date
-          : null;
-      const date =
-        dated ??
-        (own && d.day === "today" ? own : own && d.day === "tomorrow" ? addDays(own, 1) : null);
       const fallback =
         d.label?.trim() || (i === 0 ? "First day" : d.day === "later" ? "Later" : "Next day");
       return {
-        heading: dayHeading(date, fallback, today),
+        heading: dayHeading(dangerDate(d, own), fallback, today),
         rows: dangerRows(d, forecast.bandNames),
       };
     });

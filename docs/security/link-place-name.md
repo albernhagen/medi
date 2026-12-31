@@ -4,9 +4,9 @@ Covers the `name` value of `/forecast` (MEDI-488, [feature](../features/link-pla
 
 ## Entry points
 
-| Entry point             | Who can reach it                                               | Authn/authz                                     | Note                                                                       |
-| ----------------------- | -------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------- |
-| `GET /forecast?…&name=` | Anyone can write the link; only a signed-in user sees the page | The session cookie, as for the rest of the page | Shown in the heading, title and top bar, and filled in as the name to save |
+| Entry point             | Who can reach it                                               | Authn/authz                                     | Note                                                                                      |
+| ----------------------- | -------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `GET /forecast?…&name=` | Anyone can write the link; only a signed-in user sees the page | The session cookie, as for the rest of the page | Shown in the heading, the title and the pinned sub nav, and filled in as the name to save |
 
 ## Mitigations in place
 
@@ -18,6 +18,6 @@ Covers the `name` value of `/forecast` (MEDI-488, [feature](../features/link-pla
 
 ## Open risks
 
-| ID         | Risk                                                                                             | Severity | Status | Owner | Mitigation / next step                                                        |
-| ---------- | ------------------------------------------------------------------------------------------------ | -------- | ------ | ----- | ----------------------------------------------------------------------------- |
-| R-MEDI-488 | A link can head a real forecast with a false name of up to 60 characters, such as another pass's | low      | open   | Andy  | The line under the heading still shows the point's real address and elevation |
+| ID         | Risk                                                                                             | Severity | Status | Owner | Mitigation / next step                                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------------ | -------- | ------ | ----- | ---------------------------------------------------------------------------------------------------------------------------- |
+| R-MEDI-488 | A link can head a real forecast with a false name of up to 60 characters, such as another pass's | low      | open   | Andy  | The line under the heading still shows the point's real elevation, county and state, and Sources its full address (MEDI-706) |

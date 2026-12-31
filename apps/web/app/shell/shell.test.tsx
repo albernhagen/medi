@@ -4,13 +4,10 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { sampleForecast } from "../forecast/sample";
-import { ForecastScreen } from "../forecast/forecast-screen";
 import { AppShell, shellArea } from "./app-shell";
 import { AreaHeaderView, showsArea } from "./area-header";
 import { NavView } from "./nav";
 import { currentNavItem, NAV_ITEMS } from "./nav-items";
-import { keepIfSame, OnThisPageView, presentSections } from "../forecast/on-this-page";
-import { PAGE_SECTIONS } from "../forecast/page-sections";
 import { ThemeSwitchView } from "./theme-switch";
 
 const plainText = (node: ReactElement) =>
@@ -33,9 +30,8 @@ function shellMedia(px: number): string {
 describe("AppShell", () => {
   const area = shellArea(sampleForecast());
 
-  it("GivenALiveForecast_WhenRendered_ThenTheAreaHeaderShowsThePointAndFetchTime", () => {
+  it("GivenALiveForecast_WhenRendered_ThenTheAreaHeaderShowsTheFetchTimeAndNoSecondName", () => {
     expect(area).toEqual({
-      name: "Grand Mesa",
       asOf: "2026-02-20T00:00:00Z",
       asOfText: "Thu, Feb 19, 5:00 PM MST",
     });
@@ -49,21 +45,21 @@ describe("AppShell", () => {
       </AppShell>,
     );
     const text = html.split(/<[^>]*>/).join("");
-    expect(text).toContain("Grand Mesa Forecast as of Thu, Feb 19, 5:00 PM MST");
+    expect(text).toContain("Forecast as of Thu, Feb 19, 5:00 PM MST");
+    expect(text).not.toContain("Grand Mesa");
     expect(html).toContain('<time dateTime="2026-02-20T00:00:00Z">');
     expect(html).toContain('<div id="content" class="shell-content"><main>Page</main></div>');
   });
 
-  it("GivenAPointOutsideMountainTimeOrNoFetchTime_WhenBuilt_ThenUsesItsZoneOrShowsOnlyTheName", () => {
+  it("GivenAPointOutsideMountainTimeOrNoFetchTime_WhenBuilt_ThenUsesItsZoneOrShowsNothing", () => {
     const f = sampleForecast();
     const toronto = { ...f, point: { ...f.point, name: "", timeZone: "America/Toronto" } };
     expect(shellArea(toronto)).toEqual({
-      name: "39.11539, -107.6584",
       asOf: "2026-02-20T00:00:00Z",
       asOfText: "Thu, Feb 19, 7:00 PM EST",
     });
     const unknown = shellArea({ ...f, fetchedAt: null });
-    expect(plainText(<AreaHeaderView area={unknown} />)).toBe("Grand Mesa");
+    expect(plainText(<AreaHeaderView area={unknown} />)).toBe("");
   });
 
   it("GivenNoAreaSlot_WhenTheShellRenders_ThenThereIsNoAreaHeader", () => {
@@ -112,7 +108,7 @@ describe("AppShell", () => {
     }
   });
 
-  it("GivenALongAsOfTime_WhenStyled_ThenItStaysOneLineWithTabularNumbersAndALongNameNeverScrollsSideways", () => {
+  it("GivenALongAsOfTime_WhenStyled_ThenItStaysOneLineWithTabularNumbers", () => {
     const rule = (selector: string) => {
       const start = css.indexOf(`\n${selector} {`);
       expect(start).toBeGreaterThan(-1);
@@ -127,8 +123,6 @@ describe("AppShell", () => {
     ]) {
       expect(time).toContain(line);
     }
-    // A 60-character name with no space still breaks, so a 360 px screen never scrolls sideways.
-    expect(rule(".shell-area-name")).toContain("overflow-wrap: anywhere;");
     // The header is not pinned: it scrolls away with the page, so its height can't make it jump.
     expect(rule(".shell-bar")).not.toContain("sticky");
     expect(rule(".shell-area")).not.toContain("sticky");
@@ -169,63 +163,6 @@ describe("AppShell", () => {
     expect(NAV_ITEMS.find((i) => i.key === "areas")?.href).toBe("/areas");
     const html = renderToStaticMarkup(<NavView current={currentNavItem("/areas")} />);
     expect(html).toContain('<a href="/areas" aria-current="page">');
-  });
-
-  it("GivenTheSectionList_WhenRendered_ThenOnThisPageLinksEachOneInOrderUnderItsOwnName", () => {
-    const html = renderToStaticMarkup(<OnThisPageView sections={PAGE_SECTIONS} />);
-    expect(html).toContain('<nav class="on-this-page" aria-label="On this page">');
-    const hrefs = [...html.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]);
-    expect(hrefs).toEqual(PAGE_SECTIONS.map((x) => x.id));
-    expect(html).not.toContain("aria-current");
-    const some = PAGE_SECTIONS.filter((x) => x.id !== "avalanche");
-    expect(renderToStaticMarkup(<OnThisPageView sections={some} />)).not.toContain("#avalanche");
-    expect(renderToStaticMarkup(<OnThisPageView sections={[]} />)).toBe("");
-  });
-
-  it("GivenAForecast_WhenTheScreenRenders_ThenTheSnowHourlyAndSourcesElementsCarryTheirIds", () => {
-    const html = renderToStaticMarkup(
-      <ForecastScreen
-        state={{
-          status: "ready",
-          input: { latitude: "39.11539", longitude: "-107.65840" },
-          forecast: sampleForecast(),
-        }}
-        now={new Date("2026-02-20T00:30:00Z")}
-      />,
-    );
-    for (const id of ["snow", "hourly", "sources"])
-      expect(html).toMatch(new RegExp(`<(section|footer)[^>]* id="${id}"`));
-  });
-
-  it("GivenSectionsStreamingIn_WhenTheRowRechecks_ThenALateSectionAppearsAndAnUnchangedListIsKept", () => {
-    const ids = new Set(["snow", "sources"]);
-    const first = presentSections((id) => ids.has(id));
-    expect(first.map((s) => s.id)).toEqual(["snow", "sources"]);
-    ids.add("discussion");
-    const second = presentSections((id) => ids.has(id));
-    expect(second.map((s) => s.id)).toEqual(["snow", "discussion", "sources"]);
-    expect(keepIfSame(first, second)).toBe(second);
-    const again = presentSections((id) => ids.has(id));
-    expect(keepIfSame(second, again)).toBe(second);
-  });
-
-  it("GivenTheSectionList_WhenTheForecastRenders_ThenEachTargetExistsAndJumpsClearThePinnedBand", () => {
-    const page = [
-      "forecast-screen.tsx",
-      "discussion.tsx",
-      "town.tsx",
-      "avalanche.tsx",
-      "nearby-section.tsx",
-      "season-snowpack-section.tsx",
-      "accuracy-section.tsx",
-    ]
-      .map((file) => readFileSync(join(__dirname, "..", "forecast", file), "utf8"))
-      .join("\n");
-    // The id must sit on a section or footer element, not just appear somewhere in the source.
-    for (const { id } of PAGE_SECTIONS)
-      expect(page).toMatch(new RegExp(`<(section|footer)\\s+id="${id}"`));
-    expect(css).toMatch(/\.forecast section\[id\],[^{]*\{\s*scroll-margin-top:/);
-    expect(css).toMatch(/\.on-this-page \{[^}]*overflow-x: auto;/);
   });
 
   it("GivenAPhoneWidth_WhenStyled_ThenNavigationIsABottomBarThatCannotScrollSideways", () => {

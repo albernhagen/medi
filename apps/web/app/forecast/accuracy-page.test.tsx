@@ -91,7 +91,9 @@ async function render({
   vi.stubGlobal("fetch", fetch);
   vi.spyOn(console, "error").mockImplementation(() => {});
   try {
-    const page = await finish(await ForecastPage({ searchParams: Promise.resolve(input) }));
+    const page = await finish(
+      await ForecastPage({ searchParams: Promise.resolve({ ...input, view: "history" }) }),
+    );
     return { page, text: plain(page), urls: fetch.mock.calls.map(([url]) => url) };
   } finally {
     vi.unstubAllEnvs();
@@ -156,8 +158,7 @@ describe("ForecastPage's forecast accuracy", () => {
 
   it("GivenTheCallFails_ThenTheForecastShowsAndTheSectionSaysSo", async () => {
     const { page, text } = await render({ accuracy: () => reply({ code: "source_failed" }, 502) });
-    expect(text).toContain("Hour by hour");
-    expect(text).toContain("Snow by model");
+    expect(text).toContain("Sources");
     const html = section(page);
     expect(html).toContain('role="alert"');
     expect(plain(html)).toContain("The forecast accuracy didn't load. Try again in a few minutes.");
@@ -167,7 +168,7 @@ describe("ForecastPage's forecast accuracy", () => {
     const { page, text } = await render({
       accuracy: () => Promise.reject(new DOMException("timed out", "TimeoutError")),
     });
-    expect(text).toContain("Hour by hour");
+    expect(text).toContain("Sources");
     expect(plain(section(page))).toContain("The forecast accuracy didn't load.");
   });
 
@@ -176,7 +177,7 @@ describe("ForecastPage's forecast accuracy", () => {
       accuracy: () => new Promise<Response>(() => {}),
       finish: (node) => renderToStaticMarkup(node),
     });
-    expect(text).toContain("Hour by hour");
+    expect(text).toContain("Sources");
     expect(text).toContain("Loading the forecast accuracy.");
   });
 
@@ -185,14 +186,14 @@ describe("ForecastPage's forecast accuracy", () => {
       accuracy: () => Promise.resolve(new Response("404 page not found", { status: 404 })),
     });
     expect(plain(section(page))).toContain("The forecast accuracy didn't load.");
-    expect(plain(page)).toContain("Snow by model");
+    expect(plain(page)).toContain("Sources");
   });
 
   it("GivenTheSectionIsSwitchedOff_ThenNoSectionAndNoCall", async () => {
     const { page, urls } = await render({ accuracy: () => reply(accuracyBody()), enabled: "" });
     expect(urls.some((url) => url.includes("/weather/accuracy"))).toBe(false);
     expect(page).not.toContain("forecast-accuracy-heading");
-    expect(plain(page)).toContain("Snow by model");
+    expect(plain(page)).toContain("Sources");
   });
 
   it("GivenABritishColumbiaPointWithScores_ThenTheStationItsNetworkAndTheLicence", async () => {

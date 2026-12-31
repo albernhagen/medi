@@ -6,7 +6,7 @@ One in, one out: the section replaces the page's single "Measured snow depth" se
 
 ## Product
 
-- The section shows on every page with a forecast, for US and Canadian points. "Stations" in the "On this page" row jumps to it.
+- The section shows on every page with a forecast, for US and Canadian points. It is in the page's [Snowpack view](area-views.md).
 - Its three parts load after the forecast, each on its own. A slow or failed part has its own sentence and never hides another.
 - **Map**, 360 px tall, with the point in the middle as a ringed dot:
   - Avalanche zones filled with today's danger colour, as on the [Areas map](areas-map.md), with the same key and credits.

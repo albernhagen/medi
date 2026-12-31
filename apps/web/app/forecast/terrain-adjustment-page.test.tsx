@@ -1,10 +1,16 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { toApiForecast } from "../../lib/medi-api-client";
 import type { ApiForecast } from "./forecast";
 import { ForecastScreen } from "./forecast-screen";
 import { sampleForecast, withStationFit } from "./sample";
+
+// The area page's header and sub nav read the app router, which only Next.js mounts.
+vi.mock("next/navigation", async (actual) => ({
+  ...(await actual<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: () => {}, replace: () => {} }),
+}));
 
 const NOW = new Date("2026-02-20T00:30:00Z");
 const input = { latitude: "39.11539", longitude: "-107.65840" };
@@ -12,7 +18,9 @@ const base = sampleForecast();
 const FACTORS = Object.fromEntries(base.models.map((m) => [m.id, 0.8]));
 
 const page = (forecast: ApiForecast) =>
-  renderToStaticMarkup(<ForecastScreen state={{ status: "ready", input, forecast }} now={NOW} />);
+  renderToStaticMarkup(
+    <ForecastScreen shown="weather" state={{ status: "ready", input, forecast }} now={NOW} />,
+  );
 /** The totals under the snow by model table. */
 const totals = (html: string) =>
   html.slice(

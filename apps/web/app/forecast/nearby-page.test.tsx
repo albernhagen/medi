@@ -79,7 +79,9 @@ async function render(
   // The stations' "today" is the page's own clock at the point.
   vi.useFakeTimers({ now: new Date("2026-12-29T19:00:00Z"), toFake: ["Date"] });
   const urls = stubApi(routes, countryCode);
-  const page = await finish(await ForecastPage({ searchParams: Promise.resolve(input) }));
+  const page = await finish(
+    await ForecastPage({ searchParams: Promise.resolve({ ...input, view: "snowpack" }) }),
+  );
   return { page, text: plain(page), urls };
 }
 
@@ -202,7 +204,7 @@ describe("the forecast page's nearby stations and places (MEDI-306)", () => {
     const { page, text } = await render({ [path]: () => reply({}, 502) });
     expect(text).toContain(sentence);
     expect(text).toContain(rest);
-    expect(text).toContain("Hour by hour");
+    expect(text).toContain("Sources");
     expect(page).toContain('id="nearby-map"');
   });
 
@@ -211,8 +213,7 @@ describe("the forecast page's nearby stations and places (MEDI-306)", () => {
       { "/snow/stations": never, "/places/around": never, "/avalanche/zones": never },
       { finish: (node) => renderToStaticMarkup(node) },
     );
-    expect(text).toContain("Hour by hour");
-    expect(text).toContain("Snow by model");
+    expect(text).toContain("Sources");
     expect(text).toContain("Loading the nearby snow stations.");
     expect(text).toContain("Loading the nearby places.");
     expect(text).toContain("Loading the map.");

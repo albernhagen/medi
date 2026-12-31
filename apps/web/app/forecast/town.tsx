@@ -152,18 +152,33 @@ export function TownForecastSlot({ result, zone, announce }: SlotProps) {
 
 function AlertsFrame({ children }: { children: ReactNode }) {
   return (
-    <section className="forecast-wrap alerts" aria-labelledby="alerts-heading">
+    <section id="alerts" className="forecast-wrap alerts" aria-labelledby="alerts-heading">
       <h2 id="alerts-heading">Weather alerts</h2>
       {children}
     </section>
   );
 }
 
+/**
+ * One alert: its title, with the rest a press away, so a long warning doesn't push today's
+ * avalanche danger off the first screen (MEDI-706).
+ */
 function Alert({ alert, zone }: { alert: ApiAlert; zone: string }) {
   return (
     <li className="alert">
-      <p className="note">{alertTypeLabel(alert.type)}</p>
-      <h3>{alert.name}</h3>
+      <details>
+        <summary>
+          <span className="note">{alertTypeLabel(alert.type)}</span> <h3>{alert.name}</h3>
+        </summary>
+        <AlertText alert={alert} zone={zone} />
+      </details>
+    </li>
+  );
+}
+
+function AlertText({ alert, zone }: { alert: ApiAlert; zone: string }) {
+  return (
+    <div className="alert-text">
       <p className="note quiet">
         {alert.areas.length > 0 ? <>For {alert.areas.join("; ")}. </> : null}
         {alert.expiresAt
@@ -172,7 +187,7 @@ function Alert({ alert, zone }: { alert: ApiAlert; zone: string }) {
         {alert.publishedAt ? ` Issued ${formatTime(alert.publishedAt, zone)}.` : null}
       </p>
       <p className="quoted-text">{alert.text}</p>
-    </li>
+    </div>
   );
 }
 

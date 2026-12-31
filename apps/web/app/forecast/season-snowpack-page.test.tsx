@@ -40,10 +40,12 @@ async function render({
   season,
   countryCode = "us",
   finish = streamed,
+  view = "snowpack",
 }: {
   season: () => Promise<Response>;
   countryCode?: string;
   finish?: (node: ReactNode) => Promise<string> | string;
+  view?: string;
 }) {
   vi.stubEnv("MEDI_API_URL", "http://api:8080");
   const forecast = sampleForecast();
@@ -57,7 +59,9 @@ async function render({
   vi.stubGlobal("fetch", fetch);
   vi.spyOn(console, "error").mockImplementation(() => {});
   try {
-    const page = await finish(await ForecastPage({ searchParams: Promise.resolve(input) }));
+    const page = await finish(
+      await ForecastPage({ searchParams: Promise.resolve({ ...input, view }) }),
+    );
     return { page, text: plain(page), urls: fetch.mock.calls.map(([url]) => url) };
   } finally {
     vi.unstubAllEnvs();
@@ -74,9 +78,16 @@ const section = (page: string) => {
 
 describe("ForecastPage's season snowpack", () => {
   it("GivenAStationWithANormal_ThenTheLineNearTheTopLinksToTheSection", async () => {
-    const { page, text, urls } = await render({ season: () => reply(sampleSeasonBody()) });
+    const { page, text, urls } = await render({
+      season: () => reply(sampleSeasonBody()),
+      view: "overview",
+    });
     expect(urls.filter((url) => url === SEASON_URL)).toHaveLength(1);
-    expect(page).toContain('<a href="#season-snowpack">Snowpack is 124% of normal</a>');
+    expect(page).toContain(
+      '<a href="/forecast?latitude=39.11539&amp;longitude=-107.65840&amp;view=snowpack#season-snowpack">Snowpack is 124% of normal</a>',
+    );
+    // The section itself is in the Snowpack view (MEDI-706).
+    expect(section(page)).toBe("");
     expect(text).toContain("Snowpack is 124% of normal at Red Mountain Pass, 0.5 miles away.");
   });
 
@@ -145,7 +156,7 @@ describe("ForecastPage's season snowpack", () => {
     expect(plain(section(page))).toContain(sentence);
     expect(section(page)).not.toContain("<svg");
     expect(text).not.toContain("Snowpack is ");
-    expect(text).toContain("Hour by hour");
+    expect(text).toContain("Sources");
   });
 
   it("GivenTheCallIsSlow_ThenTheForecastShowsWithALoadingLine", async () => {
@@ -153,7 +164,7 @@ describe("ForecastPage's season snowpack", () => {
       season: () => new Promise<Response>(() => {}),
       finish: (node) => renderToStaticMarkup(node),
     });
-    expect(text).toContain("Hour by hour");
+    expect(text).toContain("Sources");
     expect(text).toContain("Loading this season's snowpack.");
   });
 

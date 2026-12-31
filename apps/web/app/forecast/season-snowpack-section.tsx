@@ -118,14 +118,20 @@ export function SeasonSnowpackSlot({
   );
 }
 
-async function LiveSnowpackLine({ result }: { result: Promise<SnowSeasonResult | null> }) {
+interface LineProps {
+  result: Promise<SnowSeasonResult | null>;
+  /** Where the section is: the Snowpack view of this address (MEDI-706). */
+  href: string;
+}
+
+async function LiveSnowpackLine({ result, href }: LineProps) {
   const answer = await result;
   const line = answer?.ok ? snowpackLine(answer.season) : null;
   if (!line) return null;
   return (
     <div className="forecast-wrap">
       <p className="snowpack-line">
-        <a href="#season-snowpack">{line.link}</a>
+        <a href={href}>{line.link}</a>
         {line.rest}
       </p>
     </div>
@@ -133,10 +139,10 @@ async function LiveSnowpackLine({ result }: { result: Promise<SnowSeasonResult |
 }
 
 /** The line under "Right now": nothing while it waits, when too early, or when there is no answer. */
-export function SnowpackLineSlot({ result }: { result: Promise<SnowSeasonResult | null> }) {
+export function SnowpackLineSlot(props: LineProps) {
   return (
     <Suspense fallback={null}>
-      <LiveSnowpackLine result={result} />
+      <LiveSnowpackLine {...props} />
     </Suspense>
   );
 }

@@ -1,0 +1,242 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { areaTabs } from "./area-tabs";
+import {
+  centred,
+  chooseDay,
+  chooseView,
+  cutEdges,
+  forecastHref,
+  placeBar,
+  queryText,
+  viewForSection,
+  viewHref,
+} from "./area-view";
+import type { ForecastState } from "./forecast";
+import { AREA_VIEWS, PAGE_SECTIONS, showsSection } from "./page-sections";
+import { sampleForecast } from "./sample";
+
+const input = { latitude: "39.1", longitude: "-107.6" };
+const at = (countryCode: string): ForecastState => {
+  const f = sampleForecast();
+  return { status: "ready", input, forecast: { ...f, point: { ...f.point, countryCode } } };
+};
+
+describe("which view an address opens (MEDI-706)", () => {
+  it("GivenNoViewOrAnUnknownOne_ThenOverview", () => {
+    for (const asked of [null, "", "nope", "Weather"]) {
+      expect(chooseView(asked, AREA_VIEWS)).toBe("overview");
+    }
+    for (const view of AREA_VIEWS) expect(chooseView(view, AREA_VIEWS)).toBe(view);
+  });
+
+  it("GivenAViewThisPointDoesntHave_ThenOverview", () => {
+    expect(chooseView("history", ["overview", "weather"])).toBe("overview");
+  });
+
+  it("GivenADay_ThenOnlyOneTheForecastHasCounts", () => {
+    expect(chooseDay("2026-02-21", ["2026-02-20", "2026-02-21"])).toBe("2026-02-21");
+    expect(chooseDay("2026-01-01", ["2026-02-20"])).toBeNull();
+    expect(chooseDay(null, ["2026-02-20"])).toBeNull();
+  });
+});
+
+describe("the views a point has", () => {
+  it("GivenAForecast_ThenHistoryShowsOnlyWithItsSection", () => {
+    expect(areaTabs(at("US"), true)).toEqual([...AREA_VIEWS]);
+    expect(areaTabs(at("US"), false)).toEqual(["overview", "weather", "avalanche", "snowpack"]);
+  });
+
+  it("GivenNoForecast_ThenOnlyTheViewsThatStillHaveSomething", () => {
+    expect(areaTabs({ status: "failed", input, failure: "unavailable" }, true)).toEqual([
+      "overview",
+      "weather",
+      "avalanche",
+    ]);
+    expect(areaTabs({ status: "failed", input, failure: "not_covered" }, true)).toEqual([
+      "overview",
+    ]);
+    expect(areaTabs({ status: "form", input, errors: {} }, true)).toEqual([]);
+  });
+});
+
+describe("links between views", () => {
+  const params = {
+    latitude: "39.1",
+    longitude: ["-107.6", "9"],
+    area: "a1",
+    elevation: "12500",
+    name: "Red & White",
+    day: "2026-02-21",
+    empty: undefined,
+  };
+
+  it("GivenTheAddress_WhenAnotherViewIsLinked_ThenEverythingElseStays", () => {
+    const href = viewHref(queryText({ ...params, view: "weather" }), "snowpack");
+    expect(Object.fromEntries(new URL(href, "http://x").searchParams)).toEqual({
+      latitude: "39.1",
+      longitude: "-107.6",
+      area: "a1",
+      elevation: "12500",
+      name: "Red & White",
+      day: "2026-02-21",
+      view: "snowpack",
+    });
+    expect(viewHref("latitude=1", "snowpack", "season-snowpack")).toBe(
+      "/forecast?latitude=1&view=snowpack#season-snowpack",
+    );
+    expect(forecastHref("latitude=1&elevation=2", { elevation: null })).toBe(
+      "/forecast?latitude=1",
+    );
+  });
+});
+
+describe("old links to a section", () => {
+  it.each([
+    ["#avalanche", "avalanche"],
+    ["#discussion", "weather"],
+    ["#hourly", "weather"],
+    ["#nearby", "snowpack"],
+    ["#nearby-map", "snowpack"],
+    ["#season-snowpack", "snowpack"],
+    ["#forecast-accuracy", "history"],
+  ])("GivenAnAddressEndingIn%s_WhenItNamesNoView_ThenItOpens_%s", (hash, view) => {
+    expect(viewForSection(hash, null, "overview", AREA_VIEWS)).toBe(view);
+    // Once there, the page stays.
+    expect(viewForSection(hash, view, view as "weather", AREA_VIEWS)).toBeNull();
+  });
+
+  it("GivenSnowSourcesOrNoSection_ThenThePageStaysOnOverview", () => {
+    for (const hash of ["#snow", "#sources", "", "#content", "#toString"]) {
+      expect(viewForSection(hash, null, "overview", AREA_VIEWS)).toBeNull();
+    }
+  });
+
+  it("GivenAViewThatShowsTheSectionToo_ThenItStays_AndAnyOtherViewMoves", () => {
+    expect(viewForSection("#avalanche", "overview", "overview", AREA_VIEWS)).toBeNull();
+    expect(viewForSection("#avalanche", "weather", "weather", AREA_VIEWS)).toBe("avalanche");
+    expect(viewForSection("#snow", "history", "history", AREA_VIEWS)).toBe("overview");
+  });
+
+  it("GivenThePointHasNoSuchView_ThenThePageStaysSoItNeverLoops", () => {
+    const tabs = ["overview", "weather"] as const;
+    expect(viewForSection("#forecast-accuracy", "history", "overview", tabs)).toBeNull();
+  });
+
+  it("GivenTheDailyEmailAndTheSignInReturn_ThenEverySectionTheyNameHasAView", () => {
+    const repo = join(__dirname, "../../../..");
+    const email = readFileSync(join(repo, "apps/api/internal/digest/template.go"), "utf8");
+    const back = readFileSync(join(__dirname, "../sign-in/return-section.ts"), "utf8");
+    const named = [
+      ...email.matchAll(/PortalURL \+ "#([\w-]+)"/g),
+      ...back.matchAll(/"#([\w-]+)"/g),
+    ].map((m) => m[1]);
+    expect(new Set(named)).toEqual(new Set(["avalanche", "discussion"]));
+    for (const id of named) expect(PAGE_SECTIONS.map((s) => s.id)).toContain(id);
+  });
+});
+
+describe("the list of sections", () => {
+  it("GivenASectionInTheCode_ThenItIsInTheListWithAView", () => {
+    const listed = new Set<string>(PAGE_SECTIONS.map((s) => s.id));
+    const written = readdirSync(__dirname)
+      .filter((file) => file.endsWith(".tsx") && !file.includes(".test."))
+      .flatMap((file) => [
+        ...readFileSync(join(__dirname, file), "utf8").matchAll(
+          /<(?:section|ZoneMap)\s+id="([^"]+)"/g,
+        ),
+      ])
+      .map((m) => m[1]!);
+    expect(new Set(written)).toEqual(listed);
+  });
+
+  it("GivenTheDangerSection_ThenOverviewAndAvalancheBothShowIt_AndOthersOnlyTheirHome", () => {
+    const views = (id: "avalanche" | "hourly") => AREA_VIEWS.filter((v) => showsSection(v, id));
+    expect(views("avalanche")).toEqual(["overview", "avalanche"]);
+    expect(views("hourly")).toEqual(["weather"]);
+  });
+});
+
+describe("one pinned bar at a time", () => {
+  const bar = { mark: -100, height: 48, stick: 0, row: null };
+
+  it("GivenTheTopOfThePage_ThenTheBarIsInItsPlace_AndPinnedOnceScrolledPast", () => {
+    expect(placeBar({ ...bar, mark: 200 })).toEqual({ pinned: false, shift: 0 });
+    expect(placeBar(bar)).toEqual({ pinned: true, shift: 0 });
+  });
+
+  it("GivenTheStakeRowArrives_ThenItPushesTheBarOut_AndTheBarIsNotPinnedWhileItIs", () => {
+    expect(placeBar({ ...bar, row: { top: 300, bottom: 420 } })).toEqual({
+      pinned: true,
+      shift: 0,
+    });
+    expect(placeBar({ ...bar, row: { top: 30, bottom: 150 } })).toEqual({
+      pinned: true,
+      shift: -18,
+    });
+    expect(placeBar({ ...bar, row: { top: 0, bottom: 120 } })).toEqual({
+      pinned: false,
+      shift: 0,
+    });
+    // The charts' end carries the row up: the bar waits until it is gone.
+    expect(placeBar({ ...bar, row: { top: -80, bottom: 40 } }).pinned).toBe(false);
+    expect(placeBar({ ...bar, row: { top: -121, bottom: -1 } })).toEqual({
+      pinned: true,
+      shift: 0,
+    });
+  });
+
+  it("GivenANotch_ThenBothBarsStickUnderIt", () => {
+    const notch = { ...bar, stick: 47 };
+    expect(placeBar({ ...notch, mark: 46 }).pinned).toBe(true);
+    expect(placeBar({ ...notch, row: { top: 47, bottom: 167 } }).pinned).toBe(false);
+  });
+});
+
+describe("the row on a narrow screen", () => {
+  it("GivenMoreThanFits_ThenOnlyTheCutEdgesFade", () => {
+    expect(cutEdges({ scrollLeft: 0, clientWidth: 328, scrollWidth: 480 })).toEqual({
+      start: false,
+      end: true,
+    });
+    expect(cutEdges({ scrollLeft: 60, clientWidth: 328, scrollWidth: 480 })).toEqual({
+      start: true,
+      end: true,
+    });
+    expect(cutEdges({ scrollLeft: 152, clientWidth: 328, scrollWidth: 480 })).toEqual({
+      start: true,
+      end: false,
+    });
+    expect(cutEdges({ scrollLeft: 0, clientWidth: 900, scrollWidth: 900 })).toEqual({
+      start: false,
+      end: false,
+    });
+  });
+
+  it("GivenTheCurrentLink_ThenItIsCentredWhenItCanBe", () => {
+    expect(centred({ left: 0, width: 70 }, 328)).toBe(0);
+    expect(centred({ left: 400, width: 80 }, 328)).toBe(276);
+  });
+});
+
+describe("the sub nav's styles", () => {
+  const css = readFileSync(join(__dirname, "area-nav.css"), "utf8");
+  const globals = readFileSync(join(__dirname, "../globals.css"), "utf8");
+
+  it("GivenAnyWidth_ThenItPinsAt48PxInOneRowThatScrollsInsideItself", () => {
+    expect(css).toMatch(/\.area-nav \{\s*position: sticky;\s*top: env\(safe-area-inset-top\);/);
+    expect(css).toMatch(/\.area-nav\.away \{\s*position: static;/);
+    expect(css).toMatch(/\.area-nav-row \{[^}]*min-width: 0;[^}]*overflow-x: auto;/);
+    expect(css).toMatch(/\.area-nav a \{[^}]*min-width: 44px;[^}]*height: 48px;/);
+    expect(css).toMatch(/\.area-nav a \{[^}]*white-space: nowrap;/);
+    expect(css).toMatch(/\[aria-current="page"\] \{\s*border-bottom-color: var\(--ink\);/);
+    // Tokens only.
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|box-shadow/i);
+  });
+
+  it("GivenTheOldRow_ThenItsStylesAreGone", () => {
+    expect(globals).not.toContain("on-this-page");
+    expect(css).toMatch(/\.forecast section\[id\],[^{]*\{\s*scroll-margin-top:/);
+  });
+});

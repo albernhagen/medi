@@ -59,7 +59,9 @@ async function render(
   vi.stubGlobal("fetch", fetch);
   vi.spyOn(console, "error").mockImplementation(() => {});
   try {
-    const page = await finish(await ForecastPage({ searchParams: Promise.resolve(input) }));
+    const page = await finish(
+      await ForecastPage({ searchParams: Promise.resolve({ ...input, view: "avalanche" }) }),
+    );
     return { page, text: plain(page), urls: fetch.mock.calls.map(([url]) => url) };
   } finally {
     vi.unstubAllEnvs();
@@ -134,10 +136,9 @@ describe("ForecastPage with the avalanche forecast", () => {
       "<p>A weak <strong>base</strong>.</p><ul><li>Avoid steep slopes</li></ul>",
     );
     expect(full).toContain('href="https://avalanche.state.co.us/observations/view-field-reports"');
-    // It streams into the forecasters' block, after the danger and before the snow field.
+    // It streams into the forecasters' block, after the danger as its view has them.
     const block = page.indexOf('<div class="forecast-wrap forecasters">');
     expect(block).toBeGreaterThan(page.indexOf('<div class="forecast-wrap forecast-top">'));
-    expect(block).toBeLessThan(page.indexOf('<section id="hourly" class="snow-field"'));
   });
 
   it("GivenScriptsAndEventHandlersInTheText_WhenShown_ThenNoneReachesThePage", async () => {
@@ -282,7 +283,7 @@ describe("ForecastPage with the avalanche forecast", () => {
       messages.push(plain(top));
       // The weather still shows.
       expect(page).toContain("<h1>Grand Mesa</h1>");
-      expect(page).toContain("Snow by model");
+      expect(page).toContain("Sources");
       expect(page).not.toContain('class="avalanche-text"');
     }
     expect(messages[0]).toContain("There is no avalanche forecast zone at this point.");
@@ -409,7 +410,7 @@ describe("ForecastPage with the avalanche forecast", () => {
     const top = dangerSection(page);
     expect(top).toContain('href="https://avalanche.ca/"');
     expect(top).not.toContain("avalanche.org");
-    expect(page).toContain("Snow by model");
+    expect(page).toContain("Sources");
   });
 
   it("GivenEveryRatedDayHasPassed_WhenShown_ThenNoOldDayReadsAsToday", async () => {
@@ -433,7 +434,7 @@ describe("ForecastPage with the avalanche forecast", () => {
     expect(dangerSection(page)).not.toMatch(DANGER_COLOUR);
   });
 
-  it("GivenThePageHasTheSection_WhenItRenders_ThenItHasTheIdTheOnThisPageRowLinksTo", async () => {
+  it("GivenThePageHasTheSection_WhenItRenders_ThenItHasTheIdTheEmailLinksTo", async () => {
     const { page } = await render(avalanche());
     expect(page).toContain('<section id="avalanche"');
   });

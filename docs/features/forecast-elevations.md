@@ -23,7 +23,7 @@ One in, one out: adds a switch and an editor to the forecast header, and an `ele
 
 ### Edit elevations
 
-- "Edit elevations" sits beside the switch, and shows for an area with one elevation too, so more can be added. It opens in place: up to three rows of a label and feet. The first row is the place's own: its label can change, its feet can't. "Add an elevation" suggests 1,500 ft above the place. Remove takes a row out. Escape or Cancel closes it without saving.
+- "Edit elevations" is inside the header's Manage (MEDI-706), and shows for an area with one elevation too, so more can be added. It opens in place: up to three rows of a label and feet. The first row is the place's own: its label can change, its feet can't. "Add an elevation" suggests 1,500 ft above the place. Remove takes a row out. Escape or Cancel closes it without saving.
 - Medi checks the rows as the API would (at most 3; labels up to 60 characters; feet 0 to 20,500 and within 6,000 ft of the place's own) and says what to fix. The API checks again. On save the page comes back with the new switch, and the Areas page is read again.
 - The [add-place sheet](add-a-place.md) offers only the place's own elevation and 1,500 ft above it. Labels, other heights and a third elevation are set here.
 
