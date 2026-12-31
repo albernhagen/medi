@@ -18,7 +18,7 @@ import { buildForecastView } from "./view";
 vi.mock("../areas/actions", () => ({
   sharedPlacesAction: async () => ({ ok: true, places: [] }),
   placesAroundAction: vi.fn(),
-  lookupPlaceAction: vi.fn(),
+  lookupPlaceAction: async () => ({ ok: false, failure: "unavailable" }),
   addPlaceAction: vi.fn(),
 }));
 // The plain map stays: the base map never loads here.
@@ -202,35 +202,62 @@ describe("pinning a time with a mouse", () => {
     expect(isPinned()).toBe(false);
   });
 
-  it("GivenAPlacesCardOnTheMap_WhenEscapeClosesIt_ThenThePinStaysUntilTheNextEscape", async () => {
+  describe("with a place's card open on the map", () => {
     const failed = { ok: false, failure: "unavailable" } as const;
-    await show({
-      beside: (
-        <ZoneMap
-          id="near"
-          heading={<h2 id="near-heading">Nearby</h2>}
-          shows="places nearby"
-          help="Help"
-          pins={[]}
-          zones={{ ok: false }}
-          onPin={() => {}}
-          lookup={async () => failed}
-          save={async (state) => state}
-        />
-      ),
+    const card = () => withClass("map-card");
+    const button = (name: string) =>
+      card()[0]!.all((n) => n.nodeName === "button" && n.textContent === name)[0]!;
+    const named = (name: string) =>
+      page.container.all((n) => n.attributes.get("aria-label") === name)[0]!;
+    /** Pins a time, then opens the card for the plain map's centre. */
+    const openCard = async () => {
+      await show({
+        beside: (
+          <ZoneMap
+            id="near"
+            heading={<h2 id="near-heading">Nearby</h2>}
+            shows="places nearby"
+            help="Help"
+            pins={[]}
+            zones={{ ok: false }}
+            onPin={() => {}}
+            lookup={async () => failed}
+            save={async (state) => state}
+          />
+        ),
+      });
+      await click(X(30));
+      await key(named("Map of places nearby"), "Enter");
+      expect(card()).toHaveLength(1);
+    };
+
+    it.each([
+      ["the plain map", () => named("Map of places nearby")],
+      ["the base map", () => named("Map of places nearby, with towns, roads and terrain")],
+      ["the card's Close button", () => button("Close")],
+    ])(
+      "GivenTheFocusOn_%s_WhenEscapeClosesTheCard_ThenThePinStaysUntilTheNextEscape",
+      async (_, target) => {
+        await openCard();
+        await key(target(), "Escape");
+        expect(card()).toHaveLength(0);
+        expect(isPinned()).toBe(true);
+        await key(named("Map of places nearby"), "Escape");
+        expect(isPinned()).toBe(false);
+      },
+    );
+
+    it("GivenItsSaveSheetIsOpen_WhenEscapeIsPressedInIt_ThenTheCardAndThePinStayAndTheKeyIsTheBrowsers", async () => {
+      await openCard();
+      await page.submit(card()[0]!.all((n) => n.nodeName === "form")[0]!);
+      const sheet = card()[0]!.all((n) => n.nodeName === "dialog")[0]!;
+      const stopped: boolean[] = [];
+      window.addEventListener("keydown", (e) => stopped.push(e.defaultPrevented));
+      await key(sheet, "Escape");
+      expect(stopped).toEqual([false]);
+      expect(card()).toHaveLength(1);
+      expect(isPinned()).toBe(true);
     });
-    await click(X(30));
-    const map = page.container.all(
-      (n) => n.nodeName === "svg" && n.attributes.get("aria-label") === "Map of places nearby",
-    )[0]!;
-    const newPin = () => withClass("map-pin-new").length;
-    await key(map, "Enter");
-    expect(newPin()).toBe(1);
-    await key(map, "Escape");
-    expect(newPin()).toBe(0);
-    expect(isPinned()).toBe(true);
-    await key(map, "Escape");
-    expect(isPinned()).toBe(false);
   });
 
   it("GivenTheOpenSaveSheet_WhenEscapeIsPressed_ThenThePinStaysAndTheBrowserMayCloseIt", async () => {
