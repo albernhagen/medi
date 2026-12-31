@@ -65,14 +65,16 @@ func (f *fakeSummaryStore) pause(ctx context.Context) error {
 	}
 }
 
-// slowLister gives the station list after delay.
+// slowLister gives the station list after delay the first time and at once from then on, like the real one,
+// which keeps the list in memory.
 type slowLister struct {
 	fakeLister
 	delay time.Duration
+	first sync.Once
 }
 
-func (l slowLister) ListStations() ([]Station, error) {
-	time.Sleep(l.delay)
+func (l *slowLister) ListStations() ([]Station, error) {
+	l.first.Do(func() { time.Sleep(l.delay) })
 	return l.fakeLister.ListStations()
 }
 
@@ -82,7 +84,7 @@ func newProcess(t *testing.T, store SummaryStore, delay time.Duration, listErr e
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(logs, nil))
 	c := &clock{now}
-	live := NewSeasonServiceWithSource(slowLister{fakeLister{mapStations(stationsFixture), listErr}, delay},
+	live := NewSeasonServiceWithSource(&slowLister{fakeLister: fakeLister{mapStations(stationsFixture), listErr}, delay: delay},
 		NewSNOTELNormals(&fakeNormalsProvider{recent: map[string][]snotel.StationData{"713:CO:SNTL": loadNormalsFixture(t)}}), logger, c.now)
 	return NewSummaryKeeper(live, store, logger, c.now)
 }
@@ -168,6 +170,30 @@ func TestSummaryKeeper_GivenALiveSummaryAfterTheWaitButBeforeWaitIsCalled_ThenTh
 		time.Sleep(6 * time.Second)
 		if got, err := p.Wait(); err != nil || got.Date != "2026-12-29" {
 			t.Errorf("got %+v, %v; want the live summary", got, err)
+		}
+	})
+}
+
+func TestSummaryKeeper_GivenTheSaveOfALateSummaryFailed_ThenTheNextLoadSavesItBeforeAnswering(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var logs bytes.Buffer
+		store := &fakeSummaryStore{delay: time.Hour} // stands in for no CPU after the answer: the save times out
+		k := newProcess(t, store, 5*time.Second, nil, redNow, &logs)
+		if got, err := k.Start(redLat, redLon, keeperWait).Wait(); got != nil || !errors.Is(err, ErrSummaryLate) {
+			t.Fatalf("first load: got %+v, %v; want ErrSummaryLate", got, err)
+		}
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		if store.puts != 1 || len(store.docs) != 0 {
+			t.Fatalf("%d saves tried, %d kept; want 1 and 0", store.puts, len(store.docs))
+		}
+
+		store.delay = 50 * time.Millisecond
+		if got, err := k.Start(redLat, redLon, keeperWait).Wait(); err != nil || got.Date != "2026-12-29" {
+			t.Fatalf("second load: got %+v, %v; want the live summary", got, err)
+		}
+		if saved := store.docs[[2]float64{redLat, redLon}]; saved.Summary.Date != "2026-12-29" {
+			t.Errorf("saved = %+v, want the summary saved by the time the second load is answered", saved)
 		}
 	})
 }

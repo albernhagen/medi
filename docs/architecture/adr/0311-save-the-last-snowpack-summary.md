@@ -25,9 +25,10 @@ The Areas page's rows wait at most 4 seconds for the snowpack against normal. A 
 ## Consequences
 
 - A point's first load ever can still say "Didn't load", because nothing is saved yet.
+- A live summary that comes in after the answer has gone may get too little CPU to be saved within its 1 second. The point's next load in the same process finds the summary in memory and saves it inside the request. So a new point can need a second load before it is saved. This has not been measured in production.
 - A row can show a reading up to 3 days old for one load. The `date` in the answer is the reading's own.
 - About one write a day for each point, plus one for each new process, and one read for each row of a cold start.
-- Nothing deletes a point's document when its last area goes. It is under 2 KB and is replaced, not added to.
+- Nothing deletes a point's document when its last area goes. It is under 2 KB and is replaced, not added to. Risk and next step: [R-MEDI-816](../../security/risks/R-MEDI-816.md).
 
 ## Options not taken
 
