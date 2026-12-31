@@ -2269,7 +2269,7 @@ function problemOf(value: unknown): ApiAvalancheProblem | undefined {
  * 5 with its own word, or no rating; one odd band, day or problem makes the whole answer unreadable,
  * so a rating is never dropped or guessed. Texts stay HTML here: the page parses them with its own
  * short list of tags (app/forecast/center-html.ts). Links must be http or https. The API sends Go's
- * zero time for a missing expiry; it is read as none.
+ * zero time for a missing issue or expiry time; it is read as none.
  */
 export function toApiAvalancheForecast(body: unknown): ApiAvalancheForecast | undefined {
   if (!isRecord(body) || !isRecord(body.zone) || !isRecord(body.center)) return undefined;
@@ -2280,13 +2280,9 @@ export function toApiAvalancheForecast(body: unknown): ApiAvalancheForecast | un
   const zoneName = avalancheText(zone.name);
   // Some Canadian zone names run past 100 characters.
   if (zoneName === undefined || zoneName.length > 400) return undefined;
-  if (typeof issuedAt !== "string" || !Number.isFinite(Date.parse(issuedAt))) return undefined;
-  let expires: string | null = null;
-  if (typeof expiresAt === "string" && Number.isFinite(Date.parse(expiresAt))) {
-    expires = Date.parse(expiresAt) > Date.parse("1971-01-01T00:00:00Z") ? expiresAt : null;
-  } else if (expiresAt !== null && expiresAt !== undefined) {
-    return undefined;
-  }
+  const issued = setTimeOrNull(issuedAt);
+  const expires = setTimeOrNull(expiresAt);
+  if (issued === undefined || expires === undefined) return undefined;
   if (typeof expired !== "boolean" || typeof linkOnly !== "boolean") return undefined;
   if (kind !== "forecast" && kind !== "summary") return undefined;
   const forecastUrl = webUrl(body.forecastUrl);
@@ -2363,7 +2359,7 @@ export function toApiAvalancheForecast(body: unknown): ApiAvalancheForecast | un
     zone: { name: zoneName, url: webUrl(zone.url) ?? null },
     center: { id: centerId, name: centerName, url: webUrl(center.url) ?? null },
     author,
-    issuedAt,
+    issuedAt: issued,
     expiresAt: expires,
     // With no expiry time a forecast never counts as current, whatever the answer says.
     expired: expired || expires === null,
@@ -2395,6 +2391,12 @@ function quoted(value: unknown): string | undefined {
 function timeOrNull(value: unknown): string | null | undefined {
   if (value === null || value === undefined) return null;
   return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : undefined;
+}
+
+/** As timeOrNull, but Go's zero time, which the API sends for a time it doesn't have, is null too. */
+function setTimeOrNull(value: unknown): string | null | undefined {
+  const time = timeOrNull(value);
+  return time && Date.parse(time) < Date.parse("1971-01-01T00:00:00Z") ? null : time;
 }
 
 function townOf(value: unknown): ApiTown | undefined {

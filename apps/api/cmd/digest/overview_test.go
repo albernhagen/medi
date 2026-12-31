@@ -158,7 +158,7 @@ func TestForecastsForGivenYesterdaysUndatedForecastThenItsTomorrowIsTodayAndADas
 	if b.Avalanche.DangerRatings[0].ValidDay != "current" || len(b.Avalanche.DangerRatings) != 2 {
 		t.Errorf("the bundle was changed: %+v", b.Avalanche.DangerRatings)
 	}
-	msg, err := digest.Compose("owner@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: fc}})
+	msg, err := digest.Compose("owner@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: fc}}, f.now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestForecastsForGivenASavedForecastThenTheEmailsRowHasTheGlancesValues(t *t
 			t.Errorf("period %d: %+v, want the glance's %+v", i, c.got, c.want)
 		}
 	}
-	msg, err := digest.Compose("owner@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: fc}})
+	msg, err := digest.Compose("owner@example.com", []digest.AreaForecast{{Area: redMountainArea, Forecast: fc}}, f.now())
 	if err != nil {
 		t.Fatal(err)
 	}

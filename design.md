@@ -470,7 +470,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 
 **Sources**
 
-- **Freshness line (MEDI-756, Medi's choice of words and limits):** one form for every source's time on the area page: what it is, its date and time with the area's time zone, then its age in brackets. Always a date, never a time alone. Quiet text while fresh; in ink and starting with "Old:" past the source's limit, so colour is never the only cue. The limits are in `apps/web/app/forecast/freshness.ts`.
+- **Freshness line (MEDI-756, Medi's choice of words and limits):** one form for every source's time on the area page: what it is, its date and time with the area's time zone, then its age in brackets. Always a date, never a time alone. Quiet text while fresh; in ink and starting with "Old:" past the source's limit, so colour is never the only cue. The avalanche forecast's line also says which day it is for: "Avalanche forecast for today, issued …" (MEDI-781). The limits are in `apps/web/app/forecast/freshness.ts`.
 - Each quoted block shows the source's name, when it was issued or when it expires, and a link to the original page. The link is for checking the text, not for finishing it: the full text is on the page.
 
 ## States

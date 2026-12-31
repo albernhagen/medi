@@ -18,7 +18,7 @@ For a saved area, the forecast page has a Tomer tab ([area views](area-views.md)
 
 The area's mountains are the [mountain region](mountain-regions.md) its county is in, such as the San Juans in southwest Colorado for Red Mountain Pass. What he says for the region's names and places, or for a wider region that holds it ("the southern mountains", "statewide"), counts for the area. What he says for another region of the state goes only under "Rest of Colorado". For a county with no region in Medi's table, Claude is asked for no such line: what he says for the state counts for the area. If it gives one anyway, the line is left out.
 
-The block names him, gives the video's date and links to it on YouTube, and a line in Sources credits it. The daily email has the same block, with the same labels in the same order, for each area. When two areas in one email share a state, the "Rest of" line shows once, in the first block that has one.
+The block names him, gives the day and time the video came out and links to it on YouTube, and a line in Sources credits it. The daily email has the same block, with the same labels in the same order, for each area. When two areas in one email share a state, the "Rest of" line shows once, in the first block that has one.
 
 The block is left out, with its tab on the page, and the rest of the page and email stay as they are, when:
 

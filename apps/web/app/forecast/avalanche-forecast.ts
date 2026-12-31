@@ -83,8 +83,8 @@ export interface ApiAvalancheForecast {
   center: { id: string; name: string; url: string | null };
   /** Empty when the center names no one. */
   author: string;
-  /** ISO. */
-  issuedAt: string;
+  /** ISO, or null when the center gave no publish time. */
+  issuedAt: string | null;
   /** ISO, or null when the center gave no expiry time. */
   expiresAt: string | null;
   expired: boolean;
@@ -431,11 +431,53 @@ function addDays(date: string, days: number): string {
  * day and a morning center for the same day; both land on the day they forecast.
  */
 export function forecastDate(forecast: ApiAvalancheForecast, zone: string): string | null {
-  if (!forecast.expiresAt) return null;
+  if (!forecast.issuedAt || !forecast.expiresAt) return null;
   const start = Date.parse(forecast.issuedAt);
   const end = Date.parse(forecast.expiresAt);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
   return dateIn(new Date((start + end) / 2), zone);
+}
+
+/** The day a forecast in force is for, against the clock's; "earlier" when it is older than yesterday's. */
+export type ForecastDay = "earlier" | "yesterday" | "today" | "tomorrow";
+
+/** The date of the last noon in a zone before a moment. At noon exactly it is the day before's. */
+function noonBefore(time: string, zone: string): string | null {
+  const at = new Date(Date.parse(time) - 1);
+  const date = dateIn(at, zone);
+  if (!date) return null;
+  const hour = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).format(at);
+  return Number(hour) < 12 ? addDays(date, -1) : date;
+}
+
+/**
+ * Which day a forecast in force is for (MEDI-781). It is for the days whose noon, in the point's zone, falls
+ * while it is in force; one with no noon in it, such as an update at 1 PM that ends at dawn, is for the date
+ * halfway through. The email has the same rule and shares these test cases (avalancheFreshness in
+ * apps/api/internal/digest/freshness.go): change both. Null without a clock, without both times, past the
+ * expiry, and for a day after tomorrow.
+ */
+export function forecastDay(
+  forecast: ApiAvalancheForecast,
+  clock: DayClock | null,
+): ForecastDay | null {
+  if (!clock || !forecast.issuedAt || !forecast.expiresAt) return null;
+  if (clock.now.getTime() >= Date.parse(forecast.expiresAt)) return null;
+  const today = dateIn(clock.now, clock.zone);
+  const before = noonBefore(forecast.issuedAt, clock.zone);
+  let last = noonBefore(forecast.expiresAt, clock.zone);
+  if (!today || !before || !last) return null;
+  let first: string | null = addDays(before, 1);
+  if (first > last) first = last = forecastDate(forecast, clock.zone);
+  if (!first || !last) return null;
+  if (first > today) return first === addDays(today, 1) ? "tomorrow" : null;
+  if (last >= today) return "today";
+  // One for several days that ends this morning is older than yesterday's.
+  return first === addDays(today, -1) ? "yesterday" : "earlier";
 }
 
 /** "Tue Dec 29" for a YYYY-MM-DD date. */
@@ -492,6 +534,8 @@ export type AvalancheShown =
   | {
       kind: "forecast";
       forecast: ApiAvalancheForecast;
+      /** The day it is for; null without a clock or when it can't be told. */
+      forDay: ForecastDay | null;
       /**
        * The first two days, drawn side by side. A forecast issued in the evening starts tomorrow, so
        * each day is headed with its own date. Empty when it sent no day.
@@ -500,8 +544,13 @@ export type AvalancheShown =
       /** Any days after those two, one line each. */
       later: DangerDayShown[];
     }
-  | { kind: "link_only"; forecast: ApiAvalancheForecast; overall: DangerRow }
-  | { kind: "summary"; forecast: ApiAvalancheForecast }
+  | {
+      kind: "link_only";
+      forecast: ApiAvalancheForecast;
+      forDay: ForecastDay | null;
+      overall: DangerRow;
+    }
+  | { kind: "summary"; forecast: ApiAvalancheForecast; forDay: ForecastDay | null }
   | { kind: "expired"; forecast: ApiAvalancheForecast }
   | { kind: "no_zone" }
   | { kind: "off_season" }
@@ -560,11 +609,13 @@ export function avalancheShown(
   }
   const { forecast } = result;
   if (forecast.expired) return { kind: "expired", forecast };
+  const forDay = forecastDay(forecast, clock);
   if (forecast.linkOnly) {
     const level = rated(forecast.overallDanger?.level ?? null);
     return {
       kind: "link_only",
       forecast,
+      forDay,
       overall: {
         band: "upper",
         bandName: "Whole zone",
@@ -574,7 +625,7 @@ export function avalancheShown(
       },
     };
   }
-  if (forecast.kind === "summary") return { kind: "summary", forecast };
+  if (forecast.kind === "summary") return { kind: "summary", forecast, forDay };
   // avalanche.org's days have no date: "today" is the forecast's own day and "tomorrow" the next
   // one. Avalanche Canada dates each day.
   const zone = clock?.zone ?? "UTC";
@@ -595,6 +646,7 @@ export function avalancheShown(
   return {
     kind: "forecast",
     forecast,
+    forDay,
     days: days.slice(0, 2),
     later: days.slice(2),
   };
