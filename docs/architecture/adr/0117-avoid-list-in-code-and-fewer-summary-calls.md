@@ -1,6 +1,6 @@
 ---
 title: The avoid list is built in code from the center's forecast, and stored summaries last longer
-status: proposed
+status: proposed; its rule that the avoid list is never stored superseded by ADR-0254 for dated copies
 date: 2026-12-29
 ---
 

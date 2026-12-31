@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -110,6 +111,101 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) summary.Store) {
 				t.Errorf("Put(%q) err = nil", key)
 			}
 		}
+	})
+
+	t.Run("a dated copy never kept is not found, without an error", func(t *testing.T) {
+		store := newStore(t)
+		// The latest summary is not a dated copy.
+		latest := sampleStored(NewKey(t))
+		if err := store.Put(context.Background(), latest); err != nil {
+			t.Fatal(err)
+		}
+		if _, found, err := store.GetDated(context.Background(), latest.ShareKey, "2026-12-27"); err != nil || found {
+			t.Errorf("GetDated = found %v, %v; want not found, nil", found, err)
+		}
+	})
+
+	t.Run("PutDated replaces that date's copy and leaves other dates, other keys and the latest alone", func(t *testing.T) {
+		store := newStore(t)
+		ctx := context.Background()
+		latest := sampleStored(NewKey(t))
+		if err := store.Put(ctx, latest); err != nil {
+			t.Fatal(err)
+		}
+		first := sampleDated(latest.ShareKey, "2026-12-27")
+		nextDay := sampleDated(latest.ShareKey, "2026-12-28")
+		nextDay.Conditions.Summary = "The next day."
+		otherKey := sampleDated(NewKey(t), "2026-12-27")
+		for _, c := range []summary.DatedCopy{first, nextDay, otherKey} {
+			if err := store.PutDated(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, c := range []summary.DatedCopy{first, nextDay, otherKey} {
+			checkDated(t, store, c)
+		}
+		second := first
+		second.Conditions = summary.Conditions{Summary: "Second.", Ride: []summary.Suggestion{}, Avoid: []summary.Suggestion{}, Watch: []string{}, Gaps: []string{}}
+		second.InputHash = "sha256:second"
+		second.MadeAt = first.MadeAt.Add(7 * time.Hour)
+		if err := store.PutDated(ctx, second); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []summary.DatedCopy{second, nextDay, otherKey} {
+			checkDated(t, store, c)
+		}
+		got, _, err := store.Get(ctx, latest.ShareKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkStored(t, got, latest)
+	})
+
+	t.Run("a share key or date that can't be in a document ID is an error", func(t *testing.T) {
+		store := newStore(t)
+		for _, c := range BadDatedIDs {
+			if _, found, err := store.GetDated(context.Background(), c.Key, c.Date); err == nil || found {
+				t.Errorf("GetDated(%.20q, %q) = found %v, %v; want an error", c.Key, c.Date, found, err)
+			}
+			if err := store.PutDated(context.Background(), sampleDated(c.Key, c.Date)); err == nil {
+				t.Errorf("PutDated(%.20q, %q) err = nil", c.Key, c.Date)
+			}
+		}
+	})
+
+	t.Run("each new summary is also kept under its own local date", func(t *testing.T) {
+		store := newStore(t)
+		fake := &Fake{Result: summary.Result{Text: ValidAnswer}}
+		svc, clock := newService(store, fake)
+		key := NewKey(t)
+		get := func(hash string, calls int, days ...string) summary.DatedCopy {
+			t.Helper()
+			b := Bundle(key)
+			expires := ContractNow.Add(72 * time.Hour)
+			b.Avalanche.ExpiresAt = &expires
+			b.Avalanche.Problems = []summary.Problem{{Rank: 1, Name: "Wind Slab", Locations: []string{"north upper"}}}
+			b.Avalanche.DangerRatings[0].Date = days[0]
+			b.Hash, b.Days = hash, days
+			a, err := svc.Get(context.Background(), b)
+			if err != nil || a.Status != summary.StatusNew || len(a.Conditions.Avoid) != 1 {
+				t.Fatalf("answer = %+v, %v; want a new summary with one avoid item", a, err)
+			}
+			if n := len(fake.Requests()); n != calls {
+				t.Fatalf("calls = %d, want %d: a dated copy costs none", n, calls)
+			}
+			return summary.DatedCopy{ShareKey: key, Date: days[0], Conditions: *a.Conditions, InputHash: hash, MadeAt: a.MadeAt}
+		}
+		get("sha256:morning", 1, "2026-12-27", "2026-12-28", "2026-12-29")
+		clock.add(17*time.Hour + 30*time.Minute) // 23:30 in Denver, already 2026-12-28 in UTC
+		night := get("sha256:night", 2, "2026-12-27", "2026-12-28", "2026-12-29")
+		checkDated(t, store, night)
+		if _, found, err := store.GetDated(context.Background(), key, "2026-12-28"); err != nil || found {
+			t.Errorf("GetDated of the UTC date = found %v, %v; want not found", found, err)
+		}
+		clock.add(time.Hour) // 00:30 the next day in Denver
+		nextDay := get("sha256:nextday", 3, "2026-12-28", "2026-12-29", "2026-12-30")
+		checkDated(t, store, nextDay)
+		checkDated(t, store, night)
 	})
 
 	t.Run("two areas with the same share key at once get one call and the same summary", func(t *testing.T) {
@@ -236,6 +332,32 @@ func NewKey(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return "sk1-test-" + hex.EncodeToString(b)
+}
+
+// BadDatedIDs are share keys and dates every store refuses, one of the two bad in each.
+var BadDatedIDs = []struct{ Key, Date string }{
+	{"", "2026-12-27"}, {"a/b", "2026-12-27"}, {"..", "2026-12-27"},
+	{strings.Repeat("k", 1495), "2026-12-27"}, // a document ID alone, too long with the date
+	{"sk1-a", ""}, {"sk1-a", "2026/12/27"}, {"sk1-a", "2026-12-32"}, {"sk1-a", "2026-12-27T06:00:00Z"},
+}
+
+func sampleDated(key, date string) summary.DatedCopy {
+	s := sampleStored(key)
+	s.Conditions.Avoid = []summary.Suggestion{{Title: "Wind Slab", Places: []summary.Place{{Aspects: []string{"N"}, Bands: []string{"above"}}}, Reason: "Size 1."}}
+	return summary.DatedCopy{ShareKey: key, Date: date, Conditions: s.Conditions, InputHash: s.InputHash, MadeAt: s.MadeAt}
+}
+
+// checkDated reads want's key and date back and compares every field.
+func checkDated(t *testing.T, store summary.Store, want summary.DatedCopy) {
+	t.Helper()
+	got, found, err := store.GetDated(context.Background(), want.ShareKey, want.Date)
+	if err != nil || !found {
+		t.Fatalf("GetDated(%s) = found %v, %v", want.Date, found, err)
+	}
+	if got.ShareKey != want.ShareKey || got.Date != want.Date || got.InputHash != want.InputHash ||
+		!got.MadeAt.Equal(want.MadeAt) || !reflect.DeepEqual(got.Conditions, want.Conditions) {
+		t.Errorf("dated copy = %+v, want %+v", got, want)
+	}
 }
 
 func sampleStored(key string) summary.Stored {

@@ -18,6 +18,8 @@ The package's `Service` stores one summary per share key behind its `Store` port
 
 `GET /areas/{id}/summary` serves the area's AI summary in a call of its own, since Claude can take seconds; `/forecast` streams it in under a saved area's summary sentence and never asks for any other point ([feature](../../features/ai-summary.md)).
 
+Each new summary is also copied to `summaryDays/{shareKey}_{date}`, with the date in the area's time zone and the avoid list as it was shown, so a past day can be opened later. Copies never expire. A copy that can't be written is logged and costs no other call. No page reads them yet ([ADR-0254](../adr/0254-dated-summaries.md)).
+
 ## Calls to Claude
 
 AI summaries go through the `Summarizer` port in `internal/summary`; its adapter, `internal/providers/anthropic`, calls Claude's Messages API over REST with no tools, a `max_tokens` cap, a 30-second timeout, at most one retry and at most `MEDI_ANTHROPIC_DAILYCAP` (40) requests a day, retries included.
