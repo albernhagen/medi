@@ -175,7 +175,11 @@ export async function mountOnFakeDom(): Promise<FakePage> {
   });
   vi.stubGlobal("HTMLIFrameElement", class {});
   vi.stubGlobal("FormData", FakeFormData);
-  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
   vi.stubGlobal(
     "ResizeObserver",
     class {

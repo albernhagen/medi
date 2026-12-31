@@ -12,7 +12,7 @@ export const TERRAIN_HOST = "https://elevation-tiles-prod.s3.amazonaws.com";
 /** Google's sign-in page: the Google button's form ends in a redirect there (ADR-0095). */
 export const GOOGLE_SIGN_IN_HOST = "https://accounts.google.com";
 
-/** The request header proxy.ts sets to the nonce, for the root layout's inline theme script. */
+/** The request header proxy.ts sets to the nonce, for the root layout's inline scripts. */
 export const NONCE_HEADER = "x-nonce";
 
 /** 16 random bytes as base64: a fresh, unguessable nonce for one request. */

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { THEME_SCRIPT } from "../lib/theme";
 import RootLayout, { metadata } from "./layout";
 import Home from "./page";
+import { INSTALL_SCRIPT } from "./shell/install";
 
 // next/font only works inside the Next.js compiler; outside it the loader is an empty module.
 vi.mock("next/font/local", () => ({
@@ -40,7 +41,8 @@ describe("RootLayout", () => {
     session.token = "";
     const html = renderToStaticMarkup(await RootLayout({ children: <p>child</p> }));
     expect(html).toMatch(/^<html lang="en" class="font-sofia font-semi"><head><script>/);
-    expect(html).toContain(`<script>${THEME_SCRIPT}</script></head>`);
+    expect(html).toContain(`<script>${THEME_SCRIPT}</script>`);
+    expect(html).toContain(`<script>${INSTALL_SCRIPT}</script></head>`);
     expect(html).toMatch(/<body><a class="skip-link"[^]*<header class="shell-bar">/);
     // Signed out, no page links: every one would only lead back to sign-in (MEDI-413).
     expect(html).not.toContain("shell-nav");
@@ -58,11 +60,12 @@ describe("RootLayout", () => {
     expect(html).not.toContain("Use my location");
   });
 
-  it("GivenARequestNonce_WhenRendered_ThenTheThemeScriptCarriesIt", async () => {
+  it("GivenARequestNonce_WhenRendered_ThenBothHeadScriptsCarryIt", async () => {
     session.nonce = "bm9uY2UtMQ==";
     const html = renderToStaticMarkup(await RootLayout({ children: <p>child</p> }));
     session.nonce = "";
-    expect(html).toContain(`<script nonce="bm9uY2UtMQ==">${THEME_SCRIPT}</script></head>`);
+    expect(html).toContain(`<script nonce="bm9uY2UtMQ==">${THEME_SCRIPT}</script>`);
+    expect(html).toContain(`<script nonce="bm9uY2UtMQ==">${INSTALL_SCRIPT}</script></head>`);
   });
 
   it("GivenTheAreaSlot_WhenRendered_ThenPutsItInTheTopBarOnALineAfterTheNavigation", async () => {

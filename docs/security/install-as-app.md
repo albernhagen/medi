@@ -15,6 +15,7 @@ Covers the web app manifest and the app icons (MEDI-580, [ADR-0212](../architect
 - **Exact addresses.** `OPEN_PATHS` names each one, with no prefix. `apps/web/proxy.test.ts` walks `app/`, special files included, and fails when any other address answers without a session.
 - **No work per request.** The PNGs are drawn when the image is built, so asking for them in a loop costs what any static file does.
 - **Same policy.** They still pass through the proxy and carry the content security policy, whose `default-src 'self'` covers the manifest. No new host.
+- **Install steps (MEDI-648).** The head script that keeps Android's install prompt is fixed text with no input, and runs only with the request's nonce. The one stored value is `medi-install-dismissed` = `1`, read only as that exact value. Nothing is sent to a server.
 - **Sign-in is unchanged.** The installed app uses the same HttpOnly cookies and 30-day limit, and the same Google flow and checks ([google-sign-in.md](google-sign-in.md)).
 
 ## Open risks
