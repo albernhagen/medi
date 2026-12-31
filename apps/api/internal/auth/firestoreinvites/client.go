@@ -14,17 +14,26 @@ import (
 // collection is documents over Google's client.
 type collection struct{ ref *firestore.CollectionRef }
 
-func (c collection) exists(ctx context.Context, id string) (bool, error) {
+func (c collection) get(ctx context.Context, id string) (map[string]any, bool, error) {
 	doc, err := c.ref.Doc(id).Get(ctx)
 	// For a missing document the client gives both a snapshot and NotFound; for a failed call, no snapshot.
 	if doc != nil && status.Code(err) == codes.NotFound {
-		return false, nil
+		return nil, false, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return nil, false, err
+	}
+	return doc.Data(), true, nil
 }
 
-func (c collection) set(ctx context.Context, id string, inv invite) error {
-	_, err := c.ref.Doc(id).Set(ctx, inv)
+func (c collection) create(ctx context.Context, id string, inv invite) error {
+	_, err := c.ref.Doc(id).Create(ctx, inv)
+	return err
+}
+
+// update relies on the client's Update, which makes Firestore refuse a document that doesn't exist.
+func (c collection) update(ctx context.Context, id, field string, value any) error {
+	_, err := c.ref.Doc(id).Update(ctx, []firestore.Update{{Path: field, Value: value}})
 	return err
 }
 
@@ -33,21 +42,19 @@ func (c collection) remove(ctx context.Context, id string) error {
 	return err
 }
 
-func (c collection) emails(ctx context.Context, limit int) ([]string, error) {
-	docs := c.ref.Select("email").Limit(limit).Documents(ctx)
+func (c collection) list(ctx context.Context, limit int) ([]map[string]any, error) {
+	docs := c.ref.Select("email", lastUsedOn).Limit(limit).Documents(ctx)
 	defer docs.Stop()
-	var emails []string
+	var all []map[string]any
 	for {
 		doc, err := docs.Next()
 		if err == iterator.Done {
-			return emails, nil
+			return all, nil
 		}
 		if err != nil {
 			return nil, err
 		}
-		// A document without a text email gives "", so one bad document doesn't stop everyone's list.
-		email, _ := doc.Data()["email"].(string)
-		emails = append(emails, email)
+		all = append(all, doc.Data())
 	}
 }
 

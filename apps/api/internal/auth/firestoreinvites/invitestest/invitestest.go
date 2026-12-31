@@ -27,6 +27,10 @@ type Server struct {
 	firestorepb.UnimplementedFirestoreServer
 	// Invited gives the emails on the list.
 	Invited func() []string
+	// LastUsedOn, when set, is the day on every invite.
+	LastUsedOn string
+	// OnCommit, when set, gets every write.
+	OnCommit func(*firestorepb.CommitRequest)
 	// NoDatabase makes every call fail as Firestore does when the project has no database.
 	NoDatabase bool
 	// Authorization, when set, is what every call must carry.
@@ -76,17 +80,28 @@ func (s *Server) check(ctx context.Context) error {
 	return nil
 }
 
-func document(name, email string) *firestorepb.Document {
+func (s *Server) document(name, email string) *firestorepb.Document {
 	now := timestamppb.Now()
-	return &firestorepb.Document{Name: name, CreateTime: now, UpdateTime: now, Fields: map[string]*firestorepb.Value{
-		"email": {ValueType: &firestorepb.Value_StringValue{StringValue: email}},
-	}}
+	fields := map[string]*firestorepb.Value{"email": {ValueType: &firestorepb.Value_StringValue{StringValue: email}}}
+	if s.LastUsedOn != "" {
+		fields["lastUsedOn"] = &firestorepb.Value{ValueType: &firestorepb.Value_StringValue{StringValue: s.LastUsedOn}}
+	}
+	return &firestorepb.Document{Name: name, CreateTime: now, UpdateTime: now, Fields: fields}
 }
 
-// Commit answers a delete of an invite that must exist, and changes nothing.
-func (s *Server) Commit(ctx context.Context, _ *firestorepb.CommitRequest) (*firestorepb.CommitResponse, error) {
+// Commit refuses every write and changes nothing: one that must make the invite as if it was already there,
+// and any other as if it wasn't.
+func (s *Server) Commit(ctx context.Context, req *firestorepb.CommitRequest) (*firestorepb.CommitResponse, error) {
 	if err := s.check(ctx); err != nil {
 		return nil, err
+	}
+	if s.OnCommit != nil {
+		s.OnCommit(req)
+	}
+	for _, w := range req.GetWrites() {
+		if exists, ok := w.GetCurrentDocument().GetConditionType().(*firestorepb.Precondition_Exists); ok && !exists.Exists {
+			return nil, status.Error(codes.AlreadyExists, "Document already exists")
+		}
 	}
 	return nil, status.Error(codes.NotFound, "No document to update")
 }
@@ -101,7 +116,7 @@ func (s *Server) BatchGetDocuments(req *firestorepb.BatchGetDocumentsRequest, ou
 			Result: &firestorepb.BatchGetDocumentsResponse_Missing{Missing: name}}
 		for _, email := range s.Invited() {
 			if strings.HasSuffix(name, "/documents/invites/"+auth.InviteID(email)) {
-				answer.Result = &firestorepb.BatchGetDocumentsResponse_Found{Found: document(name, email)}
+				answer.Result = &firestorepb.BatchGetDocumentsResponse_Found{Found: s.document(name, email)}
 			}
 		}
 		if err := out.Send(answer); err != nil {
@@ -122,7 +137,7 @@ func (s *Server) RunQuery(req *firestorepb.RunQueryRequest, out firestorepb.Fire
 	}
 	for i, email := range s.Invited() {
 		if err := out.Send(&firestorepb.RunQueryResponse{ReadTime: timestamppb.Now(),
-			Document: document(req.GetParent()+"/invites/"+strconv.Itoa(i), email)}); err != nil {
+			Document: s.document(req.GetParent()+"/invites/"+strconv.Itoa(i), email)}); err != nil {
 			return err
 		}
 	}

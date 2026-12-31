@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"medi/internal/auth"
 	"medi/internal/digest"
@@ -38,7 +39,7 @@ var (
 type Store interface {
 	Add(ctx context.Context, email string) error
 	Remove(ctx context.Context, email string) (bool, error)
-	List(ctx context.Context) ([]string, error)
+	People(ctx context.Context) ([]auth.Invite, error)
 }
 
 // Mailer sends one email, once.
@@ -104,14 +105,18 @@ func NewService(opts Options) *Service {
 	return &Service{store: opts.Store, mailer: opts.Mailer, publicURL: opts.PublicURL, logger: opts.Logger}
 }
 
-// List returns every invited email in alphabetical order.
-func (s *Service) List(ctx context.Context) ([]string, error) {
-	emails, err := s.store.List(ctx)
+// List returns every invited person in the emails' alphabetical order.
+func (s *Service) List(ctx context.Context) ([]auth.Invite, error) {
+	people, err := s.store.People(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", auth.ErrInvitesUnavailable, err)
 	}
-	slices.Sort(emails)
-	return emails, nil
+	slices.SortFunc(people, func(a, b auth.Invite) int { return strings.Compare(a.Email, b.Email) })
+	return people, nil
+}
+
+func invited(people []auth.Invite, email string) bool {
+	return slices.ContainsFunc(people, func(p auth.Invite) bool { return p.Email == email })
 }
 
 // Invite puts the email on the list and sends the welcome email. For someone already invited it only
@@ -122,12 +127,12 @@ func (s *Service) Invite(ctx context.Context, raw string) (string, Welcome, erro
 	if err != nil {
 		return "", "", err
 	}
-	emails, err := s.List(ctx)
+	people, err := s.List(ctx)
 	if err != nil {
 		return "", "", err
 	}
-	if !slices.Contains(emails, email) {
-		if len(emails) >= MaxInvites {
+	if !invited(people, email) {
+		if len(people) >= MaxInvites {
 			return "", "", ErrLimitReached
 		}
 		if err := s.store.Add(ctx, email); err != nil {
@@ -144,11 +149,11 @@ func (s *Service) SendWelcome(ctx context.Context, raw string) (string, Welcome,
 	if err != nil {
 		return "", "", err
 	}
-	emails, err := s.List(ctx)
+	people, err := s.List(ctx)
 	if err != nil {
 		return "", "", err
 	}
-	if !slices.Contains(emails, email) {
+	if !invited(people, email) {
 		return "", "", ErrNotInvited
 	}
 	return email, s.welcome(ctx, email), nil

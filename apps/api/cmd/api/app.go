@@ -177,7 +177,7 @@ func newMeService(cfg *config.Config, logger *slog.Logger, invites auth.InviteLi
 	if err != nil {
 		return nil, err
 	}
-	return auth.NewService(verifier, invites, now), nil
+	return auth.NewService(verifier, invites, now, logger), nil
 }
 
 // newInviteStore is the invite list: the Firestore emulator when config allowed it, else Firestore

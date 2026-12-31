@@ -22,7 +22,15 @@ const reply = (body: unknown, status = 200) =>
 const owner = () => reply({ uid: "u", email: "owner@example.com", owner: true });
 const other = () => reply({ uid: "u", email: "friend@example.com" });
 const list = () =>
-  reply({ emails: ["friend@example.com", "owner@example.com"], owner: "owner@example.com" });
+  reply({
+    people: [
+      { email: "before@example.com", notUsedYet: false },
+      { email: "friend@example.com", notUsedYet: true },
+      { email: "owner@example.com", lastUsedOn: "2026-12-31", notUsedYet: false },
+    ],
+    emails: ["before@example.com", "friend@example.com", "owner@example.com"],
+    owner: "owner@example.com",
+  });
 
 /** A fake API: GET /me answers as `me`, GET /invites as `invites`. Returns the paths asked. */
 function stubApi(me: () => Promise<Response>, invites: () => Promise<Response> = list) {
@@ -75,16 +83,32 @@ describe("AdminPage", () => {
     expect(html).toMatch(/<h3 tabindex="-1">Invited<\/h3>/);
     expect(html.match(/<main/g)).toHaveLength(1);
     const text = plain(html);
-    expect(text).toContain("2 people are invited.");
+    expect(text).toContain("3 people are invited. Days are in UTC.");
+    expect(text).toContain("before@example.comNo record yet of when they last used Medi");
+    expect(text).toContain("friend@example.comHasn&#x27;t used Medi yet");
     expect(text).toContain("Send welcome again to friend@example.com");
     expect(text).toContain("Remove friend@example.com");
-    expect(text).toContain("owner@example.comThis is you.");
+    expect(text).toContain("owner@example.comLast used Medi Dec 31, 2026This is you.");
     expect(text).not.toContain("Remove owner@example.com");
+  });
+
+  it.each([
+    ["only emails, as before this field", { emails: ["friend@example.com"] }],
+    [
+      "a day that isn't one",
+      { people: [{ email: "friend@example.com", lastUsedOn: "2026-13-40" }] },
+    ],
+  ])("GivenTheApiSends %s_WhenOpened_ThenThePersonShowsWithNoRecord", async (_name, body) => {
+    stubApi(owner, () => reply({ ...body, owner: "owner@example.com" }));
+    const text = plain(await streamed(AdminPage));
+    expect(text).toContain("1 person is invited.");
+    expect(text).toContain("friend@example.comNo record yet");
   });
 
   it.each([
     ["503", () => reply({ code: "invites_unavailable" }, 503)],
     ["an odd list", () => reply({ emails: [3], owner: "owner@example.com" })],
+    ["an odd person", () => reply({ people: [{ email: 3 }], owner: "owner@example.com" })],
     ["no owner", () => reply({ emails: [] })],
     ["not_owner", () => reply({ code: "not_owner" }, 403)],
   ])(
@@ -171,7 +195,14 @@ describe("the Invites section's focus moves", () => {
     remove: async () => ({ ok: true, message: "Removed friend@example.com." }),
   };
   const view = (emails: string[]) => (
-    <InvitesView result={{ ok: true, emails, owner: "owner@example.com" }} actions={actions} />
+    <InvitesView
+      result={{
+        ok: true,
+        people: emails.map((email) => ({ email, lastUsedOn: null, notUsedYet: true })),
+        owner: "owner@example.com",
+      }}
+      actions={actions}
+    />
   );
   const button = (label: string): FakeNode => {
     const [found] = page.container.all((n) => n.nodeName === "button" && n.textContent === label);
