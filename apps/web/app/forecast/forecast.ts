@@ -85,6 +85,11 @@ export interface ApiHourlyModel {
    */
   freezingLevel?: Value[];
   /**
+   * Total cloud cover in percent, for the Light word (MEDI-661). Optional: a list that is missing or
+   * can't be read is left out on its own, and the word is worked out without that model.
+   */
+  cloudCover?: Value[];
+  /**
    * Adjusted water (MEDI-357): the factor from the station fit in `ApiForecast.adjustment`, the
    * hour's water times it, and the snow that adjusted water makes at the hour's snow ratio, in
    * inches. All three or none: only a model with a factor has them, and only when the adjustment's

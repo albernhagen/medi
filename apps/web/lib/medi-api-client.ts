@@ -2944,6 +2944,9 @@ function hourlyModel(value: unknown, length: number, adjusted = false): ApiHourl
     if (!series) return undefined;
     out.freezingLevel = series;
   }
+  // Feeds only the Light word, so a bad one leaves this model out of it and never fails the forecast.
+  const cloudCover = values(value.cloudCover, length);
+  if (cloudCover) out.cloudCover = cloudCover;
   // Adjusted values only count when the forecast's adjustment says "adjusted".
   if (adjusted && value.adjustmentFactor !== undefined) {
     Object.assign(out, adjustedValues(value, length));

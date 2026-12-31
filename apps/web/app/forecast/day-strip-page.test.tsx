@@ -143,10 +143,12 @@ describe("the strip's layout", () => {
     expect(rule("", ".day-cards")).toContain("repeat(7, minmax(0, 1fr))");
     expect(rule("", ".forecast .day-cards", phone)).toContain("minmax(0, 1fr);");
     expect(rule("", ".forecast .day-card", phone)).toContain("min-height: 48px");
-    // minmax(0, …) lets a part shrink below its text, so a row never pushes the page sideways.
+    // The date and snow give way to the sky and the temperatures, so a row never pushes the page
+    // sideways, and the light's long text is left out of the columns' widths (MEDI-661).
     expect(rule("", ".forecast .day-card", phone)).toContain(
-      "grid-template-columns: minmax(0, 11fr) minmax(0, 10fr)",
+      "grid-template-columns: minmax(0, 23fr) minmax(max-content, 12fr) minmax(max-content, 8fr)",
     );
+    expect(rule("", ".forecast .day-card-light", phone)).toContain("contain: inline-size");
     expect(rule("", ".day-card")).toContain("overflow-wrap: anywhere");
   });
 

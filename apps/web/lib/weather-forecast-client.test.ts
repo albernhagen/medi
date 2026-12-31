@@ -22,7 +22,7 @@ function apiBody() {
     units: { temperature: "°F" },
     hourly: {
       times: f.hourly.times,
-      models: f.hourly.models.map((m) => ({ ...m, cloudCover: m.temperature.map(() => 50) })),
+      models: f.hourly.models.map((m) => ({ ...m, showers: m.temperature.map(() => 0) })),
     },
     conditions: { ...f.conditions, isDay: f.hourly.times.map(() => true) },
   };
@@ -157,6 +157,25 @@ describe("toApiForecast", () => {
     const parsed = toApiForecast(b)!;
     expect(parsed.hourly.models[0]!.freezingLevel?.slice(0, 2)).toEqual([null, 8200]);
     expect(parsed.hourly.models[1]!.freezingLevel).toBeUndefined();
+  });
+
+  it("GivenAModelsCloudCover_WhenItIsMissingOrBad_ThenThatModelHasNoneAndTheRestStillReads", () => {
+    const b = body();
+    const hours = b.hourly.times.length;
+    b.hourly.models[0].cloudCover = b.hourly.times.map((_: string, i: number) =>
+      i === 0 ? null : 80,
+    );
+    delete b.hourly.models[1].cloudCover;
+    b.hourly.models[2].cloudCover = [80];
+    b.hourly.models[3].cloudCover = b.hourly.times.map(() => "80");
+    b.hourly.models[4].cloudCover = null;
+    const parsed = toApiForecast(b)!;
+    expect(parsed.hourly.models).toHaveLength(5);
+    expect(parsed.hourly.models[0]!.cloudCover?.slice(0, 2)).toEqual([null, 80]);
+    for (const model of parsed.hourly.models.slice(1)) {
+      expect(model).not.toHaveProperty("cloudCover");
+      expect(model.temperature).toHaveLength(hours);
+    }
   });
 
   it("GivenTheDayStripFields_WhenChecked_ThenKeepsThemAndAnOlderAnswerWithoutThemStillReads", () => {
