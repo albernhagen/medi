@@ -4,7 +4,7 @@ The Dockerfiles pin each base image by tag and digest (`image:tag@sha256:...`), 
 
 | Dockerfile            | Image                                       | Stages         |
 | --------------------- | ------------------------------------------- | -------------- |
-| `apps/api/Dockerfile` | `golang:1.25-alpine`                        | build          |
+| `apps/api/Dockerfile` | `golang:1.26-alpine`                        | build          |
 | `apps/api/Dockerfile` | `gcr.io/distroless/static-debian12:nonroot` | runtime        |
 | `apps/web/Dockerfile` | `node:24-alpine`                            | build, runtime |
 
@@ -28,7 +28,7 @@ The emulator image comes from one community maintainer (R-MEDI-19 in `docs/secur
 1. Look up each multi-platform index digest:
 
    ```sh
-   docker buildx imagetools inspect golang:1.25-alpine --format '{{json .Manifest.Digest}}'
+   docker buildx imagetools inspect golang:1.26-alpine --format '{{json .Manifest.Digest}}'
    docker buildx imagetools inspect gcr.io/distroless/static-debian12:nonroot --format '{{json .Manifest.Digest}}'
    docker buildx imagetools inspect node:24-alpine --format '{{json .Manifest.Digest}}'
    docker buildx imagetools inspect andreysenov/firebase-tools:16.0.1-node-24-slim --format '{{json .Manifest.Digest}}'
