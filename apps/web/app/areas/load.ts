@@ -9,6 +9,7 @@ import type { ApiArea, AreasResult, AreasSource } from "./areas";
 import type { AvalancheZonesSource, PlaceLookupSource, ZonesResult } from "./areas-map";
 import type { ElevationsSource } from "./elevations";
 import type { NearbyPlacesSource } from "../forecast/nearby";
+import type { AlertChoicesSource } from "../notifications/alerts";
 import type { SharedPlacesSource } from "./add-place";
 import type { GlanceResult, GlanceSource } from "./glance";
 
@@ -17,14 +18,15 @@ export async function sessionToken(): Promise<string | null> {
   return (await cookies()).get(SESSION_COOKIE)?.value || null;
 }
 
-/** The API routes the Areas page and its actions call. */
+/** The API routes the Areas and Alerts pages and their actions call. */
 export type AreasApi = AreasSource &
   ElevationsSource &
   GlanceSource &
   AvalancheZonesSource &
   PlaceLookupSource &
   SharedPlacesSource &
-  NearbyPlacesSource;
+  NearbyPlacesSource &
+  AlertChoicesSource;
 
 /** The API client for the session's user. */
 export function areasApi(token: string): AreasApi {

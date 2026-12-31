@@ -65,7 +65,7 @@ describe("AppShell", () => {
   });
 
   it("GivenThePagePath_WhenNavigationRenders_ThenItShowsOnlyLiveItemsAndMarksTheCurrentOne", () => {
-    expect(NAV_ITEMS.map((i) => i.label)).toEqual(["Forecast", "Areas"]);
+    expect(NAV_ITEMS.map((i) => i.label)).toEqual(["Forecast", "Areas", "Alerts"]);
     const html = renderToStaticMarkup(<NavView current={currentNavItem("/forecast")} />);
     expect(html).toContain('<nav class="shell-nav" aria-label="Main">');
     expect(html).toContain('<a href="/forecast" aria-current="page">');
@@ -73,11 +73,12 @@ describe("AppShell", () => {
     expect(html).not.toContain("Discussion");
   });
 
-  it("GivenAPath_WhenMatched_ThenOnlyTheForecastAndAreasPagesHaveACurrentItem", () => {
+  it("GivenAPath_WhenMatched_ThenOnlyTheNavigationsOwnPagesHaveACurrentItem", () => {
     expect(currentNavItem("/forecast/")).toBe("forecast");
     expect(currentNavItem("/areas")).toBe("areas");
     expect(currentNavItem("/areas-table")).toBe("areas");
     expect(currentNavItem("/areas/")).toBe("areas");
+    expect(currentNavItem("/notifications")).toBe("alerts");
     for (const path of ["/", null, "/other"]) expect(currentNavItem(path)).toBeNull();
   });
 
@@ -85,6 +86,13 @@ describe("AppShell", () => {
     expect(NAV_ITEMS.find((i) => i.key === "areas")?.href).toBe("/areas");
     const html = renderToStaticMarkup(<NavView current={currentNavItem("/areas")} />);
     expect(html).toContain('<a href="/areas" aria-current="page">');
+  });
+
+  it("GivenTheAlertsItem_WhenNavigationRenders_ThenItOpensNotificationsWithAnIconAndItsLabel", () => {
+    const html = renderToStaticMarkup(<NavView current={currentNavItem("/notifications")} />);
+    expect(html).toMatch(
+      /<a href="\/notifications" aria-current="page"><svg class="nav-icon".*?<\/svg><span>Alerts<\/span>/,
+    );
   });
 
   it("GivenAPhoneWidth_WhenStyled_ThenNavigationIsABottomBarThatCannotScrollSideways", () => {
@@ -95,7 +103,8 @@ describe("AppShell", () => {
     expect(css).toMatch(/\.shell-nav \{[^}]*justify-self: end;/);
     expect(phone).toMatch(/\.shell-nav \{[^}]*justify-self: stretch;[^}]*position: fixed;/);
     expect(phone).toMatch(/\.shell-nav li \{[^}]*flex: 1 1 0;[^}]*min-width: 0;/);
-    // Three items share 360 px in equal parts (MEDI-639), each well over 44 px high.
+    // Three items, four for the owner (MEDI-639, MEDI-585), share 360 px in equal parts, each well
+    // over 44 px high.
     expect(phone).toMatch(/\.shell-nav a \{[^}]*min-height: 64px;/);
     expect(phone).toMatch(/body \{[^}]*padding-bottom:/);
     expect(phone).toMatch(/\.nav-icon \{\s*display: block;/);

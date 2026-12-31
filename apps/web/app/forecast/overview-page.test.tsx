@@ -307,6 +307,16 @@ describe("Overview", () => {
     expect(await open("avalanche", answers)).toContain("Heavy snowfall is expected.");
   });
 
+  // With no percent-of-normal line the day cards are the last thing above the footer (MEDI-755).
+  it("GivenNothingAfterTheDays_ThenNoStyleTakesTheGapUnderTheDayCardsAway", () => {
+    const css = readFileSync(new URL("./overview.css", import.meta.url), "utf8");
+    const rules = [...css.matchAll(/([^{}]*\.forecast-days[^{}]*)\{([^}]*)\}/g)];
+    const bottom = rules.flatMap(([, , body]) =>
+      [...body!.matchAll(/padding(?:-bottom|-block(?:-end)?)?\s*:\s*([^;]+);/g)].map((m) => m[1]),
+    );
+    expect(bottom).toEqual(["var(--space-2)"]);
+  });
+
   it("GivenThePhonesStyles_ThenTheReadingsAreTwoByTwoAndNothingIsADangerColourButTheChips", () => {
     const css = readFileSync(new URL("./overview.css", import.meta.url), "utf8");
     const phone = css.slice(css.indexOf("@media (max-width: 700px)"));

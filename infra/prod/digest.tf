@@ -24,6 +24,7 @@ locals {
     secrets = merge({
       MEDI_ANTHROPIC_APIKEY = "${google_secret_manager_secret.this["medi-anthropic-api-key"].secret_id}:latest"
       MEDI_CAIC_OWNEREMAIL  = "${google_secret_manager_secret.this["medi-caic-owner-email"].secret_id}:latest"
+      MEDI_PUSH_PRIVATEKEY  = "${google_secret_manager_secret.this["medi-push-private-key"].secret_id}:latest"
       }, var.digest_from == "" ? {} : {
       MEDI_RESEND_APIKEY = "${google_secret_manager_secret.this["medi-resend-api-key"].secret_id}:latest"
     })

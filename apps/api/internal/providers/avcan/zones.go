@@ -1,8 +1,11 @@
 package avcan
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"time"
 )
 
 const (
@@ -80,7 +83,7 @@ func (g *AreaGeometry) UnmarshalJSON(data []byte) error {
 
 // GetForecastAreas fetches the outline of every forecast area. Any status but 200 is an error.
 func (c *Client) GetForecastAreas() (*AreasResponse, error) {
-	body, err := c.get(c.baseURL+"/forecasts/en/areas", maxAreasBytes, "forecast areas")
+	body, err := c.get(context.Background(), c.baseURL+"/forecasts/en/areas", maxAreasBytes, "forecast areas")
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +99,19 @@ func (c *Client) GetForecastAreas() (*AreasResponse, error) {
 // entry has the same layout as the point forecast, and its area.id names its outline. Any status
 // but 200 is an error.
 func (c *Client) GetForecastProducts() ([]PointForecastResponse, error) {
-	body, err := c.get(c.baseURL+"/forecasts/en/products", maxProductsBytes, "forecast products")
+	return c.products(context.Background(), "", "forecast products")
+}
+
+// GetForecastProductsAt fetches every forecast that was valid at a past time, in the same layout. The date
+// option is not in Avalanche Canada's documentation; it answered back to December 2022 when checked on
+// 2026-12-30 (MEDI-680). A time with no forecast gives none. Any status but 200 is an error.
+func (c *Client) GetForecastProductsAt(ctx context.Context, at time.Time) ([]PointForecastResponse, error) {
+	return c.products(ctx, "?"+url.Values{"date": {at.UTC().Format(time.RFC3339)}}.Encode(), "past forecast products")
+}
+
+// products fetches the forecast products with a query, which is empty or starts with "?".
+func (c *Client) products(ctx context.Context, query, what string) ([]PointForecastResponse, error) {
+	body, err := c.get(ctx, c.baseURL+"/forecasts/en/products"+query, maxProductsBytes, what)
 	if err != nil {
 		return nil, err
 	}

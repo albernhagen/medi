@@ -1,13 +1,17 @@
-// Package firestorehistory is the Firestore adapter for avalanchehistory.Store (MEDI-674, ADR-0246). Each
+// Package firestorehistory is the Firestore adapter for avalanchehistory's stores (MEDI-674, ADR-0246). Each
 // record is the document avalancheForecasts/{country}_{center}_{zone}_{valid day}_{issue time}; the feature
 // doc (docs/features/avalanche-history.md) lists its fields.
 //
-// Documents are only ever created, never replaced, and never expire. firestore.rules deny every client.
+// Those documents are only ever created, never replaced, and never expire. avalancheBackfills/{country} says
+// how far a country's backfill has come and is replaced after each day (MEDI-680, ADR-0286). firestore.rules
+// deny every client.
 package firestorehistory
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -20,13 +24,16 @@ import (
 // Collection holds one document per zone, valid day and issue.
 const Collection = "avalancheForecasts"
 
+// BackfillCollection holds one document per country, such as CA.
+const BackfillCollection = "avalancheBackfills"
+
 // Store keeps the records in Firestore.
 type Store struct {
 	client *firestorerest.Client
 	now    func() time.Time
 }
 
-var _ avalanchehistory.Store = (*Store)(nil)
+var _ avalanchehistory.BackfillStore = (*Store)(nil)
 
 // New returns a Store over a Firestore client. now stamps each write.
 func New(client *firestorerest.Client, now func() time.Time) *Store {
@@ -60,6 +67,44 @@ func (s *Store) Create(ctx context.Context, r avalanchehistory.Record) (bool, er
 	default:
 		return false, &firestorerest.StatusError{Status: status}
 	}
+}
+
+// Progress returns how far a country's backfill has come, or a zero Progress when it has not begun.
+func (s *Store) Progress(ctx context.Context, country string) (avalanchehistory.Progress, error) {
+	var p avalanchehistory.Progress
+	docs, err := s.client.GetDocuments(ctx, BackfillCollection, []string{country}, "nextDay", "lastDay")
+	if err != nil || len(docs) == 0 {
+		return p, err
+	}
+	var fields map[string]struct {
+		Text string `json:"stringValue"`
+	}
+	if err := json.Unmarshal(docs[country], &fields); err != nil {
+		return p, fmt.Errorf("firestorehistory: %s/%s could not be read", BackfillCollection, country)
+	}
+	var nextErr, lastErr error
+	p.NextDay, nextErr = time.Parse(time.DateOnly, fields["nextDay"].Text)
+	p.LastDay, lastErr = time.Parse(time.DateOnly, fields["lastDay"].Text)
+	if err := errors.Join(nextErr, lastErr); err != nil {
+		return avalanchehistory.Progress{}, fmt.Errorf("firestorehistory: %s/%s has a bad day: %w", BackfillCollection, country, err)
+	}
+	return p, nil
+}
+
+// SaveProgress writes how far a country's backfill has come, replacing what was there.
+func (s *Store) SaveProgress(ctx context.Context, country string, p avalanchehistory.Progress) error {
+	status, _, err := s.client.Do(ctx, http.MethodPatch, s.client.URL(BackfillCollection, country), value{"fields": value{
+		"nextDay":   text(p.NextDay.Format(time.DateOnly)),
+		"lastDay":   text(p.LastDay.Format(time.DateOnly)),
+		"updatedAt": timestamp(s.now()),
+	}})
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return &firestorerest.StatusError{Status: status}
+	}
+	return nil
 }
 
 // alreadyExists tells a 409 for a document that exists from one for contention (ABORTED), where nothing

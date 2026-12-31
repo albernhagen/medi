@@ -1,5 +1,6 @@
 # Empty secrets. Andy adds each value from the clipboard (runbook step 7), so no value passes through
-# Terraform or its state. Two are filled another way: see "Keys" in video-forecast.tf.
+# Terraform or its state. Three are filled another way: see "Keys" in video-forecast.tf, and
+# deploy-push-key.sh, which makes the key that signs phone notifications (ADR-0283).
 
 locals {
   # Which accounts read each secret; nothing gets a project-wide accessor role.
@@ -8,6 +9,7 @@ locals {
     "medi-caic-owner-email"     = { api = google_service_account.api.email, digest = google_service_account.digest.email }
     "medi-resend-api-key"       = { api = google_service_account.api.email, digest = google_service_account.digest.email }
     "medi-google-client-secret" = { web = google_service_account.web.email }
+    "medi-push-private-key"     = { api = google_service_account.api.email, digest = google_service_account.digest.email }
     "medi-gemini-api-key"       = { video-forecast = google_service_account.video_forecast.email }
     "medi-youtube-api-key"      = { video-forecast = google_service_account.video_forecast.email }
   }

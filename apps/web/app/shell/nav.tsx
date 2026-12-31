@@ -19,6 +19,8 @@ function NavIcon({ name }: { name: NavKey }) {
     // A map pin.
     areas:
       "M12 21s-6-6.2-6-11a6 6 0 0 1 12 0c0 4.8-6 11-6 11Zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
+    // A bell.
+    alerts: "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15l1.5-2ZM12 5V3.5M10 21a2.2 2.2 0 0 0 4 0",
     // A shield.
     admin: "M12 3l7 3v5c0 4.6-2.9 8.4-7 10-4.1-1.6-7-5.4-7-10V6l7-3Z",
   };

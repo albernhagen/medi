@@ -1,0 +1,33 @@
+// Entry point for /notifications, the Alerts page (MEDI-585): what Medi tells a person about each
+// saved area, by email or phone. It is rendered on the Next.js server with the session's token from
+// the saved areas (their names) and their alert choices, asked for at once. `?area=<id>` opens the
+// page at that area. A signed-out visitor goes to sign-in and back.
+import type { Metadata } from "next";
+import { AREA_ID } from "../areas/areas";
+import { withAreas } from "../areas/load";
+import { alertsPath } from "../sign-in/session";
+import { saveAlertsAction, saveAlertsForAllAction } from "./actions";
+import { AlertsView } from "./alerts-view";
+
+export const metadata: Metadata = { title: "Alerts | Medi" };
+
+export default async function NotificationsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const wanted = (await searchParams).area;
+  const area = typeof wanted === "string" && AREA_ID.test(wanted) ? wanted : null;
+  const [areas, choices] = await withAreas(
+    (api) => Promise.all([api.listAreas(), api.getAlertChoices()]),
+    alertsPath(area),
+  );
+  return (
+    <AlertsView
+      areas={areas}
+      choices={choices}
+      openArea={area}
+      actions={{ save: saveAlertsAction, saveForAll: saveAlertsForAllAction }}
+    />
+  );
+}

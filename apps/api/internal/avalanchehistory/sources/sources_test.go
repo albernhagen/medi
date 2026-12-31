@@ -47,6 +47,9 @@ func (f fakeNAC) GetProductByID(context.Context, int) (*nac.Product, error) {
 	return &f.products[0], nil
 }
 func (f fakeNAC) GetForecastProducts() ([]avcan.PointForecastResponse, error) { return nil, f.err }
+func (f fakeNAC) GetForecastProductsAt(context.Context, time.Time) ([]avcan.PointForecastResponse, error) {
+	return nil, f.err
+}
 
 func band(level int, given string) avalanchehistory.Band {
 	return avalanchehistory.Band{Level: level, Given: given}
@@ -230,6 +233,39 @@ func TestCanada_GivenAForecastWithNoOwner_ThenItsCenterIsAvalancheCanada(t *test
 type products []avcan.PointForecastResponse
 
 func (p products) GetForecastProducts() ([]avcan.PointForecastResponse, error) { return p, nil }
+func (p products) GetForecastProductsAt(context.Context, time.Time) ([]avcan.PointForecastResponse, error) {
+	return p, nil
+}
+
+func TestCanada_ForecastsOn_GivesTheRecordsTheNightlyRunWouldHaveSaved(t *testing.T) {
+	ctx := context.Background()
+	// Recorded without a date on 2026-12-29. A dated answer has the same layout (MEDI-680).
+	canada := sources.NewCanada(products(read[[]avcan.PointForecastResponse](t, "../../avalanche/testdata/avcan_products_response.json")))
+	nightly, err := canada.Forecasts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := canada.ForecastsOn(ctx, time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(got) != 25 || !reflect.DeepEqual(got, nightly) {
+		t.Errorf("got %d records, %v; want the nightly run's 25", len(got), err)
+	}
+	// The same answer for an earlier day means the date was ignored: nothing may be stored for that day.
+	if got, err := canada.ForecastsOn(ctx, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)); err == nil {
+		t.Errorf("today's forecasts for a past day gave %d records, want an error", len(got))
+	}
+	if got, err := sources.NewCanada(products(nil)).ForecastsOn(ctx, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)); err != nil || len(got) != 0 {
+		t.Errorf("a day with no forecast = %v, %v; want no records and no error", got, err)
+	}
+}
+
+func TestRecorded_GivesOnlyTheForecastsValidOnThatDay(t *testing.T) {
+	for day, want := range map[int]int{1: 1, 15: 2, 29: 5} {
+		got, err := sources.NewCanada(sources.Recorded{}).ForecastsOn(context.Background(), time.Date(2026, 12, day, 0, 0, 0, 0, time.UTC))
+		if err != nil || len(got) != want {
+			t.Errorf("2026-12-%02d: %d records, %v; want %d", day, len(got), err, want)
+		}
+	}
+}
 
 func TestBlock_IsA403Or429FromEitherSource(t *testing.T) {
 	ctx := context.Background()
@@ -239,7 +275,8 @@ func TestBlock_IsA403Or429FromEitherSource(t *testing.T) {
 		_, forecasts := us.Forecasts(ctx, avalanchehistory.Center{ID: "C"}, "", "")
 		_, problems := us.Problems(ctx, "1")
 		_, canada := sources.NewCanada(fakeNAC{err: &avcan.StatusError{Status: status}}).Forecasts(ctx)
-		for call, err := range map[string]error{"centers": centers, "forecasts": forecasts, "problems": problems, "canada": canada} {
+		_, past := sources.NewCanada(fakeNAC{err: &avcan.StatusError{Status: status}}).ForecastsOn(ctx, sources.SampleTime)
+		for call, err := range map[string]error{"centers": centers, "forecasts": forecasts, "problems": problems, "canada": canada, "canada past": past} {
 			if err == nil || errors.Is(err, avalanchehistory.ErrBlocked) != want {
 				t.Errorf("%s answered %d: err = %v, want a block: %v", call, status, err, want)
 			}

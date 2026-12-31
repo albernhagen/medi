@@ -43,9 +43,16 @@ run "foundation" {
       "medi-anthropic-api-key/api", "medi-anthropic-api-key/digest", "medi-anthropic-api-key/video-forecast",
       "medi-caic-owner-email/api", "medi-caic-owner-email/digest",
       "medi-resend-api-key/api", "medi-resend-api-key/digest", "medi-google-client-secret/web",
+      "medi-push-private-key/api", "medi-push-private-key/digest",
       "medi-gemini-api-key/video-forecast", "medi-youtube-api-key/video-forecast",
     ])
     error_message = "Each secret may be read only by the accounts that use it."
+  }
+  assert {
+    condition = toset(keys(google_secret_manager_secret_iam_member.deployer_makes_push_key)) == toset([
+      "roles/secretmanager.viewer", "roles/secretmanager.secretVersionAdder",
+    ])
+    error_message = "A deploy may add the notification key and see that it exists, never read it."
   }
   assert {
     condition     = length(google_cloud_run_domain_mapping.web) == 0 && length(google_cloud_scheduler_job.digest) == 0
@@ -69,7 +76,7 @@ run "services_are_capped_and_only_web_is_public" {
     error_message = "The web service's account must be able to invoke the API."
   }
   assert {
-    condition     = toset(keys(local.api_settings.secrets)) == toset(["MEDI_ANTHROPIC_APIKEY", "MEDI_CAIC_OWNEREMAIL"])
+    condition     = toset(keys(local.api_settings.secrets)) == toset(["MEDI_ANTHROPIC_APIKEY", "MEDI_CAIC_OWNEREMAIL", "MEDI_PUSH_PRIVATEKEY"])
     error_message = "The API's secrets must come from Secret Manager, not plain values."
   }
   assert {
@@ -226,7 +233,7 @@ run "everything_on" {
     error_message = "A digest run must not retry or outlast the 15 minutes to the next one."
   }
   assert {
-    condition     = toset(keys(local.digest_settings.secrets)) == toset(["MEDI_ANTHROPIC_APIKEY", "MEDI_CAIC_OWNEREMAIL", "MEDI_RESEND_APIKEY"])
+    condition     = toset(keys(local.digest_settings.secrets)) == toset(["MEDI_ANTHROPIC_APIKEY", "MEDI_CAIC_OWNEREMAIL", "MEDI_PUSH_PRIVATEKEY", "MEDI_RESEND_APIKEY"])
     error_message = "The job's secrets must come from Secret Manager, not plain values."
   }
   assert {
