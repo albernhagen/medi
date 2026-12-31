@@ -3,8 +3,8 @@
 // daily snow water from two more, this season's and the archive back to 1967 (MEDI-474). A seventh file, the
 // hourly precipitation archive since 2003, is read only for WaterBetween (MEDI-366, ADR-0215). None needs a
 // key. The data is under the Open Government Licence - British Columbia, which asks for attribution (MEDI-354,
-// ADR-0174). It implements snowpack.HourlyNetwork, snowpack.WaterRecordNetwork and benchmark.StationWater, and
-// converts every value to inches, feet and degrees F.
+// ADR-0174). It implements snowpack.HourlyNetwork, snowpack.WaterRecordNetwork, snowpack.DailySeasonNetwork and
+// benchmark.StationWater, and converts every value to inches, feet and degrees F.
 package bcsnow
 
 import (
