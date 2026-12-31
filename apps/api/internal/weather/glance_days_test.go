@@ -274,6 +274,41 @@ func TestGetToday_GivenTheModelsSkies_ThenTheMostCommonWordAndHowManyAgree(t *te
 	}
 }
 
+func TestGetToday_GivenSnowAndCloudAtNight_ThenTheSkyIsTheDaytimes(t *testing.T) {
+	const n = 3 * 24
+	r := daysAnswer(t, "2026-12-26", mst, n)
+	h := &r.Hourly
+	h.PrecipitationGemSeamless, h.SnowfallGemSeamless, h.CloudCoverGemSeamless = hours(n, 0), hours(n, 0), intHours(n, 0)
+	h.PrecipitationEcmwfIfs, h.SnowfallEcmwfIfs, h.CloudCoverEcmwfIfs = hours(n, 0), hours(n, 0), intHours(n, 0)
+	snowAt := func(i int) { *h.PrecipitationGemSeamless[i], *h.SnowfallGemSeamless[i] = 0.02, 0.14 }
+	// Today is clear from 06:00 to 18:00. In every other hour GEM has snow and ECMWF cloud.
+	for i := range 24 {
+		if i < 6 || i >= 18 {
+			snowAt(i)
+			h.CloudCoverEcmwfIfs[i] = intPtr(100)
+		}
+	}
+	// Tomorrow only 2 of GEM's 4 hours of snow are in the daytime: 05:00 and 18:00 don't count.
+	for _, hour := range []int{5, 6, 17, 18} {
+		snowAt(24 + hour)
+	}
+	// The day after, all 3 are: 06:00 and 17:00 count.
+	for _, hour := range []int{6, 12, 17} {
+		snowAt(48 + hour)
+	}
+
+	days := daysAt(t, r, "2026-12-26T18:00:00Z")
+	for i, want := range []DaySky{
+		{Word: SkySunny, Agree: 2, Models: 2},
+		{Word: SkySunny, Agree: 2, Models: 2},
+		{Word: SkySnow, Agree: 1, Models: 2}, // snow wins the tie with ECMWF's Sunny
+	} {
+		if s := days[i].Sky; s == nil || *s != want {
+			t.Errorf("%s sky = %+v, want %+v", days[i].Date, s, want)
+		}
+	}
+}
+
 func TestModelSky_GivenCloudAndWater_ThenTheDayCardsWord(t *testing.T) {
 	daytime := []int{0, 1, 2, 3, 4, 5}
 	for _, tc := range []struct {
