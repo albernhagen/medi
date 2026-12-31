@@ -1,27 +1,21 @@
 "use server";
 // Entry point: the sign-in page's two form actions. They run on the Next.js server, which holds the
-// ID token in an HttpOnly cookie and passes it to the API; the browser never calls the API
+// tokens in HttpOnly cookies and passes the ID token to the API; the browser never calls the API
 // (ADR-0032, ADR-0059). Next.js checks each action's Origin header against the host.
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getMe, signInOnEmulator } from "../../lib/auth-client";
+import { sessionCookies } from "../../lib/session-renewal";
 import { signInFlow, signOutResult, type SignInResult } from "./flow";
-import { emulatorHost, isLocalServer, SESSION_COOKIE, sessionCookieOptions } from "./session";
+import { emulatorHost, isLocalServer } from "./session";
 
 const log = (message: string) => console.error(`[sign-in] ${message}`);
 
 async function apply(result: SignInResult): Promise<never> {
   const jar = await cookies();
-  if (result.session) {
-    // Secure everywhere but a local server, whatever FIREBASE_AUTH_EMULATOR_HOST says.
-    const local = isLocalServer(process.env);
-    jar.set(
-      SESSION_COOKIE,
-      result.session.token,
-      sessionCookieOptions(result.session.maxAge, local),
-    );
-  } else {
-    jar.delete(SESSION_COOKIE);
+  // Secure everywhere but a local server, whatever FIREBASE_AUTH_EMULATOR_HOST says.
+  for (const cookie of sessionCookies(result.session, isLocalServer(process.env))) {
+    jar.set(cookie.name, cookie.value, cookie.options);
   }
   redirect(result.location);
 }

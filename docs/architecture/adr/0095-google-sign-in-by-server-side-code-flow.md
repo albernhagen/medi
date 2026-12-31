@@ -1,6 +1,6 @@
 ---
 title: Real Google sign-in is a server-side OAuth code flow, with no Firebase browser SDK
-status: proposed
+status: proposed; its one-hour session replaced by ADR-0223
 date: 2026-12-27
 ---
 
