@@ -129,8 +129,12 @@
   box-sizing: border-box;
 }
 
+/* The page reaches the screen's edges (viewport-fit=cover in layout.tsx), so the body keeps every
+   page clear of a phone's notch: at the top held upright, at a side when turned (ADR-0212). The
+   insets are 0 on other screens. */
 body {
   margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   background: var(--color-bg);
   color: var(--color-text);
   font-family: var(--font-body);
@@ -655,7 +659,7 @@ button:disabled {
     left: 0;
     z-index: 10;
     margin: 0;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     border-top: 1px solid var(--rule);
     background: var(--raised);
   }
@@ -813,7 +817,7 @@ button:disabled {
 /* A jump lands below the pinned date band. */
 .forecast section[id],
 .forecast footer[id] {
-  scroll-margin-top: 8rem;
+  scroll-margin-top: calc(8rem + env(safe-area-inset-top));
 }
 
 .forecast-head {
@@ -1207,7 +1211,7 @@ button:disabled {
 /* The stake row and the model key under it stick together (MEDI-422). */
 .field-sticky {
   position: sticky;
-  top: 0;
+  top: env(safe-area-inset-top);
   z-index: 2;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -3025,8 +3029,8 @@ body:has(.sign-in-door) {
   align-content: center;
   box-sizing: border-box;
   max-width: 352px;
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: calc(100vh - env(safe-area-inset-top));
+  min-height: calc(100dvh - env(safe-area-inset-top));
   text-align: center;
 }
 
@@ -3363,8 +3367,8 @@ main.areas {
 
   .areas-map-column {
     position: sticky;
-    top: 0;
-    max-height: 100vh;
+    top: env(safe-area-inset-top);
+    max-height: calc(100vh - env(safe-area-inset-top));
     margin-inline: calc(-1 * var(--space-1));
     padding-inline: var(--space-1);
     overflow-y: auto;
@@ -3758,7 +3762,7 @@ main.areas {
 .place-sheet {
   width: 100%;
   max-width: 100%;
-  max-height: 100dvh;
+  max-height: calc(100dvh - env(safe-area-inset-top));
   margin: auto 0 0;
   padding: 0;
   border: 1px solid var(--rule);
@@ -3778,7 +3782,7 @@ main.areas {
 .place-sheet form {
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 2px);
+  max-height: calc(100dvh - env(safe-area-inset-top) - 2px);
 }
 
 .place-sheet-body {
@@ -3853,6 +3857,7 @@ main.areas {
   flex-wrap: wrap;
   gap: var(--space-2);
   padding: var(--space-4);
+  padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
   border-top: 1px solid var(--rule);
 }
 

@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import { NONCE_HEADER } from "../lib/content-security-policy";
-import { THEME_SCRIPT } from "../lib/theme";
+import { GROUND, THEME_SCRIPT } from "../lib/theme";
 import "./globals.css";
 import { hasSession } from "./search/load";
 import { AppShell, ShellSearch } from "./shell/app-shell";
@@ -34,6 +34,19 @@ export const metadata: Metadata = {
   description: "Mountain weather and avalanche forecasts.",
   // Medi is private: search engines should not list even the sign-in page (MEDI-413).
   robots: { index: false, follow: false },
+  // Opened from an iPhone's home screen (ADR-0212). "default" keeps the clock and battery readable
+  // on a white page; the see-through style always writes them in white.
+  appleWebApp: { title: "Medi", statusBarStyle: "default" },
+};
+
+// "cover" lets the page reach the screen's edges and turns on the env(safe-area-inset-*) values that
+// globals.css keeps the bars clear of the notch and home bar with.
+export const viewport: Viewport = {
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: GROUND.light },
+    { media: "(prefers-color-scheme: dark)", color: GROUND.dark },
+  ],
 };
 
 // `area` is the @area slot: the area header on /forecast, empty on every other page. The header's

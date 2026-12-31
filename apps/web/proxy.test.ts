@@ -16,7 +16,14 @@ function visit(path: string, init: { session?: string; action?: boolean } = {}) 
   );
 }
 
-/** Every address under app/ that a page or a route handler answers. */
+/** The addresses Next.js gives app/'s special files (not in the folder's own name). */
+const SPECIAL_FILES: Record<string, string> = {
+  "manifest.ts": "/manifest.webmanifest",
+  "apple-icon.tsx": "/apple-icon",
+  "icon.svg": "/icon.svg",
+};
+
+/** Every address under app/ that a page, a route handler or a special file answers. */
 function routes(dir = join(import.meta.dirname, "app"), path = ""): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     if (entry.isDirectory()) {
@@ -24,11 +31,24 @@ function routes(dir = join(import.meta.dirname, "app"), path = ""): string[] {
         ? []
         : routes(join(dir, entry.name), `${path}/${entry.name}`);
     }
-    return /^(page\.tsx|route\.ts)$/.test(entry.name) ? [path || "/"] : [];
+    const special = SPECIAL_FILES[entry.name];
+    if (special) return [`${path}${special}`];
+    return /^(page|route)\.tsx?$/.test(entry.name) ? [path || "/"] : [];
   });
 }
 
-const OPEN = ["/search/places", "/sign-in", "/sign-in/callback", "/sign-in/google"];
+const OPEN = [
+  "/app-icons/icon-192.png",
+  "/app-icons/icon-512.png",
+  "/app-icons/maskable-512.png",
+  "/apple-icon",
+  "/icon.svg",
+  "/manifest.webmanifest",
+  "/search/places",
+  "/sign-in",
+  "/sign-in/callback",
+  "/sign-in/google",
+];
 
 describe("proxy", () => {
   it("GivenNoSession_WhenAnyRouteIsOpened_ThenOnlyTheOpenListAnswers", () => {
@@ -38,15 +58,25 @@ describe("proxy", () => {
     expect(open.sort()).toEqual(OPEN);
   });
 
-  it.each(["/", "/welcome", "/nope", "/robots.txt", "/sign-in/other", "/sign-inx"])(
-    "GivenNoSession_When%sIsOpened_ThenGoesToSignIn",
-    (path) => {
-      const response = visit(path);
-      expect(response.status).toBe(307);
-      expect(response.headers.get("location")).toBe(`${ORIGIN}/sign-in`);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-    },
-  );
+  it.each([
+    "/",
+    "/welcome",
+    "/nope",
+    "/robots.txt",
+    "/sign-in/other",
+    "/sign-inx",
+    // Next to the manifest and icons, but not on the open list (ADR-0212).
+    "/app-icons",
+    "/app-icons/icon-1024.png",
+    "/app-icons/icon-192.png/other",
+    "/apple-icon/other",
+    "/manifest.json",
+  ])("GivenNoSession_When%sIsOpened_ThenGoesToSignIn", (path) => {
+    const response = visit(path);
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(`${ORIGIN}/sign-in`);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
 
   it("GivenNoSession_WhenAForecastOrAreasIsOpened_ThenSignInKnowsWhereToGoBack", () => {
     for (const path of ["/forecast?latitude=39.1&longitude=-107.6", "/areas"]) {

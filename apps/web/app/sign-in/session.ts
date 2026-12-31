@@ -196,7 +196,9 @@ export function returnPath(value: unknown): string | null {
 
 /**
  * The only addresses a visitor without a session may open (MEDI-413, ADR-0143): the sign-in page
- * and its Google routes, its tab icon, and the search box's route, which answers 401 itself.
+ * and its Google routes, its tab icon, and the search box's route, which answers 401 itself. Then
+ * the app manifest and its icons (ADR-0212): browsers fetch them without the cookie, and they hold
+ * only Medi's name and logo.
  */
 const OPEN_PATHS: ReadonlySet<string> = new Set([
   "/sign-in",
@@ -204,6 +206,11 @@ const OPEN_PATHS: ReadonlySet<string> = new Set([
   "/sign-in/callback",
   "/icon.svg",
   "/search/places",
+  "/manifest.webmanifest",
+  "/apple-icon",
+  "/app-icons/icon-192.png",
+  "/app-icons/icon-512.png",
+  "/app-icons/maskable-512.png",
 ]);
 
 /** Where to send a request before any page runs: the sign-in page, or null to let it through. */
