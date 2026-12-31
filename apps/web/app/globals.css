@@ -537,7 +537,7 @@ button:disabled {
 }
 
 /* The owner's Admin item and the room kept for it (MEDI-639) have one width in the top bar, so
-   Forecast and Areas stay put when the item arrives. Phones share the bottom bar in equal parts. */
+   the other items stay put when it arrives. Phones share the bottom bar in equal parts. */
 .nav-admin,
 .nav-slot {
   width: 3.5rem;
@@ -3454,6 +3454,17 @@ body:has(.sign-in-door) {
   border: 1px solid var(--color-border);
   background: transparent;
   color: var(--color-text);
+}
+
+/* A link that sits in a row of quiet buttons, drawn as one. */
+a.button-quiet {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  border-radius: var(--radius);
+  font-weight: 700;
+  text-decoration: none;
 }
 
 /* When the page's data was loaded, with the Refresh button beside it (MEDI-647). A note, such as

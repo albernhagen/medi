@@ -364,11 +364,14 @@ describe("SaveArea", () => {
     expect(html).toContain('<button type="submit">Save this area</button>');
   });
 
-  it("GivenASavedArea_WhenManaged_ThenShowsRenameAndDeleteNamingTheAreaAndNoFieldYet", () => {
+  it("GivenASavedArea_WhenManaged_ThenShowsAlertsRenameAndDeleteNamingTheAreaAndNoFieldYet", () => {
     const html = renderToStaticMarkup(<ManageArea area={mesa} />);
     expect(html).toContain('<div class="area-controls">');
     expect(plain(html)).toContain("Rename Mesa Lakes");
     expect(plain(html)).toContain("Delete Mesa Lakes");
+    expect(html).toContain(
+      `<a class="button-quiet" href="/notifications?area=${mesa.id}">Alerts<span class="visually-hidden"> for Mesa Lakes</span></a>`,
+    );
     // Nothing is deleted or renamed by opening the page: no confirm step and no field yet.
     expect(html).not.toContain("<input");
     expect(html).not.toContain("can&#x27;t be undone");

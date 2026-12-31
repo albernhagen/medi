@@ -18,7 +18,7 @@ Signed in, on a phone browser, the Areas page shows a short note with the steps 
 | Any other phone, or no prompt offered yet | "Open your browser's menu, then press Install app or Add to Home screen." |
 
 - **Dismiss** hides the note on that device for good.
-- **Install Medi on this phone**, in the footer by the Light and Dark switch, opens the same steps at any time, dismissed or not. It will move to the Notifications page once there is one.
+- **Install Medi on this phone**, in the footer by the Light and Dark switch, opens the same steps at any time, dismissed or not. MEDI-588 (turning on a phone's notifications) adds the steps to the [Alerts page](notifications-page.md) too.
 - Say no to the browser's install window and the button gives way to the words until the browser offers again.
 - After an install from the browser, the note and the entry go. A later visit in the browser can show the note again, because a browser doesn't say that Medi is already installed; Dismiss ends that. An iPhone never says it installed anything, so in Safari the note stays until dismissed.
 - An iPad is wider than 700 px in most layouts, so it usually shows neither.
@@ -36,7 +36,7 @@ Open <https://medi.andybernhagen.com> first. Signed out, it shows the [marketing
 - It opens on the [areas dashboard](areas-dashboard.md), or on sign-in when you are signed out. An iPhone keeps the app's sign-in apart from Safari's, so expect to sign in once more in the app. You then stay signed in until 30 days pass without opening it, as in a browser ([sign-in.md](sign-in.md)).
 - Sign-in goes to Google and is meant to come back into the app, signed in. **This is not proved yet:** it needs a real iPhone (see "Check it on a phone").
 - The app has no Back button. Every page can be left with Medi's own links (checked by reading each page under `apps/web/app/`):
-  - The areas, areas table, forecast, search, invites, benchmark and "not found" pages have the logo, which opens Areas, and the Forecast and Areas links.
+  - The areas, areas table, forecast, search, alerts, invites, benchmark and "not found" pages have the logo, which opens Areas, and the Forecast, Areas and Alerts links.
   - `/welcome` has the logo and a sign-in link.
   - Sign-in leads on to Areas or the page you came from. Already signed in, it also shows the logo and the page links.
 - Links to other sites, such as an avalanche center, are outside the app. The phone or browser opens them in its own view, with a way back.
@@ -49,7 +49,7 @@ To remove it, delete the icon as for any app.
 
 1. Install Medi on an iPhone with a notch, from the prod site, and open it from its icon. No browser bars show, and the icon is the white bars and M on black.
 2. Press "Sign in with Google" and finish. You should land on Areas inside the app, with no browser bars.
-3. The clock and notch don't cover Medi's logo, and the home bar doesn't cover the Forecast and Areas links. Turn the phone sideways and look again.
+3. The clock and notch don't cover Medi's logo, and the home bar doesn't cover the Forecast, Areas and Alerts links. Turn the phone sideways and look again.
 4. In the iPhone's Safari, signed in, open Areas. The note shows the Share steps under the "Updated" line, with no sideways scrolling in light or dark. Inside the installed app, neither the note nor the footer entry shows.
 5. On an Android phone, signed in to the site in Chrome with Medi not installed, open Areas. Press **Install Medi**: Chrome's install window opens. Cancel it, and the button gives way to the menu words. Reload, install, and the note goes.
 6. In either browser, press **Dismiss**, reload, and check the note stays away and **Install Medi on this phone** is in the footer.

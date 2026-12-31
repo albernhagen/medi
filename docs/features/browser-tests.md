@@ -10,10 +10,11 @@ One in, one out: adds no screen, setting, store or endpoint. It replaces opening
 | ----------------- | -------------------------------------------- | -------------- | --------------------------------- |
 | Sign-in           | `/sign-in`, signed out                       | Light          | `sign-in`                         |
 | Areas             | `/areas`                                     | Light and dark | `areas`, `areas-dark`             |
+| Alerts            | `/notifications`, open at one area           | Light and dark | `alerts`, `alerts-dark`           |
 | US forecast       | `/forecast` at Red Mountain Pass, Colorado   | Light and dark | `forecast-us`, `forecast-us-dark` |
 | Canadian forecast | `/forecast` at Rogers Pass, British Columbia | Light          | `forecast-canada`                 |
 
-Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`): 12 screenshots a run, named `<screen>-<size>.png`.
+Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`): 16 screenshots a run, named `<screen>-<size>.png`.
 
 On the phone, Areas shows its list or its map ([List and Map switch](areas-dashboard.md)). The test presses Map, checks that the map loads, then goes back to List for the screenshot.
 
@@ -23,6 +24,7 @@ The check fails when a screen:
 
 - lacks its `h1`, or never finishes loading a part of the page;
 - scrolls sideways;
+- has a control under 44 px tall, on the Alerts page only (`tallControls` in the spec);
 - logs an error in the browser's console;
 - has a map that is hidden or doesn't load (the plain map in its place doesn't count);
 - asks for anything from an outside service.
