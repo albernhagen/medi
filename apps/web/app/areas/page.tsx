@@ -10,6 +10,7 @@
 // /areas-table.
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { KeptPage } from "../shell/kept-page";
 import { StreamedDailyLimitNotice } from "./area-glance";
 import { AreasMapLoading, AreasMapSlot } from "./areas-map-slot";
 import { AreasView } from "./areas-view";
@@ -26,17 +27,31 @@ export default async function AreasPage() {
   // promises go to the table as they are, so the browser never calls the API (ADR-0032).
   const glances = await areaGlances(result.ok ? result.areas : []);
   const byArea = Object.fromEntries(glances);
+  const parts = [...glances.values()];
   return (
-    <AreasView
-      result={result}
-      glances={byArea}
-      fetchedAt={fetchedAt}
-      notice={<StreamedDailyLimitNotice glances={[...glances.values()]} />}
-      map={
-        <Suspense fallback={<AreasMapLoading />}>
-          <AreasMapSlot result={result} zones={zones} glances={byArea} />
-        </Suspense>
-      }
-    />
+    <>
+      <AreasView
+        result={result}
+        glances={byArea}
+        fetchedAt={fetchedAt}
+        notice={<StreamedDailyLimitNotice glances={[...glances.values()]} />}
+        map={
+          <Suspense fallback={<AreasMapLoading />}>
+            <AreasMapSlot result={result} zones={zones} glances={byArea} />
+          </Suspense>
+        }
+      />
+      {result.ok ? (
+        <KeptPage
+          parts={parts}
+          facts={{ loadedAt: Date.parse(fetchedAt) }}
+          // A list with no row that loaded doesn't replace a copy that has them.
+          worthKeeping={async () =>
+            parts.length === 0 || (await Promise.all(parts)).some((glance) => glance.ok)
+          }
+          areas={result.areas.map(({ id }) => id)}
+        />
+      ) : null}
+    </>
   );
 }

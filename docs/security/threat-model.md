@@ -36,6 +36,7 @@ Severity: `critical` (exploitable now, big blast radius) · `high` (exploitable 
 ## Trust boundaries
 
 - **Browser to web portal:** the only part of Medi on the public internet ([web-portal.md](web-portal.md)). Without an account it shows sign-in and one marketing page with no user data ([public-marketing-page.md](public-marketing-page.md)).
+- **Web portal to the person's own device:** the installed app keeps copies of private pages in the browser's storage, outside sign-in's reach while there is no connection ([install-as-app.md](install-as-app.md), [R-MEDI-651](risks/R-MEDI-651.md)).
 - **Web server to Go API:** the API is private in prod, and it checks the user on every route but the health checks ([go-api.md](go-api.md)).
 - **Medi to outside services:** every response is untrusted input ([go-api.md](go-api.md)).
 - **Outside text to an AI model, and the model's answer back:** both are untrusted ([ai-summary.md](ai-summary.md)).

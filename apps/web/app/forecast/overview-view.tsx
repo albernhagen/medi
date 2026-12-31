@@ -10,6 +10,7 @@ import {
   Credit,
   IssuedLine,
   NoNewForecast,
+  WhileValid,
 } from "./avalanche";
 import {
   avalancheShown,
@@ -285,23 +286,25 @@ export function DangerSummary({
       const { forecast, days } = shown;
       return (
         <AvalancheFrame>
-          <CenterLine forecast={forecast} forDay={shown.forDay} zone={zone} />
-          {days.length === 0 ? (
-            <NoDays forecast={forecast} text={text} />
-          ) : (
-            <div className="short-days">
-              {days.map((day, i) => (
-                <ShortDay key={i} day={day} />
-              ))}
-            </div>
-          )}
-          <ProblemLines forecast={forecast} />
-          <p className="link-line">
-            <ViewLink query={query} view="avalanche" section="avalanche">
-              Problems, the center&apos;s forecast and recent avalanches
-            </ViewLink>
-          </p>
-          <Credit forecast={forecast} />
+          <WhileValid forecast={forecast} zone={zone}>
+            <CenterLine forecast={forecast} forDay={shown.forDay} zone={zone} />
+            {days.length === 0 ? (
+              <NoDays forecast={forecast} text={text} />
+            ) : (
+              <div className="short-days">
+                {days.map((day, i) => (
+                  <ShortDay key={i} day={day} />
+                ))}
+              </div>
+            )}
+            <ProblemLines forecast={forecast} />
+            <p className="link-line">
+              <ViewLink query={query} view="avalanche" section="avalanche">
+                Problems, the center&apos;s forecast and recent avalanches
+              </ViewLink>
+            </p>
+            <Credit forecast={forecast} />
+          </WhileValid>
         </AvalancheFrame>
       );
     }
@@ -309,17 +312,19 @@ export function DangerSummary({
       const { forecast, overall } = shown;
       return (
         <AvalancheFrame>
-          <CenterLine forecast={forecast} forDay={shown.forDay} zone={zone} />
-          <ul className="short-bands">
-            <DangerLevel row={overall} />
-          </ul>
-          <p>
-            One rating for the whole zone. {forecast.center.name} publishes the full forecast on its
-            own site.{" "}
-            <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
-              Read the full forecast
-            </a>
-          </p>
+          <WhileValid forecast={forecast} zone={zone}>
+            <CenterLine forecast={forecast} forDay={shown.forDay} zone={zone} />
+            <ul className="short-bands">
+              <DangerLevel row={overall} />
+            </ul>
+            <p>
+              One rating for the whole zone. {forecast.center.name} publishes the full forecast on
+              its own site.{" "}
+              <a className="standalone-link" href={forecast.forecastUrl} rel="noreferrer">
+                Read the full forecast
+              </a>
+            </p>
+          </WhileValid>
         </AvalancheFrame>
       );
     }
@@ -327,12 +332,14 @@ export function DangerSummary({
       const { forecast } = shown;
       return (
         <AvalancheFrame>
-          <CenterLine forecast={forecast} forDay={shown.forDay} zone={zone} />
-          <p>
-            {forecast.center.name} published a summary and gave no danger ratings. Its full text is
-            under {text}, in the Avalanche view.
-          </p>
-          <ProblemLines forecast={forecast} />
+          <WhileValid forecast={forecast} zone={zone}>
+            <CenterLine forecast={forecast} forDay={shown.forDay} zone={zone} />
+            <p>
+              {forecast.center.name} published a summary and gave no danger ratings. Its full text
+              is under {text}, in the Avalanche view.
+            </p>
+            <ProblemLines forecast={forecast} />
+          </WhileValid>
         </AvalancheFrame>
       );
     }

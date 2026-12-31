@@ -7,6 +7,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { contentSecurityPolicy, NONCE_HEADER, newNonce } from "./lib/content-security-policy";
 import { renewFirebaseTokens } from "./lib/auth-client";
+import { accountMark } from "./app/shell/nav-slot";
 import {
   REFRESH_COOKIE,
   renewalBudget,
@@ -22,6 +23,7 @@ import {
 } from "./app/sign-in/session";
 
 const CSP = "content-security-policy";
+const ACCOUNT_HEADER = "x-medi-account";
 
 const logRenewal = (message: string) => console.error(`[session] ${message}`);
 
@@ -44,6 +46,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   // both cookies, and the action reads the new ones from the request.
   if (isAction(request)) response.headers.delete("x-middleware-set-cookie");
   response.headers.set(CSP, policy);
+  // For the service worker, which keeps one account's pages on the device (ADR-0334): a hash of the
+  // user's id, as in the navigation's cookie, or "none". It can't read the session cookie itself.
+  const session = request.cookies.get(SESSION_COOKIE)?.value;
+  const account = session ? accountMark(session) : "none";
+  if (account) response.headers.set(ACCOUNT_HEADER, account);
   return response;
 }
 

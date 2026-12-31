@@ -125,6 +125,22 @@ describe("proxy", () => {
     }
   });
 
+  it("GivenASessionOrNone_ThenTheAnswerSaysWhoseItIsForTheServiceWorker (MEDI-651)", async () => {
+    const tokenOf = (sub: string) =>
+      `e30.${Buffer.from(JSON.stringify({ sub })).toString("base64url")}.sig`;
+    const account = async (path: string, session?: string) =>
+      (await visit(path, session ? { session } : {})).headers.get("x-medi-account");
+    const ann = await account("/areas", tokenOf("ann"));
+    expect(ann).toMatch(/^[\w-]{43}$/);
+    expect(await account("/sign-in", tokenOf("ann"))).toBe(ann);
+    expect(await account("/areas", tokenOf("bob"))).not.toBe(ann);
+    for (const path of ["/areas", "/sign-in", "/welcome"]) {
+      expect(await account(path)).toBe("none");
+    }
+    // A token that can't be read names no one, so nothing is kept or deleted for it.
+    expect(await account("/areas", "token-1")).toBeNull();
+  });
+
   it("GivenAnyCookies_WhenThePublicPageIsOpened_ThenNoneReachesThePage", async () => {
     const response = await visit("/welcome", { cookie: "medi_session=a; medi_refresh=b" });
     expect(response.status).toBe(200);

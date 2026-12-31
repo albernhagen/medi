@@ -217,8 +217,8 @@ describe("AreasTable", () => {
         glances={{ a1: ok({ ...glance, avalanche, rowDanger: 4 }) }}
       />,
     );
-    expect(html).toContain(
-      '<span class="row-danger-band danger-swatch-4" aria-hidden="true"></span>',
+    expect(html).toMatch(
+      /<span class="row-danger-band danger-swatch-4" aria-hidden="true"[^>]*><\/span>/,
     );
     const cell = /<td role="cell" class="col-safety">(.*?)<\/td>/.exec(html)?.[1] ?? "";
     expect(cell).toContain('<span class="danger-chip danger-swatch-2">2</span>');
@@ -815,7 +815,7 @@ describe("the row's danger strip has its own class", () => {
       />,
     );
     expect(html).not.toMatch(/class="([^"]* )?danger-band[ "]/);
-    expect(html).toContain('<span class="row-danger-band danger-swatch-4" aria-hidden="true">');
+    expect(html).toContain('<span class="row-danger-band danger-swatch-4" aria-hidden="true"');
     const [strip, ...more] = rules("row-danger-band");
     expect(more).toEqual([]);
     expect(strip).toMatch(/position: absolute;[^}]*left: 0;\s*width: 6px;/);

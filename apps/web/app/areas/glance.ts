@@ -120,6 +120,8 @@ export interface ApiGlanceAvalanche {
   problems: string[];
   /** The day the center published the forecast, YYYY-MM-DD in the area's time zone; "" when unknown. */
   issuedDate: string;
+  /** When the center says the forecast stops being valid, ISO 8601; null when unknown. */
+  expiresAt?: string | null;
 }
 
 export interface ApiGlance {

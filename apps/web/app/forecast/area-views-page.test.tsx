@@ -206,7 +206,7 @@ describe("links from Overview to a section in another view", () => {
 describe("today's danger beside the Avalanche link", () => {
   // The streamed chip follows the page, in its own hidden block.
   const chip = (html: string) =>
-    /<span class="area-nav-danger"><span>[^]*?<\/div>/.exec(html)?.[0] ?? null;
+    /<span class="area-nav-danger"[^>]+><span>[^]*?<\/div>/.exec(html)?.[0] ?? null;
 
   it("GivenACurrentRating_ThenTheHighestNumberShowsInItsColourWithItsWord", async () => {
     for (const view of AREA_VIEWS) {

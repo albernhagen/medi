@@ -362,6 +362,7 @@ function FieldSlot({
 interface Parts {
   /** Keeps this forecast as the last one opened (MEDI-645). */
   remember?: ReactNode;
+  kept?: ReactNode;
   /** A saved area's elevation switch: in Charts over the charts, in every other view in the header. */
   elevationSwitch?: ReactNode;
   /** Where another elevation's numbers come from, while one is shown; under the header's switch. */
@@ -394,6 +395,7 @@ export function LiveForecast({
   nav,
   day,
   remember,
+  kept,
   elevationSwitch,
   elevationNote,
   byElevation,
@@ -535,6 +537,7 @@ export function LiveForecast({
   return (
     <main className="forecast">
       {remember}
+      {kept}
       <div className="forecast-wrap forecast-intro">
         <AreaHead
           name={view.name}
@@ -731,7 +734,8 @@ export function LiveForecast({
  * area's controls, `saveArea` the button for a place that isn't saved, `elevationSwitch` a saved
  * area's elevations, which Charts has over its charts instead, under `byElevation`, the table of them
  * (MEDI-653). `dataAge` is the line with Refresh when there is no forecast.
- * `remember` draws nothing; it keeps a forecast with data as the last one opened (MEDI-645).
+ * `remember` and `kept` draw nothing: they keep a forecast with data as the last one opened
+ * (MEDI-645), and a copy of the page for when there is no connection (MEDI-651).
  */
 export function ForecastScreen({
   state,

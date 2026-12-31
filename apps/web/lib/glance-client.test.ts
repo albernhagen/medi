@@ -165,6 +165,7 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           tomorrow: { above: 4, near: 3, below: 2 },
           problems: ["Persistent Slab", "Wind Slab"],
           issuedDate: "2026-12-25",
+          expiresAt: "2026-12-27T00:00:00Z",
         },
         station: {
           name: "Mesa Lakes",
@@ -274,6 +275,13 @@ describe("toApiGlance", () => {
     ["an elevation that isn't a number", { elevationFeet: "high" }],
   ])("Given %s_ThenUndefined", (_name, over) => {
     expect(toApiGlance({ ...answer, ...over })).toBeUndefined();
+  });
+
+  it("GivenNoExpiryTimeOrABadOne_ThenNull_AndTheRowStays", () => {
+    for (const expiresAt of [undefined, null, "soon", 3]) {
+      const glance = toApiGlance({ ...answer, avalanche: { ...answer.avalanche, expiresAt } });
+      expect(glance?.avalanche).toMatchObject({ status: "rated", expiresAt: null });
+    }
   });
 
   it("GivenADateButNoDayName_ThenTheDateNamesTheDay", () => {

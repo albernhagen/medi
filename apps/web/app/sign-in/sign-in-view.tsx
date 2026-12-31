@@ -1,6 +1,7 @@
 // The sign-in page's markup, apart from cookies and actions so it renders in unit tests. It uses
 // the shared form, field, button and state-message styles (design.md, Components and States).
 import { LogoPlate } from "../brand/logo";
+import { ForgetKeptPages } from "../shell/keep-page";
 import { ReturnField } from "./return-field";
 import {
   DASHBOARD_PATH,
@@ -71,6 +72,8 @@ export function SignInView({
 
   return (
     <main className="sign-in sign-in-door">
+      {/* An API that can't be reached doesn't say the session has ended. */}
+      {me.kind === "unavailable" ? null : <ForgetKeptPages />}
       <LogoPlate />
       <h1>Sign in</h1>
       <p className="muted">

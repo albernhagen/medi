@@ -49,6 +49,8 @@ export type SummaryShown =
       watch: string[];
       gaps: string[];
       label: { center: string; url: string | null };
+      /** When the avalanche forecast it was made from ends; null when the page has none. */
+      validUntil: string | null;
     }
   | { kind: "message"; sentence: string; alert: boolean }
   /** No Claude key on the API: the section isn't shown at all. */
@@ -103,6 +105,7 @@ function shownSummary(
     watch: summary.watch,
     gaps: summary.gaps,
     label: { center: forecast?.center.name.trim() || ANY_CENTER, url },
+    validUntil: forecast?.expiresAt ?? null,
   };
 }
 

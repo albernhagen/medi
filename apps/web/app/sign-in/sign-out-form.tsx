@@ -1,8 +1,10 @@
 "use client";
 // The Sign out button (MEDI-588). It also takes this device off the person's notifications, so the
 // next person on it doesn't get them: the browser ends its own subscription, and the action gets the
-// device's id to remove it from the API before it ends the session. Without scripts it only signs out.
+// device's id to remove it from the API before it ends the session. The pages kept for when there is no
+// connection are deleted too (MEDI-651). Without scripts it only signs out.
 import { useRef } from "react";
+import { forgetKeptPages } from "../../lib/kept-pages";
 import { forgetDevice, readMark } from "../notifications/this-device";
 
 export function SignOutForm({
@@ -19,6 +21,7 @@ export function SignOutForm({
         // React reads the form after this.
         if (device.current) device.current.value = readMark()?.id ?? "";
         void forgetDevice();
+        void forgetKeptPages();
       }}
     >
       <button type="submit">Sign out</button>

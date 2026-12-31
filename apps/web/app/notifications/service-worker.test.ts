@@ -41,7 +41,7 @@ function worker(windows: string[] = []) {
     registration,
     addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
   };
-  // Nothing else is there: no caches, indexedDB or fetch, so using one would throw.
+  // Nothing else is there: no caches, indexedDB or fetch, so a push or a tap that used one would throw.
   runInNewContext(SCRIPT, { self, URL });
 
   /** Sends an event, and waits for the work the worker asked the browser to wait for. */
@@ -68,11 +68,13 @@ function worker(windows: string[] = []) {
 }
 
 describe("the service worker", () => {
-  it("GivenTheScript_ThenItListensOnlyForPushesAndTapsAndTouchesNoStoreOrRequest", async () => {
-    // No fetch handler: the browser never hands it a page or an API answer.
-    expect([...worker().handlers.keys()].sort()).toEqual(["notificationclick", "push"]);
+  it("GivenTheScript_ThenItListensOnlyForNotificationsAndTheKeptPages", async () => {
+    // The other four are for the pages kept on the device (ADR-0334): lib/kept-pages-worker.test.ts.
+    expect([...worker().handlers.keys()].sort()).toEqual(
+      ["activate", "fetch", "install", "message", "notificationclick", "push"].sort(),
+    );
     const code = SCRIPT.replaceAll(/^\s*(\/\/|\/\*).*$/gm, "");
-    expect(code).not.toMatch(/\b(caches|indexedDB|fetch|importScripts|cookieStore)\b/);
+    expect(code).not.toMatch(/\b(indexedDB|importScripts|cookieStore)\b/);
   });
 
   it("GivenAPush_ThenItsTitleAndTextShow", async () => {
