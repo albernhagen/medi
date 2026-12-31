@@ -283,8 +283,8 @@ func TestCanada_GivenTheForecastNamesNoKnownTimeZone_ThenThePointsZoneDecidesTod
 func TestCanada_GivenAnExpiredForecast_ThenItIsMarkedExpiredWithNoRatings(t *testing.T) {
 	resp := loadCanadaSnapshot(t, "avcan_point_response.json")
 	f := mapCanadaForecast(resp, resp.Report.ValidUntil.Add(time.Minute), "America/Vancouver")
-	if !f.Expired || len(f.DangerRatings) != 0 {
-		t.Errorf("expired=%v days=%d", f.Expired, len(f.DangerRatings))
+	if !f.Expired || len(f.DangerRatings) != 0 || len(f.Notices) != 0 {
+		t.Errorf("expired=%v days=%d notices=%+v", f.Expired, len(f.DangerRatings), f.Notices)
 	}
 }
 

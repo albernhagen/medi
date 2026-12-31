@@ -81,10 +81,15 @@ func TestForecastFromGivesTheProblemsAndAWarning(t *testing.T) {
 	if forecastFrom(b, summarytest.ContractNow).Warning {
 		t.Fatal("a note shows as a warning")
 	}
-	// An expired forecast shows neither: its problems and warnings are no longer the center's word.
+	b.Avalanche.Notices = []summary.NoticeText{{Kind: "watch"}}
+	if forecastFrom(b, summarytest.ContractNow).Warning {
+		t.Fatal("a watch shows as a warning")
+	}
+	// An expired forecast's problems are no longer the center's word. A warning in the bundle is still in
+	// effect: the avalanche service leaves out one that isn't.
 	b.Avalanche.Notices = []summary.NoticeText{{Kind: "warning", Text: &summary.Text{Text: "Avalanche warning in effect."}}}
 	b.Avalanche.Expired = true
-	if fc := forecastFrom(b, summarytest.ContractNow); fc.Warning || len(fc.Avalanche.Problems) != 0 {
+	if fc := forecastFrom(b, summarytest.ContractNow); !fc.Warning || len(fc.Avalanche.Problems) != 0 {
 		t.Fatalf("expired forecast: %+v", fc)
 	}
 }

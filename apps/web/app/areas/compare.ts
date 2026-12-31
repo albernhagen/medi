@@ -392,5 +392,12 @@ export function areaFacts(glance: ApiGlance): string {
   return [elevation, glance.avalanche.centerShortName.trim()].filter(Boolean).join(", ");
 }
 
-/** The Area cell's words for a warning in effect. Never in a danger colour: those are for ratings. */
-export const WARNING_MESSAGE = "Avalanche warning";
+/**
+ * The Area cell's words for a warning, watch or bulletin in effect, or null for none. Never in a
+ * danger colour: those are for ratings.
+ */
+export function warningWords({ warning, bulletin }: ApiGlance["avalanche"]): string | null {
+  if (warning) return "Avalanche warning";
+  if (bulletin === "watch") return "Avalanche watch";
+  return bulletin === "special" ? "Special avalanche bulletin" : null;
+}

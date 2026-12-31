@@ -136,6 +136,7 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
           dayName: "Sunday",
           center: "Avalanche Canada",
           warning: true,
+          bulletin: null,
           centerShortName: "avalanche-canada",
           today: { above: 3, near: 2, below: null },
           tomorrow: { above: 4, near: 3, below: 2 },
@@ -156,6 +157,17 @@ describe("getAreaGlance (GET /areas/{id}/glance)", () => {
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe("http://api:8080/areas/a1/glance");
     expect((init?.headers as Record<string, string>).authorization).toBe("Bearer token-1");
+  });
+
+  it.each([
+    ["watch", "watch"],
+    ["special", "special"],
+    ["advisory", null],
+  ])("GivenTheBulletin_%s_WhenAsked_ThenItReads_%s", async (bulletin, want) => {
+    const avalanche = { ...answer.avalanche, warning: false, bulletin };
+    const { client } = api(() => reply({ ...answer, avalanche }));
+    const result = await client.getAreaGlance("a1");
+    expect(result.ok && result.glance.avalanche.bulletin).toBe(want);
   });
 
   it("GivenAnIdThatIsntPlain_WhenAsked_ThenNoCall", async () => {

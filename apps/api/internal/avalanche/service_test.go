@@ -479,6 +479,10 @@ type mockForecastProvider struct {
 	err      error
 }
 
+func (m *mockForecastProvider) GetWarning(string, int, string) (*nac.WarningResponse, error) {
+	return nil, m.err
+}
+
 func (m *mockForecastProvider) GetForecast(centerId string, zoneId int) (*nac.ForecastResponse, error) {
 	return m.response, m.err
 }

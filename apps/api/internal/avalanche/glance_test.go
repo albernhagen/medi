@@ -77,7 +77,7 @@ func TestGlance_GivenEachAnswerWithoutARating_ThenItsOwnStatus(t *testing.T) {
 	}
 }
 
-func TestGlance_GivenAWarning_ThenWarningUnlessExpired(t *testing.T) {
+func TestGlance_GivenANoticeInEffect_ThenTheRowSaysWhichEvenWhenTheForecastExpired(t *testing.T) {
 	withNotice := func(kind NoticeKind, expired bool) *AvalancheForecast {
 		f := ratedForecast(DangerRating{ValidDay: "current", Upper: DangerConsiderable})
 		f.Notices = []Notice{{Kind: NoticeInfo, Content: "note"}, {Kind: kind, Content: "text"}}
@@ -90,8 +90,18 @@ func TestGlance_GivenAWarning_ThenWarningUnlessExpired(t *testing.T) {
 	if g := Glance(withNotice(NoticeInfo, false), nil); g.Warning {
 		t.Errorf("a note only: %+v", g)
 	}
-	if g := Glance(withNotice(NoticeWarning, true), nil); g.Warning || g.Status != GlanceExpired {
-		t.Errorf("expired: %+v", g)
+	if g := Glance(withNotice(NoticeWarning, true), nil); !g.Warning || g.Status != GlanceExpired {
+		t.Errorf("a warning that outlasts its forecast: %+v", g)
+	}
+	for _, kind := range []NoticeKind{NoticeWatch, NoticeSpecial} {
+		if g := Glance(withNotice(kind, false), nil); g.Warning || g.Bulletin != kind {
+			t.Errorf("%s: %+v", kind, g)
+		}
+	}
+	both := withNotice(NoticeWatch, false)
+	both.Notices = append(both.Notices, Notice{Kind: NoticeWarning})
+	if g := Glance(both, nil); !g.Warning || g.Bulletin != "" {
+		t.Errorf("a warning and a watch: %+v", g)
 	}
 }
 

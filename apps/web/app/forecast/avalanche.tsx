@@ -18,6 +18,7 @@ import {
   noRating,
   observationsLink,
   toProblems,
+  warningsShown,
   zoneName,
   type ApiAvalancheForecast,
   type AvalancheProblem,
@@ -260,17 +261,28 @@ function Credit({ forecast }: { forecast: ApiAvalancheForecast }) {
   );
 }
 
-/** Special public avalanche warnings, above the ratings. */
-function Warnings({ warnings, center }: { warnings: string[]; center: string }) {
-  if (warnings.length === 0) return null;
-  return (
-    <div className="avalanche-warning center-text" role="note" aria-label="Avalanche warning">
-      <p className="row-heading">Special public avalanche warning</p>
-      {warnings.map((html, i) => (
-        <CenterText key={i} html={html} label={`${center} warning`} />
-      ))}
+/** The avalanche warnings, watches and bulletins in effect, above the ratings. */
+function Warnings({ forecast }: { forecast: ApiAvalancheForecast }) {
+  return warningsShown(forecast).map(({ title, content }, i) => (
+    <div key={i} className="avalanche-warning center-text" role="note" aria-label={title}>
+      <p className="row-heading">{title}</p>
+      {hasWords(content) ? (
+        <CenterText html={content} label={`${forecast.center.name} ${title.toLowerCase()}`} />
+      ) : (
+        <p>
+          In effect for this zone, but Medi couldn&apos;t load its text.{" "}
+          {forecast.forecastUrl ? (
+            <a href={forecast.forecastUrl} rel="noreferrer">
+              Read it on the center&apos;s site
+            </a>
+          ) : (
+            "Read it on the center's site"
+          )}
+          .
+        </p>
+      )}
     </div>
-  );
+  ));
 }
 
 function OtherForecast({ forecast }: { forecast: ApiAvalancheForecast }) {
@@ -355,7 +367,7 @@ export function AvalancheTop({
       return (
         <AvalancheFrame>
           <ZoneLine forecast={forecast} />
-          <Warnings warnings={shown.warnings} center={forecast.center.name} />
+          <Warnings forecast={forecast} />
           <Times forecast={forecast} zone={zone} />
           <Credit forecast={forecast} />
           {shown.days.length === 0 ? (
@@ -388,6 +400,7 @@ export function AvalancheTop({
       return (
         <AvalancheFrame>
           <ZoneLine forecast={forecast} />
+          <Warnings forecast={forecast} />
           <Times forecast={forecast} zone={zone} />
           <p className="row-heading">The zone&apos;s single rating</p>
           <SingleRating row={shown.overall} />
@@ -407,6 +420,7 @@ export function AvalancheTop({
       return (
         <AvalancheFrame>
           <ZoneLine forecast={forecast} />
+          <Warnings forecast={forecast} />
           <Times forecast={forecast} zone={zone} />
           <p>
             {forecast.center.name} published a summary and gave no danger ratings. Its full text is
@@ -421,6 +435,7 @@ export function AvalancheTop({
       return (
         <AvalancheFrame>
           <ZoneLine forecast={forecast} />
+          <Warnings forecast={forecast} />
           <p>
             {noNewSince(dayIn(forecast.issuedAt, zone))}, so there is no danger rating to show.
             Check the center:{" "}

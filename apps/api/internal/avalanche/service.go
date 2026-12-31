@@ -17,9 +17,11 @@ type MapLayerProvider interface {
 	GetMapLayer() (*nac.MapLayerResponse, error)
 }
 
-// ForecastProvider fetches an avalanche forecast for a specific center and zone.
+// ForecastProvider fetches an avalanche forecast, and the text of a warning, for a specific center and zone.
 type ForecastProvider interface {
 	GetForecast(centerId string, zoneId int) (*nac.ForecastResponse, error)
+	// GetWarning fetches the warning, watch or special bulletin the map layer names as product.
+	GetWarning(centerId string, zoneId int, product string) (*nac.WarningResponse, error)
 }
 
 // CanadaForecastProvider fetches Avalanche Canada's forecast for a point. A blank id in the answer
@@ -76,6 +78,7 @@ type avalancheService struct {
 	now           func() time.Time
 	mapLayerCache *ttlcache.Cache[*nac.MapLayerResponse]
 	forecastCache *ttlcache.Cache[*nac.ForecastResponse]
+	warningCache  *ttlcache.Cache[*nac.WarningResponse]
 	// canadaProvider is Avalanche Canada; nil means the service asks avalanche.org only.
 	canadaProvider CanadaForecastProvider
 	// tz tells whether a point is in Canada; nil means no point is.
@@ -140,6 +143,7 @@ func newAvalancheService(
 		now:              now,
 		mapLayerCache:    ttlcache.New[*nac.MapLayerResponse](1),
 		forecastCache:    ttlcache.New[*nac.ForecastResponse](maxCachedForecasts),
+		warningCache:     ttlcache.New[*nac.WarningResponse](maxCachedForecasts),
 		canadaCache:      ttlcache.New[*avcan.PointForecastResponse](maxCachedCanadaPoints),
 	}
 }
@@ -241,6 +245,7 @@ func (s *avalancheService) GetForecast(latitude, longitude float64) (*AvalancheF
 	if zone.Properties.OffSeason && forecast.Expired {
 		return nil, ErrOffSeason
 	}
+	forecast.Notices = s.zoneNotices(zone)
 
 	s.logger.Debug("successfully mapped avalanche forecast",
 		"zone_name", forecast.Zone.Name,

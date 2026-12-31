@@ -51,6 +51,18 @@ type countingForecast struct {
 	resp  *nac.ForecastResponse
 	err   error
 	calls int
+
+	warning      *nac.WarningResponse
+	warningErr   error
+	warningCalls int
+	// warningAsked is the product last asked for.
+	warningAsked string
+}
+
+func (f *countingForecast) GetWarning(_ string, _ int, product string) (*nac.WarningResponse, error) {
+	f.warningCalls++
+	f.warningAsked = product
+	return f.warning, f.warningErr
 }
 
 func (f *countingForecast) GetForecast(centerId string, zoneId int) (*nac.ForecastResponse, error) {

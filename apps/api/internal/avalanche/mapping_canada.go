@@ -106,6 +106,10 @@ func mapCanadaForecast(resp *avcan.PointForecastResponse, now time.Time, pointZo
 		}
 	}
 	for _, n := range resp.Notifications {
+		// A Canadian notice is part of the forecast and has no expiry of its own.
+		if f.Expired {
+			break
+		}
 		content := SanitizeHTML(n.Content)
 		if content == "" {
 			continue

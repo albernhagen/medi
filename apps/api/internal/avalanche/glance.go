@@ -41,8 +41,10 @@ type DangerGlance struct {
 	PublishedAt time.Time
 	ExpiresAt   time.Time
 	ForecastURL string
-	// Warning is true when the forecast carries a special public avalanche warning and hasn't expired.
+	// Warning is true when an avalanche warning is in effect. It can outlast an expired US forecast.
 	Warning bool
+	// Bulletin is NoticeWatch or NoticeSpecial when one is in effect and no warning is; else empty.
+	Bulletin NoticeKind
 	// CenterShortName is the center's short name, its ID such as "CAIC"; set with CenterName.
 	CenterShortName string
 	// Today and Tomorrow are each band's danger for that day (MEDI-293); nil when the forecast has no such
@@ -76,17 +78,21 @@ func Glance(f *AvalancheForecast, err error) DangerGlance {
 		return DangerGlance{Status: GlanceFailed}
 	}
 	g := DangerGlance{CenterName: f.Center.Name, CenterShortName: f.Center.Id, PublishedAt: f.PublishedTime, ExpiresAt: f.ExpiresTime, ForecastURL: f.ForecastURL}
+	for _, n := range f.Notices {
+		switch n.Kind {
+		case NoticeWarning:
+			g.Warning = true
+		case NoticeWatch, NoticeSpecial:
+			g.Bulletin = n.Kind
+		}
+	}
+	if g.Warning {
+		g.Bulletin = ""
+	}
 	switch {
 	case f.Expired:
 		g.Status = GlanceExpired
 		return g
-	}
-	for _, n := range f.Notices {
-		if n.Kind == NoticeWarning {
-			g.Warning = true
-		}
-	}
-	switch {
 	case f.LinkOnly:
 		g.Status = GlanceLinkOnly
 		if f.OverallDanger.Rated() {

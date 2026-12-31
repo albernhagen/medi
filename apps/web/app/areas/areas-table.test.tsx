@@ -111,6 +111,23 @@ describe("AreasTable", () => {
     expect(plain(html)).toContain("sorted by Area, A to Z");
   });
 
+  it.each([
+    ["watch", "Avalanche watch"],
+    ["special", "Special avalanche bulletin"],
+    [null, null],
+  ] as const)("GivenTheBulletin_%s_WhenRendered_ThenTheRowSays_%s", async (bulletin, words) => {
+    const avalanche = { ...glance.avalanche, warning: false, bulletin };
+    const html = await streamed(
+      <AreasTable
+        areas={[area("a1", "Mesa Lakes")]}
+        glances={{ a1: ok({ ...glance, avalanche }) }}
+        fetchedAt={FETCHED}
+      />,
+    );
+    expect(html.match(/<strong class="glance-warning">([^<]*)/)?.[1] ?? null).toBe(words);
+    expect(plain(html)).not.toContain("Avalanche warning");
+  });
+
   it("GivenALoadedArea_WhenRendered_ThenItsRowShowsEveryColumnsNumbers", async () => {
     const text = plain(
       await streamed(

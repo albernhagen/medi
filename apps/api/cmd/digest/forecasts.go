@@ -236,7 +236,7 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 		}
 		out.Full = fullForecast(av, b.TimeZone)
 	}
-	fc := digest.Forecast{Avalanche: out, Warning: out.Full != nil && hasWarning(av)}
+	fc := digest.Forecast{Avalanche: out, Warning: hasWarning(av)}
 	fc.WeatherSource, fc.WeatherURL = weatherSource(b)
 	addForecastText(&fc, b)
 	if b.Weather.Missing != "" {
@@ -256,7 +256,7 @@ func forecastFrom(b *summary.Bundle, now time.Time) digest.Forecast {
 	return fc
 }
 
-// hasWarning is true when the center attached a warning to its forecast.
+// hasWarning is true when the center has an avalanche warning in effect. A watch or a bulletin isn't one.
 func hasWarning(av summary.AvalancheSection) bool {
 	for _, n := range av.Notices {
 		if n.Kind == "warning" {
@@ -354,8 +354,13 @@ func fullForecast(av summary.AvalancheSection, zone string) *digest.FullForecast
 	}
 	for _, n := range av.Notices {
 		heading := "Note"
-		if n.Kind == "warning" {
+		switch n.Kind {
+		case "warning":
 			heading = "Warning"
+		case "watch":
+			heading = "Avalanche watch"
+		case "special":
+			heading = "Special avalanche bulletin"
 		}
 		add(heading, n.Text)
 	}

@@ -200,6 +200,8 @@ func TestGetAreaGlance_GivenAWarningNotice_ThenTheJSONSaysSo(t *testing.T) {
 	for kind, want := range map[avalanche.NoticeKind]string{
 		avalanche.NoticeWarning: `"warning":true`,
 		avalanche.NoticeInfo:    `"warning":false`,
+		avalanche.NoticeWatch:   `"bulletin":"watch"`,
+		avalanche.NoticeSpecial: `"bulletin":"special"`,
 	} {
 		f := sampleAvalanche()
 		f.Notices = []avalanche.Notice{{Kind: kind, Content: "text"}}
