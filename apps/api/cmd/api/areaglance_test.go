@@ -149,14 +149,17 @@ func TestGetAreaGlance_GivenOneSourceFails_ThenTheOtherStillShows(t *testing.T) 
 
 func TestGetAreaGlance_GivenTheDailyLimit_ThenDailyLimitWithItsResetAndTheDangerStillShows(t *testing.T) {
 	reset := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	rated := sampleAvalanche()
+	rated.TimeZone = "America/Denver"
 	app, id := newGlanceTestApp(t, &stubLocationService{fp: testPoint()}, &stubTodayService{err: &openmeteo.DailyLimitError{ResetAt: reset}},
-		&stubAvalancheService{forecast: sampleAvalanche()})
+		&stubAvalancheService{forecast: rated})
 	_, body := getGlance(t, app, id, "uid-1")
 	if body.Weather.Status != "daily_limit" || body.Weather.ResetAt == nil || !body.Weather.ResetAt.Equal(reset) {
 		t.Errorf("weather = %+v", body.Weather)
 	}
-	if body.Avalanche.Status != "rated" {
-		t.Errorf("avalanche = %+v", body.Avalanche)
+	// The weather has no zone then, and a kept page needs one to tell when the ratings' day is over (MEDI-651).
+	if body.Avalanche.Status != "rated" || body.Weather.TimeZone != "" || body.Avalanche.TimeZone != "America/Denver" {
+		t.Errorf("weather = %+v, avalanche = %+v", body.Weather, body.Avalanche)
 	}
 }
 

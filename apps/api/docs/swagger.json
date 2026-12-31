@@ -3214,6 +3214,11 @@
                     ],
                     "example": "rated"
                 },
+                "timeZone": {
+                    "description": "TimeZone is the zone the forecast's today and tomorrow go by, whatever the weather's status; left out\nwhen no forecast came back or the zone is unknown.",
+                    "type": "string",
+                    "example": "America/Denver"
+                },
                 "today": {
                     "description": "Today and Tomorrow are each day's danger by band; null when the forecast has no such day or no\nratings (expired, link_only, summary and every status without a forecast).",
                     "allOf": [

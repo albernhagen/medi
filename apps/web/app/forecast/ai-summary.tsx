@@ -5,6 +5,7 @@
 // a missing summary hides nothing.
 import { Suspense, type ReactNode } from "react";
 import type { Coordinates } from "../../lib/coordinates";
+import { WhileSameDay } from "../../lib/kept-pages-view";
 import { savedAt, type AreasResult } from "../areas/areas";
 import type { SummaryResult } from "../areas/summary";
 import {
@@ -185,12 +186,15 @@ export async function SavedAreaSummary({ areas, point, ...rest }: SlotProps) {
 
 /**
  * Nothing shows until the saved areas arrive; for a saved area, a loading line shows until the
- * summary does. Neither holds up the rest of the page.
+ * summary does. Neither holds up the rest of the page. Its words are about the day it was made, such as
+ * "Rated Low or Moderate today", so a page kept past midnight shows none (MEDI-651).
  */
 export function AiSummarySlot(props: SlotProps) {
   return (
-    <Suspense fallback={null}>
-      <SavedAreaSummary {...props} />
-    </Suspense>
+    <WhileSameDay zone={props.zone}>
+      <Suspense fallback={null}>
+        <SavedAreaSummary {...props} />
+      </Suspense>
+    </WhileSameDay>
   );
 }

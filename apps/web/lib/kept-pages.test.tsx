@@ -1,4 +1,4 @@
-import { act, type ReactNode } from "react";
+import { act, cloneElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ratingsAreOver, zonesAt, type MapZone } from "../app/areas/areas-map";
@@ -12,7 +12,9 @@ import {
   type GlanceAvalancheStatus,
 } from "../app/areas/glance";
 import type { AvalancheResult } from "../app/forecast/avalanche-forecast";
-import { DangerChipSlot, DayName } from "../app/forecast/avalanche";
+import { AiSummarySlot } from "../app/forecast/ai-summary";
+import { AvalancheTop, ByDay, DangerChipSlot } from "../app/forecast/avalanche";
+import { DangerSummary } from "../app/forecast/overview-view";
 import { whileForecastValid } from "../app/forecast/while-valid";
 import { daysSince, isOver, keptText } from "./kept-pages";
 import { endKept, noteLoad } from "./kept-pages-browser";
@@ -144,6 +146,25 @@ describe("glanceAt", () => {
     });
     expect(glance).toMatchObject({ rowDanger: 4, goodSnow: null });
     expect(glance.weather.days.map(({ date }) => date)).toEqual(["2026-12-29", "2026-12-30"]);
+  });
+
+  it("GivenNoWeather_WhenItIsPastMidnightInTheAreaOnly_ThenTheAreasDayCounts", () => {
+    // The weather has no zone at its daily limit. 12:30 AM on Tuesday in Colorado is 11:30 PM on Monday on
+    // a phone on Pacific time.
+    const sent = evening(all(3), all(4), 4);
+    sent.glance.weather = { ...sent.glance.weather, status: "daily_limit", days: [], timeZone: "" };
+    sent.glance.avalanche.timeZone = "America/Denver";
+    const later = Date.parse("2026-12-29T07:30:00Z");
+    const home = process.env.TZ;
+    process.env.TZ = "America/Los_Angeles";
+    try {
+      expect(daysSince(LOADED, later)).toBe(0);
+      const { glance } = glanceAt(sent, later, LOADED) as { glance: ApiGlance };
+      expect(glance.avalanche).toMatchObject({ level: 4, today: all(4), tomorrow: null });
+    } finally {
+      if (home === undefined) delete process.env.TZ;
+      else process.env.TZ = home;
+    }
   });
 
   it.each([
@@ -317,12 +338,87 @@ describe("a part that goes by the avalanche forecast", () => {
     ).type({ result: Promise.resolve(rated), ...at });
     const page = await draws(
       <>
-        <DayName heading="Today, Tue Dec 29" zone={zone} />; {chip}
+        <b>Avalanche</b>
+        {chip}
       </>,
     );
-    expect(page.textContent).toBe("Today, Tue Dec 29; , danger 4 High");
+    expect(page.textContent).toBe("Avalanche, danger 4 High");
     await act(async () => vi.advanceTimersByTime(6 * HOUR));
-    expect(page.textContent).toBe("Tue Dec 29; ");
+    expect(page.textContent).toBe("Avalanche");
+  });
+
+  // Loaded at 6:55 PM on Tuesday in Colorado, and opened again the next morning, still valid.
+  const DAYS = [
+    ["today", "2026-12-29T13:00:00Z", "2026-12-30T16:00:00Z", "Today, Tue Dec 29"],
+    ["tomorrow", "2026-12-29T23:30:00Z", "2026-12-30T23:30:00Z", "Tomorrow, Wed Dec 30"],
+  ] as const;
+  it.each(
+    DAYS.flatMap((day) => (["AvalancheTop", "DangerSummary"] as const).map((v) => [...day, v])),
+  )(
+    "GivenAKeptForecastFor %s, issued %s to %s, headed %s, in %s_WhenMidnightPasses_ThenNoPartSaysTodayOrTomorrow",
+    async (_day, issuedAt, expiresAt, heading, view) => {
+      const zone = "America/Denver";
+      const rated = {
+        ok: true,
+        forecast: {
+          kind: "forecast",
+          expired: false,
+          linkOnly: false,
+          source: { name: "avalanche.org" },
+          center: { name: "CAIC" },
+          zone: { id: "1", name: "" },
+          issuedAt,
+          expiresAt,
+          forecastUrl: "https://avalanche.state.co.us/",
+          bottomLine: "",
+          message: "",
+          notices: [],
+          problems: [],
+          danger: [
+            { day: "today", upper: { level: 4 }, middle: { level: 3 }, lower: { level: null } },
+          ],
+        },
+      } as unknown as AvalancheResult;
+      const page = await draws(
+        <ByDay
+          result={rated}
+          now={new Date(AT)}
+          zone={zone}
+          draw={(shown) =>
+            view === "AvalancheTop" ? (
+              <AvalancheTop shown={shown} zone={zone} />
+            ) : (
+              <DangerSummary shown={shown} zone={zone} canadian={false} query="" />
+            )
+          }
+        />,
+      );
+      expect(page.textContent).toContain(heading);
+      await act(async () => vi.advanceTimersByTime(12 * HOUR));
+      const text = page.textContent;
+      expect(text).toContain(heading.replace(/^\w+, /, ""));
+      expect(text).toContain("High");
+      // Neither a day's heading nor the line on when it was issued, whatever that says on the day.
+      expect(text).toMatch(/(?<!, )Issued Tue, Dec 29/);
+      expect(text).not.toMatch(/today|tomorrow|yesterday/i);
+    },
+  );
+
+  it("GivenAKeptPage_WhenMidnightPassesInTheAreasZone_ThenTheAiSummaryIsGone", async () => {
+    const slot = AiSummarySlot({
+      part: "paragraph",
+      areas: Promise.resolve({ ok: false }),
+      point: { latitude: 37.9, longitude: -107.7 },
+      avalanche: null,
+      load: () => Promise.resolve({ ok: false }),
+      now: new Date(AT),
+      zone: "America/Denver",
+    });
+    // The summary loads on the server; here its words stand in for it.
+    const page = await draws(cloneElement(slot, {}, "Rated Low or Moderate today"));
+    expect(page.textContent).toBe("Rated Low or Moderate today");
+    await act(async () => vi.advanceTimersByTime(6 * HOUR));
+    expect(page.textContent).toBe("");
   });
 
   it("GivenAKeptAreasPage_WhenAnAreasElevationsAreOpened_ThenTheirRowsAreCheckedToo", async () => {

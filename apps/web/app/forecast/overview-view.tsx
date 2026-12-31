@@ -7,13 +7,12 @@ import {
   AvalancheFrame,
   AvalancheLoading,
   AvalancheTop,
+  ByDay,
   Credit,
-  DayName,
   IssuedLine,
   NoNewForecast,
 } from "./avalanche";
 import {
-  avalancheShown,
   noRating,
   toProblems,
   zoneName,
@@ -212,12 +211,10 @@ function DangerLevel({ row }: { row: DangerRow }) {
   );
 }
 
-function ShortDay({ day, zone }: { day: DangerDayShown; zone: string }) {
+function ShortDay({ day }: { day: DangerDayShown }) {
   return (
     <div>
-      <h3>
-        <DayName heading={day.heading} zone={zone} />
-      </h3>
+      <h3>{day.heading}</h3>
       {noRating(day.rows) ? (
         <p className="quiet">No rating</p>
       ) : (
@@ -286,7 +283,7 @@ export function DangerSummary({
           ) : (
             <div className="short-days">
               {days.map((day, i) => (
-                <ShortDay key={i} day={day} zone={zone} />
+                <ShortDay key={i} day={day} />
               ))}
             </div>
           )}
@@ -352,7 +349,14 @@ interface DangerProps {
 }
 
 async function LiveDangerSummary({ result, now, ...rest }: DangerProps) {
-  return <DangerSummary shown={avalancheShown(await result, { now, zone: rest.zone })} {...rest} />;
+  return (
+    <ByDay
+      result={await result}
+      now={now}
+      zone={rest.zone}
+      draw={(shown) => <DangerSummary shown={shown} {...rest} />}
+    />
+  );
 }
 
 /** The danger summary, with a loading line until the API answers. */

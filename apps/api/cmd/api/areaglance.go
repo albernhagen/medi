@@ -289,6 +289,9 @@ type AreaGlanceAvalanche struct {
 	// IssuedDate is the day the center published the forecast, YYYY-MM-DD in the area's time zone; left out
 	// when unknown. For expired, the page says "No new avalanche forecast since" that day.
 	IssuedDate string `json:"issuedDate,omitempty" example:"2026-12-25"`
+	// TimeZone is the zone the forecast's today and tomorrow go by, whatever the weather's status; left out
+	// when no forecast came back or the zone is unknown.
+	TimeZone string `json:"timeZone,omitempty" example:"America/Denver"`
 	// ExpiresAt is when the center says the forecast stops being valid; left out when unknown.
 	ExpiresAt *time.Time `json:"expiresAt,omitempty" example:"2026-12-27T00:00:00Z"`
 	// Warning is true when the center has an avalanche warning in effect for the zone.
@@ -355,6 +358,7 @@ func (app *App) handleGetAreaGlance(c *gin.Context) {
 		resp.Avalanche = newAreaGlanceAvalanche(danger)
 		if f != nil {
 			resp.Avalanche.IssuedDate = avalanche.PublishedDay(f.PublishedTime, zone)
+			resp.Avalanche.TimeZone = zone
 		}
 	}()
 	wg.Wait()

@@ -106,6 +106,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
     "center": "Colorado Avalanche Information Center",
     "centerShortName": "CAIC",
     "expiresAt": "2026-12-27T00:00:00Z",
+    "timeZone": "America/Denver",
     "warning": false,
     "forecastUrl": "https://avalanche.state.co.us/...",
     "today": { "above": 3, "near": 3, "below": 2 },
@@ -170,6 +171,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 ```
 
 - `weather.status` is `ok`, `daily_limit` (with `resetAt`), `not_covered` or `failed`. Only `ok` has values.
+- `avalanche.timeZone` is the zone the forecast's today and tomorrow go by: the forecast's own, else an offline lookup of the area's point. It is there whatever the weather's status, and left out when no forecast came back or the zone is unknown. A page kept on the device tells by it when that day has ended ([kept pages](../architecture/components/kept-pages.md)).
 - `avalanche.issuedDate` is the day the center published the forecast, `YYYY-MM-DD` in the area's time zone (the forecast's own zone, else an offline lookup of the area's point); left out when unknown. For `expired` the table says "No new avalanche forecast since Mon, Dec 28." from it, and "No new avalanche forecast yet." without it.
 - `avalanche.status` is `rated`, `no_rating`, `early_season`, `summary`, `expired`, `link_only`, `no_zone`, `off_season`, `no_forecast` or `failed`. Only `rated`, and `link_only` with the zone's map rating, have a `level`. `link_only` keeps the "whole zone" case: one `level` and no bands.
 - A value that can't be worked out is `null`, never 0: `elevationFeet` when the point can't be looked up; each window when no model covers it; `today` and `tomorrow` when the forecast has no such day or no ratings; a band with no rating (including early season); `station` when no SNOTEL station within 15 miles has a reading in the last 3 days, or SNOTEL fails; the station's `newSnow24hInches` and `depthInches` when it didn't measure them. `problems` is `[]` with none, or when the forecast covers neither today nor tomorrow; a US forecast issued in the evening for the next day has `today` as `null` and keeps its problems.

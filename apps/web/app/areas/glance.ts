@@ -125,6 +125,11 @@ export interface ApiGlanceAvalanche {
   issuedDate: string;
   /** When the forecast stops being valid, ISO 8601; null or missing when the center doesn't say. */
   expiresAt?: string | null;
+  /**
+   * The time zone its today and tomorrow go by, sent whether or not the weather loaded; "" or missing
+   * when there is no forecast or the API sends none.
+   */
+  timeZone?: string;
 }
 
 export interface ApiGlance {
@@ -312,7 +317,9 @@ export function glanceAt(
   loadedAt: number | null,
 ): GlanceResult {
   if (now === null || loadedAt === null || !result.ok) return result;
-  const days = daysSince(loadedAt, now, result.glance.weather.timeZone);
+  // The weather has no zone when it didn't load, and the ratings still show then.
+  const zone = result.glance.avalanche.timeZone || result.glance.weather.timeZone;
+  const days = daysSince(loadedAt, now, zone);
   const glance = days === 0 ? result.glance : daysLater(result.glance, days);
   const { avalanche } = glance;
   if (!DATED.has(avalanche.status) || !isOver(avalanche.expiresAt, now)) {

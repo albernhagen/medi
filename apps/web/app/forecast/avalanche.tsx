@@ -16,7 +16,6 @@ import {
   avalancheShown,
   dangerLabel,
   dangerText,
-  datedHeading,
   noRating,
   observationsLink,
   todaysDanger,
@@ -382,15 +381,6 @@ export function NoNewForecast({
   );
 }
 
-/** A day's heading, which on a page kept past midnight names only the date (MEDI-651). */
-export function DayName({ heading, zone }: { heading: string; zone: string }) {
-  return (
-    <WhileSameDay zone={zone} over={datedHeading(heading)}>
-      {heading}
-    </WhileSameDay>
-  );
-}
-
 /** The danger section's content for each answer. None of the messages carries a danger colour. */
 export function AvalancheTop({
   shown,
@@ -417,9 +407,7 @@ export function AvalancheTop({
             <div className={shown.days.length > 1 ? "danger-days" : "danger-days one-day"}>
               {shown.days.map((day, i) => (
                 <div key={i} className="danger-day">
-                  <h3 className="row-heading">
-                    <DayName heading={day.heading} zone={zone} />
-                  </h3>
+                  <h3 className="row-heading">{day.heading}</h3>
                   <DayDanger rows={day.rows} forecast={forecast} />
                 </div>
               ))}
@@ -427,7 +415,7 @@ export function AvalancheTop({
           )}
           {shown.later.map((day, i) => (
             <p key={i} className="note">
-              <DayName heading={day.heading} zone={zone} />: {dangerText(day.rows)}.
+              {day.heading}: {dangerText(day.rows)}.
             </p>
           ))}
           {forecast.confidence ? (
@@ -554,12 +542,39 @@ interface SlotProps {
   now: Date;
 }
 
+/** A clock that can't say which day it is, so each day goes by its date and none is "today". */
+const NO_DAY = new Date(NaN);
+
+/**
+ * A drawing of the forecast that says which day is today. A page kept past midnight in `zone` draws it
+ * with no word on that anywhere: not in a day's heading, nor in the line on when it was issued (MEDI-651).
+ */
+export function ByDay({
+  result,
+  now,
+  zone,
+  draw,
+}: {
+  result: AvalancheResult | null;
+  now: Date;
+  zone: string;
+  draw: (shown: AvalancheShown) => ReactNode;
+}) {
+  const at = (time: Date) => draw(avalancheShown(result, { now: time, zone }));
+  return (
+    <WhileSameDay zone={zone} over={at(NO_DAY)}>
+      {at(now)}
+    </WhileSameDay>
+  );
+}
+
 async function LiveAvalancheTop({ result, zone, canadian, now }: SlotProps) {
   return (
-    <AvalancheTop
-      shown={avalancheShown(await result, { now, zone })}
+    <ByDay
+      result={await result}
+      now={now}
       zone={zone}
-      canadian={canadian}
+      draw={(shown) => <AvalancheTop shown={shown} zone={zone} canadian={canadian} />}
     />
   );
 }

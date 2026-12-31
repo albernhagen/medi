@@ -180,7 +180,8 @@
         },
         "problems": ["Wind Slab", "Deep Persistent Slab"],
         "issuedDate": "2026-12-28",
-        "expiresAt": "2026-12-29T06:00:00Z"
+        "expiresAt": "2026-12-29T06:00:00Z",
+        "timeZone": "America/Vancouver"
       },
       "station": null,
       "elevations": [

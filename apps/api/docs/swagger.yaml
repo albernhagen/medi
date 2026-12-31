@@ -340,6 +340,12 @@ definitions:
         - failed
         example: rated
         type: string
+      timeZone:
+        description: |-
+          TimeZone is the zone the forecast's today and tomorrow go by, whatever the weather's status; left out
+          when no forecast came back or the zone is unknown.
+        example: America/Denver
+        type: string
       today:
         allOf:
         - $ref: '#/definitions/main.AreaGlanceBands'

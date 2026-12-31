@@ -1561,6 +1561,7 @@ function glanceAvalancheOf(value: unknown): ApiGlanceAvalanche | undefined {
     issuedDate: shortText(value.issuedDate ?? "", 10) ?? "",
     // A time Medi can't read is no time: a kept page then shows no rating (MEDI-651).
     expiresAt: timeOrNull(value.expiresAt) ?? null,
+    timeZone: shortText(value.timeZone, 64) ?? "",
   };
 }
 
