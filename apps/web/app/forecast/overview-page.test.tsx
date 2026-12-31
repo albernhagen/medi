@@ -226,7 +226,7 @@ describe("Overview", () => {
     const html = section(await open("overview", answers), "avalanche");
     expect(plain(html)).toContain(
       "Avalanche dangerColorado Avalanche Information Center · Grand Mesa. " +
-        "Expires Fri, Feb 20, 4:30 PM MST. Original forecast",
+        "Issued Thu, Feb 19, 4:30 PM MST, expires Fri, Feb 20, 4:30 PM MST. Original forecast",
     );
     expect(html).toContain(
       '<a href="https://avalanche.state.co.us/?lat=39.11539&amp;lng=-107.6584" rel="noreferrer">Original forecast</a>',
@@ -307,6 +307,16 @@ describe("Overview", () => {
     expect(await open("avalanche", answers)).toContain("Heavy snowfall is expected.");
   });
 
+  // With no percent-of-normal line the day cards are the last thing above the footer (MEDI-755).
+  it("GivenNothingAfterTheDays_ThenNoStyleTakesTheGapUnderTheDayCardsAway", () => {
+    const css = readFileSync(new URL("./overview.css", import.meta.url), "utf8");
+    const rules = [...css.matchAll(/([^{}]*\.forecast-days[^{}]*)\{([^}]*)\}/g)];
+    const bottom = rules.flatMap(([, , body]) =>
+      [...body!.matchAll(/padding(?:-bottom|-block(?:-end)?)?\s*:\s*([^;]+);/g)].map((m) => m[1]),
+    );
+    expect(bottom).toEqual(["var(--space-2)"]);
+  });
+
   it("GivenThePhonesStyles_ThenTheReadingsAreTwoByTwoAndNothingIsADangerColourButTheChips", () => {
     const css = readFileSync(new URL("./overview.css", import.meta.url), "utf8");
     const phone = css.slice(css.indexOf("@media (max-width: 700px)"));
@@ -383,4 +393,68 @@ describe("the order inside the other views", () => {
       expect(plain(outside)).not.toContain(words);
     },
   );
+});
+
+describe("when each source is from (MEDI-756)", () => {
+  const WEATHER = "Weather forecast from Thu, Feb 19, 5:00 PM MST";
+  /** The API's sample stations, read on the page's day. */
+  const stations = (readingAt: string | null) => ({
+    "/snow/stations": () => {
+      const body = stationsBody();
+      const read = { date: "2026-02-20", readingAt };
+      return reply({ ...body, stations: body.stations.map((s) => ({ ...s, ...read })) });
+    },
+  });
+  const nowLine = (html: string) =>
+    plain(/<p class="note quiet readings-time">[^]*?<\/p>/.exec(html)?.[0] ?? "none");
+
+  it("GivenAStationsReading_WhenOverviewShows_ThenItsTimeIsUnderTheReadings", async () => {
+    const html = await open("overview", stations("2026-02-20T08:00:00Z"));
+    expect(nowLine(html)).toBe("Snow on the ground from Fri, Feb 20, 1:00 AM MST");
+    expect(html).toContain('<time dateTime="2026-02-20T08:00:00Z">');
+  });
+
+  it.each([
+    ["no station answers", { "/snow/stations": () => reply({}, 502) }],
+    ["the API sends no reading time", stations(null)],
+    ["the point is in Canada", { "/weather/forecast": canadianForecast }],
+  ])("Given %s_WhenOverviewShows_ThenTheReadingsHaveTheForecastsTime", async (_, answers) => {
+    expect(nowLine(await open("overview", answers))).toMatch(
+      /^Weather forecast from Thu, Feb 19, [45]:00 PM (MST|PST)$/,
+    );
+  });
+
+  it("GivenTheWeatherView_ThenTheForecastsTimeIsUnderBothHeadingsAndEachWriterHasItsOwn", async () => {
+    const discussion = {
+      officeId: "GJT",
+      productName: "Area Forecast Discussion",
+      issuedAt: "2026-02-20T18:00:00Z",
+      text: ".SHORT TERM...\nSnow.\n",
+      url: "https://forecast.weather.gov/product.php?site=GJT",
+    };
+    const html = await open("weather", { "/weather/discussion": () => reply(discussion) });
+    expect(plain(section(html, "hourly"))).toContain(WEATHER);
+    expect(plain(section(html, "by-model"))).toMatch(new RegExp(`^Snow by model${WEATHER}`));
+    expect(plain(section(html, "discussion"))).toContain("Issued Fri, Feb 20, 11:00 AM MST.");
+    expect(plain(section(html, "video-summary"))).toContain(
+      "Video from Thu, Feb 19, 6:00 PM MST. Watch it on YouTube",
+    );
+  });
+
+  it("GivenTheSnowpackView_ThenEachStationAndTheSeasonChartSayWhen", async () => {
+    const html = await open("snowpack", stations("2026-02-20T08:00:00Z"));
+    expect(plain(html).split("Reading from Fri, Feb 20, 1:00 AM MST")).toHaveLength(4);
+    expect(section(html, "season-snowpack")).toContain(
+      'Newest value from <time dateTime="2026-12-29">Tue, Dec 29</time>.',
+    );
+  });
+
+  it("GivenAnyView_ThenTheHeaderHasTheForecastsTimeOnce", async () => {
+    for (const view of ["overview", "weather", "avalanche", "snowpack", "history"] as const) {
+      const html = await open(view);
+      const head = plain(/<header class="forecast-head">[^]*?<\/header>/.exec(html)![0]);
+      expect(head.split(WEATHER)).toHaveLength(2);
+      expect(html).not.toMatch(/Forecast as of|Updated/);
+    }
+  });
 });

@@ -3,6 +3,7 @@
 package avcan
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -64,7 +65,7 @@ func (c *Client) GetPointForecast(latitude, longitude float64) (*PointForecastRe
 	q.Set("long", strconv.FormatFloat(longitude, 'f', -1, 64))
 	u.RawQuery = q.Encode()
 
-	body, err := c.get(u.String(), maxForecastBytes, "forecast")
+	body, err := c.get(context.Background(), u.String(), maxForecastBytes, "forecast")
 	if err != nil {
 		return nil, err
 	}
@@ -78,8 +79,12 @@ func (c *Client) GetPointForecast(latitude, longitude float64) (*PointForecastRe
 
 // get fetches url and returns its body, at most maxBytes long. what names the call in log lines.
 // Any status but 200 (a 401 or 403 included) is an error.
-func (c *Client) get(url string, maxBytes int, what string) ([]byte, error) {
-	resp, err := c.httpClient.Get(url)
+func (c *Client) get(ctx context.Context, url string, maxBytes int, what string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build request: %w", err)
+	}
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		c.logger.Error("failed to fetch from avalanche canada", "call", what, "error", err)
 		return nil, fmt.Errorf("failed to fetch: %w", err)

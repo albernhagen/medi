@@ -1,5 +1,6 @@
 // Package avalanchehistory keeps every zone's avalanche forecast as it was issued (MEDI-674, ADR-0246),
-// because the centers' feeds, and so Medi, hold only the newest ones.
+// because Medi's pages hold only the newest ones. Backfill adds the season's days from before the first
+// nightly run (MEDI-680, ADR-0286).
 //
 // A run asks Avalanche Canada once for every Canadian forecast, then avalanche.org for each US center's
 // latest forecasts and each new forecast's avalanche problems. It creates records and never changes one: a
@@ -122,11 +123,16 @@ type Zone struct {
 	ID       string
 	TimeZone string
 	URL      string
+	// Outline is the zone's polygons. avalanche.org's zone lookup treats every ring as an outline of its own,
+	// so each is a polygon with one ring here.
+	Outline Outline
 }
 
-// Canada gives every Canadian zone's current forecast, in one call.
+// Canada gives every Canadian zone's current forecast and outline. Each method makes one call.
 type Canada interface {
 	Forecasts(ctx context.Context) ([]Record, error)
+	// Outlines returns the zones' outlines by zone ID.
+	Outlines(ctx context.Context) (map[string]Outline, error)
 }
 
 // US gives the US centers' forecasts. Each method makes one call. An error that is ErrBlocked means no
@@ -147,6 +153,10 @@ type Store interface {
 	Stored(ctx context.Context, ids []string) (map[string]bool, error)
 	// Create stores the record, or returns false and changes nothing when its ID exists.
 	Create(ctx context.Context, record Record) (bool, error)
+	// StoredTiles returns which of the map tile IDs exist.
+	StoredTiles(ctx context.Context, ids []string) (map[string]bool, error)
+	// CreateTiles stores the tiles, none of which may exist.
+	CreateTiles(ctx context.Context, tiles []MapTile) error
 }
 
 // Report says what one run did.
@@ -163,12 +173,19 @@ type Report struct {
 	ProductsFailed int
 	// SourcesFailed counts the sources, of 2, that could not be read at all.
 	SourcesFailed int
+	// TilesStored counts the day's zone map tiles this run stored.
+	TilesStored int
+	// MapsFailed counts the zone maps, of 2, that could not be read or stored. A later run tries again.
+	MapsFailed int
 	// Calls counts calls to both sources.
 	Calls int
 	// CapReached is true when MaxCalls stopped the run; the next run goes on from there.
 	CapReached bool
 	// Blocked counts the sources that answered 403 or 429.
 	Blocked int
+	// CanadaFailed is true when Canada's forecasts could not be read, or when Avalanche Canada refused a call
+	// (ErrBlocked), the one for its zone map included. The backfill then makes no call in this run.
+	CanadaFailed bool
 }
 
 // Options changes a Service's limits. A zero field means the default.
@@ -253,11 +270,58 @@ func (r *run) saveCanada(ctx context.Context) {
 	records, err := r.canada.Forecasts(ctx)
 	if err != nil {
 		r.report.SourcesFailed++
+		r.report.CanadaFailed = true
 		r.logger.Error("avalanche history: could not read Canada's forecasts", "error", err)
 		r.stops(ctx, "Avalanche Canada", err)
 		return
 	}
 	r.create(ctx, r.missing(ctx, records))
+	if len(records) == 0 || r.call(ctx) != nil {
+		return
+	}
+	outlines, err := r.canada.Outlines(ctx)
+	if err != nil {
+		r.report.MapsFailed++
+		r.logger.Error("avalanche history: could not read Canada's zone map", "error", err)
+		r.stops(ctx, "Avalanche Canada", err)
+		r.report.CanadaFailed = errors.Is(err, ErrBlocked)
+		return
+	}
+	// A zone without a forecast is left out: Avalanche Canada answers for a point only where it has one.
+	var zones []MapZone
+	for _, record := range records {
+		if outline := outlines[record.ZoneID]; len(outline) > 0 && record.usable() {
+			zones = append(zones, MapZone{CenterID: record.CenterID, ZoneID: record.ZoneID, Outline: outline})
+		}
+	}
+	r.saveMap(ctx, "CA", zones)
+}
+
+// saveMap stores the day's zone map of one country, once: a later run stores only the tiles still missing.
+// The run is in the morning in North America, where the UTC date is the local one.
+func (r *run) saveMap(ctx context.Context, country string, zones []MapZone) {
+	tiles := tilesOf(country, r.opts.Now().UTC().Format(time.DateOnly), zones)
+	if len(tiles) == 0 {
+		return
+	}
+	ids := make([]string, len(tiles))
+	for i, tile := range tiles {
+		ids[i] = tile.ID()
+	}
+	stored, err := r.store.StoredTiles(ctx, ids)
+	if err == nil {
+		tiles = slices.DeleteFunc(tiles, func(tile MapTile) bool { return stored[tile.ID()] })
+		if len(tiles) == 0 {
+			return
+		}
+		err = r.store.CreateTiles(ctx, tiles)
+	}
+	if err != nil {
+		r.report.MapsFailed++
+		r.logger.Error("avalanche history: could not store the day's zone map", "country", country, "error", err)
+		return
+	}
+	r.report.TilesStored += len(tiles)
 }
 
 func (r *run) saveUS(ctx context.Context) {
@@ -271,6 +335,15 @@ func (r *run) saveUS(ctx context.Context) {
 		r.stops(ctx, "avalanche.org", err)
 		return
 	}
+	var zones []MapZone
+	for _, center := range centers {
+		for _, zone := range center.Zones {
+			if len(zone.Outline) > 0 && idPart.MatchString(center.ID) && idPart.MatchString(zone.ID) {
+				zones = append(zones, MapZone{CenterID: center.ID, ZoneID: zone.ID, Outline: zone.Outline})
+			}
+		}
+	}
+	r.saveMap(ctx, "US", zones)
 	for _, center := range centers {
 		if !r.saveCenter(ctx, center) {
 			return
@@ -351,11 +424,9 @@ func newestPerDay(records []Record) []Record {
 	return out
 }
 
-// missing returns the records that are not stored yet, and counts the others. When the store can't say,
-// none is returned.
-func (r *run) missing(ctx context.Context, records []Record) []Record {
-	usable := make([]Record, 0, len(records))
-	ids := make([]string, 0, len(records))
+// usable returns the records whose ID can be made, and counts the others as not stored.
+func (r *run) usable(records []Record) []Record {
+	out := make([]Record, 0, len(records))
 	for _, record := range records {
 		if !record.usable() {
 			r.report.NotStored++
@@ -363,7 +434,17 @@ func (r *run) missing(ctx context.Context, records []Record) []Record {
 				"center", record.CenterID, "zone", record.ZoneID, "product", record.ProductID)
 			continue
 		}
-		usable = append(usable, record)
+		out = append(out, record)
+	}
+	return out
+}
+
+// missing returns the records that are not stored yet, and counts the others. When the store can't say,
+// none is returned.
+func (r *run) missing(ctx context.Context, records []Record) []Record {
+	usable := r.usable(records)
+	ids := make([]string, 0, len(usable))
+	for _, record := range usable {
 		ids = append(ids, record.ID())
 	}
 	if len(ids) == 0 {

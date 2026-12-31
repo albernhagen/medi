@@ -18,6 +18,7 @@ on:
       - "tsconfig*.json"
       - "infra/prod/deploy-job.sh"
       - "infra/prod/deploy-gemini-key.sh"
+      - "infra/prod/deploy-push-key.sh"
       - ".github/workflows/deploy-prod.yml"
   workflow_dispatch:
 
@@ -91,6 +92,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: infra/prod/take-turns.sh deploy
+
+      # After the apply that makes the secret, and before the API and the digest job: Cloud Run refuses a
+      # setting whose secret has no version.
+      - name: Make the phone notification key when there is none
+        run: infra/prod/deploy-push-key.sh
 
       # What serves now, to go back to.
       - id: before

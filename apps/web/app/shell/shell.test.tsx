@@ -3,17 +3,10 @@ import { join } from "node:path";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { sampleForecast } from "../forecast/sample";
-import { AppShell, shellArea } from "./app-shell";
-import { AreaHeaderView, showsArea } from "./area-header";
+import { AppShell } from "./app-shell";
 import { NavView } from "./nav";
 import { currentNavItem, NAV_ITEMS } from "./nav-items";
 import { ThemeSwitchView } from "./theme-switch";
-
-const plainText = (node: ReactElement) =>
-  renderToStaticMarkup(node)
-    .split(/<[^>]*>/)
-    .join("");
 
 const css = readFileSync(join(__dirname, "..", "globals.css"), "utf8");
 
@@ -28,49 +21,6 @@ function shellMedia(px: number): string {
 }
 
 describe("AppShell", () => {
-  const area = shellArea(sampleForecast());
-
-  it("GivenALiveForecast_WhenRendered_ThenTheAreaHeaderShowsTheFetchTimeAndNoSecondName", () => {
-    expect(area).toEqual({
-      asOf: "2026-02-20T00:00:00Z",
-      asOfText: "Thu, Feb 19, 5:00 PM MST",
-    });
-    const html = renderToStaticMarkup(
-      <AppShell
-        areaHeader={<AreaHeaderView area={area} />}
-        nav={<NavView current={null} />}
-        themeSwitch={null}
-      >
-        <main>Page</main>
-      </AppShell>,
-    );
-    const text = html.split(/<[^>]*>/).join("");
-    expect(text).toContain("Forecast as of Thu, Feb 19, 5:00 PM MST");
-    expect(text).not.toContain("Grand Mesa");
-    expect(html).toContain('<time dateTime="2026-02-20T00:00:00Z">');
-    expect(html).toContain('<div id="content" class="shell-content"><main>Page</main></div>');
-  });
-
-  it("GivenAPointOutsideMountainTimeOrNoFetchTime_WhenBuilt_ThenUsesItsZoneOrShowsNothing", () => {
-    const f = sampleForecast();
-    const toronto = { ...f, point: { ...f.point, name: "", timeZone: "America/Toronto" } };
-    expect(shellArea(toronto)).toEqual({
-      asOf: "2026-02-20T00:00:00Z",
-      asOfText: "Thu, Feb 19, 7:00 PM EST",
-    });
-    const unknown = shellArea({ ...f, fetchedAt: null });
-    expect(plainText(<AreaHeaderView area={unknown} />)).toBe("");
-  });
-
-  it("GivenNoAreaSlot_WhenTheShellRenders_ThenThereIsNoAreaHeader", () => {
-    const html = renderToStaticMarkup(
-      <AppShell nav={null} themeSwitch={null}>
-        <main>Page</main>
-      </AppShell>,
-    );
-    expect(html).not.toContain("shell-area");
-  });
-
   it("GivenTheThemeSwitch_WhenTheShellRenders_ThenItSitsInTheFooterNotTheTopBar", () => {
     const html = renderToStaticMarkup(
       <AppShell nav={null} themeSwitch={<ThemeSwitchView theme="light" onChoose={() => {}} />}>
@@ -93,39 +43,11 @@ describe("AppShell", () => {
     expect(html).not.toContain("shell-foot");
   });
 
-  it("GivenAPath_WhenMatched_ThenOnlyTheForecastPageShowsTheArea", () => {
-    expect(showsArea("/forecast")).toBe(true);
-    expect(showsArea("/forecast/")).toBe(true);
-    for (const path of ["/", null, "/other"]) expect(showsArea(path)).toBe(false);
-  });
-
-  it("GivenAnyWidth_WhenStyled_ThenTheMediNameStaysAndTheAreaHeaderHasALineOfItsOwn", () => {
+  it("GivenAnyWidth_WhenStyled_ThenTheMediNameStaysAndTheBarScrollsAway", () => {
     expect(css).not.toContain(".shell-brand {\n    display: none");
-    expect(css).not.toContain(":has(.shell-area) .shell-brand");
-    expect(css).toMatch(/\.shell-area \{\s*grid-area: area;/);
-    for (const media of [css, shellMedia(1000), shellMedia(700)]) {
-      expect(media).toMatch(/"area area/);
-    }
-  });
-
-  it("GivenALongAsOfTime_WhenStyled_ThenItStaysOneLineWithTabularNumbers", () => {
-    const rule = (selector: string) => {
-      const start = css.indexOf(`\n${selector} {`);
-      expect(start).toBeGreaterThan(-1);
-      return css.slice(start, css.indexOf("}", start));
-    };
-    const time = rule(".shell-area-time");
-    for (const line of [
-      "white-space: nowrap;",
-      "overflow: hidden;",
-      "text-overflow: ellipsis;",
-      "font-variant-numeric: tabular-nums;",
-    ]) {
-      expect(time).toContain(line);
-    }
     // The header is not pinned: it scrolls away with the page, so its height can't make it jump.
-    expect(rule(".shell-bar")).not.toContain("sticky");
-    expect(rule(".shell-area")).not.toContain("sticky");
+    const start = css.indexOf("\n.shell-bar {");
+    expect(css.slice(start, css.indexOf("}", start))).not.toContain("sticky");
   });
 
   it("GivenATabletOrPhone_WhenStyled_ThenTheSearchBoxTakesTheBarsFullWidthUnderTheName", () => {
@@ -143,7 +65,7 @@ describe("AppShell", () => {
   });
 
   it("GivenThePagePath_WhenNavigationRenders_ThenItShowsOnlyLiveItemsAndMarksTheCurrentOne", () => {
-    expect(NAV_ITEMS.map((i) => i.label)).toEqual(["Forecast", "Areas"]);
+    expect(NAV_ITEMS.map((i) => i.label)).toEqual(["Forecast", "Areas", "Alerts"]);
     const html = renderToStaticMarkup(<NavView current={currentNavItem("/forecast")} />);
     expect(html).toContain('<nav class="shell-nav" aria-label="Main">');
     expect(html).toContain('<a href="/forecast" aria-current="page">');
@@ -151,11 +73,12 @@ describe("AppShell", () => {
     expect(html).not.toContain("Discussion");
   });
 
-  it("GivenAPath_WhenMatched_ThenOnlyTheForecastAndAreasPagesHaveACurrentItem", () => {
+  it("GivenAPath_WhenMatched_ThenOnlyTheNavigationsOwnPagesHaveACurrentItem", () => {
     expect(currentNavItem("/forecast/")).toBe("forecast");
     expect(currentNavItem("/areas")).toBe("areas");
     expect(currentNavItem("/areas-table")).toBe("areas");
     expect(currentNavItem("/areas/")).toBe("areas");
+    expect(currentNavItem("/notifications")).toBe("alerts");
     for (const path of ["/", null, "/other"]) expect(currentNavItem(path)).toBeNull();
   });
 
@@ -163,6 +86,13 @@ describe("AppShell", () => {
     expect(NAV_ITEMS.find((i) => i.key === "areas")?.href).toBe("/areas");
     const html = renderToStaticMarkup(<NavView current={currentNavItem("/areas")} />);
     expect(html).toContain('<a href="/areas" aria-current="page">');
+  });
+
+  it("GivenTheAlertsItem_WhenNavigationRenders_ThenItOpensNotificationsWithAnIconAndItsLabel", () => {
+    const html = renderToStaticMarkup(<NavView current={currentNavItem("/notifications")} />);
+    expect(html).toMatch(
+      /<a href="\/notifications" aria-current="page"><svg class="nav-icon".*?<\/svg><span>Alerts<\/span>/,
+    );
   });
 
   it("GivenAPhoneWidth_WhenStyled_ThenNavigationIsABottomBarThatCannotScrollSideways", () => {
@@ -173,7 +103,8 @@ describe("AppShell", () => {
     expect(css).toMatch(/\.shell-nav \{[^}]*justify-self: end;/);
     expect(phone).toMatch(/\.shell-nav \{[^}]*justify-self: stretch;[^}]*position: fixed;/);
     expect(phone).toMatch(/\.shell-nav li \{[^}]*flex: 1 1 0;[^}]*min-width: 0;/);
-    // Three items share 360 px in equal parts (MEDI-639), each well over 44 px high.
+    // Three items, four for the owner (MEDI-639, MEDI-585), share 360 px in equal parts, each well
+    // over 44 px high.
     expect(phone).toMatch(/\.shell-nav a \{[^}]*min-height: 64px;/);
     expect(phone).toMatch(/body \{[^}]*padding-bottom:/);
     expect(phone).toMatch(/\.nav-icon \{\s*display: block;/);

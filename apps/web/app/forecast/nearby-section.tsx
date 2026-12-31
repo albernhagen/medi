@@ -78,15 +78,7 @@ async function MapPart({ answers, point }: { answers: NearbyAnswers; point: Near
   );
 }
 
-async function StationsPart({
-  answers,
-  point,
-  now,
-}: {
-  answers: NearbyAnswers;
-  point: NearbyPoint;
-  now: Date;
-}) {
+async function StationsPart({ answers, point }: { answers: NearbyAnswers; point: NearbyPoint }) {
   const result = await answers.stations;
   if (!result.ok) return <Failed result={result} text={STATIONS_FAILED} />;
   if (result.stations.length === 0) return <p>{noStationsText(result)}</p>;
@@ -100,7 +92,7 @@ async function StationsPart({
         </p>
       </HowToRead>
       <StationTable
-        rows={stationRows(result.stations, now, point.zone)}
+        rows={stationRows(result.stations, point.zone)}
         pointElevationFeet={point.elevationFeet}
         loadDepth={stationDepthAction.bind(null, point.input)}
       />
@@ -137,22 +129,14 @@ function Loading({ text }: { text: string }) {
   );
 }
 
-export function NearbySection({
-  answers,
-  point,
-  now,
-}: {
-  answers: NearbyAnswers;
-  point: NearbyPoint;
-  now: Date;
-}) {
+export function NearbySection({ answers, point }: { answers: NearbyAnswers; point: NearbyPoint }) {
   return (
     <section id="nearby" className="nearby" aria-labelledby="nearby-heading">
       <h2 id="nearby-heading">Nearby stations and places</h2>
       <div className="nearby-part">
         <h3>Snow stations</h3>
         <Suspense fallback={<Loading text="Loading the nearby snow stations." />}>
-          <StationsPart answers={answers} point={point} now={now} />
+          <StationsPart answers={answers} point={point} />
         </Suspense>
       </div>
       <Suspense

@@ -27,6 +27,15 @@ In detail:
 - The provider's error text goes only to the server log; the caller gets `source_failed`.
 - Values are numbers; station names are untrusted plain text that a client must show as text, never as HTML. The station link is built from a fixed HTTPS base and the escaped station number.
 
+## The map route (MEDI-810)
+
+`GET /snow/stations/map` (`apps/api/cmd/api/snowstationsmap.go`, `apps/api/internal/snowpack/mapstations.go`) answers every station within 50 miles ([feature](../features/snow-stations-map.md)).
+
+- **Who can reach it:** signed-in, invited users, behind the per-user rate limit, like the table's route.
+- **Outbound calls:** one `GET /data` for up to 60 SNOTEL stations (2 MB body cap), and the cached British Columbia files near the province, under that client's own daily cap.
+- **Bounds:** the answer is cached for 1 hour per set of stations, at most 200 sets, and one API process makes at most 1,000 readings calls in a UTC day ([R-MEDI-810](risks/R-MEDI-810.md)).
+- **Input:** two range-checked numbers. A station whose triplet the client would refuse is left out, so one odd entry in the station list can't fail the whole request.
+
 ## Open risks
 
 | ID           | Risk                                                                                                                                                                                                               | Severity                 | Status | Owner | Mitigation / next step                                                                         |

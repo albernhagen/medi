@@ -90,7 +90,9 @@ describe("the section and its line in Sources", () => {
   it("GivenASummary_WhenShown_ThenTheVideosDateInThePointsZoneAndItsLink", () => {
     const props = { video: { summary, ...none, video }, zone: "America/Denver" };
     const html = renderToStaticMarkup(<VideoSummarySection {...props} />);
-    expect(html).toContain("Summarized by AI from his video of Wed, Dec 30.");
+    expect(html).toMatch(
+      /Summarized by AI from his video\. <span[^>]*>Video from <time dateTime="[^"]+Z">Wed, Dec 30, [\d:]+ [AP]M MST<\/time><\/span>\./,
+    );
     expect(html).toContain(`<a href="${video.url}" rel="noreferrer">Watch it on YouTube</a>`);
     expect(html).toContain(summary);
     const line = renderToStaticMarkup(<VideoSourceLine {...props} />);

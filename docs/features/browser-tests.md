@@ -10,10 +10,11 @@ One in, one out: adds no screen, setting, store or endpoint. It replaces opening
 | ----------------- | -------------------------------------------- | -------------- | --------------------------------- |
 | Sign-in           | `/sign-in`, signed out                       | Light          | `sign-in`                         |
 | Areas             | `/areas`                                     | Light and dark | `areas`, `areas-dark`             |
+| Alerts            | `/notifications`, open at one area           | Light and dark | `alerts`, `alerts-dark`           |
 | US forecast       | `/forecast` at Red Mountain Pass, Colorado   | Light and dark | `forecast-us`, `forecast-us-dark` |
 | Canadian forecast | `/forecast` at Rogers Pass, British Columbia | Light          | `forecast-canada`                 |
 
-Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`): 12 screenshots a run, named `<screen>-<size>.png`.
+Each opens at 360 by 800 (`phone`) and 1280 by 900 (`desktop`): 16 screenshots a run, named `<screen>-<size>.png`.
 
 On the phone, Areas shows its list or its map ([List and Map switch](areas-dashboard.md)). The test presses Map, checks that the map loads, then goes back to List for the screenshot.
 
@@ -23,9 +24,12 @@ The check fails when a screen:
 
 - lacks its `h1`, or never finishes loading a part of the page;
 - scrolls sideways;
+- has a control under 44 px tall, on the Alerts page only (`tallControls` in the spec);
 - logs an error in the browser's console;
 - has a map that is hidden or doesn't load (the plain map in its place doesn't count);
 - asks for anything from an outside service.
+
+`alerts-back.spec.ts` also changes an alert, opens a forecast and presses the browser's Back button: the Alerts page must show the saved change, and the next save must keep it.
 
 How a screen looks never fails it: no screenshot is compared with another. The screenshot is saved even when a check fails.
 
@@ -51,7 +55,7 @@ The repo is public: fixtures hold no real account, email or secret.
 ## How it works
 
 - `apps/web/playwright.config.ts` starts two servers: the stand-in API, and `next build` then `next start` with `MEDI_API_URL` pointing at it. `next start` warns that it doesn't work with `output: standalone`; it serves these pages all the same.
-- **Session:** the web server only looks for the `medi_session` cookie and leaves the token to the API ([signed-in-api.md](signed-in-api.md)). The spec sets a made-up cookie and the stand-in accepts any token, so no Firebase emulator runs.
+- **Session:** the web server only looks for the `medi_session` cookie and leaves the token to the API ([signed-in-api.md](signed-in-api.md)). The spec sets a made-up cookie and the stand-in accepts any token, so no Firebase emulator runs. It keeps the alert choices a test saves under that test's token, so a test that saves sets its own, new for each repeat and retry.
 - **Stand-in API** (`stand-in-api.mjs`, with its answers in `answers.mjs` and `recorded-weather.mjs`): two places with a fixture file each. The weather, the avalanche zones and the weather office's discussion come from the recorded answers in `apps/api/internal/**/testdata`. The weather was recorded at Grand Mesa and serves for both places. The chances and the sky are made up from its hours, and the season's snowpack is the unit tests' made-up one. The numbers are for looking at, not for checking a forecast.
 - **Outside services** (`outside-hosts.ts`): the browser's calls to the map's two tile hosts get a blank map style and flat terrain, and any other outside address is refused. The map still draws the zones and pins itself.
 - Vitest runs the `*.test.*` files in `apps/web/e2e/`, and Playwright runs the `*.spec.ts` ones.

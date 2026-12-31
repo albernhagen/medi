@@ -4,7 +4,7 @@ MEDI-343, [ADR-0167](../architecture/adr/0167-daily-forecast-records.md). Weathe
 
 ## Product
 
-No user-visible change. Once a day Medi writes down what each weather model forecast for every saved area, so that later tickets can compare it with what was measured and say which models do well where. Each record also keeps that day's wind, temperature, rain and freezing level, for the area history planned in epic MEDI-673. Saved forecasts are deleted after a day; these records stay.
+No user-visible change. Once a day Medi writes down what each weather model forecast for every saved area it has a fresh forecast for, so that later tickets can compare it with what was measured and say which models do well where. Each record also keeps that day's wind, temperature, rain and freezing level, for area history: [`GET /history`](area-history.md) reads it. Saved forecasts are deleted after a day; these records stay.
 
 ## How it works
 
@@ -15,6 +15,8 @@ No user-visible change. Once a day Medi writes down what each weather model fore
 3. It adds up each model's hours by local date: water, and the snow depth the forecast page shows. Day 0 is the local date, in the area's time zone, on which Medi fetched the forecast.
 4. For day 0 only, it works out each model's wind, low and high temperature, rain and freezing level.
 5. It stores one document per point and issue date in `forecastRecords`. Running again the same day replaces it. A forecast fetched on an earlier date, such as by someone who opened the page the evening before, is stored only if that date has no record yet, so the morning's record stays.
+
+**Gaps.** A point has a record only for a day on which something fetched its forecast: the daily email, or someone opening the area in Medi. The email fetches nothing for an area whose "Morning summary" email is off ([daily-digest.md](daily-digest.md), MEDI-586). So that area gets no record on a day nobody opens it, unless another area at the same rounded point is fetched. The day can't be recorded later, which leaves a gap for later scoring. ADR-0167 accepts this. With no forecast saved in the last 24 hours, the run logs `no saved forecast for the point; skipped` and doesn't count it as a failure.
 
 A model is left out of a day it has no value for, or covers only in part, because a total over part of a day is too low. It is never stored as 0. The same goes for each day 0 value: with an hour missing in a column it needs, the value is left out. If no model has a whole day of water or snow, no record is stored and the point counts as failed. The page asks for 14 days, so records hold days 0 to 13 today; day 14 is kept if the forecast ever reaches it.
 

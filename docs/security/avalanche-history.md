@@ -7,11 +7,12 @@ Covers the step of the `digest` command that saves every zone's avalanche foreca
 - **Entry point:** Avalanche history step (`digest` command, `avalancheForecasts`, ADR-0246)
 - **Who can reach it:** Same as the `digest` command ([daily-digest.md](daily-digest.md))
 - **Authn/authz:** Same as the `digest` command. The two sources need no key
-- **Note:** Calls `api.avalanche.org` and `api.avalanche.ca` over HTTPS; writes `avalancheForecasts`, public forecasts with no user data, which `firestore.rules` deny to clients
+- **Note:** Calls `api.avalanche.org` and `api.avalanche.ca` over HTTPS; writes `avalancheForecasts` and `avalancheZoneTiles` (the day's zone outlines, [ADR-0290](../architecture/adr/0290-area-history-route.md)), public data with no user data, which `firestore.rules` deny to clients
 
 ## Mitigations in place
 
 - **Untrusted answers.** The bottom line goes through the live forecast's sanitiser and a link is kept only when it is http or https. A center or zone ID must be letters, digits and hyphens before it goes into a document ID. A center ID is escaped in the request, and a product ID must be a number. Other texts (names, codes) are stored as given, so a page that shows them must escape them.
+- **Outlines.** A zone more than 30 degrees long on a side, or with an unsafe ID, is left out, so a bad outline can't fill the store with tiles.
 - **Bounds.** 150 calls a run, 0.3 seconds apart, 3 minutes; 15 seconds a call; 16 MB for the map layer, 8 MB for a list, 2 MB for one forecast. A 403 or 429 stops the calls to that source for the run.
 - **No rewriting.** The adapter only creates documents, so a changed or hostile later answer can't alter a stored record.
 - **Clients.** `firestore.rules` deny every read and write of every collection. The emulator test checks a client's read, write and delete of this one.

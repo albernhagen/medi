@@ -280,7 +280,9 @@ function AreaCell({
   const band = glance ? bandLevel(glance) : null;
   return (
     <th scope="row" role="rowheader" className="col-area">
-      {band ? <span className={`danger-band danger-swatch-${band}`} aria-hidden="true" /> : null}
+      {band ? (
+        <span className={`row-danger-band danger-swatch-${band}`} aria-hidden="true" />
+      ) : null}
       <Lines>
         <a className="area-name" href={areaForecastPath(area)}>
           {area.name}

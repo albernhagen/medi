@@ -6,6 +6,8 @@ import AreasTablePage from "../areas-table/page";
 import ForecastPage from "../forecast/page";
 import { sampleAvalancheBody, sampleForecast } from "../forecast/sample";
 import RootLayout from "../layout";
+import { saveAlertsAction } from "../notifications/actions";
+import NotificationsPage from "../notifications/page";
 import {
   addNearbyAction,
   addPlaceAction,
@@ -284,6 +286,31 @@ describe("API requests per page and action (MEDI-487)", () => {
     // The list, one glance per area and the owner check; with /areas itself, 55.
     expect(api.calls.slice(before)).toHaveLength(27);
     expect(api.calls.slice(before).filter((c) => c === "GET /me")).toHaveLength(1);
+  });
+
+  it("GivenSavedAreas_WhenAlertsOpens_ThenTheAreasTheirChoicesAndWhoIsSignedIn (MEDI-585)", async () => {
+    for (let i = 0; i < 25; i++) api.save(`Area ${i + 1}`);
+    await loaded(await NotificationsPage({ searchParams: Promise.resolve({}) }));
+    expect(api.calls.sort()).toEqual(["GET /areas", "GET /areas/alert-choices", "GET /me"]);
+  });
+
+  it("GivenAChangedAlert_WhenItSaves_ThenOneRequestAndThePageIsNotLoadedAgain (MEDI-585)", async () => {
+    const off = { email: false, phone: false };
+    const choices = {
+      daily: off,
+      danger: { ...off, level: 4 as const },
+      avalancheWarning: off,
+      newForecast: off,
+      snow: { ...off, inches: 6 },
+      weatherWarning: off,
+    };
+    api = countingApi({
+      "/areas/a1/alert-choices": () => reply({ areaId: "a1", choices }),
+    });
+    vi.stubGlobal("fetch", api.fetch);
+    expect((await saveAlertsAction("a1", choices)).status).toBe("saved");
+    expect(api.calls).toEqual(["PUT /areas/a1/alert-choices"]);
+    expect(revalidated).toEqual([]);
   });
 
   it("GivenTheAreasMap_WhenTheUserClicksAPlace_ThenOneLocationLookup", async () => {

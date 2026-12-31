@@ -1,7 +1,7 @@
 # Who deploys (ADR-0110): GitHub Actions, as medi-deploy, with a short-lived token and no key. Only
 # deploy-prod.yml on main of this one repo can become it. It can't change IAM or run Terraform. It
-# has no grant on the app's secrets (but the Gemini key, which it copies) or database, but it can run any image as the accounts that do,
-# so guard it like them (R-MEDI-DEPLOY).
+# can't read the app's secrets (but the Gemini key, which it copies) or database, but it can run any
+# image as the accounts that do, so guard it like them (R-MEDI-DEPLOY).
 
 resource "google_iam_workload_identity_pool" "github" {
   workload_identity_pool_id = "github"
@@ -111,6 +111,15 @@ resource "google_project_iam_member" "deployer_reads_metrics" {
   project = var.project_id
   role    = "roles/monitoring.viewer"
   member  = "serviceAccount:${google_service_account.deployer.email}"
+}
+
+# deploy-push-key.sh makes the key that signs phone notifications when it has no version yet (ADR-0283).
+# These two see that a version exists and add one. Neither can read a value.
+resource "google_secret_manager_secret_iam_member" "deployer_makes_push_key" {
+  for_each  = toset(["roles/secretmanager.viewer", "roles/secretmanager.secretVersionAdder"])
+  secret_id = google_secret_manager_secret.this["medi-push-private-key"].id
+  role      = each.value
+  member    = "serviceAccount:${google_service_account.deployer.email}"
 }
 
 # ── Runtime settings ────────────────────────────────────────────────────────

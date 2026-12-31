@@ -10,6 +10,7 @@ import { placeAreaName, savedAt, type ApiArea } from "../areas/areas";
 import { viewAround, type MapView } from "../areas/areas-map";
 import type { ZoneMapPin } from "../areas/map-style";
 import type { ForecastState, Value } from "./forecast";
+import { dated, type Dated } from "./freshness";
 import {
   dayText,
   distanceText,
@@ -18,7 +19,7 @@ import {
   type ApiSnowDepth,
   type SnowDepthResult,
 } from "./measured-depth";
-import { compassWord, dayAt } from "./right-now";
+import { compassWord } from "./right-now";
 
 /** How far the API looks for stations and for places, in miles; the page's sentences say it. */
 export const STATION_MILES = 15;
@@ -37,6 +38,8 @@ export interface NearbyStation extends Coordinates {
   url: string;
   /** The station's day the readings are from, such as "2026-12-28". */
   date: string;
+  /** When the readings were taken, ISO 8601; null when the API didn't say. */
+  readingAt: string | null;
   /** Inches of snow on the ground. */
   depthInches: Value;
   /** The rise in depth, in inches, never below 0. */
@@ -128,8 +131,10 @@ export interface StationRow extends Coordinates {
   where: string;
   distanceMiles: number;
   url: string;
-  /** "Reading from Sat, Dec 26" when it isn't today's, else null. */
-  dated: string | null;
+  /** When the latest reading was taken; null when the API gave only its day. */
+  readAt: Dated | null;
+  /** The latest reading's day, "Sat, Dec 26". */
+  day: string;
   /** In the order of STATION_COLUMNS. */
   cells: (string | null)[];
   /** Whether it opens a 30-day depth chart: Medi has that history for SNOTEL stations only. */
@@ -146,13 +151,8 @@ export const STATION_COLUMNS = [
   "Air temperature",
 ] as const;
 
-/** The table's rows, in the API's order: nearest first. `now` and `zone` say which day is today. */
-export function stationRows(
-  stations: readonly NearbyStation[],
-  now: Date,
-  zone: string,
-): StationRow[] {
-  const today = dayAt(now, zone);
+/** The table's rows, in the API's order: nearest first. `zone` is the area's, for the reading times. */
+export function stationRows(stations: readonly NearbyStation[], zone: string): StationRow[] {
   const inches = (value: Value) => (value === null ? null : inchesText(value));
   return stations.map((s) => ({
     id: s.id,
@@ -162,7 +162,8 @@ export function stationRows(
     latitude: s.latitude,
     longitude: s.longitude,
     url: s.url,
-    dated: s.date === today ? null : `Reading from ${dayText(s.date)}`,
+    readAt: s.readingAt === null ? null : dated("station", s.readingAt, zone),
+    day: dayText(s.date),
     cells: [
       inches(s.depthInches),
       inches(s.newSnow24hInches),

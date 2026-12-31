@@ -1,7 +1,7 @@
 .PHONY: build test test-coverage lint staticcheck clean tools
 
 # staticcheck version, pinned so local runs and CI agree.
-STATICCHECK_VERSION := 2025.1.1
+STATICCHECK_VERSION := 2026.2.2
 
 # Build the API binary
 build:

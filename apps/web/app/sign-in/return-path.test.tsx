@@ -5,11 +5,13 @@ import { mountOnFakeDom } from "../areas/fake-dom";
 import { signInFlow, type SignInDeps } from "./flow";
 import { withSection } from "./return-section";
 import {
+  alertsPath,
   emulatorHost,
   forecastPath,
   isLocalServer,
   returnPath,
   signInPath,
+  signInRedirect,
   type MeAnswer,
   type SignInMode,
 } from "./session";
@@ -47,6 +49,10 @@ describe("return path after sign-in", () => {
     "/areas/../sign-in",
     "/areas?a=1 b",
     "//areas",
+    "/notificationsx",
+    "/notifications/../sign-in",
+    "/notifications?area=a b",
+    "//notifications",
     "/forecast?a=1\\@evil",
     "/forecast?a=1 b",
     "/forecast?a=\n1",
@@ -65,6 +71,34 @@ describe("return path after sign-in", () => {
       "/areas?latitude=39.1&longitude=-107.6",
     );
     expect(signInPath("/areas")).toBe("/sign-in?next=%2Fareas");
+  });
+
+  it("GivenTheAlertsPage_WhenChecked_ThenItIsKeptWithOrWithoutAnArea (MEDI-585)", () => {
+    expect(returnPath("/notifications")).toBe("/notifications");
+    expect(returnPath("/notifications?area=a1")).toBe("/notifications?area=a1");
+    expect(signInRedirect("/notifications", "?area=a1", undefined)).toBe(
+      "/sign-in?next=%2Fnotifications%3Farea%3Da1",
+    );
+    expect(alertsPath(null)).toBe("/notifications");
+    expect(alertsPath("a1")).toBe("/notifications?area=a1");
+  });
+
+  it("GivenTheAlertsPageAsReturnPath_WhenTheFormRenders_ThenSaysItGoesToYourAlerts", () => {
+    const view = (me: MeAnswer) =>
+      renderToStaticMarkup(
+        <SignInView
+          me={me}
+          status={null}
+          mode="emulator"
+          signIn="/x"
+          signOut="/y"
+          next="/notifications?area=a1"
+        />,
+      );
+    expect(view({ kind: "signed-out" })).toContain("Sign in to see your alerts.");
+    expect(view({ kind: "signed-in", email: "friend@example.com" })).toContain(
+      '<a href="/notifications?area=a1">Go to your alerts</a>',
+    );
   });
 
   it("GivenTheDashboardAsReturnPath_WhenTheFormRenders_ThenSaysItGoesToYourAreas", () => {

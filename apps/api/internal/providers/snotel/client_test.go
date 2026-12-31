@@ -67,7 +67,7 @@ func TestGetDailySnowDepth_AsksForDailySnowDepthInTheRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	if path != "/data" ||
-		query != "beginDate=2026-12-14&duration=DAILY&elements=SNWD&endDate=2026-12-27&stationTriplets=713%3ACO%3ASNTL" {
+		query != "beginDate=2026-12-14&duration=DAILY&elements=SNWD&endDate=2026-12-27&periodRef=END&stationTriplets=713%3ACO%3ASNTL" {
 		t.Errorf("request = %s?%s", path, query)
 	}
 	if len(data) != 1 || len(data[0].Data) != 1 {
@@ -132,7 +132,7 @@ func TestGetDailyData_AsksForEveryElementInOneRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if path != "/data" ||
-		query != "beginDate=2026-12-17&duration=DAILY&elements=SNWD%2CWTEQ%2CTOBS&endDate=2026-12-27&stationTriplets=713%3ACO%3ASNTL" {
+		query != "beginDate=2026-12-17&duration=DAILY&elements=SNWD%2CWTEQ%2CTOBS&endDate=2026-12-27&periodRef=END&stationTriplets=713%3ACO%3ASNTL" {
 		t.Errorf("request = %s?%s", path, query)
 	}
 	if len(data) != 1 || len(data[0].Data) != 3 {

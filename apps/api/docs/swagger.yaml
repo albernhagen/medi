@@ -1579,6 +1579,378 @@ definitions:
         example: ok
         type: string
     type: object
+  main.HistoryAvalanche:
+    properties:
+      bottomLine:
+        description: BottomLine is HTML with only basic formatting tags and http(s)
+          links.
+        type: string
+      center:
+        $ref: '#/definitions/main.HistoryName'
+      danger:
+        allOf:
+        - $ref: '#/definitions/main.HistoryDanger'
+        description: Danger is null when the forecast doesn't rate the day.
+      expiresAt:
+        description: ExpiresAt is null when the center gave none.
+        example: "2026-12-07T23:30:00Z"
+        type: string
+      issuedAt:
+        example: "2026-12-06T23:30:00Z"
+        type: string
+      problems:
+        items:
+          $ref: '#/definitions/main.HistoryProblem'
+        type: array
+      url:
+        description: URL is the center's page for the forecast.
+        example: https://avalanche.state.co.us/
+        type: string
+      zone:
+        $ref: '#/definitions/main.HistoryName'
+    type: object
+  main.HistoryDanger:
+    properties:
+      lower:
+        $ref: '#/definitions/main.AvalancheDangerBandResponse'
+      middle:
+        $ref: '#/definitions/main.AvalancheDangerBandResponse'
+      upper:
+        $ref: '#/definitions/main.AvalancheDangerBandResponse'
+    type: object
+  main.HistoryDangerDays:
+    properties:
+      considerable:
+        example: 22
+        type: integer
+      extreme:
+        example: 0
+        type: integer
+      high:
+        example: 4
+        type: integer
+      low:
+        example: 12
+        type: integer
+      moderate:
+        example: 31
+        type: integer
+    type: object
+  main.HistoryDay:
+    properties:
+      avalanche:
+        allOf:
+        - $ref: '#/definitions/main.HistoryAvalanche'
+        description: Avalanche is the last forecast issued for the day. Null means
+          Medi has none, never low danger.
+      date:
+        example: "2026-12-07"
+        type: string
+      hasSummary:
+        description: HasSummary says whether an AI summary was kept for the day.
+        type: boolean
+      station:
+        $ref: '#/definitions/main.HistoryStationRead'
+      weather:
+        $ref: '#/definitions/main.HistoryWeather'
+    type: object
+  main.HistoryDirection:
+    properties:
+      meanDegrees:
+        description: MeanDegrees is null when the models have no common direction.
+        example: 270
+        type: integer
+      models:
+        example: 7
+        type: integer
+      withinDegrees:
+        description: WithinDegrees is how far the furthest model is from the mean.
+        example: 35
+        type: integer
+    type: object
+  main.HistoryDrySpell:
+    properties:
+      days:
+        example: 12
+        type: integer
+      from:
+        example: "2026-12-02"
+        type: string
+      to:
+        example: "2026-12-13"
+        type: string
+    type: object
+  main.HistoryGap:
+    properties:
+      from:
+        example: "2026-09-01"
+        type: string
+      to:
+        example: "2026-09-30"
+        type: string
+      value:
+        enum:
+        - depth
+        - newSnow
+        - lowTemperature
+        - highTemperature
+        example: depth
+        type: string
+    type: object
+  main.HistoryHighDay:
+    properties:
+      date:
+        example: "2026-12-28"
+        type: string
+      level:
+        example: 4
+        type: integer
+      rating:
+        enum:
+        - high
+        - extreme
+        example: high
+        type: string
+    type: object
+  main.HistoryName:
+    properties:
+      id:
+        example: CAIC
+        type: string
+      name:
+        example: Colorado Avalanche Information Center
+        type: string
+    type: object
+  main.HistoryProblem:
+    properties:
+      likelihood:
+        description: Likelihood is null when the center's value is not one of the
+          scale; likelihoodText then has its words.
+        example: likely
+        type: string
+      likelihoodText:
+        type: string
+      locations:
+        items:
+          $ref: '#/definitions/main.AvalancheLocationResponse'
+        type: array
+      name:
+        example: Storm Slab
+        type: string
+      rank:
+        example: 1
+        type: integer
+      size:
+        $ref: '#/definitions/main.AvalancheSizeResponse'
+      type:
+        description: Type is the source's own code, such as 4 or stormslab.
+        example: stormslab
+        type: string
+    type: object
+  main.HistoryProblemRun:
+    properties:
+      currentDays:
+        description: |-
+          CurrentDays is how many days in a row up to the last forecast it has been listed; 0 when that one
+          doesn't list it.
+        example: 9
+        type: integer
+      firstDay:
+        example: "2026-11-20"
+        type: string
+      name:
+        example: Persistent Slab
+        type: string
+      type:
+        example: persistentslab
+        type: string
+    type: object
+  main.HistoryResponse:
+    properties:
+      days:
+        description: Days has one entry per local date, from and to included, oldest
+          first.
+        items:
+          $ref: '#/definitions/main.HistoryDay'
+        type: array
+      from:
+        example: "2026-10-01"
+        type: string
+      season:
+        allOf:
+        - $ref: '#/definitions/main.HistorySeason'
+        description: Season is worked out from days, so it covers the range asked
+          for.
+      station:
+        allOf:
+        - $ref: '#/definitions/main.HistoryStation'
+        description: Station is null unless stationStatus is ok.
+      stationStatus:
+        description: StationStatus is ok, none (no station within 25 miles) or failed
+          (its days can't be read now).
+        enum:
+        - ok
+        - none
+        - failed
+        example: ok
+        type: string
+      timeZone:
+        description: TimeZone is the point's IANA time zone. Dates are on its calendar.
+        example: America/Denver
+        type: string
+      to:
+        example: "2027-04-30"
+        type: string
+      units:
+        $ref: '#/definitions/main.HistoryUnits'
+    type: object
+  main.HistorySeason:
+    properties:
+      dangerDays:
+        $ref: '#/definitions/main.HistoryDangerDays'
+      drySpell:
+        allOf:
+        - $ref: '#/definitions/main.HistoryDrySpell'
+        description: DrySpell is the longest run of days with under 0.5 inches of
+          new snow at the station; null when none.
+      highDays:
+        description: HighDays are the days whose highest band was High or Extreme.
+        items:
+          $ref: '#/definitions/main.HistoryHighDay'
+        type: array
+      lastAboveFreezing:
+        description: LastAboveFreezing is the last day the station's high was above
+          32 °F; null when none.
+        example: "2026-12-18"
+        type: string
+      problems:
+        description: Problems are the avalanche problems listed, by first day.
+        items:
+          $ref: '#/definitions/main.HistoryProblemRun'
+        type: array
+      snowfalls:
+        description: Snowfalls are the largest falls over 3 days at the station, largest
+          first, at most 3 that share no day.
+        items:
+          $ref: '#/definitions/main.HistorySnowfall'
+        type: array
+    type: object
+  main.HistorySnowfall:
+    properties:
+      from:
+        example: "2026-12-26"
+        type: string
+      inches:
+        example: 27
+        type: number
+      to:
+        example: "2026-12-28"
+        type: string
+    type: object
+  main.HistorySpread:
+    properties:
+      max:
+        example: 0.7
+        type: number
+      mean:
+        example: 0.42
+        type: number
+      min:
+        example: 0.2
+        type: number
+      models:
+        example: 7
+        type: integer
+    type: object
+  main.HistoryStation:
+    properties:
+      distanceMiles:
+        example: 0.5
+        type: number
+      elevationFeet:
+        example: 11060
+        type: number
+      id:
+        example: "713"
+        type: string
+      name:
+        example: Red Mountain Pass
+        type: string
+      network:
+        example: SNOTEL
+        type: string
+      source:
+        $ref: '#/definitions/main.SnowSeasonSource'
+      unavailable:
+        description: Unavailable are the values the station's network doesn't publish,
+          and for which days.
+        items:
+          $ref: '#/definitions/main.HistoryGap'
+        type: array
+      url:
+        example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713
+        type: string
+    type: object
+  main.HistoryStationRead:
+    properties:
+      depthInches:
+        example: 34
+        type: number
+      highF:
+        example: 27
+        type: number
+      lowF:
+        example: 9
+        type: number
+      newSnowInches:
+        example: 6
+        type: number
+      waterInches:
+        example: 8.1
+        type: number
+    type: object
+  main.HistoryUnits:
+    properties:
+      distance:
+        example: mi
+        type: string
+      elevation:
+        example: ft
+        type: string
+      snow:
+        example: in
+        type: string
+      temperature:
+        example: F
+        type: string
+      water:
+        example: in
+        type: string
+      wind:
+        example: mph
+        type: string
+    type: object
+  main.HistoryWeather:
+    properties:
+      freezingHighFeet:
+        $ref: '#/definitions/main.HistorySpread'
+      freezingLowFeet:
+        $ref: '#/definitions/main.HistorySpread'
+      gustMph:
+        $ref: '#/definitions/main.HistorySpread'
+      highF:
+        $ref: '#/definitions/main.HistorySpread'
+      lowF:
+        $ref: '#/definitions/main.HistorySpread'
+      snowInches:
+        $ref: '#/definitions/main.HistorySpread'
+      waterInches:
+        $ref: '#/definitions/main.HistorySpread'
+      windFrom:
+        $ref: '#/definitions/main.HistoryDirection'
+      windMph:
+        $ref: '#/definitions/main.HistorySpread'
+    type: object
   main.InviteRequest:
     properties:
       email:
@@ -1636,6 +2008,54 @@ definitions:
         items:
           $ref: '#/definitions/main.InvitedPerson'
         type: array
+    type: object
+  main.MapSnowStation:
+    properties:
+      date:
+        description: Date is the station's day the readings are from, as on GET /snow/stations.
+        example: "2026-12-26"
+        type: string
+      depthInches:
+        description: DepthInches is the snow depth.
+        example: 48
+        type: number
+      distanceMiles:
+        description: DistanceMiles is from the asked point, in a straight line, to
+          one decimal.
+        example: 0.5
+        type: number
+      elevationFeet:
+        description: ElevationFeet is null when the source gave none.
+        example: 11060
+        type: number
+      id:
+        example: "713"
+        type: string
+      latitude:
+        example: 37.89168
+        type: number
+      longitude:
+        example: -107.71389
+        type: number
+      name:
+        example: Red Mountain Pass
+        type: string
+      network:
+        description: Network is "SNOTEL" or "BC snow station".
+        example: SNOTEL
+        type: string
+      newSnow24hInches:
+        description: NewSnow24hInches is the rise in depth over the 24 hours before
+          the reading, never below 0.
+        example: 4
+        type: number
+      url:
+        example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713
+        type: string
+      waterInches:
+        description: WaterInches is the snow water equivalent.
+        example: 12.4
+        type: number
     type: object
   main.MeResponse:
     properties:
@@ -2293,6 +2713,13 @@ definitions:
           24 hours before its newest depth), never below 0.
         example: 4
         type: number
+      readingAt:
+        description: |-
+          ReadingAt is when the readings were taken, in UTC: for SNOTEL the midnight that ends Date at the
+          station, for a British Columbia station the hour of its newest depth (or else newest reading). Null
+          when it is not known.
+        example: "2026-12-27T08:00:00Z"
+        type: string
       url:
         example: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713
         type: string
@@ -2300,6 +2727,37 @@ definitions:
         description: WaterInches is the snow water equivalent.
         example: 12.4
         type: number
+    type: object
+  main.SnowStationsMapResponse:
+    properties:
+      sources:
+        description: |-
+          Sources are the sources asked, SNOTEL first, each with its credit and whether it failed this time.
+          British Columbia's is listed only for a point near the province; its attribution must be shown with
+          its stations.
+        items:
+          $ref: '#/definitions/main.SnowStationsSource'
+        type: array
+      stations:
+        description: Stations has at most 60 entries, nearest first, all within 50
+          miles. Empty, not an error, when none is.
+        items:
+          $ref: '#/definitions/main.MapSnowStation'
+        type: array
+      units:
+        $ref: '#/definitions/main.SnowStationsMapUnits'
+    type: object
+  main.SnowStationsMapUnits:
+    properties:
+      distance:
+        example: mi
+        type: string
+      elevation:
+        example: ft
+        type: string
+      snow:
+        example: in
+        type: string
     type: object
   main.SnowStationsResponse:
     properties:
@@ -4048,6 +4506,80 @@ paths:
       summary: Liveness check
       tags:
       - health
+  /history:
+    get:
+      description: 'One entry per local date, at most 250 days: the last avalanche
+        forecast issued that day for the zone that held the point (danger by elevation
+        band, problems, bottom line, center and link), what the weather models forecast
+        that morning (mean, lowest and highest across the models), the readings of
+        the nearest snow station, and whether an AI summary was kept. A part with
+        nothing stored is null: a day with no stored avalanche forecast has no danger,
+        never Low. Season has figures worked out from the days of the answer. Everything
+        comes from what Medi stored and from the snow station''s record; no avalanche
+        center and no weather model is asked.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Latitude in decimal degrees
+        example: 37.8989
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.7128
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      - description: First local date, YYYY-MM-DD
+        example: "2026-10-01"
+        in: query
+        name: from
+        required: true
+        type: string
+      - description: Last local date, YYYY-MM-DD, included
+        example: "2027-04-30"
+        in: query
+        name: to
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.HistoryResponse'
+        "400":
+          description: a parameter is missing or out of range, or the range is over
+            250 days
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "429":
+          description: too many requests from this account
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "503":
+          description: the stored days can't be read now (code history_unavailable),
+            or the day's reads for everyone are used up (code daily_limit)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get everything Medi has stored about a point for each day of a date
+        range
+      tags:
+      - history
   /invites:
     get:
       description: Returns everyone invited, in the emails' alphabetical order, with
@@ -4843,6 +5375,68 @@ paths:
             $ref: '#/definitions/main.ErrorResponse'
       summary: Get the SNOTEL and British Columbia snow stations near a point with
         their latest readings
+      tags:
+      - snow
+  /snow/stations/map:
+    get:
+      description: 'Up to 60 active stations that report snow, within 50 miles in
+        a straight line, nearest first: SNOTEL stations and, near British Columbia,
+        the province''s Automated Snow Weather Stations (network "BC snow station").
+        Each has its snow depth, the rise in depth over 24 hours (never below 0),
+        snow water equivalent and the reading''s date. A value the station did not
+        send is null, never 0. A SNOTEL station with no reading in the last 3 days,
+        or a British Columbia station with none in the last 48 hours, is left out.
+        sources lists each source asked with its credit, and marks it failed when
+        its list or readings could not be fetched; the other source''s stations still
+        come back. When no station comes back and SNOTEL''s station list or the readings
+        of every station in range failed, the answer is 502. No station in range,
+        as in the eastern US, is an empty list. All SNOTEL readings come from one
+        outside request, kept for 1 hour; one API process makes at most 1,000 of these
+        requests in a UTC day, after which SNOTEL is marked failed. Station lists
+        are cached for 24 hours.'
+      parameters:
+      - description: Bearer <Firebase ID token>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Latitude in decimal degrees
+        example: 37.8989
+        in: query
+        maximum: 90
+        minimum: -90
+        name: latitude
+        required: true
+        type: number
+      - description: Longitude in decimal degrees
+        example: -107.7128
+        in: query
+        maximum: 180
+        minimum: -180
+        name: longitude
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.SnowStationsMapResponse'
+        "400":
+          description: latitude or longitude missing or out of range
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: no valid token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "502":
+          description: the station sources failed (code source_failed)
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Get every snow station within 50 miles of a point, with its latest
+        readings, for a map
       tags:
       - snow
   /weather/alerts:

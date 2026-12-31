@@ -1,5 +1,5 @@
 // Command digest sends the daily email (MEDI-170, ADR-0081): one email to each invited user with
-// at least one saved area. It opens with a table of the areas, then each area's avalanche danger,
+// at least one saved area whose daily email is on (MEDI-586). It opens with a table of the areas, then each area's avalanche danger,
 // bottom line, the stored AI summary and key weather, then the full forecast text, as HTML with a
 // plain-text part (MEDI-174, MEDI-305). The forecasts come from the
 // same live sources as the API, in this process, so it reads the API's settings too; it never calls
@@ -34,8 +34,9 @@
 // and never change the exit code. Then it saves the snow water of the last days at every Alberta station, for
 // the season chart, in one call a station and 30 seconds at most (MEDI-496, ADR-0204), on the same terms.
 // Last it saves every zone's avalanche forecast as issued, in at most 150 calls and 3 minutes (MEDI-674,
-// ADR-0246), also on the same terms. With -avalanche-samples, demo- projects only, that step reads recorded
-// answers and calls neither avalanche.org nor Avalanche Canada.
+// ADR-0246), also on the same terms, and fills in up to 10 of the season's earlier Canadian days, one call
+// each, until none is left (MEDI-680, ADR-0286). With -avalanche-samples, demo- projects only, that step
+// reads recorded answers and calls neither avalanche.org nor Avalanche Canada.
 //
 // It prints how many emails it sent. A failure for one person is logged and the rest still get
 // theirs; the exit code is 1 when any failed or the run stopped early. A bad setting sends nothing,
@@ -245,8 +246,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	if err != nil {
 		fmt.Fprintf(stderr, "digest: %v\n", err)
 	}
-	fmt.Fprintf(stdout, "Sent %d of %d invited in project %s through %s; %d had no saved areas, %d already had today's, %d waiting for a forecast, %d failed.\n",
-		report.Sent, report.Invited, s.project, s.mailerName(), report.NoAreas, report.AlreadySent, report.Waiting, report.Failed)
+	fmt.Fprintf(stdout, "Sent %d of %d invited in project %s through %s; %d had no saved areas, %d had every area's daily email off, %d already had today's, %d waiting for a forecast, %d failed.\n",
+		report.Sent, report.Invited, s.project, s.mailerName(), report.NoAreas, report.AllOff, report.AlreadySent, report.Waiting, report.Failed)
 	if report.Late > 0 {
 		fmt.Fprintf(stdout, "%d sent past the cutoff without an avalanche forecast, with a note.\n", report.Late)
 	}

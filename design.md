@@ -32,7 +32,7 @@ Andy asked on 2026-12-30 for a sub nav and a less overwhelming area page, and sa
 **Header**
 
 - The area name, once. Beside it, a saved area has one Manage button, which opens Refresh, Edit elevations, Rename, Delete and the full address in place. A place that isn't saved has "Save this area" and Refresh there instead (on a phone, Save is in the Save bar, under Components).
-- One quiet line: the elevation, the county and state or province, and when the data was loaded: "11,018 ft · Ouray County, Colorado · Updated 6:55 AM".
+- One quiet line: the elevation, the county and state or province, and when the weather forecast is from: "11,018 ft · Ouray County, Colorado · Weather forecast from Thu, Dec 31, 2:17 AM MST (3 hours ago)" (MEDI-756, Andy 2026-12-31). It is the only forecast time in the header or the top bar.
 - Under it, only when they apply: the elevation switch and a note about old data.
 
 **Sub nav**
@@ -58,7 +58,7 @@ Each view's sections, in this order on every width:
 
 - **What the avalanche center says:** the bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes and CAIC's Regional Discussion.
 - **What the weather office says:** the key messages show, or its first section when it has none, and "Read the full discussion" opens the rest in place. Each discussion section's heading sits in a 216 px column, its text beside it, at most 70 characters a line.
-- **What Chris Tomer says (MEDI-408):** a quiet line with the video's date and link, then the takeaway at 18 px and weight 600, then a label with its text for each thing he talks about, in this order: Storms, How much, How sure he is, What changed, Wind and temperature (MEDI-667). A label sits in the 216 px column with its text beside it, and above its text on a phone. A line with nothing to say is left out. It shows only for a saved area with a summary.
+- **What Chris Tomer says (MEDI-408):** a quiet line with the video's time and link, then the takeaway at 18 px and weight 600, then a label with its text for each thing he talks about, in this order: Storms, How much, How sure he is, What changed, Wind and temperature (MEDI-667). A label sits in the 216 px column with its text beside it, and above its text on a phone. A line with nothing to say is left out. It shows only for a saved area with a summary.
 - **Footer, under every view:** Sources, closed, listing what that view used; the Open-Meteo credit, always shown; and the Light and Dark switch.
 
 **Overview**
@@ -66,9 +66,9 @@ Each view's sections, in this order on every width:
 The day's answer in about three phone screens. A part with no data is left out, with no dash and no empty heading.
 
 1. **Warning lines:** a line for each warning in effect, in ink: its name in bold and how long it runs. One "Read the warning" link opens the full text in Avalanche.
-2. **Right now:** up to four readings: temperature, wind, sky and snow on the ground. Four across, two by two at 700 px and narrower.
+2. **Right now:** up to four readings: temperature, wind, sky and snow on the ground. Four across, two by two at 700 px and narrower. One freshness line under them: the snow station's reading when there is one, else the weather forecast.
 3. **Avalanche danger and Next storm:** two equal columns with a 64 px gap above 1000 px; at 1000 px and narrower, danger then storm. With no avalanche section, "Next storm" takes the whole row.
-   - Danger: one quiet line with the center, zone, expiry time and a link to the original. Today and tomorrow side by side, each band a numbered chip in its danger colour, the word and the band. Then a line per problem: name, likelihood, size and slopes. No drawings. A link opens Avalanche.
+   - Danger: one quiet line with the center, zone, issue and expiry times and a link to the original. Today and tomorrow side by side, each band a numbered chip in its danger colour, the word and the band. Then a line per problem: name, likelihood, size and slopes. No drawings. A link opens Avalanche.
    - Next storm: the headline at the summary sentence size, the snow type word, the detail sentence, a quiet line about other snow, then a saved area's AI summary as one paragraph. A link opens Weather's hourly charts.
 4. **14 days, day by day:** pressing a day opens Weather with the snow stake on it. At 700 px and narrower each day is a row, not a card, without the snow type word, gust or model count (MEDI-707). That replaces what the part below says for those widths.
 5. **Percent of normal:** the season's snowpack in one line that opens Snowpack.
@@ -326,7 +326,7 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 **MEDI-306.** A small map, a station table and a place list, on the ground under the snow by model table, full width. With the season's snowpack below it, it is the only measured snow on the page; everything in the field is a model's estimate. `docs/features/nearby-stations-and-places.md` has the words.
 
 - **Map, 360 px tall:** the Areas map's look, key and card, with the point in the middle. Shapes tell the marks apart, never colour alone: this point is the larger dot with the link-colour ring, a station is a 12 px square, another saved area a dot, and a nearby place a smaller open dot (ground inside, ink outline). A station's label is its name, then its depth.
-- **Station table:** the snow by model table's look. The station's name is a link-coloured button, with its elevation, distance and, when it isn't today's, the reading's date in quiet text under it. A dash for a missing value. The row a map press jumps to has the 2 px focus ring.
+- **Station table:** the snow by model table's look. The station's name is a link-coloured button, with its elevation, distance and the reading's freshness line in quiet text under it. A dash for a missing value. The row a map press jumps to has the 2 px focus ring.
 - **On phones** (700 px and narrower) a station stacks: its name, then its six values in two rows of three, each under its label in quiet text. Nothing scrolls sideways.
 - **Places:** a row each, with the name as a link, its kind, elevation, distance and direction in quiet text, and Save at the right. Save becomes "Saved" in quiet text.
 - **States, one sentence each:** loading, failed and none in range, for the table and the list on their own.
@@ -384,7 +384,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 - No places, a failed search and the rate limit each show one plain sentence in the list's place, using the shared state message.
 - "Use my location" is a control drawn like the theme switch's buttons: ground colour, 1 px rule border, ink text.
 
-- **First area (MEDI-666):** while a user has no saved areas, the same box sits in the Areas page's body above the map, with a visible label over it and its list under it.
+- **First area (MEDI-666):** while a user has no saved areas, the same box sits in the Areas page's body above the map, with a visible label over it and its list under it. The header has no search box then, so there is one place to type (MEDI-723).
 
 **Save bar (MEDI-666)**
 
@@ -444,7 +444,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 
 **Data age and Refresh (MEDI-647)**
 
-- One line under the page's heading on Areas and the forecast: "Updated 6:55 AM" in quiet text, in the viewer's time zone, with a quiet button, Refresh, at least 44 px tall, beside it. It wraps at 360 px. While the data loads the button reads "Refreshing…" and is dimmed; the page behind it stays. A reason not to refresh is one sentence under the line.
+- One line under the page's heading on Areas, and on a forecast page whose forecast didn't load ("Tried 6:55 AM"): "Updated 6:55 AM" in quiet text, in the viewer's time zone, with a quiet button, Refresh, at least 44 px tall, beside it. It wraps at 360 px. While the data loads the button reads "Refreshing…" and is dimmed; the page behind it stays. A reason not to refresh is one sentence under the line.
 
 **Install note (MEDI-648)**
 
@@ -455,6 +455,7 @@ Reuse the existing components before adding one; a new one joins the shared set.
 
 **Sources**
 
+- **Freshness line (MEDI-756, Medi's choice of words and limits):** one form for every source's time on the area page: what it is, its date and time with the area's time zone, then its age in brackets. Always a date, never a time alone. Quiet text while fresh; in ink and starting with "Old:" past the source's limit, so colour is never the only cue. The limits are in `apps/web/app/forecast/freshness.ts`.
 - Each quoted block shows the source's name, when it was issued or when it expires, and a link to the original page. The link is for checking the text, not for finishing it: the full text is on the page.
 
 ## States

@@ -8,6 +8,8 @@ Each app builds into its own container image (`apps/<name>/Dockerfile`), and `co
 
 The same file starts two local-only tools from pinned third-party images: `firebase-emulators` (Firebase Auth and Firestore, project `demo-medi`, UI on port 4000) and `mailpit` (SMTP on 1025, inbox UI on 8025), so later sign-in, data and email work locally without a cloud project ([ADR-0034](../adr/0034-local-firebase-emulators-and-mailpit.md)).
 
+`compose.mock.yaml`, used on top of it, adds two test tools in one image of their own (`apps/api/cmd/mockproviders/Dockerfile`): `mockproviders`, a proxy that answers for every outside service with made-up data, and `mockseed`, which adds test accounts, areas and a [made-up season](../../features/mock-season.md) of stored history to the emulators. The `api` and `digest-cron` containers run their normal image and reach the proxy through `HTTPS_PROXY` ([ADR-0285](../adr/0285-mock-data-comes-from-a-proxy.md)).
+
 ## Prod project
 
 The cloud side is one prod GCP project in `us-central1`, set up by hand from [docs/runbooks/first-deploy.md](../../runbooks/first-deploy.md) with a $10 monthly budget that sends alerts ([ADR-0082](../adr/0082-prod-terraform-root-with-gcs-state-and-a-budget.md)).
@@ -21,3 +23,5 @@ Terraform never picks the running image: `.github/workflows/deploy-prod.yml` bui
 A deploy that brings server errors goes back on its own, alerts go out by email, the database is backed up daily, and a workflow takes the site offline at $20 a month ([ADR-0111](../adr/0111-alerts-backups-rollback-and-a-spending-stop.md), [runbook](../../runbooks/alerts.md)).
 
 A second Cloud Run job, `medi-video-forecast`, runs `apps/api/cmd/videoforecast` hourly in the morning as its own account; its Gemini key is copied from GitHub by each deploy and Terraform makes its YouTube key ([ADR-0153](../adr/0153-video-job-and-how-its-two-keys-get-there.md)).
+
+The key that signs phone notifications is made by the first deploy after its secret exists, and never replaced by a later one ([ADR-0283](../adr/0283-the-deploy-makes-the-push-signing-key-once.md), [runbook](../../runbooks/replace-push-key.md)).

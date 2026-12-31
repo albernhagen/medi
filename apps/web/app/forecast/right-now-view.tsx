@@ -3,6 +3,8 @@
 // own after them, and is left out when there is no station or the lookup failed.
 import { Suspense, type ReactNode } from "react";
 import { Measure } from "../../components/measure";
+import { dated, type Dated } from "./freshness";
+import { FreshnessLine } from "./freshness-line";
 import { snowReading, type Reading, type StationReadingResult } from "./right-now";
 import type { SnowSeasonResult } from "./season-snowpack";
 
@@ -49,8 +51,58 @@ export function SnowReadingSlot(props: SnowProps) {
   );
 }
 
-/** The readings in a row, two by two on phones. CSS hides the row when it has none. */
-export function RightNow({ readings, snow }: { readings: Reading[]; snow?: ReactNode }) {
+interface TimeProps {
+  /** Null when the page doesn't ask for a station. */
+  station: Promise<StationReadingResult | null> | null;
+  /** The weather forecast's time; null when it is unknown or no weather reading shows. */
+  forecastAt: Dated | null;
+  now: Date;
+  zone: string;
+}
+
+function ForecastTime({ at }: { at: Dated | null }) {
+  return at ? (
+    <p className="note quiet readings-time">
+      <FreshnessLine what="Weather forecast from" at={at} />
+    </p>
+  ) : null;
+}
+
+/** The time once the station has answered: its reading's when the row shows one, else the forecast's. */
+export async function LiveReadingsTime({ station, forecastAt, now, zone }: TimeProps) {
+  const answer = await station;
+  const read = answer?.ok ? answer.station : null;
+  const reading = read && snowReading(read, null, now, zone);
+  if (!reading || !read.readingAt) return <ForecastTime at={forecastAt} />;
+  return (
+    <p className="note quiet readings-time">
+      <FreshnessLine what={`${reading.label} from`} at={dated("station", read.readingAt, zone)} />
+    </p>
+  );
+}
+
+/**
+ * When the "Right now" readings are from (MEDI-756). The station's reading is the only one measured, and
+ * the header already has the forecast's time, so with a station the line is about that reading, by name.
+ */
+export function ReadingsTime(props: TimeProps) {
+  return (
+    <Suspense fallback={<ForecastTime at={props.forecastAt} />}>
+      <LiveReadingsTime {...props} />
+    </Suspense>
+  );
+}
+
+/** The readings in a row, two by two on phones, then their time. CSS hides the row when it has none. */
+export function RightNow({
+  readings,
+  snow,
+  time,
+}: {
+  readings: Reading[];
+  snow?: ReactNode;
+  time?: ReactNode;
+}) {
   return (
     <div className="forecast-wrap">
       <div className="readings" role="group" aria-label="Right now">
@@ -59,6 +111,7 @@ export function RightNow({ readings, snow }: { readings: Reading[]; snow?: React
         ))}
         {snow}
       </div>
+      {time}
     </div>
   );
 }

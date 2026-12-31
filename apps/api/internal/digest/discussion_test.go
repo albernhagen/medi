@@ -165,7 +165,7 @@ func TestComposeGivenAUSAreaWithAWarningThenItShowsWithNoEnvironmentCanadaWords(
 // A Canadian area past the size cap keeps only its row, whose Warning comes from Environment Canada's
 // alerts, so the footer still credits Environment Canada.
 func TestRenderGivenACanadianRowWithNoBlockThenTheFooterStillCreditsEnvironmentCanada(t *testing.T) {
-	msg, err := render("owner@example.com", []AreaForecast{{whistler, whistlerForecast()}}, 0)
+	msg, err := render("owner@example.com", []AreaForecast{{whistler, whistlerForecast()}}, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}

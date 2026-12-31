@@ -87,8 +87,8 @@ func TestGetNearbyStations_GivenAPointInBritishColumbia_ThenItsStationsInTheSame
 		st.DistanceMiles != 2.4 || st.URL != BCSourceURL {
 		t.Errorf("station = %+v", st)
 	}
-	if r.Date != "2026-12-29" || !r.FetchedAt.Equal(bcNow.Add(-10*time.Minute)) {
-		t.Errorf("date = %s, fetchedAt = %v", r.Date, r.FetchedAt)
+	if r.Date != "2026-12-29" || !r.ReadingAt.Equal(bcNow.Add(-2*time.Hour)) || !r.FetchedAt.Equal(bcNow.Add(-10*time.Minute)) {
+		t.Errorf("date = %s, readingAt = %v, fetchedAt = %v", r.Date, r.ReadingAt, r.FetchedAt)
 	}
 	is(t, "depth", r.DepthIn, 65)
 	is(t, "24h", r.NewSnow24hIn, 5)

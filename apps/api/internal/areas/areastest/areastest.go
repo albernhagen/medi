@@ -152,7 +152,7 @@ func (s *Store) SetAlerts(_ context.Context, userID, areaID string, changes aler
 	if !ok {
 		return areas.Area{}, areas.ErrNotFound
 	}
-	a.Alerts = maps.Clone(changes)
+	a.Alerts, a.DailyEmailUnread = maps.Clone(changes), false
 	s.Users[userID][areaID] = a
 	return a, nil
 }
@@ -166,7 +166,7 @@ func (s *Store) SetAllAlerts(_ context.Context, userID string, changes alerts.Ch
 	}
 	var list []areas.Area
 	for id, a := range s.Users[userID] {
-		a.Alerts = maps.Clone(changes)
+		a.Alerts, a.DailyEmailUnread = maps.Clone(changes), false
 		s.Users[userID][id] = a
 		list = append(list, a)
 	}

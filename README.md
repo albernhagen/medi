@@ -7,6 +7,7 @@ Medi is a personal weather and avalanche forecasting tool: a Go API and a Next.j
 - `apps/api`: Go API. See `apps/api/CLAUDE.md`.
 - `apps/web`: Next.js web portal (App Router, TypeScript strict).
 - `compose.yaml`: the local stack (api, web, Firebase emulators, Mailpit, digest-cron).
+- `compose.mock.yaml`: the same stack with made-up data for every outside service ([docs/features/mock-data.md](docs/features/mock-data.md)).
 - `docs/runbooks/local-dev.md`: start, stop, reset and troubleshooting.
 - `docs/runbooks/first-deploy.md`: the ordered steps from an empty GCP account to the live site and its daily email.
 - `docs/runbooks/deploys.md`: how a merge to `main` goes live, and what to do about a bad release.
@@ -15,12 +16,12 @@ Medi is a personal weather and avalanche forecasting tool: a Go API and a Next.j
 
 ## Prerequisites
 
-| Tool                           | Needed for                    | Version                    |
-| ------------------------------ | ----------------------------- | -------------------------- |
-| Docker with the Compose plugin | The container stack           | Any recent (Compose v2)    |
-| Node.js                        | Web, root checks              | 22 or newer (`engines`)    |
-| pnpm                           | Web, root checks              | 10.28.0 (`packageManager`) |
-| Go                             | API without Docker, API tests | 1.25.3 (`apps/api/go.mod`) |
+| Tool                           | Needed for                    | Version                     |
+| ------------------------------ | ----------------------------- | --------------------------- |
+| Docker with the Compose plugin | The container stack           | Any recent (Compose v2)     |
+| Node.js                        | Web, root checks              | 22 or newer (`engines`)     |
+| pnpm                           | Web, root checks              | 10.28.0 (`packageManager`)  |
+| Go                             | API without Docker, API tests | 1.26.12 (`apps/api/go.mod`) |
 
 Run `pnpm install` once from the repo root. It also installs the git hooks.
 
@@ -51,6 +52,12 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 go run ./cmd/invite -project demo-medi ad
 
 See [docs/features/invites.md](docs/features/invites.md).
 
+With made-up data in place of the live services, and test accounts already invited:
+
+```sh
+docker compose -f compose.yaml -f compose.mock.yaml up --build
+```
+
 Send the daily digest (one email per invited user with saved areas: avalanche danger, key messages, summary and weather) to Mailpit, then read it at http://localhost:8025:
 
 ```sh
@@ -59,7 +66,7 @@ MEDI_APP_ENVIRONMENT=local MEDI_APP_USERAGENT=https://example.org/contact \
   FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 go run ./cmd/digest -project demo-medi -avalanche-samples
 ```
 
-It looks up each area's avalanche forecast and holds a digest until that forecast is out, or until 07:30 America/Denver (`MEDI_DIGEST_SCHEDULE_END`). Its last step saves every zone's avalanche forecast; `-avalanche-samples` makes that step read recorded answers. Without the flag it makes up to 150 live calls to avalanche.org and Avalanche Canada ([docs/features/avalanche-history.md](docs/features/avalanche-history.md)).
+It looks up each area's avalanche forecast and holds a digest until that forecast is out, or until 07:30 America/Denver (`MEDI_DIGEST_SCHEDULE_END`). It does not wait for a center that has stopped publishing daily. Its last step saves every zone's avalanche forecast; `-avalanche-samples` makes that step read recorded answers. Without the flag it makes up to 160 live calls to avalanche.org and Avalanche Canada ([docs/features/avalanche-history.md](docs/features/avalanche-history.md)).
 
 See [docs/features/daily-digest.md](docs/features/daily-digest.md). Compose also runs it on a schedule, every 15 minutes from 05:30 to 07:30 America/Denver (`docker compose logs digest-cron`; [docs/features/digest-schedule.md](docs/features/digest-schedule.md)).
 

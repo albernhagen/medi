@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { describe, expect, it, vi } from "vitest";
-import ForecastArea from "../@area/forecast/page";
 import { DangerBlock } from "./avalanche";
 import { ModelCard, SnowField, StakeCard } from "./charts";
 import { Discussion, leadSection } from "./discussion";
@@ -21,7 +20,9 @@ import {
 } from "./sample";
 import { readingsAt } from "./stake";
 import type { AreaView } from "./page-sections";
-import { buildForecastView, formatTime } from "./view";
+import { dated } from "./freshness";
+import { formatTime } from "./time-text";
+import { buildForecastView } from "./view";
 
 // The page reads the session cookie through next/headers, which needs a Next.js request. Tests set
 // the cookie's token here; null is a signed-out visitor.
@@ -64,7 +65,7 @@ const text = plain(html);
 const weatherHtml = ready(forecast, NOW, "weather");
 const weatherText = plain(weatherHtml);
 
-describe("ForecastPage and its area header slot", () => {
+describe("ForecastPage", () => {
   const render = async (respond: () => Promise<Response>) => {
     vi.stubEnv("MEDI_API_URL", "http://api:8080");
     vi.stubGlobal("fetch", vi.fn(respond));
@@ -73,7 +74,7 @@ describe("ForecastPage and its area header slot", () => {
       const searchParams = Promise.resolve(input);
       const page = renderToStaticMarkup(await ForecastPage({ searchParams }));
       const { title } = await generateMetadata({ searchParams });
-      return { page: plain(page), area: await ForecastArea({ searchParams }), title };
+      return { page: plain(page), title };
     } finally {
       vi.unstubAllEnvs();
       vi.unstubAllGlobals();
@@ -84,27 +85,23 @@ describe("ForecastPage and its area header slot", () => {
   it.each([
     ["times out", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
     ["answers 502", () => Promise.resolve(new Response("{}", { status: 502 }))],
-  ])("GivenTheApi %s_WhenBothRender_ThenThePageSaysSoAndTheHeaderIsEmpty", async (_name, api) => {
-    const { page, area, title } = await render(api);
+  ])("GivenTheApi %s_WhenThePageRenders_ThenItSaysSoWithTheTimeItTried", async (_name, api) => {
+    const { page, title } = await render(api);
     expect(page).toContain("didn&#x27;t load");
     // The message keeps the Refresh button, and the line doesn't claim new data (MEDI-647).
     expect(page).toMatch(/^Forecast\s*Tried [\d:]+ [AP]M UTCRefresh/);
-    expect(area).toBeNull();
+    expect(page).not.toContain("Weather forecast from");
     expect(title).toBe("Forecast | Medi");
   });
 
-  it("GivenTheApiAnswers_WhenBothRender_ThenThePageNamesThePointOnceAndTheHeaderSaysWhen", async () => {
-    const { page, area, title } = await render(() =>
+  it("GivenTheApiAnswers_WhenThePageRenders_ThenItsHeaderSaysWhenTheForecastIsFrom", async () => {
+    const { page, title } = await render(() =>
       Promise.resolve(new Response(JSON.stringify(sampleForecast()))),
     );
     expect(page).toContain("Grand Mesa");
-    // The quiet line under the heading says when the page's data was loaded (MEDI-647).
-    expect(page.match(/Updated [\d:]+ [AP]M UTC/g)).toHaveLength(1);
-    // The top bar's line is only the time: the page's heading has the name (MEDI-706).
-    expect(area?.props.area).toEqual({
-      asOf: "2026-02-20T00:00:00Z",
-      asOfText: "Thu, Feb 19, 5:00 PM MST",
-    });
+    // The forecast's own time, not when this page was loaded (MEDI-756).
+    expect(page).toContain("Colorado · Weather forecast from Thu, Feb 19, 5:00 PM MST");
+    expect(page).not.toMatch(/Updated|Forecast as of/);
     expect(title).toBe("Grand Mesa | Medi");
   });
 });
@@ -642,7 +639,7 @@ describe("ForecastPage", () => {
     expect(html).toContain("<h1>Grand Mesa</h1>");
     const head = /<header class="forecast-head">[^]*?<\/header>/.exec(html)![0];
     expect(plain(/<p class="quiet head-facts">[^]*?<\/p>/.exec(head)![0])).toMatch(
-      /^10,536 ft · Mesa County, Colorado · Updated [\d:]+ [AP]M UTC$/,
+      /^10,536 ft · Mesa County, Colorado · Weather forecast from Thu, Feb 19, 5:00 PM MST$/,
     );
     // The long address isn't in the header of a place that isn't saved; the footer has it.
     expect(plain(head)).not.toContain("United States");
@@ -828,7 +825,8 @@ describe("ForecastPage", () => {
     };
     const out = plain(ready(whistler, new Date("2026-02-19T20:00:00Z")));
     expect(out).toContain(
-      "This data was fetched from Open-Meteo Thu, Feb 19, 8:00 AM PST, more than 3 hours ago.",
+      "Weather forecast from Thu, Feb 19, 8:00 AM PST" +
+        "This forecast is more than 3 hours old. Medi couldn&#x27;t get a newer one from Open-Meteo.",
     );
     expect(out).toContain("Times are in America/Vancouver.");
     expect(out).not.toMatch(/MST|America\/Denver/);
@@ -1335,7 +1333,7 @@ describe("forecast parts", () => {
       <Discussion
         discussion={{
           office: "GJT",
-          issued: "Thu, Feb 19, 1:25 PM MST",
+          issued: dated("weatherOffice", "2026-02-19T20:25:00Z", "America/Denver"),
           url: "https://forecast.weather.gov/product.php?site=GJT&issuedby=GJT&product=AFD",
           sections: discussionSections(SAMPLE.discussion.productText),
         }}
@@ -1362,7 +1360,7 @@ describe("forecast parts", () => {
       <Discussion
         discussion={{
           office: "GJT",
-          issued: "Thu",
+          issued: dated("weatherOffice", "2026-02-19T20:25:00Z", "America/Denver"),
           url: "https://example.org/",
           sections: [
             {
@@ -1433,15 +1431,6 @@ describe("ForecastPage and sign-in (ADR-0062)", () => {
     );
     expect(redirectTarget(result)).toBe(back);
     expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("GivenASignedOutVisitor_WhenTheAreaHeaderRenders_ThenGoesToSignInToo", async () => {
-    const { result } = await withApi(
-      () => reply(sampleForecast()),
-      () => ForecastArea({ searchParams: Promise.resolve(input) }),
-      null,
-    );
-    expect(redirectTarget(result)).toBe(back);
   });
 
   it("GivenTheSessionExpired_WhenTheApiAnswers401_ThenGoesToSignInInsteadOfSayingItDidntLoad", async () => {
