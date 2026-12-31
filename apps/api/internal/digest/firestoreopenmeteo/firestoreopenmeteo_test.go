@@ -183,3 +183,27 @@ func TestNewBackfill_GivenANewRun_ThenTheSharesCountIsKeptAndTheDigestsTotalCoun
 		t.Errorf("a refused call was counted in the digest's total: %v", f.counts)
 	}
 }
+
+// The benchmark's first refused call ends its day: a smaller call that would fit is refused too (MEDI-367).
+func TestBenchmarkRefusalEndsTheDay(t *testing.T) {
+	const name = "projects/demo-medi/databases/(default)/documents/benchmarkOpenMeteoCalls/2026-12-30"
+	f := &fakeFirestore{counts: map[string]int{name: 440}}
+	server := httptest.NewServer(f)
+	defer server.Close()
+	client, err := firestorerest.New(firestorerest.Options{ProjectID: "demo-medi", EmulatorHost: strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := firestoreopenmeteo.NewBenchmark(client)
+	for _, cost := range []float64{59.5, 9, 1} {
+		if err := total.Spend(context.Background(), "2026-12-30", cost, 450); !errors.Is(err, openmeteo.ErrDailyLimit) {
+			t.Errorf("a call of %v: %v, want the daily limit", cost, err)
+		}
+	}
+	if f.counts[name] != 450 {
+		t.Errorf("count = %d, want 450", f.counts[name])
+	}
+	if err := total.Spend(context.Background(), "2026-12-31", 9, 450); err != nil {
+		t.Errorf("the next day: %v", err)
+	}
+}

@@ -56,3 +56,21 @@ func TestDailyWaterAndSnowMatchesTheForecastPageOnWholeDays(t *testing.T) {
 		t.Error("GFS has every hour of day 15")
 	}
 }
+
+func TestDailyWaterAndSnowSplitsTheSnowWater(t *testing.T) {
+	resp := &openmeteo.ForecastAPIResponse{Timezone: "America/Denver"}
+	for i := range 48 {
+		resp.Hourly.Time = append(resp.Hourly.Time, time.Date(2026, 12, 30, i, 0, 0, 0, time.UTC).Format("2006-01-02T15:04"))
+	}
+	resp.Hourly.PrecipitationGfsSeamless = constant(48, 0.2)
+	resp.Hourly.SnowfallGfsSeamless = constant(47, 0.7) // half the water, at Open-Meteo's 7 to 1; the last hour is missing
+	resp.Hourly.PrecipitationNcepNbmConus = constant(48, 0.2)
+	resp.Hourly.RainNcepNbmConus = constant(48, 0.05)
+	days := DailyWaterAndSnow(resp)
+	if len(days) != 2 || !near(days[0].SnowWater[ModelGfsSeamless], 2.4) || !near(days[0].SnowWater[ModelNcepNbmConus], 3.6) {
+		t.Fatalf("days = %+v, want 2.4 inches of snow water from GFS and 3.6 from NBM", days)
+	}
+	if v, ok := days[1].SnowWater[ModelGfsSeamless]; ok {
+		t.Errorf("a day with an hour missing has %v, want none", v)
+	}
+}
