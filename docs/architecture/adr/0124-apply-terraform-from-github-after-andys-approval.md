@@ -1,6 +1,6 @@
 ---
 title: Terraform is applied from GitHub, each time after Andy approves the plan
-status: proposed
+status: proposed; its check that only the counts and names are the approved ones superseded by ADR-0280
 date: 2026-12-29
 ---
 

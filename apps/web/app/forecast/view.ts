@@ -20,6 +20,7 @@ import { forecastTotals } from "./terrain-adjustment";
 import { rightNowReadings } from "./right-now";
 import { stormHeadline } from "./storm";
 import { nightSpans } from "./hour-by-hour";
+import { forecastLight } from "./light";
 import { forecastSourceLinks } from "./sources";
 import { MORE_FORECASTS } from "./sources-more-forecasts";
 
@@ -132,6 +133,7 @@ export function buildForecastView(
     all.times,
     tableDays.map((d) => d.date),
   );
+  const light = forecastLight(forecast);
   const totals = forecastTotals(forecast, tableDays);
   const models = modelInfos(forecast);
   // The sources name the models in consensus, the ones the shading and the middle use.
@@ -167,6 +169,11 @@ export function buildForecastView(
     fieldDays,
     /** Night on the charts: each sunset to the next sunrise, in hours from the first (MEDI-301). */
     nights: nightSpans(hourly.times, forecast.daily.sunrise, forecast.daily.sunset),
+    /** Bluebird to Socked in for each hour and date of the charts (MEDI-661). */
+    light: {
+      hours: light.hours.slice(0, hourly.times.length),
+      days: light.days.slice(0, FIELD_DAYS),
+    },
     tableDays,
     /** The table's days added up, raw and adjusted for terrain (MEDI-358); null with no day total. */
     totals,

@@ -58,7 +58,7 @@ export function guessKind(key: ModelKey): ModelKind {
 
 export type Value = number | null;
 
-/** Where an hour's snow ratio came from: NBM's own, the models' temperature, or the default. */
+/** Where an hour's snow ratio came from: NBM's own, the models' temperature and the wind aloft, or the default. */
 export type SnowRatioSource = "nbm" | "temperature" | "default";
 
 export const SNOW_RATIO_SOURCES: readonly SnowRatioSource[] = ["nbm", "temperature", "default"];
@@ -84,6 +84,11 @@ export interface ApiHourlyModel {
    * read may leave it out, and a model without it (AIGFS) sends nulls.
    */
   freezingLevel?: Value[];
+  /**
+   * Total cloud cover in percent, for the Light word (MEDI-661). Optional: a list that is missing or
+   * can't be read is left out on its own, and the word is worked out without that model.
+   */
+  cloudCover?: Value[];
   /**
    * Adjusted water (MEDI-357): the factor from the station fit in `ApiForecast.adjustment`, the
    * hour's water times it, and the snow that adjusted water makes at the hour's snow ratio, in

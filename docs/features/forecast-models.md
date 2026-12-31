@@ -24,12 +24,13 @@ Hours with a temperature at Red Mountain Pass, out of 336 requested: NBM 270, EC
 
 ## Cost
 
-Two requests per point, from the same cache, saved answers and daily budget ([call budget](open-meteo-call-budget.md)):
+Three requests per point, from the same cache, saved answers and daily budget ([call budget](open-meteo-call-budget.md)):
 
 - Request 1, every model: 10 hourly variables, 8 models, 14 days, 8.0 weighted calls (10 x 8 / 10).
 - Request 2, the point's conditions: no `models` parameter, 9 hourly and 2 daily variables, 14 days, 1.1 weighted calls.
+- Request 3, the wind and temperature aloft for the snow ratio ([ADR-0278](../architecture/adr/0278-fitted-fallback-snow-ratio.md)): one model (`gfs_global`), temperature and wind speed at 5 pressure levels, 14 days, 1.0 weighted call.
 
-Together 9.1, down from 14.29 for the old single request (25 variables, 5 models, 16 days).
+Together 10.1, down from 14.29 for the old single request (25 variables, 5 models, 16 days).
 
 ## Noticing the next dead model
 
@@ -38,7 +39,7 @@ After each answer from Open-Meteo (not each cache hit), the API checks which req
 ## How it works
 
 - `apps/api/internal/providers/openmeteo/client.go`: `modelVars` and `hourlyVars` (request 1), `conditionsHourlyVars` and `conditionsDailyVars` (request 2), `snowWindModelVars` (the dashboard). `ForecastRequestCost` and `ConditionsRequestCost` count them.
-- `apps/api/internal/providers/openmeteo/cache.go`: `CachingClient.GetForecast` makes request 1, then request 2, and adds the second to a copy of the first. When only request 2 fails, the forecast is returned without conditions.
+- `apps/api/internal/providers/openmeteo/cache.go`: `CachingClient.GetForecast` makes request 1, then requests 2 and 3 at once, and adds them to a copy of the first. When request 2 or 3 fails, the forecast is returned without it. Request 3 is in `upper_air.go`.
 - `apps/api/internal/weather/models.go` (`AllModels`: name, kind, consensus, own snowfall) and `columns.go`: the eight models and their columns.
 - Recorded test data (`weather/testdata/openmeteo_forecast_response.json`) was extended by hand: AIGFS from GFS with no gusts or freezing level, ICON from GEM for 174 hours, RRFS from NBM for 90 hours, then null.
 - Tests: `openmeteo/models_test.go` (the exact requests and costs), `openmeteo/conditions_test.go` (both requests, request 2 failing), `openmeteo/model_values_test.go` (the log lines), `weather/service_partial_day_test.go` (the water split and the recorded sample), `cmd/api/weather_test.go` (kinds, consensus, conditions, sunrise) and `apps/web/app/forecast/forecast.test.ts` (consensus on the page).

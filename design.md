@@ -18,46 +18,75 @@ The author of this file did not open Apple Weather, NOHRSC or the Dribbble shots
 
 ## Layout
 
-Sources: Overmorrow for the flat sections; SpotWX for stacking charts on one time axis.
+Sources: Overmorrow for the flat sections; SpotWX for stacking charts on one time axis; Andy's request of 2026-12-30 for the area page's sub nav and views.
 
 - Sections sit on the ground colour, separated by a 1 px rule. No cards, shadows or gradients.
 - Spacing is on a 4 px grid by default. The measured widths and heights in this file are the exceptions and are used as written.
 - Works from a 360 px phone screen up, with no horizontal scrolling.
 - Content is at most 1240 px wide, including 32 px side padding (16 px on phones), and is centred above that.
 
-**Order, on every width**
+**The area page's five views (MEDI-706, MEDI-707)**
 
-Andy approved a new order on 2026-12-29. `docs/product/redesign.md` has each part in full. Until a redesign ticket rebuilds a part, that part keeps its old place.
+Andy asked on 2026-12-30 for a sub nav and a less overwhelming area page, and said to build it without a review. The view names and what Overview holds are Medi's choice. The page is a header, a sub nav and one view at a time. `docs/features/area-views.md` has how it works. Where a later section of this file places something differently (such as the "On this page" row of jumps), this part wins.
 
-1. Area name, one quiet line of facts, and the "right now" line.
-2. Avalanche danger with its problems, beside the next storm headline and the AI summary.
-3. 14 days, day by day.
-4. What the avalanche center says and what the weather office says, each opening in full in place, then for a saved area what Chris Tomer says.
-5. The snow field, hour by hour (see [The snow field](#the-snow-field)).
-6. Snow by model table, then nearby stations and places with measured snow depth, then this season's snowpack.
-7. Footer: sources, the Light and Dark switch (signed-in readers only), and the Open-Meteo credit.
+**Header**
 
-Built today (MEDI-290, MEDI-298): the header, then weather warnings when there are any, then parts 2 to 7. The "right now" line is built too, with the season's percent of normal on a line of its own under it (MEDI-476). The nearby stations and places are built (MEDI-306).
+- The area name, once. Beside it, a saved area has one Manage button, which opens Refresh, Edit elevations, Rename, Delete and the full address in place. A place that isn't saved has "Save this area" and Refresh there instead (on a phone, Save is in the Save bar, under Components).
+- One quiet line: the elevation, the county and state or province, and when the data was loaded: "11,018 ft · Ouray County, Colorado · Updated 6:55 AM".
+- Under it, only when they apply: the elevation switch and a note about old data.
+
+**Sub nav**
+
+- One row of links under the header, in this order: Overview, Weather, Avalanche, Snowpack, History. Overview opens first. A view with nothing for the point has no link.
+- Each link is 48 px tall and at least 44 px wide, weight 600, in quiet text. The current one is in ink with a 3 px ink bar under it. A 1 px rule runs under the row.
+- **Danger chip:** beside "Avalanche", today's highest danger as its number on its colour, then its word. Nothing without a current rating for today.
+- **Phones:** one row that scrolls sideways inside itself, with a 32 px fade at a cut-off edge and the current link brought into view.
+- **Pinned:** the sub nav sticks to the top of the screen. Above 1000 px the area name joins it. Only one bar is pinned at a time: the hourly charts' stake row pushes the sub nav out as it arrives, and the sub nav returns above and below the charts. A view chosen from the pinned bar opens at its top, still pinned.
+- The links work without JavaScript. The stake row then doesn't stick.
+
+**Views**
+
+Each view's sections, in this order on every width:
+
+| View      | Sections                                                                                                                                                               |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview  | Warning lines, "right now" readings, "Avalanche danger" (short) and "Next storm", "14 days, day by day", the percent-of-normal line                                    |
+| Weather   | "Hour by hour" (the snow field, full width), "Snow by model", "What the weather office says" (for a Canadian point, the town forecast), "What Chris Tomer says"        |
+| Avalanche | Weather warnings in full, "Avalanche danger" (avalanche warnings first, problems last), the AI summary's suggestions, "What the avalanche center says", public reports |
+| Snowpack  | "Snowpack this season", then "Nearby stations and places": the station table, the map, the places                                                                      |
+| History   | "Forecast accuracy"                                                                                                                                                    |
+
+- **What the avalanche center says:** the bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes and CAIC's Regional Discussion.
+- **What the weather office says:** the key messages show, or its first section when it has none, and "Read the full discussion" opens the rest in place. Each discussion section's heading sits in a 216 px column, its text beside it, at most 70 characters a line.
+- **What Chris Tomer says (MEDI-408):** a quiet line with the video's date and link, then the takeaway at 18 px and weight 600, then a label with its text for each thing he talks about, in this order: Storms, How much, How sure he is, What changed, Wind and temperature (MEDI-667). A label sits in the 216 px column with its text beside it, and above its text on a phone. A line with nothing to say is left out. It shows only for a saved area with a summary.
+- **Footer, under every view:** Sources, closed, listing what that view used; the Open-Meteo credit, always shown; and the Light and Dark switch.
+
+**Overview**
+
+The day's answer in about three phone screens. A part with no data is left out, with no dash and no empty heading.
+
+1. **Warning lines:** a line for each warning in effect, in ink: its name in bold and how long it runs. One "Read the warning" link opens the full text in Avalanche.
+2. **Right now:** up to four readings: temperature, wind, sky and snow on the ground. Four across, two by two at 700 px and narrower.
+3. **Avalanche danger and Next storm:** two equal columns with a 64 px gap above 1000 px; at 1000 px and narrower, danger then storm. With no avalanche section, "Next storm" takes the whole row.
+   - Danger: one quiet line with the center, zone, expiry time and a link to the original. Today and tomorrow side by side, each band a numbered chip in its danger colour, the word and the band. Then a line per problem: name, likelihood, size and slopes. No drawings. A link opens Avalanche.
+   - Next storm: the headline at the summary sentence size, the snow type word, the detail sentence, a quiet line about other snow, then a saved area's AI summary as one paragraph. A link opens Weather's hourly charts.
+4. **14 days, day by day:** pressing a day opens Weather with the snow stake on it. At 700 px and narrower each day is a row, not a card, without the snow type word, gust or model count (MEDI-707). That replaces what the part below says for those widths.
+5. **Percent of normal:** the season's snowpack in one line that opens Snowpack.
+
+**Length:** at most 3,000 px tall at 390 px wide, and 1,600 px tall at 1280 px wide. There is almost no room left, so a part added to Overview has to win its height back.
+
+**Adding to a view**
+
+- A new section declares its view in `apps/web/app/forecast/page-sections.ts`.
+- A view never holds more than four readings or links in one group. Tables, the charts' per-model readings and lists of stations, places or reports are data and aren't counted (Medi's choice).
+- What explains a section goes in one closed "How to read this" disclosure per section, at its top. What names a colour, a line or a number stays in view.
 
 **14 days, day by day (MEDI-298)**
 
 - On the ground, above a 1 px rule. A quiet note under the heading says why later ranges narrow, with today's sunrise and sunset.
 - Each day has the shared button outline (1 px rule border, 6 px radius, at least 44 px tall), not a raised card: no fill and no shadow. Pressing anywhere on it moves the stake, except on the snow type word, which is a button of its own. The stake's day has a 2 px border in the link colour and `aria-pressed`.
 - 7 across above 1000 px, 5 to 1000 px, 3 to 700 px, 2 at 480 px and narrower.
-- In order: weekday and date, the snow range at the day range size, a 4 px bar of the range in the link colour on a rule-coloured track from 0 to 10″, the snow type word, the sky word, high and low, peak gust, and "N of M models" in quiet text.
-
-**Above 1000 px**
-
-- The header runs the full width: area name, the quiet line of facts, Save.
-- Then two equal columns with a 64 px gap: "Avalanche danger" on the left, with its two days of danger and its problem rows; "Next storm" on the right, with the storm headline at the summary sentence size, its detail sentence, a quiet line about other snow, and then the AI summary. With no avalanche section, "Next storm" takes the whole row.
-- "What the avalanche center says", then "What the weather office says", each full width above a 1 px rule. The center's bottom line shows and "Read the full forecast" opens the rest in place: its discussion, problem notes, CAIC's Regional Discussion and public reports. The weather office's key messages show, or its first section when it has none, and "Read the full discussion" opens the rest in place. Each discussion section's heading sits in a 216 px column, its text beside it, at most 70 characters a line. For a Canadian point the town forecast takes the weather office's place. "What Chris Tomer says" (MEDI-408) comes third, above its own 1 px rule: a quiet line with the video's date and link, then the takeaway at 18 px and weight 600, then a label with its text for each thing he talks about, in this order: Storms, How much, How sure he is, What changed, Wind and temperature (MEDI-667). A label sits in the 216 px column with its text beside it, and above its text on a phone. A line with nothing to say is left out. It shows only for a saved area with a summary.
-- The snow field runs the full width.
-- Below the field, each full width: the snow by model table, then, each above a 1 px rule, nearby stations and places, this season's snowpack and forecast accuracy.
-- Sources and the Open-Meteo credit, then the Light and Dark switch, in the footer.
-
-**1000 px and narrower**
-
-- One column, in the order above. Side-by-side parts stack, each under a 1 px rule.
+- In order: weekday and date, the snow range at the day range size, a 4 px bar of the range in the link colour on a rule-coloured track from 0 to 10″, the snow type word, the sky word, the light ("Flat light, 80% cloud", the word in ink and the rest in quiet text, MEDI-661), high and low, peak gust, and "N of M models" in quiet text.
 
 **Snow field rows**
 
@@ -222,7 +251,7 @@ The same in both themes, on the field.
 ### Rows
 
 - The section heading is "Hour by hour" (MEDI-301). Beside it, a three-way choice: 3 days, 7 days, 14 days. Each option is at least 44 px tall, 14 px bold, with a 1 px outline in field quiet text; the chosen one is white with field-colour text. The group has the 6 px radius at its ends and wraps under the heading at 360 px. With no saved choice it is 7 days above 700 px and 3 days at 700 px and narrower; the choice is kept on the device (localStorage). A range longer than the data shows every day there is.
-- Rows share one time axis, midnight to midnight over the chosen days, with a line at each midnight. Top to bottom: the stake slider with the model key under it (they stick together), the weather row (MEDI-427), the chance of snow by day (once the chances load), snow total, snowfall per 6 hours, temperature, freezing level, wind gusts, sky, snow depth (when a model has it). MEDI-303 set this order, from `docs/product/redesign.md`. The day band under the slider shows the days; no row under the last chart repeats them. The time scale, the day band, the slider and every chart follow the range. A stake past the end of a newly chosen range moves to its last hour.
+- Rows share one time axis, midnight to midnight over the chosen days, with a line at each midnight. Top to bottom: the stake slider with the model key under it (they stick together), the weather and light row (MEDI-427, MEDI-661), the chance of snow by day (once the chances load), snow total, snowfall per 6 hours, temperature, freezing level, wind gusts, sky, snow depth (when a model has it). MEDI-303 set this order, from `docs/product/redesign.md`. The day band under the slider shows the days; no row under the last chart repeats them. The time scale, the day band, the slider and every chart follow the range. A stake past the end of a newly chosen range moves to its last hour.
 - At 14 days the day band writes two letters and the date, "Tu 29", with 1 px padding, so each cell fits about 23 px at 360 px at the usual 14 px size. Cells never scroll sideways: each keeps its share of the width and clips.
 - **Night:** every chart has a column in `--field-night` from each sunset to the next sunrise, and before the first sunrise, drawn first so the gridlines and data sit over it. A date with no sunrise or sunset has no column rather than a guessed one.
 - Above the hourly charts, one quiet sentence: "Past about day 5 the models step every 3 to 6 hours, so later days read as blocks, not exact hours."
@@ -233,6 +262,7 @@ The same in both themes, on the field.
 - **Edge labels (MEDI-622):** every label held at a chart's edge keeps that edge at every hour: the scale's on the right, or on the left where "Freezing, 32°F" or "This point" has the right; line names on the right; the sky's row names on the left. They are drawn last, over the stake's line, pole and dots, with a rim in the field colour. The stake card never covers one. The snow total's note keeps one place too, but the card may pass over it and over an "ends" label.
 - **Day ranges:** for each day, the day name, the lowest to the highest model in inches ("0.7–7.9″"), and the high and low temperature. "No snow" or "No data" when that is the case.
 - **Weather, 24 px tall, always open (MEDI-427):** one cell per 3 hours from local midnight, each with an 11 px plain SVG symbol in `--on-field`: Clear (sun), Partly cloudy (small sun behind a cloud), Cloudy, Fog (three lines), Light snow (one flake), Snow (two), Heavy snow (three), Rain (three slanted drops), Rain and snow (a drop and a flake), Thunder (a bolt). Night cells use the moon for Clear and Partly cloudy. When 3 hours is narrower than 12 px, a cell covers 6, 12 or 24 hours, so a symbol never overlaps the next. When the forecast starts or ends mid-cell and that first or last cell is narrower than 12 px, it joins its neighbour. Each cell's accessible name is its day, hours and condition, "Fri 3 AM to 6 AM: Light snow"; a cell with no data has no symbol. The reading at the stake is the condition in words, then "Chance of precipitation 80%" when the page has it. No header button and no stake card: the row is short and the reading column says it.
+- **Light, 12 px tall, 4 px under the weather symbols (MEDI-661):** the row's heading is "Weather and light". One cell per symbol, from pale to dark: Bluebird is `--band-inner`; Mixed sun is `--band-outer`; Flat light is `--band-outer` at 75%; Socked in is `--band-outer` at 55% with diagonal stripes in the field colour. Against the field that is 13.5, 7.4, 4.7 and 3.1 to 1 in light, and 12.2, 6.8, 4.4 and 3.0 to 1 in dark. Night cells have only `--field-night`; a daytime cell with no data is bare. Never a danger colour. The key, 12 px swatches with the four words, sits in the reading column under "Light: Flat light": two by two, and on one line on phones. "What the light words mean" is closed under the last chart.
 - **Snow total, 300 px tall (230 px on phones):**
   - A thin 1.5 px white line at the lowest model, labelled under it "Every model has at least this much" ("Every model has this" on phones). MEDI-303 replaced the solid white block.
   - Range shading from the lowest to the highest model.
@@ -341,8 +371,8 @@ Reuse the existing components before adding one; a new one joins the shared set.
 
 - Two items, both pages: Forecast and Areas. They are the same on every page (MEDI-431). The top bar and phone bottom bar hold page links only.
 - Jumps within a forecast sit in an "On this page" row under the area header: small plain text links (Snow, Avalanche, Hourly, Discussion, Stations, Snowpack, Accuracy, Sources), only for sections the page has, in page order. No pill, tab or current mark. It is not pinned; on a phone it is one line that scrolls inside itself. Section headings keep a scroll margin so a jump lands below the pinned date band.
-- The header on signed-in pages, in order (MEDI-310): the Medi wordmark, which opens Areas (signed out, the sign-in page); the search box, "Search a peak, pass, town or ski area"; "Use my location"; then the page links. The area name and time sit on a line of their own under them.
-- Signed out, only the sign-in page shows, with no page links (MEDI-413) and no top bar: one column, at most 352 px wide, centred on the screen, with the plate, the heading, one sentence and the button.
+- The header on signed-in pages, in order (MEDI-310): the Medi wordmark, which opens Areas (signed out, the marketing page); the search box, "Search a peak, pass, town or ski area"; "Use my location"; then the page links. The area name and time sit on a line of their own under them.
+- Signed out, only two pages show: the public marketing page at `/welcome` (MEDI-592), with a top bar and footer of its own, and sign-in. Sign-in has no page links (MEDI-413) and no top bar: one column, at most 352 px wide, centred on the screen, with the plate, the heading, one sentence and the button.
 - Desktop: a 64 px top bar on the ground colour. The current item has a 2 px ink underline. At 1000 px and narrower the search box takes the bar's full width under the name.
 - Phone: a bottom bar on the raised colour with a 1 px rule on top, each item an icon above its label.
 - The theme switch (light, dark) sits in the footer, under every signed-in page (MEDI-290). Signed-out pages, such as sign-in, have no switch and no footer bar (MEDI-483); they still follow the saved or system theme.

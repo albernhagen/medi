@@ -14,7 +14,7 @@ gcloud run jobs execute medi-benchmark --region us-central1 --wait
 
 Running it twice does no harm. A place that already has today's complete record is skipped, at no cost. A missed day can be recorded until midnight at the place, never later.
 
-**After a failed morning, check the log for the words "used up" first.** The job may spend 450 weighted Open-Meteo calls a UTC day, and each place costs 69.
+**After a failed morning, check the log for the words "used up" first.** The job may spend 450 weighted Open-Meteo calls a UTC day, and each place costs 71.
 
 - Not in the log: run it now.
 - In the log: the day's calls are gone, and a run now makes no new call. The count starts again at midnight UTC, which is 17:00 in Denver (18:00 in summer). A run after that also uses up part of the next morning's calls. With one or two places missing, both runs fit. With more, the next morning's run can't record every place.
@@ -44,13 +44,13 @@ gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name=
 A good run ends with one line like this. After a failed run there are two, because it is tried once more right away:
 
 ```text
-Benchmark forecasts: 4 sites, 4 written, 0 already recorded, 0 without all ensembles, 0 failed.
+Benchmark forecasts: 4 sites, 4 written, 0 already recorded, 0 incomplete, 0 failed.
 ```
 
-| Exit code | Meaning                                                                                                                                   |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | Every place has today's complete record.                                                                                                  |
-| 1         | A place failed or lacks an ensemble, or the run ran out of time. The lines above the last one name the place (`site=`) and the error.     |
-| 2         | A setting is wrong and nothing was done. The message names it. Fix it in `infra/prod/benchmark.tf` or `apps/api/config.yaml`, then merge. |
+| Exit code | Meaning                                                                                                                                      |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | Every place has today's complete record.                                                                                                     |
+| 1         | A place failed or its record is incomplete, or the run ran out of time. The lines above the last one name the place (`site=`) and the error. |
+| 2         | A setting is wrong and nothing was done. The message names it. Fix it in `infra/prod/benchmark.tf` or `apps/api/config.yaml`, then merge.    |
 
 "The site's forecasts are not all there" with names of ensembles means Open-Meteo's answer lacked them. The rest is stored. A run within 6 hours reuses the same answer, so try later that day.
