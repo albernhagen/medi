@@ -10,7 +10,8 @@ A Go command sends each invited user with at least one saved area one email. It 
 - A person with every area off gets no email. The closing line counts them apart, not as failed.
 - When two accounts share an email address, an area saved in both is in the email if either has it on.
 - If any of a person's stored `daily` email choices can't be read, their email has every area, whatever the other switches say, and the run logs `could not read the daily email choices`. The choices are part of the saved areas' own documents, so when Firestore doesn't answer, the areas read itself fails (see below).
-- The switch changes only the email. The steps after it (measured water, water history, avalanche history) still cover every saved area.
+- The steps after the emails (measured water, water history, avalanche history) still cover every saved area, whatever the switch says.
+- **The switch also affects the [forecast records](forecast-records.md)**, the daily copy of what each weather model forecast. They are made only from forecasts Medi already fetched. An area with its email off gets no record on a day nobody opens it in Medi, unless another area at the same rounded point is fetched. That day can't be filled in later, so it is a gap when forecasts are scored. [ADR-0167](../architecture/adr/0167-daily-forecast-records.md) accepts this.
 - A user who still has saved areas but whose email was removed from the invite list gets nothing.
 - If the account lookup, the areas read or the send fails for one person, the command logs it and goes on with the rest. It exits with code 1 when anything failed.
 - With Resend, the run stops after 3 sends fail in a row and prints `Stopped after 3 failed sends in a row`, so a failing provider can't use up the day's 50 sends. Resend's "already sent" answer is not a failure.
