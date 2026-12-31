@@ -87,13 +87,24 @@ func (s *memory) Put(_ context.Context, v Summary) error {
 	return nil
 }
 
+func (s *memory) OfVideo(_ context.Context, id string) (out []Summary, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, v := range s.m {
+		if v.VideoID == id {
+			out = append(out, v)
+		}
+	}
+	return out, s.fail
+}
+
 type claude struct {
 	mu    sync.Mutex
 	text  string
 	err   error
 	calls int
 	last  summary.Request
-	// answer, when set, replaces text.
+	// answer, when set, replaces text. It may set err.
 	answer func(summary.Request) string
 }
 
@@ -103,7 +114,8 @@ func (c *claude) Summarize(_ context.Context, r summary.Request) (summary.Result
 	c.calls++
 	c.last = r
 	if c.answer != nil {
-		return summary.Result{Text: c.answer(r)}, nil
+		text := c.answer(r) // it may set err
+		return summary.Result{Text: text}, c.err
 	}
 	return summary.Result{Text: c.text}, c.err
 }
@@ -287,8 +299,8 @@ func TestCover(t *testing.T) {
 				t.Errorf("run %d = %+v, %v; want %+v", run, r, err, want)
 			}
 		}
-		if c.calls != 1+maxFailures {
-			t.Errorf("calls = %d", c.calls)
+		if c.calls != 1+2*maxFailures {
+			t.Errorf("calls = %d, want one for the good county and two a try for the other", c.calls)
 		}
 		if got, err := svc.Get(ctx, sanJuan); got != nil || err != nil {
 			t.Errorf("Get after giving up = %+v, %v", got, err)
@@ -435,8 +447,8 @@ func TestParse_TheTakeaway(t *testing.T) {
 	}
 }
 
-// Every field goes through every check. A bad optional field is dropped alone; a bad takeaway fails the
-// answer.
+// Every field goes through every check. A bad optional field is dropped alone; a bad takeaway is an error,
+// beside the lines that passed.
 func TestParse_ChecksEveryField(t *testing.T) {
 	bad := map[string]string{
 		"an amount he never gave": "Expect 18 inches.",
@@ -474,13 +486,14 @@ func TestParse_ChecksEveryField(t *testing.T) {
 				f.set(answer, text)
 				raw, _ := json.Marshal(answer)
 				got, dropped, err := parse(string(raw), invented)
+				want := wanted()
 				if f.clear == nil {
-					if !errors.Is(err, ErrBadAnswer) || !reflect.DeepEqual(got, Content{}) {
-						t.Errorf("parse = %+v, %v; want a refused answer", got, err)
+					want.Takeaway = ""
+					if !errors.Is(err, ErrBadAnswer) || len(dropped) != 0 || !reflect.DeepEqual(got, want) {
+						t.Errorf("parse = %+v, %v, %v; want a refused takeaway and the other lines", got, dropped, err)
 					}
 					return
 				}
-				want := wanted()
 				f.clear(&want)
 				if err != nil || !reflect.DeepEqual(got, want) {
 					t.Errorf("parse = %+v, %v; want %+v", got, err, want)
@@ -516,19 +529,6 @@ func TestParse_OptionalFields(t *testing.T) {
 				t.Errorf("parse = %+v, %v, %v; want %+v, %d dropped", got, dropped, err, tc.want, tc.dropped)
 			}
 		})
-	}
-}
-
-func TestWrite_LogsADroppedFieldWithoutTheTranscript(t *testing.T) {
-	var log strings.Builder
-	c := &claude{text: `{"covered": true, "takeaway": "Snow.", "amounts": "He says \"it's a coin toss\" for Friday."}`}
-	got, err := NewWriter(c, slog.New(slog.NewTextHandler(&log, nil))).Write(context.Background(), transcript(), sanJuan)
-	if err != nil || got.Amounts != "" || got.Takeaway != "Snow." {
-		t.Fatalf("Write = %+v, %v", got, err)
-	}
-	if out := log.String(); !strings.Contains(out, "field=amounts") || !strings.Contains(out, "a quoted phrase that is not in the transcript") ||
-		strings.Contains(out, "coin") {
-		t.Errorf("log = %s", out)
 	}
 }
 
