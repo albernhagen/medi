@@ -139,6 +139,25 @@ func TestComposeGivenAUSAreaThenTheDiscussionLinkSaysSo(t *testing.T) {
 	}
 }
 
+// NWS warnings are in the public domain and are not on the US forecast page, so they change neither the
+// link's words nor the footer's credit.
+func TestComposeGivenAUSAreaWithAWarningThenItShowsWithNoEnvironmentCanadaWords(t *testing.T) {
+	fc := redMountainForecast()
+	fc.Discussion = disc("GJT", "Snow tonight.")
+	fc.Alerts = []Alert{{Type: "warning", Name: "Winter Storm Warning", Text: "12 to 24 inches."}}
+	msg := compose(t, AreaForecast{vail, fc})
+	html, _ := visibleText(t, msg.HTML)
+	for name, part := range map[string]string{"text": msg.Body, "html": html} {
+		inOrder(t, name, part, "Alerts", "Warning: Winter Storm Warning", "Forecast discussion in Medi")
+		if strings.Contains(part, ecccCredit) || strings.Contains(part, "Town forecast") {
+			t.Errorf("%s part credits Environment Canada for an NWS warning", name)
+		}
+	}
+	if rows := tableRows(t, msg.HTML); len(rows) != 2 || !strings.HasSuffix(rows[1][0], "Warning") {
+		t.Errorf("rows %q, want a warning", rows)
+	}
+}
+
 // A Canadian area past the size cap keeps only its row, whose Warning comes from Environment Canada's
 // alerts, so the footer still credits Environment Canada.
 func TestRenderGivenACanadianRowWithNoBlockThenTheFooterStillCreditsEnvironmentCanada(t *testing.T) {

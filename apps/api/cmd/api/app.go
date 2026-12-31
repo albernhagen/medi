@@ -75,6 +75,8 @@ type App struct {
 	reportsService avalanche.ReportsService
 	// townForecastService serves GET /weather/town-forecast from Environment Canada.
 	townForecastService weather.TownForecastService
+	// usAlertService serves GET /weather/alerts from the National Weather Service.
+	usAlertService weather.USAlertService
 	// snowDepthService serves GET /snow/depth from the nearest SNOTEL station (MEDI-191, ADR-0077) and
 	// GET /snow/stations from the stations near a point (MEDI-285), sharing one cached station list.
 	snowDepthService snowpack.Service
@@ -259,6 +261,10 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	usAlertSvc, err := weather.NewUSAlertService(cfg, logger)
+	if err != nil {
+		return nil, err
+	}
 
 	// Initialize offline time zone lookup
 	tzSvc, err := timezone.NewService()
@@ -324,6 +330,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		avalancheZonesService: avalanche.NewZonesService(logger, cfg.App.UserAgent),
 		reportsService:        reportsSvc,
 		townForecastService:   townSvc,
+		usAlertService:        usAlertSvc,
 		limiter:               ratelimit.New(ratelimit.PerInstance(cfg.RateLimit.PerMinute, cfg.RateLimit.MaxInstances), time.Now),
 		ownerEmail:            auth.NormaliseEmail(cfg.Invites.OwnerEmail),
 		invitesService: invites.NewService(invites.Options{
@@ -353,6 +360,7 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			Discussion:   weatherSvc,
 			Avalanche:    avalancheSvc,
 			TownForecast: townSvc,
+			USAlerts:     usAlertSvc,
 			Observations: reportsSvc,
 		}, time.Now)
 		app.summaryService = summary.NewService(firestoresummaries.New(fsClient), summary.NewWriter(claude, time.Now), time.Now, 0)

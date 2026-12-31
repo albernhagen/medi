@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"math"
 	"net/url"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -103,20 +102,6 @@ type TownForecastPeriod struct {
 	Label string
 	// Text is Environment Canada's text, unchanged.
 	Text string
-}
-
-// WeatherAlert is an Environment Canada alert that covers the point. Name and Text are unchanged.
-type WeatherAlert struct {
-	// Type is warning, watch, advisory or statement.
-	Type   string
-	Name   string
-	Text   string
-	Status string
-	// Areas are the names of the alert areas that hold the point.
-	Areas       []string
-	PublishedAt *time.Time
-	ExpiresAt   *time.Time
-	EventEndsAt *time.Time
 }
 
 type townForecastService struct {
@@ -391,9 +376,6 @@ func (s *townForecastService) fetchAlerts(row, col int) (*eccc.AlertResponse, er
 	return resp, nil
 }
 
-// alertTypeOrder puts warnings first.
-var alertTypeOrder = map[string]int{"warning": 0, "watch": 1, "advisory": 2, "statement": 3}
-
 // mapAlerts keeps alerts whose area holds the point and that have not ended or expired. The same alert
 // comes once per area, so alerts with the same type, name, text and times are returned once, with every
 // area's name. An alert with no readable expiry time is kept: dropping it could hide a warning.
@@ -409,6 +391,7 @@ func mapAlerts(latitude, longitude float64, resp *eccc.AlertResponse, now time.T
 			continue
 		}
 		a := WeatherAlert{
+			ID:          f.ID,
 			Type:        p.AlertType,
 			Name:        p.AlertNameEn,
 			Text:        p.AlertTextEn,
@@ -416,6 +399,9 @@ func mapAlerts(latitude, longitude float64, resp *eccc.AlertResponse, now time.T
 			PublishedAt: timePtr(p.PublicationDatetime),
 			ExpiresAt:   timePtr(p.ExpirationDatetime),
 			EventEndsAt: timePtr(p.EventEndDatetime),
+			Issuer:      ecccIssuer,
+			// With no link of its own, townURL builds the point's weather.gc.ca page, which lists its alerts.
+			URL: townURL("", latitude, longitude),
 		}
 		if a.ExpiresAt != nil && !now.Before(*a.ExpiresAt) {
 			continue
@@ -431,17 +417,7 @@ func mapAlerts(latitude, longitude float64, resp *eccc.AlertResponse, now time.T
 		index[key] = len(alerts)
 		alerts = append(alerts, a)
 	}
-	sort.SliceStable(alerts, func(i, j int) bool {
-		oi, ok := alertTypeOrder[strings.ToLower(alerts[i].Type)]
-		if !ok {
-			oi = len(alertTypeOrder)
-		}
-		oj, ok := alertTypeOrder[strings.ToLower(alerts[j].Type)]
-		if !ok {
-			oj = len(alertTypeOrder)
-		}
-		return oi < oj
-	})
+	sortByAlertType(alerts)
 	return alerts
 }
 

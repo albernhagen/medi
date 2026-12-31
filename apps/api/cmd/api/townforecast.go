@@ -59,21 +59,9 @@ type TownForecastPeriod struct {
 // TownAlertsPart is the alerts whose area holds the point. Status is ok (Items is set, maybe empty) or failed
 // (Items is left out: a failed lookup says nothing about whether there are alerts).
 type TownAlertsPart struct {
-	Status string       `json:"status" enums:"ok,failed" example:"ok"`
-	Error  string       `json:"error,omitempty"`
-	Items  *[]TownAlert `json:"items,omitempty"`
-}
-
-// TownAlert is one Environment Canada alert. Name and text are unchanged.
-type TownAlert struct {
-	Type        string     `json:"type" example:"warning"`
-	Name        string     `json:"name" example:"snowfall warning"`
-	Text        string     `json:"text"`
-	Status      string     `json:"status" example:"issued"`
-	Areas       []string   `json:"areas"`
-	PublishedAt *time.Time `json:"publishedAt"`
-	ExpiresAt   *time.Time `json:"expiresAt"`
-	EventEndsAt *time.Time `json:"eventEndsAt"`
+	Status string          `json:"status" enums:"ok,failed" example:"ok"`
+	Error  string          `json:"error,omitempty"`
+	Items  *[]WeatherAlert `json:"items,omitempty"`
 }
 
 // MountainWeatherForecast links to Avalanche Canada's Mountain Weather Forecast.
@@ -159,17 +147,7 @@ func newTownForecastResponse(r *weather.TownForecastReport) TownForecastResponse
 	if r.AlertsErr != nil || r.Alerts == nil {
 		resp.Alerts = TownAlertsPart{Status: townStatusFailed, Error: "the Environment Canada alert lookup failed: alerts are unknown"}
 	} else {
-		items := make([]TownAlert, len(r.Alerts))
-		for i, a := range r.Alerts {
-			areas := a.Areas
-			if areas == nil {
-				areas = []string{}
-			}
-			items[i] = TownAlert{
-				Type: a.Type, Name: a.Name, Text: a.Text, Status: a.Status, Areas: areas,
-				PublishedAt: a.PublishedAt, ExpiresAt: a.ExpiresAt, EventEndsAt: a.EventEndsAt,
-			}
-		}
+		items := newWeatherAlerts(r.Alerts)
 		resp.Alerts = TownAlertsPart{Status: townStatusOK, Items: &items}
 	}
 	return resp

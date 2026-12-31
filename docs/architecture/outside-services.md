@@ -10,7 +10,7 @@ Every weather, avalanche, location and AI call comes from the Go code in `apps/a
 - **USGS:** elevation for a point (8-second timeout).
 - **OpenStreetMap Nominatim:** place name and country code, which decides US or Canada coverage.
 - **Photon** (`photon.komoot.io`, run by Komoot over OpenStreetMap data): place search by name for `GET /places/search`, and the named peaks, passes and ski areas round a point for `GET /places/around` (ADR-0206). Free, no key. Each normalised query is cached for 24 hours (at most 1,000), requests time out after 3 seconds, and the per-user rate limit applies (ADR-0114).
-- **NWS:** the forecast discussion for US points. NWS requires a User-Agent.
+- **NWS** (`api.weather.gov`): the forecast discussion, and the warnings and watches in force, for US points. NWS requires a User-Agent. At most 20,000 alert requests a UTC day per process ([ADR-0226](adr/0226-nws-warnings-share-the-canadian-alert-type.md)).
 - **Environment Canada** (`api.weather.gc.ca`): town forecast and alerts for Canadian points.
 - **avalanche.org:** avalanche forecasts for US points, following its publish and expiry times.
 - **Avalanche Canada:** avalanche forecasts and public reports for Canadian points.

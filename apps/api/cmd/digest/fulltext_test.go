@@ -102,7 +102,7 @@ func TestDigestGivenAScriptInTheForecastThenItIsStrippedBeforeTheHTML(t *testing
 		t.Fatal(err)
 	}
 	for _, part := range []string{msg.HTML, msg.Body} {
-		for _, bad := range []string{"script", "alert", "steal"} {
+		for _, bad := range []string{"script", "alert(", "steal"} {
 			if strings.Contains(strings.ToLower(part), bad) {
 				t.Fatalf("a part has %q:\n%s", bad, part)
 			}

@@ -42,7 +42,7 @@ const (
 type Region string
 
 const (
-	// RegionUS uses avalanche.org and the NWS forecast discussion.
+	// RegionUS uses avalanche.org and the NWS forecast discussion, warnings and watches.
 	RegionUS Region = "us"
 	// RegionCanada uses Avalanche Canada and Environment Canada's town forecast and alerts.
 	RegionCanada Region = "canada"
@@ -79,9 +79,10 @@ type Bundle struct {
 	Observations ObservationsSection `json:"observations"`
 	// Discussion is the NWS Area Forecast Discussion (US).
 	Discussion DiscussionSection `json:"discussion"`
-	// TownForecast and Alerts are Environment Canada's (Canada).
+	// TownForecast is Environment Canada's (Canada).
 	TownForecast TownForecastSection `json:"townForecast"`
-	Alerts       AlertsSection       `json:"alerts"`
+	// Alerts are Environment Canada's in Canada and the NWS warnings and watches in the US.
+	Alerts AlertsSection `json:"alerts"`
 }
 
 // Point is the forecast point, rounded the way the Open-Meteo cache rounds it.
@@ -267,17 +268,19 @@ type TownPeriod struct {
 	Text  *Text  `json:"text"`
 }
 
-// AlertsSection is Environment Canada's alerts that cover the point.
+// AlertsSection is the weather alerts that cover the point. With Missing set, Alerts says nothing about
+// whether there are any.
 type AlertsSection struct {
 	Missing string  `json:"missing,omitempty"`
 	Alerts  []Alert `json:"alerts"`
 }
 
-// Alert is one Environment Canada alert.
+// Alert is one Environment Canada or NWS alert.
 type Alert struct {
 	Type        string     `json:"type"`
 	Name        *Text      `json:"name"`
 	Text        *Text      `json:"text"`
 	PublishedAt *time.Time `json:"publishedAt"`
-	ExpiresAt   *time.Time `json:"expiresAt"`
+	// ExpiresAt is, from NWS, when the event ends, or when the message expires if it gives no end.
+	ExpiresAt *time.Time `json:"expiresAt"`
 }

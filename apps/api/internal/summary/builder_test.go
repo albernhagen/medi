@@ -107,8 +107,19 @@ func TestBuild_GivenAUSPoint_ThenTheBundleCoversTodayPlusTwoDaysFromEverySource(
 	if b.Discussion.IssuedAt == nil || !b.Discussion.IssuedAt.Equal(time.Date(2026, 2, 19, 23, 57, 0, 0, time.UTC)) {
 		t.Errorf("Discussion.IssuedAt = %v", b.Discussion.IssuedAt)
 	}
-	if b.TownForecast.Missing != MissingNotCovered || b.Alerts.Missing != MissingNotCovered {
-		t.Errorf("town=%q alerts=%q, want not covered", b.TownForecast.Missing, b.Alerts.Missing)
+	if b.TownForecast.Missing != MissingNotCovered {
+		t.Errorf("town=%q, want not covered", b.TownForecast.Missing)
+	}
+
+	// The NWS warnings and watches, as untrusted plain text, until the event ends. The avalanche warning is
+	// left out: the zone map has it for this zone.
+	if b.Alerts.Missing != "" || len(b.Alerts.Alerts) != 2 {
+		t.Fatalf("Alerts = %+v, want 2", b.Alerts)
+	}
+	storm := b.Alerts.Alerts[0]
+	if storm.Type != "warning" || storm.Name == nil || storm.Name.Text != "Winter Storm Warning" || storm.Text == nil || !storm.Text.Untrusted ||
+		storm.ExpiresAt == nil || !storm.ExpiresAt.Equal(time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)) {
+		t.Errorf("storm = %+v", storm)
 	}
 	if b.Observations.Missing != MissingNoSource {
 		t.Errorf("Observations.Missing = %q", b.Observations.Missing)
@@ -196,6 +207,51 @@ func TestBuild_GivenEverySourceFails_ThenEachSectionIsMarkedMissing(t *testing.T
 	data, _ := json.Marshal(b)
 	if strings.Contains(string(data), "500") {
 		t.Errorf("bundle holds the error text: %s", data)
+	}
+}
+
+type fixedAlerts struct {
+	alerts []weather.WeatherAlert
+	err    error
+}
+
+func (f fixedAlerts) GetAlerts(_, _ float64) ([]weather.WeatherAlert, error) { return f.alerts, f.err }
+
+type fixedAvalanche struct{ f *avalanche.AvalancheForecast }
+
+func (s fixedAvalanche) GetForecast(_, _ float64) (*avalanche.AvalancheForecast, error) {
+	return s.f, nil
+}
+
+func TestBuild_GivenTheUSAlertReadFails_ThenAlertsAreMissingNotEmpty(t *testing.T) {
+	b := build(t, Sources{USAlerts: fixedAlerts{err: errors.New("timeout")}}, aspen, usNow)
+	if b.Alerts.Missing != MissingSourceFailed || len(b.Alerts.Alerts) != 0 {
+		t.Errorf("Alerts = %+v, want the source marked failed", b.Alerts)
+	}
+}
+
+// NWS relays avalanche warnings that the avalanche forecast already has (MEDI-165). Each shows once, and
+// one that the forecast lacks still shows.
+func TestBuild_GivenAnNWSAvalancheWarning_ThenItIsLeftOutOnlyWhenTheCenterHasIt(t *testing.T) {
+	alerts := fixedAlerts{alerts: []weather.WeatherAlert{
+		{Type: "warning", Name: "Avalanche Warning", Avalanche: true},
+		{Type: "warning", Name: "Winter Storm Warning"},
+	}}
+	withNotice := func(kind avalanche.NoticeKind) AvalancheSource {
+		return fixedAvalanche{&avalanche.AvalancheForecast{Notices: []avalanche.Notice{{Kind: kind}}}}
+	}
+	for name, tt := range map[string]struct {
+		avalanche AvalancheSource
+		want      int
+	}{
+		"the center has the warning":        {withNotice(avalanche.NoticeWarning), 1},
+		"the center has only a watch":       {withNotice(avalanche.NoticeWatch), 2},
+		"the avalanche forecast is missing": {failingAvalanche{err: errors.New("timeout")}, 2},
+	} {
+		b := build(t, Sources{Avalanche: tt.avalanche, USAlerts: alerts}, aspen, usNow)
+		if got := b.Alerts.Alerts; len(got) != tt.want || got[len(got)-1].Name.Text != "Winter Storm Warning" {
+			t.Errorf("%s: alerts = %+v, want %d", name, got, tt.want)
+		}
 	}
 }
 

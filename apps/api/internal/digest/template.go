@@ -71,7 +71,7 @@ type Forecast struct {
 	NotOut bool
 	// Discussion is the NWS forecast discussion for a US area; nil for a Canadian area or when it
 	// could not be read. Since MEDI-472 the email does not quote it: each block links to the area's
-	// discussion section in Medi. Town, its note and the alerts still pick that link's words.
+	// discussion section in Medi. Town and its note still pick that link's words.
 	Discussion *Discussion
 	// DiscussionNote is one sentence when a US area has no discussion.
 	DiscussionNote string
@@ -79,14 +79,14 @@ type Forecast struct {
 	Town *TownForecast
 	// TownNote is one sentence when a Canadian area has no town forecast.
 	TownNote string
-	// Alerts are Environment Canada's active alerts, most severe first. AlertsNote is one sentence
-	// when they could not be read.
+	// Alerts are the active weather alerts, most severe first: Environment Canada's for a Canadian area,
+	// the NWS warnings and watches for a US one. AlertsNote is one sentence when they could not be read.
 	Alerts     []Alert
 	AlertsNote string
 	// Outlook is the area's snow and gust for the overview table (MEDI-305); nil shows dashes.
 	Outlook *Outlook
-	// Warning is true when a warning is in effect, such as an avalanche center's warning notice. An
-	// Environment Canada alert of type warning counts too, whatever this says.
+	// Warning is true when a warning is in effect, such as an avalanche center's warning notice. A
+	// weather alert of type warning counts too, whatever this says.
 	Warning bool
 }
 
@@ -145,7 +145,7 @@ type TownPeriod struct {
 	Text string
 }
 
-// Alert is one Environment Canada alert.
+// Alert is one weather alert, from Environment Canada or NWS.
 type Alert struct {
 	// Type is warning, watch, advisory or statement.
 	Type      string
@@ -411,7 +411,7 @@ func render(to string, sorted []AreaForecast, maxBlocks int) (Message, error) {
 		// A row with no block still shows Open-Meteo's snow, so its weather counts for the credit.
 		v.OpenMeteo = v.OpenMeteo || len(area.Weather) > 0
 		// So can its Warning, which may come from Environment Canada's alerts: credit them for any row.
-		v.ECCC = v.ECCC || area.AlertTitles != ""
+		v.ECCC = v.ECCC || (canadian(ar.Forecast) && area.AlertTitles != "")
 		switch {
 		case area.Quiet:
 			quiet = append(quiet, area.Name)
@@ -549,10 +549,10 @@ func areaOf(ar AreaForecast) areaView {
 	return v
 }
 
-// canadian is true for an area with Environment Canada's town forecast or alerts, whose page shows
-// them where a US area's shows the NWS discussion.
+// canadian is true for an area with Environment Canada's town forecast, or a note that it could not be
+// read. Its page shows the town forecast and alerts where a US area's shows the NWS discussion.
 func canadian(r Forecast) bool {
-	return r.Town != nil || clean(r.TownNote) != "" || len(r.Alerts) > 0 || clean(r.AlertsNote) != ""
+	return r.Town != nil || clean(r.TownNote) != ""
 }
 
 // sortByWeekSnow orders the areas by the most 7-day snow first: the highest model's total, then the
