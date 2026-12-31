@@ -510,7 +510,7 @@ describe("ForecastPage with the avalanche forecast", () => {
   });
 
   it("GivenTheBandNames_WhenStyled_ThenTheySitBesideThePyramidNotOverThePage", async () => {
-    // The Areas table's coloured edge is an absolute "danger-band"; the names shared that class.
+    // The Areas table's coloured edge was an absolute "danger-band", a class the names also had.
     const { page } = await render(avalanche());
     expect(dangerSection(page)).toContain('<span class="danger-band-name quiet">Above treeline');
     expect(dangerSection(page)).not.toContain('class="danger-band ');
