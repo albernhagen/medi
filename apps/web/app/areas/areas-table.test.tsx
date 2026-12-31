@@ -444,4 +444,21 @@ describe("table where eight columns don't fit", () => {
     expect(css).toMatch(/main\.areas \{[^}]*max-width: 76rem;/);
     expect(css).toMatch(/\.areas-table \.freezing-feet \{[^}]*white-space: nowrap;/);
   });
+
+  // MEDI-614: a line that may wrap lets the table narrow the column until the rating drops.
+  it("GivenTheDangerColumn_WhenStyled_ThenADaysLabelAndRatingNeverWrapApart", () => {
+    const rule =
+      /\n\.areas-table td\.col-safety \.danger-line:not\(\.danger-line-words\) \{([^}]*)\}/.exec(
+        css,
+      )?.[1] ?? "";
+    expect(rule).toContain("flex-wrap: nowrap;");
+    expect(rule).toContain("white-space: nowrap;");
+  });
+
+  // MEDI-614: with the wider danger column, eight columns fit only with tighter cells.
+  it("GivenAllEightColumns_WhenStyled_ThenTheCellsSidesAreTighter", () => {
+    expect(css).toMatch(
+      /@container \(min-width: 1041px\) \{\s*\.areas-table th,\s*\.areas-table td \{\s*padding-inline: var\(--space-1\);/,
+    );
+  });
 });
