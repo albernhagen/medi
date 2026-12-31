@@ -14,7 +14,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
+
+// Each test here starts many git, bash and node processes: about 4 s each on GitHub, too close to the
+// 5 s default (MEDI-799). This applies to this file only; approval-time-limit.test.mjs checks it.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const workflow = readFileSync(join(repo, ".github/workflows/terraform-apply.yml"), "utf8");
