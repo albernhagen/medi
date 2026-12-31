@@ -70,7 +70,7 @@ func newProbabilitiesTestApp(loc location.Service, provider weather.EnsembleProv
 		router:             gin.New(),
 		logger:             logger,
 		locationService:    loc,
-		probabilityService: weather.NewProbabilityServiceWithProvider(provider, failingForecasts{}, logger),
+		probabilityService: weather.NewProbabilityServiceWithProvider(provider, failingForecasts{}, nil, logger),
 	}
 	app.router.GET("/weather/probabilities", app.handleGetWeatherProbabilities)
 	return app
@@ -224,4 +224,73 @@ func TestSwagger_ListsWeatherProbabilitiesWithItsResponseShape(t *testing.T) {
 			t.Errorf("swagger has no %s", want)
 		}
 	}
+}
+
+// everyModelDoubled is a stored station fit that doubles every model's water.
+type everyModelDoubled struct{}
+
+func (everyModelDoubled) StationFit(float64, float64) (weather.StationFit, bool, error) {
+	factors := map[string]float64{}
+	for _, m := range weather.AllModels {
+		factors[m.ID] = 2
+	}
+	return weather.StationFit{StationName: "Red Mountain Pass", From: "2026-10-31", To: "2026-12-24", Factors: factors}, true, nil
+}
+
+func TestHandleGetWeatherProbabilities_GivenAStationFit_WhenCalled_ThenReturnsRawAndAdjustedChances(t *testing.T) {
+	raw := newProbabilitiesTestApp(&stubLocationService{fp: testPoint()}, &ensembleSnapshot{t: t})
+	app := newProbabilitiesTestApp(&stubLocationService{fp: testPoint()}, &ensembleSnapshot{t: t})
+	app.probabilityService = weather.NewProbabilityServiceWithProvider(&ensembleSnapshot{t: t}, failingForecasts{}, everyModelDoubled{}, app.logger)
+
+	_, before := getProbabilities(t, raw)
+	w, body := getProbabilities(t, app)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+	if a := body.Adjustment; a.Status != "adjusted" || a.StationName != "Red Mountain Pass" || a.From != "2026-10-31" || a.To != "2026-12-24" {
+		t.Errorf("adjustment = %+v", a)
+	}
+	if f := body.Models[0].AdjustmentFactor; f == nil || *f != 2 || body.Combined.AdjustmentFactor != nil {
+		t.Errorf("factors: first model %v, combined %v; want 2 and none", f, body.Combined.AdjustmentFactor)
+	}
+	day, rawDay := body.Combined.Daily[0], before.Combined.Daily[0]
+	if fmt.Sprint(chanceValues(day.Snow)) != fmt.Sprint(chanceValues(rawDay.Snow)) {
+		t.Errorf("raw chances changed with a fit: %v, without %v", chanceValues(day.Snow), chanceValues(rawDay.Snow))
+	}
+	if len(day.AdjustedSnow) != 3 || day.AdjustedSnowfall.P50 == nil || day.Snowfall.P50 == nil {
+		t.Fatalf("day = %+v, want three adjusted chances and both ranges", day)
+	}
+	if got, want := *day.AdjustedSnowfall.P50, 2**day.Snowfall.P50; got < want-0.02 || got > want+0.02 {
+		t.Errorf("adjusted median = %v, want twice the raw %v", got, *day.Snowfall.P50)
+	}
+}
+
+func TestHandleGetWeatherProbabilities_GivenNoFit_WhenCalled_ThenAdjustedChancesEqualTheRawOnes(t *testing.T) {
+	app := newProbabilitiesTestApp(&stubLocationService{fp: testPoint()}, &ensembleSnapshot{t: t})
+
+	w, body := getProbabilities(t, app)
+
+	if body.Adjustment.Status != "no_fit" || body.Adjustment.Reason == "" || strings.Contains(w.Body.String(), "adjustmentFactor") {
+		t.Errorf("adjustment = %+v, want no_fit with a reason and no factors", body.Adjustment)
+	}
+	for _, m := range append(body.Models, body.Combined) {
+		for _, d := range m.Daily {
+			if fmt.Sprint(chanceValues(d.AdjustedSnow)) != fmt.Sprint(chanceValues(d.Snow)) {
+				t.Errorf("%s %s adjusted = %v, raw = %v", m.ID, d.Date, chanceValues(d.AdjustedSnow), chanceValues(d.Snow))
+			}
+		}
+	}
+}
+
+// chanceValues is each chance as text, with its members; a missing chance reads as none.
+func chanceValues(chances []ProbabilityChance) []string {
+	out := make([]string, len(chances))
+	for i, c := range chances {
+		out[i] = "none"
+		if c.Chance != nil {
+			out[i] = fmt.Sprintf("%v of %d", *c.Chance, c.Members)
+		}
+	}
+	return out
 }

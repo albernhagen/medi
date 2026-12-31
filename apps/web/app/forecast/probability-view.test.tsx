@@ -369,3 +369,38 @@ describe("chance bands and model lines", () => {
     expect(field(ready, { ensemble: "Gone" })).toMatch(/<option value="combined" selected="">/);
   });
 });
+
+describe("adjusted chances", () => {
+  const api = structuredClone(sampleProbabilities(forecast));
+  api.adjustment = { stationName: "Red Mountain Pass" };
+  for (const model of api.models) model.adjustmentFactor = 1.3;
+  for (const model of [...api.models, api.combined]) {
+    for (const day of model.daily) {
+      day.adjustedSnow = day.snow.map((c) => ({ ...c, chance: c.chance === null ? null : 91 }));
+    }
+  }
+  const panel = probabilityPanel({ ok: true, probabilities: api }, view.hourly.times);
+
+  it("GivenAFactor_WhenDrawn_ThenRawRowsStayFirstAndAdjustedRowsAreLabelledAndExplained", () => {
+    const chances = row(field(panel), "Chance of snow by day");
+    const at = chances.indexOf(">Adjusted for terrain<");
+    expect(chances.indexOf(">Raw<")).toBeGreaterThan(0);
+    expect(chances.indexOf(">Raw<")).toBeLessThan(at);
+    const raw = chances.slice(0, at);
+    const adjusted = chances.slice(at);
+    expect(plain(raw)).toContain("Thu Feb 19: 81%");
+    expect(plain(raw)).not.toContain("91%");
+    expect(adjusted).toContain('class="chance-rows adjusted"');
+    expect(adjusted).toContain('aria-label="Adjusted chance of 6 inches or more"');
+    expect(plain(adjusted)).toContain("Thu Feb 19: 91%");
+    expect(plain(adjusted)).toContain("multiplied by its model&#x27;s factor (× 1.30)");
+    expect(plain(adjusted)).toContain("from Red Mountain Pass");
+  });
+
+  it("GivenNoFactor_WhenDrawn_ThenOnlyTheRawRowsShow", () => {
+    const html = field(ready);
+    expect(html).not.toContain("Adjusted for terrain");
+    expect(html).not.toContain(">Raw<");
+    expect(html.match(/class="chance-rows/g)).toHaveLength(1);
+  });
+});

@@ -285,6 +285,7 @@ Band colours (Medi's choice, MEDI-91), the same in both themes, on the field:
 - The stake's reading gives the likely range (the bright band) when bands are on, and the model range when lines are on.
 - While the chances load, or when they fail, the band checkbox and the select are turned off in field quiet text with a sentence saying why; the lines still show.
 - **Chance of snow by day:** three rows under the day band, "1″ or more", "6″ or more" and "12″ or more", each day's cell as wide as its day on the charts. A cell is the chance in white, weight 700, over a 4 px bar: white for the chance on a 20% white track. No danger colours. A dash where the ensemble doesn't cover the whole day.
+- **Adjusted chances (MEDI-339):** when a station factor changes the chances, the three rows are labelled "Raw" and three more follow, labelled "Adjusted for terrain", with a quiet explanation naming the factor and the station. Adjusted numbers are 14 px like raw ones (nothing is smaller) but weight 400, so raw stays the main figure, and they are never shown without it. With no factor, only the raw rows show.
 - Under the field, a quiet note that ensembles are coarse (about 25 km) and can miss local mountain effects.
 
 ### Nearby stations and places

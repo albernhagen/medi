@@ -6,6 +6,7 @@ import { parseCoordinates, type Coordinates, type LookupInput } from "../../lib/
 import type { RateLimited } from "../../lib/rate-limit";
 import { length, lengthRange } from "../../lib/units";
 import { dayName, listWords, type ForecastFailure } from "./forecast";
+import { factorText } from "./terrain-adjustment";
 
 // --- The API's answer (GET /weather/probabilities), only the fields the page uses ---
 
@@ -46,6 +47,11 @@ export interface ApiProbabilityModel {
   /** Set on each model; combined mixes both kinds and has none. */
   kind?: EnsembleKind;
   members: number;
+  /**
+   * What this ensemble's water is multiplied by for the adjusted chances (MEDI-339). Left out when it
+   * has no factor, and on combined, which mixes them.
+   */
+  adjustmentFactor?: number;
   hourly: {
     snowTotal: (ApiSpread | null)[];
     precipitationTotal: (ApiSpread | null)[];
@@ -53,7 +59,13 @@ export interface ApiProbabilityModel {
     gust: (ApiSpread | null)[];
   };
   /** `snowfall` is null when no member fully covers the day, or an older API sent none. */
-  daily: { date: string; snow: ApiChance[]; snowfall: ApiDaySnowfall | null }[];
+  daily: {
+    date: string;
+    snow: ApiChance[];
+    snowfall: ApiDaySnowfall | null;
+    /** The chances with the water adjusted first (MEDI-339); left out when the API sent none. */
+    adjustedSnow?: ApiChance[];
+  }[];
 }
 
 export interface ApiProbabilities {
@@ -63,6 +75,8 @@ export interface ApiProbabilities {
   models: ApiProbabilityModel[];
   /** Every model's members together, each model weighted equally. */
   combined: ApiProbabilityModel;
+  /** The snow station behind the ensembles' factors (MEDI-339); left out when none is adjusted. */
+  adjustment?: { stationName: string };
 }
 
 export type ProbabilityResult =
@@ -127,6 +141,12 @@ export interface Band {
   members: number;
 }
 
+/** The chance rows with each run's water adjusted first, and how that was done (MEDI-339). */
+export interface AdjustedChances {
+  days: Pick<ChanceDay, "date" | "chances">[];
+  note: string;
+}
+
 export interface ChanceDay {
   date: string;
   dayName: string;
@@ -158,6 +178,10 @@ export interface EnsembleView {
   /** Whether any shown hour has a gust band. AI ensembles send no gusts. */
   hasGust: boolean;
   days: ChanceDay[];
+  /** Null when no factor changes these chances: the page then shows the raw ones alone. */
+  adjusted: AdjustedChances | null;
+  /** Why this one ensemble has no adjusted rows while another has; empty otherwise. */
+  unadjustedNote: string;
 }
 
 export interface ProbabilityView {
@@ -191,6 +215,59 @@ export function combinedLabel(count: number): string {
   if (count === 2) return "Both ensembles together";
   if (count < 2) return "All ensembles together";
   return `All ${COUNT_WORDS[count] ?? String(count)} ensembles together`;
+}
+
+/** The chance at each threshold, in order; null where no member covers the day. */
+function chancesOf(snow: ApiChance[]): (number | null)[] {
+  return SNOW_THRESHOLDS.map((at) => {
+    const c = snow.find((x) => x.atLeast === at);
+    return c && c.members > 0 ? c.chance : null;
+  });
+}
+
+/** The explanation under the adjusted rows: the factor, the station, and who has no factor. */
+function adjustmentNote(
+  factored: ApiProbabilityModel[],
+  unfactored: ApiProbabilityModel[],
+  stationName: string,
+): string {
+  const factors = factored.map((m) => m.adjustmentFactor!);
+  const low = factorText(Math.min(...factors));
+  const high = factorText(Math.max(...factors));
+  const range = low === high ? `× ${low}` : `× ${low} to ${high} by ensemble`;
+  const sentences = [
+    `Adjusted for terrain: before snow is worked out, each run's water is multiplied by its model's factor (${range}), from ${stationName}.`,
+    "A factor compares the water that snow station measured with what the model forecast.",
+  ];
+  if (unfactored.length > 0) {
+    const names = listWords(unfactored.map((m) => `the ${m.name}`));
+    const whose = unfactored.length === 1 ? "its" : "their";
+    sentences.push(`No factor for ${names}, so ${whose} runs are not adjusted.`);
+  }
+  return sentences.join(" ");
+}
+
+/**
+ * One choice's adjusted chances: all together when any ensemble has a factor, one ensemble when it
+ * has its own. Null without a station, a factor, or an adjusted chance on every day.
+ */
+function adjustedChances(
+  api: ApiProbabilities,
+  model: ApiProbabilityModel,
+): AdjustedChances | null {
+  const stationName = api.adjustment?.stationName;
+  const behind = model === api.combined ? api.models : [model];
+  const factored = behind.filter((m) => m.adjustmentFactor !== undefined);
+  if (!stationName || factored.length === 0) return null;
+  if (!model.daily.every((d) => d.adjustedSnow)) return null;
+  return {
+    days: model.daily.map((d) => ({ date: d.date, chances: chancesOf(d.adjustedSnow!) })),
+    note: adjustmentNote(
+      factored,
+      behind.filter((m) => m.adjustmentFactor === undefined),
+      stationName,
+    ),
+  };
 }
 
 const runs = (members: number) => `${members} ${members === 1 ? "run" : "runs"}`;
@@ -233,7 +310,7 @@ export function toProbabilityView(api: ApiProbabilities, times: string[]): Proba
         return {
           date: day.date,
           dayName: dayName(day.date),
-          chances: picked.map((c) => (c && c.members > 0 ? c.chance : null)),
+          chances: chancesOf(day.snow),
           members: Math.max(0, ...picked.map((c) => c?.members ?? 0)),
           snowfall:
             day.snowfall && day.snowfall.members > 0
@@ -241,6 +318,14 @@ export function toProbabilityView(api: ApiProbabilities, times: string[]): Proba
               : null,
         };
       }),
+      adjusted: adjustedChances(api, model),
+      unadjustedNote:
+        model !== api.combined &&
+        api.adjustment &&
+        model.adjustmentFactor === undefined &&
+        api.models.some((m) => m.adjustmentFactor !== undefined)
+          ? `No terrain adjustment is available for the ${model.name}.`
+          : "",
     };
   };
   const together = combinedLabel(api.models.length);
@@ -292,7 +377,10 @@ export interface ChanceRow {
  * The chance of at least 1, 6 and 12 inches for each date the charts show, in the charts' order.
  * A date the ensemble has no day for, or doesn't cover, has a null chance: a dash.
  */
-export function chanceRows(days: ChanceDay[], dates: string[]): ChanceRow[] {
+export function chanceRows(
+  days: Pick<ChanceDay, "date" | "chances">[],
+  dates: string[],
+): ChanceRow[] {
   const byDate = new Map(days.map((d) => [d.date, d]));
   return SNOW_THRESHOLDS.map((atLeast, k) => ({
     atLeast,

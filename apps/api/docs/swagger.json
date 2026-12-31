@@ -1816,7 +1816,7 @@
         },
         "/weather/probabilities": {
             "get": {
-                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation.",
+                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio follow the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's water multiplied by its parent model's factor from the point's stored station fit; they equal the raw ones when there is no factor, and adjustment says why. Hourly percentiles and gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.",
                 "produces": [
                     "application/json"
                 ],
@@ -3818,6 +3818,21 @@
         "main.ProbabilityDay": {
             "type": "object",
             "properties": {
+                "adjustedSnow": {
+                    "description": "AdjustedSnow is snow with each member's water multiplied by its parent model's station fit factor\nbefore the snow is worked out; equal to snow where there is no factor.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.ProbabilityChance"
+                    }
+                },
+                "adjustedSnowfall": {
+                    "description": "AdjustedSnowfall is snowfall with the same adjustment.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.ProbabilityDayRange"
+                        }
+                    ]
+                },
                 "date": {
                     "type": "string",
                     "example": "2026-12-25"
@@ -3896,6 +3911,11 @@
         "main.ProbabilityModel": {
             "type": "object",
             "properties": {
+                "adjustmentFactor": {
+                    "description": "AdjustmentFactor is what this ensemble's members' water is multiplied by for the adjusted numbers: its\nparent model's factor from the station fit. Left out when it has none, and on combined.",
+                    "type": "number",
+                    "example": 1.22
+                },
                 "daily": {
                     "type": "array",
                     "items": {
@@ -4789,7 +4809,7 @@
                     "example": "2026-10-31"
                 },
                 "modelsWithoutFactor": {
-                    "description": "ModelsWithoutFactor are the models with water in this forecast but no usable factor in the fit.",
+                    "description": "ModelsWithoutFactor are the models (for probabilities, the ensembles) with data but no usable factor.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -4809,7 +4829,7 @@
                     "example": "Red Mountain Pass"
                 },
                 "status": {
-                    "description": "Status is adjusted when at least one model has adjusted values; no_fit when no station fit is stored\nfor the point; no_factor when the fit has no usable factor for any model in the forecast; unavailable\nwhen the stored fit could not be read. Only adjusted comes with adjusted values.",
+                    "description": "Status is adjusted when at least one model has a factor; no_fit when no station fit is stored for the\npoint; no_factor when the fit has no usable factor for any model; unavailable when the stored fit could\nnot be read. With any status but adjusted, the forecast has no adjusted values and the probabilities'\nadjusted numbers equal the raw ones.",
                     "type": "string",
                     "enum": [
                         "adjusted",
@@ -5271,6 +5291,14 @@
         "main.WeatherProbabilitiesResponse": {
             "type": "object",
             "properties": {
+                "adjustment": {
+                    "description": "Adjustment says whether the days' adjusted snow chances differ from the raw ones, and with which station\nfit (MEDI-339). modelsWithoutFactor lists ensembles by id. With any status but adjusted, the adjusted\nnumbers equal the raw ones.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.WeatherAdjustment"
+                        }
+                    ]
+                },
                 "combined": {
                     "description": "Combined is every model's members together, each model weighted equally.",
                     "allOf": [

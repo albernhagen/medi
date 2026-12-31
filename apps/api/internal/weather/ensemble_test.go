@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -109,7 +110,7 @@ func computeAtSevenToOne(t *testing.T, resp *openmeteo.EnsembleAPIResponse) (*Pr
 		}
 		ratios[parsed.Unix()] = OpenMeteoSnowRatio
 	}
-	return computeProbabilities(types.ForecastPoint{}, resp, ratios)
+	return computeProbabilities(types.ForecastPoint{}, resp, ratios, nil)
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
@@ -420,7 +421,7 @@ func (s *stubEnsembleProvider) GetEnsemble(request openmeteo.EnsembleRequest, la
 }
 
 func TestProbabilityService_GivenDailyLimit_WhenCalled_ThenTheErrorIsTheDailyLimit(t *testing.T) {
-	svc := NewProbabilityServiceWithProvider(&stubEnsembleProvider{err: &openmeteo.DailyLimitError{}}, &stubForecastSource{}, slog.New(slog.DiscardHandler))
+	svc := NewProbabilityServiceWithProvider(&stubEnsembleProvider{err: &openmeteo.DailyLimitError{}}, &stubForecastSource{}, nil, slog.New(slog.DiscardHandler))
 	_, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"})
 	if !errors.Is(err, openmeteo.ErrDailyLimit) {
 		t.Errorf("err = %v, want ErrDailyLimit", err)
@@ -432,7 +433,7 @@ func TestProbabilityService_WhenCalled_ThenMakesBothRequestsFor14Days(t *testing
 		openmeteo.EnsembleWithGusts.Name:    loadEnsembleAnswer(t, openmeteo.EnsembleWithGusts),
 		openmeteo.EnsembleWithoutGusts.Name: loadEnsembleAnswer(t, openmeteo.EnsembleWithoutGusts),
 	}}
-	svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, slog.New(slog.DiscardHandler))
+	svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, nil, slog.New(slog.DiscardHandler))
 	p, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"})
 	if err != nil {
 		t.Fatal(err)
@@ -464,7 +465,7 @@ func TestProbabilityService_GivenOneRequestFailsOrIsRefused_ThenAnswersWithTheOt
 				},
 				errs: map[string]error{tc.failed.Name: tc.err},
 			}
-			svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, slog.New(slog.DiscardHandler))
+			svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, nil, slog.New(slog.DiscardHandler))
 			p, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"})
 			if err != nil {
 				t.Fatalf("err = %v, want the other request's models", err)
@@ -494,7 +495,7 @@ func TestProbabilityService_GivenBothRequestsFail_ThenTheDailyLimitOnlyWhenBothW
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			svc := NewProbabilityServiceWithProvider(&stubEnsembleProvider{errs: tc.errs}, &stubForecastSource{}, slog.New(slog.DiscardHandler))
+			svc := NewProbabilityServiceWithProvider(&stubEnsembleProvider{errs: tc.errs}, &stubForecastSource{}, nil, slog.New(slog.DiscardHandler))
 			_, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"})
 			if err == nil || errors.Is(err, openmeteo.ErrDailyLimit) != tc.wantLimit {
 				t.Errorf("err = %v, want an error that is the daily limit: %v", err, tc.wantLimit)
@@ -520,7 +521,7 @@ func TestProbabilityService_GivenFullAnswersFor14Days_ThenEveryHourHasASpreadAnd
 		openmeteo.EnsembleWithGusts.Name:    withGusts,
 		openmeteo.EnsembleWithoutGusts.Name: withoutGusts,
 	}}
-	svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, slog.New(slog.DiscardHandler))
+	svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, nil, slog.New(slog.DiscardHandler))
 	p, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"})
 	if err != nil {
 		t.Fatal(err)
@@ -639,7 +640,7 @@ func TestProbabilityService_GivenTheForecastsRatios_ThenMembersAreConvertedByTim
 	resp := ensembleResponse(24, map[string][]*float64{memberKey("snowfall", 0, openmeteo.EnsembleKeyGFS): constant(24, 0.35)})
 	cached := *resp.Hourly.Columns[memberKey("snowfall", 0, openmeteo.EnsembleKeyGFS)][0]
 
-	svc := NewProbabilityServiceWithProvider(&stubEnsembleProvider{resp: resp}, &stubForecastSource{forecast: forecastWithRatios(ratios)}, slog.New(slog.DiscardHandler))
+	svc := NewProbabilityServiceWithProvider(&stubEnsembleProvider{resp: resp}, &stubForecastSource{forecast: forecastWithRatios(ratios)}, nil, slog.New(slog.DiscardHandler))
 	p, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"})
 	if err != nil {
 		t.Fatal(err)
@@ -663,7 +664,7 @@ func TestProbabilityService_GivenTheForecastsRatios_ThenMembersAreConvertedByTim
 func TestProbabilityService_GivenTheForecastFails_ThenItStillAnswersWithRatio12(t *testing.T) {
 	resp := ensembleResponse(24, map[string][]*float64{memberKey("snowfall", 0, openmeteo.EnsembleKeyGFS): constant(24, 0.35)})
 	forecasts := &stubForecastSource{err: &openmeteo.DailyLimitError{}}
-	svc := NewProbabilityServiceWithProvider(&stubEnsembleProvider{resp: resp}, forecasts, slog.New(slog.DiscardHandler))
+	svc := NewProbabilityServiceWithProvider(&stubEnsembleProvider{resp: resp}, forecasts, nil, slog.New(slog.DiscardHandler))
 	p, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"})
 	if err != nil {
 		t.Fatalf("err = %v, want an answer without the forecast", err)
@@ -675,7 +676,7 @@ func TestProbabilityService_GivenTheForecastFails_ThenItStillAnswersWithRatio12(
 
 func TestProbabilityService_GivenTheEnsembleFails_ThenTheForecastIsNotAsked(t *testing.T) {
 	forecasts := &stubForecastSource{}
-	svc := NewProbabilityServiceWithProvider(&stubEnsembleProvider{err: errors.New("down")}, forecasts, slog.New(slog.DiscardHandler))
+	svc := NewProbabilityServiceWithProvider(&stubEnsembleProvider{err: errors.New("down")}, forecasts, nil, slog.New(slog.DiscardHandler))
 	if _, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"}); err == nil || forecasts.calls != 0 {
 		t.Errorf("err = %v, forecast calls = %d; want an error and no forecast call", err, forecasts.calls)
 	}
@@ -710,7 +711,7 @@ func TestProbabilityService_GivenARainMemberAtThePass_When1500FeetUp_ThenItsWate
 	})
 	provider := &stubEnsembleProvider{resp: resp}
 	forecasts := &stubForecastSource{atElevation: forecastAt(starts, up)}
-	svc := NewProbabilityServiceWithProvider(provider, forecasts, slog.New(slog.DiscardHandler))
+	svc := NewProbabilityServiceWithProvider(provider, forecasts, nil, slog.New(slog.DiscardHandler))
 	point := types.ForecastPoint{TimeZone: "America/Denver", Elevation: types.NewElevationFromFeet(11018)}
 
 	p, err := svc.GetProbabilitiesAtElevation(point, 12518)
@@ -746,7 +747,7 @@ func TestProbabilityService_GivenARainMemberAtThePass_When1500FeetUp_ThenItsWate
 
 func TestProbabilityService_GivenAnElevationOutOfRange_ThenErrElevationOutOfRangeAndNoCall(t *testing.T) {
 	provider := &stubEnsembleProvider{}
-	svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, slog.New(slog.DiscardHandler))
+	svc := NewProbabilityServiceWithProvider(provider, &stubForecastSource{}, nil, slog.New(slog.DiscardHandler))
 	point := types.ForecastPoint{TimeZone: "America/Denver", Elevation: types.NewElevationFromFeet(11018)}
 	if _, err := svc.GetProbabilitiesAtElevation(point, 18000); !errors.Is(err, ErrElevationOutOfRange) {
 		t.Errorf("err = %v, want ErrElevationOutOfRange", err)
@@ -758,10 +759,166 @@ func TestProbabilityService_GivenAnElevationOutOfRange_ThenErrElevationOutOfRang
 
 func TestProbabilityService_GivenNoForecastAtTheOtherElevation_ThenFails(t *testing.T) {
 	resp := ensembleResponse(24, map[string][]*float64{memberKey("snowfall", 0, openmeteo.EnsembleKeyGFS): constant(24, 0.35)})
-	svc := NewProbabilityServiceWithProvider(&stubEnsembleProvider{resp: resp}, &stubForecastSource{}, slog.New(slog.DiscardHandler))
+	svc := NewProbabilityServiceWithProvider(&stubEnsembleProvider{resp: resp}, &stubForecastSource{}, nil, slog.New(slog.DiscardHandler))
 	point := types.ForecastPoint{TimeZone: "America/Denver", Elevation: types.NewElevationFromFeet(11018)}
 	if _, err := svc.GetProbabilitiesAtElevation(point, 12518); err == nil {
 		t.Error("err = nil, want a failure: without the forecast up high the chances can't be moved")
+	}
+}
+
+// adjustedEnsembles is one day with one member of every ensemble, each with 0.1 in an hour of Open-Meteo's
+// 7:1 snowfall and the water behind it: 2.4 in of snow at ratio 7.
+func adjustedEnsembles() *openmeteo.EnsembleAPIResponse {
+	columns := map[string][]*float64{}
+	for _, key := range ensembleKeys {
+		columns[memberKey("snowfall", 0, key)] = constant(24, 0.1)
+		columns[memberKey("precipitation", 0, key)] = constant(24, 0.1/OpenMeteoSnowRatio)
+	}
+	return ensembleResponse(24, columns)
+}
+
+func sevenToOneForecast() *Forecast {
+	denver := mustLoadLocation("America/Denver")
+	ratios := map[time.Time]float64{}
+	for i := 0; i < 24; i++ {
+		ratios[time.Date(2026, 12, 25, i, 0, 0, 0, denver)] = OpenMeteoSnowRatio
+	}
+	return forecastWithRatios(ratios)
+}
+
+func adjustedProbabilities(t *testing.T, resp *openmeteo.EnsembleAPIResponse, fits StationFits) *Probabilities {
+	t.Helper()
+	provider, forecasts := &stubEnsembleProvider{resp: resp}, &stubForecastSource{forecast: sevenToOneForecast()}
+	svc := NewProbabilityServiceWithProvider(provider, forecasts, fits, slog.New(slog.DiscardHandler))
+	p, err := svc.GetProbabilities(types.ForecastPoint{TimeZone: "America/Denver"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A fit is read from storage: it adds no Open-Meteo call.
+	if len(provider.requests) != 2 || forecasts.calls != 1 {
+		t.Errorf("ensemble requests = %v, forecast calls = %d; want two and one", provider.requests, forecasts.calls)
+	}
+	return p
+}
+
+func TestProbabilityService_GivenAStationFit_ThenEachEnsemblesWaterIsScaledByItsParentModelsFactor(t *testing.T) {
+	resp := adjustedEnsembles()
+	water := *resp.Hourly.Columns[memberKey("precipitation", 0, openmeteo.EnsembleKeyGFS)][0]
+	fits := &fakeStationFits{found: true, fit: goodFit(map[string]float64{
+		ModelGfsSeamless: 2.6, ModelEcmwIfs: 5.2, ModelGemSeamless: 1.5,
+		ModelEcmwfAifs025Single: 2, ModelNcepAigfs025: 3,
+	})}
+
+	p := adjustedProbabilities(t, resp, fits)
+
+	for id, factor := range map[string]float64{EnsembleGFS: 2.6, EnsembleECMWF: 5.2, EnsembleGEM: 1.5, EnsembleECMWFAI: 2, EnsembleGFSAI: 3} {
+		m := modelByID(t, p, id)
+		day := m.Days[0]
+		if m.Factor != factor || !near(day.AdjustedSnowfall.Values[2], 2.4*factor) || !near(day.Snowfall.Values[2], 2.4) {
+			t.Errorf("%s factor %v, snowfall raw %v adjusted %v; want %v, 2.4 and %v", id, m.Factor, day.Snowfall.Values, day.AdjustedSnowfall.Values, factor, 2.4*factor)
+		}
+		// The hourly totals stay raw.
+		if !near(m.SnowTotal[23].Values[2], 2.4) || !near(m.PrecipitationTotal[23].Values[2], 2.4/OpenMeteoSnowRatio) {
+			t.Errorf("%s hourly totals = %v and %v, want the raw ones", id, m.SnowTotal[23].Values, m.PrecipitationTotal[23].Values)
+		}
+		// 6 in is reached by 2.6 (6.24), 5.2 (12.48) and 3 (7.2); 12 in only by 5.2.
+		for k, th := range SnowThresholdsInches {
+			want := 0.0
+			if 2.4*factor >= th {
+				want = 1
+			}
+			if got := day.AdjustedSnowAtLeast[k]; got.Probability != want || got.Members != 1 {
+				t.Errorf("%s adjusted chance of %v in = %+v, want %v", id, th, got, want)
+			}
+		}
+		if day.SnowAtLeast[1].Probability != 0 {
+			t.Errorf("%s raw chance of 6 in = %+v, want 0", id, day.SnowAtLeast[1])
+		}
+	}
+	combined := p.Combined.Days[0]
+	if !near(combined.SnowAtLeast[1].Probability, 0) || !near(combined.AdjustedSnowAtLeast[1].Probability, 0.6) || !near(combined.AdjustedSnowAtLeast[2].Probability, 0.2) {
+		t.Errorf("combined chances: raw %+v, adjusted %+v; want 0, then 0.6 of 6 in and 0.2 of 12 in", combined.SnowAtLeast, combined.AdjustedSnowAtLeast)
+	}
+	a := p.Adjustment
+	if a.Status != AdjustmentApplied || a.Reason != "" || a.StationName != "Red Mountain Pass" || a.From != "2026-10-31" || a.To != "2026-12-29" || len(a.ModelsWithoutFactor) != 0 {
+		t.Errorf("adjustment = %+v", a)
+	}
+	if fits.calls != 1 {
+		t.Errorf("fit reads = %d, want 1", fits.calls)
+	}
+	if got := *resp.Hourly.Columns[memberKey("precipitation", 0, openmeteo.EnsembleKeyGFS)][0]; got != water {
+		t.Errorf("the cached ensemble answer changed: %v, was %v", got, water)
+	}
+}
+
+func TestProbabilityService_GivenNoUsableFactor_ThenTheAdjustedNumbersEqualTheRawOnes(t *testing.T) {
+	cases := map[string]struct {
+		fits   StationFits
+		status AdjustmentStatus
+		reason string
+	}{
+		"no store":        {nil, AdjustmentNoFit, ReasonChancesNoFit},
+		"no fit":          {&fakeStationFits{}, AdjustmentNoFit, ReasonChancesNoFit},
+		"unusable factor": {&fakeStationFits{found: true, fit: goodFit(map[string]float64{ModelGfsSeamless: -1})}, AdjustmentNoFactor, ReasonChancesNoFactor},
+		"read fails":      {&fakeStationFits{err: errors.New("down")}, AdjustmentUnavailable, ReasonChancesUnavailable},
+		"invalid fit":     {&fakeStationFits{found: true, fit: StationFit{Factors: map[string]float64{ModelGfsSeamless: 2}}}, AdjustmentUnavailable, ReasonChancesUnavailable},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := adjustedProbabilities(t, adjustedEnsembles(), tc.fits)
+			if p.Adjustment.Status != tc.status || p.Adjustment.Reason != tc.reason {
+				t.Errorf("adjustment = %+v, want %s", p.Adjustment, tc.status)
+			}
+			for _, m := range append(p.Models, p.Combined) {
+				day := m.Days[0]
+				if m.Factor != 0 || !reflect.DeepEqual(day.AdjustedSnowfall, day.Snowfall) || !reflect.DeepEqual(day.AdjustedSnowAtLeast, day.SnowAtLeast) {
+					t.Errorf("%s adjusted = %+v %+v, want the raw %+v %+v", m.Model, day.AdjustedSnowfall, day.AdjustedSnowAtLeast, day.Snowfall, day.SnowAtLeast)
+				}
+			}
+		})
+	}
+}
+
+func TestProbabilityService_GivenAFitForSomeModels_ThenTheOtherEnsemblesCountAsTheyAre(t *testing.T) {
+	p := adjustedProbabilities(t, adjustedEnsembles(), &fakeStationFits{found: true, fit: goodFit(map[string]float64{ModelGfsSeamless: 3})})
+
+	if m := modelByID(t, p, EnsembleGEM); m.Factor != 0 || !near(m.Days[0].AdjustedSnowfall.Values[2], 2.4) {
+		t.Errorf("GEM factor %v, adjusted %v; want none and the raw 2.4", m.Factor, m.Days[0].AdjustedSnowfall.Values)
+	}
+	if got := p.Combined.Days[0].AdjustedSnowAtLeast[1]; !near(got.Probability, 0.2) {
+		t.Errorf("combined adjusted chance of 6 in = %+v, want 0.2: only GFS reaches it", got)
+	}
+	want := []string{EnsembleECMWFAI, EnsembleECMWF, EnsembleGEM, EnsembleGFSAI}
+	if a := p.Adjustment; a.Status != AdjustmentApplied || a.Reason != ReasonEnsembleWithNoFactor || !reflect.DeepEqual(a.ModelsWithoutFactor, want) {
+		t.Errorf("adjustment = %+v, want adjusted without %v", a, want)
+	}
+}
+
+func TestProbabilityService_GivenAStationFit_WhenAtAnotherElevation_ThenTheMovedSnowIsScaledWithNoExtraCall(t *testing.T) {
+	// The rain member of the pass test below: all snow 1,500 ft up.
+	denver := mustLoadLocation("America/Denver")
+	var starts []time.Time
+	for i := 0; i < 24; i++ {
+		starts = append(starts, time.Date(2026, 12, 25, i, 0, 0, 0, denver).UTC())
+	}
+	provider := &stubEnsembleProvider{resp: ensembleResponse(24, map[string][]*float64{
+		memberKey("snowfall", 0, openmeteo.EnsembleKeyGFS):      constant(24, 0),
+		memberKey("precipitation", 0, openmeteo.EnsembleKeyGFS): constant(24, 0.01),
+	})}
+	forecasts := &stubForecastSource{atElevation: forecastAt(starts, 33+TemperatureShiftF(11018, 12518))}
+	fits := &fakeStationFits{found: true, fit: goodFit(map[string]float64{ModelGfsSeamless: 2})}
+	svc := NewProbabilityServiceWithProvider(provider, forecasts, fits, slog.New(slog.DiscardHandler))
+
+	p, err := svc.GetProbabilitiesAtElevation(types.ForecastPoint{TimeZone: "America/Denver", Elevation: types.NewElevationFromFeet(11018)}, 12518)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := modelByID(t, p, EnsembleGFS).Days[0]
+	if raw, adjusted := day.Snowfall.Values[2], day.AdjustedSnowfall.Values[2]; raw <= 0 || !near(adjusted, 2*raw) {
+		t.Errorf("day snowfall raw %v, adjusted %v; want twice the raw", raw, adjusted)
+	}
+	if len(provider.requests) != 2 || forecasts.calls != 1 {
+		t.Errorf("ensemble requests = %v, forecast calls = %d; want two and one", provider.requests, forecasts.calls)
 	}
 }
 
