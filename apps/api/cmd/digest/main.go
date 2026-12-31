@@ -1,5 +1,5 @@
 // Command digest sends the daily email (MEDI-170, ADR-0081): one email to each invited user with
-// at least one saved area. It opens with a table of the areas, then each area's avalanche danger,
+// at least one saved area whose daily email is on (MEDI-586). It opens with a table of the areas, then each area's avalanche danger,
 // bottom line, the stored AI summary and key weather, then the full forecast text, as HTML with a
 // plain-text part (MEDI-174, MEDI-305). The forecasts come from the
 // same live sources as the API, in this process, so it reads the API's settings too; it never calls
@@ -34,8 +34,9 @@
 // and never change the exit code. Then it saves the snow water of the last days at every Alberta station, for
 // the season chart, in one call a station and 30 seconds at most (MEDI-496, ADR-0204), on the same terms.
 // Then it saves every zone's avalanche forecast as issued, in at most 150 calls and 3 minutes (MEDI-674,
-// ADR-0246), also on the same terms. With -avalanche-samples, demo- projects only, that step reads recorded
-// answers and calls neither avalanche.org nor Avalanche Canada.
+// ADR-0246), also on the same terms, and fills in up to 10 of the season's earlier Canadian days, one call
+// each, until none is left (MEDI-680, ADR-0286). With -avalanche-samples, demo- projects only, that step
+// reads recorded answers and calls neither avalanche.org nor Avalanche Canada.
 //
 // Last, it records when it finished and whether it worked, for the owner's Admin page (MEDI-609, ADR-0258);
 // that record never changes the exit code either.
@@ -250,8 +251,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	if err != nil {
 		fmt.Fprintf(stderr, "digest: %v\n", err)
 	}
-	fmt.Fprintf(stdout, "Sent %d of %d invited in project %s through %s; %d had no saved areas, %d already had today's, %d waiting for a forecast, %d failed.\n",
-		report.Sent, report.Invited, s.project, s.mailerName(), report.NoAreas, report.AlreadySent, report.Waiting, report.Failed)
+	fmt.Fprintf(stdout, "Sent %d of %d invited in project %s through %s; %d had no saved areas, %d had every area's daily email off, %d already had today's, %d waiting for a forecast, %d failed.\n",
+		report.Sent, report.Invited, s.project, s.mailerName(), report.NoAreas, report.AllOff, report.AlreadySent, report.Waiting, report.Failed)
 	if report.Late > 0 {
 		fmt.Fprintf(stdout, "%d sent past the cutoff without an avalanche forecast, with a note.\n", report.Late)
 	}
@@ -471,11 +472,12 @@ func openForecasts(s settings, client *firestorerest.Client) (*forecasts, digest
 		USAlerts:     usAlertSvc,
 		Observations: avalanche.NewReportsService(s.logger, cfg.App.UserAgent, tzSvc),
 	}, time.Now)
+	atHeights := heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}
 	return &forecasts{
 		locate:    location.NewLocationService(s.logger, cfg.App.UserAgent, tzSvc, budget).GetForecastPoint,
 		build:     builder.Build,
-		glance:    func(p types.ForecastPoint) (*weather.Today, error) { return todaySvc.GetToday(p) },
-		heights:   heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}.hold,
+		glance:    func(p types.ForecastPoint) (*weather.Today, error) { return atHeights.glance(p, todaySvc) },
+		heights:   atHeights.hold,
 		avalanche: avalancheSvc.GetForecast,
 		video:     videosummary.NewReader(firestorevideos.New(client), firestorevideosummaries.New(client), time.Now).Get,
 		store:     store,

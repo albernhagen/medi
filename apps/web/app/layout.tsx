@@ -35,7 +35,8 @@ const sofiaSemiCondensed = localFont({
 export const metadata: Metadata = {
   title: "Medi",
   description: "Mountain weather and avalanche forecasts.",
-  // Medi is private: search engines should not list even the sign-in page (MEDI-413).
+  // Medi is private: search engines should list no page, not even sign-in (MEDI-413). Only the
+  // public page, /welcome, overrides this (ADR-0243).
   robots: { index: false, follow: false },
   // Opened from an iPhone's home screen (ADR-0212). "default" keeps the clock and battery readable
   // on a white page; the see-through style always writes them in white.
@@ -52,13 +53,9 @@ export const viewport: Viewport = {
   ],
 };
 
-// `area` is the @area slot: the area header on /forecast, empty on every other page. The header's
-// search box and page links show only with a session cookie; signed out, they lead nowhere
-// (MEDI-310, MEDI-413).
-export default async function RootLayout({
-  children,
-  area,
-}: Readonly<{ children: ReactNode; area?: ReactNode }>) {
+// The header's search box and page links show only with a session cookie; signed out, they lead
+// nowhere (MEDI-310, MEDI-413).
+export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   const signedIn = await hasSession();
   // The owner's Admin item streams in; nothing here waits to learn who the owner is (MEDI-639).
   const lastNavItem = signedIn ? await ownerNavItem() : null;
@@ -89,7 +86,6 @@ export default async function RootLayout({
       </head>
       <body>
         <AppShell
-          areaHeader={area}
           search={signedIn ? <ShellSearch /> : null}
           nav={signedIn ? <Nav last={lastNavItem} /> : null}
           themeSwitch={signedIn ? <ThemeSwitch /> : null}

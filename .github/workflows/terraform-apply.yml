@@ -1,8 +1,9 @@
 name: Terraform apply
 
 # Applies a merged infra change after Andy approves it (ADR-0124). `live-plan` shows what would change and
-# stops there when nothing does. `apply` waits for the approval, plans again, and goes on only if the
-# result is what was approved. The repo is public, so only counts and resource names are printed.
+# stops there when nothing does. `apply` waits for the approval, plans again from the newest main,
+# and goes on only if the result is what was approved (ADR-0280). The repo is public, so only counts,
+# resource names and a keyed hash of the plan are printed.
 on:
   push:
     branches: [main]
@@ -92,7 +93,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: infra/prod/take-turns.sh apply
       # After the waits: an older run that is approved late, or run again, must not undo newer infrastructure.
-      - run: infra/prod/refuse-stale.sh
+      - run: infra/prod/use-newest-main.sh
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}

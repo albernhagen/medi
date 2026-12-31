@@ -13,15 +13,19 @@ import {
   type ApiDiscussion,
   type ApiForecast,
 } from "./forecast";
+import { shortPlaceName } from "../areas/areas";
 import { sunTimes, toDayCards } from "./day-strip";
 import type { DiscussionView } from "./discussion";
+import { dated } from "./freshness";
 import { daysSpan, snowMathParagraphs, terrainMathParagraphs, SNOW_MATH_TITLE } from "./snow-math";
 import { forecastTotals } from "./terrain-adjustment";
 import { rightNowReadings } from "./right-now";
 import { stormHeadline } from "./storm";
 import { nightSpans } from "./hour-by-hour";
+import { forecastLight } from "./light";
 import { forecastSourceLinks } from "./sources";
 import { MORE_FORECASTS } from "./sources-more-forecasts";
+import { knownZone } from "./time-text";
 
 /**
  * The most days the hourly charts can show: the reader picks 3, 7 or 14 of them (MEDI-301), and
@@ -36,29 +40,6 @@ export const FIELD_DAYS = 14;
  */
 export const TABLE_DAYS = 7;
 export const PHONE_TABLE_DAYS = 5;
-
-/** The zone if the runtime knows it, else UTC, so an odd value from the API can't break the page. */
-export function knownZone(zone: string): string {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: zone });
-    return zone;
-  } catch {
-    return "UTC";
-  }
-}
-
-/** "Thu, Feb 19, 4:30 PM MST", in the given zone so the server's own zone can't change it. */
-export function formatTime(iso: string, zone: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: knownZone(zone),
-    timeZoneName: "short",
-  }).format(new Date(iso));
-}
 
 const degrees = new Intl.NumberFormat("en-US", { maximumFractionDigits: 5 });
 
@@ -75,8 +56,7 @@ export function coordinatesText(point: ApiForecast["point"]): string {
 export function headingName(point: ApiForecast["point"], givenName: string | null = null): string {
   if (givenName) return givenName;
   const name = point.name.trim();
-  if (!name) return coordinatesText(point);
-  return name.split(",")[0]!.trim() || name;
+  return name ? shortPlaceName(name) : coordinatesText(point);
 }
 
 /**
@@ -98,12 +78,6 @@ export function countyAndState(point: ApiForecast["point"]): string {
     .map((part) => part.trim())
     .filter(Boolean)
     .join(", ");
-}
-
-/** When the data was fetched, in the point's zone; null when the API didn't say. */
-export function fetchedTime(forecast: ApiForecast): { iso: string; text: string } | null {
-  const iso = forecast.fetchedAt;
-  return iso ? { iso, text: formatTime(iso, forecast.point.timeZone) } : null;
 }
 
 /**
@@ -132,13 +106,13 @@ export function buildForecastView(
     all.times,
     tableDays.map((d) => d.date),
   );
+  const light = forecastLight(forecast);
   const totals = forecastTotals(forecast, tableDays);
   const models = modelInfos(forecast);
   // The sources name the models in consensus, the ones the shading and the middle use.
   const names = models.filter((m) => m.inConsensus).map((m) => m.name);
   const coordinates = coordinatesText(point);
   const name = headingName(point, givenName);
-  const fetched = fetchedTime(forecast);
   return {
     name,
     /** The place, in full, for Manage and the footer. */
@@ -167,6 +141,11 @@ export function buildForecastView(
     fieldDays,
     /** Night on the charts: each sunset to the next sunrise, in hours from the first (MEDI-301). */
     nights: nightSpans(hourly.times, forecast.daily.sunrise, forecast.daily.sunset),
+    /** Bluebird to Socked in for each hour and date of the charts (MEDI-661). */
+    light: {
+      hours: light.hours.slice(0, hourly.times.length),
+      days: light.days.slice(0, FIELD_DAYS),
+    },
     tableDays,
     /** The table's days added up, raw and adjusted for terrain (MEDI-358); null with no day total. */
     totals,
@@ -191,7 +170,8 @@ export function buildForecastView(
     hasGem: models.some((m) => m.key === "gem"),
     /** NBM came back: the sources say its snow ratio sets the others' snow in cold storms (MEDI-273). */
     hasNbm: models.some((m) => m.key === "nbm"),
-    fetched,
+    /** When Medi got the weather from Open-Meteo (MEDI-756); null when the API didn't say. */
+    forecastAt: forecast.fetchedAt === null ? null : dated("weather", forecast.fetchedAt, zone),
     stale: isStale(forecast.fetchedAt, now),
     source: forecast.source,
     /** The Sources section's links to each model, the point's pages and More forecasts (MEDI-425). */
@@ -205,7 +185,7 @@ export type ForecastView = ReturnType<typeof buildForecastView>;
 export function buildDiscussionView(discussion: ApiDiscussion, zone: string): DiscussionView {
   return {
     office: discussion.officeId,
-    issued: formatTime(discussion.issuedAt, zone),
+    issued: dated("weatherOffice", discussion.issuedAt, zone),
     url: discussion.url,
     sections: discussionSections(discussion.text),
   };

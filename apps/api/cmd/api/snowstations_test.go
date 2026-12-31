@@ -26,6 +26,7 @@ type recordedSnotel struct {
 	mu           sync.Mutex
 	stationCalls int
 	dataCalls    int
+	batchCalls   int
 }
 
 func (r *recordedSnotel) read(name string, out any) {
@@ -59,6 +60,15 @@ func (r *recordedSnotel) GetDailyData(triplet string, _ []string, _, _ string) (
 	if triplet != "713:CO:SNTL" {
 		return []snotel.StationData{}, nil
 	}
+	var out []snotel.StationData
+	r.read("data_red_mountain_measurements.json", &out)
+	return out, nil
+}
+
+func (r *recordedSnotel) GetDailyDataForMap(triplets []string, _ []string, _, _ string) ([]snotel.StationData, error) {
+	r.mu.Lock()
+	r.batchCalls++
+	r.mu.Unlock()
 	var out []snotel.StationData
 	r.read("data_red_mountain_measurements.json", &out)
 	return out, nil
@@ -103,7 +113,7 @@ func TestHandleGetSnowStations_GivenRedMountainPass_ThenStation713FirstWithItsRe
 	want := map[string]any{
 		"id": "713", "name": "Red Mountain Pass", "elevationFeet": 11060.0, "distanceMiles": 0.5,
 		"latitude": 37.89168, "longitude": -107.71389, "url": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713",
-		"date": "2026-12-26", "depthInches": 48.0, "newSnow24hInches": 4.0, "newSnow3dInches": 5.0,
+		"date": "2026-12-26", "readingAt": "2026-12-27T08:00:00Z", "depthInches": 48.0, "newSnow24hInches": 4.0, "newSnow3dInches": 5.0,
 		"newSnow7dInches": 5.0, "waterInches": 12.4, "airTempF": 14.0, "fetchedAt": "2026-12-27T15:00:00Z",
 	}
 	for k, v := range want {
@@ -125,7 +135,7 @@ func TestHandleGetSnowStations_GivenAMissingElement_ThenNullNotZero(t *testing.T
 	}}}
 	_, body := getSnowStations(t, newSnowStationsTestApp(stub), "?latitude=37.8989&longitude=-107.7128")
 	st := body["stations"].([]any)[0].(map[string]any)
-	for _, k := range []string{"depthInches", "newSnow24hInches", "newSnow3dInches", "newSnow7dInches", "waterInches", "airTempF"} {
+	for _, k := range []string{"readingAt", "depthInches", "newSnow24hInches", "newSnow3dInches", "newSnow7dInches", "waterInches", "airTempF"} {
 		if v, has := st[k]; !has || v != nil {
 			t.Errorf("%s = %v (present %v), want null", k, v, has)
 		}

@@ -46,6 +46,10 @@ func (s *stubSnowDepthService) GetNearbyStations(float64, float64) (snowpack.Nea
 	return snowpack.NearbyStations{Stations: s.stations, Unavailable: s.unavailable, Sources: s.sources}, s.err
 }
 
+func (s *stubSnowDepthService) GetMapStations(float64, float64) (snowpack.MapStations, error) {
+	return snowpack.MapStations{Stations: s.stations, Sources: s.sources}, s.err
+}
+
 func (s *stubSnowDepthService) ListStations() ([]snowpack.Station, error) {
 	return nil, s.err
 }

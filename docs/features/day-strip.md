@@ -7,13 +7,14 @@ One in, one out: the strip replaces the "Snow by day" row that sat at the top of
 ## Product
 
 - Heading "14 days, day by day", then a closed "How to read this" (MEDI-707) with one sentence: later days have fewer models, so their range narrows because models drop out, not because they agree. When the API sent today's sunrise and sunset, a quiet line, always in view, says "Today the sun rises at 7:02 AM and sets at 5:48 PM." It is at the far end of the heading's line above 1000 px, and under the heading on narrower screens.
-- One card per day, up to the first 14 dates: 7 across above 1000 px, 5 from 701 to 1000 px. At 700 px and narrower, one row per day at least 48 px tall: weekday and date, the snow range over its bar, the sky word, then high and low (MEDI-707). A row leaves out the snow type, gusts and model count.
+- One card per day, up to the first 14 dates: 7 across above 1000 px, 5 from 701 to 1000 px. At 700 px and narrower, one row per day at least 48 px tall: weekday and date, the snow range over its bar, the sky word, then high and low (MEDI-707), with the light on a line under them. A row leaves out the snow type, gusts and model count.
 - Each card shows:
   - weekday and date, "Fri Feb 20";
   - the snow from the lowest to the highest model, "5–9″", or "No snow" when the highest model has under 0.3″. Under 1″ an end has one decimal ("0.4–2″"); when both ends round alike it is one number ("6″");
   - a thin bar of that range on a fixed 0 to 10″ scale, so days compare at a glance. A range past 10″ stops at the end;
   - one word for the kind of snow under the bar: Wet, Dense, Average, Light or Very light, or "Rain and snow" or "Rain" (MEDI-426). A day with under 0.5″ of average snow and no rain has none. Pressing, focusing or hovering it shows the water, the ratio and the snow in one line; the card itself shows no ratio or water. [Forecast water and the snow math](forecast-water-and-snow-math.md) has the limits;
   - a sky word from the point's hourly weather codes: Snow or Rain when that falls in at least 3 of the day's hours (Snow wins a tie), else the sky seen most between 6 AM and 6 PM (Sunny, Partly cloudy or Cloudy; a tie goes to the cloudier word);
+  - under it, the light and the cloud percent, "Flat light, 80% cloud", with "models split" when the models' cloud is far apart (MEDI-661). [Light](light.md) has the rule. A day with no cloud data has no such line, and keeps its room;
   - the card's middle snow value, which the page keeps beside the range, is the average of those models, not their median;
   - high and low: the middle of the models' daily highs and lows, in °F;
   - peak gust: the middle of the models' highest gust that day, in mph;
@@ -25,10 +26,10 @@ One in, one out: the strip replaces the "Snow by day" row that sat at the top of
 
 ## Architecture
 
-- `apps/web/app/forecast/day-strip.ts` (no React, no clock): `toDayCards` builds the cards from the API's per-model daily values (`partial`, `snowfall`, `high`, `low`, `maxWindGust`) and the point's hourly `conditions.weatherCode`; `daySky`, `snowRangeText`, `snowBar` and `sunTimes` hold the rules. Tested in `day-strip.test.ts`.
+- `apps/web/app/forecast/day-strip.ts` (no React, no clock): `toDayCards` builds the cards from the API's per-model daily values (`partial`, `snowfall`, `high`, `low`, `maxWindGust`) and the point's hourly `conditions.weatherCode`; `daySky`, `snowRangeText`, `snowBar` and `sunTimes` hold the rules; the light comes from `light.ts`. Tested in `day-strip.test.ts`.
 - `apps/web/app/forecast/stake.ts`: `stakeHourOn` picks the hour a chosen day puts the stake on, or null for a day past the charts.
 - `apps/web/app/forecast/stake-link.tsx`: the snow field reports which date its stake is on, and the provider writes a changed day to the address with `history.replaceState`, 200 ms after it settles. The server passes the first date (the address's, else the stake's own) to the field and to the strip.
-- `apps/web/app/forecast/day-strip-view.tsx`: draws the strip. A link can't hold a button, so the day's link holds the date and the snow and CSS stretches it over the card, with the word above it; the rest of the day (sky, temperatures, gusts, models) is that link's description for screen readers.
+- `apps/web/app/forecast/day-strip-view.tsx`: draws the strip. A link can't hold a button, so the day's link holds the date and the snow and CSS stretches it over the card, with the word above it; the rest of the day (sky, light, temperatures, gusts, models) is that link's description for screen readers.
 - `apps/web/lib/medi-api-client.ts` reads the new fields, all optional so an API from before MEDI-275 still reads: daily `high`, `low`, `maxWindGust`, `sunrise`, `sunset`, and `conditions.weatherCode`. A field that is there but the wrong type or length rejects the whole answer, as for every other series.
 - `apps/web/app/forecast/sample.ts`: the test fixture computes the daily values from its hours and makes up weather codes, sunrise and sunset, since the sample has none.
 - `apps/web/app/globals.css` and `forecast/overview.css` (the rows, and a card's spacing): `.day-strip`, `.day-cards` and `.day-card`.

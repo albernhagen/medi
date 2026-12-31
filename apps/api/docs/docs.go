@@ -1108,6 +1108,95 @@ const docTemplate = `{
                 }
             }
         },
+        "/history": {
+            "get": {
+                "description": "One entry per local date, at most 250 days: the last avalanche forecast issued that day for the zone that held the point (danger by elevation band, problems, bottom line, center and link), what the weather models forecast that morning (mean, lowest and highest across the models), the readings of the nearest snow station, and whether an AI summary was kept. A part with nothing stored is null: a day with no stored avalanche forecast has no danger, never Low. Season has figures worked out from the days of the answer. Everything comes from what Medi stored and from the snow station's record; no avalanche center and no weather model is asked.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "history"
+                ],
+                "summary": "Get everything Medi has stored about a point for each day of a date range",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 37.8989,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.7128,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "2026-10-01",
+                        "description": "First local date, YYYY-MM-DD",
+                        "name": "from",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "2027-04-30",
+                        "description": "Last local date, YYYY-MM-DD, included",
+                        "name": "to",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.HistoryResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "a parameter is missing or out of range, or the range is over 250 days",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "too many requests from this account",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "the stored days can't be read now (code history_unavailable), or the day's reads for everyone are used up (code daily_limit)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/invites": {
             "get": {
                 "description": "Returns everyone invited, in the emails' alphabetical order, with the UTC day each last used Medi. Only for the account MEDI_OWNEREMAIL names; with that unset, for nobody.",
@@ -2149,6 +2238,73 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/main.SnowStationsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "latitude or longitude missing or out of range",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "the station sources failed (code source_failed)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/snow/stations/map": {
+            "get": {
+                "description": "Up to 60 active stations that report snow, within 50 miles in a straight line, nearest first: SNOTEL stations and, near British Columbia, the province's Automated Snow Weather Stations (network \"BC snow station\"). Each has its snow depth, the rise in depth over 24 hours (never below 0), snow water equivalent and the reading's date. A value the station did not send is null, never 0. A SNOTEL station with no reading in the last 3 days, or a British Columbia station with none in the last 48 hours, is left out. sources lists each source asked with its credit, and marks it failed when its list or readings could not be fetched; the other source's stations still come back. When no station comes back and SNOTEL's station list or the readings of every station in range failed, the answer is 502. No station in range, as in the eastern US, is an empty list. All SNOTEL readings come from one outside request, kept for 1 hour; one API process makes at most 1,000 of these requests in a UTC day, after which SNOTEL is marked failed. Station lists are cached for 24 hours.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "snow"
+                ],
+                "summary": "Get every snow station within 50 miles of a point, with its latest readings, for a map",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 37.8989,
+                        "description": "Latitude in decimal degrees",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.7128,
+                        "description": "Longitude in decimal degrees",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.SnowStationsMapResponse"
                         }
                     },
                     "400": {
@@ -4547,6 +4703,524 @@ const docTemplate = `{
                 }
             }
         },
+        "main.HistoryAvalanche": {
+            "type": "object",
+            "properties": {
+                "bottomLine": {
+                    "description": "BottomLine is HTML with only basic formatting tags and http(s) links.",
+                    "type": "string"
+                },
+                "center": {
+                    "$ref": "#/definitions/main.HistoryName"
+                },
+                "danger": {
+                    "description": "Danger is null when the forecast doesn't rate the day.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.HistoryDanger"
+                        }
+                    ]
+                },
+                "expiresAt": {
+                    "description": "ExpiresAt is null when the center gave none.",
+                    "type": "string",
+                    "example": "2026-12-07T23:30:00Z"
+                },
+                "issuedAt": {
+                    "type": "string",
+                    "example": "2026-12-06T23:30:00Z"
+                },
+                "problems": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.HistoryProblem"
+                    }
+                },
+                "url": {
+                    "description": "URL is the center's page for the forecast.",
+                    "type": "string",
+                    "example": "https://avalanche.state.co.us/"
+                },
+                "zone": {
+                    "$ref": "#/definitions/main.HistoryName"
+                }
+            }
+        },
+        "main.HistoryDanger": {
+            "type": "object",
+            "properties": {
+                "lower": {
+                    "$ref": "#/definitions/main.AvalancheDangerBandResponse"
+                },
+                "middle": {
+                    "$ref": "#/definitions/main.AvalancheDangerBandResponse"
+                },
+                "upper": {
+                    "$ref": "#/definitions/main.AvalancheDangerBandResponse"
+                }
+            }
+        },
+        "main.HistoryDangerDays": {
+            "type": "object",
+            "properties": {
+                "considerable": {
+                    "type": "integer",
+                    "example": 22
+                },
+                "extreme": {
+                    "type": "integer",
+                    "example": 0
+                },
+                "high": {
+                    "type": "integer",
+                    "example": 4
+                },
+                "low": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "moderate": {
+                    "type": "integer",
+                    "example": 31
+                }
+            }
+        },
+        "main.HistoryDay": {
+            "type": "object",
+            "properties": {
+                "avalanche": {
+                    "description": "Avalanche is the last forecast issued for the day. Null means Medi has none, never low danger.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.HistoryAvalanche"
+                        }
+                    ]
+                },
+                "date": {
+                    "type": "string",
+                    "example": "2026-12-07"
+                },
+                "hasSummary": {
+                    "description": "HasSummary says whether an AI summary was kept for the day.",
+                    "type": "boolean"
+                },
+                "station": {
+                    "$ref": "#/definitions/main.HistoryStationRead"
+                },
+                "weather": {
+                    "$ref": "#/definitions/main.HistoryWeather"
+                }
+            }
+        },
+        "main.HistoryDirection": {
+            "type": "object",
+            "properties": {
+                "meanDegrees": {
+                    "description": "MeanDegrees is null when the models have no common direction.",
+                    "type": "integer",
+                    "example": 270
+                },
+                "models": {
+                    "type": "integer",
+                    "example": 7
+                },
+                "withinDegrees": {
+                    "description": "WithinDegrees is how far the furthest model is from the mean.",
+                    "type": "integer",
+                    "example": 35
+                }
+            }
+        },
+        "main.HistoryDrySpell": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "from": {
+                    "type": "string",
+                    "example": "2026-12-02"
+                },
+                "to": {
+                    "type": "string",
+                    "example": "2026-12-13"
+                }
+            }
+        },
+        "main.HistoryGap": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "type": "string",
+                    "example": "2026-09-01"
+                },
+                "to": {
+                    "type": "string",
+                    "example": "2026-09-30"
+                },
+                "value": {
+                    "type": "string",
+                    "enum": [
+                        "depth",
+                        "newSnow",
+                        "lowTemperature",
+                        "highTemperature"
+                    ],
+                    "example": "depth"
+                }
+            }
+        },
+        "main.HistoryHighDay": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string",
+                    "example": "2026-12-28"
+                },
+                "level": {
+                    "type": "integer",
+                    "example": 4
+                },
+                "rating": {
+                    "type": "string",
+                    "enum": [
+                        "high",
+                        "extreme"
+                    ],
+                    "example": "high"
+                }
+            }
+        },
+        "main.HistoryName": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "example": "CAIC"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Colorado Avalanche Information Center"
+                }
+            }
+        },
+        "main.HistoryProblem": {
+            "type": "object",
+            "properties": {
+                "likelihood": {
+                    "description": "Likelihood is null when the center's value is not one of the scale; likelihoodText then has its words.",
+                    "type": "string",
+                    "example": "likely"
+                },
+                "likelihoodText": {
+                    "type": "string"
+                },
+                "locations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.AvalancheLocationResponse"
+                    }
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Storm Slab"
+                },
+                "rank": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "size": {
+                    "$ref": "#/definitions/main.AvalancheSizeResponse"
+                },
+                "type": {
+                    "description": "Type is the source's own code, such as 4 or stormslab.",
+                    "type": "string",
+                    "example": "stormslab"
+                }
+            }
+        },
+        "main.HistoryProblemRun": {
+            "type": "object",
+            "properties": {
+                "currentDays": {
+                    "description": "CurrentDays is how many days in a row up to the last forecast it has been listed; 0 when that one\ndoesn't list it.",
+                    "type": "integer",
+                    "example": 9
+                },
+                "firstDay": {
+                    "type": "string",
+                    "example": "2026-11-20"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Persistent Slab"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "persistentslab"
+                }
+            }
+        },
+        "main.HistoryResponse": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "description": "Days has one entry per local date, from and to included, oldest first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.HistoryDay"
+                    }
+                },
+                "from": {
+                    "type": "string",
+                    "example": "2026-10-01"
+                },
+                "season": {
+                    "description": "Season is worked out from days, so it covers the range asked for.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.HistorySeason"
+                        }
+                    ]
+                },
+                "station": {
+                    "description": "Station is null unless stationStatus is ok.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.HistoryStation"
+                        }
+                    ]
+                },
+                "stationStatus": {
+                    "description": "StationStatus is ok, none (no station within 25 miles) or failed (its days can't be read now).",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "none",
+                        "failed"
+                    ],
+                    "example": "ok"
+                },
+                "timeZone": {
+                    "description": "TimeZone is the point's IANA time zone. Dates are on its calendar.",
+                    "type": "string",
+                    "example": "America/Denver"
+                },
+                "to": {
+                    "type": "string",
+                    "example": "2027-04-30"
+                },
+                "units": {
+                    "$ref": "#/definitions/main.HistoryUnits"
+                }
+            }
+        },
+        "main.HistorySeason": {
+            "type": "object",
+            "properties": {
+                "dangerDays": {
+                    "$ref": "#/definitions/main.HistoryDangerDays"
+                },
+                "drySpell": {
+                    "description": "DrySpell is the longest run of days with under 0.5 inches of new snow at the station; null when none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/main.HistoryDrySpell"
+                        }
+                    ]
+                },
+                "highDays": {
+                    "description": "HighDays are the days whose highest band was High or Extreme.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.HistoryHighDay"
+                    }
+                },
+                "lastAboveFreezing": {
+                    "description": "LastAboveFreezing is the last day the station's high was above 32 °F; null when none.",
+                    "type": "string",
+                    "example": "2026-12-18"
+                },
+                "problems": {
+                    "description": "Problems are the avalanche problems listed, by first day.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.HistoryProblemRun"
+                    }
+                },
+                "snowfalls": {
+                    "description": "Snowfalls are the largest falls over 3 days at the station, largest first, at most 3 that share no day.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.HistorySnowfall"
+                    }
+                }
+            }
+        },
+        "main.HistorySnowfall": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "type": "string",
+                    "example": "2026-12-26"
+                },
+                "inches": {
+                    "type": "number",
+                    "example": 27
+                },
+                "to": {
+                    "type": "string",
+                    "example": "2026-12-28"
+                }
+            }
+        },
+        "main.HistorySpread": {
+            "type": "object",
+            "properties": {
+                "max": {
+                    "type": "number",
+                    "example": 0.7
+                },
+                "mean": {
+                    "type": "number",
+                    "example": 0.42
+                },
+                "min": {
+                    "type": "number",
+                    "example": 0.2
+                },
+                "models": {
+                    "type": "integer",
+                    "example": 7
+                }
+            }
+        },
+        "main.HistoryStation": {
+            "type": "object",
+            "properties": {
+                "distanceMiles": {
+                    "type": "number",
+                    "example": 0.5
+                },
+                "elevationFeet": {
+                    "type": "number",
+                    "example": 11060
+                },
+                "id": {
+                    "type": "string",
+                    "example": "713"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Red Mountain Pass"
+                },
+                "network": {
+                    "type": "string",
+                    "example": "SNOTEL"
+                },
+                "source": {
+                    "$ref": "#/definitions/main.SnowSeasonSource"
+                },
+                "unavailable": {
+                    "description": "Unavailable are the values the station's network doesn't publish, and for which days.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.HistoryGap"
+                    }
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"
+                }
+            }
+        },
+        "main.HistoryStationRead": {
+            "type": "object",
+            "properties": {
+                "depthInches": {
+                    "type": "number",
+                    "example": 34
+                },
+                "highF": {
+                    "type": "number",
+                    "example": 27
+                },
+                "lowF": {
+                    "type": "number",
+                    "example": 9
+                },
+                "newSnowInches": {
+                    "type": "number",
+                    "example": 6
+                },
+                "waterInches": {
+                    "type": "number",
+                    "example": 8.1
+                }
+            }
+        },
+        "main.HistoryUnits": {
+            "type": "object",
+            "properties": {
+                "distance": {
+                    "type": "string",
+                    "example": "mi"
+                },
+                "elevation": {
+                    "type": "string",
+                    "example": "ft"
+                },
+                "snow": {
+                    "type": "string",
+                    "example": "in"
+                },
+                "temperature": {
+                    "type": "string",
+                    "example": "F"
+                },
+                "water": {
+                    "type": "string",
+                    "example": "in"
+                },
+                "wind": {
+                    "type": "string",
+                    "example": "mph"
+                }
+            }
+        },
+        "main.HistoryWeather": {
+            "type": "object",
+            "properties": {
+                "freezingHighFeet": {
+                    "$ref": "#/definitions/main.HistorySpread"
+                },
+                "freezingLowFeet": {
+                    "$ref": "#/definitions/main.HistorySpread"
+                },
+                "gustMph": {
+                    "$ref": "#/definitions/main.HistorySpread"
+                },
+                "highF": {
+                    "$ref": "#/definitions/main.HistorySpread"
+                },
+                "lowF": {
+                    "$ref": "#/definitions/main.HistorySpread"
+                },
+                "snowInches": {
+                    "$ref": "#/definitions/main.HistorySpread"
+                },
+                "waterInches": {
+                    "$ref": "#/definitions/main.HistorySpread"
+                },
+                "windFrom": {
+                    "$ref": "#/definitions/main.HistoryDirection"
+                },
+                "windMph": {
+                    "$ref": "#/definitions/main.HistorySpread"
+                }
+            }
+        },
         "main.InviteRequest": {
             "type": "object",
             "properties": {
@@ -4653,6 +5327,66 @@ const docTemplate = `{
                         "unknown"
                     ],
                     "example": "worked"
+                }
+            }
+        },
+        "main.MapSnowStation": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "description": "Date is the station's day the readings are from, as on GET /snow/stations.",
+                    "type": "string",
+                    "example": "2026-12-26"
+                },
+                "depthInches": {
+                    "description": "DepthInches is the snow depth.",
+                    "type": "number",
+                    "example": 48
+                },
+                "distanceMiles": {
+                    "description": "DistanceMiles is from the asked point, in a straight line, to one decimal.",
+                    "type": "number",
+                    "example": 0.5
+                },
+                "elevationFeet": {
+                    "description": "ElevationFeet is null when the source gave none.",
+                    "type": "number",
+                    "example": 11060
+                },
+                "id": {
+                    "type": "string",
+                    "example": "713"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 37.89168
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.71389
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Red Mountain Pass"
+                },
+                "network": {
+                    "description": "Network is \"SNOTEL\" or \"BC snow station\".",
+                    "type": "string",
+                    "example": "SNOTEL"
+                },
+                "newSnow24hInches": {
+                    "description": "NewSnow24hInches is the rise in depth over the 24 hours before the reading, never below 0.",
+                    "type": "number",
+                    "example": 4
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"
+                },
+                "waterInches": {
+                    "description": "WaterInches is the snow water equivalent.",
+                    "type": "number",
+                    "example": 12.4
                 }
             }
         },
@@ -5518,6 +6252,11 @@ const docTemplate = `{
                     "type": "number",
                     "example": 5
                 },
+                "readingAt": {
+                    "description": "ReadingAt is when the readings were taken, in UTC: for SNOTEL the midnight that ends Date at the\nstation, for a British Columbia station the hour of its newest depth (or else newest reading). Null\nwhen it is not known.",
+                    "type": "string",
+                    "example": "2026-12-27T08:00:00Z"
+                },
                 "url": {
                     "type": "string",
                     "example": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=713"
@@ -5526,6 +6265,45 @@ const docTemplate = `{
                     "description": "WaterInches is the snow water equivalent.",
                     "type": "number",
                     "example": 12.4
+                }
+            }
+        },
+        "main.SnowStationsMapResponse": {
+            "type": "object",
+            "properties": {
+                "sources": {
+                    "description": "Sources are the sources asked, SNOTEL first, each with its credit and whether it failed this time.\nBritish Columbia's is listed only for a point near the province; its attribution must be shown with\nits stations.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.SnowStationsSource"
+                    }
+                },
+                "stations": {
+                    "description": "Stations has at most 60 entries, nearest first, all within 50 miles. Empty, not an error, when none is.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.MapSnowStation"
+                    }
+                },
+                "units": {
+                    "$ref": "#/definitions/main.SnowStationsMapUnits"
+                }
+            }
+        },
+        "main.SnowStationsMapUnits": {
+            "type": "object",
+            "properties": {
+                "distance": {
+                    "type": "string",
+                    "example": "mi"
+                },
+                "elevation": {
+                    "type": "string",
+                    "example": "ft"
+                },
+                "snow": {
+                    "type": "string",
+                    "example": "in"
                 }
             }
         },
@@ -6275,7 +7053,7 @@ const docTemplate = `{
                     ]
                 },
                 "snowRatioSource": {
-                    "description": "SnowRatioSource says where each hour's snowRatio came from, one per time: \"nbm\" (NBM's own ratio for a\ncold, wet 6-hour block), \"temperature\" (from the models' median temperature) or \"default\" (12, with\nno temperature).",
+                    "description": "SnowRatioSource says where each hour's snowRatio came from, one per time: \"nbm\" (NBM's own ratio for a\ncold, wet 6-hour block), \"temperature\" (from the models' median temperature, up to 6 lower when warm\nwind blows about 400 m above the point) or \"default\" (12, with no temperature).",
                     "type": "array",
                     "items": {
                         "type": "string",

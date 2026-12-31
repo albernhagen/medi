@@ -47,7 +47,7 @@ func daysAt(t *testing.T, r *openmeteo.ForecastAPIResponse, now string) []Glance
 		t.Fatal(err)
 	}
 	fetcher := &fakeFetcher{err: errors.New("must not be called")}
-	service := NewTodayServiceWithProviders(&fakeForecastCache{fresh: r}, fetcher, fixedTimezone("America/Denver"), 16,
+	service := NewTodayServiceWithProviders(&fakeForecastCache{fresh: withUpperAir(r)}, fetcher, fixedTimezone("America/Denver"), 16,
 		slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return at })
 	today, err := service.GetToday(todayPoint)
 	if err != nil {
@@ -187,7 +187,7 @@ func TestGetToday_GivenAnotherElevation_ThenItsDaysHaveItsTemperatureAndTheSameW
 	h.PrecipitationGemSeamless, h.SnowfallGemSeamless = hours(n, 0.05), hours(n, 0)
 	point := todayPoint
 	point.Elevation = types.NewElevationFromFeet(10000)
-	today, err := newTestToday(&fakeForecastCache{fresh: r}, &fakeFetcher{}).GetToday(point, 12000)
+	today, err := newTestToday(&fakeForecastCache{fresh: withUpperAir(r)}, &fakeFetcher{}).GetToday(point, 12000)
 	if err != nil {
 		t.Fatal(err)
 	}

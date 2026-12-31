@@ -121,10 +121,33 @@ function zonesAnswer() {
   return zones;
 }
 
+/** GET /areas/alert-choices: the API's defaults, and more of them for the second place. */
+function alertChoicesAnswer() {
+  const off = { email: false, phone: false };
+  const phone = { email: false, phone: true };
+  const choices = {
+    daily: { email: true, phone: false },
+    danger: { ...phone, level: 4 },
+    avalancheWarning: phone,
+    newForecast: off,
+    snow: { ...off, inches: 6 },
+    weatherWarning: off,
+  };
+  const more = {
+    ...choices,
+    snow: { email: true, phone: true, inches: 12 },
+    weatherWarning: phone,
+  };
+  return {
+    areas: PLACES.map(({ area }, i) => ({ areaId: area.id, choices: i === 0 ? choices : more })),
+  };
+}
+
 /** The routes that answer the same for every place, by path. */
 const COMMON = {
   "/me": () => ({ uid: "browser-test", email: "friend@example.com" }),
   "/areas": () => ({ areas: PLACES.map((place) => place.area) }),
+  "/areas/alert-choices": () => alertChoicesAnswer(),
   "/avalanche/zones": () => zonesAnswer(),
 };
 

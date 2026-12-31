@@ -216,6 +216,7 @@ export function withRunEnding(
           windDirection: cut(m.windDirection),
           snowDepth: cut(m.snowDepth),
           ...(m.freezingLevel ? { freezingLevel: cut(m.freezingLevel) } : {}),
+          ...(m.cloudCover ? { cloudCover: cut(m.cloudCover) } : {}),
         }
       : m,
   );
@@ -319,6 +320,8 @@ export function sampleForecast(sample: ForecastSample = SAMPLE): ApiForecast {
       windGust: cut(get("wind_gusts_10m")),
       windDirection: cut(windDirection),
       snowDepth: cut(get("snow_depth")),
+      // Made up (MEDI-661), since the sample has none: near full cloud while it snows, else half.
+      cloudCover: snowfall.map((v) => (v === null ? null : v > 0 ? 95 : 45)),
       ...(m.id === "GfsSeamless"
         ? { freezingLevel: sampleFreezingLevel(cut(temperature), sample.point.elevationFeet) }
         : {}),

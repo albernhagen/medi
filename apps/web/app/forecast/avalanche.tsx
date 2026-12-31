@@ -30,7 +30,8 @@ import {
   type StepScale,
 } from "./avalanche-forecast";
 import { hasWords, parseCenterHtml, type HtmlNode } from "./center-html";
-import { formatTime } from "./view";
+import { dated } from "./freshness";
+import { FreshnessLine } from "./freshness-line";
 
 type Result = Promise<AvalancheResult | null>;
 
@@ -217,12 +218,20 @@ export function AvalancheFrame({ children }: { children: ReactNode }) {
   );
 }
 
-/** "Issued Wed, Dec 24, 4:30 PM MST. Expires Thu, Dec 25, 4:30 PM MST." with the original's link. */
+/**
+ * "Issued Wed, Dec 24, 4:30 PM MST (3 hours ago), expires Thu, Dec 25, 4:30 PM MST" (MEDI-756). Old once it
+ * has expired, which a page kept open can reach before the server says "No new avalanche forecast since".
+ */
+export function IssuedLine({ forecast, zone }: { forecast: ApiAvalancheForecast; zone: string }) {
+  const { issuedAt, expiresAt } = forecast;
+  return <FreshnessLine what="Issued" at={dated("avalanche", issuedAt, zone, expiresAt)} />;
+}
+
+/** The issue and expiry times with the original's link. */
 function Times({ forecast, zone }: { forecast: ApiAvalancheForecast; zone: string }) {
   return (
     <p className="note quiet">
-      Issued {formatTime(forecast.issuedAt, zone)}.
-      {forecast.expiresAt ? ` Expires ${formatTime(forecast.expiresAt, zone)}.` : null}{" "}
+      <IssuedLine forecast={forecast} zone={zone} />.{" "}
       <a href={forecast.forecastUrl} rel="noreferrer">
         Original forecast
       </a>
@@ -733,8 +742,8 @@ export function AvalancheDetails({
     <CenterSaysFrame>
       <p className="note quiet">
         Word for word from {center}
-        {author && author !== center ? `, by ${author}` : ""}. Issued{" "}
-        {formatTime(forecast.issuedAt, zone)}.{" "}
+        {author && author !== center ? `, by ${author}` : ""}.{" "}
+        <IssuedLine forecast={forecast} zone={zone} />.{" "}
         <a href={forecast.forecastUrl} rel="noreferrer">
           Original forecast
         </a>

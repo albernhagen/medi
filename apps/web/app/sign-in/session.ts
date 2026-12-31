@@ -128,17 +128,12 @@ export type GoogleSettings = {
 };
 
 /**
- * The Google sign-in settings, or undefined when any is missing or MEDI_PUBLIC_URL isn't an https
- * URL (http only for localhost). The redirect URI is built from it, never from the Host header.
+ * The site's origin from MEDI_PUBLIC_URL, or undefined when it is unset or isn't an https URL (http
+ * only for localhost).
  */
-export function googleSettings(
-  env: Record<string, string | undefined>,
-): GoogleSettings | undefined {
+export function publicOrigin(env: Record<string, string | undefined>): string | undefined {
   const publicUrl = env.MEDI_PUBLIC_URL?.trim();
-  const clientId = env.MEDI_GOOGLE_CLIENTID?.trim();
-  const clientSecret = env.MEDI_GOOGLE_CLIENTSECRET?.trim();
-  const firebaseApiKey = env.MEDI_FIREBASE_APIKEY?.trim();
-  if (!publicUrl || !clientId || !clientSecret || !firebaseApiKey) return undefined;
+  if (!publicUrl) return undefined;
   let url: URL;
   try {
     url = new URL(publicUrl);
@@ -147,7 +142,22 @@ export function googleSettings(
   }
   const localHttp = url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
   if (url.protocol !== "https:" && !localHttp) return undefined;
-  return { publicOrigin: url.origin, clientId, clientSecret, firebaseApiKey };
+  return url.origin;
+}
+
+/**
+ * The Google sign-in settings, or undefined when any is missing or MEDI_PUBLIC_URL has no
+ * publicOrigin. The redirect URI is built from it, never from the Host header.
+ */
+export function googleSettings(
+  env: Record<string, string | undefined>,
+): GoogleSettings | undefined {
+  const origin = publicOrigin(env);
+  const clientId = env.MEDI_GOOGLE_CLIENTID?.trim();
+  const clientSecret = env.MEDI_GOOGLE_CLIENTSECRET?.trim();
+  const firebaseApiKey = env.MEDI_FIREBASE_APIKEY?.trim();
+  if (!origin || !clientId || !clientSecret || !firebaseApiKey) return undefined;
+  return { publicOrigin: origin, clientId, clientSecret, firebaseApiKey };
 }
 
 /**
@@ -170,37 +180,55 @@ export function signInMode(env: Record<string, string | undefined>): SignInMode 
 /** Where a signed-in visitor goes when there is no page to go back to (MEDI-97). */
 export const DASHBOARD_PATH = "/areas";
 
+/** The Alerts page (MEDI-585). */
+export const NOTIFICATIONS_PATH = "/notifications";
+
+/** The Alerts page's address, open at one area when there is an id. */
+export function alertsPath(areaId: string | null): string {
+  return areaId === null
+    ? NOTIFICATIONS_PATH
+    : `${NOTIFICATIONS_PATH}?${new URLSearchParams({ area: areaId })}`;
+}
+
+/** The pages a return path may name with or without a query. */
+const RETURN_PAGES: readonly string[] = [DASHBOARD_PATH, NOTIFICATIONS_PATH];
+
 /**
- * The page to go back to after sign-in, or null. Only a forecast address (`/forecast?…`) or the
- * areas dashboard (`/areas`, with or without a query) on this site passes, so it can't name another
- * host (`//evil`, `https:`). It may not hold a backslash, a space or a control character, which
- * some browsers read as a host.
+ * The page to go back to after sign-in, or null. Only a forecast address (`/forecast?…`), the
+ * areas dashboard (`/areas`) or the Alerts page (`/notifications`), the last two with or without a
+ * query, on this site passes, so it can't name another host (`//evil`, `https:`). It may not hold a
+ * backslash, a space or a control character, which some browsers read as a host.
  */
 export function returnPath(value: unknown): string | null {
   const text = Array.isArray(value) ? (value as unknown[])[0] : value;
   if (typeof text !== "string" || text.length > MAX_RETURN_PATH_LENGTH) return null;
-  const forecast = text.startsWith("/forecast?");
-  const areas = text === DASHBOARD_PATH || text.startsWith(`${DASHBOARD_PATH}?`);
-  if (!forecast && !areas) return null;
+  const page = text.startsWith("/forecast?")
+    ? "/forecast"
+    : RETURN_PAGES.find((path) => text === path || text.startsWith(`${path}?`));
+  if (!page) return null;
   // eslint-disable-next-line no-control-regex
   if (/[\\\s\u0000-\u001f\u007f]/.test(text)) return null;
   try {
     const url = new URL(text, "http://medi.invalid");
-    const path = forecast ? "/forecast" : DASHBOARD_PATH;
-    if (url.origin !== "http://medi.invalid" || url.pathname !== path) return null;
+    if (url.origin !== "http://medi.invalid" || url.pathname !== page) return null;
   } catch {
     return null;
   }
   return text;
 }
 
+/** The one public page (MEDI-592, ADR-0243): the marketing page, the same for every visitor. */
+export const PUBLIC_PAGE = "/welcome";
+
 /**
- * The only addresses a visitor without a session may open (MEDI-413, ADR-0143): the sign-in page
- * and its Google routes, its tab icon, and the search box's route, which answers 401 itself. Then
- * the app manifest and its icons (ADR-0212): browsers fetch them without the cookie, and they hold
- * only Medi's name and logo.
+ * The only addresses a visitor without a session may open (MEDI-413, ADR-0143): the public page and
+ * robots.txt (ADR-0243), the sign-in page and its Google routes, its tab icon, and the search box's
+ * route, which answers 401 itself. Then the app manifest and its icons (ADR-0212): browsers fetch
+ * them without the cookie, and they hold only Medi's name and logo.
  */
 const OPEN_PATHS: ReadonlySet<string> = new Set([
+  PUBLIC_PAGE,
+  "/robots.txt",
   "/sign-in",
   "/sign-in/google",
   "/sign-in/callback",
@@ -213,13 +241,17 @@ const OPEN_PATHS: ReadonlySet<string> = new Set([
   "/app-icons/maskable-512.png",
 ]);
 
-/** Where to send a request before any page runs: the sign-in page, or null to let it through. */
+/**
+ * Where to send a request before any page runs, or null to let it through. Without a session, the
+ * home address goes to the public page and any other closed address to sign-in.
+ */
 export function signInRedirect(
   path: string,
   query: string,
   session: string | undefined,
 ): string | null {
   if (session || OPEN_PATHS.has(path)) return null;
+  if (path === "/") return PUBLIC_PAGE;
   return signInPath(`${path}${query}`);
 }
 
@@ -233,8 +265,9 @@ export function readsSession(method: string, path: string): boolean {
 }
 
 /** What the sign-in page calls the page it goes back to. */
-export function returnName(next: string): "this forecast" | "your areas" {
-  return next.startsWith("/forecast?") ? "this forecast" : "your areas";
+export function returnName(next: string): "this forecast" | "your areas" | "your alerts" {
+  if (next.startsWith("/forecast?")) return "this forecast";
+  return next.startsWith(NOTIFICATIONS_PATH) ? "your alerts" : "your areas";
 }
 
 /** The forecast address for a typed point, used as the return path. */

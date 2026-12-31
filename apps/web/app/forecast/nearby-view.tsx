@@ -12,6 +12,7 @@ import { savedAt, type ApiArea } from "../areas/areas";
 import type { ZonesResult } from "../areas/areas-map";
 import { SaveButton, ZoneMap, type Lookup, type SaveAction } from "../areas/zone-map";
 import { pointHref } from "../search/places";
+import { FreshnessLine } from "./freshness-line";
 import { measuredDepthView, type SnowDepthResult } from "./measured-depth";
 import { MeasuredDepth } from "./measured-depth-section";
 import {
@@ -214,7 +215,13 @@ export function StationTable({
                 </a>
               )}
               <span className="station-where">{row.where}</span>
-              {row.dated ? <span className="station-where">{row.dated}</span> : null}
+              <span className="station-where">
+                {row.readAt ? (
+                  <FreshnessLine what="Reading from" at={row.readAt} />
+                ) : (
+                  `Reading from ${row.day}`
+                )}
+              </span>
             </th>
             {row.cells.map((cell, i) => (
               <td key={STATION_COLUMNS[i]} role="cell">

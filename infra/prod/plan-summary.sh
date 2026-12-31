@@ -3,8 +3,9 @@
 # logs are public. Needs TFVARS (the text of terraform.tfvars) and STATE_BUCKET.
 #   pr      (terraform-plan.yml) compares with the last apply
 #   check   (terraform-apply.yml) compares with what is live; sets the outputs `needed` and `plan`
-#   apply   (terraform-apply.yml) plans again and applies, but only if the plan still equals APPROVED;
-#           sets the output `settings` when the services' settings changed
+#   apply   (terraform-apply.yml) plans again and applies, but only if the plan still equals APPROVED,
+#           check's `plan`; sets the output `settings` when the services' settings changed
+# `plan` ends with a fingerprint of every planned value, so that a changed value shows too (ADR-0280).
 set -euo pipefail
 cd "$(dirname "$0")"
 mode="${1:-pr}"
@@ -41,7 +42,6 @@ failed() {
 summary="$(grep -m1 -E '^(Plan:|No changes\.)' "$out" || echo "Only outputs change.")"
 # A name can hold a key, such as an address in google_x.a["me@example.com"].
 changes="$(sed -nE 's/"[^"]*@[^"]*"/"..."/g; s/^  # (.+ (will|must) be .+)$/\1/p; s/^  # (.+ has moved to .+)$/\1/p' "$out")"
-plan="$summary"$'\n'"$changes"
 # Grants, roles and sign-in rules, by resource name.
 access="$(grep -oE '^[^ ]*(_iam_|_workload_identity_)[^ ]*' <<<"$changes" || true)"
 
@@ -63,6 +63,17 @@ echo "${changes:-}"
   fi
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
+if [ "$mode" != pr ]; then
+  INFRA_CODE="$(./infra-code.sh HEAD)"
+  export INFRA_CODE TFVARS
+  # The plan's JSON holds private values, and so can an error about it.
+  fingerprint="$({ terraform show -json "$planned" | node plan-fingerprint.mjs; } 2>/dev/null)" || {
+    echo "::error::The plan's fingerprint couldn't be made, so nothing was applied. The reason isn't shown, because it can quote a private value."
+    exit 1
+  }
+  plan="$summary"$'\n'"$changes"$'\n'"Fingerprint: $fingerprint"
+fi
+
 case "$mode" in
   check)
     needed=true
@@ -75,9 +86,8 @@ case "$mode" in
     } >> "$GITHUB_OUTPUT"
     ;;
   apply)
-    # Bash drops trailing newlines from $(...), and so must both sides here.
-    if [ "$(printf '%s' "$plan")" != "$(printf '%s' "${APPROVED:?}")" ]; then
-      echo "::error::The plan is no longer the one you approved, so nothing was applied. Run this workflow again to see the new one."
+    if [ "$plan" != "${APPROVED:?}" ]; then
+      echo "::error::The plan is no longer the one you approved, so nothing was applied. The newest Terraform apply run needs your approval. If none is waiting, start one with Run workflow."
       exit 1
     fi
     terraform apply -input=false -no-color "$planned" > "$out" 2>&1 || failed apply

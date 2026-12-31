@@ -15,7 +15,9 @@ import {
   type ApiTown,
   type TownForecastResult,
 } from "./town-forecast";
-import { formatTime } from "./view";
+import { dated } from "./freshness";
+import { FreshnessLine } from "./freshness-line";
+import { formatTime } from "./time-text";
 
 type Result = Promise<TownForecastResult | null>;
 
@@ -57,7 +59,8 @@ export function TownForecastText({ town, zone }: { town: ApiTown; zone: string }
       </p>
       <p className="note quiet">
         A valley forecast for the town, not the forecast for the point. Word for word from
-        Environment Canada, in its metric units. Issued {formatTime(town.issuedAt, zone)}.{" "}
+        Environment Canada, in its metric units.{" "}
+        <FreshnessLine what="Issued" at={dated("weatherOffice", town.issuedAt, zone)} />.{" "}
         <a href={town.url} rel="noreferrer">
           Original forecast
         </a>

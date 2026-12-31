@@ -108,8 +108,8 @@ describe("the forecast page's nearby stations and places (MEDI-306)", () => {
     expect(first).toContain("Invented Mesa SNOTEL");
     expect(first).toContain("10,000 ft, 2.4 miles away");
     for (const value of ["44″", "3″", "5″", "9″", "12.4″", "14°F"]) expect(first).toContain(value);
-    // Today's reading has no date; an older one does.
-    expect(first).not.toContain("Reading from");
+    expect(first).toContain("Reading from Wed, Dec 30, 1:00 AM MST");
+    expect(rows[0]).toContain('<time dateTime="2026-12-30T08:00:00Z">');
     const second = plain(rows[1]!);
     expect(second).toContain("Reading from Sun, Dec 27");
     expect(second).toContain("New, 24 hours—no data");

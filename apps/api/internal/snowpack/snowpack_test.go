@@ -48,6 +48,25 @@ type fakeProvider struct {
 	readingErrs  map[string]error
 	readingCalls []string
 	lastElements []string
+
+	// batchCalls are the triplets of each GetDailyDataForMap call, which answers from readings.
+	batchCalls [][]string
+	batchErr   error
+}
+
+func (f *fakeProvider) GetDailyDataForMap(triplets []string, elements []string, begin, end string) ([]snotel.StationData, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.batchCalls = append(f.batchCalls, triplets)
+	f.lastBegin, f.lastEnd, f.lastElements = begin, end, elements
+	if f.batchErr != nil {
+		return nil, f.batchErr
+	}
+	var out []snotel.StationData
+	for _, triplet := range triplets {
+		out = append(out, f.readings[triplet]...)
+	}
+	return out, nil
 }
 
 func (f *fakeProvider) GetDailyData(triplet string, elements []string, begin, end string) ([]snotel.StationData, error) {

@@ -1,8 +1,9 @@
 "use client";
 // When the page's data was loaded, with a Refresh button, near the top of the Areas and forecast
-// pages (MEDI-647). The area page draws the same parts in its header (forecast/area-head.tsx). It also loads the data again, once, when the page is shown again and the data
-// is old. reload.ts decides; this reads the browser and does it. The reload is the app router's
-// refresh, which keeps the scroll position and what the page's components hold, such as the charts'
+// pages (MEDI-647). An area page with a forecast has its own header instead (forecast/area-head.tsx),
+// with the same Refresh and note and the forecast's own time. It also loads the data again, once, when
+// the page is shown again and the data is old. reload.ts decides; this reads the browser and does it.
+// The reload is the app router's refresh, which keeps the scroll position and what the page's components hold, such as the charts'
 // choices and a chosen row. Nothing here tries again by itself after a reload that failed; only the
 // check that Medi can be reached, which comes before a reload, is tried a few times.
 import { useRouter } from "next/navigation";
@@ -146,7 +147,7 @@ export function useReload(loadedAt: string): Reload {
 }
 
 /** "Updated 6:55 AM", or "Tried 6:55 AM" when the page's main data didn't load. */
-export function LoadedTime({
+function LoadedTime({
   loadedAt,
   now,
   failed = false,

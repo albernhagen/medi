@@ -9,6 +9,8 @@ import (
 	"medi/internal/auth/firestoreinvites"
 	"medi/internal/auth/googlekeys"
 	"medi/internal/avalanche"
+	"medi/internal/avalanche/firestorediscussions"
+	"medi/internal/avalanchehistory/firestorehistory"
 	"medi/internal/config"
 	"medi/internal/digest"
 	"medi/internal/digest/firestoreopenmeteo"
@@ -16,8 +18,10 @@ import (
 	"medi/internal/digest/resendmail"
 	"medi/internal/digest/smtpmail"
 	"medi/internal/firestorerest"
+	"medi/internal/forecastcheck/firestorerecords"
 	"medi/internal/forecastscore"
 	"medi/internal/forecastscore/sources"
+	"medi/internal/history"
 	"medi/internal/invites"
 	"medi/internal/location"
 	"medi/internal/placeregistry"
@@ -98,6 +102,9 @@ type App struct {
 	// glanceNow overrides the clock GET /areas/{id}/glance names today's and tomorrow's danger by; nil means
 	// time.Now. Tests set it.
 	glanceNow func() time.Time
+	// historyService serves GET /history from the avalanche forecasts, forecast records and dated summaries in
+	// Firestore and the station history (MEDI-683, ADR-0290). It calls no avalanche center and no Open-Meteo.
+	historyService HistoryService
 	// forecastScoresService serves GET /areas/{id}/forecast-scores: each model's past water forecasts
 	// against the nearest SNOTEL station (MEDI-345, ADR-0160). Its Open-Meteo calls spend from their own
 	// share of the budget, forecastScoresCapShare.
@@ -116,6 +123,9 @@ type App struct {
 	// regionalDiscussionService reads CAIC's Regional Discussion for GET /avalanche/discussion
 	// (MEDI-84, ADR-0068). Nil when caicReaders is empty, so nothing can ask CAIC.
 	regionalDiscussionService avalanche.RegionalDiscussionService
+	// discussionHistory holds past Regional Discussions (MEDI-677, ADR-0257). Read it only through
+	// savedDiscussion, which checks the account. Nil when caicReaders is empty.
+	discussionHistory avalanche.DiscussionStore
 	// caicReaders is MEDI_CAIC_OWNEREMAIL, normalised: the accounts that see the full text
 	// (ADR-0144). Empty means nobody. Never log it.
 	caicReaders []string
@@ -358,6 +368,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	benchmarkSvc := forecastscore.NewService(stations, newBenchmarkMeasuredWater(snotelData, bcClient),
 		sources.Forecasts{Provider: previousRuns}, time.Now)
 
+	stationWater := firestorestationwater.New(fsClient, time.Now)
+
 	app := &App{
 		meService:             meSvc,
 		areasService:          areasSvc,
@@ -390,14 +402,18 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 		adminStatus:      newAdminStatus(cfg, fsClient, logger),
 		snowDepthService: snowDepthSvc,
 		snowSeasonService: snowpack.NewSeasonService(snowDepthSvc, bcClient, abClient,
-			firestorestationwater.New(fsClient, time.Now), logger, cfg.App.UserAgent),
+			stationWater, logger, cfg.App.UserAgent),
+		historyService: history.NewService(firestorehistory.New(fsClient, time.Now), firestorerecords.New(fsClient, time.Now),
+			firestoresummaries.New(fsClient), snowpack.NewHistoryService(snowDepthSvc, bcClient, abClient, stationWater, logger, cfg.App.UserAgent),
+			tzSvc, logger, time.Now),
 		forecastScoresService: scoresSvc,
 		benchmarkScores:       benchmarkSvc,
 	}
 
 	if readers := cfg.CAIC.Readers(); len(readers) > 0 {
 		app.caicReaders = readers
-		app.regionalDiscussionService = avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent)
+		app.discussionHistory = firestorediscussions.New(fsClient)
+		app.regionalDiscussionService = avalanche.NewRegionalDiscussionService(logger, cfg.App.UserAgent, app.discussionHistory)
 	}
 
 	// The summary: Claude's client counts its calls in Firestore, and one stored summary is kept per

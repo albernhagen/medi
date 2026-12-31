@@ -1,7 +1,7 @@
 // The Admin page's Status section (MEDI-609, ADR-0258), apart from Next.js and the network: the port
 // the API client implements and the words for each line. The API's route is in
 // docs/features/admin-status.md.
-import { formatTime } from "../forecast/view";
+import { formatTime } from "../forecast/time-text";
 
 /** The daily jobs, in the page's order, by the name the API gives them. */
 export const JOBS = ["morning_email", "forecast_check", "tomer_video"] as const;

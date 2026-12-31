@@ -63,6 +63,8 @@ type Provider interface {
 	GetDailySnowDepth(triplet, begin, end string) ([]snotel.StationData, error)
 	// GetDailyData returns one station's daily values of several elements in one call.
 	GetDailyData(triplet string, elements []string, begin, end string) ([]snotel.StationData, error)
+	// GetDailyDataForMap returns up to snotel.MaxMapTriplets stations' daily values in one call.
+	GetDailyDataForMap(triplets []string, elements []string, begin, end string) ([]snotel.StationData, error)
 }
 
 // Service answers with measured snow depth near a point.
@@ -81,6 +83,13 @@ type Service interface {
 	// asked, so they can't take a SNOTEL station's place in the nearest MaxNearbyStations. The Areas page
 	// glance uses it, since it labels its station SNOTEL.
 	GetNearbySNOTELStations(latitude, longitude float64) (NearbyStations, error)
+	// GetMapStations returns up to MaxMapStations stations within MapMaxDistanceMiles, nearest first,
+	// SNOTEL and, near British Columbia, the province's (MEDI-810). All SNOTEL readings come from one call.
+	// No station in range is an empty list. A source that failed is marked in Sources while the other's
+	// stations still come back. It returns ErrInvalidLatitude or ErrInvalidLongitude for coordinates out of
+	// range, and any other error when no station came back and SNOTEL's station list or the readings of every
+	// station in range failed.
+	GetMapStations(latitude, longitude float64) (MapStations, error)
 	// ListStations returns the cached station list, so the season service reuses it (MEDI-473).
 	ListStations() ([]Station, error)
 }
@@ -138,6 +147,9 @@ type service struct {
 	stations *ttlcache.Cache[stationList]
 	depths   *ttlcache.Cache[stationDays]
 	readings *ttlcache.Cache[stationReadings]
+	// mapAnswers holds the map's batched SNOTEL answers, and mapCalls counts the calls behind them.
+	mapAnswers *ttlcache.Cache[map[string]StationReadings]
+	mapCalls   *dayCount
 
 	// lastGood is the last station list that came back, served when a refresh fails.
 	mu       sync.Mutex
@@ -177,6 +189,9 @@ func NewServiceWithProviders(provider Provider, bc HourlyNetwork, logger *slog.L
 		stations: ttlcache.New[stationList](1),
 		depths:   ttlcache.New[stationDays](MaxCachedStations),
 		readings: ttlcache.New[stationReadings](MaxCachedStations),
+
+		mapAnswers: ttlcache.New[map[string]StationReadings](maxCachedMapAnswers),
+		mapCalls:   &dayCount{limit: MaxMapCallsPerDay},
 	}
 }
 

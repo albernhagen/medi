@@ -364,6 +364,12 @@ func roundedPoint(p types.ForecastPoint) Point {
 	}
 }
 
+// PointKey names a forecast point in hundredths of a degree, such as 3790_-10771. Unlike ShareKey it has no
+// avalanche zone, which can change from day to day and can't be read back from the share key's hash.
+func PointKey(p Point) string {
+	return fmt.Sprintf("%d_%d", int64(math.Round(p.Latitude*100)), int64(math.Round(p.Longitude*100)))
+}
+
 // ShareKey names the forecast point, its time zone and its avalanche zone, so every area with all three
 // the same shares one summary. The elevation is left out: it comes from USGS or, when USGS is slow, from
 // Open-Meteo, and the two differ by a few meters, which would give one place two summaries. A zone that could not be had is part of the key as its reason.

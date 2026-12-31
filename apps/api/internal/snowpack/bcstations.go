@@ -156,7 +156,7 @@ func mapRecordStations(raw []NetworkStation, network string, zone *time.Location
 
 // mapHourly reads a station's current values: each the newest reading within BCMaxReadingAge of now. found
 // is false when none of them has one. Date is the newest depth's day, or else the newest reading's, in
-// Pacific Standard Time. The new snow is the rise in depth from 24, 72 and 168 hours before the newest
+// Pacific Standard Time, and ReadingAt that reading's hour. The new snow is the rise in depth from 24, 72 and 168 hours before the newest
 // depth, never below 0, and nil when there is no depth then.
 func mapHourly(series StationSeries, now time.Time) (StationReadings, bool) {
 	since := now.Add(-BCMaxReadingAge)
@@ -191,6 +191,7 @@ func mapHourly(series StationSeries, now time.Time) (StationReadings, bool) {
 	}
 	return StationReadings{
 		Date:         dated.Time.In(bcDayZone).Format(dateLayout),
+		ReadingAt:    dated.Time,
 		DepthIn:      valueOf(depth),
 		NewSnow24hIn: rise(24),
 		NewSnow3dIn:  rise(72),

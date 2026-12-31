@@ -79,8 +79,12 @@ type clock struct{ t time.Time }
 func (c *clock) now() time.Time { return c.t }
 
 func newRegional(f *fakeCAIC) (RegionalDiscussionService, *clock) {
+	return newRegionalWithHistory(f, &fakeHistory{}, io.Discard)
+}
+
+func newRegionalWithHistory(f *fakeCAIC, history DiscussionStore, logs io.Writer) (RegionalDiscussionService, *clock) {
 	c := &clock{t: regionalNow}
-	return NewRegionalDiscussionServiceWithProvider(slog.New(slog.NewTextHandler(io.Discard, nil)), f, "medi (+https://example.org/contact)", c.now), c
+	return NewRegionalDiscussionServiceWithProvider(slog.New(slog.NewTextHandler(logs, nil)), f, history, "medi (+https://example.org/contact)", c.now), c
 }
 
 const (

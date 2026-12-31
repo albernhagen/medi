@@ -9,7 +9,9 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `users/{uid}/pushSends/{YYYY-MM-DD}`: the notifications sent to one person that day, at most 200. Written by the API (ADR-0251).
 - `places/{placeId}`: one named point that saved areas point at, shared by all users. Written by the API, the only reader too (ADR-0135).
 - `summaries/{shareKey}`: one AI summary per forecast point, time zone and avalanche zone, with a hash of its inputs. It is replaced when the inputs change and it is at least 6 hours old, or sooner when a new day starts or its avalanche forecast expires or is replaced. It holds no avoid list: that is built from the center's forecast when served. Written by the API (ADR-0084).
-- `summaryDays/{shareKey}_{YYYY-MM-DD}`: a copy of the last AI summary made for one share key on one date in the area's time zone, with its ride and avoid suggestions as shown then, the hash of its inputs and when it was made. Never expires, and no page reads it yet. Written by the API (ADR-0254).
+- `summaryDays/{shareKey}_{YYYY-MM-DD}`: a copy of the last AI summary made for one share key on one date in the area's time zone, with its ride and avoid suggestions as shown then, the hash of its inputs and when it was made. Never expires. Nothing reads the text yet. Written by the API (ADR-0254).
+- `summaryPoints/{point}_{YYYY-MM-DD}`, such as `3790_-10771_2026-12-07`: a day with a copy in `summaryDays` for one point (rounded to 0.01 degrees), with the share key of the last one. Never expires. Written by the API with the copy; `GET /history` reads which dates have one (ADR-0290).
+- `regionalDiscussions/{regionId}_{YYYY-MM-DD}`: CAIC's Regional Discussion for one region and the day it was issued (America/Denver), with its title, issue and expiry times, sanitised text and when Medi saved it. Never expires. Only the accounts `MEDI_CAIC_OWNEREMAIL` names may read it, and no page does yet. Written by the API when it fetches the live text (ADR-0257).
 - `claudeCalls/{YYYY-MM-DD}`: the day's Claude requests, so the daily cap holds across restarts and instances. Written by the API and the video job (ADR-0079).
 - `openMeteoAnswers/{sha256}`: saved Open-Meteo forecast answers. Written by the API, the digest job and the `benchmark` command (ADR-0115).
 - `apiOpenMeteoCalls/{YYYY-MM-DD}`: the API's Open-Meteo calls for the day. Written by the API (ADR-0115).
@@ -27,7 +29,9 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `forecastRecords/{point}_{date}`: what each model forecast for one saved point (rounded to 0.01 degrees) on one date, as daily water and snow for up to 15 days, and wind, temperature, rain and freezing level for that date. Never expires. Written by the `forecastcheck` job from saved forecasts (ADR-0167, ADR-0247).
 - `forecastRecords/benchmark_{site}_{date}`: what each model and ensemble forecast for one benchmark site on one date, for 0 to 14 days ahead. Never expires. Written by the `benchmark` command (ADR-0237).
 - `benchmarkOpenMeteoCalls/{YYYY-MM-DD}`: the `benchmark` command's Open-Meteo calls for the day, at most 450. Written by that command (ADR-0237).
-- `avalancheForecasts/{country}_{center}_{zone}_{valid day}_{issue time}`: one zone's avalanche forecast as issued, for every US and Canadian zone. Only created, never changed; a later issue is a new document. Never expires. Written by the digest job; nothing reads it yet (ADR-0246).
+- `avalancheForecasts/{country}_{center}_{zone}_{valid day}_{issue time}`: one zone's avalanche forecast as issued, for every US and Canadian zone. Only created, never changed; a later issue is a new document. Never expires. Written by the digest job, read by `GET /history` (ADR-0246, ADR-0290).
+- `avalancheZoneTiles/{country}_{south}_{west}_{date}`, such as `US_37_-108_2026-12-07`: the outlines of the avalanche zones inside one square degree on one morning, with each zone's center and ID, as JSON text. It tells which zone held a point that day, because Colorado and Avalanche Canada regroup their zones. Only created, never changed. Never expires. Written by the digest job, read by `GET /history` (ADR-0290).
+- `avalancheBackfills/{country}`, such as `CA`: the next and the last past day to fill in `avalancheForecasts` for that country, back to 2026-10-01. Written and read by the digest job (ADR-0286).
 - `forecastBackfill/{point}`: the past water forecasts for one rounded point; the document existing means the point is done. Written by the digest job (ADR-0182).
 - `measuredWater/{triplet}_{date}`: the water one SNOTEL or British Columbia snow station gained in a day. Written by the digest job (ADR-0148, ADR-0178).
 - `measuredWaterRuns/{date}`: the days already recorded in `measuredWater`. Written by the digest job (ADR-0148).
@@ -42,7 +46,8 @@ Every collection is listed here, one line each. A new collection gets its line h
 - Open-Meteo forecast and ensemble answers, kept an hour, with stale answers served up to 6 hours. The daily Open-Meteo call count is also kept in memory.
 - Avalanche forecasts, NWS discussions, Environment Canada forecasts, Avalanche Canada public reports (refreshed at most every 30 minutes) and CAIC's Regional Discussion.
 - SNOTEL: the station list for 24 hours, one station's depth for an hour.
-- Station history by day: each station's measured days for 30 days, and today's for 3 hours, at most 100 stations of 800 days ([ADR-0272](adr/0272-station-history-by-day.md)). No route uses it yet.
+- Station history by day: each station's measured days for 30 days, and today's for 3 hours, at most 100 stations of 800 days ([ADR-0272](adr/0272-station-history-by-day.md)). `GET /history` uses it.
+- The number of days `GET /history` has read today, for its daily cap (ADR-0290).
 - Per-user request counts for the rate limit. They are correct only with one API instance (ADR-0093).
 
 **Browser:** the light/dark choice is kept in localStorage, and so is the last forecast opened (`medi.lastForecast`: latitude, longitude, saved area id and elevation), which `/forecast` with no point opens again.

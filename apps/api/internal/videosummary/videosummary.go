@@ -70,15 +70,16 @@ func Key(videoID string, p Place) string {
 func Current(v videoforecast.Video, now time.Time) bool { return now.Sub(v.PublishedAt) <= MaxAge }
 
 // CurrentFormat is the version of Content that new summaries are stored with. A stored summary of any other
-// version counts as not written, so raise it when the fields or their meaning change. 0 is the one paragraph
-// of MEDI-408, which had no version (ADR-0273).
-const CurrentFormat = 2
+// version counts as not written, so raise it when the fields, their meaning or what SystemPrompt asks for
+// change. 0 is the one paragraph of MEDI-408, which had no version (ADR-0273); 3 cut filler and repeats from
+// what 2 asked for.
+const CurrentFormat = 3
 
 // Content is what one video says for one place, in plain text. Every field but Takeaway may be empty.
 type Content struct {
 	// Takeaway is the one thing to know. Empty means the video says nothing for the place.
 	Takeaway string
-	// Storms are in date order.
+	// Storms are in date order, but for a last entry of dates he only lists.
 	Storms []Storm
 	// Amounts are the ones he says, each with its place and period.
 	Amounts string
@@ -89,7 +90,8 @@ type Content struct {
 	WindAndTemperature string
 }
 
-// Storm is one storm: its dates, such as "Jan 2 to 4", and what he says of it.
+// Storm is one storm: its dates, such as "Jan 2 to 4", and what he says of it. The dates he only lists may
+// come last as one entry, with "Also listed" as When and the dates as What.
 type Storm struct {
 	When string `json:"when"`
 	What string `json:"what"`

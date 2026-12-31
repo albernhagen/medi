@@ -9,7 +9,7 @@ import {
   type DangerRow,
 } from "./avalanche-forecast";
 import type { ApiAlert } from "./town-forecast";
-import { formatTime } from "./view";
+import { formatTime } from "./time-text";
 
 /** A warning in one line: its name, and how long it runs when the source says. */
 export interface WarningLine {
