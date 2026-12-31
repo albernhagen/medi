@@ -20,8 +20,9 @@ import (
 // real feature, the other stations and every value are made up to cover the edge cases.
 var sampleNow = time.Date(2026, 12, 29, 20, 0, 0, 0, time.UTC)
 
-// source serves the testdata files and counts requests by path.
+// source serves the files in dir and counts requests by path.
 type source struct {
+	dir       string
 	mu        sync.Mutex
 	calls     map[string]int
 	userAgent string
@@ -31,7 +32,7 @@ type source struct {
 
 func newSource(t *testing.T) *source {
 	t.Helper()
-	s := &source{calls: map[string]int{}, fail: map[string]int{}}
+	s := &source{dir: "testdata/", calls: map[string]int{}, fail: map[string]int{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.calls[r.URL.Path]++
@@ -46,7 +47,7 @@ func newSource(t *testing.T) *source {
 		if r.URL.Path == "/stations" {
 			name = "stations.json"
 		}
-		body, err := os.ReadFile("testdata/" + name)
+		body, err := os.ReadFile(s.dir + name)
 		if err != nil {
 			w.WriteHeader(http.StatusNotFound)
 			return
