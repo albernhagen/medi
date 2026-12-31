@@ -14,7 +14,7 @@ No new way in. Two outside sources are now read by the alert check too:
 
 - **Only the title is quoted.** Of a warning, a message carries the source's title, stripped of control characters, cut at 100 characters and escaped in the HTML, and the event's times. Its text is never sent, and the credit links are fixed addresses in the code.
 - **A flood of warnings can't flood a person.** Everything new for an area is one notification and one part of one email, under the check's daily caps. A notification that would be too long ends with how many are left.
-- **No spend.** Snow comes only from a forecast already saved in Firestore. The check holds no Open-Meteo or Claude client.
+- **No spend in the check.** Snow comes only from a forecast already saved in Firestore. The check holds no Open-Meteo or Claude client. The digest saves those forecasts inside its own caps: 60 points a run and 1,500 weighted Open-Meteo calls a day.
 - **Records stay without personal data.** A snow alert's record also holds the inches it told of.
 - **Safety of the content.** The warning is the weather service's, with its name and times. A failed read is logged and never told as "no warnings".
 

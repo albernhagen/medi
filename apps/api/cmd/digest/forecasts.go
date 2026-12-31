@@ -44,6 +44,8 @@ type read struct {
 type forecasts struct {
 	locate func(lat, lon float64) (*types.ForecastPoint, error)
 	build  func(types.ForecastPoint) (*summary.Bundle, error)
+	// fetch gets a point's forecast alone, which saves it for the alert check (snowforecasts.go).
+	fetch func(types.ForecastPoint) error
 	// glance is the area glance's snow and notes for the overview table (MEDI-305). It reads the
 	// forecast build just fetched, from the same cache, so it costs no call; nil leaves the table's
 	// snow as dashes.

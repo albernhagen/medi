@@ -43,9 +43,11 @@
 // MEDI-679, ADR-0320). With -avalanche-samples, demo- projects only, that step
 // reads recorded answers and calls neither avalanche.org nor Avalanche Canada.
 //
-// Right after the emails it runs the alert check that cmd/alerts runs (MEDI-587, ADR-0323), for a minute at
+// Right after the emails it gets a forecast for each area with the snow alert on that has none saved from the
+// last 3 hours, for a minute at most, from the same 60 points a run and Open-Meteo total as the emails (MEDI-589,
+// ADR-0335). Then it runs the alert check that cmd/alerts runs (MEDI-587, ADR-0323), for 2 minutes at
 // most, on the same terms: avalanche alerts by email and phone, and the phone's morning summary when
-// MEDI_PUSH_PRIVATEKEY is set. It calls neither Open-Meteo nor Claude.
+// MEDI_PUSH_PRIVATEKEY is set. The check itself calls neither Open-Meteo nor Claude.
 //
 // Last, it records when it finished and whether it worked, for the owner's Admin page (MEDI-609, ADR-0258);
 // that record never changes the exit code either.
@@ -425,7 +427,8 @@ func newService(s settings) (runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	return nightly{digest: wire(s, a, cond, av), alerts: openAlerts(s, a, cond.avalanche, ""), water: openWater(s, a, bc, cond.locate).run,
+	return nightly{digest: wire(s, a, cond, av), snowForecasts: openSnowForecasts(s, a, cond).run,
+		alerts: openAlerts(s, a, cond.avalanche, ""), water: openWater(s, a, bc, cond.locate).run,
 		snowWater: openSnowWater(s, a, ab).run,
 		backfill:  openBackfill(s, a, cond.budget, cond.locate).run,
 		avalanche: openAvalancheHistory(s, a).run,
@@ -518,8 +521,12 @@ func openForecasts(s settings, client *firestorerest.Client, bc *bcsnow.Client, 
 	builder := summary.NewBuilder(sources, time.Now)
 	atHeights := heights{cfg: cfg, cache: forecastCache, tz: tzSvc, now: time.Now, logger: s.logger}
 	return &forecasts{
-		locate:      locations.GetForecastPoint,
-		build:       builder.Build,
+		locate: locations.GetForecastPoint,
+		build:  builder.Build,
+		fetch: func(p types.ForecastPoint) error {
+			_, err := weatherSvc.GetForecast(p)
+			return err
+		},
 		glance:      func(p types.ForecastPoint) (*weather.Today, error) { return atHeights.glance(p, todaySvc) },
 		heights:     atHeights.hold,
 		avalanche:   avalancheSvc.GetForecast,

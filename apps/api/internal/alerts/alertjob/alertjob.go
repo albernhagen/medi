@@ -134,7 +134,7 @@ func (s savedAreas) List(ctx context.Context, userID string) ([]alertcheck.Area,
 }
 
 // savedSnow adapts the saved Open-Meteo answers to alertcheck.Snow. The daily email's run saved one for each
-// point it showed.
+// point it showed and for each area with the snow alert on.
 type savedSnow struct {
 	answers *firestoreanswers.Store
 	now     func() time.Time

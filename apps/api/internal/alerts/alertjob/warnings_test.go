@@ -88,7 +88,7 @@ func TestWarnings_GivenEachCountrysAnswer_ThenItsWarningsAlone(t *testing.T) {
 	}
 	const oid = "urn:oid:2.49.0.1.840.0."
 	if got, want := read("America/Denver", 37.9, -107.7), []alertcheck.WeatherWarning{{
-		ID: oid + "storm2.001.1", Replaces: []string{oid + "storm0.001.1", oid + "storm1.001.1"}, Kind: "Winter Storm Warning", Level: 3,
+		ID: oid + "storm2.001.1", Replaces: []string{oid + "storm0.001.1", oid + "storm1.001.1"}, Event: "KGJT.WS.W.0012", Kind: "Winter Storm Warning", Level: 3,
 		Name: "Winter Storm Warning", Source: "the National Weather Service", StartsAt: at(t, "2026-12-26T00:00:00Z"), EndsAt: at(t, "2026-12-27T12:00:00Z"),
 	}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("US: got  %+v\nwant %+v", got, want)

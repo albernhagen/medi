@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -32,6 +33,10 @@ type WeatherAlert struct {
 	// Replaces are the ids of the earlier messages this one updates, so a caller that already told someone
 	// about one of them need not do so again. Environment Canada gives none.
 	Replaces []string
+	// EventNumber is NWS's own number for the event, such as "KGJT.WS.W.0012" (office, kind, warning, number). It
+	// is the same in every message about the event, and starts again each year. Empty when NWS gives none, and
+	// from Environment Canada.
+	EventNumber string
 	// Type is warning, watch, advisory or statement. From NWS only warnings and watches are kept.
 	Type string
 	Name string
@@ -179,6 +184,7 @@ func mapNWSAlerts(latitude, longitude float64, resp *nws.AlertsAPIResponse, now 
 		}
 		a := WeatherAlert{
 			ID:          p.ID,
+			EventNumber: nwsEventNumber(p.Parameters.VTEC),
 			Type:        kind,
 			Name:        p.Event,
 			Text:        nwsAlertText(p),
@@ -223,6 +229,19 @@ func mapNWSAlerts(latitude, longitude float64, resp *nws.AlertsAPIResponse, now 
 	})
 	sortByAlertType(alerts)
 	return alerts
+}
+
+// vtecEvent matches a VTEC code whose event goes on: not one cancelled, expired or replaced by another kind.
+var vtecEvent = regexp.MustCompile(`^/[OTEX]\.(?:NEW|CON|EXT|EXA|EXB|ROU|COR)\.([A-Z]{4}\.[A-Z]{2}\.W\.[0-9]{4})\.`)
+
+// nwsEventNumber is the warning's event in its VTEC codes, or "" when there is none that can be read.
+func nwsEventNumber(codes []string) string {
+	for _, code := range codes {
+		if m := vtecEvent.FindStringSubmatch(code); m != nil {
+			return m[1]
+		}
+	}
+	return ""
 }
 
 // isActual is false for NWS's test and exercise messages. A message with no status counts as real.

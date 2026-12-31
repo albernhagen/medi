@@ -33,6 +33,9 @@ type WeatherWarning struct {
 	// empty from a source that doesn't link its messages, as Environment Canada.
 	ID       string
 	Replaces []string
+	// Event is the source's own number for the event, the same in every message about it for as long as it lasts,
+	// though used again a year later. Empty when the source gives none.
+	Event string
 	// Kind names the kind of event the same way in every message about it.
 	Kind string
 	// Level is how bad the source says it is, from 1 to maxWarningLevel; 0 when it doesn't say.
@@ -81,9 +84,12 @@ func DueWeatherWarnings(choices alerts.Choices, list []WeatherWarning, now time.
 	var out []Event
 	for _, w := range list {
 		e := Event{Type: alerts.WeatherWarning, Text: warningText(w, zone), Credit: w.Credit}
-		if w.ID != "" {
+		switch {
+		case w.Event != "":
+			numbered(&e, w, now)
+		case w.ID != "":
 			linked(&e, w)
-		} else {
+		default:
 			byDay(&e, w, now.In(zone))
 		}
 		out = append(out, e)
@@ -91,7 +97,24 @@ func DueWeatherWarnings(choices alerts.Choices, list []WeatherWarning, now time.
 	return out
 }
 
-// linked names a warning by its message. Each message seen is recorded, also one that is old news, so a chain
+// numbered names a warning by its event's number and the month, since the numbers start again each year. It is
+// recorded in each month it holds, and is old news when that was done this month or the last. It needs no chain
+// of messages, which can break: a day's messages come and go between two mornings' checks.
+func numbered(e *Event, w WeatherWarning, now time.Time) {
+	named := func(level int, month time.Time) string {
+		return strings.Join([]string{"event", strconv.Itoa(level), month.Format("2006-01"), w.Event}, "/")
+	}
+	month := time.Date(now.UTC().Year(), now.UTC().Month(), 1, 0, 0, 0, 0, time.UTC)
+	e.ID = named(w.Level, month)
+	e.Seen = e.ID
+	for _, when := range []time.Time{month, month.AddDate(0, -1, 0)} {
+		for _, level := range sameOrWorse(w.Level) {
+			e.ToldBy = append(e.ToldBy, named(level, when))
+		}
+	}
+}
+
+// linked names a warning by its message, for a source that links them but gave no event number. Each message seen is recorded, also one that is old news, so a chain
 // of updates is followed however long it gets. A message under another name, such as a Blizzard Warning in place
 // of a Winter Storm Warning, is another warning.
 func linked(e *Event, w WeatherWarning) {
@@ -110,8 +133,9 @@ func linked(e *Event, w WeatherWarning) {
 
 // byDay names a warning whose source doesn't link its messages. Its kind and level are recorded on each day it
 // holds, and an update is old news when that was done today or yesterday. One the source marks as new is named by
-// when it was published, so a second storm's warning right after the first is told too; it is old news only when
-// a worse one of its kind was told, since it then most likely lowers that one.
+// when it was published and told whatever came before it, so a second storm's warning right after the first is
+// told too, also at a lower level. A lowering that the source marks as new is told as well: better that than a
+// storm nobody hears of.
 func byDay(e *Event, w WeatherWarning, day time.Time) {
 	named := func(level int, when string) string {
 		return strings.Join([]string{"kind", w.Kind, strconv.Itoa(level), when}, "/")
@@ -120,12 +144,11 @@ func byDay(e *Event, w WeatherWarning, day time.Time) {
 	e.ID, e.Seen = named(w.Level, today), named(w.Level, today)
 	if w.NewAt != nil {
 		e.ID = named(w.Level, "new/"+w.NewAt.UTC().Format(time.RFC3339))
+		return
 	}
 	for _, when := range []string{today, yesterday} {
 		for _, level := range sameOrWorse(w.Level) {
-			if w.NewAt == nil || level > w.Level {
-				e.ToldBy = append(e.ToldBy, named(level, when))
-			}
+			e.ToldBy = append(e.ToldBy, named(level, when))
 		}
 	}
 }

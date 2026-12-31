@@ -40,9 +40,12 @@ const (
 	summaryTTL = 4 * time.Hour
 	// morningEnds is the hour in digest.Zone from which no morning summary goes out.
 	morningEnds = 12
-	// maxWarningTime is how long one check may wait for the weather services in all. One request can take 30
-	// seconds and the digest gives the check a minute: a service that hangs must not hold back avalanche alerts.
+	// maxWarningTime is how long one check may wait for the weather services in reads that fail or take slowRead
+	// or longer. One request can take 30 seconds and the digest gives the check 2 minutes: a service that hangs
+	// must not hold back avalanche alerts. Quick answers don't count, or the last areas of a long list would go
+	// without warnings at every check.
 	maxWarningTime = 20 * time.Second
+	slowRead       = time.Second
 )
 
 var errWarningsSlow = errors.New("the weather services took too long; not asking them again in this check")
@@ -218,7 +221,7 @@ type run struct {
 	looks  map[[2]float64]look
 	snows  map[snowPlace]snowLook
 	warned map[[2]float64]warningsLook
-	// warningTime is how long the weather services have taken so far.
+	// warningTime is how long the weather services' failed and slow reads have taken so far.
 	warningTime time.Duration
 }
 
@@ -409,7 +412,9 @@ func (r *run) warnings(a Area) ([]WeatherWarning, error) {
 		}
 		start := r.Now()
 		l.list, l.err = r.Warnings.Warnings(a.Latitude, a.Longitude)
-		r.warningTime += r.Now().Sub(start)
+		if took := r.Now().Sub(start); l.err != nil || took >= slowRead {
+			r.warningTime += took
+		}
 		r.warned[key] = l
 	}
 	return l.list, l.err

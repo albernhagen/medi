@@ -43,8 +43,8 @@ At the cutoff, an area whose forecast is missing says `avalanche forecast not ou
 - At most 20 alert emails a UTC day, inside the 50 that all of Medi's emails share. At most 200 notifications a person a day ([phone notifications](phone-notifications.md)). An alert that a limit stops is logged and tried again by later checks while it still holds.
 - Every send asks the invite list first. Someone taken off it gets nothing.
 - Each point's avalanche forecast is read once a check, however many people saved it, through the avalanche service's own cache (one entry for each US zone).
-- No Open-Meteo or Claude call. A test runs the whole check and fails on a request to any host but Firestore, Resend and the push servers. The avalanche forecasts and weather warnings come from fakes there.
-- A check stops after 4 minutes, or 1 minute inside the digest.
+- No Open-Meteo or Claude call in the check; the digest saves the [snow alert's forecasts](snow-and-weather-alerts.md#limits) before it. A test runs the whole check and fails on a request to any host but Firestore, Resend and the push servers. The avalanche forecasts and weather warnings come from fakes there.
+- A check stops after 4 minutes, or 2 minutes inside the digest.
 
 ## Run it
 
@@ -67,6 +67,6 @@ All in `apps/api`:
 - `internal/alerts/firestorealerts`: the claims, `alertSent` in [data.md](../architecture/data.md).
 - `internal/alerts/alertjob`: wires both to Firestore, Resend, the push servers, the saved Open-Meteo answers and the weather services. `cmd/alerts` and `cmd/digest/alerts.go` use it.
 - `push.Service.Notify` sends to every device of a person. It worked when one push server took it, so a failing second device never makes the first one ring twice.
-- In the digest the check runs right after the emails and shares the run's avalanche forecasts. It logs `alerts: checked` with its counts. When it fails or breaks off, that is logged and the digest's report and exit code stay the same. A push key it can't read turns off only the notifications.
+- In the digest the check runs after the emails and the snow alert's forecasts and shares the run's avalanche forecasts. It logs `alerts: checked` with its counts. When it fails or breaks off, that is logged and the digest's report and exit code stay the same. A push key it can't read turns off only the notifications.
 
 Tests: `alertcheck/rules_test.go` and `alertcheck_test.go` (every rule and sending once, in memory), `alertjob_test.go` (the whole check over a fake Firestore, Resend and push server), `cmd/alerts/main_test.go` and `cmd/digest/alerts_test.go`.

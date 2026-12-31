@@ -15,7 +15,7 @@ import (
 
 // alertsTimeout bounds the alert check (MEDI-587), which runs right after the emails, inside the digest's own
 // 9 minutes.
-const alertsTimeout = time.Minute
+const alertsTimeout = 2 * time.Minute
 
 // alertStep runs the alert check that cmd/alerts runs (ADR-0323). Its failures are logged and change nothing
 // else.

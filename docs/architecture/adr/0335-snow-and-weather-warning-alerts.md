@@ -14,13 +14,16 @@ The alert check ([ADR-0323](0323-avalanche-alerts.md)) sends each event once by 
 
 - **Snow goes by the median of the models**, not the average the pages show, because one high model can pull an average up to the person's amount. It takes at least 3 models. The message gives the lowest to the highest model. This rule and "again when it has grown by half" are Claude's starting values, not Andy's.
 - **A snow alert's record holds the inches it told of** (`inches` in `alertSent`). The day's records are numbered: `{date}/1`, then `{date}/2` once the median is 1.5 times what the first holds. The create stays atomic, so of two checks at once one sends.
-- **National Weather Service: follow the messages.** An update names the messages it replaces ([ADR-0226](0226-nws-warnings-share-the-canadian-alert-type.md)). Every message seen gets a record with its event name and severity, whether it was told or not. A message is old news when one it replaces has a record under the same name at the same or a higher severity.
-- **Environment Canada: go by kind and day.** Its messages have no link to each other. A warning's kind and colour get a record on each day it holds. An update is old news when the same kind has a record of that day or the day before at the same or a higher colour. A message marked "issued" (new) is named by its publish time instead, so a second storm's warning is told; it is old news only when a higher colour of its kind has such a record, since it then most likely lowers that one.
+- **The digest saves the forecasts, not the check.** Its emails read none for an area whose daily email is off, so the snow alert would never go there. After the emails the digest gets one for each area with the snow alert on that has none from the last 3 hours, within the emails' 60 points a run and the digest's daily Open-Meteo total. The check itself still makes no call.
+- **National Weather Service: go by the event's number.** Most warnings carry a code (VTEC) with a number that stays the same over the event's life, such as `KGJT.WS.W.0012`. The number and severity get a record in each month the warning holds, since the numbers start again each year. A message is old news when its event has a record of this month or the last at the same or a higher severity.
+- **Without a number, follow the messages.** An update names the messages it replaces ([ADR-0226](0226-nws-warnings-share-the-canadian-alert-type.md)). Every message seen gets a record with its event name and severity, whether it was told or not. A message is old news when one it replaces has a record under the same name at the same or a higher severity.
+- **Environment Canada: go by kind and day.** Its messages have no link to each other. A warning's kind and colour get a record on each day it holds. An update is old news when the same kind has a record of that day or the day before at the same or a higher colour. A message marked "issued" (new) is named by its publish time instead and always told, so a second storm's warning is told, also at a lower colour.
 - **The kind** is Environment Canada's code (`alert_code`), and the colour its `risk_colour_en`. Where a field is missing, both come from the title: `orange warning - snowfall`. The two names are from memory, since the build could not reach the service.
 
 ## Consequences
 
 - A person can get both "24-hour snow 4 to 8 in" in the morning summary (the likely range) and "2 to 9 in" in the alert (every model).
+- A Canadian warning lowered in a message marked "issued" is told again at its lower colour. A storm nobody hears of would be worse.
 - If the check doesn't run for more than a day, a Canadian warning that still holds is told a second time.
 - In Canada a new warning first seen as an update within a day of another of its kind is missed ([R-MEDI-589](../../security/risks/R-MEDI-589.md)).
 - One more document read for each snow alert that is due, and a few for each new update of a US warning.
@@ -29,5 +32,5 @@ The alert check ([ADR-0323](0323-avalanche-alerts.md)) sends each event once by 
 
 - **The average.** It matches the pages' main number, but models of 2, 2, 3, 3 and 20 in average 6.
 - **Steps instead of the inches told** (6, 9, 13.5 in). It needs no stored number, but going from 8.9 to 9 in would send a second alert.
-- **NWS's event number (VTEC)**, which stays the same over a warning's life. Medi doesn't read it, some warnings have none, and the replaced messages already answer the question.
+- **Only the messages an update names.** The check runs in the morning only. A warning can be replaced several times before the next one, and it isn't known whether the newest message still names the one that was told.
 - **A hash of the warning's name and end time.** An extension changes the end time, so it would be told again.

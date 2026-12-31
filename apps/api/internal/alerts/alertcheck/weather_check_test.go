@@ -2,6 +2,7 @@ package alertcheck_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -165,6 +166,31 @@ func TestRun_GivenAWeatherServiceThatHangs_ThenItIsNotAskedAgainAndAvalancheAler
 	}
 }
 
+func TestRun_GivenManyPointsAndASlowButHealthyService_ThenEveryAreaGetsItsWarning(t *testing.T) {
+	w := newWorld()
+	const points = 100
+	for i := range points {
+		lat := 30 + float64(i)/10
+		w.areas["uid-1"] = append(w.areas["uid-1"], area(fmt.Sprintf("Area %d", i), lat, on{alerts.WeatherWarning: phoneOnly}))
+		w.warnings[lat] = []alertcheck.WeatherWarning{usWarning("A", 3)}
+	}
+	w.warnTakes = 450 * time.Millisecond // 45 seconds in all
+	if r := w.check(t); r != (alertcheck.Report{Notifications: points}) {
+		t.Errorf("%+v after %d reads", r, w.warnReads)
+	}
+}
+
+func TestRun_GivenAWeatherServiceThatAnswersVerySlowly_ThenItIsNotAskedForLong(t *testing.T) {
+	w := newWorld()
+	for i := range 10 {
+		w.areas["uid-1"] = append(w.areas["uid-1"], area(fmt.Sprintf("Area %d", i), 30+float64(i), on{alerts.WeatherWarning: phoneOnly}))
+	}
+	w.warnTakes = 10 * time.Second
+	if r := w.check(t); r != (alertcheck.Report{Failed: 8}) || w.warnReads != 2 {
+		t.Errorf("%+v after %d reads", r, w.warnReads)
+	}
+}
+
 // usWarning is an NWS message at a level, replacing the earlier ones.
 func usWarning(id string, level int, replaces ...string) alertcheck.WeatherWarning {
 	return alertcheck.WeatherWarning{ID: id, Replaces: replaces, Kind: "Winter Storm Warning", Name: "Winter Storm Warning", Level: level, Source: nwsName}
@@ -213,8 +239,29 @@ func TestRun_GivenANationalWeatherServiceWarning_ThenOnceUntilItIsWorse(t *testi
 	})
 }
 
+// Between two mornings' checks a warning can be replaced more than once, and the message told may no longer be
+// among those the newest one names.
+func TestRun_GivenANumberedEventWhoseMessagesAreNoLongerLinked_ThenOnceUntilItIsWorse(t *testing.T) {
+	event := func(number, id string, level int, replaces ...string) []alertcheck.WeatherWarning {
+		w := usWarning(id, level, replaces...)
+		w.Event = number
+		return []alertcheck.WeatherWarning{w}
+	}
+	const storm, next = "KGJT.WS.W.0012", "KGJT.WS.W.0013"
+	morning := func(day int) time.Time { return at(7, 0).AddDate(0, 0, day) }
+	checkWarnings(t, []warningStep{
+		{"new", morning(0), event(storm, "A", 2), once},
+		{"extended twice since, naming only the unseen message", morning(1), event(storm, "C", 2, "B"), none},
+		{"in the new year", morning(2), event(storm, "E", 2, "D"), none},
+		{"worse", morning(3), event(storm, "G", 3, "F"), once},
+		{"lowered", morning(4), event(storm, "I", 2, "H"), none},
+		{"a second storm", morning(5), event(next, "J", 2), once},
+		{"the same number a year later", morning(5).AddDate(1, 0, 0), event(next, "K", 2), once},
+	})
+}
+
 func TestRun_GivenAnEnvironmentCanadaWarning_ThenOnceUntilItIsWorseOrNew(t *testing.T) {
-	first, second := at(6, 30), at(8, 0).AddDate(0, 0, 3)
+	first, second, third := at(6, 30), at(8, 0).AddDate(0, 0, 3), at(8, 0).AddDate(0, 0, 4)
 	one := func(level int, newAt *time.Time) []alertcheck.WeatherWarning {
 		return []alertcheck.WeatherWarning{canadian("snowfall", level, newAt)}
 	}
@@ -229,6 +276,9 @@ func TestRun_GivenAnEnvironmentCanadaWarning_ThenOnceUntilItIsWorseOrNew(t *test
 		{"lowered", next(2, 11), one(1, nil), none},
 		{"a second storm", next(3, 9), one(2, &second), once},
 		{"another kind", next(3, 10), []alertcheck.WeatherWarning{canadian("snowfall", 2, nil), canadian("wind", 1, nil)}, once},
+		{"a third storm, at a lower colour", next(4, 9), one(1, &third), once},
+		{"the same, still marked new", next(4, 10), one(1, &third), none},
+		{"extended", next(5, 9), one(1, nil), none},
 		{"first seen as an update, days later", next(9, 9), one(1, nil), once},
 	})
 }

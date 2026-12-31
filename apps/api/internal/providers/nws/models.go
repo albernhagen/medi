@@ -102,6 +102,14 @@ type AlertProperties struct {
 	Instruction string `json:"instruction"`
 	// References are the earlier messages this one replaces.
 	References []AlertReference `json:"references"`
+	Parameters AlertParameters  `json:"parameters"`
+}
+
+// AlertParameters holds what NWS adds to the protocol's own fields.
+type AlertParameters struct {
+	// VTEC are the event codes, such as "/O.CON.KGJT.WS.W.0012.000000T0000Z-261227T1200Z/" (National Weather
+	// Service Instruction 10-1703). Some alerts have none.
+	VTEC []string `json:"VTEC"`
 }
 
 // AlertReference names an earlier message.

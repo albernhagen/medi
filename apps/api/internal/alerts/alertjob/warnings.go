@@ -56,7 +56,7 @@ func (s warnings) Warnings(latitude, longitude float64) ([]alertcheck.WeatherWar
 				w.Name += " (" + a.Colour + ")"
 			}
 		} else {
-			w.ID, w.Replaces, w.Kind, w.Source = a.ID, a.Replaces, a.Name, "the National Weather Service"
+			w.ID, w.Replaces, w.Event, w.Kind, w.Source = a.ID, a.Replaces, a.EventNumber, a.Name, "the National Weather Service"
 		}
 		out = append(out, w)
 	}

@@ -71,9 +71,10 @@ func TestGetAlerts_GivenAnUpdatedWarningAndOthers_ThenEachInForceComesOnce(t *te
 	}
 	storm.PublishedAt, storm.StartsAt, storm.ExpiresAt, storm.EventEndsAt = nil, nil, nil, nil
 	want := WeatherAlert{
-		ID:       "urn:oid:2.49.0.1.840.0.storm2.001.1",
-		Replaces: []string{"urn:oid:2.49.0.1.840.0.storm0.001.1", "urn:oid:2.49.0.1.840.0.storm1.001.1"},
-		Type:     "warning", Name: "Winter Storm Warning", Status: "continued", Severity: "severe",
+		ID:          "urn:oid:2.49.0.1.840.0.storm2.001.1",
+		Replaces:    []string{"urn:oid:2.49.0.1.840.0.storm0.001.1", "urn:oid:2.49.0.1.840.0.storm1.001.1"},
+		EventNumber: "KGJT.WS.W.0012",
+		Type:        "warning", Name: "Winter Storm Warning", Status: "continued", Severity: "severe",
 		Text: "* WHAT...Heavy snow. Total accumulations 12 to 24 inches.\n\n* WHEN...From 5 PM this afternoon to 5 AM MST Sunday." +
 			"\n\nIf you must travel, keep an extra flashlight, food, and water in your vehicle.",
 		Areas:  []string{"Northwest San Juan Mountains", "Southwest San Juan Mountains"},
@@ -89,6 +90,26 @@ func TestGetAlerts_GivenAnUpdatedWarningAndOthers_ThenEachInForceComesOnce(t *te
 	}
 	if w := alerts[2]; w.Type != "watch" || w.Avalanche {
 		t.Errorf("watch = %+v", w)
+	}
+}
+
+func TestNWSEventNumber_GivenTheEventCodes_ThenTheWarningThatGoesOn(t *testing.T) {
+	const when = ".000000T0000Z-261227T1200Z/"
+	for name, c := range map[string]struct {
+		codes []string
+		want  string
+	}{
+		"none":                       {nil, ""},
+		"unreadable":                 {[]string{"", "WS.W.0012", "/00000.0.ER.000000T0000Z/"}, ""},
+		"new":                        {[]string{"/O.NEW.KGJT.WS.W.0012" + when}, "KGJT.WS.W.0012"},
+		"extended, the same number":  {[]string{"/O.EXT.KGJT.WS.W.0012" + when}, "KGJT.WS.W.0012"},
+		"in place of a watch":        {[]string{"/O.UPG.KGJT.WS.A.0007" + when, "/O.NEW.KGJT.WS.W.0012" + when}, "KGJT.WS.W.0012"},
+		"in place of a lower kind":   {[]string{"/O.CAN.KGJT.WS.W.0012" + when, "/O.NEW.KGJT.BZ.W.0002" + when}, "KGJT.BZ.W.0002"},
+		"a watch has no use for one": {[]string{"/O.CON.KGJT.WS.A.0007" + when}, ""},
+	} {
+		if got := nwsEventNumber(c.codes); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
 }
 
