@@ -5,7 +5,8 @@
 // which uses the same action; this page has no coordinate form, and Rename and Delete are on each
 // area's forecast page (MEDI-317). A map beside the table (above it at 1000 px and narrower) shades
 // each avalanche zone by today's danger, labels each area's pin with its snow range (MEDI-322) and
-// saves a clicked place (MEDI-323). Without JavaScript, loading.tsx sends the browser on to
+// saves a clicked place (MEDI-323). With no areas, a place search takes the table's place, above the
+// map (MEDI-666). Without JavaScript, loading.tsx sends the browser on to
 // /areas-table.
 import type { Metadata } from "next";
 import { Suspense } from "react";

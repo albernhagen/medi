@@ -6,6 +6,8 @@
 // Once saved, it links to the Areas page.
 // When no clear answer came back the area may be saved, so the button goes and the Areas page link
 // takes its place: a second press could save the same point twice.
+// On a phone the button is in a bar fixed to the foot of the screen instead (MEDI-666): the same
+// form's submit button, so both do the same thing. globals.css shows one of the two.
 import { useActionState, useState, type FormEvent } from "react";
 import { DASHBOARD_PATH } from "../sign-in/session";
 import { AddPlaceSheet } from "./add-place-sheet";
@@ -48,6 +50,11 @@ export function SaveAreaFormView({
 }) {
   const saved = state.status === "saved";
   const unconfirmed = state.status === "unconfirmed";
+  const button = (
+    <button type="submit" disabled={pending}>
+      {pending ? "Saving…" : "Save this area"}
+    </button>
+  );
   return (
     <form
       action={action}
@@ -59,9 +66,13 @@ export function SaveAreaFormView({
       <input type="hidden" name="latitude" value={fields.latitude} />
       <input type="hidden" name="longitude" value={fields.longitude} />
       {saved || unconfirmed ? null : (
-        <button type="submit" disabled={pending}>
-          {pending ? "Saving…" : "Save this area"}
-        </button>
+        <>
+          {button}
+          <div className="save-bar">
+            {button}
+            <p>Saved areas are on your Areas page and in the morning email.</p>
+          </div>
+        </>
       )}
       {state.status === "failed" && !pending ? (
         <p className="error" role="alert">

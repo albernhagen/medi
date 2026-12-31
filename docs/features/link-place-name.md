@@ -5,7 +5,7 @@ A place picked from search keeps its name: it heads the forecast page and names 
 ## Product
 
 - Search and a forecast's nearby list open `/forecast?latitude=…&longitude=…&name=Wolf+Creek+Pass`. The name shows in the heading, the browser title and the top bar.
-- **Save this area** saves the area under that name, with or without JavaScript. The [add-place sheet](add-a-place.md) starts on "Save as a new place" with the name filled in, or on a shared place of the same name when there is one within a mile.
+- **Save this area** saves the area under that name, with or without JavaScript. The [add-place sheet](add-a-place.md) starts on "Save as a new area" with the name filled in, or on a shared place of the same name when there is one within a mile.
 - **Order:** a saved area's own name, then the link's name, then the location lookup's name.
 - The quiet line under the heading keeps the lookup's full address.
 - **Rules:** the link's name follows an area name's rules: trimmed, 1 to 60 characters, no control characters. A name that breaks them is ignored whole, and the lookup's name shows. Markup shows as plain text.

@@ -856,7 +856,7 @@ describe("ForecastPage", () => {
 
   it("GivenAWeekInTheTable_WhenOnAPhone_ThenOnlyFiveDaysShowSoNothingScrollsSideways", () => {
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
-    const phone = css.slice(css.lastIndexOf("@media (max-width: 700px)"));
+    const phone = css.slice(css.lastIndexOf("@media (max-width: 700px) {"));
     expect(phone).toMatch(/\.snow-table \.day-late \{\s*display: none;/);
   });
 

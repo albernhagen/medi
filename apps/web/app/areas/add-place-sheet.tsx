@@ -301,7 +301,7 @@ export function AddPlaceSheet({
                 checked={choice === NEW}
                 onChange={() => setChosen(NEW)}
               />
-              <span>Save as a new place</span>
+              <span>Save as a new area</span>
             </label>
           </fieldset>
           {choice === NEW ? newPlace : null}
@@ -426,7 +426,7 @@ export function AddPlaceSheet({
         <div className="place-sheet-body">
           <div>
             <p id={`${id}-step`} className="note quiet">
-              {finished ? "Add a place" : `Add a place, step ${step} of 3`}
+              {finished ? "Save an area" : `Save an area, step ${step} of 3`}
             </p>
             <h2 id={`${id}-heading`} ref={heading} tabIndex={-1}>
               {finished ? "Check what was saved" : TITLES[step]}
@@ -476,7 +476,7 @@ export function AddPlaceSheet({
             </>
           )}
           <p className="visually-hidden" role="status">
-            {saving ? "Saving. Each new place can take a few seconds." : null}
+            {saving ? "Saving. Each new area can take a few seconds." : null}
           </p>
         </div>
       </form>

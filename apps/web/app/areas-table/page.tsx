@@ -24,6 +24,7 @@ export default async function AreasTablePage() {
       fetchedAt={fetchedAt}
       notice={<DailyLimitNotice glances={[...glances.values()]} />}
       map={<AreasMapOff />}
+      hasMap={false}
     />
   );
 }

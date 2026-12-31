@@ -1,6 +1,6 @@
 # Security: header search box
 
-Covers the web side of place search (MEDI-310, ADR-0128): `apps/web/app/search/` (the `/search` results page and the `/search/places` JSON route), `apps/web/app/shell/place-search.tsx`, `apps/web/app/shell/use-my-location.tsx` and `apps/web/lib/places-client.ts`. The API route behind it is in [place search](place-search.md).
+Covers the web side of place search (MEDI-310, ADR-0128): `apps/web/app/search/` (the `/search` results page and the `/search/places` JSON route), `apps/web/app/shell/place-search.tsx` (also in the body of an Areas page with no areas, MEDI-666), `apps/web/app/shell/use-my-location.tsx` and `apps/web/lib/places-client.ts`. The API route behind it is in [place search](place-search.md).
 
 ## Entry points
 

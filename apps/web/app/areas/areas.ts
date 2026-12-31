@@ -95,7 +95,7 @@ export const CREATE_MESSAGES: Record<CreateAreaFailure, string> = {
   invalid_elevation:
     "Medi couldn't use these elevations, so the area wasn't saved. Go to the elevations step, change or remove them, then save.",
   place_not_found:
-    "That place is no longer on Medi, so the area wasn't saved. Go back to the first step and save yours as a new place.",
+    "That place is no longer on Medi, so the area wasn't saved. Go back to the first step and save yours as a new area.",
   // The API may have saved it after the wait ran out, so this doesn't say that it wasn't.
   unavailable:
     "Medi couldn't confirm that this area was saved. If it isn't on your Areas page, open this forecast again in a few minutes and save it.",
