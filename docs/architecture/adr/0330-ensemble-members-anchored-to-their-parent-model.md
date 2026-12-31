@@ -18,7 +18,7 @@ On the snow chart the chance bands sat well below the model lines (MEDI-853). Fo
 ## Decision
 
 - **One split, by temperature.** An hour's snow water is its water times the snow share at the median temperature of the models in consensus: 1 at 32°F or colder, 0 at 38°F or warmer, a straight line between. It applies to every ensemble member and every single model but NBM and RRFS, which keep their own snowfall. At another elevation the same rule reads the temperature there. An hour with no temperature keeps Open-Meteo's split; one with no water value uses the water in its snowfall; one with no snowfall value has none.
-- **Anchor per local day.** For each ensemble and local day, factor = parent's water / ensemble's mean water, over the hours both have, limited to 0.5 to 2.5. It is 1 when either is under 0.05 in. Every member's water that day, and so its snow, is multiplied by it before totals, percentiles and chances. With no parent water for the day the members stay raw.
+- **Anchor per local day.** For each ensemble and local day, factor = parent's water / ensemble's mean water, over the hours both have, limited to 0.5 to 2.5. It is 1 when either is under 0.05 in. Every member's water in those hours, and so its snow, is multiplied by it before totals, percentiles and chances. Hours with no parent water stay raw, so a few hours before the end of the parent's run don't set the rest of that day.
 - **Parents:** GFS ensemble to GFS, ECMWF to ECMWF IFS, GEM to GEM, ECMWF AI to AIFS, GFS AI to AIGFS, as for the station factors.
 - **Station factor after the anchor.** It was fitted to the parent model's water, so it multiplies anchored members, once.
 - **API.** The existing fields now hold the anchored numbers. `daily[].anchorFactor` gives each ensemble's factor, and `rawSnowTotal`, `rawPrecipitationTotal`, `rawSnow` and `rawSnowfall` the raw members' numbers.
@@ -26,7 +26,7 @@ On the snow chart the chance bands sat well below the model lines (MEDI-853). Fo
 
 ## Consequences
 
-- For that storm, with members built to the measured means, the middle of all five ensembles goes from 8.4 in to 11.7 in, against 12.8 in for the mean of the single models in consensus. No live ensemble answer was recorded, so the test's spread across members is made up.
+- For that storm, with members built to the measured means, the middle of all five ensembles goes from 8.4 in to 11.7 in, against 12.8 in for the mean of the single models in consensus. No live ensemble answer was recorded, so the test's spread across members is made up: even, or skewed so the median is 6% under the mean, as in the recorded ECMWF ensemble for December 25 and 26 at Grand Mesa. Skewed, the middle is 12% under the single models. With a median 10% or more under the mean it would miss the 15% goal: the anchor sets each ensemble's mean, not its median.
 - No new Open-Meteo call: the parents' water is in the forecast the page already asked for.
 - An ensemble no longer shows that it disagrees with its parent about the amount. Past about day 7 one model run is a weak guide, so there the anchor can move a good ensemble mean toward a bad run, by at most 2.5 times. The raw numbers are in the answer to check this against measurements.
 - Freezing rain (rain falling through a cold layer at the ground) now counts as snow at 32°F or colder, for every model but NBM and RRFS. Medi is for snow in the mountains, where it is rare.

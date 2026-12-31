@@ -78,7 +78,7 @@ type ProbabilityModel struct {
 // ProbabilityHourly holds one spread per hour. null means no member had a value that hour.
 type ProbabilityHourly struct {
 	// SnowTotal is the snowfall from the first hour to the end of this one, from members anchored to their parent
-	// model: each day, every member's water is multiplied by the day's anchorFactor.
+	// model: every member's water is multiplied by the day's anchorFactor, in the hours the parent has values for.
 	SnowTotal []*ProbabilitySpread `json:"snowTotal"`
 	// PrecipitationTotal is the precipitation, as water, from the first hour to the end of this one, from the
 	// same anchored members.
@@ -110,9 +110,10 @@ type ProbabilitySpread struct {
 // ProbabilityDay gives the chance of each threshold on one local day.
 type ProbabilityDay struct {
 	Date string `json:"date" example:"2026-12-25"`
-	// AnchorFactor is what every member's water was multiplied by this day so that the ensemble's mean water
-	// matches its parent single model's: from 0.5 to 2.5, and 1 when either had under 0.05 in. Left out when the
-	// parent has no water for the day, so its members are the raw ones, and on combined, which mixes them.
+	// AnchorFactor is what every member's water was multiplied by this day, in the hours its parent single model
+	// has water values for, so that the ensemble's mean water there matches the parent's: from 0.5 to 2.5, and 1 when
+	// either had under 0.05 in. Left out when the parent has no water for the day, so its members are the raw
+	// ones, and on combined, which mixes them.
 	AnchorFactor *float64 `json:"anchorFactor,omitempty" example:"1.47"`
 	// Snow is the chance the day's snowfall is at least 1, 6 and 12 inches, from the anchored members.
 	Snow []ProbabilityChance `json:"snow"`
@@ -152,7 +153,7 @@ var probabilityUnits = ProbabilityUnits{Snowfall: "in", Precipitation: "in", Win
 
 // handleGetWeatherProbabilities godoc
 // @Summary Get ensemble percentiles and chances of snow, precipitation and gusts for a point
-// @Description Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. Members are anchored to their parent single model: each day, every member's water is multiplied by one factor (daily anchorFactor, 0.5 to 2.5) that brings the ensemble's mean water to the parent's; it is 1 when either has under 0.05 in. rawSnowTotal, rawPrecipitationTotal, rawSnow and rawSnowfall are the same numbers from the members before that. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio come from the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's anchored water multiplied by its parent model's factor from the point's stored station fit; they equal the unadjusted ones when there is no factor, and adjustment says why. Where a factor applies, each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are left out where none does. Gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.
+// @Description Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. Members are anchored to their parent single model: each day, every member's water is multiplied by one factor (daily anchorFactor, 0.5 to 2.5) that brings the ensemble's mean water to the parent's; it is 1 when either has under 0.05 in, and hours past the end of the parent's run are not multiplied. rawSnowTotal, rawPrecipitationTotal, rawSnow and rawSnowfall are the same numbers from the members before that. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio come from the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's anchored water multiplied by its parent model's factor from the point's stored station fit; they equal the unadjusted ones when there is no factor, and adjustment says why. Where a factor applies, each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are left out where none does. Gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.
 // @Tags weather
 // @Produce json
 // @Param latitude query number true "Latitude in decimal degrees" minimum(-90) maximum(90) example(39.11539)

@@ -2662,7 +2662,7 @@
         },
         "/weather/probabilities": {
             "get": {
-                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. Members are anchored to their parent single model: each day, every member's water is multiplied by one factor (daily anchorFactor, 0.5 to 2.5) that brings the ensemble's mean water to the parent's; it is 1 when either has under 0.05 in. rawSnowTotal, rawPrecipitationTotal, rawSnow and rawSnowfall are the same numbers from the members before that. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio come from the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's anchored water multiplied by its parent model's factor from the point's stored station fit; they equal the unadjusted ones when there is no factor, and adjustment says why. Where a factor applies, each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are left out where none does. Gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.",
+                "description": "Looks up the point, then the GFS, ECMWF, GEM, ECMWF AI and GFS AI ensembles for 14 days, in two Open-Meteo requests. Per model and for all models together (each model weighted equally): the 10th, 25th, 50th, 75th and 90th percentiles per hour of the running snow and precipitation totals and of gusts, and per local day the 10th, 50th and 90th percentiles of the day's snowfall and the chance of at least 1, 6 and 12 inches of snow and of gusts of at least 30 and 50 mph. Only GFS and ECMWF send gusts. Every number carries the member count behind it. Members are anchored to their parent single model: each day, every member's water is multiplied by one factor (daily anchorFactor, 0.5 to 2.5) that brings the ensemble's mean water to the parent's; it is 1 when either has under 0.05 in, and hours past the end of the parent's run are not multiplied. rawSnowTotal, rawPrecipitationTotal, rawSnow and rawSnowfall are the same numbers from the members before that. When one request fails, the other's models still answer. Each call can spend Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances are worked out at that elevation from the same ensembles at the point's own (derived true): each hour's rain or snow split and snow ratio come from the forecast worked out there; water and gusts do not change. No Open-Meteo call is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall: the same, with each member's anchored water multiplied by its parent model's factor from the point's stored station fit; they equal the unadjusted ones when there is no factor, and adjustment says why. Where a factor applies, each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal and adjustedPrecipitationTotal; they are left out where none does. Gusts are not adjusted. The fit is read from storage: it costs no Open-Meteo call.",
                 "produces": [
                     "application/json"
                 ],
@@ -6028,7 +6028,7 @@
                     ]
                 },
                 "anchorFactor": {
-                    "description": "AnchorFactor is what every member's water was multiplied by this day so that the ensemble's mean water\nmatches its parent single model's: from 0.5 to 2.5, and 1 when either had under 0.05 in. Left out when the\nparent has no water for the day, so its members are the raw ones, and on combined, which mixes them.",
+                    "description": "AnchorFactor is what every member's water was multiplied by this day, in the hours its parent single model\nhas water values for, so that the ensemble's mean water there matches the parent's: from 0.5 to 2.5, and 1 when\neither had under 0.05 in. Left out when the parent has no water for the day, so its members are the raw\nones, and on combined, which mixes them.",
                     "type": "number",
                     "example": 1.47
                 },
@@ -6142,7 +6142,7 @@
                     }
                 },
                 "snowTotal": {
-                    "description": "SnowTotal is the snowfall from the first hour to the end of this one, from members anchored to their parent\nmodel: each day, every member's water is multiplied by the day's anchorFactor.",
+                    "description": "SnowTotal is the snowfall from the first hour to the end of this one, from members anchored to their parent\nmodel: every member's water is multiplied by the day's anchorFactor, in the hours the parent has values for.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.ProbabilitySpread"
@@ -7108,7 +7108,7 @@
                     "example": "Red Mountain Pass"
                 },
                 "status": {
-                    "description": "Status is adjusted when at least one model has a factor; no_fit when no station fit is stored for the\npoint; no_factor when the fit has no usable factor for any model; unavailable when the stored fit could\nnot be read. With any status but adjusted, the forecast has no adjusted values and the probabilities'\nadjusted numbers equal the raw ones.",
+                    "description": "Status is adjusted when at least one model has a factor; no_fit when no station fit is stored for the\npoint; no_factor when the fit has no usable factor for any model; unavailable when the stored fit could\nnot be read. With any status but adjusted, the forecast has no adjusted values and the probabilities'\nadjusted numbers equal the unadjusted ones (snow, not rawSnow, which is before the anchor).",
                     "type": "string",
                     "enum": [
                         "adjusted",

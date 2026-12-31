@@ -171,9 +171,10 @@ type Spread struct {
 
 // DayChances gives the chance of each threshold on one local day, and the range of the day's snowfall.
 type DayChances struct {
-	// AnchorFactor is what every member's water was multiplied by that day so that the ensemble's mean water is
-	// its parent model's, from MinAnchorFactor to MaxAnchorFactor; 1 when either had too little to compare. 0
-	// when the parent has no water value for the day, so the members are the raw ones, and for EnsembleAll.
+	// AnchorFactor is what every member's water was multiplied by that day, in the hours the parent model has
+	// water values for, so that the ensemble's mean water there is the parent's. It is from MinAnchorFactor to
+	// MaxAnchorFactor; 1 when either had too little to compare. 0 when the parent has no water value for the
+	// day, so the members are the raw ones, and for EnsembleAll.
 	AnchorFactor float64
 	// Water is the Percentiles of the members' day water totals, in inches, with no station fit applied. The
 	// forecast records keep it (MEDI-367), from raw members (DailyEnsembles); no page shows it. Members is 0
@@ -534,8 +535,8 @@ type memberSeries struct {
 //
 // Each member's water is split into rain and snow and turned into snow as the single models' is (ADR-0109,
 // ADR-0330): by single's temperature and snow ratio for the hour. Then the water, and so its snow, is
-// multiplied by the day's anchor factor, which gives the ensemble its parent model's level. The numbers from
-// the raw members are kept beside those.
+// multiplied by the day's anchor factor, which gives the ensemble its parent model's level; an hour the parent
+// has no water value for stays as it is. The numbers from the raw members are kept beside those.
 //
 // When fit is set, each day's adjusted snowfall and chances, and the adjusted running totals, are worked out
 // from the anchored members' water times their parent model's station factor (MEDI-339, MEDI-633). Without one
@@ -604,16 +605,23 @@ func computeProbabilities(point types.ForecastPoint, resp *openmeteo.EnsembleAPI
 			}
 		}
 		anchors := anchorFactors(raw, parent, dayHours)
-		build := func(factor func(day int) float64) []memberSeries {
+		// anchorAt is 1 for an hour the parent has no water for: the factor was not worked out from it.
+		anchorAt := func(day, hour int) float64 {
+			if anchors[day] == 0 || parent[hour] == nil {
+				return 1
+			}
+			return anchors[day]
+		}
+		build := func(factor func(day, hour int) float64) []memberSeries {
 			return membersSeries(raw, factor, dayHours, covered)
 		}
-		members := build(func(d int) float64 { return factorOrOne(anchors[d]) })
-		rawMembers := build(func(int) float64 { return 1 })
+		members := build(anchorAt)
+		rawMembers := build(func(int, int) float64 { return 1 })
 		adjustedMembers, factor := members, 0.0
 		var adjustedGroups [][]memberSeries // nil without a factor
 		if fit != nil {
 			if f, ok := fit.Factors[ensembleParents[m.ID]]; ok && usableFactor(f) {
-				adjustedMembers, factor = build(func(d int) float64 { return factorOrOne(anchors[d]) * f }), f
+				adjustedMembers, factor = build(func(d, i int) float64 { return anchorAt(d, i) * f }), f
 				adjustedGroups = [][]memberSeries{adjustedMembers}
 				adjusted++
 			} else {
@@ -731,25 +739,17 @@ func anchorFactor(parent, mean float64) float64 {
 	return max(MinAnchorFactor, min(MaxAnchorFactor, parent/mean))
 }
 
-// factorOrOne is the anchor factor members are multiplied by: 1 for a day with none.
-func factorOrOne(anchor float64) float64 {
-	if anchor == 0 {
-		return 1
-	}
-	return anchor
-}
-
-// membersSeries works out each member's totals with its water, and so its snow, multiplied by the day's
-// factor; gusts stay as they are.
-func membersSeries(members []memberHours, factor func(day int) float64, dayHours [][]int, covered []bool) []memberSeries {
+// membersSeries works out each member's totals with its water, and so its snow, multiplied by the factor for
+// the day and hour; gusts stay as they are.
+func membersSeries(members []memberHours, factor func(day, hour int) float64, dayHours [][]int, covered []bool) []memberSeries {
 	out := make([]memberSeries, len(members))
 	add := func(a, b float64) float64 { return a + b }
 	for k, m := range members {
 		n := len(m.water)
 		water, snow := make([]*float64, n), make([]*float64, n)
 		for d, idx := range dayHours {
-			f := factor(d)
 			for _, i := range idx {
+				f := factor(d, i)
 				water[i], snow[i] = times(m.water[i], f), times(m.snow[i], f)
 			}
 		}

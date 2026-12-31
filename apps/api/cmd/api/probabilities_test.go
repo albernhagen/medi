@@ -225,6 +225,10 @@ func TestSwagger_ListsWeatherProbabilitiesWithItsResponseShape(t *testing.T) {
 			t.Errorf("swagger has no %s", want)
 		}
 	}
+	// The adjusted numbers start from the anchored members, so without a factor they equal those, not the raw ones.
+	if !strings.Contains(doc, "equal the unadjusted ones (snow, not rawSnow") || strings.Contains(doc, "equal the raw ones") {
+		t.Error("swagger does not say that the adjusted numbers equal the unadjusted ones when no factor applies")
+	}
 }
 
 // everyModelDoubled is a stored station fit that doubles every model's water.

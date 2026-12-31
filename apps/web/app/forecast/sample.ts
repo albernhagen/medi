@@ -70,9 +70,10 @@ const SAMPLE_MODELS = [
 ] as const;
 
 /**
- * The API's split of the hour's water (ADR-0123): for NBM, rain water is its rain and snow water the
- * rest; for the others, snow water is Open-Meteo's snowfall over 7 and rain water the rest. Never
- * below 0; missing when a value it needs is missing.
+ * About the API's split of the hour's water: for NBM, rain water is its rain and snow water the rest,
+ * as in the API. For the others the API splits by temperature (ADR-0330); here snow water is the
+ * sample's own snowfall over 7, so it matches the snowfall shown, and rain water the rest. Never below
+ * 0; missing when a value it needs is missing.
  */
 function splitWater(
   ownSnow: boolean,

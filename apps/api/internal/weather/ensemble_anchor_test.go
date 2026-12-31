@@ -63,9 +63,9 @@ func probabilitiesFor(t *testing.T, resp *openmeteo.EnsembleAPIResponse, forecas
 
 // stormEnsembles is the five ensembles at Red Mountain Pass for the recorded forecast's hours. No live ensemble
 // answer is recorded for that storm, so it is built from the mean water measured for each on 2026-12-31: NBM's
-// hours scaled to it, spread evenly from 0.4 to 1.6 times across the members, with Open-Meteo's snowfall holding
-// 83% of the GFS members' water.
-func stormEnsembles(forecast *openmeteo.ForecastAPIResponse) *openmeteo.EnsembleAPIResponse {
+// hours scaled to it, with Open-Meteo's snowfall holding 83% of the GFS members' water. spreadOver gives
+// each of n members its water over the ensemble's mean.
+func stormEnsembles(forecast *openmeteo.ForecastAPIResponse, spreadOver func(n int) []float64) *openmeteo.EnsembleAPIResponse {
 	shape, stormWater := forecast.Hourly.PrecipitationNcepNbmConus, 0.0
 	for _, v := range shape {
 		stormWater += *v
@@ -81,14 +81,38 @@ func stormEnsembles(forecast *openmeteo.ForecastAPIResponse) *openmeteo.Ensemble
 		openmeteo.EnsembleKeyGFSAI:   {0.56, 1, 31},
 		openmeteo.EnsembleKeyGEM:     {0.21, 1, 21},
 	} {
-		for k := range e.members {
-			times := e.water / stormWater * (0.4 + 1.2*float64(k)/float64(e.members-1))
+		for k, overMean := range spreadOver(e.members) {
+			times := e.water / stormWater * overMean
 			water, snowfall := scaledColumn(shape, times), scaledColumn(shape, times*e.snowPart*OpenMeteoSnowRatio)
 			columns[memberKey("precipitation", k, key)], columns[memberKey("snowfall", k, key)] = water, snowfall
 		}
 	}
 	return &openmeteo.EnsembleAPIResponse{Timezone: forecast.Timezone,
 		Hourly: openmeteo.EnsembleHourly{Time: forecast.Hourly.Time, Columns: columns}}
+}
+
+// evenSpread is members from 0.4 to 1.6 times the mean, so their median is the mean.
+func evenSpread(n int) []float64 {
+	out := make([]float64, n)
+	for k := range out {
+		out[k] = 0.4 + 1.2*float64(k)/float64(n-1)
+	}
+	return out
+}
+
+// skewedSpread is members with a few wet ones that pull the mean up, as real water is: a lognormal spread.
+func skewedSpread(sigma float64) func(n int) []float64 {
+	return func(n int) []float64 {
+		out := make([]float64, n)
+		for k := range out {
+			out[k] = math.Exp(sigma * math.Sqrt2 * math.Erfinv(2*(float64(k)+0.5)/float64(n)-1))
+		}
+		average := mean(out)
+		for k := range out {
+			out[k] /= average
+		}
+		return out
+	}
 }
 
 func scaledColumn(column []*float64, factor float64) []*float64 {
@@ -123,24 +147,32 @@ func TestProbabilityService_GivenTheRedMountainStorm_ThenTheMiddleOfAllIsWithin1
 		t.Fatalf("single models = %v, want six with a storm", totals)
 	}
 
-	p := probabilitiesFor(t, stormEnsembles(answer), forecast, nil)
+	for name, spreadOver := range map[string]func(int) []float64{
+		"members spread evenly": evenSpread,
+		// The median is 6% under the mean, as in the ECMWF ensemble's recorded answer for December 25 and 26.
+		"members skewed as recorded": skewedSpread(0.36),
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := probabilitiesFor(t, stormEnsembles(answer, spreadOver), forecast, nil)
 
-	// The recording starts an hour before January 2, so hour 48 is the last of January 3.
-	const lastHour = 48
-	if got := p.Hours[lastHour].Format("2006-01-02T15"); got != "2027-01-03T23" {
-		t.Fatalf("hour %d = %s", lastHour, got)
-	}
-	got, raw := p.Combined.SnowTotal[lastHour].Values[2], p.Combined.RawSnowTotal[lastHour].Values[2]
-	t.Logf("single models' mean %.1f in, anchored median %.1f in, raw median %.1f in", want, got, raw)
-	if math.Abs(got-want) > 0.15*want {
-		t.Errorf("All's median storm total = %.2f in, want within 15%% of the single models' mean, %.2f", got, want)
-	}
-	if raw > 0.75*want {
-		t.Errorf("raw members' median = %.2f in, want it well under %.2f, as Andy saw: else the test shows nothing", raw, want)
-	}
-	// GEM's ensemble has a third of its parent's water, so its factor stops at the ceiling.
-	if f := modelByID(t, p, EnsembleGEM).Days[1].AnchorFactor; f != MaxAnchorFactor {
-		t.Errorf("GEM's anchor factor = %v, want the ceiling %v", f, MaxAnchorFactor)
+			// The recording starts an hour before January 2, so hour 48 is the last of January 3.
+			const lastHour = 48
+			if got := p.Hours[lastHour].Format("2006-01-02T15"); got != "2027-01-03T23" {
+				t.Fatalf("hour %d = %s", lastHour, got)
+			}
+			got, raw := p.Combined.SnowTotal[lastHour].Values[2], p.Combined.RawSnowTotal[lastHour].Values[2]
+			t.Logf("single models' mean %.1f in, anchored median %.1f in, raw median %.1f in", want, got, raw)
+			if math.Abs(got-want) > 0.15*want {
+				t.Errorf("All's median storm total = %.2f in, want within 15%% of the single models' mean, %.2f", got, want)
+			}
+			if raw > 0.75*want {
+				t.Errorf("raw members' median = %.2f in, want it well under %.2f, as Andy saw: else the test shows nothing", raw, want)
+			}
+			// GEM's ensemble has a third of its parent's water, so its factor stops at the ceiling.
+			if f := modelByID(t, p, EnsembleGEM).Days[1].AnchorFactor; f != MaxAnchorFactor {
+				t.Errorf("GEM's anchor factor = %v, want the ceiling %v", f, MaxAnchorFactor)
+			}
+		})
 	}
 }
 
@@ -283,6 +315,36 @@ func TestAnchorFactors_GivenAParentThatEndsPartWayThroughADay_ThenOnlyTheHoursBo
 	got := anchorFactors(members, parent, [][]int{{0, 1, 2}, {3}})
 	if len(got) != 2 || !near(got[0], 1.5) || got[1] != 0 {
 		t.Errorf("factors = %v, want 1.5, then none", got)
+	}
+}
+
+func TestProbabilityService_GivenAParentThatEndsPartWayThroughADay_ThenTheHoursAfterItStayRaw(t *testing.T) {
+	// The parent's run ends after 05:00 with 0.25 in for those hours; the members' mean is 0.1 in there.
+	const parentHours = 5
+	forecast := parentForecast(20, map[string]float64{ModelGfsSeamless: 0.05})
+	for i := parentHours; i < 24; i++ {
+		delete(forecast.DailyForecasts[0].HourlyForecasts[i].Precipitation, ModelGfsSeamless)
+	}
+	fits := &fakeStationFits{found: true, fit: goodFit(map[string]float64{ModelGfsSeamless: 2})}
+	p := probabilitiesFor(t, gfsMembers(1, 0.01, 0.03), forecast, fits)
+
+	m := modelByID(t, p, EnsembleGFS)
+	if f := m.Days[0].AnchorFactor; !near(f, 2.5) {
+		t.Errorf("anchor factor = %v, want 2.5 from the hours both have", f)
+	}
+	for k, water := range map[int]float64{0: 0.01, 4: 0.03} {
+		// At 20°F the ratio is 15 to 1.
+		want := water * (parentHours*2.5 + 24 - parentHours)
+		if got := m.PrecipitationTotal[23].Values[k]; !near(got, want) {
+			t.Errorf("percentile %v: water = %v, want %v, scaled for the parent's hours only", Percentiles[k], got, want)
+		}
+		if got := m.Days[0].Snowfall.Values[k]; !near(got, 15*want) {
+			t.Errorf("percentile %v: day snow = %v, want %v", Percentiles[k], got, 15*want)
+		}
+		// The station's factor is for every hour.
+		if got := m.AdjustedPrecipitationTotal[23].Values[k]; !near(got, 2*want) {
+			t.Errorf("percentile %v: adjusted water = %v, want %v", Percentiles[k], got, 2*want)
+		}
 	}
 }
 

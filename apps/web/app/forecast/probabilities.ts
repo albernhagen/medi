@@ -137,7 +137,7 @@ export const ENSEMBLE_GRID_KM = 25;
 
 /** What the snow bands and chances are (MEDI-853): the limits are the API's, in ensemble.go. */
 export const ANCHOR_NOTE =
-  "So the snow bands and chances use members (an ensemble's runs) anchored to their parent model, the single model the ensemble comes from. Each day, Medi multiplies the water in all of an ensemble's runs by one number, from 0.5 to 2.5, to bring their average to the parent's. The parent sets the amount and the runs show the spread. On a day with almost no water, or past the parent's last day, the runs count as they are.";
+  "So the snow bands and chances use members (an ensemble's runs) anchored to their parent model, the single model the ensemble comes from. Each day, Medi multiplies the water in all of an ensemble's runs by one number, from 0.5 to 2.5, to bring their average to the parent's. The parent sets the amount and the runs show the spread. On a day with almost no water, or past the end of the parent's run, the runs count as they are.";
 
 /** The id of the choice that mixes every ensemble's runs. */
 export const COMBINED_ID = "combined";

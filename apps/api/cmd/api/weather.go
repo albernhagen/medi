@@ -92,7 +92,7 @@ type WeatherAdjustment struct {
 	// Status is adjusted when at least one model has a factor; no_fit when no station fit is stored for the
 	// point; no_factor when the fit has no usable factor for any model; unavailable when the stored fit could
 	// not be read. With any status but adjusted, the forecast has no adjusted values and the probabilities'
-	// adjusted numbers equal the raw ones.
+	// adjusted numbers equal the unadjusted ones (snow, not rawSnow, which is before the anchor).
 	Status string `json:"status" enums:"adjusted,no_fit,no_factor,unavailable" example:"adjusted"`
 	// Reason says in a sentence why some or all models have no adjusted values. Left out when every model
 	// with water has them.

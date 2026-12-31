@@ -2530,9 +2530,10 @@ definitions:
         description: AdjustedSnowfall is snowfall with the same adjustment.
       anchorFactor:
         description: |-
-          AnchorFactor is what every member's water was multiplied by this day so that the ensemble's mean water
-          matches its parent single model's: from 0.5 to 2.5, and 1 when either had under 0.05 in. Left out when the
-          parent has no water for the day, so its members are the raw ones, and on combined, which mixes them.
+          AnchorFactor is what every member's water was multiplied by this day, in the hours its parent single model
+          has water values for, so that the ensemble's mean water there matches the parent's: from 0.5 to 2.5, and 1 when
+          either had under 0.05 in. Left out when the parent has no water for the day, so its members are the raw
+          ones, and on combined, which mixes them.
         example: 1.47
         type: number
       date:
@@ -2623,7 +2624,7 @@ definitions:
       snowTotal:
         description: |-
           SnowTotal is the snowfall from the first hour to the end of this one, from members anchored to their parent
-          model: each day, every member's water is multiplied by the day's anchorFactor.
+          model: every member's water is multiplied by the day's anchorFactor, in the hours the parent has values for.
         items:
           $ref: '#/definitions/main.ProbabilitySpread'
         type: array
@@ -3368,7 +3369,7 @@ definitions:
           Status is adjusted when at least one model has a factor; no_fit when no station fit is stored for the
           point; no_factor when the fit has no usable factor for any model; unavailable when the stored fit could
           not be read. With any status but adjusted, the forecast has no adjusted values and the probabilities'
-          adjusted numbers equal the raw ones.
+          adjusted numbers equal the unadjusted ones (snow, not rawSnow, which is before the anchor).
         enum:
         - adjusted
         - no_fit
@@ -6090,15 +6091,16 @@ paths:
         carries the member count behind it. Members are anchored to their parent single
         model: each day, every member''s water is multiplied by one factor (daily
         anchorFactor, 0.5 to 2.5) that brings the ensemble''s mean water to the parent''s;
-        it is 1 when either has under 0.05 in. rawSnowTotal, rawPrecipitationTotal,
-        rawSnow and rawSnowfall are the same numbers from the members before that.
-        When one request fails, the other''s models still answer. Each call can spend
-        Open-Meteo calls, up to the shared daily cap. With elevationFeet, the chances
-        are worked out at that elevation from the same ensembles at the point''s own
-        (derived true): each hour''s rain or snow split and snow ratio come from the
-        forecast worked out there; water and gusts do not change. No Open-Meteo call
-        is made for the other elevation. Each day also has adjustedSnow and adjustedSnowfall:
-        the same, with each member''s anchored water multiplied by its parent model''s
+        it is 1 when either has under 0.05 in, and hours past the end of the parent''s
+        run are not multiplied. rawSnowTotal, rawPrecipitationTotal, rawSnow and rawSnowfall
+        are the same numbers from the members before that. When one request fails,
+        the other''s models still answer. Each call can spend Open-Meteo calls, up
+        to the shared daily cap. With elevationFeet, the chances are worked out at
+        that elevation from the same ensembles at the point''s own (derived true):
+        each hour''s rain or snow split and snow ratio come from the forecast worked
+        out there; water and gusts do not change. No Open-Meteo call is made for the
+        other elevation. Each day also has adjustedSnow and adjustedSnowfall: the
+        same, with each member''s anchored water multiplied by its parent model''s
         factor from the point''s stored station fit; they equal the unadjusted ones
         when there is no factor, and adjustment says why. Where a factor applies,
         each hour also has the percentiles of the adjusted running totals, adjustedSnowTotal
