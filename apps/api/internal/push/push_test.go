@@ -228,6 +228,27 @@ func TestSendTest_GivenTheDaysLimitIsUsed_ThenNothingSentUntilTheNextUTCDay(t *t
 	}
 }
 
+var errCountFailed = errors.New("count failed")
+
+// failCount is a store that works, except that it can't count a send.
+type failCount struct{ *pushtest.Store }
+
+func (failCount) CountSend(context.Context, string, string, int) error { return errCountFailed }
+
+func TestSendTest_GivenTheDaysCountCantBeStored_ThenNothingSent(t *testing.T) {
+	f := newFixture()
+	d := f.add(t, endpoint, "iPhone")
+	svc := push.NewService(push.Options{Store: failCount{f.store}, Pusher: f.pusher, Invites: f.invites,
+		PublicURL: "https://medi.example.com", Now: func() time.Time { return f.now },
+		Logger: slog.New(slog.NewTextHandler(&f.log, nil))})
+	if err := svc.SendTest(context.Background(), friend, d.ID); !errors.Is(err, errCountFailed) {
+		t.Errorf("err = %v, want %v", err, errCountFailed)
+	}
+	if len(f.pusher.sent) != 0 {
+		t.Errorf("%d notifications sent", len(f.pusher.sent))
+	}
+}
+
 func TestSendTest_GivenThePushServerSaysGone_ThenTheDeviceIsDeleted(t *testing.T) {
 	f := newFixture()
 	d := f.add(t, endpoint, "iPhone")
