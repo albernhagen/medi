@@ -54,6 +54,8 @@ func (app *App) registerRoutes() {
 	signedIn.GET("/places/around", app.handleGetPlacesAround)
 	// The shared places within a mile of a point, to offer before saving a new one (MEDI-347, ADR-0135)
 	signedIn.GET("/places/nearby", app.handleGetNearbyPlaces)
+	// The checked list of well-known places, built into the binary (MEDI-840, ADR-0336)
+	signedIn.GET("/places/official", app.handleGetOfficialPlaces)
 
 	// Weather endpoints
 	signedIn.GET("/weather/forecast", app.handleGetWeatherForecast)

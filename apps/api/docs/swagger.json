@@ -1846,6 +1846,73 @@
                 }
             }
         },
+        "/places/official": {
+            "get": {
+                "description": "The checked list of well-known ski areas, passes, peaks and touring and sledding zones. Without a point, every place. With latitude and longitude, the places within radiusMiles in a straight line, nearest first, each with its distance. The list is built into the API: no outside call.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "places"
+                ],
+                "summary": "Official places",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cFirebase ID token\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number",
+                        "example": 37.8986,
+                        "description": "Latitude in decimal degrees; needs longitude",
+                        "name": "latitude",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number",
+                        "example": -107.7123,
+                        "description": "Longitude in decimal degrees; needs latitude",
+                        "name": "longitude",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "type": "number",
+                        "default": 25,
+                        "description": "How far from the point to look, above 0 and at most 100",
+                        "name": "radiusMiles",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.OfficialPlacesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "only one of latitude and longitude, or a point out of range (code invalid_point); a radius out of range (code invalid_radius)",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/places/search": {
             "get": {
                 "description": "Places in the US and Canada whose name matches q, from Photon (OpenStreetMap data). Peaks, passes, ski areas, towns, trailheads and lakes come before streets and shops. A q that reads as \"latitude, longitude\" answers that one point without a search. Each normalised query is cached for 24 hours.",
@@ -5876,6 +5943,78 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/main.NearbyPlace"
+                    }
+                }
+            }
+        },
+        "main.OfficialPlace": {
+            "type": "object",
+            "properties": {
+                "alsoCalled": {
+                    "description": "AlsoCalled is other names people search by. Empty when there are none.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "Skyway"
+                    ]
+                },
+                "country": {
+                    "description": "Country is US or CA.",
+                    "type": "string",
+                    "example": "US"
+                },
+                "distanceMiles": {
+                    "description": "DistanceMiles is from the asked point, in a straight line. Left out when no point was asked about.",
+                    "type": "number",
+                    "example": 0.31
+                },
+                "elevationFeet": {
+                    "type": "number",
+                    "example": 11017
+                },
+                "id": {
+                    "description": "ID never changes and is never used again for another place.",
+                    "type": "string",
+                    "example": "red-mountain-pass-co"
+                },
+                "kind": {
+                    "description": "Kind is one of: peak, pass, ski area, town, trailhead, lake, other.",
+                    "type": "string",
+                    "example": "pass"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 37.898
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -107.713
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Red Mountain Pass"
+                },
+                "region": {
+                    "description": "Region is the mountain region it is in.",
+                    "type": "string",
+                    "example": "San Juans"
+                },
+                "state": {
+                    "type": "string",
+                    "example": "Colorado"
+                }
+            }
+        },
+        "main.OfficialPlacesResponse": {
+            "type": "object",
+            "properties": {
+                "places": {
+                    "description": "Places are every official place or, with a point, those within the radius, nearest first. Empty when none.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/main.OfficialPlace"
                     }
                 }
             }

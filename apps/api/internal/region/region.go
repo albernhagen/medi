@@ -66,6 +66,14 @@ func Of(county, stateName, country string) (in Region, others []Region, ok bool)
 	return in, others, true
 }
 
+// Has reports whether the state or province has a region of exactly this name.
+func Has(name, stateName, country string) bool {
+	return slices.ContainsFunc(table, func(s state) bool {
+		return s.name == stateName && s.country == country &&
+			slices.ContainsFunc(s.regions, func(e entry) bool { return e.Name == name })
+	})
+}
+
 // kindWords say what kind of division a county is, not which one.
 var kindWords = []string{"county", "regional", "district", "municipal", "municipality", "improvement", "of", "the", "no"}
 

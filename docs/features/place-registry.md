@@ -2,6 +2,8 @@
 
 Medi keeps one list of places shared by all users (MEDI-347, [ADR-0135](../architecture/adr/0135-shared-place-registry.md)). A saved area points at a place, so two people who save "Red Mountain Pass" can share one place. Before saving a new point, a client can ask for the places already near it. The web's [add-place sheet](add-a-place.md) reuses one within 0.1 mile or of the same name, and offers one up to a mile from a point pressed on a map (MEDI-349, MEDI-664).
 
+The well-known places with checked names, such as Wolf Creek Pass, are another list, kept in the repo: see [official places](official-places.md).
+
 One in, one out: this adds the `places` data store and the `GET /places/nearby` route. Nothing is replaced: Medi had no shared places before, and areas keep their own documents.
 
 ## Product
