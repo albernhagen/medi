@@ -110,7 +110,7 @@ type RobotsResponse struct {
 	Body       string
 }
 
-// StatusError is a non-200 answer from CAIC's products API.
+// StatusError is a non-200 answer from CAIC's JSON pages.
 type StatusError struct {
 	StatusCode int
 }

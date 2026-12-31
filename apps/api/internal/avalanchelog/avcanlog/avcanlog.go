@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"medi/internal/avalanchelog"
 	"medi/internal/providers/avcan"
@@ -153,17 +152,7 @@ func coordinate(s string, limit float64) (float64, bool) {
 	return f, err == nil && !math.IsNaN(f) && math.Abs(f) <= limit
 }
 
-// text trims a stranger's text, gives it plain line breaks and cuts it to at most limit bytes.
-func text(s string, limit int) string {
-	s = strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
-	if len(s) <= limit {
-		return s
-	}
-	for limit > 0 && !utf8.RuneStart(s[limit]) {
-		limit--
-	}
-	return s[:limit]
-}
+func text(s string, limit int) string { return avalanchelog.CutText(s, limit) }
 
 // codes trims each code and drops the blank ones. Never nil, so an answer has a list.
 func codes(in []string) []string {

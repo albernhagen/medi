@@ -94,6 +94,19 @@ type State struct {
 	// GapFrom and GapTo are days no collection has read, because the source was not read for more than
 	// recentDays. They are read from GapTo back, and both are empty when there is no gap.
 	GapFrom, GapTo string
+	// GapPage, GapSince and the Backfill fields below are the place of a PagedSource, whose history is read
+	// by page. GapPage is the last page read of a gap, 0 when there is none, and GapSince when the
+	// collection that left the gap started. GapTo is then the oldest day read of it, and GapFrom is empty.
+	GapPage  int
+	GapSince time.Time
+	// BackfillPage is the last page the backfill read, 0 before the first. BackfillEmptyAt is when that page
+	// was first found empty, and BackfillDoneAt when the history had been read to its end.
+	BackfillPage    int
+	BackfillEmptyAt time.Time
+	BackfillDoneAt  time.Time
+	// BlockedAt is when the source refused Medi. Nothing is asked of it until a person clears this
+	// (docs/runbooks/caic-readers.md).
+	BlockedAt time.Time
 	// Lease names the collection that is running, until LeaseUntil.
 	Lease      string
 	LeaseUntil time.Time
@@ -104,6 +117,8 @@ type Mark struct {
 	ObservedOn string
 	Hash       string
 	Removed    bool
+	// CollectedAt is when Medi last wrote it.
+	CollectedAt time.Time
 }
 
 // Store keeps the reports and each source's state.
@@ -114,11 +129,13 @@ type Store interface {
 	// may run more than once.
 	UpdateState(ctx context.Context, source string, change func(State) (State, bool)) error
 	// Near returns the reports of every source from one day to another, both included. It returns every one
-	// in the box and may return others close to it, removed ones too.
-	Near(ctx context.Context, box Box, from, to string) ([]Report, error)
+	// in the box and may return others close to it, removed ones too, but never one that access doesn't allow.
+	Near(ctx context.Context, box Box, from, to string, access Access) ([]Report, error)
 	// Marks returns the mark of each of a source's reports from one day to another, both included, by the
 	// source's ID.
 	Marks(ctx context.Context, source, from, to string) (map[string]Mark, error)
+	// MarksOf returns the marks of a source's reports with these IDs, by ID. One that isn't stored has none.
+	MarksOf(ctx context.Context, source string, sourceIDs []string) (map[string]Mark, error)
 	// Save writes the reports, replacing any with the same source and ID.
 	Save(ctx context.Context, reports []Report) error
 	// MarkRemoved sets RemovedAt on a source's reports.
@@ -133,6 +150,12 @@ type Options struct {
 	RecentOnly bool
 	// Wait replaces defaultWait, for tests.
 	Wait time.Duration
+	// Paged is a source that is read page by page. Nil means its reports are never served or collected.
+	Paged PagedSource
+	// PagedOff serves what is stored of Paged and asks the source nothing.
+	PagedOff bool
+	// Sleep replaces the wait between two requests to Paged, for tests.
+	Sleep func(ctx context.Context, d time.Duration) error
 }
 
 // Service answers what was reported near a point.
@@ -150,6 +173,9 @@ type Service struct {
 func NewService(store Store, sources []Source, opts Options) *Service {
 	if opts.Wait <= 0 {
 		opts.Wait = defaultWait
+	}
+	if opts.Sleep == nil {
+		opts.Sleep = sleep
 	}
 	opts.Logger = opts.Logger.With("component", "avalanche-log")
 	return &Service{store: store, sources: sources, opts: opts, running: map[string]chan struct{}{}}
@@ -170,23 +196,44 @@ type Found struct {
 	Credits []Credit
 }
 
+// named is a source of either kind.
+type named interface{ Info() Info }
+
 // Near returns the reports within RadiusKm of a point, dated from days ago to today (UTC). It first
-// collects each source whose last collection is older than 30 minutes, and waits for that at most 10
-// seconds. An error means the store failed; a source that fails only shows in its credit.
-func (s *Service) Near(ctx context.Context, latitude, longitude float64, days int) (Found, error) {
+// collects each source whose last collection is older than 30 minutes, whoever asks, and waits for that at
+// most 10 seconds in all. An error means the store failed; a source that fails only shows in its credit.
+// Without access to a source, the answer is the same as if it had no reports and didn't exist.
+func (s *Service) Near(ctx context.Context, latitude, longitude float64, days int, access Access) (Found, error) {
 	found := Found{Reports: []Nearby{}}
 	from := day(s.opts.Now().UTC().AddDate(0, 0, -days))
+	sources := make([]named, 0, len(s.sources)+1)
 	for _, source := range s.sources {
-		state, err := s.refreshed(ctx, source)
-		if err != nil {
-			return Found{}, fmt.Errorf("avalanche log state: %w", err)
+		sources = append(sources, source)
+	}
+	if s.opts.Paged != nil && s.opts.Paged.Covers(latitude, longitude) {
+		sources = append(sources, s.opts.Paged)
+	} else {
+		// No credit here, so no report either.
+		access = Access{}
+	}
+	states, errs := s.refreshed(ctx, sources)
+	for i, source := range sources {
+		info := source.Info()
+		if !access.Allows(info.ID) {
+			if errs[i] != nil {
+				s.opts.Logger.Error("avalanche log state of a source this answer leaves out could not be read", "source", info.ID, "error", errs[i])
+			}
+			continue
 		}
-		found.Credits = append(found.Credits, Credit{Info: source.Info(), Status: s.status(state, from), CollectedAt: state.CollectedAt})
+		if errs[i] != nil {
+			return Found{}, fmt.Errorf("avalanche log state: %w", errs[i])
+		}
+		found.Credits = append(found.Credits, Credit{Info: info, Status: s.status(states[i], from), CollectedAt: states[i].CollectedAt})
 	}
 	if math.Abs(latitude) > maxLatitude {
 		return found, nil
 	}
-	stored, err := s.store.Near(ctx, boxAround(latitude, longitude, RadiusKm), from, day(s.opts.Now()))
+	stored, err := s.store.Near(ctx, boxAround(latitude, longitude, RadiusKm), from, day(s.opts.Now()), access)
 	if err != nil {
 		return Found{}, fmt.Errorf("avalanche log reports: %w", err)
 	}
@@ -221,6 +268,9 @@ func (s *Service) unread(state State, from string) bool {
 	if state.GapTo > from {
 		return true
 	}
+	if !state.BackfillDoneAt.IsZero() {
+		return false
+	}
 	oldest := state.BackfilledTo
 	if oldest == "" {
 		oldest = recentFrom(state.CollectedAt)
@@ -229,36 +279,42 @@ func (s *Service) unread(state State, from string) bool {
 }
 
 // due reports whether a collection may start: the last is too old, none is running anywhere, and the last
-// failure is a minute past.
+// failure is a minute past. Never for a source that blocked Medi.
 func (s *Service) due(state State) bool {
 	now := s.opts.Now()
-	return !s.fresh(state) && !now.Before(state.LeaseUntil) && (state.FailedAt.IsZero() || now.Sub(state.FailedAt) >= retryAfter)
+	return state.BlockedAt.IsZero() && !s.fresh(state) && !now.Before(state.LeaseUntil) && (state.FailedAt.IsZero() || now.Sub(state.FailedAt) >= retryAfter)
 }
 
-// refreshed returns the source's state after a collection, when one was due.
-func (s *Service) refreshed(ctx context.Context, source Source) (State, error) {
-	id := source.Info().ID
-	state, err := s.store.State(ctx, id)
-	if err != nil || s.fresh(state) {
-		return state, err
+// refreshed returns each source's state after its collection, when one was due. They run at the same time,
+// so the wait is one wait.
+func (s *Service) refreshed(ctx context.Context, sources []named) ([]State, []error) {
+	states, errs := make([]State, len(sources)), make([]error, len(sources))
+	running := make([]<-chan struct{}, len(sources))
+	for i, source := range sources {
+		states[i], errs[i] = s.store.State(ctx, source.Info().ID)
+		_, paged := source.(PagedSource)
+		if errs[i] == nil && !(paged && s.opts.PagedOff) && !s.fresh(states[i]) {
+			running[i] = s.collecting(source, s.due(states[i]))
+		}
 	}
-	done := s.collecting(source, s.due(state))
-	if done == nil {
-		return state, nil
+	wait, cancel := context.WithTimeout(ctx, s.opts.Wait)
+	defer cancel()
+	for i, done := range running {
+		if done == nil {
+			continue
+		}
+		select {
+		case <-done:
+		case <-wait.Done():
+		}
+		states[i], errs[i] = s.store.State(ctx, sources[i].Info().ID)
 	}
-	timer := time.NewTimer(s.opts.Wait)
-	defer timer.Stop()
-	select {
-	case <-done:
-	case <-timer.C:
-	case <-ctx.Done():
-	}
-	return s.store.State(ctx, id)
+	return states, errs
 }
 
 // collecting returns the channel of this process's running collection, starting one when start is true.
 // Nil when there is none. The collection doesn't end with the read that started it.
-func (s *Service) collecting(source Source, start bool) <-chan struct{} {
+func (s *Service) collecting(source named, start bool) <-chan struct{} {
 	id := source.Info().ID
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -286,8 +342,8 @@ func (s *Service) collecting(source Source, start bool) <-chan struct{} {
 	return done
 }
 
-// collect is one collection: the last days again, then some older months, of a gap first.
-func (s *Service) collect(source Source) {
+// collect is one collection: the newest reports again, then some older ones, of a gap first.
+func (s *Service) collect(source named) {
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	defer cancel()
 	id := source.Info().ID
@@ -296,7 +352,9 @@ func (s *Service) collect(source Source) {
 	lease := rand.Text()
 
 	claimed := false
+	var before State
 	err := s.store.UpdateState(ctx, id, func(state State) (State, bool) {
+		before = state
 		if claimed = s.due(state); claimed {
 			state.Lease, state.LeaseUntil = lease, started.Add(leaseFor)
 		}
@@ -310,22 +368,36 @@ func (s *Service) collect(source Source) {
 		return
 	}
 
-	if err := s.collectRecent(ctx, source, started); err != nil {
+	switch source := source.(type) {
+	case Source:
+		err = s.collectDays(ctx, source, lease, started)
+	case PagedSource:
+		err = s.collectPages(ctx, source, lease, before, started)
+	}
+	switch {
+	case errors.Is(err, ErrBlocked):
+		s.block(id, err)
+	case err != nil:
 		logger.Error("avalanche collection failed; serving what is stored", "error", err)
 		s.update(id, lease, func(state *State) { state.FailedAt, state.LeaseUntil = s.opts.Now(), time.Time{} })
-		return
+	default:
+		s.update(id, lease, func(state *State) { state.LeaseUntil = time.Time{} })
+	}
+}
+
+// collectDays reads a source's last days again, then some older months.
+func (s *Service) collectDays(ctx context.Context, source Source, lease string, started time.Time) error {
+	if err := s.collectRecent(ctx, source, started); err != nil {
+		return err
 	}
 	var state State
-	if !s.update(id, lease, func(stored *State) {
+	if s.update(source.Info().ID, lease, func(stored *State) {
 		*stored = stored.collected(started)
 		state = *stored
-	}) {
-		return
-	}
-	if !s.opts.RecentOnly {
+	}) && !s.opts.RecentOnly {
 		s.readOlder(ctx, source, lease, state, started)
 	}
-	s.update(id, lease, func(state *State) { state.LeaseUntil = time.Time{} })
+	return nil
 }
 
 // recentFrom is the first day a collection at a time reads again.
@@ -371,6 +443,18 @@ func (s *Service) update(id, lease string, change func(*State)) bool {
 	return changed
 }
 
+// changed returns the reports that are not stored as they are now, marked as collected at a time.
+func changed(reports []Report, stored map[string]Mark, now time.Time) []Report {
+	var out []Report
+	for _, r := range reports {
+		if mark, ok := stored[r.SourceID]; !ok || mark.Removed || mark.Hash != r.Hash() {
+			r.CollectedAt = now
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // collectRecent reads the last days again, writes what changed, and marks as removed what the source no
 // longer has.
 func (s *Service) collectRecent(ctx context.Context, source Source, now time.Time) error {
@@ -388,14 +472,7 @@ func (s *Service) collectRecent(ctx context.Context, source Source, now time.Tim
 	if err != nil {
 		return err
 	}
-	var changed []Report
-	for _, r := range batch.Reports {
-		if mark, ok := stored[r.SourceID]; !ok || mark.Removed || mark.Hash != r.Hash() {
-			r.CollectedAt = now
-			changed = append(changed, r)
-		}
-	}
-	if err := s.store.Save(ctx, changed); err != nil {
+	if err := s.store.Save(ctx, changed(batch.Reports, stored, now)); err != nil {
 		return err
 	}
 	// An empty or partly unreadable answer can't say that a report is gone.

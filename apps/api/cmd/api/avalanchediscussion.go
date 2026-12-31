@@ -107,9 +107,9 @@ func (app *App) handleGetAvalancheDiscussion(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// isCAICReader reports whether the signed-in account reads the full text: MEDI_CAIC_OWNEREMAIL names it, or
-// the owner chose it on the Admin page. When the choices can't be read, an account the setting doesn't name
-// gets the link.
+// isCAICReader reports whether the signed-in account reads CAIC's full Regional Discussion and the avalanches
+// reported to CAIC: MEDI_CAIC_OWNEREMAIL names it, or the owner chose it on the Admin page. When the choices can't be read, an account the setting doesn't name
+// gets the link and none of the avalanches.
 func (app *App) isCAICReader(c *gin.Context) bool {
 	user, ok := auth.UserFrom(c.Request.Context())
 	if !ok {
@@ -117,7 +117,7 @@ func (app *App) isCAICReader(c *gin.Context) bool {
 	}
 	reads, err := app.invitesService.ReadsCAIC(c.Request.Context(), user.Email)
 	if err != nil {
-		app.logger.Error("could not read who the owner chose to read the CAIC discussion", "error", err)
+		app.logger.Error("could not read who the owner chose as CAIC readers", "error", err)
 	}
 	return reads
 }

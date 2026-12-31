@@ -64,6 +64,13 @@ func (f fields) count(name string, n *int) {
 		f[name] = value{IntegerValue: &s}
 	}
 }
+
+// number leaves a zero out.
+func (f fields) number(name string, n int) {
+	if n != 0 {
+		f.count(name, &n)
+	}
+}
 func (f fields) time(name string, t time.Time) {
 	if !t.IsZero() {
 		f[name] = timestampValue(t)
@@ -78,7 +85,7 @@ func reportFields(r avalanchelog.Report) fields {
 	f.text("url", r.URL)
 	f.text("observedOn", r.ObservedOn)
 	f.text("sourceDay", sourceDay(r.Source, r.ObservedOn))
-	f.text("cellDay", cellDay(lat, lon, r.ObservedOn))
+	f.text("cellDay", cellDay(r.Source == avalanchelog.CAIC, lat, lon, r.ObservedOn))
 	f.time("postedAt", r.PostedAt)
 	f.double("latitude", &r.Latitude)
 	f.double("longitude", &r.Longitude)
@@ -89,6 +96,9 @@ func reportFields(r avalanchelog.Report) fields {
 	f.texts("instability", r.Instability)
 	f.count("caught", r.Caught)
 	f.count("killed", r.Killed)
+	if r.Incident {
+		f["incident"] = value{BooleanValue: &r.Incident}
+	}
 	f.text("hash", r.Hash())
 	f.time("collectedAt", r.CollectedAt)
 	f.time("removedAt", r.RemovedAt)
@@ -121,6 +131,12 @@ func stateFields(s avalanchelog.State) fields {
 	f.text("backfillVersion", s.BackfillVersion)
 	f.text("gapFrom", s.GapFrom)
 	f.text("gapTo", s.GapTo)
+	f.number("gapPage", s.GapPage)
+	f.time("gapSince", s.GapSince)
+	f.number("backfillPage", s.BackfillPage)
+	f.time("backfillEmptyAt", s.BackfillEmptyAt)
+	f.time("backfillDoneAt", s.BackfillDoneAt)
+	f.time("blockedAt", s.BlockedAt)
 	f.text("lease", s.Lease)
 	f.time("leaseUntil", s.LeaseUntil)
 	return f
@@ -179,6 +195,16 @@ func (v value) count() *int {
 	return &n
 }
 
+func (v value) yes() bool { return v.BooleanValue != nil && *v.BooleanValue }
+
+// number is zero for a missing value.
+func (v value) number() int {
+	if n := v.count(); n != nil {
+		return *n
+	}
+	return 0
+}
+
 // time is zero for a missing value.
 func (v value) time() (time.Time, error) {
 	if v.TimestampValue == nil {
@@ -204,8 +230,8 @@ func (d document) report() (avalanchelog.Report, error) {
 		PostedAt: posted, Latitude: *lat, Longitude: *lon,
 		Title: f["title"].text(), Region: f["region"].text(), Text: f["text"].text(),
 		Activities: f["activities"].texts(), Instability: f["instability"].texts(),
-		SawAvalanche: f["sawAvalanche"].BooleanValue != nil && *f["sawAvalanche"].BooleanValue,
-		Caught:       f["caught"].count(), Killed: f["killed"].count(),
+		SawAvalanche: f["sawAvalanche"].yes(), Incident: f["incident"].yes(),
+		Caught: f["caught"].count(), Killed: f["killed"].count(),
 		Avalanches:  []avalanchelog.Avalanche{},
 		CollectedAt: collected, RemovedAt: removed,
 	}
@@ -228,10 +254,16 @@ func (d document) state() (avalanchelog.State, error) {
 	collected, collectedErr := f["collectedAt"].time()
 	failed, failedErr := f["failedAt"].time()
 	lease, leaseErr := f["leaseUntil"].time()
-	if err := errors.Join(collectedErr, failedErr, leaseErr); err != nil {
+	gapSince, gapErr := f["gapSince"].time()
+	empty, emptyErr := f["backfillEmptyAt"].time()
+	done, doneErr := f["backfillDoneAt"].time()
+	blocked, blockedErr := f["blockedAt"].time()
+	if err := errors.Join(collectedErr, failedErr, leaseErr, gapErr, emptyErr, doneErr, blockedErr); err != nil {
 		return avalanchelog.State{}, fmt.Errorf("firestore avalanche source has a bad time: %w", err)
 	}
 	return avalanchelog.State{CollectedAt: collected, FailedAt: failed, BackfilledTo: f["backfilledTo"].text(),
 		BackfillVersion: f["backfillVersion"].text(), GapFrom: f["gapFrom"].text(), GapTo: f["gapTo"].text(),
+		GapPage: f["gapPage"].number(), GapSince: gapSince, BackfillPage: f["backfillPage"].number(),
+		BackfillEmptyAt: empty, BackfillDoneAt: done, BlockedAt: blocked,
 		Lease: f["lease"].text(), LeaseUntil: lease}, nil
 }

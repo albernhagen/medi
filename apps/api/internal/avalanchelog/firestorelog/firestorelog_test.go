@@ -261,7 +261,7 @@ func TestNear_GivenAFullPageOfTheLargestReports_ThenAllComeBackOnce(t *testing.T
 			t.Fatalf("%s is %d bytes; one answer holds %d", name, len(size), firestorerest.MaxBodyBytes)
 		}
 	}
-	got, err := store.Near(context.Background(), avalanchelogtest.Box, "2026-12-19", "2026-12-26")
+	got, err := store.Near(context.Background(), avalanchelogtest.Box, "2026-12-19", "2026-12-26", avalanchelog.Access{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestStore_GivenAnErrorStatusOrABadID_ThenAnError(t *testing.T) {
 		t.Error("an ID with a slash: want an error")
 	}
 	fake.status = http.StatusInternalServerError
-	_, nearErr := store.Near(ctx, avalanchelogtest.Box, "2026-12-19", "2026-12-26")
+	_, nearErr := store.Near(ctx, avalanchelogtest.Box, "2026-12-19", "2026-12-26", avalanchelog.Access{})
 	_, marksErr := store.Marks(ctx, "avcan", "2026-12-19", "2026-12-26")
 	_, stateErr := store.State(ctx, "avcan")
 	for name, err := range map[string]error{

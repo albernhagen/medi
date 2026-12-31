@@ -1,6 +1,6 @@
 ---
 title: Avalanche reports are stored in Firestore in one form for every source, and collected when a read finds them old
-status: proposed
+status: proposed; extended by ADR-0327, which adds CAIC as a source read by page, for its readers only
 date: 2026-12-31
 ---
 

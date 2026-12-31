@@ -84,6 +84,10 @@ run "services_are_capped_and_only_web_is_public" {
     error_message = "The owner is alert_email unless owner_email says otherwise, and a deploy must not print it."
   }
   assert {
+    condition     = local.api_settings.env["MEDI_CAIC_COLLECT"] == "true" && !contains(keys(local.digest_settings.env), "MEDI_CAIC_COLLECT")
+    error_message = "Only the API collects CAIC's avalanches."
+  }
+  assert {
     condition     = !contains(keys(local.api_settings.env), "MEDI_DIGEST_FROM")
     error_message = "Without a sender the API must not send welcome emails."
   }
