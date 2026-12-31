@@ -1,6 +1,6 @@
-// Package sources is the adapter for benchmark.Forecasts (MEDI-367, ADR-0237): one Open-Meteo forecast call
-// and one ensemble call per site, through the caching clients, so a fresh saved answer is reused and every
-// call is counted in the daily total.
+// Package sources is the adapter for benchmark.Forecasts (MEDI-367, ADR-0237): one Open-Meteo forecast
+// call, one upper-air call and one ensemble call per site, through the caching clients, so a fresh saved answer
+// is reused and every call is counted in the daily total.
 package sources
 
 import (
@@ -32,6 +32,9 @@ var EnsembleRequest = openmeteo.EnsembleRequest{
 	MemberColumns: openmeteo.EnsembleWithGusts.MemberColumns + openmeteo.EnsembleWithoutGusts.MemberColumns,
 }
 
+// errNoUpperAir means the snow ratios are not the forecast page's: ADR-0263's rule needs the upper air.
+var errNoUpperAir = errors.New("upper air: none arrived, so the snow ratios use surface temperature alone")
+
 // OpenMeteo fetches a site's forecasts. Give it caching clients only.
 type OpenMeteo struct {
 	forecast weather.ForecastProvider
@@ -47,7 +50,8 @@ func New(forecast weather.ForecastProvider, ensemble weather.EnsembleProvider) *
 
 // Fetch gets the forecast, then the ensemble. Without a forecast it does not ask for the ensemble: its snow
 // needs the forecast's snow ratios. An answer that lacks some ensembles gives the others and an error that names
-// the missing ones.
+// the missing ones. So does one without the upper air, with everything else: its snow is stored, but is not
+// final.
 func (o *OpenMeteo) Fetch(site benchmark.Site) (benchmark.Fetched, error) {
 	forecast, err := o.forecast.GetForecast(site.Latitude, site.Longitude, site.ElevationMeters, ForecastDays, site.TimeZone)
 	if err != nil {
@@ -55,21 +59,30 @@ func (o *OpenMeteo) Fetch(site benchmark.Site) (benchmark.Fetched, error) {
 	}
 	out := benchmark.Fetched{FetchedAt: forecast.FetchedAt, ElevationMeters: forecast.Elevation,
 		Models: models(forecast), Percentiles: weather.Percentiles}
+	err = o.addEnsembles(&out, forecast, site)
+	if !weather.HasUpperAir(forecast) {
+		err = errors.Join(errNoUpperAir, err)
+	}
+	return out, err
+}
+
+// addEnsembles fetches the ensemble and puts what arrived in out. The error names what is missing.
+func (o *OpenMeteo) addEnsembles(out *benchmark.Fetched, forecast *openmeteo.ForecastAPIResponse, site benchmark.Site) error {
 	ensemble, err := o.ensemble.GetEnsemble(EnsembleRequest, site.Latitude, site.Longitude, site.ElevationMeters, ForecastDays, site.TimeZone)
 	if err != nil {
-		return out, wrap("ensemble", err)
+		return wrap("ensemble", err)
 	}
 	daily, err := weather.DailyEnsembles(ensemble, forecast)
 	if err != nil {
-		return out, wrap("ensemble", err)
+		return wrap("ensemble", err)
 	}
 	out.EnsembleFetchedAt, out.Ensembles = ensemble.FetchedAt, ensembles(daily)
 	if missing := missingEnsembles(out.Ensembles); len(missing) > 0 {
 		// All mixes only the ensembles that arrived, so it can't be compared with other days' records.
 		delete(out.Ensembles, weather.EnsembleAll)
-		return out, fmt.Errorf("ensemble: the answer has no daily water and snow for %s", strings.Join(missing, ", "))
+		return fmt.Errorf("ensemble: the answer has no daily water and snow for %s", strings.Join(missing, ", "))
 	}
-	return out, nil
+	return nil
 }
 
 // missingEnsembles lists the ensembles with no day that has both water and snow.

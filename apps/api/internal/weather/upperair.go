@@ -1,6 +1,10 @@
 package weather
 
-import "medi/internal/providers/openmeteo"
+import (
+	"slices"
+
+	"medi/internal/providers/openmeteo"
+)
 
 // aloftMeters is how far above the ground the snow ratio's temperature and wind are taken (ADR-0263).
 const aloftMeters = 400.0
@@ -16,6 +20,12 @@ type pressureLevel struct {
 	meters      float64
 	temperature []*float64
 	wind        []*float64
+}
+
+// HasUpperAir says whether the forecast holds the temperature and wind above its point for any hour. Without
+// them every snow ratio NBM does not give comes from surface temperature alone.
+func HasUpperAir(r *openmeteo.ForecastAPIResponse) bool {
+	return slices.ContainsFunc(aloftHours(r, r.Elevation), func(h *aloftHour) bool { return h != nil })
 }
 
 // aloftHours is the temperature and wind aloftMeters above a point at elevationMeters for each of the

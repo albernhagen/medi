@@ -114,3 +114,18 @@ func TestDerivedSnowColumns_GivenUpperAir_ThenTheAirAboveTheNewElevationIsUsed(t
 		t.Errorf("ratio = %v, want %v from the moved temperature and 750 hPa", ratios[0], want)
 	}
 }
+
+func TestHasUpperAir(t *testing.T) {
+	r := stormWithUpperAir()
+	if !HasUpperAir(r) {
+		t.Error("the upper air is there, want true")
+	}
+	r.UpperAir = &openmeteo.UpperAirAPIResponse{}
+	if HasUpperAir(r) {
+		t.Error("an answer with no values: want false")
+	}
+	r.UpperAir = nil
+	if HasUpperAir(r) {
+		t.Error("no answer: want false")
+	}
+}

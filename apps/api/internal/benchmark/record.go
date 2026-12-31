@@ -16,9 +16,9 @@ var ErrDailyLimit = errors.New("the day's open-meteo calls are used up")
 
 // Forecasts fetches a site's forecasts.
 type Forecasts interface {
-	// Fetch makes at most one forecast call and one ensemble call. When the ensemble call failed, or its answer
-	// lacks some of the ensembles, it returns the error with what did arrive. An error for the daily cap wraps
-	// ErrDailyLimit.
+	// Fetch makes at most one forecast call, one call for the air above the point and one ensemble call. When
+	// one of the last two failed, or its answer lacks something, it returns the error with what did arrive. An
+	// error for the daily cap wraps ErrDailyLimit.
 	Fetch(site Site) (Fetched, error)
 }
 
@@ -33,7 +33,8 @@ type Store interface {
 // State is what the store holds for one site and issue date.
 type State int
 
-// A forecast-only record has no ensemble, and a partial one lacks some of them.
+// A forecast-only record has no ensemble, and a partial one lacks some of them or the
+// air above the point its snow ratios use.
 const (
 	StateNone State = iota
 	StateForecastOnly
@@ -78,7 +79,7 @@ type Record struct {
 	FetchedAt         time.Time
 	EnsembleFetchedAt time.Time
 	ElevationMeters   float64
-	// Complete is false when any ensemble is missing; a later run that day tries again.
+	// Complete is false when any ensemble or the air above the point is missing; a later run that day tries again.
 	Complete    bool
 	Percentiles []float64
 	Models      map[string]map[int]ModelDay
@@ -88,8 +89,8 @@ type Record struct {
 // Report counts what one run did with the sites.
 type Report struct {
 	Sites int
-	// Written is how many complete records were stored, and Partial how many that lack some or all
-	// ensembles.
+	// Written is how many complete records were stored, and Partial how many incomplete ones: some
+	// or all ensembles or the air above the point are missing.
 	Written, Partial int
 	// Kept is how many sites already had today's complete record.
 	Kept int
@@ -111,7 +112,7 @@ func NewRecorder(forecasts Forecasts, store Store, logger *slog.Logger, now func
 }
 
 // Run stores one record per site for today, the site's local date. A site that already has today's complete
-// record is left alone, with no fetch. One whose record lacks an ensemble is fetched again. A site that
+// record is left alone, with no fetch. One whose record is incomplete is fetched again. A site that
 // fails is logged and the run goes on, but after ErrDailyLimit nothing more is fetched. The error is non-nil
 // only when ctx ended.
 func (r *Recorder) Run(ctx context.Context, sites []Site) (Report, error) {
@@ -158,7 +159,7 @@ func (r *Recorder) Run(ctx context.Context, sites []Site) (Report, error) {
 		switch {
 		case err != nil:
 		case !record.Complete && (state == StatePartial || state == StateForecastOnly && len(record.Ensembles) == 0):
-			err = errors.New("ensembles are still missing, so the stored record was kept")
+			err = errors.New("part of the forecasts is still missing, so the stored record was kept")
 		default:
 			err = r.store.Put(ctx, record)
 		}

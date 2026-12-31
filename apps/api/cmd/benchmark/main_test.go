@@ -102,6 +102,7 @@ type fakeOpenMeteo struct {
 	now                 *time.Time
 	forecasts, ensemble int
 	upperAir            int
+	upperAirErr         error
 	ensembleErr         error
 	noEnsemble          []string
 }
@@ -138,6 +139,9 @@ func (f *fakeOpenMeteo) GetForecastRaw(_, _, _ float64, days int, timezone strin
 // GetUpperAirRaw is 10°F and calm at every level.
 func (f *fakeOpenMeteo) GetUpperAirRaw(_, _, _ float64, days int, timezone string) ([]byte, error) {
 	f.upperAir++
+	if f.upperAirErr != nil {
+		return nil, f.upperAirErr
+	}
 	columns := map[string]float64{}
 	for _, level := range []string{"925hPa", "850hPa", "800hPa", "750hPa", "700hPa", "650hPa"} {
 		columns["temperature_"+level], columns["wind_speed_"+level] = 10, 0
@@ -209,6 +213,9 @@ func (b *bench) calls() string {
 	return fmt.Sprintf("%d+%d+%d", b.meteo.forecasts, b.meteo.upperAir, b.meteo.ensemble)
 }
 
+// fittedRatio is ADR-0263's snow ratio at 20°F, with 10°F and no wind aloft.
+const fittedRatio = 13.62 + 0.108*15 + 0.0256*10
+
 const total = "benchmarkOpenMeteoCalls/2026-12-30"
 
 func (b *bench) setTotal(n int) {
@@ -236,7 +243,7 @@ func at(fields map[string]any, path ...string) map[string]any {
 func TestRunStoresEverySitesForecastAndEnsembleWithOneFetchOfEach(t *testing.T) {
 	b := newBench(t)
 	code, out := b.run()
-	if code != 0 || !strings.Contains(out, "3 sites, 3 written, 0 already recorded, 0 without all ensembles, 0 failed") {
+	if code != 0 || !strings.Contains(out, "3 sites, 3 written, 0 already recorded, 0 incomplete, 0 failed") {
 		t.Fatalf("exit %d, %q", code, out)
 	}
 	if got := b.calls(); got != "3+3+3" {
@@ -245,7 +252,6 @@ func TestRunStoresEverySitesForecastAndEnsembleWithOneFetchOfEach(t *testing.T) 
 	if b.total() != "213" { // 9 + 2 + 60 a site
 		t.Errorf("daily total = %q, want 213", b.total())
 	}
-	const ratio = 13.62 + 0.108*15 + 0.0256*10 // the fitted snow ratio at 20°F, with 10°F and no wind aloft
 	records := b.store.records()
 	if len(records) != 3 {
 		t.Fatalf("%d records", len(records))
@@ -260,7 +266,7 @@ func TestRunStoresEverySitesForecastAndEnsembleWithOneFetchOfEach(t *testing.T) 
 		}
 		for ahead := range 15 {
 			day := strconv.Itoa(ahead)
-			for field, want := range map[string]float64{"waterIn": 2.4, "snowIn": 2.4 * ratio, "snowRatio": ratio} {
+			for field, want := range map[string]float64{"waterIn": 2.4, "snowIn": 2.4 * fittedRatio, "snowRatio": fittedRatio} {
 				if got, _ := at(r, "models", "GfsSeamless", field, day)["doubleValue"].(float64); math.Abs(got-want) > 1e-9 {
 					t.Errorf("%s day %s %s = %v, want %v", site, day, field, got, want)
 				}
@@ -325,7 +331,7 @@ func TestAtTheDailyCapNoMoreCallsAreMadeThatDay(t *testing.T) {
 	b := newBench(t)
 	b.setTotal(openMeteoCap - 71 - 30) // room for one site, then the second's forecast but not its ensemble
 	code, out := b.run()
-	if code != 1 || !strings.Contains(out, "1 written, 0 already recorded, 1 without all ensembles, 1 failed") {
+	if code != 1 || !strings.Contains(out, "1 written, 0 already recorded, 1 incomplete, 1 failed") {
 		t.Errorf("exit %d, %q", code, out)
 	}
 	if b.calls() != "2+2+1" {
@@ -341,7 +347,7 @@ func TestAtTheDailyCapNoMoreCallsAreMadeThatDay(t *testing.T) {
 func TestAFailedEnsembleIsTriedAgainByTheNextRun(t *testing.T) {
 	b := newBench(t)
 	b.meteo.ensembleErr = fmt.Errorf("fetch returned status 502")
-	if code, out := b.run(); code != 1 || !strings.Contains(out, "0 written, 0 already recorded, 3 without all ensembles, 0 failed") {
+	if code, out := b.run(); code != 1 || !strings.Contains(out, "0 written, 0 already recorded, 3 incomplete, 0 failed") {
 		t.Errorf("exit %d, %q", code, out)
 	}
 	b.meteo.ensembleErr = nil
@@ -354,10 +360,42 @@ func TestAFailedEnsembleIsTriedAgainByTheNextRun(t *testing.T) {
 	}
 }
 
+// Its snow comes from the surface temperature curve, 15 to 1 at 20°F, so it must not stay for good.
+func TestARecordWithoutTheUpperAirIsStoredAndTriedAgain(t *testing.T) {
+	b := newBench(t)
+	b.meteo.upperAirErr = fmt.Errorf("fetch returned status 502")
+	if code, out := b.run(); code != 1 || !strings.Contains(out, "0 written, 0 already recorded, 3 incomplete, 0 failed") {
+		t.Errorf("exit %d, %q", code, out)
+	}
+	stored := func() (complete bool, ratio float64) {
+		r := b.store.records()["benchmark_one_2026-12-30"]
+		complete, _ = at(r, "complete")["booleanValue"].(bool)
+		ratio, _ = at(r, "models", "GfsSeamless", "snowRatio", "0")["doubleValue"].(float64)
+		if at(r, "models", "All") == nil {
+			t.Error("the ensembles that arrived are not in the record")
+		}
+		return complete, ratio
+	}
+	if complete, ratio := stored(); complete || math.Abs(ratio-15) > 1e-9 {
+		t.Errorf("complete = %v with a ratio of %v, want an incomplete record at 15", complete, ratio)
+	}
+	b.meteo.upperAirErr = nil
+	b.now = b.now.Add(time.Hour)
+	if code, out := b.run(); code != 0 || !strings.Contains(out, "3 written") {
+		t.Errorf("exit %d, %q", code, out)
+	}
+	if complete, ratio := stored(); !complete || math.Abs(ratio-fittedRatio) > 1e-9 {
+		t.Errorf("complete = %v with a ratio of %v, want a complete record at %v", complete, ratio, fittedRatio)
+	}
+	if b.calls() != "3+6+3" {
+		t.Errorf("calls = %s, want only the upper air asked again", b.calls())
+	}
+}
+
 func TestARecordThatLacksAnEnsembleIsStoredAndTriedAgain(t *testing.T) {
 	b := newBench(t)
 	b.meteo.noEnsemble = []string{openmeteo.EnsembleKeyGEM}
-	if code, out := b.run(); code != 1 || !strings.Contains(out, "0 written, 0 already recorded, 3 without all ensembles, 0 failed") {
+	if code, out := b.run(); code != 1 || !strings.Contains(out, "0 written, 0 already recorded, 3 incomplete, 0 failed") {
 		t.Errorf("exit %d, %q", code, out)
 	}
 	r := b.store.records()["benchmark_one_2026-12-30"]

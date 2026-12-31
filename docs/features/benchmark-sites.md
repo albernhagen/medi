@@ -35,11 +35,11 @@ It needs `MEDI_APP_USERAGENT`, and calls the real Open-Meteo. For each site it:
 
 1. Looks for today's record, by the site's local date. A complete one means there is nothing to do.
 2. Gets the 15-day forecast, the air above the point for its snow ratios, then all five ensembles in one request. A saved answer under 3 hours old (6 for the ensembles), from the same local day, is used instead of a call.
-3. Stores the record. If any of the five ensembles is missing, it stores what arrived with `complete: false` and logs which are missing. A later run that day tries again. For the first 6 hours that run reuses the saved answer, so an ensemble missing from the answer itself stays missing until then. A record with some ensembles is replaced only by a complete one.
+3. Stores the record. If any of the five ensembles or the air above the point is missing, it stores what arrived with `complete: false` and logs what is missing. Without the air above the point the record's snow comes from surface temperature alone ([ADR-0263](../architecture/adr/0263-fitted-fallback-snow-ratio.md)), so it must not count as final. A later run that day tries again. For the first 6 hours that run reuses the saved answer, so an ensemble missing from the answer itself stays missing until then. A record with some ensembles is replaced only by a complete one.
 
 Before each call it adds the call's weighted cost to the day's total in Firestore: 9 for a forecast, 2 for the air above the point, 60 for the ensembles, 284 for four sites. The cap is 450 a UTC day (`openMeteoCap` in `cmd/benchmark/main.go`). No call is made when the total can't be read or written. After the first call that would pass the cap, none is made until the next UTC day.
 
-Exit codes: 0 when every site has today's complete record. 1 when a site failed or lacks an ensemble; the log names it. 2 for a bad setting.
+Exit codes: 0 when every site has today's complete record. 1 when a site failed or its record is incomplete; the log names it. 2 for a bad setting.
 
 Nothing runs it in prod yet. The API's image has it as `/app/benchmark`.
 
@@ -54,7 +54,7 @@ Nothing runs it in prod yet. The API's image has it as `/app/benchmark`.
 | `issueDate`, `timeZone`                        | The local date of the fetch, which is day 0, and the zone it is in                                              |
 | `fetchedAt`, `ensembleFetchedAt`, `recordedAt` | When Medi got each answer (the second is absent with no ensemble), and when it stored the record                |
 | `elevationM`                                   | The elevation the forecast was for                                                                              |
-| `complete`                                     | False when any of the five ensembles is missing                                                                 |
+| `complete`                                     | False when any of the five ensembles, or the air above the point for the snow ratios, is missing                |
 | `percentiles`                                  | What each percentile list holds, in order: 10, 25, 50, 75, 90                                                   |
 | `models.{model}`, such as `GfsSeamless`        | `waterIn`, `snowIn` and `snowRatio` by days ahead, `"0"` to `"14"`                                              |
 | `models.{ensemble}`, such as `GfsEnsemble`     | `waterPercentilesIn` and `snowPercentilesIn` by days ahead; `snowChance`, `gustChance`                          |

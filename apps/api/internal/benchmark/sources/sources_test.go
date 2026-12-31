@@ -28,6 +28,28 @@ func fixture[T any](t *testing.T, name string) *T {
 	return out
 }
 
+// forecastWithUpperAir is the saved forecast with 10°F and calm air at every level.
+func forecastWithUpperAir(t *testing.T) *openmeteo.ForecastAPIResponse {
+	t.Helper()
+	resp := fixture[openmeteo.ForecastAPIResponse](t, "openmeteo_forecast_response.json")
+	upper := &openmeteo.UpperAirAPIResponse{}
+	h := &upper.Hourly
+	h.Time = resp.Hourly.Time
+	temperature, wind := make([]*float64, len(h.Time)), make([]*float64, len(h.Time))
+	for i := range h.Time {
+		temperature[i], wind[i] = new(float64), new(float64)
+		*temperature[i] = 10
+	}
+	for _, column := range []*[]*float64{&h.Temperature925hPa, &h.Temperature850hPa, &h.Temperature800hPa, &h.Temperature750hPa, &h.Temperature700hPa, &h.Temperature650hPa} {
+		*column = temperature
+	}
+	for _, column := range []*[]*float64{&h.WindSpeed925hPa, &h.WindSpeed850hPa, &h.WindSpeed800hPa, &h.WindSpeed750hPa, &h.WindSpeed700hPa, &h.WindSpeed650hPa} {
+		*column = wind
+	}
+	resp.UpperAir = upper
+	return resp
+}
+
 type fakeForecast struct {
 	resp *openmeteo.ForecastAPIResponse
 	err  error
@@ -53,7 +75,7 @@ func (f *fakeEnsemble) GetEnsemble(r openmeteo.EnsembleRequest, _, _, _ float64,
 
 func TestFetch_GivesEveryModelsDaysAndEveryEnsembles(t *testing.T) {
 	fetched := time.Date(2026, 2, 19, 14, 0, 0, 0, time.UTC)
-	forecast := &fakeForecast{resp: fixture[openmeteo.ForecastAPIResponse](t, "openmeteo_forecast_response.json")}
+	forecast := &fakeForecast{resp: forecastWithUpperAir(t)}
 	forecast.resp.FetchedAt = fetched
 	ensemble := &fakeEnsemble{resp: fixture[openmeteo.EnsembleAPIResponse](t, "openmeteo_ensemble_response.json")}
 	ensemble.resp.FetchedAt = fetched.Add(-time.Hour)
@@ -109,7 +131,7 @@ func TestFetch_GivesEveryModelsDaysAndEveryEnsembles(t *testing.T) {
 
 // One request asks for all five ensembles, so an answer can hold some and lack others.
 func TestFetch_AnAnswerWithoutEveryEnsembleNamesTheMissingOnes(t *testing.T) {
-	forecast := &fakeForecast{resp: fixture[openmeteo.ForecastAPIResponse](t, "openmeteo_forecast_response.json")}
+	forecast := &fakeForecast{resp: forecastWithUpperAir(t)}
 	answer := func(drop func(column string) bool) *fakeEnsemble {
 		resp := fixture[openmeteo.EnsembleAPIResponse](t, "openmeteo_ensemble_response.json")
 		for key, column := range fixture[openmeteo.EnsembleAPIResponse](t, "openmeteo_ensemble_without_gusts_response.json").Hourly.Columns {
@@ -152,7 +174,7 @@ func TestFetch_AnAnswerWithoutEveryEnsembleNamesTheMissingOnes(t *testing.T) {
 }
 
 func TestFetch_Failures(t *testing.T) {
-	good := &fakeForecast{resp: fixture[openmeteo.ForecastAPIResponse](t, "openmeteo_forecast_response.json")}
+	good := &fakeForecast{resp: forecastWithUpperAir(t)}
 	limit := &openmeteo.DailyLimitError{}
 
 	ensemble := &fakeEnsemble{}
@@ -166,6 +188,26 @@ func TestFetch_Failures(t *testing.T) {
 	got, err = New(good, &fakeEnsemble{err: errors.New("fetch returned status 502")}).Fetch(benchmark.Site{})
 	if err == nil || errors.Is(err, benchmark.ErrDailyLimit) || len(got.Models) == 0 {
 		t.Errorf("ensemble failed: err %v, %d models", err, len(got.Models))
+	}
+}
+
+// The caching client gives a forecast without its upper air when that call fails, and no error.
+func TestFetch_WithoutTheUpperAirGivesEverythingElseAndAnError(t *testing.T) {
+	ensemble := fixture[openmeteo.EnsembleAPIResponse](t, "openmeteo_ensemble_response.json")
+	for key, column := range fixture[openmeteo.EnsembleAPIResponse](t, "openmeteo_ensemble_without_gusts_response.json").Hourly.Columns {
+		ensemble.Hourly.Columns[key] = column
+	}
+	for name, upper := range map[string]*openmeteo.UpperAirAPIResponse{"failed call": nil, "answer with no values": {}} {
+		forecast := forecastWithUpperAir(t)
+		forecast.UpperAir = upper
+		got, err := New(&fakeForecast{resp: forecast}, &fakeEnsemble{resp: ensemble}).Fetch(benchmark.Site{TimeZone: "America/Denver"})
+		if !errors.Is(err, errNoUpperAir) || len(got.Models) == 0 || len(got.Ensembles[weather.EnsembleAll]) == 0 {
+			t.Errorf("%s: err = %v, %d models, %d ensembles", name, err, len(got.Models), len(got.Ensembles))
+		}
+		_, err = New(&fakeForecast{resp: forecast}, &fakeEnsemble{err: &openmeteo.DailyLimitError{}}).Fetch(benchmark.Site{TimeZone: "America/Denver"})
+		if !errors.Is(err, errNoUpperAir) || !errors.Is(err, benchmark.ErrDailyLimit) {
+			t.Errorf("%s, ensemble refused: err = %v, want both", name, err)
+		}
 	}
 }
 
