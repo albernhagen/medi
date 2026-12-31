@@ -211,7 +211,7 @@ To check it: `docker compose up --build`, sign in, add two areas, open `/areas`.
 
 The daily limit must never run out ([ADR-0132](../architecture/adr/0132-area-glance-reads-the-saved-forecast.md)):
 
-1. If the area's full forecast is in the forecast page's memory cache and fresh, it is used. No call.
+1. If the area's full forecast is in the forecast page's memory cache and fresh, it is used. No call, unless its request for the air aloft failed: then the glance asks for that again as in steps 2 and 3, normally 1 weighted call and at most once a minute for a point, and uses it with the page's forecast, so both show the same snow. If it fails again, the page's forecast is used as it is.
 2. Otherwise the glance's own caching client is asked for the same full forecast, under the same key: its memory, then the forecast saved in Firestore by the page, the digest or another API instance (ADR-0115). No call when one was saved in the last 3 hours.
 3. Only when nothing is saved does it call Open-Meteo, for the forecast and the wind and temperature aloft its snow ratio needs (never the conditions request), spending from its own share of the daily budget: a quarter of `MEDI_OPENMETEO_DAILYCAP`. The answer is saved, so the page then reuses it.
 4. If that call can't be made (the share is used up, or a failure), a cached full forecast up to 12 hours old is used; else the weather part says `daily_limit` or `failed`.

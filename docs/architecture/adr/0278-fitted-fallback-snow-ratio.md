@@ -31,7 +31,10 @@ Where NBM gives no snow ratio (most of Canada, days 12 to 14, warm or nearly dry
 - **The most it can lose is 6,** just over the largest loss of any block in the fit (5.9). Without it, a deep cold pool under warm wind, which the data has none of, would drop to 5.
 - **One more request.** `gfs_global`, the model of the fit: temperature and wind speed at the five levels, for the forecast's days. It costs 1 weighted Open-Meteo call for 14 days and 1.14 for 16. It has its own cache entry and saved answer and spends from the same daily budget as the forecast beside it: the API's, the glance's quarter, the digest's or the benchmark's. It goes out at the same time as the conditions request.
 - **Everyone uses it.** The page, the glance, the ensembles, the digest, the daily forecast records and the benchmark records work snow out from the same answer. The daily records read the saved upper air and still never call Open-Meteo.
-- **When it fails** or lacks an hour, the loss is 0: ADR-0109's curve.
+- **When it fails** or lacks an hour, the loss is 0: ADR-0109's curve. A failed call is tried again after a minute:
+  - The glance asks again, even when the page's forecast is in memory, so it shows the page's snow. It keeps that forecast and takes only the air aloft from its own request.
+  - The benchmark stores the record as `complete: false`, so a later run that day replaces it. Those records are kept for good, so they must not mix the two rules.
+  - The digest works its table out from the forecast its weather lines used, with or without the air aloft, so one email never shows both rules.
 - **At another elevation** ([ADR-0161](0161-derived-elevation-forecast.md)) the loss is the one at the place's own. Both the surface temperature and the height to the level move at the same lapse rate, so the warmth aloft doesn't change.
 - `snowRatioSource` stays `temperature` for these hours, so the API's shape doesn't change.
 

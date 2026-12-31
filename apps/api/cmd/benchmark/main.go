@@ -121,7 +121,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, p 
 	if err != nil {
 		logger.Error("benchmark forecasts: the run stopped early", "error", err)
 	}
-	fmt.Fprintf(stdout, "Benchmark forecasts: %d sites, %d written, %d already recorded, %d without all ensembles, %d failed.\n",
+	fmt.Fprintf(stdout, "Benchmark forecasts: %d sites, %d written, %d already recorded, %d incomplete, %d failed.\n",
 		report.Sites, report.Written, report.Kept, report.Partial, report.Failed)
 	if err != nil || report.Partial > 0 || report.Failed > 0 {
 		return 1

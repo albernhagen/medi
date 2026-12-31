@@ -213,6 +213,10 @@ func NewTodayServiceWithProviders(forecasts CachedForecastProvider, fetcher Fore
 // GetToday uses the page's full forecast when it is in memory and fresh. Otherwise it asks fetcher, which
 // serves a saved forecast with no call. When fetcher fails, the page's forecast up to the stale time old
 // is used.
+//
+// A forecast in the page's memory without its upper air had that call fail. The page asks again when it is next
+// opened, so the glance does too, through fetcher, or the two would show different snow (ADR-0278). It takes only
+// the upper air from there; without it, the page's forecast is used as it is.
 func (s *todayService) GetToday(point types.ForecastPoint, elevationsFeet ...float64) (*Today, error) {
 	lat, lon, elev := point.Coordinates.Latitude, point.Coordinates.Longitude, point.Elevation.Meters
 	tz, err := s.timezoneService.GetTimezone(lat, lon)
@@ -222,10 +226,21 @@ func (s *todayService) GetToday(point types.ForecastPoint, elevationsFeet ...flo
 	from := func(resp *openmeteo.ForecastAPIResponse) (*Today, error) {
 		return todayAt(resp, s.now(), point.Elevation.Feet, elevationsFeet)
 	}
-	if full := s.forecasts.Cached(lat, lon, elev, s.forecastDays, tz); full != nil {
-		return from(full)
+	page := s.forecasts.Cached(lat, lon, elev, s.forecastDays, tz)
+	if page != nil && page.UpperAir != nil {
+		return from(page)
 	}
 	full, err := s.fetcher.GetForecast(lat, lon, elev, s.forecastDays, tz)
+	if page != nil {
+		if err != nil {
+			s.logger.Warn("no upper air for a glance; its snow ratios come from the surface temperature alone", "error", err)
+			return from(page)
+		}
+		// A shallow copy: the page's answer is shared and never changed.
+		out := *page
+		out.UpperAir = full.UpperAir
+		return from(&out)
+	}
 	if err != nil {
 		if stale := s.forecasts.CachedStale(lat, lon, elev, s.forecastDays, tz); stale != nil {
 			return from(stale)
