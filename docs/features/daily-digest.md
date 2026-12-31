@@ -31,12 +31,14 @@ The job will run every 15 minutes, so it must never email anyone twice, even whe
 
 ## Waiting for the avalanche forecast
 
-The digest carries the avalanche forecast for the day it describes, so it waits for one, but not past a cutoff (MEDI-173).
+The digest carries the avalanche forecast for the day it describes, so it waits for one, but not past a cutoff (MEDI-173). It waits only for a center likely to publish this morning (MEDI-774).
 
 - A person who already has today's sent record is skipped first: no lookup, not waiting.
 - For each saved area the run asks the avalanche service (avalanche.org, or Avalanche Canada for a Canadian point) for the current forecast.
 - A forecast is ready when it is the one for the digest's day in America/Denver: published by noon that day and expiring after noon. CAIC publishes about 16:30 the day before, so its forecast is ready at the 05:30 run. Yesterday's forecast, even if still in force at dawn, is not.
-- When every area's forecast is ready, the run sends.
+- When a center has not published today's forecast, the run waits for it only if its newest one is for the day before: published after noon two days before the digest's day, or later. So on Thursday it waits for a forecast published for Wednesday, and not for one published Monday.
+- When the newest forecast is older than that, or the center has none, the run does not wait, and the note below does not name the area. Its block says `No new avalanche forecast since Mon, Dec 28.` (or `No avalanche forecast is published now.`), and the area is never quiet, so the block stays.
+- When no area is waited for, the run sends.
 - When one is not out, the run sends that person nothing and claims no sent record, so a later run tries again. The run counts them as "waiting".
 - From the cutoff on (07:30 Denver by default), the run sends anyway. The email starts with `The avalanche forecast was not out yet for <areas>. Check your avalanche center before you go.` The run counts these as late.
 - An area with no forecast zone, or whose center is off-season, needs no forecast: no wait and no note.
@@ -117,7 +119,7 @@ Subject `Your Medi areas`. It has an HTML part and a plain-text part, in the sam
    - **Alerts**: every weather alert's title on one line, or a sentence when they could not be read or were not checked: Environment Canada's alerts for a Canadian area, the [NWS warnings and watches](us-weather-warnings.md) for a US one. An NWS avalanche warning is left out when the center's own is in effect. The Canadian text is in Medi; the US text is on the NWS forecast page linked under the weather.
    - **Forecast discussion in Medi** (for a Canadian area, **Town forecast and alerts in Medi**): a link to the area's forecast page at its discussion section (`#discussion`).
    - **Open in Medi**: a link to the portal's forecast page for the point, built from `MEDI_PUBLIC_URL`. Unset means `http://localhost:3000` for a `demo-` project; a real project needs an https address. A value that is not an http or https address, or has a path, query or fragment, stops the run. Only `http` and `https` links are shown. With no portal address, the block has no links into Medi.
-4. **Quiet areas**: one line, such as `Quiet today: Alta, Brighton.`, with the rule under it. An area is quiet when its forecast was read and is out, it has no avalanche warning, watch or special bulletin and no Environment Canada alert or NWS warning or watch (and they could be read), every band is danger 2 or lower or has no rating, and the highest model's snow for the next 3 days is under 1 inch (not the average the table shows). Missing snow is not quiet. A quiet area keeps its table row; with no portal address its name links to this line. The same rule holds for Canadian areas. The numbers are starting values, not Andy's.
+4. **Quiet areas**: one line, such as `Quiet today: Alta, Brighton.`, with the rule under it. An area is quiet when its forecast was read, its avalanche forecast for today is out or none is expected (no zone, off-season), it has no avalanche warning, watch or special bulletin and no Environment Canada alert or NWS warning or watch (and they could be read), every band is danger 2 or lower or has no rating, and the highest model's snow for the next 3 days is under 1 inch (not the average the table shows). Missing snow is not quiet. A quiet area keeps its table row; with no portal address its name links to this line. The same rule holds for Canadian areas. The numbers are starting values, not Andy's.
 5. **See all areas on the map**: a link to the portal's Areas page.
 
 Medi's site needs sign-in, so a link into Medi opens the sign-in page first for a signed-out reader. The web app keeps the `#avalanche` or `#discussion` part through sign-in when JavaScript runs ([sign-in.md](sign-in.md)).

@@ -68,6 +68,10 @@ type Forecast struct {
 	// NotOut means the area's avalanche forecast for today was not out when the digest was sent, past
 	// the cutoff. The email names these areas in a note at the top.
 	NotOut bool
+	// Stopped means there is no avalanche forecast for today and the run did not wait for one: the
+	// center's newest is older than the day before, or it has none. The note at the top leaves the area
+	// out, and the area is never quiet, so its block keeps the sentence saying so.
+	Stopped bool
 	// Discussion is the NWS forecast discussion for a US area; nil for a Canadian area or when it
 	// could not be read. Since MEDI-472 the email does not quote it: each block links to the area's
 	// discussion section in Medi. Town and its note still pick that link's words.
@@ -511,7 +515,7 @@ func render(to string, sorted []AreaForecast, maxBlocks int, someLeftOut bool) (
 // (an avalanche watch or special bulletin counts as one, and so does an alert read that failed), danger at most quietDanger in every band or no rating, and under
 // quietSnowIn of snow at the top of the model range for the next 3 days. Missing snow is not quiet.
 func isQuiet(r Forecast) bool {
-	if r.Failed || r.NotOut || r.Warning || len(r.Avalanche.Notices) > 0 || len(r.Alerts) > 0 || clean(r.AlertsNote) != "" {
+	if r.Failed || r.NotOut || r.Stopped || r.Warning || len(r.Avalanche.Notices) > 0 || len(r.Alerts) > 0 || clean(r.AlertsNote) != "" {
 		return false
 	}
 	if clean(r.Avalanche.Note) == "" {

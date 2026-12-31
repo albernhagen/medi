@@ -23,7 +23,8 @@
 // was published: CAIC publishes about 16:30 the day before. A person whose zones are not all ready
 // gets nothing until the cutoff (07:30 by default); from the cutoff on, the run sends with a note that
 // the avalanche forecast was not out yet. A point with no zone, or a zone that is off-season, needs no
-// forecast: no wait, no note.
+// forecast: no wait, no note. A center whose newest forecast is older than the day before, or that has
+// none, is not likely to publish this morning, so it is not waited for or named either (MEDI-774).
 //
 // The package owns its ports and imports no other Medi package; cmd/digest adapts the invite list,
 // the saved areas store, the Firebase Auth lookup, the forecast sources and the sent records to them.
@@ -173,18 +174,19 @@ type AvalancheForecast struct {
 
 // AvalancheSource looks up the avalanche forecast for a point.
 type AvalancheSource interface {
-	// Forecast returns the forecast in force for the point now. It returns ErrNoAvalanche when no
-	// forecast is expected (no zone covers the point, or its center is off-season) and
-	// ErrAvalancheNotOut when a zone covers the point but has no current forecast. Any other error
-	// means the lookup failed.
+	// Forecast returns the newest forecast the center has for the point, also one that has expired. It
+	// returns ErrNoAvalanche when no forecast is expected (no zone covers the point, or its center is
+	// off-season) and ErrAvalancheNone when a zone covers the point but the center has no forecast.
+	// Any other error means the lookup failed.
 	Forecast(ctx context.Context, latitude, longitude float64) (AvalancheForecast, error)
 }
 
 // ErrNoAvalanche means no avalanche forecast is expected for the point: the digest is weather only.
 var ErrNoAvalanche = errors.New("no avalanche forecast is expected for this point")
 
-// ErrAvalancheNotOut means a zone covers the point but its forecast is not out.
-var ErrAvalancheNotOut = errors.New("the avalanche forecast is not out")
+// ErrAvalancheNone means a zone covers the point but the center has no forecast for it, not even an
+// old one.
+var ErrAvalancheNone = errors.New("the avalanche center has no forecast")
 
 // ValidFor reports whether a forecast is the one for day (YYYY-MM-DD, America/Denver): it was
 // published by noon that day, in Denver, and expires after it. A forecast published the evening
@@ -192,12 +194,35 @@ var ErrAvalancheNotOut = errors.New("the avalanche forecast is not out")
 // time is taken as published in time; a zero expiry is never valid. The noon rule fits a digest sent
 // in the morning: a forecast published in the afternoon is the next day's.
 func ValidFor(day string, f AvalancheForecast) bool {
-	d, err := time.ParseInLocation(time.DateOnly, day, denver)
-	if err != nil || f.Expires.IsZero() {
+	noon, ok := noonOn(day)
+	if !ok || f.Expires.IsZero() {
 		return false
 	}
-	noon := time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, denver)
 	return f.Expires.After(noon) && !f.Published.After(noon)
+}
+
+// likelyThisMorning reports whether a center that has not published day's forecast is still likely
+// to: its newest one is for the day before. As in ValidFor, a forecast published after noon is the
+// next day's, so that means published after noon two days before day. With no publish time the expiry
+// decides: after noon the day before.
+func likelyThisMorning(day string, newest AvalancheForecast) bool {
+	noon, ok := noonOn(day)
+	if !ok {
+		return false
+	}
+	if newest.Published.IsZero() {
+		return newest.Expires.After(noon.AddDate(0, 0, -1))
+	}
+	return newest.Published.After(noon.AddDate(0, 0, -2))
+}
+
+// noonOn is noon in Denver on day (YYYY-MM-DD); false when day is not a date.
+func noonOn(day string) (time.Time, bool) {
+	d, err := time.ParseInLocation(time.DateOnly, day, denver)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, denver), true
 }
 
 // Options tunes a Service. The zero value is valid.
@@ -285,7 +310,7 @@ func NewService(invites Invites, accounts Accounts, areas Areas, cond Conditions
 }
 
 // Run sends one digest to each invited email with at least one saved area whose daily email is on and with
-// no sent record for today, once every area's avalanche forecast for today is out or the cutoff has passed. It returns
+// no sent record for today, once every avalanche forecast it waits for is out or the cutoff has passed. It returns
 // an error when it can't start (the invite list can't be read or is over MaxRecipients) or when ctx
 // ends; then the people it had not reached count as failed, so the report's counts add up to Invited.
 // A failure for one email is logged, counted in Report.Failed, and the run goes on. At the send cap,
@@ -343,7 +368,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 			}
 			continue
 		}
-		missing := s.missingAvalanche(ctx, list, day, who)
+		missing, stopped := s.missingAvalanche(ctx, list, day, who)
 		if len(missing) > 0 && !pastCutoff {
 			report.Waiting++
 			s.logger.Info("digest: waiting for the avalanche forecast", who, "areas_missing", len(missing))
@@ -375,7 +400,7 @@ func (s *Service) Run(ctx context.Context) (Report, error) {
 		}
 		attempts++
 		// After the claim, so a later run asks no forecast source for someone who has today's email.
-		msg, unread, err := s.compose(ctx, email, list, leftOut > 0, missing, pastCutoff, who)
+		msg, unread, err := s.compose(ctx, email, list, leftOut > 0, missing, stopped, pastCutoff, who)
 		if err != nil {
 			report.Failed++
 			s.logger.Error("digest: could not write the email; releasing the claim so a later run retries", who, "error", err)
@@ -434,28 +459,33 @@ func (s *Service) cutoffOn(now time.Time) time.Time {
 	return time.Date(local.Year(), local.Month(), local.Day(), h, m, 0, 0, denver)
 }
 
-// missingAvalanche returns the indexes in list of the areas whose avalanche forecast for day is not out. An
-// area with no zone or an off-season center needs none. A failed lookup counts as not out, so the
-// run waits and, past the cutoff, says so instead of sending as if all were well.
-func (s *Service) missingAvalanche(ctx context.Context, list []Area, day string, who slog.Attr) map[int]bool {
+// missingAvalanche returns the indexes in list of the areas without an avalanche forecast for day, in
+// two sets: missing, which the run waits for and names, and stopped, whose center is not likely to
+// publish this morning. An area with no zone or an off-season center needs no forecast and is in
+// neither. A failed lookup counts as missing, so the run waits and, past the cutoff, says so instead
+// of sending as if all were well.
+func (s *Service) missingAvalanche(ctx context.Context, list []Area, day string, who slog.Attr) (missing, stopped map[int]bool) {
 	if s.avalanche == nil {
-		return nil
+		return nil, nil
 	}
-	missing := map[int]bool{}
+	missing, stopped = map[int]bool{}, map[int]bool{}
 	for i, a := range list {
 		f, err := s.avalanche.Forecast(ctx, a.Latitude, a.Longitude)
 		switch {
 		case errors.Is(err, ErrNoAvalanche):
-			continue
-		case errors.Is(err, ErrAvalancheNotOut):
+		case errors.Is(err, ErrAvalancheNone):
+			stopped[i] = true
 		case err != nil:
 			s.logger.Warn("digest: could not look up the avalanche forecast; counting it as not out", who, "error", err)
+			missing[i] = true
 		case ValidFor(day, f):
-			continue
+		case likelyThisMorning(day, f):
+			missing[i] = true
+		default:
+			stopped[i] = true
 		}
-		missing[i] = true
 	}
-	return missing
+	return missing, stopped
 }
 
 // unready counts the areas whose point can't be looked up now, so their forecast could not be read.
@@ -473,11 +503,12 @@ func (s *Service) unready(ctx context.Context, list []Area, who slog.Attr) int {
 // compose reads the forecasts and writes the email, and says how many areas could not be read. Before
 // the cutoff, with any unread, it writes nothing: the caller waits. A run stopped meanwhile gets an
 // error, not an email whose areas all say their forecast could not be read.
-func (s *Service) compose(ctx context.Context, email string, list []Area, someLeftOut bool, missing map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
+func (s *Service) compose(ctx context.Context, email string, list []Area, someLeftOut bool, missing, stopped map[int]bool, pastCutoff bool, who slog.Attr) (Message, int, error) {
 	reports := s.reports(ctx, list, who)
 	unread := 0
 	for i := range reports {
 		reports[i].Forecast.NotOut = missing[i]
+		reports[i].Forecast.Stopped = stopped[i]
 		if reports[i].Forecast.Failed {
 			unread++
 		}
