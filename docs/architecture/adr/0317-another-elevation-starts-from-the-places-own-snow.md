@@ -21,7 +21,7 @@ Another elevation is worked out as a change from the answer at the place's own, 
 
 - **The ratio.** `ratio there = own ratio + fallback(temperature there) - fallback(own temperature)`, limited to 5 to 25. The own ratio is NBM's where it was used. Both fallback ratios use the models' median temperature and the same loss for warm wind aloft. With no temperature the ratio stays.
 - **Most models.** Their snow water moves by the snow share and is multiplied by the new ratio, as before. Snow water a little over the hour's water is kept: Open-Meteo rounds the two apart.
-- **NBM and RRFS.** Their own snowfall times `ratio there / own ratio`, times the share of the snow that stays snow. Rain that turns to snow is added at the new ratio.
+- **NBM and RRFS.** Their own snowfall times `ratio there / own ratio`, times the share of the snow that stays snow. Rain that turns to snow is added at the new ratio. Their rain is the water their snowfall leaves at the own ratio, or the rain they send when that is more: Open-Meteo sends 0 rain for both even in warm hours with water and no snowfall.
 - **Snowfall with no water** in the hour, from NBM or RRFS, has no ratio to change. It stays as sent higher up and shrinks with the snow share lower down.
 - **Missing values** are missing at every elevation or at none, so the same models count in each day's average.
 - **Ensemble members** follow the same rules for their snow water: over the water is kept, and with no water it stays higher up and shrinks lower down.

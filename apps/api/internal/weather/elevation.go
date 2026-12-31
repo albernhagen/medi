@@ -229,8 +229,8 @@ func movedSnowRatio(own float64, columns []modelColumns, aloft airAloft, i int, 
 
 // movedOwnSnowfall is the rain and snowfall of a model that sends its own snowfall (NBM, RRFS) where the
 // temperature is shift °F from h's, in new columns. The snowfall it sends changes as the hour's ratio does, and
-// only the share that stays snow is kept; rain that turns to snow is added at the new ratio. Snowfall sent with
-// no water has no ratio, so it only shrinks where snow turns to rain.
+// only the share that stays snow is kept; rain that turns to snow (ownSnowfallRain) is added at the new ratio.
+// Snowfall sent with no water has no ratio, so it only shrinks where snow turns to rain.
 func movedOwnSnowfall(h hourlyColumns, ownRatios, ratios []float64, shift float64) (rain, snowfall []*float64) {
 	rain = make([]*float64, len(h.rain))
 	for j, v := range h.rain {
@@ -242,23 +242,29 @@ func movedOwnSnowfall(h hourlyColumns, ownRatios, ratios []float64, shift float6
 		moved := *v - gained*max(0, *v) + (1-kept)*snowWater
 		rain[j] = &moved
 	}
-	after := h
-	after.rain = rain
 	snowfall = make([]*float64, len(h.snowfall))
 	for j, v := range h.snowfall {
 		if v == nil {
 			continue
 		}
-		_, kept := hourShareChange(h, j, shift)
+		gained, kept := hourShareChange(h, j, shift)
 		moved := *v * kept
 		if water, _ := valueAt(h.precipitation, j); water > 0 {
-			before, _, _ := splitWater(true, h, j)
-			now, _, _ := splitWater(true, after, j)
-			moved = moved*(ratioAt(ratios, j)/ratioAt(ownRatios, j)) + max(0, now-before)*ratioAt(ratios, j)
+			own, there := ratioAt(ownRatios, j), ratioAt(ratios, j)
+			sentRain, _ := valueAt(h.rain, j)
+			moved = moved*(there/own) + gained*ownSnowfallRain(*v, water, sentRain, own)*there
 		}
 		snowfall[j] = &moved
 	}
 	return rain, snowfall
+}
+
+// ownSnowfallRain is the rain in an hour's water, above 0, for a model that sends its own snowfall: the water
+// that snowfall leaves at the hour's ratio, or the rain the model sends when that is more. The rain alone is
+// not enough, because Open-Meteo sends 0 for NBM and RRFS even in warm hours with water and no snowfall.
+func ownSnowfallRain(snowfall, water, sentRain, ratio float64) float64 {
+	left := water - max(0, snowfall)/ratio
+	return min(water, max(0, left, sentRain))
 }
 
 // hourShareChange is snowShareChange for hour j of h, shift °F from its temperature: no change without one.

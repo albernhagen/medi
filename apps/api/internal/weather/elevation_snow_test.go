@@ -318,3 +318,74 @@ func TestDerivedSnowColumns_GivenNbmAndRrfsSnowfallWithNoWater_ThenItStaysHigher
 		}
 	}
 }
+
+// Open-Meteo's rain for NBM and RRFS is 0 even in warm, wet hours, so their rain is the water their own snowfall
+// doesn't account for (MEDI-815).
+func TestDerivedSnowColumns_GivenNbmAndRrfsWaterWithNoRainSent_ThenTheWaterNotInTheirSnowfallTurnsToSnowHigherUp(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		temperature, water, snow float64
+		rain                     *float64
+		shift, want              float64
+	}{
+		{"no snowfall at 36.7°F, moved to 20°F", 36.7, 0.012, 0, ptr(0), -16.7, 0.012 * 15},
+		{"a little snowfall at 35°F, moved to 20°F", 35, 0.1, 0.12, ptr(0), -15, 0.1 * 15}, // 0.02 in of water at 6 to 1, and 0.08 of rain
+		{"no snowfall at 38°F, moved half way to snow", 38, 0.1, 0, ptr(0), -3, 0.05 * 6},
+		{"rain missing", 36, 0.1, 0, nil, -16, 0.1 * 15},
+		{"rain sent, with snow drier than the hour's ratio", 34, 0.1, 0.6, ptr(0.05), -14, 0.6*15/6 + 0.05*15},
+		{"snowfall that takes all the water", 35, 0.1, 0.9, ptr(0), -15, 0.9 * 15 / 6},
+		{"freezing rain at 30°F stays rain", 30, 0.1, 0, ptr(0), -10, 0},
+		{"warmer adds nothing", 34, 0.1, 0, ptr(0), 2, 0},
+		{"no shift adds nothing", 36.7, 0.012, 0, ptr(0), 0, 0},
+	} {
+		r := &openmeteo.ForecastAPIResponse{Timezone: "UTC"}
+		h := &r.Hourly
+		h.Time = []string{"2026-12-26T00:00"}
+		h.Temperature2MNcepNbmConus, h.Temperature2MNcepRrfsConus = filled(1, tc.temperature), filled(1, tc.temperature)
+		h.PrecipitationNcepNbmConus, h.PrecipitationNcepRrfsConus = filled(1, tc.water), filled(1, tc.water)
+		h.RainNcepNbmConus, h.RainNcepRrfsConus = []*float64{tc.rain}, []*float64{tc.rain}
+		h.SnowfallNcepNbmConus, h.SnowfallNcepRrfsConus = filled(1, tc.snow), filled(1, tc.snow)
+		columns, _, _ := derivedSnowColumns(r, tc.shift)
+		checked := 0
+		for _, c := range columns {
+			if !modelInfo(c.model).OwnSnowfall {
+				continue
+			}
+			checked++
+			if got, ok := valueAt(c.hourly.snowfall, 0); !ok || !nearly(got, tc.want, 1e-9) {
+				t.Errorf("%s, %s: snowfall = %v, want %v", tc.name, c.model, got, tc.want)
+			}
+		}
+		if checked != 2 {
+			t.Fatalf("%s: checked %d models, want NBM and RRFS", tc.name, checked)
+		}
+	}
+}
+
+func TestDerivedSnowColumns_GivenTheRecordedWarmHours_ThenNbmAndRrfsWaterIsSnow4000FeetUp(t *testing.T) {
+	r := readForecastAnswer(t, "testdata/openmeteo_forecast_response.json")
+	own, _, _ := snowColumns(r)
+	up, ratios, _ := derivedSnowColumns(r, TemperatureShiftF(ownFeet, ownFeet+4000))
+	checked := map[string]int{}
+	for m, c := range own {
+		if !modelInfo(c.model).OwnSnowfall {
+			continue
+		}
+		for i := range ratios {
+			temperature, _ := valueAt(c.hourly.temperature, i)
+			water, _ := valueAt(c.hourly.precipitation, i)
+			snow, ok := valueAt(c.hourly.snowfall, i)
+			moved, _ := valueAt(up[m].hourly.temperature, i)
+			if !ok || water <= 0 || snow != 0 || temperature <= allSnowF || moved > allSnowF {
+				continue
+			}
+			checked[c.model]++
+			if got, _ := valueAt(up[m].hourly.snowfall, i); !nearly(got, water*ratios[i], 1e-9) {
+				t.Errorf("%s hour %d: %v in of water at %v°F, moved to %v°F: snowfall = %v, want %v", c.model, i, water, temperature, moved, got, water*ratios[i])
+			}
+		}
+	}
+	if checked[ModelNcepNbmConus] == 0 || checked[ModelNcepRrfsConus] == 0 {
+		t.Fatalf("warm, wet hours with no snowfall = %v, want some for NBM and RRFS", checked)
+	}
+}

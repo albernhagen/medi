@@ -149,12 +149,16 @@ describe("snowType", () => {
 });
 
 describe("snowMathParagraphs", () => {
+  const GFS = { key: "gfs", name: "GFS" };
+  const NBM = { key: "nbm", name: "NBM" };
+  const RRFS = { key: "rrfs", name: "RRFS" };
+
   it("GivenNbmAndTemperatureHours_WhenExplained_ThenSaysWhereTheRatioCameFromAndItsRange", () => {
     const paragraphs = snowMathParagraphs(
       [16.7, 16.7, 9, 6.2],
       ["nbm", "nbm", "temperature", "temperature"],
       daysSpan(7),
-      true,
+      [NBM, GFS],
       null,
     );
     expect(paragraphs[0]).toMatch(/^Snow is water times a snow ratio/);
@@ -171,28 +175,60 @@ describe("snowMathParagraphs", () => {
   });
 
   it("GivenOneSourceAndOneRatio_WhenExplained_ThenSaysItOnce", () => {
-    const [, , , where] = snowMathParagraphs([12], ["default"], daysSpan(1), true, null);
+    const [, , , where] = snowMathParagraphs([12], ["default"], daysSpan(1), [NBM], null);
     expect(where).toBe(
       "Over the next day, the ratio came from a default of 12, where no model had a temperature for 1 hour. It is 12 every hour.",
     );
   });
 
   it("GivenAnApiWithNoSource_WhenExplained_ThenSaysItDidNotSay", () => {
-    const [, , , where] = snowMathParagraphs([null, null], [null, null], daysSpan(7), true, null);
+    const [, , , where] = snowMathParagraphs([null, null], [null, null], daysSpan(7), [NBM], null);
     expect(where).toBe("Over the next 7 days, the forecast didn't say where the ratio came from.");
   });
 
   it("GivenNoNbm_WhenExplained_ThenDoesNotNameNbm", () => {
-    const paragraphs = snowMathParagraphs([9], ["temperature"], daysSpan(7), false, null);
+    const paragraphs = snowMathParagraphs([9], ["temperature"], daysSpan(7), [GFS], null);
     expect(paragraphs.join(" ")).not.toContain("NBM");
+    expect(paragraphs[4]).toBe(
+      "Each model's snow is the snow part of its water times the hour's ratio.",
+    );
   });
+
+  it.each([
+    {
+      models: [NBM, GFS, RRFS],
+      fromFeet: 11087,
+      start:
+        "NBM's and RRFS's snow starts from their own at 11,087 ft, and Medi changes it for the temperature at this elevation.",
+    },
+    {
+      models: [GFS, RRFS],
+      fromFeet: 11087,
+      start:
+        "RRFS's snow starts from RRFS's own at 11,087 ft, and Medi changes it for the temperature at this elevation.",
+    },
+    {
+      models: [NBM, GFS, RRFS],
+      fromFeet: null,
+      start:
+        "NBM's and RRFS's snow is their own: each has its own ratio, and Medi doesn't change it.",
+    },
+  ])(
+    "GivenRrfs_WhenExplained_ThenItsSnowIsNotSaidToBeWaterTimesTheRatio ($models.length models from $fromFeet)",
+    ({ models, fromFeet, start }) => {
+      const paragraphs = snowMathParagraphs([9], ["temperature"], daysSpan(7), models, fromFeet);
+      expect(paragraphs[4]).toBe(
+        `${start} Every other model's snow is the snow part of its water times the hour's ratio.`,
+      );
+    },
+  );
 
   it("GivenAForecastAtAnotherElevation_WhenExplained_ThenNbmsRatioAndSnowAreSaidToBeChangedFromThePlaces", () => {
     const paragraphs = snowMathParagraphs(
       [16.8, 15],
       ["nbm", "temperature"],
       daysSpan(7),
-      true,
+      [NBM, GFS],
       11087,
     );
     expect(paragraphs[3]).toBe(

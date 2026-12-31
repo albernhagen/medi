@@ -160,7 +160,7 @@ export function buildForecastView(
           all.snowRatio.slice(0, tableHours),
           all.snowRatioSource.slice(0, tableHours),
           daysSpan(tableDays.length),
-          models.some((m) => m.key === "nbm"),
+          models,
           forecast.derived?.fromFeet ?? null,
         ),
         ...terrainMathParagraphs(totals?.adjustment ?? null),
