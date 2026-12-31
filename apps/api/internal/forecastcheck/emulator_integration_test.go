@@ -134,6 +134,12 @@ func TestEmulator_GivenTwoPeoplesAreasAtOnePoint_ThenOneRecordThatARerunReplaces
 	if n := len(models["GemSeamless"].MapValue.Fields["snowIn"].MapValue.Fields); n != 10 {
 		t.Errorf("GEM has %d days of snow, want 10", n)
 	}
+	// GFS has every value for the issue date; GEM sends no freezing level.
+	for model, want := range map[string]int{"GfsSeamless": 8, "GemSeamless": 6} {
+		if today := models[model].MapValue.Fields["today"].MapValue.Fields; len(today) != want {
+			t.Errorf("%s today = %v, want %d values", model, today, want)
+		}
+	}
 
 	req, _ := http.NewRequest(http.MethodGet, "http://"+host+"/v1/"+list.Documents[0].Name, nil)
 	resp, err := http.DefaultClient.Do(req)

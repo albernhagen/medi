@@ -20,7 +20,7 @@ Every collection is listed here, one line each. A new collection gets its line h
 - `videoSummaries/{videoId}-{place hash}`: what one video says for one county, written once; empty text means it says nothing, or two answers could not be used. Written by the video job (ADR-0189).
 - `videoSummaryRuns/{videoId}`: a hash of the saved points the video was written for, so later runs look up no places. Written by the video job (ADR-0189).
 - `videoSummaryCalls/{YYYY-MM-DD}`: the day's Claude requests for video summaries, at most 15, which `claudeCalls` counts too. Written by the video job (ADR-0189).
-- `forecastRecords/{point}_{date}`: what each model forecast for one saved point (rounded to 0.01 degrees) on one date, as daily water and snow for up to 15 days. Never expires. Written by the `forecastcheck` job from saved forecasts (ADR-0167).
+- `forecastRecords/{point}_{date}`: what each model forecast for one saved point (rounded to 0.01 degrees) on one date, as daily water and snow for up to 15 days, and wind, temperature, rain and freezing level for that date. Never expires. Written by the `forecastcheck` job from saved forecasts (ADR-0167, ADR-0247).
 - `forecastRecords/benchmark_{site}_{date}`: what each model and ensemble forecast for one benchmark site on one date, for 0 to 14 days ahead. Never expires. Written by the `benchmark` command (ADR-0237).
 - `benchmarkOpenMeteoCalls/{YYYY-MM-DD}`: the `benchmark` command's Open-Meteo calls for the day, at most 450. Written by that command (ADR-0237).
 - `forecastBackfill/{point}`: the past water forecasts for one rounded point; the document existing means the point is done. Written by the digest job (ADR-0182).

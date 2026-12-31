@@ -1,10 +1,10 @@
 # Forecast records
 
-MEDI-343, [ADR-0167](../architecture/adr/0167-daily-forecast-records.md).
+MEDI-343, [ADR-0167](../architecture/adr/0167-daily-forecast-records.md). Weather for the issue date: MEDI-675, [ADR-0247](../architecture/adr/0247-weather-in-daily-forecast-records.md).
 
 ## Product
 
-No user-visible change. Once a day Medi writes down what each weather model forecast for every saved area, so that later tickets can compare it with what was measured and say which models do well where. Saved forecasts are deleted after a day; these records stay.
+No user-visible change. Once a day Medi writes down what each weather model forecast for every saved area, so that later tickets can compare it with what was measured and say which models do well where. Each record also keeps that day's wind, temperature, rain and freezing level, for the area history planned in epic MEDI-673. Saved forecasts are deleted after a day; these records stay.
 
 ## How it works
 
@@ -13,22 +13,34 @@ No user-visible change. Once a day Medi writes down what each weather model fore
 1. It reads the point of every user's saved areas and rounds each to 0.01 degrees, as the forecast cache does. Areas that round to the same point, whoever saved them, share one record.
 2. For each point it takes the newest forecast saved in `openMeteoAnswers` in the last 24 hours. It never calls Open-Meteo. A point with none is logged and skipped.
 3. It adds up each model's hours by local date: water, and the snow depth the forecast page shows. Day 0 is the local date, in the area's time zone, on which Medi fetched the forecast.
-4. It stores one document per point and issue date in `forecastRecords`. Running again the same day replaces it. A forecast fetched on an earlier date, such as by someone who opened the page the evening before, is stored only if that date has no record yet, so the morning's record stays.
+4. For day 0 only, it works out each model's wind, low and high temperature, rain and freezing level.
+5. It stores one document per point and issue date in `forecastRecords`. Running again the same day replaces it. A forecast fetched on an earlier date, such as by someone who opened the page the evening before, is stored only if that date has no record yet, so the morning's record stays.
 
-A model is left out of a day it has no value for, or covers only in part, because a total over part of a day is too low. It is never stored as 0. The page asks for 14 days, so records hold days 0 to 13 today; day 14 is kept if the forecast ever reaches it.
+A model is left out of a day it has no value for, or covers only in part, because a total over part of a day is too low. It is never stored as 0. The same goes for each day 0 value: with an hour missing in a column it needs, the value is left out. If no model has a whole day of water or snow, no record is stored and the point counts as failed. The page asks for 14 days, so records hold days 0 to 13 today; day 14 is kept if the forecast ever reaches it.
 
 ## The record
 
 `forecastRecords/{latitude × 100}_{longitude × 100}_{issue date}`, such as `3790_-10771_2026-12-30`:
 
-| Field                   | Meaning                                                                                                                         |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `latitude`, `longitude` | The rounded point                                                                                                               |
-| `issueDate`, `timeZone` | The local date of the fetch, and the zone it is in                                                                              |
-| `fetchedAt`             | When Medi got the forecast from Open-Meteo                                                                                      |
-| `elevationM`            | The elevation the forecast was for. It changes temperature and so snow, not water                                               |
-| `recordedAt`            | When the record was written                                                                                                     |
-| `models`                | By model ID (such as `GfsSeamless`): `waterIn` and `snowIn`, each a map from days ahead (`"0"` to `"14"`) to inches for the day |
+| Field                   | Meaning                                                                                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `latitude`, `longitude` | The rounded point                                                                                                                                   |
+| `issueDate`, `timeZone` | The local date of the fetch, and the zone it is in                                                                                                  |
+| `fetchedAt`             | When Medi got the forecast from Open-Meteo                                                                                                          |
+| `elevationM`            | The elevation the forecast was for. It changes temperature and so snow, not water                                                                   |
+| `recordedAt`            | When the record was written                                                                                                                         |
+| `models`                | By model ID (such as `GfsSeamless`): `waterIn` and `snowIn`, each a map from days ahead (`"0"` to `"14"`) to inches for the day, and `today`, below |
+
+`today` holds the model's values for the issue date. Records written before MEDI-675 have none, and a value the model doesn't give has no field.
+
+| Field                             | Meaning                                                                                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gustMph`                         | Strongest gust. AIFS and AIGFS send none                                                                                                                |
+| `windMph`                         | Mean of the hourly wind speeds                                                                                                                          |
+| `windFromDeg`                     | Where the wind comes from, in degrees, at the hour of the strongest gust. With no `gustMph`, at the hour of the strongest wind speed                    |
+| `lowF`, `highF`                   | Low and high temperature at `elevationM`                                                                                                                |
+| `rainIn`                          | Water that falls as rain, split as on the forecast page. Rounding can leave under 0.001 in on a snowy day, so count rain from 0.01 in, as the page does |
+| `freezingLowFt`, `freezingHighFt` | Lowest and highest freezing level, in feet above sea level. Only GFS, ICON and RRFS send it                                                             |
 
 ## Exit codes
 

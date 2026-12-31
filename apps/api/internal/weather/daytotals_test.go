@@ -74,3 +74,118 @@ func TestDailyWaterAndSnowSplitsTheSnowWater(t *testing.T) {
 		t.Errorf("a day with an hour missing has %v, want none", v)
 	}
 }
+
+func TestWeatherOnReadsTheRecordedForecast(t *testing.T) {
+	raw, err := os.ReadFile("testdata/openmeteo_forecast_response.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var resp openmeteo.ForecastAPIResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		t.Fatal(err)
+	}
+	got := WeatherOn(&resp, "2026-02-19")
+	if len(got) != len(AllModels) {
+		t.Errorf("%d models, want all %d", len(got), len(AllModels))
+	}
+	gfs := got[ModelGfsSeamless]
+	nearPtr(t, "GFS gust", gfs.GustMph, 28)
+	nearPtr(t, "GFS mean wind", gfs.WindMph, 243.8/24)
+	nearPtr(t, "GFS low", gfs.LowF, 23.1)
+	nearPtr(t, "GFS high", gfs.HighF, 36.9)
+	nearPtr(t, "GFS rain", gfs.RainIn, 0)
+	nearPtr(t, "GFS lowest freezing level", gfs.FreezingLowFt, 229.659)
+	nearPtr(t, "GFS highest freezing level", gfs.FreezingHighFt, 4133.858)
+	if gfs.WindFromDeg == nil || *gfs.WindFromDeg != 274 {
+		t.Errorf("GFS direction = %v, want 274", gfs.WindFromDeg)
+	}
+	// ECMWF sends no freezing level. AIFS sends no gusts either: its direction is at its strongest wind.
+	ecmwf := got[ModelEcmwIfs]
+	nearPtr(t, "ECMWF gust", ecmwf.GustMph, 32.9)
+	if ecmwf.FreezingLowFt != nil || ecmwf.FreezingHighFt != nil {
+		t.Errorf("ECMWF freezing level = %v to %v, want none", ecmwf.FreezingLowFt, ecmwf.FreezingHighFt)
+	}
+	aifs := got[ModelEcmwfAifs025Single]
+	nearPtr(t, "AIFS mean wind", aifs.WindMph, 3.1)
+	if aifs.GustMph != nil {
+		t.Errorf("AIFS gust = %v, want none", *aifs.GustMph)
+	}
+	if aifs.WindFromDeg == nil || *aifs.WindFromDeg != 234 {
+		t.Errorf("AIFS direction = %v, want 234", aifs.WindFromDeg)
+	}
+	// ICON's values stop 6 hours into 2026-02-26, so nothing can be worked out for it.
+	if w, ok := WeatherOn(&resp, "2026-02-26")[ModelIconSeamless]; ok {
+		t.Errorf("ICON on its part day = %+v, want none", w)
+	}
+}
+
+// Each column with one hour missing takes away only the values worked out from it.
+func TestWeatherOnLeavesOutWhatAPartColumnFeeds(t *testing.T) {
+	const day = "2026-12-30"
+	whole := func() *openmeteo.ForecastAPIResponse {
+		resp := &openmeteo.ForecastAPIResponse{Timezone: "America/Denver"}
+		h := &resp.Hourly
+		for i := range 24 {
+			h.Time = append(h.Time, time.Date(2026, 12, 30, i, 0, 0, 0, time.UTC).Format("2006-01-02T15:04"))
+			deg := i * 10
+			h.WindDirection10MGfsSeamless = append(h.WindDirection10MGfsSeamless, &deg)
+		}
+		h.WindGusts10MGfsSeamless, h.WindSpeed10MGfsSeamless = constant(24, 20), constant(24, 10)
+		*h.WindGusts10MGfsSeamless[5], *h.WindSpeed10MGfsSeamless[7] = 50, 34
+		h.Temperature2MGfsSeamless = constant(24, -4)
+		h.PrecipitationGfsSeamless, h.SnowfallGfsSeamless = constant(24, 0.2), constant(24, 0.7) // half rain
+		h.FreezingLevelHeightGfsSeamless = constant(24, 9000)
+		return resp
+	}
+	f := func(v float64) *float64 { return &v }
+	d := func(v int) *int { return &v }
+	full := func() DayWeather {
+		return DayWeather{GustMph: f(50), WindMph: f(11), WindFromDeg: d(50), LowF: f(-4), HighF: f(-4), RainIn: f(2.4),
+			FreezingLowFt: f(9000), FreezingHighFt: f(9000)}
+	}
+	cases := map[string]struct {
+		cut  func(*openmeteo.ForecastAPIResponse)
+		want func(*DayWeather)
+	}{
+		"nothing missing": {func(*openmeteo.ForecastAPIResponse) {}, func(*DayWeather) {}},
+		"gusts": {func(r *openmeteo.ForecastAPIResponse) { r.Hourly.WindGusts10MGfsSeamless[5] = nil },
+			func(w *DayWeather) { w.GustMph, w.WindFromDeg = nil, d(70) }}, // the strongest wind's hour
+		"wind speed":  {func(r *openmeteo.ForecastAPIResponse) { r.Hourly.WindSpeed10MGfsSeamless[0] = nil }, func(w *DayWeather) { w.WindMph = nil }},
+		"direction":   {func(r *openmeteo.ForecastAPIResponse) { r.Hourly.WindDirection10MGfsSeamless[0] = nil }, func(w *DayWeather) { w.WindFromDeg = nil }},
+		"temperature": {func(r *openmeteo.ForecastAPIResponse) { r.Hourly.Temperature2MGfsSeamless[23] = nil }, func(w *DayWeather) { w.LowF, w.HighF = nil, nil }},
+		"water":       {func(r *openmeteo.ForecastAPIResponse) { r.Hourly.PrecipitationGfsSeamless[23] = nil }, func(w *DayWeather) { w.RainIn = nil }},
+		"a short column": {func(r *openmeteo.ForecastAPIResponse) {
+			r.Hourly.FreezingLevelHeightGfsSeamless = r.Hourly.FreezingLevelHeightGfsSeamless[:20]
+		}, func(w *DayWeather) { w.FreezingLowFt, w.FreezingHighFt = nil, nil }},
+	}
+	// To six decimals: a sum of 24 hours is a rounding error off.
+	shown := func(w DayWeather) string {
+		for _, p := range []*float64{w.GustMph, w.WindMph, w.LowF, w.HighF, w.RainIn, w.FreezingLowFt, w.FreezingHighFt} {
+			if p != nil {
+				*p = math.Round(*p*1e6) / 1e6
+			}
+		}
+		raw, err := json.Marshal(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			resp, want := whole(), full()
+			tc.cut(resp)
+			tc.want(&want)
+			got := WeatherOn(resp, day)
+			if g, w := shown(got[ModelGfsSeamless]), shown(want); g != w {
+				t.Errorf("got  %s\nwant %s", g, w)
+			}
+			if len(got) != 1 {
+				t.Errorf("%d models, want only the one with values", len(got))
+			}
+		})
+	}
+	if got := WeatherOn(whole(), "2026-12-31"); len(got) != 0 {
+		t.Errorf("a date the answer lacks gave %+v", got)
+	}
+}
