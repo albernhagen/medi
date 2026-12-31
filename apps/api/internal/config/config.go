@@ -121,12 +121,16 @@ type AnthropicConfig struct {
 // claude-haiku-5-5 at the largest prompt, under the brief's $5 (ADR-0079).
 const anthropicMaxDailyCap = 40
 
-// CAICConfig sets who sees CAIC's full Regional Discussion (MEDI-84, ADR-0068).
+// CAICConfig sets who sees CAIC's full Regional Discussion (MEDI-84, ADR-0068) and avalanches, and whether
+// Medi collects the avalanches (MEDI-691, ADR-0318).
 type CAICConfig struct {
 	// OwnerEmail names the accounts that see the full text, separated by commas; the first is the
 	// owner's (ADR-0144). MEDI_CAIC_OWNEREMAIL. Empty, the default, means nobody does and the API
-	// never asks CAIC's site. Never log it.
+	// never asks CAIC's site for the discussion. Never log it, and never use it to decide what to collect.
 	OwnerEmail string
+	// Collect is MEDI_CAIC_COLLECT: whether reads collect CAIC's avalanches. Off by default. It is separate
+	// from OwnerEmail on purpose: collecting doesn't care who may see the records.
+	Collect bool
 }
 
 // maxCAICReaders caps the accounts that see CAIC's text. The risk with CAIC's terms is accepted
@@ -224,6 +228,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("app.environment", "")
 	viper.SetDefault("auth.projectid", "demo-medi")
 	viper.SetDefault("caic.owneremail", "")  // known key, so MEDI_CAIC_OWNEREMAIL is read
+	viper.SetDefault("caic.collect", false)  // known key, so MEDI_CAIC_COLLECT is read
 	viper.SetDefault("anthropic.apikey", "") // known key, so MEDI_ANTHROPIC_APIKEY is read
 	viper.SetDefault("anthropic.model", "claude-haiku-5-5")
 	viper.SetDefault("anthropic.dailycap", anthropicMaxDailyCap)

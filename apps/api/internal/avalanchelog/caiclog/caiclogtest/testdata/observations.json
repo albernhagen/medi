@@ -1,0 +1,135 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "observed_at": "2028-11-27T19:00:00Z",
+    "water_year": 2029,
+    "latitude": 37.9,
+    "longitude": -107.71,
+    "destructive_size": "D5",
+    "relative_size": "R5",
+    "primary_trigger": "N",
+    "type_code": "HS",
+    "problem_type": "wind",
+    "aspect": "W",
+    "elevation": "TL",
+    "area": "Invented area",
+    "comments": "Invented: dated years ahead.",
+    "is_incident": false,
+    "observation_report": {
+      "id": "00000000-0000-4000-9000-000000000001",
+      "external_canonical_report": "https://avalanche.state.co.us/invented/1",
+      "status": "approved"
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "observed_at": "2026-12-25T19:00:00Z",
+    "water_year": 2027,
+    "latitude": 37.8986,
+    "longitude": -107.7123,
+    "destructive_size": "D2",
+    "relative_size": "R3",
+    "primary_trigger": "N",
+    "type_code": "SS",
+    "problem_type": "storm",
+    "aspect": "N",
+    "elevation": "&#62;TL",
+    "area": "Invented Pass &amp; Basin",
+    "comments": "Invented: a slab ran &#60;b&#62;overnight&#60;/b&#62;.\r\nSeen from the road.",
+    "is_incident": false,
+    "observer_name": "Invented Observer",
+    "observation_report": {
+      "id": "00000000-0000-4000-9000-000000000002",
+      "external_canonical_report": "https://avalanche.state.co.us/invented/2",
+      "status": "approved"
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "observed_at": "2026-12-24T21:30:00Z",
+    "water_year": 2027,
+    "latitude": null,
+    "longitude": null,
+    "destructive_size": "D4",
+    "relative_size": "R4",
+    "primary_trigger": "AE",
+    "type_code": "HS",
+    "problem_type": "persistent",
+    "aspect": "E",
+    "elevation": "&#62;TL",
+    "area": "Invented area",
+    "comments": "Invented: no coordinates.",
+    "is_incident": false,
+    "observation_report": {
+      "id": "00000000-0000-4000-9000-000000000003",
+      "external_canonical_report": "https://avalanche.state.co.us/invented/3",
+      "status": "approved"
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000004",
+    "observed_at": "2026-12-24T18:00:00Z",
+    "water_year": 2027,
+    "latitude": 37.95,
+    "longitude": -107.65,
+    "destructive_size": "D4.5",
+    "relative_size": "R4",
+    "primary_trigger": "AS",
+    "type_code": "HS",
+    "problem_type": "persistent",
+    "aspect": "E",
+    "elevation": "TL",
+    "area": "Invented area",
+    "comments": "Invented: not approved.",
+    "is_incident": true,
+    "observation_report": {
+      "id": "00000000-0000-4000-9000-000000000004",
+      "external_canonical_report": "https://avalanche.state.co.us/invented/4",
+      "status": "pending"
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000005",
+    "observed_at": "2026-12-24T02:00:00Z",
+    "water_year": 2027,
+    "latitude": "37.92",
+    "longitude": "-107.69",
+    "destructive_size": "D1.5",
+    "relative_size": "R1",
+    "primary_trigger": "ASu",
+    "type_code": "HS",
+    "problem_type": "persistent",
+    "aspect": "NE",
+    "elevation": "TL",
+    "area": "Invented Ridge",
+    "comments": "Invented: a skier set off a small slab at treeline.",
+    "is_incident": true,
+    "observation_report": {
+      "id": "00000000-0000-4000-9000-000000000005",
+      "external_canonical_report": "https://example.com/not-caic",
+      "status": "approved"
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000006",
+    "observed_at": "2026-12-10T20:00:00Z",
+    "water_year": 2027,
+    "latitude": 37.85,
+    "longitude": -107.75,
+    "destructive_size": "D3",
+    "relative_size": "U",
+    "primary_trigger": "AX",
+    "type_code": "WL",
+    "problem_type": null,
+    "aspect": "ALL",
+    "elevation": "&#60;TL",
+    "area": "Invented Gulch",
+    "comments": null,
+    "is_incident": false,
+    "observation_report": {
+      "id": "00000000-0000-4000-9000-000000000006",
+      "external_canonical_report": "https://avalanche.state.co.us/invented/6",
+      "status": "approved"
+    }
+  }
+]

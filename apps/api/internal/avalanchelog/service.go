@@ -96,13 +96,23 @@ type State struct {
 	// Lease names the collection that is running, until LeaseUntil.
 	Lease      string
 	LeaseUntil time.Time
+	// BlockedAt is when the source refused Medi. While it is set nothing collects the source: only a person
+	// clears it (docs/runbooks/caic-readers.md).
+	BlockedAt time.Time
+	// BackfillPage is the last page the backfill of a PagedSource read, and GapPage the last page read of the
+	// gap opened at GapSince: the newest page then held no report stored before. GapSince is zero when there
+	// is no gap.
+	BackfillPage int
+	GapPage      int
+	GapSince     time.Time
 }
 
 // Mark is what the store knows of a report without reading it whole.
 type Mark struct {
-	ObservedOn string
-	Hash       string
-	Removed    bool
+	ObservedOn  string
+	Hash        string
+	CollectedAt time.Time
+	Removed     bool
 }
 
 // Store keeps the reports and each source's state.
@@ -112,9 +122,9 @@ type Store interface {
 	// UpdateState changes the source's state in a transaction, or leaves it when change returns false. change
 	// may run more than once.
 	UpdateState(ctx context.Context, source string, change func(State) (State, bool)) error
-	// Near returns the reports of every source from one day to another, both included. It returns every one
-	// in the box and may return others close to it, removed ones too.
-	Near(ctx context.Context, box Box, from, to string) ([]Report, error)
+	// Near returns the reports of every source the access allows, from one day to another, both included. It
+	// returns every one in the box and may return others close to it, removed ones too.
+	Near(ctx context.Context, box Box, from, to string, access Access) ([]Report, error)
 	// Marks returns the mark of each of a source's reports from one day to another, both included, by the
 	// source's ID.
 	Marks(ctx context.Context, source, from, to string) (map[string]Mark, error)
@@ -132,6 +142,13 @@ type Options struct {
 	RecentOnly bool
 	// Wait replaces defaultWait, for tests.
 	Wait time.Duration
+	// CAIC is Colorado's avalanches. Nil leaves them out: nothing is read, served or credited.
+	CAIC PagedSource
+	// CollectCAIC lets a read near Colorado collect from CAIC. False makes no request and serves what is stored.
+	// It is the only switch: who may see the reports is never part of collecting them.
+	CollectCAIC bool
+	// Pause replaces the wait between two requests to a PagedSource, for tests.
+	Pause func(ctx context.Context, d time.Duration) error
 }
 
 // Service answers what was reported near a point.
@@ -149,6 +166,9 @@ type Service struct {
 func NewService(store Store, sources []Source, opts Options) *Service {
 	if opts.Wait <= 0 {
 		opts.Wait = defaultWait
+	}
+	if opts.Pause == nil {
+		opts.Pause = pause
 	}
 	opts.Logger = opts.Logger.With("component", "avalanche-log")
 	return &Service{store: store, sources: sources, opts: opts, running: map[string]chan struct{}{}}
@@ -169,23 +189,60 @@ type Found struct {
 	Credits []Credit
 }
 
-// Near returns the reports within RadiusKm of a point, dated from days ago to today (UTC). It first
-// collects each source whose last collection is older than 30 minutes, and waits for that at most 10
-// seconds. An error means the store failed; a source that fails only shows in its credit.
-func (s *Service) Near(ctx context.Context, latitude, longitude float64, days int) (Found, error) {
+// collector is a source as Near sees it: what to credit and how to collect.
+type collector struct {
+	info Info
+	// on is false for a source whose stored reports are served but that is not asked for more.
+	on bool
+	// retryAfter is how long after a failure the source is tried again.
+	retryAfter time.Duration
+	// run is one collection, once its lease is held. It writes down its own success and progress.
+	run func(ctx context.Context, lease string, started time.Time) error
+}
+
+// collectors are the sources that matter at a point. CAIC's is there only near Colorado.
+func (s *Service) collectors(latitude, longitude float64) []collector {
+	var out []collector
+	for _, source := range s.sources {
+		out = append(out, collector{info: source.Info(), on: true, retryAfter: retryAfter,
+			run: func(ctx context.Context, lease string, started time.Time) error {
+				return s.collectDays(ctx, source, lease, started)
+			}})
+	}
+	if s.opts.CAIC != nil && nearColorado(latitude, longitude) {
+		out = append(out, collector{info: s.opts.CAIC.Info(), on: s.opts.CollectCAIC, retryAfter: pagedRetryAfter,
+			run: func(ctx context.Context, lease string, started time.Time) error {
+				return s.collectPages(ctx, s.opts.CAIC, lease, started)
+			}})
+	}
+	return out
+}
+
+// Near returns the reports within RadiusKm of a point, dated from days ago to today (UTC), of the sources
+// the access allows. It first collects each source whose last collection is older than 30 minutes, whoever
+// asks, and waits for that at most 10 seconds. An error means the store failed; a source that fails only
+// shows in its credit.
+func (s *Service) Near(ctx context.Context, latitude, longitude float64, days int, access Access) (Found, error) {
 	found := Found{Reports: []Nearby{}}
 	from := day(s.opts.Now().UTC().AddDate(0, 0, -days))
-	for _, source := range s.sources {
-		state, err := s.refreshed(ctx, source)
-		if err != nil {
-			return Found{}, fmt.Errorf("avalanche log state: %w", err)
+	collectors := s.collectors(latitude, longitude)
+	states, err := s.refreshed(ctx, collectors)
+	if err != nil {
+		return Found{}, fmt.Errorf("avalanche log state: %w", err)
+	}
+	credited := map[string]bool{}
+	for i, c := range collectors {
+		if access.Allows(c.info.ID) {
+			credited[c.info.ID] = true
+			found.Credits = append(found.Credits, Credit{Info: c.info, Status: s.status(states[i], from), CollectedAt: states[i].CollectedAt})
 		}
-		found.Credits = append(found.Credits, Credit{Info: source.Info(), Status: s.status(state, from), CollectedAt: state.CollectedAt})
 	}
 	if math.Abs(latitude) > maxLatitude {
 		return found, nil
 	}
-	stored, err := s.store.Near(ctx, boxAround(latitude, longitude, RadiusKm), from, day(s.opts.Now()))
+	// Never a CAIC report without its credit.
+	access.CAIC = access.CAIC && credited[Colorado]
+	stored, err := s.store.Near(ctx, boxAround(latitude, longitude, RadiusKm), from, day(s.opts.Now()), access)
 	if err != nil {
 		return Found{}, fmt.Errorf("avalanche log reports: %w", err)
 	}
@@ -227,38 +284,52 @@ func (s *Service) unread(state State, from string) bool {
 	return !s.opts.RecentOnly && oldest > from
 }
 
-// due reports whether a collection may start: the last is too old, none is running anywhere, and the last
-// failure is a minute past.
-func (s *Service) due(state State) bool {
+// due reports whether a collection may start: the source hasn't refused Medi, the last collection is too
+// old, none is running anywhere, and the last failure is long enough past.
+func (s *Service) due(c collector, state State) bool {
 	now := s.opts.Now()
-	return !s.fresh(state) && !now.Before(state.LeaseUntil) && (state.FailedAt.IsZero() || now.Sub(state.FailedAt) >= retryAfter)
+	return c.on && state.BlockedAt.IsZero() && !s.fresh(state) && !now.Before(state.LeaseUntil) &&
+		(state.FailedAt.IsZero() || now.Sub(state.FailedAt) >= c.retryAfter)
 }
 
-// refreshed returns the source's state after a collection, when one was due.
-func (s *Service) refreshed(ctx context.Context, source Source) (State, error) {
-	id := source.Info().ID
-	state, err := s.store.State(ctx, id)
-	if err != nil || s.fresh(state) {
-		return state, err
+// refreshed returns each source's state, after a collection when one was due. The collections run side by
+// side, and the wait for all of them together is one opts.Wait.
+func (s *Service) refreshed(ctx context.Context, collectors []collector) ([]State, error) {
+	states := make([]State, len(collectors))
+	running := make([]<-chan struct{}, len(collectors))
+	for i, c := range collectors {
+		state, err := s.store.State(ctx, c.info.ID)
+		if err != nil {
+			return nil, err
+		}
+		states[i] = state
+		if !s.fresh(state) {
+			running[i] = s.collecting(c, s.due(c, state))
+		}
 	}
-	done := s.collecting(source, s.due(state))
-	if done == nil {
-		return state, nil
+	wait, cancel := context.WithTimeout(ctx, s.opts.Wait)
+	defer cancel()
+	for i, done := range running {
+		if done == nil {
+			continue
+		}
+		select {
+		case <-done:
+		case <-wait.Done():
+		}
+		state, err := s.store.State(ctx, collectors[i].info.ID)
+		if err != nil {
+			return nil, err
+		}
+		states[i] = state
 	}
-	timer := time.NewTimer(s.opts.Wait)
-	defer timer.Stop()
-	select {
-	case <-done:
-	case <-timer.C:
-	case <-ctx.Done():
-	}
-	return s.store.State(ctx, id)
+	return states, nil
 }
 
 // collecting returns the channel of this process's running collection, starting one when start is true.
 // Nil when there is none. The collection doesn't end with the read that started it.
-func (s *Service) collecting(source Source, start bool) <-chan struct{} {
-	id := source.Info().ID
+func (s *Service) collecting(c collector, start bool) <-chan struct{} {
+	id := c.info.ID
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if done, ok := s.running[id]; ok {
@@ -280,23 +351,23 @@ func (s *Service) collecting(source Source, start bool) <-chan struct{} {
 			s.mu.Unlock()
 			close(done)
 		}()
-		s.collect(source)
+		s.collect(c)
 	}()
 	return done
 }
 
-// collect is one collection: the last days again, then some older months, of a gap first.
-func (s *Service) collect(source Source) {
+// collect is one collection under a lease.
+func (s *Service) collect(c collector) {
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	defer cancel()
-	id := source.Info().ID
+	id := c.info.ID
 	logger := s.opts.Logger.With("source", id)
 	started := s.opts.Now()
 	lease := rand.Text()
 
 	claimed := false
 	err := s.store.UpdateState(ctx, id, func(state State) (State, bool) {
-		if claimed = s.due(state); claimed {
+		if claimed = s.due(c, state); claimed {
 			state.Lease, state.LeaseUntil = lease, started.Add(leaseFor)
 		}
 		return state, claimed
@@ -308,23 +379,27 @@ func (s *Service) collect(source Source) {
 	if !claimed {
 		return
 	}
-
-	if err := s.collectRecent(ctx, source, started); err != nil {
+	if err := c.run(ctx, lease, started); err != nil {
 		logger.Error("avalanche collection failed; serving what is stored", "error", err)
 		s.update(id, lease, func(state *State) { state.FailedAt, state.LeaseUntil = s.opts.Now(), time.Time{} })
 		return
 	}
+	s.update(id, lease, func(state *State) { state.LeaseUntil = time.Time{} })
+}
+
+// collectDays is one collection of a Source: the last days again, then some older months, of a gap first.
+func (s *Service) collectDays(ctx context.Context, source Source, lease string, started time.Time) error {
+	if err := s.collectRecent(ctx, source, started); err != nil {
+		return err
+	}
 	var state State
-	if !s.update(id, lease, func(stored *State) {
+	if s.update(source.Info().ID, lease, func(stored *State) {
 		*stored = stored.collected(started)
 		state = *stored
-	}) {
-		return
-	}
-	if !s.opts.RecentOnly {
+	}) && !s.opts.RecentOnly {
 		s.readOlder(ctx, source, lease, state, started)
 	}
-	s.update(id, lease, func(state *State) { state.LeaseUntil = time.Time{} })
+	return nil
 }
 
 // recentFrom is the first day a collection at a time reads again.

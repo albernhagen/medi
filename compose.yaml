@@ -28,9 +28,13 @@ services:
       FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
       MEDI_APP_ENVIRONMENT: local
       # The accounts that see CAIC's full Regional Discussion, separated by commas (MEDI-84,
-      # ADR-0144). Empty by default: then nobody does and the API never asks CAIC's site. Export it in your shell to
+      # ADR-0144) and avalanches (ADR-0318). Empty by default: then nobody does and the API never asks CAIC's
+      # site for the discussion. Export it in your shell to
       # turn it on, such as owner@example.com; never commit a real address.
       MEDI_CAIC_OWNEREMAIL: ${MEDI_CAIC_OWNEREMAIL:-}
+      # Whether the API collects CAIC's avalanches (MEDI-691, ADR-0318). Off here: CAIC's terms prohibit
+      # robots, and only prod's reading is accepted. The made-up-data stack has a stand-in, so there it is safe to export "true".
+      MEDI_CAIC_COLLECT: ${MEDI_CAIC_COLLECT:-false}
       # The test account that manages the invite list on /invites (MEDI-362, ADR-0149). Invite it
       # first with the invite command, as any account. Welcome emails go to Mailpit.
       MEDI_OWNEREMAIL: ${MEDI_OWNEREMAIL:-owner@example.com}

@@ -159,7 +159,7 @@ func TestSamples_OnAnyDay_ThenBothRangesHaveAvalanches(t *testing.T) {
 	service := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(avcanlogtest.Samples{Now: later}, later)},
 		avalanchelog.Options{Now: later, Logger: slog.New(slog.DiscardHandler)})
 	for days, want := range map[int][2]int{7: {2, 2}, 30: {4, 3}} {
-		found, err := service.Near(context.Background(), 51.3014, -117.52, days)
+		found, err := service.Near(context.Background(), 51.3014, -117.52, days, avalanchelog.Access{})
 		if err != nil {
 			t.Fatal(err)
 		}

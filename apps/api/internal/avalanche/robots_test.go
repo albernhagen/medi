@@ -27,8 +27,8 @@ func TestRobotsAllows(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := robotsAllows(c.body, ua, path); got != c.want {
-				t.Errorf("robotsAllows = %v, want %v", got, c.want)
+			if got := RobotsAllow(c.body, ua, path); got != c.want {
+				t.Errorf("RobotsAllow = %v, want %v", got, c.want)
 			}
 		})
 	}

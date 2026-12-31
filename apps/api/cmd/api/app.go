@@ -13,6 +13,7 @@ import (
 	"medi/internal/avalanchehistory/firestorehistory"
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/caiclog"
 	"medi/internal/avalanchelog/firestorelog"
 	"medi/internal/config"
 	"medi/internal/digest"
@@ -34,6 +35,7 @@ import (
 	"medi/internal/providers/anthropic"
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
+	"medi/internal/providers/caic"
 	"medi/internal/providers/openmeteo"
 	"medi/internal/providers/openmeteo/firestoreanswers"
 	"medi/internal/providers/photon"
@@ -88,7 +90,8 @@ type App struct {
 	// map, refreshed at most every 30 minutes (MEDI-284).
 	avalancheZonesService avalanche.ZonesService
 	// avalancheLog serves GET /avalanche/activity from the stored reports of every source (MEDI-690,
-	// ADR-0287). A read collects a source again when its last collection is more than 30 minutes old.
+	// ADR-0287). A read collects a source again when its last collection is more than 30 minutes old. It
+	// returns CAIC's only when asked with isCAICReader's answer (MEDI-691, ADR-0318).
 	avalancheLog AvalancheLog
 	// reportsService serves GET /avalanche/reports from Avalanche Canada's reports in avalancheLog (MEDI-77).
 	reportsService avalanche.ReportsService
@@ -139,7 +142,7 @@ type App struct {
 	// savedDiscussion, which checks the account. Nil when caicReaders is empty.
 	discussionHistory avalanche.DiscussionStore
 	// caicReaders is MEDI_CAIC_OWNEREMAIL, normalised: the accounts that see the full text
-	// (ADR-0144). Empty means nobody. Never log it.
+	// (ADR-0144) and CAIC's avalanches (ADR-0318). Empty means nobody. Never log it.
 	caicReaders []string
 	// summaryService serves GET /areas/{id}/summary (MEDI-185). Nil when no Claude key is set: the
 	// route answers not_configured and nothing builds a bundle.
@@ -281,10 +284,15 @@ func newPushService(cfg *config.Config, logger *slog.Logger, store push.Store, i
 	}), nil
 }
 
-// newAvalancheLog is the stored avalanche reports, filled from Avalanche Canada.
-func newAvalancheLog(cfg *config.Config, logger *slog.Logger, store avalanchelog.Store) *avalanchelog.Service {
-	return avalanchelog.NewService(store, []avalanchelog.Source{avcanlog.New(avcan.NewClient(logger, cfg.App.UserAgent), time.Now)},
-		avalanchelog.Options{Now: time.Now, Logger: logger})
+// newAvalancheLog is the stored avalanche reports, filled from Avalanche Canada and, when collectCAIC is on,
+// from CAIC. It takes no part of the CAIC readers list: collecting must not depend on it (ADR-0318).
+func newAvalancheLog(userAgent string, collectCAIC bool, logger *slog.Logger, store avalanchelog.Store) (*avalanchelog.Service, error) {
+	colorado, err := caiclog.New(caic.NewAPIClient(logger, userAgent), userAgent, time.Now, logger)
+	if err != nil {
+		return nil, err
+	}
+	return avalanchelog.NewService(store, []avalanchelog.Source{avcanlog.New(avcan.NewClient(logger, userAgent), time.Now)},
+		avalanchelog.Options{Now: time.Now, Logger: logger, CAIC: colorado, CollectCAIC: collectCAIC}), nil
 }
 
 // NewApp creates a new application with injected dependencies
@@ -357,7 +365,10 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 	registry := placeregistry.NewService(firestoreplaces.New(fsClient), time.Now)
 	areasSvc := newAreasService(fsClient, registry, areaLocator{locations: locationSvc})
 	avalancheSvc := avalanche.NewAvalancheService(logger, cfg.App.UserAgent, tzSvc)
-	avalancheLog := newAvalancheLog(cfg, logger, firestorelog.New(fsClient))
+	avalancheLog, err := newAvalancheLog(cfg.App.UserAgent, cfg.CAIC.Collect, logger, firestorelog.New(fsClient))
+	if err != nil {
+		return nil, err
+	}
 	reportsSvc := avalanche.NewReportsService(logger, avalancheLog, tzSvc, time.Now)
 
 	// The ensembles take their hourly snow ratios from the point's forecast, through the same forecast

@@ -70,6 +70,7 @@ Set the video before the first run of the video job. A summary stored earlier st
 - **Avalanche danger:** Considerable everywhere, except Snoqualmie Pass, which is High with an avalanche warning. The zones' outlines and names come from recorded answers; no recorded rating or text is used.
 - **Forecast times:** every avalanche, weather office and town forecast is dated 04:00 in its zone's own time and lasts 36 hours. Between midnight and 04:00 the one from the day before is still in force, so the email finds a forecast at any hour.
 - **Public avalanche reports:** five near Rogers Pass and Whistler, dated in the last 16 days, in both of Avalanche Canada's shapes ([avalanche-activity.md](avalanche-activity.md)). Like the real site, the stand-in refuses a request for more than 31 days.
+- **CAIC's avalanches:** three invented ones near Red Mountain Pass, and three that Medi must leave out. The API doesn't collect them unless you `export MEDI_CAIC_COLLECT=true` before starting the stack ([avalanche-activity.md](avalanche-activity.md#caic)).
 - **Alerts:** a Winter Storm Warning at Red Mountain Pass and a snowfall warning at Rogers Pass.
 - **Places:** the search knows 17 places in Colorado, Washington, Wyoming, Utah, British Columbia and Alberta. Any other point takes the county of the nearest one, up to 400 miles away.
 - **Past weather:** a storm every week, a dry spell from November 14 to December 7 and a storm cycle from December 8 to 13, each winter.

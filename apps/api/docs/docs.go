@@ -831,7 +831,7 @@ const docTemplate = `{
         },
         "/avalanche/activity": {
             "get": {
-                "description": "Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The only source today is Avalanche Canada's public reports, so a point far from Canada has none. 503 with code store_unavailable means the store can't be read.",
+                "description": "Returns the avalanches and field reports within 50 km of a point over the last 7 or 30 days, newest first, at most 200, with counts over all of them and each source's credit and status. It is served from Medi's own store, which is collected again when it is more than 30 minutes old; when that fails the stored reports come back with the source marked stale. The sources are Avalanche Canada's public reports and, near Colorado and only for the accounts MEDI_CAIC_OWNEREMAIL names, CAIC's avalanches; for any other account there is no sign of them. 503 with code store_unavailable means the store can't be read.",
                 "produces": [
                     "application/json"
                 ],
@@ -2813,6 +2813,10 @@ const docTemplate = `{
                 "id": {
                     "type": "string",
                     "example": "0d6f1c2e-1111-4a5b-9c1d-000000000001"
+                },
+                "incident": {
+                    "description": "Incident is true when the source marked it as an accident or a close call. Only CAIC does.",
+                    "type": "boolean"
                 },
                 "killed": {
                     "type": "integer",

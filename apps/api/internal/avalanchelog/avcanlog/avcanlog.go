@@ -5,13 +5,10 @@ package avcanlog
 
 import (
 	"context"
-	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"medi/internal/avalanchelog"
 	"medi/internal/providers/avcan"
@@ -21,15 +18,9 @@ const (
 	// PageURL is the Mountain Information Network's public page. A single report's address isn't known.
 	PageURL = "https://avalanche.ca/min"
 
-	// Most bytes kept of a stranger's texts. The longest a page shows is 20,000 characters.
-	maxTextBytes  = 20_000
-	maxTitleBytes = 1_000
 	maxCodeBytes  = 100
 	maxCodes      = 20
 	maxAvalanches = 20
-	// maxGivenBytes is the most kept of one avalanche's codes of one kind, joined. The longest real one, all
-	// eight aspects, is 26. It keeps a whole report far under firestorerest.MaxBodyBytes.
-	maxGivenBytes = 100
 )
 
 // Client reads the public reports. avcan.Client satisfies it, and so does Samples.
@@ -68,7 +59,7 @@ func (s *Source) Collect(ctx context.Context, from, to string) (avalanchelog.Bat
 	for _, sub := range list.Items {
 		id := strings.TrimSpace(sub.SubmissionID)
 		// The ID becomes part of a document ID and an address.
-		if !validID.MatchString(id) {
+		if !avalanchelog.ValidSourceID(id) {
 			batch.Unreadable++
 			continue
 		}
@@ -84,12 +75,10 @@ func (s *Source) Collect(ctx context.Context, from, to string) (avalanchelog.Bat
 	return batch, nil
 }
 
-var validID = regexp.MustCompile(`^[A-Za-z0-9-]{1,100}$`)
-
 // toReport maps one report of either shape. False when it has no usable position or day.
 func toReport(id string, sub avcan.Submission, today string) (avalanchelog.Report, bool) {
-	lat, latOK := coordinate(string(sub.Location.Latitude), 90)
-	lon, lonOK := coordinate(string(sub.Location.Longitude), 180)
+	lat, latOK := avalanchelog.Coordinate(string(sub.Location.Latitude), 90)
+	lon, lonOK := avalanchelog.Coordinate(string(sub.Location.Longitude), 180)
 	posted, _ := time.Parse(time.RFC3339Nano, strings.TrimSpace(string(sub.SubmissionDatetime)))
 	observed := observedOn(sub, posted, today)
 	if !latOK || !lonOK || observed == "" {
@@ -98,7 +87,7 @@ func toReport(id string, sub avcan.Submission, today string) (avalanchelog.Repor
 	r := avalanchelog.Report{
 		Source: avalanchelog.AvalancheCanada, SourceID: id, URL: PageURL,
 		ObservedOn: observed, PostedAt: posted.UTC(), Latitude: lat, Longitude: lon,
-		Title: text(sub.Title, maxTitleBytes), Region: text(sub.Region, maxTitleBytes), Text: text(sub.Comments, maxTextBytes),
+		Title: avalanchelog.CutText(sub.Title, avalanchelog.MaxTitleBytes), Region: avalanchelog.CutText(sub.Region, avalanchelog.MaxTitleBytes), Text: avalanchelog.CutText(sub.Comments, avalanchelog.MaxTextBytes),
 		Activities: codes(sub.Activities), Instability: codes(sub.Instability),
 		SawAvalanche: strings.EqualFold(strings.TrimSpace(sub.SawAvalanche), "yes"),
 		Avalanches:   []avalanchelog.Avalanche{},
@@ -112,13 +101,13 @@ func toReport(id string, sub avcan.Submission, today string) (avalanchelog.Repor
 			[]string{a.Elevation}, []string{a.Problem}))
 	}
 	if quick := sub.Observations.Quick; quick != nil && r.Text == "" {
-		r.Text = text(string(quick.Comment), maxTextBytes)
+		r.Text = avalanchelog.CutText(string(quick.Comment), avalanchelog.MaxTextBytes)
 	}
 	if a := sub.Observations.Avalanche; a != nil {
 		r.SawAvalanche = true
 		r.Avalanches = append(r.Avalanches, toAvalanche(a.Size, a.Trigger, a.Aspect, a.Elevation, a.Character))
-		if comment := text(string(a.Comment), maxTextBytes); comment != "" && comment != r.Text {
-			r.Text = text(strings.TrimSpace(r.Text+"\n\n"+comment), maxTextBytes)
+		if comment := avalanchelog.CutText(string(a.Comment), avalanchelog.MaxTextBytes); comment != "" && comment != r.Text {
+			r.Text = avalanchelog.CutText(strings.TrimSpace(r.Text+"\n\n"+comment), avalanchelog.MaxTextBytes)
 		}
 	}
 	return r, true
@@ -148,48 +137,21 @@ func observedOn(sub avcan.Submission, posted time.Time, today string) string {
 	return ""
 }
 
-func coordinate(s string, limit float64) (float64, bool) {
-	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	return f, err == nil && !math.IsNaN(f) && math.Abs(f) <= limit
-}
-
-// text trims a stranger's text, gives it plain line breaks and cuts it to at most limit bytes.
-func text(s string, limit int) string {
-	s = strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
-	if len(s) <= limit {
-		return s
-	}
-	for limit > 0 && !utf8.RuneStart(s[limit]) {
-		limit--
-	}
-	return s[:limit]
-}
-
 // codes trims each code and drops the blank ones. Never nil, so an answer has a list.
 func codes(in []string) []string {
 	out := []string{}
 	for _, c := range in {
-		if c = text(c, maxCodeBytes); c != "" && len(out) < maxCodes {
+		if c = avalanchelog.CutText(c, maxCodeBytes); c != "" && len(out) < maxCodes {
 			out = append(out, c)
 		}
 	}
 	return out
 }
 
-// given joins an avalanche's codes of one kind.
-func given(codes []string) string { return text(strings.Join(codes, ", "), maxGivenBytes) }
-
-// plain is a code in lower case with only its letters, so "Below treeline" and "belowTreeline" match.
-func plain(code string) string {
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r >= 'a' && r <= 'z':
-			return r
-		case r >= 'A' && r <= 'Z':
-			return r + 'a' - 'A'
-		}
-		return -1
-	}, code)
+// given joins an avalanche's codes of one kind. The longest real one, all eight aspects, is 26 bytes, so the
+// cut keeps a whole report far under firestorerest.MaxBodyBytes.
+func given(codes []string) string {
+	return avalanchelog.CutText(strings.Join(codes, ", "), avalanchelog.MaxGivenBytes)
 }
 
 // triggers are Avalanche Canada's codes in both shapes, and the likely spellings of the same things.
@@ -248,7 +210,7 @@ func toAvalanche(size, trigger, aspect, elevation, character []string) avalanche
 		}
 	}
 	for _, want := range triggerOrder {
-		if slices.ContainsFunc(trigger, func(c string) bool { return triggers[plain(c)] == want }) {
+		if slices.ContainsFunc(trigger, func(c string) bool { return triggers[avalanchelog.PlainCode(c)] == want }) {
 			a.Trigger = want
 			break
 		}
@@ -259,12 +221,12 @@ func toAvalanche(size, trigger, aspect, elevation, character []string) avalanche
 		}
 	}
 	for _, band := range []string{avalanchelog.BelowTreeline, avalanchelog.NearTreeline, avalanchelog.AboveTreeline} {
-		if slices.ContainsFunc(elevation, func(c string) bool { return elevations[plain(c)] == band }) {
+		if slices.ContainsFunc(elevation, func(c string) bool { return elevations[avalanchelog.PlainCode(c)] == band }) {
 			a.Elevations = append(a.Elevations, band)
 		}
 	}
 	for _, c := range character {
-		if p, ok := problems[plain(c)]; ok {
+		if p, ok := problems[avalanchelog.PlainCode(c)]; ok {
 			a.Problem, a.Type = p.problem, p.kind
 			break
 		}

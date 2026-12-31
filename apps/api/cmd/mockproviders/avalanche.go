@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"medi/internal/avalanchelog/avcanlog/avcanlogtest"
+	"medi/internal/avalanchelog/caiclog/caiclogtest"
 	"medi/internal/providers/avcan"
 )
 
@@ -271,6 +272,22 @@ func (p *proxy) coloradoAreas(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, json.RawMessage(`{"type":"FeatureCollection","features":[{"type":"Feature",`+
 		`"properties":{"id":"`+coloradoRegion+`"},"geometry":{"type":"Polygon","coordinates":[`+
 		`[[-109,37],[-105,37],[-105,41],[-109,41],[-109,37]]]}}]}`))
+}
+
+// coloradoAvalanches is the invented avalanches near Red Mountain Pass, in pages as CAIC gives them.
+func (p *proxy) coloradoAvalanches(w http.ResponseWriter, r *http.Request) {
+	page, pageErr := strconv.Atoi(r.URL.Query().Get("page"))
+	per, perErr := strconv.Atoi(r.URL.Query().Get("per"))
+	if pageErr != nil || perErr != nil || page < 1 || per < 1 || per > 100 {
+		p.unknown(w, r, "avalanches without a page and at most 100 per page")
+		return
+	}
+	body, err := caiclogtest.Answer(p.now(), page, per)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, json.RawMessage(body))
 }
 
 func (p *proxy) coloradoDiscussions(w http.ResponseWriter, _ *http.Request) {

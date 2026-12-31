@@ -5,10 +5,10 @@ import (
 	"strings"
 )
 
-// robotsAllows reports whether a robots.txt body lets userAgent fetch path (RFC 9309). The group
+// RobotsAllow reports whether a robots.txt body lets userAgent fetch path (RFC 9309). The group
 // whose User-agent names this client's product token wins; with none, the "*" group; with neither,
 // everything is allowed. The longest matching rule decides, and Allow wins a tie.
-func robotsAllows(body, userAgent, path string) bool {
+func RobotsAllow(body, userAgent, path string) bool {
 	token := productToken(userAgent)
 	type group struct {
 		agents []string

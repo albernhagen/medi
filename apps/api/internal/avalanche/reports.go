@@ -15,7 +15,7 @@ import (
 
 // ReportLog is Medi's stored avalanche reports near a point. avalanchelog.Service satisfies it.
 type ReportLog interface {
-	Near(ctx context.Context, latitude, longitude float64, days int) (avalanchelog.Found, error)
+	Near(ctx context.Context, latitude, longitude float64, days int, access avalanchelog.Access) (avalanchelog.Found, error)
 }
 
 // ReportsService lists public reports near a point (MEDI-77).
@@ -101,7 +101,8 @@ func (s *reportsService) GetPublicReports(latitude, longitude float64) (*PublicR
 
 	ctx, cancel := context.WithTimeout(context.Background(), reportsTimeout)
 	defer cancel()
-	found, err := s.log.Near(ctx, latitude, longitude, ReportsDays)
+	// These reports also reach the AI summary and the email, so CAIC's are never asked for (ADR-0318).
+	found, err := s.log.Near(ctx, latitude, longitude, ReportsDays, avalanchelog.Access{})
 	if err == nil && !s.current(found.Credits) {
 		err = errors.New("no collection in the last 24 hours")
 	}

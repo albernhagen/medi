@@ -28,6 +28,9 @@ locals {
       MEDI_LOG_FORMAT     = "json"
       MEDI_PUBLIC_URL     = local.public_url
       MEDI_OWNEREMAIL     = var.owner_email != "" ? var.owner_email : var.alert_email
+      # Collects CAIC's avalanches (ADR-0318). It has nothing to do with who may see them. If collecting
+      # ever moves to a job, that job must not get medi-caic-owner-email.
+      MEDI_CAIC_COLLECT = "true"
     }, var.digest_from == "" ? {} : { MEDI_DIGEST_FROM = var.digest_from })
     # The Resend key, for welcome emails, has a value only once there is a sender (runbook step 12).
     secrets = merge({
@@ -37,7 +40,7 @@ locals {
       }, var.digest_from == "" ? {} : {
       MEDI_RESEND_APIKEY = "${google_secret_manager_secret.this["medi-resend-api-key"].secret_id}:latest"
     })
-    publicEnv = ["MEDI_APP_USERAGENT", "MEDI_LOG_FORMAT", "MEDI_PUBLIC_URL"]
+    publicEnv = ["MEDI_APP_USERAGENT", "MEDI_CAIC_COLLECT", "MEDI_LOG_FORMAT", "MEDI_PUBLIC_URL"]
   }
 
   web_settings = {

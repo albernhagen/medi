@@ -43,13 +43,13 @@ func (s *Store) UpdateState(_ context.Context, source string, change func(avalan
 	return nil
 }
 
-// Near returns the reports in the box and the days.
-func (s *Store) Near(_ context.Context, box avalanchelog.Box, from, to string) ([]avalanchelog.Report, error) {
+// Near returns the reports in the box and the days that the caller may see.
+func (s *Store) Near(_ context.Context, box avalanchelog.Box, from, to string, access avalanchelog.Access) ([]avalanchelog.Report, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []avalanchelog.Report
 	for _, r := range s.reports {
-		if r.ObservedOn >= from && r.ObservedOn <= to &&
+		if access.Allows(r.Source) && r.ObservedOn >= from && r.ObservedOn <= to &&
 			r.Latitude >= box.MinLatitude && r.Latitude <= box.MaxLatitude &&
 			r.Longitude >= box.MinLongitude && r.Longitude <= box.MaxLongitude {
 			out = append(out, r)
@@ -65,7 +65,7 @@ func (s *Store) Marks(_ context.Context, source, from, to string) (map[string]av
 	out := map[string]avalanchelog.Mark{}
 	for k, r := range s.reports {
 		if k.source == source && r.ObservedOn >= from && r.ObservedOn <= to {
-			out[k.id] = avalanchelog.Mark{ObservedOn: r.ObservedOn, Hash: r.Hash(), Removed: !r.RemovedAt.IsZero()}
+			out[k.id] = avalanchelog.Mark{ObservedOn: r.ObservedOn, Hash: r.Hash(), CollectedAt: r.CollectedAt, Removed: !r.RemovedAt.IsZero()}
 		}
 	}
 	return out, nil

@@ -261,7 +261,7 @@ func TestNear_GivenAFullPageOfTheLargestReports_ThenAllComeBackOnce(t *testing.T
 			t.Fatalf("%s is %d bytes; one answer holds %d", name, len(size), firestorerest.MaxBodyBytes)
 		}
 	}
-	got, err := store.Near(context.Background(), avalanchelogtest.Box, "2026-12-19", "2026-12-26")
+	got, err := store.Near(context.Background(), avalanchelogtest.Box, "2026-12-19", "2026-12-26", avalanchelog.Access{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,6 +271,19 @@ func TestNear_GivenAFullPageOfTheLargestReports_ThenAllComeBackOnce(t *testing.T
 	}
 	if len(got) != 110 || len(ids) != 110 {
 		t.Errorf("%d reports, %d different; want 110", len(got), len(ids))
+	}
+}
+
+func TestNear_GivenNoAccess_ThenTheQueryItselfLeavesCAICOut(t *testing.T) {
+	fake, store := newFake(t)
+	for access, want := range map[avalanchelog.Access]bool{{}: false, {CAIC: true}: true} {
+		fake.requests = nil
+		if _, err := store.Near(context.Background(), avalanchelogtest.Box, "2026-12-19", "2026-12-26", access); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(strings.Join(fake.requests, "\n"), "caic_"); got != want {
+			t.Errorf("%+v: asked for CAIC's reports: %v, want %v", access, got, want)
+		}
 	}
 }
 
@@ -291,7 +304,7 @@ func TestStore_GivenAnErrorStatusOrABadID_ThenAnError(t *testing.T) {
 		t.Error("an ID with a slash: want an error")
 	}
 	fake.status = http.StatusInternalServerError
-	_, nearErr := store.Near(ctx, avalanchelogtest.Box, "2026-12-19", "2026-12-26")
+	_, nearErr := store.Near(ctx, avalanchelogtest.Box, "2026-12-19", "2026-12-26", avalanchelog.Access{})
 	_, marksErr := store.Marks(ctx, "avcan", "2026-12-19", "2026-12-26")
 	_, stateErr := store.State(ctx, "avcan")
 	for name, err := range map[string]error{

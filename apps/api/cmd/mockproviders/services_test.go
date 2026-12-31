@@ -15,6 +15,7 @@ import (
 	"medi/internal/avalanche"
 	"medi/internal/avalanchelog"
 	"medi/internal/avalanchelog/avcanlog"
+	"medi/internal/avalanchelog/caiclog"
 	"medi/internal/avalanchelog/memorylog"
 	"medi/internal/config"
 	"medi/internal/forecastscore"
@@ -24,6 +25,7 @@ import (
 	"medi/internal/providers/anthropic"
 	"medi/internal/providers/avcan"
 	"medi/internal/providers/bcsnow"
+	"medi/internal/providers/caic"
 	"medi/internal/providers/gemini"
 	"medi/internal/providers/nac"
 	"medi/internal/providers/openmeteo"
@@ -275,7 +277,7 @@ func TestTheAvalancheLogFillsFromTheStandInInBothShapes(t *testing.T) {
 	client := avcan.NewClient(quiet, userAgent)
 	stored := avalanchelog.NewService(memorylog.New(), []avalanchelog.Source{avcanlog.New(client, time.Now)},
 		avalanchelog.Options{Now: time.Now, Logger: quiet})
-	found, err := stored.Near(t.Context(), 51.3009, -117.5195, 30)
+	found, err := stored.Near(t.Context(), 51.3009, -117.5195, 30, avalanchelog.Access{})
 	if err != nil || len(found.Reports) != 4 || avalanchelog.Summarise(found.Reports).Avalanches != 3 || found.Credits[0].Status != avalanchelog.StatusOK {
 		t.Fatalf("%+v, %v", found, err)
 	}
@@ -287,6 +289,21 @@ func TestTheAvalancheLogFillsFromTheStandInInBothShapes(t *testing.T) {
 	}
 	if _, err := client.GetSubmissions("2026-01-01", "2026-02-01"); err == nil {
 		t.Error("32 days were answered; Avalanche Canada refuses them")
+	}
+}
+
+// Colorado's avalanches, through the API's own client. Collecting them is off unless a test turns it on.
+func TestColoradosAvalanchesAnswerWhenCollected(t *testing.T) {
+	mustNotMissAny(t)
+	source, err := caiclog.New(caic.NewAPIClient(quiet, userAgent), userAgent, time.Now, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := avalanchelog.NewService(memorylog.New(), nil, avalanchelog.Options{Now: time.Now, Logger: quiet, CAIC: source,
+		CollectCAIC: true, Pause: func(context.Context, time.Duration) error { return nil }})
+	found, err := stored.Near(t.Context(), 37.8986, -107.7123, 30, avalanchelog.Access{CAIC: true})
+	if err != nil || len(found.Reports) != 3 || found.Credits[0].Status != avalanchelog.StatusOK {
+		t.Errorf("%+v, %v", found, err)
 	}
 }
 

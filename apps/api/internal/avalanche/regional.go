@@ -203,7 +203,7 @@ func (s *regionalService) fetchRobots() (bool, error) {
 		return false, &caic.StatusError{StatusCode: resp.StatusCode}
 	case resp.StatusCode == http.StatusOK:
 		for _, path := range regionalPaths {
-			if !robotsAllows(resp.Body, s.userAgent, path) {
+			if !RobotsAllow(resp.Body, s.userAgent, path) {
 				return false, nil
 			}
 		}

@@ -4,7 +4,8 @@
 //
 // Two fields exist only to be queried, because a range on one field needs no composite index:
 // sourceDay ("avcan_2026-12-24") and cellDay ("51_-118_2026-12-24", the whole degrees below the report's
-// position and its day).
+// position and its day). CAIC's cellDay starts with "caic_", so a query for everyone can't match one of its
+// reports, and their number never pushes another source's out (ADR-0318).
 //
 // Only the API and its commands read and write it; firestore.rules refuses every client.
 package firestorelog
@@ -56,7 +57,14 @@ func cell(latitude, longitude float64) (int, int) {
 	return int(math.Floor(latitude)), int(math.Floor(longitude))
 }
 
-func cellDay(lat, lon int, day string) string { return fmt.Sprintf("%d_%d_%s", lat, lon, day) }
+// cellDay starts with the source for a source that is not for all accounts.
+func cellDay(source string, lat, lon int, day string) string {
+	cell := fmt.Sprintf("%d_%d_%s", lat, lon, day)
+	if !(avalanchelog.Access{}).Allows(source) {
+		return source + "_" + cell
+	}
+	return cell
+}
 
 func sourceDay(source, day string) string { return source + "_" + day }
 
@@ -68,21 +76,28 @@ func documentID(source, sourceID string) (string, error) {
 	return id, nil
 }
 
-// Near reads each degree cell the box touches: one query a cell, newest days first.
-func (s *Store) Near(ctx context.Context, box avalanchelog.Box, from, to string) ([]avalanchelog.Report, error) {
+// Near reads each degree cell the box touches: one query a cell, newest days first, and a second one for
+// CAIC's reports when the caller may see them.
+func (s *Store) Near(ctx context.Context, box avalanchelog.Box, from, to string, access avalanchelog.Access) ([]avalanchelog.Report, error) {
 	minLat, minLon := cell(box.MinLatitude, box.MinLongitude)
 	maxLat, maxLon := cell(box.MaxLatitude, box.MaxLongitude)
+	groups := []string{avalanchelog.AvalancheCanada} // stands for every source that all accounts may see
+	if access.Allows(avalanchelog.Colorado) {
+		groups = append(groups, avalanchelog.Colorado)
+	}
 	var out []avalanchelog.Report
 	for lat := minLat; lat <= maxLat; lat++ {
 		for lon := minLon; lon <= maxLon; lon++ {
-			_, err := s.query(ctx, rangeQuery{field: "cellDay", from: cellDay(lat, lon, from), to: cellDay(lat, lon, to), page: nearPage, limit: maxNear},
-				func(d document) error {
-					r, err := d.report()
-					out = append(out, r)
-					return err
-				})
-			if err != nil {
-				return nil, err
+			for _, group := range groups {
+				_, err := s.query(ctx, rangeQuery{field: "cellDay", from: cellDay(group, lat, lon, from), to: cellDay(group, lat, lon, to), page: nearPage, limit: maxNear},
+					func(d document) error {
+						r, err := d.report()
+						out = append(out, r)
+						return err
+					})
+				if err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -93,13 +108,17 @@ func (s *Store) Near(ctx context.Context, box avalanchelog.Box, from, to string)
 func (s *Store) Marks(ctx context.Context, source, from, to string) (map[string]avalanchelog.Mark, error) {
 	out := map[string]avalanchelog.Mark{}
 	all, err := s.query(ctx, rangeQuery{field: "sourceDay", from: sourceDay(source, from), to: sourceDay(source, to),
-		page: marksPage, limit: maxMarks, only: []string{"sourceDay", "sourceId", "observedOn", "hash", "removedAt"}},
+		page: marksPage, limit: maxMarks, only: []string{"sourceDay", "sourceId", "observedOn", "hash", "collectedAt", "removedAt"}},
 		func(d document) error {
 			id := d.Fields["sourceId"].text()
 			if id == "" {
 				return errors.New("firestore avalanche report has no sourceId")
 			}
-			out[id] = avalanchelog.Mark{ObservedOn: d.Fields["observedOn"].text(), Hash: d.Fields["hash"].text(), Removed: d.Fields["removedAt"].TimestampValue != nil}
+			collected, err := d.Fields["collectedAt"].time()
+			if err != nil {
+				return errors.New("firestore avalanche report has a bad time")
+			}
+			out[id] = avalanchelog.Mark{ObservedOn: d.Fields["observedOn"].text(), Hash: d.Fields["hash"].text(), CollectedAt: collected, Removed: d.Fields["removedAt"].TimestampValue != nil}
 			return nil
 		})
 	if err == nil && !all {

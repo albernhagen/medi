@@ -109,7 +109,8 @@ func (app *App) handleGetAvalancheDiscussion(c *gin.Context) {
 }
 
 // isCAICReader reports whether the signed-in account is one MEDI_CAIC_OWNEREMAIL names. With no
-// setting, or no service, nobody is.
+// setting, or no service, nobody is. It decides who gets the Regional Discussion and CAIC's avalanches
+// (ADR-0318).
 func (app *App) isCAICReader(c *gin.Context) bool {
 	if len(app.caicReaders) == 0 || app.regionalDiscussionService == nil {
 		return false

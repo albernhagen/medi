@@ -1,6 +1,9 @@
 # Avalanche activity
 
-Medi stores the avalanches and field reports people post, in one form for every source, and answers what happened near a point over 7 or 30 days (MEDI-690, [ADR-0287](../architecture/adr/0287-stored-avalanche-reports.md)). The only source today is Avalanche Canada's Mountain Information Network, where the public posts what it saw.
+Medi stores the avalanches and field reports people post, in one form for every source, and answers what happened near a point over 7 or 30 days (MEDI-690, [ADR-0287](../architecture/adr/0287-stored-avalanche-reports.md)). There are two sources:
+
+- Avalanche Canada's Mountain Information Network, where the public posts what it saw.
+- The Colorado Avalanche Information Center (CAIC), only for the [CAIC readers](../runbooks/caic-readers.md), the accounts Andy names (MEDI-691, [ADR-0318](../architecture/adr/0318-caic-avalanches-for-caic-readers.md)). See [CAIC](#caic) below.
 
 ## Product
 
@@ -10,12 +13,12 @@ No new screen yet; later work reads the route. The [public reports section](aval
 
 `GET /avalanche/activity?latitude=&longitude=&days=7|30` (signed in, under the per-user rate limit) looks within 50 km of the point. The days are UTC dates.
 
-| Field     | Meaning                                                                                                                                                                                                                                                                                 |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reports` | The newest 200, newest first. Each has `source`, `id`, `url`, `date`, `latitude`, `longitude`, `distanceMiles`, `title`, `region`, `text`, `sawAvalanche`, `caught`, `killed` and `avalanches` (`size`, `relativeSize`, `trigger`, `type`, `problem`, `aspects`, `elevations`)          |
-| `total`   | How many reports were found, listed or not                                                                                                                                                                                                                                              |
-| `summary` | Counts over every report found: `avalanches`, `largestSize`, `personTriggered`, and `rose`, the number of avalanches for each `aspect` and `elevation` band. An avalanche on two aspects counts under both; one with no aspect or band counts under `unknown`. Empty cells are left out |
-| `sources` | One credit per source: `id`, `name`, `url`, `status` and `collectedAt`                                                                                                                                                                                                                  |
+| Field     | Meaning                                                                                                                                                                                                                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `reports` | The newest 200, newest first. Each has `source`, `id`, `url`, `date`, `latitude`, `longitude`, `distanceMiles`, `title`, `region`, `text`, `sawAvalanche`, `incident`, `caught`, `killed` and `avalanches` (`size`, `relativeSize`, `trigger`, `type`, `problem`, `aspects`, `elevations`) |
+| `total`   | How many reports were found, listed or not                                                                                                                                                                                                                                                 |
+| `summary` | Counts over every report found: `avalanches`, `largestSize`, `personTriggered`, and `rose`, the number of avalanches for each `aspect` and `elevation` band. An avalanche on two aspects counts under both; one with no aspect or band counts under `unknown`. Empty cells are left out    |
+| `sources` | One credit per source: `id`, `name`, `url`, `status` and `collectedAt`                                                                                                                                                                                                                     |
 
 A source's `status`:
 
@@ -25,18 +28,19 @@ A source's `status`:
 
 400 for bad coordinates or other days. 503 `store_unavailable` when Firestore can't be read.
 
-`title`, `region` and `text` are strangers' words: show them as text, never as HTML. A point far from Canada gets no reports, because no US source exists yet.
+`title`, `region` and `text` are strangers' words: show them as text, never as HTML. A point far from Canada and Colorado gets no reports, because no source covers it. The answer is sent with `Cache-Control: private, no-store`, because it depends on the account.
 
 ## Architecture
 
 - `internal/avalanchelog`: the record, Medi's codes, and `Service`, which decides when to collect. Ports: `Source` and `Store`.
 - `avalanchelog/avcanlog`: Avalanche Canada's reports turned into Medi's codes, over `internal/providers/avcan`. The made-up samples are in `avcanlog/avcanlogtest`, which only the tests and two test tools use.
 - `avalanchelog/firestorelog`: the store. `avalanchelog/memorylog`: the same in memory, for the `summarize` command and tests. Both pass the contract in `avalanchelogtest`.
+- `avalanchelog/caiclog`: CAIC's records turned into Medi's codes, over `internal/providers/caic`, behind the port `PagedSource`, whose collecting is in `pages.go`. The invented samples are in `caiclog/caiclogtest`.
 - Readers: this route, and `avalanche.ReportsService` for `GET /avalanche/reports` and the AI summary, which takes only Avalanche Canada's reports.
 
 ## Collecting
 
-There is no schedule. When a read finds the source's last successful collection more than 30 minutes old, it starts one:
+This is how Avalanche Canada is collected; [CAIC](#caic) differs. There is no schedule. When a read finds the source's last successful collection more than 30 minutes old, it starts one:
 
 1. It takes a 2-minute lease on `avalancheSources/{source}`, so only one collection runs, whichever process asks.
 2. It asks for the last 7 days and writes the reports that are new or changed.
@@ -55,11 +59,36 @@ An answer that is empty, or holds an item Medi can't read, marks nothing. Neithe
 
 **Still open:** hiding instead of erasing is an interim choice. Andy will decide whether Medi should erase its copy.
 
+## CAIC
+
+CAIC's terms prohibit robots and reuse without permission. Andy accepted that risk for the CAIC readers only, so the limits here are requirements.
+
+**Who sees it.** A CAIC reader gets CAIC's records, their counts and a credit, for a point in or near Colorado. For every other account the route behaves as if CAIC had none. The store query itself leaves them out unless the API says the account is a reader (`avalanchelog.Access`). The AI summary, the glance, `GET /avalanche/reports` and the email never have them.
+
+**What it reads.** `GET https://api.avalanche.state.co.us/api/v2/avalanche_observations?page=&per=100`, newest first. Each record is one avalanche and becomes a report with one avalanche. Left out:
+
+- records dated more than 1 day ahead (CAIC has some years ahead)
+- records without coordinates
+- records whose field report isn't `approved`
+
+HTML entities are decoded and the text is kept as plain text. The day is the one in Colorado. `url` is the report's own page when that is on CAIC's site, else CAIC's site. `title` is empty, because CAIC gives none.
+
+**When.** `MEDI_CAIC_COLLECT` switches it, on in production only. It doesn't matter who may see the records or who asks. A read of a point in or near Colorado starts a collection when the last one, or the last failure, is more than 30 minutes old. One collection makes these requests, at least 2 seconds apart:
+
+1. robots.txt.
+2. The newest page. When it holds no record stored before, up to 4 more pages until one does. If none does, the next collection goes on from there.
+3. At most 5 pages of the backfill, back to October 1, 2010 (water year 2011). It starts with the page the last collection stopped at, because records move between pages.
+
+The place is written down after each page, so a collection that is cut short loses nothing. To read everything again after a wrong mapping is corrected, raise `pagesVersion` in `pages.go`.
+
+**Removed records.** A stored record that a page shows as no longer approved is hidden. So is one missing from the days the newest page holds whole.
+
+**Blocked.** After a 401, 403 or 429, or a robots.txt rule against the feed, Medi stops asking CAIC and sets `blockedAt`. Stored records are still served, marked `stale`. [The runbook](../runbooks/caic-readers.md) says how to clear it.
+
 ## Source rules
 
 - **Credit.** Every answer names each source with a link. Avalanche Canada's rule is a credit with a link to avalanche.ca.
-- **The poster.** The username, user ID and photos are dropped as the answer is decoded. They are never stored, logged or returned.
-- **Per-source access.** Every report carries its `source`, so a later change can hide one source from some accounts.
+- **The poster.** Names, user IDs and photos are dropped as the answer is decoded. They are never stored, logged or returned.
 - **Links.** The address of a single Avalanche Canada report isn't known, so `url` is the network's page.
 - **The two shapes.** Reports up to about 2024 come without `date` and `avalanches`. Medi stores them with their text and no avalanche, unless they have an `observations.avalanche` part. One item that can't be read costs only itself.
 - **The day** is the one the poster typed, or the day it was posted when that is missing or in the future.
@@ -76,7 +105,8 @@ An answer that is empty, or holds an item Medi can't read, marks nothing. Neithe
 | `title`, `text`                       | The poster's plain text, cut at 1,000 and 20,000 bytes                                                                          |
 | `activities`, `instability`           | The source's codes                                                                                                              |
 | `sawAvalanche`                        | Whether the poster saw an avalanche                                                                                             |
-| `caught`, `killed`                    | People, over the whole report. Absent when not given; Avalanche Canada gives no `killed`                                        |
+| `incident`                            | Whether the source marked it as an accident or a close call. Only CAIC does                                                     |
+| `caught`, `killed`                    | People, over the whole report. Absent when not given; Avalanche Canada gives no `killed`, and CAIC neither                      |
 | `avalanches[]`                        | None, one or several, at most 20                                                                                                |
 | `avalanches[].destructiveSize`        | 1 to 5, such as 2.5                                                                                                             |
 | `avalanches[].relativeSize`           | R1 to R5 as a number. Avalanche Canada gives none                                                                               |
@@ -85,10 +115,10 @@ An answer that is empty, or holds an item Medi can't read, marks nothing. Neithe
 | `avalanches[].problem`                | `stormSlab`, `windSlab`, `persistentSlab`, `deepPersistentSlab`, `wetSlab`, `looseDry`, `looseWet`, `cornice`, `glide` or empty |
 | `avalanches[].aspects`, `.elevations` | Compass points; `belowTreeline`, `nearTreeline`, `aboveTreeline`                                                                |
 | `avalanches[].given`                  | The source's own codes, each kind cut at 100 bytes                                                                              |
-| `sourceDay`, `cellDay`                | For queries: `avcan_2026-12-24`, and the whole degrees and day, `51_-118_2026-12-24`                                            |
+| `sourceDay`, `cellDay`                | For queries: `avcan_2026-12-24`, and the whole degrees and day, `51_-118_2026-12-24`. CAIC's starts with `caic_`                |
 | `hash`, `collectedAt`, `removedAt`    | A hash of what the source said, when Medi last wrote it, and when the source was found to no longer have it                     |
 
-`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `backfillVersion`, `gapFrom`, `gapTo`, `lease` and `leaseUntil`. Neither collection expires.
+`avalancheSources/{source}` holds `collectedAt`, `failedAt`, `backfilledTo`, `backfillVersion`, `gapFrom`, `gapTo`, `lease` and `leaseUntil`. CAIC's also holds `blockedAt` and its place in the pages: `backfillPage`, `gapPage` and `gapSince`. Neither collection expires.
 
 ## Running it locally
 
@@ -103,6 +133,8 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:909
 ```
 
 They count as just collected, so the API doesn't ask the live site for 30 minutes. A later read does. With no internet, the made-up reports stay and are marked `stale`. With internet, the live reports come in and the made-up ones of the last 7 days are hidden as removed; run the command again to bring them back. The command also adds the made-up-data stack's test accounts.
+
+CAIC is not collected locally. In the made-up-data stack, `export MEDI_CAIC_COLLECT=true` before starting it collects three invented avalanches near Red Mountain Pass from the stand-in, and `owner@example.com` sees them. Don't turn it on in the normal stack: that reads CAIC's real site.
 
 The [browser tests](browser-tests.md) use their own stand-in API and don't reach this store.
 

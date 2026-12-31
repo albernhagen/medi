@@ -109,7 +109,7 @@ func setup(source *fakeSource, backfill bool) (*avalanchelog.Service, *memorylog
 
 func near(t *testing.T, s *avalanchelog.Service, days int) avalanchelog.Found {
 	t.Helper()
-	found, err := s.Near(context.Background(), lat, lon, days)
+	found, err := s.Near(context.Background(), lat, lon, days, avalanchelog.Access{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func TestCollect_GivenAReportGoneFromTheSource_ThenItIsHiddenUntilItComesBack(t 
 		}
 	}
 	// Hidden, not erased: the record is kept with the time it was found gone.
-	stored, _ := store.Near(context.Background(), avalanchelogtest.Box, "2026-12-23", "2026-12-23")
+	stored, _ := store.Near(context.Background(), avalanchelogtest.Box, "2026-12-23", "2026-12-23", avalanchelog.Access{CAIC: true})
 	if len(stored) != 1 || !stored[0].RemovedAt.Equal(c.now()) || len(stored[0].Avalanches) != 1 {
 		t.Errorf("stored = %+v", stored)
 	}
@@ -532,11 +532,11 @@ func TestNear_GivenOlderDaysNotReadYet_ThenOnlyTheLongerAnswerIsStale(t *testing
 
 func TestNear_GivenAPoleOrABrokenStore(t *testing.T) {
 	service, _, _, opts := setup(&fakeSource{}, false)
-	if found, err := service.Near(context.Background(), 90, 0, 7); err != nil || len(found.Reports) != 0 {
+	if found, err := service.Near(context.Background(), 90, 0, 7, avalanchelog.Access{}); err != nil || len(found.Reports) != 0 {
 		t.Errorf("the pole: %+v, %v", found, err)
 	}
 	broken := avalanchelog.NewService(brokenStore{memorylog.New()}, []avalanchelog.Source{&fakeSource{}}, opts)
-	if _, err := broken.Near(context.Background(), lat, lon, 7); err == nil {
+	if _, err := broken.Near(context.Background(), lat, lon, 7, avalanchelog.Access{}); err == nil {
 		t.Error("a store that can't be read: want an error")
 	}
 }

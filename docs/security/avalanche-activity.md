@@ -8,9 +8,12 @@ Covers the stored avalanche reports (MEDI-690, [ADR-0287](../architecture/adr/02
 | --------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
 | `GET /avalanche/activity`                           | Signed-in callers          | Firebase ID token for an invited email (ADR-0062), then the per-user rate limit (ADR-0093) | 401 without a valid sign-in; a test checks every route                  |
 | Outbound call to `api.avalanche.ca/min/submissions` | The API and the digest job | HTTPS, no credentials                                                                      | All of Canada by date; 15-second timeout; 8 MB body cap; 5,000 item cap |
+| Outbound calls to `api.avalanche.state.co.us`       | The API                    | HTTPS, no credentials; only with `MEDI_CAIC_COLLECT` on                                    | CAIC's avalanches: [CAIC](caic-regional-discussion.md#caics-avalanches) |
 | `avalancheReports`, `avalancheSources`              | The API and the digest job | Service account; `firestore.rules` deny every client                                       | The emulator test checks a client's read, write and delete              |
 
 ## What is untrusted
+
+CAIC's records, which only the CAIC readers may see, are covered in [caic-regional-discussion.md](caic-regional-discussion.md#caics-avalanches).
 
 Every report is written by a stranger. Its title, region and text can hold HTML, script, links or a person's name, and its position and day can be wrong.
 

@@ -16,8 +16,24 @@ import (
 	"time"
 )
 
-// AvalancheCanada is the source ID of Avalanche Canada's Mountain Information Network.
-const AvalancheCanada = "avcan"
+// The IDs of the sources.
+const (
+	// AvalancheCanada is Avalanche Canada's Mountain Information Network.
+	AvalancheCanada = "avcan"
+	// Colorado is the Colorado Avalanche Information Center (CAIC). Only the accounts Andy named may see its
+	// reports: see Access (ADR-0318).
+	Colorado = "caic"
+)
+
+// Access is what a caller may see. Its zero value leaves out every source that is not for all accounts, so
+// a caller that says nothing gets no CAIC report, count or credit.
+type Access struct {
+	// CAIC is true only for an account on the CAIC readers list. The API decides that (isCAICReader).
+	CAIC bool
+}
+
+// Allows reports whether the caller may see a source's reports.
+func (a Access) Allows(source string) bool { return source != Colorado || a.CAIC }
 
 // What set an avalanche off.
 const (
@@ -84,6 +100,9 @@ type Report struct {
 	Activities   []string
 	Instability  []string
 	SawAvalanche bool
+	// Incident means the source marked it as an accident or a close call. Left out of the hash when false, so
+	// reports stored before the field existed are not written again.
+	Incident bool `json:",omitempty"`
 	// Caught and Killed count people over the whole report; nil when the source didn't say.
 	Caught     *int
 	Killed     *int

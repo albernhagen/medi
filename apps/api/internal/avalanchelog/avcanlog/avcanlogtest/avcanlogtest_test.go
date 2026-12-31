@@ -19,5 +19,8 @@ func TestNoProductCommandHoldsTheSamples(t *testing.T) {
 		if has != tools[command] {
 			t.Errorf("%s uses the samples: %v, want %v", command, has, tools[command])
 		}
+		if caic := strings.Contains(" "+deps+" ", " medi/internal/avalanchelog/caiclog/caiclogtest "); caic && !tools[command] {
+			t.Errorf("%s uses CAIC's samples", command)
+		}
 	}
 }
