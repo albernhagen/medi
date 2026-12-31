@@ -135,6 +135,45 @@ run "the_forecast_check_job_is_bounded_and_its_records_stay" {
   }
 }
 
+run "the_benchmark_job_runs_once_a_day_with_firestore_only" {
+  command = plan
+
+  assert {
+    condition = (
+      google_cloud_run_v2_job.benchmark.name == "medi-benchmark" &&
+      google_cloud_run_v2_job.benchmark.template[0].task_count == 1 &&
+      google_cloud_run_v2_job.benchmark.template[0].parallelism == 1 &&
+      google_cloud_run_v2_job.benchmark.template[0].template[0].max_retries == 1
+    )
+    error_message = "A run must be one task with one retry at most."
+  }
+  assert {
+    condition     = local.benchmark_settings.command == "/app/benchmark" && local.benchmark_settings.maxRetries == 1 && local.benchmark_settings.timeout == "360s"
+    error_message = "Each deploy must ship the benchmark command, one retry and a time limit."
+  }
+  assert {
+    condition     = google_cloud_scheduler_job.benchmark.schedule == "20 8 * * *" && google_cloud_scheduler_job.benchmark.time_zone == "America/Denver" && length(google_cloud_scheduler_job.benchmark.retry_config) == 0
+    error_message = "The job must start once a day, Denver time, with no scheduler retries."
+  }
+  assert {
+    condition     = google_service_account.benchmark.account_id == "medi-benchmark" && google_project_iam_member.firestore["benchmark"].role == "roles/datastore.user" && length(local.benchmark_settings.secrets) == 0
+    error_message = "The job needs an account of its own with Firestore only, and no secrets."
+  }
+  assert {
+    condition     = google_cloud_run_v2_job_iam_member.scheduler_runs_benchmark.name == "medi-benchmark" && google_cloud_run_v2_job_iam_member.scheduler_runs_benchmark.role == "roles/run.invoker"
+    error_message = "The scheduler's account must be able to start the job, and nothing more."
+  }
+  assert {
+    condition = (
+      google_cloud_run_v2_job_iam_member.deployer_benchmark.name == "medi-benchmark" &&
+      google_cloud_run_v2_job_iam_member.deployer_benchmark.role == "roles/run.developer" &&
+      google_service_account_iam_member.deployer_acts_as["benchmark"].role == "roles/iam.serviceAccountUser" &&
+      contains(keys(google_secret_manager_secret.runtime_settings), "medi-benchmark")
+    )
+    error_message = "A deploy must be able to update the job, act as its account and find its settings."
+  }
+}
+
 run "only_the_right_github_jobs_sign_in" {
   command = apply # the pool's name is known only after an apply; the provider is a mock
 
