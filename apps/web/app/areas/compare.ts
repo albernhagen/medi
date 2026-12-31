@@ -374,7 +374,7 @@ export function measuredSnowText(glance: ApiGlance): string {
   return measured == null ? "–" : length(measured, TENTHS);
 }
 
-/** The Snowpack cell's three lines; null for a dash (no station in range, or the API had no snowpack). */
+/** The Snowpack cell's three lines. */
 export interface SnowpackCell {
   /** "124% of normal", or "Too early to compare" when the normal is too small for a percent. */
   percent: string;
@@ -391,13 +391,20 @@ function milesText(miles: number): string {
   return miles >= 10 ? `${Math.round(miles)} mi` : `${Number(miles.toFixed(1))} mi`;
 }
 
+/** What the Snowpack cell says with no snowpack (MEDI-816); a dash when the API didn't say why. */
+const NO_SNOWPACK = {
+  no_station: "No station within 50 miles",
+  failed: ROW_FAILED_MESSAGE,
+  ok: "–",
+};
+
 /**
- * The Snowpack cell: percent of normal, the water and the station. Never a danger colour: a low
- * snowpack isn't a rating (design.md, Avalanche danger).
+ * The Snowpack cell: percent of normal, the water and the station, or the words for why there is
+ * none. Never a danger colour: a low snowpack isn't a rating (design.md, Avalanche danger).
  */
-export function snowpackCell(glance: ApiGlance): SnowpackCell | null {
+export function snowpackCell(glance: ApiGlance): SnowpackCell | string {
   const snowpack = glance.snowpack;
-  if (!snowpack) return null;
+  if (!snowpack) return NO_SNOWPACK[glance.snowpackStatus ?? "ok"];
   const percent =
     snowpack.percentOfNormal !== null
       ? `${snowpack.percentOfNormal}% of normal`

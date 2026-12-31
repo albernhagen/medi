@@ -364,15 +364,19 @@ describe("AreasTable", () => {
     expect(text).not.toContain("% of normal");
   });
 
-  it("GivenNoSnowpackOrAnOlderApiWithout_WhenRendered_ThenADashAndTheRowStillLoads", async () => {
+  it("GivenNoSnowpackOrAnOlderApiWithout_WhenRendered_ThenWhyOrADashAndTheRowStillLoads", async () => {
     const older: ApiGlance = { ...glance };
     delete older.snowpack;
-    for (const g of [{ ...glance, snowpack: null }, older]) {
+    for (const [g, words] of [
+      [{ ...glance, snowpack: null, snowpackStatus: "failed" }, "Didn't load"],
+      [{ ...glance, snowpack: null, snowpackStatus: "no_station" }, "No station within 50 miles"],
+      [older, "–"],
+    ] satisfies [ApiGlance, string][]) {
       const html = await streamed(
         <AreasTable areas={[area("a1", "Mesa Lakes")]} glances={{ a1: ok(g) }} />,
       );
       const cell = /<td role="cell" class="col-snowpack">(.*?)<\/td>/.exec(html)?.[1] ?? "";
-      expect(plain(cell)).toBe("–");
+      expect(plain(cell).replace("&#x27;", "'")).toBe(words);
       expect(plain(html)).toContain("Today 3 Considerable");
       expect(plain(html)).toContain("likely 6–14″");
     }

@@ -24,6 +24,8 @@ Near Alberta it also weighs the province's 16 snow pillows, through a third adap
 
 Alberta keeps only those 5 days, so the `digest` command saves every Alberta station's days after the emails (`SaveRecentWater` in `internal/snowpack`, one call a station, at most 20 a run) in Firestore `stationSnowWater` through `internal/snowpack/firestorestationwater`, and the season service fills the season from them ([ADR-0204](../adr/0204-save-alberta-snow-water-each-day.md)).
 
+The Areas page's glance can't wait for a cold start, so `SummaryKeeper` in `internal/snowpack` saves each point's last summary in Firestore `snowpackSummaries`, through `internal/snowpack/firestoresummary`, and answers with it when the live one is late or its source failed ([ADR-0311](../adr/0311-save-the-last-snowpack-summary.md)).
+
 ## Station history by day
 
 `HistoryService` in `internal/snowpack` returns a station's depth, new snow, snow water and low and high temperature for each day of a range of up to 366 days. It picks the nearest station within 25 miles with readings, SNOTEL's, British Columbia's and Alberta's together, and lists the values a source doesn't publish. It calls SNOTEL through the `HistoryProvider` port and British Columbia through `DailySeasonNetwork`, which the same `bcsnow` client implements, and reads Alberta's published and saved days. Each station's days stay in memory, so only days not held are asked for. No route calls it yet ([ADR-0272](../adr/0272-station-history-by-day.md), [feature](../../features/station-history.md)).

@@ -1366,6 +1366,7 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
     station,
     elevations,
     snowpack,
+    snowpackStatus: snowpackStatusOf(body, snowpack),
     goodSnow: reason ? { reason } : null,
     thawNote: thaw ? { text: thaw } : null,
     rowDanger: dangerLevelOf(body.rowDanger) ?? null,
@@ -1379,6 +1380,17 @@ export function toApiGlance(body: unknown): ApiGlance | undefined {
 function wholeNumber(value: unknown): number | undefined {
   const n = amount(value);
   return n !== undefined && Number.isInteger(n) ? n : undefined;
+}
+
+/** Why the glance has no snowpack (MEDI-816): one that can't be read didn't load. */
+function snowpackStatusOf(
+  body: Record<string, unknown>,
+  snowpack: ApiGlanceSnowpack | null,
+): NonNullable<ApiGlance["snowpackStatus"]> | null {
+  if (snowpack) return "ok";
+  if (body.snowpackStatus === "no_station") return "no_station";
+  // An API before MEDI-816 sends no status.
+  return body.snowpackStatus == null && body.snowpack == null ? null : "failed";
 }
 
 /** The glance's snowpack (MEDI-475), or undefined when any field is off. */

@@ -41,6 +41,7 @@ import (
 	"medi/internal/ratelimit"
 	"medi/internal/snowpack"
 	"medi/internal/snowpack/firestorestationwater"
+	"medi/internal/snowpack/firestoresummary"
 	"medi/internal/summary"
 	"medi/internal/summary/firestorecalls"
 	"medi/internal/summary/firestoresummaries"
@@ -96,6 +97,9 @@ type App struct {
 	// ADR-0187; MEDI-495, ADR-0188), on snowDepthService's station list, the two provinces' clients and the
 	// Alberta days the digest saves in Firestore (MEDI-496, ADR-0204).
 	snowSeasonService snowpack.SeasonService
+	// snowpackSummaries serves the snowpack part of GET /areas/{id}/glance: snowSeasonService's summary, or the
+	// last one saved in Firestore when that is late or failed (MEDI-816, ADR-0311). Nil in tests without one.
+	snowpackSummaries *snowpack.SummaryKeeper
 	// glanceSnowpackWait overrides how long GET /areas/{id}/glance waits for its snowpack part (MEDI-475);
 	// zero means the default, glanceSnowpackWait. Tests set it.
 	glanceSnowpackWait time.Duration
@@ -368,6 +372,8 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 
 	stationWater := firestorestationwater.New(fsClient, time.Now)
 
+	snowSeasonSvc := snowpack.NewSeasonService(snowDepthSvc, bcClient, abClient, stationWater, logger, cfg.App.UserAgent)
+
 	app := &App{
 		meService:             meSvc,
 		areasService:          areasSvc,
@@ -397,9 +403,9 @@ func NewApp(cfg *config.Config, logger *slog.Logger) (*App, error) {
 			PublicURL: cfg.Invites.PublicURL,
 			Logger:    logger,
 		}),
-		snowDepthService: snowDepthSvc,
-		snowSeasonService: snowpack.NewSeasonService(snowDepthSvc, bcClient, abClient,
-			stationWater, logger, cfg.App.UserAgent),
+		snowDepthService:  snowDepthSvc,
+		snowSeasonService: snowSeasonSvc,
+		snowpackSummaries: snowpack.NewSummaryKeeper(snowSeasonSvc, firestoresummary.New(fsClient), logger, time.Now),
 		historyService: history.NewService(firestorehistory.New(fsClient, time.Now), firestorerecords.New(fsClient, time.Now),
 			firestoresummaries.New(fsClient), snowpack.NewHistoryService(snowDepthSvc, bcClient, abClient, stationWater, logger, cfg.App.UserAgent),
 			tzSvc, logger, time.Now),

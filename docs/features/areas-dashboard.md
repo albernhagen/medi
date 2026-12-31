@@ -26,13 +26,13 @@ A new Areas feature gets its own `docs/features/<name>.md`, with its own Product
   - **Last 24 h:** new snow at the nearest SNOTEL station, with its name; a dash when there is none.
   - **Snowpack** (MEDI-475): how the snowpack compares with normal, so a user can choose between areas by it. Three lines: "124% of normal", then the snow water ("11.8″ water"), then the station and its distance in quiet text ("Red Mountain Pass, 0.5 mi").
     - The station is the nearest SNOTEL, British Columbia or Alberta station within 50 miles with a normal ([snowpack against normal](snowpack-normals.md)).
-    - When the normal is under 1 inch the first line is "Too early to compare" in quiet text, with the water. With no station, a failed source, or an API without the field, a dash.
+    - When the normal is under 1 inch the first line is "Too early to compare" in quiet text, with the water. With no station in range it says "No station within 50 miles", and when the source failed or was slow with nothing recent saved, "Didn't load" (MEDI-816), both in quiet text.
     - No danger colour: those are for ratings only, and a low snowpack isn't one.
     - Under the table one quiet line credits each network the loaded rows use, with a link, and the Open Government Licence's statement for a British Columbia or Alberta station: "Snowpack from USDA NRCS SNOTEL and Province of British Columbia. Contains information licensed under…".
   - **Next 24 h, 3 days, 7 days** (MEDI-637): the models' average, "6″", over their likely range (25% to 75%) in quiet text, "likely 4–8″", and "Models split" when they are far apart. Whole inches from 1 inch up, one decimal below; a dash when no model covers the window. The numbers are for the area's default elevation. The 7-day cell has a bar of the likely range; every row's bar has the same scale, up to the most likely snow at any area's elevations.
   - Wind, temperature, freezing level and weather are on each area's forecast page, not here: a single highest gust with no time beside it said little (Andy, 2026-12-30).
 - **Sorting:** every header is a button, and the sorted one carries `aria-sort` (`ascending` or `descending`). Pressing a new header sorts names A to Z and numbers most first (the forecast snow columns by the average, Snowpack by percent of normal); pressing it again turns the order round.
-  - Rows with no value in the column (loading, failed, no data, and for Snowpack "Too early to compare" or a dash) go last either way; ties keep the saved order.
+  - Rows with no value in the column (loading, failed, no data, and for Snowpack any cell without a percent) go last either way; ties keep the saved order.
   - With no choice saved the table is sorted by name, A to Z. A choice saved for a column the table no longer has is ignored; one saved before the Snowpack column still works.
   - An area moves together with its open elevation rows. Danger sorts only from its column, so only in a table wide enough to show it.
   - The choice is kept in the browser's localStorage (`medi.areasSort`) and used the next time the page opens on that device.
